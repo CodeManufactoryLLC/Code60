@@ -137,6 +137,48 @@ const responding = {
 } as const;
 
 describe("orchestration chat contract", () => {
+  it("shows the backend queue in the composer, held and failed, and never as sent bubbles", () => {
+    const queued = [
+      {
+        id: "00000000-0000-4000-8000-000000000001",
+        text: "QUEUED_FAILED_TEXT",
+        command: "review",
+        files: [{ name: "a.md", text: "x" }],
+        queuedAt: 1,
+        state: "failed" as const,
+        error: "Command $review no longer exists",
+      },
+      {
+        id: "00000000-0000-4000-8000-000000000002",
+        text: "QUEUED_HELD_TEXT",
+        queuedAt: 2,
+        state: "held" as const,
+      },
+    ];
+    const html = render("running", [], [], [], [], "/db", 1, {}, { queued, queueHeld: true });
+    const composer = html.slice(html.indexOf('class="chat-composer"'));
+    const tray = composer.slice(0, composer.indexOf("<textarea"));
+    expect(tray).toContain('aria-label="Queued messages"');
+    expect(tray).toContain("2 queued messages, held.");
+    expect(tray).toContain(">Resume queue<");
+    expect(tray).toContain(">Clear all<");
+    expect(tray).toContain(">$review<");
+    expect(tray).toContain(">1 attachment<");
+    expect(tray).toContain(">Held<");
+    expect(tray).toMatch(/role="alert">Not sent: Command \$review no longer exists</);
+    expect(tray).toContain('aria-label="Edit queued message 1"');
+    expect(tray).toContain('aria-label="Send queued message 2 now"');
+    expect(tray.indexOf("QUEUED_FAILED_TEXT")).toBeLessThan(tray.indexOf("QUEUED_HELD_TEXT"));
+    // Queued text appears in the tray only, never in the transcript.
+    expect(html.split("QUEUED_HELD_TEXT")).toHaveLength(2);
+    expect(html.split("QUEUED_FAILED_TEXT")).toHaveLength(2);
+    expect(input(html)).toMatchObject({ disabled: false, canSend: true, canStop: true });
+    expect(composer).toContain('aria-label="Queue"');
+    expect(composer).toContain('aria-label="Send now"');
+    const idle = render("idle", [], [], [], [], "/db", 1, {}, { queued: [] });
+    expect(idle).not.toContain("Queued messages");
+    expect(idle).not.toContain('aria-label="Queue"');
+  });
   it("puts Attach files first at the bottom left and disables it without a session", () => {
     const html = render("idle", [], []);
     const controls = html.slice(html.indexOf('aria-label="Session information"'));

@@ -8,6 +8,7 @@ import {
   parseWorkflowRequest,
   type WorkflowDraft,
   type WorkflowDraftReply,
+  type WorkflowHealth,
   type WorkflowList,
   type WorkflowOrigin,
   type WorkflowProviderOption,
@@ -763,6 +764,51 @@ export class DesktopWorkflows {
       throw new Error("Execution branch changed");
   }
 
+  /**
+   * The same checks as `target`, but never thrown: says in plain words what changed outside Code60
+   * so a read can keep showing the saved record and its history.
+   */
+  private async health(record: WorkflowRecord): Promise<WorkflowHealth> {
+    const damaged = (reason: string): WorkflowHealth => ({ state: "damaged", reason });
+    const repository = await directoryProblem(record.repository, record.repositoryIdentity);
+    if (repository) return damaged("The source repository is missing or was replaced.");
+    const branch = await this.deps.git
+      .resolveCommit(record.repository, `refs/heads/${record.branch}`)
+      .then(
+        () => true,
+        () => false,
+      );
+    const worktree = await directoryProblem(record.worktree, record.worktreeIdentity);
+    if (worktree === "missing")
+      return damaged(
+        branch
+          ? "The workflow's worktree folder was removed."
+          : "The workflow's worktree folder and branch were removed.",
+      );
+    if (worktree === "not-folder") return damaged("The workflow's worktree is no longer a folder.");
+    if (worktree === "replaced") return damaged("The workflow's worktree folder was replaced.");
+    if (worktree === "denied")
+      return damaged("Code60 does not have permission to use the workflow's worktree folder.");
+    if (worktree) return damaged("Code60 could not check the workflow's worktree folder.");
+    if (!branch) return damaged("The workflow's branch is missing.");
+    try {
+      const repo = await this.deps.git.repoInfo(record.worktree);
+      if (
+        repo.topLevel !== record.worktree ||
+        (await workflowDirectoryIdentity(repo.commonDir)) !== record.repositoryGitIdentity
+      )
+        return damaged("The workflow's worktree is no longer part of its repository.");
+      const inventory = await this.deps.git.listWorktrees(record.repository, { sizes: false });
+      if (
+        !inventory.some((entry) => entry.path === record.worktree && entry.branch === record.branch)
+      )
+        return damaged("The workflow's worktree is no longer on its branch.");
+    } catch {
+      return damaged("The workflow's worktree is no longer part of its repository.");
+    }
+    return { state: "ok" };
+  }
+
   private snapshot(record: WorkflowRecord, raw: unknown) {
     const snapshot = workflowSnapshotSchema.parse(raw);
     const terminal = ["completed", "failed", "cancelled"].includes(snapshot.status);
@@ -1065,23 +1111,26 @@ export class DesktopWorkflows {
         const res: WorkflowRead = { record: structuredClone(record) };
         return res;
       }
+      // Reads use only the engine's saved run data and this record, never the worktree, branch or
+      // repository folders: a workflow whose folders changed outside Code60 still shows its history.
+      const health = await this.health(record);
       try {
-        await this.target(record);
         const latest = (await this.loadedEngine()).status(record.snapshot.runId);
         this.snapshot(record, latest);
         await this.save();
-        const res: WorkflowRead = { record: structuredClone(record) };
+        const res: WorkflowRead = { record: structuredClone(record), health };
         return res;
       } catch (error) {
         const res: WorkflowRead = {
           record: structuredClone(record),
+          health,
           error: error instanceof Error ? error.message : String(error),
         };
         return res;
       }
     }
     if (!record.snapshot) throw new Error("Recover the workflow start first");
-    await this.target(record);
+    if (request.action !== "events" && request.action !== "diff") await this.target(record);
     const engine = await this.loadedEngine();
     const runId = record.snapshot.runId;
     if (request.action === "events") {
@@ -1185,5 +1234,23 @@ export class DesktopWorkflows {
     });
     this.drafts.set(request.formId, task);
     return task.done;
+  }
+}
+
+/** Why a workflow's folder is no longer the one it was given, or `null` when it still is. */
+async function directoryProblem(
+  path: string,
+  identity: string,
+): Promise<"missing" | "not-folder" | "replaced" | "denied" | "unknown" | null> {
+  try {
+    return identity && (await workflowDirectoryIdentity(path)) === identity ? null : "replaced";
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "ENOENT") return "missing";
+    if (code === "ENOTDIR") return "not-folder";
+    if (code === "EACCES" || code === "EPERM") return "denied";
+    if (error instanceof Error && error.message === "Workflow directory is unavailable")
+      return "not-folder";
+    return "unknown";
   }
 }

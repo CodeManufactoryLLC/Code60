@@ -5340,6 +5340,351 @@ it("refuses Git setup while project workers are still owned", async () => {
   expect(preview).not.toHaveBeenCalled();
 });
 
+describe("project chat message queue and Send now", {
+  timeout: JOURNEY_BUDGET_MS,
+}, () => {
+  const TITLE = "Write a descriptive chat title";
+  let prompts: string[];
+  /** Human turns hang until the test ends them; title turns end at once. */
+  async function busyChat(onPrompt: (text: string) => "hang" | "end_turn" = () => "hang") {
+    prompts = [];
+    agents.script = (text) => {
+      if (text.startsWith(TITLE)) return "end_turn";
+      prompts.push(text);
+      return onPrompt(text);
+    };
+    await setProvider("claude");
+    await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
+    const id = controller.snapshot().chat.run?.id as string;
+    await controller.chats.orchestrationChatAction({ type: "send", id, text: "First" });
+    await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("running"));
+    return id;
+  }
+  const chatAgent = () => {
+    const session = agents.sessions[0];
+    if (!session) throw new Error("Missing chat agent");
+    return session;
+  };
+  const turnEnded = () => chatAgent().endTurn("end_turn");
+  const queued = () => controller.snapshot().chat.queued ?? [];
+  /** Waits for every action already in the queue, including scheduled drains, to finish. */
+  const settle = (id: string) =>
+    controller.chats.orchestrationChatAction({ type: "rename", id, title: "Queue test" });
+
+  it("sends queued messages in order after the turn, each with its own checkpoint", async () => {
+    const id = await busyChat();
+    const first = controller.snapshot().chat.checkpoint;
+    expect(first?.turn).toBe(1);
+    await controller.chats.orchestrationChatAction({ type: "send", id, text: "Second" });
+    await controller.chats.orchestrationChatAction({
+      type: "send",
+      id,
+      text: "Third",
+      delivery: "queue",
+    });
+    expect(queued().map((item) => [item.text, item.state])).toEqual([
+      ["Second", "waiting"],
+      ["Third", "waiting"],
+    ]);
+    // Queueing records no checkpoint and sends nothing.
+    expect(controller.snapshot().chat.checkpoint?.id).toBe(first?.id);
+    expect(prompts).toHaveLength(1);
+
+    turnEnded();
+    await vi.waitFor(() => expect(prompts).toHaveLength(2));
+    expect(prompts[1]).toContain("Second");
+    await vi.waitFor(() => expect(controller.snapshot().chat.checkpoint?.turn).toBe(2));
+    const second = controller.snapshot().chat.checkpoint?.id;
+    expect(second).not.toBe(first?.id);
+    expect(queued().map((item) => item.text)).toEqual(["Third"]);
+
+    turnEnded();
+    await vi.waitFor(() => expect(prompts).toHaveLength(3));
+    expect(prompts[2]).toContain("Third");
+    await vi.waitFor(() => expect(controller.snapshot().chat.checkpoint?.turn).toBe(3));
+    expect(controller.snapshot().chat.checkpoint?.id).not.toBe(second);
+    expect(controller.snapshot().chat).not.toHaveProperty("queued");
+    turnEnded();
+  });
+
+  it("holds the queue after Stop until the user resumes it", async () => {
+    const id = await busyChat();
+    await controller.chats.orchestrationChatAction({ type: "send", id, text: "Later" });
+    await controller.chats.orchestrationChatAction({ type: "cancel", id });
+    await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
+    await settle(id);
+    expect(prompts).toHaveLength(1);
+    expect(controller.snapshot().chat).toMatchObject({
+      queueHeld: true,
+      queued: [{ text: "Later", state: "held" }],
+    });
+    await controller.chats.orchestrationChatAction({ type: "resume-queue", id });
+    await vi.waitFor(() => expect(prompts).toHaveLength(2));
+    expect(prompts[1]).toContain("Later");
+    turnEnded();
+  });
+
+  it("keeps a message that failed to send at the head, marked failed, and holds the rest", async () => {
+    const id = await busyChat();
+    const missing = { reviewId: randomUUID(), revisionId: randomUUID() };
+    await controller.chats.orchestrationChatAction({
+      type: "send",
+      id,
+      text: "Broken",
+      references: [missing],
+    });
+    await controller.chats.orchestrationChatAction({ type: "send", id, text: "After" });
+    turnEnded();
+    await vi.waitFor(() => expect(queued()[0]?.state).toBe("failed"));
+    await settle(id);
+    expect(controller.snapshot().chat).toMatchObject({
+      queueHeld: true,
+      queued: [
+        { text: "Broken", state: "failed", references: [missing] },
+        { text: "After", state: "held" },
+      ],
+    });
+    expect(queued()[0]?.error).toBeTruthy();
+    expect(prompts).toHaveLength(1);
+    // The failed message left no Undo target behind.
+    expect(controller.snapshot().chat.checkpoint?.turn).toBe(1);
+  });
+
+  it("edits, removes and clears queued messages, and rejects an overfull queue", async () => {
+    const id = await busyChat();
+    for (const text of ["One", "Two", "Three"])
+      await controller.chats.orchestrationChatAction({ type: "send", id, text });
+    const [one, two] = queued();
+    if (!one || !two) throw new Error("Missing queued messages");
+    expect(
+      await controller.chats.orchestrationChatAction({ type: "edit-queued", id, itemId: two.id }),
+    ).toMatchObject({ type: "queue-edited", item: { id: two.id, text: "Two" } });
+    await controller.chats.orchestrationChatAction({ type: "remove-queued", id, itemId: one.id });
+    expect(queued().map((item) => item.text)).toEqual(["Three"]);
+    await expect(
+      controller.chats.orchestrationChatAction({ type: "remove-queued", id, itemId: one.id }),
+    ).rejects.toThrow("no longer in the queue");
+    await controller.chats.orchestrationChatAction({ type: "clear-queue", id });
+    expect(controller.snapshot().chat).not.toHaveProperty("queued");
+    for (let index = 0; index < 20; index++)
+      await controller.chats.orchestrationChatAction({ type: "send", id, text: `${index}` });
+    await expect(
+      controller.chats.orchestrationChatAction({ type: "send", id, text: "Too many" }),
+    ).rejects.toThrow("At most 20 messages");
+    await expect(
+      controller.chats.orchestrationChatAction({ type: "send", id, text: "x", command: "missing" }),
+    ).rejects.toThrow("Command $missing no longer exists");
+    await controller.chats.orchestrationChatAction({ type: "clear-queue", id });
+    turnEnded();
+  });
+
+  it("restores a saved queue held after a restart and never sends it on its own", async () => {
+    const id = await busyChat();
+    await controller.chats.orchestrationChatAction({ type: "send", id, text: "Saved for later" });
+    await settle(id);
+    await controller.shutdown(true);
+    agents = new FakeAgents(() => "end_turn");
+    controller = new ApplicationHost(
+      controllerDeps(),
+      { XDG_CONFIG_HOME: join(directory, "config"), XDG_STATE_HOME: join(directory, "state") },
+      { confirm },
+      { openDatabase, preferences },
+    );
+    await controller.restore();
+    expect(controller.snapshot().chat).toMatchObject({
+      restored: true,
+      queueHeld: true,
+      queued: [{ text: "Saved for later", state: "held" }],
+    });
+    await settle(id);
+    expect(agents.sessions).toHaveLength(0);
+  });
+
+  it("Send now cancels the turn, sends next, keeps the queue and worker updates running", async () => {
+    const id = await busyChat();
+    await controller.chats.orchestrationChatAction({ type: "send", id, text: "Queued" });
+    await controller.chats.orchestrationChatAction({
+      type: "send",
+      id,
+      text: "Now",
+      delivery: "interrupt",
+    });
+    expect(prompts).toHaveLength(2);
+    expect(prompts[1]).toContain("Now");
+    const events = controller.snapshot(true).chat.events.map(({ event }) => event);
+    expect(events).toContainEqual(
+      expect.objectContaining({ type: "turnEnd", turn: 1, stopReason: "cancelled" }),
+    );
+    expect(controller.snapshot().chat).toMatchObject({
+      run: { status: "running", turns: 2 },
+      checkpoint: { turn: 2 },
+      updates: { paused: false },
+      queued: [{ text: "Queued", state: "waiting" }],
+    });
+    turnEnded();
+    await vi.waitFor(() => expect(prompts).toHaveLength(3));
+    expect(prompts[2]).toContain("Queued");
+    turnEnded();
+  });
+
+  it("Undo of a Send now message restores the chat to just after the cancelled turn", async () => {
+    const id = await busyChat((text) => (text.includes("Now") ? "end_turn" : "hang"));
+    await controller.chats.orchestrationChatAction({
+      type: "send",
+      id,
+      text: "Now",
+      delivery: "interrupt",
+    });
+    await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
+    expect(
+      await controller.chats.orchestrationChatAction({
+        type: "undo-request",
+        id,
+        checkpointId: controller.snapshot().chat.checkpoint?.id as string,
+        replacesDraft: false,
+      }),
+    ).toMatchObject({ type: "rewound", text: "Now" });
+    const events = controller.snapshot(true).chat.events.map(({ event }) => event);
+    expect(events).toContainEqual(expect.objectContaining({ type: "prompt", text: "First" }));
+    expect(events).toContainEqual(
+      expect.objectContaining({ type: "turnEnd", turn: 1, stopReason: "cancelled" }),
+    );
+    expect(events).not.toContainEqual(expect.objectContaining({ type: "prompt", text: "Now" }));
+  });
+
+  it("rejects a second Send now while the first is still stopping the turn", async () => {
+    const id = await busyChat();
+    chatAgent().onCancel = "ignore";
+    const first = controller.chats.orchestrationChatAction({
+      type: "send",
+      id,
+      text: "Now",
+      delivery: "interrupt",
+    });
+    await vi.waitFor(() => expect(chatAgent().cancels).toBe(1));
+    await expect(
+      controller.chats.orchestrationChatAction({
+        type: "send",
+        id,
+        text: "Also now",
+        delivery: "interrupt",
+      }),
+    ).rejects.toThrow("Send now is already stopping the current turn");
+    chatAgent().endTurn("cancelled");
+    await first;
+    expect(prompts.map((text) => text.includes("Also now"))).toEqual([false, false]);
+    expect(prompts[1]).toContain("Now");
+    expect(controller.snapshot().chat.updates.paused).toBe(false);
+    turnEnded();
+  });
+
+  it("Send now on a queued message removes it and sends it at once", async () => {
+    const id = await busyChat();
+    await controller.chats.orchestrationChatAction({ type: "send", id, text: "Waiting" });
+    await controller.chats.orchestrationChatAction({ type: "send", id, text: "Urgent" });
+    const urgent = queued()[1];
+    if (!urgent) throw new Error("Missing queued message");
+    await controller.chats.orchestrationChatAction({
+      type: "send-queued-now",
+      id,
+      itemId: urgent.id,
+    });
+    expect(prompts[1]).toContain("Urgent");
+    expect(queued().map((item) => item.text)).toEqual(["Waiting"]);
+    turnEnded();
+    await vi.waitFor(() => expect(prompts).toHaveLength(3));
+    expect(prompts[2]).toContain("Waiting");
+    turnEnded();
+  });
+});
+
+describe("project worker reply queue", {
+  timeout: JOURNEY_BUDGET_MS,
+}, () => {
+  /** A started worker whose replies containing HANG keep its turn running. */
+  async function busyWorker() {
+    agents.script = (text) => (text.includes("HANG") ? "hang" : "end_turn");
+    const id = await start("Begin");
+    await controller.runs.action({ type: "reply", id, text: "HANG working" });
+    await vi.waitFor(() => expect(worker(id)?.view?.status).toBe("running"));
+    return id;
+  }
+  const worker = (id: string) => controller.snapshot().runs.find((run) => run.record.id === id);
+  const agent = () => {
+    const session = agents.sessions[0];
+    if (!session) throw new Error("Missing worker agent");
+    return session;
+  };
+  const prompts = () => agent().prompts;
+
+  it("sends queued replies in order after the worker's turn, one per turn", async () => {
+    const id = await busyWorker();
+    await controller.runs.action({ type: "reply", id, text: "HANG second" });
+    await controller.runs.action({ type: "reply", id, text: "third", delivery: "queue" });
+    expect(worker(id)?.queued?.map((item) => [item.text, item.state])).toEqual([
+      ["HANG second", "waiting"],
+      ["third", "waiting"],
+    ]);
+    expect(prompts()).toHaveLength(2);
+    agent().endTurn("end_turn");
+    await vi.waitFor(() => expect(prompts()).toHaveLength(3));
+    expect(prompts()[2]).toContain("HANG second");
+    expect(worker(id)?.queued?.map((item) => item.text)).toEqual(["third"]);
+    agent().endTurn("end_turn");
+    await vi.waitFor(() => expect(prompts()).toHaveLength(4));
+    expect(prompts()[3]).toContain("third");
+    await vi.waitFor(() => expect(worker(id)?.view?.status).toBe("idle"));
+    expect(worker(id)).not.toHaveProperty("queued");
+  });
+
+  it("holds the queue after Stop, and Send now interrupts and keeps the rest queued", async () => {
+    const id = await busyWorker();
+    await controller.runs.action({ type: "reply", id, text: "held reply" });
+    await controller.runs.action({ type: "cancel", id });
+    await vi.waitFor(() => expect(worker(id)?.view?.status).toBe("idle"));
+    // An action in the queue behind any scheduled drain.
+    await controller.runs.action({ type: "events", id });
+    expect(prompts()).toHaveLength(2);
+    expect(worker(id)).toMatchObject({
+      queueHeld: true,
+      queued: [{ text: "held reply", state: "held" }],
+    });
+    await controller.runs.action({ type: "reply", id, text: "HANG resumed" });
+    await vi.waitFor(() => expect(prompts()).toHaveLength(3));
+    // A new human reply resumes the held queue behind it.
+    expect(worker(id)?.queued?.[0]?.state).toBe("waiting");
+    await controller.runs.action({ type: "reply", id, text: "HANG now", delivery: "interrupt" });
+    expect(prompts().at(-1)).toContain("HANG now");
+    expect(agent().cancels).toBe(2);
+    expect(worker(id)?.queued?.map((item) => item.text)).toEqual(["held reply"]);
+    agent().endTurn("end_turn");
+    await vi.waitFor(() => expect(prompts().at(-1)).toContain("held reply"));
+  });
+
+  it("brings saved worker replies back held after a restart", async () => {
+    const id = await busyWorker();
+    await controller.runs.action({ type: "reply", id, text: "after restart" });
+    await controller.runs.action({ type: "events", id });
+    await controller.shutdown(true);
+    agents = new FakeAgents(() => "end_turn");
+    controller = new ApplicationHost(
+      controllerDeps(),
+      { XDG_CONFIG_HOME: join(directory, "config"), XDG_STATE_HOME: join(directory, "state") },
+      { confirm },
+      { openDatabase, preferences },
+    );
+    await controller.restore();
+    await controller.open(directory);
+    expect(worker(id)).toMatchObject({
+      queueHeld: true,
+      queued: [{ text: "after restart", state: "held" }],
+    });
+    expect(agents.sessions).toHaveLength(0);
+    await controller.runs.action({ type: "clear-queue", id });
+    expect(worker(id)).not.toHaveProperty("queued");
+  });
+});
+
 // Worker dispatch and Undo persist real private checkpoint/chat/run records,
 // each requiring native ACL checks and atomic replacement on Windows.
 describe("orchestrated workers over ACP", {
@@ -5919,6 +6264,23 @@ describe("orchestrated workers over ACP", {
     expect(result.status, result.body.error).toBe(200);
     return result.body.result.runId as string;
   }
+
+  it("keeps code60_send_agent idle-only: it never queues, while a human reply waits its turn", async () => {
+    const { call, scope } = await setup();
+    const owner = await dispatch(call, scope, "HANG implementing");
+    await vi.waitFor(() => expect(session(owner)?.turnActive).toBe(true));
+    const run = () => controller.snapshot().runs.find((entry) => entry.record.id === owner);
+    await controller.runs.action({ type: "reply", id: owner, text: "Human follow-up" });
+    expect(run()?.queued?.map((item) => item.text)).toEqual(["Human follow-up"]);
+    const refused = await call("code60_send_agent", { scope, runId: owner, prompt: "Agent push" });
+    expect(refused.body.error).toContain("idle");
+    // The orchestrator's message was refused, not queued.
+    expect(run()?.queued?.map((item) => item.text)).toEqual(["Human follow-up"]);
+    session(owner)?.endTurn("end_turn");
+    await vi.waitFor(() => expect(session(owner)?.prompts.at(-1)).toContain("Human follow-up"));
+    expect(session(owner)?.prompts.some((text) => text.includes("Agent push"))).toBe(false);
+    await vi.waitFor(() => expect(run()).not.toHaveProperty("queued"));
+  });
 
   it("reports readiness and rejects MCP dispatch before creating workers or reviews", async () => {
     const { call, scope } = await setup();

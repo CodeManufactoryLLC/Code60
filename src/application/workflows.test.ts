@@ -507,9 +507,78 @@ it("retains accepted records across close and refuses redirected worktree identi
   await rename(record.worktree, `${record.worktree}.original`);
   await mkdir(record.worktree);
   const read = (await reopened.request({ action: "read", id: record.id })) as WorkflowRead;
-  expect(read.error).toContain("identity");
+  expect(read.error).toBeUndefined();
+  expect(read.health).toEqual({
+    state: "damaged",
+    reason: "The workflow's worktree folder was replaced.",
+  });
   await expect(reopened.request({ action: "cancel", id: record.id })).rejects.toThrow("identity");
 });
+
+const damages = {
+  worktree: {
+    reason: "The workflow's worktree folder was removed.",
+    apply: (_repo: string, record: WorkflowRecord) =>
+      rm(record.worktree, { recursive: true, force: true }),
+  },
+  "worktree and branch": {
+    reason: "The workflow's worktree folder and branch were removed.",
+    apply: async (repo: string, record: WorkflowRecord) => {
+      git(repo, "worktree", "remove", "--force", record.worktree);
+      git(repo, "branch", "-D", record.branch);
+    },
+  },
+  branch: {
+    reason: "The workflow's branch is missing.",
+    apply: async (repo: string, record: WorkflowRecord) => {
+      git(record.worktree, "checkout", "--quiet", "--detach");
+      git(repo, "branch", "-D", record.branch);
+    },
+  },
+  repository: {
+    reason: "The source repository is missing or was replaced.",
+    apply: (repo: string) => rename(repo, `${repo}.moved`),
+  },
+} as const;
+
+it.each(
+  (Object.keys(damages) as (keyof typeof damages)[]).flatMap((damage) =>
+    (["finished", "running"] as const).map((phase) => ({ damage, phase })),
+  ),
+)(
+  "reads a $phase workflow whose $damage changed outside Code60 from its saved run data",
+  async ({ damage, phase }) => {
+    const f = await fixture();
+    const record = await f.start();
+    await waitFor(() => expect(f.workerPrompts()).toBe(1));
+    if (phase === "finished") {
+      f.release();
+      await waitFor(async () => {
+        const read = (await f.service.request({ action: "read", id: record.id })) as WorkflowRead;
+        expect(read.record.snapshot?.status).toBe("completed");
+      });
+    }
+    const before = (await f.service.request({ action: "read", id: record.id })) as WorkflowRead;
+    expect(before.health).toEqual({ state: "ok" });
+
+    await damages[damage].apply(f.repo, record);
+
+    const read = (await f.service.request({ action: "read", id: record.id })) as WorkflowRead;
+    expect(read.error).toBeUndefined();
+    expect(read.health).toEqual({ state: "damaged", reason: damages[damage].reason });
+    expect(read.record.snapshot?.status).toBe(phase === "finished" ? "completed" : "running");
+    const events = (await f.service.request({ action: "events", id: record.id, after: 0 })) as {
+      events: unknown[];
+    };
+    expect(events.events.length).toBeGreaterThan(0);
+    const diff = (await f.service.request({ action: "diff", id: record.id, offset: 0 })) as {
+      content: string;
+    };
+    if (phase === "finished")
+      expect(Buffer.from(diff.content, "base64").toString("utf8")).toContain("+updated");
+    else expect(diff.content).toBe("");
+  },
+);
 
 it("drafts only name/tasks with bounded root context and rejects unsafe context files", async () => {
   const f = await fixture();

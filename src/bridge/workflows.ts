@@ -4,6 +4,7 @@ export type {
   WorkflowDraft,
   WorkflowDraftReply,
   WorkflowEvent,
+  WorkflowHealth,
   WorkflowList,
   WorkflowOrigin,
   WorkflowProviderOption,

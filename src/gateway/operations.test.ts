@@ -32,7 +32,7 @@ function recorder(calls: Call[], path: string): unknown {
   });
 }
 
-function handlers() {
+function handlers(overrides: { workflows?: unknown } = {}) {
   const calls: Call[] = [];
   const owner = (name: string) => recorder(calls, name);
   const result = applicationOperations(
@@ -42,7 +42,7 @@ function handlers() {
       owner("automations"),
       owner("interactions"),
       owner("emit"),
-      owner("workflows"),
+      overrides.workflows ?? owner("workflows"),
       owner("healthCheck"),
       owner("usage"),
       owner("alerts"),
@@ -62,6 +62,21 @@ function handlers() {
 const context: OperationContext = { remote: false, assertPage: () => {} };
 
 describe("application operation handlers", () => {
+  it("reports a workflow's missing folder in plain words, without its path", async () => {
+    const missing = Object.assign(
+      new Error("ENOENT: no such file or directory, realpath '/Users/someone/worktree'"),
+      { code: "ENOENT", errno: -2, syscall: "realpath" },
+    );
+    const workflows = { request: vi.fn(async () => Promise.reject(missing)) };
+    const { handlers: all } = handlers({ workflows });
+    await expect(all.workflow?.({ action: "events" }, context)).rejects.toThrow(
+      /^A folder or file this workflow uses is missing\.$/,
+    );
+    const own = new Error("Unknown workflow.");
+    workflows.request.mockRejectedValueOnce(own);
+    await expect(all.workflow?.({ action: "read" }, context)).rejects.toBe(own);
+  });
+
   it("implements every operation the gateway server does not own", () => {
     const serverOwned: readonly string[] = SERVER_OPERATIONS;
     expect(Object.keys(handlers().handlers).sort()).toEqual(

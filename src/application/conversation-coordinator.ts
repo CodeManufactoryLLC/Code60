@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import {
   type ChatIntegration,
   MCP_CONTROL_LIMITS,
+  type QueuedMessage,
   type SavedChat,
   type SequencedEvent,
   type TaskContext,
@@ -93,6 +94,13 @@ export class ChatSession {
   workerScope = randomUUID();
   inbox: WorkerUpdate[] = [];
   updatesPaused = false;
+  /** Human messages sent while a turn ran, oldest first; each waits for its own turn. */
+  queue: QueuedMessage[] = [];
+  /** Set by Stop, a failed send or a restart: the queue waits for the user. */
+  queueHeld = false;
+  queueDraining = false;
+  /** Send now is cancelling the turn; nothing else may take the next one. */
+  interrupting = false;
 
   readonly activity: ActivityDisplay;
   constructor(
@@ -122,6 +130,8 @@ interface CoordinationDeps {
     text: string,
     taskId: string | undefined,
   ): Promise<{ dispatched: Promise<boolean> }>;
+  /** Sends the head of the session's message queue if it can go now. */
+  drainQueue?(session: ChatSession): void;
 }
 
 /** In-memory conversation authority and delivery; process lifecycle stays in the controller. */
@@ -157,6 +167,12 @@ export class ConversationCoordinator {
         ...this.dispatchedWorkers(previous, directory).keys(),
       ]);
       this.sessions.splice(this.sessions.indexOf(previous), 1, session);
+      // A restarted chat keeps its unsent messages, held until the user resumes them.
+      session.queue = previous.queue.map((item) => ({
+        ...item,
+        state: item.state === "failed" ? item.state : "held",
+      }));
+      session.queueHeld = session.queue.length > 0;
     } else this.sessions = [session];
     this.current = session;
     return session;
@@ -408,7 +424,11 @@ export class ConversationCoordinator {
   }
 
   scheduleUpdates(): void {
-    if (this.updateTimer !== undefined || this.deps.closing()) return;
+    if (this.deps.closing()) return;
+    // Queued human messages go first, ahead of plans, feedback and worker updates.
+    for (const session of this.sessions)
+      if (session.queue.length && !session.queueHeld) this.deps.drainQueue?.(session);
+    if (this.updateTimer !== undefined) return;
     // A short delay coalesces several workers ending together into one prompt.
     this.updateTimer = setTimeout(() => {
       this.updateTimer = undefined;
@@ -421,6 +441,7 @@ export class ConversationCoordinator {
     if (this.deps.hasPendingFeedback?.(session)) return;
     if (
       this.deps.closing() ||
+      (session.queue.length > 0 && !session.queueHeld) ||
       session.deliveryPending ||
       session.updatesDelivering ||
       session.updatesPaused ||

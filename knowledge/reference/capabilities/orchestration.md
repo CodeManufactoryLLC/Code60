@@ -26,7 +26,7 @@ Schema version: 1
 
 - ID: `relay`
 - Status: shipped
-- Purpose: Application-wide orchestration across explicit targets. The embedded Carbon prompt line opens the selected Code60 thread. Enter sends and Shift+Enter adds a line. Stop targets the current turn. The conversation is preserved across restarts: scrolling up loads earlier saved messages above the live ones.
+- Purpose: Application-wide orchestration across explicit targets. The embedded Carbon prompt line opens the selected Code60 thread. Enter sends and Shift+Enter adds a line; during a turn Enter queues and Cmd/Ctrl+Enter sends now. Stop targets the current turn and holds the queue. The conversation is preserved across restarts: scrolling up loads earlier saved messages above the live ones.
 - Access: Sidebar → Chat (also available from Home and Chat History)
 - Prerequisite: provider
 - Agent access: existing-tools
@@ -82,7 +82,7 @@ Schema version: 1
 
 - ID: `workers`
 - Status: shipped
-- Purpose: Delegate and follow up with owned coding agents.
+- Purpose: Delegate and follow up with owned coding agents; replies typed during a turn queue or send now.
 - Access: Chat and existing worker tools
 - Prerequisite: capacity
 - Agent access: existing-tools

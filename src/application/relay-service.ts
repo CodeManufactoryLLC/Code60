@@ -4,15 +4,19 @@ import { fileURLToPath } from "node:url";
 import type {
   Action,
   ActionResult,
+  ChatQueueActionType,
+  ChatQueueEditResult,
   ChatUndoResult,
   ConfirmationId,
   DesktopRun,
   DetailScope,
   OrchestrationChat,
   OrchestrationChatAction,
+  OrchestrationChatResult,
   Plan,
   PlanAction,
   PlanRead,
+  QueuedMessage,
   RelayHistoryPage,
   RelayHistoryRead,
   RelayMessageRead,
@@ -27,6 +31,7 @@ import {
   DEFAULT_PROMPT_TEMPLATES,
   type IncidentTool,
   isActivityTool,
+  isChatQueueAction,
   isCodebaseSearchTool,
   isIncidentTool,
   isKnowledgeTool,
@@ -50,6 +55,7 @@ import {
   prepareOrchestrationChat,
   type RunEvent,
   type RunRecord,
+  type RunView,
   readOrchestrationChat,
 } from "../core/index.js";
 import { code60Paths } from "../platform/index.js";
@@ -73,16 +79,38 @@ import {
 import { createMcpGateway, type McpGateway } from "./mcp-gateway.js";
 import type { MemoryService } from "./memory-service.js";
 import { MemoryToolHost } from "./memory-tool-host.js";
+import {
+  beginInterrupt,
+  busy,
+  clearQueue,
+  contentOf,
+  emptyQueue,
+  enqueue,
+  failQueued,
+  holdQueue,
+  MAX_QUEUE_FILE_BYTES,
+  type MessageQueueState,
+  type QueuedContent,
+  QueueFile,
+  queueView,
+  requireQueued,
+  restoreQueue,
+  resumeQueue,
+  takeQueued,
+  turnSettled,
+} from "./message-queue.js";
 import type { ModelDefaults } from "./model-defaults.js";
 import { formatProviderHandoffNote, formatProviderHandoffSummary } from "./provider-handoff.js";
 import type { RelayFileRoot } from "./relay-files.js";
 import { RelayPlans } from "./relay-plans.js";
 import { RelayReviewStore } from "./relay-review-store.js";
 import { RelayReviews } from "./relay-reviews.js";
+import { readRelayState, writeRelayState } from "./relay-storage.js";
 import { type RelaySourceCursor, RelayStore } from "./relay-store.js";
 import { RelayWriter } from "./relay-writer.js";
 import { summarizeRun } from "./run-summary.js";
 import { WorkerEventWindows } from "./worker-event-windows.js";
+import { WorkerMessages } from "./worker-messages.js";
 
 const LIVE_EVENT_CHARACTER_LIMIT = 1_000_000;
 
@@ -172,6 +200,25 @@ export class RelayService {
    */
   private readonly systemInbox: { text: string; settle: (delivered: boolean) => void }[] = [];
   private systemHeld = false;
+  /** Human requests sent while Relay's turn ran; they go before every automatic lane. */
+  private readonly messages: MessageQueueState = emptyQueue();
+  private queueFile: QueueFile | undefined;
+  /** Human replies queued for Relay workers. Kept in memory: workers do not survive a restart. */
+  private readonly workerQueues = new Map<string, MessageQueueState>();
+  private readonly workerMessages = new WorkerMessages({
+    queues: () => this.workerQueues,
+    exclusive: (runId, operation) => {
+      const worker = this.currentWorkers().find((entry) => entry.id === runId);
+      if (!worker) return Promise.reject(new Error("Unknown Relay worker"));
+      return this.execution.control(worker.owner, worker.id, () => operation());
+    },
+    orchestrator: (runId) =>
+      this.currentWorkers().find((entry) => entry.id === runId)?.orchestrator,
+    send: (runId, text) => this.replyToWorker(runId, text),
+    save: () => {},
+    changed: () => this.changed(),
+    closing: () => this.closing,
+  });
   private incidents: { call(name: IncidentTool, args: unknown): Promise<unknown> } | undefined;
   private delivery: ReturnType<typeof setTimeout> | undefined;
   private turns: Promise<unknown> = Promise.resolve();
@@ -572,6 +619,11 @@ export class RelayService {
         : worker.id === request.id,
     );
     if (!worker) return Promise.reject(new Error("Unknown Relay worker"));
+    if (isChatQueueAction(request)) return this.workerMessages.queueAction(request);
+    if (request.type === "reply")
+      return this.workerMessages
+        .reply(worker.id, request.text, request.delivery)
+        .then(() => undefined);
     if (request.type === "events")
       return Promise.resolve(
         this.workerEvents
@@ -590,29 +642,151 @@ export class RelayService {
         : Promise.reject(new Error("This approval request is no longer pending"));
     }
     return this.execution.control(worker.owner, worker.id, async (worker) => {
-      if (request.type === "reply") {
-        this.reviews?.assertWritableTarget(worker.target);
-        this.requireWorkerProvider(worker);
-        if (worker.workspaceMode === "direct") {
-          if (!this.checkpoints) throw new Error("Safe request checkpoints are unavailable");
-          await this.checkpoints.coverDirect(worker.target.cwd, () => this.authorize(worker.owner));
-        }
-        worker.orchestrator.reply(worker.id, request.text);
-        await this.associateReview(worker, worker.orchestrator.runs()[0]?.turns ?? 1);
-      } else if (request.type === "set-mode")
-        await worker.orchestrator.setMode(worker.id, request.change);
+      if (request.type === "set-mode") await worker.orchestrator.setMode(worker.id, request.change);
       else if (request.type === "save-model-default") {
         const run = worker.orchestrator.runs().find((run) => run.id === worker.id);
         if (!run || !this.modelDefaults) throw new Error("Model defaults are unavailable");
         await this.modelDefaults.save(run, "worker");
-      } else if (request.type === "stop") await worker.orchestrator.shutdown();
-      else if (request.type === "finish") worker.orchestrator.finish(worker.id);
-      else if (!worker.orchestrator.cancelTurn(worker.id))
-        throw new Error("No turn is in progress");
+      } else if (request.type === "stop") {
+        this.workerMessages.hold(worker.id);
+        await worker.orchestrator.shutdown();
+      } else if (request.type === "finish") worker.orchestrator.finish(worker.id);
+      else {
+        this.workerMessages.hold(worker.id);
+        if (!worker.orchestrator.cancelTurn(worker.id)) throw new Error("No turn is in progress");
+      }
       this.changed();
       return undefined;
     });
   }
+  /** A human reply to an idle Relay worker. Called inside the worker's control queue. */
+  private async replyToWorker(runId: string, text: string): Promise<void> {
+    const worker = this.currentWorkers().find((entry) => entry.id === runId);
+    if (!worker) throw new Error("Unknown Relay worker");
+    this.reviews?.assertWritableTarget(worker.target);
+    this.requireWorkerProvider(worker);
+    if (worker.workspaceMode === "direct") {
+      if (!this.checkpoints) throw new Error("Safe request checkpoints are unavailable");
+      await this.checkpoints.coverDirect(worker.target.cwd, () => this.authorize(worker.owner));
+    }
+    worker.orchestrator.reply(worker.id, text);
+    await this.associateReview(worker, worker.orchestrator.runs()[0]?.turns ?? 1);
+  }
+
+  private async loadQueue(store: RelayStore): Promise<void> {
+    this.queueFile = new QueueFile(join(store.root, "queue.json"), {
+      read: (path) => readRelayState(path, MAX_QUEUE_FILE_BYTES),
+      write: (path, value, previous) =>
+        writeRelayState(path, value, previous, MAX_QUEUE_FILE_BYTES),
+    });
+    try {
+      restoreQueue(this.messages, (await this.queueFile.load()).get("relay"));
+    } catch {
+      this.error = "Queued Relay messages could not be read. The file was preserved.";
+    }
+  }
+
+  private saveQueue(): void {
+    void this.queueFile?.save(new Map([["relay", this.messages]])).catch(() => {
+      this.error = "Queued Relay messages could not be saved.";
+      this.changed();
+    });
+    this.changed();
+  }
+
+  private queueAction(
+    request: Extract<OrchestrationChatAction, { type: ChatQueueActionType }>,
+  ): Promise<OrchestrationChatResult> {
+    if ("itemId" in request && request.type === "send-queued-now")
+      return this.interrupt(request.itemId);
+    const result = this.turns.then(async () => {
+      if (request.id !== this.chat?.runs()[0]?.id)
+        throw new Error("This session is no longer current");
+      let edited: ChatQueueEditResult | undefined;
+      if (!("itemId" in request)) {
+        if (request.type === "clear-queue") clearQueue(this.messages);
+        else resumeQueue(this.messages);
+      } else {
+        const item = takeQueued(this.messages, request.itemId);
+        if (request.type === "edit-queued") edited = { type: "queue-edited", item };
+      }
+      this.saveQueue();
+      this.scheduleDelivery();
+      return edited;
+    });
+    this.turns = result.catch(() => {});
+    return result;
+  }
+
+  /**
+   * Send now: cancels Relay's turn like Stop (and its browser work), waits for Relay to be idle,
+   * then sends. Unlike Stop it leaves worker updates and the system lane as a send does, and the
+   * rest of the queue continues afterwards. A second Send now while one runs is rejected.
+   */
+  private async interrupt(
+    itemId: string | undefined,
+    request?: Extract<OrchestrationChatAction, { type: "send" }>,
+  ): Promise<undefined> {
+    const started = this.turns.then(async () => {
+      if (this.closing) throw new Error("Relay is stopping");
+      if (this.storageFailed)
+        throw new Error("Relay history could not be saved. Retry the connection before sending.");
+      if (request?.command) throw new Error("Relay does not use database command overrides.");
+      const chat = this.chat;
+      const run = chat?.runs()[0];
+      if (!chat || !run) throw new Error("Relay is not connected. Retry the connection.");
+      if (itemId !== undefined) requireQueued(this.messages, itemId);
+      beginInterrupt(this.messages);
+      const paused = this.paused;
+      if (!busy(run)) return { chat, paused };
+      // Automatic lanes wait for this message; the send below resumes them, as any send does.
+      this.paused = true;
+      this.dropSystemBriefs();
+      this.browserTurn = undefined;
+      chat.cancelTurn(run.id);
+      await this.browser?.cancel().catch(() => {});
+      this.changed();
+      return { chat, paused, runId: run.id };
+    });
+    this.turns = started.catch(() => {});
+    const { chat, paused, runId } = await started;
+    try {
+      if (runId !== undefined)
+        await turnSettled(
+          chat,
+          () => chat.runs().find((run) => run.id === runId),
+          undefined,
+          () => this.chat !== chat,
+        );
+      const sent = this.turns.then(async () => {
+        this.messages.interrupting = false;
+        const current = this.chat;
+        const run = current?.runs()[0];
+        if (!current || !run) throw new Error("Relay is not connected. Retry the connection.");
+        const item = itemId === undefined ? undefined : takeQueued(this.messages, itemId);
+        const message = item ?? (request && contentOf(request));
+        if (!message) throw new Error("The message is empty");
+        try {
+          await this.sendHuman(current, run, message);
+        } catch (cause) {
+          if (item) failQueued(this.messages, item, cause);
+          throw cause;
+        }
+        if (!item) resumeQueue(this.messages);
+      });
+      this.turns = sent.catch(() => {});
+      await sent;
+    } catch (cause) {
+      this.paused = paused;
+      throw cause;
+    } finally {
+      this.messages.interrupting = false;
+      this.saveQueue();
+      this.scheduleDelivery();
+    }
+    return undefined;
+  }
+
   async stopFolder(cwd: string): Promise<void> {
     const stopping = this.execution.stopFolder(
       cwd,
@@ -652,6 +826,7 @@ export class RelayService {
         ...(view ? { view } : {}),
         replies: this.workerReplies.get(worker.id)?.snapshot() ?? { count: 0, lastTurn: 0 },
         historyIncomplete: this.workerEvents.incomplete(worker.target.id),
+        ...queueView(this.workerQueues.get(worker.id), summary),
         relay: {
           conversationId: worker.owner.id,
           generation: worker.owner.generation,
@@ -852,8 +1027,9 @@ export class RelayService {
       this.storeOpening ??= RelayStore.open(
         this.identity?.root ?? code60Paths(this.env).relay,
       ).then(
-        (store) => {
+        async (store) => {
           this.store = store;
+          await this.loadQueue(store);
           return store;
         },
         (cause: unknown) => {
@@ -1086,6 +1262,7 @@ export class RelayService {
         ]),
       ),
       updates: { paused: this.paused, pending: this.inbox.length + this.feedback.length },
+      ...queueView(this.messages, summary),
       plans: this.plans?.list() ?? [],
       activity: this.activity.snapshot(
         this.chat?.runs()[0] ?? null,
@@ -1202,7 +1379,10 @@ export class RelayService {
       this.changed();
     }
   }
-  action(request: OrchestrationChatAction): Promise<ChatUndoResult | undefined> {
+  action(request: OrchestrationChatAction): Promise<OrchestrationChatResult> {
+    if (request.type === "send" && request.delivery === "interrupt")
+      return this.interrupt(undefined, request);
+    if (isChatQueueAction(request)) return this.queueAction(request);
     if (request.type === "permission") {
       const chat = this.chat;
       if (
@@ -1252,6 +1432,8 @@ export class RelayService {
         this.browserTurn = undefined;
         this.paused = true;
         this.systemHeld = true;
+        holdQueue(this.messages);
+        this.saveQueue();
         this.dropSystemBriefs();
         if (request.type === "cancel") chat.cancelTurn(run.id);
         else await this.stopChat();
@@ -1266,112 +1448,15 @@ export class RelayService {
         if (this.storageFailed)
           throw new Error("Relay history could not be saved. Retry the connection before sending.");
         if (request.command) throw new Error("Relay does not use database command overrides.");
-        if (run.status !== "idle" || run.stopping || run.modeChanging)
+        if (busy(run)) {
+          enqueue(this.messages, contentOf(request));
+          this.saveQueue();
+        } else if (run.stopping || run.modeChanging)
           throw new Error("Wait for Relay to be idle before sending.");
-        if (!this.config || !this.store) throw new Error("Relay configuration is unavailable");
-        if (!this.checkpoints) throw new Error("Safe request checkpoints are unavailable");
-        await this.writer?.flush();
-        const references = await savedChatReferences(request.references ?? [], async (id) => {
-          const store = await this.reviews?.store.read(id);
-          if (!store || store.get(id).relay?.conversationId !== this.store?.id)
-            throw new Error("The reference belongs to another conversation");
-          return store;
-        });
-        const attachments = references + attachedChatFiles(request.files);
-        const shownText = displayedChatText(
-          request.text,
-          request.files,
-          request.references?.length,
-        );
-        if (this.tasks.size >= 1024)
-          throw new Error("Relay task capacity reached. Stop workers before reconnecting.");
-        const checkpointId = await this.checkpoints.begin({
-          runId: this.store.id,
-          turn: run.turns + 1,
-          text: request.text,
-          references: request.references ?? [],
-          files: request.files ?? [],
-          before: await this.store.boundary(),
-          taskCount: this.tasks.size,
-          eventRunId: run.id,
-          eventStart: this.revision + 1,
-          continuityKey: this.continuityKey,
-          directProjects: this.currentWorkers()
-            .filter((worker) => {
-              const view = worker.orchestrator.runs()[0];
-              return (
-                worker.workspaceMode === "direct" &&
-                view &&
-                view.status !== "idle" &&
-                ACTIVE_STATUSES.has(view.status)
-              );
-            })
-            .map((worker) => worker.target.cwd),
-          workers: this.currentWorkers().map((worker) => {
-            const view = worker.orchestrator.runs()[0];
-            return {
-              runId: worker.id,
-              turn:
-                (view?.turns ?? 0) +
-                (view && (view.status === "running" || view.status === "waiting") ? 0 : 1),
-            };
-          }),
-          plans:
-            this.plans
-              ?.list()
-              .map((plan) => this.plans?.get(plan.id))
-              .filter((plan): plan is Plan => !!plan) ?? [],
-        });
-        const previous = this.task;
-        const previousScope = this.scope;
-        this.task = {
-          id: this.store.id,
-          generation: this.generation,
-          taskId: randomUUID(),
-        };
-        this.tasks.set(this.task.taskId, {
-          owner: this.task,
-          config: structuredClone(this.config),
-          origin: { chatId: run.id, turn: run.turns + 1 },
-        });
-        this.scope = randomUUID();
-        const delivered =
-          this.historyPending && this.initialHistory
-            ? `${this.initialHistory}\n\n--- New human request ---\n${request.text}${attachments}`
-            : request.text + attachments;
-        const carriedHistory = this.historyPending ? this.initialHistory : "";
-        const epoch = this.connectionEpoch;
-        let replied = false;
-        try {
-          const dispatched = chat.reply(run.id, shownText, undefined, delivered);
-          replied = true;
-          this.historyPending = false;
-          this.initialHistory = "";
-          // Dispatch is not awaited so Cancel and Stop are not queued behind context preparation.
-          // A refused dispatch never delivered the reconnected history, so keep it for the next
-          // request instead of losing it.
-          void dispatched.then((sent) => {
-            if (
-              !sent &&
-              carriedHistory &&
-              this.connectionEpoch === epoch &&
-              this.chat === chat &&
-              !this.historyPending
-            ) {
-              this.initialHistory = carriedHistory;
-              this.historyPending = true;
-            }
-          });
-          this.paused = false;
-          this.systemHeld = false;
-          if (this.checkpoints.rewound) await this.checkpoints.continued();
-        } catch (cause) {
-          this.tasks.delete(this.task.taskId);
-          this.task = previous;
-          this.scope = previousScope;
-          // Nothing was sent, so the request's checkpoint must not remain as an Undo target.
-          if (!replied) await this.checkpoints.abandon(checkpointId).catch(() => {});
-          throw cause;
+        else {
+          await this.sendHuman(chat, run, request);
+          resumeQueue(this.messages);
+          this.saveQueue();
         }
       } else {
         throw new Error("This action is not available for the singleton Relay conversation.");
@@ -1380,6 +1465,114 @@ export class RelayService {
     });
     this.turns = result.catch(() => {});
     return result.then((value) => value ?? undefined);
+  }
+
+  /**
+   * Records the Undo checkpoint and task for a human request, then sends it to an idle Relay. Call
+   * inside the conversation queue (`this.turns`).
+   */
+  private async sendHuman(chat: Orchestrator, run: RunView, message: QueuedContent): Promise<void> {
+    if (!this.config || !this.store) throw new Error("Relay configuration is unavailable");
+    if (!this.checkpoints) throw new Error("Safe request checkpoints are unavailable");
+    await this.writer?.flush();
+    const references = await savedChatReferences(message.references ?? [], async (id) => {
+      const store = await this.reviews?.store.read(id);
+      if (!store || store.get(id).relay?.conversationId !== this.store?.id)
+        throw new Error("The reference belongs to another conversation");
+      return store;
+    });
+    const attachments = references + attachedChatFiles(message.files);
+    const shownText = displayedChatText(message.text, message.files, message.references?.length);
+    if (this.tasks.size >= 1024)
+      throw new Error("Relay task capacity reached. Stop workers before reconnecting.");
+    const checkpointId = await this.checkpoints.begin({
+      runId: this.store.id,
+      turn: run.turns + 1,
+      text: message.text,
+      references: message.references ?? [],
+      files: message.files ?? [],
+      before: await this.store.boundary(),
+      taskCount: this.tasks.size,
+      eventRunId: run.id,
+      eventStart: this.revision + 1,
+      continuityKey: this.continuityKey,
+      directProjects: this.currentWorkers()
+        .filter((worker) => {
+          const view = worker.orchestrator.runs()[0];
+          return (
+            worker.workspaceMode === "direct" &&
+            view &&
+            view.status !== "idle" &&
+            ACTIVE_STATUSES.has(view.status)
+          );
+        })
+        .map((worker) => worker.target.cwd),
+      workers: this.currentWorkers().map((worker) => {
+        const view = worker.orchestrator.runs()[0];
+        return {
+          runId: worker.id,
+          turn:
+            (view?.turns ?? 0) +
+            (view && (view.status === "running" || view.status === "waiting") ? 0 : 1),
+        };
+      }),
+      plans:
+        this.plans
+          ?.list()
+          .map((plan) => this.plans?.get(plan.id))
+          .filter((plan): plan is Plan => !!plan) ?? [],
+    });
+    const previous = this.task;
+    const previousScope = this.scope;
+    this.task = {
+      id: this.store.id,
+      generation: this.generation,
+      taskId: randomUUID(),
+    };
+    this.tasks.set(this.task.taskId, {
+      owner: this.task,
+      config: structuredClone(this.config),
+      origin: { chatId: run.id, turn: run.turns + 1 },
+    });
+    this.scope = randomUUID();
+    const delivered =
+      this.historyPending && this.initialHistory
+        ? `${this.initialHistory}\n\n--- New human request ---\n${message.text}${attachments}`
+        : message.text + attachments;
+    const carriedHistory = this.historyPending ? this.initialHistory : "";
+    const epoch = this.connectionEpoch;
+    let replied = false;
+    try {
+      const dispatched = chat.reply(run.id, shownText, undefined, delivered);
+      replied = true;
+      this.historyPending = false;
+      this.initialHistory = "";
+      // Dispatch is not awaited so Cancel and Stop are not queued behind context preparation.
+      // A refused dispatch never delivered the reconnected history, so keep it for the next
+      // request instead of losing it.
+      void dispatched.then((sent) => {
+        if (
+          !sent &&
+          carriedHistory &&
+          this.connectionEpoch === epoch &&
+          this.chat === chat &&
+          !this.historyPending
+        ) {
+          this.initialHistory = carriedHistory;
+          this.historyPending = true;
+        }
+      });
+      this.paused = false;
+      this.systemHeld = false;
+      if (this.checkpoints.rewound) await this.checkpoints.continued();
+    } catch (cause) {
+      this.tasks.delete(this.task.taskId);
+      this.task = previous;
+      this.scope = previousScope;
+      // Nothing was sent, so the request's checkpoint must not remain as an Undo target.
+      if (!replied) await this.checkpoints.abandon(checkpointId).catch(() => {});
+      throw cause;
+    }
   }
 
   private async switchProvider(targetProvider: string): Promise<void> {
@@ -1989,6 +2182,7 @@ export class RelayService {
   }
   private workerEvent(worker: ExecutionWorker, event: RunEvent): void {
     if (worker.owner.generation !== this.generation) return;
+    if (event.type === "status" && event.status === "idle") this.workerMessages.drain(worker.id);
     let replies = this.workerReplies.get(worker.id);
     if (!replies) {
       replies = new ConversationReplies();
@@ -2050,7 +2244,10 @@ export class RelayService {
       (this.inbox.length > 0 ||
         this.feedback.length > 0 ||
         this.plans?.active()?.state === "queued");
-    if (this.delivery || this.closing || (!workerLanes && !this.systemInbox.length)) return;
+    const humanLane =
+      this.messages.queue.length > 0 && !this.messages.queueHeld && !this.messages.interrupting;
+    if (this.delivery || this.closing || (!workerLanes && !humanLane && !this.systemInbox.length))
+      return;
     this.delivery = setTimeout(() => {
       this.delivery = undefined;
       const deliveryEpoch = this.connectionEpoch;
@@ -2068,6 +2265,25 @@ export class RelayService {
           !this.chat
         )
           return this.dropSystemBriefs();
+        // Send now owns the next turn.
+        if (this.messages.interrupting) return this.dropSystemBriefs();
+        // Queued human requests go first, ahead of plans, feedback, worker results and briefs.
+        if (
+          this.messages.queue.length &&
+          !this.messages.queueHeld &&
+          this.checkpoints?.latest?.phase !== "undoing" &&
+          !this.checkpoints?.pendingRewind
+        ) {
+          this.dropSystemBriefs();
+          const item = this.messages.queue.shift() as QueuedMessage;
+          try {
+            await this.sendHuman(this.chat, run, item);
+          } catch (cause) {
+            failQueued(this.messages, item, cause);
+          }
+          this.saveQueue();
+          return;
+        }
         // Worker lanes wait for a human request; the system lane does not.
         if (this.paused) return this.deliverSystem(run);
         const pending = this.plans?.pending();
@@ -2193,6 +2409,8 @@ export class RelayService {
   async stopAll(force = false): Promise<void> {
     this.paused = true;
     this.systemHeld = true;
+    holdQueue(this.messages);
+    this.saveQueue();
     this.dropSystemBriefs();
     const results = await Promise.allSettled([this.stopChat(force), ...this.connections]);
     if (this.orphans.size) await this.stopChat(force);

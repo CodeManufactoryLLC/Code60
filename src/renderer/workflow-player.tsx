@@ -1,4 +1,5 @@
 import { DirectionStraightRight, Pause, Play, Stop } from "@carbon/icons-react";
+import { InlineNotification } from "@carbon/react";
 import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import {
   type ApplicationClient,
@@ -361,6 +362,8 @@ export function WorkflowPlayer({
   active,
   polling,
   connected,
+  damage = "",
+  failure = "",
   actionError,
   activity,
   busy,
@@ -374,6 +377,10 @@ export function WorkflowPlayer({
   active: boolean;
   polling: boolean;
   connected: boolean;
+  /** Why the workflow's worktree, branch or repository is not usable, from its last read. */
+  damage?: string;
+  /** Why the last refresh could not read this workflow or its history. */
+  failure?: string;
   actionError: string;
   activity: Activity;
   busy: string;
@@ -405,6 +412,22 @@ export function WorkflowPlayer({
   const close = () => setModal(null);
   return (
     <section aria-label="Workflow status">
+      {damage && (
+        <InlineNotification
+          kind="warning"
+          role="status"
+          title="This workflow's folders changed outside Code60."
+          subtitle={damage}
+          lowContrast
+          hideCloseButton
+        />
+      )}
+      {failure && (
+        <ErrorNotice
+          title="Could not refresh this workflow. Its last saved state is kept."
+          message={failure}
+        />
+      )}
       {actionError && modal?.kind !== "steer" && <ErrorNotice message={actionError} />}
       {!snapshot && ["starting", "uncertain"].includes(record.state) && (
         <AppButton type="button" disabled={!!busy} onClick={() => void command("recover")}>

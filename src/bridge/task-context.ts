@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { runIdSchema } from "../contracts/index.js";
+import { MAX_QUEUED_MESSAGES, queuedMessageSchema } from "./chat-queue.js";
 
 // Chats saved while Code60 had tactics carry a tactic on the chat and on each task. Both are read
 // and ignored, so those chats still open; nothing writes them any more.
@@ -56,5 +57,7 @@ export const savedChatSchema = z.strictObject({
   integration: chatIntegrationSchema.optional(),
   /** A spec chat on the Specs page, with the spec it created once it has one. */
   spec: z.strictObject({ id: z.string().uuid().optional() }).optional(),
+  /** Messages still queued when the chat was saved; they come back held. Absent in older records. */
+  queue: z.array(queuedMessageSchema).max(MAX_QUEUED_MESSAGES).optional(),
 });
 export type SavedChat = z.infer<typeof savedChatSchema>;

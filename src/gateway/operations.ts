@@ -24,6 +24,7 @@ import { devTelemetry, telemetryPreview } from "../platform/index.js";
 import type { UsageStore } from "../usage/index.js";
 import { classifyRestrictedDirectory } from "./chooser.js";
 import type { Interactions } from "./interactions.js";
+import { workflowActionError } from "./public-error.js";
 import type { RunDeltaStreams } from "./run-deltas.js";
 
 /** Handlers for every application operation; the gateway server adds its own operations. */
@@ -170,7 +171,13 @@ export function applicationOperations(
     "mcp-preview-move": (request) => controller.mcpOperations.previewMove(request),
     "mcp-move": (request) => controller.mcpOperations.move(request),
 
-    workflow: (value) => workflows.request(value),
+    workflow: async (value) => {
+      try {
+        return await workflows.request(value);
+      } catch (error) {
+        throw workflowActionError(error);
+      }
+    },
     automation: (value) => automations.request(value),
 
     "terminal-open": (request) => controller.openTerminal(request),

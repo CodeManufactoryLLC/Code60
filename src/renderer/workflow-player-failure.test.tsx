@@ -9,7 +9,12 @@ import { OpenPageContext } from "./open-page.js";
 import { emptyWorkflowClock } from "./workflow-activity.js";
 import { WorkflowPlayer } from "./workflow-player.js";
 
-function render(status: string, reason: string, openPage?: (page: string) => void) {
+function render(
+  status: string,
+  reason: string,
+  openPage?: (page: string) => void,
+  problem: { damage?: string; failure?: string } = {},
+) {
   const record = {
     id: "workflow-1",
     name: "Release",
@@ -31,6 +36,7 @@ function render(status: string, reason: string, openPage?: (page: string) => voi
         active
         polling={false}
         connected
+        {...problem}
         actionError=""
         activity={{ events: [], trimmed: false, clock: emptyWorkflowClock }}
         busy=""
@@ -57,6 +63,30 @@ describe("workflow failure", () => {
     const html = render("paused", "Paused by you.");
     expect(html).toContain('<p role="status">Paused by you.</p>');
     expect(html).not.toContain("Could not finish the workflow.");
+  });
+});
+
+describe("damaged workflow", () => {
+  it("shows what changed outside Code60 as a warning status on the workflow itself", () => {
+    const html = render("cancelled", "Cancelled by you.", undefined, {
+      damage: "The workflow's worktree folder was removed.",
+      failure: "A folder or file this workflow uses is missing.",
+    });
+    expect(html).toContain("cds--inline-notification--warning");
+    expect(html).toContain('role="status"');
+    expect(html).toContain("This workflow&#x27;s folders changed outside Code60.");
+    expect(html).toContain("The workflow&#x27;s worktree folder was removed.");
+    expect(html).toContain("Could not refresh this workflow. Its last saved state is kept.");
+    expect(html).toContain("A folder or file this workflow uses is missing.");
+    expect(html).not.toContain("The last verified state is kept.");
+    // The saved record is still shown.
+    expect(html).toContain("Cancelled by you.");
+  });
+
+  it("shows no status line for a workflow whose folders are intact", () => {
+    const html = render("cancelled", "Cancelled by you.");
+    expect(html).not.toContain("cds--inline-notification--warning");
+    expect(html).not.toContain("Could not refresh this workflow.");
   });
 });
 

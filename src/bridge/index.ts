@@ -1,9 +1,12 @@
 import {
+  CHAT_QUEUE_ITEM_ACTIONS,
   type ChatUndoResult,
+  chatDeliverySchema,
   chatFileSchema,
   chatReferenceSchema,
   MAX_CHAT_ATTACHMENTS,
 } from "./chat-context.js";
+import type { ChatQueueEditResult, QueuedMessage } from "./chat-queue.js";
 
 export {
   APPLICATION_CAPABILITIES,
@@ -97,7 +100,19 @@ export {
 } from "../contracts/index.js";
 export * from "./alerts.js";
 export * from "./automation.js";
-export type { ChatFile, ChatReference, ChatUndoResult } from "./chat-context.js";
+export type {
+  ChatDelivery,
+  ChatFile,
+  ChatQueueActionType,
+  ChatReference,
+  ChatUndoResult,
+} from "./chat-context.js";
+export { isChatQueueAction } from "./chat-context.js";
+export type { ChatQueueEditResult, QueuedMessage } from "./chat-queue.js";
+export { MAX_QUEUED_MESSAGES, queuedMessageSchema } from "./chat-queue.js";
+
+/** What an orchestration chat action returns: Undo's restored request or an edited queued item. */
+export type OrchestrationChatResult = ChatUndoResult | ChatQueueEditResult | undefined;
 export {
   chatFileSchema,
   chatReferenceSchema,
@@ -311,6 +326,10 @@ export interface PromptTemplateState {
 
 export interface DesktopRun extends ListedRun {
   view?: RunView;
+  /** Replies waiting to be sent to this worker, oldest first; absent when none are queued. */
+  queued?: QueuedMessage[];
+  /** The queue waits for the user (after Stop or an app restart) instead of sending by itself. */
+  queueHeld?: boolean;
   replies?: { count: number; lastTurn: number };
   historyIncomplete?: boolean;
   /** Application-owned Relay workers are never implicitly bound to the selected project. */
@@ -526,7 +545,12 @@ export const parseDiffRequest = (value: unknown) => parseValue(diffRequestSchema
 
 export type RecoveryActionResult = { type: "restored" } | { type: "handoff-started" };
 
-export type ActionResult = string | RunEvent[] | RecoveryActionResult | undefined;
+export type ActionResult =
+  | string
+  | RunEvent[]
+  | RecoveryActionResult
+  | ChatQueueEditResult
+  | undefined;
 
 export interface ApplicationClient {
   mcpRecovery(
@@ -774,7 +798,7 @@ export interface ApplicationClient {
   extractMemory(request: MemoryExtractionRequest): Promise<MemoryExtractionResult>;
   cancelMemoryExtraction(requestId: string): Promise<void>;
   setFileContext(context: FileContext | null): Promise<void>;
-  orchestrationChatAction(request: OrchestrationChatAction): Promise<ChatUndoResult | undefined>;
+  orchestrationChatAction(request: OrchestrationChatAction): Promise<OrchestrationChatResult>;
   snapshot(): Promise<Snapshot>;
   /** Initial app state and gap recovery without transcript/file payloads. */
   appSummary?(): Promise<Snapshot>;
@@ -943,6 +967,10 @@ export interface OrchestrationChat {
   events: SequencedEvent[];
   /** Worker updates waiting to be sent automatically between the chat's turns. */
   updates: { paused: boolean; pending: number };
+  /** User messages waiting to be sent one per turn, oldest first; absent when none are queued. */
+  queued?: QueuedMessage[];
+  /** The queue waits for the user (after Stop or an app restart) instead of sending by itself. */
+  queueHeld?: boolean;
 }
 
 export type OrchestrationChatAction = z.infer<typeof orchestrationChatActionSchema>;
@@ -1019,6 +1047,8 @@ const orchestrationChatActionSchema = z.discriminatedUnion("type", [
         .optional(),
       files: z.array(chatFileSchema).max(MAX_CHAT_ATTACHMENTS, attachmentLimit).optional(),
       text: boundedString("message", 1_000_000),
+      /** Used only while a turn runs; a busy chat defaults to `queue`. */
+      delivery: chatDeliverySchema.optional(),
     })
     .refine(
       (request) =>
@@ -1034,6 +1064,12 @@ const orchestrationChatActionSchema = z.discriminatedUnion("type", [
     type: z.literal("resume-updates"),
     id: configurationIdSchema,
   }),
+  z.strictObject({
+    type: z.enum(CHAT_QUEUE_ITEM_ACTIONS),
+    id: configurationIdSchema,
+    itemId: z.string().uuid(),
+  }),
+  z.strictObject({ type: z.enum(["clear-queue", "resume-queue"]), id: configurationIdSchema }),
   z.strictObject({
     type: z.enum(["restart", "stop", "cancel"]),
     id: configurationIdSchema.nullable(),
@@ -1178,10 +1214,28 @@ const actionSchema = z.discriminatedUnion(
     z.strictObject({ type: z.literal("save-model-default"), id: runIdSchema }),
     z.strictObject(
       {
-        type: z.enum(["reply", "continue"]),
+        type: z.literal("reply"),
         id: runIdSchema,
         text: boundedString("prompt", 1_000_000),
+        /** Used only while a turn runs; a busy worker defaults to `queue`. */
+        delivery: chatDeliverySchema.optional(),
       },
+      { error: objectError },
+    ),
+    z.strictObject(
+      { type: z.literal("continue"), id: runIdSchema, text: boundedString("prompt", 1_000_000) },
+      { error: objectError },
+    ),
+    z.strictObject(
+      {
+        type: z.enum(CHAT_QUEUE_ITEM_ACTIONS),
+        id: runIdSchema,
+        itemId: z.string().uuid(),
+      },
+      { error: objectError },
+    ),
+    z.strictObject(
+      { type: z.enum(["clear-queue", "resume-queue"]), id: runIdSchema },
       { error: objectError },
     ),
     z.strictObject(

@@ -466,7 +466,9 @@
   }
 
   .chat-composer-send.cds--btn,
-  .chat-composer-stop.cds--btn {
+  .chat-composer-stop.cds--btn,
+  .chat-composer-queue.cds--btn,
+  .chat-composer-send-now.cds--btn {
     flex: none;
     inline-size: 2rem;
     min-inline-size: 2rem;
@@ -478,6 +480,63 @@
     // the start edge; centering the content as well as the items keeps the arrow centered.
     place-content: center;
     place-items: center;
+  }
+
+  // Messages waiting for the running turn, above the draft inside the composer.
+  .queued-messages {
+    display: flex;
+    flex-direction: column;
+    gap: space.$spacing-02;
+  }
+
+  .queued-messages-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: space.$spacing-03;
+  }
+
+  .queued-messages-header > p {
+    flex: 1;
+  }
+
+  .queued-messages ol {
+    display: flex;
+    flex-direction: column;
+    gap: space.$spacing-02;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .queued-message {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: space.$spacing-03;
+    padding: space.$spacing-02 space.$spacing-03;
+    border: 1px solid var(--cds-border-subtle-01);
+  }
+
+  .queued-message[data-state='failed'] {
+    border-color: var(--cds-support-error);
+  }
+
+  .queued-message-text {
+    display: -webkit-box;
+    flex: 1 1 12rem;
+    min-inline-size: 0;
+    overflow: hidden;
+    color: var(--cds-text-primary);
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+
+  .queued-message-error {
+    flex-basis: 100%;
+    color: var(--cds-text-error);
   }
 
   .worker-chat-location {

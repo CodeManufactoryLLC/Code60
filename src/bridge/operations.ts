@@ -283,9 +283,9 @@ export const OPERATIONS = {
   visibility: op((value) => parsePollVisibility(value)).returns<void>(),
 
   // Orchestration and agent setup
-  "orchestration-chat": op((value) => parseOrchestrationChatAction(value)).returns<
-    Bridge.ChatUndoResult | undefined
-  >(),
+  "orchestration-chat": op((value) =>
+    parseOrchestrationChatAction(value),
+  ).returns<Bridge.OrchestrationChatResult>(),
   "provider-action": op(parseProviderAction).returns<void>(),
   "setup-begin": op(parseSetupBegin).returns<void>(),
   "setup-attempt": op(parseSetupAttempt).returns<void>(),

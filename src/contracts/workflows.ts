@@ -297,7 +297,15 @@ export interface WorkflowReview {
   repository: string;
   draft: WorkflowDraft;
 }
+/**
+ * Whether the folders and branch a workflow runs in are still its own. A read never fails because
+ * of them: a damaged workflow keeps its saved record and history, and `reason` says in plain words
+ * what changed outside Code60.
+ */
+export type WorkflowHealth = { state: "ok" } | { state: "damaged"; reason: string };
 export interface WorkflowRead {
   record: WorkflowRecord;
+  /** Present once the workflow has started. */
+  health?: WorkflowHealth;
   error?: string;
 }

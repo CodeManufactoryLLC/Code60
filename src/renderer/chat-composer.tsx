@@ -1,9 +1,10 @@
 import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { availableCommands, type Command } from "../bridge/index.js";
+import { availableCommands, type ChatDelivery, type Command } from "../bridge/index.js";
 import { Button } from "./carbon/button.js";
 import { savedCommandId } from "./command-registry.js";
 import { Icon } from "./icons.js";
 import { useItemSource } from "./item-commands.js";
+import { shortcutPlatform } from "./keymap.js";
 
 /** Commands offered while the caret is inside a leading `/` or `$` token. */
 export function matchingCommands(commands: readonly Command[], text: string, cursor: number) {
@@ -22,12 +23,15 @@ export function insertCommand(text: string, name: string) {
 }
 
 export type ComposerKey =
-  | { type: "send" }
+  | { type: "send"; delivery?: ChatDelivery }
   | { type: "insert" }
   | { type: "select"; index: number }
   | { type: "dismiss" };
 
-/** Enter sends, Shift+Enter breaks the line, and an open command list takes the keys first. */
+/**
+ * Enter sends, Shift+Enter breaks the line, and an open command list takes the keys first. While a
+ * turn runs, Enter queues the message and Cmd+Enter (macOS) or Ctrl+Enter sends it now.
+ */
 export function composerKey(input: {
   key: string;
   shiftKey: boolean;
@@ -35,6 +39,10 @@ export function composerKey(input: {
   /** Commands currently offered; zero when the list is closed. */
   options: number;
   selected: number;
+  /** A turn is running, so a message is queued or interrupts it. */
+  busy?: boolean;
+  /** Cmd on macOS, Ctrl elsewhere, was held. */
+  modifier?: boolean;
 }): ComposerKey | null {
   if (input.composing) return null;
   if (input.options > 0) {
@@ -46,7 +54,14 @@ export function composerKey(input: {
     if (input.key === "Tab" || (input.key === "Enter" && !input.shiftKey))
       return { type: "insert" };
   }
-  return input.key === "Enter" && !input.shiftKey ? { type: "send" } : null;
+  if (input.key !== "Enter" || input.shiftKey) return null;
+  if (!input.busy) return { type: "send" };
+  return { type: "send", delivery: input.modifier ? "interrupt" : "queue" };
+}
+
+/** The shortcut that sends now while a turn runs, as tooltips show it. */
+export function sendNowShortcut(platform = shortcutPlatform()): string {
+  return platform === "mac" ? "⌘Enter" : "Ctrl+Enter";
 }
 
 /** Opening a conversation may place the caret, but never steals focus from other work. */
@@ -68,9 +83,17 @@ export interface ChatComposerProps {
   disabled: boolean;
   canSend: boolean;
   onEdit(text: string): void;
-  /** Resolves true once the message was accepted; the owner then clears the draft. */
-  onSend(text: string): Promise<boolean>;
+  /**
+   * Resolves true once the message was accepted; the owner then clears the draft. While `busy`,
+   * `delivery` says whether to queue the message or interrupt the running turn.
+   */
+  onSend(text: string, delivery?: ChatDelivery): Promise<boolean>;
   stop?: (() => unknown) | undefined;
+  /**
+   * A turn is running: the field stays editable and Queue and Send now sit beside Stop. Enter
+   * queues and Cmd/Ctrl+Enter sends now.
+   */
+  busy?: boolean;
   commands?: readonly Command[] | undefined;
   limit?: number;
   /** A new truthy value requests focus once. */
@@ -101,6 +124,7 @@ export function ChatComposer({
   onEdit,
   onSend,
   stop,
+  busy = false,
   commands,
   limit = 1_000_000,
   focus,
@@ -178,12 +202,12 @@ export function ChatComposer({
       };
     },
   });
-  const submit = async () => {
+  const submit = async (delivery?: ChatDelivery) => {
     const text = value.trim();
     if (!canSend || !text || sending !== null) return;
     setSending(draft);
     try {
-      await onSend(text);
+      await (delivery ? onSend(text, delivery) : onSend(text));
     } finally {
       if (mounted.current) setSending(null);
     }
@@ -257,6 +281,8 @@ export function ChatComposer({
               composing: event.nativeEvent.isComposing,
               options: live.length,
               selected: position,
+              busy,
+              modifier: shortcutPlatform() === "mac" ? event.metaKey : event.ctrlKey,
             });
             if (!action) return;
             event.preventDefault();
@@ -269,13 +295,50 @@ export function ChatComposer({
             } else if (action.type === "insert") {
               const command = live[position];
               if (command) insert(command);
-            } else void submit();
+            } else void submit(action.delivery);
           }}
         />
       )}
       <div className="chat-composer-actions">
         <div className="chat-composer-controls">{controls}</div>
+        {!hideInput && busy && (
+          <>
+            {stop && (
+              <Button
+                type="button"
+                className="icon-button chat-composer-stop"
+                aria-label="Stop"
+                data-tooltip="Stop"
+                onClick={() => void stop()}
+              >
+                <Icon name="stop" aria-hidden="true" />
+              </Button>
+            )}
+            <Button
+              type="button"
+              className="icon-button chat-composer-queue"
+              aria-label="Queue"
+              data-tooltip="Queue: send when this turn ends (Enter)"
+              disabled={disabled || !canSend || !value.trim() || sending !== null}
+              onClick={() => void submit("queue")}
+            >
+              <Icon name="time" aria-hidden="true" />
+            </Button>
+            <Button
+              type="button"
+              variant="primary"
+              className="icon-button chat-composer-send-now"
+              aria-label="Send now"
+              data-tooltip={`Send now: stop this turn and send (${sendNowShortcut()})`}
+              disabled={disabled || !canSend || !value.trim() || sending !== null}
+              onClick={() => void submit("interrupt")}
+            >
+              <Icon name="arrow--up" aria-hidden="true" />
+            </Button>
+          </>
+        )}
         {!hideInput &&
+          !busy &&
           (stop ? (
             <Button
               type="button"

@@ -28,6 +28,24 @@ function isSystemError(error: Error): boolean {
   );
 }
 
+/** Plain words for the file system errors a workflow meets when its folders change outside Code60. */
+const workflowFileSystemMessages: Readonly<Record<string, string>> = {
+  ENOENT: "A folder or file this workflow uses is missing.",
+  ENOTDIR: "A path this workflow uses is no longer a folder.",
+  EACCES: "Code60 does not have permission to use a folder this workflow needs.",
+  EPERM: "Code60 does not have permission to use a folder this workflow needs.",
+};
+
+/**
+ * A workflow action's failure, with a common file system error replaced by a plain Code60 error
+ * that names no path. Any other failure is returned as it is, for `publicErrorMessage`.
+ */
+export function workflowActionError(error: unknown): unknown {
+  if (!(error instanceof Error) || !isSystemError(error)) return error;
+  const message = workflowFileSystemMessages[(error as Error & { code: string }).code];
+  return message ? new Error(message) : error;
+}
+
 /**
  * The message a failed request returns to the page. Code60's own errors already say what went
  * wrong in plain words, so they pass through (with credentials redacted). Validation dumps, file

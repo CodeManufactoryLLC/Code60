@@ -28,11 +28,8 @@ import { ErrorNotice } from "./error-notice.js";
 import { PageTitle } from "./page-title.js";
 import { RefreshAction } from "./refresh-action.js";
 import { observeServiceStatusPolling } from "./service-status-polling.js";
-import {
-  advanceWorkflowClock,
-  emptyWorkflowClock,
-  retainWorkflowActivity,
-} from "./workflow-activity.js";
+import { emptyWorkflowClock } from "./workflow-activity.js";
+import { readWorkflowDetail } from "./workflow-detail.js";
 import { WorkflowForm } from "./workflow-form.js";
 import { statusLabel, WorkflowPlayer } from "./workflow-player.js";
 import { WorkflowTemplateEditor } from "./workflow-template-editor.js";
@@ -80,6 +77,8 @@ export function WorkflowsPage({
   const [list, setList] = useState<WorkflowList | null>(null);
   const [detail, setDetail] = useState<WorkflowRead | null>(null);
   const [error, setError] = useState("");
+  /** What is wrong with the selected workflow alone; it never fails the page's refresh. */
+  const [problem, setProblem] = useState({ damage: "", failure: "" });
   const [busy, setBusy] = useState("");
   const [actionError, setActionError] = useState("");
   const [lastCheckedAt, setLastCheckedAt] = useState<number | null>(null);
@@ -92,13 +91,20 @@ export function WorkflowsPage({
   const owner = useRef(0);
   const delay = useRef(2000);
   const refresh = useRef<(fresh?: boolean) => Promise<void>>(async () => {});
-  const record = detail?.record.id === selected ? detail.record : null;
+  // Until a read succeeds, a workflow that cannot be read shows its saved listing instead.
+  const record =
+    detail?.record.id === selected
+      ? detail.record
+      : problem.failure
+        ? (list?.entries.find((entry) => entry.id === selected) ?? null)
+        : null;
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: Changing the selected workflow resets its private activity cursor and detail.
   useEffect(() => {
     retained.current = { events: [], trimmed: false, clock: emptyWorkflowClock };
     setActivity(retained.current);
     setDetail(null);
+    setProblem({ damage: "", failure: "" });
     setActionError("");
   }, [selected]);
 
@@ -118,38 +124,17 @@ export function WorkflowsPage({
         if (!owns()) return;
         if ("templates" in saved) setTemplates(saved.templates);
         setTemplatesError("error" in saved ? saved.error : "");
-        const next = selected
-          ? ((await api.workflow({ action: "read", id: selected })) as WorkflowRead)
-          : null;
-        if (!owns()) return;
-        setDetail(next);
-        if (next?.record.snapshot && selected) {
-          const snapshot = next.record.snapshot;
-          for (
-            let page = 0;
-            page < 4 && retained.current.clock.cursor < snapshot.eventCursor;
-            page++
-          ) {
-            const after = retained.current.clock.cursor;
-            const result = (await api.workflow({ action: "events", id: selected, after })) as {
-              events: WorkflowEvent[];
-            };
-            if (!owns()) return;
-            const events = result.events.filter((event) => event.sequence <= snapshot.eventCursor);
-            if (!events.length) break;
-            const window = retainWorkflowActivity(retained.current.events, events);
-            retained.current = {
-              events: window.events,
-              trimmed: window.trimmed || retained.current.trimmed,
-              clock: advanceWorkflowClock(
-                retained.current.clock,
-                events,
-                next.record.definition.tasks.length,
-              ),
-            };
-            setActivity(retained.current);
+        if (selected) {
+          // A damaged or unreadable workflow keeps its saved record and history on the page.
+          const next = await readWorkflowDetail(api, selected, retained.current, owns);
+          if (!next) return;
+          if (next.detail) setDetail(next.detail);
+          if (next.activity !== retained.current) {
+            retained.current = next.activity;
+            setActivity(next.activity);
           }
-        }
+          setProblem({ damage: next.damage, failure: next.failure });
+        } else setDetail(null);
         setError("");
         delay.current = 2000;
       } catch (cause) {
@@ -321,7 +306,7 @@ export function WorkflowsPage({
             onClose={actions.closeEditor}
             onSaved={actions.templateSaved}
           />
-        ) : record && detail ? (
+        ) : record ? (
           <WorkflowPlayer
             key={record.id}
             api={api}
@@ -336,7 +321,9 @@ export function WorkflowsPage({
             )}
             active={active}
             polling={!paused}
-            connected={!error}
+            connected={!error && !problem.failure}
+            damage={problem.damage}
+            failure={problem.failure}
             actionError={actionError}
             activity={activity}
             busy={busy}

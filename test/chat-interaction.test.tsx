@@ -156,6 +156,54 @@ describe("composer interaction", () => {
     expect(composer.render().input.value).toBe("");
   });
 
+  it.each([
+    ["Win32", { ctrlKey: true }, { metaKey: true }],
+    ["MacIntel", { metaKey: true }, { ctrlKey: true }],
+  ])(
+    "during a turn on %s, Enter queues, the platform modifier sends now, Shift+Enter breaks the line",
+    async (platform, modifier, other) => {
+      vi.stubGlobal("navigator", { platform });
+      const onSend = vi.fn(async () => true);
+      const composer = setup({ busy: true, onSend });
+      composer.type("Next");
+      expect(composer.key("Enter", { shiftKey: true }).preventDefault).not.toHaveBeenCalled();
+      composer.key("Enter");
+      expect(onSend).toHaveBeenLastCalledWith("Next", "queue");
+      await settle();
+      composer.key("Enter", other);
+      expect(onSend).toHaveBeenLastCalledWith("Next", "queue");
+      await settle();
+      composer.key("Enter", modifier);
+      expect(onSend).toHaveBeenLastCalledWith("Next", "interrupt");
+      await settle();
+      call(composer.render().button("Queue") as Props, "onClick");
+      expect(onSend).toHaveBeenLastCalledWith("Next", "queue");
+      await settle();
+      call(composer.render().button("Send now") as Props, "onClick");
+      expect(onSend).toHaveBeenLastCalledWith("Next", "interrupt");
+    },
+  );
+
+  it("keeps the draft when a queued or Send now message is refused", async () => {
+    const onSend = vi.fn(async () => false);
+    const composer = setup({ busy: true, onSend });
+    composer.type("Keep me");
+    composer.key("Enter");
+    await settle();
+    expect(composer.render().input.value).toBe("Keep me");
+    expect(composer.state.draft).toBe("Keep me");
+  });
+
+  it("still inserts a command on Enter while a turn runs", () => {
+    const onSend = vi.fn(async () => true);
+    const composer = setup({ busy: true, commands, onSend });
+    composer.type("/rev");
+    call(composer.render().input, "onFocus");
+    composer.key("Enter");
+    expect(onSend).not.toHaveBeenCalled();
+    expect(composer.state.draft).toBe("$review ");
+  });
+
   it("does not send without text or permission, and Stop replaces Send during a turn", () => {
     const onSend = vi.fn(async () => true);
     const empty = setup({ onSend });

@@ -8,6 +8,7 @@ import type {
   OrchestrationChat,
   WorkflowRecord,
 } from "../bridge/index.js";
+import { ChatPage } from "./chat-page.js";
 import {
   computePlotGeometry,
   DEFAULT_CHART_DIMENSIONS,
@@ -717,5 +718,84 @@ describe("MissionControlPage", () => {
     expect(drawerHtml).toContain("Open in full Chat");
     expect(drawerHtml).toContain("Close chat");
     expect(drawerHtml).toContain("content-page-header-slot");
+  });
+
+  it("shows the same backend queue in the drawer as in the Chat workspace", () => {
+    const queuedChat = {
+      kind: "relay",
+      conversationId: "relay-conv-1",
+      title: "Relay",
+      run: {
+        id: "relay-run-1",
+        agent: "fake",
+        status: "running",
+        turns: 1,
+        pending: [],
+        stopping: false,
+        modeChanging: false,
+      },
+      queued: [
+        {
+          id: "00000000-0000-4000-8000-000000000001",
+          text: "SHARED_QUEUED_TEXT",
+          queuedAt: 1,
+          state: "held",
+        },
+      ],
+      queueHeld: true,
+    } as unknown as OrchestrationChat;
+    const api = {} as unknown as ApplicationClient;
+    const context = {
+      api,
+      state: {
+        snapshot: {
+          chat: queuedChat,
+          chats: [queuedChat],
+          runs: [],
+          workers: [],
+          liveIds: [],
+          reviews: [],
+          commands: [],
+        },
+        chatEventsByRun: {},
+      },
+      project: {
+        scope: { database: null, viewKey: "relay" },
+        setExplorerOpen: () => {},
+        chatRequest: undefined,
+      },
+      navigation: { projectPending: false, conversationPending: false },
+      transcripts: { events: {}, errors: {}, retry: () => {} },
+      workerId: undefined,
+      splash: false,
+      notify: () => {},
+      openReview: () => {},
+      fileAction: () => {},
+      onOpenFullChat: () => {},
+    } as unknown as MissionControlChatContext;
+    const tray = (html: string) => {
+      const start = html.indexOf('<section class="queued-messages"');
+      return html.slice(start, html.indexOf("</section>", start));
+    };
+    const drawer = tray(
+      renderToStaticMarkup(
+        <MissionControlChatDrawer
+          context={context}
+          active
+          historyOpen
+          onReopenHistory={() => {}}
+          onClose={() => {}}
+        />,
+      ),
+    );
+    // The Chat workspace hosts the same ChatPage with the conversation from the same snapshot.
+    const workspace = tray(
+      renderToStaticMarkup(
+        <ChatPage api={api} chat={queuedChat} events={[]} database={null} active runs={[]} />,
+      ),
+    );
+    expect(drawer).toContain("SHARED_QUEUED_TEXT");
+    expect(drawer).toContain("1 queued message, held.");
+    expect(drawer).toBe(workspace);
   });
 });

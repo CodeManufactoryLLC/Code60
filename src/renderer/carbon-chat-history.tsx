@@ -28,6 +28,14 @@ import { Modal } from "./modal.js";
 import type { NavigationActions } from "./navigation-actions.js";
 import { pathLabel } from "./path-label.js";
 
+/**
+ * Only orchestrator rows (project chats, Relay, Custom Assistants) carry a provider mark.
+ * Worker rows keep the empty, aligned gutter, where the working ring still spins.
+ */
+function historyLogoProps(item: ChatHistoryItem) {
+  return agentLogoPartProps(item.kind === "worker" ? undefined : item.agent);
+}
+
 export interface CarbonChatHistoryProps {
   sections: readonly ChatHistorySection[];
   collapsedGroups: ReadonlySet<string>;
@@ -142,7 +150,7 @@ export default function CarbonChatHistory({
         id={elementId}
         data-conversation-id={item.id}
         {...(item.kind === "new-project-session" ? {} : itemAttributes("conversation", item.id))}
-        {...agentLogoPartProps(item.agent)}
+        {...historyLogoProps(item)}
         data-working={item.working ? "" : undefined}
         name={renamingId === item.id ? item.rawLabel : item.label}
         selected={item.selected}
@@ -208,7 +216,7 @@ export default function CarbonChatHistory({
                     <HistorySearchItem
                       key={item.id}
                       id={idPrefix ? `${idPrefix}${item.id}` : item.id}
-                      {...agentLogoPartProps(item.agent)}
+                      {...historyLogoProps(item)}
                       data-working={item.working ? "" : undefined}
                       name={item.label}
                       date={item.groupLabel}
