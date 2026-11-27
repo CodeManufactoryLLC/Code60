@@ -1,276 +1,249 @@
-# Code60 Software Factory Bootstrapping Plan (V1 / V2 / V3)
+# Code60 Software Factory Bootstrapping Plan (User-Story Roadmap)
 
-This plan sequences Code60's software-factory refactors for **self-hosting first** under a standardized three-release product progression, aligned with [Code60 Software Factory Definition V1.0 (`KB-GOV-001`)](../knowledge/governance/software-factory-definition.md), [CONSTITUTION.md](../CONSTITUTION.md), and [SECURITY.md](../SECURITY.md):
+This plan breaks Code60's software-factory delivery into concrete, testable **user stories** across three releases, aligned with [Code60 Software Factory Definition V1.0 (`KB-GOV-001`)](../knowledge/governance/software-factory-definition.md), [CONSTITUTION.md](../CONSTITUTION.md), and [SECURITY.md](../SECURITY.md):
 
-- **V1 — Solo / Founder** *(Primary focus — Stages 0–6 below)*: Fast, low-ceremony, high-leverage local factory for one developer/founder (and for bootstrapping `Code60 Live` itself toward `L4` supervised factory operation across `C1–C5` + core `I2`, `I3`, `I5`, `I7`, `S1`, `S6`, `S7`).
-- **V2 — Small Team, Modern Stack + Cloud**: Multi-developer backlog coordination, trusted PR/CI loops, cloud preview verification, team telemetry, and an always-on headless container runner (`I1`, `I4`, `I8`, `S2`, `S4`).
-- **V3 — Small Team, Legacy Stack, Stricter Security + Compliance**: Heavy monolith warm worktrees, read-only archaeology, characterization-test holdouts, shared-DB locks, strict enterprise provider allowlists, compliance audit bundles, containerized worker sandboxes, and multi-repo workflows (`C3`, `I5`, `I6`, `S3`, `S5`).
+- **V1 — Solo / Founder** *(Primary focus — Stages 0–6)*: Low-ceremony, high-leverage local factory for one developer/founder and for self-hosting `Code60 Live`.
+- **V2 — Small Team, Modern Stack + Cloud**: Shared multi-developer backlog coordination, trusted PR/CI loops, cloud preview verification, team telemetry, and an always-on headless container runner.
+- **V3 — Small Team, Legacy Stack, Stricter Security + Compliance**: Warm worktree pools, read-only archaeology, characterization-test holdouts, shared-DB locks, enterprise provider allowlists, compliance audit bundles, containerized worker sandboxes, and cross-repo workflows.
 
-All three releases build on the **same core primitives and repo-tracked `.code60/factory.json` manifest** (non-secret configuration tracked in Git with explicit human revision approval, mirroring project `.code60/mcp.json`; secrets, provider credentials, webhook signing keys, and approvals stay strictly in Code60's private local stores / OS keychain per `SEC-*` boundaries).
+All three releases share one repo-tracked non-secret manifest (`.code60/factory.json`, requiring explicit human revision approval like `.code60/mcp.json`), while secrets, credentials, webhook signing keys, and approvals remain strictly in Code60's private local stores / OS keychain.
 
 ---
 
-## V1 Bootstrapping Progression (Solo / Founder)
+## Delivery Overview (What Ships in Each Stage)
 
-```mermaid
-flowchart TD
-  S0["Stage 0: Self-Hosting Baseline\n(Host Separation + Interactive Tactics)"]
-  S1["Stage 1: Two-Tier Checks, Bootstrap Hook, Diff Guards & Backoff\n(Trustworthy single-lane foundation)"]
-  S2["Stage 2: Parallel Lanes, Repo-Tracked Templates, Isolation & GC\n(Multi-worktree lanes + SQLite history + cleanup)"]
-  S3["Stage 3: StepExecutors, Git Sync, Local/PR Delivery & Webhooks\n(Local-merge or Draft PR + attention alerts)"]
-  S4["Stage 4: ExecutionProfile, Eco Pacing, Visual Gates & Scoped MCP\n(Per-role models, screenshots, budgets, redaction)"]
-  S5["Stage 5: Low-Ceremony Intake, Plan Promotion & Sleep/Wake\n(Chat/Plan fast-track + local queue)"]
-  S6["Stage 6: Modular Stores & V1 Solo/Founder Preset\n(Extract controller.ts + ship V1 preset)"]
-  V2["V2: Small Team, Modern Stack + Cloud"]
-  V3["V3: Small Team, Legacy Stack + Compliance"]
-
-  S0 --> S1 --> S2 --> S3 --> S4 --> S5 --> S6 --> V2 --> V3
-```
-
-| Stage | Primary Build Vehicle (Code60 Features Used) | Key V1 Capabilities Unlocked | `KB-GOV-001` Mapping |
+| Release / Stage | Deliverable User Stories | What You Can Actually Do When Done | Built Using (Code60 Features) |
 | --- | --- | --- | --- |
-| **0** | Pinned host Gateway, Project Chat, `plan-first` / `challenge-the-plan` Tactics, `$ Commands`, Custom Assistants, Vector Codebase Search, Health Check, Usage | Safe host/target separation & repeatable spec conventions | `C1` baseline |
-| **1** | Project Chat, accepted Plans, parallel Workers, `implement-and-review` Tactic, Reviews, Terminal | Engine-enforced two-tier checks, worktree env bootstrap, `protectedPaths` & scope/LOC fences, transient infra backoff | `C2`, `I2`, `I5`, `S1` |
-| **2** | Project Chat (`plan-first`) + single-lane **Workflows** (Stage 1 gates) + Workflow Player | Parallel lanes (1–4/repo), repo-tracked parameterized templates, per-lane port/Docker/DB isolation, SQLite run history & safe worktree GC | `C1`, `C2`, `S1` |
-| **3** | Parallel **Workflows** from Stage 2 templates + Workflow Player + Alerts + Usage | Pluggable `StepExecutor`s, `git-sync` rebase, dual **`local-merge` + `draft-pr`** delivery, holdouts, generic outbound webhooks + in-app Alerts | `C4`, `C5`, `I2`, `S7` |
-| **4** | Parallel **Workflows** (Stage 3) + Custom Assistants + Webhooks/Alerts | Multi-model `ExecutionProfile`, **subscription Eco/Pacing**, **visual screenshot review gates**, per-tool MCP + redaction, budget caps | `I3`, `I4`, `I5`, `I7`, `S6`, `S7` |
-| **5** | Multi-model, visually verified, paced **Workflows** (Stage 4) + Scheduled Jobs + Heartbeat + Relay | **1-click Chat/Plan → Workflow fast-track**, local queue `TriggerSource` (`dependsOn`, triage, priorities, dead-letter), laptop sleep/wake recovery | `C1`, `S1`, `S4` |
-| **6** | Full V1 pull/fast-track **Software Factory** (Stage 5) running on `Code60 Live` | Modular stores + **V1 Solo/Founder Preset** (`quick-task`, `spec-to-pr`, `scaffold-readiness`, `docs-changelog`) | `L4` Solo Factory |
+| **V1 · Stage 0** | `V1-S0.1` – `V1-S0.2` | Safely run a pinned Code60 host against `Code60 Live` with standardized specs and baseline token telemetry | Pinned Gateway, Project Chat, `$ Commands`, Custom Assistants, Health Check, Usage |
+| **V1 · Stage 1** | `V1-S1.1` – `V1-S1.4` | Run trustworthy single-lane workflows with real two-tier `npm run check` gates, dev-env bootstrap, sensitive-path & diff-size guards, and rate-limit backoff | Project Chat (`plan-first`, `challenge-the-plan`, `implement-and-review`), Plans, Workers, Reviews, Terminal |
+| **V1 · Stage 2** | `V1-S2.1` – `V1-S2.3` | Save reusable parameterized workflow templates in Git, run 2–4 isolated workflows in parallel on one repo, and auto-prune finished worktrees/history | Project Chat (`plan-first`) + single-lane **Workflows** (Stage 1) + Workflow Player |
+| **V1 · Stage 3** | `V1-S3.1` – `V1-S3.4` | Compose custom multi-step workflows (with holdout checks), auto-rebase on `main` drift, ship via 1-click `local-merge` or risk-tiered `draft-pr`, and get Alert/webhook pings | Parallel **Workflows** (Stage 2 templates) + Workflow Player + Alerts + Usage |
+| **V1 · Stage 4** | `V1-S4.1` – `V1-S4.4` | Assign different models per role, pace rolling subscriptions (`Eco`/`Balanced`/`Burst`), visually approve UI screenshots in Workflow Player, and grant per-tool redacted MCP access | Parallel **Workflows** (Stage 3 `spec-to-pr`) + Alerts/Webhooks + Custom Assistants |
+| **V1 · Stage 5** | `V1-S5.1` – `V1-S5.3` | Promote accepted Chat Plans directly into Workflows, run a prioritized/`dependsOn` local queue, and survive laptop sleep/wake cleanly | Multi-model, paced, visually verified **Workflows** (Stage 4) + Scheduled Jobs + Heartbeat + Relay |
+| **V1 · Stage 6** | `V1-S6.1` – `V1-S6.2` | Install and upgrade the one-click **V1 Solo / Founder Preset** (`quick-task`, `spec-to-pr`, `scaffold-readiness`, `docs-changelog`) backed by modular stores | Full V1 pull/fast-track **Software Factory** (Stage 5) executing queued specs in parallel |
+| **V2** | `V2-1` – `V2-6` | Run a 24/7 headless or local multi-dev factory on a cloud web app with shared backlog leases, trusted PR/CI repair, preview-URL E2E, release prep, and ROI metrics | V1 Software Factory Preset |
+| **V3** | `V3-1` – `V3-6` | Run a compliance-grade factory on a large legacy monolith with warm worktrees, read-only archaeology, characterization holdouts, shared-DB locks, and containerized sandboxes | V1 + V2 Software Factory |
 
 ---
 
-## V1 Detailed Stages (Solo / Founder)
+## V1 — Solo / Founder (Stages 0–6)
 
-### Stage 0 — Self-Hosting Baseline (No Code Changes)
+### Stage 0 — Safe Self-Hosting Setup *(No Code Changes)*
 
-Establish a safe boundary between the Code60 instance *running* the factory and the `Code60 Live` repository being *modified*, plus lightweight spec conventions.
+**How to run this stage:** Pinned stable `code60` Gateway, **Connect → Providers**, **Manage → Health Check**, **Customize → Commands**, **Customize → Custom Assistants**, **Vector Codebase Search**, and **Manage → Usage**.
 
-#### Work to Be Done
-- Run a **pinned, stable installed `code60` Gateway** with its own state directory as the factory host—never run factory automation from the dev checkout it is mutating.
-- Define a lightweight task/spec convention (e.g. `specs/ready/`) listing scope, non-goals, optional `dependsOn` links, and exact verification commands (`npm run check`, targeted Vitest suites, browser/containerized E2E filters).
-- Create starter `$` commands (e.g. `$factory-spec`, `$factory-review-pr`) and a `Custom Assistant` ("Factory Architect") to critique specs against [CONSTITUTION.md](../CONSTITUTION.md), [ARCHITECTURE.md](../ARCHITECTURE.md), and [SECURITY.md](../SECURITY.md) before execution.
-- Configure **Providers** and saved **Model & Reasoning** defaults and record a baseline on the **Usage** page.
+#### `V1-S0.1` — Isolate the factory host from the repository it modifies
+> *As a solo developer bootstrapping Code60, I can run a pinned stable Code60 Gateway with its own state directory against `Code60 Live` so agent edits never destabilize or restart my running factory.*
+- **Delivered:** Pinned host installation + isolated state directory targeting `Code60 Live`; verified via `Health Check`.
 
-#### Code60 Features to Use
-- **Connect → Providers** and **Composer → Model** defaults.
-- **Manage → Health Check** (verify backend, scheduler, providers, disk space, and stores).
-- **Customize → Commands** (`$create-command`, `$plan`), **Customize → Custom Assistants**, and **Vector Codebase Search**.
-- **Manage → Usage** (baseline token burn per PR before automation).
+#### `V1-S0.2` — Standardize task specs and baseline token spend
+> *As a solo developer, I can draft consistent task specs with explicit verification commands and record my pre-factory token spend per PR so I can measure throughput and cost gains as stages land.*
+- **Delivered:** Repo `specs/ready/` convention, starter `$` commands (`$factory-spec`, `$factory-review-pr`), a "Factory Architect" Custom Assistant checking against [CONSTITUTION.md](../CONSTITUTION.md)/[ARCHITECTURE.md](../ARCHITECTURE.md)/[SECURITY.md](../SECURITY.md), and baseline metrics from **Manage → Usage**.
 
-#### New Resulting Capabilities
-- Safe self-hosting operational boundary (host Gateway decoupled from target checkout).
-- Standardized task/spec format ready to drive Stage 1 and subsequent workflow templates.
+**Stage 0 exit milestone:** You have a safe host/target boundary and repeatable spec format ready to build Stage 1.
 
 ---
 
-### Stage 1 — Deterministic Two-Tier Checks, Worktree Bootstrap, Diff Guards & Error Taxonomy
+### Stage 1 — Trustworthy Single-Lane Verification & Safety Guards
 
-Make `WorkflowEngine` trustworthy enough for real codebases (`Code60 Live` and solo/web-app repos) right from single-lane dogfooding.
+**How to build this stage:** Interactive **Project Chat** with **`plan-first`** and **`challenge-the-plan`** **Tactics** → human-accepted **Plan** → parallel **Workers** supervised with **`implement-and-review`** → **Reviews** + **Terminal** (`npm run check` & PR creation).
 
-#### Work to Be Done
-- **Engine-executed two-tier verification gates:** Modify [src/core/workflow-engine.ts](../src/core/workflow-engine.ts) so checks execute **directly in the engine** as bounded subprocesses (real exit codes, timeouts, process-tree cleanup on pause/cancel, bounded stdout/stderr capture) instead of trusting LLM self-reported JSON:
-  - **Tier 1 (Fast inner checks):** Targeted checks (e.g. `tsc`, changed-file lint/Vitest) run on every `worker` submission inside the repair loop so iteration stays fast.
-  - **Tier 2 (Full pre-delivery checks):** Full gates (e.g. `npm run check`, browser/containerized E2E) run once inner checks pass and before final task/workflow acceptance, with an optional **1× flake rerun** policy.
-  - Feed exact failing check output directly into `r.feedback` for the repair loop, and supply verified check artifacts to the independent verifier LLM.
-- **Worktree dev-env & stateful service bootstrap hook:** Explicit, human-approved pre-task hook hydrating gitignored dev env files (e.g. approved `.env.local` bindings), dependency/model caches, and per-worktree env vars (`CODE60_LANE_ID`, `CODE60_LANE_PORT`, isolated DB schema names) before the first `worker` or `command` check runs.
-- **Deterministic diff guards — protected paths & scope/blast-radius fences:** Evaluate every candidate Git diff in `WorkflowEngine` before verification/acceptance:
-  - **`protectedPaths`:** Glob patterns (e.g. `migrations/**`, `infra/**`, `**/auth/**`, `**/billing/**`, `.github/workflows/**`, `CONSTITUTION.md`, `SECURITY.md`) that automatically pause in `needs_input` for explicit human sign-off even under `autoApprove: true` (flagging the run **High Risk**).
-  - **`allowedPaths` + `maxFilesChanged` / `maxLinesChanged`:** Optional per-task scope fence and blast-radius limits that reject out-of-scope edits back to the worker (or escalate to `needs_input`) before invoking verification.
-- **Transient infra error classification & backoff:** Separate transient provider/network/429 errors from auth-fatal errors and code failures in [src/core/workflow-engine.ts](../src/core/workflow-engine.ts). Apply exponential backoff and a cross-lane provider circuit-breaker pause instead of immediately burning `plan.retries`.
-- Unit and integration tests covering two-tier checks, flake rerun, bootstrap hooks, diff guards, cancellation cleanup, and transient backoff.
+#### `V1-S1.1` — Enforce real two-tier build & test checks in Workflows (`C2`, `I2`)
+> *As a solo developer, I can configure fast inner checks (e.g. `tsc`, targeted Vitest) and full pre-delivery checks (e.g. `npm run check`, E2E) that Code60 runs directly as subprocesses so a workflow can never accept broken code based on LLM self-reports.*
+- **Delivered:**
+  - Engine executes Tier-1 inner checks on every worker submission and Tier-2 full checks before task/workflow acceptance, enforcing real exit codes, timeouts, and process-tree cleanup on pause/cancel.
+  - Failing stdout/stderr is fed directly into the worker repair loop; verified check logs are passed to the independent verifier LLM as immutable evidence.
+  - Optional 1× flake-rerun policy distinguishes transient test flakes from real regressions.
+- **Key code surface:** [src/core/workflow-engine.ts](../src/core/workflow-engine.ts), [src/contracts/workflows.ts](../src/contracts/workflows.ts).
 
-#### Code60 Features to Use
-*(Still primarily interactive—`WorkflowEngine` is not yet self-verifying.)*
-- **Project Chat** with **`plan-first`** and **`challenge-the-plan`** **Tactics** → human-accepted **Plan**.
-- **Workers** in isolated Git worktrees bound to `planTaskId`, supervised via **`implement-and-review`** **Tactic**.
-- **Reviews** (read-only diffs + anchored code references) and **Checkpoints / Undo**.
-- **Right-sidebar Terminal** tab for `npm run check` and manual PR creation.
+#### `V1-S1.2` — Bootstrap fresh worktrees for stateful apps automatically
+> *As a solo developer whose repo relies on gitignored `.env.local` files, build caches, or a local dev DB, I can configure an approved pre-task worktree bootstrap hook so every new workflow worktree is immediately buildable and testable.*
+- **Delivered:**
+  - Explicit, human-approved worktree bootstrap hook executed before the first worker/check turn.
+  - Injects per-worktree env vars (`CODE60_LANE_ID`, `CODE60_LANE_PORT`, isolated schema name) and hydrates approved local dev env bindings/caches without committing secrets.
+- **Key code surface:** [src/application/workflows.ts](../src/application/workflows.ts), [src/core/workflow-engine.ts](../src/core/workflow-engine.ts).
 
-#### New Resulting Capabilities
-- **Fast, non-hallucinated two-tier verification** with flake tolerance.
-- **Stateful app worktree readiness** out of the box (`.env.local`, isolated DB/deps).
-- **Deterministic blast-radius & sensitive-path protection** even under `autoApprove`.
-- **Resilient unattended execution** against transient provider rate limits and network errors.
+#### `V1-S1.3` — Protect sensitive files and cap blast radius deterministically (`I5`, `I6`)
+> *As a solo developer running `autoApprove` workflows, I can declare protected paths that always pause for my sign-off and scope/diff-size limits that reject out-of-bounds edits automatically.*
+- **Delivered:**
+  - `protectedPaths` globs (e.g. `migrations/**`, `**/auth/**`, `**/billing/**`, `.github/workflows/**`, `CONSTITUTION.md`, `SECURITY.md`) force a `needs_input` human approval pause and tag the run **High Risk** even when `autoApprove: true`.
+  - Optional `allowedPaths`, `maxFilesChanged`, and `maxLinesChanged` guards evaluate every candidate Git diff and reject out-of-scope edits back to the worker before verification.
+- **Key code surface:** [src/core/workflow-engine.ts](../src/core/workflow-engine.ts), [src/core/workflow-repository.ts](../src/core/workflow-repository.ts).
 
----
+#### `V1-S1.4` — Survive transient provider rate limits and network errors (`S1`)
+> *As a solo developer running unattended workflows, I want temporary HTTP 429 rate limits and network blips to back off and pause cleanly rather than failing my run or burning my code-repair allowance.*
+- **Delivered:** Failure taxonomy separating auth-fatal errors, transient infra errors (exponential backoff + cross-lane provider circuit breaker), and code/test failures (repair loop).
+- **Key code surface:** [src/core/workflow-engine.ts](../src/core/workflow-engine.ts).
 
-### Stage 2 — Parallel Lanes, Repo-Tracked Parameterized Templates, Lane Isolation & Garbage Collection
-
-Unlock safe concurrent worktree pipelines on the same repository, introduce repo-tracked versioned workflow definitions, and remove the 1,000-run JSON ceiling.
-
-#### Work to Be Done
-- **Split `DesktopWorkflows` ([src/application/workflows.ts](../src/application/workflows.ts)):**
-  1. `WorkflowDefinitionStore` — versioned, **parameterized** workflow templates (`{{task}}`, `{{specPath}}`, `{{targetTests}}`, `{{baseBranch}}`) supporting **repository-tracked definitions** (e.g. `.code60/workflows/*.json`, requiring explicit human revision approval before execution—mirroring project `.code60/mcp.json`—plus private local drafts).
-  2. `WorkflowRunService` — run records referencing `definitionId` + `version` + resolved inputs.
-  3. Ephemeral form/picker/draft session controller.
-- **SQLite-backed paginated run history & safe GC:**
-  - Replace the 16 MiB / 1,000-entry `registry.json` cap in [src/application/workflows.ts](../src/application/workflows.ts) with paginated SQLite run storage.
-  - Add explicit **retention & garbage collection** (manual + configurable background pruning, optionally coordinated with Core Heartbeat maintenance) for terminal/merged worktrees, stale `code60/workflow-*` branches, old patch logs, and stopped lane Docker containers—never touching active, paused, uncertain, or unmerged worktrees.
-- **Lift 1-workflow-per-repo lock + per-lane environment isolation:**
-  - Replace hardcoded 1-per-repo checks in [src/core/workflow-engine.ts](../src/core/workflow-engine.ts), [src/application/workflows.ts](../src/application/workflows.ts), and [src/gateway/workflow-automation.ts](../src/gateway/workflow-automation.ts) with a configurable per-repo lane cap (1–4 concurrent isolated worktrees).
-  - Extend Stage 1's bootstrap hook with dynamic non-colliding port allocation, unique Docker container labels/`COMPOSE_PROJECT_NAME`, isolated `TMPDIR`, and guaranteed container/process teardown on cancel/timeout/completion.
-- Update [src/renderer/workflows.tsx](../src/renderer/workflows.tsx) (true **Definitions** CRUD + approval banner for changed repo-tracked definitions + instantiate + paginated history + prune/archive controls) and [src/contracts/automation.ts](../src/contracts/automation.ts) (Scheduled Workflow Jobs reference `definitionId` + `version`).
-
-#### Code60 Features to Use
-*(First real dogfooding of `Workflows`!)*
-- **Custom Assistant ("Factory Architect")** + **Project Chat (`plan-first`)** to slice Stage 2 into bounded specs.
-- **Automate → Workflows** (running Stage 1's two-tier deterministic checks, worktree bootstrap hook, diff guards, and infra backoff) for backend store, GC, and lane-isolation tasks.
-- **Workflow Player** + **Project Chat + Reviews** for renderer UI polish.
-
-#### New Resulting Capabilities
-- **Multi-lane parallel execution** (1–4 isolated concurrent workflows on one repo without port, DB, or Docker collisions).
-- **Reusable repo-tracked parameterized workflow templates** shared across manual runs and Scheduled Jobs.
-- **Sustained long-running operation**: no 1,000-run registry cliff and bounded disk/Docker footprint.
+**Stage 1 exit milestone:** You can launch a single-lane `Automate → Workflows` run on `Code60 Live` and trust that passing means real `npm run check` exit code `0`, clean scope/path safety, and resilience to rate limits.
 
 ---
 
-### Stage 3 — Pluggable `StepExecutor`s, Base-Branch Sync, Dual Delivery (`local-merge` + `draft-pr`) & Outbound Webhooks
+### Stage 2 — Parallel Lanes, Reusable Repo-Tracked Templates & Automatic Cleanup
 
-Close the loop from a task/spec to either a **1-click local merge** (for zero-ceremony solo speed / offline work) or a **synced, risk-tiered Draft PR** (for protected branches like `Code60 Live`), with out-of-band webhook alerts + in-app Alerts.
+**How to build this stage:** First real dogfooding of **Automate → Workflows** (Stage 1 deterministic gates + verifier + repair loop) fed by specs drafted in **Project Chat (`plan-first`)**, supervised via **Workflow Player**, with interactive **Project Chat + Reviews** for UI polish.
 
-#### Work to Be Done
-- **Pluggable `StepExecutor` architecture:** Refactor `WorkflowEngine.drive()` ([src/core/workflow-engine.ts](../src/core/workflow-engine.ts)) to separate durable SQLite orchestration from typed step executors and node/edge state transitions:
-  - `agent` step (worker or verifier turn with structured output validation)
-  - `command` step (engine-executed deterministic gate + optional read-only holdout check isolation for `C4`)
-  - `gate` step (explicit human approval checkpoint—also triggered automatically by Stage 1's `protectedPaths` rules)
-  - **`git-sync` step:** fetch `origin/<baseBranch>`, detect base-branch drift when another lane merged to `main`, rebase cleanly (or run a bounded conflict-resolution worker turn), and re-run deterministic checks before delivery.
-  - **`git-deliver` step with dual modes:**
-    - **`local-merge` mode (Solo Fast-Track):** pauses at an explicit human approval `gate` showing the verified diff & checks, then performs a clean local fast-forward or squash merge into the target branch (works completely offline, zero GitHub ceremony).
-    - **`draft-pr` mode (Protected Branches / `Code60 Live`):** creates a conventional commit on the workflow branch, pushes to remote, and opens/updates a **Draft PR** with check logs, verifier verdict, and **Risk Tier badge** (`Standard` vs. `High Risk` + required rollback notes). Strictly refuses direct pushes to protected branches.
-- **Attention routing (in-app Alerts + generic outbound webhook):** Wire workflow attention states (`needs_input`, protected-path gate, budget pause, fatal failure, circuit-breaker open, run ready for merge/review) into Code60's existing app-wide **Alerts** system and an opt-in, privately configured **outbound webhook** sink (URL + optional signing secret in OS keychain/private state emitting compact, non-secret JSON events).
-- Commit Code60's reusable **`code60-spec-to-pr`** template and a lightweight **`quick-task`** template into `.code60/workflows/`.
+#### `V1-S2.1` — Save, version, and reuse parameterized workflow templates in Git (`C1`)
+> *As a solo developer, I can define reusable workflow templates with `{{variables}}` (stored in `.code60/workflows/*.json`) and start manual runs or Scheduled Jobs from them instead of cloning past executions.*
+- **Delivered:**
+  - Dedicated **Definitions** tab in **Automate → Workflows** supporting create, edit, version, and instantiate with typed inputs (`{{task}}`, `{{specPath}}`, `{{targetTests}}`, `{{baseBranch}}`).
+  - Explicit human revision approval required whenever a repo-tracked template changes in Git (mirroring `.code60/mcp.json`).
+  - Scheduled Workflow Jobs reference `definitionId` + `version` instead of duplicating inline `tasks[]`.
+- **Key code surface:** Split [src/application/workflows.ts](../src/application/workflows.ts) into `WorkflowDefinitionStore`, `WorkflowRunService`, and UI form state; update [src/renderer/workflows.tsx](../src/renderer/workflows.tsx) and [src/contracts/automation.ts](../src/contracts/automation.ts).
 
-#### Code60 Features to Use
-*(First multi-lane parallel bootstrapping!)*
-- **Parallel `Automate → Workflows`** instantiated from Stage 2's templates across 2–3 concurrent lanes on `Code60 Live`:
-  - *Lane A*: Core `StepExecutor` abstraction & holdout runner in `src/core`.
-  - *Lane B*: `git-sync` (rebase/conflict-repair) + dual-mode `git-deliver` (`local-merge` + `draft-pr`).
-  - *Lane C*: Alerts integration + generic outbound webhook sink + Workflow Player step rendering.
-- **Workflow Player**, **Alerts**, and **Manage → Usage** to supervise parallel lanes and token spend.
+#### `V1-S2.2` — Run 2–4 isolated workflows concurrently on the same repository (`C2`)
+> *As a solo developer, I can run multiple independent workflows in parallel against the same repo without port, temp-dir, DB, or Docker container collisions.*
+- **Delivered:**
+  - Configurable per-repo concurrency cap (1–4 concurrent isolated worktrees), replacing the hardcoded 1-per-repo lock.
+  - Per-lane allocated ports, isolated `TMPDIR`, unique Docker container labels/`COMPOSE_PROJECT_NAME`, and guaranteed teardown on finish, cancel, or timeout.
+- **Key code surface:** [src/core/workflow-engine.ts](../src/core/workflow-engine.ts), [src/application/workflows.ts](../src/application/workflows.ts), [src/gateway/workflow-automation.ts](../src/gateway/workflow-automation.ts).
 
-#### New Resulting Capabilities
-- **Flexible solo & protected-branch delivery**: 1-click offline `local-merge` for fast solo iteration *and* synced, risk-tiered `draft-pr` for protected branches.
-- **In-app + out-of-band attention alerts** (header Alerts bell + generic webhook for Slack, Discord, ntfy, or custom endpoints).
-- **Extensible step engine & holdout verification** ready for visual review gates, MCP steps, and V2/V3 extensions.
+#### `V1-S2.3` — Retain unlimited paginated run history and safely prune finished worktrees
+> *As a solo developer running hundreds of workflows over time, I never hit a 1,000-run history ceiling and can automatically or manually clean up merged/terminal worktrees, branches, logs, and containers without risking active work.*
+- **Delivered:**
+  - Paginated SQLite workflow run store replacing the 1,000-entry / 16 MiB `registry.json` cap.
+  - Manual + configurable background garbage collection (optionally coordinated with Core Heartbeat) that prunes terminal/merged worktrees, stale `code60/workflow-*` branches, old patch logs, and stopped lane containers while strictly preserving active, paused, uncertain, or unmerged work.
+- **Key code surface:** [src/application/workflows.ts](../src/application/workflows.ts), [src/renderer/workflows.tsx](../src/renderer/workflows.tsx).
 
----
-
-### Stage 4 — Unified `ExecutionProfile`, Subscription Eco/Pacing, Visual Screenshot Gates, Scoped MCP & Budgets
-
-Unify the three divergent ACP session stacks so solo founders can mix models, pace fixed-price subscriptions without locking out interactive chat, visually inspect UI changes inside Workflow Player, and safely use MCP/browser tools in workflows.
-
-#### Work to Be Done
-- **Unified Agent Execution Runtime (`ExecutionProfile`):** Unify ACP session launch across [src/core/run.ts](../src/core/run.ts), [src/core/workflow-engine.ts](../src/core/workflow-engine.ts), and [src/automation/executor.ts](../src/automation/executor.ts):
-  - **Per-step/per-role provider & model/reasoning selection** + optional **provider fallback policy** when Stage 1's circuit breaker trips.
-  - Clean **sandbox adapter hook** so containerized worker isolation (`C3`) attaches once for all surfaces.
-- **Subscription Eco / Pacing profiles:** Add pacing controls (`Eco`, `Balanced`, `Burst`) on lanes and `ExecutionProfile`—limiting active concurrency (e.g. 1 lane in `Eco`), adding optional inter-run cooldowns, choosing lighter models for routine verification, and reserving headroom so background workflows don't exhaust rolling 5-hour coding subscription windows and lock out interactive chat.
-- **Per-tool MCP allowlisting, `code60_browser` & output redaction:**
-  - Extend `McpConnectorRole` in [src/application/mcp-configuration.ts](../src/application/mcp-configuration.ts) for allowlisted workflow steps (replacing hardcoded `mcpServers: []` in [src/core/workflow-engine.ts](../src/core/workflow-engine.ts)) plus opt-in `code60_browser`.
-  - Support **per-tool allowlists** (read-only vs. write tools) and **pattern-based secret/PII redaction** on external MCP outputs before persisting to transcripts or `Memory`.
-- **Visual Screenshot Review Gates:** Allow a `browser` verification step (using `code60_browser`) to capture desktop + mobile screenshots of the worktree app and attach them directly to a human `gate` step inside Workflow Player, letting the founder approve visually or enter one-line visual feedback straight into a worker repair pass.
-- **Per-run & daily/weekly budget caps:** Hard token/turn/wall-clock ceilings wired to `Usage` that pause cleanly into `needs_input` + Stage 3 Alert/webhook.
-
-#### Code60 Features to Use
-- **Stage 3's `code60-spec-to-pr` Workflow template** across parallel lanes producing synced, verified Draft PRs.
-- **Stage 3 Alerts + outbound webhooks** for `needs_input`, protected-path gates, and ready Draft PRs.
-- **Custom Assistant ("Factory Architect")** + **Connect → MCP Servers** + **Manage → Usage**.
-
-#### New Resulting Capabilities
-- **Subscription-friendly solo autonomy**: pace background lanes to survive rolling subscription windows while keeping interactive chat responsive.
-- **Visual UI sign-off inside Workflows**: review desktop/mobile screenshots right inside Workflow Player before merging UI changes.
-- **Multi-model, MCP-connected, cost-bounded workflows** with least-privilege tool scoping and output redaction.
+**Stage 2 exit milestone:** You can launch 2–4 parallel Code60 workflows simultaneously from reusable repo-tracked templates without colliding or filling up your SSD.
 
 ---
 
-### Stage 5 — Low-Ceremony Solo Intake (`Plan` → Workflow + Local Queue) & Sleep/Wake Resilience
+### Stage 3 — End-to-End Delivery (`local-merge` or Draft PR), Drift Sync & Attention Alerts
 
-Eliminate manual workflow wiring for solo founders by turning chat conversations, accepted Plans, and lightweight local task lists straight into queued factory runs that survive laptop lid-closes.
+**How to build this stage:** **Parallel `Automate → Workflows`** instantiated from Stage 2's templates across 2–3 concurrent lanes on `Code60 Live` (Lane A: `StepExecutor` + holdouts; Lane B: `git-sync` + `git-deliver`; Lane C: Alerts + webhooks + Player UI), monitored via **Workflow Player** and **Usage**.
 
-#### Work to Be Done
-- **Low-ceremony Chat / Plan → Workflow Fast-Track:**
-  - Inject narrow read/propose-only **Workflow & Automation Ports** into `ApplicationHost`.
-  - Add **1-click Plan → Workflow promotion** (launch a human-accepted interactive `Plan` directly as a durable `Workflow` using a chosen template, with zero extra spec-file ceremony).
-  - Add scoped read/propose orchestrator MCP tools in [src/contracts/mcp-tools.ts](../src/contracts/mcp-tools.ts) so Relay / Project Chats can draft, queue, inspect, and triage workflow runs (human approval still required to start or alter policies).
-- **Pluggable `TriggerSource` seam & local queue intelligence:**
-  - Refactor [src/automation/scheduler.ts](../src/automation/scheduler.ts) and [src/contracts/automation.ts](../src/contracts/automation.ts) to support `schedule`, local `queue` (`specs/ready/` or Code60-managed task queue), `workflow-completed`, and `base-branch-advanced` (auto-run `git-sync` + recheck on open branches/PRs when `main` moves).
-  - Add lightweight read-only **intake triage pre-check** (bounce ambiguous items before spinning up a coding worktree), **`dependsOn` sequencing**, **priority ordering**, and **dead-letter quarantine** after max failed attempts.
-- **Graceful laptop sleep/wake recovery:** Cleanly handle OS clock jumps and broken ACP/MCP streams across laptop lid-close/wake—resuming or pausing runs safely without corrupting state or falsely burning retries.
+#### `V1-S3.1` — Compose multi-step workflows with isolated holdout checks (`C4`, `I2`)
+> *As a solo developer, I can build workflows from composable step types (`agent`, deterministic `command`, human `gate`, `git-sync`, `git-deliver`) and attach read-only holdout tests that the coding agent cannot see or weaken.*
+- **Delivered:** Pluggable `StepExecutor` engine architecture with node/edge state transitions and read-only holdout test execution outside the worker's writable tree.
+- **Key code surface:** [src/core/workflow-engine.ts](../src/core/workflow-engine.ts), [src/renderer/workflow-player.tsx](../src/renderer/workflow-player.tsx).
 
-#### Code60 Features to Use
-- **Multi-model, paced, MCP-connected `code60-spec-to-pr` Workflows** (Stage 4) across parallel lanes + **visual screenshot gates** for UI work + **Alerts & outbound webhooks**.
-- **Automate → Scheduled Jobs** (referencing Stage 2 templates) and **Core Heartbeat** for recurring repo health/maintenance sweeps.
-- **Chat → Relay** + **Project Chat** for design and PR review.
+#### `V1-S3.2` — Automatically rebase and re-verify when `main` advances
+> *As a solo developer running parallel lanes, I want a finishing workflow to fetch `origin/main`, rebase cleanly (or run a bounded conflict-repair turn), and re-verify checks automatically so concurrent lanes don't produce stale or conflicting branches.*
+- **Delivered:** `git-sync` step detecting base-branch drift, performing clean rebase or bounded agent conflict resolution, and re-running deterministic checks before delivery.
+- **Key code surface:** [src/core/workflow-engine.ts](../src/core/workflow-engine.ts), [src/git/tasks.ts](../src/git/tasks.ts).
 
-#### New Resulting Capabilities
-- **Frictionless solo founder loop**: brainstorm in chat → accept a `Plan` (or drop quick tasks into the local queue) → Code60 paces multi-model lanes, verifies code + desktop/mobile screenshots, handles `main` drift, survives laptop sleep/wake, fires alerts/webhooks, and finishes with 1-click `local-merge` or `draft-pr`.
+#### `V1-S3.3` — Deliver verified work via 1-click Local Merge or risk-tiered Draft PR (`C5`, `S7`)
+> *As a solo developer, I can choose per workflow whether verified work merges locally into my target branch after my approval (working offline with zero GitHub ceremony) OR pushes and opens a risk-tiered GitHub Draft PR.*
+- **Delivered:**
+  - `git-deliver` mode **`local-merge`**: human approval gate showing verified diff & checks → clean local fast-forward/squash merge.
+  - `git-deliver` mode **`draft-pr`**: conventional commit + push workflow branch + Draft PR body containing spec link, check exit codes/logs, verifier verdict, and **High Risk** rollback prompt if protected paths were modified; refuses direct pushes to protected branches.
+  - Repo-tracked starter templates `.code60/workflows/code60-spec-to-pr.json` and `quick-task.json`.
+- **Key code surface:** [src/core/workflow-engine.ts](../src/core/workflow-engine.ts), [src/application/workflows.ts](../src/application/workflows.ts).
+
+#### `V1-S3.4` — Receive in-app Alerts and outbound webhook pings when attention is needed
+> *As a solo developer working in another window or away from my desk, I get alerted immediately when a workflow needs input, hits a protected-path gate, pauses on budget, fails, or is ready to merge/review.*
+- **Delivered:** Workflow events wired into Code60's header **Alerts** bell plus an opt-in, privately configured **outbound webhook** (URL + optional signing secret in OS keychain) emitting compact non-secret JSON events (no prompts, transcripts, diffs, or secrets).
+- **Key code surface:** [src/application/workflows.ts](../src/application/workflows.ts), Alerts store, private gateway/application webhook sink.
+
+**Stage 3 exit milestone:** You have a true end-to-end **Task/Spec → Rebased, Verified Local Merge or Draft PR** loop with out-of-band notifications.
 
 ---
 
-### Stage 6 — Modular Stores & Ship the V1 "Solo / Founder" Software Factory Preset
+### Stage 4 — Multi-Model Roles, Subscription Pacing, Visual Screenshot Gates & Scoped MCP
 
-Use the fully bootstrapped V1 factory to decompose `controller.ts` and package the complete **V1 Solo / Founder Software Factory Preset** tracked cleanly in `.code60/factory.json`.
+**How to build this stage:** Stage 3's **`code60-spec-to-pr` Workflows** running across parallel lanes, producing synced, verified Draft PRs with **Alerts + outbound webhooks** and **Factory Architect** spec review.
 
-#### Work to Be Done
-- **Modularize customization stores:** Carve customization domains out of [src/application/controller.ts](../src/application/controller.ts) into standalone stores sharing a uniform **Scope + Optimistic Revision + Human Approval + Preview/Apply/Rollback** contract (`bundled | user | repo-approved | preset`).
-- **Unified Role Profiles & extensible Tactics/Commands:**
-  - Generalize `CustomAgent` ([src/application/custom-agent-store.ts](../src/application/custom-agent-store.ts)) into reusable **Agent Role Profiles** (instructions + optional `ExecutionProfile` defaults) usable both in chat and in Workflow steps.
-  - Make **Tactics** ([src/contracts/tactics.ts](../src/contracts/tactics.ts)) data-driven and user/preset-extensible; enable `$ Commands` in Relay and Custom Assistants.
-- **Repo-tracked `.code60/factory.json` & Guided V1 Preset Installer:**
-  - Declarative, versioned repo manifest storing non-secret factory configuration (Role Profiles, Tactics, `$ Commands`, Workflow Templates, bootstrap hook, diff guards, pacing/trigger defaults, opt-in MCP server IDs + per-tool allowlists).
-  - Secrets, provider logins, webhook signing keys, personal budget overrides, and **explicit human revision approvals** (invalidated whenever `.code60/factory.json` changes in Git) stay strictly in Code60's private local stores.
-  - Ship the **V1 Solo / Founder Preset** bundling:
-    1. **`quick-task`**: low-ceremony Chat/Plan → two-tier checks → optional visual screenshot gate → `local-merge` or `draft-pr`.
-    2. **`spec-to-pr`**: full spec → two-tier checks → independent verifier → `git-sync` → risk-tiered `draft-pr` (dogfooded on `Code60 Live`).
-    3. **`scaffold-readiness`**: Day-1 greenfield scaffolder that inspects a new repo and proposes initial `AGENTS.md`, linter, typecheck, and smoke-test scripts.
-    4. **`docs-changelog`**: lightweight template for docs, landing-page copy, and release notes.
-  - Support non-destructive upstream preset upgrades (3-way diff preserving user edits) and clean preset disable/uninstall.
-- Update [src/contracts/knowledge.ts](../src/contracts/knowledge.ts), C4 model/pages per `CON-3.1.2` (`npm run c4:check`), and regenerate semantic capability docs via `npm run generate:capabilities` and `npm run kb:check`.
+#### `V1-S4.1` — Assign different providers/models per step with automatic fallback (`S6`)
+> *As a solo developer, I can assign a fast coding model to implementation and a stronger reasoning (or alternate provider's) model to independent verification, with optional fallback if my primary provider degrades.*
+- **Delivered:** Unified `ExecutionProfile` session runner shared across interactive `Run`, `WorkflowEngine`, and `automation` with per-step provider/model/reasoning bindings, fallback provider support, and a clean sandbox adapter hook for future containerized workers.
+- **Key code surface:** [src/core/run.ts](../src/core/run.ts), [src/core/workflow-engine.ts](../src/core/workflow-engine.ts), [src/automation/executor.ts](../src/automation/executor.ts).
 
-#### Code60 Features to Use
-- **The full Stage 5 V1 Software Factory**: promote accepted **Plans** or queue `controller.ts` extraction specs (with `dependsOn` ordering), Role Profile migration, `.code60/factory.json` contracts, and Carbon Installer UI specs into parallel multi-model lanes with two-tier checks, visual screenshot gates, `git-sync`, budget caps, and webhook/in-app alerts.
-- **Human role**: architectural spec authoring, visual/Draft PR review, and merge approval.
+#### `V1-S4.2` — Pace background lanes to protect fixed-price coding subscriptions & enforce budgets (`I7`)
+> *As a solo developer on a rolling 5-hour/weekly coding subscription, I can choose `Eco`, `Balanced`, or `Burst` pacing and set hard per-run and daily/weekly token/turn/wall-clock limits so background workflows never lock out my interactive chat or burn runaway spend.*
+- **Delivered:** Pacing profiles (lane caps, inter-run cooldowns, lighter verifier defaults, reserved interactive headroom) and hard budget ceilings hooked to `Usage` that pause runs cleanly into `needs_input` + Alert/webhook.
+- **Key code surface:** [src/core/workflow-engine.ts](../src/core/workflow-engine.ts), [src/core/usage-store.ts](../src/core/usage-store.ts).
 
-#### New Resulting Capabilities
-- **One-click V1 "Solo / Founder" Software Factory Preset**—proven end-to-end by having built Stage 6 of Code60 itself.
-- **Modular `src/application`** with `controller.ts` cleanly decomposed.
-- **Extensible Preset Platform** ready for V2 and V3 flavors on the exact same manifest schema.
+#### `V1-S4.3` — Visually review UI changes via desktop/mobile screenshots in Workflow Player (`I4`, `S7`)
+> *As a solo developer building web interfaces, I can have a workflow capture desktop and mobile screenshots of the worktree app using `code60_browser` and inspect them inside a human `gate` step—approving visually or sending one-line feedback straight back to the worker.*
+- **Delivered:** Opt-in `code60_browser` workflow verification step attaching desktop/mobile screenshot artifacts to `gate` steps in **Workflow Player** with inline feedback routing into the repair loop.
+- **Key code surface:** [src/core/workflow-engine.ts](../src/core/workflow-engine.ts), [src/application/browser-automation.ts](../src/application/browser-automation.ts), [src/renderer/workflow-player.tsx](../src/renderer/workflow-player.tsx).
+
+#### `V1-S4.4` — Grant least-privilege per-tool MCP access with secret/PII redaction (`I3`, `I5`)
+> *As a solo developer, I can allowlist specific MCP tools (e.g. read-only issue/doc lookup) for individual workflow steps without exposing destructive write tools or leaking secrets/PII into transcripts or Memory.*
+- **Delivered:** Per-tool MCP allowlisting (upgrading from server-wide all-or-nothing), workflow role support in [src/application/mcp-configuration.ts](../src/application/mcp-configuration.ts), and pattern-based secret/PII redaction on external MCP tool outputs.
+- **Key code surface:** [src/application/mcp-configuration.ts](../src/application/mcp-configuration.ts), [src/application/mcp-runtime.ts](../src/application/mcp-runtime.ts), [src/core/workflow-engine.ts](../src/core/workflow-engine.ts).
+
+**Stage 4 exit milestone:** You can run multi-model, MCP- and browser-verified, visually reviewed workflows that respect your subscription quota and budget caps.
+
+---
+
+### Stage 5 — Low-Ceremony Solo Intake (Chat/Plan → Workflow + Queue) & Sleep/Wake Survival
+
+**How to build this stage:** Stage 4's multi-model, paced, visually verified **`code60-spec-to-pr` Workflows** across parallel lanes + **Scheduled Jobs** / **Core Heartbeat** + **Relay / Project Chat**.
+
+#### `V1-S5.1` — Promote an accepted Chat Plan straight into a durable Workflow (`C1`)
+> *As a solo developer brainstorming in Project Chat or Relay, I can click one button on an accepted **Plan** (or ask the orchestrator to draft a workflow) to launch it directly as a durable background Workflow with zero extra spec-file ceremony.*
+- **Delivered:** Narrow read/propose Workflow & Automation Ports in `ApplicationHost`, 1-click **Run as Workflow** action on accepted Plans, and scoped read/propose orchestrator MCP tools in [src/contracts/mcp-tools.ts](../src/contracts/mcp-tools.ts) (preserving human approval to start).
+- **Key code surface:** [src/application/controller.ts](../src/application/controller.ts), [src/application/plans.ts](../src/application/plans.ts), [src/contracts/mcp-tools.ts](../src/contracts/mcp-tools.ts).
+
+#### `V1-S5.2` — Run a prioritized, dependency-aware local task queue (`S4`)
+> *As a solo developer with a backlog of tasks in `specs/ready/` (or Code60's task list), I can let Code60 triage vague items before burning coding tokens, hold `dependsOn` tasks until prerequisite merges land, prioritize urgent items, quarantine poison-pill failures, and auto-refresh open branches/PRs when `main` advances.*
+- **Delivered:** Pluggable `TriggerSource` seam (`schedule`, local `queue`, `workflow-completed`, `base-branch-advanced`) with read-only intake triage pre-check, `dependsOn` resolution, priority ordering, and dead-letter quarantine after `maxAttempts`.
+- **Key code surface:** [src/automation/scheduler.ts](../src/automation/scheduler.ts), [src/contracts/automation.ts](../src/contracts/automation.ts).
+
+#### `V1-S5.3` — Close my laptop lid mid-run without losing progress (`S1`)
+> *As a solo developer working on a laptop, I can close the lid mid-workflow and reopen it hours later with active runs cleanly paused/reconnected instead of crashed or burning retries on dropped connections.*
+- **Delivered:** OS clock-jump / suspended-stream detection with graceful pause and clean ACP/MCP reconnect on wake.
+- **Key code surface:** [src/core/workflow-engine.ts](../src/core/workflow-engine.ts), [src/automation/scheduler.ts](../src/automation/scheduler.ts).
+
+**Stage 5 exit milestone:** You have a complete, frictionless solo founder factory—chat or queue tasks, close your laptop, get alerted when screenshots or PRs are ready, and ship with 1 click.
+
+---
+
+### Stage 6 — Modular Stores & One-Click V1 "Solo / Founder" Software Factory Preset
+
+**How to build this stage:** The full Stage 5 V1 Software Factory executing queued `controller.ts` extraction, Role Profile, `.code60/factory.json`, and Carbon Installer UI specs in parallel lanes with two-tier checks, visual screenshot gates, `git-sync`, budget caps, and Alerts/webhooks.
+
+#### `V1-S6.1` — Define reusable Agent Role Profiles, custom Tactics & universal `$` Commands
+> *As a solo developer, I can define reusable Agent Roles (instructions + model/MCP defaults) usable in both chat and workflow steps, author custom Tactics, and invoke `$` Commands in Relay and Custom Assistants as well as Project Chats.*
+- **Delivered:** Standalone customization stores extracted out of [src/application/controller.ts](../src/application/controller.ts) with uniform Scope + Revision + Approval contracts, generalized Role Profiles ([src/application/custom-agent-store.ts](../src/application/custom-agent-store.ts)), data-driven Tactics ([src/contracts/tactics.ts](../src/contracts/tactics.ts)), and universal `$` command expansion.
+
+#### `V1-S6.2` — Install, approve, and upgrade the V1 Solo/Founder Factory Preset in one guided flow
+> *As a solo developer opening a greenfield or existing repo, I can apply the built-in **Solo / Founder Software Factory Preset** in one guided setup that writes a reviewable `.code60/factory.json` manifest (keeping secrets private local), includes ready-to-use workflows, and supports non-destructive preset upgrades or clean removal.*
+- **Delivered:**
+  - Versioned `.code60/factory.json` manifest schema + explicit human revision approval (invalidated on Git diff, mirroring `.code60/mcp.json`).
+  - Guided Carbon Preset Installer binding repo, base branch, providers/models, pacing, bootstrap hook, diff guards, and optional webhook/MCP templates.
+  - Four bundled V1 templates:
+    1. **`quick-task`** (fast-track Chat/Plan → checks → optional visual screenshot gate → `local-merge` or `draft-pr`)
+    2. **`spec-to-pr`** (full two-tier verified + synced Draft PR pipeline, dogfooded on `Code60 Live`)
+    3. **`scaffold-readiness`** (Day-1 greenfield scaffolder proposing `AGENTS.md`, linter, typecheck, and smoke tests)
+    4. **`docs-changelog`** (lightweight template for docs, landing-page copy, and release notes)
+  - Non-destructive upstream preset upgrade (3-way diff preserving user edits) and clean disable/uninstall.
+  - Updated [src/contracts/knowledge.ts](../src/contracts/knowledge.ts), C4 model/docs (`npm run c4:check`), and regenerated capabilities (`npm run generate:capabilities && npm run kb:check`).
+
+**Stage 6 exit milestone:** **V1 Solo / Founder Software Factory ships**—validated end-to-end by having built Stage 6 of Code60 itself.
 
 ---
 
 ## V2 — Small Team, Modern Stack + Cloud
 
-Builds directly on V1's repo-tracked `.code60/factory.json`, `StepExecutor`s, `ExecutionProfile`, and `TriggerSource` to support a 2–10 developer product team shipping a modern cloud web app:
+Extends V1 for a 2–10 developer team shipping a cloud web app on the exact same `.code60/factory.json` manifest:
 
-1. **Multi-Developer Queue Coordination:** External GitHub/Linear claim/lease protocol (assign self + label swap `factory-ready` → `factory-claimed:<user>` + lease heartbeat/expiry, plus zero-race `assignee:@me` default) so multiple developers' workstations share one backlog without double-claiming.
-2. **Trusted-Author PR & CI Repair Loop:** Mandatory trusted-author allowlist on external GitHub/Linear issues and PR comments (prompt-injection defense) + `pr-repair` template with structured failed-CI log ingestion and flaky-CI escalation.
-3. **Always-On Headless Container Factory Runner:** Evolve [src/gateway/container.ts](../src/gateway/container.ts) into a 24/7 headless Linux/Docker team factory runner handling overnight/weekend queues, shared org-wide concurrency/rate-limit coordination, and centralized webhook status.
-4. **Cloud Preview URL Verification:** Optional `wait-for-deployment` + `browser-verify` step running `code60_browser` E2E and screenshot checks against live PR Preview URLs (Vercel/AWS).
-5. **Release Prep, Drain/Canary & Post-Release Hotfix:**
-   - Preflight dry-run smoke test before arming lanes.
-   - `release-prep` workflow template (semver bump, changelog & doc-drift audit, packaging/clean-install gates, human publish gate per [knowledge/operations/releasing.md](../knowledge/operations/releasing.md)).
-   - Operational drain mode & canary host upgrade/rollback.
-   - Reproduce-first / `git bisect` hotfix template.
-6. **Factory Outcome Telemetry & Closed-Loop Postmortems:** Join workflow outcomes, check failures, PR merge rates, and `Usage` spend into team-exportable ROI metrics (first-pass rate, cost per merged PR, template v1 vs. v2 comparison) + postmortem workflow proposing `AGENTS.md` / `.code60/factory.json` updates.
-7. **Ships the V2 "Small Team / Cloud Web App" Preset flavor.**
+- **`V2-1` — Share one GitHub/Linear backlog without duplicate PRs:** *As a teammate sharing a backlog, I want external atomic claim/lease markers (`factory-claimed:<user>` with heartbeat/expiry, or `assignee:@me` default) so two developers' Code60 instances never race on the same ticket.*
+- **`V2-2` — Automate PR review & CI failure fixes safely on shared/public repos (`I5`):** *As a maintainer, I want a `pr-repair` workflow gated by a strict trusted-author allowlist so only approved teammates' PR comments and failed CI logs trigger automated fixes—blocking prompt injection and escalating flaky CI.*
+- **`V2-3` — Run the team factory 24/7 off developer laptops (`S4`):** *As a team lead, I want an always-on headless Linux/Docker factory runner (evolving [src/gateway/container.ts](../src/gateway/container.ts)) that works overnight queues with shared org-wide concurrency and rate-limit coordination.*
+- **`V2-4` — Verify live cloud PR Preview URLs before human review (`I1`, `I4`):** *As a web developer, I want a `wait-for-deployment` + `browser-verify` step that runs `code60_browser` E2E and screenshot checks against the PR's live Vercel/AWS Preview URL and attaches evidence to the PR.*
+- **`V2-5` — Automate release prep, safe host upgrades & post-release hotfixes (`I8`):** *As a maintainer, I want a preflight dry-run smoke test, a `release-prep` workflow (semver, changelog/doc-drift audit, packaging gates, human publish gate per [knowledge/operations/releasing.md](../knowledge/operations/releasing.md)), operational drain + canary host upgrade, and a reproduce-first/`git bisect` hotfix template.*
+- **`V2-6` — Measure team factory ROI & evolve rules from failures (`S2`, `N3`):** *As a team lead, I want an outcome dashboard (PR merge rate, first-pass rate, repair ratio, cost per merged PR, template v1 vs. v2 comparison) plus a postmortem workflow proposing updates to `AGENTS.md` and `.code60/factory.json`—packaged as the **V2 Cloud Web App Team Preset**.*
 
 ---
 
 ## V3 — Small Team, Legacy Stack, Stricter Security + Compliance
 
-Extends V1 + V2 for regulated enterprises and large legacy monoliths without changing the core manifest format:
+Extends V1 + V2 for regulated enterprises and large legacy monoliths without changing the core manifest schema:
 
-1. **Warm Worktree Pools:** Reuse pre-compiled worktrees (`git reset` + `git clean` preserving heavy Maven/Gradle/native build caches like `target/`, `.gradle`, `vendor/`) to eliminate 10–15 minute cold builds.
-2. **Step-Level Shared-Resource Locks:** Named `resourceLock` on individual `command` steps so coding and unit tests stay parallel across lanes while integration checks against non-Dockerized shared Dev DBs / VPN sandboxes serialize cleanly.
-3. **Read-Only Archaeology Mode:** `readOnly: true` zero-write workflow engine mode emitting structured Markdown/JSON architectural maps, `AGENTS.md` drafts, and dead-code/risk reports to build team trust before enabling edits.
-4. **Characterization-Test-First Template:** `characterize-and-fix` template that writes tests proving current `baseline` behavior, freezes them as holdouts, and only then executes a surgical fix inside strict Stage 1 `allowedPaths` / LOC fences.
-5. **Strict Enterprise Provider Allowlists & Compliance Audit Bundles:** Hard-block unapproved providers/fallbacks + exportable structured provenance record per PR (Jira ticket, plan/gate approvers, exact provider/model versions, check exit codes).
-6. **Containerized Worker Sandboxing & Cross-Repo Workflows:** Enforced filesystem/network/resource container sandboxes (`C3` / `I5`) via Stage 4's sandbox adapter hook, plus multi-repository workflows and cross-repo `dependsOn` (e.g. Terraform infra repo + monolith repo).
-7. **Ships the V3 "Legacy / Regulated Monolith" Preset flavor.**
+- **`V3-1` — Eliminate 15-minute cold builds on giant monoliths:** *As a legacy-monolith developer, I want an optional warm worktree pool (`git reset` + `git clean` preserving `target/`, `.gradle`, `vendor/`) so workflows start in seconds instead of cold-compiling every run.*
+- **`V3-2` — Run parallel coding while serializing shared legacy DB checks:** *As a developer whose integration tests hit a non-Dockerized shared Dev DB, I want step-level `resourceLock` tags so coding and unit tests stay parallel across lanes while shared-DB checks serialize cleanly.*
+- **`V3-3` — Map and audit undocumented legacy code with zero write risk:** *As a risk-averse architect onboarding a 10-year-old monolith, I want a `readOnly: true` archaeology workflow mode that rejects all file writes and outputs module maps, risk audits, and draft `AGENTS.md` files.*
+- **`V3-4` — Fix untested legacy modules without silent regressions (`C4`, `I6`):** *As a legacy maintainer, I want a `characterize-and-fix` template that first proves current `baseline` behavior with frozen characterization holdout tests and only then applies a surgical fix inside strict Stage 1 `allowedPaths` and LOC fences.*
+- **`V3-5` — Enforce enterprise provider allowlists & compliance provenance (`I5`, `S3`):** *As a compliance-bound team lead, I want a hard provider allowlist that blocks unapproved providers/fallbacks and an exportable provenance audit bundle per PR (ticket ID, plan/gate approvers, exact model versions, check exit codes).*
+- **`V3-6` — Isolate workers in containers & coordinate multi-repo changes (`C3`, `S5`):** *As a platform architect, I want containerized worker sandboxes (enforced filesystem/network/resource limits via Stage 4's sandbox hook) and cross-repo workflows with cross-repo `dependsOn`—packaged as the **V3 Legacy / Regulated Monolith Preset**.*
 
 ---
 
 ## Ongoing Self-Hosting & Constitutional Guardrails (All Versions)
-- **Host/Target isolation:** Keep the host Code60 Gateway pinned to a known-good release while developing against `Code60 Live`; only upgrade the host Gateway manually after a stage merges to `main` and passes full verification.
-- **Never auto-merge to `main` without human approval:** Both `local-merge` and `draft-pr` require explicit human approval before changing `main`.
-- **Approval on repo config drift:** Any Git change to `.code60/factory.json` or `.code60/workflows/*` invalidates prior local approval until explicitly reviewed and re-approved by a human (preserving `SEC-*` trust boundaries in [SECURITY.md](../SECURITY.md)).
+- **Host/Target isolation:** Keep the host Code60 Gateway pinned to a known-good release while developing against `Code60 Live`; upgrade the host manually only after a stage merges to `main` and passes verification.
+- **No unapproved merges to `main`:** Both `local-merge` and `draft-pr` require explicit human approval before changing `main`.
+- **Approval on repo config drift:** Any Git change to `.code60/factory.json` or `.code60/workflows/*` invalidates prior local approval until explicitly reviewed and re-approved (preserving `SEC-*` trust boundaries in [SECURITY.md](../SECURITY.md)).
 - **Zero-trust external inputs:** Enforce per-tool MCP allowlists, output redaction, and (in V2+) trusted-author allowlists on external issues and PR comments.
