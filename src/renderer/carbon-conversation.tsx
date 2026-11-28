@@ -111,18 +111,54 @@ function getShadowFocusSheet(): CSSStyleSheet | null {
       ":host .cds--btn:not(.cds--btn--tertiary,.cds--btn--danger--tertiary):is(:focus,:focus-visible,:active)," +
       ".cds--btn:not(.cds--btn--tertiary,.cds--btn--danger--tertiary):is(:focus,:focus-visible,:active)" +
       "{border-color:transparent !important;}" +
+      ":host .cds-aichat--messages" +
+      "{block-size:auto !important;min-block-size:100% !important;}" +
       ":host .cds-aichat--message--request .cds-aichat--message__avatar-line," +
       ":host .cds-aichat--message[data-code60-user-turn] .cds-aichat--message__avatar-line" +
       "{display:none !important;}" +
       ":host .cds-aichat--message--request," +
       ":host .cds-aichat--message[data-code60-user-turn]" +
-      "{padding-block-start:1.75rem;}" +
+      "{padding-block-start:0.875rem !important;}" +
+      ":host .cds-aichat--message__avatar-line" +
+      "{padding-block-start:14px !important;}" +
+      ":host .cds-aichat--message--response .cds-aichat--message__avatar-line .cds-aichat--message__label" +
+      "{padding-block:0.25rem !important;}" +
+      ":host .cds-aichat--message--response .cds-aichat--message__avatar-line + .cds-aichat--message--padding" +
+      "{padding-block-start:0.125rem !important;}" +
+      ":host .cds-aichat--message:not(.cds-aichat--message--with-avatar-line):not(.cds-aichat--message--custom) .cds-aichat--message-vertical-padding," +
+      ":host .cds-aichat--message:not(.cds-aichat--message--with-avatar-line):not(.cds-aichat--message--custom) .cds-aichat--ui-customization-element--response" +
+      "{padding-block-start:0.5rem !important;}" +
+      ":host .cds-aichat--message.cds-aichat--message--last-message .cds-aichat--message--padding" +
+      "{padding-block-end:0.75rem !important;}" +
       ":host .cds-aichat--input-container--expanded," +
       ".cds-aichat--input-container--expanded" +
-      "{align-content:flex-start !important;padding-block-start:0 !important;}" +
+      "{display:grid !important;grid-template-columns:minmax(0,1fr) auto !important;grid-template-rows:auto auto minmax(0,1fr) auto !important;align-items:stretch !important;padding:0 !important;}" +
+      ".cds-aichat--input-container--expanded > .cds-aichat--input-uploads-and-autocomplete" +
+      "{grid-column:1 / -1 !important;grid-row:1 !important;margin-inline-end:0 !important;}" +
+      ".cds-aichat--input-container--expanded > .cds-aichat--field-messaging-container" +
+      "{grid-column:1 / -1 !important;grid-row:2 !important;margin-inline-end:0 !important;}" +
       ":host .cds-aichat--input-container--expanded .cds-aichat--input-text-area," +
       ".cds-aichat--input-container--expanded .cds-aichat--input-text-area" +
-      "{align-items:flex-start !important;margin-block-start:0 !important;padding-block-start:10px !important;min-block-size:clamp(3rem,9dvh,4.75rem) !important;}" +
+      "{grid-column:1 / -1 !important;grid-row:3 !important;display:flex !important;flex-direction:column !important;align-items:stretch !important;margin:0 !important;padding:0 !important;inline-size:100% !important;block-size:100% !important;min-block-size:clamp(3.5rem,10dvh,5.5rem) !important;cursor:text;}" +
+      ".cds-aichat--input-container--expanded .cds-aichat--input-text-area > ::slotted([slot=editor])" +
+      "{display:flex !important;flex-direction:column !important;flex:1 1 auto !important;inline-size:100% !important;block-size:100% !important;min-block-size:100% !important;}" +
+      ".cds-aichat--input-container--expanded ::slotted([slot=message-actions]:not([data-prompt-line-slot]))" +
+      "{grid-column:1 !important;grid-row:4 !important;align-self:center !important;padding-inline-start:0.5rem !important;}" +
+      ".cds-aichat--input-container--expanded .cds-aichat--input-send-control-container" +
+      "{grid-column:2 !important;grid-row:4 !important;justify-self:end !important;align-self:center !important;margin:0 !important;padding:0.375rem 0.5rem !important;}" +
+      ":host([slot=editor])" +
+      "{display:flex !important;flex-direction:column !important;flex:1 1 auto !important;inline-size:100% !important;block-size:100% !important;}" +
+      ":host([slot=editor]) > .frame" +
+      "{display:flex !important;flex-direction:column !important;flex:1 1 auto !important;inline-size:100% !important;block-size:100% !important;}" +
+      ":host([slot=editor]) > .frame > ::slotted([slot=editor])" +
+      "{flex:1 1 auto !important;inline-size:100% !important;block-size:100% !important;min-block-size:100% !important;}" +
+      ".cds-aichat--input-textarea-grow" +
+      "{display:grid !important;flex:1 1 auto !important;inline-size:100% !important;block-size:100% !important;min-block-size:100% !important;}" +
+      ".cds-aichat--input-textarea," +
+      ".cds-aichat--input-textarea-mirror" +
+      "{box-sizing:border-box !important;inline-size:100% !important;block-size:100% !important;min-block-size:100% !important;padding:0.75rem 0.75rem 0.25rem !important;}" +
+      ".cds-aichat--input-pm-content" +
+      "{box-sizing:border-box !important;flex:1 1 auto !important;inline-size:100% !important;block-size:100% !important;min-block-size:100% !important;padding:0.75rem 0.75rem 0.25rem !important;}" +
       ":host([content-max-width]:not([show-workspace])) .input-and-messages:not(.at-max-width)>.input-after," +
       ".input-and-messages>.input-after" +
       "{margin-block-end:0.5rem !important;}",
@@ -200,23 +236,6 @@ export default function CarbonConversation(props: EmbeddedChatProps) {
   }, []);
   const container = useRef<HTMLDivElement>(null);
   const workspace = props.footer !== undefined;
-  useLayoutEffect(() => {
-    const host = container.current;
-    const column = host?.closest(".chat-conversations");
-    const body = host?.closest(".orchestration-chat-body");
-    if (!workspace || !props.active || !host || !column || !body) return;
-    // The shared title, worker status and notices stay in normal flow. Extend
-    // the canvas behind them and reserve their actual height above the scrollport.
-    const align = () => {
-      const inset = body.getBoundingClientRect().top - column.getBoundingClientRect().top;
-      host.style.setProperty("--chat-heading-height", `${Math.max(0, inset)}px`);
-    };
-    align();
-    const observer = new ResizeObserver(align);
-    observer.observe(column);
-    observer.observe(body);
-    return () => observer.disconnect();
-  }, [workspace, props.active]);
   useEffect(() => {
     const element = container.current;
     if (!element) return;
@@ -245,7 +264,24 @@ export default function CarbonConversation(props: EmbeddedChatProps) {
     };
   }, [onInput]);
   useEffect(() => {
-    if (chat && container.current) suppressNestedShadowFocus(container.current);
+    const element = container.current;
+    if (!chat || !element) return;
+    let active = true;
+    const apply = () => {
+      if (active) suppressNestedShadowFocus(element);
+    };
+    apply();
+    const frame = requestAnimationFrame(apply);
+    if (typeof customElements !== "undefined") {
+      void Promise.allSettled([
+        customElements.whenDefined("cds-aichat-prompt-line-shell"),
+        customElements.whenDefined("cds-aichat-prompt-line"),
+      ]).then(() => requestAnimationFrame(apply));
+    }
+    return () => {
+      active = false;
+      cancelAnimationFrame(frame);
+    };
   }, [chat]);
 
   const messaging = useMemo(
@@ -352,7 +388,6 @@ export default function CarbonConversation(props: EmbeddedChatProps) {
             renderWriteableElements={
               workspace
                 ? {
-                    headerBottomElement: <div className="chat-heading-space" aria-hidden="true" />,
                     promptLineSendButtonStart: props.promptControls,
                     afterInputElement: props.footer,
                   }

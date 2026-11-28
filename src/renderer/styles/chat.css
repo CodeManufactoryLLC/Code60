@@ -135,7 +135,7 @@
 }
 
 .event {
-  margin: 0 auto 16px;
+  margin: 0 auto 8px;
   max-width: 1000px;
 }
 
@@ -160,7 +160,7 @@
 /* Agent bubbles align flush with the Carbon header; metadata follows the inner text edge. */
 .agent-message-bubble {
   width: 100%;
-  padding: 12px 18px 12px 0;
+  padding: 6px 18px 6px 0;
 }
 
 .event.message.search-match > .agent-message-bubble {
@@ -169,7 +169,7 @@
 }
 
 .event.message > .message-copy {
-  margin-top: 4px;
+  margin-top: 2px;
   margin-left: 0;
   max-width: 100%;
 }
@@ -617,13 +617,13 @@
 }
 
 .orchestration-chat-body .event {
-  margin: 0 0 28px;
+  margin: 0 0 14px;
   max-width: 100%;
 }
 
 .orchestration-chat-body .event.message {
-  margin-bottom: 2px;
-  padding: 0 0 16px;
+  margin-bottom: 1px;
+  padding: 0 0 8px;
   border: 0;
 }
 
@@ -705,7 +705,7 @@
 .orchestration-chat-body .chat-activity {
   border: 0;
   padding: 0;
-  margin: 0 0 24px;
+  margin: 0 0 12px;
 }
 
 .orchestration-chat-body .chat-activity > summary {
@@ -721,13 +721,13 @@
 }
 
 .chat-activity-content {
-  margin-top: 12px;
+  margin-top: 6px;
   padding-left: 16px;
   border-left: 1px solid var(--border);
 }
 
 .chat-activity-content .event {
-  margin-bottom: 16px;
+  margin-bottom: 8px;
 }
 
 .orchestration-chat-body .composer {
@@ -1133,13 +1133,13 @@ button.activity-history-toggle:is(:hover, :active, :focus) {
 }
 
 .activity-details-content {
-  margin: 8px 0 16px;
+  margin: 4px 0 8px;
   padding-left: 12px;
   border-left: 1px solid var(--border);
 }
 
 .activity-details .event {
-  margin-bottom: 16px;
+  margin-bottom: 8px;
 }
 
 .orchestration-chat-body .activity-details .event pre,
@@ -1259,7 +1259,7 @@ button.activity-history-toggle:is(:hover, :active, :focus) {
   display: flex;
   align-items: flex-end;
   min-height: 24px;
-  margin: 4px 0 0;
+  margin: 2px 0 0;
   color: var(--muted);
   font-size: var(--text-size, 13px);
   line-height: max(24px, 1.5em);
@@ -1281,7 +1281,7 @@ button.activity-history-toggle:is(:hover, :active, :focus) {
 
 .turn-separator {
   /* Account for the remaining font descent, scaling with saved body text size. */
-  margin: calc(8px - 0.15em) 0 8px;
+  margin: calc(4px - 0.15em) 0 4px;
   border: 0;
   border-top: 1px solid var(--border);
 }
@@ -1332,7 +1332,7 @@ button.activity-history-toggle:is(:hover, :active, :focus) {
 .event.prompt .message-copy {
   justify-content: flex-end;
   margin-left: auto;
-  margin-top: 4px;
+  margin-top: 2px;
 }
 
 .event.prompt .message-copy-feedback {

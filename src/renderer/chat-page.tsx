@@ -22,7 +22,6 @@ import { Surface as Card } from "./carbon/surfaces.js";
 import { chatDraftKey, useChatDraft } from "./chat-draft.js";
 import { ChatMessage } from "./chat-message.js";
 import { ChatMessageLayout } from "./chat-message-layout.js";
-import { RenameChat } from "./chat-name.js";
 import {
   chatFailureReason,
   delegatedActivity,
@@ -30,13 +29,12 @@ import {
   turnTimings,
 } from "./chat-presentation.js";
 import { useChatScroll, whenChatEventAppears } from "./chat-scroll.js";
-import { conversationId, type OpenChat } from "./chats.js";
+import type { OpenChat } from "./chats.js";
 import { CommandMessage, invokedCommand } from "./command-composer.js";
 import { revisionSlot, useConversationRevisions } from "./conversation-revisions.js";
 import { ChatTurn, EmbeddedChat } from "./embedded-chat.js";
 import { TurnTimer } from "./message-controls.js";
 import { useOrchestratorActions } from "./orchestrator-actions.js";
-import { PageTitle } from "./page-title.js";
 import { PendingApprovals } from "./pending-approvals.js";
 import { RelayInputFocus } from "./relay-pulse.js";
 import type { ReviewPreview } from "./review-actions.js";
@@ -70,7 +68,6 @@ export function ChatPage({
   database,
   project = null,
   active,
-  onDatabase,
   runs,
   reviews = [],
   commands = [],
@@ -89,7 +86,6 @@ export function ChatPage({
   database: string | null;
   project?: string | null;
   active: boolean;
-  onDatabase(): void;
   runs: readonly DesktopRun[];
   reviews?: ReviewSummary[];
   commands?: readonly Command[];
@@ -100,10 +96,8 @@ export function ChatPage({
   request?: OpenChat | undefined;
 }) {
   const reportRelayFocus = useContext(RelayInputFocus);
-  const [renaming, setRenaming] = useState(false);
   const id = useId();
   const run = chat?.run;
-  const titleTarget = chat && conversationId(chat);
   const relay = chat?.kind === "relay";
   const available = !!database || relay;
   const key = chatDraftKey(chat);
@@ -263,20 +257,20 @@ export function ChatPage({
   const detailsId = (turn: string) => `${id}-activity-details-${turn}`;
   const historyId = (turn: string) => `${id}-activity-history-${turn}`;
   const toggleActivity = (turn: string) => {
-    pause();
+    const expanding = !expandedActivities.has(turn);
+    const live = liveTurn === turn;
+    if (!live) pause();
     setExpandedActivities((current) => {
       const next = new Set(current);
       if (next.has(turn)) next.delete(turn);
       else next.add(turn);
       return next;
     });
-    if (!expandedActivities.has(turn)) {
+    if (expanding && !live) {
       requestAnimationFrame(() => {
         const viewport = scroll.current;
         const details = document.getElementById(detailsId(turn));
-        const trigger = document.getElementById(
-          liveTurn === turn ? `${id}-live-activity` : historyId(turn),
-        );
+        const trigger = document.getElementById(historyId(turn));
         if (currentKey.current !== key || !viewport || !details || details.inert || !trigger)
           return;
         const bounds = viewport.getBoundingClientRect();
@@ -529,64 +523,28 @@ export function ChatPage({
       aria-busy={selectionPending || undefined}
       data-chat-id={run?.id}
     >
-      <header className="orchestration-chat-heading">
-        <PageTitle
-          page={relay && !chat?.customAgentId ? "relay" : chat ? "orchestrator" : "chat"}
-          id={id}
-          target={titleTarget ? { kind: "conversation", id: titleTarget } : undefined}
-          actions={[
-            ...(!relay
-              ? [
-                  {
-                    id: "rename",
-                    label: "Rename",
-                    disabled: !available || !run,
-                    run: () => setRenaming(true),
-                  },
-                ]
-              : []),
-            ...(!available
-              ? [{ id: "connect", label: "Connect to database", run: onDatabase }]
-              : connecting && !chat?.restored
-                ? [
-                    {
-                      id: "cancel-connection",
-                      label: "Cancel",
-                      disabled: busy,
-                      run: () => void action({ type: "stop", id: run?.id ?? null }),
-                    },
-                  ]
-                : relay && (!run || ended)
-                  ? [
-                      {
-                        id: "retry-connection",
-                        label: "Retry connection",
-                        disabled: busy,
-                        run: () =>
-                          void action({
-                            type: "restart",
-                            id: run?.id ?? chat?.conversationId ?? null,
-                          }),
-                      },
-                    ]
-                  : []),
-          ]}
-        >
-          {chat?.title ?? (relay ? "Relay" : "Chat")}
-        </PageTitle>
-        {renaming && run && (
-          <RenameChat
-            title={chat?.title ?? "Chat"}
-            onClose={() => setRenaming(false)}
-            onSave={(title) => action({ type: "rename", id: run.id, title })}
-          />
-        )}
-      </header>
+      <h1 id={id} className="sr-only">
+        {chat?.title ?? (relay ? "Relay" : "Chat")}
+      </h1>
       {!liveAnchor && liveContent}
       {notice}
       {failure && (
         <div className="error-banner" role="alert">
           {failure}
+          {relay && (!run || ended) && (
+            <Button
+              type="button"
+              disabled={busy}
+              onClick={() =>
+                void action({
+                  type: "restart",
+                  id: run?.id ?? chat?.conversationId ?? null,
+                })
+              }
+            >
+              Retry connection
+            </Button>
+          )}
         </div>
       )}
       {relay && chat?.historySaving === "unavailable" && (

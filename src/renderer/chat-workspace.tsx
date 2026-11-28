@@ -12,7 +12,6 @@ import {
   isSelectedConversation,
   workerLabel,
 } from "./chats.js";
-import { ContentHeaderSlot } from "./content-page-header.js";
 import { showsProjectFiles } from "./file-navigation.js";
 import { FilePanel } from "./file-panel.js";
 import { GitReadinessNotice, GitSetupDialog } from "./git-setup.js";
@@ -216,7 +215,6 @@ export function ChatWorkspace({
           </AppButton>
         )}
         <div id="workspace-panel-actions" />
-        <ContentHeaderSlot />
         {gitSetupProject === directory && gitSetupProject && (
           <GitSetupDialog
             key={`${snapshot?.projectInstanceId}:${snapshot?.databaseEpoch}`}
@@ -286,7 +284,6 @@ export function ChatWorkspace({
               !workerId &&
               isSelectedConversation(chat, snapshot?.chat)
             }
-            onDatabase={() => showPicker("database")}
             onCopied={() => notify("Copied.")}
           />
         ))}

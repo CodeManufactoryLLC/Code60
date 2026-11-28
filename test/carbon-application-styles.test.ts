@@ -53,4 +53,10 @@ it("builds Carbon themes and control foundations without global reset/fonts or e
   expect(css).not.toContain("@font-face");
   expect(css).not.toContain("all: revert");
   expect(css).not.toMatch(/(?:url\(|@import)[^;\n]*https?:/);
+  // Chat omits a header bar/spacer and floats the files-panel toggle over the conversation.
+  expect(css).not.toContain(".chat-heading-space");
+  expect(css).not.toContain(".chat-conversations > .content-page-header-slot");
+  expect(css).toMatch(
+    /\.app\[data-product-screen\] \.chat-conversations #workspace-panel-actions \.file-panel-toggle\s*\{[^}]*background:\s*transparent;/,
+  );
 });

@@ -1,4 +1,3 @@
-import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type {
@@ -9,7 +8,6 @@ import type {
 } from "../bridge/index.js";
 import type { RunEvent, RunStatus, RunView } from "../core/index.js";
 import { ChatPage } from "./chat-page.js";
-import type { PageAction } from "./content-page-header.js";
 
 const capturedInput = vi.hoisted(() => ({ disabled: false, canSend: false, canStop: false }));
 vi.mock("./embedded-chat.js", async (original) => {
@@ -29,18 +27,6 @@ vi.mock("./embedded-chat.js", async (original) => {
           {props.footer}
         </>
       );
-    },
-  };
-});
-
-const capturedHeader = vi.hoisted(() => ({ actions: [] as readonly PageAction[] }));
-vi.mock("./content-page-header.js", async (original) => {
-  const actual = await original<typeof import("./content-page-header.js")>();
-  return {
-    ...actual,
-    ContentPageHeader: (props: Parameters<typeof actual.ContentPageHeader>[0]) => {
-      capturedHeader.actions = props.actions ?? [];
-      return createElement(actual.ContentPageHeader, props);
     },
   };
 });
@@ -107,7 +93,6 @@ function render(
       database={database}
       active={!selectionPending}
       selectionPending={selectionPending}
-      onDatabase={() => {}}
       runs={runs}
       reviews={reviews}
       notice={<p role="status">Project readiness</p>}
@@ -208,14 +193,14 @@ describe("orchestration activity presentation", () => {
         error: "Connection failed",
       },
     );
-    expect(html).toContain('aria-label="Relay actions"');
-    expect(html).not.toContain(">Retry connection</button>");
+    expect(html).not.toContain('aria-label="Relay actions"');
+    expect(html).toContain(">Retry connection</button>");
     expect(html).toContain("Connection failed");
     expect(html).toContain("History isn’t being saved");
     expect(html).not.toContain("New session");
   });
 
-  it("renders Relay as ordinary title text, not a doubly dimmed disabled rename control", () => {
+  it("renders Relay with an accessible screen-reader heading and no visible chat header bar", () => {
     const html = renderToStaticMarkup(
       <ChatPage
         api={{} as ApplicationClient}
@@ -233,17 +218,17 @@ describe("orchestration activity presentation", () => {
         events={[]}
         database={null}
         active
-        onDatabase={() => {}}
         runs={[]}
       />,
     );
-    expect(html).toContain('<span class="page-title-text">Relay</span>');
+    expect(html).toMatch(/<h1[^>]*class="sr-only"[^>]*>Relay<\/h1>/);
+    expect(html).not.toContain("content-page-heading");
     expect(html).not.toContain("Rename chat: Relay");
     expect(html).not.toContain('class="chat-title');
   });
-  it("keeps project notices below the page heading", () => {
+  it("keeps project notices above the chat body", () => {
     const html = render("idle", [], []);
-    expect(html.indexOf("Project readiness")).toBeGreaterThan(html.indexOf("</header>"));
+    expect(html.indexOf("Project readiness")).toBeGreaterThan(html.indexOf("</h1>"));
     expect(html.indexOf("Project readiness")).toBeLessThan(
       html.indexOf('class="orchestration-chat-body"'),
     );
@@ -276,14 +261,13 @@ describe("orchestration activity presentation", () => {
         events={[]}
         database="/db"
         active
-        onDatabase={() => {}}
         runs={[]}
       />,
     );
     expect(html).not.toContain('class="chat-plans');
     expect(html).not.toContain('aria-label="Plans"');
     expect(html).not.toContain("Plan · A new plan");
-    expect(html).toContain('class="orchestration-chat-heading');
+    expect(html).not.toContain('class="orchestration-chat-heading');
   });
 
   it("centers connection artwork and hides the empty prompt until the session is ready", () => {
@@ -293,7 +277,6 @@ describe("orchestration activity presentation", () => {
       expect(html).toContain('class="chat-connecting" role="status');
       expect(html.match(/<div class="chat-connecting"[\s\S]*?<\/div>/)?.[0]).not.toContain("<img");
       expect(html).toContain(">Connecting...</span>");
-      expect(html).toContain('aria-haspopup="menu"');
       expect(html).not.toContain(">Cancel</button>");
       expect(html).not.toContain("Give Code60 a task.");
       expect(html).not.toContain('class="chat-progress activity-display');
@@ -315,7 +298,6 @@ describe("orchestration activity presentation", () => {
         events={[]}
         database="/db"
         active
-        onDatabase={() => {}}
         runs={[]}
       />,
     );
@@ -348,13 +330,8 @@ describe("orchestration activity presentation", () => {
       const html = render(status, [], [], [], [], null);
       expect(capturedInput.disabled).toBe(true);
       expect(html).not.toContain("page-selector-rename");
-      expect(html).toContain('aria-haspopup="menu"');
       expect(capturedInput.canSend).toBe(false);
       expect(html).not.toContain(">Connect to database</button>");
-      expect(capturedHeader.actions.find((action) => action.id === "rename")?.disabled).toBe(true);
-      expect(capturedHeader.actions.find((action) => action.id === "connect")?.label).toBe(
-        "Connect to database",
-      );
     }
   });
   it("labels only identified MCP tools in historical activity", () => {
@@ -649,6 +626,6 @@ describe("orchestration activity presentation", () => {
     expect(html).toContain('aria-label="Current provider: fake"');
     expect(html).toContain('class="chat-prompt-controls');
     expect(html).not.toContain('class="chat-provider');
-    expect(html.slice(0, html.indexOf("</header>"))).not.toContain("fake");
+    expect(html.slice(0, html.indexOf('class="orchestration-chat-body"'))).not.toContain("fake");
   });
 });

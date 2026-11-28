@@ -234,7 +234,7 @@ export class AgentSetup {
     if (error instanceof ProviderMissingError) {
       session.failureReason = "missing";
       session.setupAction = "install";
-      session.error = `${name} is not installed. Install it here to continue.`;
+      session.error = null;
     } else if (authRequired) {
       session.failureReason = "authentication";
       session.setupAction = "login";

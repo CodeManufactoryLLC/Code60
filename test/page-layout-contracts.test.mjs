@@ -112,7 +112,7 @@ it("lets the Bubble primitive own human chrome without rounding automatic prompt
   expect(humanBubble).toContain("padding: 12px 18px");
   expect(humanBubble).not.toMatch(/background:|border-radius:|color:/);
   const agentBubble = rule("chat", ".agent-message-bubble");
-  expect(agentBubble).toContain("padding: 12px 18px 12px 0");
+  expect(agentBubble).toContain("padding: 6px 18px 6px 0");
   expect(agentBubble).not.toMatch(/background:|border-radius:|color:/);
   expect(rule("chat", ".event.prompt pre")).not.toContain("color:");
   expect(rule("accessibility", ".event.prompt:not(.automatic) pre")).toContain(
@@ -120,11 +120,12 @@ it("lets the Bubble primitive own human chrome without rounding automatic prompt
   );
 });
 
-it("reduces the trailing reply gap from 24px to 18px while preserving content and separator insets", () => {
-  expect(rule("chat", ".orchestration-chat-body .event.message")).toContain("margin-bottom: 2px");
-  expect(rule("chat", ".orchestration-chat-body .event.message")).toContain("padding: 0 0 16px");
-  expect(rule("chat", ".turn-timer")).toContain("margin: 4px 0 0");
-  expect(rule("chat", ".turn-separator")).toContain("margin: calc(8px - 0.15em) 0 8px");
+it("uses compact message spacing while preserving content and separator insets", () => {
+  expect(rule("chat", ".orchestration-chat-body .event")).toContain("margin: 0 0 14px");
+  expect(rule("chat", ".orchestration-chat-body .event.message")).toContain("margin-bottom: 1px");
+  expect(rule("chat", ".orchestration-chat-body .event.message")).toContain("padding: 0 0 8px");
+  expect(rule("chat", ".turn-timer")).toContain("margin: 2px 0 0");
+  expect(rule("chat", ".turn-separator")).toContain("margin: calc(4px - 0.15em) 0 4px");
 });
 
 it("preserves the content header clearance with the persistent toggle in the native-control row", () => {
