@@ -151,6 +151,7 @@ function suppressNestedShadowFocus(node: ParentNode) {
 
 function canTakeAutoFocus(root: HTMLElement): boolean {
   if (typeof document === "undefined") return false;
+  if (root.closest('dialog[open], [role="dialog"]')) return true;
   if (document.querySelector('dialog[open], [role="dialog"]')) return false;
   const active = document.activeElement;
   if (!active || active === document.body || active === document.documentElement) return true;
