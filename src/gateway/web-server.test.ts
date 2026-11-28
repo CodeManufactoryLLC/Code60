@@ -137,3 +137,12 @@ it("reports an occupied native port without falling back or saving an enabled pr
   expect(server.status()).toMatchObject({ enabled: false, state: "unavailable", url: null });
   expect(JSON.stringify(server.status())).not.toContain("private bind detail");
 });
+
+it("skips publisher.withdraw() on close when LAN publication was never attempted", async () => {
+  const f = fixture();
+  vi.mocked(f.publisher.withdraw).mockRejectedValue(new Error("host socket already closed"));
+  await f.server.start(false);
+  await expect(f.server.close()).resolves.toBeUndefined();
+  expect(f.publisher.withdraw).not.toHaveBeenCalled();
+  expect(f.publisher.close).toHaveBeenCalledOnce();
+});

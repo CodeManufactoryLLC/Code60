@@ -7,28 +7,43 @@ import {
   type KnowledgeReport,
 } from "../bridge/index.js";
 import { randomId } from "./browser-platform.js";
+import { useConnectionState } from "./connection-state.js";
 import type { FileTab, FileTabs } from "./file-tabs.js";
 import type { PageId, SettingsSectionId } from "./navigation.js";
 
 type View = KnowledgeReport["view"];
 type ReportedTab = Extract<View, { kind: "panel" }>["tabs"][number];
 
-// One renderer generation per document; reloading the document resets both sides.
+// One renderer generation per active connection epoch; reconnect/reload resets both sides.
 let renderer: Promise<string | null> | undefined;
 let sequence = 0;
+let lastEpoch = 0;
+
+function syncEpoch(epoch: number): void {
+  if (epoch === lastEpoch) return;
+  lastEpoch = epoch;
+  renderer = undefined;
+  sequence = 0;
+}
 
 /** Presentation-only metadata. Main validates and ignores it for authority. */
 function report(api: ApplicationClient | undefined, view: View): void {
   if (!api?.reportKnowledge || !api.knowledgeRenderer) return;
-  renderer ??= api.knowledgeRenderer().catch(() => null);
+  if (!renderer) renderer = api.knowledgeRenderer().catch(() => null);
+  const activeRenderer = renderer;
   const order = ++sequence;
-  void renderer
+  void activeRenderer
     .then((id) => {
       if (id) return api.reportKnowledge?.({ renderer: id, sequence: order, view });
-      renderer = undefined;
+      if (renderer === activeRenderer) renderer = undefined;
     })
     .catch(() => {
       // A stale owner or renderer generation means the main process already discarded this view.
+      // Clear cached renderer so subsequent reports fetch the rotated generation cleanly.
+      if (renderer === activeRenderer) {
+        renderer = undefined;
+        sequence = 0;
+      }
     });
 }
 
@@ -54,6 +69,7 @@ export function useKnowledgeNavigation(
   },
 ): void {
   const { page, settingsSection, splash, workerId, theme } = view;
+  const { connected, epoch } = useConnectionState();
   const [visible, setVisible] = useState(() => document.visibilityState === "visible");
   useEffect(() => {
     const changed = () => setVisible(document.visibilityState === "visible");
@@ -61,6 +77,8 @@ export function useKnowledgeNavigation(
     return () => document.removeEventListener("visibilitychange", changed);
   }, []);
   useEffect(() => {
+    if (!connected) return;
+    syncEpoch(epoch);
     report(api, {
       kind: "navigation",
       page,
@@ -70,7 +88,7 @@ export function useKnowledgeNavigation(
       workerId: workerId && workerId.length <= 256 ? workerId : null,
       theme,
     });
-  }, [api, page, settingsSection, splash, visible, workerId, theme]);
+  }, [api, page, settingsSection, splash, visible, workerId, theme, connected, epoch]);
 }
 
 /** Bounded presentation summary; unsupported file paths are omitted and marked incomplete. */
@@ -91,11 +109,13 @@ export function useKnowledgePanel(
   panel: { tabs: FileTabs; open: boolean; active: boolean; fileSubscription?: string | undefined },
 ): void {
   const [id] = useState(() => randomId());
+  const { connected, epoch } = useConnectionState();
   const { tabs, open, active, fileSubscription } = panel;
   const ownerKey = owner && JSON.stringify(owner);
   // biome-ignore lint/correctness/useExhaustiveDependencies: ownerKey canonically identifies owner.
   useEffect(() => {
-    if (!owner) return;
+    if (!owner || !connected) return;
+    syncEpoch(epoch);
     report(api, {
       kind: "panel",
       id,
@@ -105,7 +125,7 @@ export function useKnowledgePanel(
       ...(fileSubscription ? { fileSubscription } : {}),
       ...panelReport(tabs),
     });
-  }, [api, id, ownerKey, tabs, open, active, fileSubscription]);
+  }, [api, id, ownerKey, tabs, open, active, fileSubscription, connected, epoch]);
   useEffect(() => {
     if (ownerKey) return () => report(api, { kind: "remove", id });
   }, [api, id, ownerKey]);

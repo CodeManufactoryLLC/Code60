@@ -559,3 +559,26 @@ it("shares one persistent grant and refresh when eight cold secure reads complet
     await calls.catch(() => {});
   }
 });
+
+it("revokes prior active OAuth grants on reauthorization and aborts pending attempts on forget", async () => {
+  if (captured.definition.type !== "http") throw new Error();
+  captured.definition.headers = { "X-Extra": { credentialRef: "extra-key" } };
+  await signedIn("temporary");
+  const grantsBefore = JSON.parse(await readFile(join(root, "auth/grants.json"), "utf8"));
+  const firstGrantId = Object.values(grantsBefore.heads)[0] as string;
+  expect(grantsBefore.grants[firstGrantId].state).toBe("active");
+
+  // Starting a new OAuth sign-in for the same server must revoke the superseded grant immediately.
+  const preview = await review();
+  const started = await auth.start(captured, "page", preview.previewId!, "temporary");
+  const grantsAfterStart = JSON.parse(await readFile(join(root, "auth/grants.json"), "utf8"));
+  expect(grantsAfterStart.grants[firstGrantId].state).toBe("revoked");
+
+  // Calling forget() while an OAuth attempt is pending must abort it so its callback cannot exchange tokens.
+  const tokensBeforeForget = remote.counts.token;
+  const forgetPreview = await auth.preview(captured, "page", remote.issuer);
+  const callbackUrl = remote.issue(started.authorizationUrl!);
+  await auth.forget(captured, "page", forgetPreview.previewId!, "extra-key");
+  await fetch(callbackUrl).catch(() => undefined);
+  expect(remote.counts.token).toBe(tokensBeforeForget);
+});

@@ -1212,3 +1212,152 @@ it("surfaces failed scheduled executions in health checks and alerts without bri
     await draining;
   }
 });
+
+it("handles SSE control takeover without ERR_STREAM_WRITE_AFTER_END", async () => {
+  const { gateway } = await fixture();
+  const post = (path: string, body: unknown, headers: Record<string, string> = {}) =>
+    fetch(`${gateway.origin}${path}`, {
+      method: "POST",
+      headers: { Origin: gateway.origin, "Content-Type": "application/json", ...headers },
+      body: JSON.stringify(body),
+    });
+  const first = await (await post("/api/connect", { version: 1 })).json();
+  const second = await (await post("/api/connect", { version: 1 })).json();
+  const firstAuth = {
+    "X-Code60-Session": first.token,
+    "X-Code60-Generation": String(first.generation),
+    "X-Code60-Client": crypto.randomUUID(),
+  };
+  const firstEvents = new AbortController();
+  const secondEvents = new AbortController();
+  try {
+    const stream1 = await fetch(`${gateway.origin}/api/events`, {
+      headers: firstAuth,
+      signal: firstEvents.signal,
+    });
+    expect(stream1.status).toBe(200);
+    const taken = await (
+      await post("/api/control", {}, { "X-Code60-Session": second.token })
+    ).json();
+    expect(taken.controlling).toBe(true);
+    const secondAuth = {
+      "X-Code60-Session": taken.token,
+      "X-Code60-Generation": String(taken.generation),
+      "X-Code60-Client": crypto.randomUUID(),
+    };
+    const stream2 = await fetch(`${gateway.origin}/api/events`, {
+      headers: secondAuth,
+      signal: secondEvents.signal,
+    });
+    expect(stream2.status).toBe(200);
+    const op = await post(
+      "/api/operation",
+      { id: crypto.randomUUID(), operation: "snapshot-summary" },
+      secondAuth,
+    );
+    expect(op.status).toBe(200);
+  } finally {
+    firstEvents.abort();
+    secondEvents.abort();
+  }
+});
+
+it("removes connection.json when startGateway fails after writing metadata and recovers cleanly", async () => {
+  const directory = await realpath(await mkdtemp(join(tmpdir(), "code60-gateway-fail-")));
+  const assets = join(directory, "assets");
+  await mkdir(assets);
+  await writeFile(join(assets, "index.html"), "<!doctype html><title>Code60</title>");
+  const env = {
+    ...process.env,
+    HOME: directory,
+    SHELL: "/bin/sh",
+    XDG_DATA_HOME: join(directory, "data"),
+    XDG_STATE_HOME: join(directory, "state"),
+    XDG_CONFIG_HOME: join(directory, "config"),
+  };
+  const failingPublisher = {
+    address: async () => null,
+    publish: async () => "127.0.0.1",
+    withdraw: async () => {},
+    onLost: () => {
+      throw new Error("Native LAN forwarder unavailable");
+    },
+    close: async () => {},
+  };
+  try {
+    await expect(
+      startGateway({ env, assets, roots: [directory], lanPublisher: failingPublisher }),
+    ).rejects.toThrow("Native LAN forwarder unavailable");
+    const gatewayDir = await readdir(join(directory, "state/code60/gateway"));
+    expect(gatewayDir).not.toContain("connection.json");
+    // Post-recovery liveness: a follow-up startup succeeds cleanly with no stale connection metadata.
+    const recovered = await startGateway({ env, assets, roots: [directory] });
+    owned.push({ directory, gateway: recovered });
+    expect((await fetch(`${recovered.origin}/api/connection`)).status).toBe(200);
+  } catch (error) {
+    await rm(directory, { recursive: true, force: true });
+    throw error;
+  }
+});
+
+it("detaches sessions in the SSE reconnect window on pairing change and excludes sensitive operations from receipts", async () => {
+  const { gateway, env } = await fixture();
+  const post = (path: string, body: unknown, headers: Record<string, string> = {}) =>
+    fetch(`${gateway.origin}${path}`, {
+      method: "POST",
+      headers: { Origin: gateway.origin, "Content-Type": "application/json", ...headers },
+      body: JSON.stringify(body),
+    });
+  const session = await (await post("/api/connect", { version: 1 })).json();
+  const auth = {
+    "X-Code60-Session": session.token,
+    "X-Code60-Generation": String(session.generation),
+    "X-Code60-Client": crypto.randomUUID(),
+  };
+
+  // Attach SSE stream so the session has an active owner & client, then exercise receipts.
+  const sse = new AbortController();
+  const streamResp = await fetch(`${gateway.origin}/api/events`, {
+    headers: auth,
+    signal: sse.signal,
+  });
+  expect(streamResp.status).toBe(200);
+  const reader = streamResp.body!.getReader();
+  await reader.read();
+
+  // Verify web-server-code is NOT cached in receipts even when the same operation ID is reused.
+  const enableResp = await post(
+    "/api/operation",
+    { id: crypto.randomUUID(), operation: "web-server-enabled", value: { enabled: true } },
+    auth,
+  );
+  if (enableResp.status === 200) {
+    const reusedId = crypto.randomUUID();
+    const firstCode = await (
+      await post("/api/operation", { id: reusedId, operation: "web-server-code" }, auth)
+    ).json();
+    const secondCode = await (
+      await post("/api/operation", { id: reusedId, operation: "web-server-code" }, auth)
+    ).json();
+    if (firstCode.code && secondCode.code) expect(secondCode.code).not.toBe(firstCode.code);
+  }
+
+  // Drop the SSE connection so streams.has(session) is false while owners/clients still hold the session
+  // during the 1500 ms reconnect grace window.
+  sse.abort();
+  await reader.cancel().catch(() => {});
+
+  // Immediately toggle pairing policy during the 1500 ms reconnect grace window.
+  const toggled = await managementRequest(env, "pairing", { requirePairing: true });
+  expect(toggled).toEqual({ requirePairing: true });
+
+  // The revoked session must no longer be accepted for operations or SSE attachment.
+  const afterOp = await post(
+    "/api/operation",
+    { id: crypto.randomUUID(), operation: "snapshot-summary" },
+    auth,
+  );
+  expect(afterOp.status).toBe(400);
+  const afterEvents = await fetch(`${gateway.origin}/api/events`, { headers: auth });
+  expect(afterEvents.status).toBe(400);
+});

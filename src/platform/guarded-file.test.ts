@@ -182,4 +182,77 @@ describe("guarded configuration files", () => {
     expect(await fs.readFile(path, "utf8")).toBe("external edit");
     await discardGuardedStage(target, stage);
   });
+
+  it("rechecks revision before deletion and rejects a recreated foreign file after unlink", async () => {
+    const path = join(root, "mcp.json");
+    await fs.writeFile(path, "original", { mode: 0o600 });
+    const target = await bindGuardedTarget(root, true);
+    const before = await readGuardedFile(target, 1024);
+
+    // External edit right before unlink at the rename checkpoint must abort deletion.
+    await expect(
+      publishGuardedFile(target, before.revision, null, 1024, {
+        ...fs,
+        checkpoint: async (step) => {
+          if (step === "rename") await fs.writeFile(path, "concurrent edit", { mode: 0o600 });
+        },
+      }),
+    ).rejects.toMatchObject({ code: "changed" });
+    expect(await fs.readFile(path, "utf8")).toBe("concurrent edit");
+
+    // External recreation after unlink must fail post-publication verification.
+    const latest = await readGuardedFile(target, 1024);
+    await expect(
+      publishGuardedFile(target, latest.revision, null, 1024, {
+        ...fs,
+        checkpoint: async (step) => {
+          if (step === "directory-sync") await fs.writeFile(path, "foreign", { mode: 0o600 });
+        },
+      }),
+    ).rejects.toMatchObject({ code: "changed" });
+    expect(await fs.readFile(path, "utf8")).toBe("foreign");
+  });
+
+  it("rejects hard-linked stages before rename and preserves original errors if temp disappears during staging", async () => {
+    const path = join(root, "mcp.json");
+    await fs.writeFile(path, "original", { mode: 0o600 });
+    const target = await bindGuardedTarget(root, true);
+    const before = await readGuardedFile(target, 1024);
+    const stage = await stageGuardedFile(target, Buffer.from("replacement"), 0o600);
+    const temporary = join(root, stage.name);
+    await expect(
+      publishGuardedFile(target, before.revision, stage, 1024, {
+        ...fs,
+        lstat: (async (
+          file: Parameters<typeof fs.lstat>[0],
+          options?: Parameters<typeof fs.lstat>[1],
+        ) => {
+          const info = await fs.lstat(file, options);
+          if (file === temporary && typeof info.nlink === "bigint") {
+            return Object.assign(Object.create(Object.getPrototypeOf(info)), info, {
+              nlink: 2n,
+            });
+          }
+          return info;
+        }) as typeof fs.lstat,
+      }),
+    ).rejects.toMatchObject({ code: "changed" });
+    expect(await fs.readFile(path, "utf8")).toBe("original");
+    await discardGuardedStage(target, stage);
+
+    // If the temp file vanishes before stageGuardedFile's catch cleanup lstat, preserve the original error.
+    const open = (async (...args: Parameters<typeof fs.open>) => {
+      const handle = await fs.open(...args);
+      if (String(args[0]).endsWith(".tmp")) {
+        handle.sync = async () => {
+          await fs.unlink(String(args[0]));
+          throw new Error("original sync failure");
+        };
+      }
+      return handle;
+    }) as typeof fs.open;
+    await expect(
+      stageGuardedFile(target, Buffer.from("new"), 0o600, { ...fs, open }),
+    ).rejects.toThrow("original sync failure");
+  });
 });

@@ -158,9 +158,9 @@ export class McpCredentialVault {
     })();
     return this.opening;
   }
-  private async persist() {
+  private async persist(next = this.state) {
     try {
-      const published = structuredClone(this.state);
+      const published = structuredClone(next);
       await writePrivateJson(
         join(this.root, "metadata.json"),
         published,
@@ -201,6 +201,7 @@ export class McpCredentialVault {
   }
   async status(binding: CredentialBinding) {
     await this.open();
+    if (this.closed || this.uncertain) return { state: "entry-required" as const, storage: null };
     const entry = this.state.versions[this.state.heads[credentialKey(binding)] ?? ""];
     return { state: entry?.state ?? "entry-required", storage: entry?.storage ?? null };
   }
@@ -242,7 +243,8 @@ export class McpCredentialVault {
       this.denied.has(entry.scope) ||
       this.deniedReferences.has(referenceIdentity) ||
       referenceGeneration !== (this.generations.get(referenceIdentity) ?? 0) ||
-      this.closed
+      this.closed ||
+      this.uncertain
     )
       throw new CredentialFailure("required");
     return { secret, version, storage: entry.storage };
@@ -288,6 +290,7 @@ export class McpCredentialVault {
       }
       if (Object.keys(this.state.versions).length >= 4096)
         throw new Error("Private credential metadata limit reached");
+      const previousVersion = this.state.heads[key];
       const version = randomUUID();
       this.state.operations[requestId] = { key, version };
       const entry = {
@@ -321,8 +324,9 @@ export class McpCredentialVault {
       // OS publication may already have happened; failed fencing leaves a pending
       // head, never an active credential or a fallback to its older version.
       await validate();
-      entry.state = "active";
-      await this.persist();
+      const candidate = structuredClone(this.state);
+      candidate.versions[version] = { ...entry, state: "active" };
+      await this.persist(candidate);
       try {
         await validate();
         if (
@@ -335,6 +339,32 @@ export class McpCredentialVault {
         this.temporary.delete(version);
         await this.persist();
         throw new CredentialFailure("uncertain");
+      }
+      entry.state = "active";
+      if (previousVersion && previousVersion !== version) {
+        const retired = this.state.versions[previousVersion];
+        if (retired) {
+          if (retired.storage === "temporary") {
+            this.temporary.delete(previousVersion);
+            delete this.state.versions[previousVersion];
+            delete this.state.operations[retired.requestId];
+            this.receipts.delete(retired.requestId);
+          } else {
+            retired.state = "revoked";
+            if (storage === "persistent") {
+              const removed = await this.invoke(
+                { action: "delete", ...this.address(previousVersion) },
+                AbortSignal.timeout(2_000),
+              );
+              if (removed.status === "available") {
+                delete this.state.versions[previousVersion];
+                delete this.state.operations[retired.requestId];
+                this.receipts.delete(retired.requestId);
+              }
+            }
+          }
+          await this.persist();
+        }
       }
       this.denied.delete(scope);
       this.deniedReferences.delete(referenceIdentity);

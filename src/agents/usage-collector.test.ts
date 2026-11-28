@@ -201,4 +201,55 @@ describe("SessionUsageCollector & ACP turn usage capture", () => {
     expect(observations[0]?.context.usedAfter).toBe(2_500);
     expect(observations[0]?.observed.messageChars).toBe(9);
   });
+
+  it("leaves usedAfter and peakUsed null on update-less turns so prior context is not fabricated (#372)", () => {
+    let now = 1_700_000_000_000;
+    const collector = new SessionUsageCollector(
+      "claude",
+      { surface: "project-chat", runId: "r-phantom" },
+      () => now,
+    );
+
+    // Turn 1 builds a large context window.
+    collector.startTurn("Analyze the entire codebase");
+    now += 1_000;
+    collector.observeUpdate({ sessionUpdate: "usage_update", used: 120_000, size: 200_000 }, 64);
+    const turn1 = collector.finishTurn({
+      sessionId: "sess-phantom",
+      model: "claude-sonnet",
+      stopReason: "end_turn",
+    });
+    expect(turn1?.context.usedAfter).toBe(120_000);
+    expect(turn1?.context.peakUsed).toBe(120_000);
+    expect(turn1?.context.updatesCount).toBe(1);
+
+    // Turn 2 fails/cancels before any usage_update arrives.
+    now += 500;
+    collector.startTurn("Retry");
+    now += 100;
+    const turn2 = collector.finishTurn({
+      sessionId: "sess-phantom",
+      model: "claude-sonnet",
+      stopReason: "cancelled",
+    });
+    expect(turn2?.context.usedBefore).toBe(120_000);
+    expect(turn2?.context.usedAfter).toBeNull();
+    expect(turn2?.context.peakUsed).toBeNull();
+    expect(turn2?.context.updatesCount).toBe(0);
+
+    // Turn 3 receives a real usage_update and recovers normal context tracking.
+    now += 500;
+    collector.startTurn("Continue normally");
+    now += 800;
+    collector.observeUpdate({ sessionUpdate: "usage_update", used: 125_000, size: 200_000 }, 64);
+    const turn3 = collector.finishTurn({
+      sessionId: "sess-phantom",
+      model: "claude-sonnet",
+      stopReason: "end_turn",
+    });
+    expect(turn3?.context.usedBefore).toBe(120_000);
+    expect(turn3?.context.usedAfter).toBe(125_000);
+    expect(turn3?.context.peakUsed).toBe(125_000);
+    expect(turn3?.context.updatesCount).toBe(1);
+  });
 });

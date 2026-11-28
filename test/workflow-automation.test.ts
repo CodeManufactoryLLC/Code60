@@ -351,4 +351,281 @@ describe("scheduled workflows integration", () => {
       await runtime.stop();
     }
   });
+
+  it("cancels a scheduled workflow without leaking when user cancels during startScheduled (#367)", async () => {
+    const root = await fs.realpath(await fs.mkdtemp(join(tmpdir(), "c60-swf-cancel-race-")));
+    roots.push(root);
+    const repo = await makeGitRepo(root);
+    const env = {
+      ...process.env,
+      XDG_CONFIG_HOME: join(root, "config"),
+      XDG_STATE_HOME: join(root, "state"),
+    };
+
+    const baseDeps = defaultDeps();
+    let gateEntered: (() => void) | undefined;
+    const entered = new Promise<void>((resolve) => {
+      gateEntered = resolve;
+    });
+    let releaseWorktree: (() => void) | undefined;
+    const worktreeGate = new Promise<void>((resolve) => {
+      releaseWorktree = resolve;
+    });
+    let gatedOnce = false;
+    let hangFirstWorker = true;
+    const agents = new FakeAgents((text, session) => {
+      if (text.includes("Independently verify")) {
+        session.update({
+          type: "message",
+          text: JSON.stringify({ kind: "verdict", decision: "accept", reason: "ok" }),
+        });
+        return "end_turn";
+      }
+      if (hangFirstWorker) return "hang";
+      session.update({
+        type: "message",
+        text: JSON.stringify({ kind: "result", summary: "completed" }),
+      });
+      return "end_turn";
+    });
+    const deps: CoreDeps = {
+      ...baseDeps,
+      agents,
+      git: {
+        ...baseDeps.git,
+        async addWorktree(spec, signal) {
+          if (!gatedOnce) {
+            gatedOnce = true;
+            gateEntered?.();
+            await worktreeGate;
+          }
+          return baseDeps.git.addWorktree(spec, signal);
+        },
+      },
+    };
+    const resolveProvider = (providerId: string, cwd: string) => ({
+      name: providerId,
+      command: ["fake-claude"] as const,
+      cwd,
+    });
+    const workflows = new DesktopWorkflows(
+      env,
+      deps,
+      async () => null,
+      async () => ({ message: "ok" }),
+      {
+        list: () => ({
+          providers: [{ id: "claude", name: "Claude", ready: true }],
+          defaultProvider: "claude",
+        }),
+        resolve: resolveProvider,
+      },
+    );
+    const runtime = await startSchedulerRuntime(env, deps, {
+      handlers: [createWorkflowActionHandler({ deps, workflows, resolveProvider })],
+    });
+
+    try {
+      const job = (await runtime.request({
+        action: "create",
+        draft: {
+          name: "Cancel race WF",
+          enabled: false,
+          trigger: {
+            type: "schedule",
+            schedule: { type: "daily", time: "09:00", timeZone: "UTC" },
+          },
+          action: {
+            type: "workflow",
+            provider: "claude",
+            repository: repo,
+            baseBranch: "main",
+            tasks: [{ name: "Step", instructions: "Do step", verify: "Check", checks: [] }],
+            repairs: 0,
+            retries: 0,
+            autoApprove: true,
+          },
+        },
+      })) as Automation;
+
+      const claim = (await runtime.request({ action: "runNow", id: job.id })) as Execution;
+      await entered;
+      await runtime.request({ action: "cancel", id: job.id });
+      releaseWorktree?.();
+
+      let settled: Execution | undefined;
+      for (let i = 0; i < 100; i++) {
+        settled = runtime.scheduler.execution(claim.id);
+        if (settled.status !== "running") break;
+        await new Promise((r) => setTimeout(r, 25));
+      }
+      expect(settled?.status).toBe("cancelled");
+
+      // Underlying workflow must be cancelled (no leaked active workflow blocking the repo).
+      const wfList = (await workflows.request({ action: "list" })) as WorkflowList;
+      expect(wfList.entries).toHaveLength(1);
+      expect(wfList.entries[0]?.snapshot?.status).toBe("cancelled");
+      expect(await workflows.hasActiveWorkflowForRepository(repo)).toBe(false);
+
+      // Post-recovery liveness: a follow-up scheduled run on the same repository succeeds cleanly.
+      hangFirstWorker = false;
+      const nextClaim = (await runtime.request({ action: "runNow", id: job.id })) as Execution;
+      let nextSettled: Execution | undefined;
+      for (let i = 0; i < 100; i++) {
+        nextSettled = runtime.scheduler.execution(nextClaim.id);
+        if (nextSettled.status === "finished" || nextSettled.status === "failed") break;
+        await new Promise((r) => setTimeout(r, 25));
+      }
+      expect(nextSettled?.status).toBe("finished");
+    } finally {
+      await runtime.stop();
+      await workflows.close();
+    }
+  });
+
+  it("detaches cleanly on shutdown during startScheduled and reattaches on restart (#367)", async () => {
+    const root = await fs.realpath(await fs.mkdtemp(join(tmpdir(), "c60-swf-shutdown-race-")));
+    roots.push(root);
+    const repo = await makeGitRepo(root);
+    const env = {
+      ...process.env,
+      XDG_CONFIG_HOME: join(root, "config"),
+      XDG_STATE_HOME: join(root, "state"),
+    };
+
+    const baseDeps = defaultDeps();
+    let gateEntered: (() => void) | undefined;
+    const entered = new Promise<void>((resolve) => {
+      gateEntered = resolve;
+    });
+    let releaseWorktree: (() => void) | undefined;
+    const worktreeGate = new Promise<void>((resolve) => {
+      releaseWorktree = resolve;
+    });
+
+    const resolveProvider = (providerId: string, cwd: string) => ({
+      name: providerId,
+      command: ["fake-claude"] as const,
+      cwd,
+    });
+    const makeAgents = (hangWorker: boolean) =>
+      new FakeAgents((text, session) => {
+        if (text.includes("Independently verify")) {
+          session.update({
+            type: "message",
+            text: JSON.stringify({ kind: "verdict", decision: "accept", reason: "ok" }),
+          });
+          return "end_turn";
+        }
+        if (hangWorker) return "hang";
+        session.update({
+          type: "message",
+          text: JSON.stringify({ kind: "result", summary: "finished-after-restart" }),
+        });
+        return "end_turn";
+      });
+
+    const deps1: CoreDeps = {
+      ...baseDeps,
+      agents: makeAgents(true),
+      git: {
+        ...baseDeps.git,
+        async addWorktree(spec, signal) {
+          gateEntered?.();
+          await worktreeGate;
+          return baseDeps.git.addWorktree(spec, signal);
+        },
+      },
+    };
+    const workflows1 = new DesktopWorkflows(
+      env,
+      deps1,
+      async () => null,
+      async () => ({ message: "ok" }),
+      {
+        list: () => ({
+          providers: [{ id: "claude", name: "Claude", ready: true }],
+          defaultProvider: "claude",
+        }),
+        resolve: resolveProvider,
+      },
+    );
+    const runtime1 = await startSchedulerRuntime(env, deps1, {
+      handlers: [
+        createWorkflowActionHandler({ deps: deps1, workflows: workflows1, resolveProvider }),
+      ],
+    });
+
+    let claimId = "";
+    try {
+      const job = (await runtime1.request({
+        action: "create",
+        draft: {
+          name: "Shutdown race WF",
+          enabled: false,
+          trigger: {
+            type: "schedule",
+            schedule: { type: "daily", time: "09:00", timeZone: "UTC" },
+          },
+          action: {
+            type: "workflow",
+            provider: "claude",
+            repository: repo,
+            baseBranch: "main",
+            tasks: [{ name: "Step", instructions: "Do step", verify: "Check", checks: [] }],
+            repairs: 0,
+            retries: 0,
+            autoApprove: true,
+          },
+        },
+      })) as Automation;
+
+      const claim = (await runtime1.request({ action: "runNow", id: job.id })) as Execution;
+      claimId = claim.id;
+      await entered;
+      // Trigger scheduler shutdown while startScheduled() is still running, then let startScheduled() finish.
+      const stopping = runtime1.stop();
+      releaseWorktree?.();
+      await stopping;
+      // Execution must remain running/reattachable on disk rather than failed.
+      expect(runtime1.scheduler.execution(claimId).status).toBe("running");
+    } finally {
+      await workflows1.close();
+    }
+
+    // Restart service: workflows auto-resumes and scheduler reattaches to completion.
+    const deps2: CoreDeps = { ...baseDeps, agents: makeAgents(false) };
+    const workflows2 = new DesktopWorkflows(
+      env,
+      deps2,
+      async () => null,
+      async () => ({ message: "ok" }),
+      {
+        list: () => ({
+          providers: [{ id: "claude", name: "Claude", ready: true }],
+          defaultProvider: "claude",
+        }),
+        resolve: resolveProvider,
+      },
+    );
+    const runtime2 = await startSchedulerRuntime(env, deps2, {
+      handlers: [
+        createWorkflowActionHandler({ deps: deps2, workflows: workflows2, resolveProvider }),
+      ],
+    });
+    try {
+      await workflows2.reconcileOnStartup();
+      let settled: Execution | undefined;
+      for (let i = 0; i < 120; i++) {
+        settled = runtime2.scheduler.execution(claimId);
+        if (settled.status === "finished" || settled.status === "failed") break;
+        await new Promise((r) => setTimeout(r, 25));
+      }
+      expect(settled?.status).toBe("finished");
+      expect(settled?.artifact.type === "workflow" && settled.artifact.tasksCompleted).toBe(1);
+    } finally {
+      await runtime2.stop();
+      await workflows2.close();
+    }
+  });
 });

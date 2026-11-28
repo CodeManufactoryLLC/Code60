@@ -246,16 +246,32 @@ export async function startGateway(options: GatewayOptions = {}) {
   let transferring = false;
   let changingPairing = false;
   let pairingChange: Promise<void> | undefined;
+  let attachedController: string | undefined;
+  let connectionWritten = false;
+  const closeStream = (session: string, mode: "end" | "destroy", expected?: ServerResponse) => {
+    const response = streams.get(session);
+    if (!response || (expected && response !== expected)) return;
+    streams.delete(session);
+    if (mode === "destroy") {
+      if (!response.destroyed) response.destroy();
+    } else if (!response.writableEnded && !response.destroyed) {
+      response.end();
+    }
+  };
   const send = (session: string, event: string, value?: unknown) => {
     const response = streams.get(session);
     if (!response) return;
+    if (response.writableEnded || response.destroyed) {
+      streams.delete(session);
+      return;
+    }
     const frame: GatewayFrame = { sequence: ++sequence, event, value };
     const text = `data: ${json(frame)}\n\n`;
     if (
       Buffer.byteLength(text) > GATEWAY_LIMITS.streamBytes ||
       response.writableLength > GATEWAY_LIMITS.streamBytes
     ) {
-      response.destroy();
+      closeStream(session, "destroy", response);
       return;
     }
     response.write(text);
@@ -541,14 +557,27 @@ export async function startGateway(options: GatewayOptions = {}) {
       shutdownRequested = true;
     return shutdownRequested;
   });
+  let appAlertSyncInFlight = false;
+  let pendingAppAlertSnapshot: ReturnType<ApplicationHost["snapshot"]> | undefined;
   const syncApplicationAlerts = (snapshot: ReturnType<ApplicationHost["snapshot"]>) => {
     if (closing || quiescing || preparingUninstall) return;
+    pendingAppAlertSnapshot = snapshot;
+    if (appAlertSyncInFlight) return;
+    appAlertSyncInFlight = true;
     void (async () => {
-      await alerts.syncSource(ALERT_PREFIXES.approval, collectApprovalAlerts(snapshot));
-      await alerts.syncSource(ALERT_PREFIXES.planDraft, collectDraftPlanAlerts(snapshot));
-      await alerts.syncSource(ALERT_PREFIXES.workspace, collectWorkspaceAlerts(snapshot));
-      for (const failed of collectFailedPlanAlerts(snapshot)) {
-        await alerts.publish(failed);
+      try {
+        while (pendingAppAlertSnapshot && !closing && !quiescing && !preparingUninstall) {
+          const current = pendingAppAlertSnapshot;
+          pendingAppAlertSnapshot = undefined;
+          await alerts.syncSource(ALERT_PREFIXES.approval, collectApprovalAlerts(current));
+          await alerts.syncSource(ALERT_PREFIXES.planDraft, collectDraftPlanAlerts(current));
+          await alerts.syncSource(ALERT_PREFIXES.workspace, collectWorkspaceAlerts(current));
+          for (const failed of collectFailedPlanAlerts(current)) {
+            await alerts.publish(failed);
+          }
+        }
+      } finally {
+        appAlertSyncInFlight = false;
       }
     })().catch(() => {});
   };
@@ -633,10 +662,14 @@ export async function startGateway(options: GatewayOptions = {}) {
     if (owner) {
       interactions.detach(owner);
       application.mcpDetach(owner);
+      const prefix = `${owner}:`;
+      for (const key of receipts.keys()) if (key.startsWith(prefix)) receipts.delete(key);
     }
     owners.delete(session);
     clients.delete(session);
-    if (sessions.controlling !== session) return;
+    const isController = sessions.controlling === session || attachedController === session;
+    if (attachedController === session) attachedController = undefined;
+    if (!isController) return;
     application.clearDetailSubscriptions();
     application.knowledge.resetRenderer();
     application.setVisibility({ visible: false, worktrees: false });
@@ -663,8 +696,7 @@ export async function startGateway(options: GatewayOptions = {}) {
     for (const session of sessions.tokens("lan:")) {
       await detach(session);
       send(session, "session-reset");
-      streams.get(session)?.end();
-      streams.delete(session);
+      closeStream(session, "end");
     }
     sessions.revoke("lan:");
     lanGeneration++;
@@ -787,13 +819,21 @@ export async function startGateway(options: GatewayOptions = {}) {
                   const changed = next !== requirePairing;
                   await saveSettings({ requirePairing: next });
                   if (!changed) return;
-                  for (const session of streams.keys()) await detach(session);
+                  const activeSessions = new Set([
+                    ...streams.keys(),
+                    ...owners.keys(),
+                    ...clients.keys(),
+                    ...(sessions.controlling ? [sessions.controlling] : []),
+                    ...(attachedController ? [attachedController] : []),
+                  ]);
+                  for (const session of activeSessions) await detach(session);
                   sessions.reset();
+                  receipts.clear();
                   requirePairing = next;
                   // Revoke view authorization only; approved execution continues.
-                  for (const [session, stream] of streams) {
+                  for (const [session, stream] of [...streams]) {
                     send(session, "session-reset");
-                    stream.end();
+                    closeStream(session, "end", stream);
                   }
                   streams.clear();
                   owners.clear();
@@ -944,12 +984,13 @@ export async function startGateway(options: GatewayOptions = {}) {
               throw new Error("Backend control is busy. Try again.");
             transferring = true;
             try {
-              const previous = sessions.controlling;
+              const previous = sessions.controlling ?? attachedController;
               if (previous && previous !== session) await detach(previous);
               const next = sessions.takeControl(session, scope);
+              attachedController = session;
               if (previous && previous !== session) {
                 send(previous, "control-lost");
-                streams.get(previous)?.end();
+                closeStream(previous, "end");
               }
               respond(response, next.session);
             } finally {
@@ -961,13 +1002,55 @@ export async function startGateway(options: GatewayOptions = {}) {
           if (path === "/api/events" && request.method === "GET") {
             if (typeof client !== "string" || !/^[a-f0-9-]{36}$/.test(client))
               throw new Error("Invalid browser page identity.");
-            if (clients.get(session) !== client) {
-              await detach(session);
-              clients.set(session, client);
+            if (transferring || changingPairing || quiescing || closing)
+              throw new Error("This browser connection changed. Reconnect before continuing.");
+            let aborted = request.aborted || response.closed || response.destroyed;
+            const markAborted = () => {
+              aborted = true;
+            };
+            request.once("aborted", markAborted);
+            response.once("close", markAborted);
+            try {
+              if (clients.get(session) !== client) {
+                await detach(session);
+              }
+              if (
+                aborted ||
+                request.aborted ||
+                response.closed ||
+                response.destroyed ||
+                response.writableEnded
+              ) {
+                return;
+              }
+              if (
+                closing ||
+                quiescing ||
+                changingPairing ||
+                transferring ||
+                (remote &&
+                  (webServer?.status().state !== "listening" ||
+                    scope !== `lan:${lanGeneration}:${origin}`))
+              )
+                throw new Error("This browser connection changed. Reconnect before continuing.");
+              sessions.assertController(session, generation, scope);
+            } finally {
+              request.off("aborted", markAborted);
+              response.off("close", markAborted);
             }
+            const priorOwner = owners.get(session);
+            if (priorOwner && priorOwner !== owner) {
+              interactions.detach(priorOwner);
+              application.mcpDetach(priorOwner);
+            }
+            clients.set(session, client);
             owners.set(session, owner);
+            attachedController = session;
             interactions.attach(owner);
-            streams.get(session)?.end();
+            closeStream(session, "end");
+            response.on("error", () => {
+              closeStream(session, "destroy", response);
+            });
             response.writeHead(200, {
               "Content-Type": "text/event-stream",
               "X-Accel-Buffering": "no",
@@ -976,14 +1059,29 @@ export async function startGateway(options: GatewayOptions = {}) {
             send(session, "resync");
             for (const pending of interactions.list(owner)) send(session, "interaction", pending);
             const heartbeat = setInterval(() => {
+              if (
+                streams.get(session) !== response ||
+                response.writableEnded ||
+                response.destroyed
+              ) {
+                clearInterval(heartbeat);
+                closeStream(session, "end", response);
+                return;
+              }
               try {
                 sessions.assertController(session, generation, scope);
-                if (response.writableLength > GATEWAY_LIMITS.streamBytes) response.destroy();
-                else response.write(": heartbeat\n\n");
+                if (response.writableLength > GATEWAY_LIMITS.streamBytes) {
+                  clearInterval(heartbeat);
+                  closeStream(session, "destroy", response);
+                } else {
+                  response.write(": heartbeat\n\n");
+                }
               } catch {
-                response.end();
+                clearInterval(heartbeat);
+                closeStream(session, "end", response);
               }
             }, 15_000);
+            heartbeat.unref();
             response.on("close", () => {
               clearInterval(heartbeat);
               if (streams.get(session) !== response) return;
@@ -1066,9 +1164,12 @@ export async function startGateway(options: GatewayOptions = {}) {
           const fingerprint = createHash("sha256").update(json(value)).digest("hex");
           const privateProgress = [
             "setup-provider-read",
+            "setup-provider-submit",
             "setup-codex-read",
             "terminal-write",
             "terminal-resize",
+            "web-server-code",
+            "mcp-authentication",
           ].includes(value.operation);
           const existing = privateProgress ? undefined : receipts.get(receiptKey);
           if (existing) {
@@ -1199,12 +1300,12 @@ export async function startGateway(options: GatewayOptions = {}) {
   async function quiesce() {
     quiescing = true;
     await pairingChange?.catch(() => {});
-    await webServer?.close();
     interactions.close();
     const schedulerResult = await Promise.allSettled([scheduler?.stop()]);
     const results = [
       ...schedulerResult,
       ...(await Promise.allSettled([
+        webServer?.close(),
         application.shutdown().finally(closeConnectors),
         workflows.close(),
       ])),
@@ -1222,7 +1323,7 @@ export async function startGateway(options: GatewayOptions = {}) {
       await heartbeat.stop();
       healthCheck.dispose();
       automations.reset();
-      for (const stream of streams.values()) stream.end();
+      for (const session of [...streams.keys()]) closeStream(session, "end");
       await new Promise<void>((resolve, reject) => {
         server.close((error) => (error ? reject(error) : resolve()));
         // Work is already quiescent. Reconnecting fetch/SSE keepalive sockets
@@ -1277,6 +1378,7 @@ export async function startGateway(options: GatewayOptions = {}) {
       previousConnection,
       4096,
     );
+    connectionWritten = true;
     webServer = new WebServerBeta({
       port: address.port,
       server: (origin) => createServer(handle(true, origin)),
@@ -1290,6 +1392,7 @@ export async function startGateway(options: GatewayOptions = {}) {
     });
     await application.restore({ prepareDefaultDatabase: true });
     resolveAppReady();
+    await workflows.reconcileOnStartup().catch(() => {});
     await heartbeat.start();
     await webServer.start(options.container ? false : (settings?.webServerEnabled ?? false));
     return {
@@ -1313,9 +1416,11 @@ export async function startGateway(options: GatewayOptions = {}) {
       application.shutdown().finally(closeConnectors),
       workflows.close(),
       logs.close(),
+      alerts.close(),
     ]);
     usage.close();
     server.close();
+    if (connectionWritten) await rm(join(root, "connection.json"), { force: true }).catch(() => {});
     await release();
     throw error;
   }

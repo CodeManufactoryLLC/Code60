@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import {
   type BrowserSession,
   confirmationPresentation,
@@ -23,6 +23,7 @@ import {
 import { randomId } from "./browser-platform.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { TextInput as CarbonTextInput } from "./carbon/fields.js";
+import { ConnectionStateContext } from "./connection-state.js";
 import { Modal } from "./modal.js";
 
 const HostPicker = lazy(() => import("./host-picker.js"));
@@ -116,13 +117,19 @@ export function BrowserApp() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [connected, setConnected] = useState(false);
+  const [connectionEpoch, setConnectionEpoch] = useState(0);
   const [link, setLink] = useState<{ url: string; answer(accepted: boolean): void } | null>(null);
   const [interactions, setInteractions] = useState<Interaction[]>([]);
+  const connectionState = useMemo(
+    () => ({ connected, epoch: connectionEpoch }),
+    [connected, connectionEpoch],
+  );
   const establish = useCallback((value: BrowserSession | null) => {
     saveBrowserSession(value);
     setSession(value);
     setClient(undefined);
     setConnected(false);
+    setConnectionEpoch((current) => current + 1);
     setInteractions([]);
   }, []);
   const bootstrap = useCallback(async () => {
@@ -163,6 +170,7 @@ export function BrowserApp() {
     const receive = (frame: GatewayFrame) => {
       if (frame.event === "resync") {
         setConnected(true);
+        setConnectionEpoch((current) => current + 1);
         setInteractions([]);
       }
       if (frame.event === "disconnected") {
@@ -344,43 +352,45 @@ export function BrowserApp() {
   return (
     <>
       {client && (
-        <App
-          api={client.api}
-          preferences={preferences}
-          connected={connected}
-          backendControls={
-            <div className="backend-controls">
-              <span role="status">
-                {connected ? "Backend connected" : "Reconnecting to backend…"}
-              </span>
-              {!connected && (
+        <ConnectionStateContext.Provider value={connectionState}>
+          <App
+            api={client.api}
+            preferences={preferences}
+            connected={connected}
+            backendControls={
+              <div className="backend-controls">
+                <span role="status">
+                  {connected ? "Backend connected" : "Reconnecting to backend…"}
+                </span>
+                {!connected && (
+                  <AppButton
+                    className="small ghost"
+                    type="button"
+                    onClick={() => {
+                      establish(null);
+                      void bootstrap();
+                    }}
+                  >
+                    Reconnect
+                  </AppButton>
+                )}
                 <AppButton
                   className="small ghost"
                   type="button"
-                  onClick={() => {
-                    establish(null);
-                    void bootstrap();
-                  }}
+                  onClick={() =>
+                    void browserRequest("/api/operation", session, {
+                      id: randomId(),
+                      operation: "backend-stop",
+                    }).catch((cause) => setError(String(cause)))
+                  }
                 >
-                  Reconnect
+                  Stop Code60 Backend
                 </AppButton>
-              )}
-              <AppButton
-                className="small ghost"
-                type="button"
-                onClick={() =>
-                  void browserRequest("/api/operation", session, {
-                    id: randomId(),
-                    operation: "backend-stop",
-                  }).catch((cause) => setError(String(cause)))
-                }
-              >
-                Stop Code60 Backend
-              </AppButton>
-              {error && <span role="alert">{error}</span>}
-            </div>
-          }
-        />
+                {error && <span role="alert">{error}</span>}
+              </div>
+            }
+          />
+        </ConnectionStateContext.Provider>
       )}
       {link && (
         <Modal

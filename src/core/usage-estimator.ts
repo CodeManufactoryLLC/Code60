@@ -24,7 +24,7 @@ export function estimateTurnUsage(observation: UsageTurnObservation): UsageEstim
   const { reported, context, observed } = observation;
 
   const netContextDelta =
-    !context.compacted && context.usedAfter !== null
+    !context.compacted && context.updatesCount > 0 && context.usedAfter !== null
       ? Math.max(0, context.usedAfter - (context.usedBefore ?? 0))
       : null;
 
@@ -80,7 +80,12 @@ export function estimateTurnUsage(observation: UsageTurnObservation): UsageEstim
   }
 
   // Tier 2b: Start/end usage_update + tool-wave trapezoid model (non-compacted turns)
-  if (context.usedAfter !== null && context.usedAfter > 0 && !context.compacted) {
+  if (
+    context.updatesCount > 0 &&
+    context.usedAfter !== null &&
+    context.usedAfter > 0 &&
+    !context.compacted
+  ) {
     const rounds = observed.toolWaves + 1;
     const startUsed = context.usedBefore ?? context.usedAfter;
     const averageContext = (startUsed + context.usedAfter) / 2;
