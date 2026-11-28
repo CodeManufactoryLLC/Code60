@@ -11,7 +11,10 @@ import { browserApp, createDatabase, onboard, openProject } from "./fixtures/bro
 const original =
   '{"version":1,"servers":{"docs":{"label":"Private definition","enabled":false,"type":"stdio","command":"never-run","args":[],"env":{"PRIVATE_TOKEN":{"credentialRef":"private-reference"}}}}}\n';
 async function mcpAction(page: Page, name: string) {
-  await page.getByRole("button", { name: "MCP Servers actions", exact: true }).click();
+  await page
+    .locator("#panel-mcp-servers")
+    .getByRole("button", { name: "Actions", exact: true })
+    .click();
   await page.getByRole("menuitem", { name, exact: true }).click();
 }
 async function app(page: Page) {
@@ -82,7 +85,7 @@ for (const direction of ["complete", "roll back", "conflict"] as const) {
       expect(await fs.readFile(userFile)).toEqual(pendingBytes[0]);
       expect(await fs.readFile(projectFile)).toEqual(pendingBytes[1]);
       await recovered.getByRole("button", { name: "Edit JSON", exact: true }).click();
-      const jsonModal = recovered.getByRole("dialog", { name: /^Edit JSON —/ });
+      const jsonModal = recovered.getByRole("dialog", { name: /^Edit JSON:/ });
       await edit(recovered, original.replace("Private definition", "Blocked recovery edit"));
       await expect(jsonModal.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
       await jsonModal.getByRole("button", { name: "Cancel", exact: true }).click();
@@ -214,7 +217,7 @@ test("MCP troubleshooting: jump to malformed JSON, repair, and preserve draft af
     await expect(page.getByRole("banner", { name: "Code60" })).toBeVisible();
     await app(page);
     await page.getByRole("button", { name: "Edit JSON", exact: true }).click();
-    let jsonModal = page.getByRole("dialog", { name: /^Edit JSON —/ });
+    let jsonModal = page.getByRole("dialog", { name: /^Edit JSON:/ });
     const issues = jsonModal.getByRole("list", { name: "Configuration issues", exact: true });
     await expect(issues).toBeVisible();
     await expect(issues).toHaveCSS("list-style-type", "none");
@@ -234,7 +237,7 @@ test("MCP troubleshooting: jump to malformed JSON, repair, and preserve draft af
     );
     await fs.chmod(file, 0o400);
     await page.getByRole("button", { name: "Edit JSON", exact: true }).click();
-    jsonModal = page.getByRole("dialog", { name: /^Edit JSON —/ });
+    jsonModal = page.getByRole("dialog", { name: /^Edit JSON:/ });
     const next = original.replace("Private definition", "Blocked unsafe write");
     await edit(page, next);
     await jsonModal.getByRole("button", { name: "Save", exact: true }).click();
@@ -357,7 +360,9 @@ test("MCP troubleshooting: launch-stage warning and explicit bounded discovery r
       const confirm = page.getByRole("dialog", { name: "Test MCP server?", exact: true });
       await expect(confirm).toContainText("Only initialization and tool discovery");
       await confirm.getByRole("button", { name: "Test connection", exact: true }).click();
-      const testDialog = page.getByRole("dialog", { name: /^Test connection —/ });
+      const testDialog = page.getByRole("dialog", {
+        name: /^(?:Testing connection|Connection test):/,
+      });
       await expect(testDialog).toContainText("MCP_LAUNCH (launch)");
       await expect(testDialog).toContainText("Other tools remain available");
       await testDialog.getByRole("button", { name: "Close", exact: true }).click();
@@ -453,7 +458,9 @@ test("MCP troubleshooting: uncertain HTTP cleanup stays revoked until explicit v
       .first()
       .click();
     await page.getByRole("menuitem", { name: "Test connection", exact: true }).click();
-    const testDialog = page.getByRole("dialog", { name: /^Test connection —/ });
+    const testDialog = page.getByRole("dialog", {
+      name: /^(?:Testing connection|Connection test):/,
+    });
     await expect(testDialog).toContainText("cleanup could not be verified");
     await testDialog.getByRole("button", { name: "Close", exact: true }).click();
     await expect(testDialog).toHaveCount(0);

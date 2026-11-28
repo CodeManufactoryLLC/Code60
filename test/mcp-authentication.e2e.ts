@@ -20,7 +20,7 @@ async function serverAction(page: Page, action: string) {
 }
 async function authentication(page: Page) {
   await serverAction(page, "Manage authentication");
-  const dialog = page.getByRole("dialog", { name: /^Authentication —/ });
+  const dialog = page.getByRole("dialog", { name: /^Authentication:/ });
   await expect(dialog).toBeVisible();
   return dialog;
 }
@@ -91,7 +91,7 @@ test("MCP credentials: explicit temporary entry, clearing, reload, no plaintext 
     await expect(dialog.getByRole("status").filter({ hasText: "Credential saved" })).toBeVisible();
     await dialog.getByRole("button", { name: /^Close Authentication/ }).click();
     await serverAction(page, "Test connection");
-    let testDialog = page.getByRole("dialog", { name: /^Test connection —/ });
+    let testDialog = page.getByRole("dialog", { name: /^(?:Testing connection|Connection test):/ });
     await expect(testDialog.locator(".cds--inline-notification--success")).toBeVisible();
     await expect(testDialog).toContainText("Connection succeeded");
     await expect(testDialog).toContainText("1 tool discovered");
@@ -115,7 +115,7 @@ test("MCP credentials: explicit temporary entry, clearing, reload, no plaintext 
     await expect(dialog.getByRole("status").filter({ hasText: "Signed out." })).toBeVisible();
     await dialog.getByRole("button", { name: /^Close Authentication/ }).click();
     await serverAction(page, "Test connection");
-    testDialog = page.getByRole("dialog", { name: /^Test connection —/ });
+    testDialog = page.getByRole("dialog", { name: /^(?:Testing connection|Connection test):/ });
     await expect(testDialog).toContainText("Authentication required");
     await testDialog.getByRole("button", { name: "Close", exact: true }).click();
     await expect(testDialog).toHaveCount(0);
@@ -230,7 +230,7 @@ test("MCP OAuth: reviewed issuer/registration, browser consent, retained JSON dr
     await page.bringToFront();
     await dialog.getByRole("button", { name: "Continue in background", exact: true }).click();
     await page.getByRole("button", { name: "Edit JSON", exact: true }).click();
-    const jsonModal = page.getByRole("dialog", { name: /^Edit JSON —/ });
+    const jsonModal = page.getByRole("dialog", { name: /^Edit JSON:/ });
     await expect(jsonModal.locator(".mcp-json-editor .monaco-editor")).toBeVisible();
     const edited = JSON.stringify(
       {
@@ -256,7 +256,9 @@ test("MCP OAuth: reviewed issuer/registration, browser consent, retained JSON dr
     await dialog.getByRole("button", { name: /^Close Authentication/ }).click();
     await serverAction(page, "Test connection");
     await expect.poll(() => remote.counts.initialize).toBe(1);
-    const testDialog = page.getByRole("dialog", { name: /^Test connection —/ });
+    const testDialog = page.getByRole("dialog", {
+      name: /^(?:Testing connection|Connection test):/,
+    });
     await expect(testDialog.locator(".cds--inline-notification--success")).toBeVisible();
     await testDialog.getByRole("button", { name: "Close", exact: true }).click();
     await expect(testDialog).toHaveCount(0);

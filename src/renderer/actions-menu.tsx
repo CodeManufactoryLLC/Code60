@@ -29,7 +29,7 @@ export function ActionsMenu({
       x={bounds.x}
       y={bounds.y + bounds.height}
       label={label}
-      items={groups.flat()}
+      groups={groups}
       onClose={onClose}
     />
   );

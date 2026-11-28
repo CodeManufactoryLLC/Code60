@@ -1,5 +1,9 @@
 import { createContext, isValidElement, type ReactNode, type RefObject, useContext } from "react";
-import { ContentPageHeader, type PageAction } from "./content-page-header.js";
+import {
+  ContentPageHeader,
+  type PageAction,
+  type PrimaryPageAction,
+} from "./content-page-header.js";
 import {
   isSettingsSection,
   type PageId,
@@ -26,6 +30,8 @@ export function PageTitle({
   target,
   breadcrumbs = true,
   actions,
+  primaryAction,
+  actionBarItems,
   actionsTrigger,
 }: {
   page: PageTitleId;
@@ -36,6 +42,8 @@ export function PageTitle({
   target?: NavigationTarget | undefined;
   breadcrumbs?: boolean;
   actions?: readonly PageAction[] | undefined;
+  primaryAction?: PrimaryPageAction | undefined;
+  actionBarItems?: ReactNode | undefined;
   actionsTrigger?: RefObject<HTMLButtonElement | null> | undefined;
 }) {
   const navigation = useContext(PageTitleNavigationContext);
@@ -73,6 +81,8 @@ export function PageTitle({
         as={Heading}
         ownerKey={currentId}
         actions={actions}
+        primaryAction={primaryAction}
+        actionBarItems={actionBarItems}
         triggerRef={actionsTrigger}
         portal={navigation?.header}
         pending={navigation?.selectionPending}

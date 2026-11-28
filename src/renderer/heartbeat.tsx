@@ -62,8 +62,11 @@ import {
   type HeartbeatRunStatus,
   type HeartbeatSnapshot,
 } from "../bridge/index.js";
+import { formatDateTime } from "./date-format.js";
+import { EntityMetadataCard } from "./entity-metadata-card.js";
 import type { ToastTone } from "./overlays.js";
 import { PageTitle } from "./page-title.js";
+import { RefreshAction } from "./refresh-action.js";
 import { useDocumentVisible } from "./use-document-visible.js";
 
 type IconIndicatorKind = ComponentProps<typeof IconIndicator>["kind"];
@@ -121,16 +124,7 @@ const WORKTREE_AGE_OPTIONS = [
 ] as const;
 
 function formatTimestamp(iso: string | null | undefined): string {
-  if (!iso) return "—";
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return iso;
-  return date.toLocaleString(undefined, {
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-  });
+  return formatDateTime(iso, { empty: "—", invalid: iso ?? "—" });
 }
 
 function defaultPlaceholderActions(): HeartbeatActionRecord[] {
@@ -198,6 +192,7 @@ export function HeartbeatPage({
 }) {
   const visible = useDocumentVisible() && active;
   const [snapshot, setSnapshot] = useState<HeartbeatSnapshot | null>(null);
+  const [lastCheckedAt, setLastCheckedAt] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -222,6 +217,7 @@ export function HeartbeatPage({
       const next = await api.heartbeat({ action: "snapshot" });
       if (owner !== generation.current) return;
       setSnapshot(next);
+      setLastCheckedAt(Date.now());
       setError("");
     } catch (cause) {
       if (owner !== generation.current) return;
@@ -236,6 +232,7 @@ export function HeartbeatPage({
     void loadSnapshot();
     const off = api.onHeartbeatChanged?.((next) => {
       setSnapshot(next);
+      setLastCheckedAt(Date.now());
       setLoading(false);
     });
     return () => {
@@ -393,20 +390,38 @@ export function HeartbeatPage({
         <PageTitle
           page="heartbeat"
           className="table-title"
+          actionBarItems={
+            <RefreshAction
+              lastCheckedAt={lastCheckedAt}
+              busy={loading}
+              disabled={busy}
+              onRefresh={() => void loadSnapshot()}
+            />
+          }
           actions={[
             {
               id: "heartbeat-dry-run",
               label: "Dry run",
               run: () => void triggerRun("inspect"),
-              disabled: isRunning,
+              disabled: isRunning || loading,
             },
-            {
-              id: "heartbeat-run-now",
-              label: isRunning ? "Running…" : "Run heartbeat",
-              run: () => void triggerRun("maintain"),
-              disabled: isRunning,
-            },
+            ...(isRunning
+              ? [
+                  {
+                    id: "heartbeat-cancel",
+                    label: "Cancel heartbeat",
+                    danger: true,
+                    run: () => void handleCancel(),
+                  },
+                ]
+              : []),
           ]}
+          primaryAction={{
+            id: "heartbeat-run-now",
+            label: isRunning ? "Running…" : "Run heartbeat",
+            run: () => void triggerRun("maintain"),
+            disabled: isRunning || loading,
+          }}
         />
       </header>
 
@@ -438,105 +453,69 @@ export function HeartbeatPage({
           <div className="heartbeat-verdict-row">
             <IconIndicator kind={verdictKind} label="" size={20} />
             <h2 id={statusHeadingId}>{verdictLabel}</h2>
-            {displayedRun && (
-              <Tag type={displayedRun.trigger === "manual" ? "blue" : "cool-gray"} size="sm">
-                {HEARTBEAT_SOURCE_LABELS[displayedRun.trigger]}
-              </Tag>
-            )}
-            {displayedRun?.mode === "inspect" && (
-              <Tag type="purple" size="sm">
-                Dry run
-              </Tag>
-            )}
-            {attentionItems.length === 0 && progress.autoFixed > 0 && (
-              <Tag type="teal" size="sm">
-                {progress.autoFixed} fixed automatically
-              </Tag>
-            )}
-            {snapshot?.lowDiskPausedByHeartbeat && (
-              <Tag type="red" size="sm">
-                Low-disk pause active
-              </Tag>
-            )}
           </div>
 
-          <div className="heartbeat-summary-controls">
-            {isRunning ? (
-              <>
-                <InlineLoading description="Heartbeat in progress…" />
-                <Button
-                  kind="danger--tertiary"
-                  size="sm"
-                  renderIcon={Close}
-                  onClick={() => void handleCancel()}
-                >
-                  Cancel heartbeat
-                </Button>
-              </>
-            ) : (
-              <>
-                <Button
-                  kind="tertiary"
-                  size="sm"
-                  renderIcon={Renew}
-                  onClick={() => void triggerRun("inspect")}
-                  disabled={loading}
-                >
-                  Dry run
-                </Button>
-                <Button
-                  kind="primary"
-                  size="sm"
-                  renderIcon={Play}
-                  onClick={() => void triggerRun("maintain")}
-                  disabled={loading}
-                >
-                  Run heartbeat
-                </Button>
-              </>
-            )}
-          </div>
+          {isRunning && (
+            <div className="heartbeat-summary-controls">
+              <InlineLoading description="Running heartbeat…" />
+            </div>
+          )}
         </div>
 
-        <dl className="heartbeat-timing-strip" aria-label="Last heartbeat timing">
-          <div className="heartbeat-timing-item" data-timing="initiated">
-            <dt>Initiated</dt>
-            <dd title={displayedRun?.startedAt ?? undefined}>
-              {formatTimestamp(displayedRun?.startedAt)}
-            </dd>
-          </div>
-          <div className="heartbeat-timing-item" data-timing="terminated">
-            <dt>Terminated</dt>
-            <dd title={displayedRun?.endedAt ?? undefined}>
-              {displayedRun
+        <EntityMetadataCard
+          label="Last heartbeat details"
+          className="heartbeat-timing-strip"
+          fields={[
+            displayedRun && {
+              label: "Source",
+              value: HEARTBEAT_SOURCE_LABELS[displayedRun.trigger],
+            },
+            displayedRun && {
+              label: "Mode",
+              value: displayedRun.mode === "inspect" ? "Dry run" : "Maintain",
+            },
+            attentionItems.length === 0 &&
+              progress.autoFixed > 0 && {
+                label: "Auto-fixed",
+                value: `${progress.autoFixed} fixed automatically`,
+                tone: "accent" as const,
+              },
+            snapshot?.lowDiskPausedByHeartbeat && {
+              label: "Disk guard",
+              value: "Low-disk pause active",
+              tone: "danger" as const,
+            },
+            {
+              label: "Initiated",
+              value: formatTimestamp(displayedRun?.startedAt),
+            },
+            {
+              label: "Terminated",
+              value: displayedRun
                 ? displayedRun.endedAt
                   ? formatTimestamp(displayedRun.endedAt)
-                  : "In progress…"
-                : "—"}
-            </dd>
-          </div>
-          <div className="heartbeat-timing-item" data-timing="duration">
-            <dt>Duration</dt>
-            <dd>
-              {displayedRun
+                  : "Running…"
+                : "—",
+            },
+            {
+              label: "Duration",
+              value: displayedRun
                 ? displayedRun.durationMs !== null
                   ? formatHeartbeatDuration(displayedRun.durationMs)
                   : "Running…"
-                : "—"}
-            </dd>
-          </div>
-          <div className="heartbeat-timing-item" data-timing="next">
-            <dt>Next scheduled</dt>
-            <dd title={snapshot?.nextRunAt ?? undefined}>
-              {policy.enabled ? formatTimestamp(snapshot?.nextRunAt) : "Paused"}
-            </dd>
-          </div>
-        </dl>
+                : "—",
+            },
+            {
+              label: "Next scheduled",
+              value: policy.enabled ? formatTimestamp(snapshot?.nextRunAt) : "Paused",
+            },
+          ]}
+        />
 
         {isRunning && (
           <div className="heartbeat-progress-wrap">
             <ProgressBar
-              label="Sweep progress"
+              label="Running heartbeat sweep"
               helperText={`${progress.completed} of ${progress.total} checks finished`}
               value={progress.completed}
               max={Math.max(1, progress.total)}
@@ -560,9 +539,9 @@ export function HeartbeatPage({
                         label={item.finding.severity === "error" ? "Error" : "Warning"}
                       />
                       <span className="heartbeat-attention-title">{item.finding.title}</span>
-                      <Tag type="outline" size="sm">
-                        {HEARTBEAT_AREA_LABELS[item.area]}
-                      </Tag>
+                      <span className="heartbeat-attention-area">
+                        Area: {HEARTBEAT_AREA_LABELS[item.area]}
+                      </span>
                     </div>
                     <p className="heartbeat-attention-summary">{item.finding.summary}</p>
                     {item.finding.howToFix && (
@@ -716,20 +695,10 @@ export function HeartbeatPage({
                           <TableCell className="heartbeat-action-name-cell">
                             <span className="heartbeat-action-name">{action.title}</span>
                           </TableCell>
+                          <TableCell>{HEARTBEAT_AREA_LABELS[action.area]}</TableCell>
                           <TableCell>
-                            <Tag type="outline" size="sm">
-                              {HEARTBEAT_AREA_LABELS[action.area]}
-                            </Tag>
-                          </TableCell>
-                          <TableCell>
-                            <span className="heartbeat-behavior-cell">
-                              <span>{HEARTBEAT_BEHAVIOR_LABELS[action.behavior]}</span>
-                              {muted && (
-                                <Tag type="cool-gray" size="sm">
-                                  Report only
-                                </Tag>
-                              )}
-                            </span>
+                            {HEARTBEAT_BEHAVIOR_LABELS[action.behavior]}
+                            {muted ? " (Report only)" : ""}
                           </TableCell>
                           <TableCell>
                             <IconIndicator
@@ -754,15 +723,11 @@ export function HeartbeatPage({
                                 </div>
                                 <div>
                                   <dt>Initiated</dt>
-                                  <dd title={action.startedAt ?? undefined}>
-                                    {formatTimestamp(action.startedAt)}
-                                  </dd>
+                                  <dd>{formatTimestamp(action.startedAt)}</dd>
                                 </div>
                                 <div>
                                   <dt>Terminated</dt>
-                                  <dd title={action.endedAt ?? undefined}>
-                                    {formatTimestamp(action.endedAt)}
-                                  </dd>
+                                  <dd>{formatTimestamp(action.endedAt)}</dd>
                                 </div>
                                 <div>
                                   <dt>Duration</dt>
@@ -792,7 +757,7 @@ export function HeartbeatPage({
                                           : "Recorded"}
                                       </Tag>
                                       <div className="heartbeat-finding-copy">
-                                        <strong>{finding.title}</strong> — {finding.summary}
+                                        <strong>{finding.title}:</strong> {finding.summary}
                                         {finding.howToFix && (
                                           <div className="heartbeat-finding-fix">
                                             Fix: {finding.howToFix}
@@ -874,14 +839,8 @@ export function HeartbeatPage({
                             aria-label={`Heartbeat run #${run.sequence}`}
                           >
                             <TableCell>
-                              <Tag type={run.trigger === "manual" ? "blue" : "cool-gray"} size="sm">
-                                {HEARTBEAT_SOURCE_LABELS[run.trigger]}
-                              </Tag>{" "}
-                              {run.mode === "inspect" && (
-                                <Tag type="purple" size="sm">
-                                  Dry run
-                                </Tag>
-                              )}
+                              {HEARTBEAT_SOURCE_LABELS[run.trigger]}
+                              {run.mode === "inspect" ? ", Dry run" : ""}
                             </TableCell>
                             <TableCell>
                               <IconIndicator
@@ -889,13 +848,10 @@ export function HeartbeatPage({
                                 label={HEARTBEAT_RUN_STATUS_LABELS[run.status]}
                               />
                             </TableCell>
-                            <TableCell className="heartbeat-tabular" title={run.startedAt}>
+                            <TableCell className="heartbeat-tabular">
                               {formatTimestamp(run.startedAt)}
                             </TableCell>
-                            <TableCell
-                              className="heartbeat-tabular"
-                              title={run.endedAt ?? undefined}
-                            >
+                            <TableCell className="heartbeat-tabular">
                               {formatTimestamp(run.endedAt)}
                             </TableCell>
                             <TableCell className="heartbeat-tabular">
@@ -917,7 +873,7 @@ export function HeartbeatPage({
                                     <span className="heartbeat-tabular">
                                       ({formatHeartbeatDuration(item.durationMs)})
                                     </span>
-                                    <span>— {item.summary}</span>
+                                    <span>: {item.summary}</span>
                                   </li>
                                 ))}
                               </ul>

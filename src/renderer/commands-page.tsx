@@ -89,10 +89,50 @@ export function CommandsPage({
       if (current()) setBusy(false);
     }
   }
+  function submit() {
+    const invalidFields = (["title", "name", "description", "prompt"] as const).filter(
+      (field) => problems[field],
+    );
+    if (invalidFields.length) {
+      setVisited((current) => ({ ...current, [selected]: invalidFields }));
+      document.getElementById(`${id}-${invalidFields[0]}`)?.focus();
+      return;
+    }
+    if (dirty) void perform(false);
+  }
   return (
     <main className="prompt-editor commands-page" aria-labelledby={`${id}-heading`}>
       <header className="table-controls">
-        <PageTitle page="commands" className="table-title" id={`${id}-heading`} />
+        <PageTitle
+          page="commands"
+          className="table-title"
+          id={`${id}-heading`}
+          actions={[
+            {
+              id: "commands-discard",
+              label: "Discard changes",
+              disabled: busy || !dirty,
+              run: discard,
+            },
+            ...(saved
+              ? [
+                  {
+                    id: "commands-delete",
+                    label: "Delete",
+                    danger: true,
+                    disabled: busy,
+                    run: () => void perform(true),
+                  },
+                ]
+              : []),
+          ]}
+          primaryAction={{
+            id: "commands-save",
+            label: "Save",
+            disabled: busy || (!!saved && !dirty),
+            run: submit,
+          }}
+        />
         <ControlDescription>
           Reusable prompts shared across projects in this database. Start an orchestrator message
           with $name to use one. Type / to browse suggestions.
@@ -148,15 +188,7 @@ export function CommandsPage({
             className="prompt-editor-main command-form"
             onSubmit={(event) => {
               event.preventDefault();
-              const invalidFields = (["title", "name", "description", "prompt"] as const).filter(
-                (field) => problems[field],
-              );
-              if (invalidFields.length) {
-                setVisited((current) => ({ ...current, [selected]: invalidFields }));
-                document.getElementById(`${id}-${invalidFields[0]}`)?.focus();
-                return;
-              }
-              if (dirty) void perform(false);
+              submit();
             }}
           >
             {(["title", "name", "description", "prompt"] as const).map((field) => {
@@ -213,25 +245,6 @@ export function CommandsPage({
                 {error}
               </p>
             )}
-            <div className="command-form-actions">
-              <AppButton type="submit" className="primary" disabled={busy || (!!saved && !dirty)}>
-                Save
-              </AppButton>
-              <AppButton type="button" disabled={busy || !dirty} onClick={discard}>
-                Discard changes
-              </AppButton>
-              {saved && (
-                <AppButton
-                  className="destructive"
-                  variant="quiet"
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void perform(true)}
-                >
-                  Delete
-                </AppButton>
-              )}
-            </div>
           </form>
         </div>
       </div>

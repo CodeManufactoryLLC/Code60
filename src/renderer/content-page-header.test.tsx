@@ -97,7 +97,7 @@ it("keeps separate retained owners in their own card slots", () => {
   expect(second).toHaveBeenLastCalledWith({ target: b.slot, disabled: false });
 });
 
-it("shows a safe title, no empty menu, and an accessible chevron for commands", () => {
+it("shows a safe title, Carbon Actions MenuButton with divider before danger items, primary CTA, and actionBarItems", () => {
   const title = "<project>";
   const empty = renderToStaticMarkup(
     <ContentPageHeader title={title} ownerKey="a" portal={undefined} />,
@@ -110,12 +110,23 @@ it("shows a safe title, no empty menu, and an accessible chevron for commands", 
       title={title}
       ownerKey="a"
       portal={undefined}
-      actions={[{ id: "refresh", label: "Refresh", disabled: true, reason: "Busy", run }]}
+      actionBarItems={<span className="test-utility">Last checked: Never</span>}
+      actions={[
+        { id: "delete", label: "Delete", danger: true, run },
+        { id: "export", label: "Export", disabled: true, reason: "Busy", run },
+      ]}
+      primaryAction={{ id: "create", label: "Create", run }}
     />,
   );
-  expect(commands).toContain('aria-label="&lt;project&gt; actions"');
-  expect(commands).toContain('aria-haspopup="menu"');
-  expect(commands).not.toContain(">Refresh</button>");
+  expect(commands).toContain("Last checked: Never");
+  expect(commands).toContain("cds--menu-button__container");
+  expect(commands).toContain(">Actions<");
+  expect(commands).toContain("cds--menu-item-divider");
+  expect(commands).toContain("cds--menu-item--danger");
+  expect(commands).toContain("cds--btn--primary");
+  expect(commands).toContain(">Create</button>");
+  expect(commands.indexOf("Export")).toBeLessThan(commands.indexOf("Delete"));
+  expect(commands.indexOf("Actions")).toBeLessThan(commands.indexOf(">Create</button>"));
   expect(run).not.toHaveBeenCalled();
   expect(renderToStaticMarkup(<ContentHeaderSlot fallback="Sessions" />)).toContain(
     "content-page-header-fallback",

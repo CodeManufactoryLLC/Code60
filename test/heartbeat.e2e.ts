@@ -35,8 +35,8 @@ test("browser: Heartbeat prioritizes actionable fixes, shows all actions, runs m
     }
 
     // Manually initiate a Heartbeat sweep.
-    await page
-      .locator(".heartbeat-summary-controls")
+    await local.page
+      .locator("#panel-heartbeat")
       .getByRole("button", { name: "Run heartbeat" })
       .click();
 
@@ -72,8 +72,8 @@ test("browser: Heartbeat prioritizes actionable fixes, shows all actions, runs m
     // Return to Heartbeat and execute a second consecutive sweep (KB-GOV-002 TEST-1.2.2).
     await local.page.locator("#tab-heartbeat").click();
     await expect(page).toBeVisible();
-    await page
-      .locator(".heartbeat-summary-controls")
+    await local.page
+      .locator("#panel-heartbeat")
       .getByRole("button", { name: "Run heartbeat" })
       .click();
     await expect(terminated).not.toHaveText("In progress…", { timeout: 25_000 });

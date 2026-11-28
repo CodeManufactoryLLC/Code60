@@ -3,6 +3,7 @@ import type { AgentSetupSnapshot } from "../bridge/index.js";
 import { AnchoredMenu } from "./anchored-menu.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { Icon } from "./icons.js";
+import { Modal } from "./modal.js";
 import { type ProviderManagement, providerActionReasons } from "./provider-management.js";
 
 export function ProviderMenu({
@@ -19,6 +20,7 @@ export function ProviderMenu({
   active?: boolean;
 }) {
   const [position, setPosition] = useState<{ x: number; y: number }>();
+  const [confirmDisconnect, setConfirmDisconnect] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const connected = setup?.enabled.includes(provider);
   // biome-ignore lint/correctness/useExhaustiveDependencies: Close a popup when its owner, visibility or pending state changes.
@@ -54,19 +56,53 @@ export function ProviderMenu({
           onClose={() => setPosition(undefined)}
           items={[
             {
-              label: "Disconnect",
-              disabled: Boolean(reasons.disconnect),
-              reason: reasons.disconnect ?? undefined,
-              run: () => void management.act({ type: "disconnect", provider }),
-            },
-            {
               label: "Set as Primary",
               disabled: Boolean(reasons.primary),
               reason: reasons.primary ?? undefined,
               run: () => void management.act({ type: "set-primary", provider }),
             },
+            {
+              label: "Disconnect",
+              danger: true,
+              disabled: Boolean(reasons.disconnect),
+              reason: reasons.disconnect ?? undefined,
+              run: () => setConfirmDisconnect(true),
+            },
           ]}
         />
+      )}
+      {confirmDisconnect && (
+        <Modal
+          size="sm"
+          title={`Disconnect ${name}?`}
+          busy={management.pending}
+          onClose={() => setConfirmDisconnect(false)}
+          footer={
+            <>
+              <AppButton
+                variant="secondary"
+                type="button"
+                disabled={management.pending}
+                onClick={() => setConfirmDisconnect(false)}
+              >
+                Cancel
+              </AppButton>
+              <AppButton
+                className="destructive"
+                type="button"
+                disabled={management.pending}
+                onClick={() => {
+                  setConfirmDisconnect(false);
+                  void management.act({ type: "disconnect", provider });
+                }}
+              >
+                Disconnect
+              </AppButton>
+            </>
+          }
+        >
+          <p>Disconnect {name} from Code60?</p>
+        </Modal>
       )}
     </>
   );

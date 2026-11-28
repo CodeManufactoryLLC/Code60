@@ -100,8 +100,8 @@ it("keeps reviewed and same-path worker files available without filtering", () =
     reviewed: { [file.key]: file.fingerprint, [other.key]: other.fingerprint },
   });
   expect(html.match(/<span>same.ts<\/span>/g)).toHaveLength(2);
-  expect(html).toContain("First · modified");
-  expect(html).toContain("Second · modified");
+  expect(html).toContain("First: modified");
+  expect(html).toContain("Second: modified");
 });
 
 it("reads the pinned revision and file even when legacy compare and hide state exists", () => {

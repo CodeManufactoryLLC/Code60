@@ -8,6 +8,7 @@ import {
 import { randomId } from "./browser-platform.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { TextInput as CarbonTextInput } from "./carbon/fields.js";
+import { formatDateTime } from "./date-format.js";
 import { pageDefinitions } from "./navigation.js";
 import { SettingsCard, SettingsHeader } from "./settings-layout.js";
 
@@ -116,6 +117,7 @@ export function RagPage({
           {
             id: "rag-2",
             label: "Clear index",
+            danger: true,
             run: () => void run("clear"),
             disabled: !database || !databaseKey || busy,
           },
@@ -125,13 +127,11 @@ export function RagPage({
         <dl className="rag-summary">
           <div>
             <dt>Bundled model</dt>
-            <dd>{status?.model ?? "Jina Embeddings v2 Base Code · INT8 · CPU"}</dd>
+            <dd>{status?.model ?? "Jina Embeddings v2 Base Code (INT8, CPU)"}</dd>
           </div>
           <div>
             <dt>Last successful build</dt>
-            <dd>
-              {status?.index ? new Date(status.index.builtAt).toLocaleString() : "Not indexed"}
-            </dd>
+            <dd>{status?.index ? formatDateTime(status.index.builtAt) : "Not indexed"}</dd>
           </div>
           <div>
             <dt>Conversations / chunks</dt>
@@ -180,11 +180,11 @@ export function RagPage({
                 <div className="rag-metadata">
                   <span>Similarity {hit.score.toFixed(4)}</span>
                   <span>
-                    {hit.source.conversation} · {hit.source.runId}
+                    {hit.source.conversation}, {hit.source.runId}
                   </span>
                   {hit.source.project && <span>Project: {hit.source.project}</span>}
                   <span>
-                    {hit.role} · {hit.at}
+                    {hit.role}, {formatDateTime(hit.at)}
                   </span>
                 </div>
                 <pre>{hit.text}</pre>

@@ -12,7 +12,7 @@ import { BUNDLED_EMBEDDING_MODEL } from "./embedding-model-info.js";
 
 export const CODEBASE_VECTOR_DIMENSIONS = BUNDLED_EMBEDDING_MODEL.dimensions;
 export const CODEBASE_MODEL_IDENTITY = `jina-v2-base-code:${BUNDLED_EMBEDDING_MODEL.revision}:${BUNDLED_EMBEDDING_MODEL.dtype}:mean:normalized:${BUNDLED_EMBEDDING_MODEL.dimensions}`;
-export const CODEBASE_MODEL_LABEL = "Jina Embeddings v2 Base Code · INT8 · CPU";
+export const CODEBASE_MODEL_LABEL = "Jina Embeddings v2 Base Code (INT8, CPU)";
 export const CODEBASE_CHUNKER_IDENTITY = JSON.stringify(CODEBASE_CHUNKER);
 
 export interface StoredRepository {

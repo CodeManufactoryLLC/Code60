@@ -675,21 +675,12 @@ export function AppPages(props: AppPagesProps) {
             <SessionsTable
               key={scope.viewKey}
               pageActions={[
-                ...(run?.agentAlive
-                  ? [
-                      {
-                        id: "app-pages-0",
-                        label: "Stop leftover agent",
-                        run: () => void act({ type: "stop", id: run.record.id }),
-                        disabled: busy,
-                      },
-                    ]
-                  : []),
                 ...(snapshot?.active
                   ? [
                       {
                         id: "app-pages-1",
                         label: "Stop all runs",
+                        danger: true,
                         run: () => void attempt(() => api.stopAll()),
                         disabled: busy,
                       },
@@ -771,7 +762,7 @@ export function AppPages(props: AppPagesProps) {
               }
               hidden={tabs.active !== id}
             >
-              {id !== "chat" && id !== "automations" && (
+              {id !== "chat" && (
                 <ContentHeaderSlot
                   fallback={
                     id === "settings" && settingsSection

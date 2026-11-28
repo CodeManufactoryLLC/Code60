@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import type { PageAction } from "./content-page-header.js";
+import type { PageAction, PrimaryPageAction } from "./content-page-header.js";
 import { isSettingsSection, type PageId, type SettingsSectionId } from "./navigation.js";
 import { ControlDescription } from "./overlays.js";
 import { PageTitle } from "./page-title.js";
@@ -11,12 +11,16 @@ export function SettingsHeader({
   tip,
   children,
   actions,
+  primaryAction,
+  actionBarItems,
 }: {
   id?: string;
   page: PageId | SettingsSectionId;
   tip?: string;
   children?: ReactNode;
   actions?: readonly PageAction[] | undefined;
+  primaryAction?: PrimaryPageAction | undefined;
+  actionBarItems?: ReactNode | undefined;
 }) {
   return (
     <div className="settings-section-header">
@@ -26,6 +30,8 @@ export function SettingsHeader({
           as={isSettingsSection(page) ? "h1" : "h2"}
           id={id}
           actions={actions}
+          primaryAction={primaryAction}
+          actionBarItems={actionBarItems}
         />
         {tip && <ControlDescription>{tip}</ControlDescription>}
       </div>

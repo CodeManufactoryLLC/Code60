@@ -120,9 +120,9 @@
 }
 
 .mcp-badge {
-  border: 1px solid currentColor;
-  padding: 1px 4px;
+  color: var(--cds-text-secondary, var(--muted));
   font-size: 0.85em;
+  font-weight: 600;
 }
 
 /* Transcript */

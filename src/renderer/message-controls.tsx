@@ -2,6 +2,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { copyText } from "./browser-platform.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { durationText, messageAgeText, type TurnTiming, timingText } from "./chat-presentation.js";
+import { formatDateTime } from "./date-format.js";
 import { Icon } from "./icons.js";
 import { useTicker } from "./ticker.js";
 
@@ -20,7 +21,7 @@ function MessageTime({ at, visible }: { at: string | undefined; visible: boolean
     <time
       className="message-sent-time"
       dateTime={valid ? new Date(timestamp).toISOString() : undefined}
-      title={valid ? new Date(timestamp).toLocaleString() : "Message time unavailable"}
+      title={valid ? formatDateTime(timestamp) : "Message time unavailable"}
       aria-live="off"
     >
       {messageAgeText(timestamp, now)}

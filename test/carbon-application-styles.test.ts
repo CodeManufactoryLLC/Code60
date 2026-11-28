@@ -71,4 +71,20 @@ it("builds Carbon themes and control foundations without global reset/fonts or e
   ]) {
     expect(css).toMatch(new RegExp(`${selector}\\s*\\{[^}]*scrollbar-gutter:\\s*stable;`));
   }
+  // Carbon MenuButton styles and right-aligned PageHeader action layout (UX-1.3.1, UX-1.3.2).
+  expect(css).toContain(".carbon-app .cds--menu-button__container");
+  expect(css).toMatch(
+    /\.content-page-heading\s*\{[^}]*flex-wrap:\s*wrap;[^}]*justify-content:\s*space-between;/,
+  );
+  expect(css).toMatch(/\.content-page-title\s*\{[^}]*overflow-wrap:\s*break-word;/);
+  // Keep the fallback header hidden once a page portals its active ContentPageHeader into the slot.
+  expect(css).toMatch(
+    /\.content-page-header-slot:has\(>\s*\.content-page-heading:not\(\.content-page-header-fallback\)\)\s*>\s*\.content-page-header-fallback\s*\{\s*display:\s*none;\s*\}/,
+  );
+  expect(css.indexOf(".content-page-header-fallback")).toBeGreaterThan(
+    css.indexOf(".content-page-heading {"),
+  );
+  // EntityMetadataCard labeled key-value tile layout (UX-4.1.4).
+  expect(css).toContain(".entity-metadata-card.cds--tile");
+  expect(css).toContain(".entity-metadata-grid");
 });

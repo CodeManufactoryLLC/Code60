@@ -231,16 +231,16 @@ export function SessionInfo({
     ? modes.confirmed
       ? modes.controls
           .map((c) => c.options.find((o) => o.value === c.currentValue)?.name ?? c.currentValue)
-          .join(" · ")
+          .join(", ")
       : "Unconfirmed"
     : "N/A";
-  const historical = ended ? "Last reported · " : "";
+  const historical = ended ? "Last reported, " : "";
   const model =
     settings && !settings.confirmed ? "Model unconfirmed" : (state?.model?.name ?? "N/A");
   const usage = state?.usage;
   const fraction = usage && usage.size > 0 ? Math.min(1, Math.max(0, usage.used / usage.size)) : 0;
   const contextTip = `${historical}Context: ${contextUsage(usage ?? null)}`;
-  const unavailable = ended ? " · Last reported" : !editable ? " · Available after this turn" : "";
+  const unavailable = ended ? " (Last reported)" : !editable ? " (Available after this turn)" : "";
   const canSave =
     !!onSaveDefault && defaultableSelections(state).some((c) => c.category === "model");
   return (
@@ -252,7 +252,7 @@ export function SessionInfo({
           // biome-ignore lint/a11y/noNoninteractiveTabindex: Keyboard access exposes the identifying tooltip.
           tabIndex={0}
           aria-label={`Current provider: ${harnessName}`}
-          data-tooltip={`${ended ? "Last reported · " : ""}${harnessName}`}
+          data-tooltip={`${ended ? "Last reported: " : ""}${harnessName}`}
         >
           <AgentLogo id={harness} size={20} />
         </span>
@@ -264,7 +264,7 @@ export function SessionInfo({
         label="Model"
         menuLabel="Model settings"
         selected={model}
-        tip={`${historical}Model: ${model}${settings?.controls.length ? unavailable : " · Not advertised by this connector"}${changing ? " · Changing session option…" : ""}`}
+        tip={`${historical}Model: ${model}${settings?.controls.length ? unavailable : " (Not advertised by this connector)"}${changing ? " (Changing session option…)" : ""}`}
         {...{ ended, editable, changing, onMode, sessionId, active }}
         onSave={canSave ? onSaveDefault : undefined}
         saveLabel={`Save as default for new ${sessionRole} sessions`}

@@ -1,4 +1,3 @@
-import { Add } from "@carbon/icons-react";
 import {
   Button,
   InlineLoading,
@@ -11,8 +10,6 @@ import {
   TableHead,
   TableHeader,
   TableRow,
-  TableToolbar,
-  TableToolbarContent,
   TabPanel,
   TabPanels,
   Tabs,
@@ -31,6 +28,8 @@ import { AutomationHistory } from "./automation-history.js";
 import { AutomationJob } from "./automation-job.js";
 import { AutomationModal } from "./automation-modal.js";
 import { AutomationTranscriptModal } from "./automation-transcript.js";
+import { PageTitle } from "./page-title.js";
+import { RefreshAction } from "./refresh-action.js";
 import { useDocumentVisible } from "./use-document-visible.js";
 
 const freshDraft = (agent: string): RendererAutomationDraft => ({
@@ -76,6 +75,7 @@ export function AutomationsPage({
   const [actionError, setActionError] = useState("");
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [lastCheckedAt, setLastCheckedAt] = useState<number | null>(null);
   const pending = useRef(false);
   const [editor, setEditor] = useState<AutomationEditor>();
   const [evidence, setEvidence] = useState("");
@@ -138,6 +138,7 @@ export function AutomationsPage({
         if (owner !== generation.current) return;
         setAutomations(list as AutomationSummary[]);
         setHistory(page as AutomationHistoryEntry[]);
+        setLastCheckedAt(Date.now());
         setError("");
       } while (dirty.current && owner === generation.current);
     } catch {
@@ -287,9 +288,36 @@ export function AutomationsPage({
         />
       ) : (
         <>
-          <h1 id="jobs-page-heading" tabIndex={-1}>
-            Scheduled Jobs
-          </h1>
+          <PageTitle
+            page="automations"
+            id="jobs-page-heading"
+            actionsTrigger={actionsTrigger}
+            actionBarItems={
+              <RefreshAction
+                lastCheckedAt={lastCheckedAt}
+                busy={loading}
+                disabled={busy}
+                onRefresh={() => {
+                  setActionError("");
+                  void refreshLatest.current();
+                }}
+              />
+            }
+            primaryAction={{
+              id: "automations-new",
+              label: "New scheduled job",
+              disabled: busy,
+              run: () => {
+                focusAfterForm.current = "create";
+                setEditor({
+                  id: "",
+                  revision: 0,
+                  repositoryLabel: "",
+                  draft: freshDraft(agents[0] ?? ""),
+                });
+              },
+            }}
+          />
           {(actionError || error) && (
             <section aria-label="Scheduler feedback">
               <InlineNotification
@@ -319,36 +347,6 @@ export function AutomationsPage({
             <TabPanels>
               <TabPanel>
                 <TableContainer>
-                  <TableToolbar aria-label="Scheduled job controls">
-                    <TableToolbarContent>
-                      <Button
-                        kind="ghost"
-                        disabled={busy}
-                        onClick={() => {
-                          setActionError("");
-                          void refreshLatest.current();
-                        }}
-                      >
-                        Refresh
-                      </Button>
-                      <Button
-                        ref={actionsTrigger}
-                        renderIcon={Add}
-                        disabled={busy}
-                        onClick={() => {
-                          focusAfterForm.current = "create";
-                          setEditor({
-                            id: "",
-                            revision: 0,
-                            repositoryLabel: "",
-                            draft: freshDraft(agents[0] ?? ""),
-                          });
-                        }}
-                      >
-                        New scheduled job
-                      </Button>
-                    </TableToolbarContent>
-                  </TableToolbar>
                   {loading && !automations.length && (
                     <InlineLoading description="Reading scheduled jobs…" />
                   )}

@@ -57,7 +57,8 @@ it("preserves pending header ownership and commands without creating navigation 
     </PageTitleNavigationContext>,
   );
   expect(html).toContain('<header class="content-page-heading" inert=""');
-  expect(html).toContain('aria-label="Logs actions"');
+  expect(html).toContain("cds--menu-button__container");
+  expect(html).toContain(">Actions<");
   expect(html).not.toContain('role="combobox"');
   expect(run).not.toHaveBeenCalled();
 });

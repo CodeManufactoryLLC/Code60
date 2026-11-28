@@ -141,7 +141,7 @@ export function CommandPalette({ commands, onClose }: { commands: Command[]; onC
           const options = group.entries.map(({ command, marks }) => {
             const context = [searching ? command.group : "", command.hint]
               .filter(Boolean)
-              .join(" · ");
+              .join(", ");
             const unavailableReason = command.disabled ? command.reason : undefined;
             return (
               <button

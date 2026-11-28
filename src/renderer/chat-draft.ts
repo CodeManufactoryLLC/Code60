@@ -170,7 +170,7 @@ export class ChatDraft extends ScopeLifetime {
       ...this.state,
       attachments: references.map((reference) => ({
         reference,
-        label: `Saved code${reference.side ? ` (${reference.side})` : ""}${reference.start ? ` · lines ${reference.start}-${reference.end}` : ""}`,
+        label: `Saved code${reference.side ? ` (${reference.side})` : ""}${reference.start ? `, lines ${reference.start}-${reference.end}` : ""}`,
       })),
     });
     this.persist();

@@ -1339,6 +1339,9 @@ test("browser: manage providers on a single page", async ({ browser }) => {
     await expect(names).toHaveText(["Claude", "Droid (Primary)"]);
     await providers.getByRole("button", { name: "More actions for Claude" }).click();
     await page.getByRole("menuitem", { name: "Disconnect" }).click();
+    const disconnectModal = page.getByRole("dialog", { name: "Disconnect Claude?" });
+    await expect(disconnectModal).toBeVisible();
+    await disconnectModal.getByRole("button", { name: "Disconnect", exact: true }).click();
     await expect(names).toHaveText(["Droid (Primary)"]);
     const saved = JSON.parse(
       await readFile(join(fixture.directory, "state/code60/desktop.json"), "utf8"),

@@ -17,7 +17,8 @@ describe("sidebar footer navigation", () => {
   it("places workspace setup and database selection together", () => {
     const html = render();
     expect(html.match(/<button/g)).toHaveLength(2);
-    expect(html).toContain('aria-label="Workspace setup" title="Workspace setup"');
+    expect(html).toContain('aria-label="Workspace setup"');
+    expect(html).not.toContain('title="Workspace setup"');
     expect(html.indexOf("footer-splash")).toBeLessThan(html.indexOf("footer-database"));
     expect(html).not.toContain("disabled");
   });

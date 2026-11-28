@@ -28,7 +28,7 @@ function cadence(schedule: AutomationEditor["draft"]["trigger"]["schedule"]) {
           .sort()
           .map((day) => automationWeekdays[day])
           .join(", ")
-  } at ${schedule.time} · ${schedule.timeZone}`;
+  } at ${schedule.time} (${schedule.timeZone})`;
 }
 
 function JobDetails({ api, job }: { api: ApplicationClient; job: AutomationSummary }) {
@@ -157,11 +157,7 @@ export function AutomationJob({
         onExpand={onToggle}
       >
         <TableCell>{job.name}</TableCell>
-        <TableCell>
-          <Tag size="sm" type={isWorkflow ? "purple" : "cool-gray"}>
-            {isWorkflow ? "Workflow" : "Prompt"}
-          </Tag>
-        </TableCell>
+        <TableCell>{isWorkflow ? "Workflow" : "Prompt"}</TableCell>
         <TableCell>
           <Tag size="sm" type={job.enabled ? "green" : "gray"}>
             {job.enabled ? "Enabled" : "Paused"}

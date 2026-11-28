@@ -1,4 +1,4 @@
-import { Menu, MenuItem, MenuItemSelectable } from "@carbon/react";
+import { Menu, MenuItem, MenuItemDivider, MenuItemSelectable } from "@carbon/react";
 import type { EffectCallback, ReactElement } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { AnchoredMenu } from "./anchored-menu.js";
@@ -38,6 +38,26 @@ it("passes disabled reasons, checked identities and guarded callbacks to upstrea
   expect(checked.props).toMatchObject({ selected: true, "aria-describedby": "help" });
   (checked.props.onClick as () => void)();
   expect(run).toHaveBeenCalledOnce();
+});
+
+it("places destructive items at the bottom below a MenuItemDivider with kind='danger' (UX-1.3.5)", () => {
+  const tree = AnchoredMenu({
+    x: 10,
+    y: 20,
+    label: "Actions",
+    onClose: vi.fn(),
+    items: [
+      { id: "delete", label: "Delete", danger: true, run: vi.fn() },
+      { id: "edit", label: "Edit", run: vi.fn() },
+    ],
+  }) as ReactElement<{ children: ReactElement<Record<string, unknown>>[] }>;
+  expect(tree.props.children).toHaveLength(3);
+  const [first, divider, last] = tree.props.children;
+  expect(first?.type).toBe(MenuItem);
+  expect(first?.props).toMatchObject({ label: "Edit", kind: "default" });
+  expect(divider?.type).toBe(MenuItemDivider);
+  expect(last?.type).toBe(MenuItem);
+  expect(last?.props).toMatchObject({ label: "Delete", kind: "danger" });
 });
 it("dismisses only on actual anchor movement and removes every owned listener/observer", () => {
   let y = 30,

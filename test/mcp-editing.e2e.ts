@@ -11,7 +11,10 @@ const config = (directory: string) => join(directory, "config/code60/mcp.json");
 const text = (label: string, enabled = false) =>
   `{"version":1, "servers":{"docs":{"label":"${label}","enabled":${enabled},"type":"stdio","command":"never-launch"}}}\n`;
 async function mcpAction(page: Page, name: string) {
-  await page.getByRole("button", { name: "MCP Servers actions", exact: true }).click();
+  await page
+    .locator("#panel-mcp-servers")
+    .getByRole("button", { name: "Actions", exact: true })
+    .click();
   await page.getByRole("menuitem", { name, exact: true }).click();
 }
 async function app(page: Page) {
@@ -19,8 +22,8 @@ async function app(page: Page) {
   await expect(page.getByRole("tab", { name: "User", exact: true })).toBeVisible();
 }
 async function openJsonModal(page: Page) {
-  await page.getByRole("button", { name: "Edit JSON", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: /^Edit JSON —/ });
+  await mcpAction(page, "Edit JSON");
+  const dialog = page.getByRole("dialog", { name: /^Edit JSON:/ });
   await expect(dialog.locator(".mcp-json-editor .monaco-editor")).toBeVisible();
   return dialog;
 }
@@ -315,7 +318,10 @@ test("MCP reset: interrupted publication remains blocked after restart without a
     const { page: recovered } = await fixture.open();
     await expect(recovered.getByRole("banner", { name: "Code60" })).toBeVisible();
     await app(recovered);
-    await recovered.getByRole("button", { name: "MCP Servers actions", exact: true }).click();
+    await recovered
+      .locator("#panel-mcp-servers")
+      .getByRole("button", { name: "Actions", exact: true })
+      .click();
     await expect(
       recovered.getByRole("menuitem", { name: "Reset this configuration", exact: true }),
     ).toBeDisabled();

@@ -40,9 +40,8 @@ it("uses an application-scoped shared table with bounded paging and labelled fil
   expect(html).toContain("No memories in this view.");
   expect(html).toContain("Previous page");
   expect(html).toContain("Next page");
-  expect(forwarded.options.pageActions).toMatchObject([
-    { label: "Refresh memories", run: expect.any(Function) },
-  ]);
+  expect(forwarded.options.pageActions).toBeUndefined();
+  expect(forwarded.options.pageActionBar).toBeTruthy();
   expect(forwarded.options.tableId).toBe("memories");
   expect(forwarded.options.workspace).toBe("application-memory");
   expect(forwarded.options.initialSort).toBe("createdAt");
@@ -64,9 +63,7 @@ it("uses an application-scoped shared table with bounded paging and labelled fil
   expect(display({ revision: 4 }, "revision")).toBe("4");
   expect(display({ eventAt: "invalid" }, "eventAt")).toBe("Unknown");
   const timestamp = "2026-01-01T00:00:00.000Z";
-  expect(display({ createdAt: timestamp }, "createdAt")).toBe(
-    new Intl.DateTimeFormat(undefined, { dateStyle: "short", timeStyle: "medium" }).format(
-      new Date(timestamp),
-    ),
+  expect(display({ createdAt: timestamp }, "createdAt")).toMatch(
+    /^(December 31st, 2025|January 1st, 2026), \d{1,2}:\d{2} (AM|PM)$/,
   );
 });
