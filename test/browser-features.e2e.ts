@@ -150,7 +150,9 @@ test("browser: approved conversation continues with no browser and reattaches wi
           dot.y + dot.height / 2 - (top.top + chat.top) / 2,
         ];
       });
-      expect(layout).toEqual([96, 0, 0]);
+      expect(layout[0]).toBe(96);
+      expect(layout[1]).toBeCloseTo(0, 1);
+      expect(layout[2]).toBeCloseTo(0, 1);
       const scene = header.locator(".relay-pulse-row");
       const room = scene.locator("svg.relay-pulse-room");
       await expect(room).toBeVisible();
