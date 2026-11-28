@@ -70,7 +70,9 @@ export const DEFAULT_CHART_DIMENSIONS: ChartDimensions = {
 const SERIES_STYLE: Record<MissionControlMetricId, { color: string; dashArray?: string }> = {
   "estimated-token-spend": { color: "var(--mc-series-tokens, #0f62fe)" },
   "cpu-utilization": { color: "var(--mc-series-cpu, #009d9a)" },
+  "disk-space": { color: "var(--mc-series-disk, #ee5396)" },
   "running-agents": { color: "var(--mc-series-agents, #8a3ffc)" },
+  "working-agents": { color: "var(--mc-series-working, #198038)" },
 };
 
 const FALLBACK_COLORS = [

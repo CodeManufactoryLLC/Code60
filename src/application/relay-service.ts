@@ -553,6 +553,18 @@ export class RelayService {
     }
     return count;
   }
+  workingAgentCount(): number {
+    let count = 0;
+    for (const run of this.chat?.runs() ?? []) {
+      if (run.status === "running") count++;
+    }
+    for (const worker of this.execution.list()) {
+      for (const run of worker.orchestrator.runs()) {
+        if (run.status === "running") count++;
+      }
+    }
+    return count;
+  }
 
   async sync(provider: string | undefined, config: Config | undefined): Promise<void> {
     const key = JSON.stringify([provider, provider && config?.agents[provider]?.command]);

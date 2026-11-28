@@ -440,11 +440,11 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
   feature(
     "mission-control",
     "Mission Control",
-    "Inspect live periodic line-graph telemetry for cumulative estimated token spend, host CPU utilization, and running agents.",
+    "Inspect live periodic line-graph telemetry for cumulative estimated token spend, host CPU utilization, disk space used, running agents, and currently-working agents.",
     "Experiments → Mission Control",
     "none",
     "read",
-    "Database- and provider-independent. Samples host CPU utilization and active agent counts (Relay, Custom Assistants, Project Chats, Workers, Workflows, and Scheduled Jobs) every 5 seconds into a bounded 24-hour in-memory backend ring buffer; cumulative estimated token spend is hydrated from local UsageStore history across selectable 5m, 15m, 1h, and 24h windows with honest pre-startup gaps. Read-only; no agent or MCP access.",
+    "Database- and provider-independent. Samples host CPU utilization, disk space used, running agents, and currently-working agents (Relay, Custom Assistants, Project Chats, Workers, Workflows, and Scheduled Jobs) every 5 seconds into a bounded 24-hour in-memory backend ring buffer; cumulative estimated token spend is hydrated from local UsageStore history across selectable 5m, 15m, 1h, and 24h windows with honest pre-startup gaps. Read-only; no agent or MCP access.",
     "Read-only telemetry view; no confirmations required.",
   ),
   feature(

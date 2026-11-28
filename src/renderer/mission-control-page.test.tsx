@@ -44,6 +44,16 @@ function sampleSnapshot(): MissionControlSnapshot {
         peak: 51.2,
       },
       {
+        id: "disk-space",
+        label: "Disk space used",
+        shortLabel: "Disk used",
+        unit: "percent",
+        scaleMode: "percent",
+        values: [null, null, 61.0, 61.0, 61.2, 61.2],
+        latest: 61.2,
+        peak: 61.2,
+      },
+      {
         id: "running-agents",
         label: "Running agents",
         shortLabel: "Running agents",
@@ -52,6 +62,16 @@ function sampleSnapshot(): MissionControlSnapshot {
         values: [null, null, 1, 3, 2, 2],
         latest: 2,
         peak: 3,
+      },
+      {
+        id: "working-agents",
+        label: "Working agents",
+        shortLabel: "Working agents",
+        unit: "count",
+        scaleMode: "auto",
+        values: [null, null, 1, 2, 1, 1],
+        latest: 1,
+        peak: 2,
       },
     ],
   };
@@ -66,14 +86,16 @@ describe("mission-control-chart geometry and formatting", () => {
       new Set<MissionControlMetricId>([
         "estimated-token-spend",
         "cpu-utilization",
+        "disk-space",
         "running-agents",
+        "working-agents",
       ]),
     );
     expect(multi.mode).toBe("normalized");
     expect(multi.yAxisTitle).toBe("");
     expect(multi.yTicks.map((t) => t.label)).toEqual(["0%", "25%", "50%", "75%", "100%"]);
     expect(multi.xTicks.every((t) => /\b(AM|PM)\b/i.test(t.label))).toBe(true);
-    expect(multi.series).toHaveLength(3);
+    expect(multi.series).toHaveLength(5);
 
     // Pre-startup null buckets must not be plotted into pointsByIndex.
     const cpu = multi.series.find((s) => s.series.id === "cpu-utilization");

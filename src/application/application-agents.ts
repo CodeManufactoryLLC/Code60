@@ -118,6 +118,9 @@ export class ApplicationAgents {
   runningAgentCount(): number {
     return this.all().reduce((sum, agent) => sum + agent.runningAgentCount(), 0);
   }
+  workingAgentCount(): number {
+    return this.all().reduce((sum, agent) => sum + agent.workingAgentCount(), 0);
+  }
   beginProviderChange(): () => void {
     if (this.providerTransition || this.active)
       throw new Error("Finish or stop active agent work before changing providers");

@@ -19,7 +19,9 @@ export const MISSION_CONTROL_RETENTION_MS = MISSION_CONTROL_WINDOW_MS["24h"];
 export const MISSION_CONTROL_METRIC_IDS = [
   "estimated-token-spend",
   "cpu-utilization",
+  "disk-space",
   "running-agents",
+  "working-agents",
 ] as const;
 export type MissionControlMetricId = (typeof MISSION_CONTROL_METRIC_IDS)[number];
 
@@ -50,9 +52,23 @@ export const MISSION_CONTROL_METRICS: readonly MissionControlMetricDefinition[] 
     scaleMode: "percent",
   },
   {
+    id: "disk-space",
+    label: "Disk space used",
+    shortLabel: "Disk used",
+    unit: "percent",
+    scaleMode: "percent",
+  },
+  {
     id: "running-agents",
     label: "Running agents",
     shortLabel: "Running agents",
+    unit: "count",
+    scaleMode: "auto",
+  },
+  {
+    id: "working-agents",
+    label: "Working agents",
+    shortLabel: "Working agents",
     unit: "count",
     scaleMode: "auto",
   },

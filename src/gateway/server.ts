@@ -61,6 +61,7 @@ import {
   lockPrivateState,
   nativeCredentialStore,
   privateDirectory,
+  readDiskUsedPercent,
   readPrivateJson,
   registerPrivateListener,
   userHome,
@@ -537,8 +538,13 @@ export async function startGateway(options: GatewayOptions = {}) {
   });
   application.knowledge.setHeartbeatStatus(() => heartbeat.redactedStatus());
   const missionControl = new MissionControlService({
+    readDiskUsedPercent: () => readDiskUsedPercent(stateHome(env)),
     runningAgents: () =>
       application.runningAgentCount() +
+      workflows.runningAgentCount() +
+      (scheduler?.scheduler.activePromptExecutionCount() ?? 0),
+    workingAgents: () =>
+      application.workingAgentCount() +
       workflows.runningAgentCount() +
       (scheduler?.scheduler.activePromptExecutionCount() ?? 0),
     usageTokens: (windowStartMs, windowEndMs, bucketMs, bucketCount) =>

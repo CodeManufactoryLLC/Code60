@@ -480,7 +480,7 @@ export function MissionControlPage({
 
           {hasPreStartupSpan && (
             <div className="mission-control-chart-footer">
-              Live CPU and running-agent sampling began at{" "}
+              Live host and agent sampling began at{" "}
               {formatTooltipTimestamp(startedAtMs, snapshot.window)}. Earlier intervals display
               historical token spend only.
             </div>

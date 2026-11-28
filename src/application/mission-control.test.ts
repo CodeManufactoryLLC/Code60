@@ -75,21 +75,31 @@ describe("MissionControlService", () => {
       usage.record(makeTurn(baseMs - 20 * 60_000, 2_500, 2));
 
       let cpuTicks: CpuTickTotals = { idle: 10_000, total: 20_000 };
+      let diskUsed = 62.4;
+      let diskReads = 0;
       let activeAgents = 2;
+      let workingAgents = 1;
 
       const service = new MissionControlService({
         now: () => nowMs,
         readCpuTicks: () => cpuTicks,
+        readDiskUsedPercent: () => {
+          diskReads++;
+          return diskUsed;
+        },
         runningAgents: () => activeAgents,
+        workingAgents: () => workingAgents,
         usageTokens: (start, end, bucketMs, count) =>
           usage.cumulativeTokenSeries(start, end, bucketMs, count),
       });
 
       service.start();
-      // Advance 5s and take a sample with 40% CPU and 3 running agents.
+      // Advance 5s and take a sample with 40% CPU, 3 running agents, 2 working agents.
       nowMs += 5_000;
       cpuTicks = { idle: 10_600, total: 21_000 }; // busy = 400 / 1000 = 40%
+      diskUsed = 70.0; // Should remain cached within the 30s disk probe interval.
       activeAgents = 3;
+      workingAgents = 2;
       service.sample();
 
       // Advance another 5s with a new turn completing.
@@ -97,6 +107,7 @@ describe("MissionControlService", () => {
       usage.record(makeTurn(nowMs - 500, 1_000, 3));
       cpuTicks = { idle: 10_800, total: 22_000 }; // busy = 800 / 1000 = 80%
       activeAgents = 1;
+      workingAgents = 1;
       service.sample();
 
       const snap = service.snapshot({ window: "1h" });
@@ -106,10 +117,13 @@ describe("MissionControlService", () => {
       expect(snap.timestamps).toHaveLength(240);
       expect(snap.bucketMs).toBe(15_000);
       expect(snap.usageUnavailable).toBe(false);
+      expect(diskReads).toBe(1);
 
       const tokens = snap.series.find((s) => s.id === "estimated-token-spend");
       const cpu = snap.series.find((s) => s.id === "cpu-utilization");
+      const disk = snap.series.find((s) => s.id === "disk-space");
       const agents = snap.series.find((s) => s.id === "running-agents");
+      const working = snap.series.find((s) => s.id === "working-agents");
 
       expect(tokens?.values[0]).toBe(0);
       expect(tokens?.latest).toBe(5_000);
@@ -121,12 +135,18 @@ describe("MissionControlService", () => {
 
       // Pre-startup buckets must remain null (never fabricated as 0).
       expect(cpu?.values[0]).toBeNull();
+      expect(disk?.values[0]).toBeNull();
       expect(agents?.values[0]).toBeNull();
-      // Final bucket aggregates both sampled ticks (mean CPU = 60%, peak agents = 3).
+      expect(working?.values[0]).toBeNull();
+      // Final bucket aggregates sampled ticks (mean CPU = 60%, cached disk = 62.4%, peak running = 3, peak working = 2).
       expect(cpu?.latest).toBe(60);
       expect(cpu?.peak).toBe(60);
+      expect(disk?.latest).toBe(62.4);
+      expect(disk?.peak).toBe(62.4);
       expect(agents?.latest).toBe(3);
       expect(agents?.peak).toBe(3);
+      expect(working?.latest).toBe(2);
+      expect(working?.peak).toBe(2);
     } finally {
       usage.close();
     }

@@ -5,7 +5,9 @@
   .mission-control-page {
     --mc-series-tokens: #0f62fe;
     --mc-series-cpu: #009d9a;
+    --mc-series-disk: #ee5396;
     --mc-series-agents: #8a3ffc;
+    --mc-series-working: #198038;
 
     @include type.type-style('body-01');
     box-sizing: border-box;
@@ -361,14 +363,18 @@
   .cds--g90 .mission-control-page {
     --mc-series-tokens: #4589ff;
     --mc-series-cpu: #08bdba;
+    --mc-series-disk: #ff7eb6;
     --mc-series-agents: #a56eff;
+    --mc-series-working: #42be65;
   }
 
   @media (prefers-color-scheme: dark) {
     :root:not([data-theme='light']) .mission-control-page {
       --mc-series-tokens: #4589ff;
       --mc-series-cpu: #08bdba;
+      --mc-series-disk: #ff7eb6;
       --mc-series-agents: #a56eff;
+      --mc-series-working: #42be65;
     }
   }
 }

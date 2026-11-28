@@ -524,6 +524,25 @@ export class ApplicationHost {
     }
     return count;
   }
+  /** Currently executing (`status === "running"`) Relay, Custom Assistant, project chat, and worker agents. */
+  workingAgentCount(): number {
+    let count = this.relay?.workingAgentCount() ?? 0;
+    for (const owner of this.projectHost.all()) {
+      for (const session of owner.state.conversations.sessions) {
+        for (const run of session.chat?.runs() ?? []) {
+          if (run.status === "running") count++;
+        }
+      }
+      const workingWorkers = new Set<string>();
+      for (const batch of owner.state.batches.keys()) {
+        for (const run of batch.runs()) {
+          if (run.status === "running") workingWorkers.add(run.id);
+        }
+      }
+      count += workingWorkers.size;
+    }
+    return count;
+  }
   private connectorResources(role: McpConnectorRole, root?: string) {
     const owner = this.projectHost.current;
     let projectPin: string | undefined;

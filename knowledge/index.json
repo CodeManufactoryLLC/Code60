@@ -841,7 +841,7 @@
       "updated": "2026-11-27",
       "path": "knowledge/reference/capabilities/inspection.md",
       "lines": 150,
-      "bytes": 7415,
+      "bytes": 7497,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"

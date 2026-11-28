@@ -17,15 +17,20 @@ import {
 export interface MissionControlSample {
   atMs: number;
   cpuPercent: number | null;
+  diskUsedPercent: number | null;
   runningAgents: number;
+  workingAgents: number;
 }
 
 export interface MissionControlPorts {
   now?: () => number;
   sampleIntervalMs?: number;
   retentionMs?: number;
+  diskProbeIntervalMs?: number;
   readCpuTicks?: () => CpuTickTotals;
+  readDiskUsedPercent?: () => number | null;
   runningAgents: () => number;
+  workingAgents?: () => number;
   usageTokens: (
     windowStartMs: number,
     windowEndMs: number,
@@ -33,6 +38,8 @@ export interface MissionControlPorts {
     bucketCount: number,
   ) => { values: number[]; unavailable: boolean };
 }
+
+const DEFAULT_DISK_PROBE_INTERVAL_MS = 30_000;
 
 const BUCKET_MS_BY_WINDOW: Record<MissionControlWindow, number> = {
   "5m": 5_000,
@@ -68,10 +75,13 @@ export class MissionControlService {
   private readonly now: () => number;
   private readonly sampleIntervalMs: number;
   private readonly retentionMs: number;
+  private readonly diskProbeIntervalMs: number;
   private readonly readCpuTicks: () => CpuTickTotals;
   private readonly maxSamples: number;
   private readonly samples: MissionControlSample[] = [];
   private lastCpuTicks: CpuTickTotals | null = null;
+  private cachedDiskUsedPercent: number | null = null;
+  private lastDiskProbeMs: number | null = null;
   private startedAtMs: number;
   private timer: ReturnType<typeof setInterval> | null = null;
   private running = false;
@@ -86,6 +96,10 @@ export class MissionControlService {
       this.sampleIntervalMs,
       ports.retentionMs ?? MISSION_CONTROL_RETENTION_MS,
     );
+    this.diskProbeIntervalMs = Math.max(
+      this.sampleIntervalMs,
+      ports.diskProbeIntervalMs ?? DEFAULT_DISK_PROBE_INTERVAL_MS,
+    );
     this.readCpuTicks = ports.readCpuTicks ?? readHostCpuTicks;
     this.maxSamples = Math.ceil(this.retentionMs / this.sampleIntervalMs) + 4;
     this.startedAtMs = this.now();
@@ -96,7 +110,13 @@ export class MissionControlService {
     this.running = true;
     this.startedAtMs = this.now();
     this.lastCpuTicks = this.safeReadCpuTicks();
-    this.appendSample(this.startedAtMs, null, this.safeRunningAgents());
+    this.appendSample(
+      this.startedAtMs,
+      null,
+      this.readDiskCached(this.startedAtMs),
+      this.safeAgentCount(this.ports.runningAgents),
+      this.safeAgentCount(this.ports.workingAgents),
+    );
     this.timer = setInterval(() => {
       this.sample();
     }, this.sampleIntervalMs);
@@ -120,8 +140,10 @@ export class MissionControlService {
         ? computeCpuUtilizationPercent(this.lastCpuTicks, nextTicks)
         : null;
     if (nextTicks) this.lastCpuTicks = nextTicks;
-    const runningAgents = this.safeRunningAgents();
-    return this.appendSample(atMs, cpuPercent, runningAgents);
+    const diskUsedPercent = this.readDiskCached(atMs);
+    const runningAgents = this.safeAgentCount(this.ports.runningAgents);
+    const workingAgents = this.safeAgentCount(this.ports.workingAgents);
+    return this.appendSample(atMs, cpuPercent, diskUsedPercent, runningAgents, workingAgents);
   }
 
   snapshot(query?: MissionControlQuery): MissionControlSnapshot {
@@ -145,7 +167,10 @@ export class MissionControlService {
 
     const cpuSum = new Float64Array(bucketCount);
     const cpuCount = new Int32Array(bucketCount);
+    const diskSum = new Float64Array(bucketCount);
+    const diskCount = new Int32Array(bucketCount);
     const agentMax = new Int32Array(bucketCount).fill(-1);
+    const workingMax = new Int32Array(bucketCount).fill(-1);
 
     for (const entry of this.samples) {
       if (entry.atMs < windowStartMs || entry.atMs > windowEndMs) continue;
@@ -157,8 +182,15 @@ export class MissionControlService {
         cpuSum[idx] = (cpuSum[idx] ?? 0) + entry.cpuPercent;
         cpuCount[idx] = (cpuCount[idx] ?? 0) + 1;
       }
+      if (entry.diskUsedPercent !== null) {
+        diskSum[idx] = (diskSum[idx] ?? 0) + entry.diskUsedPercent;
+        diskCount[idx] = (diskCount[idx] ?? 0) + 1;
+      }
       if (entry.runningAgents > (agentMax[idx] ?? -1)) {
         agentMax[idx] = entry.runningAgents;
+      }
+      if (entry.workingAgents > (workingMax[idx] ?? -1)) {
+        workingMax[idx] = entry.workingAgents;
       }
     }
 
@@ -167,22 +199,63 @@ export class MissionControlService {
       if (count <= 0) return null;
       return roundOneDecimal((cpuSum[idx] ?? 0) / count);
     });
+    const diskValues: (number | null)[] = Array.from({ length: bucketCount }, (_, idx) => {
+      const count = diskCount[idx] ?? 0;
+      if (count <= 0) return null;
+      return roundOneDecimal((diskSum[idx] ?? 0) / count);
+    });
     const agentValues: (number | null)[] = Array.from({ length: bucketCount }, (_, idx) => {
       const peak = agentMax[idx] ?? -1;
+      return peak >= 0 ? peak : null;
+    });
+    const workingValues: (number | null)[] = Array.from({ length: bucketCount }, (_, idx) => {
+      const peak = workingMax[idx] ?? -1;
       return peak >= 0 ? peak : null;
     });
 
     // Smooth single-bucket timer-jitter holes only when real consecutive samples are
     // separated by <= 2x sampleIntervalMs; never bridge pre-startup or sleep gaps.
     if (bucketMs === this.sampleIntervalMs && this.samples.length >= 2) {
-      this.fillTimerJitterGaps(cpuValues, windowStartMs, windowEndMs, bucketMs, true);
-      this.fillTimerJitterGaps(agentValues, windowStartMs, windowEndMs, bucketMs, false);
+      this.fillTimerJitterGaps(
+        cpuValues,
+        windowStartMs,
+        windowEndMs,
+        bucketMs,
+        (s) => s.cpuPercent !== null,
+        true,
+      );
+      this.fillTimerJitterGaps(
+        diskValues,
+        windowStartMs,
+        windowEndMs,
+        bucketMs,
+        (s) => s.diskUsedPercent !== null,
+        true,
+      );
+      this.fillTimerJitterGaps(
+        agentValues,
+        windowStartMs,
+        windowEndMs,
+        bucketMs,
+        () => true,
+        false,
+      );
+      this.fillTimerJitterGaps(
+        workingValues,
+        windowStartMs,
+        windowEndMs,
+        bucketMs,
+        () => true,
+        false,
+      );
     }
 
     const seriesById: Record<string, (number | null)[]> = {
       "estimated-token-spend": tokenValues,
       "cpu-utilization": cpuValues,
+      "disk-space": diskValues,
       "running-agents": agentValues,
+      "working-agents": workingValues,
     };
 
     const series: MissionControlMetricSeries[] = MISSION_CONTROL_METRICS.map((metric) => {
@@ -215,12 +288,13 @@ export class MissionControlService {
     windowStartMs: number,
     windowEndMs: number,
     bucketMs: number,
-    requireCpu: boolean,
+    includeSample: (sample: MissionControlSample) => boolean,
+    fractional: boolean,
   ): void {
     const maxContinuousGapMs = this.sampleIntervalMs * 2;
     let prevSample: MissionControlSample | null = null;
     for (const entry of this.samples) {
-      if (requireCpu && entry.cpuPercent === null) continue;
+      if (!includeSample(entry)) continue;
       if (prevSample && entry.atMs - prevSample.atMs <= maxContinuousGapMs) {
         if (entry.atMs >= windowStartMs && prevSample.atMs <= windowEndMs) {
           const leftIdx = Math.min(
@@ -240,7 +314,7 @@ export class MissionControlService {
               leftVal !== undefined &&
               rightVal !== undefined
             ) {
-              values[leftIdx + 1] = requireCpu
+              values[leftIdx + 1] = fractional
                 ? roundOneDecimal((leftVal + rightVal) / 2)
                 : Math.round((leftVal + rightVal) / 2);
             }
@@ -254,12 +328,16 @@ export class MissionControlService {
   private appendSample(
     atMs: number,
     cpuPercent: number | null,
+    diskUsedPercent: number | null,
     runningAgents: number,
+    workingAgents: number,
   ): MissionControlSample {
     const sample: MissionControlSample = {
       atMs,
       cpuPercent,
+      diskUsedPercent,
       runningAgents: Math.max(0, Math.floor(runningAgents)),
+      workingAgents: Math.max(0, Math.floor(workingAgents)),
     };
     this.samples.push(sample);
     const cutoff = atMs - this.retentionMs - this.sampleIntervalMs;
@@ -272,6 +350,23 @@ export class MissionControlService {
     return sample;
   }
 
+  private readDiskCached(atMs: number): number | null {
+    if (!this.ports.readDiskUsedPercent) return null;
+    if (this.lastDiskProbeMs === null || atMs - this.lastDiskProbeMs >= this.diskProbeIntervalMs) {
+      this.lastDiskProbeMs = atMs;
+      try {
+        const reading = this.ports.readDiskUsedPercent();
+        this.cachedDiskUsedPercent =
+          typeof reading === "number" && Number.isFinite(reading)
+            ? Math.max(0, Math.min(100, roundOneDecimal(reading)))
+            : null;
+      } catch {
+        this.cachedDiskUsedPercent = null;
+      }
+    }
+    return this.cachedDiskUsedPercent;
+  }
+
   private safeReadCpuTicks(): CpuTickTotals | null {
     try {
       return this.readCpuTicks();
@@ -280,9 +375,10 @@ export class MissionControlService {
     }
   }
 
-  private safeRunningAgents(): number {
+  private safeAgentCount(reader?: () => number): number {
+    if (!reader) return 0;
     try {
-      const count = this.ports.runningAgents();
+      const count = reader();
       return Number.isFinite(count) && count > 0 ? Math.floor(count) : 0;
     } catch {
       return 0;

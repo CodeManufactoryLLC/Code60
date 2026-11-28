@@ -138,12 +138,12 @@ Schema version: 1
 
 - ID: `mission-control`
 - Status: shipped
-- Purpose: Inspect live periodic line-graph telemetry for cumulative estimated token spend, host CPU utilization, and running agents.
+- Purpose: Inspect live periodic line-graph telemetry for cumulative estimated token spend, host CPU utilization, disk space used, running agents, and currently-working agents.
 - Access: Experiments → Mission Control
 - Prerequisite: none
 - Agent access: read
 - Confirmation: Read-only telemetry view; no confirmations required.
-- Limits: Database- and provider-independent. Samples host CPU utilization and active agent counts (Relay, Custom Assistants, Project Chats, Workers, Workflows, and Scheduled Jobs) every 5 seconds into a bounded 24-hour in-memory backend ring buffer; cumulative estimated token spend is hydrated from local UsageStore history across selectable 5m, 15m, 1h, and 24h windows with honest pre-startup gaps. Read-only; no agent or MCP access.
+- Limits: Database- and provider-independent. Samples host CPU utilization, disk space used, running agents, and currently-working agents (Relay, Custom Assistants, Project Chats, Workers, Workflows, and Scheduled Jobs) every 5 seconds into a bounded 24-hour in-memory backend ring buffer; cumulative estimated token spend is hydrated from local UsageStore history across selectable 5m, 15m, 1h, and 24h windows with honest pre-startup gaps. Read-only; no agent or MCP access.
 - Pages: `mission-control`
 - Settings sections: none
 - Tools: none

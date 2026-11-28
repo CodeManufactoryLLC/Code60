@@ -96,11 +96,19 @@ describe("gateway mission-control-snapshot RPC", () => {
       expect(defaultSnapshot.series.map((s) => s.id)).toEqual([
         "estimated-token-spend",
         "cpu-utilization",
+        "disk-space",
         "running-agents",
+        "working-agents",
       ]);
-      // Running agents must have at least the initial startup sample populated.
+      // Startup samples populate disk space and both running/working agent counters.
+      const diskSpace = defaultSnapshot.series.find((s) => s.id === "disk-space");
+      expect(diskSpace?.latest).not.toBeNull();
+      expect(diskSpace?.latest ?? -1).toBeGreaterThanOrEqual(0);
+      expect(diskSpace?.latest ?? 101).toBeLessThanOrEqual(100);
       const runningAgents = defaultSnapshot.series.find((s) => s.id === "running-agents");
       expect(runningAgents?.latest).toBe(0);
+      const workingAgents = defaultSnapshot.series.find((s) => s.id === "working-agents");
+      expect(workingAgents?.latest).toBe(0);
 
       // 5m and 24h windows
       const fiveMinRes = await call({ window: "5m" });
