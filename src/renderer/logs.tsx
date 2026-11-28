@@ -6,9 +6,11 @@ import { Button as AppButton } from "./carbon/button.js";
 import { Checkbox as CarbonCheckbox } from "./carbon/choices.js";
 import { Select as CarbonSelect } from "./carbon/fields.js";
 import { DataTable, type RetainedTableQuery, type TableOptions } from "./data-table.js";
+import { formatDateTime } from "./date-format.js";
 import { Icon } from "./icons.js";
 import { LogViewer } from "./log-model.js";
 import { Modal } from "./modal.js";
+import { RefreshAction } from "./refresh-action.js";
 import { TablePager } from "./table-controls.js";
 
 const columns = [
@@ -29,9 +31,8 @@ const columns = [
   width: number;
   filter: "text" | "date" | "number" | "category";
 }[];
-const date = new Intl.DateTimeFormat(undefined, { dateStyle: "short", timeStyle: "medium" });
 const display = (record: LogRecord, field: keyof LogRecord): string =>
-  field === "timestamp" ? date.format(new Date(record.timestamp)) : String(record[field] ?? "");
+  field === "timestamp" ? formatDateTime(record.timestamp) : String(record[field] ?? "");
 
 export function LogsPage({
   api,
@@ -54,6 +55,10 @@ export function LogsPage({
   const [copied, setCopied] = useState("");
   const [clearing, setClearing] = useState(false);
   const [clearError, setClearError] = useState("");
+  const [lastCheckedAt, setLastCheckedAt] = useState<number | null>(null);
+  useEffect(() => {
+    if (!state.pending && state.page) setLastCheckedAt(Date.now());
+  }, [state.pending, state.page]);
   useEffect(() => {
     if (state.page?.appLaunchId) setAppLaunchId(state.page.appLaunchId);
   }, [state.page?.appLaunchId]);
@@ -192,23 +197,35 @@ export function LogsPage({
                 disabled={!page}
                 onChange={(event) => setLaunchOnly(event.target.checked)}
               />
+              <AppButton
+                type="button"
+                variant="quiet"
+                className="small"
+                aria-pressed={state.paused}
+                onClick={() => viewer.pause(!state.paused)}
+              >
+                {state.paused ? "Resume viewing" : "Pause viewing"}
+              </AppButton>
             </div>
           </>
         }
+        pageActionBar={
+          <RefreshAction
+            lastCheckedAt={lastCheckedAt}
+            disabled={state.pending}
+            label={state.newRecords ? "Show latest" : "Refresh"}
+            showLabel={state.newRecords}
+            onRefresh={() => void navigate(() => viewer.refresh())}
+          />
+        }
         pageActions={[
           {
-            id: "logs-0",
-            label: state.paused ? "Resume viewing" : "Pause viewing",
-            run: () => viewer.pause(!state.paused),
-            checked: state.paused,
+            id: "logs-2",
+            label: "Clear logs",
+            danger: true,
+            run: () => void clear(),
+            disabled: clearing,
           },
-          {
-            id: "logs-1",
-            label: state.newRecords ? "New records available, show latest" : "Refresh logs",
-            run: () => void navigate(() => viewer.refresh()),
-            disabled: state.pending,
-          },
-          { id: "logs-2", label: "Clear logs", run: () => void clear(), disabled: clearing },
         ]}
       />
       {!state.pending && page?.state === "ready" && !page.records.length && (

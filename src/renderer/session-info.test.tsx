@@ -116,7 +116,7 @@ describe("session information", () => {
       currentValue: "build",
       options: [{ value: "build", name: "Build" }],
     });
-    expect(render({ state: multiple })).toContain("Ask · Build");
+    expect(render({ state: multiple })).toContain("Ask, Build");
     multiple.modes.confirmed = false;
     expect(render({ state: multiple })).toContain("Unconfirmed");
     expect(render({ state: multiple })).toContain('aria-haspopup="menu"');

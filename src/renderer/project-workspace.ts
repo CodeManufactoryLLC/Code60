@@ -335,7 +335,7 @@ export function useProjectWorkspace({
             type: "revision",
             reviewId: id,
             revisionId: revision.id,
-            title: `Revision ${review.revisions.length} · ${review.title}`,
+            title: `Revision ${review.revisions.length}: ${review.title}`,
           }
         : { type: "changes" },
     );

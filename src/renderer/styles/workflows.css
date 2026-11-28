@@ -1,6 +1,7 @@
 .workflows-page {
   padding: 16px;
   overflow: auto;
+  scrollbar-gutter: stable;
   container-type: inline-size;
   min-height: 0;
   min-width: 0;
@@ -73,6 +74,7 @@
   width: min(680px, calc(100vw - 64px));
   max-height: calc(100vh - 64px);
   overflow: auto;
+  scrollbar-gutter: stable;
   box-sizing: border-box;
 }
 .workflow-draft-chat {

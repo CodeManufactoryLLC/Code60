@@ -347,4 +347,25 @@ describe("main-chat smooth following", () => {
     expect(position.following).toBe(false);
     expect(frames.size).toBe(0);
   });
+
+  it("re-attaches at the bottom within subpixel rounding and follows subsequent tool-call growth", () => {
+    const { element, position, controller, finish } = setup();
+    controller.update(true);
+    controller.pause();
+    element.scrollTop = 600;
+    controller.onScroll();
+    expect(position.following).toBe(false);
+    // Simulate a Retina/HiDPI scroll reaching within 2px of scrollHeight - clientHeight.
+    element.scrollTop = 998;
+    controller.onScroll();
+    expect(position.following).toBe(true);
+    finish();
+    expect(element.scrollTop).toBe(1000);
+    // Tool calls appended inside an open Working section grow scrollHeight without message transitions.
+    element.scrollHeight += 320;
+    controller.update();
+    finish();
+    expect(position.following).toBe(true);
+    expect(element.scrollTop).toBe(1320);
+  });
 });

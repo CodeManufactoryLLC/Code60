@@ -320,7 +320,6 @@ function HistoryControls({
         type="button"
         className="icon-button"
         aria-label="Back"
-        title="Back"
         disabled={!canGoBack}
         onClick={press("back", onBack)}
       >
@@ -331,7 +330,6 @@ function HistoryControls({
         type="button"
         className="icon-button"
         aria-label="Forward"
-        title="Forward"
         disabled={!canGoForward}
         onClick={press("forward", onForward)}
       >
@@ -510,7 +508,6 @@ function PageTabList({
           }
           aria-controls={panel}
           aria-selected={selected}
-          title={label}
           disabled={!setting && !pageAvailable(id, database)}
           tabIndex={0}
           onClick={() => {
@@ -546,7 +543,6 @@ function PageTabList({
             id="tab-chat"
             aria-controls="panel-chat"
             aria-selected={tabs.active === "chat"}
-            title="Chat"
             tabIndex={0}
             onClick={onOpenChat}
             onKeyDown={(event: KeyboardEvent<HTMLButtonElement>) => navigate(event, "chat")}

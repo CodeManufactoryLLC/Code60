@@ -45,12 +45,16 @@ it("offers private app-wide diagnostics without a database and wires explicit re
   );
   expect(markup).toContain('aria-label="Logs"');
   expect(markup).not.toContain("7 days and 20 MiB");
-  const actions = forwarded.options.pageActions as { label: string; run(): void }[];
-  expect(actions.map((action) => action.label)).toEqual([
-    "Pause viewing",
-    "Refresh logs",
-    "Clear logs",
-  ]);
+  const actions = forwarded.options.pageActions as {
+    label: string;
+    danger?: boolean;
+    run(): void;
+  }[];
+  expect(actions.map((action) => action.label)).toEqual(["Clear logs"]);
+  expect(actions[0]?.danger).toBe(true);
+  const actionBar = forwarded.options.pageActionBar as {
+    props: { onRefresh(): void };
+  };
   expect(forwarded.options.tableId).toBe("logs");
   expect(forwarded.options.workspace).toBe("app-diagnostics");
   expect(forwarded.options.onRetainedQuery).toBeTypeOf("function");
@@ -60,7 +64,7 @@ it("offers private app-wide diagnostics without a database and wires explicit re
     return 1;
   });
   vi.stubGlobal("requestAnimationFrame", frame);
-  actions[1]?.run();
+  actionBar.props.onRefresh();
   await vi.waitFor(() => expect(frame).toHaveBeenCalledOnce());
   expect(queryLogs).toHaveBeenCalledOnce();
   expect(queryLogs).toHaveBeenCalledWith(expect.objectContaining({ limit: 100 }));

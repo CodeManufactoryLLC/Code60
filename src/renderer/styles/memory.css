@@ -21,34 +21,6 @@
   padding: 12px 16px 0;
 }
 
-.memory-tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.memory-tag {
-  padding: 2px 8px;
-  border: 1px solid var(--border);
-  border-radius: var(--ui-radius);
-  color: var(--muted);
-  font-size: var(--text-size, 12px);
-  line-height: 1.4;
-}
-
-.memory-tag[data-state="active"] {
-  border-color: var(--accent);
-  color: var(--accent);
-}
-
-.memory-tag:is([data-state="disputed"], [data-state="stale"], [data-state="forgotten"]) {
-  border-color: var(--danger);
-  color: var(--danger);
-}
-
 .memory-inspector .memory-edit {
   display: grid;
   gap: 4px;
@@ -229,7 +201,6 @@
     background: Mark;
     color: MarkText;
   }
-  .memory-tag,
   .memory-citation {
     border-color: CanvasText;
   }

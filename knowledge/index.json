@@ -1,7 +1,7 @@
 {
   "$schema": "./schema.json",
   "schemaVersion": 1,
-  "generatedAt": "2026-11-27",
+  "generatedAt": "2026-11-28",
   "limits": {
     "maxLines": 150,
     "maxBytes": 10240,
@@ -123,6 +123,70 @@
         "TEST-1.3.2",
         "TEST-1.4.1",
         "TEST-1.4.2"
+      ]
+    },
+    {
+      "id": "KB-GOV-003",
+      "title": "UI and UX Standards",
+      "domain": "governance",
+      "kind": "normative",
+      "status": "active",
+      "summary": "Normative RFC 2119 standards governing Code60's browser interface layout, interaction behavior, onboarding, chat experience, and accessibility.",
+      "updated": "2026-11-28",
+      "path": "knowledge/governance/ui-ux-standards.md",
+      "lines": 103,
+      "bytes": 8868,
+      "rule_prefix": "UX",
+      "code_refs": [
+        "src/renderer/app.tsx",
+        "src/renderer/chat-page.tsx",
+        "src/renderer/carbon-conversation.tsx",
+        "src/renderer/agent-setup.tsx",
+        "src/renderer/carbon/application.scss"
+      ],
+      "related": [
+        "KB-GOV-001",
+        "KB-GOV-002"
+      ],
+      "tags": [
+        "ui",
+        "ux",
+        "governance",
+        "interface",
+        "accessibility"
+      ],
+      "ruleIds": [
+        "UX-1.1.1",
+        "UX-1.1.2",
+        "UX-1.2.1",
+        "UX-1.2.2",
+        "UX-1.2.3",
+        "UX-1.2.4",
+        "UX-1.2.5",
+        "UX-1.3.1",
+        "UX-1.3.2",
+        "UX-1.3.3",
+        "UX-1.3.4",
+        "UX-1.3.5",
+        "UX-1.3.6",
+        "UX-1.3.7",
+        "UX-2.1.1",
+        "UX-3.2.1",
+        "UX-3.2.2",
+        "UX-3.2.3",
+        "UX-3.2.4",
+        "UX-3.2.5",
+        "UX-3.2.6",
+        "UX-3.2.7",
+        "UX-4.1.1",
+        "UX-4.1.2",
+        "UX-4.1.3",
+        "UX-4.1.4",
+        "UX-4.2.1",
+        "UX-4.2.2",
+        "UX-4.2.3",
+        "UX-4.2.4",
+        "UX-4.2.5"
       ]
     },
     {
@@ -729,7 +793,7 @@
       "updated": "2026-11-27",
       "path": "knowledge/reference/capabilities/customization.md",
       "lines": 136,
-      "bytes": 6449,
+      "bytes": 6619,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"

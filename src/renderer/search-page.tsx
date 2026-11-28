@@ -9,6 +9,7 @@ import {
 import { randomId } from "./browser-platform.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { Select as CarbonSelect } from "./carbon/fields.js";
+import { formatDateTime } from "./date-format.js";
 import { Icon } from "./icons.js";
 import { Modal } from "./modal.js";
 import { PageTitle } from "./page-title.js";
@@ -377,7 +378,7 @@ export function SearchPage({
                           type="button"
                           className="search-citation"
                           key={part.start}
-                          aria-label={`Source ${part.source + 1}: ${overview.sources[part.source]?.title} · ${overview.sources[part.source]?.project.name}`}
+                          aria-label={`Source ${part.source + 1}: ${overview.sources[part.source]?.title} (${overview.sources[part.source]?.project.name})`}
                           data-tooltip={overview.sources[part.source]?.project.name}
                           onClick={() => {
                             const source = overview.sources[part.source as number];
@@ -449,9 +450,7 @@ export function SearchPage({
                       <div className="search-result-meta">
                         <span>{result.project.name}</span>
                         {showType && <span>{type}</span>}
-                        {result.at && (
-                          <time dateTime={result.at}>{new Date(result.at).toLocaleString()}</time>
-                        )}
+                        {result.at && <time dateTime={result.at}>{formatDateTime(result.at)}</time>}
                       </div>
                     )}
                     <h2>
@@ -501,7 +500,7 @@ export function SearchPage({
       </div>
       {preview && (
         <Modal passive title={preview.title} busy={false} onClose={() => setPreview(null)}>
-          <p>{preview.project.name} · Archived conversation</p>
+          <p>{preview.project.name} (Archived conversation)</p>
           <pre>{preview.text}</pre>
         </Modal>
       )}

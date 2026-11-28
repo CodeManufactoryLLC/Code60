@@ -120,7 +120,7 @@
   width: min(600px, calc(100vw - 32px));
   max-height: min(720px, calc(100dvh - 32px));
   overflow: auto;
-  scrollbar-gutter: auto;
+  scrollbar-gutter: stable;
 }
 
 .picker-dialog {

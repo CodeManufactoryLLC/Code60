@@ -18,7 +18,7 @@ const snapshot = {
 it("offers only Relay workspace and unique current-generation owned targets, independent of selection", () => {
   expect(relayFileRoots(snapshot)).toEqual([
     { path: "workspace", label: "Relay workspace" },
-    { path: "target:a", label: "Target · /explicit-a" },
+    { path: "target:a", label: "Target: /explicit-a" },
   ]);
   expect(relayFileScope(snapshot, "workspace")).toEqual({
     kind: "conversation",
@@ -66,7 +66,7 @@ it("binds custom assistant file roots to its own conversation instead of the fir
   } as unknown as Snapshot;
   expect(relayFileRoots(state)).toEqual([
     { path: "workspace", label: "Reviewer workspace" },
-    { path: "target:custom-target", label: "Target · /custom" },
+    { path: "target:custom-target", label: "Target: /custom" },
   ]);
   expect(relayFileScope(state, "target:a")).toBeUndefined();
   expect(relayFileScope(state, "workspace")).toMatchObject({

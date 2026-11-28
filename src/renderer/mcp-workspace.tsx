@@ -20,6 +20,7 @@ import { Button } from "./carbon/button.js";
 import { Select } from "./carbon/fields.js";
 import type { PageAction } from "./content-page-header.js";
 import type { TableOptions } from "./data-table.js";
+import { formatDateTime } from "./date-format.js";
 import type { McpEditorView } from "./mcp-json-editor.js";
 import { type McpRecoveryActions, McpRecoveryPanel } from "./mcp-recovery.js";
 import { McpServersPage } from "./mcp-servers.js";
@@ -513,7 +514,7 @@ export function McpWorkspace({
               </Button>
             </>
           }
-          title={`Edit JSON — ${target?.label ?? "User"}`}
+          title={`Edit JSON: ${target?.label ?? "User"}`}
           wide
           busy={busy}
           onClose={() => {
@@ -693,7 +694,7 @@ export function McpWorkspace({
               </option>
               {backups.map((b) => (
                 <option key={b.backupId} value={b.backupId} disabled={!b.valid || b.pinned}>
-                  {new Date(b.createdAt).toLocaleString()} —{" "}
+                  {formatDateTime(b.createdAt)}:{" "}
                   {b.pinned
                     ? "Pending recovery"
                     : b.valid
@@ -764,12 +765,12 @@ export function McpWorkspace({
           <p>
             Definitions removed:{" "}
             {reset.removedLabels.join(", ") ||
-              (reset.malformed ? "Unknown — malformed configuration" : "None")}
+              (reset.malformed ? "Unknown (malformed configuration)" : "None")}
             .
           </p>
           <p>
             Inherited definitions after reset: {reset.inheritedLabels.join(", ") || "None known"}.
-            Enabled: {reset.remainingEnabled ?? "Unknown — invalid user configuration"}.
+            Enabled: {reset.remainingEnabled ?? "Unknown (invalid user configuration)"}.
           </p>
           <p>
             Open projects potentially affected: {reset.affectedProjects.join(", ") || "None"}.

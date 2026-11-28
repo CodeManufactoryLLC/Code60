@@ -16,8 +16,7 @@ it("keeps agent creation available without a database and renders user names as 
   expect(html).toContain("Custom Assistants");
   expect(html).toContain("&lt;script&gt;name&lt;/script&gt;");
   expect(html).not.toContain("<script>");
-  expect(html).toContain('aria-label="Custom Assistants actions"');
-  expect(html).not.toContain(">Archived</button>");
+  expect(html).toContain("cds--content-switcher");
   expect(html).toContain('aria-haspopup="menu" aria-expanded="false"');
   expect(html).toMatch(/class="[^"]*home-card-actions[^"]*cds--btn/);
   expect(html).not.toContain('class="custom-agent-actions"');

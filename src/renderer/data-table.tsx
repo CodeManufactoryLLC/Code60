@@ -25,7 +25,7 @@ import {
 import { createPortal } from "react-dom";
 import { Button } from "./carbon/button.js";
 import { Select } from "./carbon/fields.js";
-import type { PageAction } from "./content-page-header.js";
+import type { PageAction, PrimaryPageAction } from "./content-page-header.js";
 import { FilterControls } from "./filter-controls.js";
 import { Icon } from "./icons.js";
 import { PageTitle } from "./page-title.js";
@@ -66,14 +66,24 @@ const tableTitles: Record<TableId, string> = {
 export function TableHeading({
   tableId,
   actions,
+  primaryAction,
+  actionBarItems,
 }: {
   tableId: TableId;
   actions?: readonly PageAction[] | undefined;
+  primaryAction?: PrimaryPageAction | undefined;
+  actionBarItems?: ReactNode | undefined;
 }) {
   return tableId === "automations" || tableId === "automation-history" ? (
     <h2 className="table-card-title">{tableTitles[tableId]}</h2>
   ) : (
-    <PageTitle page={tableId} className="table-title" actions={actions}>
+    <PageTitle
+      page={tableId}
+      className="table-title"
+      actions={actions}
+      primaryAction={primaryAction}
+      actionBarItems={actionBarItems}
+    >
       {tableTitles[tableId]}
     </PageTitle>
   );
@@ -81,6 +91,8 @@ export function TableHeading({
 export interface TableOptions {
   tableId: TableId;
   pageActions?: readonly PageAction[] | undefined;
+  pagePrimaryAction?: PrimaryPageAction | undefined;
+  pageActionBar?: ReactNode | undefined;
   workspace?: string | undefined;
   lines: TableLines;
   density: RowDensity;
@@ -141,6 +153,8 @@ function TableContent<Row extends { id: string }, Key extends keyof Row & string
   addDisabled,
   viewState,
   pageActions,
+  pagePrimaryAction,
+  pageActionBar,
   title,
   description,
   emptyMessage,
@@ -347,7 +361,12 @@ function TableContent<Row extends { id: string }, Key extends keyof Row & string
       description={description}
     >
       <div className="table-controls">
-        <TableHeading tableId={tableId} actions={pageActions} />
+        <TableHeading
+          tableId={tableId}
+          actions={pageActions}
+          primaryAction={pagePrimaryAction}
+          actionBarItems={pageActionBar}
+        />
         {scope && <div className="table-scope">{scope}</div>}
       </div>
       {showToolbar && (
@@ -424,7 +443,6 @@ function TableContent<Row extends { id: string }, Key extends keyof Row & string
                 ref={settingsTrigger}
                 aria-haspopup="dialog"
                 aria-label="Settings"
-                title="Table settings"
                 onClick={() => setSettings(settingsScope)}
               >
                 <Icon name="settings--adjust" />

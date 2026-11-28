@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import type { PollState, WorktreeListing } from "../bridge/index.js";
 import { DataTable, type TableOptions } from "./data-table.js";
+import { formatDateTime } from "./date-format.js";
 import { PageTitle } from "./page-title.js";
 import type { Rectangle } from "./table-types.js";
 
@@ -24,7 +25,6 @@ const columns = [
   filter?: "date" | "number";
 }[];
 
-const date = new Intl.DateTimeFormat(undefined, { dateStyle: "short", timeStyle: "short" });
 const size = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
 const units = ["KiB", "MiB", "GiB", "TiB", "PiB"];
 
@@ -46,7 +46,7 @@ const display = (row: WorktreeRow, key: keyof WorktreeRow & string): string => {
     case "branch":
       return row.branch ?? "Detached HEAD";
     case "createdAt":
-      return row.createdAt ? date.format(new Date(row.createdAt)) : "Unknown";
+      return formatDateTime(row.createdAt, { empty: "Unknown", invalid: "Unknown" });
     case "sizeBytes":
       return formatWorktreeSize(row.sizeBytes);
     default:

@@ -35,17 +35,22 @@ test("browser: Heartbeat prioritizes actionable fixes, shows all actions, runs m
     }
 
     // Manually initiate a Heartbeat sweep.
-    await page
-      .locator(".heartbeat-summary-controls")
+    await local.page
+      .locator("#panel-heartbeat")
       .getByRole("button", { name: "Run heartbeat" })
       .click();
 
     // Wait for initiation, termination, and duration to populate.
-    const initiated = page.locator('[data-timing="initiated"] dd');
-    const terminated = page.locator('[data-timing="terminated"] dd');
-    const duration = page.locator('[data-timing="duration"] dd');
+    const timingValue = (label: string) =>
+      page
+        .locator(".heartbeat-timing-strip .entity-metadata-field")
+        .filter({ has: local.page.locator("dt", { hasText: label }) })
+        .locator("dd");
+    const initiated = timingValue("Initiated");
+    const terminated = timingValue("Terminated");
+    const duration = timingValue("Duration");
     await expect(terminated).not.toHaveText("—", { timeout: 25_000 });
-    await expect(terminated).not.toHaveText("In progress…", { timeout: 25_000 });
+    await expect(terminated).not.toHaveText("Running…", { timeout: 25_000 });
     await expect(initiated).not.toHaveText("—");
     await expect(duration).toHaveText(/\d+\s*(ms|s|m)/);
 
@@ -72,11 +77,11 @@ test("browser: Heartbeat prioritizes actionable fixes, shows all actions, runs m
     // Return to Heartbeat and execute a second consecutive sweep (KB-GOV-002 TEST-1.2.2).
     await local.page.locator("#tab-heartbeat").click();
     await expect(page).toBeVisible();
-    await page
-      .locator(".heartbeat-summary-controls")
+    await local.page
+      .locator("#panel-heartbeat")
       .getByRole("button", { name: "Run heartbeat" })
       .click();
-    await expect(terminated).not.toHaveText("In progress…", { timeout: 25_000 });
+    await expect(terminated).not.toHaveText("Running…", { timeout: 25_000 });
     await expect(page).not.toContainText("Memory service is stopping");
 
     // Switch to History tab and verify both recorded sweeps are listed with their Source.
@@ -94,7 +99,7 @@ test("browser: Heartbeat prioritizes actionable fixes, shows all actions, runs m
     const policyToggle = page.getByRole("switch", { name: "Scheduled heartbeat", exact: true });
     await expect(policyToggle).toBeEnabled();
     await policyToggle.press("Space");
-    await expect(page.locator('[data-timing="next"] dd')).toHaveText("Paused", { timeout: 10_000 });
+    await expect(timingValue("Next scheduled")).toHaveText("Paused", { timeout: 10_000 });
 
     await local.page.screenshot({
       path: test.info().outputPath("heartbeat-policy.png"),

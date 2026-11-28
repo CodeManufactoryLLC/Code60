@@ -46,3 +46,11 @@ This document is the highest source of authority for agents working in this repo
 - `CON-5.1.1` [knowledge/governance/testing-standards.md](knowledge/governance/testing-standards.md) (`KB-GOV-002`) is the canonical normative testing and verification policy for Code60; all `TEST-*` stipulations in that document MUST be enforced as binding constitutional requirements across unit, integration, seam, and end-to-end tests.
 - `CON-5.1.2` Automated tests for lifecycle, recovery, self-healing, or cross-subsystem seams MUST verify post-action liveness and state invariants against real collaborator state machines rather than asserting mock call counts alone.
 - `CON-5.1.3` Agents and contributors MUST NOT use mocks, conditional assertions, or happy-path-only coverage to satisfy test or coverage gates while bypassing failure, recovery, or multi-cycle invariants; any intentional exception MUST be documented in the test with explicit rationale.
+
+## 6. UI and UX Standards
+
+### 6.1 Binding UI and UX stipulations
+
+- `CON-6.1.1` [knowledge/governance/ui-ux-standards.md](knowledge/governance/ui-ux-standards.md) (`KB-GOV-003`) is the canonical normative UI and UX policy for Code60; all `UX-*` stipulations in that document MUST be enforced as binding constitutional requirements across renderer components, styles, and interaction flows.
+- `CON-6.1.2` Changes that affect browser layout, navigation, chat presentation, onboarding dialogs, or visual controls MUST preserve every applicable `UX-*` stipulation and SHOULD include automated regression coverage for modified UI contracts.
+- `CON-6.1.3` Agents and contributors MUST NOT weaken, bypass, or silently alter a `UX-*` stipulation; any intentional change to a UI or UX requirement MUST explicitly update [knowledge/governance/ui-ux-standards.md](knowledge/governance/ui-ux-standards.md) with rationale in the same pull request.

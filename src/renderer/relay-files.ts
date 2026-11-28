@@ -33,7 +33,7 @@ export function relayFileRoots(snapshot: Snapshot | undefined) {
       path: "workspace",
       label: relay.customAgentId ? `${relay.title} workspace` : "Relay workspace",
     },
-    ...[...targets].map(([id, cwd]) => ({ path: `target:${id}`, label: `Target · ${cwd}` })),
+    ...[...targets].map(([id, cwd]) => ({ path: `target:${id}`, label: `Target: ${cwd}` })),
   ];
 }
 

@@ -245,7 +245,6 @@ export default function HostPicker({
             type="button"
             className="icon-button"
             aria-label="Back"
-            title="Back"
             disabled={locked || !listing?.index}
             onClick={() => listing && travel(listing.index - 1)}
           >
@@ -255,7 +254,6 @@ export default function HostPicker({
             type="button"
             className="icon-button"
             aria-label="Forward"
-            title="Forward"
             disabled={locked || !listing || listing.index >= listing.history.length - 1}
             onClick={() => listing && travel(listing.index + 1)}
           >
@@ -265,7 +263,6 @@ export default function HostPicker({
             type="button"
             className="icon-button"
             aria-label="Up"
-            title="Up"
             disabled={locked || !current}
             onClick={() => void load({ directory: parent?.id })}
           >

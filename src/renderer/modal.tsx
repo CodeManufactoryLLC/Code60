@@ -31,6 +31,7 @@ export function ModalActions({ children }: { children: ReactNode }) {
 /** Backend-owned decisions keep their existing callbacks and busy refusal. */
 export function Modal({
   title,
+  titleContent,
   busy,
   wide = false,
   size = wide ? "lg" : "md",
@@ -47,6 +48,7 @@ export function Modal({
   children,
 }: {
   title: string;
+  titleContent?: ReactNode;
   busy: boolean;
   wide?: boolean;
   size?: "sm" | "md" | "lg";
@@ -144,7 +146,7 @@ export function Modal({
         <ModalHeader
           {...sectionFocusProps}
           ref={header}
-          title={title}
+          title={titleContent ?? title}
           iconDescription={closeLabel ?? `Close ${title}`}
         />
         <ModalBody hasScrollingContent {...sectionFocusProps}>

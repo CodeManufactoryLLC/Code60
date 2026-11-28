@@ -50,20 +50,55 @@ it("starts with connector buttons and no confirmation or review controls", () =>
 it.each([
   ["detecting", "Detecting Claude…"],
   ["connecting", "Connecting to Claude…"],
-] as const)("shows %s progress and cancellation without another confirmation", (phase, status) => {
-  const html = render(phase, phase === "connecting");
-  expect(html).toContain(status);
-  expect(html).toContain("Cancel attempt");
-  expect(html).not.toMatch(/Finish setup|Review agents|Yes,|No,/);
-});
+  ["authenticating", "Waiting for Claude sign-in…"],
+] as const)(
+  "shows %s progress with inline title logo and centered status below the bar",
+  (phase, status) => {
+    const html = render(phase, phase === "connecting");
+    expect(html).toContain('class="agent-setup-title"');
+    expect(html).toContain("Connecting to:");
+    expect(html).toContain('class="agent-setup-title-provider"');
+    expect(html).not.toMatch(/<div class="agent-identity"><img/);
+    expect(html).toContain(status);
+    expect(html.indexOf('role="progressbar"')).toBeLessThan(html.indexOf(status));
+    expect(html).toContain('class="agent-connection-status" data-busy="true" role="status"');
+    expect(html).toContain("Cancel attempt");
+    expect(html).not.toMatch(/Finish setup|Review agents|Yes,|No,/);
+  },
+);
 
-it("offers Close and Retry directly on a failed connection", () => {
+it("offers Close and Retry directly on a failed connection without provider guidance prose", () => {
   const html = render("failed", true);
   expect(html).toContain('role="alert">Authentication failed');
-  expect(html).toContain("Log in with the CLI.");
+  expect(html).not.toContain("Log in with the CLI.");
   expect(html).toContain(">Close</button>");
   expect(html).toContain(">Retry</button>");
   expect(html).not.toContain("Connected");
+});
+
+it("omits empty alert and guidance text when a provider is simply not installed yet", () => {
+  const missing = snapshot("failed", false);
+  if (missing.agentSetup?.session) {
+    missing.agentSetup.session.error = null;
+    missing.agentSetup.session.failureReason = "missing";
+    missing.agentSetup.session.setupAction = "install";
+  }
+  const html = renderToStaticMarkup(
+    <AgentSetupWizard
+      snapshot={missing}
+      api={
+        {
+          installProviderForSetup: async () => ({ attemptId: "a" }),
+        } as unknown as ApplicationClient
+      }
+      mode="primary"
+      onClose={() => {}}
+    />,
+  );
+  expect(html).not.toContain('role="alert"');
+  expect(html).not.toContain("Log in with the CLI.");
+  expect(html).toContain(">Install Claude and sign in</button>");
+  expect(html).toContain(">Choose another provider</button>");
 });
 
 it("does not present an unsaved verification as a completed connection", () => {

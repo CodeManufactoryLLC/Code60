@@ -1,7 +1,6 @@
 import type { ApplicationClient, ModelDefaultAction, Snapshot } from "../bridge/index.js";
 import { AgentLogo } from "./agent-logo.js";
 import { Button } from "./carbon/button.js";
-import { Icon } from "./icons.js";
 import { PageTitle } from "./page-title.js";
 import type { ProviderManagement } from "./provider-management.js";
 import { ProviderMenu } from "./provider-menu.js";
@@ -21,19 +20,19 @@ export function ProvidersPage({
   return (
     <main className="home-page providers-page" aria-label="Providers">
       <div className="table-controls">
-        <PageTitle page="providers" className="table-title" />
+        <PageTitle
+          page="providers"
+          className="table-title"
+          primaryAction={{
+            id: "providers-add",
+            label: "Add Provider",
+            disabled: Boolean(management.addReason),
+            reason: management.addReason ?? undefined,
+            run: management.add,
+          }}
+        />
       </div>
       <div className="home-content">
-        <div className="navigation-create">
-          <Button
-            variant="primary"
-            disabled={Boolean(management.addReason)}
-            title={management.addReason ?? undefined}
-            onClick={management.add}
-          >
-            Add Provider <Icon name="add" />
-          </Button>
-        </div>
         {management.error && <p role="alert">{management.error}</p>}
         <ul className="navigation-list" aria-label="Connected providers">
           {setup?.enabled.map((id) => {
@@ -64,7 +63,7 @@ export function ProvidersPage({
                     <div className="settings-row" key={role}>
                       <span>
                         {role === "orchestrator" ? "Orchestrator" : "Worker"} model default
-                        <small>{values.map((value) => value.name).join(" · ")}</small>
+                        <small>{values.map((value) => value.name).join(", ")}</small>
                       </span>
                       <Button
                         disabled={management.pending || !api.modelDefault}

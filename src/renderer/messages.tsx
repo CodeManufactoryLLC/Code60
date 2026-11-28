@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import type { RunEvent } from "../core/index.js";
 import { DataTable, type TableOptions } from "./data-table.js";
+import { formatDateTime } from "./date-format.js";
 import { PageTitle } from "./page-title.js";
 import { TranscriptNotice, type Transcripts } from "./transcripts.js";
 
@@ -25,8 +26,6 @@ const columns = [
   width: number;
   filter?: "date" | "category";
 }[];
-
-const date = new Intl.DateTimeFormat(undefined, { dateStyle: "short", timeStyle: "short" });
 
 export function messageRows(
   runs: readonly { record: { id: string; agent: string } }[],
@@ -72,8 +71,7 @@ export function messageRows(
 
 const display = (row: MessageRow, key: keyof MessageRow & string): string => {
   if (key !== "at") return row[key];
-  const value = new Date(row.at);
-  return Number.isNaN(value.getTime()) ? "Unknown" : date.format(value);
+  return formatDateTime(row.at, { empty: "Unknown", invalid: "Unknown" });
 };
 
 export function MessagesPage({

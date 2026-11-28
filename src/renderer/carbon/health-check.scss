@@ -397,17 +397,11 @@
       flex-direction: column;
       align-items: flex-start;
       gap: space.$spacing-02;
+      inline-size: 100%;
     }
 
-    .health-inline-tags {
-      display: flex;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: space.$spacing-02;
-
-      .cds--tag {
-        margin: 0;
-      }
+    .health-env-value-stack .entity-metadata-card {
+      inline-size: 100%;
     }
 
     .health-code-value {
@@ -429,10 +423,6 @@
         align-items: center;
         flex-wrap: wrap;
         gap: space.$spacing-02;
-      }
-
-      .cds--tag {
-        margin: 0;
       }
     }
   }

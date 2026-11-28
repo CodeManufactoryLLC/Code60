@@ -1,14 +1,7 @@
 import { z } from "zod";
 import { runIdSchema, tacticIdSchema } from "../contracts/index.js";
 
-export {
-  findTactic,
-  searchTactics,
-  TACTIC_SHARED_INSTRUCTIONS,
-  TACTICS,
-  type Tactic,
-  tacticPrompt,
-} from "../contracts/index.js";
+export { findTactic, TACTICS, tacticPrompt } from "../contracts/index.js";
 
 export const taskContextSchema = z.strictObject({
   id: z.string().uuid(),

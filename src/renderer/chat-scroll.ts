@@ -129,7 +129,7 @@ export function createChatScroll(
       if (Math.abs(top - written) < 1) return;
       if (revealFrame !== undefined) cancel();
       const down = top > position.top;
-      position.following = bottom() - top < 1 || (down && bottom() - top < 80);
+      position.following = bottom() - top <= 2 || (down && bottom() - top < 80);
       position.top = top;
       written = top;
       if (position.following) update();
@@ -198,12 +198,20 @@ export function useChatScroll(active: boolean, key: string) {
     const resize = new ResizeObserver(() => current.update());
     resize.observe(element);
     if (inner) resize.observe(inner);
+    const root = element.getRootNode();
+    const host = root instanceof ShadowRoot ? root.host : null;
+    const mutations =
+      typeof MutationObserver !== "undefined" ? new MutationObserver(() => current.update()) : null;
+    if (inner) mutations?.observe(inner, { childList: true, subtree: true, characterData: true });
+    if (host) mutations?.observe(host, { childList: true, subtree: true, characterData: true });
     const layoutEnded = (event: Event) => {
       if (
         event instanceof TransitionEvent &&
-        event.propertyName === "height" &&
         event.target instanceof HTMLElement &&
-        event.target.classList.contains("chat-message-layout")
+        ((event.propertyName === "height" &&
+          event.target.classList.contains("chat-message-layout")) ||
+          (event.propertyName === "grid-template-rows" &&
+            event.target.classList.contains("activity-details")))
       )
         // A missed frame can finish without any intermediate resize measurement.
         current.finishLayout();
@@ -212,6 +220,12 @@ export function useChatScroll(active: boolean, key: string) {
     const settle = () => current.update(true);
     const wheel = (event: WheelEvent) => {
       if (event.deltaY < 0) current.pause();
+      else if (
+        event.deltaY > 0 &&
+        !saved.current.following &&
+        element.scrollHeight - element.clientHeight - element.scrollTop <= 2
+      )
+        current.resume();
     };
     const keyboard = (event: KeyboardEvent) => {
       if (
@@ -234,6 +248,7 @@ export function useChatScroll(active: boolean, key: string) {
       current.dispose();
       controller.current = null;
       resize.disconnect();
+      mutations?.disconnect();
       inner?.removeEventListener("transitionend", layoutEnded);
       element.removeEventListener("scroll", current.onScroll);
       element.removeEventListener("wheel", wheel);

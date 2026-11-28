@@ -393,11 +393,11 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
   feature(
     "tactics",
     "Tactics",
-    "Select a bundled workflow for a project request.",
-    "Project chat composer → Tactics",
+    "Bundled workflow templates stored in the prompt catalog and preserved on existing project chats.",
+    "Context → Internal Prompts (read-only tactic.* templates)",
     "database",
     "read",
-    "Selection does not send; role and iteration instructions are not runtime guarantees.",
+    "The chat composer tactics cards picker has been removed; bundled tactic templates remain inspectable in Internal Prompts and role/iteration instructions are not runtime guarantees.",
   ),
   feature(
     "prompts",

@@ -377,9 +377,9 @@ test("browser: Carbon application navigation, appearance controls and retained d
       for (const [width, inset] of [
         [390, 16],
         [672, 32],
-        [673, 100],
-        [768, 100],
-        [1600, 100],
+        [673, 96],
+        [768, 96],
+        [1600, 96],
       ] as const) {
         await page.setViewportSize({ width, height: 1000 });
         const workspace = page.locator(".app-workspace");
@@ -483,13 +483,18 @@ test("browser: Carbon application navigation, appearance controls and retained d
     );
     await promptPanel.getByLabel("Template", { exact: true }).fill("Run accepted plan {{planId}}.");
     await promptPanel.getByRole("button", { name: "Save", exact: true }).click();
-    await expect(promptPanel.getByText("Source: Saved edit", { exact: true })).toBeVisible();
-    await promptPanel.getByRole("button", { name: "Reset to default", exact: true }).click();
+    await expect(
+      promptPanel.locator(".prompt-editor-meta-card").getByText("Saved edit", { exact: true }),
+    ).toBeVisible();
+    await promptPanel.getByRole("button", { name: "Actions", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Reset to default", exact: true }).click();
     await page
       .getByRole("dialog")
       .getByRole("button", { name: "Reset template", exact: true })
       .click();
-    await expect(promptPanel.getByText("Source: Saved edit", { exact: true })).toBeHidden();
+    await expect(
+      promptPanel.locator(".prompt-editor-meta-card").getByText("Saved edit", { exact: true }),
+    ).toBeHidden();
     await promptFilter.fill("contract.relay-addendum");
     await promptPanel.getByRole("button", { name: /contract\.relay-addendum/ }).click();
     await expect(promptPanel.locator(".prompt-editor-id-badge code")).toHaveText(
@@ -504,13 +509,18 @@ test("browser: Carbon application navigation, appearance controls and retained d
     await expect(
       page.getByRole("heading", { name: "Commands", level: 1, exact: true }),
     ).toBeVisible();
-    const form = page.locator("#panel-commands form");
+    const commandsPanel = page.locator("#panel-commands");
+    const form = commandsPanel.locator("form");
     await expectPageAlignment(
       "#panel-commands .content-page-title",
       "#panel-commands .prompt-editor-list",
     );
     await expect(form.locator("[aria-invalid=true]")).toHaveCount(0);
-    await expect(form.getByRole("button", { name: "Discard changes" })).toBeDisabled();
+    await commandsPanel.getByRole("button", { name: "Actions", exact: true }).click();
+    await expect(
+      page.getByRole("menuitem", { name: "Discard changes", exact: true }),
+    ).toBeDisabled();
+    await page.keyboard.press("Escape");
     const name = form.getByLabel("Name", { exact: true });
     await name.fill("Invalid name");
     await name.press("Tab");
@@ -518,9 +528,10 @@ test("browser: Carbon application navigation, appearance controls and retained d
     await expect(form.getByText("Use 1–64 lowercase letters, digits or hyphens")).toBeVisible();
     await name.fill("review");
     await expect(name).not.toHaveAttribute("aria-invalid", "true");
-    await form.getByRole("button", { name: "Discard changes" }).click();
+    await commandsPanel.getByRole("button", { name: "Actions", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Discard changes", exact: true }).click();
     await expect(name).toHaveValue("");
-    await form.getByRole("button", { name: "Save", exact: true }).click();
+    await commandsPanel.getByRole("button", { name: "Save", exact: true }).click();
     await expect(form.getByLabel("Title", { exact: true })).toBeFocused();
     await expect(form.locator("[aria-invalid=true]")).toHaveCount(3);
     await app(page, "Appearance");
@@ -674,6 +685,7 @@ test("browser: Carbon scheduled jobs edit, run, evidence, cancellation and brows
     await expect(appsTab).toHaveCSS("background-color", "rgb(224, 224, 224)");
     const shellBefore = await tabStyles();
     await app(first.page, "Scheduled Jobs");
+    const panel = first.page.locator("#panel-automations");
     const pageContent = first.page.locator(".carbon-scheduled-jobs:not(.carbon-job-modal-host)");
     await expect(pageContent.getByText("No scheduled jobs.", { exact: true })).toBeVisible();
     const tab = (page: Page, name: string) => page.getByRole("tab", { name, exact: true });
@@ -681,22 +693,22 @@ test("browser: Carbon scheduled jobs edit, run, evidence, cancellation and brows
       await page.getByRole("button", { name: `Actions for ${jobName}`, exact: true }).click();
       return page.getByRole("menuitem", { name: action, exact: true });
     };
-    await expect(
-      pageContent.getByRole("heading", { name: "Scheduled Jobs", level: 1 }),
-    ).toBeVisible();
+    await expect(panel.getByRole("heading", { name: "Scheduled Jobs", level: 1 })).toBeVisible();
     await tab(first.page, "Execution history").click();
     await expect(pageContent.getByText("No executions yet.", { exact: true })).toBeVisible();
     await tab(first.page, "Schedules").click();
     await expect(
       first.page.getByRole("button", { name: "Scheduled Jobs actions", exact: true }),
     ).toHaveCount(0);
-    await expect(
-      pageContent.getByRole("button", { name: "New scheduled job", exact: true }),
-    ).toHaveCSS("background-color", "rgb(39, 112, 108)");
-    await expect(
-      pageContent.getByRole("button", { name: "New scheduled job", exact: true }),
-    ).toHaveCSS("height", "48px");
-    await pageContent.getByRole("button", { name: "New scheduled job", exact: true }).click();
+    await expect(panel.getByRole("button", { name: "New scheduled job", exact: true })).toHaveCSS(
+      "background-color",
+      "rgb(39, 112, 108)",
+    );
+    await expect(panel.getByRole("button", { name: "New scheduled job", exact: true })).toHaveCSS(
+      "height",
+      "40px",
+    );
+    await panel.getByRole("button", { name: "New scheduled job", exact: true }).click();
     const form = first.page.getByRole("region", { name: "New scheduled job", exact: true });
     await expect(form.getByLabel("Name", { exact: true })).toBeFocused();
     await form.getByLabel("Name", { exact: true }).fill(jobName);
@@ -884,10 +896,11 @@ test("browser: Carbon scheduled jobs edit, run, evidence, cancellation and brows
     await second.page.evaluate(() => {
       document.documentElement.style.zoom = "2";
     });
+    const secondPanel = second.page.locator("#panel-automations");
     await expect(
-      content.getByRole("button", { name: "New scheduled job", exact: true }),
+      secondPanel.getByRole("button", { name: "New scheduled job", exact: true }),
     ).toBeVisible();
-    await content
+    await secondPanel
       .getByRole("button", { name: "New scheduled job", exact: true })
       .scrollIntoViewIfNeeded();
     await second.page.screenshot({
@@ -898,10 +911,9 @@ test("browser: Carbon scheduled jobs edit, run, evidence, cancellation and brows
       document.documentElement.style.zoom = "";
     });
     await second.page.emulateMedia({ reducedMotion: "reduce", forcedColors: "active" });
-    await expect(content.getByRole("button", { name: "New scheduled job", exact: true })).toHaveCSS(
-      "transition-duration",
-      "0s",
-    );
+    await expect(
+      secondPanel.getByRole("button", { name: "New scheduled job", exact: true }),
+    ).toHaveCSS("transition-duration", "0s");
     await second.page.screenshot({ path: test.info().outputPath("carbon-jobs-forced-colors.png") });
     await second.page.emulateMedia({ reducedMotion: "no-preference", forcedColors: "none" });
     await second.page.setViewportSize({ width: 1600, height: 1000 });
@@ -1330,7 +1342,10 @@ test("browser: manage providers on a single page", async ({ browser }) => {
     const providers = page.getByRole("main", { name: "Providers", exact: true });
     const names = providers.getByRole("heading", { level: 2 });
     await expect(names).toHaveText(["Claude (Primary)"]);
-    await providers.getByRole("button", { name: "Add Provider" }).click();
+    await page
+      .locator("#panel-providers")
+      .getByRole("button", { name: "Add Provider", exact: true })
+      .click();
     const wizard = page.locator(".agent-setup-dialog");
     await wizard.getByRole("button", { name: "Droid", exact: true }).click();
     await expect(wizard.getByRole("status")).toHaveText("Droid connected");
@@ -1341,6 +1356,9 @@ test("browser: manage providers on a single page", async ({ browser }) => {
     await expect(names).toHaveText(["Claude", "Droid (Primary)"]);
     await providers.getByRole("button", { name: "More actions for Claude" }).click();
     await page.getByRole("menuitem", { name: "Disconnect" }).click();
+    const disconnectModal = page.getByRole("dialog", { name: "Disconnect Claude?" });
+    await expect(disconnectModal).toBeVisible();
+    await disconnectModal.getByRole("button", { name: "Disconnect", exact: true }).click();
     await expect(names).toHaveText(["Droid (Primary)"]);
     const saved = JSON.parse(
       await readFile(join(fixture.directory, "state/code60/desktop.json"), "utf8"),
@@ -1458,7 +1476,10 @@ test("browser: Carbon project commands retain arguments after a rejected send an
     await commands.getByLabel("Title", { exact: true }).fill("Review fixture");
     await commands.getByLabel("Name", { exact: true }).fill("review-fixture");
     await commands.getByLabel("Prompt", { exact: true }).fill("Review the requested fixture.");
-    await commands.getByRole("button", { name: "Save", exact: true }).click();
+    await page
+      .locator("#panel-commands")
+      .getByRole("button", { name: "Save", exact: true })
+      .click();
     await expect(
       commands.getByRole("button", { name: /review-fixture.*Review fixture/ }),
     ).toBeVisible();
@@ -1471,7 +1492,7 @@ test("browser: Carbon project commands retain arguments after a rejected send an
     await openProject(page, fixture.directory, "command-project");
     const chat = page.locator(".orchestration-chat-page:visible");
     await expect(page.getByRole("main", { name: "Chat 1", exact: true })).toBeVisible();
-    await expect(chat.getByRole("button", { name: "Tactics", exact: true })).toBeEnabled();
+    await expect(chat.getByRole("button", { name: "Tactics", exact: true })).toHaveCount(0);
     const input = chat.getByRole("textbox", { name: "Message to orchestrator" });
     await expect(input).toBeEditable();
     const session = chat.getByRole("region", { name: "Session information" });
@@ -1493,9 +1514,6 @@ test("browser: Carbon project commands retain arguments after a rejected send an
     const promptFrame = chat.locator('[part~="prompt-container"]');
     await expect(promptFrame).toHaveCSS("outline-style", "none");
     await expect(promptFrame).toHaveCSS("box-shadow", "none");
-    const tactics = chat.getByRole("button", { name: "Tactics", exact: true });
-    await tactics.focus();
-    await expect(tactics).toBeFocused();
     await expect(chat.getByRole("region", { name: "Chat composer" })).toHaveCSS(
       "outline-style",
       "none",
@@ -1877,7 +1895,10 @@ test("browser: scheduled workflow branches from baseBranch, runs with autoApprov
     await start(view.page, fixture.directory);
     await app(view.page, "Scheduled Jobs");
     const content = view.page.locator(".carbon-scheduled-jobs:not(.carbon-job-modal-host)");
-    await content.getByRole("button", { name: "New scheduled job", exact: true }).click();
+    await view.page
+      .locator("#panel-automations")
+      .getByRole("button", { name: "New scheduled job", exact: true })
+      .click();
     const form = view.page.getByRole("region", { name: "New scheduled job", exact: true });
     await form.getByLabel("Name", { exact: true }).fill(jobName);
     await form.getByLabel("Job type", { exact: true }).selectOption("workflow");
@@ -2277,10 +2298,13 @@ test("browser: top-level Chat button opens Relay with Carbon Chat History beside
     expect(Number.parseFloat(messageAlignment.userRadius)).toBeGreaterThan(0);
     expect(messageAlignment.userBg).not.toBe("rgba(0, 0, 0, 0)");
 
-    // Collapse and reopen Chat History rail.
+    // Collapse Chat History rail and reopen via the sidebar Chat button (no floating reopen icon).
     await page.locator("cds-aichat-history-header cds-icon-button").click();
     await expect(page.locator("cds-aichat-history-shell")).toHaveCount(0);
-    await page.getByRole("button", { name: "Open chat history", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Open chat history", exact: true })).toHaveCount(
+      0,
+    );
+    await page.locator("#tab-chat").click();
     await expect(page.locator("cds-aichat-history-shell")).toBeVisible();
 
     // Close Project triggers the Stop folder confirmation dialog from New chat modal.

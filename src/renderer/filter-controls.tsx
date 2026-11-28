@@ -82,6 +82,7 @@ export function FilterControls({
         className="icon-button"
         ref={trigger}
         aria-label={`Filters${active ? `: ${filterIdentity(active).name}` : ""}`}
+        data-tooltip="Filters"
         data-active={library.active ? "true" : undefined}
         onClick={() => {
           setOpen(true);

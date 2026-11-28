@@ -418,7 +418,6 @@ export function TerminalPanel({
             type="button"
             className="icon-button terminal-restart"
             aria-label="Restart terminal"
-            title="Restart terminal"
             onClick={() => setGeneration((value) => value + 1)}
           >
             <Icon name="renew" />

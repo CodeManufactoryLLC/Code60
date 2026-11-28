@@ -6,6 +6,7 @@ import type {
   ReviewSummary,
 } from "../bridge/index.js";
 import { Button as AppButton } from "./carbon/button.js";
+import { formatDateTime } from "./date-format.js";
 import { type FileTabAction, type FileTabs, fileMainViews, fileTabLabel } from "./file-tabs.js";
 import { type FileBrowser, FileInspector, FilesPage } from "./files.js";
 import { Icon } from "./icons.js";
@@ -20,12 +21,8 @@ import { ReviewPreviewPanel } from "./review-preview.js";
 import { TerminalPanel } from "./terminal-panel.js";
 import type { TerminalSource } from "./terminal-source.js";
 
-function revisionTime(at: string, now = new Date()): string {
-  const date = new Date(at);
-  const time = date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-  return date.toDateString() === now.toDateString()
-    ? time
-    : `${date.toLocaleDateString([], { month: "short", day: "numeric" })}, ${time}`;
+function revisionTime(at: string): string {
+  return formatDateTime(at, { invalid: at });
 }
 
 export function RevisionList({
@@ -55,14 +52,14 @@ export function RevisionList({
                 <AppButton
                   type="button"
                   className="revision-item"
-                  title={new Date(revision.at).toLocaleString()}
+                  title={formatDateTime(revision.at)}
                   data-open={open.has(`${review.id}:${revision.id}`) || undefined}
                   onClick={() =>
                     onOpen({
                       type: "revision",
                       reviewId: review.id,
                       revisionId: revision.id,
-                      title: `Revision ${index + 1} · ${review.title}`,
+                      title: `Revision ${index + 1}: ${review.title}`,
                     })
                   }
                 >
