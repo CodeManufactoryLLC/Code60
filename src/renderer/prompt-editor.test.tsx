@@ -32,7 +32,9 @@ it("renders Carbon controls, alphabetical domain sections, canonical IDs, and 13
   expect(html).toContain("cds--search");
   expect(html).toContain("cds--content-switcher");
   expect(html).toContain("cds--snippet--inline");
-  expect(html).toContain("cds--tag");
+  expect(html).toContain("entity-metadata-card");
+  expect(html).toContain('aria-label="Prompt details"');
+  expect(html).not.toContain("cds--tag");
   expect(html).toContain("cds--form");
   expect(html).toContain("Edit template");
   expect(html).toContain("Preview");
@@ -56,12 +58,12 @@ it("renders Carbon controls, alphabetical domain sections, canonical IDs, and 13
   expect(operatingContractIndex).toBeGreaterThan(customAssistantIndex);
   expect(relayAddendumIndex).toBeGreaterThan(operatingContractIndex);
 
-  const resetIndex = html.indexOf("Reset to default");
   const discardIndex = html.indexOf("Discard changes");
+  const resetIndex = html.indexOf("Reset to default");
   const saveIndex = html.indexOf(">Save</button>");
-  expect(resetIndex).toBeGreaterThan(-1);
-  expect(discardIndex).toBeGreaterThan(resetIndex);
-  expect(saveIndex).toBeGreaterThan(discardIndex);
+  expect(discardIndex).toBeGreaterThan(-1);
+  expect(resetIndex).toBeGreaterThan(discardIndex);
+  expect(saveIndex).toBeGreaterThan(resetIndex);
 
   for (const clause of OPERATING_CONTRACT_CLAUSE_IDS) {
     expect(html).toContain(`>${OPERATING_CONTRACT_CLAUSES[clause]}</label>`);

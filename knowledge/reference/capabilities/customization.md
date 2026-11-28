@@ -40,12 +40,12 @@ Schema version: 1
 
 - ID: `tactics`
 - Status: shipped
-- Purpose: Select a bundled workflow for a project request.
-- Access: Project chat composer → Tactics
+- Purpose: Bundled workflow templates stored in the prompt catalog and preserved on existing project chats.
+- Access: Context → Internal Prompts (read-only tactic.* templates)
 - Prerequisite: database
 - Agent access: read
 - Confirmation: Existing permissions apply.
-- Limits: Selection does not send; role and iteration instructions are not runtime guarantees.
+- Limits: The chat composer tactics cards picker has been removed; bundled tactic templates remain inspectable in Internal Prompts and role/iteration instructions are not runtime guarantees.
 - Pages: none
 - Settings sections: none
 - Tools: none

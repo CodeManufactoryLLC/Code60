@@ -65,10 +65,18 @@ it("presents readable memory facts, highlighted evidence and history without raw
       onAction={() => {}}
     />,
   );
-  for (const label of ["Active", "Semantic", "Project", "User stated"])
-    expect(html).toContain(
-      `class="memory-tag"${label === "Active" ? ' data-state="active"' : ""}>${label}<`,
-    );
+  expect(html).toContain('aria-label="Memory attributes"');
+  expect(html).not.toContain("memory-tag");
+  for (const [label, value] of [
+    ["State", "Active"],
+    ["Type", "Semantic"],
+    ["Scope", "Project"],
+    ["Evidence", "User stated"],
+  ]) {
+    expect(html).toContain(`<dt class="entity-metadata-label">${label}</dt>`);
+    expect(html).toContain(`>${value}</dd>`);
+  }
+  expect(html).toContain('data-tone="accent">Active</dd>');
   expect(html).toContain(">billing-service<");
   expect(html).toContain('title="/work/billing-service"');
   expect(html).toContain(">Cache rollout<");

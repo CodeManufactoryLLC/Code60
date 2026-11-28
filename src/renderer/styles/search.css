@@ -360,6 +360,7 @@
 .search-source-detail pre {
   max-block-size: 20rem;
   overflow: auto;
+  scrollbar-gutter: stable;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }

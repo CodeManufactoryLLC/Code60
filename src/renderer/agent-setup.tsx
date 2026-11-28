@@ -94,7 +94,7 @@ export function AgentSetupWizard({
     ? setup?.complete || mode === "add"
       ? "Connect another provider"
       : "Choose your primary provider"
-    : `Connect ${candidate?.name ?? "provider"}`;
+    : `Connecting to: ${candidate?.name ?? "provider"}`;
   const finish = useCallback(async () => {
     if (!session?.id || !session.candidate || saveInFlight.current) return;
     saveInFlight.current = true;
@@ -410,6 +410,17 @@ export function AgentSetupWizard({
         </>
       }
       title={heading}
+      titleContent={
+        !choosing && candidate ? (
+          <span className="agent-setup-title">
+            <span>Connecting to:</span>
+            <span className="agent-setup-title-provider">
+              <AgentLogo id={candidate.logo} size={22} />
+              <span>{candidate.name}</span>
+            </span>
+          </span>
+        ) : undefined
+      }
       className="agent-setup-dialog"
       busy={saving}
       onClose={() => void close()}
@@ -511,38 +522,14 @@ export function AgentSetupWizard({
           })()}
         {!choosing && candidate && (
           <div className="agent-connection">
-            <div className="agent-identity">
-              <AgentLogo id={candidate.logo} />
-              <span>{candidate.name}</span>
-              {success ? (
+            {(success || (!starting && session?.detected)) && (
+              <div className="agent-identity">
                 <span className="agent-status">
                   <Icon name="checkmark" />
-                  Connected
+                  {success ? "Connected" : "Detected"}
                 </span>
-              ) : !starting && session?.detected ? (
-                <span className="agent-status">
-                  <Icon name="checkmark" />
-                  Detected
-                </span>
-              ) : null}
-            </div>
-            <p role="status" aria-live="polite">
-              {starting || session?.phase === "detecting"
-                ? `Detecting ${candidate.name}…`
-                : saving || (session?.phase === "success" && !error)
-                  ? success
-                    ? `${candidate.name} connected`
-                    : "Saving connection…"
-                  : session?.phase === "installing"
-                    ? `Installing ${candidate.name}…`
-                    : session?.phase === "authenticating"
-                      ? `Waiting for ${candidate.name} sign-in…`
-                      : session?.phase === "connecting"
-                        ? `Connecting to ${candidate.name}…`
-                        : success
-                          ? `${candidate.name} connected`
-                          : ""}
-            </p>
+              </div>
+            )}
             {challenge && session?.phase === "authenticating" && (
               <section className="codex-device-login" aria-label={`${candidate.name} sign-in`}>
                 {challenge.kind !== "confirmation" && (
@@ -619,13 +606,35 @@ export function AgentSetupWizard({
                 }
               />
             )}
+            <p
+              className="agent-connection-status"
+              data-busy={busy || undefined}
+              role="status"
+              aria-live="polite"
+            >
+              {starting || session?.phase === "detecting"
+                ? `Detecting ${candidate.name}…`
+                : saving || (session?.phase === "success" && !error)
+                  ? success
+                    ? `${candidate.name} connected`
+                    : "Saving connection…"
+                  : session?.phase === "installing"
+                    ? `Installing ${candidate.name}…`
+                    : session?.phase === "authenticating"
+                      ? `Waiting for ${candidate.name} sign-in…`
+                      : session?.phase === "connecting"
+                        ? `Connecting to ${candidate.name}…`
+                        : success
+                          ? `${candidate.name} connected`
+                          : ""}
+            </p>
             {pollWarning && <p role="status">{pollWarning}</p>}
             {!starting && session?.phase === "failed" && (
               <>
                 {setupPrompt ? (
                   <p className="agent-setup-prompt">{session.error}</p>
                 ) : (
-                  <p role="alert">{session.error}</p>
+                  session.error && <p role="alert">{session.error}</p>
                 )}
                 {canStartLogin && (candidate.loginMethods?.length ?? 0) > 1 && (
                   <Select
@@ -650,7 +659,6 @@ export function AgentSetupWizard({
                   </Select>
                 )}
                 <section aria-label="Connection help">
-                  <p>{candidate.guidance}</p>
                   <AppButton
                     type="button"
                     onClick={() =>

@@ -137,7 +137,10 @@ test("browser: Usage page records live turns, supports hotspot drill-down, expor
     ).toBe(true);
 
     // Clear usage history via page actions menu and confirmation dialog.
-    await local.page.getByRole("button", { name: "Usage actions", exact: true }).click();
+    await local.page
+      .locator("#panel-usage")
+      .getByRole("button", { name: "Actions", exact: true })
+      .click();
     await local.page.getByRole("menuitem", { name: "Clear usage history", exact: true }).click();
     const dialog = local.page.getByRole("dialog");
     await expect(dialog).toBeVisible();

@@ -1,3 +1,4 @@
+import { ContentSwitcher, Switch } from "@carbon/react";
 import { useEffect, useId, useRef, useState } from "react";
 import type {
   ApplicationClient,
@@ -64,19 +65,32 @@ export function CustomAgentsPage({
       <header className="table-controls">
         <PageTitle
           page="custom-agents"
-          actions={[
-            {
-              id: "custom-agents-0",
-              label: archived ? "Active assistants" : "Archived",
-              run: () => {
-                setMenu(undefined);
-                setArchived((v) => !v);
-              },
-              checked: archived,
-            },
-          ]}
+          primaryAction={
+            !archived
+              ? {
+                  id: "custom-agents-new",
+                  label: "New Assistant",
+                  disabled: busy,
+                  run: () => setEditor("new"),
+                }
+              : undefined
+          }
         />
       </header>
+      <div className="custom-agents-view-switcher">
+        <ContentSwitcher
+          size="sm"
+          selectedIndex={archived ? 1 : 0}
+          onChange={(selection) => {
+            setMenu(undefined);
+            setArchived(selection.name === "archived");
+          }}
+          aria-label="Custom Assistants view"
+        >
+          <Switch name="active" text="Active" />
+          <Switch name="archived" text="Archived" />
+        </ContentSwitcher>
+      </div>
       {(error || storageError) && (
         <p role="alert" className="error-banner">
           {error || storageError}
@@ -89,7 +103,6 @@ export function CustomAgentsPage({
           icon: "app-custom-agents" as const,
           available: true,
         }))}
-        create={!archived ? { label: "New Assistant", onClick: () => setEditor("new") } : undefined}
         pending={busy}
         onOpen={(a) => {
           if (archived) void act({ type: "restore", id: a.id, revision: a.revision });
@@ -100,6 +113,7 @@ export function CustomAgentsPage({
             type="button"
             className="icon-button home-card-actions"
             aria-label={`More actions for ${a.name}`}
+            data-tooltip="Actions"
             aria-haspopup="menu"
             aria-expanded={Boolean(menuVisible && menu?.agent.id === a.id)}
             disabled={busy}
@@ -135,6 +149,7 @@ export function CustomAgentsPage({
                   { label: "Edit", run: () => void act({ type: "read", id: menu.agent.id }) },
                   {
                     label: "Archive",
+                    danger: true,
                     run: () =>
                       void act({
                         type: "archive",

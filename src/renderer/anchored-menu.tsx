@@ -1,7 +1,11 @@
-import { Menu, MenuItem, MenuItemSelectable } from "@carbon/react";
+import { Menu } from "@carbon/react";
 import { useLayoutEffect, useRef } from "react";
-import { Icon, type IconName } from "./icons.js";
 import { menuAnchorMoved } from "./menu-anchor.js";
+import {
+  type MenuActionItem,
+  renderCarbonMenuItems,
+  renderGroupedCarbonMenuItems,
+} from "./menu-items.js";
 import { menuTypeahead } from "./menu-typeahead.js";
 
 export function AnchoredMenu({
@@ -10,6 +14,7 @@ export function AnchoredMenu({
   y,
   label,
   items,
+  groups,
   onClose,
   id,
   align = "start",
@@ -20,18 +25,8 @@ export function AnchoredMenu({
   x: number;
   y: number;
   label: string;
-  items: readonly {
-    id?: string;
-    label: string;
-    disabled?: boolean | undefined;
-    reason?: string | undefined;
-    checked?: boolean;
-    icon?: IconName;
-    keys?: string | undefined;
-    danger?: boolean | undefined;
-    describedBy?: string;
-    run(): void;
-  }[];
+  items?: readonly MenuActionItem[];
+  groups?: readonly (readonly MenuActionItem[])[];
   onClose(): void;
   id?: string;
   align?: "start" | "end";
@@ -123,29 +118,9 @@ export function AnchoredMenu({
         }
       }}
     >
-      {items.map((item) => {
-        const icon = item.icon;
-        const props = {
-          label: item.label,
-          kind: item.danger ? ("danger" as const) : ("default" as const),
-          ...(item.keys ? { shortcut: item.keys } : {}),
-          ...(icon ? { renderIcon: () => <Icon name={icon} /> } : {}),
-          disabled: item.disabled ?? false,
-          ...(item.reason ? { title: item.reason, "aria-description": item.reason } : {}),
-          ...(item.describedBy ? { "aria-describedby": item.describedBy } : {}),
-          onClick: () => {
-            if (!item.disabled) {
-              onClose();
-              item.run();
-            }
-          },
-        };
-        return item.checked === undefined ? (
-          <MenuItem key={item.id ?? item.label} {...props} />
-        ) : (
-          <MenuItemSelectable key={item.id ?? item.label} {...props} selected={item.checked} />
-        );
-      })}
+      {groups
+        ? renderGroupedCarbonMenuItems(groups, onClose)
+        : renderCarbonMenuItems(items ?? [], onClose)}
     </Menu>
   );
 }

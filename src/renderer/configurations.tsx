@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import type { RunConfiguration } from "../bridge/index.js";
 import { DataTable, type TableOptions } from "./data-table.js";
+import { formatDateTime } from "./date-format.js";
 import type { Rectangle } from "./table-types.js";
 
 export function agentCount(configuration: RunConfiguration): number {
@@ -35,13 +36,8 @@ interface ConfigurationRow {
   lastUsed: string;
 }
 
-const date = new Intl.DateTimeFormat(undefined, { dateStyle: "short", timeStyle: "short" });
 const display = (row: ConfigurationRow, key: keyof ConfigurationRow) =>
-  key === "lastUsed"
-    ? row.lastUsed
-      ? date.format(new Date(row.lastUsed))
-      : "Never"
-    : String(row[key]);
+  key === "lastUsed" ? formatDateTime(row.lastUsed, { empty: "Never" }) : String(row[key]);
 const align = (key: keyof ConfigurationRow) =>
   key === "agents" || key === "uses" ? ("right" as const) : ("left" as const);
 

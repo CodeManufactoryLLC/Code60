@@ -28,7 +28,10 @@ import type {
   CodebaseIndexOverview,
   CodebaseSearchResult,
 } from "../bridge/index.js";
+import { formatDateTime } from "./date-format.js";
+import { EntityMetadataCard } from "./entity-metadata-card.js";
 import { PageTitle } from "./page-title.js";
+import { RefreshAction } from "./refresh-action.js";
 import { useDocumentVisible } from "./use-document-visible.js";
 
 const LIMIT_ITEMS = [
@@ -64,15 +67,7 @@ function formatDuration(ms: number | null): string | null {
 }
 
 function formatTimestamp(iso: string | null): string {
-  if (!iso) return "Never";
-  const parsed = new Date(iso);
-  if (Number.isNaN(parsed.getTime())) return iso;
-  return parsed.toLocaleString("en-US", {
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  });
+  return formatDateTime(iso, { empty: "Never", invalid: iso ?? "Never" });
 }
 
 function statusMeta(repo: CodebaseIndexedRepository): {
@@ -135,6 +130,7 @@ export function VectorSearchPage({
   const [tabIndex, setTabIndex] = useState(0);
   const [overview, setOverview] = useState<CodebaseIndexOverview | null>(null);
   const [loading, setLoading] = useState(false);
+  const [lastCheckedAt, setLastCheckedAt] = useState<number | null>(null);
   const [adding, setAdding] = useState(false);
   const [busyKeys, setBusyKeys] = useState<Record<string, "reindex" | "remove">>({});
   const [expandedRows, setExpandedRows] = useState<Record<string, boolean>>({});
@@ -159,6 +155,7 @@ export function VectorSearchPage({
       const next = await api.codebaseIndexOverview();
       if (seq !== overviewSeq.current) return;
       setOverview(next);
+      setLastCheckedAt(Date.now());
       setError(null);
     } catch (cause) {
       if (seq !== overviewSeq.current) return;
@@ -288,7 +285,22 @@ export function VectorSearchPage({
   return (
     <section className="vector-search-page" aria-label="Vector Search">
       <div className="table-controls">
-        <PageTitle page="vector-search" />
+        <PageTitle
+          page="vector-search"
+          actionBarItems={
+            <RefreshAction
+              lastCheckedAt={lastCheckedAt}
+              busy={loading}
+              onRefresh={() => void loadOverview()}
+            />
+          }
+          primaryAction={{
+            id: "vector-search-index",
+            label: adding ? "Selecting…" : "Index repository",
+            disabled: adding,
+            run: () => void handleAddRepository(),
+          }}
+        />
       </div>
 
       <Tabs selectedIndex={tabIndex} onChange={({ selectedIndex }) => setTabIndex(selectedIndex)}>
@@ -305,32 +317,12 @@ export function VectorSearchPage({
                     <>
                       <span>{overview.model}</span>
                       {overview.storeBytes > 0 && (
-                        <span> · {formatBytes(overview.storeBytes)} on disk</span>
+                        <span>, {formatBytes(overview.storeBytes)} on disk</span>
                       )}
                     </>
                   ) : (
                     <span>Loading index state…</span>
                   )}
-                </div>
-                <div className="vector-search-actions">
-                  <Button
-                    kind="ghost"
-                    size="sm"
-                    renderIcon={Renew}
-                    disabled={loading}
-                    onClick={() => void loadOverview()}
-                  >
-                    Refresh
-                  </Button>
-                  <Button
-                    kind="primary"
-                    size="sm"
-                    renderIcon={Add}
-                    disabled={adding}
-                    onClick={() => void handleAddRepository()}
-                  >
-                    {adding ? "Selecting…" : "Index repository"}
-                  </Button>
                 </div>
               </div>
 
@@ -399,7 +391,7 @@ export function VectorSearchPage({
                                   </Tag>
                                 </TableCell>
                                 <TableCell className="vector-search-mono">
-                                  {repo.branch} · {shortCommit(repo.commit)}
+                                  {repo.branch} ({shortCommit(repo.commit)})
                                 </TableCell>
                                 <TableCell className="vector-search-num">
                                   {formatNumber(repo.fileCount)}
@@ -493,7 +485,7 @@ export function VectorSearchPage({
                                                   (entry) =>
                                                     `${entry.language} (${formatNumber(entry.files)} files, ${formatNumber(entry.chunks)} chunks)`,
                                                 )
-                                                .join(" · ")
+                                                .join(", ")
                                             : "—"}
                                         </dd>
                                       </dl>
@@ -587,7 +579,7 @@ export function VectorSearchPage({
                   kind="info"
                   lowContrast
                   hideCloseButton
-                  title="Indexing in progress"
+                  title="Indexing repository"
                   subtitle={
                     searchResult.message ??
                     "Repository indexing is still running. Retry once indexing completes."
@@ -599,11 +591,11 @@ export function VectorSearchPage({
                 <div className="vector-search-results">
                   <div className="vector-search-meta">
                     <span>
-                      {searchResult.branch} · {shortCommit(searchResult.commit)} ·{" "}
+                      {searchResult.branch} ({shortCommit(searchResult.commit)}),{" "}
                       {formatNumber(searchResult.hits.length)}{" "}
                       {searchResult.hits.length === 1 ? "match" : "matches"}
                     </span>
-                    {searchResult.fetchWarning && <span> · {searchResult.fetchWarning}</span>}
+                    {searchResult.fetchWarning && <span> ({searchResult.fetchWarning})</span>}
                   </div>
                   {searchResult.hits.length === 0 ? (
                     <p className="vector-search-empty">No matching code chunks.</p>
@@ -617,19 +609,20 @@ export function VectorSearchPage({
                           <span className="vector-search-mono">
                             {hit.path}:{hit.startLine}-{hit.endLine}
                           </span>
-                          <div className="vector-search-hit-tags">
-                            <Tag size="sm" type="cool-gray">
-                              {hit.language}
-                            </Tag>
-                            {hit.lexicalMatch && (
-                              <Tag size="sm" type="teal">
-                                Lexical
-                              </Tag>
-                            )}
-                            <span>cosine {hit.vectorScore.toFixed(3)}</span>
-                            <span>· RRF {hit.score.toFixed(4)}</span>
-                          </div>
                         </div>
+                        <EntityMetadataCard
+                          compact
+                          label="Match details"
+                          fields={[
+                            { label: "Language", value: hit.language },
+                            {
+                              label: "Match",
+                              value: hit.lexicalMatch ? "Semantic and lexical" : "Semantic",
+                            },
+                            { label: "Cosine", value: hit.vectorScore.toFixed(3), mono: true },
+                            { label: "RRF", value: hit.score.toFixed(4), mono: true },
+                          ]}
+                        />
                         <pre className="vector-search-hit-code">
                           <code>{hit.content}</code>
                         </pre>

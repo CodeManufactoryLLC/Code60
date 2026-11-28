@@ -3,6 +3,7 @@ import {
   ActionableNotification,
   Button,
   Dropdown,
+  IconButton,
   preview__IconIndicator as IconIndicator,
   InlineLoading,
   ProgressBar,
@@ -29,7 +30,6 @@ import {
   TabPanel,
   TabPanels,
   Tabs,
-  Tag,
   Tile,
 } from "@carbon/react";
 import {
@@ -63,8 +63,11 @@ import {
   rollupHealthStatus,
 } from "../bridge/index.js";
 import { Checkbox } from "./carbon/choices.js";
+import { formatDateTime } from "./date-format.js";
+import { EntityMetadataCard } from "./entity-metadata-card.js";
 import type { ToastTone } from "./overlays.js";
 import { PageTitle } from "./page-title.js";
+import { RefreshAction } from "./refresh-action.js";
 
 type StatusFilter = "all" | "attention" | "healthy" | "not_checked";
 type IconIndicatorKind = ComponentProps<typeof IconIndicator>["kind"];
@@ -177,7 +180,7 @@ function SegmentedProgressBar({
     <div
       className="health-segmented-progress"
       role="progressbar"
-      aria-label="Health check completion"
+      aria-label="Running health checks"
       aria-valuemin={0}
       aria-valuemax={total}
       aria-valuenow={completed}
@@ -201,31 +204,11 @@ function SegmentedProgressBar({
 }
 
 function formatTimestamp(iso: string | null): string {
-  if (!iso) return "Not checked";
-  try {
-    return new Date(iso).toLocaleTimeString([], {
-      hour: "2-digit",
-      minute: "2-digit",
-      second: "2-digit",
-    });
-  } catch {
-    return iso;
-  }
+  return formatDateTime(iso, { empty: "Not checked", invalid: iso ?? "Not checked" });
 }
 
 function formatCompletedTime(iso: string | null): string {
-  if (!iso) return "Not yet completed";
-  try {
-    return new Date(iso).toLocaleString([], {
-      month: "short",
-      day: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-      second: "2-digit",
-    });
-  } catch {
-    return iso;
-  }
+  return formatDateTime(iso, { empty: "Not yet completed", invalid: iso ?? "Not yet completed" });
 }
 
 function buildCompletionToast(
@@ -426,14 +409,17 @@ function EnvironmentList({
           <StructuredListCell>
             <div className="health-env-value-stack">
               <span>{env.cpuModel}</span>
-              <div className="health-inline-tags">
-                <Tag size="sm" type="outline">
-                  {env.arch}
-                </Tag>
-                <Tag size="sm" type="outline">
-                  {env.cpuCores} {pluralize(env.cpuCores, "core", "cores")}
-                </Tag>
-              </div>
+              <EntityMetadataCard
+                compact
+                label="CPU details"
+                fields={[
+                  { label: "Architecture", value: env.arch, mono: true },
+                  {
+                    label: "Cores",
+                    value: `${env.cpuCores} ${pluralize(env.cpuCores, "core", "cores")}`,
+                  },
+                ]}
+              />
             </div>
           </StructuredListCell>
         </StructuredListRow>
@@ -472,16 +458,12 @@ function EnvironmentList({
                 {shownAddresses.map((entry) => (
                   <li key={`${entry.interfaceName}-${entry.address}`}>
                     <code className="health-code-value">{entry.address}</code>
-                    <Tag size="sm" type="outline">
-                      {entry.interfaceName}
-                    </Tag>
+                    <span className="health-detail-text">Interface: {entry.interfaceName}</span>
                   </li>
                 ))}
                 {extraAddresses > 0 && (
                   <li>
-                    <Tag size="sm" type="gray">
-                      +{extraAddresses} more
-                    </Tag>
+                    <span className="health-detail-text">+{extraAddresses} more</span>
                   </li>
                 )}
               </ul>
@@ -523,18 +505,16 @@ function EnvironmentList({
             Code60 &amp; Gateway
           </StructuredListCell>
           <StructuredListCell>
-            <div className="health-env-value-stack">
-              <span>Backend {env.code60Version}</span>
-              {clientVersion && <span className="health-detail-text">Client {clientVersion}</span>}
-              <div className="health-inline-tags">
-                <Tag size="sm" type="outline">
-                  Gateway v{env.gatewayVersion}
-                </Tag>
-                <Tag size="sm" type="outline">
-                  {env.installMode}
-                </Tag>
-              </div>
-            </div>
+            <EntityMetadataCard
+              compact
+              label="Code60 and Gateway versions"
+              fields={[
+                { label: "Backend", value: env.code60Version, mono: true },
+                clientVersion ? { label: "Client", value: clientVersion, mono: true } : false,
+                { label: "Gateway", value: `v${env.gatewayVersion}`, mono: true },
+                { label: "Install mode", value: env.installMode },
+              ]}
+            />
           </StructuredListCell>
         </StructuredListRow>
         <StructuredListRow>
@@ -542,20 +522,16 @@ function EnvironmentList({
             Runtime &amp; protocols
           </StructuredListCell>
           <StructuredListCell>
-            <div className="health-inline-tags">
-              <Tag size="sm" type="outline">
-                Node {env.nodeVersion}
-              </Tag>
-              <Tag size="sm" type="outline">
-                ACP {env.acpProtocol}
-              </Tag>
-              <Tag size="sm" type="outline">
-                MCP {env.mcpProtocol}
-              </Tag>
-              <Tag size="sm" type="outline">
-                Schema {env.databaseSchema}
-              </Tag>
-            </div>
+            <EntityMetadataCard
+              compact
+              label="Runtime and protocol versions"
+              fields={[
+                { label: "Node", value: env.nodeVersion, mono: true },
+                { label: "ACP", value: env.acpProtocol, mono: true },
+                { label: "MCP", value: env.mcpProtocol, mono: true },
+                { label: "Schema", value: env.databaseSchema, mono: true },
+              ]}
+            />
           </StructuredListCell>
         </StructuredListRow>
         <StructuredListRow>
@@ -721,7 +697,7 @@ export function HealthCheckPage({
       setDisconnected(false);
       setError("");
     });
-    void execute({ action: "run", scope: { kind: "all", includeActive: false } });
+    void execute({ action: "snapshot" });
     return () => {
       off?.();
       void api.healthCheck?.({ action: "cancel" }).catch(() => {});
@@ -936,20 +912,38 @@ export function HealthCheckPage({
         <PageTitle
           page="health-check"
           className="table-title"
+          actionBarItems={
+            <RefreshAction
+              lastCheckedAt={latestCompletedIso}
+              busy={runningCount > 0}
+              label="Recheck passive"
+              showLabel
+              onRefresh={() => handleRun({ kind: "all", includeActive: false })}
+            />
+          }
           actions={[
             {
-              id: "health-check-refresh",
-              label: "Recheck passive",
-              run: () => handleRun({ kind: "all", includeActive: false }),
-              disabled: runningCount > 0,
+              id: "health-check-copy",
+              label: "Copy health report",
+              run: () => void copyReport(),
             },
-            {
-              id: "health-check-run-all",
-              label: "Run all checks",
-              run: () => handleRun({ kind: "all", includeActive: true }),
-              disabled: runningCount > 0,
-            },
+            ...(runningCount > 0
+              ? [
+                  {
+                    id: "health-check-cancel",
+                    label: "Cancel running",
+                    danger: true,
+                    run: () => handleCancel(),
+                  },
+                ]
+              : []),
           ]}
+          primaryAction={{
+            id: "health-check-run-all",
+            label: "Run all checks",
+            disabled: runningCount > 0,
+            run: () => handleRun({ kind: "all", includeActive: true }),
+          }}
         />
       </header>
 
@@ -987,44 +981,9 @@ export function HealthCheckPage({
               <h2 id="health-summary-heading">System health</h2>
               <StatusIndicator status={overallStatus} size={20} />
             </div>
-            <p
-              className="health-summary-last-run"
-              title={latestCompletedIso ?? undefined}
-              data-testid="health-last-completed"
-            >
+            <p className="health-summary-last-run" data-testid="health-last-completed">
               Last completed: {formatCompletedTime(latestCompletedIso)}
             </p>
-          </div>
-          <div className="health-summary-actions">
-            {runningCount > 0 ? (
-              <Button
-                kind="danger--ghost"
-                size="md"
-                renderIcon={Close}
-                onClick={() => handleCancel()}
-              >
-                Cancel running
-              </Button>
-            ) : (
-              <>
-                <Button
-                  kind="tertiary"
-                  size="md"
-                  renderIcon={Renew}
-                  onClick={() => handleRun({ kind: "all", includeActive: false })}
-                >
-                  Recheck passive
-                </Button>
-                <Button
-                  kind="primary"
-                  size="md"
-                  renderIcon={Renew}
-                  onClick={() => handleRun({ kind: "all", includeActive: true })}
-                >
-                  Run all checks
-                </Button>
-              </>
-            )}
           </div>
         </div>
 
@@ -1188,7 +1147,7 @@ export function HealthCheckPage({
                       <TableRow>
                         <TableCell colSpan={9} className="health-table-empty">
                           {effectiveChecks.length === 0
-                            ? "Running initial health checks…"
+                            ? "Loading health status…"
                             : "No health checks match the current filter."}
                         </TableCell>
                       </TableRow>
@@ -1223,12 +1182,7 @@ export function HealthCheckPage({
                                 {targetCount > 0 ? targetCount : "—"}
                               </TableCell>
                               <TableCell className="health-cell-nowrap">
-                                <Tag
-                                  size="sm"
-                                  type={check.mode === "active" ? "cool-gray" : "outline"}
-                                >
-                                  {check.mode === "active" ? "Active probe" : "Passive"}
-                                </Tag>
+                                {check.mode === "active" ? "Active probe" : "Passive"}
                               </TableCell>
                               <TableCell className="health-cell-summary">{check.summary}</TableCell>
                               <TableCell className="health-cell-nowrap">
@@ -1274,24 +1228,26 @@ export function HealthCheckPage({
                                     </Button>
                                   )}
                                   {onAskChat && isHealthCheckIssue(check.status) && (
-                                    <Button
+                                    <IconButton
                                       kind="ghost"
                                       size="sm"
-                                      hasIconOnly
-                                      renderIcon={Chat}
-                                      iconDescription={`Ask Chat about ${check.title}`}
-                                      tooltipPosition="left"
+                                      align="left"
+                                      enterDelayMs={400}
+                                      label="Ask Chat"
+                                      aria-label={`Ask Chat about ${check.title}`}
                                       onClick={() => onAskChat(formatHealthCheckChatPrompt(check))}
-                                    />
+                                    >
+                                      <Chat />
+                                    </IconButton>
                                   )}
                                   {check.deepLink && onNavigate && (
-                                    <Button
+                                    <IconButton
                                       kind="ghost"
                                       size="sm"
-                                      hasIconOnly
-                                      renderIcon={Launch}
-                                      iconDescription={`Open ${check.deepLink.label}`}
-                                      tooltipPosition="left"
+                                      align="left"
+                                      enterDelayMs={400}
+                                      label="Open"
+                                      aria-label={`Open ${check.deepLink.label}`}
                                       onClick={() => {
                                         if (!check.deepLink) return;
                                         const isChatLink =
@@ -1305,7 +1261,9 @@ export function HealthCheckPage({
                                             : undefined,
                                         );
                                       }}
-                                    />
+                                    >
+                                      <Launch />
+                                    </IconButton>
                                   )}
                                 </div>
                               </TableCell>

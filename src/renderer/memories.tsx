@@ -9,10 +9,12 @@ import {
 } from "../bridge/index.js";
 import { Select as CarbonSelect } from "./carbon/fields.js";
 import { DataTable, type TableOptions } from "./data-table.js";
+import { formatDateTime } from "./date-format.js";
 import { MemoriesModel } from "./memories-model.js";
 import { MemoryInspector } from "./memory.js";
 import { Modal } from "./modal.js";
 import { pathLabel } from "./path-label.js";
+import { RefreshAction } from "./refresh-action.js";
 import { TablePager } from "./table-controls.js";
 
 const columns = [
@@ -36,14 +38,12 @@ const columns = [
   width: number;
   filter: "text" | "category" | "date" | "number";
 }[];
-const date = new Intl.DateTimeFormat(undefined, { dateStyle: "short", timeStyle: "medium" });
 function display(record: MemoryRecord, key: (typeof columns)[number]["key"]): string {
   const value = record[key];
   if (key === "pinned") return value ? "Yes" : "No";
   if (value === null) return key === "lastUsedAt" ? "Never" : "None";
   if (key.endsWith("At")) {
-    const at = new Date(String(value));
-    return Number.isNaN(at.getTime()) ? "Unknown" : date.format(at);
+    return formatDateTime(String(value), { invalid: "Unknown" });
   }
   return String(value);
 }
@@ -63,8 +63,12 @@ export function MemoriesPage({
   const [detail, setDetail] = useState<MemoryDetail>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [lastCheckedAt, setLastCheckedAt] = useState<number | null>(null);
   const request = useRef(0);
   const inFlight = useRef(false);
+  useEffect(() => {
+    if (!state.pending && !state.error && state.page) setLastCheckedAt(Date.now());
+  }, [state.pending, state.error, state.page]);
   useEffect(() => {
     model.activate(active);
     return () => {
@@ -192,17 +196,16 @@ export function MemoriesPage({
         selected={selected}
         onSelect={(id) => void inspect(id)}
         scope={scope}
-        pageActions={[
-          {
-            id: "memories-0",
-            label: "Refresh memories",
-            run: () => {
+        pageActionBar={
+          <RefreshAction
+            lastCheckedAt={lastCheckedAt}
+            disabled={busyPaging}
+            onRefresh={() => {
               setError("");
               model.refresh();
-            },
-            disabled: busyPaging,
-          },
-        ]}
+            }}
+          />
+        }
       />
       {!state.pending && !state.error && !state.page.records.length && (
         <p className="table-empty" role="status">

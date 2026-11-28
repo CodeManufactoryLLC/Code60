@@ -116,7 +116,7 @@ describe("session information", () => {
       currentValue: "build",
       options: [{ value: "build", name: "Build" }],
     });
-    expect(render({ state: multiple })).toContain("Ask · Build");
+    expect(render({ state: multiple })).toContain("Ask, Build");
     multiple.modes.confirmed = false;
     expect(render({ state: multiple })).toContain("Unconfirmed");
     expect(render({ state: multiple })).toContain('aria-haspopup="menu"');
@@ -150,7 +150,7 @@ describe("session information", () => {
       ],
       onSwitchProvider: () => {},
     });
-    expect(two).toContain("Claude · Switch provider");
+    expect(two).toContain("Claude (Switch provider)");
     expect(two).toMatch(/aria-label="Current provider: Claude"[^>]*aria-disabled="false"/);
 
     const busy = render({
@@ -162,7 +162,7 @@ describe("session information", () => {
       providerEditable: false,
       onSwitchProvider: () => {},
     });
-    expect(busy).toContain("Claude · Available after this turn");
+    expect(busy).toContain("Claude (Available after this turn)");
     expect(busy).toMatch(/aria-label="Current provider: Claude"[^>]*aria-disabled="true"/);
 
     const switching = render({

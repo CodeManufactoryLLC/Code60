@@ -109,10 +109,10 @@ function ProviderPicker({
   const tip = switching
     ? "Switching provider…"
     : !hasAlternatives
-      ? `${ended ? "Last reported · " : ""}${currentLabel} · Connect another provider in Settings to switch`
+      ? `${ended ? "Last reported: " : ""}${currentLabel} (Connect another provider in Settings to switch)`
       : !editable
-        ? `${currentLabel} · Available after this turn`
-        : `${ended ? "Last reported · " : ""}${currentLabel} · Switch provider`;
+        ? `${currentLabel} (Available after this turn)`
+        : `${ended ? "Last reported: " : ""}${currentLabel} (Switch provider)`;
   return (
     <div className="composer-harness-picker">
       <AppButton
@@ -137,7 +137,7 @@ function ProviderPicker({
           }
         }}
       >
-        <span className="composer-harness-logo" aria-hidden="true">
+        <span className="composer-harness composer-harness-logo" aria-hidden="true">
           {harness ? <AgentLogo id={harness} size={20} /> : <Icon name="terminal" />}
         </span>
         <Icon name="chevron--down" />
@@ -418,16 +418,16 @@ export function SessionInfo({
     ? modes.confirmed
       ? modes.controls
           .map((c) => c.options.find((o) => o.value === c.currentValue)?.name ?? c.currentValue)
-          .join(" · ")
+          .join(", ")
       : "Unconfirmed"
     : fallbackLabel;
-  const historical = ended ? "Last reported · " : "";
+  const historical = ended ? "Last reported, " : "";
   const model =
     settings && !settings.confirmed ? "Model unconfirmed" : (state?.model?.name ?? fallbackLabel);
   const usage = state?.usage;
   const fraction = usage && usage.size > 0 ? Math.min(1, Math.max(0, usage.used / usage.size)) : 0;
   const contextTip = `${historical}Context: ${contextUsage(usage ?? null)}`;
-  const unavailable = ended ? " · Last reported" : !editable ? " · Available after this turn" : "";
+  const unavailable = ended ? " (Last reported)" : !editable ? " (Available after this turn)" : "";
   const canSave =
     !!onSaveDefault && defaultableSelections(state).some((c) => c.category === "model");
   return (
@@ -453,7 +453,7 @@ export function SessionInfo({
             // biome-ignore lint/a11y/noNoninteractiveTabindex: Keyboard access exposes the identifying tooltip.
             tabIndex={0}
             aria-label={`Current provider: ${harnessName}`}
-            data-tooltip={`${ended ? "Last reported · " : ""}${harnessName}`}
+            data-tooltip={`${ended ? "Last reported: " : ""}${harnessName}`}
           >
             <AgentLogo id={harness} size={20} />
           </span>
@@ -466,7 +466,7 @@ export function SessionInfo({
         label="Model"
         menuLabel="Model settings"
         selected={model}
-        tip={`${historical}Model: ${model}${settings?.controls.length ? unavailable : " · Not advertised by this connector"}${changing ? " · Changing session option…" : ""}`}
+        tip={`${historical}Model: ${model}${settings?.controls.length ? unavailable : " (Not advertised by this connector)"}${changing ? " (Changing session option…)" : ""}`}
         {...{ ended, editable, changing, onMode, sessionId, active }}
         onSave={canSave ? onSaveDefault : undefined}
         saveLabel={`Save as default for new ${sessionRole} sessions`}

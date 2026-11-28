@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import type { RunEvent } from "../core/index.js";
 import { DataTable, type TableOptions } from "./data-table.js";
+import { formatDateTime } from "./date-format.js";
 import { PageTitle } from "./page-title.js";
 import { TranscriptNotice, type Transcripts } from "./transcripts.js";
 
@@ -76,11 +77,9 @@ export function eventRows(
   );
 }
 
-const date = new Intl.DateTimeFormat(undefined, { dateStyle: "short", timeStyle: "medium" });
 const display = (row: EventRow, key: keyof EventRow): string => {
   if (key !== "at") return row[key];
-  const value = new Date(row.at);
-  return Number.isNaN(value.getTime()) ? "Unknown" : date.format(value);
+  return formatDateTime(row.at, { empty: "Unknown", invalid: "Unknown" });
 };
 
 export function EventsPage({

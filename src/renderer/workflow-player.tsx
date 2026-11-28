@@ -1,5 +1,4 @@
 import { DirectionStraightRight, Pause, Play, Stop } from "@carbon/icons-react";
-import { Tag } from "@carbon/react";
 import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type {
   ApplicationClient,
@@ -10,6 +9,8 @@ import type {
 import { Button as AppButton } from "./carbon/button.js";
 import { Select as CarbonSelect } from "./carbon/fields.js";
 import { Textarea as CarbonTextArea } from "./carbon/textarea.js";
+import { formatDateTime } from "./date-format.js";
+import { EntityMetadataCard } from "./entity-metadata-card.js";
 import { Modal } from "./modal.js";
 import {
   type emptyWorkflowClock,
@@ -115,9 +116,7 @@ function ActivityStream({ events, trimmed }: Activity) {
           {workflowActivityRows(events, expanded).map(({ event, firstSequence, toolUpdates }) => (
             <li key={firstSequence} data-sequence={firstSequence}>
               <time dateTime={event.time}>
-                {Number.isFinite(Date.parse(event.time))
-                  ? new Date(event.time).toLocaleTimeString()
-                  : event.time}
+                {formatDateTime(event.time, { empty: event.time, invalid: event.time })}
               </time>
               <strong>
                 {toolUpdates
@@ -244,7 +243,7 @@ function Transport({
       data-icon={icon}
       type="button"
       disabled={disabled}
-      title={reason ?? label}
+      title={reason}
       aria-label={label}
       aria-haspopup={icon === "stop" || icon === "steer" ? "dialog" : undefined}
       onClick={onClick}
@@ -402,13 +401,18 @@ export function WorkflowPlayer({
       <section className="workflow-player">
         <h2>Execution status</h2>
         {record.origin?.kind === "scheduled" && (
-          <p className="workflow-scheduled-origin">
-            <Tag size="sm" type="purple">
-              Scheduled
-            </Tag>{" "}
-            <span>{record.origin.automationName}</span>
-            {record.baseBranch && <span> · Base branch: {record.baseBranch}</span>}
-          </p>
+          <EntityMetadataCard
+            compact
+            label="Execution origin"
+            className="workflow-scheduled-origin"
+            fields={[
+              { label: "Origin", value: "Scheduled" },
+              { label: "Schedule", value: record.origin.automationName },
+              record.baseBranch
+                ? { label: "Base branch", value: record.baseBranch, mono: true }
+                : false,
+            ]}
+          />
         )}
         <div className="workflow-player-panels">
           <div className="workflow-player-left">

@@ -1,7 +1,16 @@
-import { type RefObject, useCallback, useLayoutEffect, useRef, useState } from "react";
+import { Button as CarbonButton, MenuButton } from "@carbon/react";
+import {
+  type ReactNode,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { createPortal } from "react-dom";
-import { DropdownMenu } from "./carbon/dropdown-menu.js";
 import type { IconName } from "./icons.js";
+import { renderCarbonMenuItems } from "./menu-items.js";
 
 export interface PageAction {
   id: string;
@@ -12,6 +21,15 @@ export interface PageAction {
   danger?: boolean | undefined;
   checked?: boolean;
   describedBy?: string;
+  run(): void;
+}
+
+export interface PrimaryPageAction {
+  id?: string | undefined;
+  label: string;
+  icon?: IconName | undefined;
+  disabled?: boolean | undefined;
+  reason?: string | undefined;
   run(): void;
 }
 
@@ -86,13 +104,32 @@ export function ContentHeaderSlot({ fallback }: { fallback?: string }) {
   );
 }
 
+function useNarrowViewport(): boolean {
+  const [narrow, setNarrow] = useState(() =>
+    typeof window !== "undefined" && typeof window.matchMedia === "function"
+      ? window.matchMedia("(max-width: 42rem)").matches
+      : false,
+  );
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+    const query = window.matchMedia("(max-width: 42rem)");
+    const update = () => setNarrow(query.matches);
+    update();
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
+  return narrow;
+}
+
 export function ContentPageHeader({
   title,
   id,
   as: Heading = "h2",
   ownerKey,
   actions = [],
-  triggerRef,
+  primaryAction,
+  actionBarItems,
+  triggerRef: _triggerRef,
   portal,
   pending = false,
 }: {
@@ -101,32 +138,73 @@ export function ContentPageHeader({
   as?: "h1" | "h2";
   ownerKey: string;
   actions?: readonly PageAction[] | undefined;
+  primaryAction?: PrimaryPageAction | undefined;
+  actionBarItems?: ReactNode | undefined;
   triggerRef?: RefObject<HTMLButtonElement | null> | undefined;
   portal: boolean | undefined;
   pending?: boolean | undefined;
 }) {
   const source = useRef<HTMLSpanElement>(null);
   const owner = useContentHeader(source, portal === true);
-  const active = portal === undefined || !!owner.target;
+  const narrow = useNarrowViewport();
+  const collapsePrimary = narrow && Boolean(primaryAction) && actions.length > 0;
+  const menuActions: PageAction[] = [
+    ...(collapsePrimary && primaryAction
+      ? [
+          {
+            id: primaryAction.id ?? `${ownerKey}-primary`,
+            label: primaryAction.label,
+            ...(primaryAction.icon ? { icon: primaryAction.icon } : {}),
+            disabled: owner.disabled || primaryAction.disabled,
+            reason: owner.disabled ? "Connect to a database first" : primaryAction.reason,
+            run: primaryAction.run,
+          },
+        ]
+      : []),
+    ...actions.map((action) => ({
+      ...action,
+      disabled: owner.disabled || action.disabled,
+      reason: owner.disabled ? "Connect to a database first" : action.reason,
+    })),
+  ];
+  const showHeaderControls =
+    Boolean(actionBarItems) ||
+    menuActions.length > 0 ||
+    (Boolean(primaryAction) && !collapsePrimary);
   const content = (
     <header className="content-page-heading" inert={pending || undefined}>
       <Heading id={id} className="content-page-title">
         <span className="page-title-text">{title}</span>
       </Heading>
-      {actions.length > 0 && (
-        <DropdownMenu
-          key={ownerKey}
-          label={`${title} actions`}
-          iconOnly
-          active={active && !pending}
-          disabled={false}
-          triggerRef={triggerRef}
-          items={actions.map((action) => ({
-            ...action,
-            disabled: owner.disabled || action.disabled,
-            reason: owner.disabled ? "Connect to a database first" : action.reason,
-          }))}
-        />
+      {showHeaderControls && (
+        <div className="content-page-header-actions">
+          {actionBarItems && <div className="content-page-action-bar">{actionBarItems}</div>}
+          {menuActions.length > 0 && (
+            <MenuButton
+              key={ownerKey}
+              label="Actions"
+              kind="tertiary"
+              size="md"
+              menuAlignment="bottom-end"
+              disabled={pending}
+            >
+              {renderCarbonMenuItems(menuActions)}
+            </MenuButton>
+          )}
+          {primaryAction && !collapsePrimary && (
+            <CarbonButton
+              ref={_triggerRef}
+              type="button"
+              kind="primary"
+              size="md"
+              disabled={pending || owner.disabled || Boolean(primaryAction.disabled)}
+              title={owner.disabled ? "Connect to a database first" : primaryAction.reason}
+              onClick={primaryAction.run}
+            >
+              {primaryAction.label}
+            </CarbonButton>
+          )}
+        </div>
       )}
     </header>
   );

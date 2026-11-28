@@ -336,7 +336,7 @@ export function McpAuthenticationPanel({
               )}
             </>
           }
-          title={`Authentication — ${definition.label}`}
+          title={`Authentication: ${definition.label}`}
           className="mcp-authentication"
           busy={busy}
           onClose={close}
@@ -448,7 +448,7 @@ export function McpAuthenticationPanel({
               </Select>
               <p>
                 Recorded state: {selected?.state.replaceAll("-", " ") ?? "Not checked"}
-                {selected?.storage ? ` — ${selected.storage}` : ""}. Secure-store availability is
+                {selected?.storage ? ` (${selected.storage})` : ""}. Secure-store availability is
                 checked on use.
               </p>
               <TextInput
@@ -486,7 +486,7 @@ export function McpAuthenticationPanel({
               onChange={() => setStorage("persistent")}
             />
             <RadioButton
-              labelText="Temporary backend memory — explicitly keep until backend restart or Sign out"
+              labelText="Temporary backend memory (explicitly keep until backend restart or Sign out)"
               name="mcp-credential-storage"
               checked={storage === "temporary"}
               onChange={() => setStorage("temporary")}

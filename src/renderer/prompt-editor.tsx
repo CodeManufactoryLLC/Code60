@@ -8,7 +8,6 @@ import {
   Select,
   SelectItem,
   Switch,
-  Tag,
   TextArea,
 } from "@carbon/react";
 import { useId, useMemo, useRef, useState } from "react";
@@ -23,6 +22,7 @@ import {
   type PromptTemplate,
   type PromptTemplateState,
 } from "../bridge/index.js";
+import { EntityMetadataCard } from "./entity-metadata-card.js";
 import { Icon } from "./icons.js";
 import { ControlDescription } from "./overlays.js";
 import { PageTitle } from "./page-title.js";
@@ -173,7 +173,52 @@ export function PromptEditorPage({
   return (
     <main className="prompt-editor internal-prompts-page" aria-labelledby={`${id}-title`}>
       <header className="table-controls">
-        <PageTitle page="prompts" className="table-title" id={`${id}-title`} />
+        <PageTitle
+          page="prompts"
+          className="table-title"
+          id={`${id}-title`}
+          actions={
+            editableSelected && text !== undefined && preview
+              ? [
+                  {
+                    id: "prompt-discard",
+                    label: "Discard changes",
+                    disabled: busy || !dirty,
+                    run: () => setDraft(undefined),
+                  },
+                  {
+                    id: "prompt-reset",
+                    label: "Reset to default",
+                    danger: true,
+                    reason:
+                      editableSelected.source === "database"
+                        ? `Reset to the ${restores} template`
+                        : undefined,
+                    disabled: busy || editableSelected.source !== "database",
+                    run: () => {
+                      void onReset(editableSelected.id).then((ok) => {
+                        if (ok) setDraft(undefined);
+                      });
+                    },
+                  },
+                ]
+              : undefined
+          }
+          primaryAction={
+            editableSelected && text !== undefined && preview
+              ? {
+                  id: "prompt-save",
+                  label: "Save",
+                  disabled: busy || !dirty || !preview.ok,
+                  run: () => {
+                    void onSave(editableSelected.id, text).then((ok) => {
+                      if (ok) setDraft(undefined);
+                    });
+                  },
+                }
+              : undefined
+          }
+        />
         <ControlDescription>
           Inspect all internal prompts by canonical ID and customize editable templates for this
           project.
@@ -280,32 +325,56 @@ export function PromptEditorPage({
         <section className="prompt-editor-main" aria-labelledby={`${id}-name`}>
           <header className="prompt-detail-header">
             <h2 id={`${id}-name`}>{selected.label}</h2>
-            <div className="prompt-editor-meta">
-              <CodeSnippet
-                type="inline"
-                className="prompt-editor-id-badge"
-                feedback="Copied ID"
-                aria-label={`Copy prompt ID ${selected.id}`}
-              >
-                {selected.id}
-              </CodeSnippet>
-              <Tag size="sm" type={selected.editable ? "teal" : "cool-gray"}>
-                {selected.editable ? "Editable" : "Read-only"}
-              </Tag>
-              <Tag size="sm" type="gray">
-                {selected.scope}
-              </Tag>
-              {editableSelected && editableSelected.source !== "built-in" && (
-                <Tag size="sm" type="blue">
-                  {`Source: ${sourceLabels[editableSelected.source]}`}
-                </Tag>
-              )}
-              {dirty && (
-                <Tag size="sm" type="purple">
-                  Unsaved changes
-                </Tag>
-              )}
-            </div>
+            <EntityMetadataCard
+              label="Prompt details"
+              className="prompt-editor-meta-card"
+              fields={[
+                {
+                  label: "ID",
+                  value: (
+                    <CodeSnippet
+                      type="inline"
+                      className="prompt-editor-id-badge"
+                      feedback="Copied ID"
+                      aria-label={`Copy prompt ID ${selected.id}`}
+                    >
+                      {selected.id}
+                    </CodeSnippet>
+                  ),
+                },
+                {
+                  label: "Access",
+                  value: selected.editable ? "Editable" : "Read-only",
+                },
+                {
+                  label: "Scope",
+                  value: selected.scope,
+                },
+                {
+                  label: "Source",
+                  value: editableSelected ? sourceLabels[editableSelected.source] : "Built-in",
+                },
+                dirty && {
+                  label: "Status",
+                  value: "Unsaved changes",
+                  tone: "accent" as const,
+                },
+                !selected.editable &&
+                  selected.fields.length > 0 && {
+                    label: "Merge fields",
+                    value: (
+                      <span className="prompt-editor-merge-field-list">
+                        {selected.fields.map((field, index) => (
+                          <span key={field}>
+                            <code>{`{{${field}}}`}</code>
+                            {index < selected.fields.length - 1 ? ", " : ""}
+                          </span>
+                        ))}
+                      </span>
+                    ),
+                  },
+              ]}
+            />
             <p className="cds--visually-hidden" role="status">
               {statusAnnouncement}
             </p>
@@ -442,40 +511,6 @@ export function PromptEditorPage({
                   )}
                 </Form>
               )}
-              <div className="prompt-editor-actions">
-                <Button
-                  type="button"
-                  kind="danger--ghost"
-                  size="md"
-                  title={`Reset to the ${restores} template`}
-                  disabled={busy || editableSelected.source !== "database"}
-                  onClick={async () => {
-                    if (await onReset(editableSelected.id)) setDraft(undefined);
-                  }}
-                >
-                  Reset to default
-                </Button>
-                <Button
-                  type="button"
-                  kind="secondary"
-                  size="md"
-                  disabled={busy || !dirty}
-                  onClick={() => setDraft(undefined)}
-                >
-                  Discard changes
-                </Button>
-                <Button
-                  type="button"
-                  kind="primary"
-                  size="md"
-                  disabled={busy || !dirty || !preview.ok}
-                  onClick={async () => {
-                    if (await onSave(editableSelected.id, text)) setDraft(undefined);
-                  }}
-                >
-                  Save
-                </Button>
-              </div>
             </>
           ) : (
             <section className="prompt-editor-readonly" aria-label="Read-only prompt text">
@@ -487,18 +522,6 @@ export function PromptEditorPage({
                 subtitle={selected.editable ? "" : selected.readOnlyReason}
                 className="prompt-editor-readonly-note"
               />
-              {selected.fields.length > 0 && (
-                <div className="prompt-editor-readonly-fields">
-                  <span className="prompt-editor-fields-heading">Merge fields</span>
-                  <div className="prompt-editor-tag-list">
-                    {selected.fields.map((field) => (
-                      <Tag key={field} size="sm" type="cool-gray">
-                        {`{{${field}}}`}
-                      </Tag>
-                    ))}
-                  </div>
-                </div>
-              )}
               <div>
                 <h3 className="prompt-editor-section-heading">Built-in template</h3>
                 <CodeSnippet

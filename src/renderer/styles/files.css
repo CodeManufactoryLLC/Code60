@@ -153,6 +153,7 @@
   flex: 1;
   min-height: 0;
   overflow: auto;
+  scrollbar-gutter: stable;
 }
 
 .file-panel-empty-actions,
@@ -208,7 +209,6 @@ button.file-open-link {
     margin: -4px;
     padding: 4px;
     overflow-y: auto;
-    scrollbar-gutter: stable;
   }
 }
 

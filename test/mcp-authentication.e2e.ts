@@ -20,7 +20,7 @@ async function serverAction(page: Page, action: string) {
 }
 async function authentication(page: Page) {
   await serverAction(page, "Manage authentication");
-  const dialog = page.getByRole("dialog", { name: /^Authentication —/ });
+  const dialog = page.getByRole("dialog", { name: /^Authentication:/ });
   await expect(dialog).toBeVisible();
   return dialog;
 }
@@ -84,14 +84,14 @@ test("MCP credentials: explicit temporary entry, clearing, reload, no plaintext 
     );
     await page.screenshot({ path: test.info().outputPath("authentication-storage-choice.png") });
     await dialog.getByLabel("Credential secret", { exact: true }).fill(secret);
-    await dialog.getByText(/^Temporary backend memory —/).click();
+    await dialog.getByText(/^Temporary backend memory \(/).click();
     await expect(dialog.getByRole("radio", { name: /Temporary backend memory/ })).toBeChecked();
     await dialog.getByRole("button", { name: "Save credential", exact: true }).click();
     await expect(dialog.getByLabel("Credential secret", { exact: true })).toHaveValue("");
     await expect(dialog.getByRole("status").filter({ hasText: "Credential saved" })).toBeVisible();
     await dialog.getByRole("button", { name: /^Close Authentication/ }).click();
     await serverAction(page, "Test connection");
-    let testDialog = page.getByRole("dialog", { name: /^Test connection —/ });
+    let testDialog = page.getByRole("dialog", { name: /^(?:Testing connection|Connection test):/ });
     await expect(testDialog.locator(".cds--inline-notification--success")).toBeVisible();
     await expect(testDialog).toContainText("Connection succeeded");
     await expect(testDialog).toContainText("1 tool discovered");
@@ -115,7 +115,7 @@ test("MCP credentials: explicit temporary entry, clearing, reload, no plaintext 
     await expect(dialog.getByRole("status").filter({ hasText: "Signed out." })).toBeVisible();
     await dialog.getByRole("button", { name: /^Close Authentication/ }).click();
     await serverAction(page, "Test connection");
-    testDialog = page.getByRole("dialog", { name: /^Test connection —/ });
+    testDialog = page.getByRole("dialog", { name: /^(?:Testing connection|Connection test):/ });
     await expect(testDialog).toContainText("Authentication required");
     await testDialog.getByRole("button", { name: "Close", exact: true }).click();
     await expect(testDialog).toHaveCount(0);
@@ -164,7 +164,7 @@ test("MCP credentials: unavailable persistent storage never silently becomes tem
     await expect(dialog.getByLabel("Credential secret", { exact: true })).toHaveValue("");
     await expect(dialog.getByLabel(/Secure OS storage/)).toBeChecked();
     expect(remote.counts.initialize).toBe(0);
-    await dialog.getByText(/^Temporary backend memory —/).click();
+    await dialog.getByText(/^Temporary backend memory \(/).click();
     await expect(dialog.getByRole("radio", { name: /Temporary backend memory/ })).toBeChecked();
     await dialog.getByLabel("Credential secret", { exact: true }).fill(secret);
     await dialog.getByRole("button", { name: "Save credential", exact: true }).click();
@@ -210,7 +210,7 @@ test("MCP OAuth: reviewed issuer/registration, browser consent, retained JSON dr
     await dialog.getByRole("button", { name: "Review issuer and scopes", exact: true }).click();
     await expect(dialog).toContainText("tools.read");
     await expect(dialog).toContainText("per installation");
-    await dialog.getByText(/^Temporary backend memory —/).click();
+    await dialog.getByText(/^Temporary backend memory \(/).click();
     await expect(dialog.getByRole("radio", { name: /Temporary backend memory/ })).toBeChecked();
     await dialog.getByRole("button", { name: "Start sign-in", exact: true }).click();
     await expect(
@@ -229,8 +229,12 @@ test("MCP OAuth: reviewed issuer/registration, browser consent, retained JSON dr
     ).toBeVisible();
     await page.bringToFront();
     await dialog.getByRole("button", { name: "Continue in background", exact: true }).click();
-    await page.getByRole("button", { name: "Edit JSON", exact: true }).click();
-    const jsonModal = page.getByRole("dialog", { name: /^Edit JSON —/ });
+    await page
+      .locator("#panel-mcp-servers")
+      .getByRole("button", { name: "Actions", exact: true })
+      .click();
+    await page.getByRole("menuitem", { name: "Edit JSON", exact: true }).click();
+    const jsonModal = page.getByRole("dialog", { name: /^Edit JSON:/ });
     await expect(jsonModal.locator(".mcp-json-editor .monaco-editor")).toBeVisible();
     const edited = JSON.stringify(
       {
@@ -256,7 +260,9 @@ test("MCP OAuth: reviewed issuer/registration, browser consent, retained JSON dr
     await dialog.getByRole("button", { name: /^Close Authentication/ }).click();
     await serverAction(page, "Test connection");
     await expect.poll(() => remote.counts.initialize).toBe(1);
-    const testDialog = page.getByRole("dialog", { name: /^Test connection —/ });
+    const testDialog = page.getByRole("dialog", {
+      name: /^(?:Testing connection|Connection test):/,
+    });
     await expect(testDialog.locator(".cds--inline-notification--success")).toBeVisible();
     await testDialog.getByRole("button", { name: "Close", exact: true }).click();
     await expect(testDialog).toHaveCount(0);
@@ -306,7 +312,7 @@ test("MCP OAuth: Cancel and browser detach revoke pending loopback callbacks", a
     await apps(page);
     const dialog = await authentication(page);
     await dialog.getByRole("button", { name: "Review issuer and scopes", exact: true }).click();
-    await dialog.getByText(/^Temporary backend memory —/).click();
+    await dialog.getByText(/^Temporary backend memory \(/).click();
     await expect(dialog.getByRole("radio", { name: /Temporary backend memory/ })).toBeChecked();
     await dialog.getByRole("button", { name: "Start sign-in", exact: true }).click();
     let link = await dialog

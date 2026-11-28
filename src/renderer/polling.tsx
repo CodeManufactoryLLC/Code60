@@ -11,6 +11,7 @@ import {
 import { Button as AppButton } from "./carbon/button.js";
 import { TextInput as CarbonTextInput } from "./carbon/fields.js";
 import { DataTable, type TableOptions } from "./data-table.js";
+import { formatDateTime } from "./date-format.js";
 import { Icon } from "./icons.js";
 import { MessageAge } from "./message-controls.js";
 import { Modal } from "./modal.js";
@@ -27,7 +28,7 @@ export const labels: Record<PollKey, string> = {
   worktrees: "Worktrees",
   files: "Files",
 };
-const time = (at: number | null) => (at === null ? "Never" : new Date(at).toLocaleTimeString());
+const time = (at: number | null) => formatDateTime(at, { empty: "Never" });
 const intervalText = (ms: number | null) => (ms === null ? "Off" : `${ms / 1000}s`);
 const triggerLabels: Record<PollResult["trigger"], string> = {
   manual: "Manual",
@@ -207,6 +208,7 @@ export function PollingControls({
 }: PollingProps & { onOpenMonitor?: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [confirmReset, setConfirmReset] = useState(false);
   const tickerId = useId();
   const attempt = async (operation: () => Promise<void>) => {
     setBusy(true);
@@ -224,21 +226,58 @@ export function PollingControls({
       <SettingsHeader
         page="polling-settings"
         tip="Desktop only. Empty intervals turn automatic polling off. Worktrees scan only while their tab is visible. Manual polls still work while paused."
+        actionBarItems={
+          onOpenMonitor ? (
+            <AppButton type="button" variant="quiet" onClick={onOpenMonitor}>
+              Open polling monitor
+            </AppButton>
+          ) : undefined
+        }
         actions={[
           {
             id: "polling-0",
             label: "Reset polling defaults",
-            run: () =>
-              void attempt(() =>
-                api.setPollSettings(Object.fromEntries(pollKeys.map((key) => [key, null]))),
-              ),
+            danger: true,
+            run: () => setConfirmReset(true),
             disabled: busy,
           },
-          ...(onOpenMonitor
-            ? [{ id: "polling-1", label: "Open polling monitor", run: onOpenMonitor }]
-            : []),
         ]}
       ></SettingsHeader>
+      {confirmReset && (
+        <Modal
+          size="sm"
+          title="Reset polling defaults?"
+          busy={busy}
+          onClose={() => setConfirmReset(false)}
+          footer={
+            <>
+              <AppButton
+                variant="secondary"
+                type="button"
+                disabled={busy}
+                onClick={() => setConfirmReset(false)}
+              >
+                Cancel
+              </AppButton>
+              <AppButton
+                className="destructive"
+                type="button"
+                disabled={busy}
+                onClick={async () => {
+                  await attempt(() =>
+                    api.setPollSettings(Object.fromEntries(pollKeys.map((key) => [key, null]))),
+                  );
+                  setConfirmReset(false);
+                }}
+              >
+                Reset
+              </AppButton>
+            </>
+          }
+        >
+          <p>Restore every polling source interval to its default schedule?</p>
+        </Modal>
+      )}
       {error && (
         <p className="error-banner" role="alert">
           {error}

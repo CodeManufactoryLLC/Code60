@@ -54,7 +54,7 @@ describe("Chat file tabs", () => {
     expect(state.entries).toHaveLength(3);
     const tab = state.entries[1];
     if (!tab) throw new Error("Missing application tab");
-    expect(fileTabLabel(tab, state.entries)).toBe("Application · same.ts");
+    expect(fileTabLabel(tab, state.entries)).toBe("Application: same.ts");
     expect(state.entries[0]).toMatchObject({ kind: "revision", scope });
     state = updateFileTabs(state, {
       type: "revision",
@@ -270,7 +270,7 @@ it("opens multiple concurrent terminal tabs, replaces blank tabs, and numbers du
   expect(state.entries).toHaveLength(1);
   const first = state.entries[0];
   if (!first) throw new Error("Missing first terminal tab");
-  expect(fileTabLabel(first, state.entries)).toBe("Terminal · Relay");
+  expect(fileTabLabel(first, state.entries)).toBe("Terminal: Relay");
   state = updateFileTabs(state, {
     type: "terminal",
     target: { kind: "relay" },
@@ -279,6 +279,6 @@ it("opens multiple concurrent terminal tabs, replaces blank tabs, and numbers du
   expect(state.entries).toHaveLength(2);
   const [one, two] = state.entries;
   if (!one || !two) throw new Error("Missing numbered terminal tabs");
-  expect(fileTabLabel(one, state.entries)).toBe("Terminal · Relay (1)");
-  expect(fileTabLabel(two, state.entries)).toBe("Terminal · Relay (2)");
+  expect(fileTabLabel(one, state.entries)).toBe("Terminal: Relay (1)");
+  expect(fileTabLabel(two, state.entries)).toBe("Terminal: Relay (2)");
 });

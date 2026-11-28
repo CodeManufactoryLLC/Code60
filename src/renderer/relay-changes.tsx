@@ -120,7 +120,7 @@ export function RelayChanges({
                 aria-current={selected?.id === entry.id ? "true" : undefined}
                 onClick={() => setSelected(entry)}
               >
-                {entry.title} ·{" "}
+                {entry.title},{" "}
                 {entry.generation === generation ? "Current generation" : "Historical evidence"}
               </AppButton>
             ))}

@@ -246,7 +246,7 @@ export function McpRuntimePanel({
             ...(sessionLabel ? [`Session: ${sessionLabel}`] : []),
             ...(result.connectors ?? []).map(
               (connector) =>
-                `${connector.id} — captured revision ${connector.revision.slice(0, 12)}`,
+                `${connector.id} (captured revision ${connector.revision.slice(0, 12)})`,
             ),
           ],
         });
@@ -492,7 +492,7 @@ export function McpRuntimePanel({
               </>
             )
           }
-          title={`Test connection — ${testDialog.label}`}
+          title={`${testDialog.phase === "running" ? "Testing connection" : "Connection test"}: ${testDialog.label}`}
           busy={testDialog.phase === "running"}
           onClose={() => {
             if (testDialog.phase === "running") cancelActiveTest();

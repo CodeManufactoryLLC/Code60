@@ -61,7 +61,9 @@ test("MCP runtime: future enablement, test confirmation, approval, disconnect an
     await expect(stat(evidence)).rejects.toThrow();
     await serverAction("Test connection");
     await confirmation.getByRole("button", { name: "Test connection", exact: true }).click();
-    const testDialog = page.getByRole("dialog", { name: /^Test connection —/ });
+    const testDialog = page.getByRole("dialog", {
+      name: /^(?:Testing connection|Connection test):/,
+    });
     await expect(testDialog.locator(".cds--inline-notification--success")).toBeVisible();
     await expect(testDialog).toContainText("1 tool discovered");
     await testDialog.getByRole("button", { name: "Close", exact: true }).click();
@@ -125,7 +127,10 @@ test("MCP runtime: future enablement, test confirmation, approval, disconnect an
     expect((await events()).filter((event) => event.event === "spawn")).toHaveLength(before + 1);
     const savedConfiguration = await readFile(userFile);
     await writeFile(userFile, '{"version":1,"servers":', { mode: 0o600 });
-    await page.getByRole("button", { name: "MCP Servers actions", exact: true }).click();
+    await page
+      .locator("#panel-mcp-servers")
+      .getByRole("button", { name: "Actions", exact: true })
+      .click();
     await page
       .getByRole("menuitem", { name: "Review troubleshooting report", exact: true })
       .click();
@@ -183,8 +188,12 @@ test("MCP runtime: future enablement, test confirmation, approval, disconnect an
       await readFile(join(fixture.directory, "state/code60/mcp-runtime/trust.json"), "utf8"),
     );
     expect(Object.keys(metadata.approvals)).toHaveLength(1);
-    await page.getByRole("button", { name: "Edit JSON", exact: true }).click();
-    const jsonModal = page.getByRole("dialog", { name: /^Edit JSON —/ });
+    await page
+      .locator("#panel-mcp-servers")
+      .getByRole("button", { name: "Actions", exact: true })
+      .click();
+    await page.getByRole("menuitem", { name: "Edit JSON", exact: true }).click();
+    const jsonModal = page.getByRole("dialog", { name: /^Edit JSON:/ });
     await expect(jsonModal.locator(".mcp-json-editor")).toContainText("Project override");
     await jsonModal.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(jsonModal).toHaveCount(0);
@@ -244,7 +253,9 @@ test("MCP runtime: Cancel and browser detach stop page-owned discovery processes
     await expect
       .poll(async () => (await events()).filter((event) => event.event === "list").length)
       .toBe(1);
-    const testDialog = page.getByRole("dialog", { name: /^Test connection —/ });
+    const testDialog = page.getByRole("dialog", {
+      name: /^(?:Testing connection|Connection test):/,
+    });
     await testDialog.getByRole("button", { name: "Cancel connection test", exact: true }).click();
     await expect(testDialog).toContainText(/cancelled/i);
     await testDialog.getByRole("button", { name: "Close", exact: true }).click();

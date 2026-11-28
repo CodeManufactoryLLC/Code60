@@ -120,7 +120,7 @@ export function ReviewFilePreview({
   return (
     <section className="review-file-preview" aria-label="Reviewed file version">
       <p>
-        {address.label} · {result.content.file.path}
+        {address.label}: {result.content.file.path}
       </p>
       <Suspense fallback={<p role="status">Loading editor…</p>}>
         <MonacoPreview

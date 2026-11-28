@@ -307,6 +307,7 @@ it("owns install/login challenges privately and verifies ACP before saving v1 me
   expect(f.setup.snapshot().session).toMatchObject({
     codexAction: "install",
     failureReason: "missing",
+    error: null,
   });
   const started = f.setup.startCodex(f.identity(), "page-a", true);
   const address = { ...f.identity(), ...started };

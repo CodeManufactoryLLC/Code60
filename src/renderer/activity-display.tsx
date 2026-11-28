@@ -198,7 +198,7 @@ export function ActivityDisplay({
     delegated || null,
   ]
     .filter(Boolean)
-    .join(" · ");
+    .join(", ");
   if (presentation === "connecting")
     return (
       <div

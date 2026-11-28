@@ -205,18 +205,18 @@ export function fileTabLabel(tab: FileTab, entries: FileTab[]): string {
       (entry): entry is Extract<FileTab, { kind: "terminal" }> =>
         entry.kind === "terminal" && entry.label === tab.label,
     );
-    const base = tab.label ? `Terminal · ${tab.label}` : "Terminal";
+    const base = tab.label ? `Terminal: ${tab.label}` : "Terminal";
     if (sameLabel.length <= 1) return base;
     const index = sameLabel.findIndex((entry) => entry.id === tab.id);
     return `${base} (${index + 1})`;
   }
-  if (tab.kind === "application") return `Application · ${tab.preview.title}`;
-  if (tab.kind === "plan") return `Plan · ${tab.title}`;
+  if (tab.kind === "application") return `Application: ${tab.preview.title}`;
+  if (tab.kind === "plan") return `Plan: ${tab.title}`;
   if (tab.kind === "changes" || tab.kind === "recall" || tab.kind === "explorer")
     return fileMainViews[tab.kind].label;
   if (tab.kind === "revision") return tab.title;
   if (tab.kind !== "file") return "New tab";
-  if (tab.source) return `${tab.path.split("/").at(-1)} · ${tab.source.label}`;
+  if (tab.source) return `${tab.path.split("/").at(-1)} (${tab.source.label})`;
   const name = tab.path.split("/").at(-1) ?? tab.path;
   return entries.some(
     (other) =>
