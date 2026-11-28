@@ -46,3 +46,29 @@ it("creates folders through captured directory identities and selects database f
   );
   expect(await chooser.resolve(file?.id ?? "")).toBe(join(root, "project", "code.sqlite"));
 });
+it("supports bounded server-side filtering and opaque ancestor breadcrumbs", async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "code60-chooser-filter-")));
+  directories.push(root);
+  const nested = join(root, "team", "apps");
+  await mkdir(nested, { recursive: true });
+  await Promise.all(
+    Array.from({ length: 210 }, (_, index) =>
+      mkdir(join(nested, `folder-${String(index).padStart(3, "0")}`)),
+    ),
+  );
+  await mkdir(join(nested, "zzz-target-repo"));
+  const chooser = new HostChooser([root], "folder");
+  const rootEntry = (await chooser.list()).entries[0];
+  const team = (await chooser.list(rootEntry?.id)).entries.find((e) => e.name === "team");
+  const apps = (await chooser.list(team?.id)).entries.find((e) => e.name === "apps");
+  const full = await chooser.list(apps?.id);
+  expect(full.truncated).toBe(true);
+  expect(full.breadcrumbs?.map((crumb) => crumb.label)).toEqual([root, "team", "apps"]);
+  const filtered = await chooser.list(apps?.id, undefined, "zzz-target");
+  expect(filtered.entries.map((entry) => entry.name)).toContain("zzz-target-repo");
+  const target = filtered.entries.find((entry) => entry.name === "zzz-target-repo");
+  expect(await chooser.resolve(target?.id ?? "")).toBe(join(nested, "zzz-target-repo"));
+  const teamCrumb = full.breadcrumbs?.[1];
+  const backToTeam = await chooser.list(teamCrumb?.id);
+  expect(backToTeam.directory).toBe(join(root, "team"));
+});

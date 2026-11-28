@@ -251,8 +251,7 @@ export function applicationOperations(
     if (!controller.connected) throw new Error("Connect to a database first");
     const path = await interactions.pick("folder");
     controller.assertDatabaseRequest(epoch);
-    if (!path || !(await interactions.confirm("open-project", path))) return false;
-    controller.assertDatabaseRequest(epoch);
+    if (!path) return false;
     await controller.open(path, epoch);
     return true;
   });

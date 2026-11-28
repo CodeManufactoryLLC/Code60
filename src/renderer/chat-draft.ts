@@ -3,10 +3,15 @@ import type { ChatReference, OrchestrationChat } from "../bridge/index.js";
 import { chatReferenceSchema } from "../bridge/index.js";
 import { ScopeLifetime } from "./scope-lifetime.js";
 
+export const MAX_CHAT_ATTACHMENTS = 8;
+
 export interface ChatAttachment {
   reference: ChatReference;
   label: string;
 }
+export type AttachResult =
+  | { ok: true; duplicate?: boolean }
+  | { ok: false; reason: "not-open" | "limit-reached"; limit?: number };
 const drafts = new Map<string, ChatDraft>();
 export function chatDraftKey(chat: OrchestrationChat | undefined): string {
   if (chat?.kind === "relay")
@@ -16,8 +21,8 @@ export function chatDraftKey(chat: OrchestrationChat | undefined): string {
   const id = chat?.conversationId ?? chat?.run?.id;
   return id ? `code60.orchestrationDraft:${id}` : "";
 }
-export function attachToChat(key: string, attachment: ChatAttachment): boolean {
-  return drafts.get(key)?.attach(attachment) ?? false;
+export function attachToChat(key: string, attachment: ChatAttachment): AttachResult {
+  return drafts.get(key)?.attach(attachment) ?? { ok: false, reason: "not-open" };
 }
 export function prefillChatDraft(key: string, text: string): boolean {
   if (!key) return false;
@@ -140,19 +145,20 @@ export class ChatDraft extends ScopeLifetime {
       this.warn();
     }
   };
-  attach = (attachment: ChatAttachment): boolean => {
-    if (!this.capture()()) return false;
+  attach = (attachment: ChatAttachment): AttachResult => {
+    if (!this.capture()()) return { ok: false, reason: "not-open" };
     if (
       this.state.attachments.some(
         (item) => JSON.stringify(item.reference) === JSON.stringify(attachment.reference),
       )
     )
-      return true;
-    if (this.state.attachments.length >= 8) return false;
+      return { ok: true, duplicate: true };
+    if (this.state.attachments.length >= MAX_CHAT_ATTACHMENTS)
+      return { ok: false, reason: "limit-reached", limit: MAX_CHAT_ATTACHMENTS };
     this.revision++;
     this.publish({ ...this.state, attachments: [...this.state.attachments, attachment] });
     this.persist();
-    return true;
+    return { ok: true };
   };
   remove = (index: number) => {
     if (!this.capture()()) return;

@@ -24,9 +24,11 @@ export interface ChatHistoryPanelProps {
   customAgents: readonly CustomAgentSummary[];
   selectedId: string | undefined;
   database: string | null;
+  recentProjectsCount?: number;
   eventsByRun: Readonly<Record<string, readonly RunEvent[]>>;
   navigation: NavigationActions;
   onOpenProject(): void;
+  onBrowseFolder?(): void;
 }
 
 export function ChatHistoryPanel({
@@ -40,9 +42,11 @@ export function ChatHistoryPanel({
   customAgents,
   selectedId,
   database,
+  recentProjectsCount,
   eventsByRun,
   navigation,
   onOpenProject,
+  onBrowseFolder,
 }: ChatHistoryPanelProps) {
   const markers = useRef(new Map<string, number>());
   const railRef = useRef<HTMLElement | null>(null);
@@ -177,9 +181,11 @@ export function ChatHistoryPanel({
           collapsedGroups={collapsedGroups}
           openProjects={openProjects ?? []}
           database={database}
+          recentProjectsCount={recentProjectsCount}
           navigation={navigation}
           onClose={() => onOpenChange(false)}
           onOpenProject={onOpenProject}
+          onBrowseFolder={onBrowseFolder}
         />
       </Suspense>
     </aside>

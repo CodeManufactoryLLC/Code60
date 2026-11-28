@@ -121,6 +121,11 @@ export function ChatPage({
   const error = actionError || draftState.storageError;
   const [visible, setVisible] = useState(300);
   const [expandedActivities, setExpandedActivities] = useState<Set<string>>(() => new Set());
+  const [queuedSend, setQueuedSend] = useState<string | null>(null);
+  const [composerFocus, setComposerFocus] = useState(0);
+  const [planAccepting, setPlanAccepting] = useState(false);
+  const lastFocusedKey = useRef("");
+  const prevAttachments = useRef({ key, count: draftState.attachments.length });
   const { activityDetails: detailsDuration } = useTransitionTimes();
   const {
     scroll,
@@ -357,13 +362,36 @@ export function ChatPage({
   const failure =
     error || chatFailureReason(run?.status, chat?.error || (failed ? run.reason : undefined));
   const opening = progress === "Connecting" && !failure;
+  const draftPlan = !relay ? chat?.plans?.find((plan) => plan.state === "draft") : undefined;
   useEffect(() => {
+    void key;
     setError("");
     setVisible(300);
     setExpandedActivities(new Set());
-  }, [setError]);
+    setQueuedSend(null);
+  }, [setError, key]);
+  useEffect(() => {
+    if (!shown || selectionPending || !available || !run || ended) return;
+    if (typeof document !== "undefined" && document.querySelector("dialog[open]")) return;
+    if (lastFocusedKey.current === key) return;
+    lastFocusedKey.current = key;
+    setComposerFocus((count) => count + 1);
+  }, [shown, selectionPending, available, run, ended, key]);
+  useEffect(() => {
+    const previous = prevAttachments.current;
+    const count = draftState.attachments.length;
+    prevAttachments.current = { key, count };
+    if (shown && previous.key === key && count > previous.count) {
+      setComposerFocus((value) => value + 1);
+    }
+  }, [shown, key, draftState.attachments.length]);
   async function send(submitted: string) {
-    if (!ready || busy || !run || !submitted.trim()) return false;
+    if (busy || !run || !submitted.trim()) return false;
+    if (!ready) {
+      if (connecting && !chat?.restored) setQueuedSend(submitted);
+      return false;
+    }
+    setQueuedSend(null);
     const sent = draftState.sent();
     const text = sent.text.trim() === submitted ? sent.text : submitted;
     const command = relay ? undefined : invokedCommand(commands, text);
@@ -383,6 +411,31 @@ export function ChatPage({
       return true;
     }
     return false;
+  }
+  const sendRef = useRef(send);
+  sendRef.current = send;
+  useEffect(() => {
+    if (!ready || busy || !queuedSend || !run) return;
+    const next = queuedSend;
+    setQueuedSend(null);
+    void sendRef.current(next);
+  }, [ready, busy, queuedSend, run]);
+  async function acceptDraftPlan() {
+    if (!draftPlan || planAccepting) return;
+    setPlanAccepting(true);
+    setError("");
+    try {
+      await api.planAction({
+        type: "accept",
+        chatId: draftPlan.chatId,
+        planId: draftPlan.id,
+        revision: draftPlan.revision,
+      });
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setPlanAccepting(false);
+    }
   }
   async function undoRequest() {
     const undoId = run?.id ?? (relay ? chat?.conversationId : undefined);
@@ -453,11 +506,12 @@ export function ChatPage({
   );
   const promptControls = (
     <SessionInfo
-      harness={run?.agent ?? "N/A"}
+      harness={run?.agent}
       sessionId={run?.id ?? ""}
       active={active}
       state={run?.sessionState}
       ended={!!ended}
+      connecting={!!connecting}
       editable={ready && !busy}
       changing={!!run?.modeChanging || pending === "set-mode"}
       sessionRole="orchestrator"
@@ -471,6 +525,33 @@ export function ChatPage({
   );
   const footer = (
     <Card as="section" className="composer" aria-label="Chat composer">
+      {connecting && !chat?.restored && (
+        <p className="composer-connecting-status" role="status">
+          {queuedSend ? (
+            <>
+              Connecting… your message will send automatically once ready.{" "}
+              <Button variant="quiet" type="button" onClick={() => setQueuedSend(null)}>
+                Cancel queued send
+              </Button>
+            </>
+          ) : (
+            "Connecting… you can draft your message now."
+          )}
+        </p>
+      )}
+      {draftPlan && run && (
+        <div className="plan-draft-banner" role="status">
+          <span>Plan ready for review: {draftPlan.title}</span>
+          <Button
+            variant="primary"
+            type="button"
+            disabled={planAccepting || busy}
+            onClick={() => void acceptDraftPlan()}
+          >
+            Accept plan
+          </Button>
+        </div>
+      )}
       {chat?.checkpoint?.phase === "undoing" && (
         <p role="alert">
           Undo needs recovery before another request can start.
@@ -556,7 +637,7 @@ export function ChatPage({
                       run: () => void action({ type: "stop", id: run?.id ?? null }),
                     },
                   ]
-                : relay && (!run || ended)
+                : !run || ended
                   ? [
                       {
                         id: "retry-connection",
@@ -620,10 +701,11 @@ export function ChatPage({
             onInputFocusChange={relay && !chat?.customAgentId ? reportRelayFocus : undefined}
             label="Message to orchestrator"
             draft={draft}
-            canSend={!!ready && !busy}
-            disabled={
-              !available || !run || pending === "undo-request" || (connecting && !chat?.restored)
+            focus={composerFocus || undefined}
+            canSend={
+              !!available && !!run && !busy && (!!ready || (!!connecting && !chat?.restored))
             }
+            disabled={!available || !run || pending === "undo-request"}
             commands={relay ? undefined : commands}
             onEdit={edit}
             onSend={send}

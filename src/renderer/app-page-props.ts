@@ -41,7 +41,7 @@ export interface AppPagesProps {
   setTabs: Dispatch<SetStateAction<PageTabs>>;
   setSettingsSection(section: SettingsSectionId | null): void;
   setError(message: string): void;
-  showPicker(kind: "database" | "project"): void;
+  showPicker(kind: "database" | "project" | "folder"): void;
   attempt(operation: () => Promise<unknown>, current?: () => boolean): Promise<boolean>;
   notify(text: string, tone?: ToastTone, action?: ToastMessage["action"]): void;
   openChat(id: string, compose?: boolean, eventIndex?: number): void;

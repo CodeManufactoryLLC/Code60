@@ -100,16 +100,15 @@ function getShadowFocusSheet(): CSSStyleSheet | null {
   const sheet = new CSSStyleSheet();
   (sheet as unknown as Record<symbol, boolean>)[CODE60_SHADOW_SHEET] = true;
   sheet.replaceSync(
-    "*,::before,::after{outline-color:transparent !important;}" +
-      ":focus,:focus-visible,:active{outline:none !important;outline-width:0 !important;outline-color:transparent !important;}" +
-      ":host .cds--btn:is(:focus,:focus-visible,:active)," +
-      ".cds--btn:is(:focus,:focus-visible,:active)," +
-      ":host .cds-custom--btn:is(:focus,:focus-visible,:active)," +
-      ".cds-aichat--input-container:focus-within," +
-      ".cds-aichat--chain-of-thought-accordion-item button.cds-aichat--chain-of-thought-accordion-item-header:is(:focus,:focus-visible,:active)" +
-      "{outline:none !important;outline-width:0 !important;outline-color:transparent !important;box-shadow:none !important;}" +
-      ":host .cds--btn:not(.cds--btn--tertiary,.cds--btn--danger--tertiary):is(:focus,:focus-visible,:active)," +
-      ".cds--btn:not(.cds--btn--tertiary,.cds--btn--danger--tertiary):is(:focus,:focus-visible,:active)" +
+    ":focus:not(:focus-visible){outline:none !important;box-shadow:none !important;}" +
+      ":focus-visible{outline:2px solid var(--focus-outline, #0f62fe) !important;outline-offset:-2px !important;}" +
+      ":host .cds--btn:focus:not(:focus-visible)," +
+      ".cds--btn:focus:not(:focus-visible)," +
+      ":host .cds-custom--btn:focus:not(:focus-visible)," +
+      ".cds-aichat--chain-of-thought-accordion-item button.cds-aichat--chain-of-thought-accordion-item-header:focus:not(:focus-visible)" +
+      "{outline:none !important;box-shadow:none !important;}" +
+      ":host .cds--btn:not(.cds--btn--tertiary,.cds--btn--danger--tertiary):focus:not(:focus-visible)," +
+      ".cds--btn:not(.cds--btn--tertiary,.cds--btn--danger--tertiary):focus:not(:focus-visible)" +
       "{border-color:transparent !important;}" +
       ":host .cds-aichat--message--request .cds-aichat--message__avatar-line," +
       ":host .cds-aichat--message[data-code60-user-turn] .cds-aichat--message__avatar-line" +
@@ -309,7 +308,7 @@ export default function CarbonConversation(props: EmbeddedChatProps) {
   const focused = useRef<number | boolean>(false);
   useEffect(() => {
     const intent = props.focus;
-    if (!chat || !intent || !props.active || focused.current === intent) return;
+    if (!chat || !intent || !props.active || props.disabled || focused.current === intent) return;
     let current = true;
     void chat.input
       .getEditor()
@@ -323,7 +322,7 @@ export default function CarbonConversation(props: EmbeddedChatProps) {
     return () => {
       current = false;
     };
-  }, [chat, props.focus, props.active]);
+  }, [chat, props.focus, props.active, props.disabled]);
 
   const command = useMemo(
     () =>

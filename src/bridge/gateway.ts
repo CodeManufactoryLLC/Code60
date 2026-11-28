@@ -96,6 +96,7 @@ interface Choice {
 }
 export interface Choices {
   directory: string;
+  breadcrumbs?: { id: string; label: string }[];
   entries: Choice[];
   truncated: boolean;
 }
@@ -130,6 +131,7 @@ export const chooserRequestSchema = z.strictObject({
   id: z.uuid(),
   directory: z.uuid().optional(),
   createDirectory: z.string().min(1).max(200).optional(),
+  filter: z.string().max(120).optional(),
 });
 export type InteractionAnswer = z.infer<typeof interactionAnswerSchema>;
 export type ChooserRequest = z.infer<typeof chooserRequestSchema>;

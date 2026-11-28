@@ -99,7 +99,7 @@ export class Interactions {
     const pending = this.pending.get(request.id);
     if (!pending || pending.owner !== owner || !pending.chooser)
       throw new Error("Chooser expired.");
-    return pending.chooser.list(request.directory, request.createDirectory);
+    return pending.chooser.list(request.directory, request.createDirectory, request.filter);
   }
   async answer(owner: string, answer: InteractionAnswer) {
     const pending = this.pending.get(answer.id);

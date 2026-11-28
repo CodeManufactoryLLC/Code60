@@ -73,6 +73,7 @@ export interface SetupProvider {
   name: string;
   logo: string;
   guidance: string;
+  installed?: boolean;
   loginMethods?: readonly import("../contracts/index.js").ProviderLoginMethod[];
 }
 export interface AgentSetupSession {

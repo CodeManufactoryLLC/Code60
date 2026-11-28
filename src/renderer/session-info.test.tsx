@@ -91,7 +91,8 @@ describe("session information", () => {
     expect(render()).toContain("Not advertised by this connector");
   });
   it("handles absent values and zero capacity without estimating", () => {
-    expect(render({ state: undefined })).toContain("N/A");
+    expect(render({ state: undefined })).toContain("Default");
+    expect(render({ state: undefined, connecting: true })).toContain("Connecting…");
     expect(contextUsage(null)).toBe("N/A");
     expect(contextUsage({ used: 0, size: 0, reportedAt: at })).toBe("0 / 0 tokens");
   });
@@ -104,7 +105,7 @@ describe("session information", () => {
     expect(render({ state: undefined })).toContain('data-reported="false"');
     if (!state.modes) throw new Error("Missing fixture modes");
     const emptyModes = { ...state, modes: { ...state.modes, controls: [] } };
-    expect(render({ state: emptyModes })).toContain("Harness mode: N/A");
+    expect(render({ state: emptyModes })).toContain("Harness mode: Default");
   });
   it("shows advertised controls together and preserves unconfirmed state", () => {
     const multiple = structuredClone(state);

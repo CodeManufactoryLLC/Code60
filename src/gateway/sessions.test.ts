@@ -7,7 +7,7 @@ describe("browser session authority", () => {
     const sessions = new Sessions();
     const code = sessions.proof();
     const first = sessions.pair(code);
-    expect(() => sessions.pair(code)).toThrow("invalid or expired");
+    expect(() => sessions.pair(code)).toThrow("Pairing code not recognized");
     const second = sessions.pair(sessions.proof());
     expect(first.controlling).toBe(true);
     expect(second.controlling).toBe(false);
@@ -77,17 +77,17 @@ it("issues grouped six-digit LAN codes with leading zeroes and accepts either en
     expect(pairingRequestSchema.parse({ code: value, version: 1 }).code).toBe(value);
   for (const value of ["12345", "1234567", "12-3456", "123-45x", "123--456"])
     expect(pairingRequestSchema.safeParse({ code: value, version: 1 }).success).toBe(false);
-  expect(() => sessions.pair("000007")).toThrow("invalid or expired");
+  expect(() => sessions.pair("000007")).toThrow("Pairing code not recognized");
   const remote = sessions.pair("000007", scope);
   expect(sessions.authenticate(remote.token, scope)).toBe(remote.token);
-  expect(() => sessions.pair(code, scope)).toThrow("invalid or expired");
+  expect(() => sessions.pair(code, scope)).toThrow("Pairing code not recognized");
   const expiring = new Sessions(
     () => time,
     () => 123456,
   );
   expect(expiring.proof(scope)).toBe("123-456");
   time = 60_000;
-  expect(() => expiring.pair("123-456", scope)).toThrow("invalid or expired");
+  expect(() => expiring.pair("123-456", scope)).toThrow("pairing code has expired");
 });
 it("avoids active-code collisions and never immediately repeats a rotated LAN code", () => {
   const values = [0, 7, 0, 7, 999999, 999999, 123456];
@@ -99,7 +99,7 @@ it("avoids active-code collisions and never immediately repeats a rotated LAN co
   expect(sessions.proof(scope)).toBe("999-999");
   sessions.clearProofs("lan:");
   expect(sessions.proof(scope)).toBe("123-456");
-  expect(() => sessions.pair("999-999", scope)).toThrow("invalid or expired");
+  expect(() => sessions.pair("999-999", scope)).toThrow("Pairing code not recognized");
   expect(random).toHaveBeenCalledTimes(7);
   expect(random).toHaveBeenCalledWith(1_000_000);
 });

@@ -28,7 +28,7 @@ export function ReviewPreviewPanel({
               aria-current={selected === index ? "true" : undefined}
               onClick={() => select(index)}
             >
-              Target {index + 1}
+              {item.targetLabel || `Target ${index + 1}`}
             </AppButton>
           ))}
         </nav>

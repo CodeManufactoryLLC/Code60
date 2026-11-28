@@ -2,7 +2,8 @@ import { lazy, Suspense, useEffect, useState } from "react";
 import type { ApplicationClient, Review, ReviewSummary } from "../bridge/index.js";
 import { randomId } from "./browser-platform.js";
 import { Button as AppButton } from "./carbon/button.js";
-import { attachToChat } from "./chat-draft.js";
+import { TextInput as CarbonTextInput } from "./carbon/fields.js";
+import { attachToChat, MAX_CHAT_ATTACHMENTS } from "./chat-draft.js";
 import { useReviewFile } from "./review-content.js";
 
 const MonacoDiff = lazy(() => import("./monaco-diff.js"));
@@ -25,11 +26,20 @@ export function ReviewPanel({
   const owner = review.projectId ? `${review.projectId}:${review.databaseEpoch}:` : "";
   const storageKey = `code60.review:${project}:${owner}${review.id}:${revisionId}`;
   const [fileKey, setFileKey] = useState(() => sessionStorage.getItem(`${storageKey}:file`) ?? "");
-  const [attachmentNotice, setAttachmentNotice] = useState("");
+  const [fileFilter, setFileFilter] = useState("");
+  const [attachmentNotice, setAttachmentNotice] = useState<{
+    text: string;
+    tone: "status" | "error";
+  } | null>(null);
   const revision = review.revisions.find((item) => item.id === revisionId);
   useEffect(() => {
     sessionStorage.setItem(`${storageKey}:file`, fileKey);
   }, [fileKey, storageKey]);
+  useEffect(() => {
+    if (!attachmentNotice || attachmentNotice.tone !== "status") return;
+    const timer = setTimeout(() => setAttachmentNotice(null), 3_000);
+    return () => clearTimeout(timer);
+  }, [attachmentNotice]);
   const files = revision?.files ?? [];
   const file = files.find((entry) => entry.key === fileKey) ?? files[0];
   useEffect(() => {
@@ -37,6 +47,15 @@ export function ReviewPanel({
   }, [file, onFile]);
   const label = (runId: string) =>
     review.workers.find((worker) => worker.runId === runId)?.label ?? runId;
+  const needle = fileFilter.trim().toLowerCase();
+  const visibleFiles =
+    files.length > 5 && needle
+      ? files.filter(
+          (entry) =>
+            entry.path.toLowerCase().includes(needle) ||
+            label(entry.runId).toLowerCase().includes(needle),
+        )
+      : files;
   const content = useReviewFile(
     api,
     project,
@@ -69,22 +88,40 @@ export function ReviewPanel({
       {file && (
         <div className="review-workspace">
           <nav className="review-files" aria-label="Changed files">
-            {files.map((entry) => (
-              <AppButton
-                key={entry.key}
-                type="button"
-                aria-current={entry.key === file.key ? "true" : undefined}
-                onClick={() => setFileKey(entry.key)}
-              >
-                <span>{entry.path}</span>
-                <span>
-                  {label(entry.runId)} · {entry.status}
-                </span>
-              </AppButton>
-            ))}
+            {files.length > 5 && (
+              <div className="review-files-filter">
+                <CarbonTextInput
+                  labelText="Filter changed files"
+                  placeholder="Filter by file path"
+                  value={fileFilter}
+                  onChange={(event) => setFileFilter(event.target.value)}
+                />
+              </div>
+            )}
+            {visibleFiles.length > 0 ? (
+              visibleFiles.map((entry) => (
+                <AppButton
+                  key={entry.key}
+                  type="button"
+                  aria-current={entry.key === file.key ? "true" : undefined}
+                  onClick={() => setFileKey(entry.key)}
+                >
+                  <span>{entry.path}</span>
+                  <span>
+                    {label(entry.runId)} · {entry.status}
+                  </span>
+                </AppButton>
+              ))
+            ) : (
+              <p className="muted">No matching files.</p>
+            )}
           </nav>
           <div className="review-file">
-            {attachmentNotice && <p role="status">{attachmentNotice}</p>}
+            {attachmentNotice && (
+              <p role={attachmentNotice.tone === "error" ? "alert" : "status"}>
+                {attachmentNotice.text}
+              </p>
+            )}
             {content.error ? (
               <div role="alert">
                 {content.error}
@@ -107,7 +144,7 @@ export function ReviewPanel({
                     const chatKey = review.relay
                       ? `code60.orchestrationDraft:${review.relay.conversationId}`
                       : `code60.orchestrationDraft:${review.chatId}`;
-                    const added = attachToChat(chatKey, {
+                    const result = attachToChat(chatKey, {
                       reference: {
                         reviewId: review.id,
                         revisionId,
@@ -118,11 +155,22 @@ export function ReviewPanel({
                       },
                       label: `${file.path}:${selection.start}-${selection.end} (${selection.side})`,
                     });
-                    setAttachmentNotice(
-                      added
-                        ? "Added to chat. Your draft is unchanged."
-                        : "Open the owning chat, or remove an attachment before adding another.",
-                    );
+                    if (result.ok) {
+                      setAttachmentNotice({
+                        text: result.duplicate ? "Already attached to chat." : "Added to chat.",
+                        tone: "status",
+                      });
+                    } else if (result.reason === "limit-reached") {
+                      setAttachmentNotice({
+                        text: `Attachment limit reached (${result.limit ?? MAX_CHAT_ATTACHMENTS} max). Remove an attached reference in the composer before adding another.`,
+                        tone: "error",
+                      });
+                    } else {
+                      setAttachmentNotice({
+                        text: "Open the owning chat to attach this code reference.",
+                        tone: "error",
+                      });
+                    }
                   }}
                 />
               </Suspense>

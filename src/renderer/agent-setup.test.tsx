@@ -72,3 +72,87 @@ it("does not present an unsaved verification as a completed connection", () => {
   expect(html).not.toContain("Connected");
   expect(html).not.toMatch(/Finish setup|Review agents|Yes,|No,/);
 });
+
+it("groups pre-scanned providers into Installed and Install & connect sections", () => {
+  const grouped = {
+    revision: 1,
+    agentSetup: {
+      complete: false,
+      primary: null,
+      enabled: [],
+      providers: [
+        { id: "claude", name: "Claude", logo: "claude", guidance: "g", installed: true },
+        { id: "codex", name: "Codex", logo: "codex", guidance: "g", installed: false },
+      ],
+      session: {
+        id: "01900000-0000-4000-8000-000000000001",
+        mode: "primary",
+        role: "primary",
+        candidate: null,
+        phase: "select",
+        detected: false,
+        error: null,
+        primary: null,
+        verified: [],
+      },
+    },
+  } as unknown as Snapshot;
+  const html = renderToStaticMarkup(
+    <AgentSetupWizard
+      snapshot={grouped}
+      api={{} as ApplicationClient}
+      mode="primary"
+      onClose={() => {}}
+    />,
+  );
+  expect(html).toContain("Installed on this machine");
+  expect(html).toContain("Install &amp; connect");
+});
+
+it("renders a calm non-alert prompt and prominent sign-in method for install/login setup steps", () => {
+  const promptSnapshot = {
+    revision: 1,
+    agentSetup: {
+      complete: false,
+      primary: null,
+      enabled: [],
+      providers: [
+        {
+          id: "claude",
+          name: "Claude",
+          logo: "claude",
+          guidance: "Install Claude here.",
+          loginMethods: ["claude-subscription", "claude-console"],
+        },
+      ],
+      session: {
+        id: "01900000-0000-4000-8000-000000000001",
+        mode: "primary",
+        role: "primary",
+        candidate: "claude",
+        phase: "failed",
+        setupAction: "install",
+        failureReason: "missing",
+        detected: false,
+        error: "Claude is not installed. Install it here to continue.",
+        primary: null,
+        verified: [],
+      },
+    },
+  } as unknown as Snapshot;
+  const html = renderToStaticMarkup(
+    <AgentSetupWizard
+      snapshot={promptSnapshot}
+      api={
+        {
+          installProviderForSetup: async () => ({ attemptId: "a" }),
+        } as unknown as ApplicationClient
+      }
+      mode="primary"
+      onClose={() => {}}
+    />,
+  );
+  expect(html).toContain('class="agent-setup-prompt"');
+  expect(html).not.toContain('role="alert">Claude is not installed');
+  expect(html.indexOf("Sign-in method")).toBeLessThan(html.indexOf("Connection help"));
+});
