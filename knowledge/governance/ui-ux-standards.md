@@ -91,6 +91,7 @@ This policy governs Code60's browser user interface, layout density, interaction
 - `UX-4.1.1` UI components, layout patterns, and visual styling MUST follow IBM Carbon Design System rules, except where Code60 has a clearly established precedent or a documented exception.
 - `UX-4.1.2` Text and numerical inputs SHOULD be sized to accommodate the reasonably high end of expected real-world input length and SHOULD NOT expand to 100% container width by default.
 - `UX-4.1.3` Large actions or large collections of actions SHOULD NOT be triggered automatically simply by loading or navigating to a page; they SHOULD require an explicit user trigger.
+- `UX-4.1.4` Tags and pills MUST NOT be used to display attributes or metadata about an entity; entity information SHOULD instead be presented in a card with clearly labeled fields (for example, key-value pairs for ID, access, scope, or source rather than a row of tag pills).
 
 ### 4.2 Tooltips
 
