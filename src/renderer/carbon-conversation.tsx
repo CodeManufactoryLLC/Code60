@@ -149,6 +149,17 @@ function suppressNestedShadowFocus(node: ParentNode) {
   }
 }
 
+function canTakeAutoFocus(root: HTMLElement): boolean {
+  if (typeof document === "undefined") return false;
+  if (document.querySelector('dialog[open], [role="dialog"]')) return false;
+  const active = document.activeElement;
+  if (!active || active === document.body || active === document.documentElement) return true;
+  if (root.contains(active)) return true;
+  return Boolean(
+    active.closest(".orchestration-chat-page, cds-aichat-history-shell, .review-panel"),
+  );
+}
+
 function focusComposerInput(node: ParentNode): boolean {
   const input = node.querySelector<HTMLElement>(
     'textarea:not(:disabled), [contenteditable="true"][role="textbox"]',
@@ -325,12 +336,21 @@ export default function CarbonConversation(props: EmbeddedChatProps) {
     const root = container.current;
     if (!chat || !root || !intent || !props.active || props.disabled || focused.current === intent)
       return;
+    if (!canTakeAutoFocus(root)) {
+      focused.current = intent;
+      return;
+    }
     if (focusComposerInput(root)) {
       focused.current = intent;
       return;
     }
     const frame = requestAnimationFrame(() => {
-      if (container.current && focusComposerInput(container.current)) focused.current = intent;
+      if (!container.current) return;
+      if (!canTakeAutoFocus(container.current)) {
+        focused.current = intent;
+        return;
+      }
+      if (focusComposerInput(container.current)) focused.current = intent;
     });
     return () => cancelAnimationFrame(frame);
   }, [chat, props.focus, props.active, props.disabled]);

@@ -372,7 +372,8 @@ export function ChatPage({
   }, [setError, key]);
   useEffect(() => {
     if (!shown || selectionPending || !available || !run || ended) return;
-    if (typeof document !== "undefined" && document.querySelector("dialog[open]")) return;
+    if (typeof document !== "undefined" && document.querySelector('dialog[open], [role="dialog"]'))
+      return;
     if (lastFocusedKey.current === key) return;
     lastFocusedKey.current = key;
     setComposerFocus((count) => count + 1);
