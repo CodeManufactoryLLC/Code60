@@ -73,6 +73,8 @@ export function containerConfiguration(root, common, uid = 1000, gid = 1000, pai
             HOME: "/home/node",
             // ONNX ships the CPU runtime used by Code60 in its npm package.
             ONNXRUNTIME_NODE_INSTALL: "skip",
+            // Prevent @carbon/* and @ibm/plex* postinstall scripts from spawning telemetry scanners.
+            IBM_TELEMETRY_DISABLED: "true",
             NPM_CONFIG_PREFIX: "/home/node/.local",
             PATH: "/home/node/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
             SHELL: "/bin/bash",

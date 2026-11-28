@@ -424,6 +424,9 @@ describe("browser and package validation", () => {
     );
     expect(JSON.stringify(release)).not.toContain("npm publish");
     expect(release.permissions).toEqual({ contents: "read" });
+    expect(ci.env?.IBM_TELEMETRY_DISABLED).toBe("true");
+    expect(release.env?.IBM_TELEMETRY_DISABLED).toBe("true");
+    expect(nativeTests.env?.IBM_TELEMETRY_DISABLED).toBe("true");
     expect(packageJson.scripts["test:browser"]).toBe("npm run build && playwright test");
   });
 });

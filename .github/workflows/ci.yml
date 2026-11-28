@@ -6,6 +6,8 @@ on:
   workflow_dispatch: null
 permissions:
   contents: read
+env:
+  IBM_TELEMETRY_DISABLED: "true"
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true

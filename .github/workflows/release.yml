@@ -8,6 +8,8 @@ on:
         type: string
 permissions:
   contents: read
+env:
+  IBM_TELEMETRY_DISABLED: "true"
 concurrency:
   group: release-${{ inputs.tag }}
   cancel-in-progress: false

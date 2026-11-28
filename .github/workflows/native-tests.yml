@@ -10,6 +10,8 @@ on:
         default: '["mac-full"]'
 permissions:
   contents: read
+env:
+  IBM_TELEMETRY_DISABLED: "true"
 jobs:
   test:
     runs-on: macos-15

@@ -28,6 +28,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       'esac' >> /etc/bash.bashrc
 
 COPY init-volumes.mjs /usr/local/lib/code60/init-volumes.mjs
+ENV IBM_TELEMETRY_DISABLED=true
 USER node
 ENTRYPOINT ["/usr/bin/tini", "--"]
 CMD ["sleep", "infinity"]
