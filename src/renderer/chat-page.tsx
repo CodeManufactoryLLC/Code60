@@ -40,7 +40,6 @@ import { RelayInputFocus } from "./relay-pulse.js";
 import type { ReviewPreview } from "./review-actions.js";
 import { SessionInfo } from "./session-info.js";
 import { statusSpec } from "./session-presentation.js";
-import { TacticsControl } from "./tactics.js";
 import { type Block, transcript } from "./transcript.js";
 import { useTransitionTimes } from "./transition-times.js";
 
@@ -495,21 +494,6 @@ export function ChatPage({
         <p className="command-plain-text muted" role="status">
           No matching command. This message will be sent as plain text.
         </p>
-      )}
-      {!relay && (
-        <div className="composer-footer session-extras">
-          <TacticsControl
-            selection={chat?.tactic}
-            disabled={!database || !run || busy}
-            active={active && !hidden}
-            context={`${run?.id ?? ""}:${project ?? ""}`}
-            onChange={(tactic) =>
-              run
-                ? action({ type: "set-tactic", id: run.id, project, tactic })
-                : Promise.resolve(false)
-            }
-          />
-        </div>
       )}
     </Card>
   );

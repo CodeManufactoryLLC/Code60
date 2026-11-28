@@ -839,13 +839,6 @@
   padding-inline: 0;
 }
 
-/* Supplementary controls sit below the prompt. Session choices share its Send row. */
-.orchestration-chat-body .session-extras {
-  justify-content: flex-start;
-  flex-wrap: wrap;
-  gap: 4px 12px;
-}
-
 .chat-prompt-controls {
   display: inline-flex;
   align-items: center;

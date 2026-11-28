@@ -67,10 +67,12 @@ it("builds Carbon themes and control foundations without global reset/fonts or e
     "\\.carbon-app \\.code60-modal \\.cds--modal-content",
     "\\.carbon-app \\.command-palette \\.command-palette-list",
     "\\.carbon-app \\.alert-list",
-    "\\.carbon-app \\.product-navigation #navigation-sidebar-content",
   ]) {
     expect(css).toMatch(new RegExp(`${selector}\\s*\\{[^}]*scrollbar-gutter:\\s*stable;`));
   }
+  expect(css).toMatch(
+    /\.carbon-app \.product-navigation #navigation-sidebar-content\s*\{[^}]*scrollbar-width:\s*none;[^}]*padding-inline-end:\s*0;/,
+  );
   // Carbon MenuButton styles and right-aligned PageHeader action layout (UX-1.3.1, UX-1.3.2).
   expect(css).toContain(".carbon-app .cds--menu-button__container");
   expect(css).toMatch(

@@ -1471,7 +1471,7 @@ test("browser: Carbon project commands retain arguments after a rejected send an
     await newProjectSession(page, "command-project");
     const chat = page.locator(".orchestration-chat-page:visible");
     await expect(page.getByRole("main", { name: "Chat 1", exact: true })).toBeVisible();
-    await expect(chat.getByRole("button", { name: "Tactics", exact: true })).toBeEnabled();
+    await expect(chat.getByRole("button", { name: "Tactics", exact: true })).toHaveCount(0);
     const input = chat.getByRole("textbox", { name: "Message to orchestrator" });
     await expect(input).toBeEditable();
     const session = chat.getByRole("region", { name: "Session information" });
@@ -1493,9 +1493,6 @@ test("browser: Carbon project commands retain arguments after a rejected send an
     const promptFrame = chat.locator('[part~="prompt-container"]');
     await expect(promptFrame).toHaveCSS("outline-style", "none");
     await expect(promptFrame).toHaveCSS("box-shadow", "none");
-    const tactics = chat.getByRole("button", { name: "Tactics", exact: true });
-    await tactics.focus();
-    await expect(tactics).toBeFocused();
     await expect(chat.getByRole("region", { name: "Chat composer" })).toHaveCSS(
       "outline-style",
       "none",
@@ -2278,10 +2275,13 @@ test("browser: top-level Chat button opens Relay with Carbon Chat History beside
     expect(Number.parseFloat(messageAlignment.userRadius)).toBeGreaterThan(0);
     expect(messageAlignment.userBg).not.toBe("rgba(0, 0, 0, 0)");
 
-    // Collapse and reopen Chat History rail.
+    // Collapse Chat History rail and reopen via the sidebar Chat button (no floating reopen icon).
     await page.locator("cds-aichat-history-header cds-icon-button").click();
     await expect(page.locator("cds-aichat-history-shell")).toHaveCount(0);
-    await page.getByRole("button", { name: "Open chat history", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Open chat history", exact: true })).toHaveCount(
+      0,
+    );
+    await page.locator("#tab-chat").click();
     await expect(page.locator("cds-aichat-history-shell")).toBeVisible();
 
     // Close Project triggers the Stop folder confirmation dialog from New chat modal.

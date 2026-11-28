@@ -872,19 +872,6 @@
         margin: space.$spacing-03;
       }
     }
-    .chat-history-reopen {
-      position: absolute;
-      z-index: 3;
-      inset-inline-start: space.$spacing-03;
-      inset-block-start: space.$spacing-03;
-      min-inline-size: 2rem;
-      inline-size: 2rem;
-      min-block-size: 2rem;
-      block-size: 2rem;
-      padding: 0;
-      color: var(--cds-icon-primary);
-      background: transparent;
-    }
     .chat-conversations {
       position: relative;
       min-inline-size: 0;
@@ -1201,7 +1188,7 @@
     --nav-step: 1rem; --nav-action-width: 1.5rem; --nav-row-height: 2rem; --nav-action-height:1.5rem;
     --nav-action-glyph:1rem; --nav-inset:0px; --nav-item-padding:1rem; --nav-borderless-offset:0px; --nav-indent:0px;
     display:flex; flex-direction:column; overflow:hidden; border-inline-end:1px solid var(--cds-border-subtle-01);
-    #navigation-sidebar-content {flex:1 1 auto; min-block-size:0; overflow-y:auto; scrollbar-gutter:stable; padding-block-end:2rem;}
+    #navigation-sidebar-content {flex:1 1 auto; min-block-size:0; overflow-y:auto; scrollbar-width:none; padding-inline-end:0; padding-block-end:2rem;}
     .product-navigation-version {
       flex: 0 0 auto;
       padding: space.$spacing-03 space.$spacing-04;
@@ -1358,7 +1345,7 @@
     }
     .app[data-product-screen] .chat-workspace-body[data-file-panel-open=true] {
       .chat-conversations { flex:0 0 auto; min-block-size: calc(2rem + 2 * space.$spacing-03); }
-      .chat-conversations > :not(#workspace-panel-actions, .chat-history-reopen) {display:none;}
+      .chat-conversations > :not(#workspace-panel-actions) {display:none;}
       .file-panel:not([data-minimized=true]) {flex:1;min-height:0;margin:0;}
     }
   }

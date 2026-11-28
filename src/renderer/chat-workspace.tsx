@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import type { AppPagesProps } from "./app-page-props.js";
-import { Button as AppButton } from "./carbon/button.js";
 import { Surface as Card } from "./carbon/surfaces.js";
 import { chatDraftKey } from "./chat-draft.js";
 import { ChatHistoryPanel } from "./chat-history-panel.js";
@@ -15,7 +14,6 @@ import {
 import { showsProjectFiles } from "./file-navigation.js";
 import { FilePanel } from "./file-panel.js";
 import { GitReadinessNotice, GitSetupDialog } from "./git-setup.js";
-import { Icon } from "./icons.js";
 import { selectedRecallSource } from "./memory-recall-source.js";
 import { RelayPlansPanel } from "./relay-plans-panel.js";
 import { RetainedProjectPanels } from "./retained-project-panels.js";
@@ -203,17 +201,6 @@ export function ChatWorkspace({
         onOpenProject={() => showPicker(database ? "project" : "database")}
       />
       <Card className="chat-conversations">
-        {!chatHistoryOpen && (
-          <AppButton
-            type="button"
-            className="icon-button chat-history-reopen"
-            aria-label="Open chat history"
-            data-tooltip="Chat history"
-            onClick={() => onChatHistoryOpenChange(true)}
-          >
-            <Icon name="side-panel--open" />
-          </AppButton>
-        )}
         <div id="workspace-panel-actions" />
         {gitSetupProject === directory && gitSetupProject && (
           <GitSetupDialog
