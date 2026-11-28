@@ -2678,6 +2678,14 @@ export class ApplicationHost {
       codex: codexProvider,
       providers: providers.policies,
       command: (id) => this.config?.agents[id]?.command,
+      scan: async (id, command, signal) => {
+        try {
+          await detectProviderForHealth(id, command, signal);
+          return true;
+        } catch {
+          return false;
+        }
+      },
       detect: async (id, command, signal) => {
         await refreshPathForHealth(signal);
         signal.throwIfAborted();

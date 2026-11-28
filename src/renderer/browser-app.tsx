@@ -14,9 +14,11 @@ import {
   browserRequest,
   connectBrowser,
   createBrowserClient,
+  normalizePairingInput,
   pairBrowser,
   saveBrowserSession,
   savedBrowserSession,
+  validatePairingCode,
 } from "./browser-client.js";
 import { randomId } from "./browser-platform.js";
 import { Button as AppButton } from "./carbon/button.js";
@@ -111,6 +113,7 @@ export function BrowserApp() {
   const [requirePairing, setRequirePairing] = useState(true);
   const [client, setClient] = useState<ReturnType<typeof createBrowserClient>>();
   const [code, setCode] = useState("");
+  const [codeTouched, setCodeTouched] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [connected, setConnected] = useState(false);
@@ -214,12 +217,17 @@ export function BrowserApp() {
       setClient(undefined);
     };
   }, [session, establish, bootstrap]);
+  const codeValidation = validatePairingCode(code, lanPairing, codeTouched);
+  const codeIncomplete = Boolean(validatePairingCode(code, lanPairing, true));
   const pair = async () => {
+    setCodeTouched(true);
+    if (validatePairingCode(code, lanPairing, true)) return;
     setBusy(true);
     setError("");
     try {
       establish(await pairBrowser(code));
       setCode("");
+      setCodeTouched(false);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Pairing failed.");
     } finally {
@@ -242,6 +250,12 @@ export function BrowserApp() {
       <main className="browser-pairing">
         <h1>{error ? "Backend unavailable" : "Connecting to Code60"}</h1>
         {error && <p role="alert">{error}</p>}
+        {error && (
+          <p>
+            Start or inspect the local backend with <code>code60 open</code> or{" "}
+            <code>code60 service status</code>, then retry.
+          </p>
+        )}
         {error && (
           <AppButton type="button" disabled={busy} onClick={() => void bootstrap()}>
             Retry connection
@@ -268,26 +282,38 @@ export function BrowserApp() {
           >
             <p>
               {lanPairing ? (
-                "Enter the pairing code from Web Server (Beta) on the computer running Code60."
+                "Enter the 6-digit pairing code from Web Server (Beta) on the computer running Code60 (codes expire after 60 seconds)."
               ) : (
                 <>
-                  Run <code>code60 open</code> on this computer and enter its pairing code.
+                  Run <code>code60 open</code> on this computer and enter its pairing code (codes
+                  expire after 60 seconds).
                 </>
               )}
             </p>
             <div>
               <CarbonTextInput
                 labelText={<>Pairing code</>}
+                autoFocus
                 autoComplete="off"
                 inputMode={lanPairing ? "numeric" : "text"}
                 placeholder={lanPairing ? "123-456" : ""}
-                pattern={lanPairing ? "[0-9]{3}-?[0-9]{3}" : undefined}
-                maxLength={lanPairing ? 7 : undefined}
                 value={code}
-                onChange={(event) => setCode(event.target.value)}
+                invalid={Boolean(codeValidation)}
+                invalidText={codeValidation ?? undefined}
+                onBlur={() => setCodeTouched(true)}
+                onChange={(event) => {
+                  const next = normalizePairingInput(event.target.value, lanPairing);
+                  setCode(next);
+                  if (!next) setCodeTouched(false);
+                  if (error) setError("");
+                }}
               />
             </div>
-            <AppButton variant="primary" type="submit" disabled={busy || !code.trim()}>
+            <AppButton
+              variant="primary"
+              type="submit"
+              disabled={busy || !code.trim() || codeIncomplete}
+            >
               Connect to Code60
             </AppButton>
           </form>

@@ -85,16 +85,19 @@ test("browser: LAN beta pairs an HTTP browser, preserves approved work on disabl
     expect(await page.evaluate(() => window.isSecureContext)).toBe(false);
     expect(await page.evaluate(() => typeof crypto.randomUUID)).toBe("undefined");
     await expect(page.getByLabel("Pairing code", { exact: true })).toBeVisible();
+    await expect(page.getByLabel("Pairing code", { exact: true })).toBeFocused();
     await expect(page.getByLabel("Pairing code", { exact: true })).toHaveAttribute(
       "inputmode",
       "numeric",
     );
     await page.getByLabel("Pairing code", { exact: true }).fill(previous ?? "");
     await page.getByRole("button", { name: "Connect to Code60", exact: true }).click();
-    await expect(page.getByRole("alert").filter({ hasText: "invalid or expired" })).toContainText(
-      "invalid or expired",
-    );
-    await page.getByLabel("Pairing code", { exact: true }).fill(activeCode?.replace("-", "") ?? "");
+    await expect(
+      page.getByRole("alert").filter({ hasText: "Pairing code not recognized" }),
+    ).toContainText("Pairing code not recognized");
+    await page
+      .getByLabel("Pairing code", { exact: true })
+      .fill(` ${activeCode?.replace("-", " ") ?? ""} `);
     await page.getByRole("button", { name: "Connect to Code60", exact: true }).click();
     await page.getByRole("button", { name: "Take control", exact: true }).click();
     await expect(page.getByRole("banner", { name: "Code60" })).toBeVisible();

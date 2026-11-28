@@ -26,6 +26,7 @@ export interface ReviewPreview {
   scope: ReviewScope;
   revisionId: string;
   title: string;
+  targetLabel?: string;
   related?: Omit<ReviewPreview, "related" | "application">[];
   application?: { operationId: string; fileId: string };
 }

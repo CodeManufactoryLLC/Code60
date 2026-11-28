@@ -55,4 +55,5 @@ export interface GitSetupSession {
 export interface GitSetupOutcome {
   readiness: GitReadiness;
   error?: string;
+  nextSession?: GitSetupSession;
 }

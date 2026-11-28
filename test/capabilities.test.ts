@@ -444,7 +444,7 @@ describe("browser capability catalog", () => {
       access: expect.stringContaining(
         "Chat History → New chat (Open Project Folder, New Session, Close Project)",
       ),
-      confirmation: expect.stringContaining("Confirm the full selected path with Open project"),
+      confirmation: expect.stringContaining("choose the folder to open it directly"),
       limitations: expect.stringContaining(
         "Archiving the last displayed project chat returns to Relay without creating a replacement",
       ),

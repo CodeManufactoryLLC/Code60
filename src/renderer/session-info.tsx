@@ -125,6 +125,7 @@ export function SessionOptionPicker({
         aria-expanded={open}
         aria-controls={open ? id : undefined}
         aria-disabled={!enabled}
+        aria-description={tip}
         data-tooltip={tip}
         onClick={() => {
           if (enabled) setOpen((value) => !value);
@@ -205,6 +206,7 @@ export function SessionInfo({
   harness,
   state,
   ended,
+  connecting = false,
   editable,
   changing,
   onMode,
@@ -216,6 +218,7 @@ export function SessionInfo({
   harness?: string | undefined;
   state: SessionState | undefined;
   ended: boolean;
+  connecting?: boolean;
   editable: boolean;
   changing: boolean;
   onMode(change: ModeChange): void;
@@ -227,16 +230,17 @@ export function SessionInfo({
   const harnessName = harness ? (harnessNames[harness.toLowerCase()] ?? harness) : undefined;
   const modes = state?.modes;
   const settings = state?.settings;
+  const fallbackLabel = connecting ? "Connecting…" : "Default";
   const selected = modes?.controls.length
     ? modes.confirmed
       ? modes.controls
           .map((c) => c.options.find((o) => o.value === c.currentValue)?.name ?? c.currentValue)
           .join(" · ")
       : "Unconfirmed"
-    : "N/A";
+    : fallbackLabel;
   const historical = ended ? "Last reported · " : "";
   const model =
-    settings && !settings.confirmed ? "Model unconfirmed" : (state?.model?.name ?? "N/A");
+    settings && !settings.confirmed ? "Model unconfirmed" : (state?.model?.name ?? fallbackLabel);
   const usage = state?.usage;
   const fraction = usage && usage.size > 0 ? Math.min(1, Math.max(0, usage.used / usage.size)) : 0;
   const contextTip = `${historical}Context: ${contextUsage(usage ?? null)}`;

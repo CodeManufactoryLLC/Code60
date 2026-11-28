@@ -237,7 +237,8 @@ export function App({
 
   useLayoutEffect(() => {
     // Reveal nested sidebar ancestors before focus, without waiting for another frame.
-    if (splash) return;
+    // Leave focus free on the Chat tab so the active composer can receive it directly.
+    if (splash || tabs.active === "chat") return;
     const id =
       tabs.active === "settings" && settingsSection !== null
         ? `tab-settings-${settingsSection}`

@@ -49,4 +49,14 @@ describe("Open Project dialog", () => {
     ) ?? [])
       expect(button).toContain("disabled");
   });
+
+  it("renders a filter input when more than 5 recent projects exist", () => {
+    const many = Array.from({ length: 11 }, (_, i) => ({
+      path: `/projects/repo-${i + 1}`,
+      openedAt: "2026-11-11T10:00:00Z",
+    }));
+    const html = renderToStaticMarkup(<ProjectDialog {...props} projects={many} />);
+    expect(html).toContain("Filter recent projects");
+    expect(html).toContain("repo-11");
+  });
 });

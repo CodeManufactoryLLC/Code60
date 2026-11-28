@@ -199,9 +199,11 @@ export function ChatWorkspace({
         customAgents={snapshot?.customAgents ?? []}
         selectedId={selectedHistoryId}
         database={database}
+        recentProjectsCount={snapshot?.projects.length ?? 0}
         eventsByRun={{ ...transcripts.events, ...state?.chatEventsByRun }}
         navigation={navigation}
         onOpenProject={() => showPicker(database ? "project" : "database")}
+        onBrowseFolder={() => showPicker(database ? "folder" : "database")}
       />
       <Card className="chat-conversations">
         {!chatHistoryOpen && (
@@ -225,6 +227,10 @@ export function ChatWorkspace({
             projectId={snapshot?.projectInstanceId ?? undefined}
             databaseEpoch={snapshot?.databaseEpoch}
             onClose={() => setGitSetupProject(undefined)}
+            onReady={() => {
+              setGitSetupProject(undefined);
+              notify("Git initialized. Ready to run workers.");
+            }}
           />
         )}
 

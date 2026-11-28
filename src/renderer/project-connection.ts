@@ -49,8 +49,16 @@ export function useProjectConnection({
       setProjectChoice(undefined);
   }, [projectChoice, database, directory, state?.projectGeneration, orchestratorConfigured]);
 
-  const showPicker = (kind: "database" | "project") => {
+  const showPicker = (kind: "database" | "project" | "folder") => {
     setError("");
+    if (kind === "folder") {
+      if (!database) {
+        setPicker("database");
+        return;
+      }
+      projectActions.onCreate();
+      return;
+    }
     setPicker(kind === "project" && !database ? "database" : kind);
   };
   const connectDatabase = (mode: DatabaseMode) => {
@@ -73,12 +81,31 @@ export function useProjectConnection({
       (live.database !== latest.database || live.directory !== latest.directory)
     )
       return;
-    accept(latest);
     setPicker(undefined);
     setProjectChoice(undefined);
     if (latest.directory) {
       enterApp();
+      const projectId = latest.projectInstanceId;
+      const hasProjectChat =
+        projectId !== null &&
+        projectId !== undefined &&
+        latest.chats.some(
+          (chat) => chat.kind === "project" && chat.projectId === projectId && !chat.archived,
+        );
+      if (projectId && !hasProjectChat && orchestratorConfigured) {
+        try {
+          await api.orchestrationChatAction({ type: "new", projectId });
+          if (current()) accept(await api.snapshot());
+        } catch {
+          /* Keep the opened project active even if creating its first chat fails. */
+          if (current()) accept(latest);
+        }
+      } else {
+        accept(latest);
+      }
       notify(`Opened ${pathLabel(latest.directory)}.`);
+    } else {
+      accept(latest);
     }
   };
   const projectCurrent = (target?: string) => {
@@ -107,13 +134,12 @@ export function useProjectConnection({
     onConnect: connectDatabase,
     onOpen: (path: string) => {
       if (busy || !database || !orchestratorConfigured) return;
+      if (snapshot?.active && !snapshot.openProjects) {
+        setError("Finish or stop all runs before switching projects.");
+        return;
+      }
       setError("");
-      setProjectChoice({
-        path,
-        database,
-        project: directory ?? null,
-        generation: state?.projectGeneration ?? 0,
-      });
+      confirmProject(path);
     },
     onCreate: () => {
       if (busy) return;

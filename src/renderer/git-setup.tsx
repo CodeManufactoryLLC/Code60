@@ -21,32 +21,29 @@ export function GitReadinessNotice({
   onCheck(): void;
 }) {
   if (state.status === "ready") return null;
+  const canSetup = ["not_repository", "no_commits"].includes(state.status);
   return (
     <section className="git-readiness" aria-label="Project Git setup">
       <div className="git-readiness-copy">
         <p className="git-readiness-title">Set up Git to enable workers and change review</p>
         <p className="git-readiness-detail">
-          {state.message}
-          {["not_repository", "no_commits"].includes(state.status)
-            ? " Ask the assistant to initialize Git, or set it up now."
-            : ""}
+          {state.status === "missing" ? (
+            <>
+              Git is not installed. Install it (macOS: <code>xcode-select --install</code> · Linux:{" "}
+              <code>sudo apt install git</code>), then check again.
+            </>
+          ) : (
+            state.message
+          )}
         </p>
-        {state.status === "missing" ? (
-          <p className="git-readiness-detail">
-            Install Git using your system tools, then check again.
-          </p>
-        ) : null}
       </div>
       <div className="review-actions">
-        <AppButton
-          type="button"
-          variant="primary"
-          disabled={!["not_repository", "no_commits"].includes(state.status)}
-          onClick={onSetup}
-        >
-          Set up Git
-        </AppButton>
-        <AppButton type="button" variant="quiet" onClick={onCheck}>
+        {canSetup ? (
+          <AppButton type="button" variant="primary" onClick={onSetup}>
+            Set up Git
+          </AppButton>
+        ) : null}
+        <AppButton type="button" variant={canSetup ? "quiet" : "primary"} onClick={onCheck}>
           Check again
         </AppButton>
       </div>
@@ -60,13 +57,16 @@ export function GitSetupDialog({
   projectId,
   databaseEpoch,
   onClose,
+  onReady,
 }: ProjectRequestIdentity & {
   api: ApplicationClient;
   project: string;
   onClose(): void;
+  onReady?(): void;
 }) {
   const [session, setSession] = useState<GitSetupSession>();
   const [selected, setSelected] = useState<string[]>([]);
+  const [fileFilter, setFileFilter] = useState("");
   const [fileId, setFileId] = useState<string>();
   const [preview, setPreview] = useState<FilePreview | null>();
   const [name, setName] = useState("");
@@ -146,6 +146,9 @@ export function GitSetupDialog({
     if (!session || busy) return;
     setBusy(true);
     setError("");
+    const selectedPaths = new Set(
+      session.files.filter((file) => selected.includes(file.id)).map((file) => file.path),
+    );
     try {
       const result = await api.commitGitSetup({
         project,
@@ -157,11 +160,33 @@ export function GitSetupDialog({
         email,
       });
       if (!mounted.current) return;
+      if (result.readiness.status === "ready" && !result.error) {
+        if (onReady) {
+          onReady();
+          return;
+        }
+        setReady(true);
+        setSession(undefined);
+        return;
+      }
       setReady(result.readiness.status === "ready");
       setError(
         result.error ?? (result.readiness.status === "ready" ? "" : result.readiness.message),
       );
-      setSession(undefined);
+      if (result.readiness.status === "ready") {
+        setSession(undefined);
+      } else if (result.nextSession) {
+        const next = result.nextSession;
+        const preservedIds = next.files
+          .filter((file) => selectedPaths.has(file.path))
+          .map((file) => file.id);
+        setSession(next);
+        setSelected(
+          preservedIds.length > 0 || selectedPaths.size === 0
+            ? preservedIds
+            : next.files.map((file) => file.id),
+        );
+      }
     } catch (cause) {
       if (mounted.current) setError(cause instanceof Error ? cause.message : String(cause));
     } finally {
@@ -220,10 +245,7 @@ export function GitSetupDialog({
       onClose={onClose}
     >
       <div className="git-setup-body">
-        <p>
-          Workers start from committed files. Review the files to include in the initial commit.
-          Existing files and unrelated staged changes will be kept.
-        </p>
+        <p>Select files for the initial commit.</p>
         {error && (
           <p className="error-banner" role="alert">
             {error}
@@ -233,10 +255,7 @@ export function GitSetupDialog({
           <p role="status">{session ? "Creating initial commit…" : "Checking project files…"}</p>
         )}
         {ready ? (
-          <p>
-            Return to Chat and continue your request. Previous dispatches will not run
-            automatically.
-          </p>
+          <p>Git is ready. Return to Chat to continue.</p>
         ) : (
           <>
             {!busy && (
@@ -247,69 +266,95 @@ export function GitSetupDialog({
             {session && (
               <>
                 {session.files.length > 0 ? (
-                  <>
-                    <div className="review-actions">
-                      <AppButton
-                        type="button"
-                        disabled={busy}
-                        onClick={() => setSelected(session.files.map((file) => file.id))}
-                      >
-                        Select all files
-                      </AppButton>
-                      <AppButton type="button" disabled={busy} onClick={() => setSelected([])}>
-                        Clear selection
-                      </AppButton>
-                      <span>
-                        {selected.length} {selected.length === 1 ? "file" : "files"} selected
-                      </span>
-                    </div>
-                    <div className="git-setup-files">
-                      <fieldset disabled={busy}>
-                        <legend>Files for the initial commit</legend>
-                        {session.files.map((file) => (
-                          <div className="git-setup-file" key={file.id}>
-                            <div>
-                              <CarbonCheckbox
-                                labelText={<>{file.path}</>}
-                                checked={selected.includes(file.id)}
-                                onChange={(event) =>
-                                  setSelected((ids) =>
-                                    event.target.checked
-                                      ? [...ids, file.id]
-                                      : ids.filter((id) => id !== file.id),
-                                  )
-                                }
-                              />
-                            </div>
-                            <AppButton
-                              type="button"
-                              onClick={() => setFileId(file.id)}
-                              aria-label={`Preview ${file.path}`}
-                            >
-                              Preview
-                            </AppButton>
+                  (() => {
+                    const needle = fileFilter.trim().toLowerCase();
+                    const visibleFiles =
+                      session.files.length > 5 && needle
+                        ? session.files.filter((file) => file.path.toLowerCase().includes(needle))
+                        : session.files;
+                    return (
+                      <>
+                        <div className="review-actions">
+                          <AppButton
+                            type="button"
+                            disabled={busy}
+                            onClick={() => setSelected(session.files.map((file) => file.id))}
+                          >
+                            Select all files
+                          </AppButton>
+                          <AppButton type="button" disabled={busy} onClick={() => setSelected([])}>
+                            Clear selection
+                          </AppButton>
+                          <span>
+                            {selected.length} {selected.length === 1 ? "file" : "files"} selected
+                          </span>
+                        </div>
+                        {session.files.length > 5 && (
+                          <div className="git-setup-filter">
+                            <CarbonTextInput
+                              labelText="Filter files"
+                              placeholder="Filter files by path"
+                              value={fileFilter}
+                              disabled={busy}
+                              onChange={(event) => setFileFilter(event.target.value)}
+                            />
                           </div>
-                        ))}
-                      </fieldset>
-                      {fileId && (
-                        <section aria-label="Git setup file preview">
-                          <h3>{session.files.find((file) => file.id === fileId)?.path}</h3>
-                          {!preview ? (
-                            <p>Loading preview…</p>
-                          ) : preview.error ? (
-                            <p>{preview.error}</p>
-                          ) : (
-                            <pre>{preview.text}</pre>
+                        )}
+                        <div className="git-setup-files">
+                          <fieldset disabled={busy}>
+                            <legend>Files for the initial commit</legend>
+                            {visibleFiles.length > 0 ? (
+                              visibleFiles.map((file) => (
+                                <div className="git-setup-file" key={file.id}>
+                                  <div>
+                                    <CarbonCheckbox
+                                      labelText={<>{file.path}</>}
+                                      checked={selected.includes(file.id)}
+                                      onChange={(event) =>
+                                        setSelected((ids) =>
+                                          event.target.checked
+                                            ? [...ids, file.id]
+                                            : ids.filter((id) => id !== file.id),
+                                        )
+                                      }
+                                    />
+                                  </div>
+                                  <AppButton
+                                    type="button"
+                                    onClick={() => setFileId(file.id)}
+                                    aria-label={`Preview ${file.path}`}
+                                  >
+                                    Preview
+                                  </AppButton>
+                                </div>
+                              ))
+                            ) : (
+                              <p className="muted">No matching files.</p>
+                            )}
+                          </fieldset>
+                          {fileId && (
+                            <section aria-label="Git setup file preview">
+                              <h3>{session.files.find((file) => file.id === fileId)?.path}</h3>
+                              {!preview ? (
+                                <p>Loading preview…</p>
+                              ) : preview.error ? (
+                                <p>{preview.error}</p>
+                              ) : (
+                                <pre>{preview.text}</pre>
+                              )}
+                            </section>
                           )}
-                        </section>
-                      )}
-                    </div>
-                  </>
+                        </div>
+                        {selected.length === 0 && (
+                          <p className="git-setup-hint">
+                            Select at least one file to create the initial commit.
+                          </p>
+                        )}
+                      </>
+                    );
+                  })()
                 ) : (
-                  <p>
-                    This folder has no files to commit yet. Code60 will initialize Git and create an
-                    empty initial commit.
-                  </p>
+                  <p>No files found yet. Code60 will create an empty initial commit.</p>
                 )}
                 {session.excluded.length > 0 && (
                   <details>
@@ -326,7 +371,9 @@ export function GitSetupDialog({
                     <CarbonTextInput
                       labelText={<>Git author name</>}
                       value={name}
-                      disabled={busy || !!session.author.name}
+                      disabled={busy}
+                      invalid={!name.trim()}
+                      invalidText="Git author name is required."
                       onChange={(event) => setName(event.target.value)}
                     />
                   </div>
@@ -334,16 +381,13 @@ export function GitSetupDialog({
                     <CarbonTextInput
                       labelText={<>Git author email</>}
                       value={email}
-                      disabled={busy || !!session.author.email}
+                      disabled={busy}
+                      invalid={!email.trim()}
+                      invalidText="Git author email is required."
                       onChange={(event) => setEmail(event.target.value)}
                     />
                   </div>
                 </div>
-                <p>
-                  {session.author.name && session.author.email
-                    ? "Using your existing Git author settings."
-                    : "Defaults are pre-filled so you can continue in one click. Missing author settings are saved only in this repository."}
-                </p>
               </>
             )}
           </>

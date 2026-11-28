@@ -8,8 +8,20 @@ import { TextInput as CarbonTextInput } from "./carbon/fields.js";
 import { Icon } from "./icons.js";
 import { Modal } from "./modal.js";
 
-type Visit = { directory?: string | undefined; index?: number; createDirectory?: string };
-type Listing = { choices: Choices; history: (string | undefined)[]; index: number };
+type Visit = {
+  directory?: string | undefined;
+  index?: number;
+  createDirectory?: string;
+  filter?: string | undefined;
+  filterOnly?: boolean;
+};
+type Listing = {
+  choices: Choices;
+  history: (string | undefined)[];
+  index: number;
+  directoryKey: string;
+  serverFiltered: boolean;
+};
 const validName = (name: string) =>
   !!name.trim() &&
   name !== "." &&
@@ -33,6 +45,7 @@ export default function HostPicker({
   const [listing, setListing] = useState<Listing>();
   const [selected, select] = useState<string>();
   const [folderName, setFolderName] = useState<string | null>(null);
+  const [filter, setFilter] = useState("");
   const [filename, setFilename] = useState("code60.sqlite");
   const [loading, setLoading] = useState(true);
   const [failure, setFailure] = useState<{ message: string; visit: Visit }>();
@@ -43,32 +56,55 @@ export default function HostPicker({
   const newFolder = useRef<HTMLButtonElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const touch = useRef(false);
+  const lastFocusedDir = useRef<string | undefined>(undefined);
 
   const load = useCallback(
     async (visit: Visit) => {
-      if (pending.current) return;
+      if (pending.current && !visit.filterOnly) return;
       pending.current = true;
       const token = ++generation.current;
       setLoading(true);
       setFailure(undefined);
       setShowAnswerError(false);
+      if (!visit.filterOnly) setFilter("");
       try {
+        const trimmedFilter = visit.filter?.trim();
         const choices = await browserRequest<Choices>("/api/chooser", session, {
           id: interaction.id,
           directory: visit.directory,
           createDirectory: visit.createDirectory,
+          ...(trimmedFilter ? { filter: trimmedFilter } : {}),
         });
         if (generation.current !== token) return;
         const id = choices.entries.find((entry) => entry.name === ".")?.id;
         setListing((previous) => {
+          if (previous && visit.filterOnly) {
+            return {
+              ...previous,
+              choices,
+              serverFiltered: Boolean(trimmedFilter),
+            };
+          }
           if (previous && visit.index !== undefined)
-            return { choices, history: previous.history, index: visit.index };
+            return {
+              choices,
+              history: previous.history,
+              index: visit.index,
+              directoryKey: choices.directory,
+              serverFiltered: false,
+            };
           const history = previous ? previous.history.slice(0, previous.index + 1) : [];
           history.push(id);
-          return { choices, history, index: history.length - 1 };
+          return {
+            choices,
+            history,
+            index: history.length - 1,
+            directoryKey: choices.directory,
+            serverFiltered: false,
+          };
         });
         select(undefined);
-        setFolderName(null);
+        if (!visit.filterOnly) setFolderName(null);
       } catch (cause) {
         if (generation.current === token)
           setFailure({
@@ -92,7 +128,10 @@ export default function HostPicker({
     };
   }, [load]);
   useLayoutEffect(() => {
-    if (listing) listRef.current?.focus();
+    if (listing && listing.directoryKey !== lastFocusedDir.current) {
+      lastFocusedDir.current = listing.directoryKey;
+      listRef.current?.focus();
+    }
   }, [listing]);
   const editing = folderName !== null;
   useEffect(() => {
@@ -103,7 +142,23 @@ export default function HostPicker({
   const entries = choices?.entries ?? [];
   const current = entries.find((entry) => entry.name === ".");
   const parent = entries.find((entry) => entry.name === "..");
-  const items = entries.filter((entry) => entry.name !== "." && entry.name !== "..");
+  const allItems = entries.filter((entry) => entry.name !== "." && entry.name !== "..");
+  const needle = filter.trim().toLowerCase();
+  const items =
+    needle && !listing?.serverFiltered
+      ? allItems.filter((entry) => entry.name.toLowerCase().includes(needle))
+      : allItems;
+  const currentId = current?.id;
+  const needsServerFilter = Boolean(choices?.truncated || listing?.serverFiltered);
+  useEffect(() => {
+    if (!currentId || !needsServerFilter) return;
+    if (!needle && !listing?.serverFiltered) return;
+    const timer = setTimeout(() => {
+      void load({ directory: currentId, filter: needle || undefined, filterOnly: true });
+    }, 180);
+    return () => clearTimeout(timer);
+  }, [currentId, needle, needsServerFilter, listing?.serverFiltered, load]);
+  const showFilter = Boolean(current && (allItems.length > 5 || choices?.truncated || filter));
   const item = items.find((entry) => entry.id === selected);
   const creating = interaction.picker === "database-create";
   const folder = interaction.picker === "folder";
@@ -130,6 +185,7 @@ export default function HostPicker({
     setFailure(undefined);
     newFolder.current?.focus();
   };
+  const breadcrumbs = choices?.breadcrumbs ?? [];
   return (
     <Modal
       title={interaction.title}
@@ -150,7 +206,37 @@ export default function HostPicker({
       <div className="picker-path">
         <span className="cds--label">Location</span>
         <div className="picker-location">
-          <bdi>{choices?.directory ?? "Workspace roots"}</bdi>
+          {breadcrumbs.length > 1 ? (
+            <nav className="picker-breadcrumbs" aria-label="Folder path">
+              {breadcrumbs.map((crumb, index) => {
+                const isLast = index === breadcrumbs.length - 1;
+                return (
+                  <span key={crumb.id} className="picker-crumb">
+                    {index > 0 && (
+                      <span className="picker-crumb-sep" aria-hidden="true">
+                        /
+                      </span>
+                    )}
+                    {isLast ? (
+                      <bdi>{crumb.label}</bdi>
+                    ) : (
+                      <AppButton
+                        type="button"
+                        variant="quiet"
+                        className="picker-crumb-btn"
+                        disabled={locked}
+                        onClick={() => void load({ directory: crumb.id })}
+                      >
+                        <bdi>{crumb.label}</bdi>
+                      </AppButton>
+                    )}
+                  </span>
+                );
+              })}
+            </nav>
+          ) : (
+            <bdi>{choices?.directory ?? "Workspace roots"}</bdi>
+          )}
         </div>
       </div>
       <nav className="picker-navigation" aria-label="Folder navigation">
@@ -246,6 +332,18 @@ export default function HostPicker({
           </div>
         </form>
       )}
+      {showFilter && (
+        <div className="picker-filter">
+          <CarbonTextInput
+            labelText="Filter folders"
+            placeholder="Filter folders in this location"
+            value={filter}
+            maxLength={120}
+            disabled={busy}
+            onChange={(event) => setFilter(event.target.value)}
+          />
+        </div>
+      )}
       <div
         className="picker-contents"
         onPointerDownCapture={(e) => {
@@ -275,7 +373,13 @@ export default function HostPicker({
             else void submit(true, entry.id);
           }}
           renderEmptyState={() =>
-            loading ? "Loading folders…" : failure ? null : "No items in this location."
+            loading
+              ? "Loading folders…"
+              : failure
+                ? null
+                : needle
+                  ? "No matching folders."
+                  : "No items in this location."
           }
         >
           {(entry) => (
@@ -294,7 +398,11 @@ export default function HostPicker({
         </ListBox>
       </div>
       {loading && choices && <p role="status">Loading folders…</p>}
-      {choices?.truncated && <p role="status">Folder listing limit reached.</p>}
+      {choices?.truncated && (
+        <p role="status">
+          Folder listing limit reached. Type in Filter folders to search this directory.
+        </p>
+      )}
       {failure && (
         <div className="picker-error" role="alert">
           {failure.message}{" "}
