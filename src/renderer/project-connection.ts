@@ -81,7 +81,6 @@ export function useProjectConnection({
       (live.database !== latest.database || live.directory !== latest.directory)
     )
       return;
-    accept(latest);
     setPicker(undefined);
     setProjectChoice(undefined);
     if (latest.directory) {
@@ -99,9 +98,14 @@ export function useProjectConnection({
           if (current()) accept(await api.snapshot());
         } catch {
           /* Keep the opened project active even if creating its first chat fails. */
+          if (current()) accept(latest);
         }
+      } else {
+        accept(latest);
       }
       notify(`Opened ${pathLabel(latest.directory)}.`);
+    } else {
+      accept(latest);
     }
   };
   const projectCurrent = (target?: string) => {

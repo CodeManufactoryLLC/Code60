@@ -1361,8 +1361,10 @@ test("browser: Open Project modal fits its content and keeps actions in view", a
     commitFixture(repo);
     const { page } = await fixture.open();
     await start(page, fixture.directory);
-    const newChat = await openNewChatModal(page);
-    await newChat.getByRole("button", { name: "Open Project Folder", exact: true }).click();
+    await page.getByRole("button", { name: "Commands", exact: true }).click();
+    const palette = page.getByRole("dialog", { name: "Command palette", exact: true });
+    await palette.getByRole("combobox").fill("Open project");
+    await palette.getByRole("option", { name: /Open project/ }).click();
     const dialog = page.getByRole("dialog", { name: "Open Project", exact: true });
     await expect(dialog.getByText("No recent projects.")).toBeVisible();
     for (const [width, height] of [
@@ -1465,7 +1467,6 @@ test("browser: Carbon project commands retain arguments after a rejected send an
     execFileSync("git", ["add", "README.md"], { cwd: repo });
     commitFixture(repo);
     await openProject(page, fixture.directory, "command-project");
-    await newProjectSession(page, "command-project");
     const chat = page.locator(".orchestration-chat-page:visible");
     await expect(page.getByRole("main", { name: "Chat 1", exact: true })).toBeVisible();
     await expect(chat.getByRole("button", { name: "Tactics", exact: true })).toBeEnabled();
@@ -2157,9 +2158,8 @@ test("browser: top-level Chat button opens Relay with Carbon Chat History beside
     expect(layout?.convRightOfHistory).toBe(true);
     expect(layout?.historyWidth).toBeGreaterThan(200);
 
-    // Open a project and create a new session via Chat History New chat modal.
+    // Open a project (which automatically starts and selects Chat 1).
     await openProject(page, fixture.directory, projectName);
-    await newProjectSession(page, projectName);
 
     // Project group and its Chat 1 appear inside Carbon's Chat History panel.
     // Custom Assistants are flat and alphabetically sorted below Relay and above project folders.

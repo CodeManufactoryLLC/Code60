@@ -149,6 +149,20 @@ function suppressNestedShadowFocus(node: ParentNode) {
   }
 }
 
+function focusComposerInput(node: ParentNode): boolean {
+  const input = node.querySelector<HTMLElement>(
+    'textarea:not(:disabled), [contenteditable="true"][role="textbox"]',
+  );
+  if (input) {
+    input.focus();
+    return true;
+  }
+  for (const element of node.querySelectorAll("*")) {
+    if (element.shadowRoot && focusComposerInput(element.shadowRoot)) return true;
+  }
+  return false;
+}
+
 export default function CarbonConversation(props: EmbeddedChatProps) {
   const latest = useRef(props);
   latest.current = props;
@@ -308,20 +322,17 @@ export default function CarbonConversation(props: EmbeddedChatProps) {
   const focused = useRef<number | boolean>(false);
   useEffect(() => {
     const intent = props.focus;
-    if (!chat || !intent || !props.active || props.disabled || focused.current === intent) return;
-    let current = true;
-    void chat.input
-      .getEditor()
-      .then((editor) => {
-        if (current) {
-          editor.commands.focus();
-          focused.current = intent;
-        }
-      })
-      .catch(() => {});
-    return () => {
-      current = false;
-    };
+    const root = container.current;
+    if (!chat || !root || !intent || !props.active || props.disabled || focused.current === intent)
+      return;
+    if (focusComposerInput(root)) {
+      focused.current = intent;
+      return;
+    }
+    const frame = requestAnimationFrame(() => {
+      if (container.current && focusComposerInput(container.current)) focused.current = intent;
+    });
+    return () => cancelAnimationFrame(frame);
   }, [chat, props.focus, props.active, props.disabled]);
 
   const command = useMemo(

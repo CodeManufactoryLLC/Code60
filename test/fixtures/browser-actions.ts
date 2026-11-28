@@ -66,7 +66,13 @@ export async function reopenRetainedProject(page: Page, directory: string, datab
   if (!(await page.locator("cds-aichat-history-toolbar").isVisible())) {
     await openChat(page);
   }
+  const snapshot = await page.evaluate(() => window.code60.snapshot());
   await page.locator("cds-aichat-history-toolbar cds-icon-button").click();
+  if ((snapshot.openProjects?.length ?? 0) > 0) {
+    const newChat = page.getByRole("dialog", { name: "New chat", exact: true });
+    await expect(newChat).toBeVisible();
+    await newChat.getByRole("button", { name: "Open Project Folder", exact: true }).click();
+  }
   const repo = join(directory, "project with spaces");
   const recent = page
     .getByRole("dialog", { name: "Open Project", exact: true })
@@ -123,9 +129,21 @@ export async function openProject(page: Page, directory: string, name: string) {
   await chooser.getByRole("option", { name: directory, exact: true }).dblclick();
   await chooser.getByRole("option", { name, exact: true }).click();
   await chooser.getByRole("button", { name: "Choose folder", exact: true }).click();
+  const target = join(directory, name);
   await expect
-    .poll(async () => (await page.evaluate(() => window.code60.snapshot())).directory)
-    .toBe(join(directory, name));
+    .poll(async () => {
+      const current = await page.evaluate(() => window.code60.snapshot());
+      if (current.directory !== target) return false;
+      if (!current.agentSetup?.primary) return true;
+      const projectId = current.projectInstanceId;
+      return Boolean(
+        projectId &&
+          current.chats.some(
+            (chat) => chat.kind === "project" && chat.projectId === projectId && !chat.archived,
+          ),
+      );
+    })
+    .toBe(true);
 }
 
 export async function newProjectSession(page: Page, name: string) {
