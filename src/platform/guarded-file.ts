@@ -300,13 +300,15 @@ export async function publishGuardedFile(
   if (stage) {
     if (!/^\.code60-mcp-[a-f0-9-]{36}\.tmp$/.test(stage.name)) throw new GuardedFileError("unsafe");
     const temporary = join(dirname(path), stage.name);
-    verifyStageStat(await io.lstat(temporary, { bigint: true }), target, stage.identity);
-    // lstat is advisory: O_NOFOLLOW and the same-handle identity/content checks
-    // below must also pass before the final revision/path recheck and rename.
-    const handle = await io.open(
-      temporary,
-      constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
-    );
+    // Open directly with O_NOFOLLOW | O_NONBLOCK and verify identity/content on the
+    // opened handle before the final revision/path recheck and rename.
+    const handle = await io
+      .open(temporary, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
+      .catch((error) => {
+        if ((error as NodeJS.ErrnoException).code === "ELOOP")
+          throw new GuardedFileError("changed");
+        throw error;
+      });
     try {
       const start = await handle.stat({ bigint: true });
       verifyStageStat(start, target, stage.identity);
