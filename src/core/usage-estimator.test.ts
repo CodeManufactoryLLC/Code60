@@ -177,4 +177,43 @@ describe("usage-estimator", () => {
     expect(estimate.outputTokens).toBeGreaterThan(200);
     expect(estimate.thoughtTokens).toBeGreaterThan(0);
   });
+
+  it("does not fabricate context-window tokens on update-less turns even when usedAfter carries prior context (#372)", () => {
+    const estimate = estimateTurnUsage(
+      baseObservation({
+        stopReason: "cancelled",
+        context: {
+          usedBefore: 120_000,
+          usedAfter: 120_000,
+          peakUsed: 120_000,
+          windowSize: 200_000,
+          snapshots: [],
+          updatesCount: 0,
+          compacted: false,
+        },
+        observed: {
+          promptChars: 20,
+          promptBytes: 20,
+          promptCodeRatio: 0,
+          messageChars: 0,
+          messageBytes: 0,
+          messageCodeRatio: 0,
+          thoughtChars: 0,
+          thoughtBytes: 0,
+          toolCallCount: 0,
+          toolWaves: 0,
+          toolPayloadChars: 0,
+          toolPayloadBytes: 0,
+          rawAcpBytes: 0,
+        },
+      }),
+    );
+
+    expect(estimate.method).toBe("text_lower_bound");
+    expect(estimate.confidence).toBe("lower_bound");
+    expect(estimate.netContextDelta).toBeNull();
+    expect(estimate.cachedOrRereadInputTokens).toBe(0);
+    expect(estimate.inputTokens).toBe(5);
+    expect(estimate.totalTokens).toBe(5);
+  });
 });

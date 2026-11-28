@@ -8,6 +8,7 @@ import {
   type Snapshot,
 } from "../bridge/index.js";
 import { randomId } from "./browser-platform.js";
+import { useConnectionState } from "./connection-state.js";
 import { startDetailStream } from "./detail-stream.js";
 import { FileBrowserState } from "./file-browser-state.js";
 import type { FileBrowser } from "./files.js";
@@ -70,12 +71,16 @@ export function useRelayFiles(
   preview: string | null,
   setRoot: (root: string) => void,
 ): FileBrowser {
+  const { connected, epoch } = useConnectionState();
   const scope = relayFileScope(snapshot, root);
   const key = scope ? detailScopeKey(scope) : `unavailable:${root}`;
   const owner = useMemo(() => new FileBrowserState(key), [key]);
-  // Retain Explorer state, release the bounded main-process view on deactivation.
-  const subscribed = enabled && active;
-  const registration = useMemo(() => ({ api, key, subscribed }), [api, key, subscribed]);
+  // Retain Explorer state, release the bounded main-process view on deactivation or disconnect.
+  const subscribed = enabled && active && connected;
+  const registration = useMemo(
+    () => ({ api, key, subscribed, epoch }),
+    [api, key, subscribed, epoch],
+  );
   useLayoutEffect(() => {
     owner.activate();
     return () => owner.dispose();

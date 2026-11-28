@@ -109,6 +109,8 @@ export async function writePrivateJson(
   }
 }
 
+const EMPTY_LOCK_GRACE_MS = 250;
+
 /** Conservative ownership: PID reuse or inaccessible ownership never authorizes takeover. */
 export async function lockPrivateState(
   root: string,
@@ -130,8 +132,52 @@ export async function lockPrivateState(
         throw new Error(
           `Service operation lock exists at ${lock}; inspect ownership before retrying. No lock was reclaimed.`,
         );
-      await verifyPrivatePath(lock, true);
-      const entries = await readdir(lock);
+      let directory: Awaited<ReturnType<typeof verifyPrivatePath>>;
+      try {
+        directory = await verifyPrivatePath(lock, true);
+      } catch (verifyError) {
+        if (fileCode(verifyError) === "ENOENT") throw new Error("Service is already running");
+        throw verifyError;
+      }
+      let entries = await readdir(lock).catch((readError) => {
+        if (fileCode(readError) === "ENOENT") throw new Error("Service is already running");
+        throw readError;
+      });
+      if (entries.length === 0 && attempt === 0) {
+        // A crash between mkdir(.writer) and creating the owner file leaves an empty directory.
+        // Wait a bounded grace window so a live concurrent writer can finish creating its owner
+        // file or release the lock; only reclaim if the exact same directory stays empty.
+        const ageMs = Date.now() - Number(directory.mtimeNs / 1_000_000n);
+        if (ageMs < EMPTY_LOCK_GRACE_MS) {
+          await new Promise<void>((resolve) =>
+            setTimeout(resolve, Math.max(1, EMPTY_LOCK_GRACE_MS - ageMs)),
+          );
+        }
+        let rechecked: Awaited<ReturnType<typeof verifyPrivatePath>>;
+        try {
+          rechecked = await verifyPrivatePath(lock, true);
+          entries = await readdir(lock);
+        } catch (recheckError) {
+          if (fileCode(recheckError) === "ENOENT") throw new Error("Service is already running");
+          throw recheckError;
+        }
+        if (
+          entries.length === 0 &&
+          rechecked.dev === directory.dev &&
+          rechecked.ino === directory.ino &&
+          rechecked.mtimeNs === directory.mtimeNs
+        ) {
+          try {
+            await rmdir(lock);
+          } catch (removeError) {
+            const code = fileCode(removeError);
+            if (code === "ENOENT" || code === "ENOTEMPTY")
+              throw new Error("Service is already running");
+            throw removeError;
+          }
+          continue;
+        }
+      }
       const name = entries[0];
       const match = name && /^owner-([1-9]\d{0,9})-[a-f0-9-]{36}$/.exec(name);
       if (attempt > 1 || entries.length !== 1 || !match)

@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, open, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -253,4 +253,36 @@ it("captures immutable structured review files with rename, binary and size limi
   expect(staged).not.toEqual(index);
   await writeFile(join(repo, "a.txt"), "later\n");
   expect(snapshot?.files.find((file) => file.path === "a.txt")?.modified).toBe("after\n");
+});
+
+it("detects same-second, same-byte-length edits without relying on the worktree index stat cache", async () => {
+  const g = createGit();
+  const base = await g.resolveCommit(repo, "HEAD");
+  const filePath = join(repo, "a.txt");
+  // "six\n" has the exact same byte length as "one\n"; restoring mtime/atime on the same fd mimics racy git.
+  const handle = await open(filePath, "r+");
+  try {
+    const before = await handle.stat();
+    await handle.write("six\n", 0, "utf8");
+    await handle.utimes(before.atime, before.mtime);
+  } finally {
+    await handle.close();
+  }
+
+  const diff = await g.diff(repo, base);
+  expect(diff).toMatch(/^-one$/m);
+  expect(diff).toMatch(/^\+six$/m);
+
+  const files = await g.changedFiles(repo, base);
+  expect(files).toEqual([{ path: "a.txt", status: "modified" }]);
+
+  const snapshot = await g.reviewSnapshot?.(repo, base);
+  expect(snapshot?.files).toEqual([
+    expect.objectContaining({
+      path: "a.txt",
+      status: "modified",
+      original: "one\n",
+      modified: "six\n",
+    }),
+  ]);
 });

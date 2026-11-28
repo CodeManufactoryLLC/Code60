@@ -26,7 +26,10 @@ interface TurnContext {
   spec: AgentSpec;
   prompt: string;
   emit: (update: AgentUpdate) => void;
-  askPermission: (request: Parameters<PermissionHandler>[0]) => ReturnType<PermissionHandler>;
+  askPermission: (
+    request: Parameters<PermissionHandler>[0],
+    signal?: AbortSignal,
+  ) => ReturnType<PermissionHandler>;
 }
 
 type TurnHandler = (ctx: TurnContext) => Promise<StopReason | void> | StopReason | void;
@@ -59,9 +62,9 @@ function createStubAgents(handler: TurnHandler) {
           const emit = (u: AgentUpdate) => {
             for (const listener of listeners) listener(u);
           };
-          const askPermission: TurnContext["askPermission"] = async (req) => {
+          const askPermission: TurnContext["askPermission"] = async (req, signal) => {
             if (!permHandler) return "deny";
-            return permHandler(req, new AbortController().signal);
+            return permHandler(req, signal ?? new AbortController().signal);
           };
           const res = await handler({ sessionId, spec, prompt: text, emit, askPermission });
           return res ?? "end_turn";
@@ -332,5 +335,98 @@ describe("WorkflowEngine", () => {
     engine.resume(run.runId);
     await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
     expect(engine.status(run.runId).result).toBe("resumed");
+  });
+
+  it("withdraws stale permission prompts on restart and resumes the task to completion (#367)", async () => {
+    let requirePermission = true;
+    const { agents } = createStubAgents(async ({ prompt, emit, askPermission }) => {
+      if (prompt.startsWith("Implement")) {
+        if (requirePermission) {
+          await askPermission({
+            toolCallId: "p-restart",
+            title: "Run deploy check",
+            kind: "execute",
+            options: [
+              { optionId: "allow-1", name: "Allow", kind: "allow_once" },
+              { optionId: "deny-1", name: "Deny", kind: "reject_once" },
+            ],
+          });
+          return "cancelled" as const;
+        }
+        emit({
+          type: "message",
+          text: JSON.stringify({ kind: "result", summary: "recovered-after-restart" }),
+        });
+      } else {
+        emit({
+          type: "message",
+          text: JSON.stringify({ kind: "verdict", decision: "accept", reason: "verified" }),
+        });
+      }
+      return "end_turn" as const;
+    });
+
+    engine = new WorkflowEngine(stateDir, agents, resolveProvider);
+    const run = engine.start({
+      repository: repo,
+      provider: "claude",
+      confirmed: true,
+      idempotencyKey: "perm-restart",
+      autoApprove: false,
+      tasks: [{ name: "Restart task", instructions: "I", verify: "V" }],
+    });
+    await until(() => expect(engine?.status(run.runId).status).toBe("needs_input"));
+    expect(engine.status(run.runId).decision?.options).toHaveLength(2);
+    await engine.close();
+
+    // After restart, the old session-scoped permission cannot be answered; engine must withdraw and resume.
+    requirePermission = false;
+    engine = new WorkflowEngine(stateDir, agents, resolveProvider);
+    await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+    expect(engine.status(run.runId).result).toBe("recovered-after-restart");
+    expect(engine.status(run.runId).decision).toBeUndefined();
+  });
+
+  it("restores running status when an ACP permission signal aborts mid-turn (#367)", async () => {
+    const permAbort = new AbortController();
+    const { agents } = createStubAgents(async ({ prompt, emit, askPermission }) => {
+      if (prompt.startsWith("Implement")) {
+        const answer = await askPermission(
+          {
+            toolCallId: "p-abort",
+            title: "Run linter",
+            kind: "execute",
+            options: [{ optionId: "allow-1", name: "Allow", kind: "allow_once" }],
+          },
+          permAbort.signal,
+        );
+        expect(answer).toBe("deny");
+        emit({
+          type: "message",
+          text: JSON.stringify({ kind: "result", summary: "continued-after-abort" }),
+        });
+      } else {
+        emit({
+          type: "message",
+          text: JSON.stringify({ kind: "verdict", decision: "accept", reason: "ok" }),
+        });
+      }
+      return "end_turn" as const;
+    });
+
+    engine = new WorkflowEngine(stateDir, agents, resolveProvider);
+    const run = engine.start({
+      repository: repo,
+      provider: "claude",
+      confirmed: true,
+      idempotencyKey: "perm-abort",
+      autoApprove: false,
+      tasks: [{ name: "Abort task", instructions: "I", verify: "V" }],
+    });
+    await until(() => expect(engine?.status(run.runId).status).toBe("needs_input"));
+    permAbort.abort();
+    await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+    expect(engine.status(run.runId).result).toBe("continued-after-abort");
+    expect(engine.events(run.runId, 0).some((e) => e.kind === "permission_aborted")).toBe(true);
   });
 });

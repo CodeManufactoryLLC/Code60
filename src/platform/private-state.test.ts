@@ -71,3 +71,30 @@ it("does not allow concurrent callers to release another operation's lock", asyn
   );
   await second();
 });
+it("reclaims an orphaned empty .writer directory after the grace window while still failing closed for unknown files or non-reclaiming mode", async () => {
+  const root = await fixture();
+  await privateDirectory(root);
+  const lock = join(root, ".writer");
+  await mkdir(lock, { mode: 0o700 });
+  // Non-reclaiming mode must never touch an empty lock directory.
+  await expect(lockPrivateState(root, { reclaimStale: false })).rejects.toThrow(
+    "No lock was reclaimed",
+  );
+  // Reclaiming mode recovers an empty lock left by a crash between mkdir and owner creation.
+  const release = await lockPrivateState(root);
+  const entries = await readdir(lock);
+  expect(entries).toHaveLength(1);
+  expect(entries[0]).toMatch(/^owner-\d+-/);
+  await release();
+  await expect(readdir(lock)).rejects.toMatchObject({ code: "ENOENT" });
+  // Follow-up lock acquisition succeeds cleanly after recovery.
+  const followUp = await lockPrivateState(root);
+  await followUp();
+  // Unknown non-owner files inside .writer still fail closed.
+  await mkdir(lock, { mode: 0o700 });
+  await writeFile(join(lock, "stranger"), "keep", { mode: 0o600 });
+  await expect(lockPrivateState(root)).rejects.toThrow(
+    "Service writer ownership cannot be verified",
+  );
+  expect(await readdir(lock)).toEqual(["stranger"]);
+});

@@ -29,6 +29,7 @@ export class WebServerBeta {
   private origin = "";
   private server: Server | undefined;
   private published = false;
+  private publishAttempted = false;
   private pending: Promise<unknown> = Promise.resolve();
   private timer: ReturnType<typeof setInterval> | undefined;
   private lastAddress: string | null = null;
@@ -103,6 +104,7 @@ export class WebServerBeta {
       if (this.options.publisher) {
         const target = server.address();
         if (!target || typeof target === "string") throw new Error(unavailable);
+        this.publishAttempted = true;
         const publishedAddress = await this.options.publisher.publish(target.port);
         this.published = true;
         if (publishedAddress !== address) throw new Error(unavailable);
@@ -121,10 +123,11 @@ export class WebServerBeta {
     this.state = "stopping";
     await this.options.revoke();
     const errors: unknown[] = [];
-    if (this.options.publisher) {
+    if (this.options.publisher && (this.published || this.publishAttempted)) {
       try {
         await this.options.publisher.withdraw();
         this.published = false;
+        this.publishAttempted = false;
       } catch (error) {
         errors.push(error);
       }

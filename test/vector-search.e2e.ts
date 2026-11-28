@@ -1,13 +1,21 @@
 import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { expect, test } from "@playwright/test";
+import { BUNDLED_EMBEDDING_MODEL } from "../src/application/embedding-model-info.js";
 import { expandNavigation } from "./fixtures/browser-actions.js";
 import { browserApp, onboard } from "./fixtures/browser-app.js";
+
+const bundledModelDir = resolve("models", BUNDLED_EMBEDDING_MODEL.id);
 
 test("browser: Context → Vector Search lists indexed repos, sizes, expandable details, and supports Query and confirmed removal", async ({
   browser,
 }) => {
+  test.skip(
+    !existsSync(bundledModelDir),
+    `Requires prepared offline embedding models at ${bundledModelDir} (run npm run prepare:models)`,
+  );
   test.setTimeout(90_000);
   const fixture = await browserApp(browser, [], false);
   const errors: string[] = [];

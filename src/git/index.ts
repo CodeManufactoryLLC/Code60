@@ -1,4 +1,4 @@
-import { copyFile, lstat, mkdtemp, readdir, rm } from "node:fs/promises";
+import { lstat, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, normalize } from "node:path";
 import { samePath } from "../platform/index.js";
@@ -171,19 +171,12 @@ async function withSnapshotIndex<T>(
   const dir = await mkdtemp(join(tmpdir(), "code60-index-"));
   try {
     const index = join(dir, "index");
-    const own = (
-      await runGit(["rev-parse", "--path-format=absolute", "--git-path", "index"], worktree, {
-        signal,
-      })
-    ).trim();
     const env = { GIT_INDEX_FILE: index };
-    try {
-      // Starting from a copy keeps the stat cache, so `add -A` only rehashes changed files.
-      await copyFile(own, index);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-      await runGit(["read-tree", "HEAD"], worktree, { env, signal });
-    }
+    // Seed a fresh index from HEAD instead of copying the worktree's index so stale stat-cache
+    // entries cannot mask same-second, same-byte-length edits (racy git).
+    await runGit(["read-tree", "HEAD"], worktree, { env, signal }).catch((error) => {
+      if (signal?.aborted || !(error instanceof GitError)) throw error;
+    });
     signal?.throwIfAborted();
     await runGit(["add", "-A", "--", "."], worktree, { env, signal });
     signal?.throwIfAborted();
