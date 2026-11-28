@@ -1371,6 +1371,7 @@ export async function startGateway(options: GatewayOptions = {}) {
     });
     await application.restore({ prepareDefaultDatabase: true });
     resolveAppReady();
+    await workflows.reconcileOnStartup().catch(() => {});
     await heartbeat.start();
     await webServer.start(options.container ? false : (settings?.webServerEnabled ?? false));
     return {

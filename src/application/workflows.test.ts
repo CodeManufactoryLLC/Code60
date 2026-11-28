@@ -713,3 +713,77 @@ it.each(["active", "uncertain", "stale-writer"] as const)(
     expect(f.startAgent).toHaveBeenCalledTimes(calls);
   },
 );
+
+it("persists background completion to registry.json without polling and unblocks follow-up runs (#367)", async () => {
+  const f = await fixture();
+  const first = await f.start();
+  await vi.waitFor(() => expect(f.workerPrompts()).toBe(1));
+  f.release();
+
+  // Do NOT call list/read: handleEngineSnapshot must persist completion on its own.
+  await vi.waitFor(async () => {
+    const raw = JSON.parse(await readFile(join(f.service.root, "registry.json"), "utf8")) as {
+      entries: WorkflowRecord[];
+    };
+    expect(raw.entries[0]?.snapshot?.status).toBe("completed");
+  });
+  expect(await f.service.hasActiveWorkflowForRepository(f.repo)).toBe(false);
+
+  // Post-recovery liveness: starting a follow-up workflow on the same checkout succeeds immediately.
+  const review2 = await f.approve(1);
+  const second = (await f.service.request({
+    action: "start",
+    formId: f.formId,
+    revision: 1,
+    approvalId: review2.approvalId,
+  })) as WorkflowRecord;
+  expect(second.id).not.toBe(first.id);
+  await vi.waitFor(() => expect(f.workerPrompts()).toBe(2));
+  f.release();
+  await vi.waitFor(async () => {
+    const raw = JSON.parse(await readFile(join(f.service.root, "registry.json"), "utf8")) as {
+      entries: WorkflowRecord[];
+    };
+    expect(raw.entries.find((entry) => entry.id === second.id)?.snapshot?.status).toBe("completed");
+  });
+});
+
+it("auto-resumes unfinished manual workflows on reconcileOnStartup without creating workflows/ on fresh installs (#367)", async () => {
+  const freshRoot = await realpath(await mkdtemp(join(tmpdir(), "c60-workflow-fresh-")));
+  roots.push(freshRoot);
+  const freshEnv = { XDG_STATE_HOME: join(freshRoot, "state") };
+  const freshService = new DesktopWorkflows(
+    freshEnv,
+    defaultDeps(),
+    async () => null,
+    async () => ({ message: "ok" }),
+    {
+      list: () => ({ providers: [], defaultProvider: null }),
+      resolve: () => ({ name: "x", command: ["x"], cwd: freshRoot }),
+    },
+  );
+  services.push(freshService);
+  await freshService.reconcileOnStartup();
+  await expect(readdir(join(freshRoot, "state/code60/workflows"))).rejects.toMatchObject({
+    code: "ENOENT",
+  });
+
+  // Now persist an active manual workflow, restart DesktopWorkflows, and verify startup auto-resume.
+  const f = await fixture();
+  const started = await f.start();
+  await vi.waitFor(() => expect(f.workerPrompts()).toBe(1));
+  await f.service.close();
+
+  const restarted = f.open();
+  await restarted.reconcileOnStartup();
+  await vi.waitFor(() => expect(f.workerPrompts()).toBe(2));
+  f.release();
+  await vi.waitFor(async () => {
+    const raw = JSON.parse(await readFile(join(restarted.root, "registry.json"), "utf8")) as {
+      entries: WorkflowRecord[];
+    };
+    expect(raw.entries.find((entry) => entry.id === started.id)?.snapshot?.status).toBe(
+      "completed",
+    );
+  });
+});
