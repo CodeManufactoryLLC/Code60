@@ -5,7 +5,7 @@ domain: reference
 kind: reference
 status: active
 summary: Frequently asked questions on Code60's browser, API, process, MCP, and packaging safeguards and how Code60 handles secrets.
-updated: 2026-11-27
+updated: 2026-11-28
 code_refs:
   - src/gateway/server.ts
   - src/application/mcp-gateway.ts
@@ -21,7 +21,7 @@ tags:
 
 # FAQ: Security Measures and Secrets
 
-> **Applies to:** Code60 `v1.0.0-alpha.1` · **Last update:** `2026-11-27`
+> **Applies to:** Code60 `v1.0.0-alpha.2` · **Last update:** `2026-11-28`
 > Open **Manage → About** or run `code60 status` to check the local Code60 version.
 
 ## Security Measures

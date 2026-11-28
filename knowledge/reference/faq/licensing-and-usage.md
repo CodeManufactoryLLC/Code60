@@ -5,7 +5,7 @@ domain: reference
 kind: reference
 status: active
 summary: Frequently asked questions on Apache-2.0 commercial use, cost, token usage impact, and local usage monitoring.
-updated: 2026-11-27
+updated: 2026-11-28
 code_refs:
   - src/contracts/usage.ts
   - src/core/usage-store.ts
@@ -21,7 +21,7 @@ tags:
 
 # FAQ: Licensing, Pricing, and Token Usage
 
-> **Applies to:** Code60 `v1.0.0-alpha.1` · **Last update:** `2026-11-27`
+> **Applies to:** Code60 `v1.0.0-alpha.2` · **Last update:** `2026-11-28`
 > Open **Manage → About** or run `code60 status` to check the local Code60 version.
 
 ## Licensing and Pricing

@@ -5,7 +5,7 @@ domain: reference
 kind: reference
 status: active
 summary: Frequently asked questions on Code60's standard Agent Provider catalog, local model harnesses, and repository or user-level skills.
-updated: 2026-11-27
+updated: 2026-11-28
 code_refs:
   - src/application/provider-catalog.ts
   - src/application/provider-setup-policy.ts
@@ -20,7 +20,7 @@ tags:
 
 # FAQ: Provider Support, Local Models, and Skills
 
-> **Applies to:** Code60 `v1.0.0-alpha.1` · **Last update:** `2026-11-27`
+> **Applies to:** Code60 `v1.0.0-alpha.2` · **Last update:** `2026-11-28`
 > Open **Manage → About** or run `code60 status` to check the local Code60 version.
 
 ## Provider Support
@@ -55,3 +55,10 @@ Yes, through each **Agent Provider**. Code60 does not read provider skill files 
 
 - **Host environment:** Code60 launches **Agent Providers** with the backend user's normal home directory (`HOME`). Both orchestrators and workers receive whatever user-level skills and configuration that provider normally loads from the user's home directory.
 - **Containers and custom paths:** The optional Linux development container gives each worktree its own private provider home volume separate from the host home directory. **Workflows** use the same provider environment as interactive sessions.
+
+### Can a user switch Agent Providers mid-chat?
+
+Yes, in **Relay**, **Custom Assistants**, and project chats when two or more providers stay active under **Connect → Providers**. Worker chats keep their original provider.
+
+- **How to switch:** Click the provider logo in the chat composer between turns and pick another active provider from the menu.
+- **Continuity and safety:** Code60 starts and checks the new provider first, transfers active workers, and posts an inline handoff notice in the transcript. On the next turn, Code60 sends a short summary of earlier turns without changing the global primary provider.
