@@ -1,9 +1,36 @@
 import { createHash, randomUUID } from "node:crypto";
-import { join, resolve } from "node:path";
+import { realpathSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
 import { z } from "zod";
 import { TaskLoop, type TaskProposal } from "../core/index.js";
 import { containedPath, privateDirectory } from "../platform/index.js";
 import { readRelayState, storageCode, writeRelayState } from "./relay-storage.js";
+
+function canonicalizePath(path: string): string {
+  const resolved = resolve(path);
+  const tail: string[] = [];
+  let current = resolved;
+  for (;;) {
+    try {
+      const canonical = realpathSync(current);
+      return tail.length ? join(canonical, ...tail.reverse()) : canonical;
+    } catch {
+      const parent = dirname(current);
+      if (parent === current) return resolved;
+      tail.push(basename(current));
+      current = parent;
+    }
+  }
+}
+
+function expandedPaths(paths: readonly string[]): string[] {
+  const expanded = new Set<string>();
+  for (const path of paths) {
+    expanded.add(resolve(path));
+    expanded.add(canonicalizePath(path));
+  }
+  return [...expanded];
+}
 
 const digest = (data: string) =>
   createHash("sha256").update(Buffer.from(data, "base64")).digest("hex");
@@ -26,13 +53,15 @@ export class FolderCheckpoints {
     private exclude: string[],
   ) {}
   loop(project: string, root = this.root): TaskLoop {
+    const excluded = expandedPaths(this.exclude);
+    const targets = expandedPaths([project]);
     if (
-      this.exclude.some((excluded) =>
-        containedPath(resolve(excluded).toLowerCase(), resolve(project).toLowerCase()),
+      excluded.some((entry) =>
+        targets.some((target) => containedPath(entry.toLowerCase(), target.toLowerCase())),
       )
     )
       throw new Error("Direct snapshots cannot target Code60's private state");
-    return new TaskLoop(project, root, this.git, undefined, this.exclude);
+    return new TaskLoop(project, root, this.git, undefined, excluded);
   }
   async capture(
     project: string,

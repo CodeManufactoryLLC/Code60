@@ -662,6 +662,8 @@ export async function startGateway(options: GatewayOptions = {}) {
     if (owner) {
       interactions.detach(owner);
       application.mcpDetach(owner);
+      const prefix = `${owner}:`;
+      for (const key of receipts.keys()) if (key.startsWith(prefix)) receipts.delete(key);
     }
     owners.delete(session);
     clients.delete(session);
@@ -817,9 +819,16 @@ export async function startGateway(options: GatewayOptions = {}) {
                   const changed = next !== requirePairing;
                   await saveSettings({ requirePairing: next });
                   if (!changed) return;
-                  for (const session of [...streams.keys()]) await detach(session);
-                  if (attachedController) await detach(attachedController);
+                  const activeSessions = new Set([
+                    ...streams.keys(),
+                    ...owners.keys(),
+                    ...clients.keys(),
+                    ...(sessions.controlling ? [sessions.controlling] : []),
+                    ...(attachedController ? [attachedController] : []),
+                  ]);
+                  for (const session of activeSessions) await detach(session);
                   sessions.reset();
+                  receipts.clear();
                   requirePairing = next;
                   // Revoke view authorization only; approved execution continues.
                   for (const [session, stream] of [...streams]) {
@@ -993,6 +1002,8 @@ export async function startGateway(options: GatewayOptions = {}) {
           if (path === "/api/events" && request.method === "GET") {
             if (typeof client !== "string" || !/^[a-f0-9-]{36}$/.test(client))
               throw new Error("Invalid browser page identity.");
+            if (transferring || changingPairing || quiescing || closing)
+              throw new Error("This browser connection changed. Reconnect before continuing.");
             let aborted = request.aborted || response.closed || response.destroyed;
             const markAborted = () => {
               aborted = true;
@@ -1008,13 +1019,20 @@ export async function startGateway(options: GatewayOptions = {}) {
                 request.aborted ||
                 response.closed ||
                 response.destroyed ||
-                response.writableEnded ||
-                closing ||
-                quiescing ||
-                transferring
+                response.writableEnded
               ) {
                 return;
               }
+              if (
+                closing ||
+                quiescing ||
+                changingPairing ||
+                transferring ||
+                (remote &&
+                  (webServer?.status().state !== "listening" ||
+                    scope !== `lan:${lanGeneration}:${origin}`))
+              )
+                throw new Error("This browser connection changed. Reconnect before continuing.");
               sessions.assertController(session, generation, scope);
             } finally {
               request.off("aborted", markAborted);
@@ -1146,9 +1164,12 @@ export async function startGateway(options: GatewayOptions = {}) {
           const fingerprint = createHash("sha256").update(json(value)).digest("hex");
           const privateProgress = [
             "setup-provider-read",
+            "setup-provider-submit",
             "setup-codex-read",
             "terminal-write",
             "terminal-resize",
+            "web-server-code",
+            "mcp-authentication",
           ].includes(value.operation);
           const existing = privateProgress ? undefined : receipts.get(receiptKey);
           if (existing) {

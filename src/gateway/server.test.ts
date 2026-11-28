@@ -1299,3 +1299,65 @@ it("removes connection.json when startGateway fails after writing metadata and r
     throw error;
   }
 });
+
+it("detaches sessions in the SSE reconnect window on pairing change and excludes sensitive operations from receipts", async () => {
+  const { gateway, env } = await fixture();
+  const post = (path: string, body: unknown, headers: Record<string, string> = {}) =>
+    fetch(`${gateway.origin}${path}`, {
+      method: "POST",
+      headers: { Origin: gateway.origin, "Content-Type": "application/json", ...headers },
+      body: JSON.stringify(body),
+    });
+  const session = await (await post("/api/connect", { version: 1 })).json();
+  const auth = {
+    "X-Code60-Session": session.token,
+    "X-Code60-Generation": String(session.generation),
+    "X-Code60-Client": crypto.randomUUID(),
+  };
+
+  // Attach SSE stream so the session has an active owner & client, then exercise receipts.
+  const sse = new AbortController();
+  const streamResp = await fetch(`${gateway.origin}/api/events`, {
+    headers: auth,
+    signal: sse.signal,
+  });
+  expect(streamResp.status).toBe(200);
+  const reader = streamResp.body!.getReader();
+  await reader.read();
+
+  // Verify web-server-code is NOT cached in receipts even when the same operation ID is reused.
+  const enableResp = await post(
+    "/api/operation",
+    { id: crypto.randomUUID(), operation: "web-server-enabled", value: { enabled: true } },
+    auth,
+  );
+  if (enableResp.status === 200) {
+    const reusedId = crypto.randomUUID();
+    const firstCode = await (
+      await post("/api/operation", { id: reusedId, operation: "web-server-code" }, auth)
+    ).json();
+    const secondCode = await (
+      await post("/api/operation", { id: reusedId, operation: "web-server-code" }, auth)
+    ).json();
+    if (firstCode.code && secondCode.code) expect(secondCode.code).not.toBe(firstCode.code);
+  }
+
+  // Drop the SSE connection so streams.has(session) is false while owners/clients still hold the session
+  // during the 1500 ms reconnect grace window.
+  sse.abort();
+  await reader.cancel().catch(() => {});
+
+  // Immediately toggle pairing policy during the 1500 ms reconnect grace window.
+  const toggled = await managementRequest(env, "pairing", { requirePairing: true });
+  expect(toggled).toEqual({ requirePairing: true });
+
+  // The revoked session must no longer be accepted for operations or SSE attachment.
+  const afterOp = await post(
+    "/api/operation",
+    { id: crypto.randomUUID(), operation: "snapshot-summary" },
+    auth,
+  );
+  expect(afterOp.status).toBe(400);
+  const afterEvents = await fetch(`${gateway.origin}/api/events`, { headers: auth });
+  expect(afterEvents.status).toBe(400);
+});
