@@ -15,7 +15,7 @@ import type { Clock } from "./clock.js";
 import { decide, type PolicyOverrides } from "./policy.js";
 import type { Processes } from "./processes.js";
 import type { RecordStore } from "./records.js";
-import { Run, type SessionSelection } from "./run.js";
+import { Run, type SessionSelection, type SwitchProviderOptions } from "./run.js";
 import type { SessionResourceFactory } from "./session-resources.js";
 import type {
   AgentConfig,
@@ -116,6 +116,8 @@ export interface Orchestrator {
     origin?: "automatic",
   ): Promise<void>;
   setMode(runId: string, change: ModeChange): Promise<void>;
+  /** Starts and verifies a new provider session before retiring the previous one. */
+  switchProvider(runId: string, options: SwitchProviderOptions): Promise<void>;
   finish(runId: string): void;
   /** Resolves after this run's cleanup and final record write, independently of other runs. */
   settled(runId: string): Promise<void>;
@@ -285,6 +287,7 @@ export async function createOrchestrator(
     handoff: (runId, summary, text, reason, deliveredText, origin) =>
       find(runId).handoff(summary, text, reason, deliveredText, origin),
     setMode: (runId, change) => find(runId).setMode(change),
+    switchProvider: (runId, options) => find(runId).switchProvider(options),
     finish: (runId) => find(runId).finish(),
     stop(runId) {
       const run = find(runId);

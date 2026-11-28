@@ -47,6 +47,7 @@ import { type Block, transcript } from "./transcript.js";
 import { useTransitionTimes } from "./transition-times.js";
 
 function isActivityBlock(block: Block): boolean {
+  if (block.type === "note" && block.kind === "handoff") return false;
   return (
     block.automatic === true || ["thought", "toolCall", "permission", "note"].includes(block.type)
   );
@@ -74,6 +75,7 @@ export function ChatPage({
   runs,
   reviews = [],
   commands = [],
+  providers = [],
   onReview,
   onRevisionPreview,
   onCopied,
@@ -93,6 +95,7 @@ export function ChatPage({
   runs: readonly DesktopRun[];
   reviews?: ReviewSummary[];
   commands?: readonly Command[];
+  providers?: readonly { id: string; name: string; logo: string }[];
   onReview?(id: string): void;
   onRevisionPreview?(preview: ReviewPreview): void;
   onCopied?: (() => void) | undefined;
@@ -219,7 +222,7 @@ export function ChatPage({
     working ||
     connecting ||
     run?.stopping ||
-    (pending && ["send", "cancel", "stop", "restart"].includes(pending)) ||
+    (pending && ["send", "cancel", "stop", "restart", "switch-provider"].includes(pending)) ||
     (chat?.activity && chat.activity.state !== "idle")
   );
   const liveTurn = liveActivity ? activityTurns.current : null;
@@ -345,19 +348,21 @@ export function ChatPage({
   const progress =
     run?.stopping || pending === "cancel" || pending === "stop"
       ? "Stopping"
-      : connecting || pending === "restart"
-        ? "Connecting"
-        : run?.status === "waiting"
-          ? "Waiting for approval"
-          : working
-            ? latest?.type === "message"
-              ? "Responding"
-              : latest?.type === "toolCall" || latest?.type === "permission"
-                ? "Working"
-                : "Thinking"
-            : pending === "send"
-              ? "Sending"
-              : "";
+      : pending === "switch-provider"
+        ? "Switching provider"
+        : connecting || pending === "restart"
+          ? "Connecting"
+          : run?.status === "waiting"
+            ? "Waiting for approval"
+            : working
+              ? latest?.type === "message"
+                ? "Responding"
+                : latest?.type === "toolCall" || latest?.type === "permission"
+                  ? "Working"
+                  : "Thinking"
+              : pending === "send"
+                ? "Sending"
+                : "";
   const failed = run && ["failed", "timed_out", "interrupted"].includes(run.status);
   const failure =
     error || chatFailureReason(run?.status, chat?.error || (failed ? run.reason : undefined));
@@ -466,9 +471,11 @@ export function ChatPage({
   const liveOverride =
     run?.stopping || pending === "cancel" || pending === "stop"
       ? "Stopping"
-      : pending === "send"
-        ? "Sending"
-        : undefined;
+      : pending === "switch-provider"
+        ? "Switching provider"
+        : pending === "send"
+          ? "Sending"
+          : undefined;
   const responding = chat?.activity?.state === "responding" && !liveOverride;
   const liveAnchor = items.find((item) => item.key === liveTurn);
   // Activity belongs to its prompt. Giving the status or its collapsed details
@@ -505,10 +512,14 @@ export function ChatPage({
       {(!responding || hasLiveDetails) && activityDetails(liveTurn)}
     </>
   );
+  const switchTargetId = run?.id ?? (relay ? chat?.conversationId : undefined);
+  const providerEditable =
+    !busy &&
+    (ready || (relay && !run && !!chat?.conversationId && chat?.checkpoint?.phase !== "undoing"));
   const promptControls = (
     <SessionInfo
       harness={run?.agent}
-      sessionId={run?.id ?? ""}
+      sessionId={switchTargetId ?? ""}
       active={active}
       state={run?.sessionState}
       ended={!!ended}
@@ -516,6 +527,16 @@ export function ChatPage({
       editable={ready && !busy}
       changing={!!run?.modeChanging || pending === "set-mode"}
       sessionRole="orchestrator"
+      providers={providers}
+      providerEditable={providerEditable}
+      switchingProvider={pending === "switch-provider"}
+      onSwitchProvider={
+        switchTargetId
+          ? (provider) => {
+              void action({ type: "switch-provider", id: switchTargetId, provider });
+            }
+          : undefined
+      }
       onSaveDefault={() => {
         if (run) void action({ type: "save-model-default", id: run.id });
       }}
@@ -770,73 +791,94 @@ export function ChatPage({
                           !chat?.restored &&
                           active &&
                           !hidden;
-                        const message = feedback ? (
-                          <article
-                            className={`event prompt${target?.eventIndex === Number(block.key) ? " search-match" : ""}`}
-                            data-event-index={block.key}
-                            tabIndex={-1}
-                            aria-label="Your review feedback"
-                          >
-                            <div className="chat-message-speaker">You</div>
-                            <p>Feedback on {feedback.title}</p>
-                            <Button
-                              variant="quiet"
-                              type="button"
-                              onClick={() => {
-                                const batch = feedback.submissions.find(
-                                  (batch) =>
-                                    (batch.deliveredChatId ?? feedback.originChatId) === run?.id &&
-                                    batch.deliveredTurn ===
-                                      (event?.type === "prompt" ? event.turn : undefined),
-                                );
-                                if (
-                                  batch &&
-                                  revisionFlow.showFeedback(feedback.id, batch.revisionId)
-                                )
-                                  return;
-                                if (!relay) onReview?.(feedback.id);
-                              }}
+                        const message =
+                          block.type === "note" && block.kind === "handoff" ? (
+                            <article
+                              className={`event note handoff-notice${target?.eventIndex === Number(block.key) ? " search-match" : ""}`}
+                              data-event-index={block.key}
+                              tabIndex={target?.eventIndex === Number(block.key) ? -1 : undefined}
+                              aria-label="Provider handoff"
                             >
-                              View submitted feedback
-                            </Button>
-                          </article>
-                        ) : (
-                          <ChatMessage
-                            key={item.key}
-                            block={block}
-                            eventIndex={block.key}
-                            className={
-                              target?.eventIndex === Number(block.key) ? "search-match" : ""
-                            }
-                            {...(target?.eventIndex === Number(block.key) ? { tabIndex: -1 } : {})}
-                            at={events[Number(block.key)]?.at}
-                            prompt={
-                              relay ? (
-                                block.text
-                              ) : (
-                                <CommandMessage text={block.text} commands={commands} />
-                              )
-                            }
-                            openLink={api.openWebLink}
-                            incoming={block.type === "message" && fresh}
-                            visible={active && !hidden}
-                            onCopied={onCopied}
-                            actions={
-                              block === latestRequest &&
-                              chat?.checkpoint && (
-                                <Button
-                                  variant="quiet"
-                                  className="message-undo"
-                                  type="button"
-                                  disabled={busy}
-                                  onClick={() => void undoRequest()}
-                                >
-                                  Undo
-                                </Button>
-                              )
-                            }
-                          />
-                        );
+                              <div className="handoff-notice-body">
+                                <p className="handoff-notice-text">{block.text}</p>
+                                {block.detail && (
+                                  <details className="handoff-summary-details">
+                                    <summary>Handoff summary</summary>
+                                    <pre>{block.detail}</pre>
+                                  </details>
+                                )}
+                              </div>
+                            </article>
+                          ) : feedback ? (
+                            <article
+                              className={`event prompt${target?.eventIndex === Number(block.key) ? " search-match" : ""}`}
+                              data-event-index={block.key}
+                              tabIndex={-1}
+                              aria-label="Your review feedback"
+                            >
+                              <div className="chat-message-speaker">You</div>
+                              <p>Feedback on {feedback.title}</p>
+                              <Button
+                                variant="quiet"
+                                type="button"
+                                onClick={() => {
+                                  const batch = feedback.submissions.find(
+                                    (batch) =>
+                                      (batch.deliveredChatId ?? feedback.originChatId) ===
+                                        run?.id &&
+                                      batch.deliveredTurn ===
+                                        (event?.type === "prompt" ? event.turn : undefined),
+                                  );
+                                  if (
+                                    batch &&
+                                    revisionFlow.showFeedback(feedback.id, batch.revisionId)
+                                  )
+                                    return;
+                                  if (!relay) onReview?.(feedback.id);
+                                }}
+                              >
+                                View submitted feedback
+                              </Button>
+                            </article>
+                          ) : (
+                            <ChatMessage
+                              key={item.key}
+                              block={block}
+                              eventIndex={block.key}
+                              className={
+                                target?.eventIndex === Number(block.key) ? "search-match" : ""
+                              }
+                              {...(target?.eventIndex === Number(block.key)
+                                ? { tabIndex: -1 }
+                                : {})}
+                              at={events[Number(block.key)]?.at}
+                              prompt={
+                                relay ? (
+                                  block.text
+                                ) : (
+                                  <CommandMessage text={block.text} commands={commands} />
+                                )
+                              }
+                              openLink={api.openWebLink}
+                              incoming={block.type === "message" && fresh}
+                              visible={active && !hidden}
+                              onCopied={onCopied}
+                              actions={
+                                block === latestRequest &&
+                                chat?.checkpoint && (
+                                  <Button
+                                    variant="quiet"
+                                    className="message-undo"
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() => void undoRequest()}
+                                  >
+                                    Undo
+                                  </Button>
+                                )
+                              }
+                            />
+                          );
                         return block.type === "message" || block.type === "prompt" ? (
                           <ChatMessageLayout incoming={fresh} active={active && !hidden}>
                             {message}

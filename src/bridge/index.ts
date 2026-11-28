@@ -757,7 +757,17 @@ const permissionIdSchema = z
   .string()
   .regex(/^[a-z0-9][a-z0-9-]{0,63}#\d+$/, "Invalid permission ID")
   .max(80, "Invalid run ID");
+const providerIdSchema = z
+  .string()
+  .min(1)
+  .max(100)
+  .regex(/^[\w-]+$/, "Invalid provider ID");
 const orchestrationChatActionSchema = z.discriminatedUnion("type", [
+  z.strictObject({
+    type: z.literal("switch-provider"),
+    id: configurationIdSchema,
+    provider: providerIdSchema,
+  }),
   z.strictObject({
     type: z.literal("undo-request"),
     id: runIdSchema,

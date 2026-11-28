@@ -5,6 +5,8 @@ export interface Block {
   key: string;
   /** Expandable detail, such as the summary a handoff note refers to. */
   detail?: string;
+  /** Distinguishes inline user-facing notes (such as provider handoffs) from collapsed activity notes. */
+  kind?: "handoff";
   /** Set on prompts Code60 generated instead of the user. */
   automatic?: boolean;
   mcp?: Extract<RunEvent, { type: "toolCall" }>["mcp"];
@@ -69,6 +71,7 @@ export function transcript(events: readonly RunEvent[]): Block[] {
           type: event.type,
           text: event.text,
           ...(event.detail === undefined ? {} : { detail: event.detail }),
+          ...(event.kind === undefined ? {} : { kind: event.kind }),
         });
         continue;
     }

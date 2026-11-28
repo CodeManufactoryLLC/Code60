@@ -729,7 +729,7 @@
       "updated": "2026-11-27",
       "path": "knowledge/reference/capabilities/customization.md",
       "lines": 136,
-      "bytes": 6449,
+      "bytes": 7133,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"

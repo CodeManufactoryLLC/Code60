@@ -268,7 +268,8 @@ import {
 import { ProjectSessionStore } from "./project-session.js";
 import { type OpenProjectDatabase, type ProjectDatabase, SCHEMA } from "./projects.js";
 import { effectivePrompts, promptStates } from "./prompt-templates.js";
-import { desktopConfig, detectProvider, PROVIDERS } from "./provider-catalog.js";
+import { commandIdentity, desktopConfig, detectProvider, PROVIDERS } from "./provider-catalog.js";
+import { formatProviderHandoffNote, formatProviderHandoffSummary } from "./provider-handoff.js";
 import { createProviderRuntime, providerAgents } from "./provider-runtime.js";
 import { type RagExecutor, RagService } from "./rag-service.js";
 import { mergeRagEvents, ragProjectSources } from "./rag-sources.js";
@@ -1117,9 +1118,12 @@ export class ApplicationHost {
     this.projectState.chatRegistryLoaded = value;
   }
 
-  private async saveChat(session: ChatSession): Promise<void> {
+  private async saveChat(
+    session: ChatSession,
+    override?: { provider: string; commandHash: string },
+  ): Promise<void> {
     const run = session.run;
-    const provider = session.saved?.provider ?? run?.agent;
+    const provider = override?.provider ?? session.saved?.provider ?? run?.agent;
     const command = provider ? this.config?.agents[provider]?.command : undefined;
     if (!this.chatStore || !run || !session.chatDirectory || !provider) return;
     const saved: SavedChat = {
@@ -1128,6 +1132,7 @@ export class ApplicationHost {
       runId: run.id,
       provider,
       commandHash:
+        override?.commandHash ??
         session.saved?.commandHash ??
         createHash("sha256").update(JSON.stringify(command)).digest("hex"),
       ...(session.title === undefined ? {} : { title: session.title }),
@@ -3623,7 +3628,7 @@ export class ApplicationHost {
                       ? event.stopReason
                       : "",
               update: event.type === "acp" ? event.update : "",
-              kind: "kind" in event ? event.kind : "",
+              kind: "kind" in event ? (event.kind ?? "") : "",
               toolCallId: "toolCallId" in event ? event.toolCallId : "",
               // Raw ACP updates keep their own JSON text; MCP clips long text with a marker.
               details:
@@ -4203,6 +4208,184 @@ export class ApplicationHost {
       throw cause;
     }
   }
+  private async switchChatProvider(session: ChatSession, targetProvider: string): Promise<void> {
+    if (!this.database || !this.config) throw new Error("Connect to a database first");
+    this.requireEnabled(targetProvider);
+    const targetAgent = Object.hasOwn(this.config.agents, targetProvider)
+      ? this.config.agents[targetProvider]
+      : undefined;
+    if (!targetAgent) throw new Error(`Unavailable orchestration provider: ${targetProvider}`);
+    const run = session.run;
+    if (!run) throw new Error("This orchestration chat is no longer current");
+    const previousProvider = run.agent;
+    if (
+      previousProvider === targetProvider &&
+      !session.restored &&
+      session.chat &&
+      run.status === "idle"
+    )
+      return;
+    if (
+      !session.restored &&
+      (run.status === "queued" ||
+        run.status === "running" ||
+        run.status === "waiting" ||
+        run.stopping ||
+        run.modeChanging)
+    ) {
+      throw new Error("Wait for the current turn to finish before switching providers.");
+    }
+    if (session.restored && !session.historyLoaded) {
+      await this.loadChatHistory(session);
+    }
+    const visibleEvents = session.chatEvents
+      .filter((_, index) => session.checkpoints?.visible(run.id, index) !== false)
+      .map((entry) => entry.event);
+    const activeWorkers = [...this.conversations.workers]
+      .filter(([, worker]) => worker.generation === session.chatGeneration)
+      .flatMap(([id, worker]) => {
+        const status = this.liveView(id)?.status;
+        if (!status || !ACTIVE_STATUSES.has(status)) return [];
+        return [
+          {
+            id,
+            provider: worker.provider,
+            ...(worker.label ? { label: worker.label } : {}),
+            status,
+            target: basename(worker.directory),
+          },
+        ];
+      });
+    const hasPriorTurns =
+      run.turns > 0 ||
+      visibleEvents.some((event) => event.type === "prompt" || event.type === "message") ||
+      activeWorkers.length > 0;
+    let handoffSummary: string | undefined;
+    if (hasPriorTurns) {
+      const baseSummary = buildHandoffPrompt(
+        {
+          id: run.id,
+          agent: previousProvider,
+          status: run.status,
+          firstPrompt: "",
+          turns: run.turns,
+          base: run.branch === null ? null : "",
+          branch: run.branch,
+          worktree: run.worktree,
+          ownerPid: process.pid,
+          startedAt: this.deps.clock.now().toISOString(),
+          ...(run.reason ? { reason: run.reason } : {}),
+        },
+        visibleEvents,
+        this.activePrompts()["handoff.summary"],
+      );
+      handoffSummary = formatProviderHandoffSummary(baseSummary, activeWorkers);
+    }
+    const noteText = formatProviderHandoffNote(previousProvider, targetProvider, hasPriorTurns);
+    const initialSettings = this.modelDefaults.selections(targetProvider, "orchestrator");
+
+    if (!session.restored && session.chat && run.status === "idle") {
+      await session.chat.switchProvider(run.id, {
+        provider: targetProvider,
+        command: targetAgent.command,
+        initialSettings,
+        ...(handoffSummary ? { handoffSummary } : {}),
+        noteText,
+        ...(handoffSummary ? { noteDetail: handoffSummary } : {}),
+      });
+      session.chatError = null;
+      await this.saveChat(session, {
+        provider: targetProvider,
+        commandHash: commandIdentity(targetAgent.command),
+      });
+      this.conversations.scheduleUpdates();
+      this.changed();
+      return;
+    }
+
+    // Restored or ended project chat: verify the new provider session before replacing the chat.
+    if (!this.chatStore || !session.saved || !session.chatDirectory)
+      throw new Error("Saved chat context is unavailable");
+    const directory = await this.chatStore.directory(session.saved.directoryId);
+    const { record, agentAlive } = await this.chatHistory(session.saved, false);
+    if (ACTIVE_STATUSES.has(record.status) || agentAlive)
+      throw new Error(
+        "The saved chat still has a live owning or agent process. Stop it before switching providers.",
+      );
+    if (session.restored && !session.plans) {
+      session.plans = await this.openPlanStore(directory, record.id);
+    }
+    const hadGateway = Boolean(session.mcpGateway);
+    let nextChat: Orchestrator | undefined;
+    const buffered: RunEvent[] = [];
+    let stopBuffering: (() => void) | undefined;
+    try {
+      const mcpServers = await this.mcpAgentServer(session);
+      nextChat = await prepareOrchestrationChat(
+        this.memory.attach(
+          this.deps,
+          "project",
+          this.workspace?.dir ?? null,
+          `${directory}:branch:${session.checkpoints?.revision ?? 0}`,
+        ),
+        directory,
+        targetProvider,
+        this.config,
+        {
+          recovery: { ...record, agent: targetProvider },
+          orchestrationAutoApproval: this.orchestrationAutoApproval,
+          initialSettings,
+          mcpServers,
+          sessionResources: this.connectorResources("project-chat", this.workspace?.dir),
+          promptContext: () =>
+            `${assembleOperatingContract(this.activePrompts()["contract.operating"])}\n\n${this.knowledgeContext(session)}`,
+          usageAttribution: {
+            surface: "project-chat",
+            conversationId: basename(directory),
+            ...(this.workspace?.dir ? { projectId: logProjectId(this.workspace.dir) } : {}),
+          },
+        },
+      );
+      stopBuffering = nextChat.onEvent((event) => buffered.push(event));
+      await nextChat.switchProvider(record.id, {
+        provider: targetProvider,
+        command: targetAgent.command,
+        initialSettings,
+        ...(handoffSummary ? { handoffSummary } : {}),
+        noteText,
+        ...(handoffSummary ? { noteDetail: handoffSummary } : {}),
+      });
+      stopBuffering();
+    } catch (cause) {
+      stopBuffering?.();
+      if (nextChat?.runs().some((entry) => ACTIVE_STATUSES.has(entry.status)))
+        await nextChat.shutdown(true).catch(() => {});
+      if (!hadGateway) await this.closeMcpGateway(session).catch(() => {});
+      throw cause;
+    }
+    for (const dispose of session.chatDisposers) dispose();
+    session.chatDisposers = [];
+    this.attachChat(session, nextChat);
+    for (const event of buffered) {
+      session.activity.event(event);
+      session.replies.event(event);
+      this.changed();
+      const entry = { revision: this.revision, event };
+      session.chatEvents.push(entry);
+      session.chatPending.push(entry);
+    }
+    session.restored = false;
+    session.historyRun = undefined;
+    session.chatError = null;
+    session.updatesPaused = false;
+    await this.saveChat(session, {
+      provider: targetProvider,
+      commandHash: commandIdentity(targetAgent.command),
+    });
+    this.conversations.scheduleUpdates();
+    this.changed();
+  }
+
   private async undoChatRequest(
     session: ChatSession,
     request: Extract<OrchestrationChatAction, { type: "undo-request" }>,
@@ -4312,6 +4495,13 @@ export class ApplicationHost {
       request.type !== "new" &&
       (this.relay.owns(request.id) || (request.id === null && this.relaySelected))
     ) {
+      if (request.type === "switch-provider") {
+        try {
+          this.requireEnabled(request.provider);
+        } catch (cause) {
+          return Promise.reject(cause);
+        }
+      }
       if (request.type === "select") this.relaySelected = true;
       return this.relay.action(request).then((result) => {
         this.changed();
@@ -4374,6 +4564,10 @@ export class ApplicationHost {
       if (!session || request.id !== (run?.id ?? null))
         throw new Error("This orchestration chat is no longer current");
       if (request.type === "undo-request") return this.undoChatRequest(session, request);
+      if (request.type === "switch-provider") {
+        await this.switchChatProvider(session, request.provider);
+        return;
+      }
       if (request.type === "set-tactic") {
         if (
           session !== this.conversations.current ||

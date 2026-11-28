@@ -110,12 +110,12 @@ Schema version: 1
 
 - ID: `continuity`
 - Status: shipped
-- Purpose: Maintain bounded session continuity between turns.
-- Access: Automatic between-turn application lifecycle
+- Purpose: Maintain bounded session continuity between turns and switch connected providers mid-chat from the composer provider logo in Relay, Custom Assistants, and project chats.
+- Access: Chat composer → provider logo dropdown; automatic between-turn application lifecycle
 - Prerequisite: provider
 - Agent access: read
 - Confirmation: Existing permissions apply.
-- Limits: Never restores permissions or replays dispatched work; independent of Memory On/Off.
+- Limits: Mid-chat provider switching requires at least two connected providers and an idle, restored, or ended turn (disabled during an active turn); worker chats stay single-provider. Code60 starts and verifies the target provider before retiring the prior session, applies saved orchestrator model defaults, transfers running worker ownership, records an inline persisted handoff notice in the transcript, and injects a bounded deterministic summary on the next turn without changing the global primary provider. Automatic handoffs never restore permissions or replay dispatched work; independent of Memory On/Off.
 - Pages: none
 - Settings sections: none
 - Tools: none

@@ -690,4 +690,38 @@ describe("orchestration activity presentation", () => {
     expect(html).toContain("Plan ready for review: Refactor auth");
     expect(html).toContain(">Accept plan<");
   });
+  it("renders provider handoff notes inline in the transcript instead of collapsing them into activity details", () => {
+    const at = "2026-11-28T12:00:00.000Z";
+    const html = render(
+      "idle",
+      [],
+      [],
+      [
+        { runId: "orchestrator", at, type: "prompt", turn: 1, text: "Inspect auth" },
+        { runId: "orchestrator", at, type: "message", text: "Inspected auth." },
+        {
+          runId: "orchestrator",
+          at,
+          type: "note",
+          text: "Internal activity note",
+        },
+        {
+          runId: "orchestrator",
+          at,
+          type: "note",
+          kind: "handoff",
+          text: "Handed off from Claude to Codex.",
+          detail: "Summary of earlier work: Inspect auth",
+        },
+      ],
+    );
+    expect(html).toContain('class="event note handoff-notice"');
+    expect(html).toContain("Handed off from Claude to Codex.");
+    expect(html).toContain("<summary>Handoff summary</summary>");
+    expect(html).toContain("Summary of earlier work: Inspect auth");
+    // Regular note stays collapsed in Activity details, while the handoff notice stays outside.
+    const activitySection = html.match(/<section[^>]*class="activity-details"[\s\S]*?<\/section>/);
+    expect(activitySection?.[0]).toContain("Internal activity note");
+    expect(activitySection?.[0]).not.toContain("Handed off from Claude to Codex.");
+  });
 });

@@ -87,6 +87,8 @@ export function desktopConfig(config: Config): Config {
 }
 export const commandIdentity = (command: readonly string[]) =>
   createHash("sha256").update(JSON.stringify(command)).digest("hex");
+export const providerDisplayName = (id: string) =>
+  PROVIDERS.find((provider) => provider.id === id)?.name ?? id;
 
 /** Discovery never executes the candidate. Absolute overrides remain authoritative. */
 export async function executableExists(

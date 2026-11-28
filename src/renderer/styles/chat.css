@@ -511,6 +511,33 @@
   text-transform: none;
 }
 
+.event.note.handoff-notice {
+  margin: 8px 0;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-subtle, var(--surface));
+  color: var(--muted);
+}
+
+.handoff-notice-text {
+  margin: 0;
+  font-size: var(--text-size, 13px);
+  color: var(--text);
+}
+
+.handoff-summary-details {
+  margin-top: 6px;
+}
+
+.handoff-summary-details > pre {
+  margin: 6px 0 0;
+  max-height: 240px;
+  overflow: auto;
+  white-space: pre-wrap;
+  font-size: var(--text-size, 12px);
+}
+
 /* App-wide Chat: a readable conversation with a persistent composer and progress. */
 .orchestration-chat-page {
   display: flex;
@@ -853,8 +880,38 @@
   gap: 4px;
 }
 
-.chat-prompt-controls .composer-harness {
+.chat-prompt-controls .composer-harness,
+.chat-prompt-controls .composer-harness-picker {
   margin-inline-end: 2px;
+}
+
+.composer-harness-trigger {
+  padding: 4px 6px;
+  gap: 4px;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.composer-harness-logo {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  flex: 0 0 20px;
+}
+
+.composer-harness-logo .agent-logo {
+  width: 20px;
+  height: 20px;
+  object-fit: contain;
+}
+
+.provider-switch-menu .agent-logo {
+  width: 16px;
+  height: 16px;
+  object-fit: contain;
 }
 
 .mode-trigger {
