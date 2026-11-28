@@ -84,7 +84,7 @@ test("MCP credentials: explicit temporary entry, clearing, reload, no plaintext 
     );
     await page.screenshot({ path: test.info().outputPath("authentication-storage-choice.png") });
     await dialog.getByLabel("Credential secret", { exact: true }).fill(secret);
-    await dialog.getByText(/^Temporary backend memory —/).click();
+    await dialog.getByText(/^Temporary backend memory \(/).click();
     await expect(dialog.getByRole("radio", { name: /Temporary backend memory/ })).toBeChecked();
     await dialog.getByRole("button", { name: "Save credential", exact: true }).click();
     await expect(dialog.getByLabel("Credential secret", { exact: true })).toHaveValue("");
@@ -164,7 +164,7 @@ test("MCP credentials: unavailable persistent storage never silently becomes tem
     await expect(dialog.getByLabel("Credential secret", { exact: true })).toHaveValue("");
     await expect(dialog.getByLabel(/Secure OS storage/)).toBeChecked();
     expect(remote.counts.initialize).toBe(0);
-    await dialog.getByText(/^Temporary backend memory —/).click();
+    await dialog.getByText(/^Temporary backend memory \(/).click();
     await expect(dialog.getByRole("radio", { name: /Temporary backend memory/ })).toBeChecked();
     await dialog.getByLabel("Credential secret", { exact: true }).fill(secret);
     await dialog.getByRole("button", { name: "Save credential", exact: true }).click();
@@ -210,7 +210,7 @@ test("MCP OAuth: reviewed issuer/registration, browser consent, retained JSON dr
     await dialog.getByRole("button", { name: "Review issuer and scopes", exact: true }).click();
     await expect(dialog).toContainText("tools.read");
     await expect(dialog).toContainText("per installation");
-    await dialog.getByText(/^Temporary backend memory —/).click();
+    await dialog.getByText(/^Temporary backend memory \(/).click();
     await expect(dialog.getByRole("radio", { name: /Temporary backend memory/ })).toBeChecked();
     await dialog.getByRole("button", { name: "Start sign-in", exact: true }).click();
     await expect(
@@ -229,7 +229,11 @@ test("MCP OAuth: reviewed issuer/registration, browser consent, retained JSON dr
     ).toBeVisible();
     await page.bringToFront();
     await dialog.getByRole("button", { name: "Continue in background", exact: true }).click();
-    await page.getByRole("button", { name: "Edit JSON", exact: true }).click();
+    await page
+      .locator("#panel-mcp-servers")
+      .getByRole("button", { name: "Actions", exact: true })
+      .click();
+    await page.getByRole("menuitem", { name: "Edit JSON", exact: true }).click();
     const jsonModal = page.getByRole("dialog", { name: /^Edit JSON:/ });
     await expect(jsonModal.locator(".mcp-json-editor .monaco-editor")).toBeVisible();
     const edited = JSON.stringify(
@@ -308,7 +312,7 @@ test("MCP OAuth: Cancel and browser detach revoke pending loopback callbacks", a
     await apps(page);
     const dialog = await authentication(page);
     await dialog.getByRole("button", { name: "Review issuer and scopes", exact: true }).click();
-    await dialog.getByText(/^Temporary backend memory —/).click();
+    await dialog.getByText(/^Temporary backend memory \(/).click();
     await expect(dialog.getByRole("radio", { name: /Temporary backend memory/ })).toBeChecked();
     await dialog.getByRole("button", { name: "Start sign-in", exact: true }).click();
     let link = await dialog

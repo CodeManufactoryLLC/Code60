@@ -188,7 +188,11 @@ test("MCP runtime: future enablement, test confirmation, approval, disconnect an
       await readFile(join(fixture.directory, "state/code60/mcp-runtime/trust.json"), "utf8"),
     );
     expect(Object.keys(metadata.approvals)).toHaveLength(1);
-    await page.getByRole("button", { name: "Edit JSON", exact: true }).click();
+    await page
+      .locator("#panel-mcp-servers")
+      .getByRole("button", { name: "Actions", exact: true })
+      .click();
+    await page.getByRole("menuitem", { name: "Edit JSON", exact: true }).click();
     const jsonModal = page.getByRole("dialog", { name: /^Edit JSON:/ });
     await expect(jsonModal.locator(".mcp-json-editor")).toContainText("Project override");
     await jsonModal.getByRole("button", { name: "Cancel", exact: true }).click();

@@ -84,7 +84,7 @@ for (const direction of ["complete", "roll back", "conflict"] as const) {
       await app(recovered);
       expect(await fs.readFile(userFile)).toEqual(pendingBytes[0]);
       expect(await fs.readFile(projectFile)).toEqual(pendingBytes[1]);
-      await recovered.getByRole("button", { name: "Edit JSON", exact: true }).click();
+      await mcpAction(recovered, "Edit JSON");
       const jsonModal = recovered.getByRole("dialog", { name: /^Edit JSON:/ });
       await edit(recovered, original.replace("Private definition", "Blocked recovery edit"));
       await expect(jsonModal.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
@@ -216,7 +216,7 @@ test("MCP troubleshooting: jump to malformed JSON, repair, and preserve draft af
     await onboard(page);
     await expect(page.getByRole("banner", { name: "Code60" })).toBeVisible();
     await app(page);
-    await page.getByRole("button", { name: "Edit JSON", exact: true }).click();
+    await mcpAction(page, "Edit JSON");
     let jsonModal = page.getByRole("dialog", { name: /^Edit JSON:/ });
     const issues = jsonModal.getByRole("list", { name: "Configuration issues", exact: true });
     await expect(issues).toBeVisible();
@@ -236,7 +236,7 @@ test("MCP troubleshooting: jump to malformed JSON, repair, and preserve draft af
       Buffer.from(malformed).toString("base64"),
     );
     await fs.chmod(file, 0o400);
-    await page.getByRole("button", { name: "Edit JSON", exact: true }).click();
+    await mcpAction(page, "Edit JSON");
     jsonModal = page.getByRole("dialog", { name: /^Edit JSON:/ });
     const next = original.replace("Private definition", "Blocked unsafe write");
     await edit(page, next);

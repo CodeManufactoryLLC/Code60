@@ -44,6 +44,6 @@
   }
   .carbon-scheduled-jobs.carbon-job-modal-host {display:contents;}
   @media (prefers-reduced-motion:reduce), (forced-colors:active) {
-    :is(.carbon-scheduled-jobs,.product-header,.product-navigation) *, .carbon-scheduled-jobs *::before, .carbon-scheduled-jobs *::after { animation:none !important;transition:none !important; }
+    :is(.carbon-scheduled-jobs,.content-page-header-slot,.product-header,.product-navigation) *, :is(.carbon-scheduled-jobs,.content-page-header-slot) *::before, :is(.carbon-scheduled-jobs,.content-page-header-slot) *::after { animation:none !important;transition:none !important; }
   }
 }

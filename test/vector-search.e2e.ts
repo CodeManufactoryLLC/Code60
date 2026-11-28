@@ -59,7 +59,10 @@ test("browser: Context → Vector Search lists indexed repos, sizes, expandable 
     await expect(section.getByText("No repositories indexed yet.")).toBeVisible();
 
     // Index the test repository through the host folder picker.
-    await section.getByRole("button", { name: "Index repository", exact: true }).click();
+    await local.page
+      .locator("#panel-vector-search")
+      .getByRole("button", { name: "Index repository", exact: true })
+      .click();
     const chooser = local.page.getByRole("dialog", { name: "Choose folder", exact: true });
     await expect(chooser).toBeVisible();
     await chooser.getByRole("option", { name: fixture.directory, exact: true }).dblclick();
