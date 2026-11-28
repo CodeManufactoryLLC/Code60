@@ -1,6 +1,6 @@
 import { isUtf8 } from "node:buffer";
 import { randomUUID } from "node:crypto";
-import { constants } from "node:fs";
+import { type BigIntStats, constants } from "node:fs";
 import { lstat, open, readdir, rmdir, unlink } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
@@ -84,18 +84,39 @@ export async function writePrivateJson(
   };
   await verify();
   const temporary = join(dirname(path), `${randomUUID()}.tmp`);
-  await writePrivateFile(temporary, data, { mode: 0o600, flag: "wx" });
+  const handle = await open(
+    temporary,
+    constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0),
+    0o600,
+  );
   try {
-    const handle = await open(temporary, constants.O_RDWR | (constants.O_NOFOLLOW ?? 0));
+    let staged: BigIntStats;
     try {
+      await handle.writeFile(data);
+      await handle.chmod(0o600);
       await handle.sync();
+      staged = await handle.stat({ bigint: true });
+      if (
+        !staged.isFile() ||
+        staged.nlink !== 1n ||
+        (staged.mode & 0o077n) !== 0n ||
+        staged.uid !== BigInt(process.getuid?.() ?? -1)
+      )
+        throw new Error("Unsafe private storage");
     } finally {
       await handle.close();
     }
     await verify();
+    const preRename = await verifyPrivatePath(temporary, false);
+    if (
+      preRename.dev !== staged.dev ||
+      preRename.ino !== staged.ino ||
+      preRename.ctimeNs !== staged.ctimeNs
+    )
+      throw new Error("Private state changed before replacement");
     await atomicReplace(temporary, path);
     {
-      const dir = await open(dirname(path), constants.O_RDONLY);
+      const dir = await open(dirname(path), constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
       try {
         await dir.sync();
       } finally {

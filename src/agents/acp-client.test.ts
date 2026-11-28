@@ -587,3 +587,48 @@ it("reports Droid startup sign-in as authentication required without exposing it
     agent.close();
   }
 });
+
+it("inherits known toolCall kind and honors cleared MCP attribution on requestPermission", async () => {
+  const agent = fakeAgent({});
+  const session = await openSession(agent.stream, { cwd: "/work", agentName: "fake" });
+  const seen: Array<{
+    toolCallId: string;
+    kind: string;
+    mcp: { server?: string; tool?: string } | undefined;
+  }> = [];
+  session.onPermission(async (request) => {
+    seen.push({ toolCallId: request.toolCallId, kind: request.kind, mcp: request.mcp });
+    return "deny";
+  });
+  try {
+    await agent.toolUpdate({
+      sessionUpdate: "tool_call",
+      toolCallId: "exec-1",
+      title: "Run shell",
+      kind: "execute",
+    });
+    await agent.toolUpdate({
+      sessionUpdate: "tool_call",
+      toolCallId: "mcp-1",
+      title: "Docs query",
+      kind: "fetch",
+      ...({ name: "mcp__docs__query" } as Record<string, unknown>),
+    });
+    // Omitted kind must fall back to known.kind ("execute"), not "other".
+    await agent.requestPermission(201, {
+      toolCall: { toolCallId: "exec-1" },
+      options: [{ optionId: "deny", name: "Deny", kind: "reject_once" }],
+    });
+    // Explicit non-MCP programmatic name must clear prior known MCP attribution.
+    await agent.requestPermission(202, {
+      toolCall: { toolCallId: "mcp-1", name: "Read" },
+      options: [{ optionId: "deny", name: "Deny", kind: "reject_once" }],
+    });
+    await expect.poll(() => seen.length).toBe(2);
+    expect(seen[0]).toEqual({ toolCallId: "exec-1", kind: "execute", mcp: undefined });
+    expect(seen[1]).toEqual({ toolCallId: "mcp-1", kind: "fetch", mcp: undefined });
+  } finally {
+    session.close();
+    agent.close();
+  }
+});

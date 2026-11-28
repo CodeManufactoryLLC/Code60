@@ -398,6 +398,9 @@ export class McpAuthentication {
     binding(capture, reference, preview.discovery?.issuer.issuer);
     for (const grant of this.cache.values())
       if (credentialScope(grant.binding) === scope(capture)) grant.revoked = true;
+    for (const attempt of this.attempts.values())
+      if (attempt.scope === scope(capture) && attempt.status === "pending")
+        attempt.controller.abort();
     const cleanup = this.revokeConnections(capture.targetId, capture.serverId);
     const removal = this.vault.forget(capture, reference);
     const grants = this.serial(async () => {
@@ -407,6 +410,16 @@ export class McpAuthentication {
     });
     const tokens = this.vault.forget(capture, "$oauth-grant");
     const result = await Promise.allSettled([cleanup, removal, grants, tokens]);
+    const cachedGrants = [...this.cache.entries()].filter(
+      ([, grant]) => credentialScope(grant.binding) === scope(capture),
+    );
+    await Promise.allSettled(cachedGrants.map(([, grant]) => grant.refresh));
+    for (const [id, grant] of cachedGrants) {
+      grant.token.accessToken = "";
+      delete grant.token.refreshToken;
+      delete grant.client.secret;
+      this.cache.delete(id);
+    }
     this.changed();
     if (result.some((entry) => entry.status === "rejected"))
       throw new CredentialFailure("uncertain");
@@ -491,15 +504,28 @@ export class McpAuthentication {
       await this.serial(async () => {
         if (Object.keys(this.index.grants).length >= 4096)
           throw new Error("OAuth grant metadata limit reached");
+        const id = identity(capture);
+        for (const [priorId, record] of Object.entries(this.index.grants)) {
+          if (record.identity !== id) continue;
+          if (record.state !== "revoked") record.state = "revoked";
+          const cached = this.cache.get(priorId);
+          if (cached) {
+            cached.revoked = true;
+            cached.token.accessToken = "";
+            delete cached.token.refreshToken;
+            delete cached.client.secret;
+            this.cache.delete(priorId);
+          }
+        }
         this.index.grants[grantId] = {
-          identity: identity(capture),
+          identity: id,
           reviewHash: hash(discovery),
           grantId,
           issuer: discovery.issuer.issuer,
           scope: scope(capture),
           state: "pending",
         };
-        this.index.heads[identity(capture)] = grantId;
+        this.index.heads[id] = grantId;
         await this.persist();
       });
       // Verify the selected storage before an external registration can occur.
@@ -832,7 +858,12 @@ export class McpAuthentication {
       const flight = (async () => {
         await this.serial(async () => {
           const record = this.index.grants[grant.id];
-          if (!record || record.state !== "active") throw new CredentialFailure("required");
+          if (
+            !record ||
+            record.state !== "active" ||
+            this.index.heads[record.identity] !== grant.id
+          )
+            throw new CredentialFailure("required");
           record.state = "refreshing";
           await this.persist();
         });
@@ -856,7 +887,12 @@ export class McpAuthentication {
           grant.token = token;
           await this.serial(async () => {
             const record = this.index.grants[grant.id];
-            if (!record || record.state !== "refreshing") throw new CredentialFailure("required");
+            if (
+              !record ||
+              record.state !== "refreshing" ||
+              this.index.heads[record.identity] !== grant.id
+            )
+              throw new CredentialFailure("required");
             record.state = "active";
             await this.persist();
           });

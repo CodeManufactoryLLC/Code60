@@ -549,3 +549,28 @@ it("round-trips empty, small, and large archive entries at custom compression le
   await rm(join(acquired.root, "payload.json"));
   expect(metadata.files).toEqual(await inventory(acquired.root));
 });
+
+it("rejects intermediate symlink traversal, cyclic symlink chains, and malformed PAX records in extractArchive", async () => {
+  await expect(
+    extractRaw([
+      rawEntry("d1", { type: "5", mode: 0o755 }),
+      rawEntry("d1/d2", { type: "5", mode: 0o755 }),
+      rawEntry("d1/d2/d3", { type: "5", mode: 0o755 }),
+      rawEntry("d1/d2/d3/d4", { type: "5", mode: 0o755 }),
+      rawEntry("d1/d2/d3/d4/up", { type: "2", link: "../../.." }),
+      rawEntry("d1/d2/d3/d4/esc", { type: "2", link: "up/../../escaped.txt" }),
+    ]),
+  ).rejects.toThrow("Unsafe archive link");
+
+  await expect(
+    extractRaw([rawEntry("a", { type: "2", link: "b" }), rawEntry("b", { type: "2", link: "a" })]),
+  ).rejects.toThrow("Cyclic archive link");
+
+  const badPax = "14 path_no_eq\n";
+  await expect(
+    extractRaw([
+      rawEntry("PaxHeader", { type: "x", content: badPax }),
+      rawEntry("entry.txt", { type: "0", content: "ok" }),
+    ]),
+  ).rejects.toThrow("Malformed PAX record");
+});

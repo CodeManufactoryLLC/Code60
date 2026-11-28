@@ -203,6 +203,23 @@ export async function readGuardedFile(
   }
 }
 
+function verifyStageStat(
+  stat: BigIntStats,
+  target: GuardedTarget,
+  expected?: GuardedIdentity,
+): GuardedIdentity {
+  const current = identity(stat);
+  if (
+    !stat.isFile() ||
+    stat.nlink !== 1n ||
+    !owned(stat) ||
+    (target.private && (stat.mode & 0o077n) !== 0n) ||
+    (expected && JSON.stringify(current) !== JSON.stringify(expected))
+  )
+    throw new GuardedFileError("changed");
+  return current;
+}
+
 export async function stageGuardedFile(
   target: GuardedTarget,
   data: Uint8Array,
@@ -218,11 +235,19 @@ export async function stageGuardedFile(
     await handle.writeFile(data);
     await handle.chmod(mode);
     await handle.sync();
-    return { name, identity: identity(await handle.stat({ bigint: true })), digest: hash(data) };
+    return {
+      name,
+      identity: verifyStageStat(await handle.stat({ bigint: true }), target),
+      digest: hash(data),
+    };
   } catch (error) {
-    const entry = await io.lstat(temporary, { bigint: true });
+    const entry = await io.lstat(temporary, { bigint: true }).catch((cause) => {
+      if ((cause as NodeJS.ErrnoException).code === "ENOENT") return null;
+      throw cause;
+    });
     const current = await handle.stat({ bigint: true });
     if (
+      entry &&
       entry.isFile() &&
       entry.nlink === 1n &&
       entry.dev === current.dev &&
@@ -275,14 +300,7 @@ export async function publishGuardedFile(
   if (stage) {
     if (!/^\.code60-mcp-[a-f0-9-]{36}\.tmp$/.test(stage.name)) throw new GuardedFileError("unsafe");
     const temporary = join(dirname(path), stage.name);
-    const info = await io.lstat(temporary, { bigint: true });
-    if (
-      !info.isFile() ||
-      info.nlink !== 1n ||
-      !owned(info) ||
-      JSON.stringify(identity(info)) !== JSON.stringify(stage.identity)
-    )
-      throw new GuardedFileError("changed");
+    verifyStageStat(await io.lstat(temporary, { bigint: true }), target, stage.identity);
     // lstat is advisory: O_NOFOLLOW and the same-handle identity/content checks
     // below must also pass before the final revision/path recheck and rename.
     const handle = await io.open(
@@ -291,11 +309,8 @@ export async function publishGuardedFile(
     );
     try {
       const start = await handle.stat({ bigint: true });
-      if (
-        start.size > BigInt(maximumBytes) ||
-        JSON.stringify(identity(start)) !== JSON.stringify(stage.identity)
-      )
-        throw new GuardedFileError("changed");
+      verifyStageStat(start, target, stage.identity);
+      if (start.size > BigInt(maximumBytes)) throw new GuardedFileError("changed");
       const data = Buffer.alloc(Number(start.size) + 1);
       let count = 0;
       while (count < data.length) {
@@ -303,12 +318,8 @@ export async function publishGuardedFile(
         if (!bytesRead) break;
         count += bytesRead;
       }
-      if (
-        count !== Number(start.size) ||
-        hash(data.subarray(0, count)) !== stage.digest ||
-        JSON.stringify(identity(await handle.stat({ bigint: true }))) !==
-          JSON.stringify(stage.identity)
-      )
+      verifyStageStat(await handle.stat({ bigint: true }), target, stage.identity);
+      if (count !== Number(start.size) || hash(data.subarray(0, count)) !== stage.digest)
         throw new GuardedFileError("changed");
     } finally {
       await handle.close();
@@ -316,25 +327,25 @@ export async function publishGuardedFile(
     await io.checkpoint?.("rename", path);
     if ((await readGuardedFile(target, maximumBytes, io)).revision !== expectedRevision)
       throw new GuardedFileError("changed");
-    if (
-      JSON.stringify(identity(await io.lstat(temporary, { bigint: true }))) !==
-      JSON.stringify(stage.identity)
-    )
-      throw new GuardedFileError("changed");
+    verifyStageStat(await io.lstat(temporary, { bigint: true }), target, stage.identity);
     signal?.throwIfAborted();
     await io.rename(temporary, path);
   } else if (before.data !== null) {
+    await io.checkpoint?.("rename", path);
+    if ((await readGuardedFile(target, maximumBytes, io)).revision !== expectedRevision)
+      throw new GuardedFileError("changed");
     signal?.throwIfAborted();
     await io.unlink(path);
   }
   await syncGuardedDirectory(target, io);
   const after = await readGuardedFile(target, maximumBytes, io);
   if (
-    stage &&
-    (after.identity?.inode !== stage.identity.inode ||
-      after.identity.device !== stage.identity.device ||
-      after.data === null ||
-      hash(after.data) !== stage.digest)
+    stage
+      ? after.identity?.inode !== stage.identity.inode ||
+        after.identity.device !== stage.identity.device ||
+        after.data === null ||
+        hash(after.data) !== stage.digest
+      : after.data !== null
   )
     throw new GuardedFileError("changed");
   return after;

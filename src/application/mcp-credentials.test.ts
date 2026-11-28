@@ -219,3 +219,57 @@ it("refuses a mismatched scope/reference even when a private head has the expect
   await expect(vault.get(value)).rejects.toMatchObject({ status: "required" });
   expect(native).not.toHaveBeenCalled();
 });
+it("retires and deletes superseded persistent and temporary versions on rotation", async () => {
+  const value = binding();
+  await vault.put(value, "first-secret", "persistent", randomUUID());
+  expect(secrets.size).toBe(1);
+  await vault.put(value, "second-secret", "persistent", randomUUID());
+  expect(secrets.size).toBe(1);
+  expect((await vault.get(value)).secret).toBe("second-secret");
+  const metadata = JSON.parse(await readFile(join(root, "vault/metadata.json"), "utf8"));
+  expect(Object.keys(metadata.versions)).toHaveLength(1);
+  expect(Object.keys(metadata.operations)).toHaveLength(1);
+
+  await vault.put(value, "temp-1", "temporary", randomUUID());
+  await vault.put(value, "temp-2", "temporary", randomUUID());
+  expect((await vault.get(value)).secret).toBe("temp-2");
+  const afterTemp = JSON.parse(await readFile(join(root, "vault/metadata.json"), "utf8"));
+  // Only the active temporary version and the revoked persistent entry (untouched by temporary write) remain.
+  expect(
+    Object.values(afterTemp.versions).filter(
+      (v: unknown) => (v as { storage: string }).storage === "temporary",
+    ),
+  ).toHaveLength(1);
+});
+it("never exposes a credential as active before post-persist validation succeeds and honors uncertain status", async () => {
+  const value = binding();
+  let calls = 0;
+  let releasePostValidate!: () => void;
+  const postValidateGate = new Promise<void>((resolve) => {
+    releasePostValidate = resolve;
+  });
+  let reachedPostValidate!: () => void;
+  const postValidateStarted = new Promise<void>((resolve) => {
+    reachedPostValidate = resolve;
+  });
+  const writing = vault.put(value, "unvalidated-secret", "temporary", randomUUID(), async () => {
+    calls++;
+    if (calls === 3) {
+      reachedPostValidate();
+      await postValidateGate;
+      throw new Error("post-persist validation failed");
+    }
+  });
+  await postValidateStarted;
+  // Concurrent get() while post-persist validate() is pending must NOT see "active".
+  await expect(vault.get(value)).rejects.toMatchObject({ status: "required" });
+  releasePostValidate();
+  await expect(writing).rejects.toMatchObject({ status: "uncertain" });
+  await expect(vault.get(value)).rejects.toMatchObject({ status: "required" });
+
+  // Marking the vault uncertain must prevent status() from reporting "active".
+  await vault.put(value, "good-secret", "temporary", randomUUID());
+  expect((await vault.status(value)).state).toBe("active");
+  vault.markUncertain();
+  expect((await vault.status(value)).state).toBe("entry-required");
+});

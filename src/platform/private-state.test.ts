@@ -6,12 +6,14 @@ import {
   realpath,
   rename,
   rm,
+  stat,
+  symlink,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
-import { lockPrivateState, privateDirectory } from "./index.js";
+import { lockPrivateState, privateDirectory, readPrivateJson, writePrivateJson } from "./index.js";
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -97,4 +99,19 @@ it("reclaims an orphaned empty .writer directory after the grace window while st
     "Service writer ownership cannot be verified",
   );
   expect(await readdir(lock)).toEqual(["stranger"]);
+});
+it("writes private JSON atomically with 0600 permissions and rejects symlinked parent directories", async () => {
+  const root = await fixture();
+  await privateDirectory(root);
+  const file = join(root, "state.json");
+  await writePrivateJson(file, { version: 1 }, undefined, 4096);
+  expect((await stat(file)).mode & 0o777).toBe(0o600);
+  expect(await readPrivateJson(file, 4096)).toEqual({ version: 1 });
+  await writePrivateJson(file, { version: 2 }, { version: 1 }, 4096);
+  expect(await readPrivateJson(file, 4096)).toEqual({ version: 2 });
+  const linkDir = join(root, "..", "symlink-dir");
+  await symlink(root, linkDir);
+  await expect(
+    writePrivateJson(join(linkDir, "state.json"), { version: 3 }, { version: 2 }, 4096),
+  ).rejects.toThrow("Unsafe private storage");
 });

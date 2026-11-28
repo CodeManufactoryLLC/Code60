@@ -219,3 +219,22 @@ it("validates stored grants deeply and reports remote revocation uncertainty wit
   expect(await revokeOAuthToken(grant, signal(), n.port)).toBe("uncertain");
   expect(n.calls).toHaveBeenCalledOnce();
 });
+it("rejects plaintext HTTP resource_metadata on non-loopback hosts and HTTPS-to-HTTP downgrades", async () => {
+  for (const metadataUrl of [
+    "http://attacker.example/metadata.json",
+    "http://127.0.0.1:8080/metadata.json",
+  ]) {
+    const n = network((url) => {
+      if (url === definition.url)
+        return new Response(null, {
+          status: 401,
+          headers: { "www-authenticate": `Bearer resource_metadata="${metadataUrl}"` },
+        });
+      return Response.json({});
+    });
+    await expect(discoverMcpOAuth(definition, undefined, false, signal(), n.port)).rejects.toThrow(
+      "HTTPS except loopback",
+    );
+    expect(n.calls).toHaveBeenCalledTimes(1);
+  }
+});
