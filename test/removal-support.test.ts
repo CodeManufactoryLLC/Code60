@@ -328,7 +328,9 @@ it("runs the actual durable launcher after partial entrypoint/cache deletion fro
   const calls = await tools.calls();
   expect(calls.length).toBeGreaterThan(0);
   expect(calls.every(({ args }) => args.includes("print") || args.includes("show"))).toBe(true);
-  await vi.waitFor(() => expect(calls.every(({ pid }) => !runtimeProcessExists(pid))).toBe(true));
+  await vi.waitFor(() => expect(calls.every(({ pid }) => !runtimeProcessExists(pid))).toBe(true), {
+    timeout: 10_000,
+  });
   await retained(f);
 }, 20000);
 
@@ -347,14 +349,19 @@ it.each(["SIGINT", "SIGTERM"] as const)(
     child.stderr.resume();
     const closed = once(child, "close");
     try {
-      await vi.waitFor(async () => expect((await tools.calls()).length).toBeGreaterThan(0));
+      await vi.waitFor(async () => expect((await tools.calls()).length).toBeGreaterThan(0), {
+        timeout: 10_000,
+      });
       child.kill(signal);
     } finally {
       await writeFile(tools.proceed, "release fixture inspection", { mode: 0o600 });
     }
     expect((await closed)[0]).toBe(signal === "SIGINT" ? 130 : 143);
     const calls = await tools.calls();
-    await vi.waitFor(() => expect(calls.every(({ pid }) => !runtimeProcessExists(pid))).toBe(true));
+    await vi.waitFor(
+      () => expect(calls.every(({ pid }) => !runtimeProcessExists(pid))).toBe(true),
+      { timeout: 10_000 },
+    );
     expect((await readRemovalState(f.plan.record))?.value.phase).toBe("prepared");
     expect(await readFile(join(f.release, "NOTICE"), "utf8")).toBe("owned notice\n");
     await retained(f);

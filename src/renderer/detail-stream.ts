@@ -100,7 +100,11 @@ export function startDetailStream(
       };
     },
     read: async () => {
-      connected ??= api.subscribeDetails(request);
+      let subscribing = false;
+      if (!connected) {
+        subscribing = true;
+        connected = api.subscribeDetails(request);
+      }
       try {
         await connected;
         if (!active) throw new Error("This detail view was disposed");
@@ -108,6 +112,7 @@ export function startDetailStream(
         if (!matches(frame)) throw new Error("The detail response addressed another owner");
         return frame;
       } catch (cause) {
+        if (subscribing) connected = undefined;
         if (terminal) return terminal;
         throw cause;
       }

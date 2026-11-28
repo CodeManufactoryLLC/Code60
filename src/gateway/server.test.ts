@@ -1212,3 +1212,90 @@ it("surfaces failed scheduled executions in health checks and alerts without bri
     await draining;
   }
 });
+
+it("handles SSE control takeover without ERR_STREAM_WRITE_AFTER_END", async () => {
+  const { gateway } = await fixture();
+  const post = (path: string, body: unknown, headers: Record<string, string> = {}) =>
+    fetch(`${gateway.origin}${path}`, {
+      method: "POST",
+      headers: { Origin: gateway.origin, "Content-Type": "application/json", ...headers },
+      body: JSON.stringify(body),
+    });
+  const first = await (await post("/api/connect", { version: 1 })).json();
+  const second = await (await post("/api/connect", { version: 1 })).json();
+  const firstAuth = {
+    "X-Code60-Session": first.token,
+    "X-Code60-Generation": String(first.generation),
+    "X-Code60-Client": crypto.randomUUID(),
+  };
+  const firstEvents = new AbortController();
+  const secondEvents = new AbortController();
+  try {
+    const stream1 = await fetch(`${gateway.origin}/api/events`, {
+      headers: firstAuth,
+      signal: firstEvents.signal,
+    });
+    expect(stream1.status).toBe(200);
+    const taken = await (
+      await post("/api/control", {}, { "X-Code60-Session": second.token })
+    ).json();
+    expect(taken.controlling).toBe(true);
+    const secondAuth = {
+      "X-Code60-Session": taken.token,
+      "X-Code60-Generation": String(taken.generation),
+      "X-Code60-Client": crypto.randomUUID(),
+    };
+    const stream2 = await fetch(`${gateway.origin}/api/events`, {
+      headers: secondAuth,
+      signal: secondEvents.signal,
+    });
+    expect(stream2.status).toBe(200);
+    const op = await post(
+      "/api/operation",
+      { id: crypto.randomUUID(), operation: "snapshot-summary" },
+      secondAuth,
+    );
+    expect(op.status).toBe(200);
+  } finally {
+    firstEvents.abort();
+    secondEvents.abort();
+  }
+});
+
+it("removes connection.json when startGateway fails after writing metadata and recovers cleanly", async () => {
+  const directory = await realpath(await mkdtemp(join(tmpdir(), "code60-gateway-fail-")));
+  const assets = join(directory, "assets");
+  await mkdir(assets);
+  await writeFile(join(assets, "index.html"), "<!doctype html><title>Code60</title>");
+  const env = {
+    ...process.env,
+    HOME: directory,
+    SHELL: "/bin/sh",
+    XDG_DATA_HOME: join(directory, "data"),
+    XDG_STATE_HOME: join(directory, "state"),
+    XDG_CONFIG_HOME: join(directory, "config"),
+  };
+  const failingPublisher = {
+    address: async () => null,
+    publish: async () => "127.0.0.1",
+    withdraw: async () => {},
+    onLost: () => {
+      throw new Error("Native LAN forwarder unavailable");
+    },
+    close: async () => {},
+  };
+  try {
+    await expect(
+      startGateway({ env, assets, roots: [directory], lanPublisher: failingPublisher }),
+    ).rejects.toThrow("Native LAN forwarder unavailable");
+    const gatewayDir = await readdir(join(directory, "state/code60/gateway"));
+    expect(gatewayDir).not.toContain("connection.json");
+    // Post-recovery liveness: a follow-up startup succeeds cleanly with no stale connection metadata.
+    const recovered = await startGateway({ env, assets, roots: [directory] });
+    owned.push({ directory, gateway: recovered });
+    expect((await fetch(`${recovered.origin}/api/connection`)).status).toBe(200);
+  } catch (error) {
+    await rm(directory, { recursive: true, force: true });
+    throw error;
+  }
+});

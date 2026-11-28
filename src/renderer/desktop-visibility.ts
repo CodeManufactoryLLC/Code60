@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import type { ApplicationClient } from "../bridge/index.js";
+import { useConnectionState } from "./connection-state.js";
 import type { PageId } from "./navigation.js";
 
 export function useDesktopVisibility(
@@ -9,7 +10,10 @@ export function useDesktopVisibility(
   filesActive: boolean,
   fail: (message: string) => void,
 ) {
+  const { connected, epoch } = useConnectionState();
+  // biome-ignore lint/correctness/useExhaustiveDependencies: epoch intentionally triggers a fresh visibility sync after SSE reconnect.
   useEffect(() => {
+    if (!connected) return;
     let alive = true;
     const visibility = () => {
       void api
@@ -28,5 +32,5 @@ export function useDesktopVisibility(
       alive = false;
       document.removeEventListener("visibilitychange", visibility);
     };
-  }, [api, page, splash, filesActive, fail]);
+  }, [api, page, splash, filesActive, fail, connected, epoch]);
 }
