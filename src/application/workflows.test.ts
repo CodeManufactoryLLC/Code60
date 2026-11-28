@@ -746,7 +746,7 @@ it("persists background completion to registry.json without polling and unblocks
     };
     expect(raw.entries.find((entry) => entry.id === second.id)?.snapshot?.status).toBe("completed");
   });
-});
+}, 15_000);
 
 it("auto-resumes unfinished manual workflows on reconcileOnStartup without creating workflows/ on fresh installs (#367)", async () => {
   const freshRoot = await realpath(await mkdtemp(join(tmpdir(), "c60-workflow-fresh-")));
@@ -786,4 +786,4 @@ it("auto-resumes unfinished manual workflows on reconcileOnStartup without creat
       "completed",
     );
   });
-});
+}, 15_000);

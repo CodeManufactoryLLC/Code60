@@ -1,16 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import {
-  mkdir,
-  mkdtemp,
-  readFile,
-  realpath,
-  rm,
-  stat,
-  symlink,
-  utimes,
-  writeFile,
-} from "node:fs/promises";
+import { mkdir, mkdtemp, open, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -269,10 +259,15 @@ it("detects same-second, same-byte-length edits without relying on the worktree 
   const g = createGit();
   const base = await g.resolveCommit(repo, "HEAD");
   const filePath = join(repo, "a.txt");
-  const before = await stat(filePath);
-  // "six\n" has the exact same byte length as "one\n"; restoring mtime/atime mimics racy git.
-  await writeFile(filePath, "six\n");
-  await utimes(filePath, before.atime, before.mtime);
+  // "six\n" has the exact same byte length as "one\n"; restoring mtime/atime on the same fd mimics racy git.
+  const handle = await open(filePath, "r+");
+  try {
+    const before = await handle.stat();
+    await handle.write("six\n", 0, "utf8");
+    await handle.utimes(before.atime, before.mtime);
+  } finally {
+    await handle.close();
+  }
 
   const diff = await g.diff(repo, base);
   expect(diff).toMatch(/^-one$/m);
