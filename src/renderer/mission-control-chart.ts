@@ -73,7 +73,23 @@ const SERIES_STYLE: Record<MissionControlMetricId, { color: string; dashArray?: 
   "disk-space": { color: "var(--mc-series-disk, #ee5396)" },
   "running-agents": { color: "var(--mc-series-agents, #8a3ffc)" },
   "working-agents": { color: "var(--mc-series-working, #198038)" },
+  "event-tool-calls": { color: "var(--mc-series-tool-calls, #ff832b)" },
+  "event-thoughts": { color: "var(--mc-series-thoughts, #1192e8)" },
+  "event-acp-payloads": { color: "var(--mc-series-acp-payloads, #9f1853)" },
+  "event-turns-started": { color: "var(--mc-series-turns-started, #005d5d)" },
+  "event-turns-ended": { color: "var(--mc-series-turns-ended, #b28600)" },
 };
+
+const COUNT_LABELS: Partial<Record<MissionControlMetricId, { singular: string; plural: string }>> =
+  {
+    "running-agents": { singular: "agent", plural: "agents" },
+    "working-agents": { singular: "agent", plural: "agents" },
+    "event-tool-calls": { singular: "tool call", plural: "tool calls" },
+    "event-thoughts": { singular: "thought", plural: "thoughts" },
+    "event-acp-payloads": { singular: "payload", plural: "payloads" },
+    "event-turns-started": { singular: "turn started", plural: "turns started" },
+    "event-turns-ended": { singular: "turn ended", plural: "turns ended" },
+  };
 
 const FALLBACK_COLORS = [
   "var(--mc-series-tokens, #0f62fe)",
@@ -110,6 +126,7 @@ export function formatMetricValue(
   value: number | null,
   unit: MissionControlMetricUnit,
   mode: "exact" | "compact" | "axis" = "exact",
+  metricId?: MissionControlMetricId,
 ): string {
   if (value === null || !Number.isFinite(value)) return "—";
   if (unit === "percent") {
@@ -117,9 +134,14 @@ export function formatMetricValue(
   }
   if (unit === "count") {
     const rounded = Math.round(value);
-    return mode === "exact"
-      ? `${rounded.toLocaleString("en-US")} ${rounded === 1 ? "agent" : "agents"}`
-      : rounded.toLocaleString("en-US");
+    if (mode === "exact") {
+      const noun = (metricId ? COUNT_LABELS[metricId] : undefined) ?? {
+        singular: "agent",
+        plural: "agents",
+      };
+      return `${rounded.toLocaleString("en-US")} ${rounded === 1 ? noun.singular : noun.plural}`;
+    }
+    return rounded.toLocaleString("en-US");
   }
   if (mode === "exact") {
     return `${Math.round(value).toLocaleString("en-US")} tok`;
@@ -163,7 +185,15 @@ const TOOLTIP_TIME_DAY = new Intl.DateTimeFormat(undefined, {
 
 function formatAxisTimestamp(ms: number, window: MissionControlWindow): string {
   const date = new Date(ms);
-  if (window === "5m" || window === "15m") return AXIS_TIME_WITH_SECONDS.format(date);
+  if (
+    window === "30s" ||
+    window === "1m" ||
+    window === "2m" ||
+    window === "5m" ||
+    window === "15m"
+  ) {
+    return AXIS_TIME_WITH_SECONDS.format(date);
+  }
   if (window === "1h") return AXIS_TIME_SHORT.format(date);
   return AXIS_TIME_DAY.format(date);
 }

@@ -99,6 +99,11 @@ describe("gateway mission-control-snapshot RPC", () => {
         "disk-space",
         "running-agents",
         "working-agents",
+        "event-tool-calls",
+        "event-thoughts",
+        "event-acp-payloads",
+        "event-turns-started",
+        "event-turns-ended",
       ]);
       // Startup samples populate disk space and both running/working agent counters.
       const diskSpace = defaultSnapshot.series.find((s) => s.id === "disk-space");
@@ -110,7 +115,19 @@ describe("gateway mission-control-snapshot RPC", () => {
       const workingAgents = defaultSnapshot.series.find((s) => s.id === "working-agents");
       expect(workingAgents?.latest).toBe(0);
 
-      // 5m and 24h windows
+      // Short 1s-resolution windows (30s, 1m, 2m) plus 5m and 24h windows
+      const thirtySec = (await (await call({ window: "30s" })).json()) as MissionControlSnapshot;
+      expect(thirtySec.timestamps).toHaveLength(30);
+      expect(thirtySec.bucketMs).toBe(1_000);
+
+      const oneMin = (await (await call({ window: "1m" })).json()) as MissionControlSnapshot;
+      expect(oneMin.timestamps).toHaveLength(60);
+      expect(oneMin.bucketMs).toBe(1_000);
+
+      const twoMin = (await (await call({ window: "2m" })).json()) as MissionControlSnapshot;
+      expect(twoMin.timestamps).toHaveLength(120);
+      expect(twoMin.bucketMs).toBe(1_000);
+
       const fiveMinRes = await call({ window: "5m" });
       expect(fiveMinRes.status).toBe(200);
       const fiveMin = (await fiveMinRes.json()) as MissionControlSnapshot;

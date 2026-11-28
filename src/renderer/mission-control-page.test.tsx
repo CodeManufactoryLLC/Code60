@@ -27,6 +27,7 @@ function sampleSnapshot(): MissionControlSnapshot {
         id: "estimated-token-spend",
         label: "Estimated token spend (total)",
         shortLabel: "Token spend",
+        group: "overview",
         unit: "tokens",
         scaleMode: "auto",
         values: [0, 500, 1_500, 1_500, 4_200, 5_000],
@@ -37,6 +38,7 @@ function sampleSnapshot(): MissionControlSnapshot {
         id: "cpu-utilization",
         label: "CPU utilization",
         shortLabel: "CPU",
+        group: "overview",
         unit: "percent",
         scaleMode: "percent",
         values: [null, null, 24.5, 42.0, 38.5, 51.2],
@@ -47,6 +49,7 @@ function sampleSnapshot(): MissionControlSnapshot {
         id: "disk-space",
         label: "Disk space used",
         shortLabel: "Disk used",
+        group: "overview",
         unit: "percent",
         scaleMode: "percent",
         values: [null, null, 61.0, 61.0, 61.2, 61.2],
@@ -57,6 +60,7 @@ function sampleSnapshot(): MissionControlSnapshot {
         id: "running-agents",
         label: "Running agents",
         shortLabel: "Running agents",
+        group: "overview",
         unit: "count",
         scaleMode: "auto",
         values: [null, null, 1, 3, 2, 2],
@@ -67,11 +71,72 @@ function sampleSnapshot(): MissionControlSnapshot {
         id: "working-agents",
         label: "Working agents",
         shortLabel: "Working agents",
+        group: "overview",
         unit: "count",
         scaleMode: "auto",
         values: [null, null, 1, 2, 1, 1],
         latest: 1,
         peak: 2,
+      },
+      {
+        id: "event-tool-calls",
+        label: "Tool calls",
+        shortLabel: "Tool calls",
+        group: "events",
+        unit: "count",
+        scaleMode: "auto",
+        values: [null, null, 2, 5, 0, 1],
+        latest: 1,
+        peak: 5,
+        total: 8,
+      },
+      {
+        id: "event-thoughts",
+        label: "Thoughts",
+        shortLabel: "Thoughts",
+        group: "events",
+        unit: "count",
+        scaleMode: "auto",
+        values: [null, null, 1, 3, 1, 0],
+        latest: 0,
+        peak: 3,
+        total: 5,
+      },
+      {
+        id: "event-acp-payloads",
+        label: "ACP payloads",
+        shortLabel: "ACP payloads",
+        group: "events",
+        unit: "count",
+        scaleMode: "auto",
+        values: [null, null, 6, 14, 2, 3],
+        latest: 3,
+        peak: 14,
+        total: 25,
+      },
+      {
+        id: "event-turns-started",
+        label: "Turns started",
+        shortLabel: "Turns started",
+        group: "events",
+        unit: "count",
+        scaleMode: "auto",
+        values: [null, null, 1, 1, 0, 0],
+        latest: 0,
+        peak: 1,
+        total: 2,
+      },
+      {
+        id: "event-turns-ended",
+        label: "Turns ended",
+        shortLabel: "Turns ended",
+        group: "events",
+        unit: "count",
+        scaleMode: "auto",
+        values: [null, null, 0, 1, 1, 0],
+        latest: 0,
+        peak: 1,
+        total: 2,
       },
     ],
   };
@@ -143,6 +208,12 @@ describe("mission-control-chart geometry and formatting", () => {
     expect(formatMetricValue(42.34, "percent", "exact")).toBe("42.3%");
     expect(formatMetricValue(1, "count", "exact")).toBe("1 agent");
     expect(formatMetricValue(3, "count", "exact")).toBe("3 agents");
+    expect(formatMetricValue(1, "count", "exact", "event-tool-calls")).toBe("1 tool call");
+    expect(formatMetricValue(4, "count", "exact", "event-tool-calls")).toBe("4 tool calls");
+    expect(formatMetricValue(2, "count", "exact", "event-thoughts")).toBe("2 thoughts");
+    expect(formatMetricValue(7, "count", "exact", "event-acp-payloads")).toBe("7 payloads");
+    expect(formatMetricValue(1, "count", "exact", "event-turns-started")).toBe("1 turn started");
+    expect(formatMetricValue(2, "count", "exact", "event-turns-ended")).toBe("2 turns ended");
     expect(niceDomainMax(0, "count")).toBe(4);
     expect(niceDomainMax(0, "tokens")).toBe(100);
 

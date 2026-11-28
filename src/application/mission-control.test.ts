@@ -94,21 +94,33 @@ describe("MissionControlService", () => {
       });
 
       service.start();
-      // Advance 5s and take a sample with 40% CPU, 3 running agents, 2 working agents.
+      // Advance 5s and emit live ACP/turn events before sampling.
       nowMs += 5_000;
+      service.eventSink("turn_started");
+      service.eventSink("acp_payload");
+      service.eventSink("acp_payload");
+      service.eventSink("thought");
+      service.eventSink("tool_call");
       cpuTicks = { idle: 10_600, total: 21_000 }; // busy = 400 / 1000 = 40%
       diskUsed = 70.0; // Should remain cached within the 30s disk probe interval.
       activeAgents = 3;
       workingAgents = 2;
       service.sample();
 
-      // Advance another 5s with a new turn completing.
+      // Advance another 5s with a new turn completing and more events.
       nowMs += 5_000;
+      service.eventSink("acp_payload");
+      service.eventSink("tool_call");
+      service.eventSink("tool_call");
+      service.eventSink("turn_ended");
       usage.record(makeTurn(nowMs - 500, 1_000, 3));
       cpuTicks = { idle: 10_800, total: 22_000 }; // busy = 800 / 1000 = 80%
       activeAgents = 1;
       workingAgents = 1;
       service.sample();
+
+      // Emit one more unsampled event right before snapshot() to verify immediate visibility.
+      service.eventSink("thought");
 
       const snap = service.snapshot({ window: "1h" });
       service.stop();
@@ -124,6 +136,11 @@ describe("MissionControlService", () => {
       const disk = snap.series.find((s) => s.id === "disk-space");
       const agents = snap.series.find((s) => s.id === "running-agents");
       const working = snap.series.find((s) => s.id === "working-agents");
+      const toolCalls = snap.series.find((s) => s.id === "event-tool-calls");
+      const thoughts = snap.series.find((s) => s.id === "event-thoughts");
+      const acpPayloads = snap.series.find((s) => s.id === "event-acp-payloads");
+      const turnsStarted = snap.series.find((s) => s.id === "event-turns-started");
+      const turnsEnded = snap.series.find((s) => s.id === "event-turns-ended");
 
       expect(tokens?.values[0]).toBe(0);
       expect(tokens?.latest).toBe(5_000);
@@ -138,6 +155,7 @@ describe("MissionControlService", () => {
       expect(disk?.values[0]).toBeNull();
       expect(agents?.values[0]).toBeNull();
       expect(working?.values[0]).toBeNull();
+      expect(toolCalls?.values[0]).toBeNull();
       // Final bucket aggregates sampled ticks (mean CPU = 60%, cached disk = 62.4%, peak running = 3, peak working = 2).
       expect(cpu?.latest).toBe(60);
       expect(cpu?.peak).toBe(60);
@@ -147,6 +165,12 @@ describe("MissionControlService", () => {
       expect(agents?.peak).toBe(3);
       expect(working?.latest).toBe(2);
       expect(working?.peak).toBe(2);
+      // Event metrics sum across sampled ticks plus pending in-flight delta.
+      expect(toolCalls?.total).toBe(3);
+      expect(thoughts?.total).toBe(2);
+      expect(acpPayloads?.total).toBe(3);
+      expect(turnsStarted?.total).toBe(1);
+      expect(turnsEnded?.total).toBe(1);
     } finally {
       usage.close();
     }

@@ -3,6 +3,8 @@ import {
   MISSION_CONTROL_RETENTION_MS,
   MISSION_CONTROL_SAMPLE_INTERVAL_MS,
   MISSION_CONTROL_WINDOW_MS,
+  type MissionControlEventKind,
+  type MissionControlEventSink,
   type MissionControlMetricSeries,
   type MissionControlQuery,
   type MissionControlSnapshot,
@@ -14,12 +16,21 @@ import {
   readHostCpuTicks,
 } from "../platform/index.js";
 
+export interface MissionControlEventCounts {
+  toolCalls: number;
+  thoughts: number;
+  acpPayloads: number;
+  turnsStarted: number;
+  turnsEnded: number;
+}
+
 export interface MissionControlSample {
   atMs: number;
   cpuPercent: number | null;
   diskUsedPercent: number | null;
   runningAgents: number;
   workingAgents: number;
+  events: MissionControlEventCounts;
 }
 
 export interface MissionControlPorts {
@@ -42,11 +53,24 @@ export interface MissionControlPorts {
 const DEFAULT_DISK_PROBE_INTERVAL_MS = 30_000;
 
 const BUCKET_MS_BY_WINDOW: Record<MissionControlWindow, number> = {
+  "30s": 1_000,
+  "1m": 1_000,
+  "2m": 1_000,
   "5m": 5_000,
   "15m": 5_000,
   "1h": 15_000,
   "24h": 360_000,
 };
+
+function emptyEventCounts(): MissionControlEventCounts {
+  return {
+    toolCalls: 0,
+    thoughts: 0,
+    acpPayloads: 0,
+    turnsStarted: 0,
+    turnsEnded: 0,
+  };
+}
 
 function roundOneDecimal(value: number): number {
   return Math.round(value * 10) / 10;
@@ -55,15 +79,20 @@ function roundOneDecimal(value: number): number {
 function summarizeValues(values: readonly (number | null)[]): {
   latest: number | null;
   peak: number | null;
+  total: number | null;
 } {
   let latest: number | null = null;
   let peak: number | null = null;
+  let total = 0;
+  let hasAny = false;
   for (const value of values) {
     if (value === null || !Number.isFinite(value)) continue;
+    hasAny = true;
     latest = value;
     peak = peak === null ? value : Math.max(peak, value);
+    total += value;
   }
-  return { latest, peak };
+  return { latest, peak, total: hasAny ? total : null };
 }
 
 /**
@@ -79,12 +108,18 @@ export class MissionControlService {
   private readonly readCpuTicks: () => CpuTickTotals;
   private readonly maxSamples: number;
   private readonly samples: MissionControlSample[] = [];
+  private readonly eventCounters: MissionControlEventCounts = emptyEventCounts();
+  private readonly lastSampledEvents: MissionControlEventCounts = emptyEventCounts();
   private lastCpuTicks: CpuTickTotals | null = null;
   private cachedDiskUsedPercent: number | null = null;
   private lastDiskProbeMs: number | null = null;
   private startedAtMs: number;
   private timer: ReturnType<typeof setInterval> | null = null;
   private running = false;
+
+  readonly eventSink: MissionControlEventSink = (kind) => {
+    this.recordEvent(kind);
+  };
 
   constructor(private readonly ports: MissionControlPorts) {
     this.now = ports.now ?? (() => Date.now());
@@ -105,6 +140,27 @@ export class MissionControlService {
     this.startedAtMs = this.now();
   }
 
+  /** Records one live ACP/turn event in O(1) for the next sample delta. */
+  recordEvent(kind: MissionControlEventKind): void {
+    switch (kind) {
+      case "tool_call":
+        this.eventCounters.toolCalls++;
+        break;
+      case "thought":
+        this.eventCounters.thoughts++;
+        break;
+      case "acp_payload":
+        this.eventCounters.acpPayloads++;
+        break;
+      case "turn_started":
+        this.eventCounters.turnsStarted++;
+        break;
+      case "turn_ended":
+        this.eventCounters.turnsEnded++;
+        break;
+    }
+  }
+
   start(): void {
     if (this.running) return;
     this.running = true;
@@ -116,6 +172,7 @@ export class MissionControlService {
       this.readDiskCached(this.startedAtMs),
       this.safeAgentCount(this.ports.runningAgents),
       this.safeAgentCount(this.ports.workingAgents),
+      this.drainEventDelta(),
     );
     this.timer = setInterval(() => {
       this.sample();
@@ -143,7 +200,14 @@ export class MissionControlService {
     const diskUsedPercent = this.readDiskCached(atMs);
     const runningAgents = this.safeAgentCount(this.ports.runningAgents);
     const workingAgents = this.safeAgentCount(this.ports.workingAgents);
-    return this.appendSample(atMs, cpuPercent, diskUsedPercent, runningAgents, workingAgents);
+    return this.appendSample(
+      atMs,
+      cpuPercent,
+      diskUsedPercent,
+      runningAgents,
+      workingAgents,
+      this.drainEventDelta(),
+    );
   }
 
   snapshot(query?: MissionControlQuery): MissionControlSnapshot {
@@ -171,6 +235,12 @@ export class MissionControlService {
     const diskCount = new Int32Array(bucketCount);
     const agentMax = new Int32Array(bucketCount).fill(-1);
     const workingMax = new Int32Array(bucketCount).fill(-1);
+    const eventSampled = new Uint8Array(bucketCount);
+    const toolCallSum = new Float64Array(bucketCount);
+    const thoughtSum = new Float64Array(bucketCount);
+    const acpPayloadSum = new Float64Array(bucketCount);
+    const turnStartedSum = new Float64Array(bucketCount);
+    const turnEndedSum = new Float64Array(bucketCount);
 
     for (const entry of this.samples) {
       if (entry.atMs < windowStartMs || entry.atMs > windowEndMs) continue;
@@ -192,6 +262,30 @@ export class MissionControlService {
       if (entry.workingAgents > (workingMax[idx] ?? -1)) {
         workingMax[idx] = entry.workingAgents;
       }
+      eventSampled[idx] = 1;
+      toolCallSum[idx] = (toolCallSum[idx] ?? 0) + entry.events.toolCalls;
+      thoughtSum[idx] = (thoughtSum[idx] ?? 0) + entry.events.thoughts;
+      acpPayloadSum[idx] = (acpPayloadSum[idx] ?? 0) + entry.events.acpPayloads;
+      turnStartedSum[idx] = (turnStartedSum[idx] ?? 0) + entry.events.turnsStarted;
+      turnEndedSum[idx] = (turnEndedSum[idx] ?? 0) + entry.events.turnsEnded;
+    }
+
+    // Include live unsampled event deltas since the last 5s tick in the final bucket so bursts appear immediately.
+    const pending = this.peekEventDelta();
+    const hasPendingEvents =
+      pending.toolCalls > 0 ||
+      pending.thoughts > 0 ||
+      pending.acpPayloads > 0 ||
+      pending.turnsStarted > 0 ||
+      pending.turnsEnded > 0;
+    if (hasPendingEvents && bucketCount > 0) {
+      const tail = bucketCount - 1;
+      eventSampled[tail] = 1;
+      toolCallSum[tail] = (toolCallSum[tail] ?? 0) + pending.toolCalls;
+      thoughtSum[tail] = (thoughtSum[tail] ?? 0) + pending.thoughts;
+      acpPayloadSum[tail] = (acpPayloadSum[tail] ?? 0) + pending.acpPayloads;
+      turnStartedSum[tail] = (turnStartedSum[tail] ?? 0) + pending.turnsStarted;
+      turnEndedSum[tail] = (turnEndedSum[tail] ?? 0) + pending.turnsEnded;
     }
 
     const cpuValues: (number | null)[] = Array.from({ length: bucketCount }, (_, idx) => {
@@ -212,6 +306,15 @@ export class MissionControlService {
       const peak = workingMax[idx] ?? -1;
       return peak >= 0 ? peak : null;
     });
+    const mapEvents = (sums: Float64Array): (number | null)[] =>
+      Array.from({ length: bucketCount }, (_, idx) =>
+        eventSampled[idx] ? (sums[idx] ?? 0) : null,
+      );
+    const toolCallValues = mapEvents(toolCallSum);
+    const thoughtValues = mapEvents(thoughtSum);
+    const acpPayloadValues = mapEvents(acpPayloadSum);
+    const turnStartedValues = mapEvents(turnStartedSum);
+    const turnEndedValues = mapEvents(turnEndedSum);
 
     // Smooth single-bucket timer-jitter holes only when real consecutive samples are
     // separated by <= 2x sampleIntervalMs; never bridge pre-startup or sleep gaps.
@@ -248,6 +351,15 @@ export class MissionControlService {
         () => true,
         false,
       );
+      for (const eventSeries of [
+        toolCallValues,
+        thoughtValues,
+        acpPayloadValues,
+        turnStartedValues,
+        turnEndedValues,
+      ]) {
+        this.fillZeroJitterGaps(eventSeries, windowStartMs, windowEndMs, bucketMs);
+      }
     }
 
     const seriesById: Record<string, (number | null)[]> = {
@@ -256,16 +368,22 @@ export class MissionControlService {
       "disk-space": diskValues,
       "running-agents": agentValues,
       "working-agents": workingValues,
+      "event-tool-calls": toolCallValues,
+      "event-thoughts": thoughtValues,
+      "event-acp-payloads": acpPayloadValues,
+      "event-turns-started": turnStartedValues,
+      "event-turns-ended": turnEndedValues,
     };
 
     const series: MissionControlMetricSeries[] = MISSION_CONTROL_METRICS.map((metric) => {
       const values = seriesById[metric.id] ?? Array<number | null>(bucketCount).fill(null);
-      const { latest, peak } = summarizeValues(values);
+      const { latest, peak, total } = summarizeValues(values);
       return {
         ...metric,
         values,
         latest,
         peak,
+        ...(metric.group === "events" ? { total } : {}),
       };
     });
 
@@ -325,12 +443,65 @@ export class MissionControlService {
     }
   }
 
+  /** Event counters are sums (not gauges): a single-bucket timer-drift hole has 0 new events, never an interpolated copy. */
+  private fillZeroJitterGaps(
+    values: (number | null)[],
+    windowStartMs: number,
+    windowEndMs: number,
+    bucketMs: number,
+  ): void {
+    const maxContinuousGapMs = this.sampleIntervalMs * 2;
+    let prevSample: MissionControlSample | null = null;
+    for (const entry of this.samples) {
+      if (prevSample && entry.atMs - prevSample.atMs <= maxContinuousGapMs) {
+        if (entry.atMs >= windowStartMs && prevSample.atMs <= windowEndMs) {
+          const leftIdx = Math.min(
+            values.length - 1,
+            Math.max(0, Math.floor((prevSample.atMs - windowStartMs) / bucketMs)),
+          );
+          const rightIdx = Math.min(
+            values.length - 1,
+            Math.max(0, Math.floor((entry.atMs - windowStartMs) / bucketMs)),
+          );
+          if (rightIdx - leftIdx === 2 && values[leftIdx + 1] === null) {
+            values[leftIdx + 1] = 0;
+          }
+        }
+      }
+      prevSample = entry;
+    }
+  }
+
+  private peekEventDelta(): MissionControlEventCounts {
+    return {
+      toolCalls: Math.max(0, this.eventCounters.toolCalls - this.lastSampledEvents.toolCalls),
+      thoughts: Math.max(0, this.eventCounters.thoughts - this.lastSampledEvents.thoughts),
+      acpPayloads: Math.max(0, this.eventCounters.acpPayloads - this.lastSampledEvents.acpPayloads),
+      turnsStarted: Math.max(
+        0,
+        this.eventCounters.turnsStarted - this.lastSampledEvents.turnsStarted,
+      ),
+      turnsEnded: Math.max(0, this.eventCounters.turnsEnded - this.lastSampledEvents.turnsEnded),
+    };
+  }
+
+  private drainEventDelta(): MissionControlEventCounts {
+    const delta = this.peekEventDelta();
+    this.lastSampledEvents.toolCalls = this.eventCounters.toolCalls;
+    this.lastSampledEvents.thoughts = this.eventCounters.thoughts;
+    this.lastSampledEvents.acpPayloads = this.eventCounters.acpPayloads;
+    this.lastSampledEvents.turnsStarted = this.eventCounters.turnsStarted;
+    this.lastSampledEvents.turnsEnded = this.eventCounters.turnsEnded;
+    return delta;
+  }
+
   private appendSample(
     atMs: number,
     cpuPercent: number | null,
     diskUsedPercent: number | null,
     runningAgents: number,
     workingAgents: number,
+    events: MissionControlEventCounts,
   ): MissionControlSample {
     const sample: MissionControlSample = {
       atMs,
@@ -338,6 +509,7 @@ export class MissionControlService {
       diskUsedPercent,
       runningAgents: Math.max(0, Math.floor(runningAgents)),
       workingAgents: Math.max(0, Math.floor(workingAgents)),
+      events,
     };
     this.samples.push(sample);
     const cutoff = atMs - this.retentionMs - this.sampleIntervalMs;

@@ -31,6 +31,9 @@ import {
 import { useDocumentVisible } from "./use-document-visible.js";
 
 const WINDOW_LABELS: Record<MissionControlWindow, string> = {
+  "30s": "Last 30s",
+  "1m": "Last 1m",
+  "2m": "Last 2m",
   "5m": "Last 5m",
   "15m": "Last 15m",
   "1h": "Last 1h",
@@ -99,14 +102,17 @@ export function MissionControlPage({
   // Periodic live refresh while active, visible, and unpaused.
   useEffect(() => {
     if (!active || !visible || paused || !api.missionControlSnapshot) return;
-    const intervalMs = snapshot?.sampleIntervalMs ?? MISSION_CONTROL_SAMPLE_INTERVAL_MS;
+    const intervalMs = Math.max(
+      MISSION_CONTROL_SAMPLE_INTERVAL_MS,
+      Math.min(5_000, snapshot?.bucketMs ?? 5_000),
+    );
     const timer = setInterval(() => {
       void loadSnapshot(windowRange, false);
     }, intervalMs);
     return () => {
       clearInterval(timer);
     };
-  }, [active, visible, paused, api, windowRange, snapshot?.sampleIntervalMs, loadSnapshot]);
+  }, [active, visible, paused, api, windowRange, snapshot?.bucketMs, loadSnapshot]);
 
   // Measure chart stage responsively without distorting SVG text labels.
   useEffect(() => {
@@ -308,7 +314,14 @@ export function MissionControlPage({
                   aria-label={`Line chart showing ${geometry.series
                     .map(
                       (item) =>
-                        `${item.series.label} (${formatMetricValue(item.series.latest, item.series.unit, "exact")})`,
+                        `${item.series.label} (${formatMetricValue(
+                          item.series.group === "events"
+                            ? (item.series.total ?? item.series.latest)
+                            : item.series.latest,
+                          item.series.unit,
+                          "exact",
+                          item.series.id,
+                        )})`,
                     )
                     .join(", ")} over ${WINDOW_LABELS[windowRange]}`}
                   onPointerMove={handlePointerMove}
@@ -466,7 +479,7 @@ export function MissionControlPage({
                             <span className="mission-control-tooltip-value">
                               {raw === null
                                 ? "Not sampled"
-                                : formatMetricValue(raw, item.series.unit, "exact")}
+                                : formatMetricValue(raw, item.series.unit, "exact", item.series.id)}
                             </span>
                           </div>
                         );
@@ -500,47 +513,67 @@ export function MissionControlPage({
               </button>
             )}
           </div>
-          <ul className="mission-control-metric-list">
-            {allSeries.map((entry, index) => {
-              const isVisible = visibleMetrics.has(entry.id);
-              const isSolo = soloId === entry.id;
-              const color = seriesColor(entry.id, index);
-              const rowStyle = { "--mc-swatch-color": color } as CSSProperties;
-              const peakText = formatMetricValue(entry.peak, entry.unit, "compact");
+          {(
+            [
+              { group: "overview", heading: null },
+              { group: "events", heading: "Events" },
+            ] as const
+          ).map(({ group, heading }) => {
+            const entries = allSeries
+              .map((entry, index) => ({ entry, index }))
+              .filter(({ entry }) => entry.group === group);
+            if (entries.length === 0) return null;
+            return (
+              <div key={group} className="mission-control-metric-section">
+                {heading && <div className="mission-control-sidebar-section-header">{heading}</div>}
+                <ul className="mission-control-metric-list">
+                  {entries.map(({ entry, index }) => {
+                    const isVisible = visibleMetrics.has(entry.id);
+                    const isSolo = soloId === entry.id;
+                    const color = seriesColor(entry.id, index);
+                    const rowStyle = { "--mc-swatch-color": color } as CSSProperties;
+                    const peakText = formatMetricValue(entry.peak, entry.unit, "compact");
+                    const primaryValue =
+                      entry.group === "events" ? (entry.total ?? entry.latest) : entry.latest;
+                    const subLabel =
+                      entry.group === "events" ? `Peak ${peakText}/bucket` : `Peak ${peakText}`;
 
-              return (
-                <li
-                  key={entry.id}
-                  className="mission-control-metric-row"
-                  data-metric={entry.id}
-                  data-hidden={isVisible ? "false" : "true"}
-                  style={rowStyle}
-                >
-                  <Checkbox
-                    id={`mc-metric-${entry.id}`}
-                    className="mission-control-metric-checkbox"
-                    labelText={`Toggle ${entry.label}`}
-                    hideLabel
-                    checked={isVisible}
-                    onChange={(_event, { checked }) => setMetricVisible(entry.id, checked)}
-                  />
-                  <span className="mission-control-swatch" aria-hidden="true" />
-                  <button
-                    type="button"
-                    className="mission-control-metric-label-button"
-                    title={`${entry.label} — Peak ${peakText}. Click to ${isSolo ? "show all metrics" : "isolate on native axis"}.`}
-                    onClick={() => toggleSoloMetric(entry.id)}
-                  >
-                    <span className="mission-control-metric-name">{entry.label}</span>
-                    <span className="mission-control-metric-peak">Peak {peakText}</span>
-                  </button>
-                  <span className="mission-control-metric-value">
-                    {formatMetricValue(entry.latest, entry.unit, "compact")}
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
+                    return (
+                      <li
+                        key={entry.id}
+                        className="mission-control-metric-row"
+                        data-metric={entry.id}
+                        data-hidden={isVisible ? "false" : "true"}
+                        style={rowStyle}
+                      >
+                        <Checkbox
+                          id={`mc-metric-${entry.id}`}
+                          className="mission-control-metric-checkbox"
+                          labelText={`Toggle ${entry.label}`}
+                          hideLabel
+                          checked={isVisible}
+                          onChange={(_event, { checked }) => setMetricVisible(entry.id, checked)}
+                        />
+                        <span className="mission-control-swatch" aria-hidden="true" />
+                        <button
+                          type="button"
+                          className="mission-control-metric-label-button"
+                          title={`${entry.label} — ${subLabel}. Click to ${isSolo ? "show all metrics" : "isolate on native axis"}.`}
+                          onClick={() => toggleSoloMetric(entry.id)}
+                        >
+                          <span className="mission-control-metric-name">{entry.label}</span>
+                          <span className="mission-control-metric-peak">{subLabel}</span>
+                        </button>
+                        <span className="mission-control-metric-value">
+                          {formatMetricValue(primaryValue, entry.unit, "compact")}
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            );
+          })}
         </aside>
       </div>
     </main>

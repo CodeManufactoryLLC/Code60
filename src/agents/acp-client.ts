@@ -10,7 +10,9 @@ import {
   type Stream,
 } from "@agentclientprotocol/sdk";
 import {
+  emitMissionControlEvent,
   emitUsage,
+  type MissionControlEventSink,
   type ModeChange,
   type SessionState,
   supportsModeChange,
@@ -55,6 +57,8 @@ export interface OpenSessionOptions {
   clientVersion?: string;
   /** Optional best-effort sink for quantitative per-turn usage telemetry. */
   usage?: UsageSink;
+  /** Optional best-effort sink for live Mission Control event counters. */
+  telemetry?: MissionControlEventSink;
   /** Internal attribution metadata attached to usage observations. */
   usageAttribution?: UsageAttribution;
 }
@@ -345,6 +349,12 @@ async function connectSession(
       }
       const raw = rawUpdate(params.update);
       usageCollector?.observeUpdate(params.update, raw.size);
+      emitMissionControlEvent(options.telemetry, "acp_payload");
+      if (params.update.sessionUpdate === "tool_call") {
+        emitMissionControlEvent(options.telemetry, "tool_call");
+      } else if (update?.type === "thought") {
+        emitMissionControlEvent(options.telemetry, "thought");
+      }
       if (listeners.size === 0) retainRaw(raw);
       for (const listener of listeners) {
         listener(raw);
@@ -594,6 +604,7 @@ async function connectSession(
       if (modeRequest) throw new Error("the session is busy");
       busy = true;
       turnCancelled = false;
+      emitMissionControlEvent(options.telemetry, "turn_started");
       usageCollector?.startTurn(text);
       let stopReason = "error";
       let rawResponse: unknown;
@@ -612,6 +623,7 @@ async function connectSession(
         throw error;
       } finally {
         busy = false;
+        emitMissionControlEvent(options.telemetry, "turn_ended");
         const observation = usageCollector?.finishTurn({
           sessionId: id,
           model: state.state.model?.id ?? null,

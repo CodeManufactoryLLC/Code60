@@ -1,7 +1,13 @@
 import * as fsPromises from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { type AgentMcpServer, type Agents, createAgents } from "../agents/index.js";
-import type { LogSink, PromptTemplates, UsageAttribution, UsageSink } from "../contracts/index.js";
+import type {
+  LogSink,
+  MissionControlEventSink,
+  PromptTemplates,
+  UsageAttribution,
+  UsageSink,
+} from "../contracts/index.js";
 import { createGit, type Git } from "../git/index.js";
 import {
   appendPrivateFile,
@@ -104,7 +110,11 @@ export interface CoreDeps {
 
 const recordStoreScope = {};
 
-export function defaultDeps(log?: LogSink, usage?: UsageSink): CoreDeps {
+export function defaultDeps(
+  log?: LogSink,
+  usage?: UsageSink,
+  telemetry?: MissionControlEventSink,
+): CoreDeps {
   return {
     ...(log ? { log } : {}),
     ...(usage ? { usage } : {}),
@@ -112,6 +122,7 @@ export function defaultDeps(log?: LogSink, usage?: UsageSink): CoreDeps {
       clientVersion: CODE60_VERSION,
       ...(log ? { log } : {}),
       ...(usage ? { usage } : {}),
+      ...(telemetry ? { telemetry } : {}),
     }),
     git: createGit(),
     fs: {
