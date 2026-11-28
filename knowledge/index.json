@@ -837,11 +837,11 @@
       "domain": "reference",
       "kind": "reference",
       "status": "active",
-      "summary": "Generated capability specs for Data Viewer, Search, Vector Codebase Search, Diagnostic Logs, Self-Knowledge, Retrieval Tests, and Memory Tester.",
+      "summary": "Generated capability specs for Data Viewer, Search, Vector Codebase Search, Diagnostic Logs, Self-Knowledge, Retrieval Tests, Memory Tester, and Mission Control.",
       "updated": "2026-11-27",
       "path": "knowledge/reference/capabilities/inspection.md",
-      "lines": 136,
-      "bytes": 6543,
+      "lines": 150,
+      "bytes": 7415,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"

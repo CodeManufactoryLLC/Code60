@@ -23,6 +23,7 @@ export type { OAuthCallbackPort } from "./mcp-authentication.js";
 export { type McpConnectorRole, resolveMcpConnectors } from "./mcp-configuration.js";
 export { McpConfigurationStore, McpStorageError } from "./mcp-configuration-store.js";
 export type { McpRuntimePorts } from "./mcp-runtime.js";
+export { MissionControlService } from "./mission-control.js";
 export { filePreferences } from "./preferences.js";
 export { openProjectDatabase } from "./projects.js";
 export type { downloadProviderArtifact as ProviderDownload } from "./provider-archive.js";

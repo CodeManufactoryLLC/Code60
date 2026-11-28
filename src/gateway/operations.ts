@@ -6,6 +6,7 @@ import type {
   DesktopWorkflows,
   HealthCheckService,
   HeartbeatService,
+  MissionControlService,
 } from "../application/index.js";
 import { logProjectId } from "../application/index.js";
 import {
@@ -49,6 +50,7 @@ import {
   parseMemoryDetail,
   parseMemoryExtraction,
   parseMemoryRequestId,
+  parseMissionControlQuery,
   parseModelDefaultAction,
   parseOrchestrationChatAction,
   parseOrchestrationProvider,
@@ -105,11 +107,17 @@ export function applicationOperations(
   usage?: UsageStore,
   alerts?: AlertService,
   heartbeat?: HeartbeatService,
+  missionControl?: MissionControlService,
 ) {
   const operations = new Map<string, (value: unknown) => unknown>();
   const handle = (name: string, action: (value: unknown) => unknown) => {
     operations.set(name, action);
   };
+  handle("mission-control-snapshot", (value) => {
+    const query = parseMissionControlQuery(value);
+    if (!missionControl) throw new Error("Mission Control service is unavailable.");
+    return missionControl.snapshot(query);
+  });
   handle("alerts", (value) => {
     const request = parseAlertRequest(value);
     if (!alerts) throw new Error("Alert service is unavailable.");

@@ -388,7 +388,11 @@ export function App({
     />
   );
   const content = (
-    <div className="app" data-product-screen={!splash || undefined}>
+    <div
+      className="app"
+      data-product-screen={!splash || undefined}
+      data-mission-control-active={(!splash && tabs.active === "mission-control") || undefined}
+    >
       <Tooltips />
       <Toasts messages={notifications} onDismiss={dismissNotification} />
       <AppMenus

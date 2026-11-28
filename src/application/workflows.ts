@@ -265,6 +265,15 @@ export class DesktopWorkflows {
     return this.entries.map((entry) => entry.worktree).filter((p) => p.length > 0);
   }
 
+  /** Number of workflow runs currently executing an agent task. */
+  runningAgentCount(): number {
+    let count = 0;
+    for (const entry of this.entries) {
+      if (entry.snapshot?.status === "running") count++;
+    }
+    return count;
+  }
+
   private ensureEngine(): WorkflowEngine {
     if (!this.engine) {
       this.engine = new WorkflowEngine(

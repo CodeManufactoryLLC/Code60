@@ -24,6 +24,7 @@ import { McpWorkspace } from "./mcp-workspace.js";
 import { MemoriesPage } from "./memories.js";
 import { MemoryPage } from "./memory.js";
 import { MessagesPage } from "./messages.js";
+import { MissionControlPage } from "./mission-control-page.js";
 import {
   isSettingsSection,
   pageDefinitions,
@@ -590,6 +591,7 @@ export function AppPages(props: AppPagesProps) {
       </>
     ),
     "web-server": <WebServerPage api={api} visible={tabs.active === "web-server"} />,
+    "mission-control": <MissionControlPage api={api} active={tabs.active === "mission-control"} />,
     "contributor-tools": (
       <>
         <main className="contributor-tools">
@@ -745,9 +747,10 @@ export function AppPages(props: AppPagesProps) {
         fullWidth
         className="product-page-grid"
         data-chat-active={tabs.active === "chat" || undefined}
+        data-mission-control-active={tabs.active === "mission-control" || undefined}
       >
         {renderedPages.map(({ id }) => {
-          const Shell = id === "chat" ? "div" : Card;
+          const Shell = id === "chat" || id === "mission-control" ? "div" : Card;
           return (
             <Column
               as={Shell}
@@ -771,7 +774,7 @@ export function AppPages(props: AppPagesProps) {
               }
               hidden={tabs.active !== id}
             >
-              {id !== "chat" && id !== "automations" && (
+              {id !== "chat" && id !== "automations" && id !== "mission-control" && (
                 <ContentHeaderSlot
                   fallback={
                     id === "settings" && settingsSection

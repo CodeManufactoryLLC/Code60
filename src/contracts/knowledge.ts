@@ -438,6 +438,16 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
     "Turning the switch on explicitly enables trusted-LAN access. Pair each remote browser using six digits displayed as 123-456 (the hyphen is optional when entering it); take control explicitly. Server administration is localhost-only. Before provider setup, close the setup dialog and choose Web Server (Beta) on the start screen.",
   ),
   feature(
+    "mission-control",
+    "Mission Control",
+    "Inspect live periodic line-graph telemetry for cumulative estimated token spend, host CPU utilization, and running agents.",
+    "Experiments → Mission Control",
+    "none",
+    "read",
+    "Database- and provider-independent. Samples host CPU utilization and active agent counts (Relay, Custom Assistants, Project Chats, Workers, Workflows, and Scheduled Jobs) every 5 seconds into a bounded 24-hour in-memory backend ring buffer; cumulative estimated token spend is hydrated from local UsageStore history across selectable 5m, 15m, 1h, and 24h windows with honest pre-startup gaps. Read-only; no agent or MCP access.",
+    "Read-only telemetry view; no confirmations required.",
+  ),
+  feature(
     "providers",
     "Providers",
     "Verify and choose coding-agent providers; inspect and clear saved per-connector orchestrator and worker model defaults.",
@@ -685,6 +695,7 @@ export const PAGE_CAPABILITIES = {
   tables: "data",
   advanced: "settings",
   "web-server": "web-server",
+  "mission-control": "mission-control",
   experiments: "settings",
   workflows: "workflows",
   "system-manager": "system-manager",
@@ -887,7 +898,7 @@ export const CAPABILITY_CATEGORIES: readonly CapabilityCategory[] = [
     kbId: "KB-REF-008",
     title: "Capabilities: Data, Search, Self-Knowledge, and Experiments",
     summary:
-      "Generated capability specs for Data Viewer, Search, Vector Codebase Search, Diagnostic Logs, Self-Knowledge, Retrieval Tests, and Memory Tester.",
+      "Generated capability specs for Data Viewer, Search, Vector Codebase Search, Diagnostic Logs, Self-Knowledge, Retrieval Tests, Memory Tester, and Mission Control.",
     tags: ["capabilities", "inspection", "experiments", "reference"],
     capabilities: [
       "data",
@@ -898,6 +909,7 @@ export const CAPABILITY_CATEGORIES: readonly CapabilityCategory[] = [
       "rag",
       "episodic-memory",
       "contributor-tools",
+      "mission-control",
     ],
   },
 ];

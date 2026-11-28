@@ -24,6 +24,7 @@ import {
   HealthCheckService,
   HeartbeatService,
   inspectWorkflowRecordsForUninstall,
+  MissionControlService,
   openProjectDatabase,
   prepareCodexEnvironment,
   providerAgents,
@@ -535,6 +536,14 @@ export async function startGateway(options: GatewayOptions = {}) {
     },
   });
   application.knowledge.setHeartbeatStatus(() => heartbeat.redactedStatus());
+  const missionControl = new MissionControlService({
+    runningAgents: () =>
+      application.runningAgentCount() +
+      workflows.runningAgentCount() +
+      (scheduler?.scheduler.activePromptExecutionCount() ?? 0),
+    usageTokens: (windowStartMs, windowEndMs, bucketMs, bucketCount) =>
+      usage.cumulativeTokenSeries(windowStartMs, windowEndMs, bucketMs, bucketCount),
+  });
   const operations = applicationOperations(
     application,
     logs,
@@ -546,6 +555,7 @@ export async function startGateway(options: GatewayOptions = {}) {
     usage,
     alerts,
     heartbeat,
+    missionControl,
   );
   operations.set("backend-stop", async () => {
     if (
@@ -1321,6 +1331,7 @@ export async function startGateway(options: GatewayOptions = {}) {
       closing = true;
       for (const dispose of disposers) dispose();
       await heartbeat.stop();
+      missionControl.stop();
       healthCheck.dispose();
       automations.reset();
       for (const session of [...streams.keys()]) closeStream(session, "end");
@@ -1394,6 +1405,7 @@ export async function startGateway(options: GatewayOptions = {}) {
     resolveAppReady();
     await workflows.reconcileOnStartup().catch(() => {});
     await heartbeat.start();
+    missionControl.start();
     await webServer.start(options.container ? false : (settings?.webServerEnabled ?? false));
     return {
       origin,
@@ -1408,6 +1420,7 @@ export async function startGateway(options: GatewayOptions = {}) {
   } catch (error) {
     for (const dispose of disposers) dispose();
     await heartbeat.stop().catch(() => {});
+    missionControl.stop();
     healthCheck.dispose();
     resolveAppReady();
     await Promise.allSettled([scheduler?.stop()]);

@@ -1074,6 +1074,53 @@ export class UsageStore {
     return rows.map(rowToRecord);
   }
 
+  /**
+   * Computes cumulative estimated total tokens across `bucketCount` uniform intervals
+   * spanning `[windowStartMs, windowEndMs]`. Uses `idx_usage_turns_at` directly.
+   */
+  cumulativeTokenSeries(
+    windowStartMs: number,
+    windowEndMs: number,
+    bucketMs: number,
+    bucketCount: number,
+  ): { values: number[]; unavailable: boolean } {
+    const count = Math.max(1, Math.floor(bucketCount));
+    const values = new Array<number>(count).fill(0);
+    if (!this.db || !Number.isFinite(bucketMs) || bucketMs <= 0) {
+      return { values, unavailable: this.unavailable || !this.db };
+    }
+    try {
+      const rows = this.db
+        .prepare(
+          `SELECT
+            CAST((at_ms - ?) / ? AS INTEGER) AS bucket_idx,
+            COALESCE(SUM(est_total_tokens), 0) AS tokens
+          FROM usage_turns
+          WHERE at_ms >= ? AND at_ms <= ?
+          GROUP BY bucket_idx
+          ORDER BY bucket_idx ASC`,
+        )
+        .all(windowStartMs, bucketMs, windowStartMs, windowEndMs) as Array<{
+        bucket_idx: number;
+        tokens: number;
+      }>;
+      const deltas = new Array<number>(count).fill(0);
+      for (const row of rows) {
+        const idx = Math.min(count - 1, Math.max(0, Math.floor(row.bucket_idx)));
+        deltas[idx] = (deltas[idx] ?? 0) + Math.max(0, Number(row.tokens) || 0);
+      }
+      let running = 0;
+      for (let i = 0; i < count; i++) {
+        running += deltas[i] ?? 0;
+        values[i] = running;
+      }
+      return { values, unavailable: false };
+    } catch {
+      this.persistenceFailures++;
+      return { values, unavailable: true };
+    }
+  }
+
   clear(): { deleted: number } {
     if (!this.db || this.readOnly) return { deleted: 0 };
     const result = this.db.prepare("DELETE FROM usage_turns").run();

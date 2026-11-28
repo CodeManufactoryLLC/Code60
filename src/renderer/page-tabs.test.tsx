@@ -82,7 +82,7 @@ describe("database connection navigation", () => {
         "usage",
       ],
       ["episodic-memory", "rag"],
-      ["web-server"],
+      ["mission-control", "web-server"],
     ]);
     for (const label of [
       "Chat",
@@ -95,6 +95,7 @@ describe("database connection navigation", () => {
       "Updates",
       "Memory Tester",
       "Retrieval Tests",
+      "Mission Control",
       "Web Server (Beta)",
     ])
       expect(html).toContain(`>${label}<`);

@@ -62,6 +62,7 @@ export * from "./details.js";
 export * from "./health-check.js";
 export * from "./heartbeat.js";
 export * from "./logs.js";
+export * from "./mission-control.js";
 export * from "./model-defaults.js";
 export * from "./plans.js";
 export type { ProjectRequestIdentity } from "./project-identity.js";
@@ -514,6 +515,9 @@ export interface ApplicationClient {
   ): Promise<import("./usage.js").UsageExportResult>;
   usageClear?(): Promise<{ cleared: boolean; deleted: number }>;
   onUsageChanged?(listener: () => void): () => void;
+  missionControlSnapshot?(
+    query?: import("./mission-control.js").MissionControlQuery,
+  ): Promise<import("./mission-control.js").MissionControlSnapshot>;
   memorySnapshot(): Promise<import("../contracts/index.js").MemorySnapshot>;
   browseMemories(
     request: import("../contracts/index.js").MemoryBrowse,

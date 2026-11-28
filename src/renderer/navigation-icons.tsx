@@ -86,6 +86,7 @@ const glyphs = {
   "app-health-check": Stethoscope,
   "app-heartbeat": Activity,
   "app-usage": Analytics,
+  "app-mission-control": Activity,
   "app-vector-search": SearchLocate,
   "app-table": Table,
   "grid-nine": Grid,
