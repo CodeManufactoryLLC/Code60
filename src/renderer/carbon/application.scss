@@ -133,6 +133,34 @@
 
     body { @include type.type-style('body-01'); font-family: inherit; }
     .cds--btn { translate: none; box-shadow: none; white-space: normal; }
+    // Give Carbon ContentSwitcher a single crisp outer border and radius (removing
+    // Carbon's overlapping outline + button border/inset-shadow and base.css min-height).
+    .cds--content-switcher {
+      box-sizing: border-box;
+      border: 1px solid var(--cds-border-inverse);
+      border-radius: 0.25rem;
+      outline: none;
+      overflow: hidden;
+    }
+    .cds--content-switcher:has(.cds--content-switcher-btn:disabled) {
+      border-color: var(--cds-border-disabled);
+    }
+    .cds--content-switcher:not(.cds--content-switcher--icon-only) .cds--content-switcher-btn,
+    .cds--content-switcher:not(.cds--content-switcher--icon-only)
+      .cds--content-switcher-btn:first-child,
+    .cds--content-switcher:not(.cds--content-switcher--icon-only)
+      .cds--content-switcher-btn:last-child {
+      min-height: 0;
+      min-block-size: 0;
+      block-size: 100%;
+      box-sizing: border-box;
+      border: 0;
+      border-radius: 0;
+      box-shadow: none;
+    }
+    .cds--content-switcher-btn::after {
+      border-radius: 0;
+    }
     .carbon-icon-control { inline-size: 2rem; min-inline-size: 2rem; padding-inline: 0.5rem; }
     .cds--text-area { scrollbar-gutter: stable; }
     // Keep Carbon select values centered on a single line and hide the UA disclosure

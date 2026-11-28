@@ -87,4 +87,11 @@ it("builds Carbon themes and control foundations without global reset/fonts or e
   // EntityMetadataCard labeled key-value tile layout (UX-4.1.4).
   expect(css).toContain(".entity-metadata-card.cds--tile");
   expect(css).toContain(".entity-metadata-grid");
+  // Render a single crisp outer border/radius on ContentSwitcher without overlapping outlines/shadows.
+  expect(css).toMatch(
+    /\.cds--content-switcher\s*\{[^}]*border:\s*1px solid var\(--cds-border-inverse\);[^}]*outline:\s*none;[^}]*overflow:\s*hidden;/,
+  );
+  expect(css).toMatch(
+    /\.cds--content-switcher-btn:last-child\s*\{[^}]*min-height:\s*0;[^}]*border:\s*0;[^}]*border-radius:\s*0;[^}]*box-shadow:\s*none;/,
+  );
 });
