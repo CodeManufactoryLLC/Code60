@@ -186,3 +186,14 @@ it("shows file read errors and binary limitations without offering mutation acti
   });
   expect(render()).toContain("Binary content");
 });
+
+it("renders a changed-files filter when a revision touches more than 5 files", () => {
+  const many = Array.from({ length: 11 }, (_, index) => ({
+    ...file,
+    key: `worker:file-${index + 1}.ts`,
+    path: `src/file-${index + 1}.ts`,
+  }));
+  const html = render({ revisions: [{ ...revision, files: many }] });
+  expect(html).toContain("Filter changed files");
+  expect(html).toContain("src/file-11.ts");
+});

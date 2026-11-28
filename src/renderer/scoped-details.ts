@@ -9,6 +9,7 @@ import {
 } from "../bridge/index.js";
 import { randomId } from "./browser-platform.js";
 import { chatEventKey } from "./chats.js";
+import { useConnectionState } from "./connection-state.js";
 import { startDetailStream } from "./detail-stream.js";
 import type { DesktopState } from "./snapshot-state.js";
 
@@ -249,11 +250,12 @@ export function useScopedDetails(
   workerId?: string,
   active = true,
 ) {
+  const { connected, epoch } = useConnectionState();
   const [frames, setFrames] = useState<Record<string, DetailFrame>>({});
-  const scopes = JSON.stringify(requestedDetails(state, workerId, active));
+  const scopes = JSON.stringify(requestedDetails(state, workerId, active && connected));
   const live = JSON.stringify(liveDetails(state).map(detailScopeKey));
-  // biome-ignore lint/correctness/useExhaustiveDependencies: Replacing the transport/error sink must dispose its registrations.
-  const subscriptions = useMemo(() => new Map<string, () => void>(), [api, fail]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Replacing the transport, error sink, or SSE connection epoch must dispose and re-subscribe detail streams.
+  const subscriptions = useMemo(() => new Map<string, () => void>(), [api, fail, epoch]);
   useEffect(() => {
     const keys = new Set<string>(JSON.parse(live));
     setFrames((frames) =>

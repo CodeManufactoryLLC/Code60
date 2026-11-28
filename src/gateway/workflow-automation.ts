@@ -368,7 +368,7 @@ export function createWorkflowActionHandler(
       }
 
       const worktreePin = await repositoryIdentity(record.worktree).catch(() => null);
-      await ctx.updateArtifact((current) =>
+      const artifactUpdater = (current: Execution["artifact"]) =>
         current.type === "workflow"
           ? {
               ...current,
@@ -380,8 +380,57 @@ export function createWorkflowActionHandler(
               tasksCompleted: record.snapshot?.accepted.length ?? 0,
               tasksTotal: action.tasks.length,
             }
-          : current,
-      );
+          : current;
+
+      const handlePostStartAbort = async (): Promise<ActionExecutionOutcome> => {
+        if (ctx.abortKind() === "shutdown") {
+          return {
+            status: "cancelled",
+            reason: "service_stopped",
+            detachedOnShutdown: true,
+            artifact: artifactUpdater,
+          };
+        }
+        try {
+          const cancelled = await workflows.cancelScheduled(workflowId);
+          if (cancelled?.snapshot && TERMINAL_STATUSES.has(cancelled.snapshot.status)) {
+            const base = mapTerminalOutcome(cancelled.snapshot, true);
+            return {
+              ...base,
+              artifact: (current) => {
+                const withEvidence = artifactUpdater(current);
+                return base.artifact ? base.artifact(withEvidence) : withEvidence;
+              },
+            };
+          }
+        } catch {
+          /* Fall back to cancelled outcome if cancellation lookup fails. */
+        }
+        return {
+          status: "cancelled",
+          reason: "cancelled_by_user",
+          artifact: (current) => {
+            const updated = artifactUpdater(current);
+            return updated.type === "workflow"
+              ? { ...updated, workflowStatus: "cancelled" }
+              : updated;
+          },
+        };
+      };
+
+      if (ctx.signal.aborted) {
+        return handlePostStartAbort();
+      }
+
+      try {
+        await ctx.updateArtifact(artifactUpdater);
+      } catch (error) {
+        if (ctx.signal.aborted) {
+          return handlePostStartAbort();
+        }
+        await workflows.cancelScheduled(workflowId).catch(() => null);
+        throw error;
+      }
       ctx.notify();
 
       return awaitWorkflow(workflowId, record.snapshot, ctx);

@@ -628,4 +628,41 @@ describe("orchestration activity presentation", () => {
     expect(html).not.toContain('class="chat-provider');
     expect(html.slice(0, html.indexOf('class="orchestration-chat-body"'))).not.toContain("fake");
   });
+  it("allows drafting while connecting and offers Retry connection for failed project chats", () => {
+    const connectingHtml = render("queued", [], [], [], [], "/db", 0);
+    expect(capturedInput.disabled).toBe(false);
+    expect(capturedInput.canSend).toBe(true);
+    expect(connectingHtml).toContain("Connecting… you can draft your message now.");
+    const failedHtml = render("failed", [], [], [], [], "/db", 1, {}, { error: "Session crashed" });
+    expect(failedHtml).toContain("Retry connection");
+  });
+  it("shows an inline Accept plan banner when a project chat has a draft plan", () => {
+    const html = render(
+      "idle",
+      [],
+      [],
+      [],
+      [],
+      "/db",
+      1,
+      {},
+      {
+        plans: [
+          {
+            id: "plan-1",
+            chatId: "orchestrator",
+            project: "/project",
+            revision: 1,
+            proposalRevision: 1,
+            title: "Refactor auth",
+            state: "draft",
+            completed: 0,
+            total: 2,
+          },
+        ],
+      },
+    );
+    expect(html).toContain("Plan ready for review: Refactor auth");
+    expect(html).toContain(">Accept plan<");
+  });
 });

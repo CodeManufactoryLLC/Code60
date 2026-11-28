@@ -67,21 +67,24 @@ export class HostChooser {
     return selected;
   }
 
-  async list(id?: string, createDirectory?: string): Promise<Choices> {
+  async list(id?: string, createDirectory?: string, filter?: string): Promise<Choices> {
     if (!this.roots.length) {
       this.roots = await Promise.all(this.configuredRoots.map((root) => realpath(root)));
     }
+    const needle = filter?.trim().toLowerCase() ?? "";
     if (!id)
       return {
         directory: "Workspace roots",
         truncated: false,
-        entries: await Promise.all(
-          this.roots.map(async (root) => ({
-            id: await this.capture(root),
-            name: root,
-            directory: true,
-          })),
-        ),
+        entries: (
+          await Promise.all(
+            this.roots.map(async (root) => ({
+              id: await this.capture(root),
+              name: root,
+              directory: true,
+            })),
+          )
+        ).filter((entry) => !needle || entry.name.toLowerCase().includes(needle)),
       };
     let selected = await this.selection(id);
     if (!selected.directory) throw new Error("Choose a directory.");
@@ -89,6 +92,21 @@ export class HostChooser {
       const path = join(selected.path, filename(createDirectory));
       await mkdir(path, { mode: 0o700 });
       selected = await this.selection(await this.capture(path));
+    }
+    const matchingRoot = [...this.roots]
+      .filter((root) => contained(root, selected.path))
+      .sort((a, b) => b.length - a.length)[0];
+    const breadcrumbs: NonNullable<Choices["breadcrumbs"]> = [];
+    if (matchingRoot) {
+      breadcrumbs.push({ id: await this.capture(matchingRoot), label: matchingRoot });
+      const rel = relative(matchingRoot, selected.path);
+      if (rel) {
+        let cursor = matchingRoot;
+        for (const segment of rel.split(sep).filter(Boolean)) {
+          cursor = join(cursor, segment);
+          breadcrumbs.push({ id: await this.capture(cursor), label: segment });
+        }
+      }
     }
     const entries: Choices["entries"] = [];
     const parent = dirname(selected.path);
@@ -98,8 +116,9 @@ export class HostChooser {
     const directory = await opendir(selected.path);
     let truncated = false;
     let examined = 0;
+    const scanLimit = needle ? 8000 : 2000;
     for await (const entry of directory) {
-      if (++examined > 2000 || entries.length >= 200) {
+      if (++examined > scanLimit || entries.length >= 200) {
         truncated = true;
         break;
       }
@@ -109,6 +128,7 @@ export class HostChooser {
           !(this.kind === "database-open" && /\.(?:db|sqlite3?)$/i.test(entry.name)))
       )
         continue;
+      if (needle && !entry.name.toLowerCase().includes(needle)) continue;
       try {
         entries.push({
           id: await this.capture(join(selected.path, entry.name)),
@@ -124,6 +144,7 @@ export class HostChooser {
     entries.unshift({ id: await this.capture(selected.path), name: ".", directory: true });
     return {
       directory: selected.path,
+      breadcrumbs,
       entries: entries.sort(
         (a, b) => Number(b.directory) - Number(a.directory) || a.name.localeCompare(b.name),
       ),

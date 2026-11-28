@@ -29,9 +29,11 @@ export interface CarbonChatHistoryProps {
   collapsedGroups: ReadonlySet<string>;
   openProjects: readonly OpenProject[];
   database: string | null;
+  recentProjectsCount?: number | undefined;
   navigation: NavigationActions;
   onClose(): void;
   onOpenProject(): void;
+  onBrowseFolder?: (() => void) | undefined;
 }
 
 export default function CarbonChatHistory({
@@ -39,9 +41,11 @@ export default function CarbonChatHistory({
   collapsedGroups,
   openProjects,
   database,
+  recentProjectsCount,
   navigation,
   onClose,
   onOpenProject,
+  onBrowseFolder,
 }: CarbonChatHistoryProps) {
   const [query, setQuery] = useState("");
   const [renamingId, setRenamingId] = useState<string | null>(null);
@@ -145,7 +149,17 @@ export default function CarbonChatHistory({
             const detail = (event as CustomEvent<{ value?: string }>).detail;
             setQuery(typeof detail?.value === "string" ? detail.value : "");
           }}
-          onNewChatClick={() => setNewChatOpen(true)}
+          onNewChatClick={() => {
+            if (openProjects.length === 0) {
+              if (database && (recentProjectsCount ?? 0) === 0 && onBrowseFolder) {
+                onBrowseFolder();
+              } else {
+                onOpenProject();
+              }
+              return;
+            }
+            setNewChatOpen(true);
+          }}
         />
         <HistoryContent
           resultsLabel="Results"
@@ -268,7 +282,11 @@ export default function CarbonChatHistory({
                 disabled={navigation.pending}
                 onClick={() => {
                   setNewChatOpen(false);
-                  onOpenProject();
+                  if (database && (recentProjectsCount ?? 0) === 0 && onBrowseFolder) {
+                    onBrowseFolder();
+                  } else {
+                    onOpenProject();
+                  }
                 }}
               >
                 <Icon name="folder" />

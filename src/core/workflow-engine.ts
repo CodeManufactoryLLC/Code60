@@ -280,6 +280,19 @@ export class WorkflowEngine {
         if (interrupted) this.save(r, "paused");
         continue;
       }
+      if (
+        r.status === "needs_input" &&
+        (r.questionKind === "permission" || Boolean(r.question?.options))
+      ) {
+        this.withdrawPermission(r);
+        this.retireSessions(r);
+        r.status = "running";
+        r.feedback +=
+          "\nCode60 restarted while awaiting a session permission decision. Inspect existing work and the outcome of consequential actions before repeating them. Ask if their outcome cannot be determined.";
+        this.save(r, "task_resumed", { task: r.plan.tasks[r.index]?.name ?? "" });
+        this.wake(r);
+        continue;
+      }
       if (r.worker || r.verifier) {
         this.retireSessions(r);
         r.feedback +=
@@ -793,6 +806,16 @@ export class WorkflowEngine {
         const selected = await new Promise<string | undefined>((resolve) => {
           const onAbort = () => {
             if (this.pending.get(r.id)?.id === question.id) this.pending.delete(r.id);
+            if (
+              !this.closing &&
+              r.status === "needs_input" &&
+              r.question?.id === question.id &&
+              (r.questionKind === "permission" || Boolean(r.question.options))
+            ) {
+              this.withdrawPermission(r);
+              r.status = "running";
+              this.save(r, "permission_aborted", { questionId: question.id });
+            }
             resolve(undefined);
           };
           signal.addEventListener("abort", onAbort, { once: true });

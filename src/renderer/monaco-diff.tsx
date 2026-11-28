@@ -113,21 +113,27 @@ export default function MonacoDiff({
   }, [address, original, modified, path]);
   return (
     <>
-      {onAddToChat && selection?.address === address && (
+      <div className="review-diff-editor" style={{ height }} ref={container} />
+      {onAddToChat && (
         <div className="diff-selection-actions">
-          <AppButton
-            type="button"
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={() => onAddToChat(selection)}
-          >
-            Add to chat
-          </AppButton>
-          <span>
-            {selection.side} lines {selection.start}-{selection.end}
-          </span>
+          {selection?.address === address ? (
+            <>
+              <AppButton
+                type="button"
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => onAddToChat(selection)}
+              >
+                Add to chat
+              </AppButton>
+              <span>
+                {selection.side} lines {selection.start}-{selection.end}
+              </span>
+            </>
+          ) : (
+            <span className="muted">Select lines to cite in chat.</span>
+          )}
         </div>
       )}
-      <div className="review-diff-editor" style={{ height }} ref={container} />
     </>
   );
 }

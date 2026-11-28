@@ -100,16 +100,15 @@ function getShadowFocusSheet(): CSSStyleSheet | null {
   const sheet = new CSSStyleSheet();
   (sheet as unknown as Record<symbol, boolean>)[CODE60_SHADOW_SHEET] = true;
   sheet.replaceSync(
-    "*,::before,::after{outline-color:transparent !important;}" +
-      ":focus,:focus-visible,:active{outline:none !important;outline-width:0 !important;outline-color:transparent !important;}" +
-      ":host .cds--btn:is(:focus,:focus-visible,:active)," +
-      ".cds--btn:is(:focus,:focus-visible,:active)," +
-      ":host .cds-custom--btn:is(:focus,:focus-visible,:active)," +
-      ".cds-aichat--input-container:focus-within," +
-      ".cds-aichat--chain-of-thought-accordion-item button.cds-aichat--chain-of-thought-accordion-item-header:is(:focus,:focus-visible,:active)" +
-      "{outline:none !important;outline-width:0 !important;outline-color:transparent !important;box-shadow:none !important;}" +
-      ":host .cds--btn:not(.cds--btn--tertiary,.cds--btn--danger--tertiary):is(:focus,:focus-visible,:active)," +
-      ".cds--btn:not(.cds--btn--tertiary,.cds--btn--danger--tertiary):is(:focus,:focus-visible,:active)" +
+    ":focus:not(:focus-visible){outline:none !important;box-shadow:none !important;}" +
+      ":focus-visible{outline:2px solid var(--focus-outline, #0f62fe) !important;outline-offset:-2px !important;}" +
+      ":host .cds--btn:focus:not(:focus-visible)," +
+      ".cds--btn:focus:not(:focus-visible)," +
+      ":host .cds-custom--btn:focus:not(:focus-visible)," +
+      ".cds-aichat--chain-of-thought-accordion-item button.cds-aichat--chain-of-thought-accordion-item-header:focus:not(:focus-visible)" +
+      "{outline:none !important;box-shadow:none !important;}" +
+      ":host .cds--btn:not(.cds--btn--tertiary,.cds--btn--danger--tertiary):focus:not(:focus-visible)," +
+      ".cds--btn:not(.cds--btn--tertiary,.cds--btn--danger--tertiary):focus:not(:focus-visible)" +
       "{border-color:transparent !important;}" +
       ":host .cds-aichat--messages" +
       "{block-size:auto !important;min-block-size:100% !important;}" +
@@ -184,6 +183,32 @@ function suppressNestedShadowFocus(node: ParentNode) {
   for (const element of node.querySelectorAll("*")) {
     if (element.shadowRoot) suppressNestedShadowFocus(element.shadowRoot);
   }
+}
+
+function canTakeAutoFocus(root: HTMLElement): boolean {
+  if (typeof document === "undefined") return false;
+  if (root.closest('dialog[open], [role="dialog"]')) return true;
+  if (document.querySelector('dialog[open], [role="dialog"]')) return false;
+  const active = document.activeElement;
+  if (!active || active === document.body || active === document.documentElement) return true;
+  if (root.contains(active)) return true;
+  return Boolean(
+    active.closest(".orchestration-chat-page, cds-aichat-history-shell, .review-panel"),
+  );
+}
+
+function focusComposerInput(node: ParentNode): boolean {
+  const input = node.querySelector<HTMLElement>(
+    'textarea:not(:disabled), [contenteditable="true"][role="textbox"]',
+  );
+  if (input) {
+    input.focus();
+    return true;
+  }
+  for (const element of node.querySelectorAll("*")) {
+    if (element.shadowRoot && focusComposerInput(element.shadowRoot)) return true;
+  }
+  return false;
 }
 
 export default function CarbonConversation(props: EmbeddedChatProps) {
@@ -345,21 +370,27 @@ export default function CarbonConversation(props: EmbeddedChatProps) {
   const focused = useRef<number | boolean>(false);
   useEffect(() => {
     const intent = props.focus;
-    if (!chat || !intent || !props.active || focused.current === intent) return;
-    let current = true;
-    void chat.input
-      .getEditor()
-      .then((editor) => {
-        if (current) {
-          editor.commands.focus();
-          focused.current = intent;
-        }
-      })
-      .catch(() => {});
-    return () => {
-      current = false;
-    };
-  }, [chat, props.focus, props.active]);
+    const root = container.current;
+    if (!chat || !root || !intent || !props.active || props.disabled || focused.current === intent)
+      return;
+    if (!canTakeAutoFocus(root)) {
+      focused.current = intent;
+      return;
+    }
+    if (focusComposerInput(root)) {
+      focused.current = intent;
+      return;
+    }
+    const frame = requestAnimationFrame(() => {
+      if (!container.current) return;
+      if (!canTakeAutoFocus(container.current)) {
+        focused.current = intent;
+        return;
+      }
+      if (focusComposerInput(container.current)) focused.current = intent;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [chat, props.focus, props.active, props.disabled]);
 
   const command = useMemo(
     () =>

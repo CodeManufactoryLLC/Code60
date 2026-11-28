@@ -114,3 +114,24 @@ it("supports the full 32 MiB preimage boundary and rejects one more byte", async
   await expect(folders.capture(project, 67_108_864, limit, reserve)).rejects.toThrow();
   expect(reserve).toHaveBeenCalledOnce();
 }, 10_000);
+
+it("enforces private-state exclusion even when excluded paths traverse a symlink", async () => {
+  const linkRoot = join(root, "symlink-parent");
+  await symlink(project, linkRoot);
+  const stateThroughLink = join(linkRoot, "state");
+  const canonicalState = join(project, "state");
+  await privateDirectory(canonicalState);
+  await writeFile(join(canonicalState, "secret.json"), "private");
+  await writeFile(join(project, "app.txt"), "visible");
+
+  const linkedFolders = new FolderCheckpoints(
+    stateThroughLink,
+    TaskLoop.folderGit(canonicalState),
+    [stateThroughLink],
+  );
+  // Targeting the canonical private state directory must still be rejected.
+  expect(() => linkedFolders.loop(canonicalState)).toThrow("private state");
+  // Capturing the canonical project must exclude the symlink-aliased private state directory.
+  const saved = await linkedFolders.capture(project, 1_048_576, 33_554_432, async () => {});
+  expect(saved.rawBytes).toBe(Buffer.byteLength("visible"));
+});

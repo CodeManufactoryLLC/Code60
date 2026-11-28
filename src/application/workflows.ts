@@ -303,7 +303,65 @@ export class DesktopWorkflows {
   private handleEngineSnapshot(snapshot: WorkflowSnapshot) {
     const record = this.entries.find((entry) => entry.snapshot?.runId === snapshot.runId);
     if (!record) return;
+    try {
+      this.snapshot(record, snapshot);
+      if (
+        record.stopPending &&
+        ["completed", "failed", "cancelled"].includes(record.snapshot?.status ?? "")
+      ) {
+        delete record.stopPending;
+      }
+    } catch {
+      /* Preserve existing record if snapshot validation rejects an inconsistent frame. */
+    }
+    if (!this.closed && this.release) {
+      void this.save().catch(() => {});
+    }
     this.notifyWorkflowObservers(record.id, snapshot);
+  }
+
+  private async syncActiveFromEngine(): Promise<void> {
+    if (!this.engine) return;
+    let dirty = false;
+    for (const entry of this.entries) {
+      if (!entry.snapshot || ended(entry)) continue;
+      try {
+        const latest = this.engine.status(entry.snapshot.runId);
+        if (
+          latest.eventCursor > entry.snapshot.eventCursor ||
+          latest.status !== entry.snapshot.status
+        ) {
+          this.snapshot(entry, latest);
+          if (
+            entry.stopPending &&
+            ["completed", "failed", "cancelled"].includes(entry.snapshot.status)
+          ) {
+            delete entry.stopPending;
+          }
+          dirty = true;
+        }
+      } catch {
+        /* Retain last saved snapshot if engine lookup fails. */
+      }
+    }
+    if (dirty && this.release) await this.save();
+  }
+
+  /** Resumes persisted unfinished workflows on startup without creating workflows/ on fresh installs. */
+  async reconcileOnStartup(): Promise<void> {
+    if (this.closed || this.removalReservation) return;
+    const registryExists = await lstat(join(this.root, "registry.json"))
+      .then(() => true)
+      .catch((error: unknown) => {
+        if (fileCode(error) === "ENOENT") return false;
+        throw error;
+      });
+    if (!registryExists) return;
+    await this.queueAction(async () => {
+      if (this.closed || this.removalReservation) return;
+      await this.load(true);
+      await this.syncActiveFromEngine();
+    });
   }
 
   observeWorkflow(workflowId: string, listener: (snapshot: WorkflowSnapshot) => void): () => void {
@@ -333,6 +391,7 @@ export class DesktopWorkflows {
   async hasActiveWorkflowForRepository(repositoryPath: string): Promise<boolean> {
     if (this.closed) return false;
     await this.load();
+    await this.syncActiveFromEngine();
     let identity: string;
     try {
       identity = await workflowDirectoryIdentity(await realpath(repositoryPath));
@@ -347,6 +406,7 @@ export class DesktopWorkflows {
     return this.queueAction(async () => {
       if (this.closed || this.removalReservation) throw new Error("Workflows is closing");
       await this.load();
+      await this.syncActiveFromEngine();
       if (this.entries.length >= WORKFLOW_HISTORY_LIMIT)
         throw new Error("Workflow history limit reached");
       const path = await realpath(input.repository);
@@ -506,8 +566,10 @@ export class DesktopWorkflows {
     this.unwatchEngine = undefined;
     this.workflowObservers.clear();
     this.globalObservers.clear();
+    await this.syncActiveFromEngine().catch(() => {});
     await this.engine?.close().catch(() => {});
     this.engine = undefined;
+    await this.saveChain.catch(() => {});
     await this.release?.();
     this.release = undefined;
   }
@@ -533,6 +595,8 @@ export class DesktopWorkflows {
       this.removalReservation = token;
       try {
         await this.loading;
+        await this.syncActiveFromEngine();
+        await this.saveChain.catch(() => {});
         const writer = await lstat(join(this.root, ".writer")).catch((error: unknown) => {
           if (fileCode(error) !== "ENOENT") throw error;
           return null;
@@ -766,23 +830,7 @@ export class DesktopWorkflows {
     }
     if (request.action === "list") {
       await this.load();
-      // Sync live snapshots for any non-terminal runs so list badges stay fresh.
-      if (this.engine) {
-        let dirty = false;
-        for (const entry of this.entries) {
-          if (!entry.snapshot || ended(entry)) continue;
-          try {
-            const latest = this.engine.status(entry.snapshot.runId);
-            if (latest.eventCursor > entry.snapshot.eventCursor) {
-              this.snapshot(entry, latest);
-              dirty = true;
-            }
-          } catch {
-            /* Retain last saved snapshot if engine lookup fails. */
-          }
-        }
-        if (dirty) await this.save();
-      }
+      await this.syncActiveFromEngine();
       const { providers, defaultProvider } = this.providers.list();
       const response: WorkflowList = {
         entries: structuredClone(this.entries),
@@ -865,6 +913,7 @@ export class DesktopWorkflows {
       )
         throw new Error("Workflow changed. Review it again before starting.");
       if (approval.recordId) return structuredClone(this.record(approval.recordId));
+      await this.syncActiveFromEngine();
       await this.identity(approval.choice);
       if (this.entries.length >= WORKFLOW_HISTORY_LIMIT)
         throw new Error("Workflow history limit reached");

@@ -367,8 +367,8 @@ async function connectSession(
         const { toolCall } = params;
         const known = toolCalls.get(toolCall.toolCallId);
         const attr = mcpAttribution(toolCall as { name?: unknown; _meta?: unknown });
-        const mcpServer = attr?.mcp?.server ?? known?.mcp?.server;
-        const mcpTool = attr?.mcpTool ?? known?.mcpTool;
+        const mcpServer = attr !== undefined ? attr.mcp?.server : known?.mcp?.server;
+        const mcpTool = attr !== undefined ? attr.mcpTool : known?.mcpTool;
         const mcp =
           mcpServer !== undefined || mcpTool !== undefined
             ? {
@@ -382,7 +382,7 @@ async function connectSession(
             {
               toolCallId: toolCall.toolCallId,
               title: toolCall.title ?? known?.title ?? toolCall.toolCallId,
-              kind: toToolKind(toolCall.kind),
+              kind: toolCall.kind != null ? toToolKind(toolCall.kind) : (known?.kind ?? "other"),
               ...(mcp === undefined ? {} : { mcp }),
               options: params.options.map((option) => ({
                 optionId: option.optionId,

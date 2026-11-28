@@ -154,7 +154,9 @@ export async function discoverMcpOAuth(
       ];
   let resource: z.infer<typeof resourceSchema> | undefined;
   for (const path of [...new Set(paths)]) {
-    safeUrl(path);
+    const metadataUrl = issuerEndpoint(path);
+    if (endpoint.protocol === "https:" && metadataUrl.protocol !== "https:")
+      throw new Error("OAuth requires HTTPS except loopback");
     const response = await request(path, { signal });
     if (response.status === 404) {
       await response.body?.cancel();

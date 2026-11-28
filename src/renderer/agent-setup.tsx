@@ -43,6 +43,7 @@ export function AgentSetupWizard({
   const [loginStarting, setLoginStarting] = useState(false);
   const [loginAttempt, setLoginAttempt] = useState<ProviderSetupIdentity | null>(null);
   const [challenge, setChallenge] = useState<ProviderLoginChallenge | null>(null);
+  const [pollWarning, setPollWarning] = useState("");
   const [method, setMethod] = useState<ProviderLoginMethod>("default");
   const [authorizationCode, setAuthorizationCode] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -73,6 +74,11 @@ export function AgentSetupWizard({
     setupAction &&
     (api.installProviderForSetup || (candidate.id === "codex" && api.installCodexForSetup))
   );
+  const setupPrompt =
+    !starting &&
+    session?.phase === "failed" &&
+    canStartLogin &&
+    (session.failureReason === "missing" || session.failureReason === "authentication");
   const success = connected !== null;
   const busy =
     starting ||
@@ -122,6 +128,7 @@ export function AgentSetupWizard({
   }, [session?.phase, session?.id, finish]);
   useEffect(() => {
     setChallenge(null);
+    setPollWarning("");
     const read =
       api.readProviderSetup ??
       (api.readCodexSetup
@@ -146,15 +153,27 @@ export function AgentSetupWizard({
     )
       return;
     let stopped = false;
+    let failures = 0;
     let timer: ReturnType<typeof setTimeout>;
     const poll = async () => {
       try {
         const progress = await read(loginAttempt);
         if (stopped) return;
+        failures = 0;
+        setPollWarning("");
         const parsed = providerLoginChallengeSchema.safeParse(progress.challenge);
         setChallenge(progress.phase === "authenticating" && parsed.success ? parsed.data : null);
       } catch {
-        if (!stopped) setChallenge(null);
+        if (!stopped) {
+          failures += 1;
+          if (failures >= 3) {
+            setChallenge(null);
+            setPollWarning("");
+            setError("Lost connection to sign-in status. Retry or cancel setup.");
+          } else {
+            setPollWarning("Connection hiccup — retrying sign-in status…");
+          }
+        }
       }
       if (!stopped) timer = setTimeout(() => void poll(), 1_000);
     };
@@ -224,8 +243,12 @@ export function AgentSetupWizard({
           provider: request.provider,
           attemptId: result.attemptId,
         });
-    } catch {
-      setError(`Could not start ${candidate.name} setup. Retry.`);
+    } catch (cause) {
+      setError(
+        cause instanceof Error && cause.message
+          ? cause.message
+          : `Could not start ${candidate.name} setup. Retry.`,
+      );
     } finally {
       attemptInFlight.current = false;
       setLoginStarting(false);
@@ -246,8 +269,12 @@ export function AgentSetupWizard({
       });
       setAuthorizationCode("");
       setChallenge(null);
-    } catch {
-      setError("Could not submit this sign-in step. Retry or cancel setup.");
+    } catch (cause) {
+      setError(
+        cause instanceof Error && cause.message
+          ? cause.message
+          : "Could not submit this sign-in step. Retry or cancel setup.",
+      );
     } finally {
       setSubmitting(false);
     }
@@ -339,7 +366,7 @@ export function AgentSetupWizard({
                 disabled={saving}
                 onClick={() => void close()}
               >
-                Close
+                {mode === "primary" ? "Start using Code60" : "Done"}
               </AppButton>
             </>
           ) : session?.phase === "failed" || (session?.phase === "success" && error) ? (
@@ -401,55 +428,98 @@ export function AgentSetupWizard({
       initialFocus={
         success
           ? ".cds--modal-footer .cds--btn--primary"
-          : choosing && session
-            ? ".agent-choice"
-            : challenge?.kind === "code"
-              ? ".provider-code-login input"
-              : undefined
+          : session?.phase === "authenticating" && challenge?.kind === "confirmation"
+            ? ".cds--modal-footer .cds--btn--primary"
+            : choosing && session
+              ? ".agent-choice"
+              : challenge?.kind === "code"
+                ? ".provider-code-login input"
+                : setupPrompt
+                  ? ".cds--modal-footer .cds--btn--primary"
+                  : undefined
       }
     >
       {windowControls}
       <div className="agent-setup-body">
-        {choosing && (
-          <fieldset className="agent-choices" disabled={!session || saving}>
-            <legend className="sr-only">{heading}</legend>
-            {providers
-              .filter((p) => !session?.verified.includes(p.id))
-              .map((p) => (
-                <ClickableTile
-                  key={p.id}
-                  role="button"
-                  disabled={!session || saving}
-                  className="agent-choice"
-                  onClick={() => void attempt(p.id)}
-                  onKeyDown={(event) => {
-                    const keys = ["ArrowDown", "ArrowRight", "ArrowUp", "ArrowLeft", "Home", "End"];
-                    if (!keys.includes(event.key)) return;
-                    event.preventDefault();
-                    const cards = Array.from(
-                      event.currentTarget.parentElement?.querySelectorAll<HTMLElement>(
-                        ".agent-choice[tabindex='0']",
-                      ) ?? [],
-                    );
-                    const index = cards.indexOf(event.currentTarget);
-                    const next =
-                      event.key === "Home"
-                        ? 0
-                        : event.key === "End"
-                          ? cards.length - 1
-                          : (index +
-                              (event.key === "ArrowDown" || event.key === "ArrowRight" ? 1 : -1) +
-                              cards.length) %
-                            cards.length;
-                    cards[next]?.focus();
-                  }}
-                >
-                  <AgentLogo id={p.logo} />
-                  <span>{p.name}</span>
-                </ClickableTile>
-              ))}
-          </fieldset>
-        )}
+        {choosing &&
+          (() => {
+            const available = providers.filter((p) => !session?.verified.includes(p.id));
+            const hasScan = available.some((p) => p.installed !== undefined);
+            const installedList = available.filter((p) => p.installed === true);
+            const installableList = available.filter((p) => p.installed !== true);
+            const recommendedIds = new Set(["claude", "codex", "antigravity", "copilot"]);
+            const groups =
+              hasScan && installedList.length > 0 && installableList.length > 0
+                ? [
+                    { title: "Installed on this machine", items: installedList },
+                    { title: "Install & connect", items: installableList },
+                  ]
+                : available.length > 5
+                  ? [
+                      {
+                        title: "Recommended",
+                        items: available.filter((p) => recommendedIds.has(p.id)),
+                      },
+                      {
+                        title: "More providers",
+                        items: available.filter((p) => !recommendedIds.has(p.id)),
+                      },
+                    ].filter((group) => group.items.length > 0)
+                  : [{ title: null, items: available }];
+            const renderTile = (p: (typeof available)[number]) => (
+              <ClickableTile
+                key={p.id}
+                role="button"
+                disabled={!session || saving}
+                className="agent-choice"
+                onClick={() => void attempt(p.id)}
+                onKeyDown={(event) => {
+                  const keys = ["ArrowDown", "ArrowRight", "ArrowUp", "ArrowLeft", "Home", "End"];
+                  if (!keys.includes(event.key)) return;
+                  event.preventDefault();
+                  const container =
+                    event.currentTarget.closest(".agent-choices") ??
+                    event.currentTarget.parentElement;
+                  const cards = Array.from(
+                    container?.querySelectorAll<HTMLElement>(".agent-choice[tabindex='0']") ?? [],
+                  );
+                  const index = cards.indexOf(event.currentTarget);
+                  const next =
+                    event.key === "Home"
+                      ? 0
+                      : event.key === "End"
+                        ? cards.length - 1
+                        : (index +
+                            (event.key === "ArrowDown" || event.key === "ArrowRight" ? 1 : -1) +
+                            cards.length) %
+                          cards.length;
+                  cards[next]?.focus();
+                }}
+              >
+                <AgentLogo id={p.logo} />
+                <span>{p.name}</span>
+              </ClickableTile>
+            );
+            return (
+              <fieldset className="agent-choices" disabled={!session || saving}>
+                <legend className="sr-only">{heading}</legend>
+                {groups.map((group) =>
+                  group.title ? (
+                    <section
+                      key={group.title}
+                      className="agent-choice-group"
+                      aria-label={group.title}
+                    >
+                      <h3 className="agent-choice-group-title">{group.title}</h3>
+                      <div className="agent-choice-grid">{group.items.map(renderTile)}</div>
+                    </section>
+                  ) : (
+                    group.items.map(renderTile)
+                  ),
+                )}
+              </fieldset>
+            );
+          })()}
         {!choosing && candidate && (
           <div className="agent-connection">
             {(success || (!starting && session?.detected)) && (
@@ -558,9 +628,36 @@ export function AgentSetupWizard({
                           ? `${candidate.name} connected`
                           : ""}
             </p>
+            {pollWarning && <p role="status">{pollWarning}</p>}
             {!starting && session?.phase === "failed" && (
               <>
-                {session.error && <p role="alert">{session.error}</p>}
+                {setupPrompt ? (
+                  <p className="agent-setup-prompt">{session.error}</p>
+                ) : (
+                  session.error && <p role="alert">{session.error}</p>
+                )}
+                {canStartLogin && (candidate.loginMethods?.length ?? 0) > 1 && (
+                  <Select
+                    labelText="Sign-in method"
+                    aria-label="Sign-in method"
+                    value={method}
+                    onChange={(event) => setMethod(event.target.value as ProviderLoginMethod)}
+                  >
+                    {candidate.loginMethods?.map((item) => (
+                      <option key={item} value={item}>
+                        {
+                          {
+                            "claude-subscription": "Claude subscription",
+                            "claude-console": "Anthropic Console",
+                            chatgpt: "ChatGPT",
+                            "github-copilot": "GitHub Copilot",
+                            default: "Browser sign-in",
+                          }[item]
+                        }
+                      </option>
+                    ))}
+                  </Select>
+                )}
                 <section aria-label="Connection help">
                   <AppButton
                     type="button"
@@ -573,33 +670,9 @@ export function AgentSetupWizard({
                     Choose another provider
                   </AppButton>
                   {canStartLogin && (
-                    <>
-                      <AppButton disabled={saving} onClick={() => void attempt(candidate.id)}>
-                        Retry
-                      </AppButton>
-                      {(candidate.loginMethods?.length ?? 0) > 1 && (
-                        <Select
-                          labelText="Sign-in method"
-                          aria-label="Sign-in method"
-                          value={method}
-                          onChange={(event) => setMethod(event.target.value as ProviderLoginMethod)}
-                        >
-                          {candidate.loginMethods?.map((item) => (
-                            <option key={item} value={item}>
-                              {
-                                {
-                                  "claude-subscription": "Claude subscription",
-                                  "claude-console": "Anthropic Console",
-                                  chatgpt: "ChatGPT",
-                                  "github-copilot": "GitHub Copilot",
-                                  default: "Browser sign-in",
-                                }[item]
-                              }
-                            </option>
-                          ))}
-                        </Select>
-                      )}
-                    </>
+                    <AppButton disabled={saving} onClick={() => void attempt(candidate.id)}>
+                      Retry
+                    </AppButton>
                   )}
                 </section>
               </>

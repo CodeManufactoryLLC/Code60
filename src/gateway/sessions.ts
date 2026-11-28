@@ -1,5 +1,8 @@
-import { randomBytes, randomInt, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
 import { type BrowserSession, GATEWAY_LIMITS, GATEWAY_VERSION } from "../bridge/index.js";
+
+const EXPIRED_PROOF_TTL_MS = 15 * 60_000;
+const MAX_EXPIRED_PROOFS = 64;
 
 export const sameSecret = (a: string, b: string) => {
   const left = Buffer.from(a);
@@ -11,6 +14,7 @@ type Session = { token: string; expires: number; scope: string };
 /** Browser tokens are required in both optional and required pairing modes. */
 export class Sessions {
   private readonly proofs = new Map<string, { expires: number; scope: string }>();
+  private readonly expiredProofs = new Map<string, { expires: number; scope: string }>();
   private readonly sessions = new Map<string, Session>();
   private controller: string | undefined;
   private lastLanProof: string | undefined;
@@ -19,11 +23,30 @@ export class Sessions {
     private readonly now: () => number = Date.now,
     private readonly randomNumber: (maximum: number) => number = randomInt,
   ) {}
+  private proofHash(scope: string, proof: string) {
+    return createHash("sha256").update(`${scope}:${proof}`).digest("hex");
+  }
+  private recordExpired(scope: string, proof: string, now: number) {
+    const key = this.proofHash(scope, proof);
+    this.expiredProofs.delete(key);
+    this.expiredProofs.set(key, { expires: now + EXPIRED_PROOF_TTL_MS, scope });
+    while (this.expiredProofs.size > MAX_EXPIRED_PROOFS) {
+      const oldest = this.expiredProofs.keys().next().value;
+      if (oldest === undefined) break;
+      this.expiredProofs.delete(oldest);
+    }
+  }
   private prune() {
+    const now = this.now();
     for (const [code, proof] of this.proofs)
-      if (proof.expires <= this.now()) this.proofs.delete(code);
+      if (proof.expires <= now) {
+        this.recordExpired(proof.scope, code, now);
+        this.proofs.delete(code);
+      }
+    for (const [hash, entry] of this.expiredProofs)
+      if (entry.expires <= now) this.expiredProofs.delete(hash);
     for (const [token, session] of this.sessions)
-      if (session.expires <= this.now()) {
+      if (session.expires <= now) {
         this.sessions.delete(token);
         if (this.controller === token) {
           this.controller = undefined;
@@ -42,8 +65,17 @@ export class Sessions {
   pair(proof: string, scope = "local"): BrowserSession {
     this.prune();
     if (/^\d{6}$/.test(proof)) proof = `${proof.slice(0, 3)}-${proof.slice(3)}`;
-    if (this.proofs.get(proof)?.scope !== scope || this.sessions.size >= GATEWAY_LIMITS.sessions)
-      throw new Error("Pairing code is invalid or expired.");
+    if (this.proofs.get(proof)?.scope !== scope) {
+      if (this.expiredProofs.has(this.proofHash(scope, proof)))
+        throw new Error(
+          "This pairing code has expired (codes last 60 seconds). Generate a new code and try again.",
+        );
+      throw new Error(
+        "Pairing code not recognized. Check the code or generate a new one and try again.",
+      );
+    }
+    if (this.sessions.size >= GATEWAY_LIMITS.sessions)
+      throw new Error("Too many browser sessions. Try again later.");
     this.proofs.delete(proof);
     return this.connect(scope);
   }
@@ -72,6 +104,7 @@ export class Sessions {
   }
   reset() {
     this.proofs.clear();
+    this.expiredProofs.clear();
     this.sessions.clear();
     this.controller = undefined;
     this.generation++;
@@ -113,6 +146,8 @@ export class Sessions {
   revoke(prefix: string): string[] {
     for (const [code, proof] of this.proofs)
       if (proof.scope.startsWith(prefix)) this.proofs.delete(code);
+    for (const [hash, entry] of this.expiredProofs)
+      if (entry.scope.startsWith(prefix)) this.expiredProofs.delete(hash);
     const revoked: string[] = [];
     for (const [token, session] of this.sessions)
       if (session.scope.startsWith(prefix)) {
@@ -128,6 +163,8 @@ export class Sessions {
   clearProofs(prefix: string) {
     for (const [code, proof] of this.proofs)
       if (proof.scope.startsWith(prefix)) this.proofs.delete(code);
+    for (const [hash, entry] of this.expiredProofs)
+      if (entry.scope.startsWith(prefix)) this.expiredProofs.delete(hash);
   }
   get controlling() {
     return this.controller;

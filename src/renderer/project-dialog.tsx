@@ -1,6 +1,8 @@
 import { Button } from "@carbon/react";
+import { useState } from "react";
 import type { DatabaseMode, ProjectEntry } from "../bridge/index.js";
 import { Button as AppButton } from "./carbon/button.js";
+import { TextInput as CarbonTextInput } from "./carbon/fields.js";
 import { Icon } from "./icons.js";
 import { Modal } from "./modal.js";
 import { pathLabel } from "./path-label.js";
@@ -28,13 +30,28 @@ export function ProjectDialog({
   onRemove,
   onClose,
 }: ProjectDialogProps) {
+  const [query, setQuery] = useState("");
+  const needle = query.trim().toLowerCase();
+  const showSearch = projects.length > 5;
+  const filtered =
+    showSearch && needle
+      ? projects.filter(
+          (project) =>
+            pathLabel(project.path).toLowerCase().includes(needle) ||
+            project.path.toLowerCase().includes(needle),
+        )
+      : projects;
   return (
     <Modal
       title="Open Project"
       busy={busy}
       size="sm"
       className="project-dialog"
-      initialFocus=".project-item:enabled, .button-group button:enabled, .cds--modal-footer .cds--btn--primary:enabled"
+      initialFocus={
+        showSearch
+          ? ".project-search input, .project-item:enabled, .cds--modal-footer .cds--btn--primary:enabled"
+          : ".project-item:enabled, .button-group button:enabled, .cds--modal-footer .cds--btn--primary:enabled"
+      }
       onClose={onClose}
       footer={
         <>
@@ -61,32 +78,49 @@ export function ProjectDialog({
           </div>
         </>
       ) : projects.length > 0 ? (
-        <ul className="project-list" aria-label="Recent projects">
-          {projects.map((project) => (
-            <li key={project.path} className="project-row">
-              <AppButton
-                type="button"
-                variant="quiet"
-                className="project-item"
+        <>
+          {showSearch && (
+            <div className="project-search">
+              <CarbonTextInput
+                labelText="Filter recent projects"
+                placeholder="Filter by project name or path"
+                value={query}
                 disabled={busy}
-                onClick={() => onOpen(project.path)}
-              >
-                <strong>{pathLabel(project.path)}</strong>
-                <span className="path">{project.path}</span>
-              </AppButton>
-              <AppButton
-                type="button"
-                className="icon-button project-remove"
-                aria-label={`Remove ${pathLabel(project.path)} from history`}
-                data-tooltip="Remove"
-                disabled={busy}
-                onClick={() => onRemove(project.path)}
-              >
-                <Icon name="close" />
-              </AppButton>
-            </li>
-          ))}
-        </ul>
+                onChange={(event) => setQuery(event.target.value)}
+              />
+            </div>
+          )}
+          {filtered.length > 0 ? (
+            <ul className="project-list" aria-label="Recent projects">
+              {filtered.map((project) => (
+                <li key={project.path} className="project-row">
+                  <AppButton
+                    type="button"
+                    variant="quiet"
+                    className="project-item"
+                    disabled={busy}
+                    onClick={() => onOpen(project.path)}
+                  >
+                    <strong>{pathLabel(project.path)}</strong>
+                    <span className="path">{project.path}</span>
+                  </AppButton>
+                  <AppButton
+                    type="button"
+                    className="icon-button project-remove"
+                    aria-label={`Remove ${pathLabel(project.path)} from history`}
+                    data-tooltip="Remove"
+                    disabled={busy}
+                    onClick={() => onRemove(project.path)}
+                  >
+                    <Icon name="close" />
+                  </AppButton>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="muted">No matching recent projects.</p>
+          )}
+        </>
       ) : (
         <p className="muted">No recent projects.</p>
       )}

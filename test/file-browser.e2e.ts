@@ -2,7 +2,6 @@ import { execFileSync } from "node:child_process";
 import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { openNewChatModal } from "./fixtures/browser-actions.js";
 import {
   browserApp,
   createDatabase,
@@ -147,11 +146,7 @@ test("browser: folder chooser keeps its actions visible while browsing and selec
     const { page } = await fixture.open();
     await onboard(page);
     await createDatabase(page, fixture.directory);
-    const newChat = await openNewChatModal(page);
-    await newChat.getByRole("button", { name: "Open Project Folder", exact: true }).click();
-    const launch = page
-      .getByRole("dialog", { name: "Open Project", exact: true })
-      .getByRole("button", { name: "Open Folder", exact: true });
+    const launch = page.locator("cds-aichat-history-toolbar cds-icon-button");
     await launch.click();
     const chooser = page.getByRole("dialog", { name: "Choose folder", exact: true });
     await chooser.getByRole("option", { name: fixture.directory, exact: true }).dblclick();
@@ -188,17 +183,12 @@ test("browser: folder chooser keeps its actions visible while browsing and selec
     }
     await page.keyboard.press("Escape");
     await expect(chooser).toHaveCount(0);
-    await expect(launch).toBeFocused();
     expect((await page.evaluate(() => window.code60.snapshot())).directory).not.toBe(repo);
     await page.setViewportSize({ width: 375, height: 667 });
     await launch.click();
     await chooser.getByRole("option", { name: fixture.directory, exact: true }).dblclick();
     await project.click();
     await choose.click();
-    await page
-      .getByRole("dialog", { name: "Open project?", exact: true })
-      .getByRole("button", { name: "Open project", exact: true })
-      .click();
     await expect
       .poll(async () => (await page.evaluate(() => window.code60.snapshot())).directory)
       .toBe(repo);

@@ -43,6 +43,7 @@ import {
 type Command = readonly [string, ...string[]];
 export interface SetupDependencies {
   command(id: string): Command | undefined;
+  scan?(id: string, command: Command, signal: AbortSignal): Promise<boolean>;
   detect(id: string, command: Command, signal: AbortSignal): Promise<void>;
   probe(id: string, command: Command, signal: AbortSignal): Promise<void>;
   save(record: AgentSetupRecord): Promise<void>;
@@ -63,6 +64,8 @@ export class AgentSetup {
   private cleanupRequired = false;
   private session: AgentSetupSession | null = null;
   private commands: Record<string, string> = {};
+  private detectedProviders: Record<string, boolean> = {};
+  private scanAbort: AbortController | undefined;
   private running: { abort: AbortController; done: Promise<void> } | undefined;
   private cancellation: Promise<void> | undefined;
   private providerAttempt:
@@ -107,6 +110,7 @@ export class AgentSetup {
         name,
         logo,
         guidance,
+        ...(id in this.detectedProviders ? { installed: this.detectedProviders[id] } : {}),
         ...(this.policy(id) ? { loginMethods: loginMethods[id as SetupProviderId] } : {}),
       })),
       session: structuredClone(this.session),
@@ -183,6 +187,29 @@ export class AgentSetup {
       verified: Object.keys(this.commands),
     };
     this.deps.changed();
+    this.scanInstalled(this.session.id);
+  }
+  private scanInstalled(sessionId: string): void {
+    const scan = this.deps.scan;
+    if (!scan) return;
+    this.scanAbort?.abort();
+    const abort = new AbortController();
+    this.scanAbort = abort;
+    void Promise.all(
+      PROVIDERS.map(async ({ id }) => {
+        const command = this.deps.command(id);
+        if (!command) return [id, false] as const;
+        try {
+          return [id, await scan(id, command, abort.signal)] as const;
+        } catch {
+          return [id, false] as const;
+        }
+      }),
+    ).then((entries) => {
+      if (abort.signal.aborted || this.session?.id !== sessionId) return;
+      this.detectedProviders = Object.fromEntries(entries);
+      this.deps.changed();
+    });
   }
   private current(value: SetupIdentity): AgentSetupSession {
     const { sessionId } = parseSetupSession(value);
@@ -537,6 +564,8 @@ export class AgentSetup {
   }
   async abandon(value: SetupIdentity): Promise<void> {
     this.current(value);
+    this.scanAbort?.abort();
+    this.scanAbort = undefined;
     await this.cancel(value);
     this.session = null;
     this.commands = {};
@@ -559,6 +588,8 @@ export class AgentSetup {
       commands: this.commands,
     });
     await this.deps.save(record);
+    this.scanAbort?.abort();
+    this.scanAbort = undefined;
     this.record = record;
     this.session = null;
     this.commands = {};

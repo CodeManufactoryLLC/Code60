@@ -8,6 +8,7 @@ import type {
 } from "../bridge/index.js";
 import { randomId } from "./browser-platform.js";
 import { Button as AppButton } from "./carbon/button.js";
+import { pathLabel } from "./path-label.js";
 import { type ReviewPreview, type ReviewScope, reviewRequest } from "./review-actions.js";
 import { statusSpec } from "./session-presentation.js";
 
@@ -145,7 +146,17 @@ export function useConversationRevisions({
     const count = group.reduce((total, item) => total + (item.revision.fileCount ?? 0), 0);
     const previews = group.flatMap((item) => {
       const scope = scopeFor(item);
-      return scope ? [{ scope, revisionId: item.revision.id, title: item.summary.title }] : [];
+      const targetLabel = pathLabel(item.summary.project);
+      return scope
+        ? [
+            {
+              scope,
+              revisionId: item.revision.id,
+              title: item.summary.title,
+              ...(targetLabel ? { targetLabel } : {}),
+            },
+          ]
+        : [];
     });
     const first = previews[0];
     return {

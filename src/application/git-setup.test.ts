@@ -105,4 +105,17 @@ it("requires a refreshed selection if files appear after an empty preview", asyn
   });
   expect(result.error).toContain("Project files changed");
   expect(result.readiness.status).toBe("not_repository");
+  expect(result.nextSession?.sessionId).toBeTruthy();
+  expect(result.nextSession?.sessionId).not.toBe(session.sessionId);
+  expect(result.nextSession?.files.map((file) => file.path)).toContain("new.txt");
+  // Old session ID cannot be replayed, while the refreshed session accepts retry.
+  expect(() =>
+    setup.commit({
+      project,
+      sessionId: session.sessionId,
+      fileIds: [],
+      name: "Test",
+      email: "test@example.invalid",
+    }),
+  ).toThrow("changed");
 });

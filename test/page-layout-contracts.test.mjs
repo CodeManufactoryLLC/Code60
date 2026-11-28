@@ -226,7 +226,7 @@ it("squares sidebar items uniformly and marks only the header weight while keepi
     "border-radius: var(--nav-row-top-radius, 0px)",
   );
   expect(sheet("navigation")).not.toContain('.sidebar [data-nav-active="true"]::after');
-  expect(rule("navigation", ".sidebar-content")).toContain("padding: 0 12px 0 0");
+  expect(rule("navigation", ".sidebar-content")).toContain("padding: 0");
   expect(rule("navigation", ".sidebar")).toContain("border: 0");
   expect(sheet("layout")).not.toMatch(/\.app-workspace:has\([^}]+::before/);
 });

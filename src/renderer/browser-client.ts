@@ -54,11 +54,42 @@ export async function browserRequest<T>(
     throw new Error(typeof result?.error === "string" ? result.error : "Code60 request failed.");
   return result as T;
 }
-export const pairBrowser = (code: string) =>
-  browserRequest<BrowserSession>("/api/pair", null, {
-    code: code.trim().replaceAll(" ", ""),
+export function normalizePairingInput(raw: string, lan: boolean): string {
+  const compact = raw.replace(/\s+/g, "");
+  if (!lan) return compact.toLowerCase();
+  const digits = compact.replaceAll("-", "");
+  if (/^\d{4,6}$/.test(digits)) return `${digits.slice(0, 3)}-${digits.slice(3)}`;
+  if (/^\d{0,3}-?$/.test(compact)) return compact;
+  return compact;
+}
+
+export function validatePairingCode(raw: string, lan: boolean, complete = false): string | null {
+  const compact = raw.replace(/\s+/g, "");
+  if (!compact) return null;
+  if (lan) {
+    const digits = compact.replaceAll("-", "");
+    if (/[^0-9]/.test(digits)) return "Enter a 6-digit pairing code (for example, 123-456).";
+    if (digits.length > 6 || (complete && digits.length !== 6))
+      return "Enter all 6 digits (for example, 123-456).";
+    return null;
+  }
+  if (/[^a-f0-9]/i.test(compact)) return "Pairing codes use hexadecimal characters (0-9, a-f).";
+  if (compact.length > 16 || (complete && compact.length !== 16))
+    return "Enter the full 16-character pairing code from code60 open.";
+  return null;
+}
+
+export const pairBrowser = (code: string) => {
+  const compact = code.replace(/\s+/g, "");
+  const digits = compact.replaceAll("-", "");
+  const normalized = /^\d{6}$/.test(digits)
+    ? `${digits.slice(0, 3)}-${digits.slice(3)}`
+    : compact.toLowerCase();
+  return browserRequest<BrowserSession>("/api/pair", null, {
+    code: normalized,
     version: GATEWAY_VERSION,
   });
+};
 export const connectBrowser = () =>
   browserRequest<BrowserSession>("/api/connect", null, { version: GATEWAY_VERSION });
 

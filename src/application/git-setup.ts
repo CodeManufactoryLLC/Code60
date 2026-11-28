@@ -132,7 +132,39 @@ export class GitSetup {
         error = `${error} ${completed} Nothing was discarded.`;
       }
       this.session = undefined;
-      return { readiness, ...(error ? { error } : {}) };
+      let nextSession: GitSetupSession | undefined;
+      if (
+        error &&
+        (readiness.status === "not_repository" || readiness.status === "no_commits") &&
+        !signal.aborted
+      ) {
+        try {
+          const preview = await this.git.preview(request.project, signal, this.excludedPaths);
+          if (!signal.aborted) {
+            const refreshedFiles = new Map(preview.files.map((file) => [randomUUID(), file]));
+            nextSession = {
+              project: request.project,
+              sessionId: randomUUID(),
+              readiness: preview.readiness,
+              files: [...refreshedFiles].map(([id, file]) => ({
+                id,
+                path: file.path,
+                size: file.size,
+              })),
+              excluded: preview.excluded,
+              author: preview.author,
+            };
+            this.session = { value: nextSession, files: refreshedFiles };
+          }
+        } catch {
+          /* Keep the commit error authoritative if preview refresh also fails. */
+        }
+      }
+      return {
+        readiness,
+        ...(error ? { error } : {}),
+        ...(nextSession ? { nextSession } : {}),
+      };
     });
   }
 }

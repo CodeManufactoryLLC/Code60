@@ -94,14 +94,33 @@ describe("conversation drafts", () => {
   it("adds and removes exact references without replacing or sending a draft", () => {
     const draft = new ChatDraft("key", storage());
     draft.edit("Please adjust this.");
-    expect(draft.attach(attachment)).toBe(true);
-    expect(draft.attach(attachment)).toBe(true);
+    expect(draft.attach(attachment)).toEqual({ ok: true });
+    expect(draft.attach(attachment)).toEqual({ ok: true, duplicate: true });
     expect(draft.sent()).toMatchObject({ text: "Please adjust this.", attachments: [attachment] });
     const sent = draft.sent();
     draft.remove(0);
     draft.clear(sent);
     expect(draft.snapshot().text).toBe("Please adjust this.");
     expect(draft.snapshot().attachments).toEqual([]);
+  });
+  it("reports typed failure reasons when disposed or at the 8-attachment cap", () => {
+    const draft = new ChatDraft("key", storage());
+    for (let i = 1; i <= 8; i++) {
+      expect(
+        draft.attach({
+          ...attachment,
+          reference: { ...attachment.reference, start: i, end: i },
+        }),
+      ).toEqual({ ok: true });
+    }
+    expect(
+      draft.attach({
+        ...attachment,
+        reference: { ...attachment.reference, start: 9, end: 9 },
+      }),
+    ).toEqual({ ok: false, reason: "limit-reached", limit: 8 });
+    draft.dispose();
+    expect(draft.attach(attachment)).toEqual({ ok: false, reason: "not-open" });
   });
   it("restores the original request only to the confirmed draft version, never resending", () => {
     const saved = storage();

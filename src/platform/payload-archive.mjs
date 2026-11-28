@@ -62,6 +62,40 @@ function linkName(path, link) {
     throw new Error("Unsafe archive link");
   return pathName(posix.normalize(posix.join(posix.dirname(path), link)));
 }
+function resolveArchiveLink(entryPath, rawLink, entries) {
+  const budget = { count: 0 };
+  const walk = (baseSegments, link) => {
+    if (
+      !link ||
+      link.startsWith("/") ||
+      invalidCharacters(link) ||
+      Buffer.byteLength(link) > limits.path
+    )
+      throw new Error("Unsafe archive link");
+    let stack = [...baseSegments];
+    for (const segment of link.split("/")) {
+      if (!segment || segment === ".") continue;
+      if (segment === "..") {
+        if (!stack.length) throw new Error("Unsafe archive link");
+        stack.pop();
+        continue;
+      }
+      stack.push(segment);
+      const hit = entries.get(stack.join("/"));
+      if (hit?.type === "2") {
+        if (++budget.count > 40) throw new Error("Cyclic archive link");
+        stack = walk(stack.slice(0, -1), hit.link);
+      }
+    }
+    return stack;
+  };
+  const base = posix.dirname(entryPath);
+  const resolved = walk(base === "." ? [] : base.split("/"), rawLink);
+  if (!resolved.length) throw new Error("Unsafe archive link");
+  const target = pathName(resolved.join("/"));
+  if (!entries.has(target)) throw new Error("Missing archive link target");
+  return target;
+}
 function header(name, size, type, mode, link = "") {
   const data = Buffer.alloc(block);
   const put = (value, offset, length) => {
@@ -179,6 +213,7 @@ function pax(bytes) {
       throw new Error("Malformed PAX length");
     const line = decoder.decode(bytes.subarray(space + 1, offset + length - 1));
     const equal = line.indexOf("=");
+    if (equal < 0) throw new Error("Malformed PAX record");
     const key = line.slice(0, equal);
     if (!["path", "linkpath"].includes(key) || Object.hasOwn(values, key))
       throw new Error("Unsupported PAX field");
@@ -267,16 +302,7 @@ export async function extractArchive(
         if (entries.has(parent) && entries.get(parent).type !== "5")
           throw new Error("Archive entry nested beneath a link/file");
       }
-      if (entry.type === "2") {
-        let target = linkName(entry.path, entry.link);
-        const seen = new Set([entry.path]);
-        while (entries.get(target)?.type === "2") {
-          if (seen.has(target)) throw new Error("Cyclic archive link");
-          seen.add(target);
-          target = linkName(target, entries.get(target).link);
-        }
-        if (!entries.has(target)) throw new Error("Missing archive link target");
-      }
+      if (entry.type === "2") resolveArchiveLink(entry.path, entry.link, entries);
     }
     // Nothing from the archive is written until the complete inventory passes.
     await mkdir(destination, { mode: 0o700 });
