@@ -23,6 +23,12 @@ const stateSchema = z.strictObject({
   updatedAt: z.string().datetime(),
   generation: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
   incomplete: z.boolean().optional(),
+  provider: z
+    .string()
+    .min(1)
+    .max(100)
+    .regex(/^[\w-]+$/)
+    .optional(),
   runId: z
     .string()
     .regex(/^[a-z0-9][a-z0-9-]{0,63}$/)
@@ -122,6 +128,9 @@ export class RelayStore {
   get generation() {
     return this.state.generation;
   }
+  get provider() {
+    return this.state.provider;
+  }
   get workspace() {
     return join(this.root, "workspace");
   }
@@ -217,6 +226,19 @@ export class RelayStore {
   markIncomplete(): Promise<void> {
     return this.serial(async () => {
       const next = { ...this.state, incomplete: true };
+      await writeRelayState(join(this.root, "state.json"), next, this.state);
+      this.state = next;
+    });
+  }
+
+  setProvider(provider: string | undefined): Promise<void> {
+    return this.serial(async () => {
+      const { provider: _previous, ...rest } = this.state;
+      const next = stateSchema.parse({
+        ...rest,
+        ...(provider === undefined ? {} : { provider }),
+        updatedAt: new Date().toISOString(),
+      });
       await writeRelayState(join(this.root, "state.json"), next, this.state);
       this.state = next;
     });

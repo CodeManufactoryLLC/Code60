@@ -469,11 +469,11 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
   feature(
     "continuity",
     "Context handoff",
-    "Maintain bounded session continuity between turns.",
-    "Automatic between-turn application lifecycle",
+    "Maintain bounded session continuity between turns and switch connected providers mid-chat from the composer provider logo in Relay, Custom Assistants, and project chats.",
+    "Chat composer → provider logo dropdown; automatic between-turn application lifecycle",
     "provider",
     "read",
-    "Never restores permissions or replays dispatched work; independent of Memory On/Off.",
+    "Mid-chat provider switching requires at least two connected providers and an idle, restored, or ended turn (disabled during an active turn); worker chats stay single-provider. Code60 starts and verifies the target provider before retiring the prior session, applies saved orchestrator model defaults, transfers running worker ownership, records an inline persisted handoff notice in the transcript, and injects a bounded deterministic summary on the next turn without changing the global primary provider. Automatic handoffs never restore permissions or replay dispatched work; independent of Memory On/Off.",
   ),
   feature(
     "automations",

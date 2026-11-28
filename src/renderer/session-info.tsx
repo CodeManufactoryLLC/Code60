@@ -23,6 +23,177 @@ const harnessNames: Record<string, string> = {
   antigravity: "Antigravity",
 };
 
+export interface SwitchableProvider {
+  id: string;
+  name: string;
+  logo: string;
+}
+
+function ProviderPicker({
+  harness,
+  harnessName,
+  providers,
+  ended,
+  editable,
+  switching,
+  sessionId,
+  active,
+  onSwitch,
+}: {
+  harness: string | undefined;
+  harnessName: string | undefined;
+  providers: readonly SwitchableProvider[];
+  ended: boolean;
+  editable: boolean;
+  switching: boolean;
+  sessionId: string;
+  active: boolean;
+  onSwitch(provider: string): void;
+}) {
+  const id = useId();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLUListElement>(null);
+  const [open, setOpen] = useState(false);
+  const hasAlternatives = providers.length > 1;
+  const enabled = active && editable && !switching && hasAlternatives;
+  const providerKey = JSON.stringify([harness, providers.map((item) => item.id)]);
+  const close = (restore = true) => {
+    setOpen(false);
+    if (restore) trigger.current?.focus();
+  };
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Session and provider changes must dismiss an existing menu.
+  useEffect(() => {
+    setOpen(false);
+  }, [sessionId, active, editable, switching, providerKey]);
+  useLayoutEffect(() => {
+    const popup = menu.current;
+    const button = trigger.current;
+    if (!open || !popup || !button) return;
+    const anchorElement = button.parentElement ?? button;
+    const anchor = anchorElement.getBoundingClientRect();
+    const dismiss = (event: PointerEvent) => {
+      if (
+        event.target instanceof Node &&
+        !popup.contains(event.target) &&
+        !button.contains(event.target)
+      ) {
+        setOpen(false);
+        if (popup.contains(document.activeElement)) button.focus();
+      }
+    };
+    const leave = (event: FocusEvent) => {
+      if (
+        event.target instanceof Node &&
+        !popup.contains(event.target) &&
+        !button.contains(event.target)
+      )
+        setOpen(false);
+    };
+    const scroll = (event: Event) => {
+      if (event.target instanceof Node && popup.contains(event.target)) return;
+      if (menuAnchorMoved(anchorElement, anchor)) setOpen(false);
+    };
+    document.addEventListener("pointerdown", dismiss, true);
+    document.addEventListener("focusin", leave);
+    document.addEventListener("scroll", scroll, true);
+    const resize = () => setOpen(false);
+    window.addEventListener("resize", resize);
+    return () => {
+      document.removeEventListener("pointerdown", dismiss, true);
+      document.removeEventListener("focusin", leave);
+      document.removeEventListener("scroll", scroll, true);
+      window.removeEventListener("resize", resize);
+    };
+  }, [open]);
+  const currentLabel = harnessName ?? "Provider";
+  const tip = switching
+    ? "Switching provider…"
+    : !hasAlternatives
+      ? `${ended ? "Last reported: " : ""}${currentLabel} (Connect another provider in Settings to switch)`
+      : !editable
+        ? `${currentLabel} (Available after this turn)`
+        : `${ended ? "Last reported: " : ""}${currentLabel} (Switch provider)`;
+  return (
+    <div className="composer-harness-picker">
+      <AppButton
+        ref={trigger}
+        type="button"
+        className="mode-trigger composer-harness-trigger"
+        variant="quiet"
+        aria-label={harnessName ? `Current provider: ${harnessName}` : "Switch provider"}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-controls={open ? id : undefined}
+        aria-disabled={!enabled}
+        aria-description={tip}
+        data-tooltip={tip}
+        onClick={() => {
+          if (enabled) setOpen((value) => !value);
+        }}
+        onKeyDown={(event) => {
+          if (enabled && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+            event.preventDefault();
+            setOpen(true);
+          }
+        }}
+      >
+        <span className="composer-harness composer-harness-logo" aria-hidden="true">
+          {harness ? <AgentLogo id={harness} size={20} /> : <Icon name="terminal" />}
+        </span>
+        <Icon name="chevron--down" />
+      </AppButton>
+      {switching && (
+        <span className="sr-only" role="status">
+          Switching provider…
+        </span>
+      )}
+      {open && (
+        <Menu
+          ref={menu}
+          id={id}
+          open
+          className="provider-switch-menu"
+          label="Switch provider"
+          onClose={() => close()}
+          x={trigger.current?.getBoundingClientRect().left ?? 0}
+          y={[
+            trigger.current?.getBoundingClientRect().top ?? 0,
+            trigger.current?.getBoundingClientRect().bottom ?? 0,
+          ]}
+          onKeyDownCapture={(event) => {
+            if (event.key !== "Home" && event.key !== "End") return;
+            const items = menu.current?.querySelectorAll<HTMLElement>('[role^="menuitem"]');
+            const item = event.key === "Home" ? items?.[0] : items?.[items.length - 1];
+            if (item) {
+              event.preventDefault();
+              event.stopPropagation();
+              item.focus();
+            }
+          }}
+        >
+          {providers.map((provider) => {
+            const isCurrent = harness?.toLowerCase() === provider.id.toLowerCase();
+            return (
+              <MenuItem
+                key={provider.id}
+                role="menuitemradio"
+                aria-checked={isCurrent}
+                label={provider.name}
+                renderIcon={() => <AgentLogo id={provider.logo} size={16} />}
+                {...(isCurrent ? { shortcut: "✓" } : {})}
+                onClick={() => {
+                  close();
+                  if (!isCurrent) onSwitch(provider.id);
+                }}
+              />
+            );
+          })}
+        </Menu>
+      )}
+    </div>
+  );
+}
+
 /** Presentation only; the host remains responsible for validating every mode change. */
 export function SessionOptionPicker({
   controls,
@@ -214,6 +385,10 @@ export function SessionInfo({
   active = true,
   onSaveDefault,
   sessionRole = "worker",
+  providers,
+  providerEditable = editable,
+  switchingProvider = false,
+  onSwitchProvider,
 }: {
   harness?: string | undefined;
   state: SessionState | undefined;
@@ -226,8 +401,16 @@ export function SessionInfo({
   active?: boolean;
   onSaveDefault?: (() => void) | undefined;
   sessionRole?: "orchestrator" | "worker";
+  providers?: readonly SwitchableProvider[] | undefined;
+  providerEditable?: boolean;
+  switchingProvider?: boolean;
+  onSwitchProvider?: ((provider: string) => void) | undefined;
 }) {
-  const harnessName = harness ? (harnessNames[harness.toLowerCase()] ?? harness) : undefined;
+  const harnessName = harness
+    ? (providers?.find((item) => item.id.toLowerCase() === harness.toLowerCase())?.name ??
+      harnessNames[harness.toLowerCase()] ??
+      harness)
+    : undefined;
   const modes = state?.modes;
   const settings = state?.settings;
   const fallbackLabel = connecting ? "Connecting…" : "Default";
@@ -249,17 +432,32 @@ export function SessionInfo({
     !!onSaveDefault && defaultableSelections(state).some((c) => c.category === "model");
   return (
     <section className="chat-prompt-controls" aria-label="Session information">
-      {harness && harnessName && (
-        <span
-          className="composer-harness"
-          role="img"
-          // biome-ignore lint/a11y/noNoninteractiveTabindex: Keyboard access exposes the identifying tooltip.
-          tabIndex={0}
-          aria-label={`Current provider: ${harnessName}`}
-          data-tooltip={`${ended ? "Last reported: " : ""}${harnessName}`}
-        >
-          <AgentLogo id={harness} size={20} />
-        </span>
+      {onSwitchProvider && providers && providers.length > 0 ? (
+        <ProviderPicker
+          harness={harness}
+          harnessName={harnessName}
+          providers={providers}
+          ended={ended}
+          editable={providerEditable}
+          switching={switchingProvider}
+          sessionId={sessionId}
+          active={active}
+          onSwitch={onSwitchProvider}
+        />
+      ) : (
+        harness &&
+        harnessName && (
+          <span
+            className="composer-harness"
+            role="img"
+            // biome-ignore lint/a11y/noNoninteractiveTabindex: Keyboard access exposes the identifying tooltip.
+            tabIndex={0}
+            aria-label={`Current provider: ${harnessName}`}
+            data-tooltip={`${ended ? "Last reported: " : ""}${harnessName}`}
+          >
+            <AgentLogo id={harness} size={20} />
+          </span>
+        )
       )}
       <SessionOptionPicker
         controls={settings?.controls ?? []}

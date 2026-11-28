@@ -75,7 +75,7 @@ export {
 } from "./heartbeat.js";
 export type { Orchestrator } from "./orchestrator.js";
 export { recordedAgentAlive } from "./processes.js";
-export { buildHandoffPrompt } from "./recovery.js";
+export { buildHandoffPrompt, HANDOFF_PROMPT_LIMIT } from "./recovery.js";
 export * from "./recurrence.js";
 export type { SessionSelection } from "./run.js";
 export type {

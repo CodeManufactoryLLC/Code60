@@ -68,7 +68,7 @@ export function eventRows(
         type,
         status: eventOutcome(event),
         update: event.type === "acp" ? event.update : "",
-        kind: "kind" in event ? event.kind : "",
+        kind: "kind" in event ? (event.kind ?? "") : "",
         server: event.type === "toolCall" && event.mcp ? (event.mcp.server ?? "Unknown") : "",
         toolCallId: "toolCallId" in event ? event.toolCallId : "",
         details: event.type === "acp" ? rawDetails(event) : JSON.stringify(details),

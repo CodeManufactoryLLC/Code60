@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { AppPagesProps } from "./app-page-props.js";
 import { Surface as Card } from "./carbon/surfaces.js";
 import { chatDraftKey } from "./chat-draft.js";
@@ -177,6 +177,15 @@ export function ChatWorkspace({
       />
     ) : null;
   const selectedHistoryId = workerId ?? (snapshot && conversationId(snapshot.chat));
+  const connectedProviders = useMemo(() => {
+    const setup = snapshot?.agentSetup;
+    if (!setup?.enabled.length) return [];
+    const byId = new Map(setup.providers.map((provider) => [provider.id, provider]));
+    return setup.enabled.map((id) => {
+      const info = byId.get(id);
+      return { id, name: info?.name ?? id, logo: info?.logo ?? id };
+    });
+  }, [snapshot?.agentSetup]);
   return (
     <div
       className="chat-workspace-body"
@@ -249,6 +258,7 @@ export function ChatWorkspace({
             }
             runs={snapshot?.runs ?? []}
             reviews={reviewSummaries}
+            providers={connectedProviders}
             onReview={openReview}
             onRevisionPreview={(preview) => {
               if (preview.scope.kind === "relay") {
