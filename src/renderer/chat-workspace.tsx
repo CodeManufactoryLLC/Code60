@@ -208,7 +208,7 @@ export function ChatWorkspace({
             type="button"
             className="icon-button chat-history-reopen"
             aria-label="Open chat history"
-            title="Open chat history"
+            data-tooltip="Chat history"
             onClick={() => onChatHistoryOpenChange(true)}
           >
             <Icon name="side-panel--open" />

@@ -56,7 +56,7 @@ export function AlertBellButton({
       kind="ghost"
       className="alert-bell-trigger"
       aria-label={label}
-      title={label}
+      data-tooltip="Alerts"
       aria-haspopup="dialog"
       aria-expanded={open}
       aria-controls={open ? panelId : undefined}
@@ -235,7 +235,7 @@ export function AlertPopover({
                     type="button"
                     className="icon-button alert-item-action"
                     aria-label={`Actions for "${alert.title}"`}
-                    title="Alert actions"
+                    data-tooltip="Actions"
                     aria-haspopup="menu"
                     aria-expanded={menuExpanded}
                     aria-controls={menuExpanded ? menuId : undefined}

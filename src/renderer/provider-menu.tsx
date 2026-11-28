@@ -33,6 +33,7 @@ export function ProviderMenu({
         type="button"
         className="icon-button"
         aria-label={`More actions for ${name}`}
+        data-tooltip="Actions"
         aria-haspopup="menu"
         aria-expanded={Boolean(position)}
         aria-disabled={management.pending || undefined}

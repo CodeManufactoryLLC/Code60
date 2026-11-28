@@ -59,4 +59,16 @@ it("builds Carbon themes and control foundations without global reset/fonts or e
   expect(css).toMatch(
     /\.app\[data-product-screen\] \.chat-conversations #workspace-panel-actions \.file-panel-toggle\s*\{[^}]*background:\s*transparent;/,
   );
+  // Desktop pages align to 96px (6rem / 1in) left padding (UX-1.1.1) and reserve stable scrollbar gutters (UX-1.1.2).
+  expect(css).toContain("padding-inline-start: calc(6rem - var(--cds-grid-gutter-start))");
+  expect(css).not.toMatch(/\.chat-workspace-body\s*\{[^}]*scrollbar-gutter:\s*auto/);
+  for (const selector of [
+    "\\.carbon-app \\.cds--list-box__menu",
+    "\\.carbon-app \\.code60-modal \\.cds--modal-content",
+    "\\.carbon-app \\.command-palette \\.command-palette-list",
+    "\\.carbon-app \\.alert-list",
+    "\\.carbon-app \\.product-navigation #navigation-sidebar-content",
+  ]) {
+    expect(css).toMatch(new RegExp(`${selector}\\s*\\{[^}]*scrollbar-gutter:\\s*stable;`));
+  }
 });

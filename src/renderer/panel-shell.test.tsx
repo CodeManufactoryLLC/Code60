@@ -43,7 +43,8 @@ describe("file panel shell", () => {
     expect(html).toContain('data-minimized="true"');
     expect(html).toMatch(/<\/aside><button[^>]*file-panel-open/);
     expect(html).toContain('aria-controls="files"');
-    expect(html).toContain('title="Open files panel"');
+    expect(html).toContain('data-tooltip="Open panel"');
+    expect(html).not.toContain('title="Open files panel"');
     expect(html).toContain("Retained preview");
     expect(html.match(/aria-label="Toggle files panel"/g)).toHaveLength(1);
   });
@@ -51,7 +52,8 @@ describe("file panel shell", () => {
     const html = render(true);
     expect(html).toContain('aria-hidden="false"');
     expect(html).not.toContain("file-panel-open");
-    expect(html).toContain('title="Close files panel"');
+    expect(html).toContain('data-tooltip="Close panel"');
+    expect(html).not.toContain('title="Close files panel"');
     expect(html).toMatch(/<\/aside><button[^>]*file-panel-toggle/);
     expect(html).toContain('aria-expanded="true"');
     expect(html).toContain("Retained preview");

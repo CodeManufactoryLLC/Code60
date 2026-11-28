@@ -154,7 +154,6 @@ export function CommandPalette({ commands, onClose }: { commands: Command[]; onC
                 aria-selected={command === active}
                 aria-disabled={command.disabled || undefined}
                 aria-description={unavailableReason}
-                title={unavailableReason}
                 disabled={command.disabled}
                 tabIndex={-1}
                 onClick={() => choose(command)}
@@ -253,6 +252,8 @@ export function ControlDescription({ id, children }: { id?: string; children: st
 
 type Tip = { text: string; keys: string | undefined; target: HTMLElement };
 
+export const TOOLTIP_DELAY_MS = 400;
+
 export function Tooltips() {
   const [tip, setTip] = useState<Tip>();
   const ref = useRef<HTMLDivElement>(null);
@@ -264,7 +265,6 @@ export function Tooltips() {
     let scrollMoved: ((source: EventTarget | null) => boolean) | undefined;
     let described: HTMLElement | undefined;
     let previous: string | null = null;
-    let hiddenAt = 0;
     const hide = () => {
       clearTimeout(timer);
       if (focusFrame !== undefined) cancelAnimationFrame(focusFrame);
@@ -274,7 +274,6 @@ export function Tooltips() {
       if (described) {
         if (previous === null) described.removeAttribute("aria-describedby");
         else described.setAttribute("aria-describedby", previous);
-        hiddenAt = Date.now();
       }
       described = undefined;
       setTip(undefined);
@@ -306,8 +305,7 @@ export function Tooltips() {
           focusing = undefined;
           if (target.isConnected && document.activeElement === target) reveal();
         });
-      } else if (Date.now() - hiddenAt < 300) reveal();
-      else timer = setTimeout(reveal, 500);
+      } else timer = setTimeout(reveal, TOOLTIP_DELAY_MS);
     };
     const leave = (event: PointerEvent) => {
       if (

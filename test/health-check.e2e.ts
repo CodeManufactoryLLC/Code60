@@ -21,8 +21,15 @@ test("browser: Health Check runs passive checks, supports granular rechecks and 
     await expect(page).toBeVisible();
     await expect(page.getByRole("heading", { name: "System health", exact: true })).toBeVisible();
 
-    // Wait for passive checks to settle without requiring a database.
+    // Navigating to Health Check reads the cached snapshot without auto-running checks or firing a toast (UX-4.1.3).
     const backendCard = page.locator('[data-check-id="backend-connection"]');
+    await expect(backendCard).toBeVisible({ timeout: 15_000 });
+    const notifications = local.page.getByRole("region", { name: "Notifications" });
+    const toasts = notifications.locator(".carbon-toast-owner");
+    await expect(toasts).toHaveCount(0);
+
+    // Explicitly trigger passive checks via Recheck passive without requiring a database.
+    await page.getByRole("button", { name: "Recheck passive", exact: true }).click();
     await expect(backendCard).toHaveAttribute("data-status", "healthy", { timeout: 15_000 });
     await expect(page.locator('[data-check-id="backend-version"]')).toHaveAttribute(
       "data-status",
@@ -65,8 +72,6 @@ test("browser: Health Check runs passive checks, supports granular rechecks and 
     await expect(page.locator(".cds--icon-indicator").first()).toBeVisible();
     await expect(page.getByTestId("health-last-completed")).toContainText("Last completed:");
     await expect(page.getByTestId("health-last-completed")).not.toContainText("Not yet completed");
-    const notifications = local.page.getByRole("region", { name: "Notifications" });
-    const toasts = notifications.locator(".carbon-toast-owner");
     await expect(toasts).toHaveCount(1);
     await expect(toasts).toContainText("Health check complete:");
 

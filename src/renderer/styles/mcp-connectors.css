@@ -2,6 +2,7 @@
   flex: 1;
   min-height: 0;
   overflow: auto;
+  scrollbar-gutter: stable;
   padding-block-end: 2rem;
 }
 .mcp-actions,
@@ -45,6 +46,7 @@
 .mcp-backup-preview {
   max-block-size: 40vh;
   overflow: auto;
+  scrollbar-gutter: stable;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }

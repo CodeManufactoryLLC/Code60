@@ -79,7 +79,7 @@ export function MessageCopy({
       <AppButton
         type="button"
         className="icon-button"
-        title={`${state === "failed" ? "Retry Copy" : "Copy"} ${readSource ? "original message" : "message"}`}
+        data-tooltip={state === "failed" ? "Retry copy" : "Copy"}
         aria-label={`${state === "failed" ? "Retry Copy" : "Copy"} ${readSource ? "original message" : "message"}`}
         aria-disabled={state === "copying"}
         onMouseDown={(event) => event.preventDefault()}

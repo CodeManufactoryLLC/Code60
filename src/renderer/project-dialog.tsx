@@ -78,7 +78,7 @@ export function ProjectDialog({
                 type="button"
                 className="icon-button project-remove"
                 aria-label={`Remove ${pathLabel(project.path)} from history`}
-                title={`Remove ${project.path} from history`}
+                data-tooltip="Remove"
                 disabled={busy}
                 onClick={() => onRemove(project.path)}
               >

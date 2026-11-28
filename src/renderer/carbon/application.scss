@@ -150,6 +150,7 @@
       list-style: none;
       margin: 0;
       padding: 0;
+      scrollbar-gutter: stable;
     }
     .cds--list-box__menu-item {
       list-style: none;
@@ -222,7 +223,7 @@
     .database-choices > .cds--btn { max-inline-size: none; inline-size: 100%; }
     .code60-modal {
       .cds--modal-container-body { min-block-size: 0; }
-      .cds--modal-content { min-block-size: 0; overflow: auto; overflow-wrap: anywhere; }
+      .cds--modal-content { min-block-size: 0; overflow: auto; scrollbar-gutter: stable; overflow-wrap: anywhere; }
       .cds--modal-footer:empty { display: none; }
       .cds--modal-footer { flex-shrink: 0; }
       .cds--modal-footer .cds--btn { min-inline-size: 0; max-inline-size: none; padding-inline-end: space.$spacing-05; overflow-wrap: anywhere; }
@@ -274,6 +275,7 @@
         min-block-size: 0;
         max-block-size: min(52dvh, 26rem);
         overflow-y: auto;
+        scrollbar-gutter: stable;
         padding-block: space.$spacing-02;
       }
       .command-palette-group + .command-palette-group {
@@ -520,7 +522,7 @@
         margin-block-start: space.$spacing-03;
         border-block: 1px solid var(--cds-border-subtle-01);
         background: var(--cds-field);
-        [role='listbox'] { max-block-size: min(40dvh, 20rem); overflow-y: auto; }
+        [role='listbox'] { max-block-size: min(40dvh, 20rem); overflow-y: auto; scrollbar-gutter: stable; }
         [data-empty] { padding: space.$spacing-05; color: var(--cds-text-secondary); }
       }
       .picker-row {
@@ -600,7 +602,7 @@
 
 @layer carbon-app {
   .carbon-app {
-    .table-preview-grid { overflow: auto; max-block-size: 18rem; }
+    .table-preview-grid { overflow: auto; scrollbar-gutter: stable; max-block-size: 18rem; }
     .table-column-layout { margin-block-start: 1.5rem; }
     .table-column-layout-row { display: flex; align-items: end; flex-wrap: wrap; gap: 0.5rem; padding-block: 0.5rem; border-block-end: 1px solid var(--cds-border-subtle-01); }
     .table-column-layout-row > span { flex: 1 1 8rem; align-self: center; }
@@ -634,9 +636,9 @@
     .product-page-grid {height:100%; grid-template-rows:minmax(0,1fr);}
     @media (width > 42rem) {
       .product-page-grid {
-        // The column gutters supply the rest of each 100px workspace inset.
-        padding-inline-start: calc(100px - var(--cds-grid-gutter-start));
-        padding-inline-end: calc(100px - var(--cds-grid-gutter-end));
+        // The column gutters supply the rest of each 96px (1in) workspace inset.
+        padding-inline-start: calc(6rem - var(--cds-grid-gutter-start));
+        padding-inline-end: calc(6rem - var(--cds-grid-gutter-end));
       }
     }
     --page-heading-inset: #{space.$spacing-06};
@@ -675,6 +677,15 @@
     .table-controls:has(> .page-title-placeholder):not(:has(> :not(.page-title-placeholder, [hidden], .sr-only))) {
       display: contents;
     }
+    .table-controls, .table-filter-bar, .table-pager, .table-empty, .table-notice {
+      padding-inline: 0;
+    }
+    .page-panel > :is(.error-banner, .warning-banner) {
+      margin-inline: 0;
+    }
+    .settings-card > .memory-inspector {
+      padding-inline: 0;
+    }
     .prompt-editor-body { gap: space.$spacing-07; }
     .settings-section .settings-card { margin-block: 0 space.$spacing-07; }
     .settings-section .settings-card-title { padding-block: 0 space.$spacing-03; }
@@ -694,7 +705,6 @@
       --file-panel-gap: 0px;
       margin: 0;
       padding: 0;
-      scrollbar-gutter: auto;
     }
     .chat-history-rail {
       flex: 0 0 16rem;
@@ -809,6 +819,7 @@
       @media (max-height: 30rem) {
         max-block-size: 25dvh;
         overflow-y: auto;
+        scrollbar-gutter: stable;
       }
     }
     #workspace-panel-actions {position:absolute;z-index:3;inset-inline-end:0;inset-block-start:var(--page-heading-inset);}
@@ -944,6 +955,7 @@
     margin: 0;
     padding: 0;
     overflow-y: auto;
+    scrollbar-gutter: stable;
     min-block-size: 0;
   }
   .carbon-app .alert-item {
@@ -1058,7 +1070,7 @@
     --nav-step: 1rem; --nav-action-width: 1.5rem; --nav-row-height: 2rem; --nav-action-height:1.5rem;
     --nav-action-glyph:1rem; --nav-inset:0px; --nav-item-padding:1rem; --nav-borderless-offset:0px; --nav-indent:0px;
     display:flex; flex-direction:column; overflow:hidden; border-inline-end:1px solid var(--cds-border-subtle-01);
-    #navigation-sidebar-content {flex:1 1 auto; min-block-size:0; overflow-y:auto; padding-block-end:2rem;}
+    #navigation-sidebar-content {flex:1 1 auto; min-block-size:0; overflow-y:auto; scrollbar-gutter:stable; padding-block-end:2rem;}
     .product-navigation-version {
       flex: 0 0 auto;
       padding: space.$spacing-03 space.$spacing-04;

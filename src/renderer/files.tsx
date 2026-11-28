@@ -180,8 +180,8 @@ export function FilesPage({
             type="button"
             className="icon-button"
             aria-label="File Explorer settings"
+            data-tooltip="Settings"
             aria-haspopup="dialog"
-            title="File Explorer settings"
             onClick={() => setSettings(true)}
           >
             <Icon name="settings" />
@@ -343,7 +343,6 @@ function FileTree({
             type="button"
             key={item.getId()}
             className="file-tree-item"
-            title={item.getItemName()}
             onClick={(event) => {
               item.setFocused();
               if (!item.isFolder() && item.getItemData().kind !== "file") return;

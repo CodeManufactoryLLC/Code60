@@ -3,6 +3,7 @@ import {
   ActionableNotification,
   Button,
   Dropdown,
+  IconButton,
   preview__IconIndicator as IconIndicator,
   InlineLoading,
   ProgressBar,
@@ -721,7 +722,7 @@ export function HealthCheckPage({
       setDisconnected(false);
       setError("");
     });
-    void execute({ action: "run", scope: { kind: "all", includeActive: false } });
+    void execute({ action: "snapshot" });
     return () => {
       off?.();
       void api.healthCheck?.({ action: "cancel" }).catch(() => {});
@@ -1188,7 +1189,7 @@ export function HealthCheckPage({
                       <TableRow>
                         <TableCell colSpan={9} className="health-table-empty">
                           {effectiveChecks.length === 0
-                            ? "Running initial health checks…"
+                            ? "Loading health status…"
                             : "No health checks match the current filter."}
                         </TableCell>
                       </TableRow>
@@ -1274,24 +1275,26 @@ export function HealthCheckPage({
                                     </Button>
                                   )}
                                   {onAskChat && isHealthCheckIssue(check.status) && (
-                                    <Button
+                                    <IconButton
                                       kind="ghost"
                                       size="sm"
-                                      hasIconOnly
-                                      renderIcon={Chat}
-                                      iconDescription={`Ask Chat about ${check.title}`}
-                                      tooltipPosition="left"
+                                      align="left"
+                                      enterDelayMs={400}
+                                      label="Ask Chat"
+                                      aria-label={`Ask Chat about ${check.title}`}
                                       onClick={() => onAskChat(formatHealthCheckChatPrompt(check))}
-                                    />
+                                    >
+                                      <Chat />
+                                    </IconButton>
                                   )}
                                   {check.deepLink && onNavigate && (
-                                    <Button
+                                    <IconButton
                                       kind="ghost"
                                       size="sm"
-                                      hasIconOnly
-                                      renderIcon={Launch}
-                                      iconDescription={`Open ${check.deepLink.label}`}
-                                      tooltipPosition="left"
+                                      align="left"
+                                      enterDelayMs={400}
+                                      label="Open"
+                                      aria-label={`Open ${check.deepLink.label}`}
                                       onClick={() => {
                                         if (!check.deepLink) return;
                                         const isChatLink =
@@ -1305,7 +1308,9 @@ export function HealthCheckPage({
                                             : undefined,
                                         );
                                       }}
-                                    />
+                                    >
+                                      <Launch />
+                                    </IconButton>
                                   )}
                                 </div>
                               </TableCell>

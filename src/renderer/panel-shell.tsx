@@ -100,7 +100,7 @@ export function PanelShell({
       type="button"
       className={`icon-button file-panel-toggle${open ? "" : " file-panel-open"}`}
       aria-label={`Toggle ${name.toLowerCase()} panel`}
-      title={`${open ? "Close" : "Open"} ${name.toLowerCase()} panel`}
+      data-tooltip={open ? "Close panel" : "Open panel"}
       aria-expanded={open}
       aria-controls={id}
       disabled={disabled}
@@ -230,7 +230,7 @@ export function PanelShell({
                 type="button"
                 className="icon-button file-tab-close"
                 aria-label="Close current tab"
-                title={`Close ${selected.title}`}
+                data-tooltip="Close tab"
                 disabled={disabled}
                 onClick={() => act({ type: "close", id: selected.id })}
               >

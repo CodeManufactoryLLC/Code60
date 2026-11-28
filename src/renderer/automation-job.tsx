@@ -197,6 +197,7 @@ export function AutomationJob({
               id={`job-actions-${job.id}`}
               ariaLabel={`Actions for ${job.name}`}
               iconDescription={`Actions for ${job.name}`}
+              enterDelayMs={400}
               flipped
               size="sm"
               disabled={busy}

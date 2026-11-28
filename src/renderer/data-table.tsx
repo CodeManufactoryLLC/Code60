@@ -424,7 +424,6 @@ function TableContent<Row extends { id: string }, Key extends keyof Row & string
                 ref={settingsTrigger}
                 aria-haspopup="dialog"
                 aria-label="Settings"
-                title="Table settings"
                 onClick={() => setSettings(settingsScope)}
               >
                 <Icon name="settings--adjust" />

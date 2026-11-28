@@ -244,7 +244,7 @@ function Transport({
       data-icon={icon}
       type="button"
       disabled={disabled}
-      title={reason ?? label}
+      title={reason}
       aria-label={label}
       aria-haspopup={icon === "stop" || icon === "steer" ? "dialog" : undefined}
       onClick={onClick}

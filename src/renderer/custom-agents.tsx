@@ -100,6 +100,7 @@ export function CustomAgentsPage({
             type="button"
             className="icon-button home-card-actions"
             aria-label={`More actions for ${a.name}`}
+            data-tooltip="Actions"
             aria-haspopup="menu"
             aria-expanded={Boolean(menuVisible && menu?.agent.id === a.id)}
             disabled={busy}
