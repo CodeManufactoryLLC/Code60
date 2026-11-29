@@ -352,6 +352,18 @@ it.runIf(process.platform === "linux")(
       const release = await lockPrivateState(root);
       await release();
       await expect(readdir(lock)).rejects.toMatchObject({ code: "ENOENT" });
+
+      // Follow-up acquisition on the same long-path root records and tears down a fresh socket.
+      const followUp = await lockPrivateState(root);
+      const [followName] = await readdir(lock);
+      const followRecord = JSON.parse(await readFile(join(lock, followName as string), "utf8")) as {
+        socket?: string;
+      };
+      expect(followRecord.socket).toMatch(/^[a-f0-9]{16}\.sock$/);
+      expect(await readdir(liveDir)).toContain(followRecord.socket);
+      await followUp();
+      expect(await readdir(liveDir)).not.toContain(followRecord.socket);
+      await expect(readdir(lock)).rejects.toMatchObject({ code: "ENOENT" });
     } finally {
       if (holder.exitCode === null && holder.signalCode === null) holder.kill("SIGKILL");
     }

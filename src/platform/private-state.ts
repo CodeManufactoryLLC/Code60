@@ -9,6 +9,7 @@ import {
   readdir,
   readlink,
   rmdir,
+  stat,
   unlink,
 } from "node:fs/promises";
 import { createConnection, createServer, type Server, type Socket } from "node:net";
@@ -411,8 +412,18 @@ async function liveSocketAddress(
     const pinned = await directory.stat({ bigint: true });
     if (pinned.dev !== expected.dev || pinned.ino !== expected.ino)
       throw new Error("Unsafe private storage");
-    const address = `/proc/self/fd/${directory.fd}/${name}`;
-    if (Buffer.byteLength(address) > MAX_LIVE_SOCKET_PATH_BYTES) {
+    const alias = `/proc/self/fd/${directory.fd}`;
+    const address = `${alias}/${name}`;
+    // Without a usable procfs descriptor alias (for example procfs not mounted), treat the socket
+    // as an unavailable capability, exactly like other long-path platforms. Existing owners then
+    // stay unverifiable rather than presumed dead.
+    const resolved = await stat(alias, { bigint: true }).catch(() => null);
+    if (
+      Buffer.byteLength(address) > MAX_LIVE_SOCKET_PATH_BYTES ||
+      !resolved ||
+      resolved.dev !== pinned.dev ||
+      resolved.ino !== pinned.ino
+    ) {
       await directory.close();
       return null;
     }
@@ -450,12 +461,8 @@ async function openLiveSocket(parentDir: string): Promise<LiveSocketState | null
     });
     // libuv unlinks the bound address when the listener closes, so a /proc alias must keep its
     // directory handle (and therefore its descriptor number) until the listener has fully closed.
-    let directoryClosed = false;
-    const closeDirectory = () => {
-      if (directoryClosed) return;
-      directoryClosed = true;
-      void target.directory?.close().catch(() => {});
-    };
+    // FileHandle.close() is idempotent, so the close event and failed-listen cleanup may both call it.
+    const closeDirectory = () => void target.directory?.close().catch(() => {});
     server.once("close", closeDirectory);
     try {
       await new Promise<void>((resolve, reject) => {
@@ -577,10 +584,14 @@ export async function currentProcessLockOwner(parentDir: string): Promise<LockOw
   return lease.record;
 }
 
-async function verifyPrivateSocket(parentDir: string, socketName: string): Promise<string | null> {
+async function verifyPrivateSocket(
+  parentDir: string,
+  socketName: string,
+): Promise<{ path: string; liveDir: string; live: BigIntStats } | null> {
   const liveDir = join(parentDir, ".live");
+  let live: BigIntStats;
   try {
-    await verifyPrivatePath(liveDir, true);
+    live = await verifyPrivatePath(liveDir, true);
   } catch (error) {
     if (fileCode(error) === "ENOENT") return null;
     throw error;
@@ -596,19 +607,18 @@ async function verifyPrivateSocket(parentDir: string, socketName: string): Promi
   if (info.isSymbolicLink() || !info.isSocket()) throw new Error("Unsafe private storage");
   if ((info.mode & 0o077n) !== 0n || info.uid !== BigInt(process.getuid?.() ?? -1))
     throw new Error("Unsafe private storage permissions");
-  return socketPath;
+  return { path: socketPath, liveDir, live };
 }
 
 async function probeLiveSocket(
   parentDir: string,
   socketName: string,
 ): Promise<"alive" | "dead" | "missing" | "unverifiable"> {
-  const socketPath = await verifyPrivateSocket(parentDir, socketName);
-  if (!socketPath) return "missing";
-  const liveDir = join(parentDir, ".live");
+  const verified = await verifyPrivateSocket(parentDir, socketName);
+  if (!verified) return "missing";
   let target: LiveSocketAddress | null;
   try {
-    target = await liveSocketAddress(liveDir, socketName, await verifyPrivatePath(liveDir, true));
+    target = await liveSocketAddress(verified.liveDir, socketName, verified.live);
   } catch (error) {
     if (fileCode(error) === "ENOENT") return "missing";
     throw error;
@@ -688,8 +698,8 @@ export async function pruneDeadLiveSockets(parentDir: string): Promise<void> {
     if (!SOCKET_NAME_RE.test(name) || name === ownSocket || referenced.has(name)) continue;
     const status = await probeLiveSocket(parentDir, name).catch(() => "unverifiable" as const);
     if (status !== "dead") continue;
-    const socketPath = await verifyPrivateSocket(parentDir, name).catch(() => null);
-    if (socketPath) await unlink(socketPath).catch(() => {});
+    const verified = await verifyPrivateSocket(parentDir, name).catch(() => null);
+    if (verified) await unlink(verified.path).catch(() => {});
   }
 }
 
