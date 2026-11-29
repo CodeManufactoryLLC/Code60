@@ -291,6 +291,11 @@ async function connectSession(
   const usageCollector = options.usage
     ? new SessionUsageCollector(options.agentName, options.usageAttribution)
     : undefined;
+  const baseTelemetryMeta = (activeSessionId?: string) => ({
+    agent: options.agentName,
+    surface: options.usageAttribution?.surface,
+    sessionId: activeSessionId ?? sessionId,
+  });
   let modeRequest: AbortController | undefined;
   let modeRevision = 0;
   const early: { sessionId: string; update: SessionUpdate }[] = [];
@@ -349,11 +354,35 @@ async function connectSession(
       }
       const raw = rawUpdate(params.update);
       usageCollector?.observeUpdate(params.update, raw.size);
-      emitMissionControlEvent(options.telemetry, "acp_payload");
+      const isToolCall = params.update.sessionUpdate === "tool_call";
+      const isThought = !isToolCall && update?.type === "thought";
+      const baseMeta = baseTelemetryMeta();
+      emitMissionControlEvent(options.telemetry, "acp_payload", {
+        ...baseMeta,
+        updateType: raw.update,
+        sizeBytes: raw.size,
+        summary: `${raw.update} · ${raw.size.toLocaleString("en-US")} B`,
+        recordInStream: !isToolCall && !isThought,
+      });
       if (params.update.sessionUpdate === "tool_call") {
-        emitMissionControlEvent(options.telemetry, "tool_call");
-      } else if (update?.type === "thought") {
-        emitMissionControlEvent(options.telemetry, "thought");
+        const toolTitle = update?.type === "toolCall" ? update.title : params.update.title;
+        const toolStatus =
+          update?.type === "toolCall" ? update.status : (params.update.status ?? "pending");
+        const toolKind = update?.type === "toolCall" ? update.kind : toToolKind(params.update.kind);
+        emitMissionControlEvent(options.telemetry, "tool_call", {
+          ...baseMeta,
+          updateType: raw.update,
+          toolName: toolTitle,
+          toolKind,
+          status: toolStatus,
+          summary: `${toolTitle || toolKind}${toolStatus ? ` · ${toolStatus}` : ""}`,
+        });
+      } else if (isThought) {
+        emitMissionControlEvent(options.telemetry, "thought", {
+          ...baseMeta,
+          updateType: raw.update,
+          summary: update.text,
+        });
       }
       if (listeners.size === 0) retainRaw(raw);
       for (const listener of listeners) {
@@ -604,7 +633,11 @@ async function connectSession(
       if (modeRequest) throw new Error("the session is busy");
       busy = true;
       turnCancelled = false;
-      emitMissionControlEvent(options.telemetry, "turn_started");
+      emitMissionControlEvent(options.telemetry, "turn_started", {
+        ...baseTelemetryMeta(id),
+        status: "started",
+        summary: `Prompt dispatched (${text.length.toLocaleString("en-US")} chars)`,
+      });
       usageCollector?.startTurn(text);
       let stopReason = "error";
       let rawResponse: unknown;
@@ -623,7 +656,11 @@ async function connectSession(
         throw error;
       } finally {
         busy = false;
-        emitMissionControlEvent(options.telemetry, "turn_ended");
+        emitMissionControlEvent(options.telemetry, "turn_ended", {
+          ...baseTelemetryMeta(id),
+          status: stopReason,
+          summary: `Turn ${stopReason}`,
+        });
         const observation = usageCollector?.finishTurn({
           sessionId: id,
           model: state.state.model?.id ?? null,

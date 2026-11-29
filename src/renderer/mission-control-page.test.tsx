@@ -18,6 +18,7 @@ import {
   type MissionControlChatContext,
   MissionControlChatDrawer,
 } from "./mission-control-chat-drawer.js";
+import { MissionControlEventStream } from "./mission-control-events.js";
 import { MissionControlPage } from "./mission-control-page.js";
 import type { NavigationActions } from "./navigation-actions.js";
 
@@ -34,6 +35,7 @@ function sampleSnapshot(): MissionControlSnapshot {
     bucketMs: 5_000,
     timestamps,
     usageUnavailable: false,
+    events: [],
     series: [
       {
         id: "estimated-token-spend",
@@ -337,6 +339,9 @@ describe("MissionControlPage", () => {
 
     expect(html).not.toContain('<span class="page-title-text">Mission Control</span>');
     expect(html).not.toContain("Live · 5s");
+    expect(html).toContain('data-fullscreen="false"');
+    expect(html).toContain('id="mission-control-fullscreen"');
+    expect(html).toContain("Full screen");
     expect(html).toContain('id="mission-control-window-select"');
     expect(html).toContain("Last 15m");
     expect(html).toContain("Pause");
@@ -345,8 +350,53 @@ describe("MissionControlPage", () => {
     expect(html).toContain('id="mission-control-metrics-toggle"');
     expect(html).toContain("Hide metrics sidebar");
     expect(html).toContain("Mission Control telemetry graph");
+    expect(html).toContain('aria-label="Live event stream"');
+    expect(html).toContain("Waiting for live events…");
     expect(html).toContain('aria-label="Tracked metrics"');
     expect(html).toContain(">Metrics<");
+  });
+
+  it("renders live event records newest-first with filter controls in the bottom event stream", () => {
+    const baseMs = Date.parse("2026-11-28T19:00:00.000Z");
+    const html = renderToStaticMarkup(
+      <MissionControlEventStream
+        paused={false}
+        events={[
+          {
+            id: 2,
+            atMs: baseMs + 2_000,
+            kind: "turn_ended",
+            agent: "claude",
+            surface: "relay",
+            sessionId: "sess-1",
+            updateType: null,
+            status: "end_turn",
+            summary: "Turn end_turn",
+          },
+          {
+            id: 1,
+            atMs: baseMs,
+            kind: "tool_call",
+            agent: "claude",
+            surface: "relay",
+            sessionId: "sess-1",
+            updateType: "tool_call",
+            status: "running",
+            summary: "Read file · running",
+          },
+        ]}
+      />,
+    );
+
+    expect(html).toContain('aria-label="Filter events"');
+    expect(html).toContain("Tool calls");
+    expect(html).toContain("Thoughts");
+    expect(html).toContain("Turn ended");
+    expect(html).toContain("Turn end_turn");
+    expect(html).toContain("Read file · running");
+    expect(html).toContain("claude · relay");
+    // Newest event (Turn end_turn) appears before older event (Read file).
+    expect(html.indexOf("Turn end_turn")).toBeLessThan(html.indexOf("Read file · running"));
   });
 
   it("renders the left Chat History sidebar and narrow chat drawer when chatContext is provided", () => {

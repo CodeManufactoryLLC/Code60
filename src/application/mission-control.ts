@@ -1,9 +1,12 @@
 import {
+  MISSION_CONTROL_MAX_EVENTS,
   MISSION_CONTROL_METRICS,
   MISSION_CONTROL_RETENTION_MS,
   MISSION_CONTROL_SAMPLE_INTERVAL_MS,
   MISSION_CONTROL_WINDOW_MS,
   type MissionControlEventKind,
+  type MissionControlEventMetadata,
+  type MissionControlEventRecord,
   type MissionControlEventSink,
   type MissionControlMetricSeries,
   type MissionControlQuery,
@@ -37,6 +40,7 @@ export interface MissionControlPorts {
   now?: () => number;
   sampleIntervalMs?: number;
   retentionMs?: number;
+  maxEvents?: number;
   diskProbeIntervalMs?: number;
   readCpuTicks?: () => CpuTickTotals;
   readDiskUsedPercent?: () => number | null;
@@ -95,10 +99,51 @@ function summarizeValues(values: readonly (number | null)[]): {
   return { latest, peak, total: hasAny ? total : null };
 }
 
+const DEFAULT_EVENT_SUMMARY: Record<MissionControlEventKind, string> = {
+  tool_call: "Tool call",
+  thought: "Thought",
+  acp_payload: "ACP update",
+  turn_started: "Turn started",
+  turn_ended: "Turn ended",
+};
+
+function sanitizeSingleLine(value: string | undefined, maxLen: number): string | null {
+  if (typeof value !== "string") return null;
+  const collapsed = value.replace(/\s+/g, " ").trim();
+  if (!collapsed) return null;
+  return collapsed.length > maxLen ? `${collapsed.slice(0, maxLen - 1)}…` : collapsed;
+}
+
+function buildEventSummary(
+  kind: MissionControlEventKind,
+  meta?: MissionControlEventMetadata,
+): string {
+  const explicit = sanitizeSingleLine(meta?.summary, 240);
+  if (explicit) return explicit;
+  if (kind === "tool_call") {
+    const title = sanitizeSingleLine(meta?.toolName ?? meta?.toolKind, 120);
+    const status = sanitizeSingleLine(meta?.status, 40);
+    if (title && status) return `${title} · ${status}`;
+    if (title) return title;
+  }
+  if (kind === "acp_payload") {
+    const updateType = sanitizeSingleLine(meta?.updateType, 80);
+    if (updateType && typeof meta?.sizeBytes === "number" && Number.isFinite(meta.sizeBytes)) {
+      return `${updateType} · ${Math.max(0, Math.round(meta.sizeBytes)).toLocaleString("en-US")} B`;
+    }
+    if (updateType) return updateType;
+  }
+  if (kind === "turn_ended") {
+    const status = sanitizeSingleLine(meta?.status, 40);
+    if (status) return `Turn ${status}`;
+  }
+  return DEFAULT_EVENT_SUMMARY[kind];
+}
+
 /**
  * Lightweight continuous in-memory telemetry sampler for Experiments -> Mission Control.
- * Retains up to 24h of 5s samples in memory without disk churn and hydrates historical
- * cumulative token spend directly from UsageStore SQLite.
+ * Retains up to 24h of samples and a bounded live event stream in memory without disk churn,
+ * and hydrates historical cumulative token spend directly from UsageStore SQLite.
  */
 export class MissionControlService {
   private readonly now: () => number;
@@ -107,7 +152,10 @@ export class MissionControlService {
   private readonly diskProbeIntervalMs: number;
   private readonly readCpuTicks: () => CpuTickTotals;
   private readonly maxSamples: number;
+  private readonly maxEvents: number;
   private readonly samples: MissionControlSample[] = [];
+  private readonly recentEvents: MissionControlEventRecord[] = [];
+  private nextEventId = 1;
   private readonly eventCounters: MissionControlEventCounts = emptyEventCounts();
   private readonly lastSampledEvents: MissionControlEventCounts = emptyEventCounts();
   private lastCpuTicks: CpuTickTotals | null = null;
@@ -117,8 +165,8 @@ export class MissionControlService {
   private timer: ReturnType<typeof setInterval> | null = null;
   private running = false;
 
-  readonly eventSink: MissionControlEventSink = (kind) => {
-    this.recordEvent(kind);
+  readonly eventSink: MissionControlEventSink = (kind, meta) => {
+    this.recordEvent(kind, meta);
   };
 
   constructor(private readonly ports: MissionControlPorts) {
@@ -137,11 +185,12 @@ export class MissionControlService {
     );
     this.readCpuTicks = ports.readCpuTicks ?? readHostCpuTicks;
     this.maxSamples = Math.ceil(this.retentionMs / this.sampleIntervalMs) + 4;
+    this.maxEvents = Math.max(1, Math.floor(ports.maxEvents ?? MISSION_CONTROL_MAX_EVENTS));
     this.startedAtMs = this.now();
   }
 
-  /** Records one live ACP/turn event in O(1) for the next sample delta. */
-  recordEvent(kind: MissionControlEventKind): void {
+  /** Records one live ACP/turn event in O(1) for the next sample delta and bounded event stream. */
+  recordEvent(kind: MissionControlEventKind, meta?: MissionControlEventMetadata): void {
     switch (kind) {
       case "tool_call":
         this.eventCounters.toolCalls++;
@@ -158,6 +207,21 @@ export class MissionControlService {
       case "turn_ended":
         this.eventCounters.turnsEnded++;
         break;
+    }
+    if (meta?.recordInStream === false) return;
+    this.recentEvents.push({
+      id: this.nextEventId++,
+      atMs: this.now(),
+      kind,
+      agent: sanitizeSingleLine(meta?.agent, 64),
+      surface: sanitizeSingleLine(meta?.surface, 64),
+      sessionId: sanitizeSingleLine(meta?.sessionId, 128),
+      updateType: sanitizeSingleLine(meta?.updateType, 80),
+      status: sanitizeSingleLine(meta?.status, 48),
+      summary: buildEventSummary(kind, meta),
+    });
+    while (this.recentEvents.length > this.maxEvents) {
+      this.recentEvents.shift();
     }
   }
 
@@ -398,6 +462,7 @@ export class MissionControlService {
       timestamps,
       usageUnavailable: tokenResult.unavailable,
       series,
+      events: [...this.recentEvents].reverse(),
     };
   }
 

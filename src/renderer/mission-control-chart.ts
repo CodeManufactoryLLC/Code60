@@ -357,7 +357,7 @@ export function computePlotGeometry(
   const curve: ChartCurveStyle = options.curve ?? "linear";
   const smoothing: ChartSmoothingMode = options.smoothing ?? "none";
   const width = Math.max(320, dimensions.width);
-  const height = Math.max(240, dimensions.height);
+  const height = Math.max(160, dimensions.height);
   const visibleSeries = snapshot.series.filter((entry) => visibleIds.has(entry.id));
   const soloSeries = visibleSeries.length === 1 ? visibleSeries[0] : null;
   const mode: "normalized" | "native" = soloSeries ? "native" : "normalized";

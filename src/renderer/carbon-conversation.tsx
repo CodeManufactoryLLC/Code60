@@ -34,11 +34,11 @@ function bindTurnHost(
   let messageMarked = false;
   let viewportBound = !onViewport;
   while (node && (!messageMarked || !viewportBound)) {
+    const root = node.getRootNode();
+    if (root instanceof ShadowRoot) suppressShadowFocus(root, compact);
     if (!messageMarked && node.classList.contains("cds-aichat--message")) {
       if (isUser) node.setAttribute("data-code60-user-turn", "");
       else node.removeAttribute("data-code60-user-turn");
-      const root = node.getRootNode();
-      if (root instanceof ShadowRoot) suppressShadowFocus(root, compact);
       messageMarked = true;
     }
     if (
@@ -49,7 +49,6 @@ function bindTurnHost(
       onViewport?.(node);
       viewportBound = true;
     }
-    const root = node.getRootNode();
     node =
       node.assignedSlot ??
       node.parentElement ??
@@ -146,9 +145,12 @@ function getShadowCompactSheet(): CSSStyleSheet | null {
   const sheet = new CSSStyleSheet();
   (sheet as unknown as Record<symbol, boolean>)[CODE60_COMPACT_SHADOW_SHEET] = true;
   sheet.replaceSync(
-    ":host .cds-aichat--messages{max-inline-size:100% !important;margin:0 !important;padding:0 !important;}" +
+    ":host .cds-aichat--messages{max-inline-size:100% !important;min-block-size:0 !important;block-size:auto !important;margin:0 !important;padding:0 !important;}" +
       ":host .cds-aichat--message{margin:0 !important;padding:0 !important;background:var(--cds-background,#ffffff) !important;border-block-end:1px solid var(--cds-border-subtle-01,#e0e0e0) !important;}" +
       ":host .cds-aichat--message[data-code60-user-turn]{padding-block-start:0 !important;background:var(--cds-layer-01,#f4f4f4) !important;}" +
+      ":host .cds-aichat--message__avatar-line{padding-block-start:0 !important;}" +
+      ":host .cds-aichat--message--response .cds-aichat--message__avatar-line .cds-aichat--message__label{padding-block:0.375rem 0 !important;}" +
+      ":host .cds-aichat--message--response .cds-aichat--message__avatar-line + .cds-aichat--message--padding{padding-block-start:0 !important;}" +
       ":host .cds-aichat--message .cds-aichat--received," +
       ":host .cds-aichat--message .cds-aichat--sent-container," +
       ":host .cds-aichat--container--render :where(cds-aichat-shell) .cds-aichat--message .cds-aichat--received," +
@@ -159,7 +161,12 @@ function getShadowCompactSheet(): CSSStyleSheet | null {
       ":host .cds-aichat--message.cds-aichat--message--last-message .cds-aichat--message--padding" +
       "{padding:0 !important;margin:0 !important;}" +
       ":host .cds-aichat--received--width-reduced{inline-size:100% !important;max-inline-size:100% !important;}" +
-      ":host .cds-aichat--message-footer{margin:0 !important;}",
+      ":host .cds-aichat--message-footer{margin:0 !important;}" +
+      ":host .cds-aichat--typing-indicator--hidden," +
+      ":host #chat-bottom-spacer{display:none !important;min-block-size:0 !important;block-size:0 !important;margin:0 !important;padding:0 !important;border:0 !important;}" +
+      ".input-and-messages .messages-max-width{max-inline-size:100% !important;margin:0 !important;}" +
+      ".input-and-messages>.input-before:not(.has-content)," +
+      ".input-and-messages>.input-after:not(.has-content){display:none !important;}",
   );
   shadowCompactSheet = sheet;
   return sheet;

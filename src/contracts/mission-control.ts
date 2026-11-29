@@ -18,6 +18,7 @@ export const MISSION_CONTROL_WINDOW_MS: Record<MissionControlWindow, number> = {
 
 export const MISSION_CONTROL_SAMPLE_INTERVAL_MS = 1_000;
 export const MISSION_CONTROL_RETENTION_MS = MISSION_CONTROL_WINDOW_MS["24h"];
+export const MISSION_CONTROL_MAX_EVENTS = 200;
 
 const MISSION_CONTROL_EVENT_KINDS = [
   "tool_call",
@@ -27,15 +28,46 @@ const MISSION_CONTROL_EVENT_KINDS = [
   "turn_ended",
 ] as const;
 export type MissionControlEventKind = (typeof MISSION_CONTROL_EVENT_KINDS)[number];
-export type MissionControlEventSink = (kind: MissionControlEventKind) => void;
+
+export interface MissionControlEventMetadata {
+  agent?: string | undefined;
+  surface?: string | undefined;
+  sessionId?: string | undefined;
+  updateType?: string | undefined;
+  toolName?: string | undefined;
+  toolKind?: string | undefined;
+  status?: string | undefined;
+  sizeBytes?: number | undefined;
+  summary?: string | undefined;
+  /** When false, updates metric counters without appending a duplicate stream row. */
+  recordInStream?: boolean | undefined;
+}
+
+export interface MissionControlEventRecord {
+  id: number;
+  atMs: number;
+  kind: MissionControlEventKind;
+  agent: string | null;
+  surface: string | null;
+  sessionId: string | null;
+  updateType: string | null;
+  status: string | null;
+  summary: string;
+}
+
+export type MissionControlEventSink = (
+  kind: MissionControlEventKind,
+  meta?: MissionControlEventMetadata,
+) => void;
 
 /** Best-effort telemetry emitter; must never disrupt agent execution. */
 export function emitMissionControlEvent(
   sink: MissionControlEventSink | undefined,
   kind: MissionControlEventKind,
+  meta?: MissionControlEventMetadata,
 ): void {
   try {
-    sink?.(kind);
+    sink?.(kind, meta);
   } catch {
     /* Telemetry is best effort. */
   }
@@ -176,4 +208,6 @@ export interface MissionControlSnapshot {
   timestamps: number[];
   usageUnavailable: boolean;
   series: MissionControlMetricSeries[];
+  /** Newest-first stream of recent live ACP/turn event records. */
+  events: MissionControlEventRecord[];
 }

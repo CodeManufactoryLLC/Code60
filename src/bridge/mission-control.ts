@@ -1,4 +1,5 @@
 import {
+  MISSION_CONTROL_MAX_EVENTS,
   MISSION_CONTROL_METRIC_IDS,
   MISSION_CONTROL_METRICS,
   MISSION_CONTROL_RETENTION_MS,
@@ -6,6 +7,8 @@ import {
   MISSION_CONTROL_WINDOW_MS,
   MISSION_CONTROL_WINDOWS,
   type MissionControlEventKind,
+  type MissionControlEventMetadata,
+  type MissionControlEventRecord,
   type MissionControlEventSink,
   type MissionControlMetricId,
   type MissionControlMetricSeries,
@@ -18,6 +21,7 @@ import {
 } from "../contracts/index.js";
 
 export {
+  MISSION_CONTROL_MAX_EVENTS,
   MISSION_CONTROL_METRIC_IDS,
   MISSION_CONTROL_METRICS,
   MISSION_CONTROL_RETENTION_MS,
@@ -25,6 +29,8 @@ export {
   MISSION_CONTROL_WINDOW_MS,
   MISSION_CONTROL_WINDOWS,
   type MissionControlEventKind,
+  type MissionControlEventMetadata,
+  type MissionControlEventRecord,
   type MissionControlEventSink,
   type MissionControlMetricId,
   type MissionControlMetricSeries,

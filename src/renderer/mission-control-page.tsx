@@ -13,6 +13,7 @@ import {
   type PointerEvent,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -47,6 +48,7 @@ import {
   type MissionControlChatContext,
   MissionControlChatDrawer,
 } from "./mission-control-chat-drawer.js";
+import { MissionControlEventStream } from "./mission-control-events.js";
 import { useDocumentVisible } from "./use-document-visible.js";
 
 const WINDOW_LABELS: Record<MissionControlWindow, string> = {
@@ -92,6 +94,47 @@ function writeStoredOption(key: string, value: string): void {
   }
 }
 
+type FullscreenDocument = Document & {
+  webkitFullscreenElement?: Element | null;
+  webkitExitFullscreen?: () => Promise<void> | void;
+};
+
+type FullscreenElement = HTMLElement & {
+  webkitRequestFullscreen?: () => Promise<void> | void;
+};
+
+function getFullscreenElement(): Element | null {
+  if (typeof document === "undefined") return null;
+  const doc = document as FullscreenDocument;
+  return doc.fullscreenElement ?? doc.webkitFullscreenElement ?? null;
+}
+
+function requestDocumentFullscreen(): Promise<void> | null {
+  if (typeof document === "undefined") return null;
+  const root = document.documentElement as FullscreenElement | null;
+  if (!root) return null;
+  if (typeof root.requestFullscreen === "function") {
+    return Promise.resolve(root.requestFullscreen());
+  }
+  if (typeof root.webkitRequestFullscreen === "function") {
+    return Promise.resolve(root.webkitRequestFullscreen());
+  }
+  return null;
+}
+
+function exitDocumentFullscreen(): Promise<void> | null {
+  if (typeof document === "undefined") return null;
+  const doc = document as FullscreenDocument;
+  if (!getFullscreenElement()) return null;
+  if (typeof doc.exitFullscreen === "function") {
+    return Promise.resolve(doc.exitFullscreen());
+  }
+  if (typeof doc.webkitExitFullscreen === "function") {
+    return Promise.resolve(doc.webkitExitFullscreen());
+  }
+  return null;
+}
+
 export function MissionControlPage({
   api,
   active,
@@ -112,6 +155,7 @@ export function MissionControlPage({
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(true);
   const [metricsOpen, setMetricsOpen] = useState(true);
+  const [fullscreen, setFullscreen] = useState(false);
   const [chatDrawerOpen, setChatDrawerOpen] = useState(false);
   const [paused, setPaused] = useState(false);
   const [visibleMetrics, setVisibleMetrics] = useState<Set<MissionControlMetricId>>(
@@ -125,6 +169,8 @@ export function MissionControlPage({
   const stageRef = useRef<HTMLDivElement | null>(null);
   const settingsRef = useRef<HTMLDivElement | null>(null);
   const settingsTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const enteredBrowserFullscreenRef = useRef(false);
+  const fullscreenDesiredRef = useRef(false);
   const requestSeq = useRef(0);
   const inFlight = useRef(false);
 
@@ -139,6 +185,91 @@ export function MissionControlPage({
     setSmoothingMode(next);
     writeStoredOption(SMOOTHING_STORAGE_KEY, next);
   }, []);
+
+  const exitBrowserFullscreen = useCallback(() => {
+    enteredBrowserFullscreenRef.current = false;
+    const pending = exitDocumentFullscreen();
+    if (pending) {
+      void pending.catch(() => {});
+    }
+  }, []);
+
+  const toggleFullscreen = useCallback(
+    (next: boolean) => {
+      fullscreenDesiredRef.current = next;
+      setFullscreen(next);
+      if (next) {
+        if (!getFullscreenElement()) {
+          const pending = requestDocumentFullscreen();
+          if (pending) {
+            enteredBrowserFullscreenRef.current = true;
+            void pending
+              .then(() => {
+                if (!fullscreenDesiredRef.current) {
+                  exitBrowserFullscreen();
+                }
+              })
+              .catch(() => {
+                enteredBrowserFullscreenRef.current = false;
+              });
+          }
+        }
+      } else {
+        exitBrowserFullscreen();
+      }
+    },
+    [exitBrowserFullscreen],
+  );
+
+  useLayoutEffect(() => {
+    if (typeof document === "undefined") return;
+    const root = document.documentElement;
+    if (active && fullscreen) {
+      root.dataset.missionControlFullscreen = "true";
+    } else {
+      delete root.dataset.missionControlFullscreen;
+    }
+    return () => {
+      delete root.dataset.missionControlFullscreen;
+    };
+  }, [active, fullscreen]);
+
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const onFullscreenChange = () => {
+      const fsElement = getFullscreenElement();
+      if (!fsElement && enteredBrowserFullscreenRef.current) {
+        enteredBrowserFullscreenRef.current = false;
+        fullscreenDesiredRef.current = false;
+        setFullscreen(false);
+      } else if (fsElement && !fullscreenDesiredRef.current) {
+        exitBrowserFullscreen();
+      }
+    };
+    document.addEventListener("fullscreenchange", onFullscreenChange);
+    document.addEventListener("webkitfullscreenchange", onFullscreenChange);
+    return () => {
+      document.removeEventListener("fullscreenchange", onFullscreenChange);
+      document.removeEventListener("webkitfullscreenchange", onFullscreenChange);
+    };
+  }, [exitBrowserFullscreen]);
+
+  useEffect(() => {
+    if (active || !fullscreen) return;
+    fullscreenDesiredRef.current = false;
+    setFullscreen(false);
+    exitBrowserFullscreen();
+  }, [active, fullscreen, exitBrowserFullscreen]);
+
+  useEffect(
+    () => () => {
+      fullscreenDesiredRef.current = false;
+      if (enteredBrowserFullscreenRef.current) {
+        exitBrowserFullscreen();
+      }
+    },
+    [exitBrowserFullscreen],
+  );
 
   const openNarrowChat = useCallback(() => {
     setChatDrawerOpen(true);
@@ -231,7 +362,7 @@ export function MissionControlPage({
     const update = () => {
       const rect = element.getBoundingClientRect();
       const nextWidth = Math.max(320, Math.round(rect.width - 8));
-      const nextHeight = Math.max(280, Math.round(rect.height - 12));
+      const nextHeight = Math.max(160, Math.round(rect.height - 8));
       setDimensions((prev) =>
         prev.width === nextWidth && prev.height === nextHeight
           ? prev
@@ -332,7 +463,11 @@ export function MissionControlPage({
     chatContext && (chatContext.workerId ?? (chatSnapshot && conversationId(chatSnapshot.chat)));
 
   return (
-    <main className="mission-control-page" aria-label="Mission Control">
+    <main
+      className="mission-control-page"
+      data-fullscreen={fullscreen ? "true" : "false"}
+      aria-label="Mission Control"
+    >
       {error && (
         <div className="mission-control-notice">
           <InlineNotification
@@ -417,6 +552,14 @@ export function MissionControlPage({
               )}
             </div>
             <div className="mission-control-controls">
+              <Checkbox
+                id="mission-control-fullscreen"
+                className="mission-control-fullscreen-checkbox"
+                labelText="Full screen"
+                checked={fullscreen}
+                onChange={(_event, { checked }) => toggleFullscreen(checked)}
+              />
+
               <Dropdown
                 id="mission-control-window-select"
                 className="mission-control-window-dropdown"
@@ -553,250 +696,263 @@ export function MissionControlPage({
             </div>
           </div>
 
-          <div
-            ref={stageRef}
-            className="mission-control-chart-stage"
-            role="slider"
-            aria-label="Inspect Mission Control telemetry timeline"
-            aria-valuemin={0}
-            aria-valuemax={Math.max(0, (snapshot?.timestamps.length ?? 1) - 1)}
-            aria-valuenow={
-              clampedInspectedIndex ?? Math.max(0, (snapshot?.timestamps.length ?? 1) - 1)
-            }
-            aria-valuetext={
-              inspectedTimestamp !== null && snapshot
-                ? formatTooltipTimestamp(inspectedTimestamp, snapshot.window)
-                : "Latest sample"
-            }
-            tabIndex={0}
-            onKeyDown={handleStageKeyDown}
-            onBlur={() => setInspectedIndex(null)}
-          >
-            {!snapshot || !geometry ? (
-              <div className="mission-control-empty">
-                {loading ? "Loading live telemetry…" : "Waiting for telemetry samples…"}
-              </div>
-            ) : geometry.series.length === 0 ? (
-              <div className="mission-control-empty">
-                Enable at least one metric in the sidebar to display its trend line.
-              </div>
-            ) : (
-              <>
-                <svg
-                  className="mission-control-svg"
-                  viewBox={`0 0 ${dimensions.width} ${dimensions.height}`}
-                  preserveAspectRatio="none"
-                  role="img"
-                  aria-label={`Line chart showing ${geometry.series
-                    .map(
-                      (item) =>
-                        `${item.series.label} (${formatMetricValue(
-                          item.series.group === "events"
-                            ? (item.series.total ?? item.series.latest)
-                            : item.series.latest,
-                          item.series.unit,
-                          "exact",
-                          item.series.id,
-                        )})`,
-                    )
-                    .join(", ")} over ${WINDOW_LABELS[windowRange]}`}
-                  onPointerMove={handlePointerMove}
-                  onPointerLeave={() => setInspectedIndex(null)}
-                >
-                  {/* Horizontal gridlines and Y-axis tick labels */}
-                  {geometry.yTicks.map((tick) => (
-                    <g key={`y-${tick.position}`}>
+          <div className="mission-control-split">
+            <div className="mission-control-graph-pane">
+              <div
+                ref={stageRef}
+                className="mission-control-chart-stage"
+                role="slider"
+                aria-label="Inspect Mission Control telemetry timeline"
+                aria-valuemin={0}
+                aria-valuemax={Math.max(0, (snapshot?.timestamps.length ?? 1) - 1)}
+                aria-valuenow={
+                  clampedInspectedIndex ?? Math.max(0, (snapshot?.timestamps.length ?? 1) - 1)
+                }
+                aria-valuetext={
+                  inspectedTimestamp !== null && snapshot
+                    ? formatTooltipTimestamp(inspectedTimestamp, snapshot.window)
+                    : "Latest sample"
+                }
+                tabIndex={0}
+                onKeyDown={handleStageKeyDown}
+                onBlur={() => setInspectedIndex(null)}
+              >
+                {!snapshot || !geometry ? (
+                  <div className="mission-control-empty">
+                    {loading ? "Loading live telemetry…" : "Waiting for telemetry samples…"}
+                  </div>
+                ) : geometry.series.length === 0 ? (
+                  <div className="mission-control-empty">
+                    Enable at least one metric in the sidebar to display its trend line.
+                  </div>
+                ) : (
+                  <>
+                    <svg
+                      className="mission-control-svg"
+                      viewBox={`0 0 ${dimensions.width} ${dimensions.height}`}
+                      preserveAspectRatio="none"
+                      role="img"
+                      aria-label={`Line chart showing ${geometry.series
+                        .map(
+                          (item) =>
+                            `${item.series.label} (${formatMetricValue(
+                              item.series.group === "events"
+                                ? (item.series.total ?? item.series.latest)
+                                : item.series.latest,
+                              item.series.unit,
+                              "exact",
+                              item.series.id,
+                            )})`,
+                        )
+                        .join(", ")} over ${WINDOW_LABELS[windowRange]}`}
+                      onPointerMove={handlePointerMove}
+                      onPointerLeave={() => setInspectedIndex(null)}
+                    >
+                      {/* Horizontal gridlines and Y-axis tick labels */}
+                      {geometry.yTicks.map((tick) => (
+                        <g key={`y-${tick.position}`}>
+                          <line
+                            x1={geometry.plotLeft}
+                            y1={tick.position}
+                            x2={geometry.plotRight}
+                            y2={tick.position}
+                            className="mission-control-gridline"
+                          />
+                          <text
+                            x={geometry.plotLeft - 6}
+                            y={tick.position + 4}
+                            textAnchor="end"
+                            className="mission-control-axis-label"
+                          >
+                            {tick.label}
+                          </text>
+                        </g>
+                      ))}
+
+                      {/* Base axis */}
                       <line
                         x1={geometry.plotLeft}
-                        y1={tick.position}
-                        x2={geometry.plotRight}
-                        y2={tick.position}
-                        className="mission-control-gridline"
-                      />
-                      <text
-                        x={geometry.plotLeft - 6}
-                        y={tick.position + 4}
-                        textAnchor="end"
-                        className="mission-control-axis-label"
-                      >
-                        {tick.label}
-                      </text>
-                    </g>
-                  ))}
-
-                  {/* Base axis */}
-                  <line
-                    x1={geometry.plotLeft}
-                    y1={geometry.plotBottom}
-                    x2={geometry.plotRight}
-                    y2={geometry.plotBottom}
-                    className="mission-control-axis-line"
-                  />
-
-                  {/* X-axis timestamp ticks */}
-                  {geometry.xTicks.map((tick, idx) => (
-                    <g key={`x-${tick.position}`}>
-                      <line
-                        x1={tick.position}
                         y1={geometry.plotBottom}
-                        x2={tick.position}
-                        y2={geometry.plotBottom + 5}
+                        x2={geometry.plotRight}
+                        y2={geometry.plotBottom}
                         className="mission-control-axis-line"
                       />
-                      <text
-                        x={tick.position}
-                        y={geometry.plotBottom + 20}
-                        textAnchor={
-                          idx === 0
-                            ? "start"
-                            : idx === geometry.xTicks.length - 1
-                              ? "end"
-                              : "middle"
-                        }
-                        className="mission-control-axis-label"
-                      >
-                        {tick.label}
-                      </text>
-                    </g>
-                  ))}
 
-                  {/* Subtle area fill when a single metric is isolated */}
-                  {geometry.mode === "native" &&
-                    geometry.series.map((item) =>
-                      item.areaSegments.map((segment) => (
-                        <path
-                          key={`area-${item.series.id}-${segment.startIndex}`}
-                          d={segment.path}
-                          fill={item.color}
-                          className="mission-control-area"
-                        />
-                      )),
-                    )}
-
-                  {/* Plotted metric lines and isolated single-sample points */}
-                  {geometry.series.map((item) => (
-                    <g key={`series-${item.series.id}`} data-series={item.series.id}>
-                      {item.segments.map((segment) => (
-                        <path
-                          key={`line-${item.series.id}-${segment.startIndex}`}
-                          d={segment.path}
-                          stroke={item.color}
-                          strokeDasharray={item.dashArray}
-                          className="mission-control-line"
-                        />
-                      ))}
-                      {item.isolatedPoints.map((pt) => (
-                        <circle
-                          key={`dot-${item.series.id}-${pt.index}`}
-                          cx={pt.x}
-                          cy={pt.y}
-                          r={3.5}
-                          fill={item.color}
-                          className="mission-control-point-dot"
-                        />
-                      ))}
-                    </g>
-                  ))}
-
-                  {/* Hover / keyboard inspection crosshair and highlighted sample dots */}
-                  {clampedInspectedIndex !== null && inspectedX !== null && (
-                    <g className="mission-control-inspection">
-                      <line
-                        x1={inspectedX}
-                        y1={geometry.plotTop}
-                        x2={inspectedX}
-                        y2={geometry.plotBottom}
-                        className="mission-control-crosshair"
-                      />
-                      {geometry.series.map((item) => {
-                        const pt = item.pointsByIndex[clampedInspectedIndex];
-                        if (!pt) return null;
-                        return (
-                          <circle
-                            key={`active-${item.series.id}`}
-                            cx={pt.x}
-                            cy={pt.y}
-                            r={4.5}
-                            fill={item.color}
-                            className="mission-control-point-dot"
+                      {/* X-axis timestamp ticks */}
+                      {geometry.xTicks.map((tick, idx) => (
+                        <g key={`x-${tick.position}`}>
+                          <line
+                            x1={tick.position}
+                            y1={geometry.plotBottom}
+                            x2={tick.position}
+                            y2={geometry.plotBottom + 5}
+                            className="mission-control-axis-line"
                           />
-                        );
-                      })}
-                    </g>
-                  )}
-                </svg>
+                          <text
+                            x={tick.position}
+                            y={geometry.plotBottom + 20}
+                            textAnchor={
+                              idx === 0
+                                ? "start"
+                                : idx === geometry.xTicks.length - 1
+                                  ? "end"
+                                  : "middle"
+                            }
+                            className="mission-control-axis-label"
+                          >
+                            {tick.label}
+                          </text>
+                        </g>
+                      ))}
 
-                {clampedInspectedIndex !== null && inspectedTimestamp !== null && (
-                  <div
-                    className="mission-control-tooltip"
-                    role="status"
-                    style={
-                      tooltipAlignRight
-                        ? { right: `${Math.max(16, dimensions.width - (inspectedX ?? 0) + 16)}px` }
-                        : { left: `${Math.max(16, (inspectedX ?? 0) + 16)}px` }
-                    }
-                  >
-                    <div className="mission-control-tooltip-time">
-                      {formatTooltipTimestamp(inspectedTimestamp, snapshot.window)}
-                    </div>
-                    <div className="mission-control-tooltip-rows">
-                      {geometry.series.map((item) => {
-                        const raw = item.series.values[clampedInspectedIndex] ?? null;
-                        const pt = item.pointsByIndex[clampedInspectedIndex] ?? null;
-                        const showSmoothed =
-                          smoothingMode !== "none" &&
-                          raw !== null &&
-                          pt !== null &&
-                          Math.abs(pt.value - raw) > 0.05;
-                        const smoothedLabel =
-                          pt === null
-                            ? null
-                            : item.series.unit === "count"
-                              ? pt.value.toFixed(1)
-                              : formatMetricValue(
-                                  pt.value,
-                                  item.series.unit,
-                                  "compact",
-                                  item.series.id,
-                                );
-                        return (
-                          <div key={item.series.id} className="mission-control-tooltip-row">
-                            <span className="mission-control-tooltip-label">
-                              <span
-                                className="mission-control-swatch"
-                                style={{ "--mc-swatch-color": item.color } as CSSProperties}
-                                aria-hidden="true"
+                      {/* Subtle area fill when a single metric is isolated */}
+                      {geometry.mode === "native" &&
+                        geometry.series.map((item) =>
+                          item.areaSegments.map((segment) => (
+                            <path
+                              key={`area-${item.series.id}-${segment.startIndex}`}
+                              d={segment.path}
+                              fill={item.color}
+                              className="mission-control-area"
+                            />
+                          )),
+                        )}
+
+                      {/* Plotted metric lines and isolated single-sample points */}
+                      {geometry.series.map((item) => (
+                        <g key={`series-${item.series.id}`} data-series={item.series.id}>
+                          {item.segments.map((segment) => (
+                            <path
+                              key={`line-${item.series.id}-${segment.startIndex}`}
+                              d={segment.path}
+                              stroke={item.color}
+                              strokeDasharray={item.dashArray}
+                              className="mission-control-line"
+                            />
+                          ))}
+                          {item.isolatedPoints.map((pt) => (
+                            <circle
+                              key={`dot-${item.series.id}-${pt.index}`}
+                              cx={pt.x}
+                              cy={pt.y}
+                              r={3.5}
+                              fill={item.color}
+                              className="mission-control-point-dot"
+                            />
+                          ))}
+                        </g>
+                      ))}
+
+                      {/* Hover / keyboard inspection crosshair and highlighted sample dots */}
+                      {clampedInspectedIndex !== null && inspectedX !== null && (
+                        <g className="mission-control-inspection">
+                          <line
+                            x1={inspectedX}
+                            y1={geometry.plotTop}
+                            x2={inspectedX}
+                            y2={geometry.plotBottom}
+                            className="mission-control-crosshair"
+                          />
+                          {geometry.series.map((item) => {
+                            const pt = item.pointsByIndex[clampedInspectedIndex];
+                            if (!pt) return null;
+                            return (
+                              <circle
+                                key={`active-${item.series.id}`}
+                                cx={pt.x}
+                                cy={pt.y}
+                                r={4.5}
+                                fill={item.color}
+                                className="mission-control-point-dot"
                               />
-                              <span>{item.series.shortLabel}</span>
-                            </span>
-                            <span className="mission-control-tooltip-value">
-                              {raw === null
-                                ? "Not sampled"
-                                : formatMetricValue(raw, item.series.unit, "exact", item.series.id)}
-                              {showSmoothed && smoothedLabel !== null && (
-                                <span className="mission-control-tooltip-smoothed">
-                                  {" "}
-                                  ({smoothingMode === "sma" ? "avg" : "EMA"} {smoothedLabel})
-                                </span>
-                              )}
-                            </span>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-              </>
-            )}
-          </div>
+                            );
+                          })}
+                        </g>
+                      )}
+                    </svg>
 
-          {hasPreStartupSpan && (
-            <div className="mission-control-chart-footer">
-              Live host and agent sampling began at{" "}
-              {formatTooltipTimestamp(startedAtMs, snapshot.window)}. Earlier intervals display
-              historical token spend only.
+                    {clampedInspectedIndex !== null && inspectedTimestamp !== null && (
+                      <div
+                        className="mission-control-tooltip"
+                        role="status"
+                        style={
+                          tooltipAlignRight
+                            ? {
+                                right: `${Math.max(16, dimensions.width - (inspectedX ?? 0) + 16)}px`,
+                              }
+                            : { left: `${Math.max(16, (inspectedX ?? 0) + 16)}px` }
+                        }
+                      >
+                        <div className="mission-control-tooltip-time">
+                          {formatTooltipTimestamp(inspectedTimestamp, snapshot.window)}
+                        </div>
+                        <div className="mission-control-tooltip-rows">
+                          {geometry.series.map((item) => {
+                            const raw = item.series.values[clampedInspectedIndex] ?? null;
+                            const pt = item.pointsByIndex[clampedInspectedIndex] ?? null;
+                            const showSmoothed =
+                              smoothingMode !== "none" &&
+                              raw !== null &&
+                              pt !== null &&
+                              Math.abs(pt.value - raw) > 0.05;
+                            const smoothedLabel =
+                              pt === null
+                                ? null
+                                : item.series.unit === "count"
+                                  ? pt.value.toFixed(1)
+                                  : formatMetricValue(
+                                      pt.value,
+                                      item.series.unit,
+                                      "compact",
+                                      item.series.id,
+                                    );
+                            return (
+                              <div key={item.series.id} className="mission-control-tooltip-row">
+                                <span className="mission-control-tooltip-label">
+                                  <span
+                                    className="mission-control-swatch"
+                                    style={{ "--mc-swatch-color": item.color } as CSSProperties}
+                                    aria-hidden="true"
+                                  />
+                                  <span>{item.series.shortLabel}</span>
+                                </span>
+                                <span className="mission-control-tooltip-value">
+                                  {raw === null
+                                    ? "Not sampled"
+                                    : formatMetricValue(
+                                        raw,
+                                        item.series.unit,
+                                        "exact",
+                                        item.series.id,
+                                      )}
+                                  {showSmoothed && smoothedLabel !== null && (
+                                    <span className="mission-control-tooltip-smoothed">
+                                      {" "}
+                                      ({smoothingMode === "sma" ? "avg" : "EMA"} {smoothedLabel})
+                                    </span>
+                                  )}
+                                </span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+
+              {hasPreStartupSpan && (
+                <div className="mission-control-chart-footer">
+                  Live host and agent sampling began at{" "}
+                  {formatTooltipTimestamp(startedAtMs, snapshot.window)}. Earlier intervals display
+                  historical token spend only.
+                </div>
+              )}
             </div>
-          )}
+
+            <MissionControlEventStream events={snapshot?.events ?? []} paused={paused} />
+          </div>
         </section>
 
         {metricsOpen && (

@@ -261,4 +261,67 @@ describe("MissionControlService", () => {
     const cpu = snap.series.find((s) => s.id === "cpu-utilization");
     expect(cpu?.latest).toBe(20);
   });
+
+  it("retains a bounded newest-first live event stream and respects recordInStream deduplication", () => {
+    const baseMs = Date.parse("2026-11-28T15:00:00.000Z");
+    let nowMs = baseMs;
+    const service = new MissionControlService({
+      now: () => nowMs,
+      maxEvents: 3,
+      readCpuTicks: () => ({ idle: 500, total: 1_000 }),
+      runningAgents: () => 1,
+      usageTokens: (_s, _e, _b, count) => ({
+        values: new Array<number>(count).fill(0),
+        unavailable: false,
+      }),
+    });
+
+    service.start();
+    nowMs += 1_000;
+    service.recordEvent("turn_started", {
+      agent: "claude",
+      surface: "relay",
+      summary: "Prompt dispatched (12 chars)",
+    });
+    nowMs += 500;
+    service.recordEvent("acp_payload", {
+      agent: "claude",
+      surface: "relay",
+      updateType: "tool_call",
+      recordInStream: false,
+    });
+    service.recordEvent("tool_call", {
+      agent: "claude",
+      surface: "relay",
+      toolName: "Read file",
+      status: "running",
+    });
+    nowMs += 500;
+    service.recordEvent("thought", {
+      agent: "claude",
+      surface: "relay",
+      summary: `Line one\n\n  ${"x".repeat(300)}`,
+    });
+    nowMs += 500;
+    service.recordEvent("turn_ended", {
+      agent: "claude",
+      surface: "relay",
+      status: "end_turn",
+    });
+
+    const snap = service.snapshot({ window: "30s" });
+    service.stop();
+
+    expect(snap.events).toHaveLength(3);
+    expect(snap.events.map((e) => e.kind)).toEqual(["turn_ended", "thought", "tool_call"]);
+    expect(snap.events[0]?.summary).toBe("Turn end_turn");
+    expect(snap.events[0]?.agent).toBe("claude");
+    expect(snap.events[0]?.surface).toBe("relay");
+    expect(snap.events[1]?.summary.length).toBeLessThanOrEqual(240);
+    expect(snap.events[1]?.summary).not.toContain("\n");
+    expect(snap.events[2]?.summary).toBe("Read file · running");
+
+    const acpSeries = snap.series.find((s) => s.id === "event-acp-payloads");
+    expect(acpSeries?.total).toBe(1);
+  });
 });

@@ -288,7 +288,7 @@ export async function startGateway(options: GatewayOptions = {}) {
   await alerts.load();
   const usage = new UsageStore(join(stateHome(env), "code60", "usage"));
   let recordTelemetryEvent: MissionControlEventSink | undefined;
-  const telemetrySink: MissionControlEventSink = (kind) => recordTelemetryEvent?.(kind);
+  const telemetrySink: MissionControlEventSink = (kind, meta) => recordTelemetryEvent?.(kind, meta);
   let settings = await readGatewaySettings(root);
   let requirePairing = containerRequiresPairing || (settings?.requirePairing ?? false);
   const roots = options.roots ?? settings?.roots ?? [userHome(env)];

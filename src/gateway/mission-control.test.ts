@@ -93,6 +93,7 @@ describe("gateway mission-control-snapshot RPC", () => {
       const defaultSnapshot = (await defaultRes.json()) as MissionControlSnapshot;
       expect(defaultSnapshot.window).toBe("15m");
       expect(defaultSnapshot.timestamps).toHaveLength(180);
+      expect(Array.isArray(defaultSnapshot.events)).toBe(true);
       expect(defaultSnapshot.series.map((s) => s.id)).toEqual([
         "estimated-token-spend",
         "cpu-utilization",
