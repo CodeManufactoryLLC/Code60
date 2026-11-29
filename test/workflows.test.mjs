@@ -53,6 +53,8 @@ describe("branch protection policy", () => {
     // Every PR must emit the required check, including documentation-only PRs.
     expect(ci.on.pull_request).toBeNull();
     expect(ci.on.push).toEqual({ branches: ["main"] });
+    // A merge queue builds a temporary merge-group commit and needs the same aggregate check there.
+    expect(ci.on).toHaveProperty("merge_group", null);
     expect(ci.on).toHaveProperty("workflow_dispatch", null);
     expect(ci.jobs.passed.if).toBe("always()");
     expect(ci.jobs.passed.needs).toEqual([

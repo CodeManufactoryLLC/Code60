@@ -18,8 +18,13 @@ journeys, installed npm package/offline-model smoke checks and clean installatio
 acceptance plus pinned Linux platform-payload acceptance to succeed. Clean installation downloads the exact tarball produced
 by the package job; the other jobs start independently. Failures, cancellations
 and skips block aggregate success.
-macOS validation runs separately. Do not require release-only checks or enable a merge queue
-without first adding its `merge_group` CI trigger.
+macOS validation runs separately. Do not require release-only checks.
+
+`ci.yml` also runs on `merge_group`, so the **CI passed** check is emitted for
+merge-queue commits. The queue itself is not part of this JSON; an administrator
+enables it in the repository ruleset settings once parallel PR volume justifies
+it. Merge-queue events carry no pull request payload, so `scripts/ci-impact.mjs`
+falls back to the full validation matrix there (safe, but slower than a PR run).
 
 ## Apply or update
 
