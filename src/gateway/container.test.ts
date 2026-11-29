@@ -384,9 +384,95 @@ describe("runContainerCommand", () => {
       await runContainerCommand(["serve"], {
         env: {},
         stderr: { write: (s) => err.push(s) },
-        start: vi.fn().mockRejectedValue(new Error("EADDRINUSE")) as unknown as typeof startGateway,
+        start: vi
+          .fn()
+          .mockRejectedValue(
+            new Error("Service is already running token=secret123456"),
+          ) as unknown as typeof startGateway,
       }),
     ).toBe(1);
+    expect(err.join("")).toContain("Service is already running");
+    expect(err.join("")).toContain("[REDACTED]");
+    expect(err.join("")).not.toContain("secret123456");
+
+    // Real SIGHUP shutdown releases gateway ownership so a replacement gateway starts cleanly.
+    const sighupDir = await realpath(await mkdtemp("/tmp/c60-hup-"));
+    owned.push({ directory: sighupDir });
+    const sighupAssets = join(sighupDir, "assets");
+    await mkdir(sighupAssets);
+    await writeFile(join(sighupAssets, "index.html"), "<!doctype html><title>Code60</title>");
+    const sighupPort = await freePort();
+    const sighupEnv = {
+      ...process.env,
+      HOME: sighupDir,
+      SHELL: "/bin/sh",
+      XDG_DATA_HOME: join(sighupDir, "d"),
+      XDG_STATE_HOME: join(sighupDir, "s"),
+      XDG_CONFIG_HOME: join(sighupDir, "c"),
+      CODE60_PORT: String(sighupPort),
+      CODE60_BIND: "127.0.0.1",
+      CODE60_ORIGIN: `http://127.0.0.1:${sighupPort}`,
+      CODE60_WORKSPACE_ROOTS: sighupDir,
+    };
+    const sighupHandlers = new Map<string, () => void>();
+    const sighupOut: string[] = [];
+    const sighupRun = runContainerCommand(["serve"], {
+      env: sighupEnv,
+      stdout: { write: (s) => sighupOut.push(s) },
+      stderr: { write: (s) => err.push(s) },
+      onSignal: (signal, listener) => {
+        sighupHandlers.set(signal, listener);
+      },
+      start: (opts) => startGateway({ ...opts, assets: sighupAssets }),
+    });
+    await vi.waitFor(() => expect(sighupOut.join("")).toContain("Open http://127.0.0.1:"));
+    expect(sighupHandlers.has("SIGHUP")).toBe(true);
+    sighupHandlers.get("SIGHUP")?.();
+    expect(await sighupRun).toBe(0);
+
+    // Replacement gateway must acquire ownership cleanly against the exact same state directory.
+    const replacement = await startGateway({
+      env: sighupEnv,
+      assets: sighupAssets,
+      roots: [sighupDir],
+      container: {
+        port: sighupPort,
+        bindHost: "127.0.0.1",
+        origin: `http://127.0.0.1:${sighupPort}`,
+      },
+    });
+    owned.push({ directory: sighupDir, gateway: replacement });
+    expect((await managementRequest(sighupEnv, "status")).database).toEqual({ state: "ready" });
+    await replacement.stop();
+    owned.pop();
+
+    // SIGHUP arriving before async startup finishes must still stop the gateway and exit 0.
+    const earlyHandlers = new Map<string, () => void>();
+    const earlyRun = runContainerCommand(["serve"], {
+      env: sighupEnv,
+      stdout: { write: () => {} },
+      stderr: { write: (s) => err.push(s) },
+      onSignal: (signal, listener) => {
+        earlyHandlers.set(signal, listener);
+      },
+      start: async (opts) => {
+        earlyHandlers.get("SIGHUP")?.();
+        return await startGateway({ ...opts, assets: sighupAssets });
+      },
+    });
+    expect(await earlyRun).toBe(0);
+    const afterEarly = await startGateway({
+      env: sighupEnv,
+      assets: sighupAssets,
+      roots: [sighupDir],
+      container: {
+        port: sighupPort,
+        bindHost: "127.0.0.1",
+        origin: `http://127.0.0.1:${sighupPort}`,
+      },
+    });
+    expect((await managementRequest(sighupEnv, "status")).database).toEqual({ state: "ready" });
+    await afterEarly.stop();
 
     const handlers = new Map<string, () => void>();
     const running = runContainerCommand(["serve"], {

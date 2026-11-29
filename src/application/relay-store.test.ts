@@ -10,6 +10,7 @@ import {
   rm,
   stat,
   symlink,
+  utimes,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -425,4 +426,23 @@ it("serializes bounded source reads with owned appends without changing the pinn
   ]);
   expect(before.text).toBe("Original\n");
   expect(after.text).toBe("Original\n");
+});
+it("recovers Relay storage from a stale pre-start self-PID lock left by a crashed container", async () => {
+  const store = await open();
+  const root = store.root;
+  await store.close();
+  stores.length = 0;
+
+  const lock = join(root, ".writer");
+  await createPrivateDirectory(lock);
+  const staleOwner = join(lock, `owner-${process.pid}-${randomUUID()}`);
+  await writeFile(staleOwner, "", { mode: 0o600 });
+  const past = new Date(Date.now() - 3_600_000);
+  await utimes(staleOwner, past, past);
+
+  const recovered = await open();
+  const at = new Date().toISOString();
+  await recovered.append({ id: randomUUID(), role: "human", at, text: "Recovered after crash" });
+  const history = await recovered.history();
+  expect(history.messages.map((m) => m.text)).toContain("Recovered after crash");
 });

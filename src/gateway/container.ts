@@ -1,6 +1,7 @@
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CODE60_VERSION } from "../core/index.js";
+import { diagnosticMessage } from "../platform/index.js";
 import { type ContainerGatewayOptions, managementRequest, startGateway } from "./server.js";
 
 export const DEFAULT_CONTAINER_PORT = 6060;
@@ -15,7 +16,7 @@ export interface ContainerIo {
   nodeMajor?: number;
   stdout?: { write(chunk: string): unknown };
   stderr?: { write(chunk: string): unknown };
-  onSignal?: (signal: "SIGINT" | "SIGTERM", listener: () => void) => void;
+  onSignal?: (signal: "SIGINT" | "SIGTERM" | "SIGHUP", listener: () => void) => void;
   start?: typeof startGateway;
   request?: typeof managementRequest;
 }
@@ -163,6 +164,22 @@ export async function runContainerCommand(
     return 1;
   }
 
+  const onSignal =
+    io.onSignal ??
+    ((signal, listener) => {
+      process.once(signal, listener);
+    });
+
+  let stopRequested = false;
+  let triggerStop: (() => void) | undefined;
+  const handleSignal = () => {
+    stopRequested = true;
+    triggerStop?.();
+  };
+  onSignal("SIGINT", handleSignal);
+  onSignal("SIGTERM", handleSignal);
+  onSignal("SIGHUP", handleSignal);
+
   const start = io.start ?? startGateway;
   let gateway: Awaited<ReturnType<typeof startGateway>>;
   try {
@@ -171,11 +188,22 @@ export async function runContainerCommand(
       container: config.container,
       ...(config.roots ? { roots: config.roots } : {}),
     });
-  } catch {
+  } catch (error) {
     stderr.write(
-      "Code60 container gateway could not start. Check Node 24, private storage, assets and port availability.\n",
+      `Code60 container gateway could not start: ${diagnosticMessage(error, 512)}\n` +
+        "Check Node 24, private storage, assets and port availability.\n",
     );
     return 1;
+  }
+
+  if (stopRequested) {
+    try {
+      await gateway.stop();
+      return 0;
+    } catch {
+      stderr.write("Backend cleanup could not finish. Ownership was retained.\n");
+      return 1;
+    }
   }
 
   stdout.write(
@@ -184,12 +212,6 @@ export async function runContainerCommand(
   stdout.write(`Open ${gateway.origin}\n`);
   if (gateway.requirePairing)
     stdout.write(`Pairing code (valid for 60 seconds): ${gateway.proof()}\n`);
-
-  const onSignal =
-    io.onSignal ??
-    ((signal, listener) => {
-      process.once(signal, listener);
-    });
 
   return await new Promise<number>((done) => {
     let stopping = false;
@@ -204,8 +226,8 @@ export async function runContainerCommand(
         },
       );
     };
-    onSignal("SIGINT", stop);
-    onSignal("SIGTERM", stop);
+    triggerStop = stop;
+    if (stopRequested) stop();
   });
 }
 

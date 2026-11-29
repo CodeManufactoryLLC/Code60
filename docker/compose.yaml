@@ -3,6 +3,7 @@ services:
     image: mjholliday/code60:${CODE60_IMAGE_TAG:-latest}
     platform: linux/amd64
     restart: unless-stopped
+    stop_grace_period: 20s
     ports:
       # Bind only to host loopback so Code60 stays private to this machine.
       - "127.0.0.1:${CODE60_HOST_PORT:-6060}:6060"

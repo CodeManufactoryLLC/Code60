@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { readdir, readFile, rm } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { extname, join } from "node:path";
+import { dirname, extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { connectMcpUpstream } from "../agents/index.js";
 import {
@@ -56,16 +56,22 @@ import {
   UsageStore,
 } from "../core/index.js";
 import {
+  currentProcessLockOwner,
   diagnosticMessage,
   fileCode,
+  isLockOwnerDead,
   isPrivateIPv4,
+  type LockOwnerRecord,
   lockPrivateState,
   nativeCredentialStore,
+  parseLockOwnerRecord,
   privateDirectory,
+  pruneDeadLiveSockets,
   readDiskUsedPercent,
   readPrivateJson,
   registerPrivateListener,
   userHome,
+  verifyPrivatePath,
   writePrivateJson,
 } from "../platform/index.js";
 import { Interactions } from "./interactions.js";
@@ -85,6 +91,7 @@ export interface GatewayConnection {
   origin: string;
   token: string;
   pid: number;
+  owner?: LockOwnerRecord;
 }
 export interface ContainerGatewayOptions {
   port: number;
@@ -1377,6 +1384,7 @@ export async function startGateway(options: GatewayOptions = {}) {
     origin = containerOrigin ? containerOrigin.origin : managementOrigin;
     // The exclusive writer lock is held. Replace only verified dead-owner metadata,
     // using the private storage CAS so an outside change cannot be overwritten.
+    const connectionPath = join(root, "connection.json");
     const previousConnection = await readGatewayConnection(env).catch((error) => {
       if (fileCode(error) === "ENOENT") return undefined;
       throw error;
@@ -1384,18 +1392,33 @@ export async function startGateway(options: GatewayOptions = {}) {
     if (previousConnection) {
       let dead = false;
       try {
-        process.kill(previousConnection.pid, 0);
+        const previousStat = await verifyPrivatePath(connectionPath, false);
+        dead = await isLockOwnerDead(
+          dirname(root),
+          previousConnection.pid,
+          previousConnection.owner ?? null,
+          previousStat,
+        );
       } catch (error) {
-        dead = fileCode(error) === "ESRCH";
+        if (error instanceof Error && error.message.startsWith("Unsafe private storage"))
+          throw error;
+        dead = false;
       }
       if (!dead)
         throw new Error(
           "Backend connection ownership could not be verified. Existing state was preserved.",
         );
     }
+    const connectionOwner = await currentProcessLockOwner(dirname(root));
     await writePrivateJson(
-      join(root, "connection.json"),
-      { version: GATEWAY_VERSION, origin: managementOrigin, token, pid: process.pid },
+      connectionPath,
+      {
+        version: GATEWAY_VERSION,
+        origin: managementOrigin,
+        token,
+        pid: process.pid,
+        owner: connectionOwner,
+      },
       previousConnection,
       4096,
     );
@@ -1417,6 +1440,7 @@ export async function startGateway(options: GatewayOptions = {}) {
     await heartbeat.start();
     missionControl.start();
     await webServer.start(options.container ? false : (settings?.webServerEnabled ?? false));
+    void pruneDeadLiveSockets(dirname(root)).catch(() => {});
     return {
       origin,
       application,
@@ -1468,6 +1492,13 @@ async function readGatewayConnection(env: Readonly<NodeJS.ProcessEnv>): Promise<
     value.pid <= 0
   )
     throw new Error("Backend connection is invalid. Use code60 service status.");
+  if (value.owner !== undefined) {
+    try {
+      parseLockOwnerRecord(value.owner, value.pid);
+    } catch {
+      throw new Error("Backend connection is invalid. Use code60 service status.");
+    }
+  }
   return value;
 }
 export async function managementRequest(

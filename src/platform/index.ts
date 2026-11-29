@@ -89,8 +89,15 @@ export {
   platform as payloadPlatform,
 } from "./payload-descriptor.mjs";
 export {
+  acquireLockOwnerLease,
+  currentProcessLockOwner,
   fileCode,
+  isLockOwnerDead,
+  type LockOwnerRecord,
   lockPrivateState,
+  parseLockOwnerRecord,
+  pruneDeadLiveSockets,
+  readLockOwnerFile,
   readPrivateJson,
   verifyPrivatePath,
   writePrivateJson,

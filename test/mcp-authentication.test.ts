@@ -94,7 +94,7 @@ async function fileTexts(directory: string): Promise<string[]> {
   for (const item of await readdir(directory, { withFileTypes: true })) {
     const path = join(directory, item.name);
     if (item.isDirectory()) output.push(...(await fileTexts(path)));
-    else output.push(await readFile(path, "utf8"));
+    else if (item.isFile()) output.push(await readFile(path, "utf8"));
   }
   return output;
 }

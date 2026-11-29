@@ -372,11 +372,206 @@ export async function runDockerAcceptance(options, { signal } = {}) {
     });
     assert.equal(JSON.parse(pairingStatus).requirePairing, true);
 
-    await docker(["stop", "--time", "20", recreatedName], { signal });
-    const recreatedExitCode = (
-      await docker(["inspect", "--format", "{{.State.ExitCode}}", recreatedName], { signal })
+    // 8. Verify a simultaneous second container sharing the same home volume is rejected across PID namespaces.
+    const competingPort = await freeLoopbackPort();
+    const competingName = `${containerName}-competing`;
+    let competingStderr = "";
+    try {
+      await docker(
+        [
+          "run",
+          "--rm",
+          "--platform",
+          "linux/amd64",
+          "--name",
+          competingName,
+          "--label",
+          label,
+          "-p",
+          `127.0.0.1:${competingPort}:6060`,
+          "-e",
+          "CODE60_PORT=6060",
+          "-e",
+          `CODE60_ORIGIN=http://127.0.0.1:${competingPort}`,
+          "-e",
+          "CODE60_WORKSPACE_ROOTS=/workspaces",
+          "-v",
+          `${homeVolume}:/home/node`,
+          "-v",
+          `${workspaceDir}:/workspaces`,
+          imageRef,
+        ],
+        { signal, timeout: 30_000 },
+      );
+      assert.fail("Expected competing container sharing code60-home volume to fail startup.");
+    } catch (error) {
+      competingStderr = `${error.stderr ?? ""}${error.stdout ?? ""}`;
+      assert.match(competingStderr, /Service is already running/);
+    }
+    // Primary container must still be healthy after rejecting the competing container.
+    await docker(["exec", recreatedName, "code60-gateway", "health"], { signal });
+
+    // 9. Verify unclean SIGKILL crash recovery against the exact same named volume (same container PID).
+    const crashedPid = Number(
+      (
+        await docker(
+          [
+            "exec",
+            recreatedName,
+            "node",
+            "--input-type=module",
+            "-e",
+            'const { managementRequest } = await import("/opt/code60/dist/gateway/index.js"); console.log((await managementRequest(process.env, "status")).pid);',
+          ],
+          { signal },
+        )
+      ).trim(),
+    );
+    assert.ok(Number.isInteger(crashedPid) && crashedPid > 0);
+    await docker(["kill", recreatedName], { signal });
+    await docker(["rm", "--force", recreatedName], { signal });
+
+    const recoveredName = `${containerName}-recovered`;
+    await docker(
+      [
+        "run",
+        "-d",
+        "--platform",
+        "linux/amd64",
+        "--name",
+        recoveredName,
+        "--label",
+        label,
+        "-p",
+        `127.0.0.1:${hostPort}:6060`,
+        "-e",
+        "CODE60_PORT=6060",
+        "-e",
+        `CODE60_ORIGIN=${expectedOrigin}`,
+        "-e",
+        "CODE60_WORKSPACE_ROOTS=/workspaces",
+        "-v",
+        `${homeVolume}:/home/node`,
+        "-v",
+        `${workspaceDir}:/workspaces`,
+        imageRef,
+      ],
+      { signal },
+    );
+    await waitForHealth(recoveredName);
+    const recoveredStatus = JSON.parse(
+      await docker(
+        [
+          "exec",
+          recoveredName,
+          "node",
+          "--input-type=module",
+          "-e",
+          'const { managementRequest } = await import("/opt/code60/dist/gateway/index.js"); console.log(JSON.stringify(await managementRequest(process.env, "status")));',
+        ],
+        { signal },
+      ),
+    );
+    assert.deepEqual(recoveredStatus.database, { state: "ready" });
+    assert.equal(recoveredStatus.schedulerError, null);
+    assert.equal(
+      JSON.parse(await docker(["exec", recoveredName, "code60", "pairing", "status"], { signal }))
+        .requirePairing,
+      true,
+    );
+    await docker(["stop", "--time", "20", recoveredName], { signal });
+    const recoveredExitCode = (
+      await docker(["inspect", "--format", "{{.State.ExitCode}}", recoveredName], { signal })
     ).trim();
-    assert.equal(recreatedExitCode, "0");
+    assert.equal(recoveredExitCode, "0");
+    await docker(["rm", recoveredName], { signal });
+
+    // 10. Verify automatic self-healing of a legacy 1.0.0-alpha.2 wedged volume (0-byte owner-<pid>-* + legacy connection.json).
+    await docker(
+      [
+        "run",
+        "--rm",
+        "--platform",
+        "linux/amd64",
+        "--label",
+        label,
+        "-v",
+        `${homeVolume}:/home/node`,
+        "--entrypoint",
+        "node",
+        imageRef,
+        "--input-type=module",
+        "-e",
+        [
+          'const fs = await import("node:fs/promises");',
+          'const path = await import("node:path");',
+          'const crypto = await import("node:crypto");',
+          `const pid = ${crashedPid};`,
+          'const base = "/home/node/.local/state/code60";',
+          "const past = new Date(Date.now() - 3600_000);",
+          'for (const sub of ["gateway", "automations", "relay", "workflows", "custom-agents", "mcp-configuration", "mcp-runtime"]) {',
+          '  const dir = path.join(base, sub, ".writer");',
+          "  await fs.mkdir(dir, { recursive: true, mode: 0o700 });",
+          '  const file = path.join(dir, ["owner", pid, crypto.randomUUID()].join("-"));',
+          '  await fs.writeFile(file, "", { mode: 0o600 });',
+          "  await fs.utimes(file, past, past);",
+          "}",
+          'const conn = path.join(base, "gateway", "connection.json");',
+          'await fs.writeFile(conn, JSON.stringify({ version: 1, origin: "http://127.0.0.1:6060", token: "a".repeat(64), pid }), { mode: 0o600 });',
+          "await fs.utimes(conn, past, past);",
+        ].join(" "),
+      ],
+      { signal },
+    );
+
+    const legacyRecoveredName = `${containerName}-legacy-recovered`;
+    await docker(
+      [
+        "run",
+        "-d",
+        "--platform",
+        "linux/amd64",
+        "--name",
+        legacyRecoveredName,
+        "--label",
+        label,
+        "-p",
+        `127.0.0.1:${hostPort}:6060`,
+        "-e",
+        "CODE60_PORT=6060",
+        "-e",
+        `CODE60_ORIGIN=${expectedOrigin}`,
+        "-e",
+        "CODE60_WORKSPACE_ROOTS=/workspaces",
+        "-v",
+        `${homeVolume}:/home/node`,
+        "-v",
+        `${workspaceDir}:/workspaces`,
+        imageRef,
+      ],
+      { signal },
+    );
+    await waitForHealth(legacyRecoveredName);
+    const legacyStatus = JSON.parse(
+      await docker(
+        [
+          "exec",
+          legacyRecoveredName,
+          "node",
+          "--input-type=module",
+          "-e",
+          'const { managementRequest } = await import("/opt/code60/dist/gateway/index.js"); console.log(JSON.stringify(await managementRequest(process.env, "status")));',
+        ],
+        { signal },
+      ),
+    );
+    assert.deepEqual(legacyStatus.database, { state: "ready" });
+    assert.equal(legacyStatus.schedulerError, null);
+    await docker(["stop", "--time", "20", legacyRecoveredName], { signal });
+    const legacyExitCode = (
+      await docker(["inspect", "--format", "{{.State.ExitCode}}", legacyRecoveredName], { signal })
+    ).trim();
+    assert.equal(legacyExitCode, "0");
 
     const report = {
       runId,
@@ -397,6 +592,9 @@ export async function runDockerAcceptance(options, { signal } = {}) {
         pairingToggleAndCode: true,
         gracefulSigtermExit0: true,
         recreatedContainerPersistence: true,
+        competingContainerRejected: true,
+        sigkillCrashRecovery: true,
+        legacyWedgedVolumeSelfHealing: true,
       },
       completedAt: new Date().toISOString(),
     };
