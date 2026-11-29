@@ -258,6 +258,13 @@
       .cds--modal-footer .cds--btn { min-inline-size: 0; max-inline-size: none; padding-inline-end: space.$spacing-05; overflow-wrap: anywhere; }
       .cds--dialog-container { max-block-size: calc(100dvh - #{space.$spacing-07}); }
     }
+    // The host picker's selection summary grows and shrinks with the selected row (restricted
+    // folder warnings, Git facts). A centered dialog would re-center on each change and move
+    // the listbox under the pointer between the two clicks of a double-click, opening the
+    // wrong folder. Anchor it to the top so only content below the list moves.
+    .code60-modal .cds--modal-container.host-picker {
+      margin-block: space.$spacing-07 auto;
+    }
     // Native Dialog loads after ComposedModal and otherwise gives every size the medium width.
     .code60-modal .cds--modal-container--sm {
       @include bp.breakpoint(md) { inline-size: 60%; }
