@@ -9,6 +9,7 @@ import {
   safeFindings,
   scan,
   VERSION,
+  validateSince,
   verifyArchive,
 } from "../scripts/scan-secrets.mjs";
 
@@ -61,6 +62,25 @@ describe("pinned secret scanner", () => {
       await expect(downloadArchive(asset, failed)).rejects.toThrow(`HTTP ${status}`);
       expect(failed).toHaveBeenCalledTimes(count);
     }
+  });
+
+  it("scans only the commits in a --since range, still without bypasses", async () => {
+    const run = vi.fn(async (_binary, args) => {
+      await writeFile(args[args.indexOf("--report-path") + 1], "[]");
+    });
+    await scan("/scanner", "git", directory, directory, run, "abc123");
+    await scan("/scanner", "dir", directory, directory, run, "abc123");
+    expect(run.mock.calls[0][1]).toContain("--log-opts=abc123..HEAD");
+    expect(run.mock.calls[0][1]).not.toContain("--log-opts=--all --full-history");
+    expect(run.mock.calls[0][1]).toContain("--ignore-gitleaks-allow");
+    expect(run.mock.calls[1][1].some((arg) => arg.startsWith("--log-opts"))).toBe(false);
+  });
+
+  it("accepts only plain revisions for --since", () => {
+    expect(validateSince("0123abcd")).toBe("0123abcd");
+    expect(validateSince("origin/main")).toBe("origin/main");
+    for (const bad of ["--all", "a..b", "-x", "a b", "", "a;b"])
+      expect(() => validateSince(bad)).toThrow("Invalid --since revision");
   });
 
   it("scans all history and current files without inline or fingerprint bypasses", async () => {

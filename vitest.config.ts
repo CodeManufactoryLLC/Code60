@@ -9,8 +9,10 @@ export default defineConfig({
       provider: "v8",
       include: ["src/**/*.{ts,tsx,cts,mjs}"],
       exclude: ["src/**/*.{test,spec}.{ts,tsx,cts,mjs}", "src/**/*.d.{ts,mts}"],
-      reporter: ["text-summary", "json", "json-summary", "html"],
+      reporter: ["text-summary", "json", "json-summary", "lcovonly", "html"],
       reportsDirectory: "coverage",
+      // A failing (or flaky) test must not hide the summary the new-code gate reads locally.
+      reportOnFailure: true,
     },
   },
 });

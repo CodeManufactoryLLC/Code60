@@ -38,7 +38,7 @@ including migration or rollback steps when needed. -->
 <!-- Check completed items. Explain any item that does not apply in the
 Testing done or Relevant context section rather than implying it was tested. -->
 
-- [ ] `npm run check` passes.
+- [ ] `npm run check` passes, and `npm run check:pr` shows the new-code coverage gate and secret scan of this branch pass.
 - [ ] Tests cover changed behavior, including a regression test for bug fixes.
 - [ ] Behavior changes have been verified with `npm run test:browser`.
 - [ ] CLI help and relevant documentation reflect user-visible changes.
@@ -46,3 +46,4 @@ Testing done or Relevant context section rather than implying it was tested. -->
 - [ ] Capability-affecting changes update `src/contracts/knowledge.ts` and the semantic files under `knowledge/reference/capabilities/` (`npm run generate:capabilities`), or the description explains why no knowledge change is needed.
 - [ ] Changes follow `ARCHITECTURE.md`, `architecture/structurizr/` (`npm run c4:check`), and the applicable `AGENTS.md` instructions.
 - [ ] Each commit includes the Developer Certificate of Origin (`Signed-off-by:`) sign-off (`git commit -s`).
+- [ ] Auto-merge is enabled once the PR is ready (`gh pr merge --auto --squash`), so it merges when `CI passed` is green.

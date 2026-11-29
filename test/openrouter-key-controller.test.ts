@@ -8,9 +8,10 @@ import { openProjectDatabase } from "../src/application/projects.js";
 import type { CoreDeps } from "../src/core/index.js";
 import type { CredentialStorePort } from "../src/platform/index.js";
 import { FakeAgents, FakeClock, FakeGit, FakeProcesses } from "./fakes.js";
+import { syntheticSecret } from "./support/synthetic-secrets.js";
 
-// Assemble the synthetic key at runtime so repository secret scanning does not flag the fixture.
-const KEY = ["sk", "or", "v1", "controller", "fixture"].join("-");
+// Assembled at runtime so repository secret scanning does not flag the fixture.
+const KEY = syntheticSecret("sk", "or", "v1", "controller", "fixture");
 const directories: string[] = [];
 const controllers: ApplicationHost[] = [];
 afterEach(async () => {
