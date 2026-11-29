@@ -339,7 +339,8 @@ describe("browser capability catalog", () => {
     const providers = APPLICATION_CAPABILITIES.find((capability) => capability.id === "providers");
     expect(providers).toMatchObject({
       label: "Providers",
-      access: "Connect → Providers → More actions beside a provider → Disconnect or Set as Primary",
+      access:
+        "Connect → Providers → More actions beside a provider → Disconnect or Set as Primary; Connect → Providers → Code60 Agent → OpenRouter API key",
       prerequisite: "none",
     });
     expect(providers?.limitations).toContain("stopped interactive agent work");

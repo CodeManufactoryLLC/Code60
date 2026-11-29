@@ -26,6 +26,7 @@ import {
   inspectWorkflowRecordsForUninstall,
   MissionControlService,
   openProjectDatabase,
+  openRouterKeyStore,
   prepareCodexEnvironment,
   providerAgents,
   type SchedulerExecutionNotice,
@@ -331,12 +332,15 @@ export async function startGateway(options: GatewayOptions = {}) {
       () => {},
     );
   };
+  const credentials = nativeCredentialStore(env);
+  const openRouterKeys = openRouterKeyStore(credentials);
   const application = new ApplicationHost(
     options.deps ?? defaultDeps(logs.sink, usage.sink, telemetrySink),
     env,
     interactions,
     {
-      mcpAuthentication: { credentials: nativeCredentialStore(env), callback: openOAuthCallback },
+      mcpAuthentication: { credentials, callback: openOAuthCallback },
+      providerCredentials: credentials,
       mcpRuntime: {
         connect: connectMcpUpstream,
         expose: async (input) => {
@@ -365,7 +369,7 @@ export async function startGateway(options: GatewayOptions = {}) {
   const workflowBaseDeps = options.deps ?? defaultDeps(undefined, usage.sink, telemetrySink);
   const workflows = new DesktopWorkflows(
     env,
-    { ...workflowBaseDeps, agents: providerAgents(workflowBaseDeps.agents, env) },
+    { ...workflowBaseDeps, agents: providerAgents(workflowBaseDeps.agents, env, openRouterKeys) },
     () => interactions.pick("folder"),
     (input, signal) => application.draftWorkflow(input, signal),
     {
@@ -390,7 +394,7 @@ export async function startGateway(options: GatewayOptions = {}) {
       env,
       {
         ...schedulerDeps,
-        agents: providerAgents(schedulerDeps.agents, env),
+        agents: providerAgents(schedulerDeps.agents, env, openRouterKeys),
       },
       {
         codeTools: (repository) => application.codebaseSessionResources(repository),

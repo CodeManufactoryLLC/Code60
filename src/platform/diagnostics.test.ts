@@ -24,7 +24,7 @@ describe("diagnostic redaction", () => {
   });
 
   it("redacts provider token formats without assignment labels", () => {
-    for (const prefix of ["ghp_", "github_pat_", "sk-proj-", "xoxb-"]) {
+    for (const prefix of ["ghp_", "github_pat_", "sk-proj-", "sk-or-v1-", "xoxb-"]) {
       const token = prefix + "Ab9x".repeat(10);
       expect(diagnosticText(`failed with ${token}`)).toBe("failed with [REDACTED]");
     }

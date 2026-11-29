@@ -1,0 +1,55 @@
+import type * as acp from "@agentclientprotocol/sdk";
+import type { ExtensionFactory, McpServerConfig } from "@earendil-works/pi-coding-agent";
+
+/**
+ * Convert an ACP `McpServer` into a pi `mcpServers` entry, or explain why it cannot be used.
+ *
+ * Tools of client-provided servers are declared to the model directly (`exposure: "direct"`), so
+ * each call shows up as its own `mcp__<server>__<tool>` tool call over ACP.
+ */
+function toPiMcpConfig(server: acp.McpServer): McpServerConfig | string {
+  const s = server as acp.McpServer & { type?: string };
+  if (s.type === "sse") return "SSE transport is not supported; use streamable HTTP";
+  if (s.type === "http") {
+    const http = s as acp.McpServerHttp;
+    return {
+      type: "http",
+      url: http.url,
+      headers: Object.fromEntries((http.headers ?? []).map((h) => [h.name, h.value])),
+      exposure: "direct",
+    };
+  }
+  const stdio = s as acp.McpServerStdio;
+  if (!stdio.command) return "missing command";
+  return {
+    command: stdio.command,
+    args: stdio.args ?? [],
+    env: Object.fromEntries((stdio.env ?? []).map((e) => [e.name, e.value])),
+    exposure: "direct",
+  };
+}
+
+/**
+ * Inline pi extension that registers the MCP servers the ACP client passed in `session/new`,
+ * `session/resume` or `session/load`. pi's MCP extension connects them on session start.
+ *
+ * Problems are logged to stderr by server name only, never with headers or env values.
+ */
+export function acpMcpServersExtension(servers: readonly acp.McpServer[]): ExtensionFactory {
+  return (pi) => {
+    for (const server of servers) {
+      const config = toPiMcpConfig(server);
+      if (typeof config === "string") {
+        console.error(`[code60] skipping MCP server "${server.name}": ${config}`);
+        continue;
+      }
+      try {
+        pi.registerMcpServer(server.name, config);
+      } catch (err) {
+        console.error(
+          `[code60] could not register MCP server "${server.name}": ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    }
+  };
+}

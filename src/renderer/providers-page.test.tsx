@@ -85,3 +85,34 @@ it("derives primary and work restrictions consistently for every management surf
     ),
   ).toEqual({ disconnect: "Finish active work", primary: "Finish active work" });
 });
+
+it("shows write-only OpenRouter key management only on the Code60 Agent row", () => {
+  const withCode60 = {
+    ...snapshot,
+    agentSetup: {
+      ...snapshot.agentSetup,
+      primary: "code60",
+      enabled: ["code60", "claude"],
+      providers: [
+        { id: "code60", name: "Code60 Agent", logo: "code60", guidance: "" },
+        ...(snapshot.agentSetup?.providers ?? []),
+      ],
+    },
+  } as Snapshot;
+  const keyApi = {
+    ...api,
+    openRouterKey: vi.fn(async () => ({ status: "configured" as const })),
+  } as unknown as ApplicationClient;
+  const html = renderToStaticMarkup(
+    <ProvidersPage snapshot={withCode60} api={keyApi} management={management} />,
+  );
+  const rows = [...html.matchAll(/<li\b[^>]*>(.*?)<\/li>/gs)].map((match) => match[1] ?? "");
+  expect(rows[0]).toContain('aria-label="OpenRouter API key"');
+  expect(rows[0]).toContain('type="password"');
+  expect(rows[0]).toContain("Checking…");
+  expect(rows[1]).not.toContain("OpenRouter");
+  const without = renderToStaticMarkup(
+    <ProvidersPage snapshot={withCode60} api={api} management={management} />,
+  );
+  expect(without).not.toContain("OpenRouter");
+});

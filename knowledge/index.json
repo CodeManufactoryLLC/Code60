@@ -1,7 +1,7 @@
 {
   "$schema": "./schema.json",
   "schemaVersion": 1,
-  "generatedAt": "2026-11-28",
+  "generatedAt": "2026-11-29",
   "limits": {
     "maxLines": 150,
     "maxBytes": 10240,
@@ -198,8 +198,8 @@
       "summary": "Actors, external systems, and trust boundaries surrounding Code60 in Structurizr view code60-context.",
       "updated": "2026-11-27",
       "path": "knowledge/architecture/c4/context.md",
-      "lines": 48,
-      "bytes": 2861,
+      "lines": 49,
+      "bytes": 3072,
       "code_refs": [
         "architecture/structurizr/model/people-and-external.dsl",
         "architecture/structurizr/views/context-and-containers.dsl",
@@ -224,8 +224,8 @@
       "summary": "Executable runtime processes, sidecars, helpers, and persistent data stores in Structurizr view code60-containers.",
       "updated": "2026-11-27",
       "path": "knowledge/architecture/c4/containers.md",
-      "lines": 51,
-      "bytes": 3846,
+      "lines": 52,
+      "bytes": 4176,
       "code_refs": [
         "architecture/structurizr/model/containers.dsl",
         "src/gateway/main.ts",
@@ -248,11 +248,11 @@
       "domain": "architecture",
       "kind": "subsystem",
       "status": "active",
-      "summary": "Gateway internal components and the 11-module import dependency rules enforced by test/boundaries.test.ts.",
+      "summary": "Gateway internal components and the 12-module import dependency rules enforced by test/boundaries.test.ts.",
       "updated": "2026-11-27",
       "path": "knowledge/architecture/c4/components-backend.md",
-      "lines": 50,
-      "bytes": 2597,
+      "lines": 51,
+      "bytes": 2747,
       "code_refs": [
         "architecture/structurizr/model/components-gateway.dsl",
         "test/boundaries.test.ts"
@@ -860,7 +860,7 @@
       "updated": "2026-11-27",
       "path": "knowledge/reference/capabilities/providers-and-access.md",
       "lines": 52,
-      "bytes": 4264,
+      "bytes": 4904,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
@@ -1006,10 +1006,10 @@
       "kind": "reference",
       "status": "active",
       "summary": "Frequently asked questions on Code60's browser, API, process, MCP, and packaging safeguards and how Code60 handles secrets.",
-      "updated": "2026-11-28",
+      "updated": "2026-11-29",
       "path": "knowledge/reference/faq/security-and-secrets.md",
       "lines": 67,
-      "bytes": 5700,
+      "bytes": 5778,
       "code_refs": [
         "src/gateway/server.ts",
         "src/application/mcp-gateway.ts",
@@ -1166,12 +1166,13 @@
       "kind": "reference",
       "status": "active",
       "summary": "Frequently asked questions on Code60's standard Agent Provider catalog, local model harnesses, and repository or user-level skills.",
-      "updated": "2026-11-28",
+      "updated": "2026-11-29",
       "path": "knowledge/reference/faq/provider-support.md",
-      "lines": 65,
-      "bytes": 4698,
+      "lines": 68,
+      "bytes": 4945,
       "code_refs": [
         "src/application/provider-catalog.ts",
+        "src/application/code60-provider.ts",
         "src/application/provider-setup-policy.ts"
       ],
       "related": [
@@ -1190,13 +1191,14 @@
       "domain": "reference",
       "kind": "reference",
       "status": "active",
-      "summary": "Per-provider ACP authentication steps and credential boundaries for Antigravity, Claude, Codex, Copilot, Droid, Kiro, OpenCode, and Cursor.",
-      "updated": "2026-11-28",
+      "summary": "Per-provider ACP authentication steps and credential boundaries for Code60 Agent, Antigravity, Claude, Codex, Copilot, Droid, Kiro, OpenCode, and Cursor.",
+      "updated": "2026-11-29",
       "path": "knowledge/reference/faq/provider-authentication.md",
-      "lines": 107,
-      "bytes": 7070,
+      "lines": 119,
+      "bytes": 8195,
       "code_refs": [
         "src/application/provider-catalog.ts",
+        "src/application/code60-provider.ts",
         "src/application/provider-setup-policy.ts",
         "src/application/provider-artifacts.ts",
         "src/application/codex-provider.ts"

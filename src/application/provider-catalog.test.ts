@@ -9,8 +9,9 @@ const directories: string[] = [];
 afterEach(async () => {
   await Promise.all(directories.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
 });
-it("keeps the catalog alphabetical and preserves overrides without changing CLI defaults", () => {
+it("lists the built-in default first, then the catalog alphabetically, preserving overrides", () => {
   expect(PROVIDERS.map((p) => p.name)).toEqual([
+    "Code60 Agent",
     "Antigravity",
     "Claude",
     "Codex",
@@ -58,4 +59,14 @@ it("discovers executable absolute/PATH overrides on POSIX and rechecks newly ins
 });
 it("rejects discovery on unsupported platforms", async () => {
   await expect(executableExists("node", {}, "win32")).rejects.toThrow("macOS and Linux only");
+});
+it("detects the bundled Code60 Agent without a PATH lookup, but not custom overrides", async () => {
+  const command = PROVIDERS.find((p) => p.id === "code60")?.command ?? ["missing"];
+  expect(command).toEqual(["code60-agent"]);
+  expect(DEFAULT_CONFIG.defaultAgent).toBe("code60");
+  expect(DEFAULT_CONFIG.agents.code60?.command).toEqual(["code60-agent"]);
+  await expect(detectProvider("code60", command, {}, async () => false)).resolves.toBeUndefined();
+  await expect(detectProvider("code60", ["/custom/agent"], {}, async () => false)).rejects.toThrow(
+    "was not found",
+  );
 });

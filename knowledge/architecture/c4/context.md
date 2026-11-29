@@ -38,7 +38,8 @@ Code60 is a local Node.js 24 backend and React/IBM Carbon browser application th
 
 | External system | Protocol / boundary | Notes |
 | --- | --- | --- |
-| **ACP Coding-Agent Harnesses** | ACP JSON-RPC over stdio | 7 catalog providers (Antigravity, Claude, Codex, Copilot, Droid, Kiro, OpenCode) plus custom commands; authenticate externally or via scoped setup (`SEC-4.2.*`). |
+| **ACP Coding-Agent Harnesses** | ACP JSON-RPC over stdio | 8 catalog providers (Code60 Agent, built in and the default; Antigravity, Claude, Codex, Copilot, Droid, Kiro, OpenCode) plus custom commands; authenticate externally or via scoped setup, or with an OpenRouter key for Code60 Agent (`SEC-4.2.*`). |
+| **OpenRouter** | HTTPS (BYOK) | Model API for the built-in Code60 Agent; key held in the OS secret store, never in config. |
 | **External MCP Servers & OAuth IdPs** | Stdio / Streamable HTTP + OAuth 2.1 PKCE S256 | Backend-owned connectors; agents receive only capability-leased local stdio adapters (`SEC-4.3.*`). |
 | **Chrome / Chromium (Playwright MCP)** | Pinned `@playwright/mcp@0.0.84` over stdio | Lazy per-conversation `code60_browser` tool in headless, visible isolated, or extension mode. |
 | **OS Service Supervisor** | `launchctl` / `systemctl --user` | Opt-in per-user login service managed strictly via local CLI consent (`SEC-1.2.7`). |
