@@ -4,7 +4,7 @@ title: "Capabilities: Data, Search, Self-Knowledge, and Experiments"
 domain: reference
 kind: reference
 status: active
-summary: Generated capability specs for Data Viewer, Search, Vector Codebase Search, Diagnostic Logs, Self-Knowledge, Retrieval Tests, and Memory Tester.
+summary: Generated capability specs for Data Viewer, Search, Vector Codebase Search, Diagnostic Logs, Self-Knowledge, Retrieval Tests, Memory Tester, and Mission Control.
 updated: 2026-11-27
 code_refs:
   - src/contracts/knowledge.ts
@@ -131,5 +131,19 @@ Schema version: 1
 - Confirmation: None.
 - Limits: Placeholder, not an implemented tool.
 - Pages: `contributor-tools`
+- Settings sections: none
+- Tools: none
+
+## Mission Control
+
+- ID: `mission-control`
+- Status: shipped
+- Purpose: Inspect live periodic line-graph telemetry for cumulative estimated token spend, host CPU utilization, disk space used, running agents, working agents, and live ACP/turn event counts (tool calls, thoughts, ACP payloads, turns started, turns ended) in the upper half alongside a newest-first live event stream in the lower half, with a left-hand Chat History sidebar that opens conversations in a docked narrow sidebar chat.
+- Access: Experiments → Mission Control
+- Prerequisite: none
+- Agent access: read
+- Confirmation: Read-only telemetry view; chat interactions in the sidebar drawer follow standard conversation confirmation rules.
+- Limits: Database- and provider-independent. Samples host CPU utilization, disk space used, running/working agent counts, and per-interval ACP/turn event spikes (tool calls, thoughts, ACP payloads, turns started, turns ended) every second into a bounded 24-hour in-memory backend ring buffer plus a 200-record newest-first live event stream; cumulative estimated token spend is hydrated from local UsageStore history across selectable 30s, 1m, 2m, 5m, 15m, 1h, and 24h windows with honest pre-startup gaps and optional curve/smoothing settings. Includes a collapsible left Chat History sidebar opening chats in a narrow sidebar drawer without leaving Mission Control. Telemetry RPC is read-only; no agent or MCP access.
+- Pages: `mission-control`
 - Settings sections: none
 - Tools: none

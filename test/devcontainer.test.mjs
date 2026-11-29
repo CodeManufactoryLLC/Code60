@@ -100,6 +100,7 @@ it("generates isolated amd64 mounts and keeps root initialization away from the 
   expect(service.environment.CODE60_DEV_GATEWAY_PORT).toBe("44000");
   expect(service.environment.CODE60_VITE_PORT).toBe("44001");
   expect(service.environment.ONNXRUNTIME_NODE_INSTALL).toBe("skip");
+  expect(service.environment.IBM_TELEMETRY_DISABLED).toBe("true");
   expect(service.environment.NPM_CONFIG_PREFIX).toBe("/home/node/.local");
   expect(service.environment.PATH.split(":")[0]).toBe("/home/node/.local/bin");
   expect(compose.volumes.home.name).toBe(`code60-dev-${id}-home`);

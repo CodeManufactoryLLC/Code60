@@ -224,6 +224,26 @@ describe("agent processes", () => {
     expect(await session.prompt("again")).toBe("end_turn");
   });
 
+  it("forwards Mission Control telemetry events when a telemetry sink is provided", async () => {
+    const events: string[] = [];
+    const session = await createAgents({
+      clientVersion: "0.0.0-test",
+      telemetry: (kind) => {
+        events.push(kind);
+      },
+    }).start({
+      name: "fake",
+      command: [process.execPath, FAKE_AGENT],
+      cwd: dir,
+      env: process.env as Record<string, string>,
+    });
+    sessions.push(session);
+    expect(await session.prompt(steps({ message: "hello telemetry" }))).toBe("end_turn");
+    expect(events).toContain("turn_started");
+    expect(events).toContain("acp_payload");
+    expect(events).toContain("turn_ended");
+  });
+
   it("keeps a bounded stderr tail", async () => {
     const session = await start({ FAKE_AGENT_STDERR: `${"x\n".repeat(35 * 1024)}END` });
     await session.prompt("hi");

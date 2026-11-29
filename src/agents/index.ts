@@ -1,6 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { ndJsonStream } from "@agentclientprotocol/sdk";
-import { emitLog, type LogSink, logInputSchema, type UsageSink } from "../contracts/index.js";
+import {
+  emitLog,
+  type LogSink,
+  logInputSchema,
+  type MissionControlEventSink,
+  type UsageSink,
+} from "../contracts/index.js";
 import { diagnosticMessage } from "../platform/index.js";
 import { AcpError, AcpRestoreUnavailableError, openSession, restoreSession } from "./acp-client.js";
 import { describeExit, spawnAgent } from "./process.js";
@@ -17,6 +23,7 @@ export function createAgents(options: {
   clientVersion: string;
   log?: LogSink;
   usage?: UsageSink;
+  telemetry?: MissionControlEventSink;
 }): Agents {
   const launch = async (
     spec: AgentSpec,
@@ -44,27 +51,20 @@ export function createAgents(options: {
     let session: Awaited<ReturnType<typeof openSession>>;
     try {
       const stream = ndJsonStream(proc.input, proc.output);
+      const sessionOptions = {
+        cwd: spec.cwd,
+        agentName: spec.name,
+        clientVersion: options.clientVersion,
+        terminated,
+        ...(spec.mcpServers === undefined ? {} : { mcpServers: spec.mcpServers }),
+        ...(options.usage === undefined ? {} : { usage: options.usage }),
+        ...(options.telemetry === undefined ? {} : { telemetry: options.telemetry }),
+        ...(spec.usage === undefined ? {} : { usageAttribution: spec.usage }),
+      };
       session =
         restoreId === undefined
-          ? await openSession(stream, {
-              cwd: spec.cwd,
-              agentName: spec.name,
-              clientVersion: options.clientVersion,
-              terminated,
-              ...(spec.mcpServers === undefined ? {} : { mcpServers: spec.mcpServers }),
-              ...(options.usage === undefined ? {} : { usage: options.usage }),
-              ...(spec.usage === undefined ? {} : { usageAttribution: spec.usage }),
-            })
-          : await restoreSession(stream, {
-              cwd: spec.cwd,
-              agentName: spec.name,
-              clientVersion: options.clientVersion,
-              sessionId: restoreId,
-              terminated,
-              ...(spec.mcpServers === undefined ? {} : { mcpServers: spec.mcpServers }),
-              ...(options.usage === undefined ? {} : { usage: options.usage }),
-              ...(spec.usage === undefined ? {} : { usageAttribution: spec.usage }),
-            });
+          ? await openSession(stream, sessionOptions)
+          : await restoreSession(stream, { ...sessionOptions, sessionId: restoreId });
     } catch (error) {
       await proc.stop();
       const message = signal?.aborted ? "agent start cancelled" : diagnosticMessage(error);

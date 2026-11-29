@@ -6,7 +6,7 @@ import type {
   OrchestrationChat,
 } from "../bridge/index.js";
 import type { RunEvent } from "../core/index.js";
-import { buildChatHistorySections } from "./chat-history-model.js";
+import { buildChatHistorySections, type ChatHistoryItem } from "./chat-history-model.js";
 import { conversationId, hasConversationRun } from "./chats.js";
 import type { NavigationActions } from "./navigation-actions.js";
 import { loadReadMarker, readMarkerKey, replyTurns, unreadCount } from "./unread.js";
@@ -29,6 +29,10 @@ export interface ChatHistoryPanelProps {
   navigation: NavigationActions;
   onOpenProject(): void;
   onBrowseFolder?(): void;
+  stayOnPage?: boolean;
+  idPrefix?: string;
+  onConversationActivated?: (item: ChatHistoryItem) => void;
+  onNewChatStarted?: () => void;
 }
 
 export function ChatHistoryPanel({
@@ -47,6 +51,10 @@ export function ChatHistoryPanel({
   navigation,
   onOpenProject,
   onBrowseFolder,
+  stayOnPage = false,
+  idPrefix,
+  onConversationActivated,
+  onNewChatStarted,
 }: ChatHistoryPanelProps) {
   const markers = useRef(new Map<string, number>());
   const railRef = useRef<HTMLElement | null>(null);
@@ -137,7 +145,9 @@ export function ChatHistoryPanel({
       );
       const scope = (relayOwner ? `relay:${relayOwner.conversationId ?? id}` : database) ?? "";
       const key = readMarkerKey(scope, id, summaries.has(id) ? "reply-count" : undefined);
-      const read = markers.current.get(key) ?? loadReadMarker(sessionStorage, key);
+      const read =
+        markers.current.get(key) ??
+        (typeof sessionStorage === "undefined" ? 0 : loadReadMarker(sessionStorage, key));
       const summary = summaries.get(id);
       result[id] = summary
         ? Math.max(0, summary.count - read)
@@ -186,6 +196,10 @@ export function ChatHistoryPanel({
           onClose={() => onOpenChange(false)}
           onOpenProject={onOpenProject}
           onBrowseFolder={onBrowseFolder}
+          stayOnPage={stayOnPage}
+          idPrefix={idPrefix}
+          onConversationActivated={onConversationActivated}
+          onNewChatStarted={onNewChatStarted}
         />
       </Suspense>
     </aside>

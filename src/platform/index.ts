@@ -1,7 +1,13 @@
 export { resolveCommand } from "./command.js";
+export {
+  type CpuTickTotals,
+  computeCpuUtilizationPercent,
+  readHostCpuTicks,
+} from "./cpu-monitor.js";
 export type { CredentialStorePort } from "./credential-protocol.js";
 export { nativeCredentialStore } from "./credential-store.js";
 export { DiagnosticTail, diagnosticMessage, diagnosticText } from "./diagnostics.js";
+export { computeDiskUsedPercent, readDiskUsedPercent } from "./disk-monitor.js";
 export { environmentValue, mergeSearchPath, setEnvironmentPath, userHome } from "./environment.js";
 export {
   bindGuardedTarget,

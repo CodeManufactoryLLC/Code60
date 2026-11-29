@@ -36,6 +36,8 @@ export function WorkerChat({
   onRetry,
   onCopied,
   notice,
+  elementId,
+  compact = false,
 }: {
   api: ApplicationClient;
   run: DesktopRun;
@@ -52,6 +54,8 @@ export function WorkerChat({
   onRetry(): void;
   onCopied?: (() => void) | undefined;
   notice?: ReactNode;
+  elementId?: string | undefined;
+  compact?: boolean;
 }) {
   const id = run.record.id;
   const titleId = useId();
@@ -166,7 +170,7 @@ export function WorkerChat({
   return (
     <main
       className="orchestration-chat-page worker-chat-page"
-      id={`chat-${id}`}
+      id={elementId ?? `chat-${id}`}
       aria-labelledby={titleId}
       hidden={hidden}
       inert={selectionPending}
@@ -226,6 +230,7 @@ export function WorkerChat({
         <EmbeddedChat
           footer={footer}
           promptControls={inactive ? undefined : promptControls}
+          compact={compact}
           active={active}
           label="Message"
           draft={draft}
@@ -305,7 +310,7 @@ export function WorkerChat({
                   message
                 )}
                 {timings.get(block.key) && (
-                  <TurnTimer timing={timings.get(block.key)} visible={active} />
+                  <TurnTimer timing={timings.get(block.key)} visible={active} compact={compact} />
                 )}
               </ChatTurn>
             );

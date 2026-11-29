@@ -827,10 +827,11 @@
     .workflows-page {padding:0 0 space.$spacing-07;}
     .workflow-content {max-width:72rem;}
     .workflow-form,.workflow-player {max-width:46rem;}
-    .product-page-grid[data-chat-active] {
+    .product-page-grid[data-chat-active],
+    .product-page-grid[data-mission-control-active] {
       max-inline-size: none;
       padding-inline: 0;
-      .page-panel { margin-inline: 0; }
+      .page-panel { margin-inline: 0; padding: 0; }
     }
     .chat-workspace-body {
       --file-panel-gap: 0px;
@@ -1304,6 +1305,17 @@
   .product-workspace-actions :is(.app-footer,.backend-controls,.footer-sidebar) {position:static;display:flex;flex-wrap:wrap;align-items:center;gap:.5rem;height:auto;width:auto;inset:auto;}
   @media(min-width:66rem) {
     .app[data-product-screen] > :is(.app-workspace,.database-notice) {margin-inline-start:16rem;}
+  }
+  .app[data-product-screen][data-mission-control-active] {
+    > :is(.app-workspace, .database-notice) {
+      margin-inline-start: 0;
+    }
+    .product-navigation:not(.cds--side-nav--expanded) {
+      display: none;
+    }
+    .product-header .cds--header__menu-trigger {
+      display: flex;
+    }
   }
   @media(max-width:32rem) {
     .carbon-app .product-header {

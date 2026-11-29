@@ -23,20 +23,22 @@ import { commandSuggestions } from "./command-composer.js";
 import { chatEntries, type EmbeddedChatProps } from "./embedded-chat.js";
 
 const Viewport = createContext<EmbeddedChatProps["onViewport"]>(undefined);
+const CompactMode = createContext(false);
 function bindTurnHost(
   element: HTMLElement | null,
   isUser: boolean,
+  compact: boolean,
   onViewport: EmbeddedChatProps["onViewport"],
 ): boolean {
   let node: HTMLElement | null = element;
   let messageMarked = false;
   let viewportBound = !onViewport;
   while (node && (!messageMarked || !viewportBound)) {
+    const root = node.getRootNode();
+    if (root instanceof ShadowRoot) suppressShadowFocus(root, compact);
     if (!messageMarked && node.classList.contains("cds-aichat--message")) {
       if (isUser) node.setAttribute("data-code60-user-turn", "");
       else node.removeAttribute("data-code60-user-turn");
-      const root = node.getRootNode();
-      if (root instanceof ShadowRoot) suppressShadowFocus(root);
       messageMarked = true;
     }
     if (
@@ -47,7 +49,6 @@ function bindTurnHost(
       onViewport?.(node);
       viewportBound = true;
     }
-    const root = node.getRootNode();
     node =
       node.assignedSlot ??
       node.parentElement ??
@@ -61,6 +62,7 @@ const Entries = createContext<{
 } | null>(null);
 function Entry({ id, slot }: { id: string; slot: unknown }) {
   const onViewport = useContext(Viewport);
+  const compact = useContext(CompactMode);
   const entries = useContext(Entries);
   const turn = entries?.turns.get(id);
   const isUserProp = turn?.from === "user";
@@ -70,12 +72,12 @@ function Entry({ id, slot }: { id: string; slot: unknown }) {
     if (!current || !ref.current) return;
     const isUser =
       isUserProp || Boolean(ref.current.querySelector("article.event.prompt:not(.automatic)"));
-    if (bindTurnHost(ref.current, isUser, onViewport)) return;
+    if (bindTurnHost(ref.current, isUser, compact, onViewport)) return;
     const frame = requestAnimationFrame(() => {
-      if (ref.current) bindTurnHost(ref.current, isUser, onViewport);
+      if (ref.current) bindTurnHost(ref.current, isUser, compact, onViewport);
     });
     return () => cancelAnimationFrame(frame);
-  }, [current, isUserProp, onViewport]);
+  }, [current, isUserProp, compact, onViewport]);
   return current ? <div ref={ref}>{turn?.children}</div> : null;
 }
 function renderEntry(state: RenderUserDefinedState) {
@@ -89,8 +91,9 @@ const off = { isOn: false };
 const history = { isOn: false, showMobileMenu: false };
 
 const CODE60_SHADOW_SHEET = Symbol.for("code60.shadow-focus-sheet");
-const styledShadowRoots = new WeakSet<ShadowRoot>();
+const CODE60_COMPACT_SHADOW_SHEET = Symbol.for("code60.shadow-compact-sheet");
 let shadowFocusSheet: CSSStyleSheet | null | undefined;
+let shadowCompactSheet: CSSStyleSheet | null | undefined;
 function getShadowFocusSheet(): CSSStyleSheet | null {
   if (shadowFocusSheet !== undefined) return shadowFocusSheet;
   if (typeof CSSStyleSheet !== "function" || !("replaceSync" in CSSStyleSheet.prototype)) {
@@ -138,7 +141,7 @@ function getShadowFocusSheet(): CSSStyleSheet | null {
       "{grid-column:1 / -1 !important;grid-row:2 !important;margin-inline-end:0 !important;}" +
       ":host .cds-aichat--input-container--expanded .cds-aichat--input-text-area," +
       ".cds-aichat--input-container--expanded .cds-aichat--input-text-area" +
-      "{grid-column:1 / -1 !important;grid-row:3 !important;display:flex !important;flex-direction:column !important;align-items:stretch !important;margin:0 !important;padding:0 !important;inline-size:100% !important;block-size:100% !important;min-block-size:clamp(3.5rem,10dvh,5.5rem) !important;cursor:text;}" +
+      "{grid-column:1 / -1 !important;grid-row:3 !important;display:flex !important;flex-direction:column !important;align-items:stretch !important;margin:0 !important;padding:0 !important;inline-size:100% !important;block-size:100% !important;min-block-size:var(--code60-input-text-min-height,clamp(3.5rem,10dvh,5.5rem)) !important;cursor:text;}" +
       ".cds-aichat--input-container--expanded .cds-aichat--input-text-area > ::slotted([slot=editor])" +
       "{display:flex !important;flex-direction:column !important;flex:1 1 auto !important;inline-size:100% !important;block-size:100% !important;min-block-size:100% !important;}" +
       ".cds-aichat--input-container--expanded ::slotted([slot=message-actions]:not([data-prompt-line-slot]))" +
@@ -160,28 +163,69 @@ function getShadowFocusSheet(): CSSStyleSheet | null {
       "{box-sizing:border-box !important;flex:1 1 auto !important;inline-size:100% !important;block-size:100% !important;min-block-size:100% !important;padding:0.75rem 0.75rem 0.25rem !important;}" +
       ":host([content-max-width]:not([show-workspace])) .input-and-messages:not(.at-max-width)>.input-after," +
       ".input-and-messages>.input-after" +
-      "{margin-block-end:0.5rem !important;}",
+      "{margin-block-end:var(--code60-input-after-margin-end,0.5rem) !important;}",
   );
   shadowFocusSheet = sheet;
   return sheet;
 }
 
-function suppressShadowFocus(root: ShadowRoot) {
-  const sheet = getShadowFocusSheet();
-  if (!sheet || !("adoptedStyleSheets" in root)) return;
-  const current = root.adoptedStyleSheets;
-  if (styledShadowRoots.has(root) && current[current.length - 1] === sheet) return;
-  styledShadowRoots.add(root);
-  root.adoptedStyleSheets = [
-    ...current.filter((item) => item !== sheet && !(CODE60_SHADOW_SHEET in item)),
-    sheet,
-  ];
+function getShadowCompactSheet(): CSSStyleSheet | null {
+  if (shadowCompactSheet !== undefined) return shadowCompactSheet;
+  if (typeof CSSStyleSheet !== "function" || !("replaceSync" in CSSStyleSheet.prototype)) {
+    shadowCompactSheet = null;
+    return null;
+  }
+  const sheet = new CSSStyleSheet();
+  (sheet as unknown as Record<symbol, boolean>)[CODE60_COMPACT_SHADOW_SHEET] = true;
+  sheet.replaceSync(
+    ":host .cds-aichat--messages{max-inline-size:100% !important;min-block-size:0 !important;block-size:auto !important;margin:0 !important;padding:0 !important;}" +
+      ":host .cds-aichat--message{margin:0 !important;padding:0 !important;background:var(--cds-background,#ffffff) !important;border-block-end:1px solid var(--cds-border-subtle-01,#e0e0e0) !important;}" +
+      ":host .cds-aichat--message[data-code60-user-turn]{padding-block-start:0 !important;background:var(--cds-layer-01,#f4f4f4) !important;}" +
+      ":host .cds-aichat--message__avatar-line{padding-block-start:0 !important;}" +
+      ":host .cds-aichat--message--response .cds-aichat--message__avatar-line .cds-aichat--message__label{padding-block:0.375rem 0 !important;}" +
+      ":host .cds-aichat--message--response .cds-aichat--message__avatar-line + .cds-aichat--message--padding{padding-block-start:0 !important;}" +
+      ":host .cds-aichat--message .cds-aichat--received," +
+      ":host .cds-aichat--message .cds-aichat--sent-container," +
+      ":host .cds-aichat--container--render :where(cds-aichat-shell) .cds-aichat--message .cds-aichat--received," +
+      ":host .cds-aichat--container--render :where(cds-aichat-shell) .cds-aichat--message .cds-aichat--sent-container" +
+      "{margin:0 !important;padding:0 !important;inline-size:100% !important;max-inline-size:100% !important;}" +
+      ":host .cds-aichat--message .cds-aichat--message-vertical-padding," +
+      ":host .cds-aichat--message .cds-aichat--ui-customization-element--response," +
+      ":host .cds-aichat--message.cds-aichat--message--last-message .cds-aichat--message--padding" +
+      "{padding:0 !important;margin:0 !important;}" +
+      ":host .cds-aichat--received--width-reduced{inline-size:100% !important;max-inline-size:100% !important;}" +
+      ":host .cds-aichat--message-footer{margin:0 !important;}" +
+      ":host .cds-aichat--typing-indicator--hidden," +
+      ":host #chat-bottom-spacer{display:none !important;min-block-size:0 !important;block-size:0 !important;margin:0 !important;padding:0 !important;border:0 !important;}" +
+      ".input-and-messages .messages-max-width{max-inline-size:100% !important;margin:0 !important;}" +
+      ".input-and-messages>.input-before:not(.has-content)," +
+      ".input-and-messages>.input-after:not(.has-content){display:none !important;}",
+  );
+  shadowCompactSheet = sheet;
+  return sheet;
 }
 
-function suppressNestedShadowFocus(node: ParentNode) {
-  if (node instanceof ShadowRoot) suppressShadowFocus(node);
+function suppressShadowFocus(root: ShadowRoot, compact = false) {
+  const sheet = getShadowFocusSheet();
+  if (!sheet || !("adoptedStyleSheets" in root)) return;
+  const compactSheet = compact ? getShadowCompactSheet() : null;
+  const base = root.adoptedStyleSheets.filter(
+    (item) =>
+      item !== sheet &&
+      item !== compactSheet &&
+      !(CODE60_SHADOW_SHEET in item) &&
+      !(CODE60_COMPACT_SHADOW_SHEET in item),
+  );
+  const next = compactSheet ? [...base, sheet, compactSheet] : [...base, sheet];
+  const current = root.adoptedStyleSheets;
+  if (current.length === next.length && current.every((item, idx) => item === next[idx])) return;
+  root.adoptedStyleSheets = next;
+}
+
+function suppressNestedShadowFocus(node: ParentNode, compact = false) {
+  if (node instanceof ShadowRoot) suppressShadowFocus(node, compact);
   for (const element of node.querySelectorAll("*")) {
-    if (element.shadowRoot) suppressNestedShadowFocus(element.shadowRoot);
+    if (element.shadowRoot) suppressNestedShadowFocus(element.shadowRoot, compact);
   }
 }
 
@@ -275,12 +319,13 @@ export default function CarbonConversation(props: EmbeddedChatProps) {
     element.addEventListener("cds-aichat-prompt-change", onInput);
     const onShadowInteraction = (event: Event) => {
       for (const target of event.composedPath()) {
-        if (target instanceof ShadowRoot) suppressShadowFocus(target);
+        if (target instanceof ShadowRoot)
+          suppressShadowFocus(target, latest.current.compact === true);
       }
     };
     element.addEventListener("pointerdown", onShadowInteraction, true);
     element.addEventListener("focusin", onShadowInteraction, true);
-    suppressNestedShadowFocus(element);
+    suppressNestedShadowFocus(element, latest.current.compact === true);
     return () => {
       for (const type of intents) element.removeEventListener(type, submitting, true);
       element.removeEventListener("cds-aichat-prompt-change", onInput);
@@ -293,7 +338,7 @@ export default function CarbonConversation(props: EmbeddedChatProps) {
     if (!chat || !element) return;
     let active = true;
     const apply = () => {
-      if (active) suppressNestedShadowFocus(element);
+      if (active) suppressNestedShadowFocus(element, props.compact === true);
     };
     apply();
     const frame = requestAnimationFrame(apply);
@@ -307,7 +352,7 @@ export default function CarbonConversation(props: EmbeddedChatProps) {
       active = false;
       cancelAnimationFrame(frame);
     };
-  }, [chat]);
+  }, [chat, props.compact]);
 
   const messaging = useMemo(
     () => ({
@@ -403,52 +448,54 @@ export default function CarbonConversation(props: EmbeddedChatProps) {
   );
   return (
     <Viewport.Provider value={props.onViewport}>
-      <Entries.Provider value={{ turns: entries, transcript }}>
-        {error && <p role="alert">{error}</p>}
-        <div ref={container} className="embedded-chat">
-          <ChatCustomElement
-            className="embedded-chat-element"
-            namespace={namespace}
-            openChatByDefault
-            disableCustomElementMobileEnhancements
-            shouldTakeFocusIfOpensAutomatically={false}
-            layout={frame}
-            history={history}
-            persistedState={memorySession}
-            header={off}
-            renderWriteableElements={
-              workspace
-                ? {
-                    promptLineSendButtonStart: props.promptControls,
-                    afterInputElement: props.footer,
-                  }
-                : {}
-            }
-            launcher={off}
-            assistantName="Code60"
-            hideAvatar
-            strings={{
-              window_ariaChatRegionNamespace: props.label,
-              input_ariaLabel: props.label,
-              input_placeholder: props.commands ? "Message… (type / for commands)" : props.label,
-              input_buttonLabel: "Send",
-              input_stopResponse: "Stop",
-            }}
-            input={{
-              expanded: true,
-              isVisible: !props.hideInput,
-              isDisabled: props.disabled,
-              isSendDisabled: !props.canSend,
-              showStopStreamingButton: !!props.stop,
-              maxInputCharacters: props.limit ?? 1_000_000,
-              ...(command ? { command, mention: { ...command, trigger: "$" } } : {}),
-            }}
-            messaging={messaging}
-            onAfterRender={setChat}
-            renderUserDefinedResponse={renderEntry}
-          />
-        </div>
-      </Entries.Provider>
+      <CompactMode.Provider value={props.compact === true}>
+        <Entries.Provider value={{ turns: entries, transcript }}>
+          {error && <p role="alert">{error}</p>}
+          <div ref={container} className="embedded-chat">
+            <ChatCustomElement
+              className="embedded-chat-element"
+              namespace={namespace}
+              openChatByDefault
+              disableCustomElementMobileEnhancements
+              shouldTakeFocusIfOpensAutomatically={false}
+              layout={frame}
+              history={history}
+              persistedState={memorySession}
+              header={off}
+              renderWriteableElements={
+                workspace
+                  ? {
+                      promptLineSendButtonStart: props.promptControls,
+                      afterInputElement: props.footer,
+                    }
+                  : {}
+              }
+              launcher={off}
+              assistantName="Code60"
+              hideAvatar
+              strings={{
+                window_ariaChatRegionNamespace: props.label,
+                input_ariaLabel: props.label,
+                input_placeholder: props.commands ? "Message… (type / for commands)" : props.label,
+                input_buttonLabel: "Send",
+                input_stopResponse: "Stop",
+              }}
+              input={{
+                expanded: true,
+                isVisible: !props.hideInput,
+                isDisabled: props.disabled,
+                isSendDisabled: !props.canSend,
+                showStopStreamingButton: !!props.stop,
+                maxInputCharacters: props.limit ?? 1_000_000,
+                ...(command ? { command, mention: { ...command, trigger: "$" } } : {}),
+              }}
+              messaging={messaging}
+              onAfterRender={setChat}
+              renderUserDefinedResponse={renderEntry}
+            />
+          </div>
+        </Entries.Provider>
+      </CompactMode.Provider>
     </Viewport.Provider>
   );
 }

@@ -132,7 +132,7 @@ export function useProjectWorkspace({
   };
   useEffect(() => {
     if (!requestedProjectWorker || !snapshot) return;
-    if (tabs.active !== "chat") {
+    if (tabs.active !== "chat" && tabs.active !== "mission-control") {
       setRequestedProjectWorker(undefined);
       return;
     }

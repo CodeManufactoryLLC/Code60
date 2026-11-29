@@ -169,6 +169,7 @@ export function createBrowserClient(
     usageExport: (request) => rpc("usage-export", request),
     usageClear: () => rpc("usage-clear", { confirm: true }),
     onUsageChanged: (listener) => events.on("usage-changed", listener),
+    missionControlSnapshot: (query) => rpc("mission-control-snapshot", query ?? {}),
     memorySnapshot: () => rpc("memory-snapshot"),
     browseMemories: (request: unknown) => rpc("memory-browse", request),
     memoryDetail: (request: unknown) => rpc("memory-detail", request),

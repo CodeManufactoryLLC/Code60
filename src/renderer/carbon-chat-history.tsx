@@ -34,6 +34,10 @@ export interface CarbonChatHistoryProps {
   onClose(): void;
   onOpenProject(): void;
   onBrowseFolder?: (() => void) | undefined;
+  stayOnPage?: boolean | undefined;
+  idPrefix?: string | undefined;
+  onConversationActivated?: ((item: ChatHistoryItem) => void) | undefined;
+  onNewChatStarted?: (() => void) | undefined;
 }
 
 export default function CarbonChatHistory({
@@ -46,6 +50,10 @@ export default function CarbonChatHistory({
   onClose,
   onOpenProject,
   onBrowseFolder,
+  stayOnPage = false,
+  idPrefix = "",
+  onConversationActivated,
+  onNewChatStarted,
 }: CarbonChatHistoryProps) {
   const [query, setQuery] = useState("");
   const [renamingId, setRenamingId] = useState<string | null>(null);
@@ -66,13 +74,17 @@ export default function CarbonChatHistory({
     [query],
   );
 
+  const navOptions = stayOnPage ? { stayOnPage: true } : undefined;
+
   const activateItem = (item: ChatHistoryItem) => {
     if (item.disabled || renamingId === item.id) return;
     if (item.target.kind === "new-session") {
-      void navigation.chatAction({ type: "new", projectId: item.target.projectId });
+      onNewChatStarted?.();
+      void navigation.chatAction({ type: "new", projectId: item.target.projectId }, navOptions);
       return;
     }
-    void navigation.open(item.target);
+    onConversationActivated?.(item);
+    void navigation.open(item.target, navOptions);
   };
 
   const renderPanelItem = (item: ChatHistoryItem) => {
@@ -93,12 +105,13 @@ export default function CarbonChatHistory({
           },
         ]
       : [];
-    const elementId =
+    const baseElementId =
       item.kind === "custom-agent" && item.id.startsWith("custom-agent:")
         ? item.id
         : item.kind === "new-project-session"
           ? item.id
           : `conversation-${item.id}`;
+    const elementId = idPrefix ? `${idPrefix}${baseElementId}` : baseElementId;
     return (
       <HistoryPanelItem
         key={item.id}
@@ -116,14 +129,14 @@ export default function CarbonChatHistory({
             setRenamingId(item.id);
           } else if (detail?.action === "Archive") {
             setRenamingId(null);
-            void navigation.chatAction({ type: "archive", id: item.id });
+            void navigation.chatAction({ type: "archive", id: item.id }, navOptions);
           }
         }}
         onRenameSave={(event: Event) => {
           const newName = (event as CustomEvent<{ newName?: string }>).detail?.newName?.trim();
           setRenamingId(null);
           if (newName && newName !== item.rawLabel) {
-            void navigation.chatAction({ type: "rename", id: item.id, title: newName });
+            void navigation.chatAction({ type: "rename", id: item.id, title: newName }, navOptions);
           }
         }}
         onRenameCancel={() => setRenamingId(null)}
@@ -177,7 +190,7 @@ export default function CarbonChatHistory({
                   searchMatches.map((item) => (
                     <HistorySearchItem
                       key={item.id}
-                      id={item.id}
+                      id={idPrefix ? `${idPrefix}${item.id}` : item.id}
                       name={item.label}
                       date={item.groupLabel}
                       onSelected={() => activateItem(item)}
@@ -237,10 +250,14 @@ export default function CarbonChatHistory({
                             disabled={navigation.pending || !database}
                             onClick={() => {
                               setNewChatOpen(false);
-                              void navigation.chatAction({
-                                type: "new",
-                                projectId: project.id,
-                              });
+                              onNewChatStarted?.();
+                              void navigation.chatAction(
+                                {
+                                  type: "new",
+                                  projectId: project.id,
+                                },
+                                navOptions,
+                              );
                             }}
                           >
                             <Icon name="add" />

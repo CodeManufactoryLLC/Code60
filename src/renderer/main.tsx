@@ -14,6 +14,7 @@ import "./carbon/scheduled-jobs.scss";
 import "./carbon/health-check.scss";
 import "./carbon/heartbeat.scss";
 import "./carbon/usage.scss";
+import "./carbon/mission-control.scss";
 import "./carbon/vector-search.scss";
 
 document.documentElement.classList.add("carbon-app");

@@ -1,3 +1,4 @@
+import { ChevronDown } from "@carbon/icons-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { copyText } from "./browser-platform.js";
 import { Button as AppButton } from "./carbon/button.js";
@@ -106,10 +107,12 @@ export function TurnTimer({
   timing,
   visible,
   disclosure,
+  compact = false,
 }: {
   timing: TurnTiming | undefined;
   visible: boolean;
   disclosure?: { id: string; controls: string; expanded: boolean; toggle(): void } | undefined;
+  compact?: boolean;
 }) {
   const now = useTicker(visible && timing?.active === true);
   if (!timing) return null;
@@ -125,13 +128,14 @@ export function TurnTimer({
           onClick={disclosure.toggle}
         >
           <span className="turn-timer-text">{timingText(timing, now)}</span>
+          {compact && <ChevronDown size={14} className="turn-timer-chevron" aria-hidden="true" />}
         </AppButton>
       ) : (
         <p className="turn-timer" aria-live="off">
           <span className="turn-timer-text">{timingText(timing, now)}</span>
         </p>
       )}
-      {!timing.active && <hr className="turn-separator" />}
+      {!timing.active && !compact && <hr className="turn-separator" />}
     </>
   );
 }

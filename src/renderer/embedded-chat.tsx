@@ -17,6 +17,7 @@ const CarbonConversation = lazy(() => import("./carbon-conversation.js"));
 
 export interface EmbeddedChatProps {
   active: boolean;
+  compact?: boolean;
   label: string;
   draft: string;
   disabled: boolean;

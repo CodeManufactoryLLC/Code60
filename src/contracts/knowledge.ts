@@ -438,6 +438,16 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
     "Turning the switch on explicitly enables trusted-LAN access. Pair each remote browser using six digits displayed as 123-456 (the hyphen is optional when entering it); take control explicitly. Server administration is localhost-only. Before provider setup, close the setup dialog and choose Web Server (Beta) on the start screen.",
   ),
   feature(
+    "mission-control",
+    "Mission Control",
+    "Inspect live periodic line-graph telemetry for cumulative estimated token spend, host CPU utilization, disk space used, running agents, working agents, and live ACP/turn event counts (tool calls, thoughts, ACP payloads, turns started, turns ended) in the upper half alongside a newest-first live event stream in the lower half, with a left-hand Chat History sidebar that opens conversations in a docked narrow sidebar chat.",
+    "Experiments → Mission Control",
+    "none",
+    "read",
+    "Database- and provider-independent. Samples host CPU utilization, disk space used, running/working agent counts, and per-interval ACP/turn event spikes (tool calls, thoughts, ACP payloads, turns started, turns ended) every second into a bounded 24-hour in-memory backend ring buffer plus a 200-record newest-first live event stream; cumulative estimated token spend is hydrated from local UsageStore history across selectable 30s, 1m, 2m, 5m, 15m, 1h, and 24h windows with honest pre-startup gaps and optional curve/smoothing settings. Includes a collapsible left Chat History sidebar opening chats in a narrow sidebar drawer without leaving Mission Control. Telemetry RPC is read-only; no agent or MCP access.",
+    "Read-only telemetry view; chat interactions in the sidebar drawer follow standard conversation confirmation rules.",
+  ),
+  feature(
     "providers",
     "Providers",
     "Verify and choose coding-agent providers; inspect and clear saved per-connector orchestrator and worker model defaults.",
@@ -685,6 +695,7 @@ export const PAGE_CAPABILITIES = {
   tables: "data",
   advanced: "settings",
   "web-server": "web-server",
+  "mission-control": "mission-control",
   experiments: "settings",
   workflows: "workflows",
   "system-manager": "system-manager",
@@ -887,7 +898,7 @@ export const CAPABILITY_CATEGORIES: readonly CapabilityCategory[] = [
     kbId: "KB-REF-008",
     title: "Capabilities: Data, Search, Self-Knowledge, and Experiments",
     summary:
-      "Generated capability specs for Data Viewer, Search, Vector Codebase Search, Diagnostic Logs, Self-Knowledge, Retrieval Tests, and Memory Tester.",
+      "Generated capability specs for Data Viewer, Search, Vector Codebase Search, Diagnostic Logs, Self-Knowledge, Retrieval Tests, Memory Tester, and Mission Control.",
     tags: ["capabilities", "inspection", "experiments", "reference"],
     capabilities: [
       "data",
@@ -898,6 +909,7 @@ export const CAPABILITY_CATEGORIES: readonly CapabilityCategory[] = [
       "rag",
       "episodic-memory",
       "contributor-tools",
+      "mission-control",
     ],
   },
 ];

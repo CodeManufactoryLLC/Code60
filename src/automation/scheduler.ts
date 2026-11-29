@@ -195,6 +195,18 @@ export class Scheduler {
     };
   }
 
+  /** Number of active scheduled prompt executions (excludes workflow jobs counted by DesktopWorkflows). */
+  activePromptExecutionCount(): number {
+    let count = 0;
+    for (const entry of this.active.values()) {
+      const automation = this.store.state.automations.find(
+        (item) => item.id === entry.automationId,
+      );
+      if (!automation || automation.action.type !== "workflow") count++;
+    }
+    return count;
+  }
+
   /** Fence new claims without changing saved pause state or cancelling approved work. */
   async reserveIdleForUninstall(signal?: AbortSignal): Promise<() => Promise<void>> {
     signal?.throwIfAborted();

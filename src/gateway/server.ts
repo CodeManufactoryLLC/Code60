@@ -24,6 +24,7 @@ import {
   HealthCheckService,
   HeartbeatService,
   inspectWorkflowRecordsForUninstall,
+  MissionControlService,
   openProjectDatabase,
   prepareCodexEnvironment,
   providerAgents,
@@ -38,6 +39,7 @@ import {
   GATEWAY_VERSION,
   type GatewayFrame,
   interactionAnswerSchema,
+  type MissionControlEventSink,
   operationRequestSchema,
   pairingPolicySchema,
   pairingRequestSchema,
@@ -60,6 +62,7 @@ import {
   lockPrivateState,
   nativeCredentialStore,
   privateDirectory,
+  readDiskUsedPercent,
   readPrivateJson,
   registerPrivateListener,
   userHome,
@@ -284,6 +287,8 @@ export async function startGateway(options: GatewayOptions = {}) {
   const alerts = new AlertService(join(stateHome(env), "code60", "alerts"));
   await alerts.load();
   const usage = new UsageStore(join(stateHome(env), "code60", "usage"));
+  let recordTelemetryEvent: MissionControlEventSink | undefined;
+  const telemetrySink: MissionControlEventSink = (kind, meta) => recordTelemetryEvent?.(kind, meta);
   let settings = await readGatewaySettings(root);
   let requirePairing = containerRequiresPairing || (settings?.requirePairing ?? false);
   const roots = options.roots ?? settings?.roots ?? [userHome(env)];
@@ -309,7 +314,7 @@ export async function startGateway(options: GatewayOptions = {}) {
     );
   };
   const application = new ApplicationHost(
-    options.deps ?? defaultDeps(logs.sink, usage.sink),
+    options.deps ?? defaultDeps(logs.sink, usage.sink, telemetrySink),
     env,
     interactions,
     {
@@ -333,7 +338,7 @@ export async function startGateway(options: GatewayOptions = {}) {
       ragModelRoot: options.modelRoot ?? fileURLToPath(new URL("../../models/", import.meta.url)),
     },
   );
-  const workflowBaseDeps = options.deps ?? defaultDeps(undefined, usage.sink);
+  const workflowBaseDeps = options.deps ?? defaultDeps(undefined, usage.sink, telemetrySink);
   const workflows = new DesktopWorkflows(
     env,
     { ...workflowBaseDeps, agents: providerAgents(workflowBaseDeps.agents, env) },
@@ -356,7 +361,7 @@ export async function startGateway(options: GatewayOptions = {}) {
   let scheduler: Awaited<ReturnType<typeof startSchedulerRuntime>> | undefined;
   let schedulerError: string | null = null;
   try {
-    const schedulerDeps = options.deps ?? defaultDeps(undefined, usage.sink);
+    const schedulerDeps = options.deps ?? defaultDeps(undefined, usage.sink, telemetrySink);
     scheduler = await startSchedulerRuntime(
       env,
       {
@@ -475,7 +480,7 @@ export async function startGateway(options: GatewayOptions = {}) {
     mcpSummary: () => application.healthMcpSummary(),
     logStatus: () => logs.status(),
   });
-  const heartbeatDeps = options.deps ?? defaultDeps(logs.sink, usage.sink);
+  const heartbeatDeps = options.deps ?? defaultDeps(logs.sink, usage.sink, telemetrySink);
   const heartbeat = new HeartbeatService({
     env,
     deps: heartbeatDeps,
@@ -535,6 +540,20 @@ export async function startGateway(options: GatewayOptions = {}) {
     },
   });
   application.knowledge.setHeartbeatStatus(() => heartbeat.redactedStatus());
+  const missionControl = new MissionControlService({
+    readDiskUsedPercent: () => readDiskUsedPercent(stateHome(env)),
+    runningAgents: () =>
+      application.runningAgentCount() +
+      workflows.runningAgentCount() +
+      (scheduler?.scheduler.activePromptExecutionCount() ?? 0),
+    workingAgents: () =>
+      application.workingAgentCount() +
+      workflows.runningAgentCount() +
+      (scheduler?.scheduler.activePromptExecutionCount() ?? 0),
+    usageTokens: (windowStartMs, windowEndMs, bucketMs, bucketCount) =>
+      usage.cumulativeTokenSeries(windowStartMs, windowEndMs, bucketMs, bucketCount),
+  });
+  recordTelemetryEvent = missionControl.eventSink;
   const operations = applicationOperations(
     application,
     logs,
@@ -546,6 +565,7 @@ export async function startGateway(options: GatewayOptions = {}) {
     usage,
     alerts,
     heartbeat,
+    missionControl,
   );
   operations.set("backend-stop", async () => {
     if (
@@ -1321,6 +1341,7 @@ export async function startGateway(options: GatewayOptions = {}) {
       closing = true;
       for (const dispose of disposers) dispose();
       await heartbeat.stop();
+      missionControl.stop();
       healthCheck.dispose();
       automations.reset();
       for (const session of [...streams.keys()]) closeStream(session, "end");
@@ -1394,6 +1415,7 @@ export async function startGateway(options: GatewayOptions = {}) {
     resolveAppReady();
     await workflows.reconcileOnStartup().catch(() => {});
     await heartbeat.start();
+    missionControl.start();
     await webServer.start(options.container ? false : (settings?.webServerEnabled ?? false));
     return {
       origin,
@@ -1408,6 +1430,7 @@ export async function startGateway(options: GatewayOptions = {}) {
   } catch (error) {
     for (const dispose of disposers) dispose();
     await heartbeat.stop().catch(() => {});
+    missionControl.stop();
     healthCheck.dispose();
     resolveAppReady();
     await Promise.allSettled([scheduler?.stop()]);

@@ -78,11 +78,13 @@ export function ChatPage({
   notice,
   request,
   selectionPending = false,
+  compact = false,
 }: {
   api: ApplicationClient;
   chat: OrchestrationChat | undefined;
   hidden?: boolean;
   selectionPending?: boolean;
+  compact?: boolean;
   events: readonly RunEvent[];
   database: string | null;
   project?: string | null;
@@ -538,68 +540,75 @@ export function ChatPage({
       }}
     />
   );
-  const footer = (
-    <Card as="section" className="composer" aria-label="Chat composer">
-      {connecting && !chat?.restored && (
-        <p className="composer-connecting-status" role="status">
-          {queuedSend ? (
-            <>
-              Connecting… your message will send automatically once ready.{" "}
-              <Button variant="quiet" type="button" onClick={() => setQueuedSend(null)}>
-                Cancel queued send
-              </Button>
-            </>
-          ) : (
-            "Connecting… you can draft your message now."
-          )}
-        </p>
-      )}
-      {draftPlan && run && (
-        <div className="plan-draft-banner" role="status">
-          <span>Plan ready for review: {draftPlan.title}</span>
-          <Button
-            variant="primary"
-            type="button"
-            disabled={planAccepting || busy}
-            onClick={() => void acceptDraftPlan()}
-          >
-            Accept plan
-          </Button>
-        </div>
-      )}
-      {chat?.checkpoint?.phase === "undoing" && (
-        <p role="alert">
-          Undo needs recovery before another request can start.
-          <Button type="button" disabled={busy} onClick={() => void undoRequest()}>
-            Resume Undo
-          </Button>
-        </p>
-      )}
-      {!!draftState.attachments.length && (
-        <ul className="chat-attachments" aria-label="Attached code references">
-          {draftState.attachments.map((attachment, index) => (
-            <li key={JSON.stringify(attachment.reference)}>
-              {attachment.label}
-              <Button
-                variant="quiet"
-                type="button"
-                disabled={busy}
-                aria-label={`Remove ${attachment.label}`}
-                onClick={() => draftState.remove(index)}
-              >
-                Remove
-              </Button>
-            </li>
-          ))}
-        </ul>
-      )}
-      {!relay && /^\$\S+/.test(draft) && !invokedCommand(commands, draft) && (
-        <p className="command-plain-text muted" role="status">
-          No matching command. This message will be sent as plain text.
-        </p>
-      )}
-    </Card>
-  );
+  const hasFooterContent =
+    Boolean(connecting && !chat?.restored) ||
+    Boolean(draftPlan && run) ||
+    chat?.checkpoint?.phase === "undoing" ||
+    draftState.attachments.length > 0 ||
+    (!relay && /^\$\S+/.test(draft) && !invokedCommand(commands, draft));
+  const footer =
+    !compact || hasFooterContent ? (
+      <Card as="section" className="composer" aria-label="Chat composer">
+        {connecting && !chat?.restored && (
+          <p className="composer-connecting-status" role="status">
+            {queuedSend ? (
+              <>
+                Connecting… your message will send automatically once ready.{" "}
+                <Button variant="quiet" type="button" onClick={() => setQueuedSend(null)}>
+                  Cancel queued send
+                </Button>
+              </>
+            ) : (
+              "Connecting… you can draft your message now."
+            )}
+          </p>
+        )}
+        {draftPlan && run && (
+          <div className="plan-draft-banner" role="status">
+            <span>Plan ready for review: {draftPlan.title}</span>
+            <Button
+              variant="primary"
+              type="button"
+              disabled={planAccepting || busy}
+              onClick={() => void acceptDraftPlan()}
+            >
+              Accept plan
+            </Button>
+          </div>
+        )}
+        {chat?.checkpoint?.phase === "undoing" && (
+          <p role="alert">
+            Undo needs recovery before another request can start.
+            <Button type="button" disabled={busy} onClick={() => void undoRequest()}>
+              Resume Undo
+            </Button>
+          </p>
+        )}
+        {!!draftState.attachments.length && (
+          <ul className="chat-attachments" aria-label="Attached code references">
+            {draftState.attachments.map((attachment, index) => (
+              <li key={JSON.stringify(attachment.reference)}>
+                {attachment.label}
+                <Button
+                  variant="quiet"
+                  type="button"
+                  disabled={busy}
+                  aria-label={`Remove ${attachment.label}`}
+                  onClick={() => draftState.remove(index)}
+                >
+                  Remove
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+        {!relay && /^\$\S+/.test(draft) && !invokedCommand(commands, draft) && (
+          <p className="command-plain-text muted" role="status">
+            No matching command. This message will be sent as plain text.
+          </p>
+        )}
+      </Card>
+    ) : null;
   return (
     <main
       className="orchestration-chat-page"
@@ -660,6 +669,7 @@ export function ChatPage({
           <EmbeddedChat
             footer={footer}
             promptControls={promptControls}
+            compact={compact}
             key={JSON.stringify([key, chat?.conversationId, chat?.generation])}
             active={shown}
             onInputFocusChange={relay && !chat?.customAgentId ? reportRelayFocus : undefined}
@@ -836,6 +846,7 @@ export function ChatPage({
                           <TurnTimer
                             timing={timing}
                             visible={active}
+                            compact={compact}
                             disclosure={
                               liveTurn !== block.key && activityTurns.groups.has(block.key)
                                 ? {

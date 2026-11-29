@@ -19,6 +19,11 @@ function canOpenChat(chat: OrchestrationChat, id: string | null) {
 
 export type NavigationIntent = NavigationTarget | { kind: "new-conversation" };
 
+export interface NavigationOptions {
+  /** Keep the current page active instead of switching to the full Chat tab. */
+  stayOnPage?: boolean;
+}
+
 interface Context {
   onNavigate?(target: NavigationIntent): [Settle, Current] | undefined;
   api: ApplicationClient;
@@ -87,7 +92,8 @@ export function createNavigationActions(
       status(false, "", false);
     }
   }
-  const chatAction = (request: OrchestrationChatAction) => {
+  const chatAction = (request: OrchestrationChatAction, options?: NavigationOptions) => {
+    const stayOnPage = options?.stayOnPage === true;
     const before = read();
     const relay = before.chats.find((chat) => chat.kind === "relay" && !chat.customAgentId);
     const relayId = relay && conversationId(relay);
@@ -98,7 +104,9 @@ export function createNavigationActions(
     )
       return Promise.resolve(false);
     const archiveCurrent =
-      request.type === "archive" && id === before.selectedId && before.tabs.active === "chat";
+      request.type === "archive" &&
+      id === before.selectedId &&
+      (before.tabs.active === "chat" || stayOnPage);
     return run(
       async (current) => {
         await before.api.orchestrationChatAction(request);
@@ -110,7 +118,7 @@ export function createNavigationActions(
           read().onArchived();
           read().selectWorker(undefined, null);
           if (relayId) reveal({ kind: "conversation", id: relayId });
-          read().onPage("chat");
+          if (!stayOnPage) read().onPage("chat");
         } else if (request.type === "select" || request.type === "new") {
           const projectId =
             request.type === "new"
@@ -118,7 +126,7 @@ export function createNavigationActions(
               : before.chats.find((chat) => conversationId(chat) === request.id)?.projectId;
           read().selectWorker(undefined, projectId ?? null);
           if (request.type === "select") reveal({ kind: "conversation", id: request.id });
-          read().onPage("chat");
+          if (!stayOnPage) read().onPage("chat");
         }
       },
       false,
@@ -130,14 +138,17 @@ export function createNavigationActions(
         return true;
       },
       request.type !== "select",
-      request.type === "select"
-        ? { kind: "conversation", id: request.id }
-        : request.type === "new"
-          ? { kind: "new-conversation" }
-          : undefined,
+      stayOnPage
+        ? undefined
+        : request.type === "select"
+          ? { kind: "conversation", id: request.id }
+          : request.type === "new"
+            ? { kind: "new-conversation" }
+            : undefined,
     );
   };
-  const open = async (target: NavigationTarget) => {
+  const open = async (target: NavigationTarget, options?: NavigationOptions) => {
+    const stayOnPage = options?.stayOnPage === true;
     const context = read();
     switch (target.kind) {
       case "custom-agent":
@@ -148,13 +159,13 @@ export function createNavigationActions(
           },
           () => {
             read().selectWorker(undefined, null);
-            read().onPage("chat");
+            if (!stayOnPage) read().onPage("chat");
             reveal(target);
           },
           false,
           () => true,
           true,
-          target,
+          stayOnPage ? undefined : target,
         );
       case "page":
         ++serial;
@@ -168,7 +179,7 @@ export function createNavigationActions(
         return true;
       case "conversation":
         if (context.chats.some((chat) => canOpenChat(chat, target.id)))
-          return chatAction({ type: "select", id: target.id });
+          return chatAction({ type: "select", id: target.id }, options);
         if (!pending && context.runs.some((run) => run.record.id === target.id)) {
           const worker = context.runs.find((run) => run.record.id === target.id);
           if (!worker?.relay && !context.database) return false;
@@ -179,12 +190,12 @@ export function createNavigationActions(
             },
             () => {
               reveal(target);
-              read().onPage("chat");
+              if (!stayOnPage) read().onPage("chat");
             },
             false,
             () => read().runs.some((run) => run.record.id === target.id),
             false,
-            target,
+            stayOnPage ? undefined : target,
           );
         }
         return false;
