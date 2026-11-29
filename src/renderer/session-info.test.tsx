@@ -116,7 +116,7 @@ describe("session information", () => {
       currentValue: "build",
       options: [{ value: "build", name: "Build" }],
     });
-    expect(render({ state: multiple })).toContain("Ask · Build");
+    expect(render({ state: multiple })).toContain("Ask, Build");
     multiple.modes.confirmed = false;
     expect(render({ state: multiple })).toContain("Unconfirmed");
     expect(render({ state: multiple })).toContain('aria-haspopup="menu"');
@@ -130,5 +130,50 @@ describe("session information", () => {
     ];
     expect(transcript(events).map((block) => block.text)).toEqual(["hi", "onetwo"]);
     expect(replyTurns(events)).toEqual([1]);
+  });
+  it("renders a provider dropdown trigger when switching is enabled and disables it with a single connected provider", () => {
+    const one = render({
+      harness: "claude",
+      providers: [{ id: "claude", name: "Claude", logo: "claude" }],
+      onSwitchProvider: () => {},
+    });
+    expect(one).toContain('aria-label="Current provider: Claude"');
+    expect(one).toContain("Connect another provider in Settings to switch");
+    expect(one).toContain("composer-harness-trigger");
+    expect(one).toMatch(/aria-label="Current provider: Claude"[^>]*aria-disabled="true"/);
+
+    const two = render({
+      harness: "claude",
+      providers: [
+        { id: "claude", name: "Claude", logo: "claude" },
+        { id: "codex", name: "Codex", logo: "codex" },
+      ],
+      onSwitchProvider: () => {},
+    });
+    expect(two).toContain("Claude (Switch provider)");
+    expect(two).toMatch(/aria-label="Current provider: Claude"[^>]*aria-disabled="false"/);
+
+    const busy = render({
+      harness: "claude",
+      providers: [
+        { id: "claude", name: "Claude", logo: "claude" },
+        { id: "codex", name: "Codex", logo: "codex" },
+      ],
+      providerEditable: false,
+      onSwitchProvider: () => {},
+    });
+    expect(busy).toContain("Claude (Available after this turn)");
+    expect(busy).toMatch(/aria-label="Current provider: Claude"[^>]*aria-disabled="true"/);
+
+    const switching = render({
+      harness: "claude",
+      providers: [
+        { id: "claude", name: "Claude", logo: "claude" },
+        { id: "codex", name: "Codex", logo: "codex" },
+      ],
+      switchingProvider: true,
+      onSwitchProvider: () => {},
+    });
+    expect(switching).toContain("Switching provider…");
   });
 });

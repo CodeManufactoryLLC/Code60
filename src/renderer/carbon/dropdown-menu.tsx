@@ -39,7 +39,7 @@ export function DropdownMenu({
         {...(iconOnly ? {} : { variant: "quiet" as const })}
         className={iconOnly ? "icon-button" : undefined}
         aria-label={iconOnly ? label : undefined}
-        title={iconOnly ? label : undefined}
+        data-tooltip={iconOnly ? "Actions" : undefined}
         aria-haspopup="menu"
         aria-expanded={expanded}
         aria-controls={expanded ? id : undefined}

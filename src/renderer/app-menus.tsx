@@ -1,6 +1,9 @@
+import { useState } from "react";
 import type { DesktopRun } from "../bridge/index.js";
 import { ActionsMenu } from "./actions-menu.js";
 import type { AppPagesProps } from "./app-page-props.js";
+import { Button as AppButton } from "./carbon/button.js";
+import { Modal } from "./modal.js";
 import type { Command } from "./overlays.js";
 import { labels as pollLabels } from "./polling.js";
 import { updateTabs } from "./tabs.js";
@@ -48,6 +51,7 @@ export function AppMenus({
       ? snapshot?.worktrees?.worktrees.find((entry) => entry.path === worktreeMenu.id)
       : undefined;
   const menuSource = snapshot?.polling.sources.find((source) => source.key === pollMenu?.id);
+  const [confirmStop, setConfirmStop] = useState<{ label: string; run(): void }>();
 
   return (
     <>
@@ -149,7 +153,14 @@ export function AppMenus({
               disabled: command.disabled ?? false,
               reason: command.reason,
               danger: command.danger,
-              run: command.run,
+              run:
+                command.id === "stop"
+                  ? () =>
+                      setConfirmStop({
+                        label: `${menuRun.record.agent} / ${menuRun.record.id.slice(-6)}`,
+                        run: command.run,
+                      })
+                  : command.run,
               id: command.id,
             }));
             const pick = (ids: string[]) => items.filter((item) => ids.includes(item.id));
@@ -161,6 +172,40 @@ export function AppMenus({
           })()}
           onClose={() => setMenu(undefined)}
         />
+      )}
+      {confirmStop && (
+        <Modal
+          size="sm"
+          title="Stop leftover agent?"
+          busy={busy}
+          onClose={() => setConfirmStop(undefined)}
+          footer={
+            <>
+              <AppButton
+                variant="secondary"
+                type="button"
+                disabled={busy}
+                onClick={() => setConfirmStop(undefined)}
+              >
+                Cancel
+              </AppButton>
+              <AppButton
+                className="destructive"
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  const target = confirmStop;
+                  setConfirmStop(undefined);
+                  target.run();
+                }}
+              >
+                Stop
+              </AppButton>
+            </>
+          }
+        >
+          <p>Terminate the leftover agent process for {confirmStop.label}?</p>
+        </Modal>
       )}
     </>
   );

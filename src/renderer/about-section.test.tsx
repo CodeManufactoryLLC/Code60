@@ -57,7 +57,8 @@ it("handles older snapshots, absent runtime metadata and unavailable versions", 
   expect(html).toContain("<dt>Embedding model</dt><dd>Unavailable</dd>");
   expect(html).toContain("<dt>ONNX Runtime version</dt><dd>Unavailable</dd>");
   const missing = renderToStaticMarkup(<AboutSection versions={undefined} />);
-  expect(missing).toContain('aria-label="About actions"');
+  expect(missing).toContain("cds--menu-button__container");
+  expect(missing).toContain(">Actions<");
   expect(missing).not.toContain('aria-label="Copy version info"');
   expect(missing).not.toContain("<dt>");
   expect(captured.actions).toMatchObject([{ label: "Copy version info", disabled: true }]);

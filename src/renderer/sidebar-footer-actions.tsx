@@ -17,7 +17,6 @@ export function SidebarFooterActions({
         type="button"
         className="footer-splash"
         aria-label="Workspace setup"
-        title="Workspace setup"
         disabled={returnDisabled}
         onClick={onReturn}
       >
@@ -27,7 +26,6 @@ export function SidebarFooterActions({
         type="button"
         className="footer-database"
         aria-label="Select or create database"
-        title="Select or create database"
         aria-haspopup="dialog"
         disabled={databaseDisabled}
         onClick={onDatabase}

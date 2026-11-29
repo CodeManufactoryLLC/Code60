@@ -35,11 +35,14 @@ import {
 import type { SessionResourceFactory } from "../core/index.js";
 import {
   ACTIVE_STATUSES,
+  buildHandoffPrompt,
   type Config,
   type CoreDeps,
   type Orchestrator,
   prepareOrchestrationChat,
   type RunEvent,
+  type RunRecord,
+  readOrchestrationChat,
   stateHome,
 } from "../core/index.js";
 import { ActivityDisplay } from "./activity-display.js";
@@ -62,6 +65,7 @@ import {
 import { createMcpGateway, type McpGateway } from "./mcp-gateway.js";
 import type { MemoryService } from "./memory-service.js";
 import type { ModelDefaults } from "./model-defaults.js";
+import { formatProviderHandoffNote, formatProviderHandoffSummary } from "./provider-handoff.js";
 import type { RelayFileRoot } from "./relay-files.js";
 import { RelayPlans } from "./relay-plans.js";
 import { RelayReviewStore } from "./relay-review-store.js";
@@ -567,15 +571,20 @@ export class RelayService {
   }
 
   async sync(provider: string | undefined, config: Config | undefined): Promise<void> {
-    const key = JSON.stringify([provider, provider && config?.agents[provider]?.command]);
     if (this.closing) return;
     this.config = config
       ? structuredClone({ ...config, prompts: DEFAULT_PROMPT_TEMPLATES })
       : undefined;
-    this.provider = provider;
+    const saved = this.store?.provider;
+    const effective = saved && config && Object.hasOwn(config.agents, saved) ? saved : provider;
+    if (saved && config && !Object.hasOwn(config.agents, saved)) {
+      await this.store?.setProvider(undefined).catch(() => {});
+    }
+    const key = JSON.stringify([effective, effective && config?.agents[effective]?.command]);
+    this.provider = effective;
     if (key === this.key) return;
     this.key = key;
-    if (!provider || !config) {
+    if (!effective || !config) {
       await this.stopChat();
       return;
     }
@@ -683,6 +692,14 @@ export class RelayService {
       );
       const store = await this.storeOpening;
       if (!current()) return;
+      if (store.provider && Object.hasOwn(config.agents, store.provider)) {
+        this.provider = store.provider;
+        this.key = JSON.stringify([store.provider, config.agents[store.provider]?.command]);
+      } else if (store.provider) {
+        await store.setProvider(undefined).catch(() => {});
+      }
+      const effectiveProvider = this.provider;
+      if (!effectiveProvider) return;
       this.checkpoints ??= await ChatCheckpoints.open(
         join(store.root, "checkpoints"),
         this.deps.git.tasks,
@@ -787,7 +804,7 @@ export class RelayService {
           },
         },
         store.workspace,
-        provider,
+        effectiveProvider,
         {
           ...config,
           prompts: DEFAULT_PROMPT_TEMPLATES,
@@ -806,7 +823,7 @@ export class RelayService {
               }
             : {}),
           orchestrationAutoApproval: this.orchestrationAutoApproval,
-          initialSettings: this.modelDefaults?.selections(provider, "orchestrator") ?? [],
+          initialSettings: this.modelDefaults?.selections(effectiveProvider, "orchestrator") ?? [],
           mcpServers: [
             {
               name: "code60",
@@ -1045,6 +1062,7 @@ export class RelayService {
         return;
       }
       if (request.type === "undo-request") return this.undoRequest(request);
+      if (request.type === "switch-provider") return this.switchProvider(request.provider);
       if (request.type === "send" && this.checkpoints?.rewound && !this.chat) await this.connect();
       const chat = this.chat;
       const run = chat?.runs()[0];
@@ -1161,6 +1179,257 @@ export class RelayService {
     return result.then((value) => value ?? undefined);
   }
 
+  private async switchProvider(targetProvider: string): Promise<void> {
+    if (this.closing) throw new Error("Relay is stopping");
+    const config = this.config;
+    const targetAgent =
+      config && Object.hasOwn(config.agents, targetProvider)
+        ? config.agents[targetProvider]
+        : undefined;
+    if (!config || !targetAgent)
+      throw new Error(`Unavailable orchestration provider: ${targetProvider}`);
+    const store = this.store;
+    if (!store) throw new Error("Relay is unavailable");
+    const chat = this.chat;
+    const run = chat?.runs()[0];
+    const previousProvider = run?.agent ?? this.provider;
+    if (previousProvider === targetProvider && run?.status === "idle") return;
+    if (
+      run &&
+      (run.status === "queued" ||
+        run.status === "running" ||
+        run.status === "waiting" ||
+        run.stopping ||
+        run.modeChanging)
+    ) {
+      throw new Error("Wait for the current turn to finish before switching providers.");
+    }
+    await this.writer?.flush();
+    const history = await store
+      .history(undefined, this.checkpoints?.excluded(store.id))
+      .catch(() => undefined);
+    const liveEvents = this.events
+      .read()
+      .filter(
+        (entry) => this.checkpoints?.visibleEvent(entry.event.runId, entry.revision) !== false,
+      )
+      .map((entry) => entry.event);
+    const activeWorkers = this.currentWorkers()
+      .map((worker) => ({
+        id: worker.id,
+        provider: worker.provider,
+        ...(worker.label ? { label: worker.label } : {}),
+        status: worker.orchestrator.runs()[0]?.status ?? worker.record.status,
+        target: basename(worker.target.cwd),
+      }))
+      .filter((worker) => ACTIVE_STATUSES.has(worker.status));
+    const hasPriorTurns = Boolean(
+      history?.messages.some((item) => item.role === "human" || item.role === "assistant") ||
+        liveEvents.some((item) => item.type === "prompt" || item.type === "message") ||
+        activeWorkers.length > 0,
+    );
+    let handoffSummary: string | undefined;
+    if (hasPriorTurns) {
+      const baseSummary =
+        history?.serialized?.trim() ||
+        buildHandoffPrompt(
+          {
+            id: run?.id ?? store.id,
+            agent: previousProvider ?? targetProvider,
+            status: run?.status ?? "idle",
+            firstPrompt: "",
+            turns: run?.turns ?? 0,
+            base: null,
+            branch: null,
+            worktree: store.workspace,
+            ownerPid: process.pid,
+            startedAt: this.deps.clock.now().toISOString(),
+          },
+          liveEvents,
+          DEFAULT_PROMPT_TEMPLATES["handoff.summary"],
+        );
+      handoffSummary = formatProviderHandoffSummary(baseSummary, activeWorkers);
+    }
+    const noteText = formatProviderHandoffNote(previousProvider, targetProvider, hasPriorTurns);
+    const initialSettings = this.modelDefaults?.selections(targetProvider, "orchestrator") ?? [];
+    if (chat && run && run.status === "idle") {
+      await chat.switchProvider(run.id, {
+        provider: targetProvider,
+        command: targetAgent.command,
+        initialSettings,
+        ...(handoffSummary ? { handoffSummary } : {}),
+        noteText,
+        ...(handoffSummary ? { noteDetail: handoffSummary } : {}),
+      });
+      this.provider = targetProvider;
+      this.key = JSON.stringify([targetProvider, targetAgent.command]);
+      this.error = null;
+      if (handoffSummary) {
+        this.historyPending = false;
+        this.initialHistory = "";
+      }
+      await store.setProvider(targetProvider);
+      this.scheduleDelivery();
+      this.changed();
+      return;
+    }
+
+    // Ended or disconnected Relay: verify the new provider session before replacing the chat.
+    const createdGateway = !this.gateway;
+    const gateway =
+      this.gateway ??
+      (await createMcpGateway((name, args, signal) => {
+        if (this.closing) return Promise.reject(new Error("Relay gateway is closed"));
+        return this.tool(name, args, signal);
+      }));
+    const createdBrowser = !this.browser;
+    const browser = this.browser ?? new BrowserAutomation(store.workspace, this.env);
+    let record: RunRecord;
+    const hasExistingRun = Boolean(run?.id);
+    if (run?.id) {
+      record = (await readOrchestrationChat(this.deps, store.workspace, run.id, false)).record;
+    } else {
+      const iso = this.deps.clock.now().toISOString();
+      const id = `${iso.slice(0, 10).replaceAll("-", "")}-${iso.slice(11, 19).replaceAll(":", "")}-${randomUUID().slice(0, 6)}`;
+      record = {
+        id,
+        agent: targetProvider,
+        status: "interrupted",
+        firstPrompt: "",
+        turns: 0,
+        base: null,
+        branch: null,
+        worktree: store.workspace,
+        ownerPid: process.pid,
+        startedAt: iso,
+      };
+    }
+    const epoch = this.connectionEpoch;
+    const current = () => !this.closing && epoch === this.connectionEpoch;
+    let nextChat: Orchestrator | undefined;
+    const buffered: RunEvent[] = [];
+    let stopBuffering: (() => void) | undefined;
+    try {
+      this.continuityKey ||= `${store.id}:session:${randomUUID()}`;
+      nextChat = await prepareOrchestrationChat(
+        {
+          ...(this.memory?.attach(this.deps, "relay", null, this.continuityKey, () => {
+            const task = this.task;
+            if (!task || !current()) return [];
+            return this.execution
+              .list(task)
+              .filter((worker) => worker.owner.taskId === task.taskId)
+              .map((worker) => worker.target);
+          }) ?? this.deps),
+          agents: {
+            start: async (spec, signal) => {
+              if (!current()) throw new Error("Relay connection was superseded");
+              await store.validateWorkspace();
+              if (!current()) throw new Error("Relay connection was superseded");
+              return this.deps.agents.start(spec, signal);
+            },
+            ...(this.deps.agents.restore
+              ? {
+                  restore: async (
+                    spec: Parameters<CoreDeps["agents"]["start"]>[0],
+                    sessionId: string,
+                    signal?: AbortSignal,
+                  ) => {
+                    if (!current()) throw new Error("Relay connection was superseded");
+                    await store.validateWorkspace();
+                    if (!current() || !this.deps.agents.restore)
+                      throw new Error("Relay connection was superseded");
+                    return this.deps.agents.restore(spec, sessionId, signal);
+                  },
+                }
+              : {}),
+          },
+        },
+        store.workspace,
+        targetProvider,
+        { ...config, prompts: DEFAULT_PROMPT_TEMPLATES },
+        {
+          recovery: { ...record, agent: targetProvider },
+          ...(this.connectorResources
+            ? {
+                sessionResources: this.connectorResources(
+                  this.identity ? "custom-assistant" : "relay",
+                  undefined,
+                  (warning) => {
+                    this.error = warning;
+                    this.notify();
+                  },
+                ),
+              }
+            : {}),
+          orchestrationAutoApproval: this.orchestrationAutoApproval,
+          initialSettings,
+          mcpServers: [
+            {
+              name: "code60",
+              command: process.execPath,
+              args: [fileURLToPath(new URL("./mcp-server.js", import.meta.url))],
+              env: [
+                { name: "CODE60_MCP_ROLE", value: "relay" },
+                { name: "CODE60_MCP_GATEWAY_URL", value: gateway.url },
+                { name: "CODE60_MCP_GATEWAY_TOKEN", value: gateway.token },
+              ],
+            },
+          ],
+          promptContext: () => this.knowledgeContext(),
+          usageAttribution: {
+            surface: this.identity ? "custom-assistant" : "relay",
+            conversationId: store.id,
+          },
+        },
+      );
+      stopBuffering = nextChat.onEvent((event) => buffered.push(event));
+      await nextChat.switchProvider(record.id, {
+        provider: targetProvider,
+        command: targetAgent.command,
+        initialSettings,
+        ...(handoffSummary ? { handoffSummary } : {}),
+        noteText,
+        ...(handoffSummary ? { noteDetail: handoffSummary } : {}),
+      });
+      stopBuffering();
+    } catch (cause) {
+      stopBuffering?.();
+      if (nextChat?.runs().some((entry) => ACTIVE_STATUSES.has(entry.status)))
+        await nextChat.shutdown(true).catch(() => {});
+      if (createdGateway) await gateway.close().catch(() => {});
+      if (createdBrowser) await browser.shutdown().catch(() => {});
+      throw cause;
+    }
+    for (const dispose of this.disposers) dispose();
+    this.gateway = gateway;
+    this.browser = browser;
+    this.chat = nextChat;
+    if (!hasExistingRun) {
+      await store.beginGeneration(record.id);
+      this.generation = store.generation;
+    }
+    this.disposers = [
+      nextChat.onEvent((event) => this.event(event)),
+      nextChat.onChange(() => {
+        this.changed();
+        this.scheduleDelivery();
+      }),
+      nextChat.onWarning(() => this.persistenceFailure()),
+    ];
+    for (const event of buffered) this.event(event);
+    this.provider = targetProvider;
+    this.key = JSON.stringify([targetProvider, targetAgent.command]);
+    this.error = null;
+    if (handoffSummary) {
+      this.historyPending = false;
+      this.initialHistory = "";
+    }
+    await store.setProvider(targetProvider);
+    this.scheduleDelivery();
+    this.changed();
+  }
+
   private persistenceFailure(): void {
     this.storageFailed = true;
     this.paused = true;
@@ -1206,6 +1475,13 @@ export class RelayService {
         text: event.text,
       };
       this.writer?.enqueue(record, start);
+    }
+    if (event.type === "note" && event.kind === "handoff") {
+      this.writer?.enqueue(
+        { id: randomUUID(), at: event.at, role: "activity", text: event.text },
+        true,
+      );
+      void this.writer?.flush();
     }
     if (event.type === "turnEnd") void this.writer?.flush();
 

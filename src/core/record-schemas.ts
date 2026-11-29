@@ -99,7 +99,12 @@ const runEventBodySchema = z.discriminatedUnion("type", [
       .optional(),
   }),
   z.object({ type: z.literal("stderr"), text: z.string() }),
-  z.object({ type: z.literal("note"), text: z.string(), detail: z.string().optional() }),
+  z.object({
+    type: z.literal("note"),
+    text: z.string(),
+    detail: z.string().optional(),
+    kind: z.literal("handoff").optional(),
+  }),
   z.object({
     type: z.literal("turnEnd"),
     turn: z.number().int().positive(),

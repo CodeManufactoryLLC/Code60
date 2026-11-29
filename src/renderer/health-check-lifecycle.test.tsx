@@ -247,7 +247,7 @@ describe("HealthCheckPage lifecycle", () => {
     expect(html).toContain("dev-box.local");
   });
 
-  it("triggers passive checks on activation, emits a completion toast, receives pushed updates, and cancels on cleanup", async () => {
+  it("loads the cached snapshot on activation without auto-running checks or emitting a toast, receives pushed updates, and cancels on cleanup", async () => {
     hooks.states = [undefined, "", false, false, "", true, null, 0, "", "all", "all", []];
     let pushed: ((snapshot: HealthSnapshot) => void) | undefined;
     const off = vi.fn();
@@ -266,17 +266,10 @@ describe("HealthCheckPage lifecycle", () => {
       onNotify,
     });
     const cleanups = hooks.effects.map((effect) => effect());
-    await vi.waitFor(() =>
-      expect(healthCheck).toHaveBeenCalledWith({
-        action: "run",
-        scope: { kind: "all", includeActive: false },
-      }),
-    );
+    await vi.waitFor(() => expect(healthCheck).toHaveBeenCalledWith({ action: "snapshot" }));
+    expect(healthCheck).not.toHaveBeenCalledWith(expect.objectContaining({ action: "run" }));
     expect(hooks.setters[0]).toHaveBeenCalledWith(sampleSnapshot);
-    expect(onNotify).toHaveBeenCalledWith(
-      expect.stringContaining("Health check complete:"),
-      "error",
-    );
+    expect(onNotify).not.toHaveBeenCalled();
     pushed?.({ ...sampleSnapshot, revision: 9 });
     expect(hooks.setters[0]).toHaveBeenCalledWith(expect.objectContaining({ revision: 9 }));
 

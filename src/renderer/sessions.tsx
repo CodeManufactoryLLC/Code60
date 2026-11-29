@@ -1,6 +1,7 @@
 import { useCallback, useId, useMemo } from "react";
 import type { RunEvent } from "../core/index.js";
 import { DataTable, type TableOptions } from "./data-table.js";
+import { formatDateTime } from "./date-format.js";
 import { Icon } from "./icons.js";
 import { type SessionRow, statusSpec } from "./session-presentation.js";
 import type { Rectangle } from "./table-types.js";
@@ -17,8 +18,6 @@ import {
   telemetry,
 } from "./telemetry.js";
 import { useTicker } from "./ticker.js";
-
-const started = new Intl.DateTimeFormat(undefined, { dateStyle: "short", timeStyle: "short" });
 
 type ChartRow = SessionRow & {
   telemetry: Telemetry;
@@ -72,7 +71,7 @@ function display(row: ChartRow, key: Key): string {
     case "branch":
       return row.branch ?? "none";
     case "startedAt":
-      return started.format(new Date(row.startedAt));
+      return formatDateTime(row.startedAt);
     case "turns":
       return String(row.turns);
     case "pid":

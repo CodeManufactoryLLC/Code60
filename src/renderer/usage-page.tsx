@@ -37,7 +37,9 @@ import {
   type UsageTurnPage,
   type UsageTurnRecord,
 } from "../bridge/index.js";
+import { formatDateTime } from "./date-format.js";
 import { PageTitle } from "./page-title.js";
+import { RefreshAction } from "./refresh-action.js";
 import { useDocumentVisible } from "./use-document-visible.js";
 
 const SURFACE_LABELS: Record<UsageSurface, string> = {
@@ -102,7 +104,7 @@ function formatMix(metrics: {
   if (metrics.exactTurns > 0) parts.push(`${pct(metrics.exactTurns)}% exact`);
   if (metrics.derivedTurns > 0) parts.push(`${pct(metrics.derivedTurns)}% derived`);
   if (metrics.lowerBoundTurns > 0) parts.push(`${pct(metrics.lowerBoundTurns)}% lower-bound`);
-  return parts.join(" · ");
+  return parts.join(", ");
 }
 
 interface HotspotTotals {
@@ -203,6 +205,7 @@ export function UsagePage({
   const [report, setReport] = useState<UsageReport | null>(null);
   const [turnPage, setTurnPage] = useState<UsageTurnPage | null>(null);
   const [loading, setLoading] = useState(false);
+  const [lastCheckedAt, setLastCheckedAt] = useState<number | null>(null);
   const [exporting, setExporting] = useState<UsageExportFormat | null>(null);
   const [clearing, setClearing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -240,6 +243,7 @@ export function UsagePage({
       if (seq !== requestSeq.current) return;
       setReport(nextReport);
       setTurnPage(nextTurns);
+      setLastCheckedAt(Date.now());
     } catch (cause) {
       if (seq !== requestSeq.current) return;
       setError(cause instanceof Error ? cause.message : "Could not load usage report.");
@@ -378,16 +382,18 @@ export function UsagePage({
         <PageTitle
           page="usage"
           className="table-title"
+          actionBarItems={
+            <RefreshAction
+              lastCheckedAt={lastCheckedAt}
+              busy={loading}
+              onRefresh={() => void loadData()}
+            />
+          }
           actions={[
-            {
-              id: "usage-refresh",
-              label: loading ? "Refreshing…" : "Refresh",
-              run: () => void loadData(),
-              disabled: loading,
-            },
             {
               id: "usage-clear",
               label: clearing ? "Clearing…" : "Clear usage history",
+              danger: true,
               run: () => void handleClear(),
               disabled: clearing || loading || (report?.status.totalStoredTurns ?? 0) === 0,
             },
@@ -840,7 +846,7 @@ export function UsagePage({
                             id="usage-turn-expand-header"
                             aria-label="Expand row"
                           />
-                          <TableHeader>Time (UTC)</TableHeader>
+                          <TableHeader>Time</TableHeader>
                           <TableHeader>Provider / Model</TableHeader>
                           <TableHeader>Surface</TableHeader>
                           <TableHeader className="usage-num">Turn</TableHeader>
@@ -909,7 +915,7 @@ export function UsagePage({
                                 }
                               >
                                 <TableCell className="usage-mono">
-                                  {turn.at.slice(0, 19).replace("T", " ")}
+                                  {formatDateTime(turn.at, { showTimeZone: true })}
                                 </TableCell>
                                 <TableCell>
                                   {turn.provider}
@@ -1004,8 +1010,8 @@ export function UsagePage({
                                         </dd>
                                         <dt>Observed chars</dt>
                                         <dd>
-                                          prompt {formatNumber(turn.observed.promptChars)} · msg{" "}
-                                          {formatNumber(turn.observed.messageChars)} · thought{" "}
+                                          prompt {formatNumber(turn.observed.promptChars)}, msg{" "}
+                                          {formatNumber(turn.observed.messageChars)}, thought{" "}
                                           {formatNumber(turn.observed.thoughtChars)}
                                         </dd>
                                       </dl>
@@ -1036,8 +1042,8 @@ export function UsagePage({
                                           <>
                                             <dt>ACP reported</dt>
                                             <dd>
-                                              in {formatNumber(turn.reported.inputTokens)} · out{" "}
-                                              {formatNumber(turn.reported.outputTokens)} · cache{" "}
+                                              in {formatNumber(turn.reported.inputTokens)}, out{" "}
+                                              {formatNumber(turn.reported.outputTokens)}, cache{" "}
                                               {formatNumber(turn.reported.cachedReadTokens ?? 0)}
                                             </dd>
                                           </>
@@ -1393,17 +1399,17 @@ export function UsagePage({
       <Accordion className="usage-methodology">
         <AccordionItem title="How Code60 estimates tokens (3-tier methodology &amp; privacy)">
           <p>
-            <strong>Tier 1 — Exact (acp_reported):</strong> Uses provider-reported input,
+            <strong>Tier 1: Exact (acp_reported):</strong> Uses provider-reported input,
             cached-read, output, and thought token counts from ACP <code>PromptResponse.usage</code>{" "}
             whenever the adapter emits them.
           </p>
           <p>
-            <strong>Tier 2 — Derived (usage_update_sum / context_wave_model):</strong> Uses ACP{" "}
+            <strong>Tier 2: Derived (usage_update_sum / context_wave_model):</strong> Uses ACP{" "}
             <code>usage_update</code> context occupancy snapshots and observed tool-call waves to
             separate net context growth from repeated context re-reads across internal tool loops.
           </p>
           <p>
-            <strong>Tier 3 — Lower bound (text_lower_bound):</strong> Estimates tokens from observed
+            <strong>Tier 3: Lower bound (text_lower_bound):</strong> Estimates tokens from observed
             ACP wire bytes (~4.0 B/token prose, ~3.4 B/token code) when a provider emits no usage
             metadata. Hidden harness system prompts and unstreamed local tool outputs are invisible
             across ACP.
@@ -1411,7 +1417,7 @@ export function UsagePage({
           <p>
             <strong>Privacy:</strong> Local storage at{" "}
             <code>$XDG_STATE_HOME/code60/usage/usage.sqlite</code> retains only timestamps,
-            provider/model IDs, surface roles, opaque IDs, and numeric counts — never prompts,
+            provider/model IDs, surface roles, opaque IDs, and numeric counts, never prompts,
             replies, source code, or file paths.
           </p>
         </AccordionItem>

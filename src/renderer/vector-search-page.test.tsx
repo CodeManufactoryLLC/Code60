@@ -9,7 +9,7 @@ describe("VectorSearchPage", () => {
         api={{
           codebaseIndexOverview: async () => ({
             generatedAt: "2026-11-27T12:00:00.000Z",
-            model: "Jina Embeddings v2 Base Code · INT8 · CPU",
+            model: "Jina Embeddings v2 Base Code (INT8, CPU)",
             storeBytes: 0,
             maxRepositories: 24,
             maxChunksPerRepository: 20_000,
@@ -27,7 +27,7 @@ describe("VectorSearchPage", () => {
             indexedAt: "2026-11-27T12:00:00.000Z",
             fresh: true,
             fetchStatus: "no_remote",
-            model: "Jina Embeddings v2 Base Code · INT8 · CPU",
+            model: "Jina Embeddings v2 Base Code (INT8, CPU)",
             totalFiles: 0,
             totalChunks: 0,
             truncated: false,

@@ -82,7 +82,7 @@ export function ReviewPanel({
       {review.error && <p role="alert">{review.error}</p>}
       {revision?.errors.map((entry) => (
         <p role="alert" key={entry.runId}>
-          {label(entry.runId)} · Diff unavailable: {entry.message}
+          {label(entry.runId)}: Diff unavailable: {entry.message}
         </p>
       ))}
       {file && (
@@ -108,7 +108,7 @@ export function ReviewPanel({
                 >
                   <span>{entry.path}</span>
                   <span>
-                    {label(entry.runId)} · {entry.status}
+                    {label(entry.runId)}: {entry.status}
                   </span>
                 </AppButton>
               ))

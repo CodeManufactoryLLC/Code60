@@ -119,12 +119,19 @@ test("browser: LAN beta pairs an HTTP browser, preserves approved work on disabl
       args: ["public-argument"],
     });
     expect((await stat(mcpPath)).mode & 0o777).toBe(0o600);
-    await page.getByRole("button", { name: "Edit JSON", exact: true }).click();
-    const jsonDialog = page.getByRole("dialog", { name: /^Edit JSON —/ });
+    await page
+      .locator("#panel-mcp-servers")
+      .getByRole("button", { name: "Actions", exact: true })
+      .click();
+    await page.getByRole("menuitem", { name: "Edit JSON", exact: true }).click();
+    const jsonDialog = page.getByRole("dialog", { name: /^Edit JSON:/ });
     await expect(jsonDialog.locator(".monaco-editor")).toBeVisible();
     await jsonDialog.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(jsonDialog).toHaveCount(0);
-    await page.getByRole("button", { name: "MCP Servers actions", exact: true }).click();
+    await page
+      .locator("#panel-mcp-servers")
+      .getByRole("button", { name: "Actions", exact: true })
+      .click();
     await page
       .getByRole("menuitem", { name: "Review troubleshooting report", exact: true })
       .click();

@@ -269,9 +269,9 @@ export function useConversationRevisions({
             )
             .map((run) => (
               <p role="note" key={run.record.id}>
-                Direct edits · {run.relay?.cwd} ·{" "}
+                Direct edits ({run.relay?.cwd}),{" "}
                 {statusSpec[run.view?.status ?? run.record.status].label}
-                {" · Undo also rewinds manual edits since the checkpoint."}
+                {" (Undo also rewinds manual edits since the checkpoint.)"}
               </p>
             ))}
       </>

@@ -5,6 +5,7 @@ import type {
   AlertSnapshot,
   ApplicationClient,
 } from "../bridge/index.js";
+import { formatDateTime } from "./date-format.js";
 
 export interface AlertsState {
   items: readonly AlertRecord[];
@@ -29,7 +30,7 @@ export function formatAlertTime(iso: string, nowMs = Date.now()): string {
   if (hours < 24) return `${hours}h ago`;
   const days = Math.floor(hours / 24);
   if (days < 7) return `${days}d ago`;
-  return new Date(parsed).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  return formatDateTime(parsed, { empty: "", invalid: "" });
 }
 
 export function acceptAlertSnapshot(

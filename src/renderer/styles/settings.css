@@ -556,6 +556,38 @@ button.settings-group-reset {
   gap: 6px;
 }
 
+.agent-setup-title {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.45em;
+}
+
+.agent-setup-title-provider {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35em;
+}
+
+.agent-setup-title-provider .agent-logo {
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+}
+
+.agent-connection-status {
+  margin: 0;
+  text-align: center;
+}
+
+.agent-connection-status[data-busy="true"]:not(:empty) {
+  margin-block-start: 3rem;
+}
+
+.agent-connection-status:not([data-busy="true"]):not(:empty) {
+  margin-block-start: 1rem;
+}
+
 .agent-connection progress {
   width: 100%;
   height: 6px;

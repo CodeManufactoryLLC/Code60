@@ -10,7 +10,6 @@ import {
   TabPanel,
   TabPanels,
   Tabs,
-  Tag,
 } from "@carbon/react";
 import { useEffect, useRef, useState } from "react";
 import type {
@@ -22,7 +21,9 @@ import type {
   WorkflowRequest,
 } from "../bridge/index.js";
 import { Button as AppButton } from "./carbon/button.js";
+import { formatDateTime } from "./date-format.js";
 import { PageTitle } from "./page-title.js";
+import { RefreshAction } from "./refresh-action.js";
 import { observeServiceStatusPolling } from "./service-status-polling.js";
 import {
   advanceWorkflowClock,
@@ -64,6 +65,7 @@ export function WorkflowsPage({
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
   const [actionError, setActionError] = useState("");
+  const [lastCheckedAt, setLastCheckedAt] = useState<number | null>(null);
   const [activity, setActivity] = useState({
     events: [] as WorkflowEvent[],
     trimmed: false,
@@ -93,6 +95,7 @@ export function WorkflowsPage({
         const listing = (await api.workflow({ action: "list" })) as WorkflowList;
         if (!owns()) return;
         setList(listing);
+        setLastCheckedAt(Date.now());
         const next = selected
           ? ((await api.workflow({ action: "read", id: selected })) as WorkflowRead)
           : null;
@@ -189,43 +192,54 @@ export function WorkflowsPage({
     return list?.providers.find((provider) => provider.id === id)?.name ?? id;
   };
 
+  const openNewWorkflow = () => {
+    setTemplate(undefined);
+    setCreating(true);
+  };
   const newWorkflow = (
-    <AppButton
-      variant="primary"
-      disabled={!!busy}
-      onClick={() => {
-        setTemplate(undefined);
-        setCreating(true);
-      }}
-    >
+    <AppButton className="primary" disabled={!!busy} onClick={openNewWorkflow}>
       New workflow
     </AppButton>
   );
 
-  const actions = (
-    <div className="workflow-actions">
-      {selected && <AppButton onClick={showHistory}>Workflow history</AppButton>}
-      {!creating && !selected && view === 0 && !!list?.entries.length && newWorkflow}
-      {!creating && (
-        <AppButton
-          disabled={!!busy}
-          onClick={() => {
-            setActionError("");
-            void refresh.current();
-          }}
-        >
-          Refresh
-        </AppButton>
-      )}
-    </div>
-  );
-
   return (
     <section className="workflows-page" aria-label="Workflows">
-      <PageTitle page="workflows">
+      <PageTitle
+        page="workflows"
+        actionBarItems={
+          !creating || selected ? (
+            <>
+              {selected && (
+                <AppButton variant="quiet" onClick={showHistory}>
+                  Workflow history
+                </AppButton>
+              )}
+              {!creating && (
+                <RefreshAction
+                  lastCheckedAt={lastCheckedAt}
+                  disabled={!!busy}
+                  onRefresh={() => {
+                    setActionError("");
+                    void refresh.current();
+                  }}
+                />
+              )}
+            </>
+          ) : undefined
+        }
+        primaryAction={
+          !creating && !selected && view === 0 && !!list?.entries.length
+            ? {
+                id: "workflows-new",
+                label: "New workflow",
+                disabled: !!busy,
+                run: openNewWorkflow,
+              }
+            : undefined
+        }
+      >
         {creating ? "New workflow" : record ? record.name : "Workflows"}
       </PageTitle>
-      {(creating || selected) && actions}
       <div className="workflow-content">
         {error && <p role="alert">Refresh failed. The last verified state is retained. {error}</p>}
         {actionError && !record && <p role="alert">{actionError}</p>}
@@ -272,7 +286,6 @@ export function WorkflowsPage({
               <TabPanels>
                 {["Definitions", "Execution history"].map((label, index) => (
                   <TabPanel key={label}>
-                    {view === index && actions}
                     <nav
                       className="workflow-history"
                       aria-label={index ? "Workflow history" : "Workflow definitions"}
@@ -297,6 +310,7 @@ export function WorkflowsPage({
                           <TableHead>
                             <TableRow>
                               <TableHeader>Workflow</TableHeader>
+                              <TableHeader>Origin</TableHeader>
                               <TableHeader>Provider</TableHeader>
                               <TableHeader>{index ? "Started" : "Repository"}</TableHeader>
                               <TableHeader>{index ? "Status" : "Tasks"}</TableHeader>
@@ -320,14 +334,9 @@ export function WorkflowsPage({
                                     ) : (
                                       entry.name
                                     )}
-                                    {entry.origin?.kind === "scheduled" && (
-                                      <>
-                                        {" "}
-                                        <Tag size="sm" type="purple">
-                                          Scheduled
-                                        </Tag>
-                                      </>
-                                    )}
+                                  </TableCell>
+                                  <TableCell>
+                                    {entry.origin?.kind === "scheduled" ? "Scheduled" : "Manual"}
                                   </TableCell>
                                   <TableCell>
                                     {providerName(
@@ -335,9 +344,7 @@ export function WorkflowsPage({
                                     )}
                                   </TableCell>
                                   <TableCell>
-                                    {index
-                                      ? new Date(entry.createdAt).toLocaleString()
-                                      : entry.repository}
+                                    {index ? formatDateTime(entry.createdAt) : entry.repository}
                                   </TableCell>
                                   <TableCell>
                                     {index

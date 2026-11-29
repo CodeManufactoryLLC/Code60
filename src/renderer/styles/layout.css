@@ -94,7 +94,7 @@ body:has(.app .window-background) {
   --header-side-padding: calc((var(--page-padding) - 1px) / 2);
   padding: 2px var(--header-side-padding);
   min-height: 54px;
-  scrollbar-gutter: auto;
+  scrollbar-gutter: stable;
   gap: 0;
   --nb-card-fill: var(--card-header-fill);
   --nb-card-shadow: none;

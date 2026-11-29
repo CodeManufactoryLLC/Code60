@@ -100,14 +100,14 @@ export function ActivityDisplay({
   controls?: string;
   onToggle?(): void;
   presentation?: "inline" | "connecting";
-  override?: "Stopping" | "Connecting" | "Sending" | undefined;
+  override?: "Stopping" | "Connecting" | "Sending" | "Switching provider" | undefined;
 }) {
   const target: ActivitySnapshot | undefined = override
     ? {
         state:
           override === "Stopping"
             ? "stopping"
-            : override === "Connecting"
+            : override === "Connecting" || override === "Switching provider"
               ? "connecting"
               : "sending",
         label: override,
@@ -198,7 +198,7 @@ export function ActivityDisplay({
     delegated || null,
   ]
     .filter(Boolean)
-    .join(" · ");
+    .join(", ");
   if (presentation === "connecting")
     return (
       <div

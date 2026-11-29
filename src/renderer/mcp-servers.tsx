@@ -20,6 +20,7 @@ import { hasMcpAuthentication, McpAuthenticationPanel } from "./mcp-authenticati
 import { McpForm, mcpFormFields } from "./mcp-form.js";
 import { type McpRuntimeActions, McpRuntimePanel } from "./mcp-runtime.js";
 import { Modal } from "./modal.js";
+import { RefreshAction } from "./refresh-action.js";
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 const message = (cause: unknown) => {
@@ -101,6 +102,7 @@ export function McpServersPage({
   const [runtimeBusy, setRuntimeBusy] = useState(false);
   const [authOpenKey, setAuthOpenKey] = useState(0);
   const [error, setError] = useState("");
+  const [lastCheckedAt, setLastCheckedAt] = useState<number | null>(null);
   const [menu, setMenu] = useState<{ id: string; x: number; y: number }>();
   const runtimeRef = useRef<McpRuntimeActions>(null);
   const editing = useRef(editor?.key);
@@ -136,8 +138,10 @@ export function McpServersPage({
         return;
       }
       const value = await api.mcpRead(target.address);
-      if (awake.current && version === generation.current && context === ownerContext.current)
+      if (awake.current && version === generation.current && context === ownerContext.current) {
         setRead(value);
+        setLastCheckedAt(Date.now());
+      }
     } catch (cause) {
       if (awake.current && version === generation.current && context === ownerContext.current) {
         setRead(undefined);
@@ -307,23 +311,6 @@ export function McpServersPage({
           User configuration is invalid. Inherited definitions cannot be shown completely.
         </p>
       )}
-      <div className="mcp-actions">
-        <Button
-          variant="primary"
-          disabled={blocked}
-          onClick={() => {
-            setError("");
-            setEditor(captured());
-          }}
-        >
-          Add server
-        </Button>
-        {onEditJson && (
-          <Button variant="secondary" disabled={busy || readOnly} onClick={onEditJson}>
-            Edit JSON
-          </Button>
-        )}
-      </div>
       <DataTable
         {...table}
         tableId="mcp-servers"
@@ -355,17 +342,37 @@ export function McpServersPage({
         selected={selectedId}
         onSelect={setSelected}
         display={(row, key) => row[key]}
-        pageActions={[
-          {
-            id: "mcp-refresh",
-            label: "Reload configurations",
-            run: () => {
+        pageActionBar={
+          <RefreshAction
+            lastCheckedAt={lastCheckedAt}
+            disabled={busy}
+            onRefresh={() => {
               setError("");
               configuration.reload();
               void refresh();
-            },
-            disabled: busy,
+            }}
+          />
+        }
+        pagePrimaryAction={{
+          id: "mcp-add",
+          label: "Add server",
+          disabled: blocked,
+          run: () => {
+            setError("");
+            setEditor(captured());
           },
+        }}
+        pageActions={[
+          ...(onEditJson
+            ? [
+                {
+                  id: "mcp-edit-json",
+                  label: "Edit JSON",
+                  disabled: busy || readOnly,
+                  run: onEditJson,
+                },
+              ]
+            : []),
           ...(extraPageActions ?? []),
         ]}
         onActions={(id, bounds) => setMenu({ id, x: bounds.x, y: bounds.y + bounds.height })}
@@ -459,7 +466,7 @@ export function McpServersPage({
       {active && visible && editor?.base.document && (
         <Modal
           editorFooter
-          title={`${editor.originalId ? "Edit" : "Add"} MCP server — ${editor.target.label}`}
+          title={`${editor.originalId ? "Edit" : "Add"} MCP server: ${editor.target.label}`}
           wide
           busy={busy}
           onClose={() => setEditor(undefined)}

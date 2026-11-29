@@ -118,7 +118,7 @@ test("workflow: native engine prompt creation, provider selection, pause/resume,
       await page.locator("#tab-workflows").click();
     };
     const menu = (label: string) =>
-      page.locator(".workflows-page").getByRole("button", { name: label, exact: true });
+      page.locator("#panel-workflows").getByRole("button", { name: label, exact: true });
     const headerAction = async (label: string) => menu(label).click();
 
     const wizard = page.locator(".agent-setup-dialog");

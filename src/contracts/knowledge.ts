@@ -393,11 +393,11 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
   feature(
     "tactics",
     "Tactics",
-    "Select a bundled workflow for a project request.",
-    "Project chat composer → Tactics",
+    "Bundled workflow templates stored in the prompt catalog and preserved on existing project chats.",
+    "Context → Internal Prompts (read-only tactic.* templates)",
     "database",
     "read",
-    "Selection does not send; role and iteration instructions are not runtime guarantees.",
+    "The chat composer tactics cards picker has been removed; bundled tactic templates remain inspectable in Internal Prompts and role/iteration instructions are not runtime guarantees.",
   ),
   feature(
     "prompts",
@@ -479,11 +479,11 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
   feature(
     "continuity",
     "Context handoff",
-    "Maintain bounded session continuity between turns.",
-    "Automatic between-turn application lifecycle",
+    "Maintain bounded session continuity between turns and switch connected providers mid-chat from the composer provider logo in Relay, Custom Assistants, and project chats.",
+    "Chat composer → provider logo dropdown; automatic between-turn application lifecycle",
     "provider",
     "read",
-    "Never restores permissions or replays dispatched work; independent of Memory On/Off.",
+    "Mid-chat provider switching requires at least two connected providers and an idle, restored, or ended turn (disabled during an active turn); worker chats stay single-provider. Code60 starts and verifies the target provider before retiring the prior session, applies saved orchestrator model defaults, transfers running worker ownership, records an inline persisted handoff notice in the transcript, and injects a bounded deterministic summary on the next turn without changing the global primary provider. Automatic handoffs never restore permissions or replay dispatched work; independent of Memory On/Off.",
   ),
   feature(
     "automations",

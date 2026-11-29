@@ -68,7 +68,7 @@ export function AutomationTranscriptModal({
         <>
           <p role="status">
             {value.status}
-            {value.reason ? ` · ${value.reason.replaceAll("_", " ")}` : ""}
+            {value.reason ? ` (${value.reason.replaceAll("_", " ")})` : ""}
           </p>
           <section aria-label="Transcript content">
             {messages.map((entry) => (

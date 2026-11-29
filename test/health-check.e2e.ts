@@ -17,12 +17,24 @@ test("browser: Health Check runs passive checks, supports granular rechecks and 
     await expandNavigation(local.page, "Manage");
     await local.page.locator("#tab-health-check").click();
 
+    const panel = local.page.locator("#panel-health-check");
     const page = local.page.locator("section.health-check-page");
+    const runHeaderAction = async (name: string) => {
+      await panel.getByRole("button", { name: "Actions", exact: true }).click();
+      await local.page.getByRole("menuitem", { name, exact: true }).click();
+    };
     await expect(page).toBeVisible();
     await expect(page.getByRole("heading", { name: "System health", exact: true })).toBeVisible();
 
-    // Wait for passive checks to settle without requiring a database.
+    // Navigating to Health Check reads the cached snapshot without auto-running checks or firing a toast (UX-4.1.3).
     const backendCard = page.locator('[data-check-id="backend-connection"]');
+    await expect(backendCard).toBeVisible({ timeout: 15_000 });
+    const notifications = local.page.getByRole("region", { name: "Notifications" });
+    const toasts = notifications.locator(".carbon-toast-owner");
+    await expect(toasts).toHaveCount(0);
+
+    // Explicitly trigger passive checks via Recheck passive without requiring a database.
+    await panel.getByRole("button", { name: "Recheck passive", exact: true }).click();
     await expect(backendCard).toHaveAttribute("data-status", "healthy", { timeout: 15_000 });
     await expect(page.locator('[data-check-id="backend-version"]')).toHaveAttribute(
       "data-status",
@@ -65,8 +77,6 @@ test("browser: Health Check runs passive checks, supports granular rechecks and 
     await expect(page.locator(".cds--icon-indicator").first()).toBeVisible();
     await expect(page.getByTestId("health-last-completed")).toContainText("Last completed:");
     await expect(page.getByTestId("health-last-completed")).not.toContainText("Not yet completed");
-    const notifications = local.page.getByRole("region", { name: "Notifications" });
-    const toasts = notifications.locator(".carbon-toast-owner");
     await expect(toasts).toHaveCount(1);
     await expect(toasts).toContainText("Health check complete:");
 
@@ -115,7 +125,7 @@ test("browser: Health Check runs passive checks, supports granular rechecks and 
     );
 
     // Copy redacted report by default (no hostname or IP addresses).
-    await page.getByRole("button", { name: "Copy health report", exact: true }).click();
+    await runHeaderAction("Copy health report");
     await expect(page.locator(".health-copy-status")).toContainText(
       "Redacted health report copied",
     );
@@ -128,7 +138,7 @@ test("browser: Health Check runs passive checks, supports granular rechecks and 
     // Opt in to host & network details and verify report includes them.
     await page.getByText(/Include host & network details/).click();
     await expect(page.getByLabel(/Include host & network details/)).toBeChecked();
-    await page.getByRole("button", { name: "Copy health report", exact: true }).click();
+    await runHeaderAction("Copy health report");
     await expect(page.locator(".health-copy-status")).toContainText("Full health report copied");
     const full = await local.page.evaluate(() => navigator.clipboard.readText());
     expect(full).toContain("Hostname:");

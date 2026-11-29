@@ -61,8 +61,11 @@ test("browser: right sidebar terminal opens in project folder and appears in Sys
       projectDir,
     );
 
-    // Close the terminal from System Manager and confirm the list becomes empty.
+    // Close the terminal from System Manager, confirm the danger modal, and verify the list becomes empty.
     await item.getByRole("button", { name: "Close terminal", exact: true }).click();
+    const closeModal = page.getByRole("dialog", { name: "Close terminal?" });
+    await expect(closeModal).toBeVisible();
+    await closeModal.getByRole("button", { name: "Close", exact: true }).click();
     await expect(page.getByText("No active terminal sessions.")).toBeVisible({ timeout: 10_000 });
   } finally {
     await fixture.close();

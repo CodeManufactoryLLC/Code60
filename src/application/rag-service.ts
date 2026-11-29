@@ -97,7 +97,7 @@ export class RagService {
     return {
       databaseKey: this.store?.databaseKey ?? null,
       revision: this.revision,
-      model: "Jina Embeddings v2 Base Code · INT8 · CPU",
+      model: "Jina Embeddings v2 Base Code (INT8, CPU)",
       index: this.index,
       operation: this.active?.progress ?? null,
       error: this.error,

@@ -8,8 +8,11 @@ import {
   type TerminalSummary,
 } from "../bridge/index.js";
 import { Button as AppButton } from "./carbon/button.js";
+import { formatDateTime } from "./date-format.js";
 import { Icon } from "./icons.js";
+import { Modal } from "./modal.js";
 import { PageTitle } from "./page-title.js";
+import { RefreshAction } from "./refresh-action.js";
 import { schedulingServiceLabels, schedulingServiceState } from "./scheduling-service.js";
 import { observeServiceStatusPolling } from "./service-status-polling.js";
 
@@ -22,9 +25,7 @@ type SystemManagerApi = Pick<ApplicationClient, "automation" | "onAutomationChan
   Partial<Pick<ApplicationClient, "listTerminals" | "closeTerminal" | "onTerminalsChanged">>;
 
 function terminalStartedLabel(startedAt: string): string {
-  const date = new Date(startedAt);
-  if (Number.isNaN(date.getTime())) return startedAt;
-  return date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  return formatDateTime(startedAt, { empty: startedAt, invalid: startedAt });
 }
 
 function terminalTargetLabel(kind: TerminalSummary["targetKind"]): string {
@@ -58,6 +59,8 @@ export function SystemManagerPage({
   const [terminals, setTerminals] = useState<TerminalSummary[]>([]);
   const [terminalsError, setTerminalsError] = useState("");
   const [closingId, setClosingId] = useState<string | null>(null);
+  const [pendingCloseTerminal, setPendingCloseTerminal] = useState<TerminalSummary | null>(null);
+  const [lastCheckedAt, setLastCheckedAt] = useState<number | null>(null);
   const busy = progress !== "";
   const generation = useRef(0);
   const pending = useRef(false);
@@ -112,6 +115,7 @@ export function SystemManagerPage({
               const value = next as SchedulerStatus;
               retry(value.nativeState === "unavailable");
               setStatus(value);
+              setLastCheckedAt(Date.now());
               setError("");
             } catch {
               if (disposed || pending.current || document.hidden) return;
@@ -254,17 +258,16 @@ export function SystemManagerPage({
         <PageTitle
           page="system-manager"
           className="table-title"
-          actions={[
-            {
-              id: "system-manager-0",
-              label: "Refresh Backend Service",
-              run: () => {
+          actionBarItems={
+            <RefreshAction
+              lastCheckedAt={lastCheckedAt}
+              disabled={busy || reading}
+              onRefresh={() => {
                 void refresh.current();
                 void refreshTerminals.current();
-              },
-              disabled: busy || reading,
-            },
-          ]}
+              }}
+            />
+          }
         />
       </header>
       <Tabs
@@ -293,10 +296,10 @@ export function SystemManagerPage({
                       <Icon name={stateIcon} />
                       {schedulingServiceLabels[state]}
                     </span>
-                    {state === "running" && !status?.installed && <span>· Not installed</span>}
-                    {live?.pausedAll && <span>· Jobs paused</span>}
-                    {live?.activeExecutionId && <span>· A run is active</span>}
-                    {progress && <span>· {progress}</span>}
+                    {state === "running" && !status?.installed && <span>, Not installed</span>}
+                    {live?.pausedAll && <span>, Jobs paused</span>}
+                    {live?.activeExecutionId && <span>, A run is active</span>}
+                    {progress && <span>, {progress}</span>}
                   </p>
                 </div>
                 <div className="automation-service-actions">
@@ -391,7 +394,7 @@ export function SystemManagerPage({
                           <div>
                             <dt>Shell</dt>
                             <dd>
-                              {session.shell} · PID {session.pid} · Started{" "}
+                              {session.shell}, PID {session.pid}, Started{" "}
                               {terminalStartedLabel(session.startedAt)}
                             </dd>
                           </div>
@@ -403,7 +406,7 @@ export function SystemManagerPage({
                             type="button"
                             className="small"
                             disabled={closingId !== null}
-                            onClick={() => void closeTerminalSession(session.id)}
+                            onClick={() => setPendingCloseTerminal(session)}
                           >
                             {closingId === session.id ? "Closing…" : "Close terminal"}
                           </AppButton>
@@ -417,6 +420,43 @@ export function SystemManagerPage({
           </TabPanel>
         </TabPanels>
       </Tabs>
+      {pendingCloseTerminal && (
+        <Modal
+          size="sm"
+          title="Close terminal?"
+          busy={closingId !== null}
+          onClose={() => setPendingCloseTerminal(null)}
+          footer={
+            <>
+              <AppButton
+                variant="secondary"
+                type="button"
+                disabled={closingId !== null}
+                onClick={() => setPendingCloseTerminal(null)}
+              >
+                Cancel
+              </AppButton>
+              <AppButton
+                className="destructive"
+                type="button"
+                disabled={closingId !== null}
+                onClick={async () => {
+                  const target = pendingCloseTerminal;
+                  setPendingCloseTerminal(null);
+                  await closeTerminalSession(target.id);
+                }}
+              >
+                Close
+              </AppButton>
+            </>
+          }
+        >
+          <p>
+            Stop the active terminal session ({pendingCloseTerminal.shell}, PID{" "}
+            {pendingCloseTerminal.pid})?
+          </p>
+        </Modal>
+      )}
     </section>
   );
 }

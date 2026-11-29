@@ -1,6 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { AppPagesProps } from "./app-page-props.js";
-import { Button as AppButton } from "./carbon/button.js";
 import { Surface as Card } from "./carbon/surfaces.js";
 import { chatDraftKey } from "./chat-draft.js";
 import { ChatHistoryPanel } from "./chat-history-panel.js";
@@ -12,11 +11,9 @@ import {
   isSelectedConversation,
   workerLabel,
 } from "./chats.js";
-import { ContentHeaderSlot } from "./content-page-header.js";
 import { showsProjectFiles } from "./file-navigation.js";
 import { FilePanel } from "./file-panel.js";
 import { GitReadinessNotice, GitSetupDialog } from "./git-setup.js";
-import { Icon } from "./icons.js";
 import { selectedRecallSource } from "./memory-recall-source.js";
 import { RelayPlansPanel } from "./relay-plans-panel.js";
 import { RetainedProjectPanels } from "./retained-project-panels.js";
@@ -180,6 +177,15 @@ export function ChatWorkspace({
       />
     ) : null;
   const selectedHistoryId = workerId ?? (snapshot && conversationId(snapshot.chat));
+  const connectedProviders = useMemo(() => {
+    const setup = snapshot?.agentSetup;
+    if (!setup?.enabled.length) return [];
+    const byId = new Map(setup.providers.map((provider) => [provider.id, provider]));
+    return setup.enabled.map((id) => {
+      const info = byId.get(id);
+      return { id, name: info?.name ?? id, logo: info?.logo ?? id };
+    });
+  }, [snapshot?.agentSetup]);
   return (
     <div
       className="chat-workspace-body"
@@ -206,19 +212,7 @@ export function ChatWorkspace({
         onBrowseFolder={() => showPicker(database ? "folder" : "database")}
       />
       <Card className="chat-conversations">
-        {!chatHistoryOpen && (
-          <AppButton
-            type="button"
-            className="icon-button chat-history-reopen"
-            aria-label="Open chat history"
-            title="Open chat history"
-            onClick={() => onChatHistoryOpenChange(true)}
-          >
-            <Icon name="side-panel--open" />
-          </AppButton>
-        )}
         <div id="workspace-panel-actions" />
-        <ContentHeaderSlot />
         {gitSetupProject === directory && gitSetupProject && (
           <GitSetupDialog
             key={`${snapshot?.projectInstanceId}:${snapshot?.databaseEpoch}`}
@@ -264,6 +258,7 @@ export function ChatWorkspace({
             }
             runs={snapshot?.runs ?? []}
             reviews={reviewSummaries}
+            providers={connectedProviders}
             onReview={openReview}
             onRevisionPreview={(preview) => {
               if (preview.scope.kind === "relay") {
@@ -292,7 +287,6 @@ export function ChatWorkspace({
               !workerId &&
               isSelectedConversation(chat, snapshot?.chat)
             }
-            onDatabase={() => showPicker("database")}
             onCopied={() => notify("Copied.")}
           />
         ))}

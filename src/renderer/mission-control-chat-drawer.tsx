@@ -49,7 +49,6 @@ export function MissionControlChatDrawer({
     transcripts,
     workerId,
     splash,
-    showPicker,
     notify,
     openReview,
     fileAction,
@@ -146,7 +145,6 @@ export function MissionControlChatDrawer({
           }
           hidden={false}
           selectionPending={selectionPending}
-          hideTactics
           compact
           events={activeChat ? (state?.chatEventsByRun[chatEventKey(activeChat)] ?? []) : []}
           request={
@@ -187,7 +185,6 @@ export function MissionControlChatDrawer({
             onOpenFullChat();
           }}
           active={conversationActive}
-          onDatabase={() => showPicker("database")}
           onCopied={() => notify("Copied.")}
         />
       )}

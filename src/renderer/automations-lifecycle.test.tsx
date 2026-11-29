@@ -169,8 +169,8 @@ it.each([false, true])(
   async (hidden) => {
     const view = mount();
     await view.settle();
-    const create = required(view.tree(), (node) => node.props.children === "New scheduled job");
-    (create.props.onClick as () => void)();
+    const heading = required(view.tree(), (node) => node.props.page === "automations");
+    (heading.props.primaryAction as { run(): void }).run();
     view.render();
     const saved = (
       required(view.tree(), (node) => node.type === AutomationForm).props as ComponentProps<
@@ -304,8 +304,8 @@ it("keeps saved history visible and reports scheduler failure when Refresh fails
   const view = mount();
   await view.settle();
   view.api.automation.mockRejectedValue(new Error("Synthetic scheduler unavailable"));
-  const refresh = required(view.tree(), (node) => node.props.children === "Refresh");
-  (refresh.props.onClick as () => void)();
+  const heading = required(view.tree(), (node) => node.props.page === "automations");
+  (heading.props.actionBarItems as ReactElement<{ onRefresh(): void }>).props.onRefresh();
   view.render();
   await view.settle();
   expect(find(view.tree(), (node) => node.props.kind === "error")?.props.subtitle).toContain(
@@ -323,8 +323,9 @@ it("distinguishes the initial read from empty history and lets Retry recover the
   await view.settle();
   view.api.automation.mockRejectedValue(new Error("Service unavailable"));
   (
-    required(view.tree(), (node) => node.props.children === "Refresh").props.onClick as () => void
-  )();
+    required(view.tree(), (node) => node.props.page === "automations").props
+      .actionBarItems as ReactElement<{ onRefresh(): void }>
+  ).props.onRefresh();
   await view.settle();
   expect(find(view.tree(), (node) => node.type === AutomationHistory)?.props.showEmpty).toBe(false);
   view.api.automation.mockImplementation(reply);

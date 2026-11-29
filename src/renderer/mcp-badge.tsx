@@ -8,7 +8,7 @@ export function McpBadge({ mcp }: Pick<Block, "mcp">) {
       role="note"
       aria-label={`MCP server: ${mcp.server ?? "Unknown"}`}
     >
-      <span className="mcp-badge">MCP</span>
+      <span className="mcp-badge">MCP server:</span>
       <span>{mcp.server ?? "Unknown server"}</span>
     </span>
   );

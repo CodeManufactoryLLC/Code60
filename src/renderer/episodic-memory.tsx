@@ -164,16 +164,21 @@ export function EpisodicMemoryPage({
         <PageTitle
           page="episodic-memory"
           as="h2"
+          actionBarItems={
+            <AppButton
+              type="button"
+              variant="quiet"
+              aria-pressed={editing}
+              onClick={() => setEditing(!editing)}
+            >
+              {editing ? "Hide prompt" : "Edit prompt"}
+            </AppButton>
+          }
           actions={[
-            {
-              id: "episodic-memory-0",
-              label: "Edit prompt",
-              checked: editing,
-              run: () => setEditing(!editing),
-            },
             {
               id: "episodic-memory-1",
               label: "Clear",
+              danger: true,
               run: () => {
                 setResult(undefined);
                 setError("");

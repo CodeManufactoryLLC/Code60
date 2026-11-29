@@ -12,7 +12,6 @@ import type { OpenChat } from "./chats.js";
 import { ChatTurn, EmbeddedChat } from "./embedded-chat.js";
 import { Icon } from "./icons.js";
 import { TurnTimer } from "./message-controls.js";
-import { PageTitle } from "./page-title.js";
 import { PendingApprovals } from "./pending-approvals.js";
 import { continueBlocker } from "./recovery.js";
 import { SessionInfo } from "./session-info.js";
@@ -180,15 +179,9 @@ export function WorkerChat({
     >
       <header className="orchestration-chat-heading worker-chat-heading">
         <div className="worker-chat-identity">
-          <PageTitle
-            page="worker"
-            as="h2"
-            className="worker-chat-title"
-            id={titleId}
-            target={{ kind: "conversation", id }}
-          >
+          <h2 id={titleId} className="sr-only">
             {label ?? `${run.record.agent} / ${id.slice(-6)}`}
-          </PageTitle>
+          </h2>
           <div className="status-label worker-chat-subtitle" data-status={status}>
             {active && !run.view?.stopping && (working || status === "queued") && (
               <ActivityLoading />

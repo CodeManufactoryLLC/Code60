@@ -21,6 +21,7 @@ import type {
 import { Button as AppButton } from "./carbon/button.js";
 import { Checkbox as CarbonCheckbox } from "./carbon/choices.js";
 import { Select as CarbonSelect } from "./carbon/fields.js";
+import { formatDateTime } from "./date-format.js";
 import { FileBrowserState } from "./file-browser-state.js";
 import { sameFileContext } from "./file-navigation.js";
 import { Icon } from "./icons.js";
@@ -115,7 +116,7 @@ export function useFiles(
     active && directorySnapshot && sameFileContext(directorySnapshot.context, context)
       ? directorySnapshot
       : null;
-  const roots = project ? [{ path: project, label: `Project · ${pathLabel(project)}` }] : [];
+  const roots = project ? [{ path: project, label: `Project: ${pathLabel(project)}` }] : [];
   return {
     root,
     preview,
@@ -180,8 +181,8 @@ export function FilesPage({
             type="button"
             className="icon-button"
             aria-label="File Explorer settings"
+            data-tooltip="Settings"
             aria-haspopup="dialog"
-            title="File Explorer settings"
             onClick={() => setSettings(true)}
           >
             <Icon name="settings" />
@@ -200,7 +201,7 @@ export function FilesPage({
                   onChange={(event) => browser.setRoot?.(event.target.value)}
                 >
                   {!browser.roots.some((root) => root.path === browser.root) && (
-                    <option value={browser.root}>Unavailable · {browser.root}</option>
+                    <option value={browser.root}>Unavailable: {browser.root}</option>
                   )}
                   {browser.roots.map((root) => (
                     <option key={root.path} value={root.path}>
@@ -343,7 +344,6 @@ function FileTree({
             type="button"
             key={item.getId()}
             className="file-tree-item"
-            title={item.getItemName()}
             onClick={(event) => {
               item.setFocused();
               if (!item.isFolder() && item.getItemData().kind !== "file") return;
@@ -413,9 +413,7 @@ export function FileInspector({
             <dt>Size</dt>
             <dd>{preview.size === null ? "Unknown" : `${preview.size.toLocaleString()} bytes`}</dd>
             <dt>Modified</dt>
-            <dd>
-              {preview.modifiedAt ? new Date(preview.modifiedAt).toLocaleString() : "Unknown"}
-            </dd>
+            <dd>{preview.modifiedAt ? formatDateTime(preview.modifiedAt) : "Unknown"}</dd>
             <dt>Mode</dt>
             <dd>Read-only</dd>
           </dl>

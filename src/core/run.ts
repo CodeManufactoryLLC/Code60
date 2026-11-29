@@ -97,6 +97,18 @@ export interface SessionSelection {
   name: string;
 }
 
+export interface SwitchProviderOptions {
+  provider: string;
+  command: readonly [string, ...string[]];
+  initialSettings?: readonly SessionSelection[];
+  /** Bounded conversation summary to prepend on the next turn after switching providers. */
+  handoffSummary?: string;
+  /** Visible inline chat notification describing the switch/handoff. */
+  noteText: string;
+  /** Optional expandable detail for the inline handoff notification. */
+  noteDetail?: string;
+}
+
 type CancelCause = "user" | "timeout" | "shutdown";
 
 interface Outcome {
@@ -147,6 +159,8 @@ export class Run {
   private session: AgentSession | undefined;
   private sessionExited = false;
   private modeChanging = false;
+  private switching = false;
+  private pendingHandoffSummary: string | undefined;
   private reconnecting = false;
   private recovering = false;
   /** Confirmed explicit session-option choices, reapplied to replacement sessions of this run. */
@@ -183,6 +197,7 @@ export class Run {
           !this.turnActive &&
           !this.ending &&
           !this.modeChanging &&
+          !this.switching &&
           !this.shutdownRequested,
         canRestore: () =>
           this.session?.restoreSupported === true && this.agents.restore !== undefined,
@@ -279,7 +294,7 @@ export class Run {
       ...(r.lastStopReason === undefined ? {} : { lastStopReason: r.lastStopReason }),
       ...(this.lastOutcome ? { lastOutcome: this.lastOutcome.status } : {}),
       ...(r.sessionState === undefined ? {} : { sessionState: r.sessionState }),
-      modeChanging: this.modeChanging,
+      modeChanging: this.modeChanging || this.switching,
       pending: [...this.pending.values()].map((p) => p.view),
       stopping: this.ending && !this.isFinal(),
       ...(this.turnActive && this.cancelCause !== undefined ? { cancelling: true } : {}),
@@ -464,6 +479,7 @@ export class Run {
       this.status !== "idle" ||
       this.turnActive ||
       this.modeChanging ||
+      this.switching ||
       this.ending ||
       this.shutdownRequested ||
       !previous?.restoreSupported ||
@@ -521,6 +537,114 @@ export class Run {
     }
   }
 
+  /**
+   * Starts and verifies a new provider session before retiring the previous one.
+   * If startup fails, any live session and persisted provider metadata remain untouched.
+   */
+  async switchProvider(options: SwitchProviderOptions): Promise<void> {
+    if (this.settings.mode !== "interactive")
+      throw new RefusedError("Provider switching is only available in interactive sessions");
+    const wasEnded = !ACTIVE_STATUSES.has(this.status);
+    if (
+      (this.status !== "idle" && !wasEnded) ||
+      this.turnActive ||
+      this.ending ||
+      this.modeChanging ||
+      this.switching ||
+      this.reconnecting ||
+      this.recovering ||
+      this.shutdownRequested
+    ) {
+      throw new RefusedError("Provider can be changed only when the session is idle or ended");
+    }
+    if (wasEnded && (await recordedAgentAlive(this.deps.processes, this.record))) {
+      throw new RefusedError(
+        `the leftover agent for run ${this.id} is still alive (process group ${this.record.agentPid}); stop it before switching providers`,
+      );
+    }
+    const summary = options.handoffSummary?.trim() ? options.handoffSummary : undefined;
+    if (summary && summary.length > HANDOFF_PROMPT_LIMIT)
+      throw new Error("the provider handoff exceeds its size limit");
+    this.switching = true;
+    if (wasEnded) this.recovering = true;
+    this.deps.onChange();
+    try {
+      this.turnOperation = randomUUID();
+      this.log("recovery.start", "started");
+      let nextSession: AgentSession;
+      try {
+        nextSession = await this.startRecoveryAgent((signal) =>
+          this.agents.start(
+            {
+              name: options.provider,
+              ...this.diagnostic(),
+              ...this.usageSpec(),
+              command: options.command,
+              cwd: this.record.worktree,
+              ...(this.settings.env === undefined ? {} : { env: this.settings.env }),
+              ...(this.settings.mcpServers === undefined
+                ? {}
+                : { mcpServers: this.settings.mcpServers }),
+            },
+            signal,
+          ),
+        );
+      } catch (error) {
+        this.log("recovery.end", "failed");
+        throw new Error(`Could not connect ${options.provider}: ${message(error)}`);
+      }
+      const previous = this.session;
+      this.record.agent = options.provider;
+      this.settings.command = options.command;
+      if (options.initialSettings?.length) this.settings.initialSettings = options.initialSettings;
+      else delete this.settings.initialSettings;
+      this.chosen.clear();
+      this.chosenModel = false;
+      this.record.ownerPid = this.deps.ownerPid ?? process.pid;
+      delete this.record.endedAt;
+      this.lastOutcome = { status: "finished" };
+      this.pendingHandoffSummary = summary;
+      if (summary) this.memory?.restore?.(summary);
+      await this.installSession(nextSession);
+      if (summary) {
+        delete this.record.acpSessionId;
+        await this.save();
+      }
+      await this.applySelections(nextSession);
+      this.log("recovery.end", "succeeded");
+      this.emit({
+        type: "note",
+        kind: "handoff",
+        text: options.noteText,
+        ...(options.noteDetail ? { detail: options.noteDetail } : {}),
+      });
+      if (wasEnded) await this.setStatus("idle", `Switched provider to ${options.provider}.`);
+      else await this.save();
+      if (previous !== undefined) {
+        await previous.stop(this.settings.killGraceMs).catch((error) => {
+          this.deps.warn(`could not stop previous provider session: ${message(error)}`);
+        });
+      }
+      if (this.shutdownRequested && !this.ending) {
+        void this.end(this.lastOutcome ?? { status: "finished" });
+      } else if (this.sessionExited && !this.ending) {
+        void this.end({ status: "failed", reason: "the agent exited while idle" });
+      }
+    } finally {
+      this.switching = false;
+      if (wasEnded) this.recovering = false;
+      this.deps.onChange();
+      if (this.shutdownRequested && !this.ending) {
+        if (ACTIVE_STATUSES.has(this.status))
+          void this.end(this.lastOutcome ?? { status: "finished" });
+        else {
+          this.ending = true;
+          this.resolveFinished();
+        }
+      }
+    }
+  }
+
   async setMode(value: ModeChange): Promise<void> {
     const change = parseValue(modeChangeSchema, value);
     const session = this.session;
@@ -529,6 +653,7 @@ export class Run {
       this.status !== "idle" ||
       this.ending ||
       this.modeChanging ||
+      this.switching ||
       this.sessionExited ||
       !session?.setMode
     ) {
@@ -572,7 +697,7 @@ export class Run {
   reply(text: string, origin?: "automatic", deliveredText = text): Promise<boolean> {
     if (this.settings.mode !== "interactive")
       throw new Error("follow-up prompts are only available in the desktop app");
-    if (this.status !== "idle" || this.ending || this.modeChanging) {
+    if (this.status !== "idle" || this.ending || this.modeChanging || this.switching) {
       throw new Error(`run ${this.id} is ${this.status}; you can reply only to an idle run`);
     }
     if (text.trim() === "") throw new Error("the reply is empty");
@@ -581,13 +706,20 @@ export class Run {
       origin === "automatic"
         ? "--- Automatic Code60 update (not written by the user) ---"
         : "--- User request ---";
-    const sent = context ? `${context}\n\n${heading}\n${deliveredText}` : deliveredText;
+    const baseSent = context ? `${context}\n\n${heading}\n${deliveredText}` : deliveredText;
+    const pendingHandoff = this.pendingHandoffSummary;
+    const sent = pendingHandoff
+      ? renderPrompt("handoff.first-turn", this.settings.prompts["handoff.first-turn"], {
+          summary: pendingHandoff,
+          message: baseSent,
+        })
+      : baseSent;
     this.settleDispatch(false);
     const dispatched = new Promise<boolean>((resolve) => {
       this.dispatchSettle = resolve;
     });
     const receipt = this.dispatchSettle;
-    this.runTurn(text, true, false, sent, origin)
+    this.runTurn(text, true, false, sent, origin, Boolean(pendingHandoff))
       .catch((error) => this.end({ status: "failed", reason: message(error) }))
       .finally(() => {
         if (this.dispatchSettle === receipt) this.settleDispatch(false);
@@ -597,7 +729,7 @@ export class Run {
 
   /** Ends an idle run. Its final status comes from the last turn. */
   finish(): void {
-    if (this.status !== "idle" || this.ending || this.modeChanging) {
+    if (this.status !== "idle" || this.ending || this.modeChanging || this.switching) {
       throw new Error(`run ${this.id} is ${this.status}; you can finish only an idle run`);
     }
     void this.end(this.lastOutcome ?? { status: "finished" });
@@ -652,7 +784,7 @@ export class Run {
         this.deps.clock.clearTimeout(this.graceTimer);
       }
     }
-    if (this.reconnecting) {
+    if (this.reconnecting || this.switching) {
       this.startAbort.abort();
       return this.finished;
     }
@@ -991,6 +1123,7 @@ export class Run {
     preserveInterruptedOnFailure = false,
     sent = text,
     origin?: "automatic",
+    consumePendingHandoff = false,
   ): Promise<void> {
     let session = this.session as AgentSession;
     const { clock } = this.deps;
@@ -1116,6 +1249,13 @@ export class Run {
         }
       }
       this.emit({ type: "prompt", turn, text, ...(origin === undefined ? {} : { origin }) });
+      if (consumePendingHandoff) {
+        this.pendingHandoffSummary = undefined;
+        if (session.sessionId) {
+          this.record.acpSessionId = session.sessionId;
+          void this.save();
+        }
+      }
       this.settleDispatch(true);
       if (memoryUsed.length)
         this.emit({

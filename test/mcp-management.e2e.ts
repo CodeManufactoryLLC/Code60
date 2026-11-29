@@ -223,8 +223,10 @@ test("MCP management: project moves, collision preview, cancellation, inheritanc
     await expect(page.locator("#panel-mcp-servers")).toContainText("Invalid configuration");
     await expect(page.getByRole("button", { name: "Add server", exact: true })).toBeDisabled();
     await writeFile(join(project, ".code60/mcp.json"), external);
-    await page.getByRole("button", { name: "MCP Servers actions", exact: true }).click();
-    await page.getByRole("menuitem", { name: "Reload configurations", exact: true }).click();
+    await page
+      .locator("#panel-mcp-servers")
+      .getByRole("button", { name: "Refresh", exact: true })
+      .click();
     // Replacing the canonical project while a draft is open must not redirect its write.
     form = await add(page, "new", "Stale owner");
     await rename(project, `${project}-old`);
