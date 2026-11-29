@@ -41,6 +41,219 @@
       height: 100%;
     }
 
+    .mission-control-chat-drawer {
+      position: relative;
+      flex: 0 0 24rem;
+      inline-size: 24rem;
+      max-inline-size: min(26rem, 45vw);
+      block-size: 100%;
+      min-block-size: 0;
+      min-inline-size: 0;
+      display: flex;
+      flex-direction: column;
+      background: var(--cds-background);
+      border-inline-end: 1px solid var(--cds-border-subtle-01);
+      overflow: hidden;
+      --cds-chat-prompt-background: var(--cds-field-01);
+      --code60-input-text-min-height: 1.75rem;
+      --code60-input-text-padding-top: 6px;
+      --code60-input-controls-margin-block: 0.25rem;
+      --code60-input-after-margin-end: 0px;
+
+      > .orchestration-chat-page {
+        flex: 1 1 auto;
+        min-block-size: 0;
+        min-inline-size: 0;
+      }
+
+      .content-page-heading {
+        padding-block: space.$spacing-03 space.$spacing-02;
+        padding-inline: space.$spacing-04 4.75rem;
+        border-block-end: 1px solid var(--cds-border-subtle-01);
+      }
+
+      .content-page-title {
+        @include type.type-style('heading-compact-01');
+        min-inline-size: 0;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      &:not([data-history-open]) .content-page-heading {
+        padding-inline-start: 2.75rem;
+      }
+
+      .chat-history-reopen {
+        inset-inline-start: space.$spacing-02;
+        inset-block-start: space.$spacing-02;
+      }
+
+      .orchestration-chat-body {
+        --chat-inline-inset: 0px;
+        --chat-message-inset: 0px;
+      }
+
+      .orchestration-chat-body .event {
+        margin: 0;
+        padding: space.$spacing-02 space.$spacing-04;
+        width: 100%;
+        max-width: 100%;
+        box-sizing: border-box;
+      }
+
+      .orchestration-chat-body .event.message {
+        margin: 0;
+        padding: space.$spacing-03 space.$spacing-04;
+      }
+
+      .orchestration-chat-body .event.prompt:not(.automatic) {
+        width: 100%;
+        max-width: 100%;
+        margin: 0;
+        padding: space.$spacing-03 space.$spacing-04;
+      }
+
+      .transcript-content[data-variant='human'] {
+        background: transparent;
+        border: 0;
+        border-radius: 0;
+        width: 100%;
+        max-width: 100%;
+      }
+
+      .event.prompt:where(:not(.automatic)) pre {
+        padding: 0;
+        margin: 0;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+
+      .orchestration-chat-body .event.message > .agent-message-bubble {
+        width: 100%;
+        max-width: 100%;
+      }
+
+      .chat-turn-history {
+        margin: 0;
+        padding: 0;
+      }
+
+      .chat-turn-content:has(> .chat-turn-history) .event.message {
+        padding-block-end: space.$spacing-02;
+      }
+
+      .turn-timer,
+      button.turn-timer.activity-history-toggle {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: space.$spacing-02;
+        inline-size: 100%;
+        max-inline-size: 100%;
+        min-height: 0;
+        min-block-size: 0;
+        block-size: auto;
+        margin: 0;
+        padding: 0.25rem space.$spacing-04;
+        font-size: 0.75rem;
+        line-height: 1.25rem;
+        color: var(--cds-text-secondary);
+        border: 0;
+        border-radius: 0;
+        text-decoration: none;
+      }
+
+      .chat-turn-content > .chat-message-layout + .chat-turn-history .turn-timer {
+        border-block-start: 1px solid var(--cds-border-subtle-01);
+      }
+
+      button.turn-timer.activity-history-toggle:hover {
+        background: var(--cds-layer-hover-01);
+        text-decoration: none;
+      }
+
+      .turn-timer-text {
+        display: inline-block;
+        text-box: normal;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .turn-timer-chevron {
+        flex: 0 0 auto;
+        color: var(--cds-icon-secondary);
+        transition: transform 140ms ease;
+      }
+
+      button.turn-timer.activity-history-toggle[aria-expanded='true'] .turn-timer-chevron {
+        transform: rotate(180deg);
+      }
+
+      .activity-details {
+        margin: 0;
+        padding: 0;
+      }
+
+      .activity-details-content {
+        margin: 0;
+        padding: space.$spacing-02 space.$spacing-04;
+        border-left: 0;
+        border-block-start: 1px solid var(--cds-border-subtle-01);
+        background: var(--cds-layer-01);
+      }
+
+      .activity-details .event {
+        margin: 0;
+        padding: space.$spacing-02 0;
+      }
+
+      .composer {
+        padding-inline: space.$spacing-03;
+      }
+
+      .embedded-chat cds-aichat-container::part(prompt-container) {
+        min-block-size: 0;
+        background-color: var(--cds-field-01);
+        border: 1px solid var(--cds-border-subtle-01);
+        border-block-end: 0;
+        border-end-start-radius: 0;
+        border-end-end-radius: 0;
+      }
+    }
+
+    .mission-control-chat-drawer-actions {
+      position: absolute;
+      z-index: 4;
+      inset-inline-end: space.$spacing-02;
+      inset-block-start: space.$spacing-02;
+      display: inline-flex;
+      align-items: center;
+      gap: 0;
+    }
+
+    .mission-control-chart-header-start {
+      display: inline-flex;
+      align-items: center;
+      gap: space.$spacing-02;
+      min-inline-size: 0;
+    }
+
+    .mission-control-history-reopen {
+      min-inline-size: 2rem;
+      inline-size: 2rem;
+      min-block-size: 2rem;
+      block-size: 2rem;
+      padding: 0;
+      color: var(--cds-icon-primary);
+    }
+
+    .chat-history-rail + .mission-control-chart-panel,
+    .mission-control-chat-drawer + .mission-control-chart-panel {
+      margin-inline-start: 0.25in;
+    }
+
     .mission-control-chart-panel {
       display: flex;
       flex-direction: column;
@@ -64,6 +277,7 @@
 
     .mission-control-controls {
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
       gap: space.$spacing-02;
       flex: 0 0 auto;
@@ -72,6 +286,56 @@
 
     .mission-control-window-dropdown {
       min-inline-size: 7rem;
+    }
+
+    .mission-control-settings-anchor {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+    }
+
+    .mission-control-settings-trigger[data-customized='true']::after {
+      content: '';
+      position: absolute;
+      top: 0.375rem;
+      inset-inline-end: 0.375rem;
+      inline-size: 0.375rem;
+      block-size: 0.375rem;
+      border-radius: 50%;
+      background: var(--cds-interactive);
+      pointer-events: none;
+    }
+
+    .mission-control-settings-popover {
+      position: absolute;
+      top: calc(100% + 4px);
+      inset-inline-end: 0;
+      z-index: 10;
+      inline-size: 16.5rem;
+      background: var(--cds-layer-02);
+      border: 1px solid var(--cds-border-strong-01);
+      box-shadow: 0 4px 12px rgb(0 0 0 / 0.2);
+    }
+
+    .mission-control-settings-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: space.$spacing-02;
+      padding: space.$spacing-03 space.$spacing-04;
+      border-block-end: 1px solid var(--cds-border-subtle-01);
+    }
+
+    .mission-control-settings-title {
+      @include type.type-style('heading-compact-01');
+      color: var(--cds-text-primary);
+    }
+
+    .mission-control-settings-body {
+      display: flex;
+      flex-direction: column;
+      gap: space.$spacing-05;
+      padding: space.$spacing-04;
     }
 
     .mission-control-chart-scale {
@@ -188,6 +452,12 @@
     .mission-control-tooltip-value {
       color: var(--cds-text-primary);
       font-weight: 600;
+    }
+
+    .mission-control-tooltip-smoothed {
+      @include type.type-style('helper-text-01');
+      color: var(--cds-text-secondary);
+      font-weight: 400;
     }
 
     .mission-control-empty {
@@ -367,6 +637,20 @@
     .mission-control-page {
       .mission-control-layout {
         flex-direction: column;
+      }
+
+      .chat-history-rail + .mission-control-chart-panel,
+      .mission-control-chat-drawer + .mission-control-chart-panel {
+        margin-inline-start: 0;
+      }
+
+      .mission-control-chat-drawer {
+        flex: 0 0 auto;
+        inline-size: 100%;
+        max-inline-size: none;
+        max-block-size: 48dvh;
+        border-inline-end: 0;
+        border-block-end: 1px solid var(--cds-border-subtle-01);
       }
 
       .mission-control-sidebar {

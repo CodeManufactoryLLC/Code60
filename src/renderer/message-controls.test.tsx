@@ -46,4 +46,19 @@ describe("completed turn separators", () => {
     expect(active).not.toContain("<hr");
     expect(renderToStaticMarkup(<TurnTimer timing={undefined} visible={false} />)).toBe("");
   });
+
+  it("renders a single-line chevron disclosure without a duplicate separator in compact mode", () => {
+    const html = renderToStaticMarkup(
+      <TurnTimer
+        timing={completed}
+        visible={false}
+        compact
+        disclosure={{ id: "turn", controls: "details", expanded: false, toggle: () => {} }}
+      />,
+    );
+    expect(html).toContain('class="turn-timer activity-history-toggle');
+    expect(html).toContain("Worked for 12s (finished)");
+    expect(html).toContain("turn-timer-chevron");
+    expect(html).not.toContain("turn-separator");
+  });
 });

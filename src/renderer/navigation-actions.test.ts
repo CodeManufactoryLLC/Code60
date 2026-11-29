@@ -252,3 +252,35 @@ it("opens Providers without a database or a chat selection", async () => {
   expect(context.onPage).toHaveBeenCalledExactlyOnceWith("providers");
   expect(context.api.orchestrationChatAction).not.toHaveBeenCalled();
 });
+
+it("keeps the active page when stayOnPage is set for chats, workers, custom assistants, and new sessions", async () => {
+  const { actions, context } = fixture();
+  context.api.customAgent = vi.fn(async () => ({ agents: [], conversationId: "custom-run" }));
+  context.onNavigate = vi.fn();
+
+  expect(await actions.open({ kind: "conversation", id: "chat" }, { stayOnPage: true })).toBe(true);
+  expect(context.api.orchestrationChatAction).toHaveBeenCalledWith({ type: "select", id: "chat" });
+  expect(context.onPage).not.toHaveBeenCalled();
+  expect(context.onNavigate).not.toHaveBeenCalled();
+
+  expect(await actions.open({ kind: "conversation", id: "worker" }, { stayOnPage: true })).toBe(
+    true,
+  );
+  expect(context.selectWorker).toHaveBeenCalledWith("worker", undefined, expect.any(Function));
+  expect(context.onPage).not.toHaveBeenCalled();
+
+  expect(
+    await actions.open({ kind: "custom-agent", id: "custom-definition" }, { stayOnPage: true }),
+  ).toBe(true);
+  expect(context.api.customAgent).toHaveBeenCalledWith({ type: "open", id: "custom-definition" });
+  expect(context.onPage).not.toHaveBeenCalled();
+
+  expect(await actions.chatAction({ type: "new", projectId: "a" }, { stayOnPage: true })).toBe(
+    true,
+  );
+  expect(context.api.orchestrationChatAction).toHaveBeenCalledWith({
+    type: "new",
+    projectId: "a",
+  });
+  expect(context.onPage).not.toHaveBeenCalled();
+});

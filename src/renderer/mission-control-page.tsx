@@ -1,5 +1,12 @@
-import { Pause, Play } from "@carbon/icons-react";
-import { Button, Checkbox, Dropdown, InlineNotification } from "@carbon/react";
+import { Pause, Play, RightPanelClose, RightPanelOpen, Settings } from "@carbon/icons-react";
+import {
+  Button,
+  Checkbox,
+  Dropdown,
+  InlineNotification,
+  RadioButton,
+  RadioButtonGroup,
+} from "@carbon/react";
 import {
   type CSSProperties,
   type KeyboardEvent,
@@ -19,8 +26,16 @@ import {
   type MissionControlSnapshot,
   type MissionControlWindow,
 } from "../bridge/index.js";
+import { Button as AppButton } from "./carbon/button.js";
+import { ChatHistoryPanel } from "./chat-history-panel.js";
+import { conversationId } from "./chats.js";
+import { Icon } from "./icons.js";
 import {
+  CHART_CURVE_STYLES,
+  CHART_SMOOTHING_MODES,
+  type ChartCurveStyle,
   type ChartDimensions,
+  type ChartSmoothingMode,
   computePlotGeometry,
   DEFAULT_CHART_DIMENSIONS,
   formatMetricValue,
@@ -28,6 +43,10 @@ import {
   nearestBucketIndex,
   seriesColor,
 } from "./mission-control-chart.js";
+import {
+  type MissionControlChatContext,
+  MissionControlChatDrawer,
+} from "./mission-control-chat-drawer.js";
 import { useDocumentVisible } from "./use-document-visible.js";
 
 const WINDOW_LABELS: Record<MissionControlWindow, string> = {
@@ -40,15 +59,60 @@ const WINDOW_LABELS: Record<MissionControlWindow, string> = {
   "24h": "Last 24h",
 };
 
+const CURVE_OPTIONS: readonly { value: ChartCurveStyle; label: string }[] = [
+  { value: "linear", label: "Straight" },
+  { value: "monotone", label: "Monotone curve" },
+];
+
+const SMOOTHING_OPTIONS: readonly { value: ChartSmoothingMode; label: string }[] = [
+  { value: "none", label: "Off (raw)" },
+  { value: "sma", label: "Moving average (3)" },
+  { value: "ema", label: "EMA (all metrics)" },
+  { value: "ema-noisy", label: "EMA (noisy metrics only)" },
+];
+
+const CURVE_STORAGE_KEY = "code60.missionControl.curveStyle";
+const SMOOTHING_STORAGE_KEY = "code60.missionControl.smoothingMode";
+
+function readStoredOption<T extends string>(key: string, allowed: readonly T[], fallback: T): T {
+  try {
+    const stored = globalThis.localStorage?.getItem(key);
+    if (stored && (allowed as readonly string[]).includes(stored)) return stored as T;
+  } catch {
+    // Ignore storage access errors in restricted/SSR contexts.
+  }
+  return fallback;
+}
+
+function writeStoredOption(key: string, value: string): void {
+  try {
+    globalThis.localStorage?.setItem(key, value);
+  } catch {
+    // Ignore storage access errors in restricted/SSR contexts.
+  }
+}
+
 export function MissionControlPage({
   api,
   active,
+  chatContext,
 }: {
   api: Pick<ApplicationClient, "missionControlSnapshot">;
   active: boolean;
+  chatContext?: MissionControlChatContext;
 }) {
   const visible = useDocumentVisible();
   const [windowRange, setWindowRange] = useState<MissionControlWindow>("15m");
+  const [curveStyle, setCurveStyle] = useState<ChartCurveStyle>(() =>
+    readStoredOption(CURVE_STORAGE_KEY, CHART_CURVE_STYLES, "linear"),
+  );
+  const [smoothingMode, setSmoothingMode] = useState<ChartSmoothingMode>(() =>
+    readStoredOption(SMOOTHING_STORAGE_KEY, CHART_SMOOTHING_MODES, "none"),
+  );
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(true);
+  const [metricsOpen, setMetricsOpen] = useState(true);
+  const [chatDrawerOpen, setChatDrawerOpen] = useState(false);
   const [paused, setPaused] = useState(false);
   const [visibleMetrics, setVisibleMetrics] = useState<Set<MissionControlMetricId>>(
     () => new Set(MISSION_CONTROL_METRIC_IDS),
@@ -59,8 +123,54 @@ export function MissionControlPage({
   const [inspectedIndex, setInspectedIndex] = useState<number | null>(null);
   const [dimensions, setDimensions] = useState<ChartDimensions>(DEFAULT_CHART_DIMENSIONS);
   const stageRef = useRef<HTMLDivElement | null>(null);
+  const settingsRef = useRef<HTMLDivElement | null>(null);
+  const settingsTriggerRef = useRef<HTMLButtonElement | null>(null);
   const requestSeq = useRef(0);
   const inFlight = useRef(false);
+
+  const hasCustomSettings = curveStyle !== "linear" || smoothingMode !== "none";
+
+  const updateCurveStyle = useCallback((next: ChartCurveStyle) => {
+    setCurveStyle(next);
+    writeStoredOption(CURVE_STORAGE_KEY, next);
+  }, []);
+
+  const updateSmoothingMode = useCallback((next: ChartSmoothingMode) => {
+    setSmoothingMode(next);
+    writeStoredOption(SMOOTHING_STORAGE_KEY, next);
+  }, []);
+
+  const openNarrowChat = useCallback(() => {
+    setChatDrawerOpen(true);
+    if (
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      !window.matchMedia("(min-width: 78rem)").matches
+    ) {
+      setHistoryOpen(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!settingsOpen) return;
+    const onPointerDown = (event: globalThis.PointerEvent) => {
+      if (settingsRef.current && !settingsRef.current.contains(event.target as Node)) {
+        setSettingsOpen(false);
+      }
+    };
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setSettingsOpen(false);
+        settingsTriggerRef.current?.focus();
+      }
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [settingsOpen]);
 
   const loadSnapshot = useCallback(
     async (targetWindow: MissionControlWindow, allowOverlap = false) => {
@@ -136,8 +246,11 @@ export function MissionControlPage({
 
   const geometry = useMemo(() => {
     if (!snapshot) return null;
-    return computePlotGeometry(snapshot, visibleMetrics, dimensions);
-  }, [snapshot, visibleMetrics, dimensions]);
+    return computePlotGeometry(snapshot, visibleMetrics, dimensions, {
+      curve: curveStyle,
+      smoothing: smoothingMode,
+    });
+  }, [snapshot, visibleMetrics, dimensions, curveStyle, smoothingMode]);
 
   const allSeries = snapshot?.series ?? [];
   const soloId = visibleMetrics.size === 1 ? [...visibleMetrics][0] : null;
@@ -213,6 +326,11 @@ export function MissionControlPage({
   const hasPreStartupSpan =
     snapshot !== null && Number.isFinite(startedAtMs) && startedAtMs > snapshot.windowStartMs;
 
+  const chatSnapshot = chatContext?.state?.snapshot;
+  const chatDatabase = chatContext?.project.scope.database ?? null;
+  const selectedHistoryId =
+    chatContext && (chatContext.workerId ?? (chatSnapshot && conversationId(chatSnapshot.chat)));
+
   return (
     <main className="mission-control-page" aria-label="Mission Control">
       {error && (
@@ -240,14 +358,64 @@ export function MissionControlPage({
       )}
 
       <div className="mission-control-layout">
+        {chatContext && (
+          <ChatHistoryPanel
+            open={historyOpen}
+            onOpenChange={setHistoryOpen}
+            chatOpen={active && chatDrawerOpen}
+            conversationVisible={active && chatDrawerOpen && !chatContext.navigation.projectPending}
+            chats={chatSnapshot?.chats ?? []}
+            runs={chatContext.navigationRuns}
+            openProjects={chatSnapshot?.openProjects}
+            customAgents={chatSnapshot?.customAgents ?? []}
+            selectedId={selectedHistoryId}
+            database={chatDatabase}
+            recentProjectsCount={chatSnapshot?.projects.length ?? 0}
+            eventsByRun={{
+              ...chatContext.transcripts.events,
+              ...chatContext.state?.chatEventsByRun,
+            }}
+            navigation={chatContext.navigation}
+            onOpenProject={() => chatContext.showPicker(chatDatabase ? "project" : "database")}
+            onBrowseFolder={() => chatContext.showPicker(chatDatabase ? "folder" : "database")}
+            stayOnPage
+            idPrefix="mc-"
+            onConversationActivated={openNarrowChat}
+            onNewChatStarted={openNarrowChat}
+          />
+        )}
+
+        {chatContext && chatDrawerOpen && (
+          <MissionControlChatDrawer
+            context={chatContext}
+            active={active}
+            historyOpen={historyOpen}
+            onReopenHistory={() => setHistoryOpen(true)}
+            onClose={() => setChatDrawerOpen(false)}
+          />
+        )}
+
         <section
           className="mission-control-chart-panel"
           aria-label="Mission Control telemetry graph"
         >
           <div className="mission-control-chart-header">
-            {geometry?.yAxisTitle && (
-              <span className="mission-control-chart-scale">{geometry.yAxisTitle}</span>
-            )}
+            <div className="mission-control-chart-header-start">
+              {chatContext && !historyOpen && !chatDrawerOpen && (
+                <AppButton
+                  type="button"
+                  className="icon-button mission-control-history-reopen"
+                  aria-label="Open chat history"
+                  title="Open chat history"
+                  onClick={() => setHistoryOpen(true)}
+                >
+                  <Icon name="side-panel--open" />
+                </AppButton>
+              )}
+              {geometry?.yAxisTitle && (
+                <span className="mission-control-chart-scale">{geometry.yAxisTitle}</span>
+              )}
+            </div>
             <div className="mission-control-controls">
               <Dropdown
                 id="mission-control-window-select"
@@ -274,6 +442,114 @@ export function MissionControlPage({
               >
                 {paused ? "Resume" : "Pause"}
               </Button>
+
+              <div className="mission-control-settings-anchor" ref={settingsRef}>
+                <Button
+                  ref={settingsTriggerRef}
+                  id="mission-control-settings-trigger"
+                  type="button"
+                  kind="ghost"
+                  size="sm"
+                  className="mission-control-settings-trigger"
+                  data-customized={hasCustomSettings ? "true" : "false"}
+                  renderIcon={Settings}
+                  aria-haspopup="dialog"
+                  aria-expanded={settingsOpen}
+                  aria-controls="mission-control-settings-popover"
+                  onClick={() => setSettingsOpen((prev) => !prev)}
+                >
+                  Settings
+                </Button>
+
+                {settingsOpen && (
+                  <div
+                    id="mission-control-settings-popover"
+                    className="mission-control-settings-popover"
+                    role="dialog"
+                    aria-label="Mission Control chart settings"
+                  >
+                    <div className="mission-control-settings-header">
+                      <span className="mission-control-settings-title">Chart settings</span>
+                      {hasCustomSettings && (
+                        <button
+                          type="button"
+                          className="mission-control-sidebar-reset"
+                          onClick={() => {
+                            updateCurveStyle("linear");
+                            updateSmoothingMode("none");
+                          }}
+                        >
+                          Reset
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="mission-control-settings-body">
+                      <RadioButtonGroup
+                        name="mission-control-curve-style"
+                        legendText="Line style"
+                        orientation="vertical"
+                        valueSelected={curveStyle}
+                        onChange={(selection) => {
+                          if (selection === "linear" || selection === "monotone") {
+                            updateCurveStyle(selection);
+                          }
+                        }}
+                      >
+                        {CURVE_OPTIONS.map((option) => (
+                          <RadioButton
+                            key={option.value}
+                            id={`mc-curve-${option.value}`}
+                            value={option.value}
+                            labelText={option.label}
+                          />
+                        ))}
+                      </RadioButtonGroup>
+
+                      <RadioButtonGroup
+                        name="mission-control-smoothing-mode"
+                        legendText="Data smoothing"
+                        orientation="vertical"
+                        valueSelected={smoothingMode}
+                        onChange={(selection) => {
+                          if (
+                            selection === "none" ||
+                            selection === "sma" ||
+                            selection === "ema" ||
+                            selection === "ema-noisy"
+                          ) {
+                            updateSmoothingMode(selection);
+                          }
+                        }}
+                      >
+                        {SMOOTHING_OPTIONS.map((option) => (
+                          <RadioButton
+                            key={option.value}
+                            id={`mc-smoothing-${option.value}`}
+                            value={option.value}
+                            labelText={option.label}
+                          />
+                        ))}
+                      </RadioButtonGroup>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <Button
+                id="mission-control-metrics-toggle"
+                type="button"
+                kind="ghost"
+                size="sm"
+                hasIconOnly
+                iconDescription={metricsOpen ? "Hide metrics sidebar" : "Show metrics sidebar"}
+                tooltipPosition="bottom"
+                tooltipAlignment="end"
+                aria-expanded={metricsOpen}
+                aria-controls="mission-control-metrics-sidebar"
+                renderIcon={metricsOpen ? RightPanelClose : RightPanelOpen}
+                onClick={() => setMetricsOpen((prev) => !prev)}
+              />
             </div>
           </div>
 
@@ -466,6 +742,23 @@ export function MissionControlPage({
                     <div className="mission-control-tooltip-rows">
                       {geometry.series.map((item) => {
                         const raw = item.series.values[clampedInspectedIndex] ?? null;
+                        const pt = item.pointsByIndex[clampedInspectedIndex] ?? null;
+                        const showSmoothed =
+                          smoothingMode !== "none" &&
+                          raw !== null &&
+                          pt !== null &&
+                          Math.abs(pt.value - raw) > 0.05;
+                        const smoothedLabel =
+                          pt === null
+                            ? null
+                            : item.series.unit === "count"
+                              ? pt.value.toFixed(1)
+                              : formatMetricValue(
+                                  pt.value,
+                                  item.series.unit,
+                                  "compact",
+                                  item.series.id,
+                                );
                         return (
                           <div key={item.series.id} className="mission-control-tooltip-row">
                             <span className="mission-control-tooltip-label">
@@ -480,6 +773,12 @@ export function MissionControlPage({
                               {raw === null
                                 ? "Not sampled"
                                 : formatMetricValue(raw, item.series.unit, "exact", item.series.id)}
+                              {showSmoothed && smoothedLabel !== null && (
+                                <span className="mission-control-tooltip-smoothed">
+                                  {" "}
+                                  ({smoothingMode === "sma" ? "avg" : "EMA"} {smoothedLabel})
+                                </span>
+                              )}
                             </span>
                           </div>
                         );
@@ -500,81 +799,89 @@ export function MissionControlPage({
           )}
         </section>
 
-        <aside className="mission-control-sidebar" aria-label="Tracked metrics">
-          <div className="mission-control-sidebar-header">
-            <span className="mission-control-sidebar-title">Metrics</span>
-            {soloId && (
-              <button
-                type="button"
-                className="mission-control-sidebar-reset"
-                onClick={() => setVisibleMetrics(new Set(allSeries.map((entry) => entry.id)))}
-              >
-                Show all
-              </button>
-            )}
-          </div>
-          {(
-            [
-              { group: "overview", heading: null },
-              { group: "events", heading: "Events" },
-            ] as const
-          ).map(({ group, heading }) => {
-            const entries = allSeries
-              .map((entry, index) => ({ entry, index }))
-              .filter(({ entry }) => entry.group === group);
-            if (entries.length === 0) return null;
-            return (
-              <div key={group} className="mission-control-metric-section">
-                {heading && <div className="mission-control-sidebar-section-header">{heading}</div>}
-                <ul className="mission-control-metric-list">
-                  {entries.map(({ entry, index }) => {
-                    const isVisible = visibleMetrics.has(entry.id);
-                    const isSolo = soloId === entry.id;
-                    const color = seriesColor(entry.id, index);
-                    const rowStyle = { "--mc-swatch-color": color } as CSSProperties;
-                    const peakText = formatMetricValue(entry.peak, entry.unit, "compact");
-                    const primaryValue =
-                      entry.group === "events" ? (entry.total ?? entry.latest) : entry.latest;
-                    const subLabel =
-                      entry.group === "events" ? `Peak ${peakText}/bucket` : `Peak ${peakText}`;
+        {metricsOpen && (
+          <aside
+            id="mission-control-metrics-sidebar"
+            className="mission-control-sidebar"
+            aria-label="Tracked metrics"
+          >
+            <div className="mission-control-sidebar-header">
+              <span className="mission-control-sidebar-title">Metrics</span>
+              {soloId && (
+                <button
+                  type="button"
+                  className="mission-control-sidebar-reset"
+                  onClick={() => setVisibleMetrics(new Set(allSeries.map((entry) => entry.id)))}
+                >
+                  Show all
+                </button>
+              )}
+            </div>
+            {(
+              [
+                { group: "overview", heading: null },
+                { group: "events", heading: "Events" },
+              ] as const
+            ).map(({ group, heading }) => {
+              const entries = allSeries
+                .map((entry, index) => ({ entry, index }))
+                .filter(({ entry }) => entry.group === group);
+              if (entries.length === 0) return null;
+              return (
+                <div key={group} className="mission-control-metric-section">
+                  {heading && (
+                    <div className="mission-control-sidebar-section-header">{heading}</div>
+                  )}
+                  <ul className="mission-control-metric-list">
+                    {entries.map(({ entry, index }) => {
+                      const isVisible = visibleMetrics.has(entry.id);
+                      const isSolo = soloId === entry.id;
+                      const color = seriesColor(entry.id, index);
+                      const rowStyle = { "--mc-swatch-color": color } as CSSProperties;
+                      const peakText = formatMetricValue(entry.peak, entry.unit, "compact");
+                      const primaryValue =
+                        entry.group === "events" ? (entry.total ?? entry.latest) : entry.latest;
+                      const subLabel =
+                        entry.group === "events" ? `Peak ${peakText}/bucket` : `Peak ${peakText}`;
 
-                    return (
-                      <li
-                        key={entry.id}
-                        className="mission-control-metric-row"
-                        data-metric={entry.id}
-                        data-hidden={isVisible ? "false" : "true"}
-                        style={rowStyle}
-                      >
-                        <Checkbox
-                          id={`mc-metric-${entry.id}`}
-                          className="mission-control-metric-checkbox"
-                          labelText={`Toggle ${entry.label}`}
-                          hideLabel
-                          checked={isVisible}
-                          onChange={(_event, { checked }) => setMetricVisible(entry.id, checked)}
-                        />
-                        <span className="mission-control-swatch" aria-hidden="true" />
-                        <button
-                          type="button"
-                          className="mission-control-metric-label-button"
-                          title={`${entry.label} — ${subLabel}. Click to ${isSolo ? "show all metrics" : "isolate on native axis"}.`}
-                          onClick={() => toggleSoloMetric(entry.id)}
+                      return (
+                        <li
+                          key={entry.id}
+                          className="mission-control-metric-row"
+                          data-metric={entry.id}
+                          data-hidden={isVisible ? "false" : "true"}
+                          style={rowStyle}
                         >
-                          <span className="mission-control-metric-name">{entry.label}</span>
-                          <span className="mission-control-metric-peak">{subLabel}</span>
-                        </button>
-                        <span className="mission-control-metric-value">
-                          {formatMetricValue(primaryValue, entry.unit, "compact")}
-                        </span>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </div>
-            );
-          })}
-        </aside>
+                          <Checkbox
+                            id={`mc-metric-${entry.id}`}
+                            className="mission-control-metric-checkbox"
+                            labelText={`Toggle ${entry.label}`}
+                            hideLabel
+                            checked={isVisible}
+                            onChange={(_event, { checked }) => setMetricVisible(entry.id, checked)}
+                          />
+                          <span className="mission-control-swatch" aria-hidden="true" />
+                          <button
+                            type="button"
+                            className="mission-control-metric-label-button"
+                            title={`${entry.label} — ${subLabel}. Click to ${isSolo ? "show all metrics" : "isolate on native axis"}.`}
+                            onClick={() => toggleSoloMetric(entry.id)}
+                          >
+                            <span className="mission-control-metric-name">{entry.label}</span>
+                            <span className="mission-control-metric-peak">{subLabel}</span>
+                          </button>
+                          <span className="mission-control-metric-value">
+                            {formatMetricValue(primaryValue, entry.unit, "compact")}
+                          </span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              );
+            })}
+          </aside>
+        )}
       </div>
     </main>
   );

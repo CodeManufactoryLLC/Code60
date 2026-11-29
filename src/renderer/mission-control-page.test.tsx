@@ -1,13 +1,25 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import type { MissionControlMetricId, MissionControlSnapshot } from "../bridge/index.js";
+import type {
+  ApplicationClient,
+  MissionControlMetricId,
+  MissionControlSnapshot,
+  OrchestrationChat,
+} from "../bridge/index.js";
 import {
   computePlotGeometry,
+  DEFAULT_CHART_DIMENSIONS,
   formatMetricValue,
   nearestBucketIndex,
   niceDomainMax,
+  smoothSeriesValues,
 } from "./mission-control-chart.js";
+import {
+  type MissionControlChatContext,
+  MissionControlChatDrawer,
+} from "./mission-control-chat-drawer.js";
 import { MissionControlPage } from "./mission-control-page.js";
+import type { NavigationActions } from "./navigation-actions.js";
 
 function sampleSnapshot(): MissionControlSnapshot {
   const start = Date.parse("2026-11-28T12:00:00.000Z");
@@ -224,10 +236,96 @@ describe("mission-control-chart geometry and formatting", () => {
     expect(nearestBucketIndex(geo.plotLeft - 50, geo)).toBe(0);
     expect(nearestBucketIndex(geo.plotRight + 50, geo)).toBe(5);
   });
+
+  it("supports monotone cubic splines without overshooting zero baselines or peaks", () => {
+    const snap = sampleSnapshot();
+    const spikeSeries = snap.series.find((s) => s.id === "event-tool-calls");
+    if (spikeSeries) {
+      spikeSeries.values = [0, 0, 5, 0, 0, 4];
+      spikeSeries.peak = 5;
+    }
+
+    const linear = computePlotGeometry(
+      snap,
+      new Set<MissionControlMetricId>(["event-tool-calls"]),
+      DEFAULT_CHART_DIMENSIONS,
+      { curve: "linear" },
+    );
+    const linearPath = linear.series[0]?.segments[0]?.path ?? "";
+    expect(linearPath).toContain(" L ");
+    expect(linearPath).not.toContain(" C ");
+
+    const curved = computePlotGeometry(
+      snap,
+      new Set<MissionControlMetricId>(["event-tool-calls"]),
+      DEFAULT_CHART_DIMENSIONS,
+      { curve: "monotone" },
+    );
+    const curvedPath = curved.series[0]?.segments[0]?.path ?? "";
+    expect(curvedPath).toContain(" C ");
+
+    // Every cubic control point and vertex Y must remain within [plotTop, plotBottom].
+    const ys: number[] = [];
+    for (const match of curvedPath.matchAll(/[MC]\s*([^MC]+)/g)) {
+      const nums = (match[1] ?? "")
+        .trim()
+        .split(/[\s,]+/)
+        .map(Number);
+      for (let i = 1; i < nums.length; i += 2) {
+        const y = nums[i];
+        if (y !== undefined) ys.push(y);
+      }
+    }
+    expect(ys.length).toBeGreaterThan(6);
+    for (const y of ys) {
+      expect(y).toBeGreaterThanOrEqual(curved.plotTop - 0.01);
+      expect(y).toBeLessThanOrEqual(curved.plotBottom + 0.01);
+    }
+  });
+
+  it("applies causal moving average and EMA smoothing while preserving null gaps", () => {
+    const raw: (number | null)[] = [null, 0, 6, 0, null, 10, 20];
+
+    expect(smoothSeriesValues(raw, "none")).toEqual(raw);
+
+    const sma = smoothSeriesValues(raw, "sma");
+    expect(sma[0]).toBeNull();
+    expect(sma[1]).toBe(0);
+    expect(sma[2]).toBe(3);
+    expect(sma[3]).toBe(2);
+    expect(sma[4]).toBeNull();
+    expect(sma[5]).toBe(10);
+    expect(sma[6]).toBe(15);
+
+    const ema = smoothSeriesValues(raw, "ema");
+    expect(ema[0]).toBeNull();
+    expect(ema[1]).toBe(0);
+    expect(ema[2]).toBeCloseTo(2.1, 6);
+    expect(ema[3]).toBeCloseTo(1.365, 6);
+    expect(ema[4]).toBeNull();
+    expect(ema[5]).toBe(10);
+    expect(ema[6]).toBeCloseTo(13.5, 6);
+
+    const snap = sampleSnapshot();
+    const geo = computePlotGeometry(
+      snap,
+      new Set<MissionControlMetricId>(["event-tool-calls", "estimated-token-spend"]),
+      DEFAULT_CHART_DIMENSIONS,
+      { curve: "monotone", smoothing: "ema-noisy" },
+    );
+    const events = geo.series.find((s) => s.series.id === "event-tool-calls");
+    const tokens = geo.series.find((s) => s.series.id === "estimated-token-spend");
+    // Raw value at index 3 is 5; EMA-noisy smooths event series: 0.35*5 + 0.65*2 = 3.05.
+    expect(events?.pointsByIndex[3]?.rawValue).toBe(5);
+    expect(events?.pointsByIndex[3]?.value).toBeCloseTo(3.05, 6);
+    // Non-noisy cumulative token spend stays exact under EMA-noisy.
+    expect(tokens?.pointsByIndex[4]?.rawValue).toBe(4_200);
+    expect(tokens?.pointsByIndex[4]?.value).toBe(4_200);
+  });
 });
 
 describe("MissionControlPage", () => {
-  it("renders full-screen chart with dropdown window selector and right metrics sidebar", () => {
+  it("renders full-screen chart with dropdown window selector, settings trigger, and right metrics sidebar", () => {
     const html = renderToStaticMarkup(
       <MissionControlPage
         api={{
@@ -242,8 +340,107 @@ describe("MissionControlPage", () => {
     expect(html).toContain('id="mission-control-window-select"');
     expect(html).toContain("Last 15m");
     expect(html).toContain("Pause");
+    expect(html).toContain('id="mission-control-settings-trigger"');
+    expect(html).toContain("Settings");
+    expect(html).toContain('id="mission-control-metrics-toggle"');
+    expect(html).toContain("Hide metrics sidebar");
     expect(html).toContain("Mission Control telemetry graph");
     expect(html).toContain('aria-label="Tracked metrics"');
     expect(html).toContain(">Metrics<");
+  });
+
+  it("renders the left Chat History sidebar and narrow chat drawer when chatContext is provided", () => {
+    const relayChat = {
+      kind: "relay",
+      conversationId: "relay-conv-1",
+      title: "Relay",
+      run: {
+        id: "relay-run-1",
+        status: "idle",
+        pending: [],
+        stopping: false,
+        modeChanging: false,
+      },
+    } as unknown as OrchestrationChat;
+
+    const chatContext: MissionControlChatContext = {
+      api: {
+        missionControlSnapshot: async () => sampleSnapshot(),
+      } as unknown as ApplicationClient,
+      state: {
+        snapshot: {
+          chat: relayChat,
+          chats: [relayChat],
+          runs: [],
+          projects: [],
+          openProjects: [],
+          customAgents: [],
+          workers: [],
+          liveIds: [],
+          reviews: [],
+          commands: [],
+          database: null,
+        },
+        chatEventsByRun: {},
+        events: {},
+      } as unknown as MissionControlChatContext["state"],
+      project: {
+        scope: { database: null, project: undefined, workspace: undefined, viewKey: "relay" },
+        setExplorerOpen: () => {},
+        chatRequest: undefined,
+      } as unknown as MissionControlChatContext["project"],
+      navigation: {
+        pending: false,
+        busy: false,
+        error: "",
+        projectPending: false,
+        conversationPending: false,
+        open: async () => true,
+        chatAction: async () => true,
+        projectAction: async () => true,
+        invalidate: () => {},
+      } as unknown as NavigationActions,
+      navigationRuns: [],
+      transcripts: {
+        events: {},
+        errors: {},
+        pending: 0,
+        retry: () => {},
+      } as unknown as MissionControlChatContext["transcripts"],
+      workerId: undefined,
+      splash: false,
+      showPicker: () => {},
+      notify: () => {},
+      openReview: () => {},
+      fileAction: () => {},
+      onOpenFullChat: () => {},
+    };
+
+    const pageHtml = renderToStaticMarkup(
+      <MissionControlPage
+        api={{
+          missionControlSnapshot: async () => sampleSnapshot(),
+        }}
+        active
+        chatContext={chatContext}
+      />,
+    );
+    expect(pageHtml).toContain('aria-label="Chat history"');
+    expect(pageHtml).not.toContain('aria-label="Mission Control chat"');
+
+    const drawerHtml = renderToStaticMarkup(
+      <MissionControlChatDrawer
+        context={chatContext}
+        active
+        historyOpen={false}
+        onReopenHistory={() => {}}
+        onClose={() => {}}
+      />,
+    );
+    expect(drawerHtml).toContain('aria-label="Mission Control chat"');
+    expect(drawerHtml).toContain("Open chat history");
+    expect(drawerHtml).toContain("Open in full Chat");
+    expect(drawerHtml).toContain("Close chat");
+    expect(drawerHtml).toContain("content-page-header-slot");
   });
 });

@@ -80,11 +80,15 @@ export function ChatPage({
   notice,
   request,
   selectionPending = false,
+  hideTactics = false,
+  compact = false,
 }: {
   api: ApplicationClient;
   chat: OrchestrationChat | undefined;
   hidden?: boolean;
   selectionPending?: boolean;
+  hideTactics?: boolean;
+  compact?: boolean;
   events: readonly RunEvent[];
   database: string | null;
   project?: string | null;
@@ -524,7 +528,15 @@ export function ChatPage({
       }}
     />
   );
-  const footer = (
+  const showTactics = !relay && !hideTactics;
+  const hasFooterContent =
+    showTactics ||
+    Boolean(connecting && !chat?.restored) ||
+    Boolean(draftPlan && run) ||
+    chat?.checkpoint?.phase === "undoing" ||
+    draftState.attachments.length > 0 ||
+    (!relay && /^\$\S+/.test(draft) && !invokedCommand(commands, draft));
+  const footer = hasFooterContent ? (
     <Card as="section" className="composer" aria-label="Chat composer">
       {connecting && !chat?.restored && (
         <p className="composer-connecting-status" role="status">
@@ -584,7 +596,7 @@ export function ChatPage({
           No matching command. This message will be sent as plain text.
         </p>
       )}
-      {!relay && (
+      {showTactics && (
         <div className="composer-footer session-extras">
           <TacticsControl
             selection={chat?.tactic}
@@ -600,7 +612,7 @@ export function ChatPage({
         </div>
       )}
     </Card>
-  );
+  ) : null;
   return (
     <main
       className="orchestration-chat-page"
@@ -697,6 +709,7 @@ export function ChatPage({
           <EmbeddedChat
             footer={footer}
             promptControls={promptControls}
+            compact={compact}
             key={JSON.stringify([key, chat?.conversationId, chat?.generation])}
             active={shown}
             onInputFocusChange={relay && !chat?.customAgentId ? reportRelayFocus : undefined}
@@ -852,6 +865,7 @@ export function ChatPage({
                           <TurnTimer
                             timing={timing}
                             visible={active}
+                            compact={compact}
                             disclosure={
                               liveTurn !== block.key && activityTurns.groups.has(block.key)
                                 ? {

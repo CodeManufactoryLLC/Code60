@@ -6,6 +6,24 @@ import type {
   MissionControlWindow,
 } from "../bridge/index.js";
 
+export type ChartCurveStyle = "linear" | "monotone";
+
+export const CHART_CURVE_STYLES: readonly ChartCurveStyle[] = ["linear", "monotone"];
+
+export type ChartSmoothingMode = "none" | "sma" | "ema" | "ema-noisy";
+
+export const CHART_SMOOTHING_MODES: readonly ChartSmoothingMode[] = [
+  "none",
+  "sma",
+  "ema",
+  "ema-noisy",
+];
+
+export interface ChartPlotOptions {
+  curve?: ChartCurveStyle;
+  smoothing?: ChartSmoothingMode;
+}
+
 export interface ChartDimensions {
   width: number;
   height: number;
@@ -23,6 +41,7 @@ interface PlottedPoint {
   x: number;
   y: number;
   value: number;
+  rawValue: number;
 }
 
 interface PathSegment {
@@ -208,11 +227,135 @@ function roundCoord(value: number): number {
   return Math.round(value * 100) / 100;
 }
 
+const SMA_WINDOW = 3;
+const EMA_ALPHA = 0.35;
+
+/** Identifies high-frequency metrics targeted by the "EMA (noisy metrics only)" setting. */
+function isNoisySeries(entry: Pick<MissionControlMetricSeries, "id" | "group">): boolean {
+  return entry.group === "events" || entry.id === "cpu-utilization";
+}
+
+/**
+ * Applies optional causal signal smoothing across contiguous non-null runs,
+ * preserving null gaps (pre-startup or sleep intervals) without bridging them.
+ */
+export function smoothSeriesValues(
+  values: readonly (number | null)[],
+  mode: Exclude<ChartSmoothingMode, "ema-noisy">,
+): (number | null)[] {
+  if (mode === "none") return [...values];
+  const out: (number | null)[] = new Array(values.length).fill(null);
+  if (mode === "sma") {
+    const windowBuf: number[] = [];
+    for (let i = 0; i < values.length; i++) {
+      const raw = values[i] ?? null;
+      if (raw === null || !Number.isFinite(raw)) {
+        windowBuf.length = 0;
+        out[i] = null;
+        continue;
+      }
+      windowBuf.push(raw);
+      if (windowBuf.length > SMA_WINDOW) windowBuf.shift();
+      let sum = 0;
+      for (const sample of windowBuf) sum += sample;
+      out[i] = sum / windowBuf.length;
+    }
+    return out;
+  }
+
+  let ema: number | null = null;
+  for (let i = 0; i < values.length; i++) {
+    const raw = values[i] ?? null;
+    if (raw === null || !Number.isFinite(raw)) {
+      ema = null;
+      out[i] = null;
+      continue;
+    }
+    ema = ema === null ? raw : EMA_ALPHA * raw + (1 - EMA_ALPHA) * ema;
+    out[i] = ema;
+  }
+  return out;
+}
+
+/**
+ * Builds an SVG path string for a contiguous run of points using either straight
+ * line segments or Fritsch–Carlson monotone cubic Hermite splines (which pass
+ * through every sample without overshooting zero baselines or local peaks).
+ */
+function buildRunPath(run: readonly PlottedPoint[], curve: ChartCurveStyle): string {
+  const first = run[0];
+  if (!first) return "";
+  if (curve === "linear" || run.length <= 2) {
+    return run.map((pt, idx) => `${idx === 0 ? "M" : "L"} ${pt.x} ${pt.y}`).join(" ");
+  }
+
+  const n = run.length;
+  const slopes: number[] = new Array(n - 1).fill(0);
+  const dx: number[] = new Array(n - 1).fill(0);
+  for (let i = 0; i < n - 1; i++) {
+    const p0 = run[i];
+    const p1 = run[i + 1];
+    if (!p0 || !p1) continue;
+    const h = p1.x - p0.x;
+    dx[i] = h;
+    slopes[i] = h !== 0 ? (p1.y - p0.y) / h : 0;
+  }
+
+  const tangents: number[] = new Array(n).fill(0);
+  tangents[0] = slopes[0] ?? 0;
+  tangents[n - 1] = slopes[n - 2] ?? 0;
+  for (let i = 1; i < n - 1; i++) {
+    const prev = slopes[i - 1] ?? 0;
+    const next = slopes[i] ?? 0;
+    if (prev === 0 || next === 0 || prev * next <= 0) {
+      tangents[i] = 0;
+    } else {
+      tangents[i] = (prev + next) / 2;
+    }
+  }
+
+  for (let i = 0; i < n - 1; i++) {
+    const d = slopes[i] ?? 0;
+    if (d === 0) {
+      tangents[i] = 0;
+      tangents[i + 1] = 0;
+      continue;
+    }
+    const alpha = (tangents[i] ?? 0) / d;
+    const beta = (tangents[i + 1] ?? 0) / d;
+    const magnitudeSq = alpha * alpha + beta * beta;
+    if (magnitudeSq > 9) {
+      const tau = 3 / Math.sqrt(magnitudeSq);
+      tangents[i] = tau * alpha * d;
+      tangents[i + 1] = tau * beta * d;
+    }
+  }
+
+  const parts: string[] = [`M ${first.x} ${first.y}`];
+  for (let i = 0; i < n - 1; i++) {
+    const p0 = run[i];
+    const p1 = run[i + 1];
+    if (!p0 || !p1) continue;
+    const h = dx[i] ?? 0;
+    const m0 = tangents[i] ?? 0;
+    const m1 = tangents[i + 1] ?? 0;
+    const cx1 = roundCoord(p0.x + h / 3);
+    const cy1 = roundCoord(p0.y + (m0 * h) / 3);
+    const cx2 = roundCoord(p1.x - h / 3);
+    const cy2 = roundCoord(p1.y - (m1 * h) / 3);
+    parts.push(`C ${cx1} ${cy1}, ${cx2} ${cy2}, ${p1.x} ${p1.y}`);
+  }
+  return parts.join(" ");
+}
+
 export function computePlotGeometry(
   snapshot: MissionControlSnapshot,
   visibleIds: ReadonlySet<MissionControlMetricId>,
   dimensions: ChartDimensions = DEFAULT_CHART_DIMENSIONS,
+  options: ChartPlotOptions = {},
 ): PlotGeometry {
+  const curve: ChartCurveStyle = options.curve ?? "linear";
+  const smoothing: ChartSmoothingMode = options.smoothing ?? "none";
   const width = Math.max(320, dimensions.width);
   const height = Math.max(240, dimensions.height);
   const visibleSeries = snapshot.series.filter((entry) => visibleIds.has(entry.id));
@@ -282,6 +425,9 @@ export function computePlotGeometry(
 
   const series: PlottedSeries[] = visibleSeries.map((entry, visibleIndex) => {
     const domainMax = entry.scaleMode === "percent" ? 100 : niceDomainMax(entry.peak, entry.unit);
+    const effectiveSmoothing: Exclude<ChartSmoothingMode, "ema-noisy"> =
+      smoothing === "ema-noisy" ? (isNoisySeries(entry) ? "ema" : "none") : smoothing;
+    const smoothedValues = smoothSeriesValues(entry.values, effectiveSmoothing);
     const pointsByIndex: (PlottedPoint | null)[] = new Array(count).fill(null);
     const segments: PathSegment[] = [];
     const areaSegments: PathSegment[] = [];
@@ -296,9 +442,7 @@ export function computePlotGeometry(
         const first = currentRun[0];
         const last = currentRun[currentRun.length - 1];
         if (first && last) {
-          const linePath = currentRun
-            .map((pt, idx) => `${idx === 0 ? "M" : "L"} ${pt.x} ${pt.y}`)
-            .join(" ");
+          const linePath = buildRunPath(currentRun, curve);
           segments.push({ startIndex: first.index, path: linePath });
           areaSegments.push({
             startIndex: first.index,
@@ -311,14 +455,15 @@ export function computePlotGeometry(
 
     for (let i = 0; i < count; i++) {
       const raw = entry.values[i] ?? null;
-      if (raw === null || !Number.isFinite(raw)) {
+      const plotted = smoothedValues[i] ?? null;
+      if (raw === null || !Number.isFinite(raw) || plotted === null || !Number.isFinite(plotted)) {
         flushRun();
         continue;
       }
-      const normalized = domainMax > 0 ? Math.max(0, Math.min(1, raw / domainMax)) : 0;
+      const normalized = domainMax > 0 ? Math.max(0, Math.min(1, plotted / domainMax)) : 0;
       const x = xPositions[i] ?? plotLeft;
       const y = roundCoord(plotBottom - normalized * plotHeight);
-      const pt: PlottedPoint = { index: i, x, y, value: raw };
+      const pt: PlottedPoint = { index: i, x, y, value: plotted, rawValue: raw };
       pointsByIndex[i] = pt;
       currentRun.push(pt);
     }

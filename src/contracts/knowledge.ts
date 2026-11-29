@@ -440,12 +440,12 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
   feature(
     "mission-control",
     "Mission Control",
-    "Inspect live periodic line-graph telemetry for cumulative estimated token spend, host CPU utilization, disk space used, running agents, working agents, and live ACP/turn event counts (tool calls, thoughts, ACP payloads, turns started, turns ended).",
+    "Inspect live periodic line-graph telemetry for cumulative estimated token spend, host CPU utilization, disk space used, running agents, working agents, and live ACP/turn event counts (tool calls, thoughts, ACP payloads, turns started, turns ended), with a left-hand Chat History sidebar that opens conversations in a docked narrow sidebar chat.",
     "Experiments → Mission Control",
     "none",
     "read",
-    "Database- and provider-independent. Samples host CPU utilization, disk space used, running/working agent counts, and per-interval ACP/turn event spikes (tool calls, thoughts, ACP payloads, turns started, turns ended) every second into a bounded 24-hour in-memory backend ring buffer; cumulative estimated token spend is hydrated from local UsageStore history across selectable 30s, 1m, 2m, 5m, 15m, 1h, and 24h windows with honest pre-startup gaps. Read-only; no agent or MCP access.",
-    "Read-only telemetry view; no confirmations required.",
+    "Database- and provider-independent. Samples host CPU utilization, disk space used, running/working agent counts, and per-interval ACP/turn event spikes (tool calls, thoughts, ACP payloads, turns started, turns ended) every second into a bounded 24-hour in-memory backend ring buffer; cumulative estimated token spend is hydrated from local UsageStore history across selectable 30s, 1m, 2m, 5m, 15m, 1h, and 24h windows with honest pre-startup gaps and optional curve/smoothing settings. Includes a collapsible left Chat History sidebar opening chats in a narrow sidebar drawer without leaving Mission Control. Telemetry RPC is read-only; no agent or MCP access.",
+    "Read-only telemetry view; chat interactions in the sidebar drawer follow standard conversation confirmation rules.",
   ),
   feature(
     "providers",

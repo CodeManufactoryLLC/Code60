@@ -591,7 +591,28 @@ export function AppPages(props: AppPagesProps) {
       </>
     ),
     "web-server": <WebServerPage api={api} visible={tabs.active === "web-server"} />,
-    "mission-control": <MissionControlPage api={api} active={tabs.active === "mission-control"} />,
+    "mission-control": (
+      <MissionControlPage
+        api={api}
+        active={tabs.active === "mission-control"}
+        chatContext={{
+          api,
+          state,
+          project,
+          navigation,
+          navigationRuns,
+          transcripts,
+          workerId: props.workerId,
+          splash,
+          showPicker,
+          notify,
+          openReview: props.openReview,
+          fileAction,
+          onOpenFullChat: () =>
+            setTabs((current) => updateTabs(current, { type: "select", id: "chat" })),
+        }}
+      />
+    ),
     "contributor-tools": (
       <>
         <main className="contributor-tools">

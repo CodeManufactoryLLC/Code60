@@ -183,19 +183,54 @@ export class ChatDraft extends ScopeLifetime {
     return true;
   };
 }
+const sharedDrafts = new Map<string, { draft: ChatDraft; refs: number }>();
+const aliasRefCounts = new Map<string, number>();
+
+function acquireSharedDraft(key: string): ChatDraft {
+  if (key && typeof window !== "undefined") {
+    const existing = sharedDrafts.get(key);
+    if (existing) return existing.draft;
+  }
+  let storage: Storage | undefined;
+  try {
+    storage = typeof sessionStorage === "undefined" ? undefined : sessionStorage;
+  } catch {}
+  const draft = new ChatDraft(key, storage);
+  if (key && typeof window !== "undefined") {
+    sharedDrafts.set(key, { draft, refs: 0 });
+  }
+  return draft;
+}
+
 export function useChatDraft(key: string, runId?: string, conversationId?: string) {
-  const store = useMemo(() => {
-    let storage: Storage | undefined;
-    try {
-      storage = typeof sessionStorage === "undefined" ? undefined : sessionStorage;
-    } catch {}
-    return new ChatDraft(key, storage);
-  }, [key]);
+  const store = useMemo(() => acquireSharedDraft(key), [key]);
   useEffect(() => {
+    if (key) {
+      const entry = sharedDrafts.get(key);
+      if (entry && entry.draft === store) {
+        entry.refs++;
+      } else {
+        sharedDrafts.set(key, { draft: store, refs: 1 });
+      }
+      store.activate();
+      drafts.set(key, store);
+      return () => {
+        const current = sharedDrafts.get(key);
+        if (current && current.draft === store) {
+          current.refs = Math.max(0, current.refs - 1);
+          if (current.refs === 0) {
+            sharedDrafts.delete(key);
+            if (drafts.get(key) === store) drafts.delete(key);
+            store.dispose();
+          }
+        } else {
+          if (drafts.get(key) === store) drafts.delete(key);
+          store.dispose();
+        }
+      };
+    }
     store.activate();
-    if (key) drafts.set(key, store);
     return () => {
-      if (drafts.get(key) === store) drafts.delete(key);
       store.dispose();
     };
   }, [store, key]);
@@ -204,8 +239,15 @@ export function useChatDraft(key: string, runId?: string, conversationId?: strin
     const alias = `code60.orchestrationDraft:${runId}`;
     if (alias === key) return;
     drafts.set(alias, store);
+    aliasRefCounts.set(alias, (aliasRefCounts.get(alias) ?? 0) + 1);
     return () => {
-      if (drafts.get(alias) === store) drafts.delete(alias);
+      const next = Math.max(0, (aliasRefCounts.get(alias) ?? 1) - 1);
+      if (next === 0) {
+        aliasRefCounts.delete(alias);
+        if (drafts.get(alias) === store) drafts.delete(alias);
+      } else {
+        aliasRefCounts.set(alias, next);
+      }
     };
   }, [key, runId, store]);
   useEffect(() => {
@@ -213,8 +255,15 @@ export function useChatDraft(key: string, runId?: string, conversationId?: strin
     const alias = `code60.orchestrationDraft:${conversationId}`;
     if (alias === key) return;
     drafts.set(alias, store);
+    aliasRefCounts.set(alias, (aliasRefCounts.get(alias) ?? 0) + 1);
     return () => {
-      if (drafts.get(alias) === store) drafts.delete(alias);
+      const next = Math.max(0, (aliasRefCounts.get(alias) ?? 1) - 1);
+      if (next === 0) {
+        aliasRefCounts.delete(alias);
+        if (drafts.get(alias) === store) drafts.delete(alias);
+      } else {
+        aliasRefCounts.set(alias, next);
+      }
     };
   }, [conversationId, key, store]);
   const state = useSyncExternalStore(store.subscribe, store.snapshot, store.snapshot);
