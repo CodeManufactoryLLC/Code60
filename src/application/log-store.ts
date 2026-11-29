@@ -12,7 +12,18 @@ import {
   logInputSchema,
   logRecordSchema,
 } from "../bridge/index.js";
-import { createPrivateDirectory, privateDirectory, writePrivateFile } from "../platform/index.js";
+import {
+  acquireLockOwnerLease,
+  createPrivateDirectory,
+  isLockOwnerDead,
+  lockOwnerKey,
+  privateDirectory,
+  readLockOwnerFile,
+  registerActiveLockOwner,
+  unregisterActiveLockOwner,
+  verifyPrivatePath,
+  writePrivateFile,
+} from "../platform/index.js";
 
 export const LOG_QUOTA = 20 * 1024 * 1024;
 export const LOG_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
@@ -243,9 +254,12 @@ export class DesktopLogStore {
   }
   private async locked<T>(operation: () => Promise<T>): Promise<T> {
     await this.prepare();
+    const parentDir = dirname(this.directory);
     const lock = join(this.directory, ".lock");
     const ownerName = `owner-${process.pid}-${randomUUID()}`;
+    const lease = await acquireLockOwnerLease(parentDir, { createSocket: false });
     const deadline = performance.now() + 300;
+    let activeKey: string | undefined;
     for (;;) {
       let created = false;
       try {
@@ -253,13 +267,17 @@ export class DesktopLogStore {
         await createPrivateDirectory(lock);
         created = true;
         await this.verify(lock, true);
-        await writePrivateFile(join(lock, ownerName), "", {
+        const lockIdentity = await verifyPrivatePath(lock, true);
+        await writePrivateFile(join(lock, ownerName), lease.serialized, {
           mode: 0o600,
           flag: "wx",
         });
+        activeKey = lockOwnerKey(lockIdentity, ownerName);
+        registerActiveLockOwner(activeKey);
         break;
       } catch (error) {
         if (created) {
+          if (activeKey) unregisterActiveLockOwner(activeKey);
           await unlink(join(lock, ownerName)).catch(() => {});
           await rmdir(lock).catch(() => {});
           throw error;
@@ -279,9 +297,18 @@ export class DesktopLogStore {
           const match = name && /^owner-([1-9]\d{0,9})-[a-f0-9-]{36}$/.exec(name);
           let gone = entries.length === 0;
           if (entries.length === 1 && match) {
-            await this.verify(join(lock, name), false);
+            const ownerPath = join(lock, name);
+            await this.verify(ownerPath, false);
             try {
-              process.kill(Number(match[1]), 0);
+              const lockIdentity = await verifyPrivatePath(lock, true);
+              const ownerInfo = await readLockOwnerFile(ownerPath, Number(match[1]));
+              gone = await isLockOwnerDead(
+                parentDir,
+                Number(match[1]),
+                ownerInfo.record,
+                ownerInfo.stat,
+                { lockKey: lockOwnerKey(lockIdentity, name) },
+              );
             } catch (probe) {
               gone = code(probe) === "ESRCH";
             }
@@ -305,6 +332,7 @@ export class DesktopLogStore {
     try {
       return await operation();
     } finally {
+      if (activeKey) unregisterActiveLockOwner(activeKey);
       await unlink(join(lock, ownerName));
       await rmdir(lock);
     }

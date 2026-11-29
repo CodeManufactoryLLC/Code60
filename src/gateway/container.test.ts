@@ -384,9 +384,37 @@ describe("runContainerCommand", () => {
       await runContainerCommand(["serve"], {
         env: {},
         stderr: { write: (s) => err.push(s) },
-        start: vi.fn().mockRejectedValue(new Error("EADDRINUSE")) as unknown as typeof startGateway,
+        start: vi
+          .fn()
+          .mockRejectedValue(
+            new Error("Service is already running token=secret123456"),
+          ) as unknown as typeof startGateway,
       }),
     ).toBe(1);
+    expect(err.join("")).toContain("Service is already running");
+    expect(err.join("")).toContain("[REDACTED]");
+    expect(err.join("")).not.toContain("secret123456");
+
+    const sighupHandlers = new Map<string, () => void>();
+    const sighupStop = vi.fn().mockResolvedValue(undefined);
+    const sighupRun = runContainerCommand(["serve"], {
+      env: {},
+      stdout: { write: () => {} },
+      stderr: { write: (s) => err.push(s) },
+      onSignal: (signal, listener) => {
+        sighupHandlers.set(signal, listener);
+      },
+      start: vi.fn().mockResolvedValue({
+        origin: "http://127.0.0.1:6060",
+        requirePairing: false,
+        proof: () => "",
+        stop: sighupStop,
+      }) as unknown as typeof startGateway,
+    });
+    await vi.waitFor(() => expect(sighupHandlers.has("SIGHUP")).toBe(true));
+    sighupHandlers.get("SIGHUP")?.();
+    expect(await sighupRun).toBe(0);
+    expect(sighupStop).toHaveBeenCalledOnce();
 
     const handlers = new Map<string, () => void>();
     const running = runContainerCommand(["serve"], {

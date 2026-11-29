@@ -1,4 +1,7 @@
+import { spawn } from "node:child_process";
+import { randomBytes, randomUUID } from "node:crypto";
 import {
+  chmod,
   mkdir,
   mkdtemp,
   readdir,
@@ -8,10 +11,12 @@ import {
   rm,
   stat,
   symlink,
+  utimes,
   writeFile,
 } from "node:fs/promises";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { lockPrivateState, privateDirectory, readPrivateJson, writePrivateJson } from "./index.js";
 
@@ -114,4 +119,149 @@ it("writes private JSON atomically with 0600 permissions and rejects symlinked p
   await expect(
     writePrivateJson(join(linkDir, "state.json"), { version: 3 }, { version: 2 }, 4096),
   ).rejects.toThrow("Unsafe private storage");
+});
+it("reclaims a crashed container lock via ECONNREFUSED even when PID equals process.pid, while refusing a live socket listener", async () => {
+  const parent = await realpath(await mkdtemp(join(tmpdir(), "c60-lk-")));
+  roots.push(parent);
+  const root = join(parent, "gateway");
+  await privateDirectory(root);
+  const liveDir = join(parent, ".live");
+  await privateDirectory(liveDir);
+  const socketName = `${randomBytes(8).toString("hex")}.sock`;
+  const socketPath = join(liveDir, socketName);
+
+  // Start a real separate process holding the Unix socket (simulating another live container
+  // sharing the same volume with an identical PID namespace value).
+  const holder = spawn(
+    process.execPath,
+    [
+      "-e",
+      `const net = require("node:net"); const fs = require("node:fs");
+       const server = net.createServer((s) => s.end());
+       server.listen(${JSON.stringify(socketPath)}, () => {
+         fs.chmodSync(${JSON.stringify(socketPath)}, 0o600);
+         process.stdout.write("READY\\n");
+       });
+       setInterval(() => {}, 60_000);`,
+    ],
+    { stdio: ["ignore", "pipe", "inherit"] },
+  );
+  try {
+    await new Promise<void>((resolve, reject) => {
+      holder.once("error", reject);
+      holder.once("exit", (code) => reject(new Error(`Holder exited early (${code})`)));
+      holder.stdout.on("data", (chunk) => {
+        if (String(chunk).includes("READY")) resolve();
+      });
+    });
+
+    const lock = join(root, ".writer");
+    await mkdir(lock, { mode: 0o700 });
+    const fakeOwnerName = `owner-${process.pid}-${randomUUID()}`;
+    const ownerRecord = {
+      v: 1,
+      pid: process.pid,
+      instance: randomUUID(),
+      startedAtMs: Date.now() - 60_000,
+      socket: socketName,
+    };
+    await writeFile(join(lock, fakeOwnerName), `${JSON.stringify(ownerRecord)}\n`, { mode: 0o600 });
+
+    // While the holder socket is alive, lockPrivateState must refuse even though pid === process.pid.
+    await expect(lockPrivateState(root)).rejects.toThrow("Service is already running");
+
+    // SIGKILL the holder so its socket file remains on disk (ECONNREFUSED).
+    holder.kill("SIGKILL");
+    await new Promise<void>((resolve) => holder.once("exit", () => resolve()));
+
+    // Now lockPrivateState reclaims the crashed lock and follow-up acquisition succeeds.
+    const release = await lockPrivateState(root);
+    // Double acquisition in the same process is refused while actively held.
+    await expect(lockPrivateState(root)).rejects.toThrow("Service is already running");
+    await release();
+
+    const followUp = await lockPrivateState(root);
+    await followUp();
+    await expect(readdir(lock)).rejects.toMatchObject({ code: "ENOENT" });
+  } finally {
+    if (holder.exitCode === null && holder.signalCode === null) holder.kill("SIGKILL");
+  }
+});
+it("reclaims a legacy pre-start self-PID lock (upgrading wedged alpha volumes) while preserving post-start self-PID locks and failing closed on tampered metadata", async () => {
+  const root = await fixture();
+  await privateDirectory(root);
+  const lock = join(root, ".writer");
+
+  // Post-start legacy 0-byte self-PID lock must NOT be reclaimed.
+  await mkdir(lock, { mode: 0o700 });
+  const postStart = `owner-${process.pid}-${randomUUID()}`;
+  await writeFile(join(lock, postStart), "", { mode: 0o600 });
+  await expect(lockPrivateState(root)).rejects.toThrow("Service is already running");
+
+  // Pre-start legacy 0-byte self-PID lock (from a previous container run) IS reclaimed.
+  const past = new Date(Date.now() - 3_600_000);
+  await utimes(join(lock, postStart), past, past);
+  const release = await lockPrivateState(root);
+  await release();
+
+  // Malformed JSON or mismatched PID in owner file fails closed.
+  await mkdir(lock, { mode: 0o700 });
+  const badOwner = `owner-${process.pid}-${randomUUID()}`;
+  await writeFile(join(lock, badOwner), "{not-json", { mode: 0o600 });
+  await expect(lockPrivateState(root)).rejects.toThrow("ownership cannot be verified");
+  await rm(lock, { recursive: true, force: true });
+
+  // Socket traversal name fails closed.
+  await mkdir(lock, { mode: 0o700 });
+  await writeFile(
+    join(lock, badOwner),
+    JSON.stringify({
+      v: 1,
+      pid: process.pid,
+      instance: randomUUID(),
+      startedAtMs: Date.now() - 60_000,
+      socket: "../escape.sock",
+    }),
+    { mode: 0o600 },
+  );
+  await expect(lockPrivateState(root)).rejects.toThrow("ownership cannot be verified");
+  await rm(lock, { recursive: true, force: true });
+
+  // Non-reclaiming mode never creates a .live directory.
+  const nonReclaimRoot = join(dirname(root), "non-reclaim");
+  await privateDirectory(nonReclaimRoot);
+  const nrRelease = await lockPrivateState(nonReclaimRoot, { reclaimStale: false });
+  await expect(readdir(join(dirname(root), ".live"))).rejects.toMatchObject({ code: "ENOENT" });
+  await nrRelease();
+
+  // Unsafe socket permissions fail closed.
+  const shortParent = await realpath(await mkdtemp(join(tmpdir(), "c60-us-")));
+  roots.push(shortParent);
+  const shortRoot = join(shortParent, "gw");
+  await privateDirectory(shortRoot);
+  const liveDir = join(shortParent, ".live");
+  await privateDirectory(liveDir);
+  const sockName = `${randomBytes(8).toString("hex")}.sock`;
+  const sockPath = join(liveDir, sockName);
+  const server = createServer();
+  await new Promise<void>((resolve) => server.listen(sockPath, resolve));
+  await chmod(sockPath, 0o666);
+  try {
+    const shortLock = join(shortRoot, ".writer");
+    await mkdir(shortLock, { mode: 0o700 });
+    await writeFile(
+      join(shortLock, badOwner),
+      JSON.stringify({
+        v: 1,
+        pid: process.pid,
+        instance: randomUUID(),
+        startedAtMs: Date.now() - 60_000,
+        socket: sockName,
+      }),
+      { mode: 0o600 },
+    );
+    await expect(lockPrivateState(shortRoot)).rejects.toThrow("Unsafe private storage");
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
 });
