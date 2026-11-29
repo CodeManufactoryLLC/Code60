@@ -164,6 +164,22 @@ export async function runContainerCommand(
     return 1;
   }
 
+  const onSignal =
+    io.onSignal ??
+    ((signal, listener) => {
+      process.once(signal, listener);
+    });
+
+  let stopRequested = false;
+  let triggerStop: (() => void) | undefined;
+  const handleSignal = () => {
+    stopRequested = true;
+    triggerStop?.();
+  };
+  onSignal("SIGINT", handleSignal);
+  onSignal("SIGTERM", handleSignal);
+  onSignal("SIGHUP", handleSignal);
+
   const start = io.start ?? startGateway;
   let gateway: Awaited<ReturnType<typeof startGateway>>;
   try {
@@ -180,18 +196,22 @@ export async function runContainerCommand(
     return 1;
   }
 
+  if (stopRequested) {
+    try {
+      await gateway.stop();
+      return 0;
+    } catch {
+      stderr.write("Backend cleanup could not finish. Ownership was retained.\n");
+      return 1;
+    }
+  }
+
   stdout.write(
     `Code60 v${CODE60_VERSION} listening on http://${config.container.bindHost}:${config.container.port}\n`,
   );
   stdout.write(`Open ${gateway.origin}\n`);
   if (gateway.requirePairing)
     stdout.write(`Pairing code (valid for 60 seconds): ${gateway.proof()}\n`);
-
-  const onSignal =
-    io.onSignal ??
-    ((signal, listener) => {
-      process.once(signal, listener);
-    });
 
   return await new Promise<number>((done) => {
     let stopping = false;
@@ -206,9 +226,8 @@ export async function runContainerCommand(
         },
       );
     };
-    onSignal("SIGINT", stop);
-    onSignal("SIGTERM", stop);
-    onSignal("SIGHUP", stop);
+    triggerStop = stop;
+    if (stopRequested) stop();
   });
 }
 

@@ -9,11 +9,8 @@ import {
   atomicReplace,
   createPrivateDirectory,
   isLockOwnerDead,
-  lockOwnerKey,
   privateDirectory,
   readLockOwnerFile,
-  registerActiveLockOwner,
-  unregisterActiveLockOwner,
   writePrivateFile,
 } from "../platform/index.js";
 import { changedJournalFields, RelayPersistenceError } from "./relay-persistence.js";
@@ -142,20 +139,24 @@ export async function lockRelay(root: string): Promise<() => Promise<void>> {
         break;
       } catch (error) {
         if (storageCode(error) !== "EEXIST") throw error;
-        const directory = await verifyRelayStorage(lock, true);
+        await verifyRelayStorage(lock, true);
         const entries = await readdir(lock);
         const name = entries[0];
         const match = name && /^owner-([1-9]\d{0,9})-[a-f0-9-]{36}$/.exec(name);
         if (attempt > 1 || entries.length !== 1 || !match)
           throw new Error("Relay writer ownership cannot be verified. History was preserved.");
         const ownerPath = join(lock, name);
-        await verifyRelayStorage(ownerPath, false);
         let ownerInfo: Awaited<ReturnType<typeof readLockOwnerFile>>;
         try {
           ownerInfo = await readLockOwnerFile(ownerPath, Number(match[1]));
         } catch (readError) {
-          if (readError instanceof Error && readError.message.startsWith("Unsafe private storage"))
-            throw readError;
+          if (readError instanceof Error && readError.message === "Unsafe private storage")
+            throw new Error("Unsafe Relay storage");
+          if (
+            readError instanceof Error &&
+            readError.message === "Unsafe private storage permissions"
+          )
+            throw new Error("Unsafe Relay permissions");
           throw new Error("Relay writer ownership cannot be verified. History was preserved.");
         }
         const dead = await isLockOwnerDead(
@@ -163,7 +164,6 @@ export async function lockRelay(root: string): Promise<() => Promise<void>> {
           Number(match[1]),
           ownerInfo.record,
           ownerInfo.stat,
-          { lockKey: lockOwnerKey(directory, name) },
         );
         if (!dead) throw new Error("Relay is already open in another desktop process.");
         // Never remove another reclaimer's newly created owner.
@@ -171,24 +171,22 @@ export async function lockRelay(root: string): Promise<() => Promise<void>> {
         await rmdir(lock);
       }
     }
-    const directoryIdentity = await verifyRelayStorage(lock, true);
+    const ownerPath = join(lock, owner);
     try {
-      await writePrivateFile(join(lock, owner), lease.serialized, { mode: 0o600, flag: "wx" });
+      await writePrivateFile(ownerPath, lease.serialized, { mode: 0o600, flag: "wx" });
     } catch (error) {
-      await rmdir(lock);
+      await unlink(ownerPath).catch(() => {});
+      await rmdir(lock).catch(() => {});
       throw error;
     }
-    const activeKey = lockOwnerKey(directoryIdentity, owner);
-    registerActiveLockOwner(activeKey);
     let released = false;
     return async () => {
       if (released) return;
       try {
         await verifyRelayStorage(lock, true);
-        await unlink(join(lock, owner));
+        await unlink(ownerPath);
         await rmdir(lock);
         released = true;
-        unregisterActiveLockOwner(activeKey);
       } finally {
         if (released) await lease.release();
       }

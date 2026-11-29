@@ -147,7 +147,6 @@ it("recovers gateway, scheduler, and subsystem locks after a wedged legacy self-
         v: 1 as const,
         pid: process.pid,
         instance: randomUUID(),
-        startedAtMs: Date.now() - 60_000,
         socket: socketName,
       },
     };
@@ -156,11 +155,21 @@ it("recovers gateway, scheduler, and subsystem locks after a wedged legacy self-
     // Live socket owner must block startup even though pid === process.pid.
     await expect(startGateway({ env, assets })).rejects.toThrow("ownership could not be verified");
 
-    // SIGKILL the holder -> ECONNREFUSED -> gateway recovers cleanly.
+    // SIGKILL the holder -> ECONNREFUSED -> dead socket remains on disk even after an interrupted
+    // startup attempt, so a follow-up startup still recovers cleanly.
     holder.kill("SIGKILL");
     await once(holder, "exit");
     holder = undefined;
 
+    // Plant a matching crashed gateway writer pointing to the same dead socket, then verify
+    // reclaiming the writer preserves the dead socket on disk for connection.json recovery.
+    const gwWriterDir = join(stateRoot, "gateway", ".writer");
+    await mkdir(gwWriterDir, { recursive: true, mode: 0o700 });
+    await writeFile(
+      join(gwWriterDir, `owner-${process.pid}-${randomUUID()}`),
+      `${JSON.stringify(structuredConnection.owner)}\n`,
+      { mode: 0o600 },
+    );
     gateway = await startGateway({ env, assets });
     expect((await managementRequest(env, "status")).database).toEqual({ state: "ready" });
   } finally {

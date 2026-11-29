@@ -66,6 +66,7 @@ import {
   nativeCredentialStore,
   parseLockOwnerRecord,
   privateDirectory,
+  pruneDeadLiveSockets,
   readDiskUsedPercent,
   readPrivateJson,
   registerPrivateListener,
@@ -1439,6 +1440,7 @@ export async function startGateway(options: GatewayOptions = {}) {
     await heartbeat.start();
     missionControl.start();
     await webServer.start(options.container ? false : (settings?.webServerEnabled ?? false));
+    void pruneDeadLiveSockets(dirname(root)).catch(() => {});
     return {
       origin,
       application,

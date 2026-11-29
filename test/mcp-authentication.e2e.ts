@@ -28,7 +28,7 @@ async function secretFree(directory: string, secrets: string[]) {
   for (const item of await readdir(directory, { withFileTypes: true })) {
     const file = join(directory, item.name);
     if (item.isDirectory()) await secretFree(file, secrets);
-    else {
+    else if (item.isFile()) {
       const bytes = await readFile(file);
       for (const secret of secrets) expect(bytes.includes(Buffer.from(secret))).toBe(false);
     }

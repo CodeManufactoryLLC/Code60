@@ -16,12 +16,8 @@ import {
   acquireLockOwnerLease,
   createPrivateDirectory,
   isLockOwnerDead,
-  lockOwnerKey,
   privateDirectory,
   readLockOwnerFile,
-  registerActiveLockOwner,
-  unregisterActiveLockOwner,
-  verifyPrivatePath,
   writePrivateFile,
 } from "../platform/index.js";
 
@@ -259,7 +255,6 @@ export class DesktopLogStore {
     const ownerName = `owner-${process.pid}-${randomUUID()}`;
     const lease = await acquireLockOwnerLease(parentDir, { createSocket: false });
     const deadline = performance.now() + 300;
-    let activeKey: string | undefined;
     for (;;) {
       let created = false;
       try {
@@ -267,17 +262,13 @@ export class DesktopLogStore {
         await createPrivateDirectory(lock);
         created = true;
         await this.verify(lock, true);
-        const lockIdentity = await verifyPrivatePath(lock, true);
         await writePrivateFile(join(lock, ownerName), lease.serialized, {
           mode: 0o600,
           flag: "wx",
         });
-        activeKey = lockOwnerKey(lockIdentity, ownerName);
-        registerActiveLockOwner(activeKey);
         break;
       } catch (error) {
         if (created) {
-          if (activeKey) unregisterActiveLockOwner(activeKey);
           await unlink(join(lock, ownerName)).catch(() => {});
           await rmdir(lock).catch(() => {});
           throw error;
@@ -298,18 +289,19 @@ export class DesktopLogStore {
           let gone = entries.length === 0;
           if (entries.length === 1 && match) {
             const ownerPath = join(lock, name);
-            await this.verify(ownerPath, false);
             try {
-              const lockIdentity = await verifyPrivatePath(lock, true);
               const ownerInfo = await readLockOwnerFile(ownerPath, Number(match[1]));
               gone = await isLockOwnerDead(
                 parentDir,
                 Number(match[1]),
                 ownerInfo.record,
                 ownerInfo.stat,
-                { lockKey: lockOwnerKey(lockIdentity, name) },
               );
             } catch (probe) {
+              if (probe instanceof Error && probe.message === "Unsafe private storage")
+                throw new Error("Unsafe diagnostic storage");
+              if (probe instanceof Error && probe.message === "Unsafe private storage permissions")
+                throw new Error("Unsafe diagnostic permissions");
               gone = code(probe) === "ESRCH";
             }
           }
@@ -332,7 +324,6 @@ export class DesktopLogStore {
     try {
       return await operation();
     } finally {
-      if (activeKey) unregisterActiveLockOwner(activeKey);
       await unlink(join(lock, ownerName));
       await rmdir(lock);
     }

@@ -14,7 +14,7 @@ import {
   utimes,
   writeFile,
 } from "node:fs/promises";
-import { createServer } from "node:net";
+import { createConnection, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, expect, it } from "vitest";
@@ -162,7 +162,6 @@ it("reclaims a crashed container lock via ECONNREFUSED even when PID equals proc
       v: 1,
       pid: process.pid,
       instance: randomUUID(),
-      startedAtMs: Date.now() - 60_000,
       socket: socketName,
     };
     await writeFile(join(lock, fakeOwnerName), `${JSON.stringify(ownerRecord)}\n`, { mode: 0o600 });
@@ -219,7 +218,6 @@ it("reclaims a legacy pre-start self-PID lock (upgrading wedged alpha volumes) w
       v: 1,
       pid: process.pid,
       instance: randomUUID(),
-      startedAtMs: Date.now() - 60_000,
       socket: "../escape.sock",
     }),
     { mode: 0o600 },
@@ -255,7 +253,6 @@ it("reclaims a legacy pre-start self-PID lock (upgrading wedged alpha volumes) w
         v: 1,
         pid: process.pid,
         instance: randomUUID(),
-        startedAtMs: Date.now() - 60_000,
         socket: sockName,
       }),
       { mode: 0o600 },
@@ -264,4 +261,22 @@ it("reclaims a legacy pre-start self-PID lock (upgrading wedged alpha volumes) w
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
+});
+it("completes liveness socket teardown promptly even when a peer uses allowHalfOpen", async () => {
+  const parent = await realpath(await mkdtemp("/tmp/c60-ho-"));
+  roots.push(parent);
+  const root = join(parent, "gw");
+  const release = await lockPrivateState(root);
+  const liveEntries = await readdir(join(parent, ".live"));
+  expect(liveEntries).toHaveLength(1);
+  const client = createConnection({
+    path: join(parent, ".live", liveEntries[0] as string),
+    allowHalfOpen: true,
+  });
+  client.on("error", () => {});
+  await new Promise<void>((resolve) => client.once("connect", resolve));
+  const started = performance.now();
+  await release();
+  expect(performance.now() - started).toBeLessThan(500);
+  client.destroy();
 });
