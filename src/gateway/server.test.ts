@@ -1363,7 +1363,7 @@ it("detaches sessions in the SSE reconnect window on pairing change and excludes
 });
 
 it("hot-reloads workspace roots over /management/roots with 0600 settings without revoking active browser sessions", async () => {
-  const { lstat } = await import("node:fs/promises");
+  const { open } = await import("node:fs/promises");
   const directory = await realpath(await mkdtemp(join(tmpdir(), "code60-gateway-roots-")));
   const assets = join(directory, "assets");
   const extraRoot = join(directory, "extra-root");
@@ -1413,11 +1413,15 @@ it("hot-reloads workspace roots over /management/roots with 0600 settings withou
 
     // Settings file is private 0600 and preserves roots.
     const settingsPath = join(directory, "state/code60/gateway/settings.json");
-    const info = await lstat(settingsPath);
-    expect(info.mode & 0o777).toBe(0o600);
-    expect(JSON.parse(await readFile(settingsPath, "utf8"))).toEqual({
-      roots: [directory, extraRoot],
-    });
+    const settingsFile = await open(settingsPath, "r");
+    try {
+      expect((await settingsFile.stat()).mode & 0o777).toBe(0o600);
+      expect(JSON.parse(await settingsFile.readFile("utf8"))).toEqual({
+        roots: [directory, extraRoot],
+      });
+    } finally {
+      await settingsFile.close();
+    }
 
     // Existing browser session remains valid and undisturbed after live root reload.
     const snapResp = await post(
