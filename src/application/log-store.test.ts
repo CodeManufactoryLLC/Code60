@@ -269,6 +269,18 @@ describe("desktop diagnostic storage", () => {
     });
     await utimes(lock, past, past);
     await expect(store.query(parseLogQuery({}))).rejects.toThrow(/unavailable/);
+
+    // A stale legacy self-PID owner whose file mtime predates this process startup IS reclaimed.
+    await rm(lock, { recursive: true, force: true });
+    await privateDirectory(lock);
+    const staleSelfOwner = join(lock, `owner-${process.pid}-${randomUUID()}`);
+    await writePrivateFile(staleSelfOwner, "", { mode: 0o600, flag: "wx" });
+    const preStart = new Date(Date.now() - 3_600_000);
+    await utimes(staleSelfOwner, preStart, preStart);
+    await utimes(lock, past, past);
+    store.sink(input({ event: "app.ready" }));
+    await store.flush(2000);
+    expect((await store.query(parseLogQuery({}))).records.length).toBeGreaterThanOrEqual(2);
   });
   it("retries when a competing writer releases its lock before it can be verified", async () => {
     const { store, directory } = await fixture();

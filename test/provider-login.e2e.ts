@@ -94,7 +94,16 @@ test("browser: fresh Codex install, private device login, ACP verification, save
     expect(JSON.parse(states).agentSetup.version).toBe(1);
     expect(states).not.toMatch(/QA60|auth\.openai/);
     for (const name of await readdir(join(fixture.directory, "state"), { recursive: true })) {
-      const file = await open(join(fixture.directory, "state", name), "r");
+      const entryPath = join(fixture.directory, "state", name);
+      const file = await open(entryPath, "r").catch((error: NodeJS.ErrnoException) => {
+        if (
+          (error.code === "ENXIO" || error.code === "EOPNOTSUPP") &&
+          /(?:^|\/)\.live\/[a-f0-9]{16}\.sock$/.test(name)
+        )
+          return null;
+        throw error;
+      });
+      if (!file) continue;
       try {
         if ((await file.stat()).isFile())
           expect(await file.readFile("utf8")).not.toMatch(
