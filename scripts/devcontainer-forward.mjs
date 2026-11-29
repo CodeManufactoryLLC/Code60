@@ -11,7 +11,10 @@ export async function runContainerDevelopment(root, container, options = {}) {
       const child = (options.spawn ?? spawn)(
         "docker",
         ["exec", "-i", container, "node", join(root, "scripts/devcontainer-session.mjs")],
-        { stdio: ["pipe", "pipe", "inherit"] },
+        // Keep the session client out of the terminal's process group: Ctrl+C must reach only
+        // this launcher, which then sends the stop frame and waits for the backend to release
+        // its locks and connection record before the container is stopped and removed.
+        { stdio: ["pipe", "pipe", "inherit"], detached: process.platform !== "win32" },
       );
       let deadline;
       let escalation;

@@ -1,7 +1,16 @@
 import { isUtf8 } from "node:buffer";
 import { randomBytes, randomUUID } from "node:crypto";
 import { type BigIntStats, constants } from "node:fs";
-import { chmod, lstat, open, readdir, readlink, rmdir, unlink } from "node:fs/promises";
+import {
+  chmod,
+  type FileHandle,
+  lstat,
+  open,
+  readdir,
+  readlink,
+  rmdir,
+  unlink,
+} from "node:fs/promises";
 import { createConnection, createServer, type Server, type Socket } from "node:net";
 import { dirname, join } from "node:path";
 import { performance } from "node:perf_hooks";
@@ -186,6 +195,13 @@ interface LiveSocketState {
   path: string;
   server: Server;
   peers: Set<Socket>;
+}
+
+interface LiveSocketAddress {
+  /** Path handed to bind/connect; may be a short /proc/self/fd alias of `path`. */
+  address: string;
+  /** Pinned .live directory handle backing a /proc alias; close only after the socket is done. */
+  directory?: FileHandle;
 }
 
 interface LiveSocketEntry {
@@ -373,20 +389,58 @@ export async function readLockOwnerFile(
   return { stat, record: parseLockOwnerRecord(parsed, expectedPid) };
 }
 
+/**
+ * Unix socket addresses are limited to ~104-108 bytes, while private state can live under long
+ * checkout paths (for example a development container's retained volume). On Linux, address the
+ * socket through a pinned, identity-verified handle of the .live directory instead, so liveness
+ * remains provable across PID namespaces. Other platforms keep the direct path or skip the socket.
+ */
+async function liveSocketAddress(
+  liveDir: string,
+  name: string,
+  expected: BigIntStats,
+): Promise<LiveSocketAddress | null> {
+  const socketPath = join(liveDir, name);
+  if (Buffer.byteLength(socketPath) <= MAX_LIVE_SOCKET_PATH_BYTES) return { address: socketPath };
+  if (process.platform !== "linux") return null;
+  const directory = await open(
+    liveDir,
+    constants.O_RDONLY | constants.O_DIRECTORY | (constants.O_NOFOLLOW ?? 0),
+  );
+  try {
+    const pinned = await directory.stat({ bigint: true });
+    if (pinned.dev !== expected.dev || pinned.ino !== expected.ino)
+      throw new Error("Unsafe private storage");
+    const address = `/proc/self/fd/${directory.fd}/${name}`;
+    if (Buffer.byteLength(address) > MAX_LIVE_SOCKET_PATH_BYTES) {
+      await directory.close();
+      return null;
+    }
+    return { address, directory };
+  } catch (error) {
+    await directory.close().catch(() => {});
+    throw error;
+  }
+}
+
 async function openLiveSocket(parentDir: string): Promise<LiveSocketState | null> {
   const liveDir = join(parentDir, ".live");
   const name = `${randomBytes(8).toString("hex")}.sock`;
   const socketPath = join(liveDir, name);
-  if (Buffer.byteLength(socketPath) > MAX_LIVE_SOCKET_PATH_BYTES) return null;
+  if (Buffer.byteLength(socketPath) > MAX_LIVE_SOCKET_PATH_BYTES && process.platform !== "linux")
+    return null;
 
   for (let attempt = 0; attempt < 2; attempt++) {
     await privateDirectory(liveDir);
+    let liveInfo: BigIntStats;
     try {
-      await verifyPrivatePath(liveDir, true);
+      liveInfo = await verifyPrivatePath(liveDir, true);
     } catch (error) {
       if (fileCode(error) === "ENOENT" && attempt === 0) continue;
       throw error;
     }
+    const target = await liveSocketAddress(liveDir, name, liveInfo);
+    if (!target) return null;
     const peers = new Set<Socket>();
     const server = createServer((socket) => {
       peers.add(socket);
@@ -394,10 +448,19 @@ async function openLiveSocket(parentDir: string): Promise<LiveSocketState | null
       socket.once("close", () => peers.delete(socket));
       socket.destroy();
     });
+    // libuv unlinks the bound address when the listener closes, so a /proc alias must keep its
+    // directory handle (and therefore its descriptor number) until the listener has fully closed.
+    let directoryClosed = false;
+    const closeDirectory = () => {
+      if (directoryClosed) return;
+      directoryClosed = true;
+      void target.directory?.close().catch(() => {});
+    };
+    server.once("close", closeDirectory);
     try {
       await new Promise<void>((resolve, reject) => {
         server.once("error", reject);
-        server.listen(socketPath, () => {
+        server.listen(target.address, () => {
           server.off("error", reject);
           resolve();
         });
@@ -407,6 +470,7 @@ async function openLiveSocket(parentDir: string): Promise<LiveSocketState | null
       return { name, path: socketPath, server, peers };
     } catch (error) {
       await closeLiveSocket({ name, path: socketPath, server, peers });
+      if (!server.listening) closeDirectory();
       const code = fileCode(error);
       if (code === "ENOENT" && attempt === 0) continue;
       if (
@@ -541,6 +605,16 @@ async function probeLiveSocket(
 ): Promise<"alive" | "dead" | "missing" | "unverifiable"> {
   const socketPath = await verifyPrivateSocket(parentDir, socketName);
   if (!socketPath) return "missing";
+  const liveDir = join(parentDir, ".live");
+  let target: LiveSocketAddress | null;
+  try {
+    target = await liveSocketAddress(liveDir, socketName, await verifyPrivatePath(liveDir, true));
+  } catch (error) {
+    if (fileCode(error) === "ENOENT") return "missing";
+    throw error;
+  }
+  if (!target) return "unverifiable";
+  const address = target.address;
   return await new Promise<"alive" | "dead" | "missing" | "unverifiable">((resolve) => {
     let settled = false;
     const finish = (status: "alive" | "dead" | "missing" | "unverifiable") => {
@@ -548,9 +622,10 @@ async function probeLiveSocket(
       settled = true;
       clearTimeout(timer);
       client.destroy();
+      void target.directory?.close().catch(() => {});
       resolve(status);
     };
-    const client = createConnection(socketPath);
+    const client = createConnection(address);
     const timer = setTimeout(() => finish("unverifiable"), LIVE_SOCKET_PROBE_TIMEOUT_MS);
     timer.unref();
     client.once("connect", () => finish("alive"));
