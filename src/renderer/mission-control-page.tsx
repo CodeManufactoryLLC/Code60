@@ -941,7 +941,7 @@ export function MissionControlPage({
               <div className="mission-control-top-row">
                 <div className="mission-control-graph-pane">
                   <div className="mission-control-graph-header">
-                    <span className="mission-control-graph-title">TRENDS</span>
+                    <h2 className="mission-control-graph-title">TRENDS</h2>
                   </div>
                   <div
                     ref={stageRef}
@@ -994,13 +994,13 @@ export function MissionControlPage({
                           onPointerLeave={() => setInspectedIndex(null)}
                         >
                           {/* Horizontal gridlines */}
-                          {geometry.yTicks.map((tick) => (
+                          {geometry.yGridlines.map((position) => (
                             <line
-                              key={`y-${tick.position}`}
+                              key={`y-${position}`}
                               x1={geometry.plotLeft}
-                              y1={tick.position}
+                              y1={position}
                               x2={geometry.plotRight}
-                              y2={tick.position}
+                              y2={position}
                               className="mission-control-gridline"
                             />
                           ))}

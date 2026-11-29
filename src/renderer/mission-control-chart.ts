@@ -75,7 +75,7 @@ interface PlotGeometry {
   plotWidth: number;
   plotHeight: number;
   yAxisTitle: string;
-  yTicks: AxisTick[];
+  yGridlines: number[];
   xTicks: AxisTick[];
   series: PlottedSeries[];
   xPositions: number[];
@@ -144,12 +144,12 @@ export function niceDomainMax(peak: number | null, unit: MissionControlMetricUni
 export function formatMetricValue(
   value: number | null,
   unit: MissionControlMetricUnit,
-  mode: "exact" | "compact" | "axis" = "exact",
+  mode: "exact" | "compact" = "exact",
   metricId?: MissionControlMetricId,
 ): string {
   if (value === null || !Number.isFinite(value)) return "—";
   if (unit === "percent") {
-    return mode === "axis" ? `${Math.round(value)}%` : `${value.toFixed(1)}%`;
+    return `${value.toFixed(1)}%`;
   }
   if (unit === "count") {
     const rounded = Math.round(value);
@@ -381,27 +381,10 @@ export function computePlotGeometry(
     return roundCoord(plotLeft + (index / (count - 1)) * plotWidth);
   });
 
-  const yTickFractions = [0, 0.25, 0.5, 0.75, 1];
-  const soloDomainMax = soloSeries
-    ? soloSeries.scaleMode === "percent"
-      ? 100
-      : niceDomainMax(soloSeries.peak, soloSeries.unit)
-    : 100;
-
-  const yTicks: AxisTick[] = yTickFractions.map((fraction) => {
-    const position = roundCoord(plotBottom - fraction * plotHeight);
-    if (mode === "native" && soloSeries) {
-      const value = soloDomainMax * fraction;
-      return {
-        position,
-        label: formatMetricValue(value, soloSeries.unit, "axis"),
-      };
-    }
-    return {
-      position,
-      label: `${Math.round(fraction * 100)}%`,
-    };
-  });
+  const yGridlineFractions = [0, 0.25, 0.5, 0.75, 1];
+  const yGridlines = yGridlineFractions.map((fraction) =>
+    roundCoord(plotBottom - fraction * plotHeight),
+  );
 
   const desiredXTicks = width < 560 ? 4 : width < 820 ? 5 : 6;
   const xTicks: AxisTick[] = [];
@@ -494,7 +477,7 @@ export function computePlotGeometry(
     plotWidth,
     plotHeight,
     yAxisTitle,
-    yTicks,
+    yGridlines,
     xTicks,
     series,
     xPositions,

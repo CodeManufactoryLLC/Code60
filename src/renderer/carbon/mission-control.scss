@@ -337,7 +337,8 @@
     }
 
     .mission-control-graph-header,
-    .mission-control-workflows-header {
+    .mission-control-workflows-header,
+    .mission-control-sidebar-header {
       display: flex;
       align-items: center;
       justify-content: space-between;
@@ -353,6 +354,7 @@
     .mission-control-graph-title,
     .mission-control-workflows-title {
       @include type.type-style('heading-compact-01');
+      margin: 0;
       color: var(--cds-text-primary);
     }
 
@@ -984,16 +986,7 @@
     }
 
     .mission-control-sidebar-header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: space.$spacing-02;
       padding: 0 space.$spacing-02 0 space.$spacing-04;
-      block-size: calc(1.125rem + #{space.$spacing-02} * 2 + 1px);
-      box-sizing: border-box;
-      background: var(--cds-layer-01);
-      border-block-end: 1px solid var(--cds-border-subtle-01);
-      flex: 0 0 auto;
 
       .cds--btn.cds--btn--sm {
         min-block-size: 0;
