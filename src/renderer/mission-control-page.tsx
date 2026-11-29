@@ -26,6 +26,7 @@ import {
   type MissionControlMetricId,
   type MissionControlSnapshot,
   type MissionControlWindow,
+  type TerminalTarget,
   type WorkflowList,
   type WorkflowRecord,
 } from "../bridge/index.js";
@@ -52,7 +53,10 @@ import {
 } from "./mission-control-chat-drawer.js";
 import { MissionControlEventStream } from "./mission-control-events.js";
 import { MissionControlWorkflows } from "./mission-control-workflows.js";
+import { TerminalPanel } from "./terminal-panel.js";
 import { useDocumentVisible } from "./use-document-visible.js";
+
+const MISSION_CONTROL_TERMINAL_TARGET: TerminalTarget = { kind: "relay" };
 
 const WINDOW_LABELS: Record<MissionControlWindow, string> = {
   "30s": "Last 30s",
@@ -144,7 +148,17 @@ export function MissionControlPage({
   chatContext,
 }: {
   api: Pick<ApplicationClient, "missionControlSnapshot"> &
-    Partial<Pick<ApplicationClient, "workflow">>;
+    Partial<
+      Pick<
+        ApplicationClient,
+        | "workflow"
+        | "openTerminal"
+        | "writeTerminal"
+        | "resizeTerminal"
+        | "closeTerminal"
+        | "onTerminalEvent"
+      >
+    >;
   active: boolean;
   chatContext?: MissionControlChatContext;
 }) {
@@ -161,6 +175,7 @@ export function MissionControlPage({
   const [metricsOpen, setMetricsOpen] = useState(true);
   const [fullscreen, setFullscreen] = useState(false);
   const [chatDrawerOpen, setChatDrawerOpen] = useState(false);
+  const [terminalMounted, setTerminalMounted] = useState(active);
   const [paused, setPaused] = useState(false);
   const [visibleMetrics, setVisibleMetrics] = useState<Set<MissionControlMetricId>>(
     () => new Set(MISSION_CONTROL_METRIC_IDS),
@@ -185,6 +200,17 @@ export function MissionControlPage({
 
   const hasCustomMetrics = visibleMetrics.size !== MISSION_CONTROL_METRIC_IDS.length;
   const hasCustomSettings = curveStyle !== "linear" || smoothingMode !== "none" || hasCustomMetrics;
+  const hasTerminalBridge = Boolean(
+    api.openTerminal &&
+      api.writeTerminal &&
+      api.resizeTerminal &&
+      api.closeTerminal &&
+      api.onTerminalEvent,
+  );
+
+  useEffect(() => {
+    if (active) setTerminalMounted(true);
+  }, [active]);
 
   const updateCurveStyle = useCallback((next: ChartCurveStyle) => {
     setCurveStyle(next);
@@ -1111,7 +1137,29 @@ export function MissionControlPage({
               <MissionControlWorkflows entries={workflows} loading={workflowsLoading} />
             </div>
 
-            <MissionControlEventStream events={snapshot?.events ?? []} paused={paused} />
+            <div className="mission-control-bottom-row">
+              <MissionControlEventStream events={snapshot?.events ?? []} paused={paused} />
+
+              <section className="mission-control-terminal-pane" aria-label="Workspace terminal">
+                {terminalMounted && hasTerminalBridge ? (
+                  <TerminalPanel
+                    api={api as ApplicationClient}
+                    target={MISSION_CONTROL_TERMINAL_TARGET}
+                    label="Code60 workspace"
+                    visible={active}
+                  />
+                ) : (
+                  <div className="mission-control-terminal-placeholder">
+                    <div className="mission-control-terminal-placeholder-header">Terminal</div>
+                    <div className="mission-control-terminal-placeholder-body">
+                      {hasTerminalBridge
+                        ? "Open Mission Control to start a workspace terminal."
+                        : "Terminal is unavailable in this session."}
+                    </div>
+                  </div>
+                )}
+              </section>
+            </div>
           </div>
         </section>
 

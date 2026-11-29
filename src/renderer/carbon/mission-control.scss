@@ -474,14 +474,72 @@
       }
     }
 
+    .mission-control-bottom-row {
+      display: flex;
+      flex-direction: row;
+      flex: 1 1 50%;
+      min-block-size: 0;
+      min-inline-size: 0;
+      border-block-start: 1px solid var(--cds-border-subtle-01);
+    }
+
     .mission-control-events-pane {
       display: flex;
       flex-direction: column;
       flex: 1 1 50%;
       min-block-size: 0;
       min-inline-size: 0;
-      border-block-start: 1px solid var(--cds-border-subtle-01);
       background: var(--cds-background);
+    }
+
+    .mission-control-terminal-pane {
+      display: flex;
+      flex-direction: column;
+      flex: 1 1 50%;
+      min-block-size: 0;
+      min-inline-size: 0;
+      border-inline-start: 1px solid var(--cds-border-subtle-01);
+      background: var(--cds-layer-01);
+      overflow: hidden;
+
+      .terminal-panel {
+        flex: 1 1 auto;
+        min-block-size: 0;
+        min-inline-size: 0;
+      }
+
+      .terminal-header {
+        min-block-size: 2.125rem;
+        padding: space.$spacing-02 space.$spacing-04;
+      }
+    }
+
+    .mission-control-terminal-placeholder {
+      display: flex;
+      flex-direction: column;
+      flex: 1 1 auto;
+      min-block-size: 0;
+    }
+
+    .mission-control-terminal-placeholder-header {
+      padding: space.$spacing-02 space.$spacing-04;
+      min-block-size: 2.125rem;
+      display: flex;
+      align-items: center;
+      background: var(--cds-layer-01);
+      border-block-end: 1px solid var(--cds-border-subtle-01);
+      @include type.type-style('heading-compact-01');
+      color: var(--cds-text-primary);
+    }
+
+    .mission-control-terminal-placeholder-body {
+      flex: 1 1 auto;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: space.$spacing-05;
+      @include type.type-style('body-compact-01');
+      color: var(--cds-text-secondary);
     }
 
     .mission-control-events-header {
@@ -1072,11 +1130,13 @@
         margin-inline-start: 0;
       }
 
-      .mission-control-top-row {
+      .mission-control-top-row,
+      .mission-control-bottom-row {
         flex-direction: column;
       }
 
-      .mission-control-workflows-pane {
+      .mission-control-workflows-pane,
+      .mission-control-terminal-pane {
         border-inline-start: 0;
         border-block-start: 1px solid var(--cds-border-subtle-01);
       }

@@ -357,11 +357,39 @@ describe("MissionControlPage", () => {
     expect(html).toContain("Mission Control telemetry graph");
     expect(html).toContain('aria-label="Live event stream"');
     expect(html).toContain("Waiting for live events…");
+    expect(html).toContain('aria-label="Workspace terminal"');
     expect(html).toContain('aria-label="Workflows"');
     expect(html).toContain("No workflows yet");
     expect(html).toContain('id="mission-control-metrics-sidebar"');
     expect(html).toContain('aria-label="Mission Control sidebar"');
     expect(html).not.toContain('aria-label="Tracked metrics"');
+
+    const activeTerminalHtml = renderToStaticMarkup(
+      <MissionControlPage
+        api={{
+          missionControlSnapshot: async () => sampleSnapshot(),
+          openTerminal: async () => ({
+            id: "term-1",
+            cwd: "/state/code60/relay/workspace",
+            displayCwd: "…/relay/workspace",
+            shell: "/bin/zsh",
+            pid: 123,
+            label: "Relay",
+            project: null,
+            projectId: null,
+            targetKind: "relay",
+            runId: null,
+            startedAt: "2026-11-28T20:00:00.000Z",
+          }),
+          writeTerminal: async () => {},
+          resizeTerminal: async () => {},
+          closeTerminal: async () => {},
+          onTerminalEvent: () => () => {},
+        }}
+        active
+      />,
+    );
+    expect(activeTerminalHtml).toContain('aria-label="Terminal for Code60 workspace"');
   });
 
   it("renders live event records newest-first with filter controls in the bottom event stream", () => {
