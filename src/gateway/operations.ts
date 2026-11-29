@@ -52,6 +52,7 @@ import {
   parseMemoryRequestId,
   parseMissionControlQuery,
   parseModelDefaultAction,
+  parseOpenRouterKeyAction,
   parseOrchestrationChatAction,
   parseOrchestrationProvider,
   parsePlanAction,
@@ -204,6 +205,7 @@ export function applicationOperations(
     return controller.terminals.list();
   });
   handle("model-default", (value) => controller.modelDefault(parseModelDefaultAction(value)));
+  handle("openrouter-key", (value) => controller.openRouterKey(parseOpenRouterKeyAction(value)));
   handle("logs-query", (value) => {
     const query = parseLogQuery(value);
     const directory = controller.snapshot().directory;

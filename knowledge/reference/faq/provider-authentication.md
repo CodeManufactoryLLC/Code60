@@ -4,10 +4,11 @@ title: "FAQ: Provider Authentication"
 domain: reference
 kind: reference
 status: active
-summary: Per-provider ACP authentication steps and credential boundaries for Antigravity, Claude, Codex, Copilot, Droid, Kiro, OpenCode, and Cursor.
-updated: 2026-11-28
+summary: Per-provider ACP authentication steps and credential boundaries for Code60 Agent, Antigravity, Claude, Codex, Copilot, Droid, Kiro, OpenCode, and Cursor.
+updated: 2026-11-29
 code_refs:
   - src/application/provider-catalog.ts
+  - src/application/code60-provider.ts
   - src/application/provider-setup-policy.ts
   - src/application/provider-artifacts.ts
   - src/application/codex-provider.ts
@@ -22,8 +23,18 @@ tags:
 
 # FAQ: Provider Authentication
 
-> **Applies to:** Code60 `v1.0.0-alpha.2` · **Last update:** `2026-11-28`
+> **Applies to:** Code60 `v1.0.0-alpha.2` · **Last update:** `2026-11-29`
 > Open **Manage → About** or run `code60 status` to check the local Code60 version.
+
+## Code60 Agent
+
+### How does Code60 authenticate with Code60 Agent?
+
+Code60 Agent is built into Code60 and is the default provider. It needs no installation or sign-in, only an OpenRouter API key.
+
+- **In-app setup:** Under **Connect → Providers**, choose **Code60 Agent**, then **Enter OpenRouter API key**. Paste a key from `openrouter.ai/keys` and select **Save key**. Code60 verifies the connection with a fresh ACP probe.
+- **Storage and limits:** Code60 stores the key in macOS Keychain or Linux Secret Service and passes it as `OPENROUTER_API_KEY` only to Code60 Agent. The browser can set, replace, or remove the key on the Providers page but never reads it back. An `OPENROUTER_API_KEY` already set in the backend environment takes precedence.
+- **Models:** New sessions start on `openrouter/anthropic/claude-haiku-5.5`. Choose another model from the composer **Model** picker or save a role default.
 
 ## Antigravity
 

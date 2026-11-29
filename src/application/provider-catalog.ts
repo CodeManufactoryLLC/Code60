@@ -18,6 +18,14 @@ interface Provider extends SetupProvider {
 }
 export const PROVIDERS: Provider[] = [
   {
+    id: "code60",
+    name: "Code60 Agent",
+    logo: "code60",
+    command: ["code60-agent"],
+    guidance:
+      "Built into Code60. Enter an OpenRouter API key to connect; Code60 keeps it in your system keychain and passes it only to this agent. Custom commands require external setup.",
+  },
+  {
     id: "antigravity",
     name: "Antigravity",
     logo: "antigravity",
@@ -124,6 +132,8 @@ export async function detectProvider(
 ): Promise<void> {
   const provider = PROVIDERS.find((p) => p.id === id);
   if (!provider) throw new Error("Unknown agent");
+  // The built-in agent ships inside Code60 and runs with its own Node.
+  if (id === "code60" && commandIdentity(command) === commandIdentity(provider.command)) return;
   if (!(await exists(command[0])))
     throw new Error(`${provider.name} launch command was not found.`);
   // Overrides can launch standalone adapters, Node scripts, or private executables.

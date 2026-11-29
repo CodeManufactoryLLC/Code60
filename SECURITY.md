@@ -145,7 +145,7 @@ Local record storage does not mean task data remains on the local machine: Code6
 
 ### 4.2 Scoped provider and Codex setup
 
-Custom launch overrides retain external setup. Providers own their persistent credentials, and dev-container homes retain managed binaries and credentials.
+Custom launch overrides retain external setup. Providers own their persistent credentials, and dev-container homes retain managed binaries and credentials. The one exception is the built-in Code60 Agent (`src/commuter`), which has no login of its own: Code60 stores its OpenRouter API key (`SEC-4.2.17` to `SEC-4.2.21`).
 
 - `SEC-4.2.1` An explicit human setup action MAY install only the catalog harness release artifacts fixed in application policy into versioned private Code60 storage.
 - `SEC-4.2.2` Before atomic activation of a catalog harness, Code60 MUST verify integrity, archive containment, ownership, and executable layout.
@@ -163,6 +163,11 @@ Custom launch overrides retain external setup. Providers own their persistent cr
 - `SEC-4.2.14` The backend MUST run at most one setup attempt at a time and MUST enforce deadlines of ten minutes for installation, fifteen minutes for login, and fifteen seconds for protocol requests.
 - `SEC-4.2.15` Cancel, dismissal, reload, control loss, configuration replacement, and shutdown MUST abort owned setup work and await process-group cleanup.
 - `SEC-4.2.16` Normal agent work and fresh post-login verification MUST use ACP without login-process tools.
+- `SEC-4.2.17` The built-in Code60 Agent MUST ship inside the Code60 package and run with Code60's own Node.js; setup MUST NOT download or install anything for it.
+- `SEC-4.2.18` Code60 MAY store exactly one provider credential, the Code60 Agent's OpenRouter API key, and MUST store it only through the bounded private-pipe Keychain/Secret Service helper at the fixed service `code60.provider.openrouter`, never in configuration, preferences, or plain files.
+- `SEC-4.2.19` The OpenRouter key MUST be write-only from the browser: setup and the Providers page MAY set, replace, or remove it and read a fixed status, and no gateway response, snapshot, diagnostic, transcript, or browser storage MAY carry the key. Entry follows `SEC-4.2.4` and `SEC-4.2.5`.
+- `SEC-4.2.20` The backend MUST inject the stored key as `OPENROUTER_API_KEY` only into processes launched with the catalog `code60` command, and MUST NOT inject it into other providers, custom commands, helpers outside that provider, or MCP connectors. A key already present in the backend environment takes precedence.
+- `SEC-4.2.21` Agent stderr diagnostics MUST redact OpenRouter keys (`sk-or-…`) before clipping, per `SEC-3.1.3`.
 
 ### 4.3 MCP connectors, credentials, and guarded file writes
 

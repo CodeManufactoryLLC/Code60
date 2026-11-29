@@ -65,7 +65,7 @@ export const logInputSchema = z.strictObject({
   severity: logSeveritySchema.optional(),
   runId: identifier.optional(),
   provider: z
-    .enum(["antigravity", "claude", "codex", "copilot", "droid", "kiro", "opencode"])
+    .enum(["code60", "antigravity", "claude", "codex", "copilot", "droid", "kiro", "opencode"])
     .optional(),
   projectId: z
     .string()

@@ -1,5 +1,9 @@
 import { expect, it } from "vitest";
-import { codexChallengeSchema, parseCodexSetupIdentity } from "./provider-login.js";
+import {
+  codexChallengeSchema,
+  parseCodexSetupIdentity,
+  parseOpenRouterKeyAction,
+} from "./provider-login.js";
 
 it("accepts only bounded opaque setup identities and rejects browser launch overrides", () => {
   const value = {
@@ -68,4 +72,20 @@ it("restricts generic provider operations and keeps code submissions bounded and
       verificationUrl: "http://claude.ai/oauth/authorize",
     }),
   ).toThrow();
+});
+
+it("accepts only bounded single-token OpenRouter keys and no extra fields", () => {
+  expect(parseOpenRouterKeyAction({ action: "status" })).toEqual({ action: "status" });
+  expect(parseOpenRouterKeyAction({ action: "set", key: "sk-or-v1-abc" })).toEqual({
+    action: "set",
+    key: "sk-or-v1-abc",
+  });
+  for (const bad of [
+    { action: "set", key: "" },
+    { action: "set", key: "two words" },
+    { action: "set", key: "x".repeat(513) },
+    { action: "read" },
+    { action: "clear", key: "sk-or-v1-abc" },
+  ])
+    expect(() => parseOpenRouterKeyAction(bad)).toThrow();
 });

@@ -474,6 +474,9 @@ export interface ApplicationClient {
 
   workflow(request: import("./workflows.js").WorkflowRequest): Promise<unknown>;
   modelDefault?(request: import("./model-defaults.js").ModelDefaultAction): Promise<void>;
+  openRouterKey?(
+    request: import("./agent-setup.js").OpenRouterKeyAction,
+  ): Promise<import("./agent-setup.js").OpenRouterKeyState>;
   customAgent?(
     request: import("./custom-agents.js").CustomAgentRequest,
   ): Promise<import("./custom-agents.js").CustomAgentResponse>;

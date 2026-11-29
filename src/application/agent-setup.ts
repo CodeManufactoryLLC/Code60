@@ -265,7 +265,10 @@ export class AgentSetup {
     } else if (authRequired) {
       session.failureReason = "authentication";
       session.setupAction = "login";
-      session.error = `Sign in to ${name} to continue.`;
+      session.error =
+        session.candidate === "code60"
+          ? `Enter an OpenRouter API key to connect ${name}.`
+          : `Sign in to ${name} to continue.`;
     } else if (error instanceof CodexSetupError || error instanceof ProviderSetupError) {
       session.failureReason = error.reason;
       session.error = error.message;

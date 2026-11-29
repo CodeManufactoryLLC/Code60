@@ -14,14 +14,18 @@ const ALLOWED: Readonly<Record<string, readonly string[]>> = {
   bridge: ["core", "contracts"],
   core: ["agents", "git", "contracts", "platform"],
   agents: ["contracts", "platform"],
+  // The built-in Code60 Agent is a standalone child process; Code60 reaches it only over ACP.
+  commuter: [],
   contracts: [],
   git: ["platform"],
   platform: [],
 };
 
 /** Packages only one module may import, so integrations stay in their module. */
-const PACKAGE_OWNERS: Readonly<Record<string, string>> = {
-  "@agentclientprotocol/sdk": "agents",
+const PACKAGE_OWNERS: Readonly<Record<string, string | readonly string[]>> = {
+  "@agentclientprotocol/sdk": ["agents", "commuter"],
+  "@earendil-works/pi-ai": "commuter",
+  "@earendil-works/pi-coding-agent": "commuter",
   "@modelcontextprotocol/sdk": "agents",
   "@napi-rs/keyring": "platform",
   react: "renderer",
@@ -79,8 +83,9 @@ function findViolations(files: readonly SourceFile[]): string[] {
           violations.push(`${where}: contracts may only import zod`);
         }
         const pkg = Object.keys(PACKAGE_OWNERS).find((p) => spec === p || spec.startsWith(`${p}/`));
-        if (pkg !== undefined && PACKAGE_OWNERS[pkg] !== from) {
-          violations.push(`${where}: only ${PACKAGE_OWNERS[pkg]} may import ${pkg}`);
+        const owners = pkg === undefined ? [] : [PACKAGE_OWNERS[pkg] ?? []].flat();
+        if (pkg !== undefined && !owners.includes(from)) {
+          violations.push(`${where}: only ${owners.join(" or ")} may import ${pkg}`);
         }
         continue;
       }
@@ -189,7 +194,7 @@ describe("module boundaries", () => {
       'agents/x.ts imports "../core/index.js": agents may not depend on core',
       'git/x.ts imports "../agents/index.js": git may not depend on agents',
       'automation/x.ts imports "../core/run.js": import core through its index.js',
-      'core/x.ts imports "@agentclientprotocol/sdk": only agents may import @agentclientprotocol/sdk',
+      'core/x.ts imports "@agentclientprotocol/sdk": only agents or commuter may import @agentclientprotocol/sdk',
       'core/x.ts imports "react-dom": only renderer may import react-dom',
       'renderer/x.ts imports "electron": Electron is not part of the browser application',
       'application/x.ts imports "react-dom": only renderer may import react-dom',

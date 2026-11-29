@@ -740,3 +740,23 @@ button.settings-group-reset {
 .provider-code-login > button {
   justify-self: start;
 }
+
+.openrouter-key {
+  flex-wrap: wrap;
+}
+.openrouter-key > span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 12rem;
+}
+.openrouter-key > span small {
+  color: var(--muted);
+}
+.openrouter-key .cds--form-item {
+  flex: 1 1 16rem;
+}
+.openrouter-key [role="alert"] {
+  flex-basis: 100%;
+  margin: 0;
+}

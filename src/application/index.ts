@@ -14,6 +14,7 @@ export {
 } from "./alert-producers.js";
 export { AlertService } from "./alerts.js";
 export { DesktopAutomations } from "./automations.js";
+export { openRouterKeyStore } from "./code60-provider.js";
 export { prepareCodexEnvironment } from "./codex-provider.js";
 export { ApplicationHost } from "./controller.js";
 export { HealthCheckService } from "./health-check.js";

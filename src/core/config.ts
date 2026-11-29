@@ -21,6 +21,7 @@ export const DEFAULT_PERMISSIONS: PermissionPolicy = {
 };
 
 const DEFAULT_AGENTS: Readonly<Record<string, AgentConfig>> = {
+  code60: { command: ["code60-agent"] },
   claude: { command: ["npx", "-y", "@agentclientprotocol/claude-agent-acp"] },
   codex: { command: ["npx", "-y", "@agentclientprotocol/codex-acp"] },
   opencode: { command: ["opencode", "acp"] },
@@ -28,7 +29,7 @@ const DEFAULT_AGENTS: Readonly<Record<string, AgentConfig>> = {
 };
 
 export const DEFAULT_CONFIG: Config = {
-  defaultAgent: "claude",
+  defaultAgent: "code60",
   maxParallel: 4,
   turnTimeout: "30m",
   worktreeDir: null,

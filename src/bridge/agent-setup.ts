@@ -1,4 +1,6 @@
 export type {
+  OpenRouterKeyAction,
+  OpenRouterKeyState,
   ProviderLoginAnswer,
   ProviderLoginChallenge,
   ProviderLoginMethod,
@@ -9,6 +11,7 @@ export type {
   SetupProviderId,
 } from "../contracts/index.js";
 export {
+  parseOpenRouterKeyAction,
   parseProviderSetupIdentity,
   parseProviderSetupStart,
   parseProviderSetupSubmission,

@@ -22,6 +22,7 @@ import {
   userHome,
   verifyPrivatePath,
 } from "../platform/index.js";
+import { code60ProviderAgents, type OpenRouterKeyStore } from "./code60-provider.js";
 import { codexProviderAgents } from "./codex-provider.js";
 import { downloadProviderArtifact, extractProviderArchive } from "./provider-archive.js";
 import { PROVIDER_RELEASES } from "./provider-artifacts.js";
@@ -46,6 +47,7 @@ const updateEnvironment: Record<string, Record<string, string>> = {
   opencode: { OPENCODE_DISABLE_AUTOUPDATE: "1" },
 };
 const overrideKeys: Record<string, readonly string[]> = {
+  code60: ["OPENROUTER_API_KEY"],
   claude: ["CLAUDE_CODE_EXECUTABLE"],
   antigravity: [],
   copilot: ["COPILOT_GH_HOST"],
@@ -336,8 +338,9 @@ async function waitExit(child: OwnedProcess, signal: AbortSignal) {
 export function providerAgents(
   agents: CoreDeps["agents"],
   env: NodeJS.ProcessEnv,
+  openRouterKeys?: Pick<OpenRouterKeyStore, "read">,
 ): CoreDeps["agents"] {
-  const base = codexProviderAgents(agents, env);
+  const base = codexProviderAgents(code60ProviderAgents(agents, env, openRouterKeys), env);
   const runtime = createProviderRuntime(env);
   const prepare = async (spec: Parameters<typeof agents.start>[0]) => {
     const id = spec.name;

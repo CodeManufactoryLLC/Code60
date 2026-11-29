@@ -40,6 +40,7 @@ export interface ProviderSetupPolicy {
   cleanup(): Promise<void>;
 }
 export const loginMethods: Record<SetupProviderId, readonly ProviderLoginMethod[]> = {
+  code60: ["api-key"],
   codex: ["default"],
   antigravity: ["default"],
   copilot: ["default"],
@@ -49,6 +50,7 @@ export const loginMethods: Record<SetupProviderId, readonly ProviderLoginMethod[
   opencode: ["chatgpt", "github-copilot"],
 };
 const hosts: Record<SetupProviderId, readonly string[]> = {
+  code60: ["openrouter.ai"],
   codex: ["auth.openai.com"],
   claude: ["claude.ai", "platform.claude.com", "console.anthropic.com"],
   antigravity: ["accounts.google.com"],
