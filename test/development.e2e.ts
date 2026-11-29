@@ -98,9 +98,7 @@ test("development: Fast Refresh preserves the backend and backend edits restart 
       }
     };
     // Cold dev startup (PTY helper, tsc and a full Vite build) can take most of a minute on CI macOS runners.
-    await expect
-      .poll(async () => (await connection())?.origin, { timeout: 90_000 })
-      .toBe(origin);
+    await expect.poll(async () => (await connection())?.origin, { timeout: 90_000 }).toBe(origin);
     const initial = await connection();
     if (!initial) throw new Error("Development backend never became ready");
     const page = await context.newPage();
