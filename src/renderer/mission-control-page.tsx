@@ -26,6 +26,8 @@ import {
   type MissionControlMetricId,
   type MissionControlSnapshot,
   type MissionControlWindow,
+  type WorkflowList,
+  type WorkflowRecord,
 } from "../bridge/index.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { ChatHistoryPanel } from "./chat-history-panel.js";
@@ -49,6 +51,7 @@ import {
   MissionControlChatDrawer,
 } from "./mission-control-chat-drawer.js";
 import { MissionControlEventStream } from "./mission-control-events.js";
+import { MissionControlWorkflows } from "./mission-control-workflows.js";
 import { useDocumentVisible } from "./use-document-visible.js";
 
 const WINDOW_LABELS: Record<MissionControlWindow, string> = {
@@ -140,7 +143,8 @@ export function MissionControlPage({
   active,
   chatContext,
 }: {
-  api: Pick<ApplicationClient, "missionControlSnapshot">;
+  api: Pick<ApplicationClient, "missionControlSnapshot"> &
+    Partial<Pick<ApplicationClient, "workflow">>;
   active: boolean;
   chatContext?: MissionControlChatContext;
 }) {
@@ -164,6 +168,8 @@ export function MissionControlPage({
   const [snapshot, setSnapshot] = useState<MissionControlSnapshot | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [workflows, setWorkflows] = useState<WorkflowRecord[]>([]);
+  const [workflowsLoading, setWorkflowsLoading] = useState(false);
   const [inspectedIndex, setInspectedIndex] = useState<number | null>(null);
   const [dimensions, setDimensions] = useState<ChartDimensions>(DEFAULT_CHART_DIMENSIONS);
   const stageRef = useRef<HTMLDivElement | null>(null);
@@ -173,8 +179,12 @@ export function MissionControlPage({
   const fullscreenDesiredRef = useRef(false);
   const requestSeq = useRef(0);
   const inFlight = useRef(false);
+  const workflowRequestSeq = useRef(0);
+  const workflowInFlight = useRef(false);
+  const workflowsLoadedRef = useRef(false);
 
-  const hasCustomSettings = curveStyle !== "linear" || smoothingMode !== "none";
+  const hasCustomMetrics = visibleMetrics.size !== MISSION_CONTROL_METRIC_IDS.length;
+  const hasCustomSettings = curveStyle !== "linear" || smoothingMode !== "none" || hasCustomMetrics;
 
   const updateCurveStyle = useCallback((next: ChartCurveStyle) => {
     setCurveStyle(next);
@@ -333,12 +343,52 @@ export function MissionControlPage({
     [api],
   );
 
+  const loadWorkflows = useCallback(
+    async (allowOverlap = false) => {
+      if (!api.workflow) return;
+      if (!allowOverlap && workflowInFlight.current) return;
+      const seq = ++workflowRequestSeq.current;
+      workflowInFlight.current = true;
+      if (!workflowsLoadedRef.current) setWorkflowsLoading(true);
+      try {
+        const listing = (await api.workflow({ action: "list" })) as WorkflowList;
+        if (seq !== workflowRequestSeq.current) return;
+        workflowsLoadedRef.current = true;
+        setWorkflows(listing.entries ?? []);
+      } catch {
+        // Keep the last verified workflow list on transient refresh errors.
+      } finally {
+        if (seq === workflowRequestSeq.current) {
+          workflowInFlight.current = false;
+          setWorkflowsLoading(false);
+        }
+      }
+    },
+    [api],
+  );
+
   // Immediate refresh whenever the page becomes active or the selected time window changes.
   useEffect(() => {
     if (!active) return;
     setInspectedIndex(null);
     void loadSnapshot(windowRange, true);
   }, [active, windowRange, loadSnapshot]);
+
+  // Immediate and periodic workflow refresh while active, visible, and unpaused.
+  useEffect(() => {
+    if (!active || !api.workflow) return;
+    void loadWorkflows(true);
+  }, [active, api.workflow, loadWorkflows]);
+
+  useEffect(() => {
+    if (!active || !visible || paused || !api.workflow) return;
+    const timer = setInterval(() => {
+      void loadWorkflows(false);
+    }, 3_000);
+    return () => {
+      clearInterval(timer);
+    };
+  }, [active, visible, paused, api.workflow, loadWorkflows]);
 
   // Periodic live refresh while active, visible, and unpaused.
   useEffect(() => {
@@ -361,7 +411,7 @@ export function MissionControlPage({
     if (!element || typeof ResizeObserver === "undefined") return;
     const update = () => {
       const rect = element.getBoundingClientRect();
-      const nextWidth = Math.max(320, Math.round(rect.width - 8));
+      const nextWidth = Math.max(200, Math.round(rect.width - 8));
       const nextHeight = Math.max(160, Math.round(rect.height - 8));
       setDimensions((prev) =>
         prev.width === nextWidth && prev.height === nextHeight
@@ -620,6 +670,7 @@ export function MissionControlPage({
                           onClick={() => {
                             updateCurveStyle("linear");
                             updateSmoothingMode("none");
+                            setVisibleMetrics(new Set(MISSION_CONTROL_METRIC_IDS));
                           }}
                         >
                           Reset
@@ -628,52 +679,157 @@ export function MissionControlPage({
                     </div>
 
                     <div className="mission-control-settings-body">
-                      <RadioButtonGroup
-                        name="mission-control-curve-style"
-                        legendText="Line style"
-                        orientation="vertical"
-                        valueSelected={curveStyle}
-                        onChange={(selection) => {
-                          if (selection === "linear" || selection === "monotone") {
-                            updateCurveStyle(selection);
-                          }
-                        }}
-                      >
-                        {CURVE_OPTIONS.map((option) => (
-                          <RadioButton
-                            key={option.value}
-                            id={`mc-curve-${option.value}`}
-                            value={option.value}
-                            labelText={option.label}
-                          />
-                        ))}
-                      </RadioButtonGroup>
+                      <div className="mission-control-settings-options">
+                        <RadioButtonGroup
+                          name="mission-control-curve-style"
+                          legendText="Line style"
+                          orientation="vertical"
+                          valueSelected={curveStyle}
+                          onChange={(selection) => {
+                            if (selection === "linear" || selection === "monotone") {
+                              updateCurveStyle(selection);
+                            }
+                          }}
+                        >
+                          {CURVE_OPTIONS.map((option) => (
+                            <RadioButton
+                              key={option.value}
+                              id={`mc-curve-${option.value}`}
+                              value={option.value}
+                              labelText={option.label}
+                            />
+                          ))}
+                        </RadioButtonGroup>
 
-                      <RadioButtonGroup
-                        name="mission-control-smoothing-mode"
-                        legendText="Data smoothing"
-                        orientation="vertical"
-                        valueSelected={smoothingMode}
-                        onChange={(selection) => {
-                          if (
-                            selection === "none" ||
-                            selection === "sma" ||
-                            selection === "ema" ||
-                            selection === "ema-noisy"
-                          ) {
-                            updateSmoothingMode(selection);
-                          }
-                        }}
-                      >
-                        {SMOOTHING_OPTIONS.map((option) => (
-                          <RadioButton
-                            key={option.value}
-                            id={`mc-smoothing-${option.value}`}
-                            value={option.value}
-                            labelText={option.label}
-                          />
-                        ))}
-                      </RadioButtonGroup>
+                        <RadioButtonGroup
+                          name="mission-control-smoothing-mode"
+                          legendText="Data smoothing"
+                          orientation="vertical"
+                          valueSelected={smoothingMode}
+                          onChange={(selection) => {
+                            if (
+                              selection === "none" ||
+                              selection === "sma" ||
+                              selection === "ema" ||
+                              selection === "ema-noisy"
+                            ) {
+                              updateSmoothingMode(selection);
+                            }
+                          }}
+                        >
+                          {SMOOTHING_OPTIONS.map((option) => (
+                            <RadioButton
+                              key={option.value}
+                              id={`mc-smoothing-${option.value}`}
+                              value={option.value}
+                              labelText={option.label}
+                            />
+                          ))}
+                        </RadioButtonGroup>
+                      </div>
+
+                      {allSeries.length > 0 && (
+                        <section
+                          className="mission-control-settings-series"
+                          aria-label="Tracked metrics"
+                        >
+                          {(
+                            [
+                              { group: "overview", heading: "Metrics" },
+                              { group: "events", heading: "Events" },
+                            ] as const
+                          ).map(({ group, heading }) => {
+                            const entries = allSeries
+                              .map((entry, index) => ({ entry, index }))
+                              .filter(({ entry }) => entry.group === group);
+                            if (entries.length === 0) return null;
+                            return (
+                              <div key={group} className="mission-control-metric-section">
+                                <div className="mission-control-sidebar-section-header">
+                                  <span>{heading}</span>
+                                  {group === "overview" && soloId && (
+                                    <button
+                                      type="button"
+                                      className="mission-control-sidebar-reset"
+                                      onClick={() =>
+                                        setVisibleMetrics(
+                                          new Set(allSeries.map((entry) => entry.id)),
+                                        )
+                                      }
+                                    >
+                                      Show all
+                                    </button>
+                                  )}
+                                </div>
+                                <ul className="mission-control-metric-list">
+                                  {entries.map(({ entry, index }) => {
+                                    const isVisible = visibleMetrics.has(entry.id);
+                                    const isSolo = soloId === entry.id;
+                                    const color = seriesColor(entry.id, index);
+                                    const rowStyle = {
+                                      "--mc-swatch-color": color,
+                                    } as CSSProperties;
+                                    const peakText = formatMetricValue(
+                                      entry.peak,
+                                      entry.unit,
+                                      "compact",
+                                    );
+                                    const primaryValue =
+                                      entry.group === "events"
+                                        ? (entry.total ?? entry.latest)
+                                        : entry.latest;
+                                    const subLabel =
+                                      entry.group === "events"
+                                        ? `Peak ${peakText}/bucket`
+                                        : `Peak ${peakText}`;
+
+                                    return (
+                                      <li
+                                        key={entry.id}
+                                        className="mission-control-metric-row"
+                                        data-metric={entry.id}
+                                        data-hidden={isVisible ? "false" : "true"}
+                                        style={rowStyle}
+                                      >
+                                        <Checkbox
+                                          id={`mc-metric-${entry.id}`}
+                                          className="mission-control-metric-checkbox"
+                                          labelText={`Toggle ${entry.label}`}
+                                          hideLabel
+                                          checked={isVisible}
+                                          onChange={(_event, { checked }) =>
+                                            setMetricVisible(entry.id, checked)
+                                          }
+                                        />
+                                        <span
+                                          className="mission-control-swatch"
+                                          aria-hidden="true"
+                                        />
+                                        <button
+                                          type="button"
+                                          className="mission-control-metric-label-button"
+                                          title={`${entry.label} — ${subLabel}. Click to ${isSolo ? "show all metrics" : "isolate on native axis"}.`}
+                                          onClick={() => toggleSoloMetric(entry.id)}
+                                        >
+                                          <span className="mission-control-metric-name">
+                                            {entry.label}
+                                          </span>
+                                          <span className="mission-control-metric-peak">
+                                            {subLabel}
+                                          </span>
+                                        </button>
+                                        <span className="mission-control-metric-value">
+                                          {formatMetricValue(primaryValue, entry.unit, "compact")}
+                                        </span>
+                                      </li>
+                                    );
+                                  })}
+                                </ul>
+                              </div>
+                            );
+                          })}
+                        </section>
+                      )}
                     </div>
                   </div>
                 )}
@@ -685,7 +841,7 @@ export function MissionControlPage({
                 kind="ghost"
                 size="sm"
                 hasIconOnly
-                iconDescription={metricsOpen ? "Hide metrics sidebar" : "Show metrics sidebar"}
+                iconDescription={metricsOpen ? "Hide right sidebar" : "Show right sidebar"}
                 tooltipPosition="bottom"
                 tooltipAlignment="end"
                 aria-expanded={metricsOpen}
@@ -697,258 +853,262 @@ export function MissionControlPage({
           </div>
 
           <div className="mission-control-split">
-            <div className="mission-control-graph-pane">
-              <div
-                ref={stageRef}
-                className="mission-control-chart-stage"
-                role="slider"
-                aria-label="Inspect Mission Control telemetry timeline"
-                aria-valuemin={0}
-                aria-valuemax={Math.max(0, (snapshot?.timestamps.length ?? 1) - 1)}
-                aria-valuenow={
-                  clampedInspectedIndex ?? Math.max(0, (snapshot?.timestamps.length ?? 1) - 1)
-                }
-                aria-valuetext={
-                  inspectedTimestamp !== null && snapshot
-                    ? formatTooltipTimestamp(inspectedTimestamp, snapshot.window)
-                    : "Latest sample"
-                }
-                tabIndex={0}
-                onKeyDown={handleStageKeyDown}
-                onBlur={() => setInspectedIndex(null)}
-              >
-                {!snapshot || !geometry ? (
-                  <div className="mission-control-empty">
-                    {loading ? "Loading live telemetry…" : "Waiting for telemetry samples…"}
-                  </div>
-                ) : geometry.series.length === 0 ? (
-                  <div className="mission-control-empty">
-                    Enable at least one metric in the sidebar to display its trend line.
-                  </div>
-                ) : (
-                  <>
-                    <svg
-                      className="mission-control-svg"
-                      viewBox={`0 0 ${dimensions.width} ${dimensions.height}`}
-                      preserveAspectRatio="none"
-                      role="img"
-                      aria-label={`Line chart showing ${geometry.series
-                        .map(
-                          (item) =>
-                            `${item.series.label} (${formatMetricValue(
-                              item.series.group === "events"
-                                ? (item.series.total ?? item.series.latest)
-                                : item.series.latest,
-                              item.series.unit,
-                              "exact",
-                              item.series.id,
-                            )})`,
-                        )
-                        .join(", ")} over ${WINDOW_LABELS[windowRange]}`}
-                      onPointerMove={handlePointerMove}
-                      onPointerLeave={() => setInspectedIndex(null)}
-                    >
-                      {/* Horizontal gridlines and Y-axis tick labels */}
-                      {geometry.yTicks.map((tick) => (
-                        <g key={`y-${tick.position}`}>
-                          <line
-                            x1={geometry.plotLeft}
-                            y1={tick.position}
-                            x2={geometry.plotRight}
-                            y2={tick.position}
-                            className="mission-control-gridline"
-                          />
-                          <text
-                            x={geometry.plotLeft - 6}
-                            y={tick.position + 4}
-                            textAnchor="end"
-                            className="mission-control-axis-label"
-                          >
-                            {tick.label}
-                          </text>
-                        </g>
-                      ))}
-
-                      {/* Base axis */}
-                      <line
-                        x1={geometry.plotLeft}
-                        y1={geometry.plotBottom}
-                        x2={geometry.plotRight}
-                        y2={geometry.plotBottom}
-                        className="mission-control-axis-line"
-                      />
-
-                      {/* X-axis timestamp ticks */}
-                      {geometry.xTicks.map((tick, idx) => (
-                        <g key={`x-${tick.position}`}>
-                          <line
-                            x1={tick.position}
-                            y1={geometry.plotBottom}
-                            x2={tick.position}
-                            y2={geometry.plotBottom + 5}
-                            className="mission-control-axis-line"
-                          />
-                          <text
-                            x={tick.position}
-                            y={geometry.plotBottom + 20}
-                            textAnchor={
-                              idx === 0
-                                ? "start"
-                                : idx === geometry.xTicks.length - 1
-                                  ? "end"
-                                  : "middle"
-                            }
-                            className="mission-control-axis-label"
-                          >
-                            {tick.label}
-                          </text>
-                        </g>
-                      ))}
-
-                      {/* Subtle area fill when a single metric is isolated */}
-                      {geometry.mode === "native" &&
-                        geometry.series.map((item) =>
-                          item.areaSegments.map((segment) => (
-                            <path
-                              key={`area-${item.series.id}-${segment.startIndex}`}
-                              d={segment.path}
-                              fill={item.color}
-                              className="mission-control-area"
+            <div className="mission-control-top-row">
+              <div className="mission-control-graph-pane">
+                <div
+                  ref={stageRef}
+                  className="mission-control-chart-stage"
+                  role="slider"
+                  aria-label="Inspect Mission Control telemetry timeline"
+                  aria-valuemin={0}
+                  aria-valuemax={Math.max(0, (snapshot?.timestamps.length ?? 1) - 1)}
+                  aria-valuenow={
+                    clampedInspectedIndex ?? Math.max(0, (snapshot?.timestamps.length ?? 1) - 1)
+                  }
+                  aria-valuetext={
+                    inspectedTimestamp !== null && snapshot
+                      ? formatTooltipTimestamp(inspectedTimestamp, snapshot.window)
+                      : "Latest sample"
+                  }
+                  tabIndex={0}
+                  onKeyDown={handleStageKeyDown}
+                  onBlur={() => setInspectedIndex(null)}
+                >
+                  {!snapshot || !geometry ? (
+                    <div className="mission-control-empty">
+                      {loading ? "Loading live telemetry…" : "Waiting for telemetry samples…"}
+                    </div>
+                  ) : geometry.series.length === 0 ? (
+                    <div className="mission-control-empty">
+                      Enable at least one metric in the sidebar to display its trend line.
+                    </div>
+                  ) : (
+                    <>
+                      <svg
+                        className="mission-control-svg"
+                        viewBox={`0 0 ${dimensions.width} ${dimensions.height}`}
+                        preserveAspectRatio="none"
+                        role="img"
+                        aria-label={`Line chart showing ${geometry.series
+                          .map(
+                            (item) =>
+                              `${item.series.label} (${formatMetricValue(
+                                item.series.group === "events"
+                                  ? (item.series.total ?? item.series.latest)
+                                  : item.series.latest,
+                                item.series.unit,
+                                "exact",
+                                item.series.id,
+                              )})`,
+                          )
+                          .join(", ")} over ${WINDOW_LABELS[windowRange]}`}
+                        onPointerMove={handlePointerMove}
+                        onPointerLeave={() => setInspectedIndex(null)}
+                      >
+                        {/* Horizontal gridlines and Y-axis tick labels */}
+                        {geometry.yTicks.map((tick) => (
+                          <g key={`y-${tick.position}`}>
+                            <line
+                              x1={geometry.plotLeft}
+                              y1={tick.position}
+                              x2={geometry.plotRight}
+                              y2={tick.position}
+                              className="mission-control-gridline"
                             />
-                          )),
-                        )}
+                            <text
+                              x={geometry.plotLeft - 6}
+                              y={tick.position + 4}
+                              textAnchor="end"
+                              className="mission-control-axis-label"
+                            >
+                              {tick.label}
+                            </text>
+                          </g>
+                        ))}
 
-                      {/* Plotted metric lines and isolated single-sample points */}
-                      {geometry.series.map((item) => (
-                        <g key={`series-${item.series.id}`} data-series={item.series.id}>
-                          {item.segments.map((segment) => (
-                            <path
-                              key={`line-${item.series.id}-${segment.startIndex}`}
-                              d={segment.path}
-                              stroke={item.color}
-                              strokeDasharray={item.dashArray}
-                              className="mission-control-line"
-                            />
-                          ))}
-                          {item.isolatedPoints.map((pt) => (
-                            <circle
-                              key={`dot-${item.series.id}-${pt.index}`}
-                              cx={pt.x}
-                              cy={pt.y}
-                              r={3.5}
-                              fill={item.color}
-                              className="mission-control-point-dot"
-                            />
-                          ))}
-                        </g>
-                      ))}
+                        {/* Base axis */}
+                        <line
+                          x1={geometry.plotLeft}
+                          y1={geometry.plotBottom}
+                          x2={geometry.plotRight}
+                          y2={geometry.plotBottom}
+                          className="mission-control-axis-line"
+                        />
 
-                      {/* Hover / keyboard inspection crosshair and highlighted sample dots */}
-                      {clampedInspectedIndex !== null && inspectedX !== null && (
-                        <g className="mission-control-inspection">
-                          <line
-                            x1={inspectedX}
-                            y1={geometry.plotTop}
-                            x2={inspectedX}
-                            y2={geometry.plotBottom}
-                            className="mission-control-crosshair"
-                          />
-                          {geometry.series.map((item) => {
-                            const pt = item.pointsByIndex[clampedInspectedIndex];
-                            if (!pt) return null;
-                            return (
+                        {/* X-axis timestamp ticks */}
+                        {geometry.xTicks.map((tick, idx) => (
+                          <g key={`x-${tick.position}`}>
+                            <line
+                              x1={tick.position}
+                              y1={geometry.plotBottom}
+                              x2={tick.position}
+                              y2={geometry.plotBottom + 5}
+                              className="mission-control-axis-line"
+                            />
+                            <text
+                              x={tick.position}
+                              y={geometry.plotBottom + 20}
+                              textAnchor={
+                                idx === 0
+                                  ? "start"
+                                  : idx === geometry.xTicks.length - 1
+                                    ? "end"
+                                    : "middle"
+                              }
+                              className="mission-control-axis-label"
+                            >
+                              {tick.label}
+                            </text>
+                          </g>
+                        ))}
+
+                        {/* Subtle area fill when a single metric is isolated */}
+                        {geometry.mode === "native" &&
+                          geometry.series.map((item) =>
+                            item.areaSegments.map((segment) => (
+                              <path
+                                key={`area-${item.series.id}-${segment.startIndex}`}
+                                d={segment.path}
+                                fill={item.color}
+                                className="mission-control-area"
+                              />
+                            )),
+                          )}
+
+                        {/* Plotted metric lines and isolated single-sample points */}
+                        {geometry.series.map((item) => (
+                          <g key={`series-${item.series.id}`} data-series={item.series.id}>
+                            {item.segments.map((segment) => (
+                              <path
+                                key={`line-${item.series.id}-${segment.startIndex}`}
+                                d={segment.path}
+                                stroke={item.color}
+                                strokeDasharray={item.dashArray}
+                                className="mission-control-line"
+                              />
+                            ))}
+                            {item.isolatedPoints.map((pt) => (
                               <circle
-                                key={`active-${item.series.id}`}
+                                key={`dot-${item.series.id}-${pt.index}`}
                                 cx={pt.x}
                                 cy={pt.y}
-                                r={4.5}
+                                r={3.5}
                                 fill={item.color}
                                 className="mission-control-point-dot"
                               />
-                            );
-                          })}
-                        </g>
-                      )}
-                    </svg>
+                            ))}
+                          </g>
+                        ))}
 
-                    {clampedInspectedIndex !== null && inspectedTimestamp !== null && (
-                      <div
-                        className="mission-control-tooltip"
-                        role="status"
-                        style={
-                          tooltipAlignRight
-                            ? {
-                                right: `${Math.max(16, dimensions.width - (inspectedX ?? 0) + 16)}px`,
-                              }
-                            : { left: `${Math.max(16, (inspectedX ?? 0) + 16)}px` }
-                        }
-                      >
-                        <div className="mission-control-tooltip-time">
-                          {formatTooltipTimestamp(inspectedTimestamp, snapshot.window)}
-                        </div>
-                        <div className="mission-control-tooltip-rows">
-                          {geometry.series.map((item) => {
-                            const raw = item.series.values[clampedInspectedIndex] ?? null;
-                            const pt = item.pointsByIndex[clampedInspectedIndex] ?? null;
-                            const showSmoothed =
-                              smoothingMode !== "none" &&
-                              raw !== null &&
-                              pt !== null &&
-                              Math.abs(pt.value - raw) > 0.05;
-                            const smoothedLabel =
-                              pt === null
-                                ? null
-                                : item.series.unit === "count"
-                                  ? pt.value.toFixed(1)
-                                  : formatMetricValue(
-                                      pt.value,
-                                      item.series.unit,
-                                      "compact",
-                                      item.series.id,
-                                    );
-                            return (
-                              <div key={item.series.id} className="mission-control-tooltip-row">
-                                <span className="mission-control-tooltip-label">
-                                  <span
-                                    className="mission-control-swatch"
-                                    style={{ "--mc-swatch-color": item.color } as CSSProperties}
-                                    aria-hidden="true"
-                                  />
-                                  <span>{item.series.shortLabel}</span>
-                                </span>
-                                <span className="mission-control-tooltip-value">
-                                  {raw === null
-                                    ? "Not sampled"
+                        {/* Hover / keyboard inspection crosshair and highlighted sample dots */}
+                        {clampedInspectedIndex !== null && inspectedX !== null && (
+                          <g className="mission-control-inspection">
+                            <line
+                              x1={inspectedX}
+                              y1={geometry.plotTop}
+                              x2={inspectedX}
+                              y2={geometry.plotBottom}
+                              className="mission-control-crosshair"
+                            />
+                            {geometry.series.map((item) => {
+                              const pt = item.pointsByIndex[clampedInspectedIndex];
+                              if (!pt) return null;
+                              return (
+                                <circle
+                                  key={`active-${item.series.id}`}
+                                  cx={pt.x}
+                                  cy={pt.y}
+                                  r={4.5}
+                                  fill={item.color}
+                                  className="mission-control-point-dot"
+                                />
+                              );
+                            })}
+                          </g>
+                        )}
+                      </svg>
+
+                      {clampedInspectedIndex !== null && inspectedTimestamp !== null && (
+                        <div
+                          className="mission-control-tooltip"
+                          role="status"
+                          style={
+                            tooltipAlignRight
+                              ? {
+                                  right: `${Math.max(16, dimensions.width - (inspectedX ?? 0) + 16)}px`,
+                                }
+                              : { left: `${Math.max(16, (inspectedX ?? 0) + 16)}px` }
+                          }
+                        >
+                          <div className="mission-control-tooltip-time">
+                            {formatTooltipTimestamp(inspectedTimestamp, snapshot.window)}
+                          </div>
+                          <div className="mission-control-tooltip-rows">
+                            {geometry.series.map((item) => {
+                              const raw = item.series.values[clampedInspectedIndex] ?? null;
+                              const pt = item.pointsByIndex[clampedInspectedIndex] ?? null;
+                              const showSmoothed =
+                                smoothingMode !== "none" &&
+                                raw !== null &&
+                                pt !== null &&
+                                Math.abs(pt.value - raw) > 0.05;
+                              const smoothedLabel =
+                                pt === null
+                                  ? null
+                                  : item.series.unit === "count"
+                                    ? pt.value.toFixed(1)
                                     : formatMetricValue(
-                                        raw,
+                                        pt.value,
                                         item.series.unit,
-                                        "exact",
+                                        "compact",
                                         item.series.id,
-                                      )}
-                                  {showSmoothed && smoothedLabel !== null && (
-                                    <span className="mission-control-tooltip-smoothed">
-                                      {" "}
-                                      ({smoothingMode === "sma" ? "avg" : "EMA"} {smoothedLabel})
-                                    </span>
-                                  )}
-                                </span>
-                              </div>
-                            );
-                          })}
+                                      );
+                              return (
+                                <div key={item.series.id} className="mission-control-tooltip-row">
+                                  <span className="mission-control-tooltip-label">
+                                    <span
+                                      className="mission-control-swatch"
+                                      style={{ "--mc-swatch-color": item.color } as CSSProperties}
+                                      aria-hidden="true"
+                                    />
+                                    <span>{item.series.shortLabel}</span>
+                                  </span>
+                                  <span className="mission-control-tooltip-value">
+                                    {raw === null
+                                      ? "Not sampled"
+                                      : formatMetricValue(
+                                          raw,
+                                          item.series.unit,
+                                          "exact",
+                                          item.series.id,
+                                        )}
+                                    {showSmoothed && smoothedLabel !== null && (
+                                      <span className="mission-control-tooltip-smoothed">
+                                        {" "}
+                                        ({smoothingMode === "sma" ? "avg" : "EMA"} {smoothedLabel})
+                                      </span>
+                                    )}
+                                  </span>
+                                </div>
+                              );
+                            })}
+                          </div>
                         </div>
-                      </div>
-                    )}
-                  </>
+                      )}
+                    </>
+                  )}
+                </div>
+
+                {hasPreStartupSpan && (
+                  <div className="mission-control-chart-footer">
+                    Live host and agent sampling began at{" "}
+                    {formatTooltipTimestamp(startedAtMs, snapshot.window)}. Earlier intervals
+                    display historical token spend only.
+                  </div>
                 )}
               </div>
 
-              {hasPreStartupSpan && (
-                <div className="mission-control-chart-footer">
-                  Live host and agent sampling began at{" "}
-                  {formatTooltipTimestamp(startedAtMs, snapshot.window)}. Earlier intervals display
-                  historical token spend only.
-                </div>
-              )}
+              <MissionControlWorkflows entries={workflows} loading={workflowsLoading} />
             </div>
 
             <MissionControlEventStream events={snapshot?.events ?? []} paused={paused} />
@@ -959,84 +1119,8 @@ export function MissionControlPage({
           <aside
             id="mission-control-metrics-sidebar"
             className="mission-control-sidebar"
-            aria-label="Tracked metrics"
-          >
-            <div className="mission-control-sidebar-header">
-              <span className="mission-control-sidebar-title">Metrics</span>
-              {soloId && (
-                <button
-                  type="button"
-                  className="mission-control-sidebar-reset"
-                  onClick={() => setVisibleMetrics(new Set(allSeries.map((entry) => entry.id)))}
-                >
-                  Show all
-                </button>
-              )}
-            </div>
-            {(
-              [
-                { group: "overview", heading: null },
-                { group: "events", heading: "Events" },
-              ] as const
-            ).map(({ group, heading }) => {
-              const entries = allSeries
-                .map((entry, index) => ({ entry, index }))
-                .filter(({ entry }) => entry.group === group);
-              if (entries.length === 0) return null;
-              return (
-                <div key={group} className="mission-control-metric-section">
-                  {heading && (
-                    <div className="mission-control-sidebar-section-header">{heading}</div>
-                  )}
-                  <ul className="mission-control-metric-list">
-                    {entries.map(({ entry, index }) => {
-                      const isVisible = visibleMetrics.has(entry.id);
-                      const isSolo = soloId === entry.id;
-                      const color = seriesColor(entry.id, index);
-                      const rowStyle = { "--mc-swatch-color": color } as CSSProperties;
-                      const peakText = formatMetricValue(entry.peak, entry.unit, "compact");
-                      const primaryValue =
-                        entry.group === "events" ? (entry.total ?? entry.latest) : entry.latest;
-                      const subLabel =
-                        entry.group === "events" ? `Peak ${peakText}/bucket` : `Peak ${peakText}`;
-
-                      return (
-                        <li
-                          key={entry.id}
-                          className="mission-control-metric-row"
-                          data-metric={entry.id}
-                          data-hidden={isVisible ? "false" : "true"}
-                          style={rowStyle}
-                        >
-                          <Checkbox
-                            id={`mc-metric-${entry.id}`}
-                            className="mission-control-metric-checkbox"
-                            labelText={`Toggle ${entry.label}`}
-                            hideLabel
-                            checked={isVisible}
-                            onChange={(_event, { checked }) => setMetricVisible(entry.id, checked)}
-                          />
-                          <span className="mission-control-swatch" aria-hidden="true" />
-                          <button
-                            type="button"
-                            className="mission-control-metric-label-button"
-                            title={`${entry.label} — ${subLabel}. Click to ${isSolo ? "show all metrics" : "isolate on native axis"}.`}
-                            onClick={() => toggleSoloMetric(entry.id)}
-                          >
-                            <span className="mission-control-metric-name">{entry.label}</span>
-                            <span className="mission-control-metric-peak">{subLabel}</span>
-                          </button>
-                          <span className="mission-control-metric-value">
-                            {formatMetricValue(primaryValue, entry.unit, "compact")}
-                          </span>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </div>
-              );
-            })}
-          </aside>
+            aria-label="Mission Control sidebar"
+          />
         )}
       </div>
     </main>

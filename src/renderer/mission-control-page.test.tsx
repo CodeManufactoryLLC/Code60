@@ -5,6 +5,7 @@ import type {
   MissionControlMetricId,
   MissionControlSnapshot,
   OrchestrationChat,
+  WorkflowRecord,
 } from "../bridge/index.js";
 import {
   computePlotGeometry,
@@ -20,6 +21,10 @@ import {
 } from "./mission-control-chat-drawer.js";
 import { MissionControlEventStream } from "./mission-control-events.js";
 import { MissionControlPage } from "./mission-control-page.js";
+import {
+  MissionControlWorkflows,
+  partitionMissionControlWorkflows,
+} from "./mission-control-workflows.js";
 import type { NavigationActions } from "./navigation-actions.js";
 
 function sampleSnapshot(): MissionControlSnapshot {
@@ -348,12 +353,15 @@ describe("MissionControlPage", () => {
     expect(html).toContain('id="mission-control-settings-trigger"');
     expect(html).toContain("Settings");
     expect(html).toContain('id="mission-control-metrics-toggle"');
-    expect(html).toContain("Hide metrics sidebar");
+    expect(html).toContain("Hide right sidebar");
     expect(html).toContain("Mission Control telemetry graph");
     expect(html).toContain('aria-label="Live event stream"');
     expect(html).toContain("Waiting for live events…");
-    expect(html).toContain('aria-label="Tracked metrics"');
-    expect(html).toContain(">Metrics<");
+    expect(html).toContain('aria-label="Workflows"');
+    expect(html).toContain("No workflows yet");
+    expect(html).toContain('id="mission-control-metrics-sidebar"');
+    expect(html).toContain('aria-label="Mission Control sidebar"');
+    expect(html).not.toContain('aria-label="Tracked metrics"');
   });
 
   it("renders live event records newest-first with filter controls in the bottom event stream", () => {
@@ -397,6 +405,88 @@ describe("MissionControlPage", () => {
     expect(html).toContain("claude · relay");
     // Newest event (Turn end_turn) appears before older event (Read file).
     expect(html.indexOf("Turn end_turn")).toBeLessThan(html.indexOf("Read file · running"));
+  });
+
+  it("renders in-progress workflows above history with segmented stage progress bars", () => {
+    const makeRecord = (
+      id: string,
+      name: string,
+      createdAt: string,
+      snapshot: NonNullable<WorkflowRecord["snapshot"]>,
+    ): WorkflowRecord => ({
+      id,
+      name,
+      repository: "/repo",
+      worktree: "/repo-wt",
+      branch: `wf/${id}`,
+      baseline: "abc",
+      repositoryIdentity: "repo-id",
+      repositoryGitIdentity: "git-id",
+      worktreeIdentity: "wt-id",
+      definition: {
+        name,
+        tasks: [
+          { name: "Plan", instructions: "plan", verify: "check", checks: [] },
+          { name: "Build", instructions: "build", verify: "check", checks: [] },
+          { name: "Test", instructions: "test", verify: "check", checks: [] },
+        ],
+        repairs: 1,
+        retries: 1,
+        autoApprove: false,
+      },
+      key: id,
+      createdAt,
+      state: "submitted",
+      snapshot,
+    });
+
+    const completedRecord = makeRecord("wf-old", "Release prep", "2026-11-28T18:00:00.000Z", {
+      runId: "11111111-1111-4111-8111-111111111111",
+      status: "completed",
+      tasks: [
+        { index: 0, name: "Plan", state: "accepted" },
+        { index: 1, name: "Build", state: "accepted" },
+        { index: 2, name: "Test", state: "accepted" },
+      ],
+      activeTaskIndex: null,
+      eventCursor: 3,
+      attempts: [],
+      accepted: [],
+    });
+
+    const runningRecord = makeRecord("wf-live", "Migrate API", "2026-11-28T17:00:00.000Z", {
+      runId: "22222222-2222-4222-8222-222222222222",
+      status: "running",
+      tasks: [
+        { index: 0, name: "Plan", state: "accepted" },
+        { index: 1, name: "Build", state: "implementing" },
+        { index: 2, name: "Test", state: "pending" },
+      ],
+      activeTaskIndex: 1,
+      eventCursor: 2,
+      attempts: [],
+      accepted: [],
+    });
+
+    const { inProgress, history } = partitionMissionControlWorkflows([
+      completedRecord,
+      runningRecord,
+    ]);
+    expect(inProgress.map((r) => r.id)).toEqual(["wf-live"]);
+    expect(history.map((r) => r.id)).toEqual(["wf-old"]);
+
+    const html = renderToStaticMarkup(
+      <MissionControlWorkflows entries={[completedRecord, runningRecord]} loading={false} />,
+    );
+    expect(html).toContain(">In progress<");
+    expect(html).toContain(">History<");
+    expect(html).toContain("Migrate API");
+    expect(html).toContain("Release prep");
+    expect(html.indexOf("Migrate API")).toBeLessThan(html.indexOf("Release prep"));
+    expect(html).toContain('role="progressbar"');
+    expect(html).toContain('data-stage-status="accepted"');
+    expect(html).toContain('data-stage-status="active"');
+    expect(html).toContain('data-stage-status="pending"');
   });
 
   it("renders the left Chat History sidebar and narrow chat drawer when chatContext is provided", () => {

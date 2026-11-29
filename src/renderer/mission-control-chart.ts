@@ -356,7 +356,7 @@ export function computePlotGeometry(
 ): PlotGeometry {
   const curve: ChartCurveStyle = options.curve ?? "linear";
   const smoothing: ChartSmoothingMode = options.smoothing ?? "none";
-  const width = Math.max(320, dimensions.width);
+  const width = Math.max(200, dimensions.width);
   const height = Math.max(160, dimensions.height);
   const visibleSeries = snapshot.series.filter((entry) => visibleIds.has(entry.id));
   const soloSeries = visibleSeries.length === 1 ? visibleSeries[0] : null;
