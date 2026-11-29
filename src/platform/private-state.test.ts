@@ -226,10 +226,12 @@ it("reclaims a legacy pre-start self-PID lock (upgrading wedged alpha volumes) w
   await rm(lock, { recursive: true, force: true });
 
   // Non-reclaiming mode never creates a .live directory.
-  const nonReclaimRoot = join(dirname(root), "non-reclaim");
+  const nonReclaimRoot = await fixture();
   await privateDirectory(nonReclaimRoot);
   const nrRelease = await lockPrivateState(nonReclaimRoot, { reclaimStale: false });
-  await expect(readdir(join(dirname(root), ".live"))).rejects.toMatchObject({ code: "ENOENT" });
+  await expect(readdir(join(dirname(nonReclaimRoot), ".live"))).rejects.toMatchObject({
+    code: "ENOENT",
+  });
   await nrRelease();
 
   // Unsafe socket permissions fail closed.
