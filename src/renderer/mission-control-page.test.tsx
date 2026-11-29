@@ -663,6 +663,18 @@ describe("MissionControlPage", () => {
       onOpenFullChat: () => {},
     };
 
+    const inactivePageHtml = renderToStaticMarkup(
+      <MissionControlPage
+        api={{
+          missionControlSnapshot: async () => sampleSnapshot(),
+        }}
+        active={false}
+        chatContext={chatContext}
+      />,
+    );
+    expect(inactivePageHtml).not.toContain('aria-label="Chat history"');
+    expect(inactivePageHtml).not.toContain("cds-aichat-history-shell");
+
     const pageHtml = renderToStaticMarkup(
       <MissionControlPage
         api={{

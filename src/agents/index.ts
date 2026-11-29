@@ -51,29 +51,20 @@ export function createAgents(options: {
     let session: Awaited<ReturnType<typeof openSession>>;
     try {
       const stream = ndJsonStream(proc.input, proc.output);
+      const sessionOptions = {
+        cwd: spec.cwd,
+        agentName: spec.name,
+        clientVersion: options.clientVersion,
+        terminated,
+        ...(spec.mcpServers === undefined ? {} : { mcpServers: spec.mcpServers }),
+        ...(options.usage === undefined ? {} : { usage: options.usage }),
+        ...(options.telemetry === undefined ? {} : { telemetry: options.telemetry }),
+        ...(spec.usage === undefined ? {} : { usageAttribution: spec.usage }),
+      };
       session =
         restoreId === undefined
-          ? await openSession(stream, {
-              cwd: spec.cwd,
-              agentName: spec.name,
-              clientVersion: options.clientVersion,
-              terminated,
-              ...(spec.mcpServers === undefined ? {} : { mcpServers: spec.mcpServers }),
-              ...(options.usage === undefined ? {} : { usage: options.usage }),
-              ...(options.telemetry === undefined ? {} : { telemetry: options.telemetry }),
-              ...(spec.usage === undefined ? {} : { usageAttribution: spec.usage }),
-            })
-          : await restoreSession(stream, {
-              cwd: spec.cwd,
-              agentName: spec.name,
-              clientVersion: options.clientVersion,
-              sessionId: restoreId,
-              terminated,
-              ...(spec.mcpServers === undefined ? {} : { mcpServers: spec.mcpServers }),
-              ...(options.usage === undefined ? {} : { usage: options.usage }),
-              ...(options.telemetry === undefined ? {} : { telemetry: options.telemetry }),
-              ...(spec.usage === undefined ? {} : { usageAttribution: spec.usage }),
-            });
+          ? await openSession(stream, sessionOptions)
+          : await restoreSession(stream, { ...sessionOptions, sessionId: restoreId });
     } catch (error) {
       await proc.stop();
       const message = signal?.aborted ? "agent start cancelled" : diagnosticMessage(error);

@@ -626,7 +626,7 @@ export function MissionControlPage({
       )}
 
       <div className="mission-control-layout">
-        {chatContext && (
+        {active && chatContext && (
           <ChatHistoryPanel
             open={historyOpen}
             onOpenChange={setHistoryOpen}
@@ -653,7 +653,7 @@ export function MissionControlPage({
           />
         )}
 
-        {chatContext && chatDrawerOpen && (
+        {active && chatContext && chatDrawerOpen && (
           <MissionControlChatDrawer
             context={chatContext}
             active={active}
