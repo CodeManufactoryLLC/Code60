@@ -13,12 +13,12 @@ describe("automated security reviews", () => {
     const checkout = secrets.steps.find((step) => step.uses?.startsWith("actions/checkout@"));
     expect(checkout.with["fetch-depth"]).toBe(0);
     expect(secrets.steps.some((step) => step.run === "node scripts/scan-secrets.mjs")).toBe(true);
-    // Pull requests scan only their own commits; main, schedule and manual runs scan all history.
+    // Pull requests into main scan only their own commits; every other run scans all history.
     const prStep = secrets.steps.find((step) => step.run?.includes("--since"));
-    expect(prStep.if).toBe("github.event_name == 'pull_request'");
+    expect(prStep.if).toBe("github.event_name == 'pull_request' && github.base_ref == 'main'");
     expect(prStep.run).toBe('node scripts/scan-secrets.mjs --since "$BASE_SHA"');
     const fullStep = secrets.steps.find((step) => step.run === "node scripts/scan-secrets.mjs");
-    expect(fullStep.if).toBe("github.event_name != 'pull_request'");
+    expect(fullStep.if).toBe("github.event_name != 'pull_request' || github.base_ref != 'main'");
     expect(JSON.stringify(secrets)).not.toMatch(/GITLEAKS_LICENSE|npm ci|pull_request_target/);
   });
 

@@ -47,7 +47,7 @@
     "lint": "biome check .",
     "scan:secrets": "node scripts/scan-secrets.mjs",
     "check:coverage:new": "node scripts/check-new-coverage.mjs",
-    "check:pr": "git fetch --quiet origin main && npm run test:coverage && node scripts/scan-secrets.mjs --since origin/main",
+    "check:pr": "git fetch --quiet origin main && npm run check && node scripts/scan-secrets.mjs --since origin/main",
     "format": "biome check --write .",
     "check": "npm run check:instructions && npm run kb:check && npm run c4:check && npm run typecheck && npm run lint && npm run check:unused && npm run test:coverage",
     "dev": "node scripts/dev.mjs",

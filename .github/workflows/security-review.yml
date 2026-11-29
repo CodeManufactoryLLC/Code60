@@ -29,13 +29,15 @@ jobs:
         with:
           node-version: "24"
           package-manager-cache: false
+      # Every commit on main is already scanned in full, so a PR into main scans only its own
+      # commits. A PR into any other branch has unscanned base history and scans everything.
       - name: Scan the pull request's own commits and current files
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && github.base_ref == 'main'
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: node scripts/scan-secrets.mjs --since "$BASE_SHA"
       - name: Scan history and current files
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' || github.base_ref != 'main'
         run: node scripts/scan-secrets.mjs
 
   codeql:

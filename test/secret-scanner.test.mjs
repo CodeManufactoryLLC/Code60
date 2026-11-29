@@ -1,7 +1,10 @@
+import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ARCHIVES,
@@ -11,6 +14,7 @@ import {
   VERSION,
   validateSince,
   verifyArchive,
+  verifyScopedHistory,
 } from "../scripts/scan-secrets.mjs";
 
 let directory;
@@ -74,6 +78,76 @@ describe("pinned secret scanner", () => {
     expect(run.mock.calls[0][1]).not.toContain("--log-opts=--all --full-history");
     expect(run.mock.calls[0][1]).toContain("--ignore-gitleaks-allow");
     expect(run.mock.calls[1][1].some((arg) => arg.startsWith("--log-opts"))).toBe(false);
+  });
+
+  it("rejects an explicitly empty --since before downloading or running any scanner", async () => {
+    const script = fileURLToPath(new URL("../scripts/scan-secrets.mjs", import.meta.url));
+    const result = await promisify(execFile)(process.execPath, [script, "--since", ""], {
+      timeout: 10_000,
+    }).then(
+      () => ({ code: 0 }),
+      (error) => error,
+    );
+    expect(result.code).toBe(2);
+    expect(result.stdout ?? "").not.toContain("gitleaks");
+  });
+
+  describe("scoped history completeness", () => {
+    const git = (cwd, ...args) => promisify(execFile)("git", args, { cwd });
+    async function source() {
+      const origin = join(directory, "origin");
+      await mkdir(origin);
+      await git(origin, "init", "-q", "-b", "main");
+      for (const [key, value] of [
+        ["user.email", "t@example.test"],
+        ["user.name", "t"],
+        ["commit.gpgsign", "false"],
+      ])
+        await git(origin, "config", key, value);
+      for (const name of ["base", "one", "two"]) {
+        await writeFile(join(origin, `${name}.txt`), name);
+        await git(origin, "add", ".");
+        await git(origin, "commit", "-q", "-m", name);
+      }
+      const base = (await git(origin, "rev-parse", "HEAD~2")).stdout.trim();
+      return { origin, base };
+    }
+
+    it("accepts a complete clone and rejects missing base, shallow gaps, and unrelated bases", async () => {
+      const { origin, base } = await source();
+      const full = join(directory, "full");
+      await git(directory, "clone", "-q", `file://${origin}`, full);
+      await expect(verifyScopedHistory(full, base)).resolves.toBeUndefined();
+      await expect(verifyScopedHistory(full, "0".repeat(40))).rejects.toThrow("complete history");
+
+      // Shallow head whose base commit is fetched separately: intervening commits are missing.
+      const shallow = join(directory, "shallow");
+      await git(directory, "clone", "-q", "--depth", "1", `file://${origin}`, shallow);
+      await git(shallow, "fetch", "-q", "--depth", "1", "origin", base);
+      await expect(verifyScopedHistory(shallow, base)).rejects.toThrow("complete history");
+
+      // Shallow clone deep enough to include the base reaches it without a boundary in range.
+      const deep = join(directory, "deep");
+      await git(directory, "clone", "-q", "--depth", "10", `file://${origin}`, deep);
+      await expect(verifyScopedHistory(deep, base)).resolves.toBeUndefined();
+
+      // A base with no common history with HEAD cannot bound the range.
+      const other = join(directory, "other");
+      await mkdir(other);
+      await git(other, "init", "-q", "-b", "main");
+      for (const [key, value] of [
+        ["user.email", "t@example.test"],
+        ["user.name", "t"],
+        ["commit.gpgsign", "false"],
+      ])
+        await git(other, "config", key, value);
+      await writeFile(join(other, "x.txt"), "x");
+      await git(other, "add", ".");
+      await git(other, "commit", "-q", "-m", "x");
+      await git(full, "fetch", "-q", other, "main");
+      const unrelated = (await git(full, "rev-parse", "FETCH_HEAD")).stdout.trim();
+      await expect(verifyScopedHistory(full, unrelated)).rejects.toThrow("complete history");
+    });
   });
 
   it("accepts only plain revisions for --since", () => {

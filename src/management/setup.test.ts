@@ -1,4 +1,16 @@
-import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { constants } from "node:fs";
+import {
+  access,
+  chmod,
+  mkdir,
+  mkdtemp,
+  readFile,
+  realpath,
+  rm,
+  stat,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
@@ -13,11 +25,18 @@ afterEach(async () => {
   process.exitCode = 0;
   for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true });
 });
-/** Resolve a host tool the setup prerequisite check really executes; fail fast and clearly. */
-async function hostTool(name: string) {
-  for (const directory of (process.env.PATH ?? "").split(":")) {
+/** Resolve a runnable host tool like a shell would: skip directories and non-executable files. */
+async function hostTool(name: string, searchPath = process.env.PATH ?? "") {
+  for (const directory of searchPath.split(":")) {
     const found = await realpath(join(directory || ".", name)).catch(() => null);
-    if (found) return found;
+    if (!found || !(await stat(found)).isFile()) continue;
+    if (
+      await access(found, constants.X_OK).then(
+        () => true,
+        () => false,
+      )
+    )
+      return found;
   }
   throw new Error(`setup.test.ts needs ${name} on PATH to link into its private PATH`);
 }
@@ -86,6 +105,25 @@ async function fixture() {
   };
   return { home, env, ports, calls, output };
 }
+it("hostTool skips directories and non-executable files shadowing a usable command", async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "code60 host tool ")));
+  roots.push(root);
+  const directoryShadow = join(root, "a");
+  const fileShadow = join(root, "b");
+  const usable = join(root, "c");
+  for (const directory of [directoryShadow, fileShadow, usable]) await mkdir(directory);
+  await mkdir(join(directoryShadow, "npm"));
+  await writeFile(join(fileShadow, "npm"), "#!/bin/sh\n");
+  await chmod(join(fileShadow, "npm"), 0o644);
+  await writeFile(join(usable, "npm"), "#!/bin/sh\n");
+  await chmod(join(usable, "npm"), 0o755);
+  expect(await hostTool("npm", [directoryShadow, fileShadow, usable].join(":"))).toBe(
+    join(usable, "npm"),
+  );
+  await expect(hostTool("npm", [directoryShadow, fileShadow].join(":"))).rejects.toThrow(
+    "needs npm on PATH",
+  );
+});
 it("strictly rejects flags before setup side effects", () => {
   for (const args of [["--force"], ["--yes", "--yes"], ["extra"]])
     expect(() => setupFlags(args)).toThrow("Use code60 setup");

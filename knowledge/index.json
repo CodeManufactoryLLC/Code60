@@ -93,7 +93,7 @@
       "updated": "2026-11-29",
       "path": "knowledge/governance/testing-standards.md",
       "lines": 60,
-      "bytes": 4499,
+      "bytes": 4654,
       "rule_prefix": "TEST",
       "code_refs": [
         "src/application/controller.ts",

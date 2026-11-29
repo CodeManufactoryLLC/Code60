@@ -107,7 +107,9 @@ export async function scan(binary, mode, target, temporary, run = execute, since
     report,
   ];
   if (mode === "git")
-    args.push(since ? `--log-opts=${since}..HEAD` : "--log-opts=--all --full-history");
+    args.push(
+      since !== undefined ? `--log-opts=${since}..HEAD` : "--log-opts=--all --full-history",
+    );
   let code = 0;
   try {
     await run(binary, args, { cwd: target, timeout: 330_000, maxBuffer: 1024 * 1024 });
@@ -129,17 +131,37 @@ export function validateSince(since) {
   return since;
 }
 
+/**
+ * A scoped scan is only as complete as the history it can see. Require the base and HEAD to share
+ * a reachable merge base and, in a shallow checkout, no shallow boundary inside the range, so
+ * missing commits can never be reported as a clean scan.
+ */
+export async function verifyScopedHistory(target, since, run = execute) {
+  const options = { cwd: target, timeout: 10_000 };
+  const git = async (...args) => (await run("git", args, options)).stdout.trim();
+  try {
+    await git("rev-parse", "--verify", "--quiet", `${since}^{commit}`);
+    if (!(await git("merge-base", since, "HEAD"))) throw new Error("no merge base");
+    if ((await git("rev-parse", "--is-shallow-repository")) === "true") {
+      const shallow = new Set(
+        (await readFile(resolve(target, await git("rev-parse", "--git-path", "shallow")), "utf8"))
+          .split("\n")
+          .filter(Boolean),
+      );
+      const range = (await git("rev-list", `${since}..HEAD`)).split("\n").filter(Boolean);
+      if (range.some((commit) => shallow.has(commit))) throw new Error("shallow range");
+    }
+  } catch {
+    throw new Error("Scoped secret scanning requires complete history from the base to HEAD");
+  }
+}
+
 /** With `since`, scan only commits reachable from HEAD but not from `since` (a PR's own commits). */
 export async function scanRepository(target = repository, since) {
   const temporary = await mkdtemp(join(tmpdir(), "code60-secrets-"));
   try {
-    if (since) {
-      // The range must resolve; a missing base would otherwise scan nothing or everything.
-      await execute("git", ["rev-parse", "--verify", "--quiet", `${since}^{commit}`], {
-        cwd: target,
-        timeout: 10_000,
-      });
-    } else {
+    if (since !== undefined) await verifyScopedHistory(target, since);
+    else {
       // Reject shallow checkouts instead of silently claiming to scan complete history.
       const { stdout } = await execute("git", ["rev-parse", "--is-shallow-repository"], {
         cwd: target,
@@ -163,7 +185,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     const args = process.argv.slice(2);
     if (args.length !== 0 && !(args.length === 2 && args[0] === "--since"))
       throw new Error("Usage: npm run scan:secrets [-- --since <base>]");
-    const findings = await scanRepository(repository, args[1] && validateSince(args[1]));
+    const findings = await scanRepository(
+      repository,
+      args.length === 2 ? validateSince(args[1]) : undefined,
+    );
     console.log(JSON.stringify({ scanner: `gitleaks ${VERSION}`, findings }, null, 2));
     process.exitCode = findings.length ? 1 : 0;
   } catch {

@@ -38,7 +38,7 @@ including migration or rollback steps when needed. -->
 <!-- Check completed items. Explain any item that does not apply in the
 Testing done or Relevant context section rather than implying it was tested. -->
 
-- [ ] `npm run check` passes, and `npm run check:pr` shows the new-code coverage gate and secret scan of this branch pass.
+- [ ] `npm run check:pr` passes (it runs `npm run check`, including the new-code coverage gate, once, then scans this branch's commits for secrets).
 - [ ] Tests cover changed behavior, including a regression test for bug fixes.
 - [ ] Behavior changes have been verified with `npm run test:browser`.
 - [ ] CLI help and relevant documentation reflect user-visible changes.
