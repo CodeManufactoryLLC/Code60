@@ -262,8 +262,17 @@
     .mission-control-chart-header-start {
       display: inline-flex;
       align-items: center;
-      gap: space.$spacing-02;
+      gap: space.$spacing-03;
       min-inline-size: 0;
+    }
+
+    .mission-control-heading {
+      @include type.type-style('heading-compact-01');
+      margin: 0;
+      color: var(--cds-text-primary);
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      white-space: nowrap;
     }
 
     .mission-control-history-reopen {
@@ -964,7 +973,7 @@
       flex-direction: column;
       background: var(--cds-layer-01);
       border-inline-start: 1px solid var(--cds-border-subtle-01);
-      overflow-y: auto;
+      overflow: hidden;
     }
 
     .mission-control-sidebar-header {
@@ -972,7 +981,7 @@
       align-items: center;
       justify-content: space-between;
       gap: space.$spacing-02;
-      padding: space.$spacing-02 space.$spacing-04;
+      padding: space.$spacing-02 space.$spacing-03 space.$spacing-02 space.$spacing-04;
       min-block-size: 2.5rem;
       border-block-end: 1px solid var(--cds-border-subtle-01);
       flex: 0 0 auto;
@@ -981,6 +990,200 @@
     .mission-control-sidebar-title {
       @include type.type-style('heading-compact-01');
       color: var(--cds-text-primary);
+    }
+
+    .mission-control-heartbeat-error {
+      padding: space.$spacing-02 space.$spacing-04;
+      border-block-end: 1px solid var(--cds-border-subtle-01);
+      @include type.type-style('helper-text-01');
+      color: var(--cds-support-error);
+      flex: 0 0 auto;
+    }
+
+    .mission-control-heartbeat-body {
+      flex: 1 1 auto;
+      min-block-size: 0;
+      overflow-y: auto;
+    }
+
+    .mission-control-heartbeat-empty {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      block-size: 100%;
+      padding: space.$spacing-05;
+      @include type.type-style('body-compact-01');
+      color: var(--cds-text-secondary);
+    }
+
+    .mission-control-heartbeat-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .mission-control-heartbeat-row {
+      border-block-end: 1px solid var(--cds-border-subtle-01);
+      border-inline-start: 3px solid var(--cds-text-disabled, #8d8d8d);
+
+      &[data-heartbeat-status='healthy'],
+      &[data-heartbeat-status='remediated'] {
+        border-inline-start-color: var(--cds-support-success, #24a148);
+      }
+
+      &[data-heartbeat-status='running'] {
+        border-inline-start-color: var(--cds-interactive, #0f62fe);
+      }
+
+      &[data-heartbeat-status='warning'] {
+        border-inline-start-color: var(--cds-support-warning, #f1c21b);
+      }
+
+      &[data-heartbeat-status='escalated'],
+      &[data-heartbeat-status='failed'] {
+        border-inline-start-color: var(--cds-support-error, #da1e28);
+      }
+    }
+
+    .mission-control-heartbeat-row-button {
+      appearance: none;
+      border: 0;
+      border-radius: 0;
+      background: transparent;
+      color: inherit;
+      inline-size: 100%;
+      text-align: start;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      align-items: stretch;
+      justify-content: flex-start;
+      padding: space.$spacing-03 space.$spacing-04 space.$spacing-03 space.$spacing-03;
+
+      &:hover {
+        background: var(--cds-layer-hover-01);
+      }
+
+      &:focus-visible {
+        outline: 2px solid var(--cds-focus);
+        outline-offset: -2px;
+      }
+
+      &[aria-expanded='true'] .mission-control-heartbeat-chevron {
+        transform: rotate(180deg);
+      }
+    }
+
+    .mission-control-heartbeat-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: space.$spacing-02;
+      inline-size: 100%;
+      min-inline-size: 0;
+    }
+
+    .mission-control-heartbeat-status-label {
+      @include type.type-style('heading-compact-01');
+      color: var(--cds-text-primary);
+      letter-spacing: 0.04em;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      text-align: start;
+      flex: 1 1 auto;
+      min-inline-size: 0;
+    }
+
+    .mission-control-heartbeat-top-end {
+      display: inline-flex;
+      align-items: center;
+      gap: space.$spacing-01;
+      flex: 0 0 auto;
+    }
+
+    .mission-control-heartbeat-time {
+      @include type.type-style('label-01');
+      color: var(--cds-text-secondary);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    .mission-control-heartbeat-chevron {
+      color: var(--cds-icon-secondary);
+      flex: 0 0 auto;
+      transition: transform 140ms ease;
+    }
+
+    .mission-control-heartbeat-actions {
+      list-style: none;
+      margin: 0;
+      padding: space.$spacing-02 space.$spacing-04 space.$spacing-03 space.$spacing-03;
+      border-block-start: 1px solid var(--cds-border-subtle-01);
+      background: var(--cds-background);
+      display: flex;
+      flex-direction: column;
+      gap: space.$spacing-02;
+    }
+
+    .mission-control-heartbeat-action {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      padding-inline-start: space.$spacing-02;
+      border-inline-start: 2px solid var(--cds-text-disabled, #8d8d8d);
+
+      &[data-action-status='passed'],
+      &[data-action-status='remediated'] {
+        border-inline-start-color: var(--cds-support-success, #24a148);
+      }
+
+      &[data-action-status='running'] {
+        border-inline-start-color: var(--cds-interactive, #0f62fe);
+      }
+
+      &[data-action-status='warning'] {
+        border-inline-start-color: var(--cds-support-warning, #f1c21b);
+      }
+
+      &[data-action-status='escalated'],
+      &[data-action-status='failed'] {
+        border-inline-start-color: var(--cds-support-error, #da1e28);
+      }
+    }
+
+    .mission-control-heartbeat-action-top {
+      display: flex;
+      align-items: center;
+      gap: space.$spacing-02;
+      min-inline-size: 0;
+    }
+
+    .mission-control-heartbeat-action-title {
+      @include type.type-style('label-01');
+      color: var(--cds-text-primary);
+      font-weight: 500;
+      flex: 1 1 auto;
+      min-inline-size: 0;
+      text-align: start;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .mission-control-heartbeat-action-status {
+      @include type.type-style('helper-text-01');
+      color: var(--cds-text-secondary);
+      flex: 0 0 auto;
+    }
+
+    .mission-control-heartbeat-action-summary {
+      @include type.type-style('helper-text-01');
+      color: var(--cds-text-secondary);
+      text-align: start;
+      overflow-wrap: anywhere;
     }
 
     .mission-control-sidebar-reset {

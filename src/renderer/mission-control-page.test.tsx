@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type {
   ApplicationClient,
+  HeartbeatSnapshot,
   MissionControlMetricId,
   MissionControlSnapshot,
   OrchestrationChat,
@@ -20,6 +21,10 @@ import {
   MissionControlChatDrawer,
 } from "./mission-control-chat-drawer.js";
 import { MissionControlEventStream } from "./mission-control-events.js";
+import {
+  collectHeartbeatStreamRuns,
+  MissionControlHeartbeatSidebar,
+} from "./mission-control-heartbeat.js";
 import { MissionControlPage } from "./mission-control-page.js";
 import {
   MissionControlWorkflows,
@@ -343,6 +348,7 @@ describe("MissionControlPage", () => {
     );
 
     expect(html).not.toContain('<span class="page-title-text">Mission Control</span>');
+    expect(html).toContain(">MISSION CONTROL<");
     expect(html).not.toContain("Live · 5s");
     expect(html).toContain('data-fullscreen="false"');
     expect(html).toContain('id="mission-control-fullscreen"');
@@ -353,7 +359,7 @@ describe("MissionControlPage", () => {
     expect(html).toContain('id="mission-control-settings-trigger"');
     expect(html).toContain("Settings");
     expect(html).toContain('id="mission-control-metrics-toggle"');
-    expect(html).toContain("Hide right sidebar");
+    expect(html).toContain("Hide heartbeat sidebar");
     expect(html).toContain("Mission Control telemetry graph");
     expect(html).toContain('aria-label="Live event stream"');
     expect(html).toContain("Waiting for live events…");
@@ -361,7 +367,10 @@ describe("MissionControlPage", () => {
     expect(html).toContain('aria-label="Workflows"');
     expect(html).toContain("No workflows yet");
     expect(html).toContain('id="mission-control-metrics-sidebar"');
-    expect(html).toContain('aria-label="Mission Control sidebar"');
+    expect(html).toContain('aria-label="Heartbeat"');
+    expect(html).toContain('id="mission-control-heartbeat-run"');
+    expect(html).toContain("Run now");
+    expect(html).toContain("No heartbeats yet");
     expect(html).not.toContain('aria-label="Tracked metrics"');
 
     const activeTerminalHtml = renderToStaticMarkup(
@@ -515,6 +524,76 @@ describe("MissionControlPage", () => {
     expect(html).toContain('data-stage-status="accepted"');
     expect(html).toContain('data-stage-status="active"');
     expect(html).toContain('data-stage-status="pending"');
+  });
+
+  it("renders heartbeat results newest-first in the right sidebar with a manual trigger button", () => {
+    const olderRun: HeartbeatSnapshot["recentRuns"][number] = {
+      id: "11111111-1111-4111-8111-111111111111",
+      sequence: 1,
+      trigger: "schedule",
+      mode: "maintain",
+      status: "healthy",
+      startedAt: "2026-11-28T19:00:00.000Z",
+      endedAt: "2026-11-28T19:00:02.000Z",
+      durationMs: 2_000,
+      actions: [],
+    };
+    const newerRun: HeartbeatSnapshot["recentRuns"][number] = {
+      id: "22222222-2222-4222-8222-222222222222",
+      sequence: 2,
+      trigger: "manual",
+      mode: "maintain",
+      status: "warning",
+      startedAt: "2026-11-28T19:15:00.000Z",
+      endedAt: "2026-11-28T19:15:03.000Z",
+      durationMs: 3_000,
+      actions: [],
+    };
+    const snapshot: HeartbeatSnapshot = {
+      revision: 2,
+      policy: {
+        enabled: true,
+        intervalMinutes: 15,
+        autoStopVerifiedOrphans: true,
+        autoClearVerifiedLeftoverBlock: true,
+        autoPruneCleanWorktrees: true,
+        cleanWorktreeMinAgeHours: 24,
+        autoHealSidecars: true,
+        lowDiskGuard: true,
+      },
+      nextRunAt: "2026-11-28T19:30:00.000Z",
+      running: false,
+      lowDiskPausedByHeartbeat: false,
+      currentRun: null,
+      lastCompletedRun: newerRun,
+      recentRuns: [olderRun, newerRun],
+      storageWarning: null,
+    };
+
+    const ordered = collectHeartbeatStreamRuns(snapshot);
+    expect(ordered.map((run) => run.sequence)).toEqual([2, 1]);
+
+    const html = renderToStaticMarkup(
+      <MissionControlHeartbeatSidebar
+        snapshot={snapshot}
+        loading={false}
+        triggering={false}
+        error={null}
+        canRun
+        onRunNow={() => {}}
+      />,
+    );
+    expect(html).toContain(">Heartbeat<");
+    expect(html).toContain('id="mission-control-heartbeat-run"');
+    expect(html).toContain("Run now");
+    expect(html).toContain(">WARNING<");
+    expect(html).toContain(">CLEAR<");
+    expect(html.indexOf(">WARNING<")).toBeLessThan(html.indexOf(">CLEAR<"));
+    expect(html).not.toContain("mission-control-heartbeat-dot");
+    expect(html).not.toContain("Scheduled");
+    expect(html).not.toContain("Manual");
+    expect(html).not.toContain("checks");
+    expect(html).not.toContain("2s");
   });
 
   it("renders the left Chat History sidebar and narrow chat drawer when chatContext is provided", () => {

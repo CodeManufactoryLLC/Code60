@@ -20,6 +20,7 @@ import {
 } from "react";
 import {
   type ApplicationClient,
+  type HeartbeatSnapshot,
   MISSION_CONTROL_METRIC_IDS,
   MISSION_CONTROL_SAMPLE_INTERVAL_MS,
   MISSION_CONTROL_WINDOWS,
@@ -52,6 +53,7 @@ import {
   MissionControlChatDrawer,
 } from "./mission-control-chat-drawer.js";
 import { MissionControlEventStream } from "./mission-control-events.js";
+import { MissionControlHeartbeatSidebar } from "./mission-control-heartbeat.js";
 import { MissionControlWorkflows } from "./mission-control-workflows.js";
 import { TerminalPanel } from "./terminal-panel.js";
 import { useDocumentVisible } from "./use-document-visible.js";
@@ -152,6 +154,8 @@ export function MissionControlPage({
       Pick<
         ApplicationClient,
         | "workflow"
+        | "heartbeat"
+        | "onHeartbeatChanged"
         | "openTerminal"
         | "writeTerminal"
         | "resizeTerminal"
@@ -185,6 +189,10 @@ export function MissionControlPage({
   const [error, setError] = useState<string | null>(null);
   const [workflows, setWorkflows] = useState<WorkflowRecord[]>([]);
   const [workflowsLoading, setWorkflowsLoading] = useState(false);
+  const [heartbeatSnapshot, setHeartbeatSnapshot] = useState<HeartbeatSnapshot | null>(null);
+  const [heartbeatLoading, setHeartbeatLoading] = useState(false);
+  const [heartbeatTriggering, setHeartbeatTriggering] = useState(false);
+  const [heartbeatError, setHeartbeatError] = useState<string | null>(null);
   const [inspectedIndex, setInspectedIndex] = useState<number | null>(null);
   const [dimensions, setDimensions] = useState<ChartDimensions>(DEFAULT_CHART_DIMENSIONS);
   const stageRef = useRef<HTMLDivElement | null>(null);
@@ -197,6 +205,7 @@ export function MissionControlPage({
   const workflowRequestSeq = useRef(0);
   const workflowInFlight = useRef(false);
   const workflowsLoadedRef = useRef(false);
+  const heartbeatGenerationRef = useRef(0);
 
   const hasCustomMetrics = visibleMetrics.size !== MISSION_CONTROL_METRIC_IDS.length;
   const hasCustomSettings = curveStyle !== "linear" || smoothingMode !== "none" || hasCustomMetrics;
@@ -416,6 +425,54 @@ export function MissionControlPage({
     };
   }, [active, visible, paused, api.workflow, loadWorkflows]);
 
+  // Load Heartbeat snapshot and subscribe to live updates while Mission Control is active.
+  useEffect(() => {
+    if (!active || !visible || !api.heartbeat) return;
+    const owner = ++heartbeatGenerationRef.current;
+    setHeartbeatLoading(true);
+    void api
+      .heartbeat({ action: "snapshot" })
+      .then((next) => {
+        if (owner !== heartbeatGenerationRef.current) return;
+        setHeartbeatSnapshot(next);
+        setHeartbeatError(null);
+      })
+      .catch((cause) => {
+        if (owner !== heartbeatGenerationRef.current) return;
+        setHeartbeatError(cause instanceof Error ? cause.message : "Could not load Heartbeat.");
+      })
+      .finally(() => {
+        if (owner === heartbeatGenerationRef.current) setHeartbeatLoading(false);
+      });
+    const off = api.onHeartbeatChanged?.((next) => {
+      if (owner !== heartbeatGenerationRef.current) return;
+      setHeartbeatSnapshot(next);
+      setHeartbeatLoading(false);
+      setHeartbeatError(null);
+    });
+    return () => {
+      heartbeatGenerationRef.current++;
+      off?.();
+    };
+  }, [active, visible, api]);
+
+  const triggerManualHeartbeat = useCallback(async () => {
+    if (!api.heartbeat || heartbeatTriggering) return;
+    const owner = heartbeatGenerationRef.current;
+    setHeartbeatTriggering(true);
+    setHeartbeatError(null);
+    try {
+      const next = await api.heartbeat({ action: "run", mode: "maintain" });
+      if (owner !== heartbeatGenerationRef.current) return;
+      setHeartbeatSnapshot(next);
+    } catch (cause) {
+      if (owner !== heartbeatGenerationRef.current) return;
+      setHeartbeatError(cause instanceof Error ? cause.message : "Heartbeat run failed.");
+    } finally {
+      if (owner === heartbeatGenerationRef.current) setHeartbeatTriggering(false);
+    }
+  }, [api, heartbeatTriggering]);
+
   // Periodic live refresh while active, visible, and unpaused.
   useEffect(() => {
     if (!active || !visible || paused || !api.missionControlSnapshot) return;
@@ -623,6 +680,7 @@ export function MissionControlPage({
                   <Icon name="side-panel--open" />
                 </AppButton>
               )}
+              <h1 className="mission-control-heading">MISSION CONTROL</h1>
               {geometry?.yAxisTitle && (
                 <span className="mission-control-chart-scale">{geometry.yAxisTitle}</span>
               )}
@@ -867,7 +925,7 @@ export function MissionControlPage({
                 kind="ghost"
                 size="sm"
                 hasIconOnly
-                iconDescription={metricsOpen ? "Hide right sidebar" : "Show right sidebar"}
+                iconDescription={metricsOpen ? "Hide heartbeat sidebar" : "Show heartbeat sidebar"}
                 tooltipPosition="bottom"
                 tooltipAlignment="end"
                 aria-expanded={metricsOpen}
@@ -1164,10 +1222,13 @@ export function MissionControlPage({
         </section>
 
         {metricsOpen && (
-          <aside
-            id="mission-control-metrics-sidebar"
-            className="mission-control-sidebar"
-            aria-label="Mission Control sidebar"
+          <MissionControlHeartbeatSidebar
+            snapshot={heartbeatSnapshot}
+            loading={heartbeatLoading}
+            triggering={heartbeatTriggering}
+            error={heartbeatError}
+            canRun={Boolean(api.heartbeat)}
+            onRunNow={() => void triggerManualHeartbeat()}
           />
         )}
       </div>
