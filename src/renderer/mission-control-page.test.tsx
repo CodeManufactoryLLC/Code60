@@ -182,7 +182,9 @@ describe("mission-control-chart geometry and formatting", () => {
     );
     expect(multi.mode).toBe("normalized");
     expect(multi.yAxisTitle).toBe("");
-    expect(multi.yTicks.map((t) => t.label)).toEqual(["0%", "25%", "50%", "75%", "100%"]);
+    expect(multi.yGridlines).toHaveLength(5);
+    expect(multi.yGridlines[0]).toBe(multi.plotBottom);
+    expect(multi.yGridlines.at(-1)).toBe(multi.plotTop);
     expect(multi.xTicks.every((t) => /\b(AM|PM)\b/i.test(t.label))).toBe(true);
     expect(multi.series).toHaveLength(5);
 
@@ -200,16 +202,15 @@ describe("mission-control-chart geometry and formatting", () => {
     );
     expect(soloTokens.mode).toBe("native");
     expect(soloTokens.yAxisTitle).toBe("Estimated token spend (total)");
-    expect(soloTokens.yTicks[0]?.label).toBe("0");
-    expect(soloTokens.yTicks.at(-1)?.label).toBe("10.0K");
+    expect(soloTokens.series[0]?.domainMax).toBe(10_000);
 
-    // Isolating running agents uses clean integer count ticks.
+    // Isolating running agents uses clean integer count scaling.
     const soloAgents = computePlotGeometry(
       snap,
       new Set<MissionControlMetricId>(["running-agents"]),
     );
     expect(soloAgents.mode).toBe("native");
-    expect(soloAgents.yTicks.map((t) => t.label)).toEqual(["0", "1", "2", "3", "4"]);
+    expect(soloAgents.series[0]?.domainMax).toBe(4);
   });
 
   it("renders isolated single-sample points without dropping them and splits disconnected runs across null gaps", () => {
@@ -349,6 +350,7 @@ describe("MissionControlPage", () => {
 
     expect(html).not.toContain('<span class="page-title-text">Mission Control</span>');
     expect(html).toContain(">MISSION CONTROL<");
+    expect(html).toContain('<h2 class="mission-control-graph-title">TRENDS</h2>');
     expect(html).not.toContain("Live · 5s");
     expect(html).toContain('data-fullscreen="false"');
     expect(html).toContain('id="mission-control-fullscreen"');
@@ -516,7 +518,7 @@ describe("MissionControlPage", () => {
       <MissionControlWorkflows entries={[completedRecord, runningRecord]} loading={false} />,
     );
     expect(html).toContain(">In progress<");
-    expect(html).toContain(">History<");
+    expect(html).not.toContain(">History<");
     expect(html).toContain("Migrate API");
     expect(html).toContain("Release prep");
     expect(html.indexOf("Migrate API")).toBeLessThan(html.indexOf("Release prep"));

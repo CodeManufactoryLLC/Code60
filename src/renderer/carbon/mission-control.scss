@@ -284,11 +284,6 @@
       color: var(--cds-icon-primary);
     }
 
-    .chat-history-rail + .mission-control-chart-panel .mission-control-graph-pane,
-    .mission-control-chat-drawer + .mission-control-chart-panel .mission-control-graph-pane {
-      margin-inline-start: 0.25in;
-    }
-
     .mission-control-chart-panel {
       display: flex;
       flex-direction: column;
@@ -296,6 +291,14 @@
       min-block-size: 0;
       min-inline-size: 0;
       background: var(--cds-background);
+    }
+
+    .mission-control-body {
+      display: flex;
+      flex-direction: row;
+      flex: 1 1 auto;
+      min-block-size: 0;
+      min-inline-size: 0;
     }
 
     .mission-control-split {
@@ -333,19 +336,25 @@
       background: var(--cds-background);
     }
 
-    .mission-control-workflows-header {
+    .mission-control-graph-header,
+    .mission-control-workflows-header,
+    .mission-control-sidebar-header {
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: space.$spacing-02;
       padding: space.$spacing-02 space.$spacing-04;
+      block-size: calc(1.125rem + #{space.$spacing-02} * 2 + 1px);
+      box-sizing: border-box;
       background: var(--cds-layer-01);
       border-block-end: 1px solid var(--cds-border-subtle-01);
       flex: 0 0 auto;
     }
 
+    .mission-control-graph-title,
     .mission-control-workflows-title {
       @include type.type-style('heading-compact-01');
+      margin: 0;
       color: var(--cds-text-primary);
     }
 
@@ -835,7 +844,7 @@
       min-block-size: 0;
       width: 100%;
       height: 100%;
-      padding: space.$spacing-02 space.$spacing-02;
+      padding: space.$spacing-02 space.$spacing-02 space.$spacing-02 0;
       box-sizing: border-box;
       user-select: none;
 
@@ -977,14 +986,13 @@
     }
 
     .mission-control-sidebar-header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: space.$spacing-02;
-      padding: space.$spacing-02 space.$spacing-03 space.$spacing-02 space.$spacing-04;
-      min-block-size: 2.5rem;
-      border-block-end: 1px solid var(--cds-border-subtle-01);
-      flex: 0 0 auto;
+      padding: 0 space.$spacing-02 0 space.$spacing-04;
+
+      .cds--btn.cds--btn--sm {
+        min-block-size: 0;
+        block-size: 1.5rem;
+        padding-block: 0;
+      }
     }
 
     .mission-control-sidebar-title {
@@ -1324,13 +1332,9 @@
 
   @media (max-width: 52rem) {
     .mission-control-page {
-      .mission-control-layout {
+      .mission-control-layout,
+      .mission-control-body {
         flex-direction: column;
-      }
-
-      .chat-history-rail + .mission-control-chart-panel .mission-control-graph-pane,
-      .mission-control-chat-drawer + .mission-control-chart-panel .mission-control-graph-pane {
-        margin-inline-start: 0;
       }
 
       .mission-control-top-row,

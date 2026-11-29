@@ -193,7 +193,6 @@ export function MissionControlWorkflows({
 
             {history.length > 0 && (
               <div className="mission-control-workflow-group" data-workflow-group="history">
-                <div className="mission-control-workflow-group-header">History</div>
                 <ul className="mission-control-workflow-list">
                   {history.map((record) => (
                     <WorkflowRow key={record.id} record={record} />
