@@ -5,7 +5,7 @@ domain: reference
 kind: reference
 status: active
 summary: Frequently asked questions on context sent to agents, triggers, long conversation history, and automatic context handoff.
-updated: 2026-11-28
+updated: 2026-11-29
 code_refs:
   - src/application/memory-limits.ts
   - src/application/relay-service.ts
@@ -22,7 +22,7 @@ tags:
 
 # FAQ: Context, History, and Compaction
 
-> **Applies to:** Code60 `v1.0.0-alpha.2` · **Last update:** `2026-11-28`
+> **Applies to:** Code60 `v1.0.0-alpha.3` · **Last update:** `2026-11-29`
 > Open **Manage → About** or run `code60 status` to check the local Code60 version.
 
 ## Context and History

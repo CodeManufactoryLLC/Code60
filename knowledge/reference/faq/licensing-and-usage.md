@@ -5,7 +5,7 @@ domain: reference
 kind: reference
 status: active
 summary: Frequently asked questions on Apache-2.0 commercial use, cost, token usage impact, and local usage monitoring.
-updated: 2026-11-28
+updated: 2026-11-29
 code_refs:
   - src/contracts/usage.ts
   - src/core/usage-store.ts
@@ -21,7 +21,7 @@ tags:
 
 # FAQ: Licensing, Pricing, and Token Usage
 
-> **Applies to:** Code60 `v1.0.0-alpha.2` · **Last update:** `2026-11-28`
+> **Applies to:** Code60 `v1.0.0-alpha.3` · **Last update:** `2026-11-29`
 > Open **Manage → About** or run `code60 status` to check the local Code60 version.
 
 ## Licensing and Pricing
@@ -69,3 +69,11 @@ When an Agent Provider emits an ACP `cost` field inside `usage_update`, Code60 s
 Code60 stores local usage data in `$XDG_STATE_HOME/code60/usage/usage.sqlite` with private file permissions (`0600`). Rows contain timestamps, provider IDs, model IDs, surface roles, opaque IDs, and numeric counts only.
 
 Usage records and exports omit prompts, assistant replies, source code, file paths, and secrets. Open **Manage → Usage** and choose **Clear usage history** to remove all usage rows after confirmation. Clearing usage history keeps transcripts, databases, and Git worktrees intact.
+
+### How can a user monitor live activity in Mission Control?
+
+A user can open **Experiments → Mission Control** to view live telemetry charts and agent activity in one screen. The page works independently of active databases and providers.
+
+- **Live metrics and events:** Charts track host CPU use, disk space use, active and working agents, token totals, and live ACP event spikes. Code60 keeps 24 hours of samples and 200 recent events in memory.
+- **Sidebars and workspace tools:** Panels show active **Workflows** stages, **Heartbeat** check results, a **Relay** workspace terminal, and a chat history drawer.
+- **Read-only telemetry:** The Mission Control data endpoint only reads metrics and grants no agent or MCP access.
