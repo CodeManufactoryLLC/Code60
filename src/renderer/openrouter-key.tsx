@@ -5,9 +5,10 @@ import { TextInput } from "./carbon/fields.js";
 
 const statusText: Record<OpenRouterKeyState["status"], string> = {
   configured: "Saved in your system keychain",
+  temporary: "Kept in memory until the backend restarts",
   missing: "Not set",
-  locked: "System keychain is locked",
-  unavailable: "System keychain is unavailable",
+  locked: "System keychain is locked; you can keep a key in memory until restart",
+  unavailable: "System keychain is unavailable; you can keep a key in memory until restart",
 };
 
 /** Write-only management of the built-in Code60 Agent's OpenRouter key. The key is never shown. */
@@ -32,6 +33,8 @@ export function OpenRouterKeyRow({ api }: { api: ApplicationClient }) {
     };
   }, [api]);
   if (!api.openRouterKey) return null;
+  // Without a usable keychain, Save is the explicit consent to keep the key in backend RAM.
+  const noKeychain = status === "locked" || status === "unavailable" || status === "temporary";
   const run = async (request: Parameters<NonNullable<ApplicationClient["openRouterKey"]>>[0]) => {
     if (!api.openRouterKey || pending) return;
     setPending(true);
@@ -56,7 +59,8 @@ export function OpenRouterKeyRow({ api }: { api: ApplicationClient }) {
       aria-label="OpenRouter API key"
       onSubmit={(event) => {
         event.preventDefault();
-        if (key.trim()) void run({ action: "set", key: key.trim() });
+        if (key.trim())
+          void run({ action: "set", key: key.trim(), ...(noKeychain ? { temporary: true } : {}) });
       }}
     >
       <span>
@@ -72,13 +76,13 @@ export function OpenRouterKeyRow({ api }: { api: ApplicationClient }) {
         spellCheck={false}
         maxLength={512}
         value={key}
-        placeholder={status === "configured" ? "Replace key" : "sk-or-…"}
+        placeholder={status === "configured" || status === "temporary" ? "Replace key" : "sk-or-…"}
         onChange={(event) => setKey(event.target.value)}
       />
       <Button type="submit" form={formId} disabled={pending || !key.trim()}>
-        Save
+        {noKeychain ? "Keep until restart" : "Save"}
       </Button>
-      {status === "configured" && (
+      {(status === "configured" || status === "temporary") && (
         <Button
           type="button"
           className="destructive"

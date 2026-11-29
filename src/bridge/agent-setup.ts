@@ -99,6 +99,7 @@ export interface AgentSetupSession {
     | "authentication"
     | "install"
     | "login"
+    | "keychain"
     | "unsupported"
     | "timeout"
     | "connection"

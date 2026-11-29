@@ -12,6 +12,7 @@ export type ProviderFailure =
   | "install"
   | "login"
   | "timeout"
+  | "keychain"
   | "cleanup";
 export class ProviderSetupError extends Error {
   constructor(readonly reason: ProviderFailure) {
@@ -22,6 +23,8 @@ export class ProviderSetupError extends Error {
         install: "Provider installation failed. Check your connection and retry.",
         login: "Provider sign-in did not complete. Check account access and retry.",
         timeout: "Provider setup timed out. Retry to continue.",
+        keychain:
+          "The system keychain is unavailable and the key was not kept. Retry and keep it in memory, or set OPENROUTER_API_KEY for the backend.",
         cleanup: "Provider setup could not finish cleanup. Retry after its owned resources stop.",
       }[reason],
     );
@@ -66,7 +69,12 @@ export function validateLoginChallenge(
 ): ProviderLoginChallenge {
   const challenge = providerLoginChallengeSchema.parse(value);
   if (challenge.kind === "confirmation") {
-    if (provider !== "copilot") throw new ProviderSetupError("login");
+    const expected = {
+      copilot: "save-copilot-login",
+      code60: "keep-openrouter-key-in-memory",
+    } as const;
+    if (expected[provider as keyof typeof expected] !== challenge.confirmation)
+      throw new ProviderSetupError("login");
     return challenge;
   }
   const url = new URL(challenge.verificationUrl);

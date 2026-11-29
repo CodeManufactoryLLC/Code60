@@ -7032,7 +7032,8 @@ export class ApplicationHost {
   async openRouterKey(action: OpenRouterKeyAction): Promise<OpenRouterKeyState> {
     const keys = this.openRouterKeys;
     if (!keys) return { status: "unavailable" };
-    if (action.action === "set") await keys.write(action.key);
+    if (action.action === "set")
+      await keys.write(action.key, { temporary: action.temporary === true });
     if (action.action === "clear") await keys.clear();
     return { status: await keys.status() };
   }

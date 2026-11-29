@@ -82,7 +82,7 @@ export const providerLoginChallengeSchema = z.discriminatedUnion("kind", [
   z.strictObject({
     ...challengeIdentity,
     kind: z.literal("confirmation"),
-    confirmation: z.literal("save-copilot-login"),
+    confirmation: z.enum(["save-copilot-login", "keep-openrouter-key-in-memory"]),
   }),
 ]);
 export type ProviderLoginChallenge = z.infer<typeof providerLoginChallengeSchema>;
@@ -121,11 +121,16 @@ export interface ProviderSetupProgress {
 /** Manage the built-in Code60 Agent's OpenRouter key. The key is write-only: no response carries it. */
 const openRouterKeyAction = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("status") }),
-  z.strictObject({ action: z.literal("set"), key: answer.options[1].shape.key }),
+  z.strictObject({
+    action: z.literal("set"),
+    key: answer.options[1].shape.key,
+    // Explicit consent to keep the key in backend RAM when no keychain is usable.
+    temporary: z.boolean().optional(),
+  }),
   z.strictObject({ action: z.literal("clear") }),
 ]);
 export type OpenRouterKeyAction = z.infer<typeof openRouterKeyAction>;
 export const parseOpenRouterKeyAction = (value: unknown) => openRouterKeyAction.parse(value);
 export interface OpenRouterKeyState {
-  status: "configured" | "missing" | "locked" | "unavailable";
+  status: "configured" | "temporary" | "missing" | "locked" | "unavailable";
 }

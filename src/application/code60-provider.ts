@@ -13,36 +13,78 @@ const address = {
   account: createHash("sha256").update("code60.provider.openrouter.api-key").digest("hex"),
 } as const;
 
-export type OpenRouterKeyStatus = "configured" | "missing" | "locked" | "unavailable";
+export type OpenRouterKeyStatus = "configured" | "temporary" | "missing" | "locked" | "unavailable";
 
-/** Write-only OpenRouter key storage in the OS keychain. The key is never returned to callers outside the backend. */
+/** The keychain could not store the key; the caller may offer explicitly accepted temporary RAM. */
+export class KeychainUnavailableError extends Error {
+  constructor(readonly status: "locked" | "unavailable") {
+    super(
+      status === "locked"
+        ? "The system keychain is locked. Unlock it, or keep the key in memory until the backend restarts."
+        : "The system keychain is unavailable. Keep the key in memory until the backend restarts, or set OPENROUTER_API_KEY for the backend.",
+    );
+  }
+}
+
+/**
+ * Write-only OpenRouter key storage in the OS keychain, with an explicitly accepted backend-RAM
+ * fallback for hosts without one (SEC-4.2.18). The key is never returned outside the backend.
+ */
 export function openRouterKeyStore(credentials: CredentialStorePort) {
+  /** Explicitly accepted temporary key; lives only until this backend process exits. */
+  let temporary: string | null = null;
+  const keychain = async (signal?: AbortSignal) => {
+    try {
+      return await credentials({ action: "get", ...address }, signal);
+    } catch {
+      return { status: "unavailable" as const };
+    }
+  };
   return {
     /** Backend-only: the stored key, or null when none is stored or the keychain is unusable. */
     async read(signal?: AbortSignal): Promise<string | null> {
-      try {
-        const result = await credentials({ action: "get", ...address }, signal);
-        return result.status === "available" && result.secret ? result.secret : null;
-      } catch {
-        return null;
-      }
+      const result = await keychain(signal);
+      return result.status === "available" && result.secret ? result.secret : temporary;
     },
     async status(signal?: AbortSignal): Promise<OpenRouterKeyStatus> {
-      try {
-        const result = await credentials({ action: "get", ...address }, signal);
-        if (result.status === "available") return result.secret ? "configured" : "missing";
-        return result.status === "locked" ? "locked" : "unavailable";
-      } catch {
-        return "unavailable";
-      }
+      const result = await keychain(signal);
+      if (result.status === "available" && result.secret) return "configured";
+      if (temporary) return "temporary";
+      if (result.status === "available") return "missing";
+      return result.status === "locked" ? "locked" : "unavailable";
     },
-    async write(key: string, signal?: AbortSignal): Promise<void> {
-      const result = await credentials({ action: "set", ...address, secret: key }, signal);
-      if (result.status !== "available") throw new ProviderSetupError("login");
+    /** Store in the keychain; throws KeychainUnavailableError unless `temporary` was accepted. */
+    async write(
+      key: string,
+      options: { signal?: AbortSignal; temporary?: boolean } = {},
+    ): Promise<"keychain" | "temporary"> {
+      let status: "available" | "locked" | "unavailable" | "uncertain";
+      try {
+        status = (await credentials({ action: "set", ...address, secret: key }, options.signal))
+          .status;
+      } catch {
+        status = "unavailable";
+      }
+      if (status === "available") {
+        temporary = null;
+        return "keychain";
+      }
+      if (!options.temporary)
+        throw new KeychainUnavailableError(status === "locked" ? "locked" : "unavailable");
+      temporary = key;
+      return "temporary";
     },
     async clear(signal?: AbortSignal): Promise<void> {
-      const result = await credentials({ action: "delete", ...address }, signal);
-      if (result.status !== "available") throw new Error("Could not remove the OpenRouter key.");
+      temporary = null;
+      let status: string;
+      try {
+        status = (await credentials({ action: "delete", ...address }, signal)).status;
+      } catch {
+        status = "unavailable";
+      }
+      // Without a keychain there is nothing persistent to remove; the RAM copy is already gone.
+      if (status === "locked" || status === "uncertain")
+        throw new Error("Could not remove the OpenRouter key from the system keychain.");
     },
   };
 }
@@ -105,7 +147,20 @@ export function code60SetupPolicy(
         verificationUrl: OPENROUTER_KEYS_URL,
       });
       if (answer.kind !== "api-key") throw new ProviderSetupError("login");
-      await keys.write(answer.key, context.signal);
+      try {
+        await keys.write(answer.key, { signal: context.signal });
+      } catch (error) {
+        if (!(error instanceof KeychainUnavailableError)) throw error;
+        // No usable keychain (for example a Linux dev container): ask before keeping it in RAM.
+        const consent = await context.input({
+          challengeId: randomUUID(),
+          kind: "confirmation",
+          confirmation: "keep-openrouter-key-in-memory",
+        });
+        if (consent.kind !== "confirmation" || !consent.accepted)
+          throw new ProviderSetupError("keychain");
+        await keys.write(answer.key, { signal: context.signal, temporary: true });
+      }
     },
   };
 }

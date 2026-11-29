@@ -5,6 +5,7 @@ import { AgentSetup } from "./agent-setup.js";
 import {
   code60ProviderAgents,
   code60SetupPolicy,
+  KeychainUnavailableError,
   OPENROUTER_KEY_ENV,
   openRouterKeyStore,
 } from "./code60-provider.js";
@@ -16,7 +17,7 @@ const KEY = ["sk", "or", "v1", "synthetic", "fixture"].join("-");
 /** In-memory keychain that records every request it receives. */
 function memoryKeychain(
   initial: string | null = null,
-  status: "available" | "locked" = "available",
+  status: "available" | "locked" | "unavailable" = "available",
 ) {
   let secret = initial;
   const requests: Parameters<CredentialStorePort>[0][] = [];
@@ -74,6 +75,22 @@ describe("OpenRouter key store", () => {
     expect(await keys.status()).toBe("locked");
     expect(await keys.read()).toBeNull();
     await expect(keys.write(KEY)).rejects.toThrow();
+  });
+
+  it("keeps the key only in memory after explicit consent when no keychain works", async () => {
+    const keychain = memoryKeychain(null, "unavailable");
+    const keys = openRouterKeyStore(keychain.port);
+    await expect(keys.write(KEY)).rejects.toBeInstanceOf(KeychainUnavailableError);
+    expect(await keys.read()).toBeNull();
+    expect(await keys.write(KEY, { temporary: true })).toBe("temporary");
+    expect(await keys.status()).toBe("temporary");
+    expect(await keys.read()).toBe(KEY);
+    await keys.clear();
+    expect(await keys.read()).toBeNull();
+    expect(await keys.status()).toBe("unavailable");
+    // A fresh store (a backend restart) never remembers the RAM copy.
+    await keys.write(KEY, { temporary: true });
+    expect(await openRouterKeyStore(keychain.port).read()).toBeNull();
   });
 
   it("treats a failing helper as unavailable", async () => {
@@ -179,9 +196,76 @@ describe("Code60 Agent setup", () => {
 
   it("defers to a backend OPENROUTER_API_KEY instead of offering key entry", () => {
     const policy = code60SetupPolicy(
-      { write: async () => {} },
+      { write: async () => "keychain" as const },
       { [OPENROUTER_KEY_ENV]: "env-key" },
     );
     expect(policy.supported).toBe(false);
+  });
+});
+
+describe("Code60 Agent setup without a keychain", () => {
+  async function attempt(accept: boolean) {
+    const keys = openRouterKeyStore(memoryKeychain(null, "unavailable").port);
+    const setup = new AgentSetup({
+      command: () => [...standard] as [string, ...string[]],
+      detect: async () => {},
+      probe: async () => {
+        if (!(await keys.read()))
+          throw Object.assign(new Error("Authentication required"), { authRequired: true });
+      },
+      providers: { code60: code60SetupPolicy(keys, {}) },
+      save: async () => {},
+      changed: () => {},
+      canChangePrimary: () => true,
+    });
+    setup.begin({ mode: "primary" });
+    const sessionId = setup.snapshot().session?.id ?? "";
+    await setup.attempt({ sessionId, provider: "code60" });
+    const { attemptId } = setup.startProvider(
+      { sessionId, provider: "code60", method: "api-key" },
+      "page-a",
+      false,
+    );
+    const address = { sessionId, provider: "code60" as const, attemptId };
+    const next = async (kind: string) => {
+      await vi.waitFor(() =>
+        expect(setup.readProvider(address, "page-a").challenge?.kind).toBe(kind),
+      );
+      return setup.readProvider(address, "page-a").challenge?.challengeId ?? "";
+    };
+    setup.submitProvider(
+      { ...address, challengeId: await next("api-key"), answer: { kind: "api-key", key: KEY } },
+      "page-a",
+    );
+    const consent = await next("confirmation");
+    expect(setup.readProvider(address, "page-a").challenge).toMatchObject({
+      confirmation: "keep-openrouter-key-in-memory",
+    });
+    setup.submitProvider(
+      { ...address, challengeId: consent, answer: { kind: "confirmation", accepted: accept } },
+      "page-a",
+    );
+    await vi.waitFor(() =>
+      expect(["success", "failed"]).toContain(setup.snapshot().session?.phase),
+    );
+    return { setup, keys };
+  }
+
+  it("connects after the user agrees to keep the key in memory until restart", async () => {
+    const { setup, keys } = await attempt(true);
+    expect(setup.snapshot().session?.phase).toBe("success");
+    expect(await keys.status()).toBe("temporary");
+    expect(JSON.stringify(setup.snapshot())).not.toContain(KEY);
+  });
+
+  it("explains the missing keychain instead of a generic sign-in failure when declined", async () => {
+    const { setup, keys } = await attempt(false);
+    expect(setup.snapshot().session).toMatchObject({
+      phase: "failed",
+      failureReason: "keychain",
+      setupAction: "login",
+    });
+    expect(setup.snapshot().session?.error).toContain("system keychain is unavailable");
+    expect(await keys.read()).toBeNull();
   });
 });

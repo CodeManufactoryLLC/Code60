@@ -304,7 +304,9 @@ export function AgentSetupWizard({
                 disabled={submitting}
                 onClick={() => void submitLogin(false)}
               >
-                Don’t save
+                {challenge.confirmation === "keep-openrouter-key-in-memory"
+                  ? "Cancel"
+                  : "Don’t save"}
               </AppButton>
               <AppButton
                 variant="primary"
@@ -312,7 +314,9 @@ export function AgentSetupWizard({
                 disabled={submitting}
                 onClick={() => void submitLogin(true)}
               >
-                Save login
+                {challenge.confirmation === "keep-openrouter-key-in-memory"
+                  ? "Keep until restart"
+                  : "Save login"}
               </AppButton>
             </>
           ) : busy && !saving ? (
@@ -613,8 +617,9 @@ export function AgentSetupWizard({
                 ) : challenge.kind === "confirmation" ? (
                   <>
                     <p>
-                      The system keychain is unavailable. Save your Copilot login in a private file
-                      on the computer running Code60?
+                      {challenge.confirmation === "keep-openrouter-key-in-memory"
+                        ? "The system keychain is unavailable on the computer running Code60. Keep the OpenRouter key in memory until the backend restarts? It is not written to disk, so you will enter it again after a restart."
+                        : "The system keychain is unavailable. Save your Copilot login in a private file on the computer running Code60?"}
                     </p>
                   </>
                 ) : (
