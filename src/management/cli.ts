@@ -5,6 +5,7 @@ import {
   backendControl,
   managementRequest,
   pairingControl,
+  rootsControl,
 } from "../gateway/index.js";
 import { runHeartbeatCli } from "./heartbeat.js";
 import { combinedStatus, runSetup } from "./setup.js";
@@ -57,7 +58,34 @@ export async function runManagement(args: readonly string[], env: NodeJS.Process
   }
   if (command === "--help" || command === "help") {
     process.stdout.write(
-      "code60 setup [--yes] [--no-open]\ncode60 status\ncode60 usage [--since 24h|7d|30d|all|ISO] [--until ISO] [--provider id] [--surface name] [--format table|json|markdown|csv] [--turns] [--limit N] [--out file [--force]]\ncode60 heartbeat [status|run] [--inspect] [--json]\ncode60 update [--yes]\ncode60 update status\ncode60 update recover [--yes]\ncode60 uninstall [--yes]\ncode60 open\ncode60 service install|status|start|stop|repair|uninstall [--yes]\ncode60 pairing on|off|status [--yes]\n",
+      "code60 setup [--yes] [--no-open]\ncode60 status\ncode60 usage [--since 24h|7d|30d|all|ISO] [--until ISO] [--provider id] [--surface name] [--format table|json|markdown|csv] [--turns] [--limit N] [--out file [--force]]\ncode60 heartbeat [status|run] [--inspect] [--json]\ncode60 update [--yes]\ncode60 update status\ncode60 update recover [--yes]\ncode60 uninstall [--yes]\ncode60 open\ncode60 service install|status|start|stop|repair|uninstall [--yes]\ncode60 pairing on|off|status [--yes]\ncode60 roots list|add <abs-path>|remove <abs-path> [--yes]\n",
+    );
+    return;
+  }
+  if (command === "roots") {
+    const mode = action ?? "list";
+    if (mode === "list") {
+      if (flags.length > 0) throw new Error("Use code60 roots list.");
+      process.stdout.write(`${JSON.stringify(await rootsControl(env, { action: "list" }))}\n`);
+      return;
+    }
+    if (mode !== "add" && mode !== "remove")
+      throw new Error("Use code60 roots list|add <abs-path>|remove <abs-path> [--yes].");
+    const pathArg = flags[0];
+    const restFlags = flags.slice(1);
+    if (!pathArg || pathArg.startsWith("-") || restFlags.some((flag) => flag !== "--yes"))
+      throw new Error("Use code60 roots list|add <abs-path>|remove <abs-path> [--yes].");
+    if (
+      !(await confirmChange(
+        mode === "add"
+          ? `Add workspace root ${pathArg}? The file selector will allow browsing this folder; active runs keep running.`
+          : `Remove workspace root ${pathArg}? The file selector will no longer browse this folder; active runs keep running.`,
+        restFlags,
+      ))
+    )
+      return;
+    process.stdout.write(
+      `${JSON.stringify(await rootsControl(env, { action: mode, path: pathArg }))}\n`,
     );
     return;
   }

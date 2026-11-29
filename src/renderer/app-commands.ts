@@ -68,7 +68,7 @@ export function appCommands({
     ? waitBusy
     : !database
       ? "Connect to a database first"
-      : snapshot?.active
+      : snapshot?.active && !snapshot.openProjects
         ? "Stop active runs first"
         : undefined;
   const databaseReason = busy ? waitBusy : snapshot?.active ? "Stop active runs first" : undefined;

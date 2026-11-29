@@ -71,24 +71,27 @@ describe("Home destinations", () => {
     ["/database.sqlite", false],
     ["/database.sqlite", true],
   ] as const)(
-    "shows exactly five ordered cards with independent gating (%s, Relay %s)",
+    "shows six ordered cards including Open Project with independent gating (%s, Relay %s)",
     (database, relayAvailable) => {
+      const onOpenProject = vi.fn();
       const html = renderToStaticMarkup(
         <HomePage
           database={database}
           relayAvailable={relayAvailable}
           onOpenRelay={async () => {}}
           onOpenPage={() => {}}
+          onOpenProject={onOpenProject}
         />,
       );
       expect([...html.matchAll(/aria-label="Open ([^"]+)"/g)].map((match) => match[1])).toEqual([
         "Relay",
         "Custom Assistants",
         "Search",
+        "Open Project",
         "Apps",
         "Sessions",
       ]);
-      expect(html.match(/class="navigation-list-row"/g)).toHaveLength(5);
+      expect(html.match(/class="navigation-list-row"/g)).toHaveLength(6);
       expect(html).not.toContain("Welcome to Code60");
       expect(html).toContain('id="home-title" class="content-page-title"');
       expect(html).not.toContain("home-card-description");
@@ -96,6 +99,7 @@ describe("Home destinations", () => {
         ["relay", "app-steering-wheel", relayAvailable],
         ["custom-agents", "app-custom-agents", true],
         ["search", "app-search", Boolean(database)],
+        ["projects", "app-folder", true],
         ["apps", "app-apps", true],
         ["sessions", "app-table", Boolean(database)],
       ] as const) {
@@ -110,6 +114,10 @@ describe("Home destinations", () => {
             id === "relay" ? 'title="Relay is unavailable"' : 'title="Connect to a database first"',
           );
       }
+      const projectsCard = forwarded.view?.cards.find((card) => card.id === "projects");
+      expect(projectsCard?.available).toBe(true);
+      if (projectsCard) forwarded.view?.onOpen(projectsCard);
+      expect(onOpenProject).toHaveBeenCalledOnce();
     },
   );
 
@@ -142,8 +150,15 @@ describe("Home destinations", () => {
         }),
     );
     const onOpenPage = vi.fn();
+    const onOpenProject = vi.fn();
     renderToStaticMarkup(
-      <HomePage database="/db" relayAvailable onOpenRelay={onOpenRelay} onOpenPage={onOpenPage} />,
+      <HomePage
+        database="/db"
+        relayAvailable
+        onOpenRelay={onOpenRelay}
+        onOpenPage={onOpenPage}
+        onOpenProject={onOpenProject}
+      />,
     );
     const view = forwarded.view;
     if (!view) throw new Error("Home view was not rendered");
@@ -154,6 +169,7 @@ describe("Home destinations", () => {
       "apps",
       "sessions",
     ]);
+    expect(onOpenProject).toHaveBeenCalledOnce();
     const relay = view.cards[0];
     if (!relay) throw new Error("Relay card is missing");
     view.onOpen(relay);

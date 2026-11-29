@@ -103,7 +103,14 @@ export async function createDatabase(page: Page, directory: string) {
     .getByRole("button", { name: "Create database…", exact: true })
     .click();
   const chooser = page.getByRole("dialog", { name: "Create database", exact: true });
-  await chooser.getByRole("option", { name: directory, exact: true }).dblclick();
+  await expect(chooser).toBeVisible();
+  const rootCrumb = chooser
+    .getByRole("navigation", { name: "Folder path", exact: true })
+    .getByRole("button", { name: directory, exact: true });
+  if (await rootCrumb.isVisible()) {
+    await rootCrumb.click();
+  }
+  await expect(chooser.locator(".picker-location")).toHaveText(directory);
   await chooser.getByLabel("Database filename", { exact: true }).fill("projects.sqlite");
   await chooser.getByRole("button", { name: "Create database", exact: true }).click();
   await expect(chooser).toHaveCount(0);
@@ -126,7 +133,14 @@ export async function openProject(page: Page, directory: string, name: string) {
       .click();
   }
   const chooser = page.getByRole("dialog", { name: "Choose folder", exact: true });
-  await chooser.getByRole("option", { name: directory, exact: true }).dblclick();
+  await expect(chooser).toBeVisible();
+  const rootCrumb = chooser
+    .getByRole("navigation", { name: "Folder path", exact: true })
+    .getByRole("button", { name: directory, exact: true });
+  if (await rootCrumb.isVisible()) {
+    await rootCrumb.click();
+  }
+  await expect(chooser.locator(".picker-location")).toHaveText(directory);
   await chooser.getByRole("option", { name, exact: true }).click();
   await chooser.getByRole("button", { name: "Choose folder", exact: true }).click();
   const target = join(directory, name);

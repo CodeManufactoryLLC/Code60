@@ -65,7 +65,6 @@ test("browser: Context → Vector Search lists indexed repos, sizes, expandable 
       .click();
     const chooser = local.page.getByRole("dialog", { name: "Choose folder", exact: true });
     await expect(chooser).toBeVisible();
-    await chooser.getByRole("option", { name: fixture.directory, exact: true }).dblclick();
     await chooser.getByRole("option", { name: "vector-ui-repo", exact: true }).click();
     await chooser.getByRole("button", { name: "Choose folder", exact: true }).click();
     await expect(chooser).toHaveCount(0);

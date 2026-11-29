@@ -354,6 +354,11 @@ export function AppPages(props: AppPagesProps) {
         relayAvailable={Boolean(builtinRelayId(snapshot?.chats ?? []))}
         onOpenRelay={props.openRelay}
         onOpenPage={(id) => void navigation.open({ kind: "page", id })}
+        onOpenProject={() =>
+          showPicker(
+            !database ? "database" : (snapshot?.projects.length ?? 0) === 0 ? "folder" : "project",
+          )
+        }
       />
     ),
     chat: <ChatWorkspace {...props} />,

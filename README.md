@@ -90,9 +90,17 @@ Service/application consent and interactive profile approval are
 separate; non-TTY removal requires `--yes` and retains profiles. Keep the printed
 absolute recovery command if cleanup is interrupted. See [uninstall and recovery](knowledge/operations/distribution/uninstall.md).
 
-Workspace chooser roots default to the user's home directory. To add another root, stop the backend and edit private `gateway/settings.json` under the Code60 state directory with `{"roots":["/absolute/workspace/root"]}`, then start it again. Use only directories you intend Code60 to access. The chooser lists the backend computer's files; it is not an upload dialog.
+Workspace chooser roots default to the user's home directory. Manage roots from your local terminal without stopping active runs:
 
-In the chooser, click a row to select it. Double-click or press Enter to open it, or select a folder and use **Open folder**. Back and Forward revisit locations; Up goes to the parent or the workspace roots. **Choose folder** accepts the selected folder or the current location. To create a database, navigate to its destination and enter the filename. **New folder** creates a directory inside the current location.
+```sh
+code60 roots list
+code60 roots add /absolute/workspace/root --yes
+code60 roots remove /absolute/workspace/root --yes
+```
+
+This writes private `0600` `gateway/settings.json` atomically and hot-reloads a running gateway without interrupting active agents. If one configured root is temporarily unmounted or missing, healthy roots remain browsable. Use only directories you intend Code60 to access. The chooser lists the backend computer's files; it is not an upload dialog.
+
+In the chooser, single-root setups open directly into the root folder and remember the last opened project's parent folder. Click a row to select or deselect it, double-click or press Enter (or tap the row chevron) to browse into a folder, use **Filter folders**, **Show hidden folders**, or **Load more** for large directories, and check **Will choose** plus the Git isolation, non-sandbox, and auto-approve summary before choosing. **Manage roots** shows configured roots read-only with CLI commands. Code60 internal state/data and `.git` directories are blocked, and sensitive system or credential folders require explicit confirmation. To create a database, navigate to its destination (starting in the default Code60 databases folder) and enter the filename. **New folder** creates a directory inside the current location.
 
 In the chat File Explorer, click a row to select it. Use the chevron or Left and Right to collapse or expand folders. Double-click or press Enter on a file to open its read-only preview tab.
 
