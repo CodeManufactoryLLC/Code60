@@ -146,6 +146,14 @@ export default function CarbonChatHistory({
     );
   };
 
+  const openProjectPicker = () => {
+    if (database && (recentProjectsCount ?? 0) === 0 && onBrowseFolder) {
+      onBrowseFolder();
+    } else {
+      onOpenProject();
+    }
+  };
+
   return (
     <>
       <HistoryShell className="carbon-chat-history-shell">
@@ -164,11 +172,7 @@ export default function CarbonChatHistory({
           }}
           onNewChatClick={() => {
             if (openProjects.length === 0) {
-              if (database && (recentProjectsCount ?? 0) === 0 && onBrowseFolder) {
-                onBrowseFolder();
-              } else {
-                onOpenProject();
-              }
+              openProjectPicker();
               return;
             }
             setNewChatOpen(true);
@@ -219,6 +223,30 @@ export default function CarbonChatHistory({
                 )
               )}
             </HistoryPanelItems>
+            {!searching && (
+              <section className="chat-history-projects-bar" aria-label="Projects">
+                <div className="chat-history-projects-header">
+                  <span className="chat-history-projects-heading">Projects</span>
+                  <AppButton
+                    type="button"
+                    variant="quiet"
+                    className="chat-history-add-project"
+                    disabled={navigation.pending}
+                    onClick={openProjectPicker}
+                  >
+                    <Icon name="add" />
+                    Add Project
+                  </AppButton>
+                </div>
+                {openProjects.length === 0 && (
+                  <p className="chat-history-projects-empty">
+                    {database
+                      ? "No projects open yet."
+                      : "Connect to a database to open a project."}
+                  </p>
+                )}
+              </section>
+            )}
           </HistoryPanel>
         </HistoryContent>
       </HistoryShell>

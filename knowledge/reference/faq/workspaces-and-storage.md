@@ -32,7 +32,8 @@ tags:
 
 No. Code60 requires no special configuration files, scripts, or dependencies inside a repository. Opening a project never initializes Git or edits repository files automatically.
 
-- **Git repository:** Separate Git worktrees for project workers, **Scheduled Jobs**, and **Workflows** require a Git repository with at least one commit. Without Git, **Relay** can target a direct folder explicitly, or a project chat assistant or user can initialize Git with **Set up Git**.
+- **Workspace chooser roots:** Manage file-selector roots locally with `code60 roots list`, `add`, and `remove --yes`. Changes write private `0600` settings and reload a running gateway without stopping active agents. Workspace roots scope the file selector only and do not sandbox agents.
+- **Git repository:** Separate Git worktrees for project workers, **Scheduled Jobs**, and **Workflows** require a Git repository with at least one commit. Without Git, **Relay** can target a folder directly or you can run **Set up Git**. Common secret files such as `.env` stay unchecked by default during Git setup.
 - **Optional project config:** A user can optionally create `.code60/mcp.json` inside a repository for project-scope MCP servers. Git run records stay inside `<git-common-dir>/code60/runs/` without touching repository source files.
 
 ### Does Code60 automatically delete worktrees?

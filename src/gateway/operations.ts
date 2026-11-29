@@ -1,3 +1,5 @@
+import { lstat, realpath } from "node:fs/promises";
+import { join } from "node:path";
 import type {
   AlertService,
   ApplicationHost,
@@ -9,6 +11,7 @@ import type {
   MissionControlService,
 } from "../application/index.js";
 import { logProjectId } from "../application/index.js";
+import type { ProjectConfirmContext } from "../bridge/index.js";
 import {
   mcpBackupSchema,
   mcpMovePreviewSchema,
@@ -93,6 +96,7 @@ import {
   parseWebLink,
 } from "../bridge/index.js";
 import type { UsageStore } from "../core/index.js";
+import { classifyRestrictedDirectory } from "./chooser.js";
 import type { Interactions } from "./interactions.js";
 
 /** Fixed human application operations; agent MCP gateways never receive this surface. */
@@ -108,10 +112,45 @@ export function applicationOperations(
   alerts?: AlertService,
   heartbeat?: HeartbeatService,
   missionControl?: MissionControlService,
+  env: Readonly<NodeJS.ProcessEnv> = process.env,
 ) {
   const operations = new Map<string, (value: unknown) => unknown>();
   const handle = (name: string, action: (value: unknown) => unknown) => {
     operations.set(name, action);
+  };
+  const confirmProjectOpen = async (directory: string): Promise<boolean> => {
+    const canonical = await realpath(directory).catch(() => directory);
+    const restriction = await classifyRestrictedDirectory(canonical, env, "folder");
+    if (restriction.level === "blocked") {
+      throw new Error(restriction.reason ?? "This folder cannot be opened as a project.");
+    }
+    const [gitReadiness, hasMcpConfig] = await Promise.all([
+      controller.inspectGitReadiness(canonical).catch(() => ({
+        status: "unavailable" as const,
+        message: "Git status could not be checked.",
+      })),
+      lstat(join(canonical, ".mcp.json")).then(
+        () => true,
+        () => false,
+      ),
+    ]);
+    const autoApproveEnabled = controller.snapshot(true, true).orchestration.allowAll;
+    const context: ProjectConfirmContext = {
+      path: canonical,
+      gitStatus: gitReadiness.status,
+      ...(gitReadiness.message ? { gitMessage: gitReadiness.message } : {}),
+      hasMcpConfig,
+      autoApproveEnabled,
+      ...(restriction.level === "warn" && restriction.reason
+        ? { restricted: { level: "warn", reason: restriction.reason } }
+        : {}),
+    };
+    const result = await interactions.confirmProject(canonical, context, "open-project");
+    if (!result.accepted) return false;
+    if (result.disableAutoApprove) {
+      await controller.setOrchestrationAutoApproval(false);
+    }
+    return true;
   };
   handle("mission-control-snapshot", (value) => {
     const query = parseMissionControlQuery(value);
@@ -257,15 +296,21 @@ export function applicationOperations(
     if (request !== undefined) throw new Error("Invalid request");
     const epoch = controller.assertDatabaseRequest(databaseEpoch);
     if (!controller.connected) throw new Error("Connect to a database first");
-    const path = await interactions.pick("folder");
+    const picked = await interactions.pickFolder();
     controller.assertDatabaseRequest(epoch);
-    if (!path) return false;
-    await controller.open(path, epoch);
+    if (!picked) return false;
+    if (picked.disableAutoApprove) {
+      await controller.setOrchestrationAutoApproval(false);
+    }
+    await controller.open(picked.path, epoch);
+    interactions.rememberFolderParent(picked.path);
     return true;
   });
-  handle("project", (value) => {
+  handle("project", async (value) => {
     const { request, databaseEpoch } = parseDatabaseWrite(value);
-    return controller.openProject(parseProjectPath(request), databaseEpoch);
+    const path = parseProjectPath(request);
+    await controller.openProject(path, databaseEpoch);
+    interactions.rememberFolderParent(path);
   });
   handle("project-action", (value) => controller.projectAction(parseProjectAction(value)));
   handle("project-remove", (value) => {
@@ -393,9 +438,13 @@ export function applicationOperations(
   handle("project-search", (value) => controller.searchProjects(value));
   handle("project-search-page", (value) => controller.searchProjectsPage(value));
   handle("project-search-cancel", (value) => controller.cancelProjectSearch(value));
-  handle("project-search-open", (value) =>
-    controller.openSearchSource(value, (path) => interactions.confirm("open-project", path)),
-  );
+  handle("project-search-open", async (value) => {
+    const opened = await controller.openSearchSource(value, (path) => confirmProjectOpen(path));
+    if (opened?.source.project.path) {
+      interactions.rememberFolderParent(opened.source.project.path);
+    }
+    return opened;
+  });
   handle("search-summary", (value) => controller.summarizeSearch(parseSearchSummary(value)));
   handle("search-summary-cancel", (value) =>
     controller.cancelSearchSummary(parseSearchSummaryRequestId(value)),

@@ -1,5 +1,23 @@
 import { join } from "node:path";
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
+
+/**
+ * Choosers open at a remembered or default location inside the workspace root, and show
+ * "Workspace roots" until the first listing arrives. Wait for that listing before deciding
+ * whether to climb back to the root, or a slow runner skips the climb and races ahead.
+ */
+async function chooseRootDirectory(chooser: Locator, directory: string) {
+  const location = chooser.locator(".picker-location");
+  const escaped = directory.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  await expect(location).toHaveText(new RegExp(`^${escaped}(/.*)?$`));
+  if ((await location.textContent())?.trim() !== directory) {
+    await chooser
+      .getByRole("navigation", { name: "Folder path", exact: true })
+      .getByRole("button", { name: directory, exact: true })
+      .click();
+  }
+  await expect(location).toHaveText(directory);
+}
 
 export async function expandNavigation(
   page: Page,
@@ -103,7 +121,8 @@ export async function createDatabase(page: Page, directory: string) {
     .getByRole("button", { name: "Create database…", exact: true })
     .click();
   const chooser = page.getByRole("dialog", { name: "Create database", exact: true });
-  await chooser.getByRole("option", { name: directory, exact: true }).dblclick();
+  await expect(chooser).toBeVisible();
+  await chooseRootDirectory(chooser, directory);
   await chooser.getByLabel("Database filename", { exact: true }).fill("projects.sqlite");
   await chooser.getByRole("button", { name: "Create database", exact: true }).click();
   await expect(chooser).toHaveCount(0);
@@ -126,7 +145,8 @@ export async function openProject(page: Page, directory: string, name: string) {
       .click();
   }
   const chooser = page.getByRole("dialog", { name: "Choose folder", exact: true });
-  await chooser.getByRole("option", { name: directory, exact: true }).dblclick();
+  await expect(chooser).toBeVisible();
+  await chooseRootDirectory(chooser, directory);
   await chooser.getByRole("option", { name, exact: true }).click();
   await chooser.getByRole("button", { name: "Choose folder", exact: true }).click();
   const target = join(directory, name);

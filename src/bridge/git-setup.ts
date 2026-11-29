@@ -57,3 +57,21 @@ export interface GitSetupOutcome {
   error?: string;
   nextSession?: GitSetupSession;
 }
+
+const SENSITIVE_GIT_SETUP_PATTERNS: readonly RegExp[] = [
+  /^\.env(?:\..+)?$/i,
+  /\.pem$/i,
+  /\.key$/i,
+  /^id_rsa(?:\..+)?$/i,
+  /^id_ed25519(?:\..+)?$/i,
+  /^\.npmrc$/i,
+  /^credentials.*\.json$/i,
+];
+
+/** Returns true for common secret or local-only files that should not be pre-checked for initial commit. */
+export function isSensitiveGitSetupPath(relativePath: string): boolean {
+  const normalized = relativePath.replaceAll("\\", "/");
+  const base = normalized.slice(normalized.lastIndexOf("/") + 1);
+  if (!base) return false;
+  return SENSITIVE_GIT_SETUP_PATTERNS.some((pattern) => pattern.test(base));
+}

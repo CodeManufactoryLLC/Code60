@@ -6015,6 +6015,11 @@ export class ApplicationHost {
     return this.databaseWrite(databaseEpoch, () => this.openDirectory(directory));
   }
 
+  /** Read-only Git readiness inspection for pre-open confirmation summaries. */
+  inspectGitReadiness(directory: string): Promise<GitReadiness> {
+    return this.probeGit(directory);
+  }
+
   private async connectRetainedDatabase(path: string, create: boolean): Promise<void> {
     const database = this.storage.openDatabase(path, create);
     try {

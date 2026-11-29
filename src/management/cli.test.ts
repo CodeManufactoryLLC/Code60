@@ -118,4 +118,38 @@ it("parses uninstall flags before effects and leaves a fresh HOME untouched", as
   output.mockClear();
   await runManagement(["--help"], env);
   expect(String(output.mock.calls[0]?.[0])).toContain("code60 uninstall [--yes]");
+  expect(String(output.mock.calls[0]?.[0])).toContain(
+    "code60 roots list|add <abs-path>|remove <abs-path> [--yes]",
+  );
+});
+
+it("lists, adds, and removes workspace roots with consent and validates CLI arguments", async () => {
+  const { mkdir, realpath } = await import("node:fs/promises");
+  const { env, directory } = await environment();
+  const canonicalHome = await realpath(directory);
+  const extra = join(canonicalHome, "srv-repos");
+  await mkdir(extra);
+  for (const args of [
+    ["roots", "list", "--yes"],
+    ["roots", "unknown"],
+    ["roots", "add"],
+    ["roots", "add", "--yes"],
+    ["roots", "remove", extra, "--force"],
+  ]) {
+    await expect(runManagement(args, env)).rejects.toThrow("Use code60 roots");
+  }
+  Object.defineProperty(process.stdin, "isTTY", { configurable: true, value: false });
+  await expect(runManagement(["roots", "add", extra], env)).rejects.toThrow("--yes");
+  await expect(runManagement(["roots", "remove", extra], env)).rejects.toThrow("--yes");
+
+  const output = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+  await runManagement(["roots", "list"], env);
+  await runManagement(["roots", "add", extra, "--yes"], env);
+  await runManagement(["roots"], env);
+  await runManagement(["roots", "remove", extra, "--yes"], env);
+  const results = output.mock.calls.map((call) => JSON.parse(String(call[0])));
+  expect(results[0]).toMatchObject({ roots: [directory], live: false });
+  expect(results[1]).toMatchObject({ roots: [directory, extra], live: false });
+  expect(results[2]).toMatchObject({ roots: [directory, extra], live: false });
+  expect(results[3]).toMatchObject({ roots: [directory], live: false });
 });

@@ -22,6 +22,7 @@ import {
 } from "./browser-client.js";
 import { randomId } from "./browser-platform.js";
 import { Button as AppButton } from "./carbon/button.js";
+import { Checkbox as CarbonCheckbox } from "./carbon/choices.js";
 import { TextInput as CarbonTextInput } from "./carbon/fields.js";
 import { ConnectionStateContext } from "./connection-state.js";
 import { Modal } from "./modal.js";
@@ -39,7 +40,14 @@ function BrowserInteraction({
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const answer = async (accepted: boolean, choice?: string, filename?: string) => {
+  const [disableAutoApprove, setDisableAutoApprove] = useState(false);
+  const [acknowledgeWarning, setAcknowledgeWarning] = useState(false);
+  const answer = async (
+    accepted: boolean,
+    choice?: string,
+    filename?: string,
+    options?: { disableAutoApprove?: boolean; acknowledgeWarning?: boolean },
+  ) => {
     setBusy(true);
     setError("");
     const value: InteractionAnswer = {
@@ -47,6 +55,8 @@ function BrowserInteraction({
       accepted,
       ...(choice ? { choice } : {}),
       ...(filename ? { filename } : {}),
+      ...(options?.disableAutoApprove ? { disableAutoApprove: true } : {}),
+      ...(options?.acknowledgeWarning ? { acknowledgeWarning: true } : {}),
     };
     try {
       await browserRequest("/api/interaction", session, value);
@@ -70,6 +80,8 @@ function BrowserInteraction({
       </Suspense>
     );
   const presentation = confirmationPresentation[interaction.presentation];
+  const projectContext = interaction.projectContext;
+  const needsAck = projectContext?.restricted?.level === "warn";
   return (
     <Modal
       size="sm"
@@ -91,15 +103,87 @@ function BrowserInteraction({
           <AppButton
             variant="primary"
             className={presentation?.danger ? "destructive" : ""}
-            disabled={busy || !presentation}
-            onClick={() => void answer(true)}
+            disabled={busy || !presentation || (needsAck && !acknowledgeWarning)}
+            onClick={() =>
+              void answer(true, undefined, undefined, {
+                ...(disableAutoApprove ? { disableAutoApprove: true } : {}),
+                ...(acknowledgeWarning ? { acknowledgeWarning: true } : {}),
+              })
+            }
           >
             {presentation?.action ?? "Action unavailable"}
           </AppButton>
         </>
       }
     >
-      <p>{interaction.detail}</p>
+      {projectContext ? (
+        <div className="project-confirm-card">
+          <dl className="picker-summary-grid">
+            <div className="picker-summary-field">
+              <dt>Folder</dt>
+              <dd>
+                <bdi>{projectContext.path}</bdi>
+              </dd>
+            </div>
+            <div className="picker-summary-field">
+              <dt>Git isolation</dt>
+              <dd>
+                {projectContext.gitStatus === "ready"
+                  ? "Worktree ready"
+                  : projectContext.gitStatus === "not_repository" ||
+                      projectContext.gitStatus === "no_commits"
+                    ? "No Git: direct in-place edits until Git is initialized"
+                    : (projectContext.gitMessage ?? "Git status unavailable")}
+              </dd>
+            </div>
+            <div className="picker-summary-field">
+              <dt>Execution boundary</dt>
+              <dd>Agents run unsandboxed with your OS user permissions.</dd>
+            </div>
+            {projectContext.hasMcpConfig && (
+              <div className="picker-summary-field">
+                <dt>Project MCP config</dt>
+                <dd>.mcp.json detected. Servers stay inactive until approved in MCP Servers.</dd>
+              </div>
+            )}
+            <div className="picker-summary-field">
+              <dt>Auto-approve</dt>
+              <dd>
+                {projectContext.autoApproveEnabled
+                  ? "Currently on for orchestration chats and workers."
+                  : "Currently off."}
+              </dd>
+            </div>
+          </dl>
+          {projectContext.autoApproveEnabled && (
+            <div className="picker-summary-option">
+              <CarbonCheckbox
+                id={`confirm-auto-approve-${interaction.id}`}
+                labelText="Turn off auto-approve before opening"
+                checked={disableAutoApprove}
+                disabled={busy}
+                onChange={(event) => setDisableAutoApprove(event.target.checked)}
+              />
+            </div>
+          )}
+          {projectContext.restricted?.level === "warn" && (
+            <div className="picker-warning" role="alert">
+              <p>
+                <strong>Restricted folder warning:</strong> {projectContext.restricted.reason}
+              </p>
+              <CarbonCheckbox
+                id={`confirm-ack-${interaction.id}`}
+                labelText="I understand the risks and want to open this folder"
+                checked={acknowledgeWarning}
+                disabled={busy}
+                onChange={(event) => setAcknowledgeWarning(event.target.checked)}
+              />
+            </div>
+          )}
+        </div>
+      ) : (
+        <p>{interaction.detail}</p>
+      )}
       {error && <p role="alert">{error}</p>}
     </Modal>
   );

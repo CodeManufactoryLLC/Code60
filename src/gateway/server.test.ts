@@ -1361,3 +1361,81 @@ it("detaches sessions in the SSE reconnect window on pairing change and excludes
   const afterEvents = await fetch(`${gateway.origin}/api/events`, { headers: auth });
   expect(afterEvents.status).toBe(400);
 });
+
+it("hot-reloads workspace roots over /management/roots with 0600 settings without revoking active browser sessions", async () => {
+  const { open } = await import("node:fs/promises");
+  const directory = await realpath(await mkdtemp(join(tmpdir(), "code60-gateway-roots-")));
+  const assets = join(directory, "assets");
+  const extraRoot = join(directory, "extra-root");
+  await mkdir(assets);
+  await mkdir(join(extraRoot, "service-x"), { recursive: true });
+  await writeFile(join(assets, "index.html"), "<!doctype html><title>Code60</title>");
+  const env = {
+    ...process.env,
+    HOME: directory,
+    SHELL: "/bin/sh",
+    XDG_DATA_HOME: join(directory, "data"),
+    XDG_STATE_HOME: join(directory, "state"),
+    XDG_CONFIG_HOME: join(directory, "config"),
+  };
+  const gateway = await startGateway({ env, assets });
+  owned.push({ directory, gateway });
+
+  const post = (path: string, body: unknown, headers: Record<string, string> = {}) =>
+    fetch(`${gateway.origin}${path}`, {
+      method: "POST",
+      headers: { Origin: gateway.origin, "Content-Type": "application/json", ...headers },
+      body: JSON.stringify(body),
+    });
+  const session = await (await post("/api/connect", { version: 1 })).json();
+  const auth = {
+    "X-Code60-Session": session.token,
+    "X-Code60-Generation": String(session.generation),
+    "X-Code60-Client": crypto.randomUUID(),
+  };
+  const sse = new AbortController();
+  const streamResp = await fetch(`${gateway.origin}/api/events`, {
+    headers: auth,
+    signal: sse.signal,
+  });
+  expect(streamResp.status).toBe(200);
+  const reader = streamResp.body!.getReader();
+  await reader.read();
+
+  try {
+    // List current roots (defaults to HOME).
+    const listed = await managementRequest(env, "roots", { action: "list" });
+    expect(listed).toMatchObject({ roots: [directory], live: true });
+
+    // Add extraRoot live via /management/roots.
+    const added = await managementRequest(env, "roots", { action: "add", path: extraRoot });
+    expect(added).toMatchObject({ roots: [directory, extraRoot], live: true });
+
+    // Settings file is private 0600 and preserves roots.
+    const settingsPath = join(directory, "state/code60/gateway/settings.json");
+    const settingsFile = await open(settingsPath, "r");
+    try {
+      expect((await settingsFile.stat()).mode & 0o777).toBe(0o600);
+      expect(JSON.parse(await settingsFile.readFile("utf8"))).toEqual({
+        roots: [directory, extraRoot],
+      });
+    } finally {
+      await settingsFile.close();
+    }
+
+    // Existing browser session remains valid and undisturbed after live root reload.
+    const snapResp = await post(
+      "/api/operation",
+      { id: crypto.randomUUID(), operation: "snapshot-summary" },
+      auth,
+    );
+    expect(snapResp.status).toBe(200);
+
+    // Removing extraRoot updates live roots cleanly.
+    const removed = await managementRequest(env, "roots", { action: "remove", path: extraRoot });
+    expect(removed).toMatchObject({ roots: [directory], live: true });
+  } finally {
+    sse.abort();
+    await reader.cancel().catch(() => {});
+  }
+});
