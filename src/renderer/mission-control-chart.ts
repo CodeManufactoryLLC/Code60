@@ -366,7 +366,7 @@ export function computePlotGeometry(
     top: 20,
     right: 12,
     bottom: 38,
-    left: mode === "native" && soloSeries?.unit === "tokens" ? 36 : 30,
+    left: 6,
   };
   const plotLeft = padding.left;
   const plotRight = width - padding.right;

@@ -349,6 +349,7 @@ describe("MissionControlPage", () => {
 
     expect(html).not.toContain('<span class="page-title-text">Mission Control</span>');
     expect(html).toContain(">MISSION CONTROL<");
+    expect(html).toContain(">TRENDS<");
     expect(html).not.toContain("Live · 5s");
     expect(html).toContain('data-fullscreen="false"');
     expect(html).toContain('id="mission-control-fullscreen"');
@@ -516,7 +517,7 @@ describe("MissionControlPage", () => {
       <MissionControlWorkflows entries={[completedRecord, runningRecord]} loading={false} />,
     );
     expect(html).toContain(">In progress<");
-    expect(html).toContain(">History<");
+    expect(html).not.toContain(">History<");
     expect(html).toContain("Migrate API");
     expect(html).toContain("Release prep");
     expect(html.indexOf("Migrate API")).toBeLessThan(html.indexOf("Release prep"));
