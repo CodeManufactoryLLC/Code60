@@ -198,6 +198,7 @@ export {
   SEARCH_QUERY_LIMIT,
   SEARCH_SOURCE_LIMIT,
   type SearchSummarySource,
+  STANDARD_AGENT_COMMANDS,
   searchEvidenceExcerpt,
   searchKeywords,
   validatePromptTemplate,

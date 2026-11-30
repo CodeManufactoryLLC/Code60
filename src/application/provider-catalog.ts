@@ -2,8 +2,7 @@ import { createHash } from "node:crypto";
 import { constants } from "node:fs";
 import { access, stat } from "node:fs/promises";
 import { basename, isAbsolute, join } from "node:path";
-import { pinnedAdapterCommand, type SetupProvider } from "../bridge/index.js";
-import type { Config } from "../core/index.js";
+import { type SetupProvider, STANDARD_AGENT_COMMANDS } from "../bridge/index.js";
 import { assertSupportedPlatform, environmentValue } from "../platform/index.js";
 
 type Command = readonly [string, ...string[]];
@@ -21,7 +20,7 @@ export const PROVIDERS: Provider[] = [
     id: "code60",
     name: "Code60 Agent",
     logo: "code60",
-    command: ["code60-agent"],
+    command: STANDARD_AGENT_COMMANDS.code60,
     guidance:
       "Built into Code60. Enter an OpenRouter API key to connect; Code60 keeps it in your system keychain and passes it only to this agent. Custom commands require external setup.",
   },
@@ -29,7 +28,7 @@ export const PROVIDERS: Provider[] = [
     id: "antigravity",
     name: "Antigravity",
     logo: "antigravity",
-    command: ["agy", "acp"],
+    command: STANDARD_AGENT_COMMANDS.antigravity,
     guidance:
       "Install Antigravity and sign in here. Complete Google sign-in, then paste its authorization code into this dialog. Custom commands require external setup.",
   },
@@ -37,7 +36,7 @@ export const PROVIDERS: Provider[] = [
     id: "claude",
     name: "Claude",
     logo: "claude",
-    command: pinnedAdapterCommand("claude"),
+    command: STANDARD_AGENT_COMMANDS.claude,
     prerequisites: ["claude", "claude-agent-acp"],
     guidance:
       "Install Claude and its ACP adapter here, then choose Claude subscription or Anthropic Console browser sign-in. Paste the returned authorization code into this dialog. Custom commands require external setup.",
@@ -46,7 +45,7 @@ export const PROVIDERS: Provider[] = [
     id: "codex",
     name: "Codex",
     logo: "codex",
-    command: pinnedAdapterCommand("codex"),
+    command: STANDARD_AGENT_COMMANDS.codex,
     prerequisites: ["codex", "codex-acp"],
     guidance:
       "Use Install Codex and sign in, or Sign in to Codex, to connect from this dialog. Custom launch commands require their own external setup. Connecting may download the ACP adapter through npx.",
@@ -55,7 +54,7 @@ export const PROVIDERS: Provider[] = [
     id: "copilot",
     name: "Copilot",
     logo: "copilot",
-    command: ["copilot", "--acp", "--stdio"],
+    command: STANDARD_AGENT_COMMANDS.copilot,
     guidance:
       "Install Copilot and sign in here using the GitHub.com device code. Custom hosts and launch commands require external setup.",
   },
@@ -63,7 +62,7 @@ export const PROVIDERS: Provider[] = [
     id: "droid",
     name: "Droid",
     logo: "droid",
-    command: ["droid", "exec", "--output-format", "acp"],
+    command: STANDARD_AGENT_COMMANDS.droid,
     guidance:
       "Install Droid and sign in here using Factory’s browser device-pairing flow. Custom commands require external setup.",
   },
@@ -71,7 +70,7 @@ export const PROVIDERS: Provider[] = [
     id: "kiro",
     name: "Kiro",
     logo: "kiro",
-    command: ["kiro-cli", "acp"],
+    command: STANDARD_AGENT_COMMANDS.kiro,
     guidance:
       "Install Kiro and sign in here using its browser device flow. Organization policies may disable this flow. Custom enterprise settings require external setup.",
   },
@@ -79,20 +78,11 @@ export const PROVIDERS: Provider[] = [
     id: "opencode",
     name: "OpenCode",
     logo: "opencode",
-    command: ["opencode", "acp"],
+    command: STANDARD_AGENT_COMMANDS.opencode,
     guidance:
       "Install OpenCode here and connect ChatGPT or GitHub Copilot through browser sign-in. Existing model-provider credentials are reused; API keys and custom integrations require external setup.",
   },
 ];
-export function desktopConfig(config: Config): Config {
-  return {
-    ...config,
-    agents: {
-      ...Object.fromEntries(PROVIDERS.map((p) => [p.id, { command: p.command }])),
-      ...config.agents,
-    },
-  };
-}
 export const commandIdentity = (command: readonly string[]) =>
   createHash("sha256").update(JSON.stringify(command)).digest("hex");
 export const providerDisplayName = (id: string) =>

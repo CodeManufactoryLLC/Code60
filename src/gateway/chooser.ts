@@ -10,8 +10,7 @@ import type {
   ChooserRootSummary,
   PickKind,
 } from "../bridge/index.js";
-import { stateHome } from "../core/index.js";
-import { fileCode, userHome } from "../platform/index.js";
+import { code60Paths, fileCode, userHome } from "../platform/index.js";
 
 type Selection = {
   path: string;
@@ -71,14 +70,6 @@ const contained = (root: string, path: string) => {
 const quoteShellArg = (value: string) =>
   /^[A-Za-z0-9_./:@+-]+$/.test(value) ? value : `'${value.replaceAll("'", `'\\''`)}'`;
 
-function dataHomePath(env: Readonly<NodeJS.ProcessEnv>): string {
-  const configured = env.XDG_DATA_HOME;
-  if (configured && configured.startsWith("/") && !configured.includes("\0")) {
-    return resolve(configured);
-  }
-  return join(userHome(env), ".local", "share");
-}
-
 async function canonicalOrResolve(path: string): Promise<string> {
   try {
     return await realpath(path);
@@ -98,9 +89,10 @@ interface PolicyPaths {
 
 async function resolvePolicyPaths(env: Readonly<NodeJS.ProcessEnv>): Promise<PolicyPaths> {
   const homeDir = await canonicalOrResolve(userHome(env));
-  const code60StateDir = await canonicalOrResolve(join(stateHome(env), "code60"));
-  const code60DataDir = await canonicalOrResolve(join(dataHomePath(env), "code60"));
-  const code60DatabasesDir = await canonicalOrResolve(join(code60DataDir, "databases"));
+  const paths = code60Paths(env);
+  const code60StateDir = await canonicalOrResolve(paths.state);
+  const code60DataDir = await canonicalOrResolve(paths.data);
+  const code60DatabasesDir = await canonicalOrResolve(paths.databases);
   const sensitiveSpecs: [string, string][] = [
     [join(homeDir, ".ssh"), "Contains SSH keys and private credentials."],
     [join(homeDir, ".aws"), "Contains AWS credentials and configuration."],

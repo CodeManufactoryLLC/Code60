@@ -66,6 +66,7 @@ import {
   UsageStore,
 } from "../core/index.js";
 import {
+  code60Paths,
   currentProcessLockOwner,
   diagnosticMessage,
   fileCode,
@@ -95,8 +96,7 @@ import { readGatewaySettings, writeGatewaySettings } from "./settings.js";
 import { type LanPublisher, WebServerBeta } from "./web-server.js";
 import { createWorkflowActionHandler } from "./workflow-automation.js";
 
-export const gatewayRoot = (env: Readonly<NodeJS.ProcessEnv>) =>
-  join(stateHome(env), "code60", "gateway");
+export const gatewayRoot = (env: Readonly<NodeJS.ProcessEnv>) => code60Paths(env).gateway;
 export interface GatewayConnection {
   version: number;
   origin: string;
@@ -310,10 +310,10 @@ export async function startGateway(options: GatewayOptions = {}) {
     const controlling = sessions.controlling;
     if (controlling) send(controlling, event, value);
   };
-  const logs = new DesktopLogStore(join(stateHome(env), "code60", "logs"));
-  const alerts = new AlertService(join(stateHome(env), "code60", "alerts"));
+  const logs = new DesktopLogStore(code60Paths(env).logs);
+  const alerts = new AlertService(code60Paths(env).alerts);
   await alerts.load();
-  const usage = new UsageStore(join(stateHome(env), "code60", "usage"));
+  const usage = new UsageStore(code60Paths(env).usage);
   let recordTelemetryEvent: MissionControlEventSink | undefined;
   const telemetrySink: MissionControlEventSink = (kind, meta) => recordTelemetryEvent?.(kind, meta);
   let settings = await readGatewaySettings(root);
@@ -375,7 +375,7 @@ export async function startGateway(options: GatewayOptions = {}) {
       relay: true,
       memory: true,
       openDatabase: openProjectDatabase,
-      preferences: filePreferences(join(stateHome(env), "code60", "desktop.json")),
+      preferences: filePreferences(code60Paths(env).desktopPreferences),
       ragModelRoot: options.modelRoot ?? fileURLToPath(new URL("../../models/", import.meta.url)),
     },
   );

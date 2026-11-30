@@ -248,14 +248,6 @@ export function ChatWorkspace({
             request={chat?.projectId === snapshot?.projectInstanceId ? chatRequest : undefined}
             database={chat?.kind === "relay" ? null : database}
             commands={chat?.kind === "relay" ? [] : (snapshot?.commands ?? [])}
-            project={
-              chat?.kind === "relay"
-                ? null
-                : (snapshot?.openProjects?.find((project) => project.id === chat?.projectId)
-                    ?.path ??
-                  directory ??
-                  null)
-            }
             runs={snapshot?.runs ?? []}
             reviews={reviewSummaries}
             providers={connectedProviders}

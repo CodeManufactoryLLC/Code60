@@ -1,4 +1,4 @@
-import { Chat, Close, Launch, Play, Renew } from "@carbon/icons-react";
+import { Chat, Launch, Play } from "@carbon/icons-react";
 import {
   ActionableNotification,
   Button,
