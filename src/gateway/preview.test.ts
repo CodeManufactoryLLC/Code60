@@ -310,7 +310,9 @@ describe("ContainerPreview request handling", () => {
   });
 
   it("treats hostile header names as data, never as object properties", async () => {
-    const app = await upstream((_request, response) => {
+    let received: readonly string[] = [];
+    const app = await upstream((request, response) => {
+      received = request.rawHeaders.map((item) => item.toLowerCase());
       response.setHeader("Content-Type", "text/plain");
       response.writeHead(200, ["__proto__", "polluted", "constructor", "x"]);
       response.end("ok");
@@ -330,6 +332,11 @@ describe("ContainerPreview request handling", () => {
     });
     expect(raw).toMatch(/^HTTP\/1\.1 200 /);
     expect(raw).toContain("ok");
+    expect(received).not.toContain("__proto__");
+    expect(received).not.toContain("constructor");
+    expect(received).toContain("host");
+    expect(raw.toLowerCase()).not.toContain("__proto__");
+    expect(raw.toLowerCase()).not.toContain("constructor");
     expect(({} as Record<string, unknown>).polluted).toBeUndefined();
     expect(Object.getPrototypeOf({})).toBe(Object.prototype);
   });
