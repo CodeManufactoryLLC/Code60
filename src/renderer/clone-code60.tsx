@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { ApplicationClient, CloneCode60Status } from "../bridge/index.js";
 import { Button as AppButton } from "./carbon/button.js";
+import { Icon } from "./icons.js";
 import { pageDefinitions } from "./navigation.js";
 import { PageTitle } from "./page-title.js";
 
@@ -55,47 +56,58 @@ export function CloneCode60Page({ api, visible }: { api: ApplicationClient; visi
       setBusy(false);
     }
   };
-  const canClone = (state === "ready" || state === "failed") && !busy;
   return (
     <main
       className="web-server-page clone-code60-page"
       aria-label={pageDefinitions["clone-code60"].label}
     >
       <PageTitle page="clone-code60" />
-      <section className="settings-group web-server-controls" aria-label="Clone Code60">
-        <p role="status">{!status ? "Loading…" : STATE_LABELS[busy ? "cloning" : status.state]}</p>
-        {status && (
-          <p>
-            Source: <code>{status.repositoryUrl}</code>
-          </p>
-        )}
-        {status?.destination && (
-          <p>
-            Destination: <code>{status.destination}</code>
-          </p>
-        )}
-        {status?.message && <p>{status.message}</p>}
-        {error && <p role="alert">{error}</p>}
-        {(state === "ready" || state === "failed" || busy) && (
-          <div>
-            <AppButton type="button" disabled={!canClone} onClick={() => void clone()}>
-              {state === "failed" ? "Retry clone" : "Clone Code60"}
-            </AppButton>
-          </div>
-        )}
-      </section>
-      <section className="web-server-help" aria-label="Help">
-        <h2>Help</h2>
-        <p>
-          Clones the Code60 source into the first writable workspace root of the Code60 container so
-          you can open it as a project and develop on it. Code60 asks before it downloads anything
-          and never overwrites an existing folder.
-        </p>
-        <p>
-          After cloning, open the destination folder from the workspace chooser. Git credentials are
-          not used; the clone reads the public repository over HTTPS.
-        </p>
-      </section>
+      <CloneCode60Controls status={status} busy={busy} error={error} onClone={() => void clone()} />
     </main>
+  );
+}
+
+export function CloneCode60Controls({
+  status,
+  busy,
+  error,
+  onClone,
+}: {
+  status: CloneCode60Status | null;
+  busy: boolean;
+  error: string;
+  onClone: () => void;
+}) {
+  const state = status?.state;
+  const canClone = (state === "ready" || state === "failed") && !busy;
+  const done = state === "cloned" && !busy;
+  return (
+    <section
+      className="settings-group web-server-controls clone-code60-controls"
+      aria-label="Clone Code60"
+    >
+      {done ? (
+        <p role="status" className="clone-code60-done">
+          <span>Done</span>
+          <Icon name="checkmark" />
+        </p>
+      ) : (
+        <p role="status">{!status ? "Loading…" : STATE_LABELS[busy ? "cloning" : status.state]}</p>
+      )}
+      {status?.destination && (
+        <p>
+          Destination: <code>{status.destination}</code>
+        </p>
+      )}
+      {status?.message && <p>{status.message}</p>}
+      {error && <p role="alert">{error}</p>}
+      {(state === "ready" || state === "failed" || busy) && (
+        <div>
+          <AppButton type="button" disabled={!canClone} onClick={onClone}>
+            {state === "failed" ? "Retry clone" : "Clone Code60"}
+          </AppButton>
+        </div>
+      )}
+    </section>
   );
 }

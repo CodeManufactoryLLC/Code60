@@ -79,7 +79,7 @@ export class CloneCode60Service {
       const checkout = await lstat(join(destination, ".git")).catch(() => undefined);
       if (entry.isDirectory() && checkout) {
         this.failure = null;
-        return this.status("cloned", destination, "Code60 is cloned and ready to open.");
+        return this.status("cloned", destination, null);
       }
       return this.status("blocked", destination, BLOCKED);
     }

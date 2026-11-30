@@ -713,6 +713,22 @@ button.settings-group-reset {
 .web-server-controls > a {
   overflow-wrap: anywhere;
 }
+.clone-code60-controls {
+  position: relative;
+}
+.clone-code60-done {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--cds-support-success, #24a148);
+  font-weight: 600;
+}
+.clone-code60-done svg {
+  fill: currentColor;
+}
 .web-server-pairing {
   display: flex;
   align-items: center;
