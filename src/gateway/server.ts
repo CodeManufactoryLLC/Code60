@@ -43,16 +43,19 @@ import {
   GATEWAY_VERSION,
   type GatewayFrame,
   interactionAnswerSchema,
+  isOperationName,
   type MissionControlEventSink,
+  OPERATIONS,
+  type OperationHandlers,
   operationRequestSchema,
   pairingPolicySchema,
   pairingRequestSchema,
-  parseCloneCode60Request,
   parseHeartbeatRequest,
   parseUsageReportQuery,
   parseUsageTurnsQuery,
   type RootsManagementRequest,
   rootsManagementRequestSchema,
+  type ServerOperationName,
   webServerEnabledSchema,
 } from "../bridge/index.js";
 import {
@@ -86,7 +89,7 @@ import { Interactions } from "./interactions.js";
 import { createLanPublisher } from "./lan-publisher.js";
 import { createMcpBroker } from "./mcp-broker.js";
 import { openOAuthCallback } from "./oauth-callback.js";
-import { applicationOperations } from "./operations.js";
+import { applicationOperations, bindOperations } from "./operations.js";
 import { computeNextRoots, inspectWorkspaceRoots } from "./roots.js";
 import { Sessions, sameSecret } from "./sessions.js";
 import { readGatewaySettings, writeGatewaySettings } from "./settings.js";
@@ -511,17 +514,17 @@ export async function startGateway(options: GatewayOptions = {}) {
         recentFailedCount,
       };
     },
-    providers: () => application.healthProviders(),
-    refreshPath: (signal) => application.healthRefreshPath(signal),
-    detectProvider: (id, signal) => application.healthDetectProvider(id, signal),
-    probeProvider: (id, signal) => application.healthProbeProvider(id, signal),
-    projectGitStatuses: () => application.healthProjectGitStatuses(),
+    providers: () => application.health.providers(),
+    refreshPath: (signal) => application.health.refreshPath(signal),
+    detectProvider: (id, signal) => application.health.detectProvider(id, signal),
+    probeProvider: (id, signal) => application.health.probeProvider(id, signal),
+    projectGitStatuses: () => application.health.projectGitStatuses(),
     memorySnapshot: () => application.memory.snapshot(),
     ragStatus: async () => ({
       status: await application.rag.status(),
-      modelRoot: application.healthRagModelRoot(),
+      modelRoot: application.health.ragModelRoot(),
     }),
-    mcpSummary: () => application.healthMcpSummary(),
+    mcpSummary: () => application.mcpOperations.healthSummary(),
     logStatus: () => logs.status(),
   });
   const heartbeatDeps = options.deps ?? defaultDeps(logs.sink, usage.sink, telemetrySink);
@@ -570,17 +573,17 @@ export async function startGateway(options: GatewayOptions = {}) {
       },
     },
     runtime: {
-      repoPaths: () => application.heartbeatRepoPaths(),
+      repoPaths: () => application.heartbeat.repoPaths(),
       pinnedWorktreesAndRuns: () => {
-        const appPins = application.heartbeatPinnedWorktreesAndRuns();
+        const appPins = application.heartbeat.pinnedWorktreesAndRuns();
         const worktrees = new Set<string>(appPins.worktrees);
         for (const wt of workflows.pinnedWorktrees()) worktrees.add(wt);
         for (const wt of scheduler?.scheduler.pinnedWorktrees() ?? []) worktrees.add(wt);
         return { worktrees, runIds: appPins.runIds };
       },
-      inspectWedgedRuns: () => application.heartbeatInspectWedgedRuns(),
-      recoverWedgedRun: (runId) => application.heartbeatRecoverWedgedRun(runId),
-      healRuntime: (opts) => application.heartbeatHealRuntime(opts),
+      inspectWedgedRuns: () => application.heartbeat.inspectWedgedRuns(),
+      recoverWedgedRun: (runId) => application.heartbeat.recoverWedgedRun(runId),
+      healRuntime: (opts) => application.heartbeat.healRuntime(opts),
     },
   });
   application.knowledge.setHeartbeatStatus(() => heartbeat.redactedStatus());
@@ -598,38 +601,70 @@ export async function startGateway(options: GatewayOptions = {}) {
       usage.cumulativeTokenSeries(windowStartMs, windowEndMs, bucketMs, bucketCount),
   });
   recordTelemetryEvent = missionControl.eventSink;
-  const operations = applicationOperations(
-    application,
-    logs,
-    automations,
-    interactions,
-    emit,
-    workflows,
-    healthCheck,
-    usage,
-    alerts,
-    heartbeat,
-    missionControl,
-    env,
-  );
   const cloneCode60 = new CloneCode60Service({
     available: Boolean(options.container) || env.CODE60_DEV_CONTAINER === "1",
     roots: () => activeRoots,
   });
-  operations.set("clone-code60", (value) =>
-    cloneCode60.handle(parseCloneCode60Request(value), (presentation, detail) =>
-      interactions.confirm(presentation, detail),
-    ),
-  );
-  operations.set("backend-stop", async () => {
-    if (
-      await interactions.confirm(
-        "stop-backend",
-        "Interactive agents, scheduled jobs, and active workflows will stop. Unfinished workflows resume when Code60 restarts. History and worktrees are kept. Start Code60 again with code60 service start.",
+  // Listener, pairing and container workspace-root policy belongs to the gateway rather
+  // than ApplicationHost, so these operations are implemented here.
+  const serverOperations: Pick<OperationHandlers, ServerOperationName> = {
+    "clone-code60": (request) =>
+      cloneCode60.handle(request, (presentation, detail) =>
+        interactions.confirm(presentation, detail),
+      ),
+    "backend-stop": async () => {
+      if (
+        await interactions.confirm(
+          "stop-backend",
+          "Interactive agents, scheduled jobs, and active workflows will stop. Unfinished workflows resume when Code60 restarts. History and worktrees are kept. Start Code60 again with code60 service start.",
+        )
       )
-    )
-      shutdownRequested = true;
-    return shutdownRequested;
+        shutdownRequested = true;
+      return shutdownRequested;
+    },
+    "web-server-status": async (input, { remote }) => {
+      if (!webServer) throw new Error("Web Server Beta is unavailable.");
+      if (input != null) throw new Error("Unexpected server status arguments.");
+      return webServer.status(!remote);
+    },
+    "web-server-enabled": async (input, { remote, assertPage }) => {
+      if (!webServer) throw new Error("Web Server Beta is unavailable.");
+      if (remote) throw new Error("Manage Web Server Beta from the localhost browser.");
+      const next = webServerEnabledSchema.parse(input);
+      await webServer.set(next.enabled);
+      assertPage();
+      return webServer.status(true);
+    },
+    "web-server-code": async (input, { remote }) => {
+      if (!webServer) throw new Error("Web Server Beta is unavailable.");
+      if (remote) throw new Error("Manage Web Server Beta from the localhost browser.");
+      if (input != null) throw new Error("Unexpected pairing arguments.");
+      const state = webServer.status();
+      if (!state.enabled || state.state !== "listening" || !state.url)
+        throw new Error("Enable Web Server Beta before creating a code.");
+      sessions.clearProofs("lan:");
+      return {
+        code: sessions.proof(`lan:${lanGeneration}:${state.url}`),
+        expiresAt: Date.now() + GATEWAY_LIMITS.pairingMs,
+      };
+    },
+  };
+  const operations = bindOperations({
+    ...applicationOperations(
+      application,
+      logs,
+      automations,
+      interactions,
+      emit,
+      workflows,
+      healthCheck,
+      usage,
+      alerts,
+      heartbeat,
+      missionControl,
+      env,
+    ),
+    ...serverOperations,
   });
   let appAlertSyncInFlight = false;
   let pendingAppAlertSnapshot: ReturnType<ApplicationHost["snapshot"]> | undefined;
@@ -735,7 +770,7 @@ export async function startGateway(options: GatewayOptions = {}) {
     const owner = owners.get(session);
     if (owner) {
       interactions.detach(owner);
-      application.mcpDetach(owner);
+      application.mcpOperations.detach(owner);
       const prefix = `${owner}:`;
       for (const key of receipts.keys()) if (key.startsWith(prefix)) receipts.delete(key);
     }
@@ -1144,7 +1179,7 @@ export async function startGateway(options: GatewayOptions = {}) {
             const priorOwner = owners.get(session);
             if (priorOwner && priorOwner !== owner) {
               interactions.detach(priorOwner);
-              application.mcpDetach(priorOwner);
+              application.mcpOperations.detach(priorOwner);
             }
             clients.set(session, client);
             owners.set(session, owner);
@@ -1233,47 +1268,12 @@ export async function startGateway(options: GatewayOptions = {}) {
           }
           const value = operationRequestSchema.parse(await body(request));
           assertPage();
-          const networkOperation =
-            value.operation === "web-server-status" ||
-            value.operation === "web-server-enabled" ||
-            value.operation === "web-server-code";
-          const operation = networkOperation
-            ? async (input: unknown) => {
-                if (!webServer) throw new Error("Web Server Beta is unavailable.");
-                if (value.operation === "web-server-status") {
-                  if (input != null) throw new Error("Unexpected server status arguments.");
-                  return webServer.status(!remote);
-                }
-                if (remote) throw new Error("Manage Web Server Beta from the localhost browser.");
-                if (value.operation === "web-server-enabled") {
-                  const next = webServerEnabledSchema.parse(input);
-                  await webServer.set(next.enabled);
-                  assertPage();
-                  return webServer.status(true);
-                }
-                if (input != null) throw new Error("Unexpected pairing arguments.");
-                const state = webServer.status();
-                if (!state.enabled || state.state !== "listening" || !state.url)
-                  throw new Error("Enable Web Server Beta before creating a code.");
-                sessions.clearProofs("lan:");
-                return {
-                  code: sessions.proof(`lan:${lanGeneration}:${state.url}`),
-                  expiresAt: Date.now() + GATEWAY_LIMITS.pairingMs,
-                };
-              }
-            : operations.get(value.operation);
-          if (!operation) throw new Error("Unknown application operation.");
+          const operation = operations.get(value.operation);
+          if (!operation || !isOperationName(value.operation))
+            throw new Error("Unknown application operation.");
           const receiptKey = `${owner}:${value.id}`;
           const fingerprint = createHash("sha256").update(json(value)).digest("hex");
-          const privateProgress = [
-            "setup-provider-read",
-            "setup-provider-submit",
-            "setup-codex-read",
-            "terminal-write",
-            "terminal-resize",
-            "web-server-code",
-            "mcp-authentication",
-          ].includes(value.operation);
+          const privateProgress = !OPERATIONS[value.operation].replay;
           const existing = privateProgress ? undefined : receipts.get(receiptKey);
           if (existing) {
             if (existing.fingerprint !== fingerprint)
@@ -1293,7 +1293,7 @@ export async function startGateway(options: GatewayOptions = {}) {
           const task = Promise.resolve()
             .then(() => {
               assertPage();
-              return interactions.run(owner, () => operation(value.value));
+              return interactions.run(owner, () => operation(value.value, { remote, assertPage }));
             })
             .finally(() => {
               const remaining = (calls.get(session) ?? 1) - 1;

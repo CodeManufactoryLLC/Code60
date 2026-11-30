@@ -53,14 +53,14 @@ beforeEach(async () => {
     },
   );
   await host.restore();
-  target = (await host.mcpTargets()).targets[0]!.address;
-  await host.mcpSave({
+  target = (await host.mcpOperations.targets()).targets[0]!.address;
+  await host.mcpOperations.save({
     target,
-    expectedRevision: (await host.mcpRead(target)).revision,
+    expectedRevision: (await host.mcpOperations.read(target)).revision,
     requestId: randomUUID(),
     document: doc,
   });
-  revision = (await host.mcpRead(target)).revision;
+  revision = (await host.mcpOperations.read(target)).revision;
 });
 afterEach(async () => {
   await host.shutdown(true);
@@ -68,7 +68,8 @@ afterEach(async () => {
   await fs.rm(root, { recursive: true, force: true });
 });
 const capture = () => ({ target, expectedRevision: revision, serverId: "docs" });
-const call = (request: McpAuthenticationRequest) => host.mcpAuthentication(request, "page");
+const call = (request: McpAuthenticationRequest) =>
+  host.mcpOperations.authenticate(request, "page");
 it("fences human writes/retries, preserves configuration and exposes no credentials in snapshots", async () => {
   const bytes = await fs.readFile(join(root, "config/code60/mcp.json"));
   expect(await call({ action: "status", ...capture() })).toMatchObject({ status: "required" });
@@ -87,7 +88,9 @@ it("fences human writes/retries, preserves configuration and exposes no credenti
   expect(native).not.toHaveBeenCalled();
   expect(await call({ action: "status", ...capture() })).toMatchObject({ status: "authenticated" });
   await expect(call({ ...request, secret: "different" })).rejects.toThrow("Conflicting");
-  await expect(host.mcpAuthentication(request, "other-page")).rejects.toThrow("Conflicting");
+  await expect(host.mcpOperations.authenticate(request, "other-page")).rejects.toThrow(
+    "Conflicting",
+  );
   expect(JSON.stringify(host.snapshot())).not.toMatch(
     /unique-synthetic-controller-secret|credentialRef|TOKEN/,
   );
@@ -121,7 +124,7 @@ it("fences human writes/retries, preserves configuration and exposes no credenti
   const signOut = { action: "sign-out" as const, ...capture(), requestId: randomUUID() };
   expect(await call(signOut)).toMatchObject({ status: "signed-out" });
   expect(await call(signOut)).toMatchObject({ status: "signed-out" });
-  host.mcpDetach("page");
+  host.mcpOperations.detach("page");
   await expect(
     call({ action: "preview", ...capture(), allowPrivateIssuer: false }),
   ).rejects.toThrow("No tool call was replayed");
@@ -140,7 +143,7 @@ it("surfaces locked storage without fallback and invalidates review after exact 
   await expect(call(request)).rejects.toMatchObject({ status: "locked" });
   await expect(call(request)).rejects.toMatchObject({ status: "locked" });
   expect(native).toHaveBeenCalledOnce();
-  await host.mcpSave({
+  await host.mcpOperations.save({
     target,
     expectedRevision: revision,
     requestId: randomUUID(),
@@ -157,12 +160,12 @@ it("uses actual callback ownership and never starts OAuth from an unapproved or 
   await host.connect(join(root, "projects.sqlite"), true);
   await fs.mkdir(join(root, "project"));
   await host.open(join(root, "project"));
-  target = (await host.mcpTargets()).targets.find(
+  target = (await host.mcpOperations.targets()).targets.find(
     (entry) => entry.address.scope === "project",
   )!.address;
-  await host.mcpSave({
+  await host.mcpOperations.save({
     target,
-    expectedRevision: (await host.mcpRead(target)).revision,
+    expectedRevision: (await host.mcpOperations.read(target)).revision,
     requestId: randomUUID(),
     document: {
       version: 1,
@@ -178,13 +181,13 @@ it("uses actual callback ownership and never starts OAuth from an unapproved or 
       },
     },
   });
-  revision = (await host.mcpRead(target)).revision;
+  revision = (await host.mcpOperations.read(target)).revision;
   expect(await call({ action: "status", ...capture() })).toMatchObject({ status: "required" });
   await expect(
     call({ action: "preview", ...capture(), allowPrivateIssuer: false }),
   ).rejects.toThrow("approve");
   expect(remote.events).toHaveLength(0);
-  await host.mcpRuntime(
+  await host.mcpOperations.runtime(
     { action: "approve", target, expectedRevision: revision, requestId: randomUUID() },
     "page",
   );
@@ -217,7 +220,7 @@ it("uses actual callback ownership and never starts OAuth from an unapproved or 
 });
 
 it("projects explicit troubleshooting reads into counts only and preserves malformed files and unrelated runtime", async () => {
-  const report = (await host.mcpRuntime({ action: "report", target }, "page")).report;
+  const report = (await host.mcpOperations.runtime({ action: "report", target }, "page")).report;
   expect(report).toMatchObject({
     version: 1,
     scope: "user",
@@ -234,17 +237,20 @@ it("projects explicit troubleshooting reads into counts only and preserves malfo
   const file = join(root, "config/code60/mcp.json");
   const malformed = '{"SECRET_KEY":"SYNTHETIC_SECRET",';
   await fs.writeFile(file, malformed, { mode: 0o600 });
-  const invalid = (await host.mcpRuntime({ action: "report", target }, "page")).report;
+  const invalid = (await host.mcpOperations.runtime({ action: "report", target }, "page")).report;
   expect(invalid).toMatchObject({ configuration: "invalid", definitions: 0, enabled: 0 });
   expect(invalid?.issues).toBeGreaterThan(0);
   expect(JSON.stringify(invalid)).not.toMatch(/SECRET_KEY|SYNTHETIC_SECRET/);
   expect(await fs.readFile(file, "utf8")).toBe(malformed);
-  expect(await host.mcpRecovery({ action: "list", target })).toEqual({ pending: [] });
-  expect(() => host.mcpRecovery({ action: "list", target, path: "/private" } as never)).toThrow(
-    "Invalid MCP management request",
-  );
+  expect(await host.mcpOperations.recovery({ action: "list", target })).toEqual({ pending: [] });
+  expect(() =>
+    host.mcpOperations.recovery({ action: "list", target, path: "/private" } as never),
+  ).toThrow("Invalid MCP management request");
   expect(
-    await host.mcpRuntime({ action: "verify-cleanup", target, requestId: randomUUID() }, "page"),
+    await host.mcpOperations.runtime(
+      { action: "verify-cleanup", target, requestId: randomUUID() },
+      "page",
+    ),
   ).toEqual({ completed: true, unresolvedCleanup: 0 });
   expect(native).not.toHaveBeenCalled();
 });
