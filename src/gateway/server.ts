@@ -514,17 +514,17 @@ export async function startGateway(options: GatewayOptions = {}) {
         recentFailedCount,
       };
     },
-    providers: () => application.healthProviders(),
-    refreshPath: (signal) => application.healthRefreshPath(signal),
-    detectProvider: (id, signal) => application.healthDetectProvider(id, signal),
-    probeProvider: (id, signal) => application.healthProbeProvider(id, signal),
-    projectGitStatuses: () => application.healthProjectGitStatuses(),
+    providers: () => application.health.providers(),
+    refreshPath: (signal) => application.health.refreshPath(signal),
+    detectProvider: (id, signal) => application.health.detectProvider(id, signal),
+    probeProvider: (id, signal) => application.health.probeProvider(id, signal),
+    projectGitStatuses: () => application.health.projectGitStatuses(),
     memorySnapshot: () => application.memory.snapshot(),
     ragStatus: async () => ({
       status: await application.rag.status(),
-      modelRoot: application.healthRagModelRoot(),
+      modelRoot: application.health.ragModelRoot(),
     }),
-    mcpSummary: () => application.healthMcpSummary(),
+    mcpSummary: () => application.mcpOperations.healthSummary(),
     logStatus: () => logs.status(),
   });
   const heartbeatDeps = options.deps ?? defaultDeps(logs.sink, usage.sink, telemetrySink);
@@ -573,17 +573,17 @@ export async function startGateway(options: GatewayOptions = {}) {
       },
     },
     runtime: {
-      repoPaths: () => application.heartbeatRepoPaths(),
+      repoPaths: () => application.heartbeat.repoPaths(),
       pinnedWorktreesAndRuns: () => {
-        const appPins = application.heartbeatPinnedWorktreesAndRuns();
+        const appPins = application.heartbeat.pinnedWorktreesAndRuns();
         const worktrees = new Set<string>(appPins.worktrees);
         for (const wt of workflows.pinnedWorktrees()) worktrees.add(wt);
         for (const wt of scheduler?.scheduler.pinnedWorktrees() ?? []) worktrees.add(wt);
         return { worktrees, runIds: appPins.runIds };
       },
-      inspectWedgedRuns: () => application.heartbeatInspectWedgedRuns(),
-      recoverWedgedRun: (runId) => application.heartbeatRecoverWedgedRun(runId),
-      healRuntime: (opts) => application.heartbeatHealRuntime(opts),
+      inspectWedgedRuns: () => application.heartbeat.inspectWedgedRuns(),
+      recoverWedgedRun: (runId) => application.heartbeat.recoverWedgedRun(runId),
+      healRuntime: (opts) => application.heartbeat.healRuntime(opts),
     },
   });
   application.knowledge.setHeartbeatStatus(() => heartbeat.redactedStatus());
@@ -770,7 +770,7 @@ export async function startGateway(options: GatewayOptions = {}) {
     const owner = owners.get(session);
     if (owner) {
       interactions.detach(owner);
-      application.mcpDetach(owner);
+      application.mcpOperations.detach(owner);
       const prefix = `${owner}:`;
       for (const key of receipts.keys()) if (key.startsWith(prefix)) receipts.delete(key);
     }
@@ -1179,7 +1179,7 @@ export async function startGateway(options: GatewayOptions = {}) {
             const priorOwner = owners.get(session);
             if (priorOwner && priorOwner !== owner) {
               interactions.detach(priorOwner);
-              application.mcpDetach(priorOwner);
+              application.mcpOperations.detach(priorOwner);
             }
             clients.set(session, client);
             owners.set(session, owner);

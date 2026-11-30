@@ -238,11 +238,11 @@ describe("Heartbeat + ApplicationHost + MemoryService + HealthCheck seam", () =>
         resumeAll: async () => {},
       },
       runtime: {
-        repoPaths: () => app.heartbeatRepoPaths(),
-        pinnedWorktreesAndRuns: () => app.heartbeatPinnedWorktreesAndRuns(),
-        inspectWedgedRuns: () => app.heartbeatInspectWedgedRuns(),
-        recoverWedgedRun: (runId) => app.heartbeatRecoverWedgedRun(runId),
-        healRuntime: (opts) => app.heartbeatHealRuntime(opts),
+        repoPaths: () => app.heartbeat.repoPaths(),
+        pinnedWorktreesAndRuns: () => app.heartbeat.pinnedWorktreesAndRuns(),
+        inspectWedgedRuns: () => app.heartbeat.inspectWedgedRuns(),
+        recoverWedgedRun: (runId) => app.heartbeat.recoverWedgedRun(runId),
+        healRuntime: (opts) => app.heartbeat.healRuntime(opts),
       },
     });
     heartbeat = hb;
