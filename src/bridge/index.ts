@@ -59,6 +59,7 @@ export { chatReferenceSchema } from "./chat-context.js";
 export * from "./custom-agents.js";
 export * from "./database.js";
 export * from "./details.js";
+export * from "./github.js";
 export * from "./health-check.js";
 export * from "./heartbeat.js";
 export * from "./logs.js";
@@ -481,6 +482,10 @@ export interface ApplicationClient {
   openRouterKey?(
     request: import("./agent-setup.js").OpenRouterKeyAction,
   ): Promise<import("./agent-setup.js").OpenRouterKeyState>;
+  github?(
+    request: import("./github.js").GithubConnectionAction,
+  ): Promise<import("./github.js").GithubConnectionState>;
+  githubOverview?(): Promise<import("./github.js").GithubOverview>;
   customAgent?(
     request: import("./custom-agents.js").CustomAgentRequest,
   ): Promise<import("./custom-agents.js").CustomAgentResponse>;

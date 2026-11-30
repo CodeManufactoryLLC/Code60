@@ -33,6 +33,7 @@ describe("page tabs", () => {
         "providers",
         "mcp-servers",
         "workflows",
+        "github",
         "web-server",
         "health-check",
         "usage",

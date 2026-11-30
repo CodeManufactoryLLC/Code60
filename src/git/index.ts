@@ -64,6 +64,8 @@ export interface Git {
   tasks?: TaskGit;
   codebase?: CodebaseGitOps;
   repoInfo(cwd: string): Promise<RepoInfo>;
+  /** URL of the `origin` remote, or null when there is none. Read-only: never fetches or pushes. */
+  originUrl?(cwd: string, signal?: AbortSignal): Promise<string | null>;
   listWorktrees(repoDir: string, options?: WorktreeReadOptions): Promise<GitWorktree[]>;
   /** Resolves a revision to a full commit hash. */
   resolveCommit(repoDir: string, rev: string): Promise<string>;
@@ -296,6 +298,14 @@ export function createGit(): Git {
         return { files, truncated };
       };
       return captured ? read({}) : withSnapshotIndex(worktree, read, signal);
+    },
+    async originUrl(cwd, signal) {
+      try {
+        return (await runGit(["remote", "get-url", "origin"], cwd, { signal })).trim() || null;
+      } catch (error) {
+        if (signal?.aborted || !(error instanceof GitError)) throw error;
+        return null;
+      }
     },
     async repoInfo(cwd) {
       let out: string;

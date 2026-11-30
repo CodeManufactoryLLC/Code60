@@ -55,6 +55,7 @@ describe("navigation tree", () => {
       "appearance",
       "commands",
       "tables",
+      "github",
       "health-check",
       "heartbeat",
       "prompts",

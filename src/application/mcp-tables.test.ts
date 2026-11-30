@@ -33,6 +33,7 @@ describe("Code60 table tools", () => {
     );
     expect(MCP_TOOL_DEFINITIONS).toHaveLength(
       13 +
+        MCP_TOOL_DEFINITIONS.filter((tool) => tool.kind === "github").length +
         MCP_CONTROL_TOOL_DEFINITIONS.length +
         MCP_ACTIVITY_TOOL_DEFINITIONS.length +
         MCP_TOOL_DEFINITIONS.filter((tool) => tool.kind === "codebase").length +

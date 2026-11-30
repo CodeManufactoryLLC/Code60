@@ -1329,6 +1329,34 @@ test("browser: pages retained diagnostic records through the gateway", async ({ 
   }
 });
 
+test("browser: GitHub page offers write-only token entry while not connected", async ({
+  browser,
+}) => {
+  const fixture = await browserApp(browser);
+  try {
+    const { page } = await fixture.open();
+    await onboard(page);
+    await expandNavigation(page, "Connect");
+    await page
+      .getByRole("tablist", { name: "Connect", exact: true })
+      .getByRole("tab", { name: "GitHub", exact: true })
+      .click();
+    const github = page.getByRole("main", { name: "GitHub", exact: true });
+    const form = github.getByRole("form", { name: "GitHub token" });
+    await expect(form.getByRole("status")).toHaveText(/Not connected|System keychain is/);
+    const token = form.getByLabel("New GitHub personal access token");
+    await expect(token).toHaveAttribute("type", "password");
+    const submit = form.getByRole("button");
+    await expect(submit).toHaveText(/^(Connect|Keep until restart)$/);
+    await expect(submit).toBeDisabled();
+    // Nothing to refresh or disconnect, and no repository data, before a token is stored.
+    await expect(page.getByText("Last checked:")).toHaveCount(0);
+    await expect(github.getByRole("heading", { name: "Pull Requests" })).toHaveCount(0);
+  } finally {
+    await fixture.close();
+  }
+});
+
 test("browser: manage providers on a single page", async ({ browser }) => {
   const fixture = await browserApp(browser);
   try {
@@ -1341,7 +1369,7 @@ test("browser: manage providers on a single page", async ({ browser }) => {
     await onboard(page);
     await expandNavigation(page, "Connect");
     const nav = page.getByRole("tablist", { name: "Connect", exact: true });
-    await expect(nav.getByRole("tab")).toHaveText(["MCP Servers", "Providers"]);
+    await expect(nav.getByRole("tab")).toHaveText(["GitHub", "MCP Servers", "Providers"]);
     await nav.getByRole("tab", { name: "Providers", exact: true }).click();
     const providers = page.getByRole("main", { name: "Providers", exact: true });
     const names = providers.getByRole("heading", { level: 2 });

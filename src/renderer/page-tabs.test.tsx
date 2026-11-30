@@ -68,7 +68,7 @@ describe("database connection navigation", () => {
       ),
     ).toEqual([
       ["automations", "workflows"],
-      ["mcp-servers", "providers"],
+      ["github", "mcp-servers", "providers"],
       ["vector-search", "memory", "commands", "prompts"],
       ["custom-agents", "customize-mcp-servers"],
       ["appearance", "table-defaults", "text"],

@@ -17,6 +17,7 @@ import { ContentHeaderSlot } from "./content-page-header.js";
 import { CustomAgentsPage } from "./custom-agents.js";
 import { EpisodicMemoryPage } from "./episodic-memory.js";
 import { EventsPage } from "./events.js";
+import { GithubPage } from "./github-page.js";
 import { HealthCheckPage } from "./health-check.js";
 import { HeartbeatPage } from "./heartbeat.js";
 import { HomePage } from "./home-page.js";
@@ -242,6 +243,7 @@ export function AppPages(props: AppPagesProps) {
         active={!splash && tabs.active === "providers"}
       />
     ),
+    github: <GithubPage api={api} active={!splash && tabs.active === "github"} />,
     tables: parentHome("tables"),
     advanced: parentHome("advanced"),
     experiments: parentHome("experiments"),

@@ -147,6 +147,8 @@ export function createBrowserClient(
     createWebServerCode: () => rpc("web-server-code"),
     modelDefault: (request: unknown) => rpc("model-default", request),
     openRouterKey: (request: unknown) => rpc("openrouter-key", request),
+    github: (request: unknown) => rpc("github-connection", request),
+    githubOverview: () => rpc("github-overview"),
     customAgent: (request: unknown) => rpc("custom-agent", request),
     workflow: (request) => rpc("workflow", request),
     automation: (request: unknown) => rpc("automation", request),

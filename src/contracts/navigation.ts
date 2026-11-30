@@ -69,6 +69,16 @@ export const pages = [
     icon: "app-helmet",
   },
   {
+    id: "github",
+    label: "GitHub",
+    group: "apps",
+    parent: "apps",
+    order: 6,
+    initialOrder: 28,
+    database: false,
+    icon: "app-github",
+  },
+  {
     id: "tables",
     label: "Data Viewer",
     group: "legacy",

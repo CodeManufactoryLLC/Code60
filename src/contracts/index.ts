@@ -11,6 +11,7 @@ import { type OperatingContractClauses, type PromptId, validatePromptTemplate } 
 // triggers a CSP violation in the sandboxed renderer. Apply the same mode in Node.
 z.config({ jitless: true });
 
+export * from "./github.js";
 export * from "./knowledge.js";
 export * from "./navigation.js";
 export * from "./values.js";

@@ -9,7 +9,7 @@ Code60 runs coding agents on the local machine. Its browser safeguards protect t
 1. [Runtime safeguards and trust boundaries](#1-runtime-safeguards-and-trust-boundaries)
 2. [Agent permissions and execution policy](#2-agent-permissions-and-execution-policy)
 3. [Local data, transcripts, and diagnostic logs](#3-local-data-transcripts-and-diagnostic-logs)
-4. [External providers, MCP connectors, and updates](#4-external-providers-mcp-connectors-and-updates)
+4. [External providers, MCP connectors, and updates](#4-external-providers-mcp-connectors-and-updates) (including the GitHub integration, `SEC-4.5.*`)
 5. [Security governance and vulnerability reporting](#5-security-governance-and-vulnerability-reporting)
 
 ## 1. Runtime safeguards and trust boundaries
@@ -198,6 +198,18 @@ Scope: MCP tools run with the local user's permissions and are not sandboxed. SH
 - `SEC-4.4.1` The browser MUST NOT silently download or install application updates.
 - `SEC-4.4.2` Managed installations MUST update explicitly via `code60 update` using verified release metadata and checksums (see [updates](knowledge/operations/distribution/updates.md)), while manual tarball installations stop work, install the reviewed package, repair local backend registration, and restart the service.
 - `SEC-4.4.3` Provider network access MUST remain independent of the application update process.
+
+### 4.5 GitHub integration
+
+The GitHub integration is a backend-owned, read-only connection to `github.com` for the open project's `origin` repository. Its token is an integration credential, separate from the single provider credential of `SEC-4.2.18`, and is the only other secret Code60 stores outside the MCP credential vault. Rationale: reading pull requests, issues, and checks needs an authenticated GitHub API call, and a backend-held token keeps that credential away from agent processes.
+
+- `SEC-4.5.1` Code60 MAY store exactly one GitHub personal access token, and MUST store it only through the bounded private-pipe Keychain/Secret Service helper at the fixed service `code60.integration.github` or, after explicit per-entry consent when no keychain is usable, in backend RAM until restart; never in configuration, preferences, the environment, or files.
+- `SEC-4.5.2` The GitHub token MUST be write-only from the browser: the GitHub page MAY set, replace, or remove it and read a fixed status with the account login and name, and no gateway response, snapshot, diagnostic, transcript, agent tool result, or browser storage MAY carry the token.
+- `SEC-4.5.3` The backend MUST send the GitHub token only in the `Authorization` header of HTTPS requests to the fixed origin `https://api.github.com` through the guarded network boundary of `SEC-4.3.6`, MUST NOT follow redirects with it, and MUST NOT inject it into, or let it be inherited by, any agent, provider, terminal, helper, Git command, or MCP connector.
+- `SEC-4.5.4` The GitHub integration MUST be read-only: it MUST send only `GET` requests, and MUST NOT push, fetch, create, comment on, merge, close, or rerun anything on GitHub or run any Git network operation; it MAY read the project's `origin` remote URL locally.
+- `SEC-4.5.5` Before storing a token the backend MUST verify it with GitHub, and a rejected token MUST NOT replace a stored one.
+- `SEC-4.5.6` The backend MUST derive the repository only from an `origin` URL that names `github.com`, MUST validate the owner and name against fixed patterns, MUST drop any credentials embedded in that URL, and the browser MUST build GitHub links from the validated owner, name, and number rather than from URLs in GitHub responses.
+- `SEC-4.5.7` GitHub agent tools MUST be read-only, MUST be offered only to project chat orchestrators (never to Relay or workers, per `SEC-1.3.4`), MUST validate their arguments, MUST return bounded results that mark GitHub-authored text as untrusted data, and MUST report failures as fixed messages without GitHub response text.
 
 ## 5. Security governance and vulnerability reporting
 
