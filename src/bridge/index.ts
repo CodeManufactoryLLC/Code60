@@ -1268,6 +1268,7 @@ export {
   parseMcpManagement,
 } from "../contracts/index.js";
 export * from "./gateway.js";
+export * from "./operations.js";
 export * from "./reviews.js";
 export { parseTaskAction, type TaskAction, type TaskView } from "./tasks.js";
 
