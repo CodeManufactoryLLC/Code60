@@ -1,7 +1,8 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 import type { ApplicationClient, Snapshot } from "../bridge/index.js";
-import { EnvironmentKeyRow } from "./openrouter-key.js";
+import { KeyEntryForm, OpenRouterKeyRow, ReadOnlyKeyRow } from "./openrouter-key.js";
+import { type KeyRowState, keyRowEditable } from "./openrouter-key-model.js";
 import { type ProviderManagement, providerActionReasons } from "./provider-management.js";
 import { ProvidersPage } from "./providers-page.js";
 
@@ -108,9 +109,10 @@ it("shows write-only OpenRouter key management only on the Code60 Agent row", ()
     <ProvidersPage snapshot={withCode60} api={keyApi} management={management} />,
   );
   const rows = [...html.matchAll(/<li\b[^>]*>(.*?)<\/li>/gs)].map((match) => match[1] ?? "");
-  expect(rows[0]).toContain('aria-label="OpenRouter API key"');
-  expect(rows[0]).toContain('type="password"');
+  // Until the backend answers, the row shows a status and offers no key entry.
+  expect(rows[0]).toContain("OpenRouter API key");
   expect(rows[0]).toContain("Checking…");
+  expect(rows[0]).not.toContain('type="password"');
   expect(rows[1]).not.toContain("OpenRouter");
   const without = renderToStaticMarkup(
     <ProvidersPage snapshot={withCode60} api={api} management={management} />,
@@ -118,10 +120,60 @@ it("shows write-only OpenRouter key management only on the Code60 Agent row", ()
   expect(without).not.toContain("OpenRouter");
 });
 
-it("shows an environment-supplied OpenRouter key as read-only", () => {
-  const html = renderToStaticMarkup(<EnvironmentKeyRow />);
-  expect(html).toContain("OPENROUTER_API_KEY");
-  expect(html).toContain('role="status"');
-  // Nothing to type into and nothing to press: the operator changes it in the environment.
+it("offers key entry only after the backend confirms an editable status", () => {
+  const states: KeyRowState[] = [
+    "loading",
+    "failed",
+    "environment",
+    "configured",
+    "temporary",
+    "missing",
+    "locked",
+    "unavailable",
+  ];
+  expect(states.filter((state) => !keyRowEditable(state))).toEqual([
+    "loading",
+    "failed",
+    "environment",
+  ]);
+  for (const state of ["loading", "failed", "environment"] as const) {
+    const html = renderToStaticMarkup(<ReadOnlyKeyRow state={state} />);
+    expect(html).toContain('role="status"');
+    // Nothing to type into and nothing to press while the key cannot be changed here.
+    expect(html).not.toMatch(/<input|<button|<form/);
+  }
+  // A failed status request is not reported as a missing keychain.
+  const failed = renderToStaticMarkup(<ReadOnlyKeyRow state="failed" />);
+  expect(failed).toContain("Could not read the key status");
+  expect(failed).not.toContain("keychain");
+  // Docker fixes the environment when the container is created, so a restart is not enough.
+  const environment = renderToStaticMarkup(<ReadOnlyKeyRow state="environment" />);
+  expect(environment).toContain("OPENROUTER_API_KEY");
+  expect(environment).toContain("recreate the container");
+});
+
+it("renders write-only key entry for each confirmed editable status", () => {
+  const form = (status: Parameters<typeof KeyEntryForm>[0]["status"]) =>
+    renderToStaticMarkup(
+      <KeyEntryForm status={status} pending={false} error="" onSet={() => {}} onClear={() => {}} />,
+    );
+  for (const status of ["configured", "temporary", "missing", "locked", "unavailable"] as const) {
+    const html = form(status);
+    expect(html).toContain('aria-label="OpenRouter API key"');
+    expect(html).toContain('type="password"');
+  }
+  // Remove is offered only for a key that is held; no keychain means consent to memory only.
+  expect(form("configured")).toContain("Remove");
+  expect(form("missing")).not.toContain("Remove");
+  expect(form("unavailable")).toContain("Keep until restart");
+  expect(form("configured")).toContain("Save");
+});
+
+it("shows only a status, with no key entry, until the status request answers", () => {
+  const api = {
+    openRouterKey: vi.fn(() => new Promise<never>(() => {})),
+  } as unknown as ApplicationClient;
+  const html = renderToStaticMarkup(<OpenRouterKeyRow api={api} />);
+  expect(html).toContain("Checking…");
   expect(html).not.toMatch(/<input|<button|<form/);
 });

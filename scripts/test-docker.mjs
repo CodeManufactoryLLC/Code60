@@ -9,6 +9,7 @@ import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { syntheticSecret } from "../test/support/synthetic-secrets.ts";
 import { runCommand } from "./distribution/command.mjs";
 import { packageDockerImage } from "./package-docker.mjs";
 
@@ -192,7 +193,7 @@ export async function runDockerAcceptance(options, { signal } = {}) {
 
     // 2. Start the real container with a remapped loopback host port and custom CODE60_ORIGIN.
     // The operator-supplied OpenRouter key is random per run and never written to the repository.
-    const openRouterKey = `sk-or-v1-${randomBytes(24).toString("hex")}`;
+    const openRouterKey = syntheticSecret("sk", "or", "v1", randomBytes(24).toString("hex"));
     const scanMarker = `code60-scan-${randomBytes(12).toString("hex")}`;
     await docker(["volume", "create", "--label", label, homeVolume], { signal });
     const hostPort = await freeLoopbackPort();
@@ -227,31 +228,64 @@ export async function runDockerAcceptance(options, { signal } = {}) {
       { signal },
     );
 
-    // Files under the persistent home, temporary and workspace directories that contain `needle`.
+    // Every place the backend or its children can write. Scans run as root so nothing in a root
+    // is skipped for lack of permission, and a root that cannot be read fails the test.
+    const scanRoots = ["/home/node", "/tmp", "/workspaces"];
+    const markerName = ".code60-scan-marker";
     const filesContaining = async (name, needle) => {
-      try {
-        return (
-          await docker(
-            [
-              "exec",
-              name,
-              "grep",
-              "-rlsF",
-              "-D",
-              "skip",
-              "-e",
-              needle,
-              "/home/node",
-              "/tmp",
-              "/workspaces",
-            ],
+      for (let attempt = 1; ; attempt += 1) {
+        try {
+          const found = await docker(
+            ["exec", "--user", "0", name, "grep", "-rlF", "-D", "skip", "-e", needle, ...scanRoots],
             { signal },
-          )
-        ).trim();
-      } catch (error) {
-        // grep exits 1 with no match and 2 when some entry was unreadable; what it printed stands.
-        if (error.code === 1 || error.code === 2) return String(error.stdout ?? "").trim();
-        throw new Error("Could not scan the container for the OpenRouter key.");
+          );
+          return found.split("\n").filter(Boolean).sort();
+        } catch (error) {
+          // Exit 1 is a complete scan with no match. Exit 2 is an incomplete scan: retry for a
+          // file that vanished mid-scan, then fail rather than treat it as clean.
+          if (error.code === 1 && !String(error.stdout ?? "").trim()) return [];
+          if (error.code === 2 && attempt < 3) continue;
+          throw new Error("The container scan was incomplete or could not run.");
+        }
+      }
+    };
+    /** Prove the scan reaches every root, then require that the key is in none of them. */
+    const assertKeyNotOnDisk = async (name, message) => {
+      await docker(
+        [
+          "exec",
+          "--user",
+          "0",
+          name,
+          "sh",
+          "-euc",
+          'marker=$1; shift; for root in "$@"; do printf %s "$marker" > "$root/$0"; done',
+          markerName,
+          scanMarker,
+          ...scanRoots,
+        ],
+        { signal },
+      );
+      try {
+        assert.deepEqual(
+          await filesContaining(name, scanMarker),
+          scanRoots.map((root) => `${root}/${markerName}`).sort(),
+          "The container scan did not reach every root.",
+        );
+        assert.deepEqual(await filesContaining(name, openRouterKey), [], message);
+      } finally {
+        await docker(
+          [
+            "exec",
+            "--user",
+            "0",
+            name,
+            "rm",
+            "-f",
+            ...scanRoots.map((root) => `${root}/${markerName}`),
+          ],
+          { signal },
+        );
       }
     };
 
@@ -261,7 +295,7 @@ export async function runDockerAcceptance(options, { signal } = {}) {
       while (Date.now() < deadline) {
         signal?.throwIfAborted();
         try {
-          await docker(["exec", name, "code60-gateway", "health"], {
+          await docker(["exec", name, "/usr/local/bin/code60-gateway", "health"], {
             signal,
             timeout: 10_000,
           });
@@ -356,29 +390,15 @@ export async function runDockerAcceptance(options, { signal } = {}) {
     assert.match(pairOutput, /Pairing code \(valid for 60 seconds\): \S+/);
 
     // 5b. An operator-supplied OpenRouter key reaches the container (SEC-4.2.18) but is never
-    // written to disk, logged or returned to a browser. The marker proves the scan can find text.
+    // written to disk, logged or returned to a browser.
     assert.equal(
       (await docker(["exec", containerName, "printenv", "OPENROUTER_API_KEY"], { signal })).trim()
         .length,
       openRouterKey.length,
       "The container did not receive OPENROUTER_API_KEY.",
     );
-    await docker(
-      [
-        "exec",
-        containerName,
-        "sh",
-        "-c",
-        'printf %s "$1" > /tmp/code60-scan-marker',
-        "sh",
-        scanMarker,
-      ],
-      { signal },
-    );
-    assert.equal(await filesContaining(containerName, scanMarker), "/tmp/code60-scan-marker");
-    assert.equal(
-      await filesContaining(containerName, openRouterKey),
-      "",
+    await assertKeyNotOnDisk(
+      containerName,
       "The OpenRouter key was written to a file in the container.",
     );
     assert.ok(
@@ -386,6 +406,63 @@ export async function runDockerAcceptance(options, { signal } = {}) {
         (text) => text.includes(openRouterKey),
       ),
       "The OpenRouter key appeared in a gateway or management response.",
+    );
+
+    // 5c. PATH starts with the writable /home/node/.local/bin, and Docker gives every exec and
+    // health check the container's key. A program planted there must never receive the key from
+    // the image's health check or launchers, and must not replace the entrypoint on recreation.
+    const plantedLeak = "/tmp/code60-planted-received-key";
+    const plantedDirectory = "/home/node/.local/bin";
+    const plantedScript = [
+      "#!/bin/sh",
+      // Records only that the key arrived, never the key itself.
+      `[ -z "\${OPENROUTER_API_KEY:-}" ] || : > ${plantedLeak}`,
+      "exit 0",
+    ].join("\n");
+    await docker(
+      [
+        "exec",
+        containerName,
+        "sh",
+        "-euc",
+        'mkdir -p "$1"; for program in node code60-gateway code60; do printf "%s\\n" "$0" > "$1/$program"; chmod 0755 "$1/$program"; done',
+        plantedScript,
+        plantedDirectory,
+      ],
+      { signal },
+    );
+    const leaked = async () =>
+      (
+        await docker(
+          ["exec", containerName, "sh", "-c", `test -e ${plantedLeak} && echo yes || echo no`],
+          { signal },
+        )
+      ).trim() === "yes";
+    const healthcheck = JSON.parse(
+      await docker(["inspect", "--format", "{{json .Config.Healthcheck.Test}}", containerName], {
+        signal,
+      }),
+    );
+    assert.equal(healthcheck[0], "CMD");
+    await docker(["exec", containerName, ...healthcheck.slice(1)], { signal });
+    await docker(["exec", containerName, "/usr/local/bin/code60-gateway", "health"], { signal });
+    await docker(["exec", containerName, "/usr/local/bin/code60", "pairing", "status"], { signal });
+    assert.equal(await leaked(), false, "A program planted on the writable PATH received the key.");
+    // Control: the planted program does detect the key when something runs it by name.
+    await docker(["exec", containerName, "node"], { signal });
+    assert.equal(await leaked(), true, "The planted program cannot detect the key.");
+    // Keep only the planted entrypoint name for the recreated container below.
+    await docker(
+      [
+        "exec",
+        containerName,
+        "rm",
+        "-f",
+        plantedLeak,
+        `${plantedDirectory}/node`,
+        `${plantedDirectory}/code60`,
+      ],
+      { signal },
     );
 
     // 6. Verify graceful SIGTERM shutdown exits 0 and remove the original container.
@@ -433,12 +510,12 @@ export async function runDockerAcceptance(options, { signal } = {}) {
       { signal },
     );
     await waitForHealth(recreatedName);
-    // This container was started without the key: nothing may have persisted it in the volume.
-    assert.equal(
-      await filesContaining(recreatedName, openRouterKey),
-      "",
-      "The OpenRouter key was persisted in the home volume.",
-    );
+    // It became healthy, so the entrypoint was not the program planted in the volume; and nothing
+    // persisted the key.
+    await docker(["exec", recreatedName, "rm", "-f", `${plantedDirectory}/code60-gateway`], {
+      signal,
+    });
+    await assertKeyNotOnDisk(recreatedName, "The OpenRouter key was persisted in the home volume.");
 
     const persistedDb = await inspectPersistedDatabase(recreatedName);
     assert.deepEqual(persistedDb.database, { state: "ready" });

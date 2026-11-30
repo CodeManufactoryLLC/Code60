@@ -61,18 +61,32 @@ volumes:
 
 ## Code60 Agent key
 
-A container has no system keychain, so a key typed into the Providers page is kept in memory only and is lost when the container restarts. To keep the built-in Code60 Agent ready across restarts, pass the key in the environment:
+A container has no system keychain, so a key typed into the Providers page is kept in memory only and is lost when the container restarts. To keep the built-in Code60 Agent ready across restarts, pass the key in the container environment from a private file. Create that file outside any repository or mounted workspace, with the key typed at a hidden prompt so it never appears in your shell history:
 
 ```sh
-printf 'OPENROUTER_API_KEY=%s\n' "<your key>" > code60.env && chmod 600 code60.env
-docker run --rm -it --name code60 --env-file code60.env \
+(
+  umask 077
+  mkdir -p "$HOME/.config/code60"
+  trap 'stty echo' EXIT
+  printf 'OpenRouter API key: ' >&2
+  stty -echo; IFS= read -r key; stty echo; echo >&2
+  printf 'OPENROUTER_API_KEY=%s\n' "$key" > "$HOME/.config/code60/docker.env"
+)
+```
+
+The file is created readable only by you. Then start Code60 with it:
+
+```sh
+docker run --rm -it --name code60 --env-file "$HOME/.config/code60/docker.env" \
   -p 127.0.0.1:6060:6060 -v code60-home:/home/node -v "$HOME/projects:/workspaces" \
   mjholliday/code60:latest
 ```
 
-With Compose, put the same line in a private `.env` file beside `compose.yaml`. Never bake the key into an image.
+With Compose, pass the same file: `docker compose --env-file "$HOME/.config/code60/docker.env" up -d`. Never bake the key into an image.
 
-Code60 takes the key out of its own environment at startup, keeps it only in memory, never writes it to the volume or its logs, and passes it only to the built-in Code60 Agent; other providers, terminals and MCP servers do not inherit it. Docker itself still holds the value: anyone who can run `docker inspect` or `docker exec` on the container can read it.
+Docker fixes a container's environment when the container is created. After changing the key, recreate the container (`docker compose up -d --force-recreate`, or remove it and run it again); restarting an existing container keeps the old key.
+
+Code60 takes the key out of its own environment at startup, keeps it only in memory, never writes it to the volume or its logs, and passes it only to the built-in Code60 Agent, which removes it from its own environment before running any tool. Other providers, terminals and MCP servers do not inherit it, and the image's other commands and its health check drop it. Docker itself still holds the value: anyone who can run `docker inspect` or `docker exec` on the container can read it.
 
 ## Security and pairing
 

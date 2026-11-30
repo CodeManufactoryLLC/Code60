@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import type { OpenRouterKeyState } from "../bridge/index.js";
 import type { CoreDeps } from "../core/index.js";
 import type { CredentialStorePort } from "../platform/index.js";
 import { commandIdentity, PROVIDERS } from "./provider-catalog.js";
@@ -13,19 +14,14 @@ const address = {
   account: createHash("sha256").update("code60.provider.openrouter.api-key").digest("hex"),
 } as const;
 
-export type OpenRouterKeyStatus =
-  | "configured"
-  | "temporary"
-  | "environment"
-  | "missing"
-  | "locked"
-  | "unavailable";
+/** The wire contract owns the status values; the store reports exactly those. */
+export type OpenRouterKeyStatus = OpenRouterKeyState["status"];
 
 /** The operator supplied the key in the backend environment; the browser cannot change it. */
 export class EnvironmentKeyError extends Error {
   constructor() {
     super(
-      "The OpenRouter key is set in the backend environment (OPENROUTER_API_KEY). Change it there and restart the backend.",
+      "The OpenRouter key is set in the backend environment (OPENROUTER_API_KEY). Change it there, then recreate the container or restart a native backend.",
     );
   }
 }
