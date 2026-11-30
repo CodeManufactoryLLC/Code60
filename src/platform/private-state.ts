@@ -675,8 +675,30 @@ export async function isLockOwnerDead(
   }
 
   if (processAbsent(recordedPid)) return true;
-  if (recordedPid === process.pid && fileStat.mtimeNs < PROCESS_START_NS) return true;
-  return false;
+  // A legacy owner records only a PID, and its lock predates this process. A task that holds the
+  // PID now but started after this process cannot be that owner: the PID was reused.
+  if (fileStat.mtimeNs >= PROCESS_START_NS) return false;
+  if (recordedPid === process.pid) return true;
+  return legacyPidReusedSinceStart(recordedPid);
+}
+
+/**
+ * Whether the live task holding `pid` is one of this process's own threads, or started after
+ * this process. Thread IDs share the PID space and answer kill(id, 0), so a stale lock whose PID
+ * equals one of the gateway's own thread IDs (PID 8 under a gateway with PID 7) otherwise looks
+ * held by another live process forever. Unreadable evidence fails closed.
+ */
+async function legacyPidReusedSinceStart(pid: number): Promise<boolean> {
+  const self = await currentLinuxSelfIdentity();
+  if (!self?.startTicks) return false;
+  const status = await readBoundedProcText(`/proc/${pid}/status`, 16_384);
+  const group = status ? /^Tgid:\s+(\d+)$/m.exec(status)?.[1] : undefined;
+  if (group === String(process.pid)) return true;
+  const ticks = await readLinuxProcessStartTicks(pid);
+  if (ticks === null) return true; // Exited between the liveness probe and this read.
+  if (ticks === undefined) return false;
+  // Strictly later: a process that started in the same clock tick might predate this one.
+  return BigInt(ticks) > BigInt(self.startTicks);
 }
 
 /** Conservative ownership: live or inaccessible owners never authorize takeover. */
