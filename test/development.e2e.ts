@@ -8,6 +8,11 @@ import { expect, test } from "@playwright/test";
 import type { spawnOwnedProcess as Spawn } from "../src/platform/index.js";
 import { createDatabase, onboard, openProject } from "./fixtures/browser-actions.js";
 import { commitFixture } from "./fixtures/git-repository.js";
+import {
+  DEV_BACKEND_READINESS_MS,
+  DEV_BACKEND_RESTART_MS,
+  DEV_RENDERER_REFRESH_MS,
+} from "./support/budgets.js";
 
 const { spawnOwnedProcess } = (await import(
   pathToFileURL(resolve("dist/platform/index.js")).href
@@ -98,7 +103,9 @@ test("development: Fast Refresh preserves the backend and backend edits restart 
       }
     };
     // Cold dev startup (PTY helper, tsc and a full Vite build) can take most of a minute on CI macOS runners.
-    await expect.poll(async () => (await connection())?.origin, { timeout: 90_000 }).toBe(origin);
+    await expect
+      .poll(async () => (await connection())?.origin, { timeout: DEV_BACKEND_READINESS_MS })
+      .toBe(origin);
     const initial = await connection();
     if (!initial) throw new Error("Development backend never became ready");
     const page = await context.newPage();
@@ -147,7 +154,7 @@ test("development: Fast Refresh preserves the backend and backend edits restart 
     await expect(page.locator("footer.app-footer")).toHaveAttribute(
       "data-dev-journey",
       "refreshed",
-      { timeout: 20_000 },
+      { timeout: DEV_RENDERER_REFRESH_MS },
     );
     expect(await page.evaluate(() => performance.timeOrigin)).toBe(documentId);
     expect((await connection())?.pid).toBe(initial.pid);
@@ -165,7 +172,9 @@ test("development: Fast Refresh preserves the backend and backend edits restart 
       `${await readFile(backendFile, "utf8")}\n// Development restart checkpoint.\n`,
     );
     await expect
-      .poll(async () => (await connection())?.pid ?? initial.pid, { timeout: 30_000 })
+      .poll(async () => (await connection())?.pid ?? initial.pid, {
+        timeout: DEV_BACKEND_RESTART_MS,
+      })
       .not.toBe(initial.pid);
     expect((await connection())?.origin).toBe(initial.origin);
     expect((await fetch(`http://127.0.0.1:${vitePort}/@vite/client`)).status).toBe(200);

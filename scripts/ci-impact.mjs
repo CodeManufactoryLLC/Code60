@@ -182,6 +182,56 @@ export function checkGate(plan, needs) {
   }
 }
 
+/** Failed jobs, with the first failed step, from the Actions "list jobs for a run" payload. */
+export function failedJobs(payload) {
+  const jobs = Array.isArray(payload?.jobs) ? payload.jobs : [];
+  return jobs
+    .filter((job) => job?.conclusion === "failure")
+    .map((job) => ({
+      name: String(job.name),
+      url: typeof job.html_url === "string" ? job.html_url : "",
+      step: String(job.steps?.find((step) => step?.conclusion === "failure")?.name ?? ""),
+    }));
+}
+
+const html = (text) =>
+  text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+
+export function formatFailures(failures) {
+  if (!failures.length) return "";
+  return [
+    "## Failed jobs",
+    "",
+    ...failures.map(
+      (failure) =>
+        `- ${html(JSON.stringify(failure.name))}${failure.step ? `, failed step ${html(JSON.stringify(failure.step))}` : ""}${failure.url ? ` (${failure.url})` : ""}`,
+    ),
+    "",
+  ].join("\n");
+}
+
+/** Best effort: a missing token or API error yields no extra detail, never a different failure. */
+export async function fetchFailures(env, request = fetch) {
+  const { GITHUB_REPOSITORY: repository, GITHUB_RUN_ID: run, GITHUB_TOKEN: token } = env;
+  if (!token || !/^[\w.-]+\/[\w.-]+$/.test(repository ?? "") || !/^\d+$/.test(run ?? "")) return [];
+  try {
+    const response = await request(
+      `https://api.github.com/repos/${repository}/actions/runs/${run}/jobs?per_page=100&filter=latest`,
+      {
+        headers: {
+          accept: "application/vnd.github+json",
+          authorization: `Bearer ${token}`,
+          "x-github-api-version": "2022-11-28",
+        },
+        signal: AbortSignal.timeout(15_000),
+      },
+    );
+    return response.ok ? failedJobs(await response.json()) : [];
+  } catch {
+    return [];
+  }
+}
+
 function summary(paths, plan) {
   const displayPath = (s) =>
     JSON.stringify(s).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
@@ -211,8 +261,17 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   if (process.argv[2] === "gate") {
     appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary(paths, plan));
     const needs = JSON.parse(process.env.CI_NEEDS);
-    if (JSON.stringify(plan) !== needs.impact.outputs.plan) throw Error("CI plan mismatch");
-    checkGate(plan, needs);
+    try {
+      if (JSON.stringify(plan) !== needs.impact.outputs.plan) throw Error("CI plan mismatch");
+      checkGate(plan, needs);
+    } catch (error) {
+      const report = formatFailures(await fetchFailures(process.env));
+      if (report) {
+        appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${report}\n`);
+        console.error(report);
+      }
+      throw error;
+    }
   } else {
     appendFileSync(
       process.env.GITHUB_OUTPUT,

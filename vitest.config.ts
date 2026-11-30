@@ -9,6 +9,10 @@ const scope = JSON.parse(
 export default defineConfig({
   oxc: { include: /\.[cm]?[jt]sx?$/ },
   test: {
+    // CI keeps machine-readable results beside the console output so flakes can be counted.
+    reporters: process.env.CI
+      ? ["default", ["junit", { outputFile: "test-results/junit/vitest.xml" }]]
+      : ["default"],
     include: ["src/**/*.{test,spec}.{ts,tsx,js,mjs}", "test/**/*.{test,spec}.{ts,tsx,js,mjs}"],
     exclude: ["node_modules/**", "dist/**", "test/**/*.e2e.ts", "release/**", "release-assets/**"],
     coverage: {

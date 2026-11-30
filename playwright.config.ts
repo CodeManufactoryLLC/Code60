@@ -30,6 +30,8 @@ export default defineConfig({
   timeout: 60_000,
   globalTimeout: 25 * 60_000,
   forbidOnly: Boolean(process.env.CI),
-  reporter: "list",
+  reporter: process.env.CI
+    ? [["list"], ["junit", { outputFile: "test-results/junit/playwright.xml" }]]
+    : "list",
   use: { headless: true, trace: "retain-on-failure" },
 });

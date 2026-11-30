@@ -401,7 +401,14 @@ describe("browser and package validation", () => {
   it("runs native Apple Silicon validation without signing secrets or real service installation", () => {
     expect(nativeTests.jobs.test["runs-on"]).toBe("macos-15");
     expect(JSON.stringify(nativeTests)).not.toContain("secrets.");
+    // The slow browser journeys run in their own parallel job, not in the serial test job.
     expect(nativeTests.jobs.test.steps.some((step) => step.run === "npm run test:browser")).toBe(
+      false,
+    );
+    expect(nativeTests.jobs.browser["runs-on"]).toBe("macos-15");
+    expect(nativeTests.jobs.browser.if).toBe("contains(fromJSON(inputs.suites), 'mac-full')");
+    expect(nativeTests.jobs.browser.needs).toBeUndefined();
+    expect(nativeTests.jobs.browser.steps.some((step) => step.run === "npm run test:browser")).toBe(
       true,
     );
     expect(JSON.stringify(nativeTests)).not.toContain("service install");
@@ -487,6 +494,8 @@ describe("impact-selected steps and unconditional release coverage", () => {
       expect(condition).toContain("'mac-full'");
       expect(condition).toContain(`'${suite}'`);
     }
+    expect(nativeTests.jobs.workflows.needs).toBe("test");
+    expect(nativeTests.jobs.uninstall.needs).toBe("test");
     expect(nativeTests.jobs.workflows.if).toContain("'mac-full'");
     expect(nativeTests.jobs.workflows.if).toContain("'mac-update'");
     expect(nativeTests.jobs.workflows.strategy.matrix.include.map((entry) => entry.suite)).toEqual([
@@ -508,5 +517,25 @@ describe("impact-selected steps and unconditional release coverage", () => {
     ]) {
       expect(ci.jobs[job].if).toBe(`contains(fromJSON(needs.impact.outputs.jobs), '${job}')`);
     }
+  });
+});
+
+describe("test result reporting and the CI passed gate", () => {
+  it("keeps junit results from every test job, pass or fail", () => {
+    const uploads = (job) =>
+      job.steps.filter((step) => step.uses?.startsWith("actions/upload-artifact@"));
+    for (const job of [
+      ci.jobs.check,
+      ci.jobs.browser,
+      nativeTests.jobs.test,
+      nativeTests.jobs.browser,
+    ]) {
+      const junit = uploads(job).find((step) => step.with.path === "test-results/junit/");
+      expect(junit.if).toContain("always()");
+    }
+  });
+
+  it("lets the gate read this run's jobs to name failures, with no write access", () => {
+    expect(ci.jobs.passed.permissions).toEqual({ contents: "read", actions: "read" });
   });
 });

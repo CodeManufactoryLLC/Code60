@@ -2,8 +2,16 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it } from "vitest";
-import { changedPaths, checkGate, classify, selectedJobs } from "../scripts/ci-impact.mjs";
+import { describe, expect, it, vi } from "vitest";
+import {
+  changedPaths,
+  checkGate,
+  classify,
+  failedJobs,
+  fetchFailures,
+  formatFailures,
+  selectedJobs,
+} from "../scripts/ci-impact.mjs";
 
 const full = classify(null);
 it.each([
@@ -155,4 +163,62 @@ it("accepts only expected skips and successful required jobs", () => {
   for (const result of ["failure", "cancelled", "skipped", undefined])
     expect(() => checkGate(plan, { ...needs, check: { result } })).toThrow();
   expect(() => checkGate(plan, { ...needs, impact: { result: "failure" } })).toThrow();
+});
+
+describe("failure report for the CI passed gate", () => {
+  const payload = {
+    jobs: [
+      { name: "Linux / Node 24", conclusion: "success", steps: [] },
+      {
+        name: "mac / Native browser journeys",
+        conclusion: "failure",
+        html_url: "https://github.com/o/r/actions/runs/1/job/2",
+        steps: [
+          { name: "Set up job", conclusion: "success" },
+          { name: "npm run test:browser", conclusion: "failure" },
+        ],
+      },
+      { name: "Skipped job", conclusion: "skipped" },
+    ],
+  };
+
+  it("names each failed job and its first failed step", () => {
+    expect(failedJobs(payload)).toEqual([
+      {
+        name: "mac / Native browser journeys",
+        url: "https://github.com/o/r/actions/runs/1/job/2",
+        step: "npm run test:browser",
+      },
+    ]);
+    const text = formatFailures(failedJobs(payload));
+    expect(text).toContain("mac / Native browser journeys");
+    expect(text).toContain("npm run test:browser");
+    expect(formatFailures([])).toBe("");
+    expect(failedJobs({})).toEqual([]);
+  });
+
+  it("escapes job and step names before they reach the step summary", () => {
+    const text = formatFailures([{ name: "<img src=x>", url: "", step: "a & b" }]);
+    expect(text).not.toContain("<img");
+    expect(text).toContain("&lt;img src=x&gt;");
+    expect(text).toContain("a &amp; b");
+  });
+
+  it("fetches best effort and never throws or reports without a token", async () => {
+    const env = { GITHUB_REPOSITORY: "o/r", GITHUB_RUN_ID: "42", GITHUB_TOKEN: "t" };
+    const request = vi.fn(async () => ({ ok: true, json: async () => payload }));
+    expect(await fetchFailures(env, request)).toHaveLength(1);
+    expect(request.mock.calls[0][0]).toBe(
+      "https://api.github.com/repos/o/r/actions/runs/42/jobs?per_page=100&filter=latest",
+    );
+    expect(await fetchFailures({ ...env, GITHUB_TOKEN: "" }, request)).toEqual([]);
+    expect(await fetchFailures({ ...env, GITHUB_REPOSITORY: "o/r/../x" }, request)).toEqual([]);
+    expect(await fetchFailures({ ...env, GITHUB_RUN_ID: "1; rm" }, request)).toEqual([]);
+    expect(await fetchFailures(env, async () => ({ ok: false }))).toEqual([]);
+    expect(
+      await fetchFailures(env, async () => {
+        throw new Error("offline");
+      }),
+    ).toEqual([]);
+  });
 });

@@ -50,6 +50,13 @@ jobs:
             retention-days: 7,
             if-no-files-found: warn,
           }
+      - uses: actions/upload-artifact@v7.0.2
+        if: always() && contains(fromJSON(needs.impact.outputs.plan), 'check')
+        with:
+          name: junit-linux-node-24
+          path: test-results/junit/
+          retention-days: 7
+          if-no-files-found: warn
   browser:
     needs: impact
     if: contains(fromJSON(needs.impact.outputs.jobs), 'browser')
@@ -65,6 +72,13 @@ jobs:
       - run: npx --no-install playwright install --with-deps chromium
       - run: npm run prepare:models
       - run: npm run test:browser
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: junit-linux-browser
+          path: test-results/junit/
+          retention-days: 7
+          if-no-files-found: warn
       - uses: actions/upload-artifact@v7.0.2
         if: failure()
         with:
@@ -351,10 +365,15 @@ jobs:
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    # actions: read lets the gate name the failed jobs and steps of this run.
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@v7
         with: { persist-credentials: false, fetch-depth: 0 }
       - name: Verify selected jobs and summarize impact
         env:
           CI_NEEDS: ${{ toJSON(needs) }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: node scripts/ci-impact.mjs gate
