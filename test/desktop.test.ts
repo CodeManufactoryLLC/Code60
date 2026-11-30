@@ -7390,13 +7390,14 @@ describe("controller terminals", () => {
 
   it("lists verified workflow providers and resolves provider specs with strict verification checks", async () => {
     const listed = controller.workflowProviders();
-    expect(listed.defaultProvider).toBe("claude");
+    expect(listed.defaultProvider).toBe("code60");
+    expect(listed.providers.find((p) => p.id === "code60")?.ready).toBe(true);
     expect(listed.providers.find((p) => p.id === "claude")?.ready).toBe(true);
     expect(listed.providers.find((p) => p.id === "codex")?.ready).toBe(true);
     expect(listed.providers.find((p) => p.id === "kiro")?.ready).toBe(false);
 
     expect(controller.resolveWorkflowProvider("", directory)).toMatchObject({
-      name: "claude",
+      name: "code60",
       cwd: directory,
     });
     expect(controller.resolveWorkflowProvider("codex", directory)).toMatchObject({

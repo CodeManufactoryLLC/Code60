@@ -10,3 +10,8 @@ License does not grant permission to use them; see TRADEMARKS.md.
 This product bundles third-party icons and provider logos. Each keeps its own
 license, which is included in the directory that contains it under
 src/renderer/icons and src/renderer/agent-logos.
+
+This product includes Code60 Agent (src/commuter), derived from code60-commuter,
+Copyright (c) Matthew Holliday, licensed under the MIT License, and depends on
+the pi coding agent (@earendil-works/pi-coding-agent, @earendil-works/pi-ai),
+licensed under the MIT License.

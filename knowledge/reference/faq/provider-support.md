@@ -5,9 +5,10 @@ domain: reference
 kind: reference
 status: active
 summary: Frequently asked questions on Code60's standard Agent Provider catalog, local model harnesses, and repository or user-level skills.
-updated: 2026-11-28
+updated: 2026-11-29
 code_refs:
   - src/application/provider-catalog.ts
+  - src/application/code60-provider.ts
   - src/application/provider-setup-policy.ts
 related:
   - KB-REF-019
@@ -20,18 +21,20 @@ tags:
 
 # FAQ: Provider Support, Local Models, and Skills
 
-> **Applies to:** Code60 `v1.0.0-alpha.2` · **Last update:** `2026-11-28`
+> **Applies to:** Code60 `v1.0.0-alpha.2` · **Last update:** `2026-11-29`
 > Open **Manage → About** or run `code60 status` to check the local Code60 version.
 
 ## Provider Support
 
-Code60 connects both layers of its Two-Layer Architecture to coding-agent providers through ACP. It never asks for provider passwords and never stores API keys. Each provider keeps its own credentials in the backend user's storage.
+Code60 connects both layers of its Two-Layer Architecture to coding-agent providers through ACP. It never asks for provider passwords. Providers keep their own credentials, except **Code60 Agent**, whose OpenRouter key Code60 keeps in the system keychain.
 
-The standard provider catalog covers **Antigravity, Claude, Codex, Copilot, Droid, Kiro, and OpenCode**. Under **Connect → Providers**, a user can verify a CLI that already holds an active login. A user can also run Code60's in-app installation and browser sign-in flow.
+The standard provider catalog covers **Code60 Agent, Antigravity, Claude, Codex, Copilot, Droid, Kiro, and OpenCode**. Under **Connect → Providers**, a user can verify a CLI that already holds an active login. A user can also run Code60's in-app installation and browser sign-in flow.
 
-In-app setup verifies release integrity before placing exact versions into private backend-user storage. It leaves existing CLIs and configuration intact. Users manage API keys, account switching, logout, enterprise endpoints, and custom launch commands outside Code60.
+In-app setup verifies release integrity before placing exact versions into private backend-user storage. It leaves existing CLIs and configuration intact. Users manage other providers' API keys, account switching, logout, enterprise endpoints, and custom launch commands outside Code60.
 
-See [FAQ: Provider Authentication](provider-authentication.md) for per-provider login steps covering Antigravity, Claude, Codex, Copilot, Droid, Kiro, OpenCode, and Cursor.
+**Code60 Agent** is built in and is the default provider. It embeds the open-source pi coding agent and needs only an OpenRouter API key.
+
+See [FAQ: Provider Authentication](provider-authentication.md) for per-provider login steps covering Code60 Agent, Antigravity, Claude, Codex, Copilot, Droid, Kiro, OpenCode, and Cursor.
 
 ### Does Code60 work with local models?
 

@@ -149,8 +149,14 @@ export const openProjectDatabase: OpenProjectDatabase = (path, create) => {
   if (existed) {
     const info = lstatSync(path);
     if (!info.isFile()) throw new Error(`Not a database file: ${path}`);
-    if (info.nlink !== 1 || info.uid !== process.getuid?.() || info.mode & 0o7022)
-      throw new Error(`Unsafe database file: ${path}`);
+    if (info.nlink !== 1)
+      throw new Error(`Unsafe database file: ${path} (hard-linked files are not allowed)`);
+    if (info.uid !== process.getuid?.())
+      throw new Error(`Unsafe database file: ${path} (must be owned by the current user)`);
+    if (info.mode & 0o7022)
+      throw new Error(
+        `Unsafe database file: ${path} (group or world write permissions are not allowed; run chmod 600)`,
+      );
     if (!create && info.size === 0)
       throw new Error(`Existing empty file is not a Code60 database: ${path}`);
   }

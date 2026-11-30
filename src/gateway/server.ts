@@ -26,6 +26,7 @@ import {
   inspectWorkflowRecordsForUninstall,
   MissionControlService,
   openProjectDatabase,
+  openRouterKeyStore,
   prepareCodexEnvironment,
   providerAgents,
   type SchedulerExecutionNotice,
@@ -46,6 +47,8 @@ import {
   parseHeartbeatRequest,
   parseUsageReportQuery,
   parseUsageTurnsQuery,
+  type RootsManagementRequest,
+  rootsManagementRequestSchema,
   webServerEnabledSchema,
 } from "../bridge/index.js";
 import {
@@ -79,6 +82,7 @@ import { createLanPublisher } from "./lan-publisher.js";
 import { createMcpBroker } from "./mcp-broker.js";
 import { openOAuthCallback } from "./oauth-callback.js";
 import { applicationOperations } from "./operations.js";
+import { computeNextRoots, inspectWorkspaceRoots } from "./roots.js";
 import { Sessions, sameSecret } from "./sessions.js";
 import { readGatewaySettings, writeGatewaySettings } from "./settings.js";
 import { type LanPublisher, WebServerBeta } from "./web-server.js";
@@ -298,20 +302,28 @@ export async function startGateway(options: GatewayOptions = {}) {
   const telemetrySink: MissionControlEventSink = (kind, meta) => recordTelemetryEvent?.(kind, meta);
   let settings = await readGatewaySettings(root);
   let requirePairing = containerRequiresPairing || (settings?.requirePairing ?? false);
-  const roots = options.roots ?? settings?.roots ?? [userHome(env)];
+  const rootsManagedByEnv = options.roots !== undefined;
+  let activeRoots = [...(options.roots ?? settings?.roots ?? [userHome(env)])];
   if (
-    !Array.isArray(roots) ||
-    !roots.length ||
-    roots.length > 32 ||
-    roots.some((p) => typeof p !== "string" || !p.startsWith("/") || p.includes("\0"))
+    !Array.isArray(activeRoots) ||
+    !activeRoots.length ||
+    activeRoots.length > 32 ||
+    activeRoots.some((p) => typeof p !== "string" || !p.startsWith("/") || p.includes("\0"))
   ) {
     throw new Error("Workspace root configuration is invalid.");
   }
   const release = await lockPrivateState(root);
+  let readOpenProjectPaths: () => readonly string[] = () => [];
+  let readAutoApproveEnabled: () => boolean = () => true;
   const interactions = new Interactions(
-    roots,
+    activeRoots,
     (owner, value) => send(owner.split(":")[0] ?? "", "interaction", value),
     (owner, id) => send(owner.split(":")[0] ?? "", "interaction-ended", id),
+    {
+      env,
+      openProjectPaths: () => readOpenProjectPaths(),
+      autoApproveEnabled: () => readAutoApproveEnabled(),
+    },
   );
   let connectorBroker: ReturnType<typeof createMcpBroker> | undefined;
   const closeConnectors = async () => {
@@ -320,12 +332,15 @@ export async function startGateway(options: GatewayOptions = {}) {
       () => {},
     );
   };
+  const credentials = nativeCredentialStore(env);
+  const openRouterKeys = openRouterKeyStore(credentials);
   const application = new ApplicationHost(
     options.deps ?? defaultDeps(logs.sink, usage.sink, telemetrySink),
     env,
     interactions,
     {
-      mcpAuthentication: { credentials: nativeCredentialStore(env), callback: openOAuthCallback },
+      mcpAuthentication: { credentials, callback: openOAuthCallback },
+      providerCredentials: credentials,
       mcpRuntime: {
         connect: connectMcpUpstream,
         expose: async (input) => {
@@ -345,10 +360,16 @@ export async function startGateway(options: GatewayOptions = {}) {
       ragModelRoot: options.modelRoot ?? fileURLToPath(new URL("../../models/", import.meta.url)),
     },
   );
+  readOpenProjectPaths = () => {
+    const snap = application.snapshot(true, true);
+    if (snap.openProjects) return snap.openProjects.map((entry) => entry.path);
+    return snap.directory ? [snap.directory] : [];
+  };
+  readAutoApproveEnabled = () => application.snapshot(true, true).orchestration.allowAll;
   const workflowBaseDeps = options.deps ?? defaultDeps(undefined, usage.sink, telemetrySink);
   const workflows = new DesktopWorkflows(
     env,
-    { ...workflowBaseDeps, agents: providerAgents(workflowBaseDeps.agents, env) },
+    { ...workflowBaseDeps, agents: providerAgents(workflowBaseDeps.agents, env, openRouterKeys) },
     () => interactions.pick("folder"),
     (input, signal) => application.draftWorkflow(input, signal),
     {
@@ -373,7 +394,7 @@ export async function startGateway(options: GatewayOptions = {}) {
       env,
       {
         ...schedulerDeps,
-        agents: providerAgents(schedulerDeps.agents, env),
+        agents: providerAgents(schedulerDeps.agents, env, openRouterKeys),
       },
       {
         codeTools: (repository) => application.codebaseSessionResources(repository),
@@ -573,6 +594,7 @@ export async function startGateway(options: GatewayOptions = {}) {
     alerts,
     heartbeat,
     missionControl,
+    env,
   );
   operations.set("backend-stop", async () => {
     if (
@@ -710,7 +732,11 @@ export async function startGateway(options: GatewayOptions = {}) {
       application.clearSearch(),
     ]);
   };
-  const saveSettings = (patch: { requirePairing?: boolean; webServerEnabled?: boolean }) => {
+  const saveSettings = (patch: {
+    roots?: string[];
+    requirePairing?: boolean;
+    webServerEnabled?: boolean;
+  }) => {
     const task = settingWrites.then(async () => {
       const updated = { ...settings, ...patch };
       await writeGatewaySettings(root, updated, settings);
@@ -873,6 +899,31 @@ export async function startGateway(options: GatewayOptions = {}) {
               }
             }
             respond(response, { requirePairing });
+          } else if (path === "/management/roots") {
+            const parsed = rootsManagementRequestSchema.parse(await body(request));
+            if (parsed.action === "list") {
+              respond(response, {
+                roots: [...activeRoots],
+                items: await inspectWorkspaceRoots(activeRoots),
+                live: true,
+                ...(rootsManagedByEnv ? { managedByEnv: true } : {}),
+              });
+            } else {
+              if (rootsManagedByEnv)
+                throw new Error(
+                  "Workspace roots are controlled by CODE60_WORKSPACE_ROOTS in this runtime.",
+                );
+              if (quiescing || preparingUninstall) throw new Error("Backend is busy. Try again.");
+              const next = await computeNextRoots(activeRoots, parsed.action, parsed.path);
+              await saveSettings({ roots: next });
+              activeRoots = [...next];
+              interactions.setRoots(activeRoots);
+              respond(response, {
+                roots: [...activeRoots],
+                items: await inspectWorkspaceRoots(activeRoots),
+                live: true,
+              });
+            }
           } else if (path === "/management/update-summary") {
             for await (const chunk of request)
               if (chunk.length) throw new Error("Update inspection accepts no payload");
@@ -1508,6 +1559,7 @@ export async function managementRequest(
     | "status"
     | "shutdown"
     | "pairing"
+    | "roots"
     | "prepare-database"
     | "update-summary"
     | "usage"
@@ -1516,11 +1568,13 @@ export async function managementRequest(
     | "prepare-uninstall",
   value?:
     | { requirePairing: boolean }
+    | RootsManagementRequest
     | { query?: unknown; includeTurns?: boolean; turnLimit?: number }
     | { action: string; mode?: string },
 ) {
   const connection = await readGatewayConnection(env);
-  const sendsBody = action === "pairing" || action === "usage" || action === "heartbeat";
+  const sendsBody =
+    action === "pairing" || action === "roots" || action === "usage" || action === "heartbeat";
   const response = await fetch(`${connection.origin}/management/${action}`, {
     method: "POST",
     redirect: "error",

@@ -726,7 +726,7 @@ test("browser: Carbon scheduled jobs edit, run, evidence, cancellation and brows
     await form.getByLabel("Frequency", { exact: true }).selectOption("daily");
     await form.getByRole("button", { name: "Choose repository", exact: true }).click();
     const chooser = first.page.getByRole("dialog", { name: "Choose folder", exact: true });
-    await chooser.getByRole("option", { name: fixture.directory, exact: true }).dblclick();
+    await expect(chooser).toBeVisible();
     await chooser.getByRole("option", { name: "scheduled-repo", exact: true }).dblclick();
     await chooser.getByRole("button", { name: "Choose folder", exact: true }).click();
     await first.page
@@ -1132,7 +1132,11 @@ test("browser: resumes a verified destination per database and recovers a remove
     await page.getByRole("button", { name: "Select or create database" }).click();
     await page.getByRole("button", { name: "Create database…", exact: true }).click();
     const chooser = page.getByRole("dialog", { name: "Create database", exact: true });
-    await chooser.getByRole("option", { name: fixture.directory, exact: true }).dblclick();
+    await chooser
+      .getByRole("navigation", { name: "Folder path", exact: true })
+      .getByRole("button", { name: fixture.directory, exact: true })
+      .click();
+    await expect(chooser.locator(".picker-location")).toHaveText(fixture.directory);
     await chooser.getByLabel("Database filename", { exact: true }).fill("second.sqlite");
     await chooser.getByRole("button", { name: "Create database", exact: true }).click();
     await expect(chooser).toHaveCount(0);
@@ -1904,7 +1908,7 @@ test("browser: scheduled workflow branches from baseBranch, runs with autoApprov
     await form.getByLabel("Job type", { exact: true }).selectOption("workflow");
     await form.getByRole("button", { name: "Choose repository", exact: true }).click();
     const chooser = view.page.getByRole("dialog", { name: "Choose folder", exact: true });
-    await chooser.getByRole("option", { name: fixture.directory, exact: true }).dblclick();
+    await expect(chooser).toBeVisible();
     await chooser.getByRole("option", { name: "scheduled-workflow-repo", exact: true }).dblclick();
     await chooser.getByRole("button", { name: "Choose folder", exact: true }).click();
     await view.page

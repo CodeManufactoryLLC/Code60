@@ -33,13 +33,13 @@ seconds. Enter it in the browser. Restarting the backend requires a new code in
 that mode. With pairing off, any browser on this computer can connect; enable
 pairing when you want an explicit local authorization step.
 
-Complete provider verification in the browser. Select **Codex** to connect an existing authenticated installation. If missing, choose **Install Codex and sign in**; otherwise choose **Sign in to Codex** when prompted. Copy the displayed device code, open the sign-in page in its separate tab, and authorize with your ChatGPT account. Device-code login must be enabled in your ChatGPT security settings. Keep setup open until the fresh connection check and automatic save finish. **Connected** confirms both succeeded.
+Complete provider verification in the browser. **Code60 Agent** is built in and is the default provider: select it, choose **Enter OpenRouter API key**, paste a key from openrouter.ai/keys and select **Save key**. Code60 keeps the key in your system keychain, passes it only to Code60 Agent and starts new sessions on `openrouter/anthropic/claude-haiku-5.5` (change models from the composer). Replace or remove the key later under **Connect → Providers**. To use Codex instead, select **Codex** to connect an existing authenticated installation. If missing, choose **Install Codex and sign in**; otherwise choose **Sign in to Codex** when prompted. Copy the displayed device code, open the sign-in page in its separate tab, and authorize with your ChatGPT account. Device-code login must be enabled in your ChatGPT security settings. Keep setup open until the fresh connection check and automatic save finish. **Connected** confirms both succeeded.
 
 Manage verified providers under **Connect → Providers**. The primary provider has **(Primary)** beside its name. Use a provider’s **More actions** menu to change the primary provider or disconnect it. Saved model defaults can be cleared in the same list.
 
 The same dialog installs and signs in to **Antigravity, Claude, Copilot, Droid, Kiro and OpenCode**. Choose Claude subscription or Anthropic Console, or choose ChatGPT/GitHub Copilot for OpenCode. Some providers return an authorization code to paste into Code60; others display a device code to enter on their website. If Copilot cannot use a system keychain, Code60 asks before allowing its private-file credential fallback. Keep setup open until verification and saving finish.
 
-Installations use fixed, integrity-verified releases in private versioned backend-user storage, preserving existing CLIs and configuration. Native archives and platform packages run without vendor install scripts; the Claude ACP adapter uses npm with lifecycle scripts disabled. Provider logins stay in each harness’s own backend-user storage and survive normal dev-container recreation. Custom launch commands, enterprise endpoint forms and API-key entry retain external setup.
+Installations use fixed, integrity-verified releases in private versioned backend-user storage, preserving existing CLIs and configuration. Native archives and platform packages run without vendor install scripts; the Claude ACP adapter uses npm with lifecycle scripts disabled. Provider logins stay in each harness’s own backend-user storage and survive normal dev-container recreation. Custom launch commands, enterprise endpoint forms and API-key entry for providers other than Code60 Agent retain external setup.
 
 Codex installation uses non-root npm with lifecycle scripts disabled and the official registry, pinned to `@openai/codex@0.171.0`. Code60 activates its private copy under `~/.local/share/code60/providers/codex/0.171.0` and prefers it for the standard Codex connector without changing configuration or replacing an existing CLI. Codex stores credentials in its normal backend-user home. Closing/cancelling setup, reloading, taking control in another tab or stopping the backend cancels the owned installation/login process; it does not log out an account or remove issued credentials. Retry requests a new attempt. Unsupported CLIs offer the compatible installation; custom launch commands retain manual setup. Account switching, logout and API-key entry are outside this setup flow.
 
@@ -90,9 +90,17 @@ Service/application consent and interactive profile approval are
 separate; non-TTY removal requires `--yes` and retains profiles. Keep the printed
 absolute recovery command if cleanup is interrupted. See [uninstall and recovery](knowledge/operations/distribution/uninstall.md).
 
-Workspace chooser roots default to the user's home directory. To add another root, stop the backend and edit private `gateway/settings.json` under the Code60 state directory with `{"roots":["/absolute/workspace/root"]}`, then start it again. Use only directories you intend Code60 to access. The chooser lists the backend computer's files; it is not an upload dialog.
+Workspace chooser roots default to the user's home directory. Manage roots from your local terminal without stopping active runs:
 
-In the chooser, click a row to select it. Double-click or press Enter to open it, or select a folder and use **Open folder**. Back and Forward revisit locations; Up goes to the parent or the workspace roots. **Choose folder** accepts the selected folder or the current location. To create a database, navigate to its destination and enter the filename. **New folder** creates a directory inside the current location.
+```sh
+code60 roots list
+code60 roots add /absolute/workspace/root --yes
+code60 roots remove /absolute/workspace/root --yes
+```
+
+This writes private `0600` `gateway/settings.json` atomically and hot-reloads a running gateway without interrupting active agents. If one configured root is temporarily unmounted or missing, healthy roots remain browsable. Use only directories you intend Code60 to access. The chooser lists the backend computer's files; it is not an upload dialog.
+
+In the chooser, single-root setups open directly into the root folder and remember the last opened project's parent folder. Click a row to select or deselect it, double-click or press Enter (or tap the row chevron) to browse into a folder, use **Filter folders**, **Show hidden folders**, or **Load more** for large directories, and check **Will choose** plus the Git isolation, non-sandbox, and auto-approve summary before choosing. **Manage roots** shows configured roots read-only with CLI commands. Code60 internal state/data and `.git` directories are blocked, and sensitive system or credential folders require explicit confirmation. To create a database, navigate to its destination (starting in the default Code60 databases folder) and enter the filename. **New folder** creates a directory inside the current location.
 
 In the chat File Explorer, click a row to select it. Use the chevron or Left and Right to collapse or expand folders. Double-click or press Enter on a file to open its read-only preview tab.
 

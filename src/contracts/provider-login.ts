@@ -25,6 +25,7 @@ export interface CodexSetupProgress {
 }
 
 const setupProviderIdSchema = z.enum([
+  "code60",
   "antigravity",
   "claude",
   "codex",
@@ -36,6 +37,7 @@ const setupProviderIdSchema = z.enum([
 export type SetupProviderId = z.infer<typeof setupProviderIdSchema>;
 const providerLoginMethodSchema = z.enum([
   "default",
+  "api-key",
   "claude-subscription",
   "claude-console",
   "chatgpt",
@@ -76,10 +78,11 @@ export const providerLoginChallengeSchema = z.discriminatedUnion("kind", [
       .regex(/^[A-Za-z0-9 -]+$/),
   }),
   z.strictObject({ ...challengeIdentity, kind: z.literal("code"), verificationUrl }),
+  z.strictObject({ ...challengeIdentity, kind: z.literal("api-key"), verificationUrl }),
   z.strictObject({
     ...challengeIdentity,
     kind: z.literal("confirmation"),
-    confirmation: z.literal("save-copilot-login"),
+    confirmation: z.enum(["save-copilot-login", "keep-openrouter-key-in-memory"]),
   }),
 ]);
 export type ProviderLoginChallenge = z.infer<typeof providerLoginChallengeSchema>;
@@ -96,6 +99,14 @@ const answer = z.discriminatedUnion("kind", [
         ),
       ),
   }),
+  z.strictObject({
+    kind: z.literal("api-key"),
+    key: z
+      .string()
+      .min(1)
+      .max(512)
+      .regex(/^[\x21-\x7e]+$/),
+  }),
   z.strictObject({ kind: z.literal("confirmation"), accepted: z.boolean() }),
 ]);
 export type ProviderLoginAnswer = z.infer<typeof answer>;
@@ -106,4 +117,20 @@ export interface ProviderSetupProgress {
   attemptId: string;
   phase: CodexSetupProgress["phase"];
   challenge: ProviderLoginChallenge | null;
+}
+/** Manage the built-in Code60 Agent's OpenRouter key. The key is write-only: no response carries it. */
+const openRouterKeyAction = z.discriminatedUnion("action", [
+  z.strictObject({ action: z.literal("status") }),
+  z.strictObject({
+    action: z.literal("set"),
+    key: answer.options[1].shape.key,
+    // Explicit consent to keep the key in backend RAM when no keychain is usable.
+    temporary: z.boolean().optional(),
+  }),
+  z.strictObject({ action: z.literal("clear") }),
+]);
+export type OpenRouterKeyAction = z.infer<typeof openRouterKeyAction>;
+export const parseOpenRouterKeyAction = (value: unknown) => openRouterKeyAction.parse(value);
+export interface OpenRouterKeyState {
+  status: "configured" | "temporary" | "missing" | "locked" | "unavailable";
 }

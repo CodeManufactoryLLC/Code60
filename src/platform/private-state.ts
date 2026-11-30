@@ -33,8 +33,14 @@ export async function verifyPrivatePath(path: string, directory: boolean) {
     (directory ? !info.isDirectory() : !info.isFile() || info.nlink !== 1n)
   )
     throw new Error("Unsafe private storage");
-  if ((info.mode & 0o077n) !== 0n || info.uid !== BigInt(process.getuid?.() ?? -1))
-    throw new Error("Unsafe private storage permissions");
+  if ((info.mode & 0o077n) !== 0n)
+    throw new Error(
+      directory
+        ? "Unsafe private storage permissions: directory must be private to the owner (run chmod 700)."
+        : "Unsafe private storage permissions: file must be private to the owner (run chmod 600).",
+    );
+  if (info.uid !== BigInt(process.getuid?.() ?? -1))
+    throw new Error("Unsafe private storage permissions: path must be owned by the current user.");
   return info;
 }
 

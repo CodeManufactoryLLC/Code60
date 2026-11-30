@@ -23,6 +23,8 @@ import type {
   McpTable,
   MemoryExtractionRequest,
   MemoryExtractionResult,
+  OpenRouterKeyAction,
+  OpenRouterKeyState,
   OrchestrationChat,
   OrchestrationChatAction,
   OrchestrationProvider,
@@ -202,6 +204,7 @@ import {
   type Workspace,
 } from "../core/index.js";
 import {
+  type CredentialStorePort,
   diagnosticMessage,
   privateDirectory,
   samePath,
@@ -215,6 +218,11 @@ import { BrowserAutomation } from "./browser-automation.js";
 import { ChatCheckpoints } from "./chat-checkpoints.js";
 import { savedChatReferences } from "./chat-reference.js";
 import { ChatStore } from "./chat-store.js";
+import {
+  code60SetupPolicy,
+  type OpenRouterKeyStore,
+  openRouterKeyStore,
+} from "./code60-provider.js";
 import {
   CodebaseIndexService,
   type CodebaseWorkerClient,
@@ -290,6 +298,8 @@ export interface DesktopDialogs {
 export interface DesktopStorage {
   mcpRuntime?: McpRuntimePorts;
   mcpAuthentication?: McpAuthenticationPorts;
+  /** OS keychain for the built-in Code60 Agent's OpenRouter key. Omit to disable in-app key entry. */
+  providerCredentials?: CredentialStorePort;
   /** App-owned Relay runtime. Omit for consumers that host only project work. */
   relay?: boolean;
   ragModelRoot?: string;
@@ -381,6 +391,7 @@ export class ApplicationHost {
   readonly codebase: CodebaseIndexService;
   private readonly connectors: McpRuntime;
   private readonly authentication: McpAuthentication | undefined;
+  private readonly openRouterKeys: OpenRouterKeyStore | undefined;
   mcpRecovery(value: McpRecoveryRequest) {
     const request = parseMcpManagement(mcpRecoveryRequestSchema, value);
     return this.mcpOperation(() => this.mcp.recovery(request)).finally(() =>
@@ -2562,6 +2573,9 @@ export class ApplicationHost {
         ),
     );
     this.terminals = new ApplicationTerminals(env as NodeJS.ProcessEnv);
+    this.openRouterKeys = storage.providerCredentials
+      ? openRouterKeyStore(storage.providerCredentials)
+      : undefined;
     this.authentication = storage.mcpAuthentication
       ? new McpAuthentication(
           join(stateHome(env), "code60", "mcp-authentication"),
@@ -2593,7 +2607,10 @@ export class ApplicationHost {
       this.authentication,
     );
 
-    const deps = { ...dependencies, agents: providerAgents(dependencies.agents, this.env) };
+    const deps = {
+      ...dependencies,
+      agents: providerAgents(dependencies.agents, this.env, this.openRouterKeys),
+    };
     this.deps = deps;
     this.modelDefaults = new ModelDefaults(storage.preferences, () => this.changed(null));
     const modelRoot =
@@ -2719,7 +2736,12 @@ export class ApplicationHost {
     };
     this.agentSetup = new AgentSetup({
       codex: codexProvider,
-      providers: providers.policies,
+      providers: {
+        ...providers.policies,
+        ...(this.openRouterKeys
+          ? { code60: code60SetupPolicy(this.openRouterKeys, this.env as NodeJS.ProcessEnv) }
+          : {}),
+      },
       command: (id) => this.config?.agents[id]?.command,
       scan: async (id, command, signal) => {
         try {
@@ -6015,6 +6037,11 @@ export class ApplicationHost {
     return this.databaseWrite(databaseEpoch, () => this.openDirectory(directory));
   }
 
+  /** Read-only Git readiness inspection for pre-open confirmation summaries. */
+  inspectGitReadiness(directory: string): Promise<GitReadiness> {
+    return this.probeGit(directory);
+  }
+
   private async connectRetainedDatabase(path: string, create: boolean): Promise<void> {
     const database = this.storage.openDatabase(path, create);
     try {
@@ -7005,6 +7032,15 @@ export class ApplicationHost {
 
   modelDefault(value: unknown): Promise<void> {
     return this.modelDefaults.clear(value);
+  }
+
+  async openRouterKey(action: OpenRouterKeyAction): Promise<OpenRouterKeyState> {
+    const keys = this.openRouterKeys;
+    if (!keys) return { status: "unavailable" };
+    if (action.action === "set")
+      await keys.write(action.key, { temporary: action.temporary === true });
+    if (action.action === "clear") await keys.clear();
+    return { status: await keys.status() };
   }
 
   private saveModelDefault(id: string, chat: boolean): Promise<void> {

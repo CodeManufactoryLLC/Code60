@@ -47,6 +47,13 @@ code60 = softwareSystem "Code60" "Local browser app for orchestrating coding age
         }
     }
 
+    code60Agent = container "Code60 Agent" "Built-in default ACP coding agent (pi in-process)." "Node 24 / ACP stdio" "Sidecar" {
+        properties {
+            src_module "commuter"
+            code_path "src/commuter"
+        }
+    }
+
     credentialHelper = container "Credential Helper" "Isolated OS keyring helper process." "Node 24 / keyring" "Helper" {
         properties {
             code_path "src/platform/credential-helper.ts"
@@ -80,6 +87,9 @@ code60 = softwareSystem "Code60" "Local browser app for orchestrating coding age
     gateway -> ragWorker "Index and search jobs" "Node IPC"
     gateway -> memoryWorker "Recall and extraction" "Node IPC"
     gateway -> credentialHelper "Secret operations" "stdin / stdout"
+    gateway -> code60Agent "Drives default ACP sessions" "ACP stdio"
+    code60Agent -> mcpSidecar "Calls Code60 tools" "MCP stdio"
+    code60Agent -> mcpAdapter "Calls external MCP" "MCP stdio"
     gateway -> ptyHelper "Terminal shells" "POSIX PTY"
 
     mcpSidecar -> gateway "Forwards code60_* calls" "Loopback HTTP"
@@ -101,11 +111,12 @@ code60.gateway -> acpProviders "Drives ACP sessions" "ACP stdio"
 acpProviders -> code60.mcpSidecar "Calls Code60 tools" "MCP stdio"
 acpProviders -> code60.mcpAdapter "Calls external MCP" "MCP stdio"
 code60.gateway -> externalMcp "Connects upstream MCP" "Stdio / HTTPS"
+code60.code60Agent -> openRouter "Model calls (BYOK)" "HTTPS"
 code60.gateway -> chromeBrowser "Runs Playwright MCP" "MCP stdio"
 code60.gateway -> localGit "Worktrees and diffs" "Git CLI / FS"
 code60.gateway -> osSupervisor "Checks service health" "launchctl / systemctl"
 code60.gateway -> registries "Installs catalog CLIs" "HTTPS"
 code60.managementCli -> osSupervisor "Controls login service" "launchctl / systemctl"
 code60.managementCli -> registries "Fetches signed releases" "HTTPS"
-code60.credentialHelper -> osSecretStore "Stores MCP secrets" "Keychain / D-Bus"
+code60.credentialHelper -> osSecretStore "Stores MCP and OpenRouter secrets" "Keychain / D-Bus"
 code60.ptyHelper -> localGit "Runs workspace shell" "POSIX shell"

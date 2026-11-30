@@ -1,5 +1,6 @@
 import { Readable, Writable } from "node:stream";
 import { DiagnosticTail, spawnOwnedProcess } from "../platform/index.js";
+import { resolveBuiltinCommand } from "./builtin.js";
 
 const STDERR_TAIL_BYTES = 64 * 1024;
 
@@ -57,7 +58,7 @@ export async function spawnAgent(
   cwd: string,
   env?: Readonly<Record<string, string>>,
 ): Promise<AgentProcess> {
-  const child = await spawnOwnedProcess(command, cwd, env);
+  const child = await spawnOwnedProcess(resolveBuiltinCommand(command), cwd, env);
   const tail = new DiagnosticTail(STDERR_TAIL_BYTES);
   child.stderr.on("data", (chunk: Buffer) => tail.push(chunk));
   // Writes after the agent exits fail with EPIPE; the exit itself is reported separately.

@@ -1,6 +1,7 @@
 import type { ApplicationClient, ModelDefaultAction, Snapshot } from "../bridge/index.js";
 import { AgentLogo } from "./agent-logo.js";
 import { Button } from "./carbon/button.js";
+import { OpenRouterKeyRow } from "./openrouter-key.js";
 import { PageTitle } from "./page-title.js";
 import type { ProviderManagement } from "./provider-management.js";
 import { ProviderMenu } from "./provider-menu.js";
@@ -56,6 +57,7 @@ export function ProvidersPage({
                     active={active}
                   />
                 </div>
+                {id === "code60" && <OpenRouterKeyRow api={api} />}
                 {(["orchestrator", "worker"] as const).map((role) => {
                   const values = defaults?.[role];
                   if (!values?.length) return null;

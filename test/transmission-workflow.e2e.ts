@@ -61,9 +61,9 @@ async function launchWorkflowBrowser(
 
 type WorkflowBrowser = Awaited<ReturnType<typeof launchWorkflowBrowser>>;
 
-async function chooseRepository(page: Page, directory: string, name: string) {
+async function chooseRepository(page: Page, _directory: string, name: string) {
   const chooser = page.getByRole("dialog", { name: "Choose folder", exact: true });
-  await chooser.getByRole("option", { name: directory, exact: true }).dblclick();
+  await expect(chooser).toBeVisible();
   await chooser.getByRole("option", { name, exact: true }).dblclick();
   await chooser.getByRole("button", { name: "Choose folder", exact: true }).click();
   await expect(chooser).toHaveCount(0);

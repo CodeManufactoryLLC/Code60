@@ -16,7 +16,7 @@ Code60's canonical architecture is modeled in modular Structurizr DSL at [archit
 
 ## Module Boundaries (`src/`)
 
-All 11 modules under `src/` are enforced statically by [test/boundaries.test.ts](test/boundaries.test.ts) (cross-module imports must use `../<module>/index.js`; `renderer`, `bridge`, and `contracts` cannot import `node:*`; `electron` is forbidden):
+All 12 modules under `src/` are enforced statically by [test/boundaries.test.ts](test/boundaries.test.ts) (cross-module imports must use `../<module>/index.js`; `renderer`, `bridge`, and `contracts` cannot import `node:*`; `electron` is forbidden):
 
 | Module | Allowed internal dependencies | Role |
 | --- | --- | --- |
@@ -28,6 +28,7 @@ All 11 modules under `src/` are enforced statically by [test/boundaries.test.ts]
 | `bridge` | `core` *(type-only)*, `contracts` | Typed `ApplicationClient` RPC contract |
 | `core` | `agents`, `git`, `contracts`, `platform` | Orchestrator, run lifecycle, policy, WorkflowEngine, UsageStore, config |
 | `agents` | `contracts`, `platform` | `@agentclientprotocol/sdk` & `@modelcontextprotocol/sdk` adapters/transports |
+| `commuter` | *(none)* | Built-in Code60 Agent (default provider): pi coding agent served over ACP on stdio, launched as a child process (`@earendil-works/pi-*`, `@agentclientprotocol/sdk`) |
 | `git` | `platform` | Worktrees (`code60/*`), diffs, disposable-index snapshots, repo setup |
 | `contracts` | *(none)* | Browser-safe Zod v4 schemas, capabilities catalog, prompt catalog, navigation |
 | `platform` | *(none)* | Process groups, `launchd`/`systemd`, guarded writes, keyring helper, PTYs, payloads |

@@ -31,19 +31,25 @@ test("browser: host chooser navigates, recovers, and creates and reopens the cho
     const row = (name: string) => picker.getByRole("option", { name, exact: true });
     const at = (location: string) =>
       expect(picker.locator(".picker-location")).toHaveText(location);
+    // Database picker starts directly in the default databases directory inside root.
+    await expect(picker.locator(".picker-location")).toContainText("databases");
+    await picker
+      .getByRole("navigation", { name: "Folder path", exact: true })
+      .getByRole("button", { name: root, exact: true })
+      .click();
+    await at(root);
     await expect(button("Up")).toBeDisabled();
-    await row(root).tap();
-    await expect(row(root)).toHaveAttribute("aria-selected", "true");
-    await at("Workspace roots");
+    await row("Archives").tap();
+    await expect(row("Archives")).toHaveAttribute("aria-selected", "true");
+    await at(root);
     await button("Open folder").tap();
-    await at(root);
+    await at(join(root, "Archives"));
     await button("Up").click();
-    await at("Workspace roots");
-    await button("Back").click();
     await at(root);
+    await button("Back").click();
+    await at(join(root, "Archives"));
     await button("Forward").click();
-    await at("Workspace roots");
-    await row(root).dblclick();
+    await at(root);
     await row(longName).click();
     await row(longName).press("a");
     await expect(row("Archives")).toBeFocused();
@@ -107,7 +113,10 @@ test("browser: host chooser navigates, recovers, and creates and reopens the cho
     const databases = page.getByRole("button", { name: "Select or create database" });
     await databases.click();
     await launch.click();
-    await row(root).dblclick();
+    await picker
+      .getByRole("navigation", { name: "Folder path", exact: true })
+      .getByRole("button", { name: root, exact: true })
+      .click();
     await row("WorkspaceData").dblclick();
     await picker.getByLabel("Database filename").fill("Work.sqlite");
     const before = await readFile(target);
@@ -120,8 +129,11 @@ test("browser: host chooser navigates, recovers, and creates and reopens the cho
     if (!(await open.isVisible())) await databases.click();
     await open.click();
     const reopen = page.getByRole("dialog", { name: "Open database", exact: true });
-    for (const folder of [root, "WorkspaceData"])
-      await reopen.getByRole("option", { name: folder, exact: true }).dblclick();
+    await reopen
+      .getByRole("navigation", { name: "Folder path", exact: true })
+      .getByRole("button", { name: root, exact: true })
+      .click();
+    await reopen.getByRole("option", { name: "WorkspaceData", exact: true }).dblclick();
     await reopen.getByRole("option", { name: "Work.sqlite", exact: true }).click();
     await reopen.getByRole("button", { name: "Open", exact: true }).click();
     await expect(reopen).toHaveCount(0);
@@ -149,11 +161,14 @@ test("browser: folder chooser keeps its actions visible while browsing and selec
     const launch = page.locator("cds-aichat-history-toolbar cds-icon-button");
     await launch.click();
     const chooser = page.getByRole("dialog", { name: "Choose folder", exact: true });
-    await chooser.getByRole("option", { name: fixture.directory, exact: true }).dblclick();
+    await expect(chooser).toBeVisible();
     const list = chooser.getByRole("listbox");
     const project = chooser.getByRole("option", { name, exact: true });
     await project.click();
     await expect(project).toHaveAttribute("aria-selected", "true");
+    await expect(
+      chooser.getByRole("region", { name: "Selection summary", exact: true }),
+    ).toContainText(repo);
     const cancel = chooser.getByRole("button", { name: "Cancel", exact: true });
     const choose = chooser.getByRole("button", { name: "Choose folder", exact: true });
     for (const [width, height] of [
@@ -186,7 +201,6 @@ test("browser: folder chooser keeps its actions visible while browsing and selec
     expect((await page.evaluate(() => window.code60.snapshot())).directory).not.toBe(repo);
     await page.setViewportSize({ width: 375, height: 667 });
     await launch.click();
-    await chooser.getByRole("option", { name: fixture.directory, exact: true }).dblclick();
     await project.click();
     await choose.click();
     await expect
@@ -278,6 +292,111 @@ test("browser: project Explorer selects, expands and reuses an owned preview", a
       await expect(page.getByRole("option", { name: file, exact: true })).toHaveCount(1);
       await selector.press("Escape");
     }
+  } finally {
+    await fixture.close();
+  }
+});
+
+test("browser: post-registration Add Project opens 3 sibling projects remembering parent, supports deselect/trust controls, and leaves .env unchecked in Git setup", async ({
+  browser,
+}) => {
+  const fixture = await browserApp(browser);
+  try {
+    const team = join(fixture.directory, "acme");
+    const apiRepo = join(team, "api");
+    const webRepo = join(team, "web");
+    const scratch = join(team, "scratch");
+    await mkdir(apiRepo, { recursive: true });
+    await mkdir(webRepo, { recursive: true });
+    await mkdir(scratch, { recursive: true });
+    await mkdir(join(team, ".hidden-dir"), { recursive: true });
+    for (const repo of [apiRepo, webRepo]) {
+      execFileSync("git", ["init", "-q", "-b", "main"], { cwd: repo });
+      commitFixture(repo);
+    }
+    await writeFile(join(scratch, "README.md"), "# Scratch\n");
+    await writeFile(join(scratch, ".env"), "APP_MODE=local-fixture\n");
+
+    const { page } = await fixture.open();
+    await onboard(page);
+
+    // Empty Chats rail immediately exposes the Projects / Add Project CTA.
+    const addProject = page.getByRole("button", { name: "Add Project", exact: true });
+    await expect(addProject).toBeVisible();
+    await addProject.click();
+
+    // Recent projects are empty, so Add Project jumps straight to HostPicker.
+    const chooser = page.getByRole("dialog", { name: "Choose folder", exact: true });
+    await expect(chooser).toBeVisible();
+    await chooser.getByRole("button", { name: "Open acme", exact: true }).click();
+    await expect(chooser.locator(".picker-location")).toContainText("acme");
+
+    // Dotfiles hidden by default; Show hidden folders reveals .hidden-dir.
+    await expect(chooser.getByRole("option", { name: ".hidden-dir", exact: true })).toHaveCount(0);
+    await chooser.getByText("Show hidden folders", { exact: true }).click();
+    await expect(chooser.getByLabel("Show hidden folders", { exact: true })).toBeChecked();
+    await expect(chooser.getByRole("option", { name: ".hidden-dir", exact: true })).toBeVisible();
+    await chooser.getByText("Show hidden folders", { exact: true }).click();
+    await expect(chooser.getByLabel("Show hidden folders", { exact: true })).not.toBeChecked();
+
+    // Selecting a child updates target preview; deselecting reverts target to current folder.
+    const summary = chooser.getByRole("region", { name: "Selection summary", exact: true });
+    const apiOption = chooser.getByRole("option", { name: "api", exact: true });
+    await apiOption.click();
+    await expect(summary).toContainText(`Will choose: ${apiRepo}`);
+    await expect(summary).toContainText("Worktree ready");
+    await expect(summary).toContainText("unsandboxed");
+    await chooser.getByRole("button", { name: "Use current folder", exact: true }).click();
+    await expect(summary).toContainText(`Will choose: ${team}`);
+
+    // Select Project 1 (api) and turn off auto-approve inline before opening.
+    await apiOption.click();
+    await chooser.getByText("Turn off auto-approve before opening", { exact: true }).click();
+    await expect(
+      chooser.getByLabel("Turn off auto-approve before opening", { exact: true }),
+    ).toBeChecked();
+    await chooser.getByRole("button", { name: "Choose folder", exact: true }).click();
+    await expect(chooser).toHaveCount(0);
+    await expect
+      .poll(async () => {
+        const snap = await page.evaluate(() => window.code60.snapshot());
+        return snap.directory === apiRepo && snap.orchestration.allowAll === false;
+      })
+      .toBe(true);
+
+    // Project 2 (web): chooser remembers the parent directory (acme) directly.
+    await addProject.click();
+    await page
+      .getByRole("dialog", { name: "Open Project", exact: true })
+      .getByRole("button", { name: "Open Folder", exact: true })
+      .click();
+    await expect(chooser.locator(".picker-location")).toContainText("acme");
+    await chooser.getByRole("option", { name: "web", exact: true }).click();
+    await chooser.getByRole("button", { name: "Choose folder", exact: true }).click();
+    await expect
+      .poll(async () => (await page.evaluate(() => window.code60.snapshot())).directory)
+      .toBe(webRepo);
+
+    // Project 3 (scratch, non-Git with .env): chooser opens in acme, warns No Git, and GitSetup leaves .env unchecked.
+    await addProject.click();
+    await page
+      .getByRole("dialog", { name: "Open Project", exact: true })
+      .getByRole("button", { name: "Open Folder", exact: true })
+      .click();
+    await expect(chooser.locator(".picker-location")).toContainText("acme");
+    await chooser.getByRole("option", { name: "scratch", exact: true }).click();
+    await expect(summary).toContainText("No Git: direct in-place edits");
+    await chooser.getByRole("button", { name: "Choose folder", exact: true }).click();
+    await expect
+      .poll(async () => (await page.evaluate(() => window.code60.snapshot())).directory)
+      .toBe(scratch);
+
+    await page.getByRole("button", { name: "Set up Git", exact: true }).click();
+    const gitDialog = page.getByRole("dialog", { name: "Set up Git", exact: true });
+    await expect(gitDialog.getByLabel("README.md", { exact: true })).toBeChecked();
+    await expect(gitDialog.getByLabel(".env", { exact: true })).not.toBeChecked();
+    await expect(gitDialog).toContainText("Possible secret file: unchecked by default");
+    await gitDialog.getByRole("button", { name: "Close", exact: true }).click();
   } finally {
     await fixture.close();
   }

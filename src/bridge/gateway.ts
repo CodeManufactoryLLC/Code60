@@ -11,6 +11,7 @@ export const GATEWAY_LIMITS = {
   pairingMs: 60_000,
   sessionMs: 12 * 60 * 60_000,
   interactionMs: 120_000,
+  maxChooserMs: 30 * 60_000,
 } as const;
 export type PickKind = "folder" | "database-open" | "database-create";
 export const confirmationPresentation = {
@@ -85,20 +86,68 @@ export const confirmationPresentation = {
   },
 } as const;
 export type ConfirmationId = keyof typeof confirmationPresentation;
+export interface ProjectConfirmContext {
+  path: string;
+  gitStatus: "ready" | "not_repository" | "no_commits" | "missing" | "unavailable";
+  gitMessage?: string;
+  hasMcpConfig: boolean;
+  autoApproveEnabled: boolean;
+  restricted?: {
+    level: "warn";
+    reason: string;
+  };
+}
 export type Interaction = { id: string; title: string; detail: string } & (
-  | { kind: "confirm"; presentation: ConfirmationId; picker?: never }
-  | { kind: "pick"; picker: PickKind; presentation?: never }
+  | {
+      kind: "confirm";
+      presentation: ConfirmationId;
+      projectContext?: ProjectConfirmContext;
+      picker?: never;
+    }
+  | { kind: "pick"; picker: PickKind; presentation?: never; projectContext?: never }
 );
-interface Choice {
+type ChoiceKind = "directory" | "file" | "symlink-in-root" | "symlink-outside-root";
+type ChoiceAccess = "ok" | "denied";
+export type ChoiceRestriction = "none" | "blocked" | "warn";
+export interface Choice {
   id: string;
   name: string;
   directory: boolean;
+  kind?: ChoiceKind;
+  access?: ChoiceAccess;
+  restriction?: ChoiceRestriction;
+  restrictionReason?: string;
+  isGitRepo?: boolean;
+  hasMcpConfig?: boolean;
+  alreadyOpen?: boolean;
+  unavailable?: boolean;
+  unavailableReason?: string;
+  symlinkHint?: string;
+}
+export interface ChooserDiagnostic {
+  category: "macos-tcc" | "posix-permission";
+  message: string;
+  runtimePath?: string;
+  folderLabel?: string;
+}
+export interface ChooserRootSummary {
+  path: string;
+  available: boolean;
+  reason?: string;
 }
 export interface Choices {
   directory: string;
-  breadcrumbs?: { id: string; label: string }[];
+  isRootsView?: boolean;
+  breadcrumbs?: { id?: string; label: string }[];
   entries: Choice[];
   truncated: boolean;
+  nextOffset?: number;
+  totalCount?: number;
+  showHidden?: boolean;
+  roots?: ChooserRootSummary[];
+  diagnostic?: ChooserDiagnostic;
+  currentRestriction?: { level: "blocked" | "warn"; reason: string };
+  autoApproveEnabled?: boolean;
 }
 export const operationRequestSchema = z.strictObject({
   id: z.uuid(),
@@ -110,6 +159,8 @@ export const interactionAnswerSchema = z.strictObject({
   accepted: z.boolean(),
   choice: z.uuid().optional(),
   filename: z.string().min(1).max(200).optional(),
+  disableAutoApprove: z.boolean().optional(),
+  acknowledgeWarning: z.boolean().optional(),
 });
 export const pairingRequestSchema = z.strictObject({
   code: z.string().regex(/^(?:[a-f0-9]{16}|[0-9]{3}-?[0-9]{3})$/),
@@ -121,8 +172,35 @@ export const connectionStatusSchema = z.strictObject({
   requirePairing: z.boolean(),
 });
 export const pairingPolicySchema = z.strictObject({ requirePairing: z.boolean() });
+const absoluteRootPathSchema = z
+  .string()
+  .min(1)
+  .max(4096)
+  .refine((value) => value.startsWith("/") && !value.includes("\0"), {
+    message: "Workspace root must be an absolute path without NUL characters.",
+  });
+export const rootsManagementRequestSchema = z.discriminatedUnion("action", [
+  z.strictObject({ action: z.literal("list") }),
+  z.strictObject({ action: z.literal("add"), path: absoluteRootPathSchema }),
+  z.strictObject({ action: z.literal("remove"), path: absoluteRootPathSchema }),
+]);
+export type RootsManagementRequest = z.infer<typeof rootsManagementRequestSchema>;
+const workspaceRootStatusSchema = z.strictObject({
+  path: z.string().min(1).max(4096),
+  canonical: z.string().min(1).max(4096).optional(),
+  available: z.boolean(),
+  reason: z.string().max(400).optional(),
+});
+export type WorkspaceRootStatus = z.infer<typeof workspaceRootStatusSchema>;
+export const rootsStatusSchema = z.strictObject({
+  roots: z.array(z.string().min(1).max(4096)).min(1).max(32),
+  items: z.array(workspaceRootStatusSchema).min(1).max(32),
+  live: z.boolean(),
+  managedByEnv: z.boolean().optional(),
+});
+export type RootsStatus = z.infer<typeof rootsStatusSchema>;
 export const gatewaySettingsSchema = z.strictObject({
-  roots: z.array(z.string().min(1).max(4096)).min(1).max(32).optional(),
+  roots: z.array(absoluteRootPathSchema).min(1).max(32).optional(),
   requirePairing: z.boolean().optional(),
   webServerEnabled: z.boolean().optional(),
 });
@@ -132,6 +210,9 @@ export const chooserRequestSchema = z.strictObject({
   directory: z.uuid().optional(),
   createDirectory: z.string().min(1).max(200).optional(),
   filter: z.string().max(120).optional(),
+  showHidden: z.boolean().optional(),
+  offset: z.number().int().min(0).max(50_000).optional(),
+  rootsView: z.boolean().optional(),
 });
 export type InteractionAnswer = z.infer<typeof interactionAnswerSchema>;
 export type ChooserRequest = z.infer<typeof chooserRequestSchema>;

@@ -14,6 +14,7 @@ export function contextUsage(usage: SessionState["usage"]): string {
 }
 
 const harnessNames: Record<string, string> = {
+  code60: "Code60 Agent",
   droid: "Droid",
   claude: "Claude",
   codex: "Codex",

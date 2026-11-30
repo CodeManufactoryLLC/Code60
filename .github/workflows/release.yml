@@ -43,6 +43,8 @@ jobs:
         with:
           ref: ${{ needs.preflight.outputs.sha }}
           persist-credentials: false
+          # Full history: npm run check includes the new-code coverage gate's merge base.
+          fetch-depth: 0
       - uses: actions/setup-node@v7
         with: { node-version: "24", cache: npm, package-manager-cache: false }
       - run: ONNXRUNTIME_NODE_INSTALL=skip npm ci

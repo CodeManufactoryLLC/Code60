@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import type {
-  ApplicationClient,
-  FilePreview,
-  GitReadiness,
-  GitSetupSession,
-  ProjectRequestIdentity,
+import {
+  type ApplicationClient,
+  type FilePreview,
+  type GitReadiness,
+  type GitSetupSession,
+  isSensitiveGitSetupPath,
+  type ProjectRequestIdentity,
 } from "../bridge/index.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { Checkbox as CarbonCheckbox } from "./carbon/choices.js";
@@ -96,7 +97,11 @@ export function GitSetupDialog({
         (session) => {
           if (!current) return;
           setSession(session);
-          setSelected(session.files.map((file) => file.id));
+          setSelected(
+            session.files
+              .filter((file) => !isSensitiveGitSetupPath(file.path))
+              .map((file) => file.id),
+          );
           setName(session.author.name || "Code60");
           setEmail(session.author.email || "code60@local");
         },
@@ -184,7 +189,9 @@ export function GitSetupDialog({
         setSelected(
           preservedIds.length > 0 || selectedPaths.size === 0
             ? preservedIds
-            : next.files.map((file) => file.id),
+            : next.files
+                .filter((file) => !isSensitiveGitSetupPath(file.path))
+                .map((file) => file.id),
         );
       }
     } catch (cause) {
@@ -304,30 +311,38 @@ export function GitSetupDialog({
                           <fieldset disabled={busy}>
                             <legend>Files for the initial commit</legend>
                             {visibleFiles.length > 0 ? (
-                              visibleFiles.map((file) => (
-                                <div className="git-setup-file" key={file.id}>
-                                  <div>
-                                    <CarbonCheckbox
-                                      labelText={<>{file.path}</>}
-                                      checked={selected.includes(file.id)}
-                                      onChange={(event) =>
-                                        setSelected((ids) =>
-                                          event.target.checked
-                                            ? [...ids, file.id]
-                                            : ids.filter((id) => id !== file.id),
-                                        )
-                                      }
-                                    />
+                              visibleFiles.map((file) => {
+                                const sensitive = isSensitiveGitSetupPath(file.path);
+                                return (
+                                  <div className="git-setup-file" key={file.id}>
+                                    <div className="git-setup-file-choice">
+                                      <CarbonCheckbox
+                                        labelText={<>{file.path}</>}
+                                        checked={selected.includes(file.id)}
+                                        onChange={(event) =>
+                                          setSelected((ids) =>
+                                            event.target.checked
+                                              ? [...ids, file.id]
+                                              : ids.filter((id) => id !== file.id),
+                                          )
+                                        }
+                                      />
+                                      {sensitive && (
+                                        <span className="git-setup-sensitive">
+                                          Possible secret file: unchecked by default
+                                        </span>
+                                      )}
+                                    </div>
+                                    <AppButton
+                                      type="button"
+                                      onClick={() => setFileId(file.id)}
+                                      aria-label={`Preview ${file.path}`}
+                                    >
+                                      Preview
+                                    </AppButton>
                                   </div>
-                                  <AppButton
-                                    type="button"
-                                    onClick={() => setFileId(file.id)}
-                                    aria-label={`Preview ${file.path}`}
-                                  >
-                                    Preview
-                                  </AppButton>
-                                </div>
-                              ))
+                                );
+                              })
                             ) : (
                               <p className="muted">No matching files.</p>
                             )}

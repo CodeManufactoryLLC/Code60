@@ -1,4 +1,6 @@
 export type {
+  OpenRouterKeyAction,
+  OpenRouterKeyState,
   ProviderLoginAnswer,
   ProviderLoginChallenge,
   ProviderLoginMethod,
@@ -9,6 +11,7 @@ export type {
   SetupProviderId,
 } from "../contracts/index.js";
 export {
+  parseOpenRouterKeyAction,
   parseProviderSetupIdentity,
   parseProviderSetupStart,
   parseProviderSetupSubmission,
@@ -96,6 +99,7 @@ export interface AgentSetupSession {
     | "authentication"
     | "install"
     | "login"
+    | "keychain"
     | "unsupported"
     | "timeout"
     | "connection"

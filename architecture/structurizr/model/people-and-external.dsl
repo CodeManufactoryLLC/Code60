@@ -4,6 +4,7 @@ lanUser = person "LAN User" "Paired private-LAN browser user." "Person,LAN"
 
 # External Systems
 acpProviders = softwareSystem "ACP Agent Harnesses" "External coding-agent CLIs and LLM clouds." "External"
+openRouter = softwareSystem "OpenRouter" "LLM API used by the built-in Code60 Agent." "External"
 externalMcp = softwareSystem "External MCP Servers" "User/project stdio, HTTP, and OAuth servers." "External"
 chromeBrowser = softwareSystem "Chrome (Playwright)" "Automated browser via Playwright MCP." "External"
 osSupervisor = softwareSystem "OS Service Supervisor" "macOS launchd or Linux systemd --user." "External"
