@@ -476,6 +476,53 @@ describe("HealthCheckService", () => {
     service.dispose();
   });
 
+  it("lets a running full disk check finish before a single-volume recheck starts", async () => {
+    let release = () => {};
+    const volumeSpace = vi.fn(
+      (inputs: readonly { id: string; label: string }[]) =>
+        new Promise<
+          {
+            id: string;
+            label: string;
+            availableBytes: number;
+            totalBytes: number;
+            freePercent: number;
+          }[]
+        >((resolve) => {
+          release = () =>
+            resolve(
+              inputs.map((input) => ({
+                id: input.id,
+                label: input.label,
+                availableBytes: 50 * 1024 ** 3,
+                totalBytes: 100 * 1024 ** 3,
+                freePercent: 50,
+              })),
+            );
+        }),
+    );
+    const service = new HealthCheckService(
+      makePorts({
+        volumeSpace,
+        machineInfo: async () => {
+          throw new Error("machine info unavailable");
+        },
+      }),
+    );
+    const full = service.handle({ action: "run", scope: { kind: "check", checkId: "disk-space" } });
+    await vi.waitFor(() => expect(volumeSpace).toHaveBeenCalledTimes(1));
+    await service.handle({
+      action: "run",
+      scope: { kind: "check", checkId: "disk-space", targetId: "temp" },
+    });
+    expect(volumeSpace).toHaveBeenCalledTimes(1);
+    release();
+    const done = await full;
+    expect(done.checks.find((c) => c.id === "disk-space")?.status).toBe("healthy");
+    expect(done.environment.cpuModel).toBe("Unknown CPU");
+    service.dispose();
+  });
+
   it("rechecking one volume keeps the other volumes and their low-disk status", async () => {
     let tempBytes = 50 * 1024 ** 3;
     const service = new HealthCheckService(

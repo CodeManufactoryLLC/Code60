@@ -177,6 +177,7 @@ describe("UsageStore", () => {
         "unknown",
       );
       expect(store.report({ range: "24h", model: "unknown" }).totals.turns).toBe(2);
+      expect(store.report({ range: "24h", model: "claude-sonnet-4" }).totals.turns).toBe(1);
       for (const rows of [report.hotspots, report.sessions ?? []]) {
         const keys = rows.map((row) => row.key);
         expect(new Set(keys).size).toBe(keys.length);

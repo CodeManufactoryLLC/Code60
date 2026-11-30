@@ -492,6 +492,22 @@ describe("HeartbeatService reliability", () => {
   });
 });
 
+describe("HeartbeatService resume", () => {
+  it("schedules again after a stop when the Gateway keeps serving", async () => {
+    const env = await makeStateEnv();
+    const service = new HeartbeatService(makePorts(env));
+    await service.start();
+    expect(service.snapshot().nextRunAt).not.toBeNull();
+    await service.stop();
+    expect(service.snapshot().nextRunAt).toBeNull();
+    await expect(service.handle({ action: "run", mode: "inspect" })).rejects.toThrow("stopping");
+    await service.resume();
+    expect(service.snapshot().nextRunAt).not.toBeNull();
+    expect((await service.handle({ action: "run", mode: "inspect" })).recentRuns).toHaveLength(1);
+    await service.stop();
+  });
+});
+
 function never(): never {
   throw new Error("Expected a scheduler status");
 }
