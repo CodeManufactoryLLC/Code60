@@ -36,6 +36,7 @@ Code60 runs coding agents on the local machine. Its browser safeguards protect t
 - `SEC-1.2.8` Pairing policy changes MUST be executed as local management actions and MUST revoke active browser sessions without cancelling approved work.
 - `SEC-1.2.9` Closing a browser tab MUST preserve approved execution, whereas stopping the backend MUST stop application and scheduler work together.
 - `SEC-1.2.10` Backend restart MUST restore persisted evidence without replaying uncertain work or approvals.
+- `SEC-1.2.11` The Clone Code60 contributor tool MUST run only in a Code60 container runtime, MUST use the fixed Code60 repository URL, fixed `code60` directory name and a backend-selected workspace root with no browser-supplied remote, path or Git arguments, MUST require human confirmation, MUST NOT overwrite an existing destination, and MUST report failures with fixed messages instead of Git output.
 
 ### 1.3 Scoped local agent controls and non-sandbox limits
 
@@ -168,6 +169,7 @@ Custom launch overrides retain external setup. Providers own their persistent cr
 - `SEC-4.2.19` The OpenRouter key MUST be write-only from the browser: setup and the Providers page MAY set, replace, or remove it and read a fixed status, and no gateway response, snapshot, diagnostic, transcript, or browser storage MAY carry the key. Entry follows `SEC-4.2.4` and `SEC-4.2.5`. An environment-supplied key MUST be read-only from the browser: set, replace, and remove MUST be refused while it is present, and setup MUST NOT ask for a key.
 - `SEC-4.2.20` The backend MUST inject the stored or environment-supplied key as `OPENROUTER_API_KEY` only into processes launched with the catalog `code60` command, and MUST NOT inject it into, or let it be inherited by, other providers, custom commands, terminals, helpers outside that provider, or MCP connectors. An environment-supplied key takes precedence over a stored one. The Code60 Agent MUST take the key out of its own environment before any tool, extension, or MCP server starts, holding it only in memory for model calls.
 - `SEC-4.2.21` Agent stderr diagnostics MUST redact OpenRouter keys (`sk-or-…`) before clipping, per `SEC-3.1.3`.
+- `SEC-4.2.22` Disconnecting the only connected provider MUST remove membership only, MUST NOT remove, rotate, or log out any credential (consistent with `SEC-4.2.8`), and MUST require stopped agent work and no setup transaction. Reconnecting MUST use the normal verified setup transaction, and the browser MUST still be unable to read a stored key (`SEC-4.2.19`).
 
 ### 4.3 MCP connectors, credentials, and guarded file writes
 

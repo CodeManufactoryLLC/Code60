@@ -355,7 +355,7 @@ const sidebarGroups = {
     "updates",
     "usage",
   ],
-  "Contributor Tools": ["episodic-memory", "rag"],
+  "Contributor Tools": ["clone-code60", "episodic-memory", "rag"],
   Experiments: ["mission-control", "web-server"],
 } as const satisfies Record<
   string,
