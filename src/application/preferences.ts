@@ -8,7 +8,6 @@ import {
   parseAgentSetupRecord,
   parseBoolean,
   parseModelDefaults,
-  parseOrchestrationProvider,
   parsePollSettings,
 } from "../bridge/index.js";
 import {
@@ -20,12 +19,16 @@ import {
   writePrivateFile,
 } from "../platform/index.js";
 
+const INVALID_PREFERENCES =
+  "Saved desktop preferences (desktop.json in the Code60 state folder) are unreadable; the file was preserved. Fix or remove it, then try again.";
+
 /** Remembers the selected project database between launches. */
 export interface DesktopPreferences {
   modelDefaults?(): Promise<ModelDefaultsRecord>;
   setModelDefaults?(record: ModelDefaultsRecord): Promise<void>;
+  /** The verified providers; `primary` is the only saved choice of orchestration provider. */
   agentSetup?(): Promise<AgentSetupRecord | null>;
-  /** A null record clears agent setup and its mirrored orchestration provider. */
+  /** A null record clears agent setup. */
   setAgentSetup?(record: AgentSetupRecord | null): Promise<void>;
   selection?(): Promise<{ path?: string; identity: FileIdentity | null }>;
   selectInitial?(database: string, previous: FileIdentity | null): Promise<void>;
@@ -35,8 +38,6 @@ export interface DesktopPreferences {
   setPolling?(settings: PollSettingsPatch): Promise<void>;
   orchestrationAutoApproval?(): Promise<boolean>;
   setOrchestrationAutoApproval?(enabled: boolean): Promise<void>;
-  orchestrationProvider?(): Promise<string | null>;
-  setOrchestrationProvider?(provider: string | null): Promise<void>;
 }
 
 export function filePreferences(file: string): DesktopPreferences & {
@@ -46,9 +47,8 @@ export function filePreferences(file: string): DesktopPreferences & {
   setUpdateCheck(enabled: boolean): Promise<void>;
   polling(): Promise<PollSettingsPatch>;
   setPolling(settings: PollSettingsPatch): Promise<void>;
-  orchestrationProvider(): Promise<string | null>;
-  setOrchestrationProvider(provider: string | null): Promise<void>;
 } {
+  /** Reads fall back to defaults for an unreadable file; `strict` (every write) refuses instead. */
   async function load(strict = false): Promise<Record<string, unknown>> {
     let text: string;
     try {
@@ -57,21 +57,23 @@ export function filePreferences(file: string): DesktopPreferences & {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return {};
       throw error;
     }
+    let value: unknown;
     try {
-      const value: unknown = JSON.parse(text);
-      if (value !== null && typeof value === "object" && !Array.isArray(value))
-        return value as Record<string, unknown>;
-      throw new Error("Invalid desktop preferences");
-    } catch (error) {
-      if (strict) throw error;
-      return {};
+      value = JSON.parse(text);
+    } catch {
+      value = undefined;
     }
+    if (value !== null && typeof value === "object" && !Array.isArray(value))
+      return value as Record<string, unknown>;
+    if (strict) throw new Error(INVALID_PREFERENCES);
+    return {};
   }
-  // Database and appearance writes share one queue so neither can lose the other's changes.
+  // Every write shares one queue so no setting can lose another's changes. Writes merge into the
+  // saved object and refuse an unreadable file, so one setting never discards the others.
   let pending = Promise.resolve();
-  function update(patch: Record<string, unknown>, strict = false): Promise<void> {
+  function update(patch: Record<string, unknown>): Promise<void> {
     const result = pending.then(async () => {
-      const value = { ...(await load(strict)), ...patch };
+      const value = { ...(await load(true)), ...patch };
       await privateDirectory(dirname(file));
       const temporary = `${file}.${randomUUID()}.tmp`;
       try {
@@ -130,9 +132,11 @@ export function filePreferences(file: string): DesktopPreferences & {
       return value == null ? null : parseAgentSetupRecord(value);
     },
     setAgentSetup(value) {
-      if (value === null) return update({ agentSetup: null, orchestrationProvider: undefined });
-      const record = parseAgentSetupRecord(value);
-      return update({ agentSetup: record, orchestrationProvider: record.primary });
+      // `orchestrationProvider` was a write-only copy of the primary in earlier releases; drop it.
+      return update({
+        agentSetup: value === null ? null : parseAgentSetupRecord(value),
+        orchestrationProvider: undefined,
+      });
     },
     async read() {
       const { database } = await load();
@@ -166,14 +170,7 @@ export function filePreferences(file: string): DesktopPreferences & {
       return value === undefined ? true : parseBoolean(value);
     },
     setOrchestrationAutoApproval(enabled) {
-      return update({ orchestrationAutoApproval: parseBoolean(enabled) }, true);
-    },
-    async orchestrationProvider() {
-      const value = (await load()).orchestrationProvider;
-      return value === undefined ? null : parseOrchestrationProvider(value);
-    },
-    setOrchestrationProvider(provider) {
-      return update({ orchestrationProvider: parseOrchestrationProvider(provider) });
+      return update({ orchestrationAutoApproval: parseBoolean(enabled) });
     },
   };
 }

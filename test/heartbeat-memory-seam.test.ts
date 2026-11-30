@@ -124,8 +124,6 @@ describe("Heartbeat + ApplicationHost + MemoryService + HealthCheck seam", () =>
           write: async () => {},
           agentSetup: async () => null,
           setAgentSetup: async () => {},
-          orchestrationProvider: async () => null,
-          setOrchestrationProvider: async () => {},
         },
       },
     );

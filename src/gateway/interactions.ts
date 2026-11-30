@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
-import { dirname, join } from "node:path";
+import { dirname } from "node:path";
 import type { ConfirmationId, ProjectConfirmContext } from "../bridge/index.js";
 import {
   type ChooserRequest,
@@ -10,7 +10,7 @@ import {
   type InteractionAnswer,
   type PickKind,
 } from "../bridge/index.js";
-import { userHome } from "../platform/index.js";
+import { code60Paths } from "../platform/index.js";
 import { HostChooser } from "./chooser.js";
 
 export interface PickResult {
@@ -42,15 +42,6 @@ type Pending = {
   resolve(value: PendingResult): void;
   timer: ReturnType<typeof setTimeout>;
 };
-
-function defaultDatabasesDirectory(env: Readonly<NodeJS.ProcessEnv>): string {
-  const configured = env.XDG_DATA_HOME;
-  const base =
-    configured && configured.startsWith("/") && !configured.includes("\0")
-      ? configured
-      : join(userHome(env), ".local", "share");
-  return join(base, "code60", "databases");
-}
 
 /** Human decisions are bound to the authenticated request and invalidated on detach. */
 export class Interactions {
@@ -125,7 +116,7 @@ export class Interactions {
   private initialDirectoryFor(kind: PickKind): string | undefined {
     if (kind === "folder") return this.lastFolderParent;
     if (kind === "database-open" || kind === "database-create") {
-      return defaultDatabasesDirectory(this.env);
+      return code60Paths(this.env).databases;
     }
     return undefined;
   }
