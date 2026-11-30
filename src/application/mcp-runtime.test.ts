@@ -442,6 +442,56 @@ describe("MCP runtime ownership and policy", () => {
     expect(exposures).toHaveLength(0);
     expect(JSON.stringify(warn.mock.calls)).not.toMatch(/private server|private cleanup/);
   });
+  it("keeps a failed connector reported as failed after it is closed", async () => {
+    ports.connect = async () => ({
+      tools: [{ name: "tool" }],
+      call: async () => {
+        throw Object.assign(new Error("private upstream output"), {
+          mcpFailure: { code: "network", stage: "call" },
+        });
+      },
+      close: async () => {},
+    });
+    const resources = await runtime.factory(
+      async () => snapshot(),
+      () => {},
+    )(context());
+    resources.beginTurn(Date.now() + 10_000);
+    await expect(exposures[0]!.call("tool", {}, new AbortController().signal)).rejects.toThrow();
+    await vi.waitFor(() =>
+      expect(runtime.status(targetId)[0]?.connectors[0]?.connection).toBe("failed"),
+    );
+    expect(runtime.observation(targetId, "fixture", revision)).toBe("failed");
+    await resources.close();
+    expect(runtime.observation(targetId, "fixture", revision)).toBe("failed");
+  });
+  it("forgets a closed session once verification resolves its retained cleanup", async () => {
+    let available = false;
+    ports.connect = async () => ({
+      tools: [{ name: "tool" }],
+      call: async () => ({ content: [] }),
+      close: async () => {
+        if (!available) throw new Error("unverified group");
+      },
+    });
+    const resources = await runtime.factory(
+      async () => snapshot(),
+      () => {},
+    )(context());
+    await expect(resources.close()).rejects.toThrow("cleanup remains unresolved");
+    expect(runtime.cleanupCount(targetId)).toBe(1);
+    expect(runtime.status(targetId)).toHaveLength(1);
+    available = true;
+    expect(await runtime.verifyCleanup(targetId)).toBe(0);
+    expect(runtime.status(targetId)).toEqual([]);
+    // A later session for the same target starts normally.
+    const next = await runtime.factory(
+      async () => snapshot(),
+      () => {},
+    )(context());
+    expect(runtime.status(targetId)).toHaveLength(1);
+    await next.close();
+  });
   it("retains discovery-test cleanup separately and coalesces simultaneous verification", async () => {
     let available = false;
     const cleanup = vi.fn(async () => {

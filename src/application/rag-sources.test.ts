@@ -119,7 +119,10 @@ describe("RAG history snapshot", () => {
         new AbortController().signal,
         () => {},
       ),
-    ).rejects.toThrow();
+    ).rejects.toThrow(
+      // The user-facing message, not a raw ENOENT that would expose the local path.
+      /^A registered project is missing\. Restore or remove it before rebuilding RAG\.$/,
+    );
     const abort = new AbortController();
     abort.abort();
     await expect(

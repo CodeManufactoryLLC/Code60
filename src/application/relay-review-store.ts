@@ -30,6 +30,12 @@ export class RelayReviewStore {
   readonly liveSubmissions = new Set<string>();
   private readonly groups = new Map<string, string>();
   private readonly assignments = new Map<string, Assignment>();
+  /**
+   * Reviews already assigned to a worker whose record creation or index publication has not
+   * finished. A failed write leaves the assignment in place, so the next attempt must still
+   * create the record and publish it instead of assuming both happened.
+   */
+  private readonly unpublished = new Set<string>();
   private writes: Promise<unknown> = Promise.resolve();
   private pending = 0;
   private epoch = 0;
@@ -90,6 +96,7 @@ export class RelayReviewStore {
     this.epoch++;
     this.groups.clear();
     this.assignments.clear();
+    this.unpublished.clear();
     this.liveSubmissions.clear();
   }
   async loop(review: Review): Promise<TaskLoop | undefined> {
@@ -127,24 +134,28 @@ export class RelayReviewStore {
         previous?.key === key &&
         previous.turn === turn &&
         previous.workerSaved &&
-        previous.pinned === !!worker.checkout
+        previous.pinned === !!worker.checkout &&
+        !this.unpublished.has(previous.reviewId)
       ) {
         return previous.reviewId;
       }
       let id = previous?.key === key ? previous.reviewId : this.groups.get(key);
-      let store = id ? await this.load(id) : undefined;
+      const unfinished = id !== undefined && this.unpublished.has(id);
+      let store = id ? await this.load(id, unfinished) : undefined;
       valid();
       if (
         store &&
         id &&
+        store.list().some((review) => review.id === id) &&
         store.get(id).workers.length >= 100 &&
         !store.get(id).workers.some((item) => item.runId === worker.id)
       ) {
         store = undefined;
         id = undefined;
       }
-      const fresh = !id;
+      const fresh = !id || unfinished;
       id ??= randomUUID();
+      if (fresh) this.unpublished.add(id);
       // Keep the accepted worker's evidence link even if a later write fails.
       const assignment: Assignment = {
         key,
@@ -163,9 +174,9 @@ export class RelayReviewStore {
       )
         this.groups.delete(previous.key);
       if (fresh || !this.groups.has(key)) this.groups.set(key, id);
-      if (!store) {
-        store = await this.load(id, true);
-        valid();
+      if (!store) store = await this.load(id, true);
+      valid();
+      if (!store.list().some((review) => review.id === id)) {
         await store.create(
           origin?.chatId ?? this.id,
           origin?.turn ?? 0,
@@ -232,6 +243,7 @@ export class RelayReviewStore {
           at: new Date().toISOString(),
         };
         await this.index.append(entry);
+        this.unpublished.delete(id);
       }
       return id;
     });

@@ -208,6 +208,40 @@ describe.skipIf(!sqliteFtsAvailable())("memory index", () => {
     db.reindex();
     expect(db.snapshot().indexPending).toBe(9);
   });
+  it("skips legacy blank memories so indexing finishes instead of rescheduling forever", async () => {
+    const c = db.register("c", "Chat", null);
+    // Blank text can no longer be generated or edited in, but rows saved by older releases may
+    // still hold it. Eight of them used to fill every batch and starve real memories.
+    seed(c.id, 10, "Legacy");
+    const ids = db.browse({ conversationId: c.id }).records.map((record) => record.id);
+    const blanks = ids.slice(0, 8);
+    const sqlite = process.getBuiltinModule("node:sqlite") as typeof import("node:sqlite");
+    const raw = new sqlite.DatabaseSync(join(dir, "memory", "memory.sqlite"));
+    try {
+      const blank = raw.prepare("UPDATE memories SET value=json_set(value,'$.text',?) WHERE id=?");
+      for (const [index, id] of blanks.entries())
+        blank.run(["   ", "\n\t", "\u00a0\u3000", "\ufeff "][index % 4] ?? " ", id);
+    } finally {
+      raw.close();
+    }
+    let embedded = 0;
+    const model: RagEmbedder = {
+      countTokens: (text) => text.length + 2,
+      embedDocuments: async (texts) => {
+        for (const text of texts) expect(text.trim()).not.toBe("");
+        embedded += texts.length;
+        return texts.map(vector);
+      },
+      embedQuery: async () => vector(),
+    };
+    expect(db.snapshot().indexPending).toBe(2);
+    expect(await indexMemoryBatch(db, async () => model)).toBe(true);
+    expect(embedded).toBeGreaterThan(0);
+    expect(db.snapshot().indexPending).toBe(0);
+    // Nothing embeddable remains, so the worker stops rescheduling itself.
+    expect(await indexMemoryBatch(db, async () => model)).toBe(false);
+    expect(db.unindexed("any-model")).toHaveLength(2);
+  });
   it("filters host-authorized multi-target Relay scopes before ranking and rechecks native identities", async () => {
     const a = join(dir, "a"),
       b = join(dir, "b");

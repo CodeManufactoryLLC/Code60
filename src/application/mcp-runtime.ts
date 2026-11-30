@@ -195,6 +195,15 @@ export class McpRuntime {
         .filter((i) => i.targetId === targetId && i.status === "cleanup-unresolved")
         .map((i) => i.close()),
     ]);
+    // A closed session whose instances are now all cleaned up has nothing left to retain.
+    for (const [generation, session] of this.sessions)
+      if (
+        session.closed &&
+        session.instances.every(
+          (instance) => !instance.upstream && instance.status !== "cleanup-unresolved",
+        )
+      )
+        this.sessions.delete(generation);
     const remaining = this.cleanupCount(targetId);
     if (remaining === 0)
       for (const [key, failure] of this.failures)
@@ -500,12 +509,16 @@ export class McpRuntime {
               status: "connecting",
               close: () => {
                 if (instance.cleanup) return instance.cleanup;
-                instance.status = "disconnected";
+                // Closing a failed connector must keep its failure visible, not report a
+                // routine disconnect.
+                if (instance.status !== "failed") {
+                  instance.status = "disconnected";
+                  this.observations.set(
+                    `${instance.targetId}:${instance.id}:${instance.revision}`,
+                    "disconnected",
+                  );
+                }
                 instance.controller?.abort();
-                this.observations.set(
-                  `${instance.targetId}:${instance.id}:${instance.revision}`,
-                  "disconnected",
-                );
                 instance.cleanup = (async () => {
                   await instance.exposure?.revoke();
                   if (instance.upstream) {

@@ -172,6 +172,22 @@ it("uses per-install native dynamic registration only after explicit storage sel
     status: "required",
   });
 });
+it("reports a sign-in started after sign-out as pending so it can be cancelled", async () => {
+  if (captured.definition.type !== "http") throw new Error();
+  captured.definition.auth = { type: "oauth", scopes: [] };
+  await signedIn();
+  await auth.signOut(captured);
+  expect((await auth.status(captured, "page")).status).toBe("signed-out");
+  const preview = await review();
+  const started = await auth.start(captured, "page", preview.previewId!, "temporary");
+  const pending = await auth.status(captured, "page");
+  expect(pending).toMatchObject({ status: "pending", attemptId: started.attemptId });
+  auth.cancel("page", started.attemptId!);
+  await vi.waitFor(async () =>
+    expect((await auth.status(captured, "page")).status).toBe("cancelled"),
+  );
+  expect(remote.counts.token).toBe(1);
+});
 it.each(["locked", "unavailable"] as const)(
   "refuses persistent authorization when storage is %s without registering or falling back",
   async (failure) => {

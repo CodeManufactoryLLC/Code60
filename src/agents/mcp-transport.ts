@@ -14,22 +14,23 @@ import { guardedFetch, type OwnedProcess, spawnOwnedProcess } from "../platform/
 const MAX_BYTES = 8 * 1024 * 1024;
 
 /** All process creation remains platform-owned; no shell or ambient private environment. */
-class OwnedStdio implements Transport {
+export class OwnedStdio implements Transport {
   onclose?: () => void;
   onerror?: (error: Error) => void;
   onmessage?: (message: JSONRPCMessage) => void;
   private process: OwnedProcess | undefined;
+  private launching: Promise<OwnedProcess> | undefined;
+  private closeRequested = false;
   private pending = Buffer.alloc(0);
   private closing: Promise<void> | undefined;
   constructor(private readonly launch: () => Promise<OwnedProcess>) {}
   async start() {
-    const proc = await this.launch();
+    const launching = this.launch();
+    this.launching = launching;
+    const proc = await launching;
     this.process = proc;
-    if (this.closing) {
-      this.closing = undefined;
-      await this.close();
-      throw new Error("MCP initialization cancelled");
-    }
+    // A close requested during launch already waits on stopping this process.
+    if (this.closeRequested) throw new Error("MCP initialization cancelled");
     // Stderr is deliberately drained without recording server-controlled text.
     proc.stderr.resume();
     proc.stdout.on("data", (chunk: Buffer) => {
@@ -64,7 +65,17 @@ class OwnedStdio implements Transport {
     });
   }
   close(): Promise<void> {
-    this.closing ??= this.process?.stop(500) ?? Promise.resolve();
+    this.closeRequested = true;
+    // Closing while the process is still launching must wait for it and stop it, so a cleanup
+    // failure surfaces here instead of being hidden behind an already-resolved promise.
+    this.closing ??= this.process
+      ? this.process.stop(500)
+      : this.launching
+        ? this.launching.then(
+            (launched) => launched.stop(500),
+            () => {},
+          )
+        : Promise.resolve();
     void this.closing.catch(() => {
       this.closing = undefined;
     });

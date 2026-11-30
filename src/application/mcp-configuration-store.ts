@@ -27,6 +27,8 @@ import {
   writePrivateJson,
 } from "../platform/index.js";
 
+/** Name of a `writePrivateJson` staging file: a random UUID with a `.tmp` suffix. */
+const STAGING_TEMPORARY = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\.tmp$/;
 const JOURNAL_LIMIT = 8 * 1024 * 1024;
 const BACKUP_LIMIT = 2 * 1024 * 1024;
 const TOTAL_LIMIT = 100 * 1024 * 1024;
@@ -287,6 +289,17 @@ export class McpConfigurationStore {
     let count = 0;
     for await (const entry of entries) {
       if (entry.name === ".writer") continue;
+      if (STAGING_TEMPORARY.test(entry.name) && entry.isFile()) {
+        // `writePrivateJson` stages each write here and renames it into place. A file left
+        // behind by a crash before that rename never became state; this store holds the writer
+        // lock and serializes its own writes, so the leftover is removed instead of being
+        // treated as unknown evidence that blocks every later read and write.
+        await verifyPrivatePath(this.path(entry.name), false);
+        await fs.unlink(this.path(entry.name)).catch((error: NodeJS.ErrnoException) => {
+          if (error.code !== "ENOENT") throw error;
+        });
+        continue;
+      }
       if (++count > 100_000) throw new McpStorageError("storage-limit");
       const match = /^([a-f0-9-]{36}(?:-[01])?)\.(journal|backup|receipt)$/.exec(entry.name);
       if (!match || !entry.isFile()) throw new McpStorageError("unsafe");
