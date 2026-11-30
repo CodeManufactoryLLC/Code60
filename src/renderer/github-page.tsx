@@ -15,6 +15,7 @@ import {
   githubHasToken,
   githubNeedsMemory,
   githubProblemText,
+  githubReadOnly,
   initialGithubView,
 } from "./github-model.js";
 import { Modal } from "./modal.js";
@@ -24,6 +25,8 @@ import { RefreshAction } from "./refresh-action.js";
 const storageText: Record<GithubConnectionState["status"], string> = {
   connected: "Token saved in your system keychain",
   temporary: "Token kept in memory until the backend restarts",
+  environment:
+    "Token set in CODE60_GITHUB_TOKEN; recreate the container (or restart a native backend) after changing it",
   missing: "Not connected",
   locked: "System keychain is locked; a token can be kept in memory until restart",
   unavailable: "System keychain is unavailable; a token can be kept in memory until restart",
@@ -187,6 +190,7 @@ export function GithubContent({
   onConfirmDisconnect(open: boolean): void;
 }) {
   const connected = githubHasToken(view.connection);
+  const readOnly = githubReadOnly(view.connection);
   return (
     <main className="home-page providers-page github-page" aria-label="GitHub">
       <div className="table-controls">
@@ -204,7 +208,7 @@ export function GithubContent({
             ) : undefined
           }
           actions={
-            connected
+            connected && !readOnly
               ? [
                   {
                     id: "github-disconnect",
@@ -219,7 +223,15 @@ export function GithubContent({
         />
       </div>
       <div className="home-content">
-        {typeof view.connection === "object" ? (
+        {readOnly ? (
+          // The operator owns the token through the backend environment: status only.
+          <div className="settings-row openrouter-key">
+            <span>
+              Personal access token
+              <small role="status">{connectionText(view.connection)}</small>
+            </span>
+          </div>
+        ) : typeof view.connection === "object" ? (
           <ConnectForm view={view} onConnect={onConnect} />
         ) : (
           <p role="status">{connectionText(view.connection)}</p>

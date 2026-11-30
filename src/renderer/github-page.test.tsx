@@ -84,6 +84,27 @@ it("offers write-only token entry and no repository actions while not connected"
   }
 });
 
+it("shows an environment token as read-only, with the repository but nothing to type or remove", () => {
+  const environment: GithubConnectionState = { ...connected, status: "environment" };
+  const html = render({ connection: environment, overview });
+  expect(html).toContain("Octo Cat (octo). Token set in CODE60_GITHUB_TOKEN");
+  expect(html).toContain("recreate the container");
+  expect(html).not.toContain("<form");
+  expect(html).not.toContain("<input");
+  expect(html).not.toContain("Disconnect");
+  // The repository is still read and can be refreshed.
+  expect(html).toContain("Last checked:");
+  expect(html).toContain('href="https://github.com/acme/widgets/pull/7"');
+  // A stored token keeps its Disconnect action; only the environment one loses it.
+  expect(render({ connection: connected, overview })).toContain("Disconnect");
+  const rejected = render({
+    connection: { status: "environment", account: null, problem: "unauthorized" },
+  });
+  expect(rejected).toContain("GitHub rejected the token");
+  expect(rejected).not.toContain("<input");
+  expect(html).not.toMatch(/[—·]/);
+});
+
 it("lists pull requests and issues with links built from the validated repository", () => {
   const html = render({ connection: connected, overview });
   expect(html).toContain("Octo Cat (octo). Token saved in your system keychain");

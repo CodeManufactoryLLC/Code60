@@ -20,7 +20,7 @@ afterEach(async () => {
   );
 });
 
-async function fixture(keychain = fakeKeychain()) {
+async function fixture(keychain = fakeKeychain(), environmentToken: string | null = null) {
   const dir = await fs.mkdtemp(join(tmpdir(), "code60-github-controller-"));
   directories.push(dir);
   const github = fakeGithub(TOKEN, { "/user": () => json({ login: "octo", name: "Octo" }) });
@@ -42,6 +42,7 @@ async function fixture(keychain = fakeKeychain()) {
       detectAgent: vi.fn(async () => {}),
       providerCredentials: keychain.port,
       githubFetch: github.network,
+      ...(environmentToken ? { githubEnvironmentToken: { token: environmentToken } } : {}),
     },
   );
   controllers.push(controller);
@@ -84,4 +85,34 @@ it("connects GitHub write-only and keeps the token out of snapshots and agent pr
   expect([...keychain.secrets.keys()]).toHaveLength(1);
   expect((await controller.github({ action: "disconnect" })).status).toBe("missing");
   expect(keychain.secret()).toBeNull();
+});
+
+it("uses a token from the backend environment read-only and keeps it from snapshots, agents and the keychain", async () => {
+  const { controller, agents, github, keychain } = await fixture(fakeKeychain(), TOKEN);
+  const state = await controller.github({ action: "status" });
+  expect(state).toEqual({
+    status: "environment",
+    account: { login: "octo", name: "Octo" },
+    problem: null,
+  });
+  expect(github.requests.map((request) => request.authorization)).toEqual([`Bearer ${TOKEN}`]);
+  await expect(controller.github({ action: "connect", token: "replacement" })).rejects.toThrow(
+    "CODE60_GITHUB_TOKEN",
+  );
+  await expect(controller.github({ action: "disconnect" })).rejects.toThrow("CODE60_GITHUB_TOKEN");
+  expect((await controller.github({ action: "status" })).status).toBe("environment");
+  expect((await controller.githubOverview()).state).toBe("no-project");
+
+  // SEC-4.5.1: held in backend memory only. SEC-4.5.2: no snapshot carries it.
+  expect([...keychain.secrets.keys()]).toHaveLength(0);
+  expect(JSON.stringify(state)).not.toContain(TOKEN);
+  expect(JSON.stringify(controller.snapshot())).not.toContain(TOKEN);
+
+  // SEC-4.5.3: no agent process receives it in its environment or arguments.
+  await controller.beginAgentSetup({ mode: "primary" });
+  const sessionId = controller.snapshot().agentSetup?.session?.id ?? "";
+  await controller.attemptAgentSetup({ sessionId, provider: "code60" }).catch(() => {});
+  await controller.attemptAgentSetup({ sessionId, provider: "claude" }).catch(() => {});
+  expect(agents.specs.length).toBeGreaterThan(0);
+  expect(JSON.stringify(agents.specs)).not.toContain(TOKEN);
 });

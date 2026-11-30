@@ -9,6 +9,7 @@ import {
   type GithubView,
   githubHasToken,
   githubNeedsMemory,
+  githubReadOnly,
   initialGithubView,
 } from "./github-model.js";
 
@@ -36,7 +37,7 @@ function backend(initial: GithubConnectionState["status"] = "missing") {
       if (fail.connection) throw new Error(fail.connection);
       if (action.action === "connect") status = action.temporary ? "temporary" : "connected";
       if (action.action === "disconnect") status = initial === "unavailable" ? initial : "missing";
-      const stored = status === "connected" || status === "temporary";
+      const stored = status === "connected" || status === "temporary" || status === "environment";
       return state(status, stored ? { login: "octo", name: null } : null);
     },
     githubOverview: async () => {
@@ -57,6 +58,11 @@ it("knows which states hold a token and which need memory consent", () => {
   expect(githubHasToken(state("missing"))).toBe(false);
   expect(githubHasToken(state("connected"))).toBe(true);
   expect(githubHasToken(state("temporary"))).toBe(true);
+  expect(githubHasToken(state("environment"))).toBe(true);
+  expect(githubNeedsMemory(state("environment"))).toBe(false);
+  expect(githubReadOnly(state("environment"))).toBe(true);
+  for (const other of ["loading", "failed", state("connected"), state("missing")] as const)
+    expect(githubReadOnly(other)).toBe(false);
   expect(githubNeedsMemory(state("connected"))).toBe(false);
   expect(githubNeedsMemory(state("missing"))).toBe(false);
   expect(githubNeedsMemory("loading")).toBe(false);
@@ -127,6 +133,21 @@ it("keeps the connection and shows the backend's message when a change or a read
   await model.refresh();
   expect(last()).toMatchObject({ overview, error: "" });
   expect(calls.filter((call) => call === "overview")).toHaveLength(2);
+});
+
+it("reads the repository with an environment token but never sends a change the backend refuses", async () => {
+  const { model, calls, last } = backend("environment");
+  await model.load();
+  expect(calls).toEqual([{ action: "status" }, "overview"]);
+  expect(last()).toMatchObject({ connection: { status: "environment" }, overview });
+  expect(model.connect("typed-anyway")).toBe(true);
+  await model.disconnect();
+  await settle();
+  expect(calls).toEqual([{ action: "status" }, "overview"]);
+  expect(last()).toMatchObject({ connection: { status: "environment" }, pending: false });
+  // Still live: a refresh reads the repository again.
+  await model.refresh();
+  expect(calls.at(-1)).toBe("overview");
 });
 
 it("never sends a change before the status is known, or two at once", async () => {

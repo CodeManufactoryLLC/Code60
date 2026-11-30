@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { GithubKeychainError, GithubService } from "../src/application/github.js";
+import {
+  type GithubEnvironmentToken,
+  GithubEnvironmentTokenError,
+  GithubKeychainError,
+  GithubService,
+  takeGithubEnvironmentToken,
+} from "../src/application/github.js";
 import { credentialRequestSchema } from "../src/platform/credential-protocol.js";
 import {
   fakeGithub,
@@ -34,6 +40,7 @@ function fixture(
     keychain?: ReturnType<typeof fakeKeychain>;
     origin?: string | null;
     credentials?: boolean;
+    environmentToken?: GithubEnvironmentToken | null;
   } = {},
 ) {
   const keychain = options.keychain ?? fakeKeychain();
@@ -43,12 +50,131 @@ function fixture(
   };
   const service = new GithubService({
     ...(options.credentials === false ? {} : { credentials: keychain.port }),
+    ...(options.environmentToken === undefined
+      ? {}
+      : { environmentToken: options.environmentToken }),
     fetch: github.network,
     originUrl: async () => origin.url,
     now: () => 1_000,
   });
   return { service, keychain, github, origin };
 }
+
+describe("GitHub token from the backend environment", () => {
+  it("takes the token out of the environment, and treats a blank variable as unset", () => {
+    const env: NodeJS.ProcessEnv = { PATH: "/usr/bin", CODE60_GITHUB_TOKEN: `  ${TOKEN}\n` };
+    expect(takeGithubEnvironmentToken(env)).toEqual({ token: TOKEN });
+    // Nothing that inherits this environment afterwards can see the token (SEC-4.5.3).
+    expect(env).toEqual({ PATH: "/usr/bin" });
+    expect(takeGithubEnvironmentToken(env)).toBeNull();
+
+    const blank: NodeJS.ProcessEnv = { CODE60_GITHUB_TOKEN: "   " };
+    expect(takeGithubEnvironmentToken(blank)).toBeNull();
+    expect("CODE60_GITHUB_TOKEN" in blank).toBe(false);
+  });
+
+  it.each([
+    ["an embedded space", "github pat"],
+    ["a header line break", `${TOKEN}\r\nX-Injected: 1 x`],
+    ["a non-ASCII character", "github-pät"],
+    ["more than 255 characters", "x".repeat(256)],
+  ])("keeps a token with %s out of use but still removes it", (_name, value) => {
+    const env: NodeJS.ProcessEnv = { CODE60_GITHUB_TOKEN: value };
+    expect(takeGithubEnvironmentToken(env)).toEqual({ token: null });
+    expect("CODE60_GITHUB_TOKEN" in env).toBe(false);
+  });
+
+  it("connects without a keychain and reads the repository and tools with the token", async () => {
+    const { service, github } = fixture({
+      credentials: false,
+      environmentToken: { token: TOKEN },
+    });
+    const state = await service.connection({ action: "status" });
+    expect(state).toEqual({
+      status: "environment",
+      account: { login: "octo", name: null },
+      problem: null,
+    });
+    expect(JSON.stringify(state)).not.toContain(TOKEN);
+    const overview = await service.overview("/repo");
+    expect(overview.state).toBe("ready");
+    expect(overview.pullRequests).toHaveLength(2);
+    expect(await service.tool("code60_github_issues", {}, "/repo")).toMatchObject({
+      repository: "acme/widgets",
+    });
+    expect(github.requests.length).toBeGreaterThan(0);
+    for (const request of github.requests) {
+      expect(request.method).toBe("GET");
+      expect(request.url.origin).toBe("https://api.github.com");
+      expect(request.authorization).toBe(`Bearer ${TOKEN}`);
+    }
+  });
+
+  it("takes precedence over a stored token and is never copied into the keychain", async () => {
+    const keychain = fakeKeychain();
+    const stored = fixture({ keychain });
+    await stored.service.connection({ action: "connect", token: TOKEN });
+    expect(keychain.secret()).toBe(TOKEN);
+
+    // The environment token is one GitHub rejects, so using the stored one instead would show.
+    const { service, github } = fixture({ keychain, environmentToken: { token: BAD } });
+    expect(await service.connection({ action: "status" })).toEqual({
+      status: "environment",
+      account: null,
+      problem: "unauthorized",
+    });
+    expect(github.requests.map((request) => request.authorization)).toEqual([`Bearer ${BAD}`]);
+    expect((await service.overview("/repo")).problem).toBe("unauthorized");
+    expect(keychain.secret()).toBe(TOKEN);
+    expect([...keychain.secrets.values()]).not.toContain(BAD);
+  });
+
+  it("refuses connect and disconnect from the browser without touching GitHub or the keychain", async () => {
+    const keychain = fakeKeychain();
+    await fixture({ keychain }).service.connection({ action: "connect", token: TOKEN });
+    const { service, github } = fixture({ keychain, environmentToken: { token: TOKEN } });
+    await expect(
+      service.connection({ action: "connect", token: BAD, temporary: true }),
+    ).rejects.toBeInstanceOf(GithubEnvironmentTokenError);
+    await expect(service.connection({ action: "disconnect" })).rejects.toThrow(
+      "CODE60_GITHUB_TOKEN",
+    );
+    // Refused before the replacement was verified or anything stored was removed.
+    expect(github.requests).toEqual([]);
+    expect(keychain.secret()).toBe(TOKEN);
+    // Still live and unchanged afterwards.
+    expect(await service.connection({ action: "status" })).toMatchObject({
+      status: "environment",
+      account: { login: "octo" },
+    });
+    expect((await service.overview("/repo")).state).toBe("ready");
+  });
+
+  it("reports a malformed token as rejected and never sends it", async () => {
+    const { service, github } = fixture({ environmentToken: { token: null } });
+    expect(await service.connection({ action: "status" })).toEqual({
+      status: "environment",
+      account: null,
+      problem: "unauthorized",
+    });
+    expect((await service.overview("/repo")).state).toBe("not-connected");
+    await expect(service.tool("code60_github_issues", {}, "/repo")).rejects.toThrow(
+      "GitHub is not connected",
+    );
+    await expect(service.connection({ action: "connect", token: TOKEN })).rejects.toBeInstanceOf(
+      GithubEnvironmentTokenError,
+    );
+    expect(github.requests).toEqual([]);
+  });
+
+  it("behaves as before when no environment token was supplied", async () => {
+    const { service } = fixture({ environmentToken: null });
+    expect((await service.connection({ action: "status" })).status).toBe("missing");
+    expect(
+      (await fixture({ credentials: false }).service.connection({ action: "status" })).status,
+    ).toBe("unavailable");
+  });
+});
 
 describe("GithubService connection", () => {
   it("stores a token at the fixed keychain address the credential helper accepts", async () => {

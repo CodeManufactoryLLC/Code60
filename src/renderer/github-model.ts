@@ -32,10 +32,16 @@ export const githubProblemText: Record<GithubProblem, string> = {
   "invalid-response": "GitHub sent an unexpected response",
 };
 
-/** True when a token is stored, so repository data can be read and Disconnect applies. */
+/** True when the backend holds a token, so repository data can be read. */
 export const githubHasToken = (connection: GithubView["connection"]): boolean =>
   typeof connection === "object" &&
-  (connection.status === "connected" || connection.status === "temporary");
+  (connection.status === "connected" ||
+    connection.status === "temporary" ||
+    connection.status === "environment");
+
+/** True when the operator owns the token through the backend environment: nothing to type or press. */
+export const githubReadOnly = (connection: GithubView["connection"]): boolean =>
+  typeof connection === "object" && connection.status === "environment";
 
 /** True when the keychain cannot store a token, so Connect is the consent to keep it in RAM. */
 export const githubNeedsMemory = (connection: GithubView["connection"]): boolean =>
@@ -66,8 +72,14 @@ export function createGithubModel(api: Api, publish: (view: GithubView) => void)
     }
   };
   const change = async (action: Parameters<NonNullable<Api["github"]>>[0]) => {
-    // Never send a change before the backend has answered, or two at once.
-    if (!api.github || view.pending || typeof view.connection !== "object") return;
+    // Never send a change before the backend has answered, two at once, or one it will refuse.
+    if (
+      !api.github ||
+      view.pending ||
+      typeof view.connection !== "object" ||
+      githubReadOnly(view.connection)
+    )
+      return;
     set({ pending: true, error: "" });
     try {
       const connection = await api.github(action);

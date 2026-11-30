@@ -245,7 +245,7 @@ import { DiffReads, prepareUnlessAborted } from "./diff-reads.js";
 import { desktopPath } from "./environment.js";
 import { readFiles } from "./files.js";
 import { GitSetup } from "./git-setup.js";
-import { GithubService } from "./github.js";
+import { type GithubEnvironmentToken, GithubService } from "./github.js";
 import { buildProviderDescriptors, type HealthProviderDescriptor } from "./health-check.js";
 import { INFERENCE_VERSIONS } from "./inference-versions.js";
 import {
@@ -310,6 +310,8 @@ export interface DesktopStorage {
   openRouterEnvironmentKey?: string | null;
   /** Network boundary of the GitHub integration; defaults to the guarded fetch (SEC-4.5.3). */
   githubFetch?: typeof fetch;
+  /** GitHub token taken from the backend environment at startup; read-only and never stored. */
+  githubEnvironmentToken?: GithubEnvironmentToken | null;
   /** App-owned Relay runtime. Omit for consumers that host only project work. */
   relay?: boolean;
   ragModelRoot?: string;
@@ -2589,6 +2591,7 @@ export class ApplicationHost {
       : undefined;
     this.githubService = new GithubService({
       ...(storage.providerCredentials ? { credentials: storage.providerCredentials } : {}),
+      environmentToken: storage.githubEnvironmentToken ?? null,
       fetch:
         storage.githubFetch ??
         guardedFetch({ credentials: true, maximumBytes: 4 * 1024 * 1024, timeoutMs: 20_000 }),

@@ -47,8 +47,11 @@ export interface GithubAccount {
   name: string | null;
 }
 export interface GithubConnectionState {
-  /** Where the token is: the keychain, backend RAM, nowhere, or an unusable keychain. */
-  status: "connected" | "temporary" | "missing" | "locked" | "unavailable";
+  /**
+   * Where the token is: the keychain, backend RAM, the backend environment (read-only from the
+   * browser), nowhere, or an unusable keychain.
+   */
+  status: "connected" | "temporary" | "environment" | "missing" | "locked" | "unavailable";
   /** The account GitHub reports for the stored token; null without a token or on a problem. */
   account: GithubAccount | null;
   problem: GithubProblem | null;
