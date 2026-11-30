@@ -146,7 +146,6 @@ jobs:
   quarantine:
     # Not part of "CI passed": quarantined tests keep producing data without blocking merges.
     name: Quarantined tests (not required)
-    if: hashFiles('test/quarantine.json') != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     continue-on-error: true
@@ -157,15 +156,23 @@ jobs:
         with: { persist-credentials: false }
       - uses: actions/setup-node@v7
         with: { node-version: "24", cache: npm, package-manager-cache: false }
-      - run: ONNXRUNTIME_NODE_INSTALL=skip npm ci
-      - run: npx --no-install playwright install --with-deps chromium
-      - run: npm run prepare:models
-      - run: node scripts/run-quarantine.mjs
+      # hashFiles() is not allowed in a job-level condition, so decide per step instead.
+      - name: Check for quarantined tests
+        id: quarantined
+        run: echo "any=$(node -p "require('./test/quarantine.json').entries.length > 0")" >> "$GITHUB_OUTPUT"
+      - if: steps.quarantined.outputs.any == 'true'
+        run: ONNXRUNTIME_NODE_INSTALL=skip npm ci
+      - if: steps.quarantined.outputs.any == 'true'
+        run: npx --no-install playwright install --with-deps chromium
+      - if: steps.quarantined.outputs.any == 'true'
+        run: npm run prepare:models
+      - if: steps.quarantined.outputs.any == 'true'
+        run: node scripts/run-quarantine.mjs
       - name: Summarize flaky and failed tests
-        if: always()
+        if: always() && steps.quarantined.outputs.any == 'true'
         run: node scripts/flake-ledger.mjs summarize
       - uses: actions/upload-artifact@v7.0.2
-        if: always()
+        if: always() && steps.quarantined.outputs.any == 'true'
         with:
           name: reports-quarantine
           path: test-results/reports/

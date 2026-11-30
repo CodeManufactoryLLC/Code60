@@ -319,3 +319,28 @@ describe("flake hunt and report workflows", () => {
     expect(JSON.stringify(hunt)).not.toContain("secrets.");
   });
 });
+
+describe("workflow expressions GitHub rejects", () => {
+  it("never uses hashFiles in a job-level condition, which makes the whole workflow invalid", async () => {
+    const { readdir } = await import("node:fs/promises");
+    const directory = new URL("../.github/workflows/", import.meta.url);
+    for (const file of (await readdir(directory)).filter((name) => /\.ya?ml$/.test(name))) {
+      const workflow = parse(await readFile(new URL(file, directory), "utf8"));
+      for (const [name, job] of Object.entries(workflow.jobs ?? {}))
+        expect(String(job.if ?? ""), `${file} job ${name}`).not.toContain("hashFiles");
+    }
+  });
+
+  it("decides whether quarantined tests exist inside the quarantine job, step by step", () => {
+    const job = ci.jobs.quarantine;
+    expect(job.if).toBeUndefined();
+    const check = job.steps.find((step) => step.id === "quarantined");
+    expect(check.run).toContain("test/quarantine.json");
+    const gated = job.steps.filter((step) =>
+      String(step.if ?? "").includes("steps.quarantined.outputs.any"),
+    );
+    expect(gated.map((step) => step.run).filter(Boolean)).toContain(
+      "node scripts/run-quarantine.mjs",
+    );
+  });
+});
