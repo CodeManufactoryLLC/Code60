@@ -18,6 +18,8 @@ code60 open
 
 Installation asks for confirmation before creating a launchd or user systemd service. Use `--yes` only for an explicitly authorized unattended service change. Provider CLIs keep their own authentication; Code60 never asks for their passwords. Standard Codex setup can install a pinned compatible CLI after you explicitly choose **Install Codex and sign in**. The other catalog harnesses also support explicit in-app installation and browser sign-in.
 
+See [COMPATIBILITY.md](COMPATIBILITY.md) for supported platforms, protocol versions, pinned provider releases and their support tiers.
+
 `code60 open` opens Code60 directly. Pairing codes are skipped by default. Each
 browser still gets its own session, and **Take control** explicitly replaces the
 current controlling window. Refresh reconnects the same tab.

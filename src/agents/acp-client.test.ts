@@ -1,5 +1,6 @@
 import type { SessionUpdate, Stream } from "@agentclientprotocol/sdk";
 import { describe, expect, it } from "vitest";
+import { ACP_PROTOCOL_VERSIONS } from "../contracts/index.js";
 import {
   ACP_PROTOCOL_VERSION,
   AcpRestoreUnavailableError,
@@ -73,6 +74,7 @@ function fakeAgent(
   capabilities: Record<string, unknown>,
   promptError?: string,
   authElicitation = false,
+  protocolVersion = 1,
 ) {
   const requests = new TransformStream<Rpc, Rpc>();
   const responses = new TransformStream<Rpc, Rpc>();
@@ -132,7 +134,7 @@ function fakeAgent(
       }
       const result =
         method === "initialize"
-          ? { protocolVersion: 1, agentCapabilities: capabilities }
+          ? { protocolVersion, agentCapabilities: capabilities }
           : method === "session/prompt"
             ? { stopReason: "end_turn" }
             : method === "session/new"
@@ -367,6 +369,22 @@ describe("ACP session restoration", () => {
     );
     session.close();
     agent.close();
+  });
+
+  it("requests the highest ACP protocol version Code60 supports", () => {
+    expect(ACP_PROTOCOL_VERSION).toBe(Math.max(...ACP_PROTOCOL_VERSIONS));
+  });
+
+  it("rejects an agent that answers with an unsupported ACP protocol version", async () => {
+    const agent = fakeAgent({}, undefined, false, 2);
+    try {
+      await expect(openSession(agent.stream, { cwd: "/work", agentName: "fake" })).rejects.toThrow(
+        "agent 'fake' answered ACP protocol version 2; Code60 supports 1. Update Code60 or use a provider release that supports ACP v1.",
+      );
+      expect(agent.seen).toEqual(["initialize"]);
+    } finally {
+      agent.close();
+    }
   });
 
   it("passes client-provided MCP servers to new sessions and restoration", async () => {

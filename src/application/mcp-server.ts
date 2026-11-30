@@ -137,6 +137,12 @@ export async function handleMcpRequest(request: RpcRequest): Promise<void> {
       toolResponse(request.id, { error: "Invalid tool call" }, true);
       return;
     }
+    // Unknown tools are protocol errors in every MCP revision; tool failures stay isError results.
+    const requested = request.params.name;
+    if (!toolDefinitions().some((tool) => tool.name === requested)) {
+      errorResponse(request.id, -32602, "Unknown tool");
+      return;
+    }
     if (cancellations.has(request.id)) {
       errorResponse(request.id, -32600, "Duplicate request ID");
       return;

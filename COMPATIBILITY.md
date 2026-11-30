@@ -1,0 +1,106 @@
+# Compatibility Matrix
+
+This page lists the protocols, coding-agent providers, platforms and tools Code60 works with, and how strongly each claim is backed. It describes Code60 `1.0.0-alpha.3`.
+
+Last verified: 2026-11-30.
+
+## Support tiers
+
+Every row below has a tier. The tier says what we promise and what evidence stands behind the promise.
+
+| Tier | Name | What it means | Evidence |
+|---|---|---|---|
+| **1** | Tested | Exercised by required CI jobs. A regression blocks the merge. Fixed first. | Required CI jobs in [`ci.yml`](.github/workflows/ci.yml) (selected by [`ci-impact.mjs`](scripts/ci-impact.mjs) from the files a change touches) and the release image validation in [`release.yml`](.github/workflows/release.yml). |
+| **2** | Supported | Pinned or documented, and bugs are fixed, but CI does not exercise it end to end (for example, it needs a real provider sign-in or a platform CI does not run). | Unit or contract tests against fakes, plus manual checks at release time. |
+| **3** | Best effort | Expected to work because it speaks an open protocol or uses a standard runtime. Not tested. Fixes and reports are welcome. | None. |
+| **X** | Unsupported | Known not to work, or refused on purpose. | A documented reason. |
+
+## Protocols
+
+| Protocol | Versions | Code60's role | Tier | Evidence |
+|---|---|---|---|---|
+| [Agent Client Protocol](https://agentclientprotocol.com) (ACP) | `1` | Client: launches agents and drives their sessions | 1 | [`acp-client.test.ts`](src/agents/acp-client.test.ts) |
+| [Model Context Protocol](https://modelcontextprotocol.io) (MCP), Code60's own server | `2025-11-25` (preferred), `2025-06-18`, `2025-03-26`, `2024-11-05` | Server: gives agents Code60's tools | 1 | [`mcp-server.test.ts`](src/application/mcp-server.test.ts), [`e2e.test.ts`](test/e2e.test.ts) |
+| MCP, connectors and the browser tool | Negotiated by the MCP SDK 1.32.2 (up to `2025-11-25`) | Client: connects to MCP servers you add, and to Playwright MCP | 1 | [`mcp-connector-protocol.test.ts`](test/mcp-connector-protocol.test.ts), [`browser-client.test.ts`](src/application/browser-client.test.ts) |
+| MCP transport: stdio | n/a | Server and client | 1 | Same as above |
+| MCP transport: Streamable HTTP | n/a | Client (connectors) | 1 | [`mcp-authentication.test.ts`](test/mcp-authentication.test.ts), [`mcp-management.e2e.ts`](test/mcp-management.e2e.ts) |
+
+The supported protocol versions are defined in one place, [`src/contracts/compatibility.ts`](src/contracts/compatibility.ts). Tests read the same values, so this table and the code cannot silently drift apart.
+
+**Protocol notes**
+
+- **ACP version negotiation.** Code60 asks for ACP v1. Under the ACP spec, an agent that supports v1 answers v1 even if it also supports newer versions. An agent that answers with any other version is refused with an error naming the agent and the versions Code60 supports.
+- **Code60's MCP server is tools-only.** It does not offer resources, prompts, sampling, elicitation or tasks. A call to an unknown tool gets the standard JSON-RPC `-32602` error; a tool that fails returns an `isError` result.
+
+## Coding-agent providers
+
+All providers connect over ACP. "Pinned" means Code60 installs or launches that exact release; a newer release is not used until Code60 updates the pin.
+
+| Provider | Pinned release | ACP entry point | Tier | Notes |
+|---|---|---|---|---|
+| Code60 Agent (built in, the default) | Ships with Code60 | `code60-agent` | 1 | Needs an OpenRouter API key. |
+| Claude Code | `2.1.331` with adapter `@agentclientprotocol/claude-agent-acp@0.110.1` | ACP adapter | 2 | |
+| Codex | `@openai/codex@0.171.0` with adapter `@agentclientprotocol/codex-acp@2.12.0` | ACP adapter | 2 | Adapter 2.12.0 is the newest release built for Codex 0.171.x. |
+| GitHub Copilot CLI | `1.0.114` | `copilot --acp --stdio` | 2 | |
+| Factory Droid | `1.18.0` | `droid exec --output-format acp` | 2 | |
+| OpenCode | `1.19.6` | `opencode acp` | 2 | |
+| Antigravity | `1.5.15` | `agy acp` | 2 | |
+| Kiro | `3.5.0` | `kiro-cli acp` | 2 | |
+| Any other ACP agent (custom launch command) | Not pinned | Your command | 3 | Must answer ACP v1. |
+| Enterprise or self-hosted provider endpoints | Not pinned | Manual setup | 3 | |
+
+**Why the catalog providers are Tier 2:** CI can't sign in to real provider accounts. The setup, install and sign-in flows are covered end to end against fake provider tools ([`provider-login.e2e.ts`](test/provider-login.e2e.ts), [`all-provider-login.e2e.ts`](test/all-provider-login.e2e.ts), [`provider-runtime.test.ts`](test/provider-runtime.test.ts)), but the real harnesses are checked by hand.
+
+Pins live in [`provider-artifacts.ts`](src/application/provider-artifacts.ts) (release archives with integrity hashes) and [`compatibility.ts`](src/contracts/compatibility.ts) (ACP adapters). Setups saved by earlier Code60 releases with unpinned adapter commands are migrated to the pinned commands automatically.
+
+## Runtime and platforms
+
+| Target | Details | Tier | Evidence |
+|---|---|---|---|
+| Docker image [`mjholliday/code60`](docker/README.md) | `linux/amd64`, Debian 12, Node `24.22.0`, port `6060` | 1 | Docker image acceptance in CI and at release |
+| Linux x64, native install | Node `>=24.22.0 <25`, npm, Git, and a working user systemd session for the background service | 2 | Platform payload acceptance in CI; the native install itself is not run in CI |
+| macOS on Apple Silicon (arm64), native install | Node `>=24.22.0 <25`, npm, Git; credentials in the macOS keychain | 2 | Not run in CI since [#399](https://github.com/CodeManufactoryLLC/code60/pull/399) |
+| Docker on Apple Silicon | Runs the `linux/amd64` image under emulation | 3 | |
+| Windows Subsystem for Linux 2 (x64) | Behaves as Linux x64; the background service needs systemd enabled in WSL | 3 | |
+| Windows (native), macOS on Intel, Linux arm64 | | X | Refused by platform and architecture checks ([`support.ts`](src/platform/support.ts), [`runtime-process.ts`](src/platform/runtime-process.ts)); no release payload is built for them. |
+| Alpine or other musl-based Linux | | X | The bundled ONNX embedding runtime needs glibc. |
+| Running the backend as root | | X | Provider setup requires a non-root backend user. |
+
+**Git:** required. Code60 doesn't enforce a minimum version yet; the Docker image ships Debian 12's Git.
+
+## Browsers (Code60 UI)
+
+| Browser | Tier | Evidence |
+|---|---|---|
+| Chromium (headless, via Playwright) | 1 | Browser journeys in CI ([`playwright.config.ts`](playwright.config.ts)) |
+| Current Chrome, Edge, Firefox and Safari | 3 | Not tested |
+
+## Bundled MCP servers
+
+These are configured in [`mcp.default.json`](mcp.default.json).
+
+| Server | Pinned release | Tier |
+|---|---|---|
+| `@playwright/mcp` (browser tool) | `0.0.84` | 2 |
+| `@upstash/context7-mcp` | `4.5.1` | 2 |
+| Any MCP server you add | Not pinned | 3 |
+
+## Version policy
+
+- **Providers and adapters:** Code60 supports the exact pinned release, not a range. Updating a pin is a code change that goes through CI like any other.
+- **Protocols:** Code60 keeps accepting older MCP revisions so that existing servers and clients keep working, and prefers the newest revision it supports.
+- **Node:** native installs require Node 24 (`>=24.22.0 <25`).
+
+## Updating this page
+
+Keeping this page current is required by section 7 of [CONSTITUTION.md](CONSTITUTION.md) (`CON-7.1.1` to `CON-7.1.5`). [`test/compatibility-matrix.test.ts`](test/compatibility-matrix.test.ts) fails `npm run check` when a version stated here differs from the code, or when a Tier 1 or Tier 2 row has no evidence.
+
+Change the code first, then this page, in the same pull request:
+
+1. Protocol versions and ACP adapter pins: [`src/contracts/compatibility.ts`](src/contracts/compatibility.ts).
+2. Provider release pins: [`src/application/provider-artifacts.ts`](src/application/provider-artifacts.ts). Update each integrity hash together with its version.
+3. Docker base image: [`docker/Dockerfile`](docker/Dockerfile).
+4. Run `npm run generate:capabilities && npm run kb:check`, then `npm run check`.
+5. Update the tables above and the "Last verified" date.
+
+A row moves up a tier only when the evidence column names a test or CI job that backs it.

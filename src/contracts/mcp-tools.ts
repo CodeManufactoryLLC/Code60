@@ -96,10 +96,6 @@ export function mcpToolsForRole(role: "relay" | "project") {
   });
 }
 
-/** MCP protocol versions the Code60 MCP server accepts; the last one is preferred. */
-export const MCP_PROTOCOL_VERSIONS = ["2024-11-05", "2025-03-26"] as const;
-export const MCP_PROTOCOL_VERSION = "2025-03-26";
-
 /** UI-backed Code60 tables available through the read-only MCP server. */
 export const MCP_TABLES = [
   "sessions",

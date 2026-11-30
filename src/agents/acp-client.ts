@@ -10,6 +10,7 @@ import {
   type Stream,
 } from "@agentclientprotocol/sdk";
 import {
+  ACP_PROTOCOL_VERSIONS,
   emitMissionControlEvent,
   emitUsage,
   type MissionControlEventSink,
@@ -490,8 +491,11 @@ async function connectSession(
           : { clientInfo: { name: "code60", version: options.clientVersion } }),
       }),
     );
-    if (init.protocolVersion !== PROTOCOL_VERSION) {
-      throw new AcpError(`agent uses unsupported ACP protocol version ${init.protocolVersion}`);
+    if (!ACP_PROTOCOL_VERSIONS.includes(init.protocolVersion)) {
+      // Per ACP, the agent answers with the requested version when it supports it.
+      throw new AcpError(
+        `agent '${options.agentName}' answered ACP protocol version ${Number(init.protocolVersion)}; Code60 supports ${ACP_PROTOCOL_VERSIONS.join(", ")}. Update Code60 or use a provider release that supports ACP v${PROTOCOL_VERSION}.`,
+      );
     }
     restoreSupported = restoreMethod(init.agentCapabilities ?? {}) !== undefined;
     for (const server of options.mcpServers ?? []) {

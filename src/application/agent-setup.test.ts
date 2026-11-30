@@ -1,8 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
-import { parseAgentSetupRecord, parseSetupAttempt } from "../bridge/index.js";
+import {
+  LEGACY_ADAPTER_COMMANDS,
+  parseAgentSetupRecord,
+  parseSetupAttempt,
+  pinnedAdapterCommand,
+} from "../bridge/index.js";
 import { AgentSetup, type SetupDependencies } from "./agent-setup.js";
 import { CodexSetupError } from "./codex-login.js";
-import { PROVIDERS, ProviderMissingError } from "./provider-catalog.js";
+import { commandIdentity, PROVIDERS, ProviderMissingError } from "./provider-catalog.js";
 
 function fixture() {
   const commands: Record<string, readonly [string, ...string[]]> = {
@@ -76,6 +81,26 @@ describe("agent setup transaction", () => {
     expect(() =>
       parseAgentSetupRecord({ version: 1, primary: "claude", enabled: ["claude"], commands: {} }),
     ).toThrow();
+  });
+  it("keeps verifications saved for the unpinned adapter commands of earlier releases", () => {
+    const { setup, commands } = fixture();
+    commands.claude = pinnedAdapterCommand("claude");
+    commands.codex = pinnedAdapterCommand("codex");
+    commands.droid = ["droid", "custom"];
+    setup.restore({
+      version: 1,
+      primary: "codex",
+      enabled: ["claude", "codex", "droid"],
+      commands: {
+        claude: commandIdentity(LEGACY_ADAPTER_COMMANDS.claude),
+        codex: commandIdentity(LEGACY_ADAPTER_COMMANDS.codex),
+        // A non-adapter provider whose saved command no longer matches stays unverified.
+        droid: commandIdentity(LEGACY_ADAPTER_COMMANDS.codex),
+      },
+    });
+    expect(setup.complete).toBe(true);
+    expect(setup.enabled).toEqual(["claude", "codex"]);
+    expect(setup.record?.commands.codex).toBe(commandIdentity(pinnedAdapterCommand("codex")));
   });
   it("keeps existing settings until a successful add or primary commit", async () => {
     const { setup, identity, attempt } = fixture();

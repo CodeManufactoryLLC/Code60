@@ -8,6 +8,8 @@ const suites = ["check", "browser", "docker"];
 const jobs = ["check", "browser", "payload", "docker"];
 
 function forPath(path) {
+  // The compatibility matrix is checked against the code by test/compatibility-matrix.test.ts.
+  if (path === "COMPATIBILITY.md") return ["check"];
   if (
     /^(?:[A-Z][A-Z0-9_-]*\.md|src\/[a-z]+\/AGENTS\.md)$/.test(path) ||
     /^(?:docs|knowledge|ad-hoc-plans|\.factory\/skills)\/.+\.md$/.test(path) ||

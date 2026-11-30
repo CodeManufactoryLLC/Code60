@@ -20,6 +20,8 @@ import type {
   SetupProviderId,
 } from "../bridge/index.js";
 import {
+  LEGACY_ADAPTER_COMMANDS,
+  migrateLegacyAdapterCommand,
   parseAgentSetupRecord,
   parseCodexSetupIdentity,
   parseProviderAction,
@@ -57,6 +59,23 @@ export interface SetupDependencies {
     login(signal: AbortSignal, challenge: (value: CodexChallenge) => void): Promise<void>;
     cleanup(): Promise<void>;
   };
+}
+/**
+ * Verifications saved for the unpinned adapter commands of earlier releases carry over to the
+ * pinned commands that replaced them; config loading migrates the commands the same way.
+ */
+function migrateLegacyVerification(record: AgentSetupRecord): AgentSetupRecord {
+  const commands = Object.fromEntries(
+    Object.entries(record.commands).map(([id, identity]) => {
+      const legacy = Object.hasOwn(LEGACY_ADAPTER_COMMANDS, id)
+        ? (LEGACY_ADAPTER_COMMANDS as Record<string, readonly string[]>)[id]
+        : undefined;
+      if (!legacy || identity !== commandIdentity(legacy)) return [id, identity];
+      const [file, ...args] = legacy;
+      return [id, commandIdentity(migrateLegacyAdapterCommand(id, [file as string, ...args]))];
+    }),
+  );
+  return { ...record, commands };
 }
 /** Setup attempts are transactional; finish and explicit management save membership atomically. */
 export class AgentSetup {
@@ -118,7 +137,7 @@ export class AgentSetup {
     };
   }
   restore(value: unknown): void {
-    this.record = value == null ? null : parseAgentSetupRecord(value);
+    this.record = value == null ? null : migrateLegacyVerification(parseAgentSetupRecord(value));
   }
   /**
    * Applies a human set-primary or disconnect. Returns the new record, or null when the only
