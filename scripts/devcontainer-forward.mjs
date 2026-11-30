@@ -6,12 +6,23 @@ export async function runContainerDevelopment(root, container, options = {}) {
   options.signal?.throwIfAborted();
   const { createHostLanController } = await import("./devcontainer-lan.mjs");
   const lan = createHostLanController(root, container, options.gatewayPort, options);
+  // Opt-in only: a GitHub token the operator set on the host reaches the development backend by
+  // name, so its value is never on a command line or in the generated Compose file.
+  const environment = options.env ?? process.env;
+  const forwarded = environment.CODE60_GITHUB_TOKEN?.trim() ? ["-e", "CODE60_GITHUB_TOKEN"] : [];
   try {
     await new Promise((ready, reject) => {
       const child = (options.spawn ?? spawn)(
         "docker",
-        ["exec", "-i", container, "node", join(root, "scripts/devcontainer-session.mjs")],
-        { stdio: ["pipe", "pipe", "inherit"] },
+        [
+          "exec",
+          "-i",
+          ...forwarded,
+          container,
+          "node",
+          join(root, "scripts/devcontainer-session.mjs"),
+        ],
+        { stdio: ["pipe", "pipe", "inherit"], env: environment },
       );
       let deadline;
       let escalation;

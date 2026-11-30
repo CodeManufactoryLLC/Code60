@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
-import type { GithubConnectionState, GithubOverview } from "../bridge/index.js";
+import type { GithubConnectionState, GithubOverview, GithubRepositories } from "../bridge/index.js";
 import { startGateway } from "./server.js";
 
 const owned: { directory: string; gateway: Awaited<ReturnType<typeof startGateway>> }[] = [];
@@ -23,9 +23,11 @@ it("serves the GitHub operations to the controlling page and validates their inp
   const assets = join(directory, "assets");
   await mkdir(assets);
   await writeFile(join(assets, "index.html"), "<!doctype html><title>Code60</title>");
+  // Hermetic: a token in the developer's own shell must never reach GitHub from this test.
+  const { CODE60_GITHUB_TOKEN: _ambient, ...ambient } = process.env;
   const gateway = await startGateway({
     env: {
-      ...process.env,
+      ...ambient,
       HOME: directory,
       SHELL: "/bin/sh",
       XDG_DATA_HOME: join(directory, "data"),
@@ -92,11 +94,35 @@ it("serves the GitHub operations to the controlling page and validates their inp
       issues: [],
     });
 
+    // An explicit null means the selected project, as an absent value does.
+    expect((await call("github-overview", null)).status).toBe(200);
+
+    // No project is open, so the local listing is empty; it needs no token.
+    const repositories = await call("github-repositories");
+    expect(repositories.status).toBe(200);
+    expect((await repositories.json()) as GithubRepositories).toEqual({
+      databaseEpoch: expect.any(Number),
+      repositories: [],
+      otherProjects: 0,
+    });
+
+    const projectId = crypto.randomUUID();
     for (const [operation, value] of [
       ["github-connection", { action: "read-token" }],
       ["github-connection", { action: "connect", token: "has space" }],
       ["github-connection", undefined],
+      // SEC-4.5.8: a project is named only by opaque identity, never by repository or path.
       ["github-overview", { repository: "other/repo" }],
+      ["github-overview", { projectId }],
+      ["github-overview", { databaseEpoch: 0 }],
+      ["github-overview", { projectId: "not-a-uuid", databaseEpoch: 0 }],
+      ["github-overview", { projectId, databaseEpoch: -1 }],
+      ["github-overview", { projectId, databaseEpoch: 0, project: "/etc" }],
+      ["github-overview", { projectId, databaseEpoch: 0, repository: "other/repo" }],
+      // Well formed, but it names no open project.
+      ["github-overview", { projectId, databaseEpoch: 0 }],
+      ["github-repositories", {}],
+      ["github-repositories", { projectId, databaseEpoch: 0 }],
     ] as const)
       expect((await call(operation, value)).status, JSON.stringify(value)).not.toBe(200);
 

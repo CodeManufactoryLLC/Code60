@@ -15,6 +15,7 @@
 - Forward permission requests to the caller, and never answer them here.
 - Capture every ACP session update as a raw `acp` event, capped at 256 KiB of UTF-8 JSON text with the original byte size and a truncation marker. Also translate understood updates into typed run events. Never treat unrecognized updates as errors or approvals. Suppress both raw and typed transcript replay during `session/load`, while retaining replayed tool-call state.
 - Treat agent output as untrusted. Never infer errors or outcomes from free text.
+- Before opening or restoring a session, ask an agent that advertises ACP `auth/status` for its state and fail with authentication required when it reports `unauthenticated`. Some adapters otherwise open a session while signed out and refuse only the first prompt. Never start a login here.
 - Optional desktop diagnostics record provider connection boundaries and durations
   once, with allowlisted provider/error metadata and opaque correlation IDs only.
   Never serialize AgentSpec, process arguments/environments or ACP payloads into logs.
