@@ -9,10 +9,8 @@ import {
   type PageId,
   pageDefinitions,
   type SettingsSectionId,
-  settingsIcons,
   settingsLabels,
 } from "./navigation.js";
-import { NavigationIcon } from "./navigation-icons.js";
 import type { NavigationTarget } from "./navigation-tree.js";
 
 export type PageTitleId = PageId | SettingsSectionId | "relay" | "orchestrator" | "worker";

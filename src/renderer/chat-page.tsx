@@ -66,7 +66,6 @@ export function ChatPage({
   hidden = false,
   events,
   database,
-  project = null,
   active,
   runs,
   reviews = [],
@@ -87,7 +86,6 @@ export function ChatPage({
   compact?: boolean;
   events: readonly RunEvent[];
   database: string | null;
-  project?: string | null;
   active: boolean;
   runs: readonly DesktopRun[];
   reviews?: ReviewSummary[];
