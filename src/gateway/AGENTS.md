@@ -164,6 +164,12 @@ existing manifested GIF only. Reject other production queries, duplicate/extra
 keys, missing assets, non-GIF files, non-GET and all API/management queries.
 Replay keys change no authority, path selection or bytes; never put credentials in them.
 
+Connection lifecycle state lives in `GatewayLifecycle` (`lifecycle.ts`): one backend phase
+(`running` → `quiescing` → `closing`), at most one connection change (control transfer or
+pairing-policy change) and the uninstall-preparation overlay. Gate requests with its named
+predicates rather than new flags. Request-ID receipts and the per-session pending limit live in
+`OperationReceipts` (`operation-receipts.ts`).
+
 Application operation handlers are a typed object checked against `bridge/operations.ts`;
 `bindOperations` runs each table parser when the operation runs. See `src/bridge/AGENTS.md`.
 
