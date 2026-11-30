@@ -125,7 +125,7 @@ export async function handleMcpRequest(request: RpcRequest): Promise<void> {
             readOnlyHint: tool.readOnly,
             destructiveHint: tool.destructive,
             idempotentHint: tool.readOnly,
-            openWorldHint: tool.kind === "browser",
+            openWorldHint: tool.kind === "browser" || tool.kind === "github",
           },
         })),
       },
