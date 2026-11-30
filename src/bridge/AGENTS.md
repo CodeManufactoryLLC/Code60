@@ -254,3 +254,15 @@ Provider setup uses strict catalog provider/method IDs and owner-derived setup/a
 challenge identities. Login progress is an ephemeral typed device/browser/code/confirmation
 response, absent shared snapshots. No executable, endpoint, package, path, environment
 or generic terminal fields. Retain Codex operation wrappers and v1 saved membership.
+
+## Application operations
+
+`operations.ts` is the single typed table of browser operations posted to
+`/api/operation`: each entry's wire name, gateway parser, browser-sent type, result
+type and receipt policy. To add one: add a table entry, implement its handler in
+`gateway/operations.ts` (or the server-owned handlers in `gateway/server.ts`), and map
+an `ApplicationClient` method to it with `call` in `renderer/browser-client.ts`. A
+missing handler, misspelled name or mismatched type fails to compile. Never rename an
+existing operation or change its wire value; mark private progress with `noReplay()`.
+Parsers defined in `index.ts` itself are wrapped in arrows because the index re-exports
+the table.

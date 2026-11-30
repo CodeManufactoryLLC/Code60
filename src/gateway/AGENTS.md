@@ -144,7 +144,8 @@ checks to accommodate a new formatter.
 
 Provider installation/authentication operations accept strict catalog/session/attempt
 identities and bounded code/confirmation inputs only. Derive the controlling-page owner
-server-side. Do not retain provider progress responses in request-receipt caches; never
+server-side. Do not retain provider progress responses in request-receipt caches (mark them
+`noReplay()` in `bridge/operations.ts`); never
 expose provider server APIs, install descriptors, commands, paths or environment overrides.
 
 Preserve an explicitly configured absolute CODEX_HOME path for workflow login and
@@ -162,6 +163,9 @@ Animation replay URLs may carry one bounded `play` key on GET requests for an
 existing manifested GIF only. Reject other production queries, duplicate/extra
 keys, missing assets, non-GIF files, non-GET and all API/management queries.
 Replay keys change no authority, path selection or bytes; never put credentials in them.
+
+Application operation handlers are a typed object checked against `bridge/operations.ts`;
+`bindOperations` runs each table parser when the operation runs. See `src/bridge/AGENTS.md`.
 
 Cross-service gateway seams wired in `src/gateway/server.ts` (such as
 `HeartbeatService`, `ApplicationHost`, `MemoryService`, and `HealthCheckService`)
