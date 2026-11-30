@@ -24,12 +24,12 @@ import {
 import {
   type CoreDeps,
   type SessionResourceFactory,
-  stateHome,
   WorkflowEngine,
   WorkflowProviderError,
   type WorkflowProviderResolver,
 } from "../core/index.js";
 import {
+  code60Paths,
   fileCode,
   installationDirectory,
   lockPrivateState,
@@ -72,7 +72,7 @@ const ended = (record: WorkflowRecord) =>
 
 /** Saved-work inspection only: never launches agents or acquires a writer lock. */
 export async function inspectWorkflowRecordsForUninstall(env: Readonly<NodeJS.ProcessEnv>) {
-  return inspectWorkflowRecordRoot(join(stateHome(env), "code60", "workflows"));
+  return inspectWorkflowRecordRoot(code60Paths(env).workflows);
 }
 
 async function readWorkflowRemovalRecords(root: string): Promise<WorkflowRecord[]> {
@@ -156,7 +156,7 @@ export async function verifyOfflineWorkflowsIdleForUninstall(
   signal: AbortSignal,
 ): Promise<void> {
   signal.throwIfAborted();
-  const root = join(stateHome(env), "code60", "workflows");
+  const root = code60Paths(env).workflows;
   const exists = await lstat(root).catch((error: unknown) => {
     if (fileCode(error) !== "ENOENT") throw error;
     return null;
@@ -257,7 +257,7 @@ export class DesktopWorkflows {
       trackRepository?(repository: string): void;
     },
   ) {
-    this.root = join(stateHome(env), "code60", "workflows");
+    this.root = code60Paths(env).workflows;
   }
 
   /** Worktrees currently owned by workflow records so maintenance never prunes them. */

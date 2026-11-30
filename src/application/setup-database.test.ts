@@ -56,7 +56,10 @@ it("uses absolute XDG data and adopts a validated interrupted default", async ()
   const before = await readFile(path);
   expect(await prepareSetupDatabase(env, f.prefs)).toBe(path);
   expect(await readFile(path)).toEqual(before);
-  expect(() => setupDatabasePath({ ...f.env, XDG_DATA_HOME: "relative" })).toThrow("absolute");
+  // A relative XDG_DATA_HOME is ignored (XDG Base Directory rule), never resolved against cwd.
+  expect(setupDatabasePath({ ...f.env, XDG_DATA_HOME: "relative" })).toBe(
+    join(f.home, ".local/share/code60/databases/default.sqlite"),
+  );
 });
 it.each(["{", "[]", "null", '{"database":null}', '{"database":"relative"}'])(
   "preserves damaged selection metadata %s",
