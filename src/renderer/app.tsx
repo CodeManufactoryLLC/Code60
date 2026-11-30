@@ -161,7 +161,6 @@ export function App({
     setPollMenu,
     setMenu,
     setExplorerOpen,
-    chatRequest,
   } = project;
   const databaseLoaded = snapshot !== undefined;
   useEffect(() => {

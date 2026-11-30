@@ -264,6 +264,23 @@ it("captures immutable structured review files with rename, binary and size limi
   expect(snapshot?.files.find((file) => file.path === "a.txt")?.modified).toBe("after\n");
 });
 
+it("shows valid UTF-8 containing U+FFFD or a BOM, and flags invalid UTF-8 as non-UTF-8", async () => {
+  const g = createGit();
+  const base = await g.resolveCommit(repo, "HEAD");
+  await writeFile(join(repo, "replacement.txt"), "before � after\n");
+  await writeFile(join(repo, "bom.txt"), "﻿bom\n");
+  await writeFile(join(repo, "latin1.txt"), Buffer.from([0x63, 0x61, 0x66, 0xe9, 0x0a]));
+  const snapshot = await g.reviewSnapshot?.(repo, base);
+  const file = (path: string) => snapshot?.files.find((entry) => entry.path === path);
+  expect(file("replacement.txt")).toMatchObject({ modified: "before � after\n" });
+  expect(file("replacement.txt")?.limitation).toBeUndefined();
+  expect(file("bom.txt")).toMatchObject({ modified: "﻿bom\n" });
+  expect(file("latin1.txt")).toMatchObject({
+    modified: "",
+    limitation: "Binary or non-UTF-8 file",
+  });
+});
+
 it("detects same-second, same-byte-length edits without relying on the worktree index stat cache", async () => {
   const g = createGit();
   const base = await g.resolveCommit(repo, "HEAD");
