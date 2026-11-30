@@ -221,8 +221,11 @@ describe("browser capability catalog", () => {
       access: "Automate → Scheduled Jobs (also Apps → Scheduled Jobs)",
       prerequisite: "none",
       agentAccess: "human-only",
-      confirmation: "Human installation and schedule consent.",
+      confirmation: expect.stringContaining("Human installation and schedule consent."),
     });
+    expect(
+      APPLICATION_CAPABILITIES.find((capability) => capability.id === "automations")?.confirmation,
+    ).toContain("only Git repository roots");
   });
   it("describes scheduled-job controls independently from recurring enablement", () => {
     const jobs = APPLICATION_CAPABILITIES.find((capability) => capability.id === "automations");

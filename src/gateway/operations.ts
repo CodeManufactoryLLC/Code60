@@ -424,7 +424,7 @@ export function applicationOperations(
     controller.codebase.reindexByKey(parseCodebaseRepoKeyRequest(value).repoKey),
   );
   handle("codebase-index-add", async () => {
-    const path = await interactions.pick("folder");
+    const path = await interactions.pick("repository");
     if (!path) return { added: false };
     const { repoKey } = await controller.codebase.indexDirectory(path);
     return { added: true, repoKey };

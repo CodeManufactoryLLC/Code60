@@ -123,7 +123,7 @@ export class Interactions {
   }
 
   private initialDirectoryFor(kind: PickKind): string | undefined {
-    if (kind === "folder") return this.lastFolderParent;
+    if (kind === "folder" || kind === "repository") return this.lastFolderParent;
     if (kind === "database-open" || kind === "database-create") {
       return defaultDatabasesDirectory(this.env);
     }
@@ -208,9 +208,11 @@ export class Interactions {
       title:
         kind === "folder"
           ? "Choose folder"
-          : kind === "database-create"
-            ? "Create database"
-            : "Open database",
+          : kind === "repository"
+            ? "Choose repository"
+            : kind === "database-create"
+              ? "Create database"
+              : "Open database",
       detail: "Choose a location on the computer running Code60.",
     });
     return typeof result === "string" ? result : null;

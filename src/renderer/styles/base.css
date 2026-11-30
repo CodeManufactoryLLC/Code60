@@ -514,8 +514,7 @@ summary:hover {
 .diff,
 .event.toolCall pre,
 .event.stderr pre,
-.project-item .path,
-.connected-path {
+.project-item .path {
   text-transform: none;
 }
 

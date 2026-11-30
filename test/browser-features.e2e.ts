@@ -730,14 +730,19 @@ test("browser: Carbon scheduled jobs edit, run, evidence, cancellation and brows
     await expect(form.getByText("Enter a valid schedule", { exact: true })).toBeVisible();
     await form.getByLabel("Frequency", { exact: true }).selectOption("daily");
     await form.getByRole("button", { name: "Choose repository", exact: true }).click();
-    const chooser = first.page.getByRole("dialog", { name: "Choose folder", exact: true });
+    const chooser = first.page.getByRole("dialog", { name: "Choose repository", exact: true });
     await expect(chooser).toBeVisible();
+    const chooseRepository = chooser.getByRole("button", {
+      name: "Choose repository",
+      exact: true,
+    });
+    // Only Git repository roots can be chosen; choosing one is the whole confirmation.
+    await pickerLabel(chooser, "processes").click();
+    await expect(chooseRepository).toBeDisabled();
+    await expect(chooser.locator(".picker-selected")).toContainText("Not a Git repository");
     await pickerLabel(chooser, "scheduled-repo").click();
-    await chooser.getByRole("button", { name: "Choose folder", exact: true }).click();
-    await first.page
-      .getByRole("dialog", { name: "Use this automation repository?", exact: true })
-      .getByRole("button", { name: "Use repository", exact: true })
-      .click();
+    await chooseRepository.click();
+    await expect(chooser).toHaveCount(0);
     await expect(form.getByRole("button", { name: "Create job", exact: true })).toBeEnabled();
     await first.page.screenshot({ path: test.info().outputPath("carbon-job-form-light.png") });
     await form.getByRole("button", { name: "Create job", exact: true }).click();
@@ -1134,8 +1139,7 @@ test("browser: resumes a verified destination per database and recovers a remove
     await expect(page.getByRole("main", { name: "Relay", exact: true })).toBeVisible();
     await openFromHome(page, "Search");
     await page.getByRole("button", { name: "Workspace", exact: true }).click();
-    await page.getByRole("button", { name: "Select or create database" }).click();
-    await page.getByRole("button", { name: "Create database…", exact: true }).click();
+    await page.locator(".footer-database-create").click();
     const chooser = page.getByRole("dialog", { name: "Create database", exact: true });
     await pickerLabel(chooser, fixture.directory).click();
     await chooser.getByLabel("Database filename", { exact: true }).fill("second.sqlite");
@@ -1171,7 +1175,8 @@ test("browser: inspects a search result alongside the query and recovers from no
     await openFromHome(page, "Search");
     await expect(page.getByRole("heading", { name: "No projects in this database" })).toBeVisible();
     await page.getByRole("button", { name: "Open project", exact: true }).click();
-    await expect(page.getByRole("dialog", { name: "Open Project", exact: true })).toBeVisible();
+    // It opens the folder tree directly.
+    await expect(page.getByRole("dialog", { name: "Choose folder", exact: true })).toBeVisible();
     await page.keyboard.press("Escape");
     await openProject(page, fixture.directory, project);
     await openFromHome(page, "Search");
@@ -1402,79 +1407,78 @@ test("browser: manage providers on a single page", async ({ browser }) => {
   }
 });
 
-test("browser: Open Project modal fits its content and keeps actions in view", async ({
-  browser,
-}) => {
+test("browser: Commands open, remove and clear recent projects", async ({ browser }) => {
   const fixture = await browserApp(browser);
   try {
     const name = "sample-project-with-a-long-name-for-the-recent-projects-list";
     const repo = join(fixture.directory, name);
-    await mkdir(repo);
-    execFileSync("git", ["init", "-q", "-b", "main"], { cwd: repo });
-    commitFixture(repo);
+    const second = join(fixture.directory, "second-project");
+    for (const path of [repo, second]) {
+      await mkdir(path);
+      execFileSync("git", ["init", "-q", "-b", "main"], { cwd: path });
+      commitFixture(path);
+    }
     const { page } = await fixture.open();
     await start(page, fixture.directory);
-    await page.getByRole("button", { name: "Commands", exact: true }).click();
     const palette = page.getByRole("dialog", { name: "Command palette", exact: true });
-    await palette.getByRole("combobox").fill("Open project");
-    await palette.getByRole("option", { name: /Open project/ }).click();
-    const dialog = page.getByRole("dialog", { name: "Open Project", exact: true });
-    await expect(dialog.getByText("No recent projects.")).toBeVisible();
-    for (const [width, height] of [
-      [1440, 900],
-      [375, 667],
-    ] as const) {
-      await page.setViewportSize({ width, height });
-      await dialog.screenshot({
-        path: test.info().outputPath(`empty-${width}.png`),
-        animations: "disabled",
-      });
-      const bounds = await dialog.boundingBox();
-      const cancel = await dialog
-        .getByRole("button", { name: "Cancel", exact: true })
-        .boundingBox();
-      const open = await dialog
-        .getByRole("button", { name: "Open Folder", exact: true })
-        .boundingBox();
-      if (!bounds || !cancel || !open) throw new Error("Missing project picker controls");
-      expect(bounds.height).toBeLessThan(300);
-      expect(bounds.x).toBeGreaterThanOrEqual(0);
-      expect(bounds.x + bounds.width).toBeLessThanOrEqual(width);
-      expect(Math.abs(cancel.y - open.y)).toBeLessThan(1);
-      expect(Math.abs(cancel.width - open.width)).toBeLessThan(1);
-      expect(Math.abs(cancel.x - bounds.x)).toBeLessThanOrEqual(2);
-      expect(Math.abs(open.y + open.height - bounds.y - bounds.height)).toBeLessThanOrEqual(2);
-    }
-    await page.keyboard.press("Escape");
-    await expect(dialog).toHaveCount(0);
-    await page.setViewportSize({ width: 1440, height: 900 });
-    await openProject(page, fixture.directory, name);
-    const reopenModal = await openNewChatModal(page);
-    await reopenModal.getByRole("button", { name: "Open Project Folder", exact: true }).click();
-    const row = dialog.getByRole("listitem").filter({ hasText: repo });
+    const search = async (query: string) => {
+      await page.getByRole("button", { name: "Commands", exact: true }).click();
+      await palette.getByRole("combobox").fill(query);
+    };
+    const directory = async () => (await page.evaluate(() => window.code60.snapshot())).directory;
+    const recentCount = async () =>
+      (await page.evaluate(() => window.code60.snapshot())).projects.length;
+
+    // Open project goes straight to the folder tree.
+    await search("Open project");
+    await palette.getByRole("option", { name: /^Open project/ }).click();
+    const chooser = page.getByRole("dialog", { name: "Choose folder", exact: true });
+    await expect(chooser.getByRole("tree")).toBeVisible();
+    await pickerLabel(chooser, name).click();
+    await chooser.getByRole("button", { name: "Choose folder", exact: true }).click();
+    await expect.poll(directory).toBe(repo);
+    await openProject(page, fixture.directory, "second-project");
+
+    // Recent projects are commands, with the full path beside each name.
+    await search("recent");
+    const openRepo = palette.getByRole("option", { name: new RegExp(`^Open recent: ${name}`) });
+    await expect(openRepo).toContainText(repo);
+    await expect(
+      palette.getByRole("option", { name: /^Open recent: second-project/ }),
+    ).toBeVisible();
     await page.setViewportSize({ width: 375, height: 667 });
-    await expect(row).toBeVisible();
-    const item = row.getByRole("button").first();
-    await expect(item).toBeFocused();
-    for (const locator of [dialog, row, item]) {
-      expect(await locator.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
-    }
-    await dialog.screenshot({
-      path: test.info().outputPath("recent-375.png"),
-      animations: "disabled",
-    });
-    await page.setViewportSize({ width: 375, height: 240 });
-    const content = dialog.locator(".cds--modal-content");
-    expect(await content.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
-    await content.evaluate((el) => el.scrollTo(0, el.scrollHeight));
-    await expect(dialog.getByRole("button", { name: "Open Folder", exact: true })).toBeInViewport({
-      ratio: 1,
-    });
-    await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
-    await expect(dialog).toHaveCount(0);
-    expect(execFileSync("git", ["status", "--porcelain"], { cwd: repo, encoding: "utf8" })).toBe(
-      "",
-    );
+    expect(await palette.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    await palette.screenshot({ path: test.info().outputPath("recent-375.png") });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openRepo.click();
+    await expect.poll(directory).toBe(repo);
+
+    // Remove one project from the list without touching its folder.
+    await search("Remove from recent");
+    await palette.getByRole("option", { name: /^Remove from recent: second-project/ }).click();
+    await expect(
+      page.getByText("Removed second-project from recent projects.", { exact: true }),
+    ).toBeVisible();
+    await expect.poll(recentCount).toBe(1);
+
+    // Clearing asks first, and Cancel keeps the list.
+    await search("Clear recent");
+    await palette.getByRole("option", { name: /^Clear recent projects/ }).click();
+    const confirm = page.getByRole("dialog", { name: "Clear recent projects?", exact: true });
+    await confirm.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(confirm).toHaveCount(0);
+    expect(await recentCount()).toBe(1);
+    await search("Clear recent");
+    await palette.getByRole("option", { name: /^Clear recent projects/ }).click();
+    await confirm.getByRole("button", { name: "Clear recent projects", exact: true }).click();
+    await expect.poll(recentCount).toBe(0);
+    await search("recent");
+    await expect(palette.getByRole("option", { name: /^Open recent/ })).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    for (const path of [repo, second])
+      expect(execFileSync("git", ["status", "--porcelain"], { cwd: path, encoding: "utf8" })).toBe(
+        "",
+      );
   } finally {
     await fixture.close();
   }
@@ -1936,14 +1940,11 @@ test("browser: scheduled workflow branches from baseBranch, runs with autoApprov
     await form.getByLabel("Name", { exact: true }).fill(jobName);
     await form.getByLabel("Job type", { exact: true }).selectOption("workflow");
     await form.getByRole("button", { name: "Choose repository", exact: true }).click();
-    const chooser = view.page.getByRole("dialog", { name: "Choose folder", exact: true });
+    const chooser = view.page.getByRole("dialog", { name: "Choose repository", exact: true });
     await expect(chooser).toBeVisible();
     await pickerLabel(chooser, "scheduled-workflow-repo").click();
-    await chooser.getByRole("button", { name: "Choose folder", exact: true }).click();
-    await view.page
-      .getByRole("dialog", { name: "Use this automation repository?", exact: true })
-      .getByRole("button", { name: "Use repository", exact: true })
-      .click();
+    await chooser.getByRole("button", { name: "Choose repository", exact: true }).click();
+    await expect(chooser).toHaveCount(0);
     await expect(form.getByLabel("Automatically approve harness permissions")).toBeChecked();
     await form.getByLabel("Task name", { exact: true }).fill("Build check");
     await form

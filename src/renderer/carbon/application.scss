@@ -249,8 +249,6 @@
       color: var(--cds-icon-primary);
       &:hover:not(:disabled) { background-color: var(--cds-layer-hover-01); }
     }
-    .database-choices { display: grid; gap: space.$spacing-03; }
-    .database-choices > .cds--btn { max-inline-size: none; inline-size: 100%; }
     .code60-modal {
       .cds--modal-container-body { min-block-size: 0; }
       .cds--modal-content { min-block-size: 0; overflow: auto; scrollbar-gutter: stable; overflow-wrap: anywhere; }
@@ -511,31 +509,6 @@
         }
       }
     }
-    .project-dialog {
-      .project-list { list-style: none; margin: 0; padding: 0; }
-      .project-row {
-        display: grid;
-        grid-template-columns: minmax(0, 1fr) auto;
-        align-items: start;
-        border-block-end: 1px solid var(--cds-border-subtle-01);
-        &:has(button:hover:not(:disabled)) { background: var(--cds-layer-hover); }
-      }
-      .project-item {
-        display: flex;
-        flex-direction: column;
-        align-items: flex-start;
-        gap: space.$spacing-02;
-        padding: space.$spacing-03 space.$spacing-04;
-        inline-size: 100%;
-        min-inline-size: 0;
-        max-inline-size: none;
-        color: var(--cds-text-primary);
-        text-align: start;
-      }
-      .project-item strong, .project-item .path { white-space: normal; overflow-wrap: anywhere; }
-      .project-item .path { @include type.type-style('helper-text-01'); color: var(--cds-text-secondary); }
-      .project-row .cds--btn:hover:not(:disabled) { background: transparent; }
-    }
     .host-picker {
       .picker-toolbar { display: flex; justify-content: flex-end; margin-block-end: space.$spacing-03; }
       .picker-tree {
@@ -556,6 +529,7 @@
       .picker-selected-label { @include type.type-style('label-01'); color: var(--cds-text-secondary); }
       .picker-selected-name { @include type.type-style('heading-compact-01'); overflow-wrap: anywhere; }
       .picker-selected-path { @include type.type-style('helper-text-01'); color: var(--cds-text-secondary); overflow-wrap: anywhere; }
+      .picker-selected-note { @include type.type-style('helper-text-01'); color: var(--cds-text-secondary); }
       .picker-selected-none { @include type.type-style('body-compact-01'); color: var(--cds-text-secondary); }
       .picker-status { margin: 0; padding: space.$spacing-05; color: var(--cds-text-secondary); }
       .picker-tools { display: flex; align-items: center; gap: space.$spacing-02; }
@@ -1364,6 +1338,9 @@
     justify-content: flex-start;
   }
   .product-workspace-actions :is(.app-footer,.backend-controls,.footer-sidebar) {position:static;display:flex;flex-wrap:wrap;align-items:center;gap:.5rem;height:auto;width:auto;inset:auto;}
+  // The polling status takes its own row so the workspace and database actions never overlap it.
+  .product-workspace-actions .footer-sidebar > .footer-polling {flex:1 1 100%;}
+  .product-workspace-actions .footer-sidebar > .cds--btn {flex:0 0 auto;}
   @media(min-width:66rem) {
     .app[data-product-screen] > :is(.app-workspace,.database-notice) {margin-inline-start:16rem;}
   }

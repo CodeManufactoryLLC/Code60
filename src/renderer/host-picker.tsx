@@ -49,6 +49,23 @@ export function disabledReason(entry: Choice): string | undefined {
   );
 }
 
+type PickerKind = NonNullable<Interaction["picker"]>;
+
+/** Whether this picker can choose the entry: folders, Git repository roots, or database files. */
+export function canChooseEntry(picker: PickerKind, entry: Choice | undefined): boolean {
+  if (!entry || isRowDisabled(entry)) return false;
+  if (picker === "database-open") return !entry.directory;
+  if (!entry.directory) return false;
+  return picker !== "repository" || entry.isGitRepo === true;
+}
+
+/** A short fact shown with the selection when a repository picker cannot choose it. */
+export function selectionNote(picker: PickerKind, entry: Choice | undefined): string | undefined {
+  if (picker !== "repository" || !entry?.directory || isRowDisabled(entry) || entry.isGitRepo)
+    return undefined;
+  return "Not a Git repository";
+}
+
 export function toNodes(choices: Choices): PickerNode[] {
   return choices.entries
     .filter((entry) => entry.name !== "." && entry.name !== "..")
@@ -170,6 +187,9 @@ export default function HostPicker({
 }) {
   const folder = interaction.picker === "folder";
   const creating = interaction.picker === "database-create";
+  const repository = interaction.picker === "repository";
+  const folderLike = folder || repository;
+  const picker: PickerKind = interaction.picker ?? "folder";
   const [nodes, setNodes] = useState<PickerNode[]>([]);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const [selected, setSelected] = useState<string>();
@@ -291,14 +311,11 @@ export default function HostPicker({
   const chosen = selected ? findNode(nodes, selected) : undefined;
   const chosenPath = selected ? pathOf(nodes, selected) : undefined;
   const chosenFolder = chosen?.entry.directory === true && !isRowDisabled(chosen.entry);
-  const needsConfirmation = folder && chosen?.entry.restriction === "warn";
+  const needsConfirmation = folderLike && chosen?.entry.restriction === "warn";
+  const note = selectionNote(picker, chosen?.entry);
   const locked = loading || busy || working;
   const canChoose =
-    !locked &&
-    !!chosen &&
-    !isRowDisabled(chosen.entry) &&
-    (creating || folder ? chosen.entry.directory : !chosen.entry.directory) &&
-    (!creating || validName(filename));
+    !locked && canChooseEntry(picker, chosen?.entry) && (!creating || validName(filename));
 
   const submit = async (options?: HostPickerAnswerOptions) => {
     if (!canChoose || !chosen) return;
@@ -415,7 +432,13 @@ export default function HostPicker({
             Cancel
           </Button>
           <Button kind="primary" disabled={!canChoose} onClick={choose}>
-            {creating ? "Create database" : folder ? "Choose folder" : "Open"}
+            {creating
+              ? "Create database"
+              : repository
+                ? "Choose repository"
+                : folder
+                  ? "Choose folder"
+                  : "Open"}
           </Button>
         </>
       }
@@ -489,7 +512,7 @@ export default function HostPicker({
         ) : (
           <FeatureFlags flags={{ "enable-treeview-controllable": true }}>
             <TreeView
-              label={folder || creating ? "Folders" : "Folders and databases"}
+              label={folderLike || creating ? "Folders" : "Folders and databases"}
               hideLabel
               selected={selected ? [selected] : []}
               {...(selected ? { active: selected } : {})}
@@ -507,7 +530,7 @@ export default function HostPicker({
 
       <div className="picker-selected" role="status">
         <span className="picker-selected-label">
-          {folder || creating ? "Selected folder" : "Selected database"}
+          {folderLike || creating ? "Selected folder" : "Selected database"}
         </span>
         {chosen ? (
           <>
@@ -515,6 +538,7 @@ export default function HostPicker({
             {chosenPath && chosenPath !== chosen.entry.name && (
               <span className="picker-selected-path">{chosenPath}</span>
             )}
+            {note && <span className="picker-selected-note">{note}</span>}
           </>
         ) : (
           <span className="picker-selected-none">None</span>
@@ -558,7 +582,7 @@ export default function HostPicker({
 
       {confirming && chosen && (
         <Modal
-          title="Open this folder?"
+          title={repository ? "Choose this repository?" : "Open this folder?"}
           size="sm"
           busy={working}
           initialFocus=".cds--btn--secondary"
@@ -578,7 +602,7 @@ export default function HostPicker({
                   void submit({ acknowledgeWarning: true });
                 }}
               >
-                Open folder
+                {repository ? "Choose repository" : "Open folder"}
               </AppButton>
             </>
           }

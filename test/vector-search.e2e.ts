@@ -63,10 +63,10 @@ test("browser: Context → Vector Search lists indexed repos, sizes, expandable 
       .locator("#panel-vector-search")
       .getByRole("button", { name: "Index repository", exact: true })
       .click();
-    const chooser = local.page.getByRole("dialog", { name: "Choose folder", exact: true });
+    const chooser = local.page.getByRole("dialog", { name: "Choose repository", exact: true });
     await expect(chooser).toBeVisible();
     await pickerLabel(chooser, "vector-ui-repo").click();
-    await chooser.getByRole("button", { name: "Choose folder", exact: true }).click();
+    await chooser.getByRole("button", { name: "Choose repository", exact: true }).click();
     await expect(chooser).toHaveCount(0);
 
     // Wait for indexing to complete and appear in the table with chunks, size, and Ready tag.

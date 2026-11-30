@@ -19,6 +19,7 @@ import {
   type ChatHistorySection,
   filterChatHistoryItems,
 } from "./chat-history-model.js";
+import { DatabaseActions } from "./database-actions.js";
 import { Icon } from "./icons.js";
 import { Modal } from "./modal.js";
 import type { NavigationActions } from "./navigation-actions.js";
@@ -29,11 +30,12 @@ export interface CarbonChatHistoryProps {
   collapsedGroups: ReadonlySet<string>;
   openProjects: readonly OpenProject[];
   database: string | null;
-  recentProjectsCount?: number | undefined;
+  /** An app action is running; project and database actions wait for it. */
+  busy?: boolean | undefined;
   navigation: NavigationActions;
   onClose(): void;
   onOpenProject(): void;
-  onBrowseFolder?: (() => void) | undefined;
+  onConnectDatabase(mode: import("../bridge/index.js").DatabaseMode): void;
   stayOnPage?: boolean | undefined;
   idPrefix?: string | undefined;
   onConversationActivated?: ((item: ChatHistoryItem) => void) | undefined;
@@ -45,11 +47,11 @@ export default function CarbonChatHistory({
   collapsedGroups,
   openProjects,
   database,
-  recentProjectsCount,
+  busy = false,
   navigation,
   onClose,
   onOpenProject,
-  onBrowseFolder,
+  onConnectDatabase,
   stayOnPage = false,
   idPrefix = "",
   onConversationActivated,
@@ -146,14 +148,6 @@ export default function CarbonChatHistory({
     );
   };
 
-  const openProjectPicker = () => {
-    if (database && (recentProjectsCount ?? 0) === 0 && onBrowseFolder) {
-      onBrowseFolder();
-    } else {
-      onOpenProject();
-    }
-  };
-
   return (
     <>
       <HistoryShell className="carbon-chat-history-shell">
@@ -171,8 +165,8 @@ export default function CarbonChatHistory({
             setQuery(typeof detail?.value === "string" ? detail.value : "");
           }}
           onNewChatClick={() => {
-            if (openProjects.length === 0) {
-              openProjectPicker();
+            if (openProjects.length === 0 && database && !busy) {
+              onOpenProject();
               return;
             }
             setNewChatOpen(true);
@@ -231,8 +225,8 @@ export default function CarbonChatHistory({
                     type="button"
                     variant="quiet"
                     className="chat-history-add-project"
-                    disabled={navigation.pending}
-                    onClick={openProjectPicker}
+                    disabled={navigation.pending || busy || !database}
+                    onClick={onOpenProject}
                   >
                     <Icon name="add" />
                     Add Project
@@ -321,22 +315,28 @@ export default function CarbonChatHistory({
               </p>
             )}
             <div className="chat-history-modal-footer">
-              <AppButton
-                type="button"
-                className="primary"
-                disabled={navigation.pending}
-                onClick={() => {
-                  setNewChatOpen(false);
-                  if (database && (recentProjectsCount ?? 0) === 0 && onBrowseFolder) {
-                    onBrowseFolder();
-                  } else {
+              {database ? (
+                <AppButton
+                  type="button"
+                  className="primary"
+                  disabled={navigation.pending || busy}
+                  onClick={() => {
+                    setNewChatOpen(false);
                     onOpenProject();
-                  }
-                }}
-              >
-                <Icon name="folder" />
-                {database ? "Open Project Folder" : "Connect to database"}
-              </AppButton>
+                  }}
+                >
+                  <Icon name="folder" />
+                  Open Project Folder
+                </AppButton>
+              ) : (
+                <DatabaseActions
+                  disabled={navigation.pending || busy}
+                  onConnect={(mode) => {
+                    setNewChatOpen(false);
+                    onConnectDatabase(mode);
+                  }}
+                />
+              )}
             </div>
           </div>
         </Modal>

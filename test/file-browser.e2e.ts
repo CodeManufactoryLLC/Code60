@@ -22,10 +22,9 @@ test("browser: database chooser creates a database in a new folder and reopens i
     await mkdir(join(root, "Archives"));
     const { page } = await fixture.open();
     await onboard(page);
-    await page.getByRole("button", { name: "Workspace", exact: true }).click();
-    const databases = page.getByRole("button", { name: "Select or create database" });
-    await databases.click();
-    const launch = page.getByRole("button", { name: "Create database…", exact: true });
+    const workspace = page.getByRole("button", { name: "Workspace", exact: true });
+    await workspace.click();
+    const launch = page.locator(".footer-database-create");
     await launch.click();
     const picker = page.getByRole("dialog", { name: "Create database", exact: true });
     await expect(picker.getByRole("tree")).toBeVisible();
@@ -63,8 +62,7 @@ test("browser: database chooser creates a database in a new folder and reopens i
 
     // Creating over an existing database fails without changing it.
     await expect(page.getByRole("banner", { name: "Code60" })).toBeVisible();
-    await page.getByRole("button", { name: "Workspace", exact: true }).click();
-    await databases.click();
+    await workspace.click();
     await launch.click();
     await pickerLabel(picker, "WorkspaceData").click();
     await picker.getByLabel("Database filename").fill("Work.sqlite");
@@ -76,9 +74,8 @@ test("browser: database chooser creates a database in a new folder and reopens i
     await expect(picker).toHaveCount(0);
 
     // Reopen it: files are leaves of the same tree.
-    const open = page.getByRole("button", { name: "Open existing database…" });
-    if (!(await open.isVisible())) await databases.click();
-    await open.click();
+    await workspace.click();
+    await page.locator(".footer-database-open").click();
     const reopen = page.getByRole("dialog", { name: "Open database", exact: true });
     await expect(reopen.getByRole("tree")).toBeVisible();
     await pickerExpand(reopen, "WorkspaceData");
@@ -272,7 +269,7 @@ test("browser: Add Project opens 3 sibling projects, the tree reopens at their p
     await expect(addProject).toBeVisible();
     await addProject.click();
 
-    // Recent projects are empty, so Add Project jumps straight to the folder tree.
+    // Add Project always opens the folder tree.
     const chooser = page.getByRole("dialog", { name: "Choose folder", exact: true });
     await expect(chooser).toBeVisible();
     const choose = chooser.getByRole("button", { name: "Choose folder", exact: true });
@@ -305,12 +302,8 @@ test("browser: Add Project opens 3 sibling projects, the tree reopens at their p
       .poll(async () => (await page.evaluate(() => window.code60.snapshot())).directory)
       .toBe(apiRepo);
 
-    // Project 2 (web): the tree reopens with the parent (acme) already expanded.
+    // Project 2 (web): Add Project opens the tree again, with the parent (acme) expanded.
     await addProject.click();
-    await page
-      .getByRole("dialog", { name: "Open Project", exact: true })
-      .getByRole("button", { name: "Open Folder", exact: true })
-      .click();
     await expect(chooser.getByRole("treeitem", { name: "web", exact: true })).toBeVisible();
     await pickerLabel(chooser, "web").click();
     await choose.click();
@@ -320,10 +313,6 @@ test("browser: Add Project opens 3 sibling projects, the tree reopens at their p
 
     // Project 3 (scratch, non-Git with .env): Git setup leaves .env unchecked.
     await addProject.click();
-    await page
-      .getByRole("dialog", { name: "Open Project", exact: true })
-      .getByRole("button", { name: "Open Folder", exact: true })
-      .click();
     await pickerLabel(chooser, "scratch").click();
     await choose.click();
     await expect

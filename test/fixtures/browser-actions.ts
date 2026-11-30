@@ -87,23 +87,9 @@ export async function reopenRetainedProject(page: Page, directory: string, datab
   await expect
     .poll(async () => (await page.evaluate(() => window.code60.snapshot())).database)
     .toBe(database);
-  if (!(await page.locator("cds-aichat-history-toolbar").isVisible())) {
-    await openChat(page);
-  }
-  const snapshot = await page.evaluate(() => window.code60.snapshot());
-  await page.locator("cds-aichat-history-toolbar cds-icon-button").click();
-  if ((snapshot.openProjects?.length ?? 0) > 0) {
-    const newChat = page.getByRole("dialog", { name: "New chat", exact: true });
-    await expect(newChat).toBeVisible();
-    await newChat.getByRole("button", { name: "Open Project Folder", exact: true }).click();
-  }
+  // Recent projects live in Commands, like File > Open Recent.
   const repo = join(directory, "project with spaces");
-  const recent = page
-    .getByRole("dialog", { name: "Open Project", exact: true })
-    .getByRole("list", { name: "Recent projects", exact: true });
-  const retained = recent.getByRole("button", { name: `project with spaces ${repo}`, exact: true });
-  await expect(retained).toHaveCount(1);
-  await retained.click();
+  await runCommand(page, "project with spaces", /^Open recent: project with spaces/);
   await expect
     .poll(async () => (await page.evaluate(() => window.code60.snapshot())).directory)
     .toBe(repo);
@@ -114,18 +100,25 @@ export async function reopenRetainedProject(page: Page, directory: string, datab
       .getByRole("textbox", { name: "Message to orchestrator", exact: true }),
   ).toBeEditable();
 }
+/** Runs a command from the header Commands palette. */
+async function runCommand(page: Page, query: string, option: RegExp) {
+  await page.getByRole("button", { name: "Commands", exact: true }).click();
+  const palette = page.getByRole("dialog", { name: "Command palette", exact: true });
+  await palette.getByRole("combobox").fill(query);
+  await palette.getByRole("option", { name: option }).click();
+}
+
 export async function createDatabase(page: Page, directory: string) {
-  const connect = page.getByRole("button", { name: "Connect to database", exact: true });
-  if (await connect.isVisible()) {
-    await connect.click();
+  const notice = page
+    .locator(".database-notice")
+    .getByRole("button", { name: "New database…", exact: true })
+    .first();
+  if (await notice.isVisible()) {
+    await notice.click();
   } else {
     await page.getByRole("button", { name: "Workspace", exact: true }).click();
-    await page.getByRole("button", { name: "Select or create database" }).click();
+    await page.locator(".footer-database-create").click();
   }
-  await page
-    .getByRole("dialog", { name: "Select database", exact: true })
-    .getByRole("button", { name: "Create database…", exact: true })
-    .click();
   const chooser = page.getByRole("dialog", { name: "Create database", exact: true });
   await expect(chooser).toBeVisible();
   await chooseRootDirectory(chooser, directory);
@@ -143,12 +136,6 @@ export async function openProject(page: Page, directory: string, name: string) {
     const newChat = page.getByRole("dialog", { name: "New chat", exact: true });
     await expect(newChat).toBeVisible();
     await newChat.getByRole("button", { name: "Open Project Folder", exact: true }).click();
-  }
-  if ((snapshot.projects?.length ?? 0) > 0) {
-    await page
-      .getByRole("dialog", { name: "Open Project", exact: true })
-      .getByRole("button", { name: "Open Folder", exact: true })
-      .click();
   }
   const chooser = page.getByRole("dialog", { name: "Choose folder", exact: true });
   await expect(chooser).toBeVisible();

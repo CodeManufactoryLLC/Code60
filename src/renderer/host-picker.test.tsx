@@ -2,12 +2,14 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { Choice, Choices } from "../bridge/index.js";
 import HostPicker, {
+  canChooseEntry,
   disabledReason,
   findNode,
   isRowDisabled,
   type PickerNode,
   pathOf,
   revealLocation,
+  selectionNote,
   toNodes,
   updateNode,
   withChildren,
@@ -124,6 +126,33 @@ describe("HostPicker tree helpers", () => {
   });
 });
 
+describe("HostPicker choose rules", () => {
+  const repo = dir("r", "api", { isGitRepo: true });
+  const plain = dir("p", "notes");
+  const file: Choice = { id: "f", name: "work.sqlite", directory: false };
+  const blocked = dir("b", ".git", { restriction: "blocked", isGitRepo: true });
+
+  it("chooses folders for projects and new databases, files for opening databases", () => {
+    expect(canChooseEntry("folder", plain)).toBe(true);
+    expect(canChooseEntry("database-create", plain)).toBe(true);
+    expect(canChooseEntry("folder", file)).toBe(false);
+    expect(canChooseEntry("database-open", file)).toBe(true);
+    expect(canChooseEntry("database-open", plain)).toBe(false);
+    expect(canChooseEntry("folder", undefined)).toBe(false);
+    expect(canChooseEntry("folder", blocked)).toBe(false);
+  });
+
+  it("chooses only Git repository roots for repositories, and says why not", () => {
+    expect(canChooseEntry("repository", repo)).toBe(true);
+    expect(canChooseEntry("repository", plain)).toBe(false);
+    expect(canChooseEntry("repository", blocked)).toBe(false);
+    expect(selectionNote("repository", plain)).toBe("Not a Git repository");
+    expect(selectionNote("repository", repo)).toBeUndefined();
+    expect(selectionNote("repository", blocked)).toBeUndefined();
+    expect(selectionNote("folder", plain)).toBeUndefined();
+  });
+});
+
 describe("HostPicker", () => {
   it("renders a standard folder chooser: a tree, New folder, Cancel and Choose folder", () => {
     const html = renderToStaticMarkup(
@@ -146,6 +175,24 @@ describe("HostPicker", () => {
     expect(html).toContain("Cancel");
     expect(html).toContain("Selected folder");
     expect(html).toContain("None");
+    const repository = renderToStaticMarkup(
+      <HostPicker
+        session={{ token: "t", generation: 1, controlling: true, version: 1 }}
+        interaction={{
+          id: "00000000-0000-0000-0000-000000000002",
+          kind: "pick",
+          picker: "repository",
+          title: "Choose repository",
+          detail: "Choose a location.",
+        }}
+        busy={false}
+        error=""
+        answer={async () => {}}
+      />,
+    );
+    expect(repository).toContain("Choose repository");
+    expect(repository).toContain("Selected folder");
+    expect(repository).not.toContain("New folder");
     for (const gone of [
       "Workspace roots",
       "Manage roots",
