@@ -194,8 +194,9 @@ export function failedJobs(payload) {
     }));
 }
 
-const html = (text) =>
-  text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+/** Quote and escape untrusted text (paths, job names, step names) for the step summary. */
+const displayText = (s) =>
+  JSON.stringify(s).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 
 export function formatFailures(failures) {
   if (!failures.length) return "";
@@ -204,14 +205,14 @@ export function formatFailures(failures) {
     "",
     ...failures.map(
       (failure) =>
-        `- ${html(JSON.stringify(failure.name))}${failure.step ? `, failed step ${html(JSON.stringify(failure.step))}` : ""}${failure.url ? ` (${failure.url})` : ""}`,
+        `- ${displayText(failure.name)}${failure.step ? `, failed step ${displayText(failure.step)}` : ""}${failure.url ? ` (${failure.url})` : ""}`,
     ),
     "",
   ].join("\n");
 }
 
 /** Best effort: a missing token or API error yields no extra detail, never a different failure. */
-export async function fetchFailures(env, request = fetch) {
+export async function fetchFailures(env = process.env, request = fetch) {
   const { GITHUB_REPOSITORY: repository, GITHUB_RUN_ID: run, GITHUB_TOKEN: token } = env;
   if (!token || !/^[\w.-]+\/[\w.-]+$/.test(repository ?? "") || !/^\d+$/.test(run ?? "")) return [];
   try {
@@ -233,11 +234,9 @@ export async function fetchFailures(env, request = fetch) {
 }
 
 function summary(paths, plan) {
-  const displayPath = (s) =>
-    JSON.stringify(s).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
   const list = paths
     ?.map(
-      (p) => `${displayPath(p)} → ${forPath(p) === suites ? "full matrix" : forPath(p).join(", ")}`,
+      (p) => `${displayText(p)} → ${forPath(p) === suites ? "full matrix" : forPath(p).join(", ")}`,
     )
     .join("\n");
   return [
@@ -265,7 +264,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       if (JSON.stringify(plan) !== needs.impact.outputs.plan) throw Error("CI plan mismatch");
       checkGate(plan, needs);
     } catch (error) {
-      const report = formatFailures(await fetchFailures(process.env));
+      const report = formatFailures(await fetchFailures());
       if (report) {
         appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${report}\n`);
         console.error(report);

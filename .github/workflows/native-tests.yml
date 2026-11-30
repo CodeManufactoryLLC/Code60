@@ -78,12 +78,13 @@ jobs:
       - uses: actions/upload-artifact@v7.0.2
         if: failure()
         with:
-          {
-            name: native-failure,
-            path: test-results/,
-            retention-days: 7,
-            if-no-files-found: ignore,
-          }
+          name: native-failure
+          # The junit reports have their own artifact; keep traces and other diagnostics here.
+          path: |
+            test-results/
+            !test-results/junit/
+          retention-days: 7
+          if-no-files-found: ignore
   browser:
     name: Native browser journeys
     if: contains(fromJSON(inputs.suites), 'mac-full')
@@ -113,7 +114,9 @@ jobs:
         if: failure()
         with:
           name: native-browser-failure
-          path: test-results/
+          path: |
+            test-results/
+            !test-results/junit/
           retention-days: 7
           if-no-files-found: ignore
   workflows:

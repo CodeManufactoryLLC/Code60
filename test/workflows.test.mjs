@@ -535,6 +535,36 @@ describe("test result reporting and the CI passed gate", () => {
     }
   });
 
+  it("keeps the installed update and uninstall journey reports, one file per invocation", async () => {
+    for (const name of ["update", "uninstall"]) {
+      const config = await readFile(new URL(`./${name}.config.ts`, import.meta.url), "utf8");
+      // The output directory is already distinct per invocation (browser, reinstalled-browser).
+      expect(config).toContain('["junit", { outputFile: `${output}/junit.xml` }]');
+      expect(config).toContain("outputDir: output");
+    }
+    const evidence = (job) =>
+      job.steps.find(
+        (step) => step.uses?.startsWith("actions/upload-artifact@") && step.if === "always()",
+      );
+    expect(evidence(nativeTests.jobs.workflows).with.path).toContain("test-results/update/");
+    expect(evidence(nativeTests.jobs.uninstall).with.path).toContain("test-results/uninstall/");
+  });
+
+  it("does not upload the junit reports a second time in the failure artifacts", () => {
+    const failureArtifacts = [
+      ...ci.jobs.browser.steps,
+      ...nativeTests.jobs.test.steps,
+      ...nativeTests.jobs.browser.steps,
+    ].filter(
+      (step) => step.if === "failure()" && step.uses?.startsWith("actions/upload-artifact@"),
+    );
+    expect(failureArtifacts).toHaveLength(3);
+    for (const step of failureArtifacts) {
+      expect(step.with.path).toContain("test-results/");
+      expect(step.with.path).toContain("!test-results/junit/");
+    }
+  });
+
   it("lets the gate read this run's jobs to name failures, with no write access", () => {
     expect(ci.jobs.passed.permissions).toEqual({ contents: "read", actions: "read" });
   });

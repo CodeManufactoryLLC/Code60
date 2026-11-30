@@ -8,11 +8,15 @@ import { expect, test } from "@playwright/test";
 import type { spawnOwnedProcess as Spawn } from "../src/platform/index.js";
 import { createDatabase, onboard, openProject } from "./fixtures/browser-actions.js";
 import { commitFixture } from "./fixtures/git-repository.js";
-import {
-  DEV_BACKEND_READINESS_MS,
-  DEV_BACKEND_RESTART_MS,
-  DEV_RENDERER_REFRESH_MS,
-} from "./support/budgets.js";
+
+// Wait budgets in milliseconds. Provisional: they keep the values this journey already used until
+// the flake ledger records real durations (then use the measured p99 times three).
+/** Cold `npm run dev` start: PTY helper, tsc and a full Vite build on a CI macOS runner. */
+const DEV_BACKEND_READINESS_MS = 90_000;
+/** Browser refresh after a renderer source change in the dev server. */
+const DEV_RENDERER_REFRESH_MS = 20_000;
+/** Backend restart after a backend source change in the dev server. */
+const DEV_BACKEND_RESTART_MS = 30_000;
 
 const { spawnOwnedProcess } = (await import(
   pathToFileURL(resolve("dist/platform/index.js")).href
