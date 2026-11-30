@@ -31,7 +31,7 @@ const snapshot = (revision: number, directory = "/repo"): Snapshot => ({
     databaseSchema: 3,
     runRecordFormat: 1,
     acpProtocol: 1,
-    mcpProtocol: "2025-03-26",
+    mcpProtocol: "2025-11-25",
     electron: null,
     chromium: null,
     node: "22.12.0",

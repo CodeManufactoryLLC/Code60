@@ -138,9 +138,13 @@ describe("MCP tool errors", () => {
     expectToolError(await call({ name: "code60_get_context" }), "Code60 table request failed");
   });
 
-  it("rejects unknown tools without contacting the gateway", async () => {
+  it("rejects unknown tools with a JSON-RPC invalid-params error without contacting the gateway", async () => {
     const fetch = gateway();
-    expectToolError(await call({ name: "not_a_code60_tool" }), "Unknown Code60 tool");
+    expect(await call({ name: "not_a_code60_tool" })).toEqual({
+      jsonrpc: "2.0",
+      id: 7,
+      error: { code: -32602, message: "Unknown tool" },
+    });
     expect(fetch).not.toHaveBeenCalled();
   });
 

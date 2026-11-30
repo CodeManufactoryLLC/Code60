@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { constants } from "node:fs";
 import { access, stat } from "node:fs/promises";
 import { basename, isAbsolute, join } from "node:path";
-import type { SetupProvider } from "../bridge/index.js";
+import { pinnedAdapterCommand, type SetupProvider } from "../bridge/index.js";
 import type { Config } from "../core/index.js";
 import { assertSupportedPlatform, environmentValue } from "../platform/index.js";
 
@@ -37,7 +37,7 @@ export const PROVIDERS: Provider[] = [
     id: "claude",
     name: "Claude",
     logo: "claude",
-    command: ["npx", "-y", "@agentclientprotocol/claude-agent-acp"],
+    command: pinnedAdapterCommand("claude"),
     prerequisites: ["claude", "claude-agent-acp"],
     guidance:
       "Install Claude and its ACP adapter here, then choose Claude subscription or Anthropic Console browser sign-in. Paste the returned authorization code into this dialog. Custom commands require external setup.",
@@ -46,7 +46,7 @@ export const PROVIDERS: Provider[] = [
     id: "codex",
     name: "Codex",
     logo: "codex",
-    command: ["npx", "-y", "@agentclientprotocol/codex-acp"],
+    command: pinnedAdapterCommand("codex"),
     prerequisites: ["codex", "codex-acp"],
     guidance:
       "Use Install Codex and sign in, or Sign in to Codex, to connect from this dialog. Custom launch commands require their own external setup. Connecting may download the ACP adapter through npx.",

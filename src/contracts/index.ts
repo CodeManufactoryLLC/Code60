@@ -29,6 +29,7 @@ export * from "./automation.js";
 export * from "./browser.js";
 export * from "./codebase-search.js";
 export * from "./commands.js";
+export * from "./compatibility.js";
 export * from "./health-check.js";
 export * from "./heartbeat.js";
 export * from "./mcp-connector-text.js";

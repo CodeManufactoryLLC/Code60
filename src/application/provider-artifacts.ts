@@ -1,4 +1,5 @@
 // Fixed release artifacts. Never supplied or selected by browser callers.
+import { ACP_ADAPTER_PINS } from "../bridge/index.js";
 import type { ProviderArtifact } from "./provider-archive.js";
 export interface ManagedProviderRelease {
   version: string;
@@ -39,7 +40,8 @@ export const PROVIDER_RELEASES: Record<string, ManagedProviderRelease> = {
       },
     },
     adapter: {
-      url: "https://registry.npmjs.org/@agentclientprotocol/claude-agent-acp/-/claude-agent-acp-0.110.1.tgz",
+      // The integrity below must match this pinned version; update both together.
+      url: `https://registry.npmjs.org/${ACP_ADAPTER_PINS.claude.package}/-/claude-agent-acp-${ACP_ADAPTER_PINS.claude.version}.tgz`,
       integrity:
         "sha512-zIPjFWEU4yit7NHSMFk3W8Coh05GP+S5YLMXZB+t4YF+oQMfxRS+WXWSKnUgWPMsS0BUQnEHTurAgHsgWBiHPQ==",
     },

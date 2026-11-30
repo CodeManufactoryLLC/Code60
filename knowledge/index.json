@@ -866,7 +866,7 @@
       "updated": "2026-11-27",
       "path": "knowledge/reference/capabilities/providers-and-access.md",
       "lines": 52,
-      "bytes": 5221,
+      "bytes": 5445,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"

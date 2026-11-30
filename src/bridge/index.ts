@@ -131,6 +131,7 @@ import { projectRequestFields } from "./project-identity.js";
 import type { WebLink } from "./web-links.js";
 
 export {
+  ACP_ADAPTER_PINS,
   ACTIVITY_LIFETIME_MS,
   ACTIVITY_MESSAGE_MS,
   ACTIVITY_TYPES,
@@ -156,6 +157,7 @@ export {
   type InternalPromptId,
   isActivityTool,
   isMcpControlTool,
+  LEGACY_ADAPTER_COMMANDS,
   leadingCommand,
   MCP_ACTIVITY_TOOL_DEFINITIONS,
   MCP_CONTROL_LIMITS,
@@ -167,6 +169,7 @@ export {
   MCP_TOOL_DEFINITIONS,
   type McpControlTool,
   type McpTable,
+  migrateLegacyAdapterCommand,
   OPERATING_CONTRACT_CLAUSE_IDS,
   OPERATING_CONTRACT_CLAUSES,
   operatingContractClausePromptId,
@@ -183,6 +186,7 @@ export {
   parseActivityContextArgs,
   parseActivityReport,
   parseValue,
+  pinnedAdapterCommand,
   RELAY_OPERATING_ADDENDUM,
   type ReadOnlyPromptCatalogEntry,
   renderEpisodicMemoryPrompt,
