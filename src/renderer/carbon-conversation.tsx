@@ -437,6 +437,17 @@ export default function CarbonConversation(props: EmbeddedChatProps) {
     return () => cancelAnimationFrame(frame);
   }, [chat, props.focus, props.active, props.disabled]);
 
+  useEffect(() => {
+    const root = container.current;
+    if (!root || !props.commands) return;
+    const listener = completeCommandOnKey(
+      new Set(commandSuggestions(props.commands).map((item) => item.id)),
+    );
+    // Capture on the host's ancestor runs before Carbon's editor and send handlers.
+    root.addEventListener("keydown", listener, true);
+    return () => root.removeEventListener("keydown", listener, true);
+  }, [props.commands]);
+
   const command = useMemo(
     () =>
       props.commands && {
@@ -498,4 +509,67 @@ export default function CarbonConversation(props: EmbeddedChatProps) {
       </CompactMode.Provider>
     </Viewport.Provider>
   );
+}
+
+interface SuggestionList extends HTMLElement {
+  items?: readonly { id: string }[];
+  hasNavigated?: () => boolean;
+}
+
+/** Finds the open Carbon suggestion list showing our commands, searching only shadow roots. */
+function openCommandList(event: Event, ids: ReadonlySet<string>): SuggestionList | undefined {
+  const isCommandList = (element: Element): element is SuggestionList => {
+    const list = element as SuggestionList;
+    return (
+      element.localName.endsWith("aichat-autocomplete") &&
+      element.isConnected &&
+      typeof list.hasNavigated === "function" &&
+      Boolean(list.items?.some((item) => ids.has(item.id)))
+    );
+  };
+  const search = (root: ParentNode, depth: number): SuggestionList | undefined => {
+    for (const element of root.querySelectorAll("*")) {
+      if (isCommandList(element)) return element;
+      if (element.shadowRoot && depth < 8) {
+        const found = search(element.shadowRoot, depth + 1);
+        if (found) return found;
+      }
+    }
+    return undefined;
+  };
+  for (const node of event.composedPath())
+    if (node instanceof ShadowRoot) {
+      const found = search(node, 6);
+      if (found) return found;
+    }
+  return event.currentTarget instanceof Element ? search(event.currentTarget, 0) : undefined;
+}
+
+/**
+ * Carbon sends the typed text when Enter is pressed while the command list is open but no item
+ * was reached with the arrow keys (hovering with the mouse does not count). Picking a command
+ * should complete it instead, so Enter and Tab insert the hovered command, or the first one,
+ * and leave the composer open for arguments (#359).
+ */
+function completeCommandOnKey(ids: ReadonlySet<string>) {
+  return (event: KeyboardEvent) => {
+    if (event.key !== "Enter" && event.key !== "Tab") return;
+    if (event.shiftKey || event.altKey || event.ctrlKey || event.metaKey || event.isComposing)
+      return;
+    // Only a composer holding a trigger character can have the command list open.
+    const editor = event.composedPath()[0];
+    if (!(editor instanceof Node) || !/[/$]/.test(editor.textContent ?? "")) return;
+    const list = openCommandList(event, ids);
+    if (!list || list.hasNavigated?.()) return;
+    const options = [
+      ...(list.shadowRoot?.querySelectorAll<HTMLElement>(
+        'li[role="option"]:not([aria-disabled="true"])',
+      ) ?? []),
+    ];
+    const pick = options.find((option) => option.matches(":hover")) ?? options[0];
+    if (!pick) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    pick.click();
+  };
 }
