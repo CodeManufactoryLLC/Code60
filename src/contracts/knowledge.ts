@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { BUILTIN_COMMANDS } from "./commands.js";
+import { pinnedAdapterCommand } from "./compatibility.js";
 import { pages, settingsSections } from "./navigation.js";
 
 z.config({ jitless: true });
@@ -450,11 +451,11 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
   feature(
     "github",
     "GitHub",
-    "Connect Code60 to GitHub with a personal access token, then read the open pull requests, open issues and CI check summaries of the open project's github.com repository.",
-    "Connect → GitHub → Personal access token → Connect; Actions → Disconnect; project chat → code60_github_pull_requests, code60_github_issues, code60_github_checks",
+    "Connect Code60 to GitHub with a personal access token, then read the open pull requests, open issues and CI check summaries of one open project's github.com repository at a time.",
+    "Connect → GitHub → Personal access token → Connect; Repository (when several repositories are open); Actions → Replace Token; Actions → Disconnect; or set CODE60_GITHUB_TOKEN in the backend environment; project chat → code60_github_pull_requests, code60_github_issues, code60_github_checks",
     "none",
     "read",
-    "Database- and provider-independent. Read-only: Code60 cannot push, create, comment on, merge or close anything on GitHub, and cannot rerun checks or read check logs. Supports github.com only; the repository is the open project's origin remote. The token is verified with GitHub before it is stored, is stored write-only in the OS keychain (or, with explicit consent when no keychain is usable, in backend memory until restart), is sent only to api.github.com, and is never given to agents, providers, terminals or MCP connectors. A fine-grained token needs read access to Metadata, Pull requests, Issues and Checks of the repository; a classic token needs the repo scope for private repositories. One read returns at most 30 open pull requests and 30 open issues, newest first, with check summaries for the 10 most recently updated pull requests; pull requests without readable checks show no summary. Agent tools return at most 8000 characters of a body and 100 check runs, and mark GitHub text as untrusted. The agent tools are available in project chats, not in Relay or workers. No OAuth sign-in, GitHub Enterprise Server, multiple accounts, webhooks or background polling.",
+    "Database- and provider-independent. Read-only: Code60 cannot push, create, comment on, merge or close anything on GitHub, and cannot rerun checks or read check logs. Supports github.com only; each repository is an open project's origin remote, read locally. The page shows one repository at a time and starts on the selected project's; with several open, a Repository list switches between them, and projects that share a repository are one entry. The browser names a project only by an opaque identifier, never a path. Agent tools read their own chat's project. The token is verified with GitHub before it is stored, is stored write-only in the OS keychain (or, with explicit consent when no keychain is usable, in backend memory until restart), is sent only to api.github.com, and is never given to agents, providers, terminals or MCP connectors. An operator can instead supply the token as CODE60_GITHUB_TOKEN in the backend environment (the path for containers, which have no keychain): the backend takes it out of its environment at startup, holds it only in memory, prefers it over a stored token, and the GitHub page then shows it as read-only with no Connect or Disconnect; change it in the environment and recreate the container or restart a native backend. A fine-grained token needs read access to Metadata, Pull requests, Issues and Checks of the repository; a classic token needs the repo scope for private repositories. One read returns at most 30 open pull requests and 30 open issues, newest first, with check summaries for the 10 most recently updated pull requests; pull requests without readable checks show no summary. Agent tools return at most 8000 characters of a body and 100 check runs, and mark GitHub text as untrusted. The agent tools are available in project chats, not in Relay or workers. No OAuth sign-in, GitHub Enterprise Server, multiple accounts, webhooks or background polling.",
     "Connecting and disconnecting are explicit human-only actions; Disconnect asks for confirmation and removes the stored token. Agent tools are read-only and need no confirmation.",
   ),
   feature(
@@ -464,7 +465,7 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
     "Connect → Providers → More actions beside a provider → Disconnect or Set as Primary; Connect → Providers → Code60 Agent → OpenRouter API key",
     "none",
     "read",
-    "Database-independent. Add Provider verifies catalog connectors. Code60 Agent is built in (no installation) and is listed first; Enter OpenRouter API key stores the key write-only in the OS keychain (or, with explicit consent when no keychain is usable, in backend memory until restart) and injects it as OPENROUTER_API_KEY only into that agent, whose default model is openrouter/anthropic/claude-haiku-5.5; the Providers page can replace or remove the key and shows only its status. A key supplied to the backend as OPENROUTER_API_KEY (the way to keep the agent ready across Docker container restarts) takes precedence: the backend removes it from its own environment at startup, keeps it only in memory, never stores it, the Providers page shows it as set in the backend environment and read-only, and changing it means recreating the container. After connection, choose Close or Add another provider. Standard Codex setup offers explicit installation of pinned @openai/codex@0.171.0 and device-code sign-in. A non-root backend user is required; Codex and the Claude ACP adapter require npm. The controlling setup dialog alone receives temporary codes and official HTTPS sign-in links; authorization-code paste-back and the fixed Copilot private-file storage confirmation are ephemeral. Login requires enabled ChatGPT device-code authentication, then a fresh ACP probe and automatic save. Closing, reload, takeover or shutdown cancels setup without logout. Other standard harnesses offer fixed pinned installations and browser sign-in: Antigravity with code paste-back, Claude subscription or Anthropic Console with code paste-back, Copilot and Kiro device codes, Droid device pairing, and OpenCode ChatGPT or GitHub Copilot OAuth. Custom launch commands and enterprise endpoints use manual setup. Credentials and managed tools persist in the backend user's home, including the container home volume. No account switching, logout, API-key entry for other providers, or management MCP tools. Set as Primary preserves other memberships and uses saved command verification; Disconnect removes only Code60 membership and retains model defaults, history and external login. Both actions require stopped interactive agent work and no setup transaction. The primary cannot disconnect until another provider is primary. Verified membership is not live connection health.",
+    `Database-independent. Add Provider verifies catalog connectors. Code60 Agent is built in (no installation) and is listed first; Enter OpenRouter API key stores the key write-only in the OS keychain (or, with explicit consent when no keychain is usable, in backend memory until restart) and injects it as OPENROUTER_API_KEY only into that agent, whose default model is openrouter/anthropic/claude-haiku-5.5; the Providers page can replace or remove the key and shows only its status. A key supplied to the backend as OPENROUTER_API_KEY (the way to keep the agent ready across Docker container restarts) takes precedence: the backend removes it from its own environment at startup, keeps it only in memory, never stores it, the Providers page shows it as set in the backend environment and read-only, and changing it means recreating the container. After connection, choose Close or Add another provider. Standard Codex setup offers explicit installation of pinned @openai/codex@0.171.0 and device-code sign-in. The standard Claude and Codex commands launch exact ACP adapter releases (${pinnedAdapterCommand("claude")[2]} and ${pinnedAdapterCommand("codex")[2]}); saved unpinned commands from earlier releases are migrated. A non-root backend user is required; Codex and the Claude ACP adapter require npm. The controlling setup dialog alone receives temporary codes and official HTTPS sign-in links; authorization-code paste-back and the fixed Copilot private-file storage confirmation are ephemeral. Login requires enabled ChatGPT device-code authentication, then a fresh ACP probe and automatic save. Closing, reload, takeover or shutdown cancels setup without logout. Other standard harnesses offer fixed pinned installations and browser sign-in: Antigravity with code paste-back, Claude subscription or Anthropic Console with code paste-back, Copilot and Kiro device codes, Droid device pairing, and OpenCode ChatGPT or GitHub Copilot OAuth. Custom launch commands and enterprise endpoints use manual setup. Credentials and managed tools persist in the backend user's home, including the container home volume. No account switching, logout, API-key entry for other providers, or management MCP tools. Set as Primary preserves other memberships and uses saved command verification; Disconnect removes only Code60 membership and retains model defaults, history and external login. Both actions require stopped interactive agent work and no setup transaction. The primary cannot disconnect until another provider is primary, except when it is the only connected provider: disconnecting it leaves no provider, keeps its saved key, and Add Provider reconnects it through first-run setup. Verified membership is not live connection health.`,
     "Installation and login are explicit human-only setup actions. Install [provider] and sign in authorizes the fixed release installation and continuation into browser login; authorization happens on the official provider website.",
   ),
   feature(
@@ -625,6 +626,16 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
     "experimental",
   ),
   feature(
+    "clone-source",
+    "Clone Code60",
+    "Clone the Code60 source into the container's first writable workspace root for development.",
+    "Contributor Tools → Clone Code60",
+    "none",
+    "human-only",
+    "Only in the Code60 container runtimes. The fixed public repository URL and the code60 directory name cannot be changed from the browser; an existing destination is never overwritten, and failures show fixed messages, not Git output. No Git credentials are used.",
+    "Choose Clone Code60 and confirm the source and destination. Cancel downloads nothing.",
+  ),
+  feature(
     "contributor-tools",
     "Contributor Tools",
     "Reserved contributor destination.",
@@ -718,6 +729,7 @@ export const PAGE_CAPABILITIES = {
   "episodic-memory": "episodic-memory",
   rag: "rag",
   "contributor-tools": "contributor-tools",
+  "clone-code60": "clone-source",
   files: "files",
   sessions: "data",
   configurations: "configurations",
@@ -832,7 +844,7 @@ export const CAPABILITY_CATEGORIES: readonly CapabilityCategory[] = [
     kbId: "KB-REF-002",
     title: "Capabilities: Workspace Navigation and Panels",
     summary:
-      "Generated capability specs for navigation, history, Files, Terminal, Memory Recall, Plans, Reviews, and Undo.",
+      "Generated capability specs for navigation, history, Files, Terminal, Memory Recall, Plans, Reviews, Undo, and Clone Code60.",
     tags: ["capabilities", "workspace", "panels", "reference"],
     capabilities: [
       "page-navigation",
@@ -843,6 +855,7 @@ export const CAPABILITY_CATEGORIES: readonly CapabilityCategory[] = [
       "plans",
       "reviews",
       "apply-undo",
+      "clone-source",
     ],
   },
   {

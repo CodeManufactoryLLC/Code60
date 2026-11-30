@@ -218,6 +218,15 @@ export const pages = [
     icon: "flask",
   },
   {
+    id: "clone-code60",
+    initialOrder: 34,
+    label: "Clone Code60",
+    group: "advanced",
+    order: 4,
+    database: false,
+    icon: "app-folder",
+  },
+  {
     id: "web-server",
     label: "Web Server (Beta)",
     group: "advanced",

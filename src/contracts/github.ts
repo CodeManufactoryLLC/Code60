@@ -47,8 +47,11 @@ export interface GithubAccount {
   name: string | null;
 }
 export interface GithubConnectionState {
-  /** Where the token is: the keychain, backend RAM, nowhere, or an unusable keychain. */
-  status: "connected" | "temporary" | "missing" | "locked" | "unavailable";
+  /**
+   * Where the token is: the keychain, backend RAM, the backend environment (read-only from the
+   * browser), nowhere, or an unusable keychain.
+   */
+  status: "connected" | "temporary" | "environment" | "missing" | "locked" | "unavailable";
   /** The account GitHub reports for the stored token; null without a token or on a problem. */
   account: GithubAccount | null;
   problem: GithubProblem | null;
@@ -90,6 +93,35 @@ export interface GithubOverview {
   pullRequests: GithubPullRequest[];
   issues: GithubIssue[];
   checkedAt: number;
+}
+
+/**
+ * Names one open project by its opaque instance identity (SEC-4.5.8). The browser never sends a
+ * path, URL, owner or repository name.
+ */
+const overviewRequest = z.strictObject({
+  projectId: z.string().uuid(),
+  databaseEpoch: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
+});
+export type GithubOverviewRequest = z.infer<typeof overviewRequest>;
+/** Absent: the selected project. Present: one open project by opaque identity. */
+export const parseGithubOverviewRequest = (value: unknown): GithubOverviewRequest | null =>
+  value == null ? null : overviewRequest.parse(value);
+
+/** One github.com repository and the open projects whose `origin` names it. */
+export interface GithubRepositoryTarget {
+  repository: GithubRepository;
+  /** In the order the projects were opened; `label` is the project folder's name. */
+  projects: { projectId: string; label: string }[];
+}
+/** The open projects' repositories, read locally without any request to GitHub. */
+export interface GithubRepositories {
+  /** Sent back with a `projectId` to read one repository. */
+  databaseEpoch: number;
+  /** Sorted by owner and name, ignoring case. */
+  repositories: GithubRepositoryTarget[];
+  /** Open projects without a github.com `origin` remote. */
+  otherProjects: number;
 }
 
 const number = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER).optional();

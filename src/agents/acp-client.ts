@@ -10,6 +10,7 @@ import {
   type Stream,
 } from "@agentclientprotocol/sdk";
 import {
+  ACP_PROTOCOL_VERSIONS,
   emitMissionControlEvent,
   emitUsage,
   type MissionControlEventSink,
@@ -33,6 +34,13 @@ import {
 import { SessionUsageCollector } from "./usage-collector.js";
 
 const AUTH_REQUIRED = -32000;
+/** Still unstable in ACP, so the stable SDK entry point types neither the method nor its capability. */
+const AUTH_STATUS = "auth/status";
+
+function advertisesAuthStatus(capabilities: unknown): boolean {
+  const auth = (capabilities as { auth?: { status?: unknown } | null } | null | undefined)?.auth;
+  return auth?.status != null;
+}
 
 export interface AcpSession {
   readonly restoreSupported: boolean;
@@ -490,8 +498,11 @@ async function connectSession(
           : { clientInfo: { name: "code60", version: options.clientVersion } }),
       }),
     );
-    if (init.protocolVersion !== PROTOCOL_VERSION) {
-      throw new AcpError(`agent uses unsupported ACP protocol version ${init.protocolVersion}`);
+    if (!ACP_PROTOCOL_VERSIONS.includes(init.protocolVersion)) {
+      // Per ACP, the agent answers with the requested version when it supports it.
+      throw new AcpError(
+        `agent '${options.agentName}' answered ACP protocol version ${Number(init.protocolVersion)}; Code60 supports ${ACP_PROTOCOL_VERSIONS.join(", ")}. Update Code60 or use a provider release that supports ACP v${PROTOCOL_VERSION}.`,
+      );
     }
     restoreSupported = restoreMethod(init.agentCapabilities ?? {}) !== undefined;
     for (const server of options.mcpServers ?? []) {
@@ -503,6 +514,13 @@ async function connectSession(
           `agent '${options.agentName}' does not advertise support for ${server.type.toUpperCase()} MCP servers; use a provider that advertises this transport or change mcpServers in config.json`,
         );
       }
+    }
+    // Some adapters open a session while signed out and refuse only the first prompt, so a
+    // connection check would pass. Trust the structured state they advertise instead.
+    if (advertisesAuthStatus(init.agentCapabilities)) {
+      const status = await call(ctx.request<{ state?: unknown } | null>(AUTH_STATUS, {}));
+      if (status?.state === "unauthenticated")
+        throw new AcpError(authMessage(options.agentName), true);
     }
     if (restoreId === undefined) {
       const session = await call(

@@ -8,6 +8,7 @@ import {
   ALERT_PREFIXES,
   AlertService,
   ApplicationHost,
+  CloneCode60Service,
   collectApprovalAlerts,
   collectDraftPlanAlerts,
   collectFailedPlanAlerts,
@@ -32,6 +33,7 @@ import {
   type SchedulerExecutionNotice,
   schedulerExecutionAlertKey,
   takeEnvironmentKey,
+  takeGithubEnvironmentToken,
 } from "../application/index.js";
 import { startSchedulerRuntime } from "../automation/index.js";
 import {
@@ -45,6 +47,7 @@ import {
   operationRequestSchema,
   pairingPolicySchema,
   pairingRequestSchema,
+  parseCloneCode60Request,
   parseHeartbeatRequest,
   parseUsageReportQuery,
   parseUsageTurnsQuery,
@@ -117,6 +120,8 @@ export interface GatewayOptions {
   lanAddress?: () => Promise<string | null>;
   lanIntervalMs?: number;
   providerFetch?: typeof fetch;
+  /** Network boundary of the GitHub integration; tests replace the guarded fetch. */
+  githubFetch?: typeof fetch;
   providerDownload?: typeof import("../application/index.js").ProviderDownload;
   /** Trusted host composition only; browser/CLI requests cannot select a PATH. */
   refreshPath?: (signal: AbortSignal) => Promise<void>;
@@ -214,6 +219,9 @@ export async function startGateway(options: GatewayOptions = {}) {
   // Before anything can inherit it: an operator-supplied OpenRouter key leaves the environment
   // here and is handed only to the built-in Code60 Agent (SEC-4.2.18, SEC-4.2.20).
   const openRouterEnvironmentKey = takeEnvironmentKey(sourceEnvironment);
+  // Likewise an operator-supplied GitHub token: held only by the GitHub integration, which sends
+  // it nowhere but api.github.com (SEC-4.5.1, SEC-4.5.3).
+  const githubEnvironmentToken = takeGithubEnvironmentToken(sourceEnvironment);
   const env = await prepareCodexEnvironment(sourceEnvironment);
   const lanPublisher =
     options.lanPublisher ??
@@ -347,6 +355,8 @@ export async function startGateway(options: GatewayOptions = {}) {
       mcpAuthentication: { credentials, callback: openOAuthCallback },
       providerCredentials: credentials,
       openRouterEnvironmentKey,
+      githubEnvironmentToken,
+      ...(options.githubFetch ? { githubFetch: options.githubFetch } : {}),
       mcpRuntime: {
         connect: connectMcpUpstream,
         expose: async (input) => {
@@ -601,6 +611,15 @@ export async function startGateway(options: GatewayOptions = {}) {
     heartbeat,
     missionControl,
     env,
+  );
+  const cloneCode60 = new CloneCode60Service({
+    available: Boolean(options.container) || env.CODE60_DEV_CONTAINER === "1",
+    roots: () => activeRoots,
+  });
+  operations.set("clone-code60", (value) =>
+    cloneCode60.handle(parseCloneCode60Request(value), (presentation, detail) =>
+      interactions.confirm(presentation, detail),
+    ),
   );
   operations.set("backend-stop", async () => {
     if (
@@ -1404,6 +1423,7 @@ export async function startGateway(options: GatewayOptions = {}) {
       await quiesce();
       closing = true;
       for (const dispose of disposers) dispose();
+      await cloneCode60.close();
       await heartbeat.stop();
       missionControl.stop();
       healthCheck.dispose();
@@ -1510,6 +1530,7 @@ export async function startGateway(options: GatewayOptions = {}) {
     };
   } catch (error) {
     for (const dispose of disposers) dispose();
+    await cloneCode60.close().catch(() => {});
     await heartbeat.stop().catch(() => {});
     missionControl.stop();
     healthCheck.dispose();

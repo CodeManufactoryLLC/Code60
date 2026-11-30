@@ -80,7 +80,7 @@ it("serves the Code60 MCP stdio protocol from a separate process", async () => {
         .split("\n")
         .map((line) => {
           const response = JSON.parse(line);
-          return [response.id, response.result] as const;
+          return [response.id, response.result ?? { error: response.error }] as const;
         }),
     );
     expect(responses.get(1)).toMatchObject({
@@ -154,7 +154,7 @@ it("serves the Code60 MCP stdio protocol from a separate process", async () => {
       total: 1,
       rows: [{ id: "one", text: "Hello Code60" }],
     });
-    expect(responses.get(4).isError).toBe(true);
+    expect(responses.get(4)).toEqual({ error: { code: -32602, message: "Unknown tool" } });
   } finally {
     child.kill();
     await gateway.close();

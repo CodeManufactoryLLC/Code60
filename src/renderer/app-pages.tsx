@@ -10,6 +10,7 @@ import { Surface as Card } from "./carbon/surfaces.js";
 import { chatDraftKey, prefillChatDraft } from "./chat-draft.js";
 import { ChatWorkspace } from "./chat-workspace.js";
 import { builtinRelayId, conversationId } from "./chats.js";
+import { CloneCode60Page } from "./clone-code60.js";
 import { CommandsPage } from "./commands-page.js";
 import { ConfigurationsTable } from "./configurations.js";
 import { ContentHeaderSlot } from "./content-page-header.js";
@@ -203,15 +204,17 @@ export function AppPages(props: AppPagesProps) {
     openChat,
     onChatHistoryOpenChange,
   ]);
+  // Pages that read per-project data reload when a project opens or closes or the database changes.
+  const projectsKey = JSON.stringify([
+    snapshot?.databaseEpoch,
+    snapshot?.openProjects?.map((p) => p.id),
+  ]);
   const views = {
     "mcp-servers": (
       <McpWorkspace
         api={api}
         active={!splash && tabs.active === "mcp-servers"}
-        contextKey={JSON.stringify([
-          snapshot?.databaseEpoch,
-          snapshot?.openProjects?.map((p) => p.id),
-        ])}
+        contextKey={projectsKey}
         lines={lines}
         density={density}
         fit={fit}
@@ -244,7 +247,14 @@ export function AppPages(props: AppPagesProps) {
         active={!splash && tabs.active === "providers"}
       />
     ),
-    github: <GithubPage api={api} active={!splash && tabs.active === "github"} />,
+    github: (
+      <GithubPage
+        api={api}
+        active={!splash && tabs.active === "github"}
+        contextKey={projectsKey}
+        selectedProjectId={snapshot?.projectInstanceId ?? null}
+      />
+    ),
     tables: parentHome("tables"),
     advanced: parentHome("advanced"),
     experiments: parentHome("experiments"),
@@ -581,6 +591,7 @@ export function AppPages(props: AppPagesProps) {
         />
       </>
     ),
+    "clone-code60": <CloneCode60Page api={api} visible={tabs.active === "clone-code60"} />,
     "web-server": <WebServerPage api={api} visible={tabs.active === "web-server"} />,
     "mission-control": (
       <MissionControlPage

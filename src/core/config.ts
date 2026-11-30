@@ -3,8 +3,10 @@ import { z } from "zod";
 import {
   DEFAULT_PROMPT_TEMPLATES,
   durationSchema,
+  migrateLegacyAdapterCommand,
   parseValue,
   permissionRuleSchema,
+  pinnedAdapterCommand,
   promptTemplatesSchema,
   TOOL_KINDS,
 } from "../contracts/index.js";
@@ -22,8 +24,8 @@ export const DEFAULT_PERMISSIONS: PermissionPolicy = {
 
 const DEFAULT_AGENTS: Readonly<Record<string, AgentConfig>> = {
   code60: { command: ["code60-agent"] },
-  claude: { command: ["npx", "-y", "@agentclientprotocol/claude-agent-acp"] },
-  codex: { command: ["npx", "-y", "@agentclientprotocol/codex-acp"] },
+  claude: { command: pinnedAdapterCommand("claude") },
+  codex: { command: pinnedAdapterCommand("codex") },
   opencode: { command: ["opencode", "acp"] },
   droid: { command: ["droid", "exec", "--output-format", "acp"] },
 };
@@ -135,7 +137,16 @@ export function parseConfig(raw: unknown, source = "config"): Config {
     turnTimeout: value.turnTimeout ?? DEFAULT_CONFIG.turnTimeout,
     worktreeDir: value.worktreeDir === undefined ? DEFAULT_CONFIG.worktreeDir : value.worktreeDir,
     permissions: { ...DEFAULT_PERMISSIONS, ...value.permissions },
-    agents: { ...DEFAULT_AGENTS, ...value.agents },
+    agents: {
+      ...DEFAULT_AGENTS,
+      // Earlier releases saved unpinned standard adapter commands; keep them standard.
+      ...Object.fromEntries(
+        Object.entries(value.agents ?? {}).map(([id, agent]) => [
+          id,
+          { command: migrateLegacyAdapterCommand(id, agent.command) },
+        ]),
+      ),
+    },
     prompts: {
       "contract.operating":
         value.prompts?.["contract.operating"] ?? DEFAULT_PROMPT_TEMPLATES["contract.operating"],

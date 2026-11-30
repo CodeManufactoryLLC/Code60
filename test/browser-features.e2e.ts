@@ -17,6 +17,8 @@ import {
   openProject,
 } from "./fixtures/browser-app.js";
 import { commitFixture } from "./fixtures/git-repository.js";
+import { fakeGithub, issueFixture, json, pullFixture } from "./support/fake-github.js";
+import { syntheticSecret } from "./support/synthetic-secrets.js";
 
 test("browser: skips pairing by default and can require or skip it again without restarting work", async ({
   browser,
@@ -1349,15 +1351,189 @@ test("browser: GitHub page offers write-only token entry while not connected", a
       .click();
     const github = page.getByRole("main", { name: "GitHub", exact: true });
     const form = github.getByRole("form", { name: "GitHub token" });
-    await expect(form.getByRole("status")).toHaveText(/Not connected|System keychain is/);
-    const token = form.getByLabel("New GitHub personal access token");
+    const token = form.getByLabel("Personal access token", { exact: true });
     await expect(token).toHaveAttribute("type", "password");
     const submit = form.getByRole("button");
     await expect(submit).toHaveText(/^(Connect|Keep until restart)$/);
     await expect(submit).toBeDisabled();
-    // Nothing to refresh or disconnect, and no repository data, before a token is stored.
+    // Nothing to refresh, replace or remove, and no repository data, before a token is stored.
     await expect(page.getByText("Last checked:")).toHaveCount(0);
-    await expect(github.getByRole("heading", { name: "Pull Requests" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Actions", exact: true })).toHaveCount(0);
+    await expect(github.getByRole("tab")).toHaveCount(0);
+    await expect(github.getByRole("table")).toHaveCount(0);
+  } finally {
+    await fixture.close();
+  }
+});
+
+test("browser: GitHub page switches between the open projects' repositories", async ({
+  browser,
+}) => {
+  // The token is synthetic and arrives through the backend environment, so nothing reaches a
+  // keychain; the GitHub network is the only replaced boundary (TEST-1.1.1).
+  const token = syntheticSecret("github", "pat", "browser", "fixture");
+  const repository = (name: string, pulls: number[], issues: number[]) => ({
+    [`/repos/acme/${name}/pulls`]: () =>
+      json(pulls.map((number) => pullFixture(number, { title: `${name} pull ${number}` }))),
+    [`/repos/acme/${name}/issues`]: () =>
+      json(issues.map((number) => issueFixture(number, { title: `${name} issue ${number}` }))),
+    ...Object.fromEntries(
+      pulls.map((number) => [
+        `/repos/acme/${name}/commits/sha${number}/check-runs`,
+        () =>
+          json({
+            total_count: 2,
+            check_runs: [
+              { name: "build", status: "completed", conclusion: "success" },
+              {
+                name: "test",
+                status: "completed",
+                conclusion: number % 2 ? "failure" : "success",
+              },
+            ],
+          }),
+      ]),
+    ),
+  });
+  const github = fakeGithub(token, {
+    "/user": () => json({ login: "octo", name: "Octo Cat" }),
+    ...repository("alpha", [1, 2], [5]),
+    ...repository("beta", [4], [6, 7, 8]),
+  });
+  const fixture = await browserApp(
+    browser,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    { CODE60_GITHUB_TOKEN: token },
+    { githubFetch: github.network },
+  );
+  for (const name of ["alpha", "beta", "gamma"]) {
+    const repo = join(fixture.directory, name);
+    await mkdir(repo);
+    execFileSync("git", ["init", "-q", "-b", "main"], { cwd: repo });
+    await writeFile(join(repo, "README.md"), `${name}\n`);
+    execFileSync("git", ["add", "."], { cwd: repo });
+    commitFixture(repo);
+    // gamma has no remote: it is open but offers no repository.
+    if (name !== "gamma")
+      execFileSync("git", ["remote", "add", "origin", `git@github.com:acme/${name}.git`], {
+        cwd: repo,
+      });
+  }
+  try {
+    const { page } = await fixture.open();
+    await start(page, fixture.directory);
+    for (const name of ["alpha", "gamma", "beta"]) await openProject(page, fixture.directory, name);
+    await expandNavigation(page, "Connect");
+    await page
+      .getByRole("tablist", { name: "Connect", exact: true })
+      .getByRole("tab", { name: "GitHub", exact: true })
+      .click();
+    const main = page.getByRole("main", { name: "GitHub", exact: true });
+
+    // The page starts on the sidebar's project (the last one opened) and names the account.
+    const switcher = main.getByRole("combobox", { name: "Repository", exact: true });
+    await expect(switcher).toHaveValue("acme/beta");
+    await expect(switcher.getByRole("option")).toHaveText(["acme/alpha", "acme/beta"]);
+    await expect(main.getByText("Octo Cat (octo)", { exact: true })).toBeVisible();
+    await expect(
+      main.getByText("Set in the backend environment (CODE60_GITHUB_TOKEN)", { exact: true }),
+    ).toBeVisible();
+    await expect(page.getByText("Last checked:")).toBeVisible();
+    // An environment token is read-only: nothing to type, replace or remove.
+    await expect(page.getByRole("button", { name: "Actions", exact: true })).toHaveCount(0);
+    await expect(main.locator('input[type="password"]')).toHaveCount(0);
+
+    await expect(main.getByRole("tab", { name: "Pull Requests (1)", exact: true })).toBeVisible();
+    const pulls = main.getByRole("table", { name: "Open pull requests", exact: true });
+    await expect(pulls.locator("thead .cds--table-header-label")).toHaveText([
+      "Number",
+      "Pull Request",
+      "Status",
+      "Branch",
+      "Author",
+      "Checks",
+      "Updated",
+    ]);
+    // The number is its own column; the title is the link.
+    await expect(pulls.getByRole("row").nth(1).getByRole("cell").first()).toHaveText("#4");
+    const link = pulls.getByRole("link", { name: "beta pull 4", exact: true });
+    await expect(link).toHaveAttribute("href", "https://github.com/acme/beta/pull/4");
+    await expect(link).toHaveAttribute("rel", "noopener noreferrer");
+    await expect(pulls.getByRole("row").nth(1)).toContainText("Passed");
+    await expect(pulls.getByRole("row").nth(1)).toContainText("2 of 2");
+    // The toolbar sits above the table it filters.
+    const search = main.getByRole("searchbox", { name: "Filter pull requests", exact: true });
+    const [searchBox, headBox] = await Promise.all([
+      search.boundingBox(),
+      pulls.locator("thead").boundingBox(),
+    ]);
+    expect((searchBox?.y ?? 0) + (searchBox?.height ?? 0)).toBeLessThanOrEqual(headBox?.y ?? 0);
+
+    await main.getByRole("tab", { name: "Issues (3)", exact: true }).click();
+    const issues = main.getByRole("table", { name: "Open issues", exact: true });
+    await expect(issues.getByRole("row")).toHaveCount(4);
+    // Every column sorts with Carbon's cycle: ascending, descending, then GitHub's order again.
+    const numbers = () => issues.getByRole("row").locator("td:first-child");
+    const header = (name: string) =>
+      issues.locator("thead th").filter({ has: page.getByText(name, { exact: true }) });
+    for (const name of ["Number", "Issue", "Author", "Labels", "Comments", "Updated"])
+      await expect(header(name)).toHaveAttribute("aria-sort", "none");
+    await expect(numbers()).toHaveText(["#6", "#7", "#8"]);
+    await header("Number").getByRole("button").click();
+    await expect(header("Number")).toHaveAttribute("aria-sort", "ascending");
+    await expect(numbers()).toHaveText(["#6", "#7", "#8"]);
+    await header("Number").getByRole("button").click();
+    await expect(header("Number")).toHaveAttribute("aria-sort", "descending");
+    await expect(numbers()).toHaveText(["#8", "#7", "#6"]);
+    // Choosing another column starts it ascending and clears the first.
+    await header("Issue").getByRole("button").click();
+    await expect(header("Issue")).toHaveAttribute("aria-sort", "ascending");
+    await expect(header("Number")).toHaveAttribute("aria-sort", "none");
+    await expect(numbers()).toHaveText(["#6", "#7", "#8"]);
+    await header("Issue").getByRole("button").click();
+    await expect(numbers()).toHaveText(["#8", "#7", "#6"]);
+    await header("Issue").getByRole("button").click();
+    await expect(header("Issue")).toHaveAttribute("aria-sort", "none");
+    await expect(numbers()).toHaveText(["#6", "#7", "#8"]);
+    await main.getByRole("searchbox", { name: "Filter issues", exact: true }).fill("issue 7");
+    await expect(issues.getByRole("row")).toHaveCount(2);
+    await expect(issues.getByRole("link")).toHaveText(["beta issue 7"]);
+    await expect(issues.getByRole("row").nth(1).getByRole("cell").first()).toHaveText("#7");
+    await main.getByRole("searchbox", { name: "Filter issues", exact: true }).fill("no such issue");
+    await expect(issues.getByRole("cell")).toHaveText(["No issues match the filter"]);
+
+    // Switching reads the other project's repository, by opaque identity only.
+    const before = github.requests.length;
+    await switcher.selectOption("acme/alpha");
+    await expect(main.getByRole("tab", { name: "Pull Requests (2)", exact: true })).toBeVisible();
+    await expect(main.getByRole("tab", { name: "Issues (1)", exact: true })).toBeVisible();
+    const alpha = main.getByRole("table", { name: "Open pull requests", exact: true });
+    await expect(alpha.getByRole("link")).toHaveText(["alpha pull 1", "alpha pull 2"]);
+    await expect(alpha.getByRole("row").nth(1)).toContainText("Failed");
+    await expect(alpha.getByRole("row").nth(1)).toContainText("1 of 2");
+    await expect(main.getByRole("link", { name: "Open on GitHub", exact: true })).toHaveAttribute(
+      "href",
+      "https://github.com/acme/alpha",
+    );
+    const read = github.requests.slice(before);
+    expect(read.map((request) => request.url.pathname).sort()).toEqual([
+      "/repos/acme/alpha/commits/sha1/check-runs",
+      "/repos/acme/alpha/commits/sha2/check-runs",
+      "/repos/acme/alpha/issues",
+      "/repos/acme/alpha/pulls",
+    ]);
+    // SEC-4.5.3 and SEC-4.5.4: read-only requests to api.github.com, and the token only there.
+    for (const request of github.requests) {
+      expect(request.method).toBe("GET");
+      expect(request.url.origin).toBe("https://api.github.com");
+    }
+    expect(await page.content()).not.toContain(token);
+    // The sidebar selection did not move: the page read another project without selecting it.
+    const snapshot = await page.evaluate(() => window.code60.snapshot());
+    expect(snapshot.directory).toBe(join(fixture.directory, "beta"));
   } finally {
     await fixture.close();
   }

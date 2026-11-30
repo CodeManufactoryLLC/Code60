@@ -16,6 +16,8 @@ export async function browserApp(
   codex = false,
   providerDownload?: typeof import("../../src/application/index.js").ProviderDownload,
   extraEnvironment: NodeJS.ProcessEnv = {},
+  /** Replaced external boundaries only, such as the GitHub network. */
+  gatewayOptions: Pick<Parameters<typeof startGateway>[0] & object, "githubFetch"> = {},
 ) {
   const directory = await realpath(await mkdtemp(join(tmpdir(), "code60-browser-")));
   const config = join(directory, "config/code60");
@@ -91,6 +93,7 @@ export async function browserApp(
     roots: [directory],
     assets: resolve("dist/renderer"),
     ...(providerDownload ? { providerDownload } : {}),
+    ...gatewayOptions,
     refreshPath: async (signal) => signal.throwIfAborted(),
   });
   const contexts = new Set<Awaited<ReturnType<Browser["newContext"]>>>();
@@ -123,6 +126,7 @@ export async function browserApp(
         roots: [directory],
         assets: resolve("dist/renderer"),
         ...(providerDownload ? { providerDownload } : {}),
+        ...gatewayOptions,
         refreshPath: async (signal) => signal.throwIfAborted(),
       });
     },

@@ -147,6 +147,27 @@ it("retains ephemeral Vite selection without overrides", async () => {
   dev.signals.SIGTERM();
   await vi.waitFor(() => expect(dev.process.exitCode).toBe(143));
 });
+it("gives an operator GitHub token to the backend only, across restarts", async () => {
+  const token = ["github", "pat", "dev", "fixture"].join("-");
+  const dev = session(undefined, { CODE60_GITHUB_TOKEN: token });
+  await dev.done;
+  // Taken out of the launcher's own environment before anything else could inherit it.
+  expect("CODE60_GITHUB_TOKEN" in dev.process.env).toBe(false);
+  dev.change();
+  await vi.waitFor(() => expect(dev.apps()).toHaveLength(2));
+  for (const app of dev.apps()) expect(app.environment.CODE60_GITHUB_TOKEN).toBe(token);
+  const others = dev.children.filter((child) => !dev.apps().includes(child));
+  expect(others.length).toBeGreaterThan(0);
+  for (const child of others) expect(Object.values(child.environment)).not.toContain(token);
+  dev.signals.SIGTERM();
+  await vi.waitFor(() => expect(dev.process.exitCode).toBe(143));
+
+  const plain = session();
+  await plain.done;
+  expect("CODE60_GITHUB_TOKEN" in plain.apps()[0].environment).toBe(false);
+  plain.signals.SIGTERM();
+  await vi.waitFor(() => expect(plain.process.exitCode).toBe(143));
+});
 it("isolates development state only in an explicitly absolute QA root", async () => {
   const dev = session(undefined, { CODE60_DEV_DATA_ROOT: "/owned-qa" });
   await dev.done;

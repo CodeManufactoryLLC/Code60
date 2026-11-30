@@ -88,6 +88,37 @@ it("derives primary and work restrictions consistently for every management surf
   ).toEqual({ disconnect: "Finish active work", primary: "Finish active work" });
 });
 
+it("allows only the sole connected primary to disconnect and shows an empty state with none", () => {
+  const setup = snapshot.agentSetup;
+  if (!setup) throw new Error("Missing setup");
+  const sole = { ...setup, enabled: ["claude"] };
+  expect(providerActionReasons(sole, "claude")).toEqual({
+    disconnect: null,
+    primary: "This is already the primary provider",
+  });
+  expect(
+    providerActionReasons(
+      { ...sole, management: { blockedReason: "Finish active work" } },
+      "claude",
+    ).disconnect,
+  ).toBe("Finish active work");
+  expect(providerActionReasons(setup, "claude").disconnect).toBe(
+    "Set another provider as primary first",
+  );
+  const none = {
+    ...snapshot,
+    agentSetup: { ...setup, complete: false, primary: null, enabled: [] },
+  };
+  const html = renderToStaticMarkup(
+    <ProvidersPage snapshot={none as Snapshot} api={api} management={management} />,
+  );
+  expect(html).toContain("No providers are connected.");
+  expect(html).not.toContain("<li");
+  expect(
+    renderToStaticMarkup(<ProvidersPage snapshot={snapshot} api={api} management={management} />),
+  ).not.toContain("No providers are connected.");
+});
+
 it("shows write-only OpenRouter key management only on the Code60 Agent row", () => {
   const withCode60 = {
     ...snapshot,

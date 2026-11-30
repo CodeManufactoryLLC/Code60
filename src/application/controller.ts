@@ -23,6 +23,8 @@ import type {
   GithubConnectionAction,
   GithubConnectionState,
   GithubOverview,
+  GithubOverviewRequest,
+  GithubRepositories,
   McpTable,
   MemoryExtractionRequest,
   MemoryExtractionResult,
@@ -245,7 +247,7 @@ import { DiffReads, prepareUnlessAborted } from "./diff-reads.js";
 import { desktopPath } from "./environment.js";
 import { readFiles } from "./files.js";
 import { GitSetup } from "./git-setup.js";
-import { GithubService } from "./github.js";
+import { type GithubEnvironmentToken, GithubService } from "./github.js";
 import { buildProviderDescriptors, type HealthProviderDescriptor } from "./health-check.js";
 import { INFERENCE_VERSIONS } from "./inference-versions.js";
 import {
@@ -310,6 +312,8 @@ export interface DesktopStorage {
   openRouterEnvironmentKey?: string | null;
   /** Network boundary of the GitHub integration; defaults to the guarded fetch (SEC-4.5.3). */
   githubFetch?: typeof fetch;
+  /** GitHub token taken from the backend environment at startup; read-only and never stored. */
+  githubEnvironmentToken?: GithubEnvironmentToken | null;
   /** App-owned Relay runtime. Omit for consumers that host only project work. */
   relay?: boolean;
   ragModelRoot?: string;
@@ -2589,6 +2593,7 @@ export class ApplicationHost {
       : undefined;
     this.githubService = new GithubService({
       ...(storage.providerCredentials ? { credentials: storage.providerCredentials } : {}),
+      environmentToken: storage.githubEnvironmentToken ?? null,
       fetch:
         storage.githubFetch ??
         guardedFetch({ credentials: true, maximumBytes: 4 * 1024 * 1024, timeoutMs: 20_000 }),
@@ -3048,13 +3053,14 @@ export class ApplicationHost {
         await this.setConfig(desktopConfig(await loadConfig(this.deps.fs, this.env)));
         await this.cancelOrchestrationTest();
         const record = await this.agentSetup.manage(request);
-        if (request.type === "set-primary") {
+        // A null record means the only provider was disconnected, so there is no primary left.
+        if (request.type === "set-primary" || record === null) {
           await this.stopMemoryExtraction();
           await this.cancelSearchSummary();
           this.chatKey = "";
           this.orchestration = {
             ...this.orchestration,
-            provider: record.primary,
+            provider: record?.primary ?? null,
             connection: "idle",
             error: null,
           };
@@ -7069,9 +7075,68 @@ export class ApplicationHost {
     return this.githubService.connection(action);
   }
 
-  /** Open pull requests and issues of the open project's GitHub repository. */
-  githubOverview(): Promise<GithubOverview> {
-    return this.githubService.overview(this.workspace?.dir ?? null);
+  /**
+   * The open projects' github.com repositories for the GitHub page's switcher, read from each
+   * project's local `origin` remote without any request to GitHub (SEC-4.5.8).
+   */
+  async githubRepositories(): Promise<GithubRepositories> {
+    // Capture the owners before the first await; the reads run outside the action queue.
+    const databaseEpoch = this.projectHost.databaseEpoch;
+    const owners = this.projectHost
+      .all()
+      .flatMap((owner) =>
+        owner.key && owner.state.workspace && !owner.closed
+          ? [{ owner, directory: owner.state.workspace.dir }]
+          : [],
+      );
+    const { repositories, otherProjects } = await this.githubService.repositories(
+      owners.map(({ owner, directory }) => ({
+        projectId: owner.id,
+        label: basename(directory),
+        directory,
+      })),
+    );
+    if (this.projectHost.databaseEpoch !== databaseEpoch)
+      throw new Error("This project or database instance is no longer open");
+    // A project closed during the read is not offered: its identity could no longer be read.
+    const open = new Set(
+      owners.flatMap(({ owner }) => {
+        try {
+          this.projectHost.assertCurrent(owner);
+          return [owner.id];
+        } catch {
+          return [];
+        }
+      }),
+    );
+    return {
+      databaseEpoch,
+      repositories: repositories.flatMap((target) => {
+        const projects = target.projects.filter((project) => open.has(project.projectId));
+        return projects.length ? [{ ...target, projects }] : [];
+      }),
+      otherProjects,
+    };
+  }
+
+  /**
+   * Open pull requests and issues of one project's GitHub repository. Without a request this
+   * reads the selected project; with one, the open project it names by opaque identity, never by
+   * a path (SEC-4.5.8).
+   */
+  async githubOverview(request: GithubOverviewRequest | null = null): Promise<GithubOverview> {
+    if (!request) return this.githubService.overview(this.workspace?.dir ?? null);
+    const owner = this.projectHost.byId(request.projectId);
+    const directory = owner.state.workspace?.dir;
+    // The application context (no project) shares the registry but is never a project.
+    if (owner.key === null || !directory || request.databaseEpoch !== owner.epoch)
+      throw new Error("This project or database instance is no longer open");
+    const overview = await this.projectHost.run(owner, () =>
+      this.githubService.overview(directory),
+    );
+    // Closed or replaced during the read: the result no longer belongs to an open project.
+    this.projectHost.assertCurrent(owner);
+    return overview;
   }
 
   private saveModelDefault(id: string, chat: boolean): Promise<void> {

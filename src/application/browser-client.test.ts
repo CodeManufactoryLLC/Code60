@@ -92,6 +92,25 @@ describe("owned Playwright MCP connection", () => {
     expect(f.spawn.mock.calls[0]?.[1]).not.toBe("/private/chat");
     await client.close();
   });
+  it("requests the preferred MCP revision and accepts an older supported answer", async () => {
+    const f = fixture((message) =>
+      message.method === "initialize"
+        ? { protocolVersion: "2025-06-18", capabilities: {} }
+        : { tools: [] },
+    );
+    const client = await f.start();
+    expect(f.requests[0]).toMatchObject({
+      method: "initialize",
+      params: { protocolVersion: "2025-11-25" },
+    });
+    await client.close();
+  });
+  it("rejects an MCP revision Code60 does not support", async () => {
+    const f = fixture((message) =>
+      message.method === "initialize" ? { protocolVersion: "2099-01-01", capabilities: {} } : {},
+    );
+    await expect(f.start()).rejects.toThrow("Playwright MCP initialization failed.");
+  });
   it("filters unsafe and page-registered tools without trusting the upstream catalog", async () => {
     const f = fixture((message) =>
       message.method === "initialize"
