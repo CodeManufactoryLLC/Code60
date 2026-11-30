@@ -715,14 +715,13 @@
       "domain": "operations",
       "kind": "runbook",
       "status": "active",
-      "summary": "Release preparation checklist, tag-and-dispatch validation workflow, native and Linux acceptance gates, and Docker Hub publishing.",
-      "updated": "2026-11-27",
+      "summary": "Release preparation checklist, tag-and-dispatch validation workflow, Linux image acceptance gates, and Docker Hub publishing.",
+      "updated": "2026-11-29",
       "path": "knowledge/operations/releasing.md",
-      "lines": 71,
-      "bytes": 6499,
+      "lines": 64,
+      "bytes": 4329,
       "code_refs": [
         ".github/workflows/release.yml",
-        ".github/workflows/native-tests.yml",
         ".github/workflows/publish-docker.yml",
         "scripts/verify-artifact-handoff.mjs"
       ],
