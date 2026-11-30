@@ -85,7 +85,7 @@ describe("HostPicker presentation helpers", () => {
     expect(targetDisplayPath(rootsChoices, rootItem)).toBe("/srv/repos");
   });
 
-  it("renders initial modal chrome with Manage roots and Choose folder controls", () => {
+  it("renders initial modal chrome with Workspace roots and Choose folder controls", () => {
     const html = renderToStaticMarkup(
       <HostPicker
         session={{ token: "t", generation: 1, controlling: true, version: 1 }}
@@ -102,8 +102,12 @@ describe("HostPicker presentation helpers", () => {
       />,
     );
     expect(html).toContain("Choose folder");
-    expect(html).toContain("Manage roots");
+    expect(html).toContain("Workspace roots");
     expect(html).toContain("New folder");
-    expect(html).toContain("Open folder");
+    // One way to go inside a folder is the row itself (double-click or Enter); the toolbar has no
+    // second, similarly named command, and the filter does not repeat its label as a placeholder.
+    expect(html).not.toContain("Open folder");
+    expect(html).not.toContain("Manage roots");
+    expect(html).not.toContain("Filter folders in this location");
   });
 });

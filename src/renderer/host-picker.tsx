@@ -6,6 +6,7 @@ import { browserRequest } from "./browser-client.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { Checkbox as CarbonCheckbox } from "./carbon/choices.js";
 import { TextInput as CarbonTextInput } from "./carbon/fields.js";
+import { FolderFacts, GIT_NONE, GIT_READY } from "./folder-facts.js";
 import { Icon } from "./icons.js";
 import { Modal } from "./modal.js";
 
@@ -122,6 +123,7 @@ export default function HostPicker({
   const [loading, setLoading] = useState(true);
   const [failure, setFailure] = useState<{ message: string; visit: Visit }>();
   const [showAnswerError, setShowAnswerError] = useState(false);
+  const [useCurrent, setUseCurrent] = useState(false);
   const generation = useRef(0);
   const pending = useRef(false);
   const formInput = useRef<HTMLInputElement>(null);
@@ -196,7 +198,10 @@ export default function HostPicker({
           };
         });
         if (!visit.append) select(undefined);
-        if (!visit.filterOnly && !visit.append) setFolderName(null);
+        if (!visit.filterOnly && !visit.append) {
+          setFolderName(null);
+          setUseCurrent(false);
+        }
       } catch (cause) {
         if (generation.current === token)
           setFailure({
@@ -264,7 +269,11 @@ export default function HostPicker({
   const creating = interaction.picker === "database-create";
   const folder = interaction.picker === "folder";
   let target: Choice | undefined = item?.directory ? undefined : item;
-  if (folder) target = item ?? current;
+  // A restricted location (such as the home directory) is never the silent default: the user
+  // must pick a folder or explicitly choose the current one before any warning applies.
+  const awaitingChoice =
+    folder && !item && choices?.currentRestriction?.level === "warn" && !useCurrent;
+  if (folder) target = item ?? (awaitingChoice ? undefined : current);
   if (creating) target = validName(filename) ? current : undefined;
 
   const targetRestriction =
@@ -445,14 +454,6 @@ export default function HostPicker({
           <Button
             kind="ghost"
             size="sm"
-            disabled={locked || !item?.directory}
-            onClick={() => item?.directory && void load({ directory: item.id, showHidden })}
-          >
-            Open folder
-          </Button>
-          <Button
-            kind="ghost"
-            size="sm"
             ref={newFolder}
             disabled={locked || !current}
             onClick={() => setFolderName("")}
@@ -465,7 +466,7 @@ export default function HostPicker({
             aria-expanded={rootsPanelOpen}
             onClick={() => setRootsPanelOpen((open) => !open)}
           >
-            Manage roots
+            Workspace roots
           </Button>
         </div>
       </nav>
@@ -552,7 +553,6 @@ export default function HostPicker({
             <div className="picker-filter">
               <CarbonTextInput
                 labelText="Filter folders"
-                placeholder="Filter folders in this location"
                 value={filter}
                 maxLength={120}
                 disabled={busy}
@@ -734,55 +734,42 @@ export default function HostPicker({
         </p>
       )}
 
-      {loading && choices && <p role="status">Loading folders…</p>}
+      {loading && choices && items.length > 0 && <p role="status">Loading folders…</p>}
 
       {targetPath && (
         <section className="picker-summary" aria-label="Selection summary">
           <div className="picker-summary-target">
             <span>
-              Will choose:{" "}
-              <strong>
-                <bdi>{targetPath}</bdi>
-              </strong>
+              {awaitingChoice ? (
+                "Select a folder to open."
+              ) : (
+                <>
+                  Selected:{" "}
+                  <strong>
+                    <bdi>{targetPath}</bdi>
+                  </strong>
+                </>
+              )}
             </span>
-            {folder && item && current && (
+            {folder && current && (item || awaitingChoice) && (
               <AppButton
                 type="button"
                 variant="quiet"
                 disabled={locked}
-                onClick={() => select(undefined)}
+                onClick={() => {
+                  select(undefined);
+                  setUseCurrent(true);
+                }}
               >
                 Use current folder
               </AppButton>
             )}
           </div>
           {folder && target && !targetBlocked && (
-            <dl className="picker-summary-grid">
-              <div className="picker-summary-field">
-                <dt>Git isolation</dt>
-                <dd>{target.isGitRepo ? "Worktree ready" : "No Git: direct in-place edits"}</dd>
-              </div>
-              <div className="picker-summary-field">
-                <dt>Execution boundary</dt>
-                <dd>Agents run unsandboxed with your OS user permissions.</dd>
-              </div>
-              {target.hasMcpConfig && (
-                <div className="picker-summary-field">
-                  <dt>Project MCP config</dt>
-                  <dd>.mcp.json detected. Servers stay inactive until approved in MCP Servers.</dd>
-                </div>
-              )}
-              {choices?.autoApproveEnabled !== undefined && (
-                <div className="picker-summary-field">
-                  <dt>Auto-approve</dt>
-                  <dd>
-                    {choices.autoApproveEnabled
-                      ? "Currently on for orchestration chats and workers."
-                      : "Currently off."}
-                  </dd>
-                </div>
-              )}
-            </dl>
+            <FolderFacts
+              git={target.isGitRepo ? GIT_READY : GIT_NONE}
+              hasMcpConfig={Boolean(target.hasMcpConfig)}
+            />
           )}
           {folder && target && !targetBlocked && choices?.autoApproveEnabled && (
             <div className="picker-summary-option">

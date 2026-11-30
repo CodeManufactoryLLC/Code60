@@ -42,7 +42,7 @@ test("browser: host chooser navigates, recovers, and creates and reopens the cho
     await row("Archives").tap();
     await expect(row("Archives")).toHaveAttribute("aria-selected", "true");
     await at(root);
-    await button("Open folder").tap();
+    await button("Open Archives").tap();
     await at(join(root, "Archives"));
     await button("Up").click();
     await at(root);
@@ -328,6 +328,23 @@ test("browser: post-registration Add Project opens 3 sibling projects rememberin
     // Recent projects are empty, so Add Project jumps straight to HostPicker.
     const chooser = page.getByRole("dialog", { name: "Choose folder", exact: true });
     await expect(chooser).toBeVisible();
+
+    // The home directory is never the silent default target: nothing is chosen, and no warning
+    // is shown, until the user picks a folder or explicitly uses the current one.
+    const opening = chooser.getByRole("region", { name: "Selection summary", exact: true });
+    await expect(opening).toContainText("Select a folder to open.");
+    await expect(chooser.getByRole("alert").filter({ hasText: "Restricted folder" })).toHaveCount(
+      0,
+    );
+    await expect(
+      chooser.getByRole("button", { name: "Choose folder", exact: true }),
+    ).toBeDisabled();
+    await chooser.getByRole("button", { name: "Use current folder", exact: true }).click();
+    await expect(chooser.getByRole("alert").filter({ hasText: "Restricted folder" })).toBeVisible();
+    await expect(
+      chooser.getByRole("button", { name: "Choose folder", exact: true }),
+    ).toBeDisabled();
+
     await chooser.getByRole("button", { name: "Open acme", exact: true }).click();
     await expect(chooser.locator(".picker-location")).toContainText("acme");
 
@@ -343,11 +360,11 @@ test("browser: post-registration Add Project opens 3 sibling projects rememberin
     const summary = chooser.getByRole("region", { name: "Selection summary", exact: true });
     const apiOption = chooser.getByRole("option", { name: "api", exact: true });
     await apiOption.click();
-    await expect(summary).toContainText(`Will choose: ${apiRepo}`);
-    await expect(summary).toContainText("Worktree ready");
-    await expect(summary).toContainText("unsandboxed");
+    await expect(summary).toContainText(`Selected: ${apiRepo}`);
+    await expect(summary).toContainText("Repository: changes stay in isolated worktrees");
+    await expect(summary).toContainText("None. Agents run with your OS user permissions.");
     await chooser.getByRole("button", { name: "Use current folder", exact: true }).click();
-    await expect(summary).toContainText(`Will choose: ${team}`);
+    await expect(summary).toContainText(`Selected: ${team}`);
 
     // Select Project 1 (api) and turn off auto-approve inline before opening.
     await apiOption.click();
@@ -385,7 +402,7 @@ test("browser: post-registration Add Project opens 3 sibling projects rememberin
       .click();
     await expect(chooser.locator(".picker-location")).toContainText("acme");
     await chooser.getByRole("option", { name: "scratch", exact: true }).click();
-    await expect(summary).toContainText("No Git: direct in-place edits");
+    await expect(summary).toContainText("Not a repository: agents edit these files in place");
     await chooser.getByRole("button", { name: "Choose folder", exact: true }).click();
     await expect
       .poll(async () => (await page.evaluate(() => window.code60.snapshot())).directory)

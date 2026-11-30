@@ -542,6 +542,19 @@
         color: var(--cds-text-primary);
         overflow-wrap: anywhere;
       }
+      .picker-breadcrumbs { display: flex; flex-wrap: wrap; align-items: center; }
+      .picker-crumb { display: inline-flex; align-items: center; min-inline-size: 0; max-inline-size: 100%; }
+      .picker-crumb-sep { color: var(--cds-text-secondary); }
+      .picker-crumb-btn.cds--btn {
+        min-block-size: 0;
+        inline-size: auto;
+        max-inline-size: 100%;
+        padding-block: space.$spacing-02;
+        padding-inline: space.$spacing-02;
+        text-align: start;
+        white-space: normal;
+        overflow-wrap: anywhere;
+      }
       .picker-navigation, .picker-directions, .picker-tools, .picker-name-form {
         display: flex;
         align-items: center;
