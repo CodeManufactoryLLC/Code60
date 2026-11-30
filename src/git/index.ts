@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join, normalize } from "node:path";
 import { samePath } from "../platform/index.js";
 import { type CodebaseGitOps, codebaseGit } from "./codebase.js";
-import { GitError, runGit, runSetupGit } from "./exec.js";
+import { GitError, runGit, runGitBytes, runSetupGit } from "./exec.js";
 import { coordinateMetadata } from "./metadata.js";
 import { type GitSetupOps, gitSetup } from "./setup.js";
 import { type TaskGit, taskGit } from "./tasks.js";
@@ -189,6 +189,16 @@ async function withSnapshotIndex<T>(
   }
 }
 
+/** The UTF-8 text of `bytes`, or undefined when they are not valid UTF-8. */
+function strictUtf8(bytes: Uint8Array): string | undefined {
+  try {
+    // ignoreBOM keeps a leading byte order mark, as Buffer#toString did, so content is unchanged.
+    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+  } catch {
+    return undefined;
+  }
+}
+
 function statusFromLetter(letter: string): ChangeStatus {
   switch (letter[0]) {
     case "A":
@@ -269,8 +279,11 @@ export function createGit(): Git {
               return "";
             }
             bytes += size;
-            const text = await runGit(["cat-file", "blob", oid], worktree, { signal });
-            if (text.includes("\0") || text.includes("\ufffd")) {
+            const blob = await runGitBytes(["cat-file", "blob", oid], worktree, { signal });
+            // Decode strictly: a lossy decode turns invalid bytes into U+FFFD, which a valid
+            // UTF-8 file may also contain, so that character cannot be the binary test.
+            const text = strictUtf8(blob);
+            if (text === undefined || text.includes("\0")) {
               limitation = "Binary or non-UTF-8 file";
               return "";
             }

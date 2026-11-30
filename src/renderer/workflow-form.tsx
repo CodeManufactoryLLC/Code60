@@ -13,7 +13,6 @@ import { randomId } from "./browser-platform.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { Checkbox as CarbonCheckbox } from "./carbon/choices.js";
 import { Select as CarbonSelect, TextInput as CarbonTextInput } from "./carbon/fields.js";
-import { Textarea as CarbonTextArea } from "./carbon/textarea.js";
 import { ChatTurn, EmbeddedChat } from "./embedded-chat.js";
 import { Modal } from "./modal.js";
 import { emptyWorkflowTask, WorkflowTaskEditor } from "./workflow-task-editor.js";

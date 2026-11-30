@@ -1,4 +1,4 @@
-import { Add, Renew, Search as SearchIcon } from "@carbon/icons-react";
+import { Search as SearchIcon } from "@carbon/icons-react";
 import {
   Button,
   Dropdown,
