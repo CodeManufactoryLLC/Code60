@@ -12,6 +12,7 @@ it("selects every suite when nothing narrower applies", () => {
 
 it.each([
   ["docs/runbooks/setup.md", ["instructions"]],
+  ["COMPATIBILITY.md", ["check"]],
   ["knowledge/reference/capabilities/runtime.md", ["instructions"]],
   ["knowledge/index.json", ["instructions"]],
   ["architecture/structurizr/workspace.dsl", ["instructions"]],

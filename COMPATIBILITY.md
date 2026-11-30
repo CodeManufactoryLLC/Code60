@@ -93,6 +93,8 @@ These are configured in [`mcp.default.json`](mcp.default.json).
 
 ## Updating this page
 
+Keeping this page current is required by section 7 of [CONSTITUTION.md](CONSTITUTION.md) (`CON-7.1.1` to `CON-7.1.5`). [`test/compatibility-matrix.test.ts`](test/compatibility-matrix.test.ts) fails `npm run check` when a version stated here differs from the code, or when a Tier 1 or Tier 2 row has no evidence.
+
 Change the code first, then this page, in the same pull request:
 
 1. Protocol versions and ACP adapter pins: [`src/contracts/compatibility.ts`](src/contracts/compatibility.ts).
