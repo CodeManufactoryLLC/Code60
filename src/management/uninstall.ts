@@ -216,7 +216,7 @@ export async function runUninstall(
               "Owned profile additions removed. This terminal's PATH is unchanged; open a new terminal to reload profiles.\n",
             );
         } else for (const manual of preview.manual) ports.write(`${manual}\n`);
-      } catch (error) {
+      } catch {
         signal.throwIfAborted();
         ports.write(
           "Shell profile cleanup is incomplete or uncertain; remaining content was preserved for manual inspection.\n",

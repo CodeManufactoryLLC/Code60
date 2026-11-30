@@ -1,4 +1,4 @@
-import { branchNameSchema, parseValue, workflowRequestSchema } from "../contracts/index.js";
+import { parseValue, workflowRequestSchema } from "../contracts/index.js";
 
 export type {
   WorkflowDraft,
