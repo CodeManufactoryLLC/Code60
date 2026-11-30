@@ -19,7 +19,9 @@ launches it as the `code60` provider with `node dist/commuter/index.js`.
   `_code60/*` notifications.
 - No pricing logic of our own; `usage.ts` only aggregates pi's numbers.
 - Credentials come only from the process environment (for example
-  `OPENROUTER_API_KEY`) or pi's own settings. Missing or rejected credentials
-  return JSON-RPC `-32000`.
+  `OPENROUTER_API_KEY`) or pi's own settings. `createCode60Agent` takes
+  `OPENROUTER_API_KEY` out of the environment at once and gives it to pi as a
+  runtime key, so tools and MCP servers never inherit it (`SEC-4.2.20`).
+  Missing or rejected credentials return JSON-RPC `-32000`.
 - Tests live in `test/commuter/` and drive a real pi session on pi-ai's faux
   provider through an in-memory ACP client; add one for every new control.

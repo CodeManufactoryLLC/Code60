@@ -5,7 +5,7 @@ domain: architecture
 kind: subsystem
 status: active
 summary: Production deployment topologies for native macOS/Linux login services and the mjholliday/code60 Docker image.
-updated: 2026-11-27
+updated: 2026-11-29
 code_refs:
   - architecture/structurizr/model/deployment.dsl
   - docker/Dockerfile
@@ -36,6 +36,7 @@ Structurizr views: `deploy-native` and `deploy-docker` ([deployment.dsl](../../.
 ## 2. `DockerContainer` — `mjholliday/code60` (Linux x64)
 
 - **Base image:** Digest-pinned `node:24.22.0-bookworm-slim` (`linux/amd64`, Debian glibc + `libgomp1` for bundled ONNX CPU embeddings), running as non-root user `node` under `/usr/bin/tini`.
-- **Entrypoint & port:** `code60-gateway serve` (`dist/gateway/container.js`) listens on container port `6060` (`CODE60_BIND=0.0.0.0`, `CODE60_WORKSPACE_ROOTS=/workspaces`), published strictly to host loopback `127.0.0.1:${CODE60_HOST_PORT:-6060}:6060`.
+- **Entrypoint & port:** `/usr/local/bin/code60-gateway serve` (`dist/gateway/container.js`, named by absolute path because `PATH` starts with the writable `/home/node/.local/bin`) listens on container port `6060` (`CODE60_BIND=0.0.0.0`, `CODE60_WORKSPACE_ROOTS=/workspaces`), published strictly to host loopback `127.0.0.1:${CODE60_HOST_PORT:-6060}:6060`.
 - **Persistence:** Named volume `code60-home:/home/node` preserves databases, Relay state, MCP configs, and provider logins; host project folders bind-mount to `/workspaces`.
-- **Health & pairing:** Container `HEALTHCHECK` runs `code60-gateway health`; operators enable/manage pairing via `docker exec ... code60 pairing ...`.
+- **Health & pairing:** Container `HEALTHCHECK` runs the gateway `health` command through absolute paths with `OPENROUTER_API_KEY` removed; operators enable/manage pairing via `docker exec ... code60 pairing ...`.
+- **Code60 Agent key:** Optional `OPENROUTER_API_KEY` in the container environment. Only `serve` receives it: the backend takes it out of its environment at startup, holds it in memory, and injects it only into the catalog `code60` command, which in turn removes it from its own environment before starting tools or MCP servers. Every other launcher and the health check drop it. It is never written to the `code60-home` volume, and changing it requires recreating the container (`SEC-4.2.18` to `SEC-4.2.20`).

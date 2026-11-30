@@ -9,6 +9,7 @@ import {
 } from "@earendil-works/pi-ai/compat";
 import { afterEach, describe, expect, it } from "vitest";
 import { parseCommand } from "../../src/commuter/commands.js";
+import { syntheticSecret } from "../support/synthetic-secrets.js";
 import { createHarness, type Harness, tick } from "./harness.js";
 
 let h: Harness | undefined;
@@ -431,6 +432,41 @@ describe("orchestration contract", () => {
     await expect(
       h.agent.request("session/new", { cwd: h.dir, mcpServers: [] }),
     ).rejects.toMatchObject({ code: -32000 });
+  });
+
+  it("takes the OpenRouter key out of its environment and keeps it in the model runtime", async () => {
+    const key = syntheticSecret("sk", "or", "v1", "agent", "fixture");
+    const env: NodeJS.ProcessEnv = { PATH: "/usr/bin", OPENROUTER_API_KEY: key };
+    h = await createHarness({ env });
+    expect(env).toEqual({ PATH: "/usr/bin" });
+    expect(JSON.stringify(await h.modelRuntime.getAuth("openrouter"))).toContain(key);
+  });
+
+  it("never lets the shell tool inherit the OpenRouter key", async () => {
+    const key = syntheticSecret("sk", "or", "v1", "shell", "fixture");
+    const previous = process.env.OPENROUTER_API_KEY;
+    process.env.OPENROUTER_API_KEY = key;
+    try {
+      h = await createHarness();
+      expect("OPENROUTER_API_KEY" in process.env).toBe(false);
+      h.faux.setResponses([
+        fauxAssistantMessage(
+          fauxToolCall("bash", {
+            command: "printenv OPENROUTER_API_KEY > inherited.txt; env > environment.txt",
+          }),
+          { stopReason: "toolUse" },
+        ),
+        fauxAssistantMessage("done"),
+      ]);
+      await h.prompt("print the environment");
+      // The command ran, and neither the variable nor its value reached it.
+      expect(readFileSync(join(h.dir, "environment.txt"), "utf8")).toContain("PATH=");
+      expect(readFileSync(join(h.dir, "inherited.txt"), "utf8")).toBe("");
+      expect(readFileSync(join(h.dir, "environment.txt"), "utf8")).not.toContain(key);
+    } finally {
+      if (previous === undefined) delete process.env.OPENROUTER_API_KEY;
+      else process.env.OPENROUTER_API_KEY = previous;
+    }
   });
 
   it("maps provider authentication failures to -32000", async () => {

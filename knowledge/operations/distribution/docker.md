@@ -5,7 +5,7 @@ domain: operations
 kind: runbook
 status: active
 summary: Run, configure, build, test, and publish the optional linux/amd64 Code60 Docker image (mjholliday/code60).
-updated: 2026-11-27
+updated: 2026-11-29
 code_refs:
   - docker/Dockerfile
   - docker/compose.yaml
@@ -51,6 +51,7 @@ Open `http://127.0.0.1:6060` in a browser. See [docker/compose.yaml](../../../do
   - `docker exec code60 code60-gateway health` — run the container loopback health check.
 - **Persistence and Compose variables:** Mount a private named volume at `/home/node` (`0700`) so databases, Relay state, and provider logins survive upgrades, and bind-mount project directories at `/workspaces` (or set `CODE60_WORKSPACE_ROOTS`). On first startup, gateway initialization automatically creates `/home/node/.local/share/code60/databases/default.sqlite` when no selection exists yet. [docker/compose.yaml](../../../docker/compose.yaml) parameterizes `CODE60_IMAGE_TAG` (`latest`), `CODE60_HOST_PORT` (`6060`), `CODE60_WORKSPACES` (`./workspaces`), and `CODE60_HOME_VOLUME` (`code60-home`) so sessions share one named volume across directories.
 - **Previewing servers inside the container:** Open **Experiments → Container Preview** to list TCP ports (1024 and above) that listen on container loopback, such as an agent's development server, and open each at `http://<port>.localhost:<host-port>/` in its own tab. Browsers resolve `*.localhost` to loopback, so no extra `-p` mapping is needed, and the published Code60 port carries the traffic. Previews work like a development server on localhost, with no sign-in, so any page in a browser on the same computer can reach them. They require a loopback `CODE60_ORIGIN`, are never served over the LAN, and stop when the server stops (see `SEC-1.5.*` in [SECURITY.md](../../../SECURITY.md)).
+- **Code60 Agent key (`OPENROUTER_API_KEY`):** A container has no keychain, so supply the built-in Code60 Agent's OpenRouter key in the container environment from a private file created outside repositories and workspaces (`--env-file`; see [docker/README.md](../../../docker/README.md)), never in an image. Only `serve` receives it: the backend takes it out of its own environment at startup, holds it only in memory, never writes it to the volume or logs, injects it only into the catalog `code60` command (which removes it from its own environment before running tools or MCP servers), and shows it as read-only in Providers (`SEC-4.2.18` to `SEC-4.2.20`). The image's other launchers and its health check use absolute paths and drop the variable. Docker fixes the environment at container creation, so recreate the container after changing the key; Docker also exposes the value to anyone who can run `docker inspect` or `docker exec`.
 - **Upgrades:** Pull the newer image tag and recreate the container while keeping the `/home/node` volume. Host `code60 service` and `code60 update` commands do not manage Docker containers.
 
 ## Local build and acceptance test
@@ -67,7 +68,7 @@ npm run package:docker -- release/payloads/linux-x64.json
 npm run test:docker -- release/payloads/linux-x64.json
 ```
 
-`npm run test:docker` builds a uniquely labeled temporary image and verifies non-root execution, read-only `/opt/code60`, executable `code60-pty`, offline 768-dimensional embeddings (`--network none`), published loopback HTTP access, `Host`/`Origin` and external `/management/*` rejections, default database initialization, in-container pairing, graceful `SIGTERM` exit, and persistence across container recreation against the same named volume, then cleans up all owned resources. Evidence is written to `test-results/docker/<run-id>/report.json`.
+`npm run test:docker` builds a uniquely labeled temporary image and verifies non-root execution, read-only `/opt/code60`, executable `code60-pty`, offline 768-dimensional embeddings (`--network none`), published loopback HTTP access, `Host`/`Origin` and external `/management/*` rejections, default database initialization, in-container pairing, graceful `SIGTERM` exit, and persistence across container recreation against the same named volume, then cleans up all owned resources. Evidence is written to `test-results/docker/<run-id>/report.json`. It also starts the container with a random `OPENROUTER_API_KEY` and verifies, scanning as root with a positive marker in every root, that the key is never written under `/home/node`, `/tmp` or `/workspaces`, never logged, never returned by a gateway or management response, absent from the volume after the container is recreated, and never received by a program planted on the writable `PATH` when the health check or launchers run.
 
 ## Docker Hub setup and publishing
 

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer, request as httpRequest } from "node:http";
@@ -9,6 +9,7 @@ import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { syntheticSecret } from "../test/support/synthetic-secrets.ts";
 import { runCommand } from "./distribution/command.mjs";
 import { packageDockerImage } from "./package-docker.mjs";
 
@@ -191,6 +192,9 @@ export async function runDockerAcceptance(options, { signal } = {}) {
     assert.match(checkOut, /768-dimensional offline model passed/);
 
     // 2. Start the real container with a remapped loopback host port and custom CODE60_ORIGIN.
+    // The operator-supplied OpenRouter key is random per run and never written to the repository.
+    const openRouterKey = syntheticSecret("sk", "or", "v1", randomBytes(24).toString("hex"));
+    const scanMarker = `code60-scan-${randomBytes(12).toString("hex")}`;
     await docker(["volume", "create", "--label", label, homeVolume], { signal });
     const hostPort = await freeLoopbackPort();
     const expectedOrigin = `http://127.0.0.1:${hostPort}`;
@@ -213,6 +217,8 @@ export async function runDockerAcceptance(options, { signal } = {}) {
         `CODE60_ORIGIN=${expectedOrigin}`,
         "-e",
         "CODE60_WORKSPACE_ROOTS=/workspaces",
+        "-e",
+        `OPENROUTER_API_KEY=${openRouterKey}`,
         "-v",
         `${homeVolume}:/home/node`,
         "-v",
@@ -222,26 +228,123 @@ export async function runDockerAcceptance(options, { signal } = {}) {
       { signal },
     );
 
-    const waitForHealth = async (name) => {
+    // Every place the backend or its children can write. Scans run as root so nothing in a root
+    // is skipped for lack of permission, and a root that cannot be read fails the test.
+    const scanRoots = ["/home/node", "/tmp", "/workspaces"];
+    const markerName = ".code60-scan-marker";
+    const filesContaining = async (name, needle) => {
+      for (let attempt = 1; ; attempt += 1) {
+        try {
+          const found = await docker(
+            ["exec", "--user", "0", name, "grep", "-rlF", "-D", "skip", "-e", needle, ...scanRoots],
+            { signal },
+          );
+          return found.split("\n").filter(Boolean).sort();
+        } catch (error) {
+          // Exit 1 is a complete scan with no match. Exit 2 is an incomplete scan: retry for a
+          // file that vanished mid-scan, then fail rather than treat it as clean.
+          if (error.code === 1 && !String(error.stdout ?? "").trim()) return [];
+          if (error.code === 2 && attempt < 3) continue;
+          throw new Error("The container scan was incomplete or could not run.");
+        }
+      }
+    };
+    /** Prove the scan reaches every root, then require that the key is in none of them. */
+    const assertKeyNotOnDisk = async (name, message) => {
+      await docker(
+        [
+          "exec",
+          "--user",
+          "0",
+          name,
+          "sh",
+          "-euc",
+          'marker=$1; shift; for root in "$@"; do printf %s "$marker" > "$root/$0"; done',
+          markerName,
+          scanMarker,
+          ...scanRoots,
+        ],
+        { signal },
+      );
+      try {
+        assert.deepEqual(
+          await filesContaining(name, scanMarker),
+          scanRoots.map((root) => `${root}/${markerName}`).sort(),
+          "The container scan did not reach every root.",
+        );
+        assert.deepEqual(await filesContaining(name, openRouterKey), [], message);
+      } finally {
+        await docker(
+          [
+            "exec",
+            "--user",
+            "0",
+            name,
+            "rm",
+            "-f",
+            ...scanRoots.map((root) => `${root}/${markerName}`),
+          ],
+          { signal },
+        );
+      }
+    };
+
+    // What a container that failed to start can tell us: its state, its processes and both of
+    // its output streams. The gateway logs to stderr, which a plain stdout capture loses.
+    const describeContainer = async (name) => {
+      const capture = (args) =>
+        execute("docker", args, { maxBuffer: 16 * 1024 ** 2 }).then(
+          ({ stdout, stderr }) => `${stdout}${stderr}`.trim() || "(empty)",
+          (error) =>
+            `(unavailable: ${String(error.stderr || error.message)
+              .trim()
+              .slice(0, 300)})`,
+        );
+      const state = await capture([
+        "inspect",
+        "--format",
+        "{{.State.Status}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}} error={{.State.Error}}",
+        name,
+      ]);
+      const processes = await capture([
+        "exec",
+        name,
+        "sh",
+        "-c",
+        // biome-ignore lint/suspicious/noTemplateCurlyInString: literal shell parameter expansion
+        'for p in /proc/[0-9]*; do printf "%s %s\\n" "${p#/proc/}" "$(tr "\\0" " " < "$p/cmdline" 2>/dev/null)"; done',
+      ]);
+      const logs = await capture(["logs", "--tail", "200", name]);
+      return `state: ${state}\nprocesses:\n${processes}\nlogs:\n${logs}`.replaceAll(
+        openRouterKey,
+        "[redacted]",
+      );
+    };
+
+    const waitForHealth = async (name, note = "") => {
       const deadline = Date.now() + 60_000;
       let healthy = false;
+      let lastFailure = "";
       while (Date.now() < deadline) {
         signal?.throwIfAborted();
         try {
-          await docker(["exec", name, "code60-gateway", "health"], {
+          await docker(["exec", name, "/usr/local/bin/code60-gateway", "health"], {
             signal,
             timeout: 10_000,
           });
           healthy = true;
           break;
-        } catch {
+        } catch (error) {
+          lastFailure = String(error.stderr || error.message)
+            .trim()
+            .slice(0, 300);
           await delay(500, undefined, { signal });
         }
       }
-      if (!healthy) {
-        const logs = await docker(["logs", name]).catch(() => "(logs unavailable)");
-        throw new Error(`Container gateway (${name}) did not become healthy in time.\n${logs}`);
-      }
+      if (!healthy)
+        throw new Error(
+          `Container gateway (${name}) did not become healthy in time.${note}\nlast health error: ${lastFailure.replaceAll(openRouterKey, "[redacted]")}\n${await describeContainer(name)}`,
+        );
     };
 
     const inspectPersistedDatabase = async (name) => {
@@ -322,12 +425,96 @@ export async function runDockerAcceptance(options, { signal } = {}) {
     assert.ok(pairOutput.includes(`Open ${expectedOrigin}`));
     assert.match(pairOutput, /Pairing code \(valid for 60 seconds\): \S+/);
 
+    // 5b. An operator-supplied OpenRouter key reaches the container (SEC-4.2.18) but is never
+    // written to disk, logged or returned to a browser.
+    assert.equal(
+      (await docker(["exec", containerName, "printenv", "OPENROUTER_API_KEY"], { signal })).trim()
+        .length,
+      openRouterKey.length,
+      "The container did not receive OPENROUTER_API_KEY.",
+    );
+    await assertKeyNotOnDisk(
+      containerName,
+      "The OpenRouter key was written to a file in the container.",
+    );
+    assert.ok(
+      ![indexRes.body, connRes.body, pairingOn, pairOutput, JSON.stringify(initialDb)].some(
+        (text) => text.includes(openRouterKey),
+      ),
+      "The OpenRouter key appeared in a gateway or management response.",
+    );
+
+    // 5c. PATH starts with the writable /home/node/.local/bin, and Docker gives every exec and
+    // health check the container's key. A program planted there must never receive the key from
+    // the image's health check or launchers, and must not replace the entrypoint on recreation.
+    const plantedLeak = "/tmp/code60-planted-received-key";
+    const plantedDirectory = "/home/node/.local/bin";
+    const plantedScript = [
+      "#!/bin/sh",
+      // Records only that the key arrived, never the key itself.
+      `[ -z "\${OPENROUTER_API_KEY:-}" ] || : > ${plantedLeak}`,
+      "exit 0",
+    ].join("\n");
+    await docker(
+      [
+        "exec",
+        containerName,
+        "sh",
+        "-euc",
+        'mkdir -p "$1"; for program in node code60-gateway code60; do printf "%s\\n" "$0" > "$1/$program"; chmod 0755 "$1/$program"; done',
+        plantedScript,
+        plantedDirectory,
+      ],
+      { signal },
+    );
+    const leaked = async () =>
+      (
+        await docker(
+          ["exec", containerName, "sh", "-c", `test -e ${plantedLeak} && echo yes || echo no`],
+          { signal },
+        )
+      ).trim() === "yes";
+    const healthcheck = JSON.parse(
+      await docker(["inspect", "--format", "{{json .Config.Healthcheck.Test}}", containerName], {
+        signal,
+      }),
+    );
+    assert.equal(healthcheck[0], "CMD");
+    await docker(["exec", containerName, ...healthcheck.slice(1)], { signal });
+    await docker(["exec", containerName, "/usr/local/bin/code60-gateway", "health"], { signal });
+    await docker(["exec", containerName, "/usr/local/bin/code60", "pairing", "status"], { signal });
+    assert.equal(await leaked(), false, "A program planted on the writable PATH received the key.");
+    // Control: the planted program does detect the key when something runs it by name.
+    await docker(["exec", containerName, "node"], { signal });
+    assert.equal(await leaked(), true, "The planted program cannot detect the key.");
+    // Keep only the planted entrypoint name for the recreated container below.
+    await docker(
+      [
+        "exec",
+        containerName,
+        "rm",
+        "-f",
+        plantedLeak,
+        `${plantedDirectory}/node`,
+        `${plantedDirectory}/code60`,
+      ],
+      { signal },
+    );
+
     // 6. Verify graceful SIGTERM shutdown exits 0 and remove the original container.
     await docker(["stop", "--time", "20", containerName], { signal });
     const exitCode = (
       await docker(["inspect", "--format", "{{.State.ExitCode}}", containerName], { signal })
     ).trim();
     assert.equal(exitCode, "0");
+    const logs = await execute("docker", ["logs", containerName], {
+      signal,
+      maxBuffer: 16 * 1024 ** 2,
+    });
+    assert.ok(
+      !`${logs.stdout}${logs.stderr}`.includes(openRouterKey),
+      "The OpenRouter key appeared in the container logs.",
+    );
     await docker(["rm", containerName], { signal });
 
     // 7. Recreate a fresh container against the same named volume and verify DB + settings persist.
@@ -359,6 +546,12 @@ export async function runDockerAcceptance(options, { signal } = {}) {
       { signal },
     );
     await waitForHealth(recreatedName);
+    // It became healthy, so the entrypoint was not the program planted in the volume; and nothing
+    // persisted the key.
+    await docker(["exec", recreatedName, "rm", "-f", `${plantedDirectory}/code60-gateway`], {
+      signal,
+    });
+    await assertKeyNotOnDisk(recreatedName, "The OpenRouter key was persisted in the home volume.");
 
     const persistedDb = await inspectPersistedDatabase(recreatedName);
     assert.deepEqual(persistedDb.database, { state: "ready" });
@@ -487,6 +680,9 @@ export async function runDockerAcceptance(options, { signal } = {}) {
     await docker(["rm", recoveredName], { signal });
 
     // 10. Verify automatic self-healing of a legacy 1.0.0-alpha.2 wedged volume (0-byte owner-<pid>-* + legacy connection.json).
+    // The stale PIDs are the crashed gateway's and the two after it. In the new container those
+    // are the gateway's own PID, one of its thread IDs, or unused: a container's main PID varies
+    // by one between starts, and thread IDs share the PID space, so every case must self-heal.
     await docker(
       [
         "run",
@@ -509,15 +705,15 @@ export async function runDockerAcceptance(options, { signal } = {}) {
           `const pid = ${crashedPid};`,
           'const base = "/home/node/.local/state/code60";',
           "const past = new Date(Date.now() - 3600_000);",
-          'for (const sub of ["gateway", "automations", "relay", "workflows", "custom-agents", "mcp-configuration", "mcp-runtime"]) {',
+          'for (const [index, sub] of ["gateway", "automations", "relay", "workflows", "custom-agents", "mcp-configuration", "mcp-runtime"].entries()) {',
           '  const dir = path.join(base, sub, ".writer");',
           "  await fs.mkdir(dir, { recursive: true, mode: 0o700 });",
-          '  const file = path.join(dir, ["owner", pid, crypto.randomUUID()].join("-"));',
+          '  const file = path.join(dir, ["owner", pid + (index % 3), crypto.randomUUID()].join("-"));',
           '  await fs.writeFile(file, "", { mode: 0o600 });',
           "  await fs.utimes(file, past, past);",
           "}",
           'const conn = path.join(base, "gateway", "connection.json");',
-          'await fs.writeFile(conn, JSON.stringify({ version: 1, origin: "http://127.0.0.1:6060", token: "a".repeat(64), pid }), { mode: 0o600 });',
+          'await fs.writeFile(conn, JSON.stringify({ version: 1, origin: "http://127.0.0.1:6060", token: "a".repeat(64), pid: pid + 1 }), { mode: 0o600 });',
           "await fs.utimes(conn, past, past);",
         ].join(" "),
       ],
@@ -551,7 +747,10 @@ export async function runDockerAcceptance(options, { signal } = {}) {
       ],
       { signal },
     );
-    await waitForHealth(legacyRecoveredName);
+    await waitForHealth(
+      legacyRecoveredName,
+      ` Stale legacy owner pids: ${crashedPid} to ${crashedPid + 2}.`,
+    );
     const legacyStatus = JSON.parse(
       await docker(
         [

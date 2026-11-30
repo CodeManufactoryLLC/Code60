@@ -300,6 +300,8 @@ export interface DesktopStorage {
   mcpAuthentication?: McpAuthenticationPorts;
   /** OS keychain for the built-in Code60 Agent's OpenRouter key. Omit to disable in-app key entry. */
   providerCredentials?: CredentialStorePort;
+  /** OpenRouter key taken from the backend environment at startup; read-only and never stored. */
+  openRouterEnvironmentKey?: string | null;
   /** App-owned Relay runtime. Omit for consumers that host only project work. */
   relay?: boolean;
   ragModelRoot?: string;
@@ -2574,7 +2576,7 @@ export class ApplicationHost {
     );
     this.terminals = new ApplicationTerminals(env as NodeJS.ProcessEnv);
     this.openRouterKeys = storage.providerCredentials
-      ? openRouterKeyStore(storage.providerCredentials)
+      ? openRouterKeyStore(storage.providerCredentials, storage.openRouterEnvironmentKey ?? null)
       : undefined;
     this.authentication = storage.mcpAuthentication
       ? new McpAuthentication(

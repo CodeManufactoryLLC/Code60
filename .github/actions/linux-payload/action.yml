@@ -1,0 +1,54 @@
+name: Build and prove the Linux payload
+description: >-
+  Build the linux-x64 payload in the pinned dev container, prove native process inspection, the
+  payload smoke journey and the offline model, then hand the payload off as a workflow artifact.
+  The caller checks out the commit, sets up Node and scopes COMPOSE_BAKE=false to its job.
+inputs:
+  evidence-name:
+    description: Artifact name for the retained acceptance evidence.
+    required: true
+  retention-days:
+    description: Days to keep the payload and its evidence.
+    required: true
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: ONNXRUNTIME_NODE_INSTALL=skip npm ci
+    - name: Prepare isolated runner Docker engine
+      shell: bash
+      run: |
+        sudo systemctl start docker
+        docker info
+    - shell: bash
+      run: npm run devcontainer -- up
+    - shell: bash
+      run: npm run devcontainer -- exec npm ci
+    - shell: bash
+      run: npm run devcontainer -- exec npm run prepare:models
+    # The image runs this payload on Linux: native process inspection must work there.
+    - shell: bash
+      run: npm run devcontainer -- exec env CODE60_REQUIRE_NATIVE_PROCESS_INSPECTION=1 npx --no-install vitest run src/platform/process-identity.test.ts
+    - shell: bash
+      run: npm run devcontainer -- exec npm run package:payload
+    - shell: bash
+      run: npm run devcontainer -- exec npm run test:payload
+    # Real-model ranking, token limits and worker behavior; the image probe checks one embedding only.
+    - shell: bash
+      run: npm run devcontainer -- exec node scripts/test-rag-model.mjs
+    - if: always()
+      shell: bash
+      run: npm run devcontainer -- down
+    - uses: actions/upload-artifact@v7.0.2
+      if: always()
+      with:
+        name: ${{ inputs.evidence-name }}
+        path: test-results/payload/
+        retention-days: ${{ inputs.retention-days }}
+        if-no-files-found: warn
+    - uses: actions/upload-artifact@v7.0.2
+      with:
+        name: code60-linux-payload
+        path: release/payloads/
+        retention-days: ${{ inputs.retention-days }}
+        if-no-files-found: error

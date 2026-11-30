@@ -26,6 +26,20 @@ import { VERSION } from "./version.js";
 
 /** Model for new sessions when only an OpenRouter key is configured and `CODE60_MODEL` is unset. */
 const DEFAULT_OPENROUTER_MODEL = "openrouter/anthropic/claude-haiku-5.5";
+const OPENROUTER_PROVIDER = "openrouter";
+const OPENROUTER_KEY_ENV = "OPENROUTER_API_KEY";
+
+/**
+ * Take the OpenRouter key out of this process's environment. pi's shell tool and stdio MCP
+ * transport copy the environment into what they start, so the key must be gone before any tool,
+ * extension or MCP server runs (SEC-4.2.20); the model runtime then holds it in memory.
+ */
+function takeOpenRouterKey(env: NodeJS.ProcessEnv): string | null {
+  if (!(OPENROUTER_KEY_ENV in env)) return null;
+  const key = env[OPENROUTER_KEY_ENV]?.trim() || null;
+  delete env[OPENROUTER_KEY_ENV];
+  return key;
+}
 
 type DefaultResourceLoaderOptions = ConstructorParameters<typeof DefaultResourceLoader>[0];
 
@@ -48,6 +62,8 @@ export interface Code60Options {
   ledgerPath?: string;
   /** Initial permission policy. Default: `CODE60_PERMISSIONS` or "ask". */
   permissionPolicy?: PermissionPolicy;
+  /** Environment the OpenRouter key is taken from (and removed from). Default: `process.env`. */
+  env?: NodeJS.ProcessEnv;
 }
 
 const parse = <T>(): acp.ParamsParser<T> => ({ parse: (p) => (p ?? {}) as T });
@@ -104,11 +120,16 @@ export function createCode60Agent(options: Code60Options = {}): Code60AgentApp {
   const agentDir = options.agentDir ?? getAgentDir();
   const sessions = new Map<string, Code60Session>();
   let features: ClientFeatures = { compaction: false, notices: false, booleanConfig: false };
+  // Before any session, tool or MCP server exists: nothing this agent starts inherits the key.
+  const openRouterKey = takeOpenRouterKey(options.env ?? process.env);
   let runtimePromise: Promise<ModelRuntime> | undefined;
   const runtime = () =>
-    (runtimePromise ??= options.modelRuntime
-      ? Promise.resolve(options.modelRuntime)
-      : ModelRuntime.create());
+    (runtimePromise ??= (async () => {
+      const rt = options.modelRuntime ?? (await ModelRuntime.create());
+      // A runtime key lives only in this process's memory; pi never writes it to its auth file.
+      if (openRouterKey) await rt.setRuntimeApiKey(OPENROUTER_PROVIDER, openRouterKey);
+      return rt;
+    })());
   const ledgerPath = options.ledgerPath ?? process.env.CODE60_USAGE_LOG ?? undefined;
   const envPolicy = process.env.CODE60_PERMISSIONS;
   const permissionPolicy: PermissionPolicy =
@@ -122,9 +143,7 @@ export function createCode60Agent(options: Code60Options = {}): Code60AgentApp {
 
   async function resolveModel(rt: ModelRuntime): Promise<Model<Api> | undefined> {
     if (options.model) return options.model;
-    const spec =
-      process.env.CODE60_MODEL ||
-      (process.env.OPENROUTER_API_KEY ? DEFAULT_OPENROUTER_MODEL : undefined);
+    const spec = process.env.CODE60_MODEL || (openRouterKey ? DEFAULT_OPENROUTER_MODEL : undefined);
     if (!spec) return undefined;
     const slash = spec.indexOf("/");
     const model = slash > 0 ? rt.getModel(spec.slice(0, slash), spec.slice(slash + 1)) : undefined;
