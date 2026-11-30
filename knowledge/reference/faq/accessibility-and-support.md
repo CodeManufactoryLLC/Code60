@@ -5,7 +5,7 @@ domain: reference
 kind: reference
 status: active
 summary: Frequently asked questions on accessibility support, programming languages, bug reports, security disclosures, and feature requests.
-updated: 2026-11-28
+updated: 2026-11-30
 code_refs:
   - src/renderer/app.tsx
   - package.json
@@ -20,7 +20,7 @@ tags:
 
 # FAQ: Accessibility, Architecture, and Support
 
-> **Applies to:** Code60 `v1.0.0-alpha.2` · **Last update:** `2026-11-28`
+> **Applies to:** Code60 `v1.0.0-alpha.3` · **Last update:** `2026-11-30`
 > Open **Manage → About** or run `code60 status` to check the local Code60 version.
 
 ## Accessibility

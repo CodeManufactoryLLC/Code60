@@ -5,7 +5,7 @@ domain: reference
 kind: reference
 status: active
 summary: Per-provider ACP authentication steps and credential boundaries for Code60 Agent, Antigravity, Claude, Codex, Copilot, Droid, Kiro, OpenCode, and Cursor.
-updated: 2026-11-29
+updated: 2026-11-30
 code_refs:
   - src/application/provider-catalog.ts
   - src/application/code60-provider.ts
@@ -23,7 +23,7 @@ tags:
 
 # FAQ: Provider Authentication
 
-> **Applies to:** Code60 `v1.0.0-alpha.2` · **Last update:** `2026-11-29`
+> **Applies to:** Code60 `v1.0.0-alpha.3` · **Last update:** `2026-11-30`
 > Open **Manage → About** or run `code60 status` to check the local Code60 version.
 
 ## Code60 Agent
