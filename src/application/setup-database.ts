@@ -5,19 +5,18 @@ import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import {
   absoluteInstallationPath,
+  code60Paths,
   createInstallationParents,
   installationDirectory,
   installationFileCode,
   removeOwnedInstallationFile,
   syncInstallationDirectory,
-  userHome,
 } from "../platform/index.js";
 import type { DesktopPreferences } from "./preferences.js";
 import { openProjectDatabase, SCHEMA } from "./projects.js";
 
 export function setupDatabasePath(env: NodeJS.ProcessEnv) {
-  const base = absoluteInstallationPath(env.XDG_DATA_HOME || join(userHome(env), ".local/share"));
-  return join(base, "code60/databases/default.sqlite");
+  return code60Paths(env).defaultDatabase;
 }
 /** A read-only inspection: never initializes empty SQLite files or migrates schemas. */
 export async function inspectSetupDatabase(path: string) {

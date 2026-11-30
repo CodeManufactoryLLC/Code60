@@ -72,6 +72,12 @@ describe("config", () => {
     });
     expect(config.prompts["handoff.first-turn"]).toBe("{{summary}}\n---\n{{message}}");
     expect(config.prompts["handoff.summary"]).toBe(DEFAULT_CONFIG.prompts["handoff.summary"]);
+    // Every other template keeps its default, and no template is ever missing.
+    expect(config.prompts).toEqual({
+      ...DEFAULT_CONFIG.prompts,
+      "handoff.first-turn": "{{summary}}\n---\n{{message}}",
+    });
+    expect(parseConfig({ prompts: {} }).prompts).toEqual(DEFAULT_CONFIG.prompts);
   });
 
   it.each([

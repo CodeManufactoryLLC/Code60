@@ -52,6 +52,7 @@
 - The search summary helper runs one evidence-only ACP turn through injected agents, with denied permission requests, bounded text and timeout, and unconditional process/listener/timer cleanup. It never creates run records or worktrees.
 
 - Run preparation/recovery may accept an already resolved configuration from desktop so it can enforce enabled-provider policy. Without that explicit argument, retain the existing scheduler config loading and defaults; core must not depend on desktop preferences or setup state.
+- Default agents are every catalog agent in `STANDARD_AGENT_COMMANDS` (`contracts/provider-login.ts`), which the Providers catalog also reads; `config.json` agents override or add to them. Never keep a second agent list, so the CLI, scheduled jobs and the application agree.
 
 - Diff preparation owns run validation and interrupted-run reconciliation; diff execution accepts a prepared worktree/base and optional abort signal without mutating run records.
 

@@ -1,3 +1,12 @@
+export {
+  type Code60Paths,
+  code60DataChain,
+  code60Paths,
+  SERVICE_ENVIRONMENT_KEYS,
+  serviceEnvironment,
+  type XdgBaseDirectory,
+  xdgHome,
+} from "./code60-paths.js";
 export { resolveCommand } from "./command.js";
 export {
   type CpuTickTotals,

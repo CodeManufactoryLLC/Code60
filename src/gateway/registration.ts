@@ -14,6 +14,7 @@ import {
   privateDirectory,
   readPrivateJson,
   type ServiceRuntime,
+  serviceEnvironment,
   userHome,
   userServiceDefinition,
   userServiceSnapshot,
@@ -85,22 +86,10 @@ async function registration(env: Readonly<NodeJS.ProcessEnv>) {
 async function currentRuntime(env: Readonly<NodeJS.ProcessEnv>): Promise<ServiceRuntime> {
   if (Number(process.versions.node.split(".")[0]) !== 24)
     throw new Error("Code60 requires Node 24.");
-  const runtimeEnv: Record<string, string> = {};
-  if (env.CODEX_HOME) absoluteInstallationPath(env.CODEX_HOME);
-  for (const name of [
-    "PATH",
-    "HOME",
-    "SHELL",
-    "XDG_STATE_HOME",
-    "XDG_CONFIG_HOME",
-    "XDG_DATA_HOME",
-    "CODEX_HOME",
-  ])
-    if (env[name]) runtimeEnv[name] = env[name];
   return {
     executable: await realpath(process.execPath),
     args: [fileURLToPath(new URL("./main.js", import.meta.url))],
-    env: runtimeEnv,
+    env: serviceEnvironment(env, true),
   };
 }
 

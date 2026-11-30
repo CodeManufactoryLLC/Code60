@@ -76,8 +76,14 @@ it("persists orchestration approval independently of provider setup and enables 
   );
 });
 it("requires setup for legacy installations and cannot bypass the gate through old IPC", async () => {
-  const { controller, preferences, openDatabase, agents } = await fixture();
-  await preferences.setOrchestrationProvider("claude");
+  const { dir, controller, openDatabase, agents } = await fixture();
+  // Earlier releases saved a provider name without a verified setup record.
+  await fs.mkdir(join(dir, "state"), { recursive: true, mode: 0o700 });
+  await fs.writeFile(
+    join(dir, "state", "desktop.json"),
+    JSON.stringify({ orchestrationProvider: "claude" }),
+    { mode: 0o600 },
+  );
   await controller.restore();
   expect(controller.snapshot().agentSetup?.complete).toBe(false);
   expect(controller.snapshot().agents).toEqual([]);
@@ -299,7 +305,6 @@ it("disconnects the only provider, keeps model defaults, and reconnects through 
   expect(controller.snapshot().agents).toEqual([]);
   expect(controller.snapshot().orchestration.provider).toBeNull();
   expect(await preferences.agentSetup?.()).toBeNull();
-  expect(await preferences.orchestrationProvider?.()).toBeNull();
   const saved = JSON.parse(await fs.readFile(join(dir, "state", "desktop.json"), "utf8"));
   expect(saved.agentSetup).toBeNull();
   expect(saved).not.toHaveProperty("orchestrationProvider");

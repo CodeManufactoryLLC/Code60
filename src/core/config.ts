@@ -1,16 +1,16 @@
-import { join } from "node:path";
 import { z } from "zod";
 import {
   DEFAULT_PROMPT_TEMPLATES,
   durationSchema,
   migrateLegacyAdapterCommand,
+  type PromptTemplates,
   parseValue,
   permissionRuleSchema,
-  pinnedAdapterCommand,
   promptTemplatesSchema,
+  STANDARD_AGENT_COMMANDS,
   TOOL_KINDS,
 } from "../contracts/index.js";
-import { environmentValue, userHome } from "../platform/index.js";
+import { code60Paths } from "../platform/index.js";
 import type { AgentConfig, Config, PermissionPolicy } from "./types.js";
 import { UsageError } from "./types.js";
 
@@ -22,13 +22,10 @@ export const DEFAULT_PERMISSIONS: PermissionPolicy = {
   default: "ask",
 };
 
-const DEFAULT_AGENTS: Readonly<Record<string, AgentConfig>> = {
-  code60: { command: ["code60-agent"] },
-  claude: { command: pinnedAdapterCommand("claude") },
-  codex: { command: pinnedAdapterCommand("codex") },
-  opencode: { command: ["opencode", "acp"] },
-  droid: { command: ["droid", "exec", "--output-format", "acp"] },
-};
+/** Every catalog agent with its standard command; `config.json` entries override or add agents. */
+const DEFAULT_AGENTS: Readonly<Record<string, AgentConfig>> = Object.fromEntries(
+  Object.entries(STANDARD_AGENT_COMMANDS).map(([id, command]) => [id, { command }]),
+);
 
 export const DEFAULT_CONFIG: Config = {
   defaultAgent: "code60",
@@ -50,8 +47,7 @@ export function parseDuration(text: string): number {
 }
 
 export function configPath(env: Readonly<Record<string, string | undefined>>): string {
-  const base = environmentValue(env, "XDG_CONFIG_HOME") || join(userHome(env), ".config");
-  return join(base, "code60", "config.json");
+  return code60Paths(env).configFile;
 }
 
 const permissionsSchema = z.record(z.string(), permissionRuleSchema).superRefine((rules, ctx) => {
@@ -123,6 +119,14 @@ function configError(issue: z.core.$ZodIssue): string {
   }
 }
 
+/** Applies the user's prompt templates; each one left out keeps its built-in default. */
+function withPromptDefaults(
+  overrides: z.infer<typeof promptTemplatesSchema> = {},
+): PromptTemplates {
+  const given = Object.entries(overrides).filter(([, template]) => template !== undefined);
+  return { ...DEFAULT_PROMPT_TEMPLATES, ...Object.fromEntries(given) };
+}
+
 /** Validates parsed config JSON and fills in the documented defaults. */
 export function parseConfig(raw: unknown, source = "config"): Config {
   const result = configSchema.safeParse(raw, { jitless: true });
@@ -147,33 +151,7 @@ export function parseConfig(raw: unknown, source = "config"): Config {
         ]),
       ),
     },
-    prompts: {
-      "contract.operating":
-        value.prompts?.["contract.operating"] ?? DEFAULT_PROMPT_TEMPLATES["contract.operating"],
-      "handoff.summary":
-        value.prompts?.["handoff.summary"] ?? DEFAULT_PROMPT_TEMPLATES["handoff.summary"],
-      "handoff.first-turn":
-        value.prompts?.["handoff.first-turn"] ?? DEFAULT_PROMPT_TEMPLATES["handoff.first-turn"],
-      "worker.updates.project":
-        value.prompts?.["worker.updates.project"] ??
-        DEFAULT_PROMPT_TEMPLATES["worker.updates.project"],
-      "plan.accepted.project":
-        value.prompts?.["plan.accepted.project"] ??
-        DEFAULT_PROMPT_TEMPLATES["plan.accepted.project"],
-      "task.continue":
-        value.prompts?.["task.continue"] ?? DEFAULT_PROMPT_TEMPLATES["task.continue"],
-      "review.conflict-revision.project":
-        value.prompts?.["review.conflict-revision.project"] ??
-        DEFAULT_PROMPT_TEMPLATES["review.conflict-revision.project"],
-      "utility.chat-title":
-        value.prompts?.["utility.chat-title"] ?? DEFAULT_PROMPT_TEMPLATES["utility.chat-title"],
-      "utility.search-overview":
-        value.prompts?.["utility.search-overview"] ??
-        DEFAULT_PROMPT_TEMPLATES["utility.search-overview"],
-      "memory.episodic-instructions":
-        value.prompts?.["memory.episodic-instructions"] ??
-        DEFAULT_PROMPT_TEMPLATES["memory.episodic-instructions"],
-    },
+    prompts: withPromptDefaults(value.prompts),
   };
   if (!Object.hasOwn(config.agents, config.defaultAgent)) {
     throw new UsageError(

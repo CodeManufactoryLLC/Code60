@@ -28,6 +28,39 @@ export function runGit(
   cwd: string,
   options: GitExecOptions = {},
 ): Promise<string> {
+  return execGit(args, cwd, options, "utf8");
+}
+
+/**
+ * Like {@link runGit}, but returns standard output as raw bytes, for content that must not be
+ * decoded lossily (invalid UTF-8 would otherwise become U+FFFD and be indistinguishable).
+ */
+export function runGitBytes(
+  args: readonly string[],
+  cwd: string,
+  options: GitExecOptions = {},
+): Promise<Buffer> {
+  return execGit(args, cwd, options, "buffer");
+}
+
+function execGit(
+  args: readonly string[],
+  cwd: string,
+  options: GitExecOptions,
+  encoding: "utf8",
+): Promise<string>;
+function execGit(
+  args: readonly string[],
+  cwd: string,
+  options: GitExecOptions,
+  encoding: "buffer",
+): Promise<Buffer>;
+function execGit(
+  args: readonly string[],
+  cwd: string,
+  options: GitExecOptions,
+  encoding: "utf8" | "buffer",
+): Promise<string | Buffer> {
   const env = { ...process.env, ...options.env };
   const signal = options.signal;
   return new Promise((resolve, reject) => {
@@ -46,10 +79,11 @@ export function runGit(
         env,
         timeout: options.timeoutMs ?? DEFAULT_GIT_TIMEOUT_MS,
         maxBuffer: MAX_BUFFER,
-        encoding: "utf8",
+        encoding,
         windowsHide: true,
       },
-      (error, stdout, stderr) => {
+      (error, stdout: string | Buffer, stderrOutput: string | Buffer) => {
+        const stderr = stderrOutput.toString();
         signal?.removeEventListener("abort", abort);
         if (signal?.aborted) {
           reject(signal.reason);

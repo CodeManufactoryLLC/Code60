@@ -6,12 +6,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { executionEvidence } from "../src/automation/evidence.js";
 import { createPromptActionHandler, executionConfig } from "../src/automation/executor.js";
 import { type ActionExecutionContext, ActionRegistry } from "../src/automation/handlers.js";
-import type {
-  Automation,
-  AutomationAction,
-  AutomationActionDraft,
-  AutomationEvidence,
-  Execution,
+import {
+  type Automation,
+  type AutomationAction,
+  type AutomationActionDraft,
+  type AutomationEvidence,
+  type Execution,
+  STANDARD_AGENT_COMMANDS,
 } from "../src/contracts/index.js";
 import { type CoreDeps, DEFAULT_CONFIG, defaultDeps, openWorkspace } from "../src/core/index.js";
 import { FakeAgents, FakeGit, FakeProcesses } from "./fakes.js";
@@ -378,6 +379,23 @@ describe("isolated automation execution", () => {
       reason: "repository_replaced",
     });
     expect(s.agents.sessions).toHaveLength(0);
+  });
+
+  it("accepts every catalog agent without config.json entries and pins its standard command", async () => {
+    const s = await setup();
+    await fs.writeFile(s.config, "{}");
+    for (const [agent, command] of Object.entries(STANDARD_AGENT_COMMANDS)) {
+      const action = await s.handler.validate({
+        ...s.persistedAction,
+        repository: s.repository,
+        agent,
+      });
+      const config = executionConfig(DEFAULT_CONFIG, action);
+      expect(config.agents).toEqual({ [agent]: { command: [...command] } });
+    }
+    await expect(
+      s.handler.validate({ ...s.persistedAction, repository: s.repository, agent: "unknown" }),
+    ).rejects.toMatchObject({ reason: "provider_missing" });
   });
 
   it("never falls back to a direct directory and never starts after cancelled preparation", async () => {

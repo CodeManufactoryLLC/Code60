@@ -25,9 +25,10 @@ import {
   type SchedulerStatus,
   type Snapshot,
 } from "../bridge/index.js";
-import { CODE60_VERSION, stateHome } from "../core/index.js";
+import { CODE60_VERSION } from "../core/index.js";
 import {
   boundedDirectorySize,
+  code60Paths,
   diagnosticMessage,
   inspectPrivateDirectorySafety,
   type PlatformMachineInfo,
@@ -489,7 +490,7 @@ export class HealthCheckService {
         proxyConfigured: false,
         proxySummary: null,
         backendOrigin: gateway.origin,
-        stateRoot: join(stateHome(this.ports.env), "code60"),
+        stateRoot: code60Paths(this.ports.env).state,
         databaseLabel: app.database ? basename(app.database) : null,
       },
     };
@@ -543,7 +544,7 @@ export class HealthCheckService {
         proxyConfigured: machine?.proxyConfigured ?? false,
         proxySummary: machine?.proxySummary ?? null,
         backendOrigin: gateway.origin,
-        stateRoot: join(stateHome(this.ports.env), "code60"),
+        stateRoot: code60Paths(this.ports.env).state,
         databaseLabel: app.database ? basename(app.database) : null,
       },
     };
@@ -1217,13 +1218,13 @@ export class HealthCheckService {
       case "storage-safety": {
         const app = this.ports.appSnapshot();
         const audit = this.ports.auditPrivateDir ?? inspectPrivateDirectorySafety;
-        const root = join(stateHome(this.ports.env), "code60");
+        const paths = code60Paths(this.ports.env);
         const dirs = [
-          { id: "gateway", label: "Gateway state", path: join(root, "gateway") },
-          { id: "relay", label: "Relay history", path: join(root, "relay") },
-          { id: "logs", label: "Diagnostic logs", path: join(root, "logs") },
-          { id: "automations", label: "Scheduler state", path: join(root, "automations") },
-          { id: "workflows", label: "Workflow state", path: join(root, "workflows") },
+          { id: "gateway", label: "Gateway state", path: paths.gateway },
+          { id: "relay", label: "Relay history", path: paths.relay },
+          { id: "logs", label: "Diagnostic logs", path: paths.logs },
+          { id: "automations", label: "Scheduler state", path: paths.automations },
+          { id: "workflows", label: "Workflow state", path: paths.workflows },
         ];
         const audited = await Promise.all(
           dirs.map(async (dir) => ({ ...dir, result: await audit(dir.path) })),
@@ -1378,7 +1379,7 @@ export class HealthCheckService {
           {
             id: "state",
             label: "Code60 state & home",
-            path: join(stateHome(this.ports.env), "code60"),
+            path: code60Paths(this.ports.env).state,
           },
           ...(app.database
             ? [{ id: "database", label: "Project database", path: dirname(app.database) }]
@@ -1450,15 +1451,11 @@ export class HealthCheckService {
       case "code60-quotas": {
         const app = this.ports.appSnapshot();
         const sizeFn = this.ports.directorySize ?? boundedDirectorySize;
-        const root = join(stateHome(this.ports.env), "code60");
-        const logsSize = await sizeFn(
-          join(root, "logs"),
-          { maxEntries: 2_000, maxDepth: 3 },
-          signal,
-        );
+        const paths = code60Paths(this.ports.env);
+        const logsSize = await sizeFn(paths.logs, { maxEntries: 2_000, maxDepth: 3 }, signal);
         const checkpointsRoot = app.database
           ? join(dirname(app.database), ".code60_workspace", "checkpoints")
-          : join(root, "relay", "checkpoints");
+          : join(paths.relay, "checkpoints");
         const checkpointsSize = await sizeFn(
           checkpointsRoot,
           { maxEntries: 4_000, maxDepth: 4 },

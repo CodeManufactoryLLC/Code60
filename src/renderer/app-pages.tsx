@@ -82,7 +82,6 @@ export function AppPages(props: AppPagesProps) {
     attempt,
     notify,
     openChat,
-    act,
     fileAction,
     accept,
     onChatHistoryOpenChange,
@@ -147,7 +146,6 @@ export function AppPages(props: AppPagesProps) {
     chartTickMs,
     setChartTickMs,
   } = preferences;
-  const run = snapshot?.runs.find((item) => item.record.id === selected);
   const rows = useMemo(() => sessionRows(snapshot?.runs ?? []), [snapshot?.runs]);
   const parentHome = (page: "tables" | "advanced" | "experiments") => (
     <NavigationHomePage
