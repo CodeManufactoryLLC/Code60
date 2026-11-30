@@ -20,7 +20,7 @@ afterEach(async () => {
   );
 });
 
-async function fixture(keychain = fakeKeychain()) {
+async function fixture(keychain = fakeKeychain(), environmentToken: string | null = null) {
   const dir = await fs.mkdtemp(join(tmpdir(), "code60-github-controller-"));
   directories.push(dir);
   const github = fakeGithub(TOKEN, { "/user": () => json({ login: "octo", name: "Octo" }) });
@@ -42,6 +42,7 @@ async function fixture(keychain = fakeKeychain()) {
       detectAgent: vi.fn(async () => {}),
       providerCredentials: keychain.port,
       githubFetch: github.network,
+      ...(environmentToken ? { githubEnvironmentToken: { token: environmentToken } } : {}),
     },
   );
   controllers.push(controller);
@@ -84,4 +85,217 @@ it("connects GitHub write-only and keeps the token out of snapshots and agent pr
   expect([...keychain.secrets.keys()]).toHaveLength(1);
   expect((await controller.github({ action: "disconnect" })).status).toBe("missing");
   expect(keychain.secret()).toBeNull();
+});
+
+it("uses a token from the backend environment read-only and keeps it from snapshots, agents and the keychain", async () => {
+  const { controller, agents, github, keychain } = await fixture(fakeKeychain(), TOKEN);
+  const state = await controller.github({ action: "status" });
+  expect(state).toEqual({
+    status: "environment",
+    account: { login: "octo", name: "Octo" },
+    problem: null,
+  });
+  expect(github.requests.map((request) => request.authorization)).toEqual([`Bearer ${TOKEN}`]);
+  await expect(controller.github({ action: "connect", token: "replacement" })).rejects.toThrow(
+    "CODE60_GITHUB_TOKEN",
+  );
+  await expect(controller.github({ action: "disconnect" })).rejects.toThrow("CODE60_GITHUB_TOKEN");
+  expect((await controller.github({ action: "status" })).status).toBe("environment");
+  expect((await controller.githubOverview()).state).toBe("no-project");
+
+  // SEC-4.5.1: held in backend memory only. SEC-4.5.2: no snapshot carries it.
+  expect([...keychain.secrets.keys()]).toHaveLength(0);
+  expect(JSON.stringify(state)).not.toContain(TOKEN);
+  expect(JSON.stringify(controller.snapshot())).not.toContain(TOKEN);
+
+  // SEC-4.5.3: no agent process receives it in its environment or arguments.
+  await controller.beginAgentSetup({ mode: "primary" });
+  const sessionId = controller.snapshot().agentSetup?.session?.id ?? "";
+  await controller.attemptAgentSetup({ sessionId, provider: "code60" }).catch(() => {});
+  await controller.attemptAgentSetup({ sessionId, provider: "claude" }).catch(() => {});
+  expect(agents.specs.length).toBeGreaterThan(0);
+  expect(JSON.stringify(agents.specs)).not.toContain(TOKEN);
+});
+
+/** A multi-project host: the real project registry, with only Git's origin read and GitHub faked. */
+async function projectsFixture() {
+  const dir = await fs.realpath(await fs.mkdtemp(join(tmpdir(), "code60-github-projects-")));
+  directories.push(dir);
+  const calls: string[] = [];
+  let gate: Promise<void> | undefined;
+  const github = fakeGithub(TOKEN, {
+    "/user": () => json({ login: "octo", name: "Octo" }),
+    "/repos/acme/widgets/pulls": async () => {
+      await gate;
+      return json([]);
+    },
+    "/repos/acme/widgets/issues": () => json([]),
+    "/repos/acme/api/pulls": () => json([]),
+    "/repos/acme/api/issues": () => json([]),
+  });
+  const git = new FakeGit();
+  const origins = new Map<string, string | null>();
+  (git as CoreDeps["git"]).repoInfo = async (cwd) => ({
+    topLevel: cwd,
+    commonDir: join(cwd, ".git"),
+  });
+  (git as CoreDeps["git"]).originUrl = async (cwd) => {
+    calls.push(cwd);
+    return origins.get(cwd) ?? null;
+  };
+  const controller = new ApplicationHost(
+    {
+      agents: new FakeAgents(),
+      fs: fs as unknown as CoreDeps["fs"],
+      git,
+      clock: new FakeClock(),
+      processes: new FakeProcesses(),
+      ownerPid: process.pid,
+    },
+    { XDG_CONFIG_HOME: join(dir, "config"), XDG_STATE_HOME: join(dir, "state") },
+    { confirm: async () => true },
+    {
+      preferences: filePreferences(join(dir, "state", "desktop.json")),
+      openDatabase: vi.fn(openProjectDatabase),
+      detectAgent: vi.fn(async () => {}),
+      providerCredentials: fakeKeychain().port,
+      githubFetch: github.network,
+      githubEnvironmentToken: { token: TOKEN },
+      relay: true,
+    },
+  );
+  controllers.push(controller);
+  await controller.restore();
+  await controller.connect(join(dir, "projects.sqlite"), true);
+  const open = async (name: string, origin: string | null) => {
+    const path = join(dir, name);
+    await fs.mkdir(path);
+    origins.set(path, origin);
+    await controller.open(path);
+    const opened = controller.snapshot().openProjects?.find((entry) => entry.path === path);
+    if (!opened) throw new Error("Project did not open");
+    return opened;
+  };
+  const paths = () => github.requests.map((request) => request.url.pathname);
+  return {
+    controller,
+    dir,
+    github,
+    open,
+    paths,
+    calls,
+    hold: () => {
+      let release = () => {};
+      gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return release;
+    },
+  };
+}
+
+it("lists the open projects' repositories locally and merges projects that share one", async () => {
+  const { controller, github, open } = await projectsFixture();
+  const widgets = await open("widgets", "git@github.com:acme/widgets.git");
+  const api = await open("api", "https://github.com/acme/api.git");
+  const hotfix = await open("api-hotfix", "https://github.com/Acme/API");
+  await open("notes", null);
+  await open("mirror", "https://gitlab.com/acme/widgets.git");
+
+  const listed = await controller.githubRepositories();
+  expect(listed).toEqual({
+    databaseEpoch: controller.snapshot().databaseEpoch,
+    repositories: [
+      {
+        repository: { owner: "acme", name: "api" },
+        projects: [
+          { projectId: api.id, label: "api" },
+          { projectId: hotfix.id, label: "api-hotfix" },
+        ],
+      },
+      {
+        repository: { owner: "acme", name: "widgets" },
+        projects: [{ projectId: widgets.id, label: "widgets" }],
+      },
+    ],
+    otherProjects: 2,
+  });
+  // SEC-4.5.8: listing is local. Nothing is requested from GitHub and no path leaves the backend.
+  expect(github.requests).toEqual([]);
+  expect(JSON.stringify(listed)).not.toContain(tmpdir());
+});
+
+it("reads the repository of the open project a request names, not the selected one", async () => {
+  const { controller, open, paths } = await projectsFixture();
+  const widgets = await open("widgets", "git@github.com:acme/widgets.git");
+  const api = await open("api", "https://github.com/acme/api.git");
+  const databaseEpoch = controller.snapshot().databaseEpoch as number;
+  // The last project opened is the selected one.
+  expect(controller.snapshot().projectInstanceId).toBe(api.id);
+
+  const named = await controller.githubOverview({ projectId: widgets.id, databaseEpoch });
+  expect(named).toMatchObject({ state: "ready", repository: { owner: "acme", name: "widgets" } });
+  expect(paths()).toEqual(["/repos/acme/widgets/pulls", "/repos/acme/widgets/issues"]);
+  // Reading another project does not change the selection, and the plain call still follows it.
+  expect(controller.snapshot().projectInstanceId).toBe(api.id);
+  expect((await controller.githubOverview()).repository).toEqual({ owner: "acme", name: "api" });
+  expect((await controller.githubOverview(null)).repository).toEqual({
+    owner: "acme",
+    name: "api",
+  });
+});
+
+it("refuses an identity that is not a currently open project without asking GitHub", async () => {
+  const { controller, github, open } = await projectsFixture();
+  const widgets = await open("widgets", "git@github.com:acme/widgets.git");
+  const databaseEpoch = controller.snapshot().databaseEpoch as number;
+  const refused = "no longer open";
+  await expect(
+    controller.githubOverview({ projectId: crypto.randomUUID(), databaseEpoch }),
+  ).rejects.toThrow(refused);
+  await expect(
+    controller.githubOverview({ projectId: widgets.id, databaseEpoch: databaseEpoch + 1 }),
+  ).rejects.toThrow(refused);
+  await controller.projectAction({ type: "close", projectId: widgets.id });
+  await expect(controller.githubOverview({ projectId: widgets.id, databaseEpoch })).rejects.toThrow(
+    refused,
+  );
+  expect(github.requests).toEqual([]);
+  expect((await controller.githubRepositories()).repositories).toEqual([]);
+  // Still live: a project opened afterwards is listed and readable.
+  const reopened = await open("widgets-again", "git@github.com:acme/widgets.git");
+  expect(reopened.id).not.toBe(widgets.id);
+  expect((await controller.githubOverview({ projectId: reopened.id, databaseEpoch })).state).toBe(
+    "ready",
+  );
+});
+
+it("discards a read whose project closes or whose database is replaced before it answers", async () => {
+  const { controller, dir, open, hold } = await projectsFixture();
+  const widgets = await open("widgets", "git@github.com:acme/widgets.git");
+  const databaseEpoch = controller.snapshot().databaseEpoch as number;
+
+  let release = hold();
+  const closing = controller.githubOverview({ projectId: widgets.id, databaseEpoch });
+  const closed = expect(closing).rejects.toThrow("no longer open");
+  await controller.projectAction({ type: "close", projectId: widgets.id });
+  release();
+  await closed;
+
+  const again = await open("widgets-again", "git@github.com:acme/widgets.git");
+  release = hold();
+  const replacing = controller.githubOverview({ projectId: again.id, databaseEpoch });
+  const replaced = expect(replacing).rejects.toThrow("no longer open");
+  await controller.connect(join(dir, "other.sqlite"), true);
+  release();
+  await replaced;
+  // The old identity is dead in the new database, and the registry starts empty.
+  await expect(controller.githubOverview({ projectId: again.id, databaseEpoch })).rejects.toThrow(
+    "no longer open",
+  );
+  expect(await controller.githubRepositories()).toEqual({
+    databaseEpoch: databaseEpoch + 1,
+    repositories: [],
+    otherProjects: 0,
+  });
 });

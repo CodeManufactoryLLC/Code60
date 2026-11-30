@@ -34,6 +34,13 @@ import {
 import { SessionUsageCollector } from "./usage-collector.js";
 
 const AUTH_REQUIRED = -32000;
+/** Still unstable in ACP, so the stable SDK entry point types neither the method nor its capability. */
+const AUTH_STATUS = "auth/status";
+
+function advertisesAuthStatus(capabilities: unknown): boolean {
+  const auth = (capabilities as { auth?: { status?: unknown } | null } | null | undefined)?.auth;
+  return auth?.status != null;
+}
 
 export interface AcpSession {
   readonly restoreSupported: boolean;
@@ -507,6 +514,13 @@ async function connectSession(
           `agent '${options.agentName}' does not advertise support for ${server.type.toUpperCase()} MCP servers; use a provider that advertises this transport or change mcpServers in config.json`,
         );
       }
+    }
+    // Some adapters open a session while signed out and refuse only the first prompt, so a
+    // connection check would pass. Trust the structured state they advertise instead.
+    if (advertisesAuthStatus(init.agentCapabilities)) {
+      const status = await call(ctx.request<{ state?: unknown } | null>(AUTH_STATUS, {}));
+      if (status?.state === "unauthenticated")
+        throw new AcpError(authMessage(options.agentName), true);
     }
     if (restoreId === undefined) {
       const session = await call(

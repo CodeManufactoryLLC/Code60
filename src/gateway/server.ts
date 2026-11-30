@@ -33,6 +33,7 @@ import {
   type SchedulerExecutionNotice,
   schedulerExecutionAlertKey,
   takeEnvironmentKey,
+  takeGithubEnvironmentToken,
 } from "../application/index.js";
 import { startSchedulerRuntime } from "../automation/index.js";
 import {
@@ -119,6 +120,8 @@ export interface GatewayOptions {
   lanAddress?: () => Promise<string | null>;
   lanIntervalMs?: number;
   providerFetch?: typeof fetch;
+  /** Network boundary of the GitHub integration; tests replace the guarded fetch. */
+  githubFetch?: typeof fetch;
   providerDownload?: typeof import("../application/index.js").ProviderDownload;
   /** Trusted host composition only; browser/CLI requests cannot select a PATH. */
   refreshPath?: (signal: AbortSignal) => Promise<void>;
@@ -216,6 +219,9 @@ export async function startGateway(options: GatewayOptions = {}) {
   // Before anything can inherit it: an operator-supplied OpenRouter key leaves the environment
   // here and is handed only to the built-in Code60 Agent (SEC-4.2.18, SEC-4.2.20).
   const openRouterEnvironmentKey = takeEnvironmentKey(sourceEnvironment);
+  // Likewise an operator-supplied GitHub token: held only by the GitHub integration, which sends
+  // it nowhere but api.github.com (SEC-4.5.1, SEC-4.5.3).
+  const githubEnvironmentToken = takeGithubEnvironmentToken(sourceEnvironment);
   const env = await prepareCodexEnvironment(sourceEnvironment);
   const lanPublisher =
     options.lanPublisher ??
@@ -349,6 +355,8 @@ export async function startGateway(options: GatewayOptions = {}) {
       mcpAuthentication: { credentials, callback: openOAuthCallback },
       providerCredentials: credentials,
       openRouterEnvironmentKey,
+      githubEnvironmentToken,
+      ...(options.githubFetch ? { githubFetch: options.githubFetch } : {}),
       mcpRuntime: {
         connect: connectMcpUpstream,
         expose: async (input) => {

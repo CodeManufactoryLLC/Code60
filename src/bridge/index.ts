@@ -490,7 +490,12 @@ export interface ApplicationClient {
   github?(
     request: import("./github.js").GithubConnectionAction,
   ): Promise<import("./github.js").GithubConnectionState>;
-  githubOverview?(): Promise<import("./github.js").GithubOverview>;
+  /** Without a request: the selected project. With one: the open project it names. */
+  githubOverview?(
+    request?: import("./github.js").GithubOverviewRequest,
+  ): Promise<import("./github.js").GithubOverview>;
+  /** The open projects' github.com repositories, read locally. */
+  githubRepositories?(): Promise<import("./github.js").GithubRepositories>;
   customAgent?(
     request: import("./custom-agents.js").CustomAgentRequest,
   ): Promise<import("./custom-agents.js").CustomAgentResponse>;

@@ -26,7 +26,8 @@ network access to download dependencies and pinned models. Startup uses the bund
 CPU inference runtime and skips the optional GPU binary download. Open the printed
 `http://127.0.0.1:…` gateway URL when **Development Code60** reports ready.
 No editor or VS Code extension is required. Provider setup remains inside the
-isolated development environment; host credentials are not copied. Provider tools
+isolated development environment; host credentials are not copied, with one opt-in
+exception described under [GitHub token](#github-token). Provider tools
 and file-based logins persist in this worktree's private home volume.
 
 Keep the command running while using the app. Ctrl+C stops development, closes
@@ -45,6 +46,24 @@ host and connected to `127.0.0.1` in the container. The existing exact Host/Orig
 browser authentication, event streams and Fast Refresh WebSockets are preserved.
 No container ports are published and no app listener binds to a LAN interface.
 There is a shared limit of 64 forwarded connections for this command.
+
+## GitHub token
+
+A development container has no keychain, so a token typed into **Connect → GitHub** is
+lost whenever the backend restarts. To stay connected, set `CODE60_GITHUB_TOKEN` in the
+shell that runs `start`:
+
+```sh
+CODE60_GITHUB_TOKEN="$(cat "$HOME/.config/code60/github-token")" npm run devcontainer -- start
+```
+
+This is opt-in: nothing is forwarded when the variable is unset or blank. `start` passes the
+variable to the container by name, so its value is never on a command line or in the
+generated Compose file. Inside the container only the development backend receives it; the
+build, the compiler and Vite do not. The backend takes it out of its own environment, holds
+it in memory, sends it only to `api.github.com`, and the GitHub page shows it as read-only
+(`SEC-4.5.1` to `SEC-4.5.3`). `up`, `exec` and editor sessions do not forward it. The same
+variable works for native `npm run dev`.
 
 ## Optional LAN access
 
