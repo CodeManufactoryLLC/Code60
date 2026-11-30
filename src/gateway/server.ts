@@ -32,6 +32,7 @@ import {
   providerAgents,
   type SchedulerExecutionNotice,
   schedulerExecutionAlertKey,
+  takeEnvironmentKey,
 } from "../application/index.js";
 import { startSchedulerRuntime } from "../automation/index.js";
 import {
@@ -211,7 +212,11 @@ export async function startGateway(options: GatewayOptions = {}) {
     containerOrigin = parseStrictOrigin(options.container.origin);
     containerRequiresPairing = !isLoopbackHostname(containerOrigin.hostname);
   }
-  const env = await prepareCodexEnvironment(options.env ?? process.env);
+  const sourceEnvironment = options.env ?? process.env;
+  // Before anything can inherit it: an operator-supplied OpenRouter key leaves the environment
+  // here and is handed only to the built-in Code60 Agent (SEC-4.2.18, SEC-4.2.20).
+  const openRouterEnvironmentKey = takeEnvironmentKey(sourceEnvironment);
+  const env = await prepareCodexEnvironment(sourceEnvironment);
   const lanPublisher =
     options.lanPublisher ??
     (env.CODE60_DEV_LAN_SOCKET ? createLanPublisher(env.CODE60_DEV_LAN_SOCKET) : undefined);
@@ -335,7 +340,7 @@ export async function startGateway(options: GatewayOptions = {}) {
     );
   };
   const credentials = nativeCredentialStore(env);
-  const openRouterKeys = openRouterKeyStore(credentials);
+  const openRouterKeys = openRouterKeyStore(credentials, openRouterEnvironmentKey);
   const application = new ApplicationHost(
     options.deps ?? defaultDeps(logs.sink, usage.sink, telemetrySink),
     env,
@@ -343,6 +348,7 @@ export async function startGateway(options: GatewayOptions = {}) {
     {
       mcpAuthentication: { credentials, callback: openOAuthCallback },
       providerCredentials: credentials,
+      openRouterEnvironmentKey,
       mcpRuntime: {
         connect: connectMcpUpstream,
         expose: async (input) => {

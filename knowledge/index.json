@@ -90,10 +90,10 @@
       "kind": "normative",
       "status": "active",
       "summary": "Normative rules for collaborator mock discipline, post-recovery liveness, multi-cycle maintenance tests, cross-subsystem seams, and fault-injected E2E journeys.",
-      "updated": "2026-11-27",
+      "updated": "2026-11-29",
       "path": "knowledge/governance/testing-standards.md",
-      "lines": 55,
-      "bytes": 3757,
+      "lines": 60,
+      "bytes": 4654,
       "rule_prefix": "TEST",
       "code_refs": [
         "src/application/controller.ts",
@@ -122,7 +122,9 @@
         "TEST-1.3.1",
         "TEST-1.3.2",
         "TEST-1.4.1",
-        "TEST-1.4.2"
+        "TEST-1.4.2",
+        "TEST-1.5.1",
+        "TEST-1.5.2"
       ]
     },
     {
@@ -196,10 +198,10 @@
       "kind": "subsystem",
       "status": "active",
       "summary": "Actors, external systems, and trust boundaries surrounding Code60 in Structurizr view code60-context.",
-      "updated": "2026-11-27",
+      "updated": "2026-11-29",
       "path": "knowledge/architecture/c4/context.md",
       "lines": 49,
-      "bytes": 3072,
+      "bytes": 3306,
       "code_refs": [
         "architecture/structurizr/model/people-and-external.dsl",
         "architecture/structurizr/views/context-and-containers.dsl",
@@ -329,10 +331,10 @@
       "kind": "subsystem",
       "status": "active",
       "summary": "Production deployment topologies for native macOS/Linux login services and the mjholliday/code60 Docker image.",
-      "updated": "2026-11-27",
+      "updated": "2026-11-29",
       "path": "knowledge/architecture/c4/deployment.md",
-      "lines": 42,
-      "bytes": 2481,
+      "lines": 43,
+      "bytes": 3157,
       "code_refs": [
         "architecture/structurizr/model/deployment.dsl",
         "docker/Dockerfile",
@@ -543,15 +545,17 @@
       "kind": "reference",
       "status": "active",
       "summary": "Build, verify, and accept unpublished platform payloads and the builtins-only npm bootstrap.",
-      "updated": "2026-11-27",
+      "updated": "2026-11-29",
       "path": "knowledge/operations/distribution/artifacts.md",
-      "lines": 70,
-      "bytes": 5921,
+      "lines": 72,
+      "bytes": 6478,
       "code_refs": [
         "scripts/package-payload.mjs",
         "scripts/package-bootstrap.mjs",
         "src/platform/payload-acquire.mjs",
-        "src/platform/payload-archive.mjs"
+        "src/platform/payload-archive.mjs",
+        ".github/actions/linux-payload/action.yml",
+        ".github/actions/docker-image-acceptance/action.yml"
       ],
       "related": [
         "KB-OPS-008",
@@ -686,10 +690,10 @@
       "kind": "runbook",
       "status": "active",
       "summary": "Run, configure, build, test, and publish the optional linux/amd64 Code60 Docker image (mjholliday/code60).",
-      "updated": "2026-11-27",
+      "updated": "2026-11-29",
       "path": "knowledge/operations/distribution/docker.md",
-      "lines": 86,
-      "bytes": 5508,
+      "lines": 87,
+      "bytes": 6882,
       "code_refs": [
         "docker/Dockerfile",
         "docker/compose.yaml",
@@ -713,14 +717,15 @@
       "domain": "operations",
       "kind": "runbook",
       "status": "active",
-      "summary": "Release preparation checklist, tag-and-dispatch validation workflow, native and Linux acceptance gates, and Docker Hub publishing.",
-      "updated": "2026-11-27",
+      "summary": "Release preparation checklist, tag-and-dispatch validation workflow, Linux image acceptance gates, and Docker Hub publishing.",
+      "updated": "2026-11-29",
       "path": "knowledge/operations/releasing.md",
-      "lines": 71,
-      "bytes": 6499,
+      "lines": 66,
+      "bytes": 4568,
       "code_refs": [
         ".github/workflows/release.yml",
-        ".github/workflows/native-tests.yml",
+        ".github/actions/linux-payload/action.yml",
+        ".github/actions/docker-image-acceptance/action.yml",
         ".github/workflows/publish-docker.yml",
         "scripts/verify-artifact-handoff.mjs"
       ],
@@ -860,7 +865,7 @@
       "updated": "2026-11-27",
       "path": "knowledge/reference/capabilities/providers-and-access.md",
       "lines": 52,
-      "bytes": 4904,
+      "bytes": 5221,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"

@@ -132,5 +132,6 @@ const openRouterKeyAction = z.discriminatedUnion("action", [
 export type OpenRouterKeyAction = z.infer<typeof openRouterKeyAction>;
 export const parseOpenRouterKeyAction = (value: unknown) => openRouterKeyAction.parse(value);
 export interface OpenRouterKeyState {
-  status: "configured" | "temporary" | "missing" | "locked" | "unavailable";
+  /** "environment": the operator supplied the key to the backend; it cannot be changed here. */
+  status: "configured" | "temporary" | "environment" | "missing" | "locked" | "unavailable";
 }

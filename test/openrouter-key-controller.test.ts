@@ -8,9 +8,10 @@ import { openProjectDatabase } from "../src/application/projects.js";
 import type { CoreDeps } from "../src/core/index.js";
 import type { CredentialStorePort } from "../src/platform/index.js";
 import { FakeAgents, FakeClock, FakeGit, FakeProcesses } from "./fakes.js";
+import { syntheticSecret } from "./support/synthetic-secrets.js";
 
-// Assemble the synthetic key at runtime so repository secret scanning does not flag the fixture.
-const KEY = ["sk", "or", "v1", "controller", "fixture"].join("-");
+// Assembled at runtime so repository secret scanning does not flag the fixture.
+const KEY = syntheticSecret("sk", "or", "v1", "controller", "fixture");
 const directories: string[] = [];
 const controllers: ApplicationHost[] = [];
 afterEach(async () => {
@@ -32,7 +33,7 @@ function keychain(status: "available" | "unavailable" = "available") {
   return { port, secret: () => secret };
 }
 
-async function fixture(credentials?: CredentialStorePort) {
+async function fixture(credentials?: CredentialStorePort, environmentKey?: string) {
   const dir = await fs.mkdtemp(join(tmpdir(), "code60-openrouter-controller-"));
   directories.push(dir);
   const agents = new FakeAgents();
@@ -52,6 +53,7 @@ async function fixture(credentials?: CredentialStorePort) {
       openDatabase: vi.fn(openProjectDatabase),
       detectAgent: vi.fn(async () => {}),
       ...(credentials ? { providerCredentials: credentials } : {}),
+      ...(environmentKey ? { openRouterEnvironmentKey: environmentKey } : {}),
     },
   );
   controllers.push(controller);
@@ -111,4 +113,35 @@ it("reports key management as unavailable when the host provides no credential s
     controller.snapshot().agentSetup?.providers.find((provider) => provider.id === "code60")
       ?.loginMethods,
   ).toBeUndefined();
+});
+
+it("treats a key from the backend environment as read-only and gives it only to the Code60 Agent", async () => {
+  const store = keychain("unavailable");
+  const { controller, agents } = await fixture(store.port, KEY);
+  expect(await controller.openRouterKey({ action: "status" })).toEqual({ status: "environment" });
+  // The browser can neither replace nor remove the operator's key, with or without RAM consent.
+  await expect(controller.openRouterKey({ action: "set", key: "replacement" })).rejects.toThrow(
+    "backend environment",
+  );
+  await expect(
+    controller.openRouterKey({ action: "set", key: "replacement", temporary: true }),
+  ).rejects.toThrow("backend environment");
+  await expect(controller.openRouterKey({ action: "clear" })).rejects.toThrow(
+    "backend environment",
+  );
+  expect(await controller.openRouterKey({ action: "status" })).toEqual({ status: "environment" });
+  expect(JSON.stringify(controller.snapshot())).not.toContain(KEY);
+
+  // The setup probe of Code60 Agent receives the operator's key; no other provider does.
+  await controller.beginAgentSetup({ mode: "primary" });
+  const sessionId = controller.snapshot().agentSetup?.session?.id ?? "";
+  await controller.attemptAgentSetup({ sessionId, provider: "code60" });
+  await controller.attemptAgentSetup({ sessionId, provider: "claude" }).catch(() => {});
+  expect(agents.specs.find((spec) => spec.name === "code60")?.env?.OPENROUTER_API_KEY).toBe(KEY);
+  expect(
+    agents.specs
+      .filter((spec) => spec.name !== "code60")
+      .every((spec) => spec.env?.OPENROUTER_API_KEY === undefined),
+  ).toBe(true);
+  expect(JSON.stringify(controller.snapshot())).not.toContain(KEY);
 });

@@ -5,9 +5,11 @@ import { AgentSetup } from "./agent-setup.js";
 import {
   code60ProviderAgents,
   code60SetupPolicy,
+  EnvironmentKeyError,
   KeychainUnavailableError,
   OPENROUTER_KEY_ENV,
   openRouterKeyStore,
+  takeEnvironmentKey,
 } from "./code60-provider.js";
 import { PROVIDERS } from "./provider-catalog.js";
 
@@ -99,6 +101,64 @@ describe("OpenRouter key store", () => {
     });
     expect(await keys.status()).toBe("unavailable");
     expect(await keys.read()).toBeNull();
+  });
+});
+
+describe("environment-supplied OpenRouter key", () => {
+  it("takes the key out of the backend environment so nothing else inherits it", () => {
+    const env: NodeJS.ProcessEnv = { PATH: "/usr/bin", [OPENROUTER_KEY_ENV]: `  ${KEY}\n` };
+    expect(takeEnvironmentKey(env)).toBe(KEY);
+    expect(OPENROUTER_KEY_ENV in env).toBe(false);
+    expect(env).toEqual({ PATH: "/usr/bin" });
+    // A blank value is not a key, and is still removed.
+    const blank: NodeJS.ProcessEnv = { [OPENROUTER_KEY_ENV]: "  " };
+    expect(takeEnvironmentKey(blank)).toBeNull();
+    expect(blank).toEqual({});
+    // Nothing to take: the environment is not touched, even when it cannot be changed.
+    expect(takeEnvironmentKey(Object.freeze({ PATH: "/usr/bin" }))).toBeNull();
+  });
+
+  it("is read-only, wins over a stored key and is never copied to the keychain", async () => {
+    const keychain = memoryKeychain("stored-key");
+    const keys = openRouterKeyStore(keychain.port, KEY);
+    expect(keys.fromEnvironment).toBe(true);
+    expect(await keys.status()).toBe("environment");
+    expect(await keys.read()).toBe(KEY);
+    await expect(keys.write("replacement")).rejects.toBeInstanceOf(EnvironmentKeyError);
+    await expect(keys.write("replacement", { temporary: true })).rejects.toBeInstanceOf(
+      EnvironmentKeyError,
+    );
+    await expect(keys.clear()).rejects.toBeInstanceOf(EnvironmentKeyError);
+    expect(keychain.requests).toEqual([]);
+    expect(keychain.secret()).toBe("stored-key");
+    expect(openRouterKeyStore(keychain.port).fromEnvironment).toBe(false);
+  });
+
+  it("reaches only the standard Code60 Agent command", async () => {
+    const { agents, specs } = recordingAgents();
+    const env: NodeJS.ProcessEnv = { PATH: "/usr/bin", [OPENROUTER_KEY_ENV]: KEY };
+    const keys = openRouterKeyStore(memoryKeychain().port, takeEnvironmentKey(env));
+    const wrapped = code60ProviderAgents(agents, env, keys);
+    await wrapped.start(spec("code60"), undefined);
+    await wrapped.start(
+      spec("claude", ["npx", "-y", "@agentclientprotocol/claude-agent-acp"]),
+      undefined,
+    );
+    await wrapped.start(spec("code60", ["/custom/agent"]), undefined);
+    expect(specs.map((item) => item.env?.[OPENROUTER_KEY_ENV])).toEqual([
+      KEY,
+      undefined,
+      undefined,
+    ]);
+    // Processes that inherit the backend environment no longer find the key there.
+    expect(specs[1]?.env).toBeUndefined();
+    expect(env[OPENROUTER_KEY_ENV]).toBeUndefined();
+  });
+
+  it("verifies the operator's key in setup without offering key entry", () => {
+    const keys = openRouterKeyStore(memoryKeychain().port, KEY);
+    expect(code60SetupPolicy(keys, {}).supported).toBe(false);
+    expect(code60SetupPolicy(openRouterKeyStore(memoryKeychain().port), {}).supported).toBe(true);
   });
 });
 
