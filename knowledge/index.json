@@ -545,15 +545,17 @@
       "kind": "reference",
       "status": "active",
       "summary": "Build, verify, and accept unpublished platform payloads and the builtins-only npm bootstrap.",
-      "updated": "2026-11-27",
+      "updated": "2026-11-29",
       "path": "knowledge/operations/distribution/artifacts.md",
-      "lines": 70,
-      "bytes": 5921,
+      "lines": 72,
+      "bytes": 6478,
       "code_refs": [
         "scripts/package-payload.mjs",
         "scripts/package-bootstrap.mjs",
         "src/platform/payload-acquire.mjs",
-        "src/platform/payload-archive.mjs"
+        "src/platform/payload-archive.mjs",
+        ".github/actions/linux-payload/action.yml",
+        ".github/actions/docker-image-acceptance/action.yml"
       ],
       "related": [
         "KB-OPS-008",
@@ -715,14 +717,15 @@
       "domain": "operations",
       "kind": "runbook",
       "status": "active",
-      "summary": "Release preparation checklist, tag-and-dispatch validation workflow, native and Linux acceptance gates, and Docker Hub publishing.",
-      "updated": "2026-11-27",
+      "summary": "Release preparation checklist, tag-and-dispatch validation workflow, Linux image acceptance gates, and Docker Hub publishing.",
+      "updated": "2026-11-29",
       "path": "knowledge/operations/releasing.md",
-      "lines": 71,
-      "bytes": 6499,
+      "lines": 66,
+      "bytes": 4568,
       "code_refs": [
         ".github/workflows/release.yml",
-        ".github/workflows/native-tests.yml",
+        ".github/actions/linux-payload/action.yml",
+        ".github/actions/docker-image-acceptance/action.yml",
         ".github/workflows/publish-docker.yml",
         "scripts/verify-artifact-handoff.mjs"
       ],

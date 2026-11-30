@@ -15,6 +15,12 @@ const compose = parse(await readFile(new URL("../docker/compose.yaml", import.me
 const releaseWorkflow = parse(
   await readFile(new URL("../.github/workflows/release.yml", import.meta.url), "utf8"),
 );
+const imageAcceptance = parse(
+  await readFile(
+    new URL("../.github/actions/docker-image-acceptance/action.yml", import.meta.url),
+    "utf8",
+  ),
+);
 const publishDockerWorkflow = parse(
   await readFile(new URL("../.github/workflows/publish-docker.yml", import.meta.url), "utf8"),
 );
@@ -121,6 +127,11 @@ describe("Docker image and workflow definitions", () => {
     expect(releaseWorkflow.jobs.docker.needs).toEqual(["preflight", "payload"]);
     expect(
       releaseWorkflow.jobs.docker.steps.some(
+        (step) => step.uses === "./.github/actions/docker-image-acceptance",
+      ),
+    ).toBe(true);
+    expect(
+      imageAcceptance.runs.steps.some(
         (step) => step.run === "npm run test:docker -- release/payloads/linux-x64.json",
       ),
     ).toBe(true);
