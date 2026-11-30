@@ -155,6 +155,37 @@ describe("UsageStore", () => {
     }
   });
 
+  it("filters unknown-model turns and keeps hotspot keys unique per helper kind", () => {
+    const dir = tempDir();
+    const now = Date.parse("2026-11-26T12:00:00.000Z");
+    const store = new UsageStore(dir, { now: () => now });
+    try {
+      // Two helpers in one session differ only by helper kind.
+      for (const helperKind of ["chat-title", "search-summary"] as const)
+        store.record(
+          sampleObs({
+            provider: "opencode",
+            model: null,
+            sessionId: "sess-helper",
+            attribution: { surface: "helper", helperKind, runId: "run-h" },
+          }),
+        );
+      store.record(sampleObs({ provider: "claude", model: "claude-sonnet-4" }));
+      const report = store.report({ range: "24h" });
+      // The report labels missing models "unknown"; filtering by that label must find them.
+      expect(report.providers.flatMap((row) => row.models.map((model) => model.model))).toContain(
+        "unknown",
+      );
+      expect(store.report({ range: "24h", model: "unknown" }).totals.turns).toBe(2);
+      for (const rows of [report.hotspots, report.sessions ?? []]) {
+        const keys = rows.map((row) => row.key);
+        expect(new Set(keys).size).toBe(keys.length);
+      }
+      expect(report.sessions?.filter((row) => row.sessionId === "sess-helper")).toHaveLength(2);
+    } finally {
+      store.close();
+    }
+  });
   it("handles missing database gracefully in read-only mode without creating files", () => {
     const dir = join(tempDir(), "nonexistent");
     const ro = openUsageStoreReadOnly(dir);

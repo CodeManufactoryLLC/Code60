@@ -997,6 +997,12 @@ export async function startGateway(options: GatewayOptions = {}) {
           } else if (path === "/management/heartbeat") {
             const payload = await body(request);
             const parsed = parseHeartbeatRequest(payload ?? { action: "snapshot" });
+            if (
+              (quiescing || preparingUninstall) &&
+              parsed.action !== "snapshot" &&
+              parsed.action !== "cancel"
+            )
+              throw new Error("Backend is busy. Try again.");
             respond(response, await heartbeat.handle(parsed));
           } else if (path === "/management/prepare-database") {
             for await (const chunk of request)
@@ -1402,6 +1408,9 @@ export async function startGateway(options: GatewayOptions = {}) {
   }
   async function quiesce() {
     quiescing = true;
+    // Heartbeat sweeps change worktrees, memory and scheduled jobs, so they stop before the
+    // owners they act on are released.
+    await heartbeat.stop();
     await pairingChange?.catch(() => {});
     interactions.close();
     const schedulerResult = await Promise.allSettled([scheduler?.stop()]);
@@ -1415,6 +1424,7 @@ export async function startGateway(options: GatewayOptions = {}) {
     ];
     if (results.some((result) => result.status === "rejected")) {
       quiescing = false;
+      if (!closing) await heartbeat.resume();
       throw new Error("Some work could not be stopped. Ownership and evidence were retained.");
     }
   }

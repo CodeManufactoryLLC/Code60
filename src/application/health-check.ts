@@ -394,7 +394,9 @@ async function defaultVerifyEmbeddingAssets(
         }
       }
       present++;
-    } catch {
+    } catch (error) {
+      // A deadline or cancel is not evidence of a corrupted model file.
+      if (signal.aborted) throw error;
       mismatched.push(relativePath);
     }
   }
@@ -500,9 +502,10 @@ export class HealthCheckService {
     const gateway = this.ports.gateway();
     const app = this.ports.appSnapshot();
     const versions = app.versions;
-    const machine = await (
-      this.ports.machineInfo ?? (() => readMachineInfo(this.ports.env))
-    )().catch(() => null);
+    const machine = await raceWithSignal(
+      (this.ports.machineInfo ?? (() => readMachineInfo(this.ports.env)))(),
+      AbortSignal.timeout(6_000),
+    ).catch(() => null);
     this.environment = {
       collectedAt: this.nowIso(),
       platform: machine?.platform ?? process.platform,
@@ -679,7 +682,10 @@ export class HealthCheckService {
       return;
     }
     const flightKey = targetId ? `${checkId}:${targetId}` : checkId;
-    if (this.flights.has(flightKey)) return;
+    // A full run and a single-target recheck of the same check would each write the whole
+    // target list from their own starting copy; let the one already running finish.
+    if ([...this.flights.keys()].some((key) => key === checkId || key.startsWith(`${checkId}:`)))
+      return;
     const abort = new AbortController();
     this.flights.set(flightKey, abort);
     const current = this.checks.get(checkId);
@@ -694,7 +700,12 @@ export class HealthCheckService {
     const timeoutMs = checkId === "embeddings-rag" && allowActive ? 30_000 : 6_000;
     const signal = AbortSignal.any([abort.signal, AbortSignal.timeout(timeoutMs)]);
     try {
-      const update = await this.executeCheck(checkId, targetId, allowActive, signal);
+      // Many probes cannot be cancelled; race the deadline so a hung one cannot keep this check
+      // (and any Heartbeat sweep waiting on it) running forever.
+      const update = await raceWithSignal(
+        this.executeCheck(checkId, targetId, allowActive, signal),
+        signal,
+      );
       if (abort.signal.aborted || this.disposed) return;
       const item = this.checks.get(checkId);
       if (!item) return;
@@ -717,6 +728,40 @@ export class HealthCheckService {
       if (this.flights.get(flightKey) === abort) this.flights.delete(flightKey);
       this.publish();
     }
+  }
+
+  private settleProviderAuth(item: HealthCheckItem, target: HealthCheckTarget, started: number) {
+    target.running = false;
+    target.checkedAt = this.nowIso();
+    target.durationMs = Math.max(0, Date.now() - started);
+    item.running = Boolean(item.targets?.some((entry) => entry.running));
+    const evaluated = (item.targets ?? []).filter(
+      (entry) => entry.status !== "not_checked" && entry.status !== "running",
+    );
+    const authenticatedCount = evaluated.filter(
+      (entry) => entry.status === "healthy" || entry.status === "warning",
+    ).length;
+    const enabledFailed = (item.targets ?? []).some(
+      (entry) => entry.metrics?.enabled === true && entry.status === "error",
+    );
+    const settled: HealthStatus = enabledFailed
+      ? "error"
+      : authenticatedCount > 0
+        ? "healthy"
+        : evaluated.length > 0
+          ? "warning"
+          : "not_checked";
+    // While other probes run, keep the known result instead of "running": that status change
+    // resets dismissed and read alerts.
+    item.status = item.running && settled === "not_checked" ? "running" : settled;
+    item.summary =
+      authenticatedCount > 0
+        ? `${authenticatedCount} of ${evaluated.length} probed provider(s) authenticated.`
+        : evaluated.length > 0
+          ? "No probed providers passed ACP authentication."
+          : "Run an active probe to test live authentication.";
+    item.checkedAt = this.nowIso();
+    this.publish();
   }
 
   private async runProviderAuthCheck(targetId?: string): Promise<void> {
@@ -790,8 +835,8 @@ export class HealthCheckService {
       this.publish();
       const signal = AbortSignal.any([abort.signal, AbortSignal.timeout(15_000)]);
       try {
-        await this.ports.detectProvider(provider.id, signal);
-        await this.ports.probeProvider(provider.id, signal);
+        await raceWithSignal(this.ports.detectProvider(provider.id, signal), signal);
+        await raceWithSignal(this.ports.probeProvider(provider.id, signal), signal);
         if (abort.signal.aborted || this.disposed) return;
         target.status = provider.commandDrifted ? "warning" : "healthy";
         target.summary = provider.commandDrifted
@@ -811,34 +856,8 @@ export class HealthCheckService {
         target.detail = message;
       } finally {
         if (this.flights.get(key) === abort) this.flights.delete(key);
-        target.running = false;
-        target.checkedAt = this.nowIso();
-        target.durationMs = Math.max(0, Date.now() - started);
-        item.running = Boolean(item.targets?.some((entry) => entry.running));
-        const evaluated = (item.targets ?? []).filter((entry) => entry.status !== "not_checked");
-        const authenticatedCount = evaluated.filter(
-          (entry) => entry.status === "healthy" || entry.status === "warning",
-        ).length;
-        const enabledFailed = (item.targets ?? []).some(
-          (entry) => entry.metrics?.enabled === true && entry.status === "error",
-        );
-        item.status = item.running
-          ? "running"
-          : enabledFailed
-            ? "error"
-            : authenticatedCount > 0
-              ? "healthy"
-              : evaluated.length > 0
-                ? "warning"
-                : "not_checked";
-        item.summary =
-          authenticatedCount > 0
-            ? `${authenticatedCount} of ${evaluated.length} probed provider(s) authenticated.`
-            : evaluated.length > 0
-              ? "No probed providers passed ACP authentication."
-              : "Run an active probe to test live authentication.";
-        item.checkedAt = this.nowIso();
-        this.publish();
+        // Cancel and dispose already reset this target, and a restarted probe may now own it.
+        if (!abort.signal.aborted && !this.disposed) this.settleProviderAuth(item, target, started);
       }
     };
 
@@ -1051,6 +1070,8 @@ export class HealthCheckService {
                 },
               };
             } catch (error) {
+              // A deadline or cancel is not evidence that the provider is missing.
+              if (signal.aborted) throw error;
               return {
                 id: provider.id,
                 label: provider.primary ? `${provider.name} (Primary)` : provider.name,
@@ -1433,19 +1454,31 @@ export class HealthCheckService {
             },
           };
         });
-        const stateVol = probed.find((vol) => vol.id === "state") ?? probed[0];
-        const worst = rollupHealthStatus(targets.map((entry) => entry.status));
+        // Rechecking one volume updates only that target. The others keep their last result so
+        // the roll-up (and the low-disk alerts derived from it) still covers every volume.
+        const previous = targetId ? (this.checks.get("disk-space")?.targets ?? []) : [];
+        const merged = previous.length
+          ? [
+              ...previous.map((entry) => targets.find((next) => next.id === entry.id) ?? entry),
+              ...targets.filter((next) => !previous.some((entry) => entry.id === next.id)),
+            ]
+          : targets;
+        const stateVol =
+          probed.find((vol) => vol.id === "state") ?? (previous.length ? undefined : probed[0]);
+        const worst = rollupHealthStatus(merged.map((entry) => entry.status));
         const summary =
           stateVol && stateVol.availableBytes !== null && stateVol.totalBytes !== null
             ? `${formatGiB(stateVol.availableBytes)} free of ${formatGiB(stateVol.totalBytes)} (${(stateVol.freePercent ?? 0).toFixed(0)}%) on primary volume.`
-            : "Disk space could not be inspected.";
+            : previous.length
+              ? (this.checks.get("disk-space")?.summary ?? "Disk space could not be inspected.")
+              : "Disk space could not be inspected.";
         const detail =
           worst === "error"
             ? "At least one volume is below the 2 GiB scheduler floor (see knowledge/operations/runbooks/low-disk.md)."
             : worst === "warning"
               ? "Disk headroom is below 10 GiB or 10% on at least one volume."
               : "Ample free space across inspected volumes (scheduler minimum: 2 GiB).";
-        return { status: worst, summary, detail, targets };
+        return { status: worst, summary, detail, targets: merged };
       }
 
       case "code60-quotas": {
