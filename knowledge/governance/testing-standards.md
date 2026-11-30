@@ -66,3 +66,12 @@ This policy governs automated unit, integration, seam, and browser end-to-end ve
 - `TEST-1.6.4` A red merge-gating check caused by a flake MUST be answered by re-running only the failed jobs (`gh run rerun --failed <run-id>`) and quarantining the test; contributors MUST NOT admin-merge past a red merge-gating check.
 - `TEST-1.6.5` Scheduled flake hunts (`.github/workflows/flake-hunt.yml`) and the weekly report (`.github/workflows/flake-report.yml`) are informational and MUST NOT be added to the merge-gating checks.
 
+### 1.7 Hermetic, condition-based tests
+
+- `TEST-1.7.1` Tests MUST be hermetic: they MUST use a private `HOME`, `XDG_*` directories, and `PATH` (see `createHermeticEnvironment` in `test/support/hermetic-env.ts`) and MUST NOT depend on the developer's real configuration or on a globally installed command such as `code60`.
+- `TEST-1.7.2` Tests MUST wait on conditions (`expect.poll`, `vi.waitFor`, `waitForCondition`, a readiness file or socket) instead of elapsed time, and MUST use `FakeClock` or fake timers to exercise time-dependent logic; `npm run check:test-hygiene` MUST fail any new bare `setTimeout`, `sleep`, or `delay` in a test file beyond the shrinking baseline in `test/hygiene-baseline.json`.
+- `TEST-1.7.3` Numeric timeouts and wait budgets MUST be named constants from `test/support/budgets.ts`, set from the measured p99 duration times three once the flake ledger has data; the hygiene check MUST reject new numeric timeout literals beyond the baseline.
+- `TEST-1.7.4` Tests MUST NOT share mutable state across tests and MUST NOT leave child processes, locks, or open handles behind (see `expectNoLeakedChildren` in `test/support/process-leaks.ts`).
+- `TEST-1.7.5` Every new or changed unit test file MUST pass 20 shuffled, retry-free burn-in runs (`npm run burn-in`, run by the `burn-in` CI job) and a single failure MUST block the pull request; focused tests (`.only`) MUST NOT be committed.
+- `TEST-1.7.6` Credential-shaped test values MUST be built with `syntheticSecret` as `TEST-1.5.2` requires.
+
