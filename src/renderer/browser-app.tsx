@@ -15,12 +15,12 @@ import {
   connectBrowser,
   createBrowserClient,
   normalizePairingInput,
+  operationRequest,
   pairBrowser,
   saveBrowserSession,
   savedBrowserSession,
   validatePairingCode,
 } from "./browser-client.js";
-import { randomId } from "./browser-platform.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { Checkbox as CarbonCheckbox } from "./carbon/choices.js";
 import { TextInput as CarbonTextInput } from "./carbon/fields.js";
@@ -462,10 +462,9 @@ export function BrowserApp() {
                   className="small ghost"
                   type="button"
                   onClick={() =>
-                    void browserRequest("/api/operation", session, {
-                      id: randomId(),
-                      operation: "backend-stop",
-                    }).catch((cause) => setError(String(cause)))
+                    void operationRequest(session, "backend-stop").catch((cause) =>
+                      setError(String(cause)),
+                    )
                   }
                 >
                   Stop Code60 Backend
