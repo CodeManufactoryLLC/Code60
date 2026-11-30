@@ -1,19 +1,42 @@
+import { isValidElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
-import type { Choice, Choices } from "../bridge/index.js";
-import HostPicker, {
-  canChooseEntry,
-  disabledReason,
-  findNode,
-  isRowDisabled,
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { Choice } from "../bridge/index.js";
+import HostPicker, { HostPickerView, PickerTree, revealTreeNode } from "./host-picker.js";
+import {
+  type PickerKind,
+  PickerModel,
   type PickerNode,
-  pathOf,
-  revealLocation,
-  selectionNote,
-  toNodes,
-  updateNode,
-  withChildren,
-} from "./host-picker.js";
+  type PickerState,
+} from "./host-picker-model.js";
+
+type Props = Record<string, unknown>;
+/** Every element in a rendered tree, following element-valued props such as a modal footer. */
+function elements(node: unknown, found: ReactElement<Props>[] = []): ReactElement<Props>[] {
+  if (Array.isArray(node)) for (const child of node) elements(child, found);
+  else if (isValidElement<Props>(node)) {
+    found.push(node);
+    for (const value of Object.values(node.props)) elements(value, found);
+  }
+  return found;
+}
+const byText = (tree: unknown, text: string) =>
+  elements(tree).find((element) => {
+    const children = element.props.children;
+    return children === text || (Array.isArray(children) && children.includes(text));
+  });
+/** Calls an element's handler prop, failing loudly if the element or handler is missing. */
+function fire(element: ReactElement<Props> | undefined, prop: string, ...args: unknown[]) {
+  const handler = element?.props[prop];
+  if (typeof handler !== "function") throw new Error(`No ${prop} handler`);
+  return handler(...args);
+}
+const event = (extra: Props = {}) => ({
+  preventDefault: vi.fn(),
+  stopPropagation: vi.fn(),
+  key: "Enter",
+  ...extra,
+});
 
 const dir = (id: string, name: string, extra: Partial<Choice> = {}): Choice => ({
   id,
@@ -21,135 +44,242 @@ const dir = (id: string, name: string, extra: Partial<Choice> = {}): Choice => (
   directory: true,
   ...extra,
 });
-const listing = (entries: Choice[], extra: Partial<Choices> = {}): Choices => ({
-  directory: "/",
-  entries: [dir("self", "."), dir("up", ".."), ...entries],
-  truncated: false,
-  ...extra,
+const nodes: PickerNode[] = [
+  {
+    entry: dir("root", "/home/ann"),
+    children: [
+      { entry: dir("api", "api", { isGitRepo: true }) },
+      { entry: dir("warn", "secrets", { restriction: "warn", restrictionReason: "Credentials" }) },
+      { entry: dir("blocked", ".git", { restriction: "blocked" }) },
+      { entry: { id: "db", name: "work.sqlite", directory: false } },
+      { entry: dir("empty", "empty"), children: [] },
+    ],
+    more: 200,
+  },
+];
+const baseState = (change: Partial<PickerState> = {}): PickerState => ({
+  nodes,
+  expanded: new Set(["root"]),
+  selected: undefined,
+  loading: false,
+  failure: "",
+  working: false,
+  folderName: null,
+  folderTouched: false,
+  filename: "code60.sqlite",
+  confirming: false,
+  showAnswerError: false,
+  reveal: undefined,
+  ...change,
 });
 
-describe("HostPicker tree helpers", () => {
-  it("disables unavailable, out-of-root and blocked rows, and explains why", () => {
-    const unavailable = dir("1", "/Volumes/Offline", {
-      unavailable: true,
-      unavailableReason: "Path not found or inaccessible",
-    });
-    const outside = dir("2", "ext", {
-      kind: "symlink-outside-root",
-      symlinkHint: "Points outside configured roots. Run: code60 roots add /ext",
-    });
-    const blocked = dir("3", ".git", {
-      restriction: "blocked",
-      restrictionReason: "Internal folder",
-    });
-    const warn = dir("4", ".ssh", { restriction: "warn" });
-    expect(isRowDisabled(unavailable)).toBe(true);
-    expect(isRowDisabled(outside)).toBe(true);
-    expect(isRowDisabled(blocked)).toBe(true);
-    expect(isRowDisabled(warn)).toBe(false);
-    expect(disabledReason(unavailable)).toBe("Path not found or inaccessible");
-    expect(disabledReason(outside)).toContain("code60 roots add");
-    expect(disabledReason(blocked)).toBe("Internal folder");
-    expect(disabledReason(warn)).toBeUndefined();
+function view(picker: PickerKind, state: PickerState, busy = false, error = "") {
+  const model = new PickerModel(picker, vi.fn());
+  for (const method of [
+    "choose",
+    "openNameEditor",
+    "closeNameEditor",
+    "createFolder",
+    "setFolderName",
+    "setFilename",
+    "toggle",
+    "select",
+    "loadChildren",
+    "submit",
+    "start",
+    "cancelConfirmation",
+    "confirm",
+  ] as const)
+    vi.spyOn(model, method).mockImplementation((() => Promise.resolve()) as never);
+  const answer = vi.fn(async () => {});
+  const props = { picker, title: "Choose", state, model, busy, error, answer };
+  return {
+    model,
+    answer,
+    tree: HostPickerView(props),
+    html: renderToStaticMarkup(<HostPickerView {...props} />),
+  };
+}
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe("HostPickerView", () => {
+  it("shows loading, empty and failed listings, with Retry only when nothing loaded", () => {
+    expect(view("folder", baseState({ loading: true, nodes: [] })).html).toContain(
+      "Loading folders…",
+    );
+    const empty = view("folder", baseState({ nodes: [], failure: "offline" }));
+    expect(empty.html).toContain("No folders available.");
+    expect(empty.html).toContain("offline");
+    fire(byText(empty.tree, "Retry"), "onClick");
+    expect(empty.model.start).toHaveBeenCalled();
+    expect(view("folder", baseState({ failure: "denied" })).html).not.toContain("Retry");
   });
 
-  it("drops the dot entries and carries the next page offset", () => {
-    const page = listing([dir("a", "alpha"), dir("b", "beta")], {
-      truncated: true,
-      nextOffset: 200,
-    });
-    expect(toNodes(page).map((node) => node.entry.name)).toEqual(["alpha", "beta"]);
-    const node = withChildren({ entry: dir("root", "/root") }, page);
-    expect(node.children?.map((child) => child.entry.id)).toEqual(["a", "b"]);
-    expect(node.more).toBe(200);
+  it("names the selected folder with its path, and the repository rule", () => {
+    const folder = view("folder", baseState({ selected: "api" }));
+    expect(folder.html).toContain("Selected folder");
+    expect(folder.html).toContain("/home/ann/api");
+    expect(
+      view("folder", baseState({ selected: "root" })).html.match(/\/home\/ann/g)?.length,
+    ).toBeGreaterThan(0);
+    const repository = view("repository", baseState({ selected: "empty" }));
+    expect(repository.html).toContain("Not a Git repository");
+    expect(repository.html).toContain("Choose repository");
+    expect(repository.html).not.toContain("New folder");
+    const database = view("database-open", baseState({ selected: "db" }));
+    expect(database.html).toContain("Selected database");
+    expect(database.html).toContain("Open");
   });
 
-  it("finds and updates nodes at any depth without touching the rest", () => {
-    const tree: PickerNode[] = [
-      {
-        entry: dir("r", "/r"),
-        children: [{ entry: dir("c", "child"), children: [{ entry: dir("g", "grand") }] }],
-      },
-      { entry: dir("s", "/s") },
-    ];
-    expect(findNode(tree, "g")?.entry.name).toBe("grand");
-    expect(findNode(tree, "missing")).toBeUndefined();
-    const next = updateNode(tree, "c", (node) => ({ ...node, children: [] }));
-    expect(findNode(next, "c")?.children).toEqual([]);
-    expect(next[1]).toBe(tree[1]);
+  it("wires Cancel, Choose and New folder to the model", () => {
+    const { tree, model, answer } = view("folder", baseState({ selected: "api" }));
+    const all = elements(tree);
+    fire(all[0], "onClose");
+    fire(byText(tree, "Cancel"), "onClick");
+    expect(answer).toHaveBeenCalledWith(false);
+    fire(byText(tree, "Choose folder"), "onClick");
+    expect(model.choose).toHaveBeenCalledWith(answer, false);
+    fire(byText(tree, "New folder"), "onClick");
+    expect(model.openNameEditor).toHaveBeenCalled();
   });
 
-  it("builds a selected folder's full path from its root", () => {
-    const tree: PickerNode[] = [
-      {
-        entry: dir("r", "/home/ann"),
-        children: [{ entry: dir("c", "work"), children: [{ entry: dir("g", "api") }] }],
-      },
-      { entry: dir("s", "/"), children: [{ entry: dir("t", "tmp") }] },
-    ];
-    expect(pathOf(tree, "r")).toBe("/home/ann");
-    expect(pathOf(tree, "g")).toBe("/home/ann/work/api");
-    expect(pathOf(tree, "t")).toBe("/tmp");
-    expect(pathOf(tree, "missing")).toBeUndefined();
+  it("drives the New folder field: typing, Escape, Cancel and Create", () => {
+    const { tree, model, html } = view(
+      "folder",
+      baseState({ selected: "api", folderName: "a/b", folderTouched: true }),
+    );
+    expect(html).toContain("Enter a name without slashes.");
+    const form = elements(tree).find((element) => element.props.className === "picker-name-form");
+    fire(form, "onKeyDown", event({ key: "Enter" }));
+    expect(model.closeNameEditor).not.toHaveBeenCalled();
+    fire(form, "onKeyDown", event({ key: "Escape" }));
+    expect(model.closeNameEditor).toHaveBeenCalledOnce();
+    fire(form, "onSubmit", event());
+    expect(model.createFolder).toHaveBeenCalledWith(false);
+    const input = elements(tree).find((element) => element.props.labelText === "New folder name");
+    fire(input, "onChange", { target: { value: "fresh" } });
+    expect(model.setFolderName).toHaveBeenCalledWith("fresh");
+    const cancel = elements(form).find((element) => element.props.children === "Cancel");
+    fire(cancel, "onClick");
+    expect(model.closeNameEditor).toHaveBeenCalledTimes(2);
+    const locked = view("folder", baseState({ folderName: "x", working: true }));
+    const lockedForm = elements(locked.tree).find(
+      (element) => element.props.className === "picker-name-form",
+    );
+    fire(lockedForm, "onKeyDown", event({ key: "Escape" }));
+    expect(locked.model.closeNameEditor).not.toHaveBeenCalled();
   });
 
-  it("opens the tree down to the server's starting location", () => {
-    const tops = toNodes({
-      directory: "Workspace roots",
-      isRootsView: true,
-      entries: [dir("r1", "/home/ann"), dir("r2", "/srv")],
-      truncated: false,
-    });
-    const crumbs = [{ label: "/home/ann" }, { label: "work" }, { label: "api" }];
-    const listings = [
-      listing([dir("w", "work"), dir("x", "other")]),
-      listing([dir("a", "api"), dir("b", "web")]),
-      listing([dir("src", "src")]),
-    ];
-    const reveal = revealLocation(tops, crumbs, listings);
-    expect(reveal.target).toBe("a");
-    expect(reveal.expanded).toEqual(["r1", "w", "a"]);
-    expect(findNode(reveal.nodes, "src")?.entry.name).toBe("src");
-    expect(findNode(reveal.nodes, "x")?.children).toBeUndefined();
-    expect(reveal.nodes[1]?.children).toBeUndefined();
+  it("submits a new database's filename and shows answer errors", () => {
+    const { tree, model, answer, html } = view(
+      "database-create",
+      baseState({ selected: "root", filename: "bad/name", showAnswerError: true }),
+      false,
+      "Already exists",
+    );
+    expect(html).toContain("Database filename");
+    expect(html).toContain("Already exists");
+    const form = elements(tree).find((element) => element.props.className === "picker-filename");
+    fire(form, "onSubmit", event());
+    expect(model.submit).toHaveBeenCalledWith(answer, false);
+    const input = elements(tree).find((element) => element.props.labelText === "Database filename");
+    fire(input, "onChange", { target: { value: "work.sqlite" } });
+    expect(model.setFilename).toHaveBeenCalledWith("work.sqlite");
   });
 
-  it("leaves the tree collapsed when the start location is not under a listed root", () => {
-    const tops = toNodes({
-      directory: "Workspace roots",
-      isRootsView: true,
-      entries: [dir("r1", "/home/ann")],
-      truncated: false,
-    });
-    expect(revealLocation(tops, [], []).expanded).toEqual([]);
-    expect(revealLocation(tops, [{ label: "/elsewhere" }], [listing([])]).target).toBeUndefined();
+  it("asks before opening a restricted folder", () => {
+    const { tree, model, answer, html } = view(
+      "folder",
+      baseState({ selected: "warn", confirming: true }),
+    );
+    expect(html).toContain("Open this folder?");
+    expect(html).toContain("Credentials");
+    const confirmation = elements(tree).find(
+      (element) => element.props.title === "Open this folder?",
+    );
+    fire(confirmation, "onClose");
+    const parts = elements(confirmation?.props.footer);
+    fire(
+      parts.find((element) => element.props.children === "Cancel"),
+      "onClick",
+    );
+    expect(model.cancelConfirmation).toHaveBeenCalledTimes(2);
+    fire(
+      parts.find((element) => element.props.children === "Open folder"),
+      "onClick",
+    );
+    expect(model.confirm).toHaveBeenCalledWith(answer, false);
+    const repository = view("repository", baseState({ selected: "api", confirming: true }));
+    expect(repository.html).toContain("Choose this repository?");
+    const plain = view("folder", baseState({ selected: "api", confirming: true }));
+    expect(plain.html).toContain("This folder is restricted.");
+  });
+
+  it("passes tree events to the model", () => {
+    const { tree, model } = view("folder", baseState());
+    const pickerTree = elements(tree).find((element) => element.type === PickerTree);
+    const props = pickerTree?.props as Parameters<typeof PickerTree>[0];
+    props.onToggle("root", false);
+    props.onSelect("api");
+    props.onMore("root", 200);
+    expect(model.toggle).toHaveBeenCalledWith("root", false);
+    expect(model.select).toHaveBeenCalledWith("api", false);
+    expect(model.loadChildren).toHaveBeenCalledWith("root", 200);
   });
 });
 
-describe("HostPicker choose rules", () => {
-  const repo = dir("r", "api", { isGitRepo: true });
-  const plain = dir("p", "notes");
-  const file: Choice = { id: "f", name: "work.sqlite", directory: false };
-  const blocked = dir("b", ".git", { restriction: "blocked", isGitRepo: true });
-
-  it("chooses folders for projects and new databases, files for opening databases", () => {
-    expect(canChooseEntry("folder", plain)).toBe(true);
-    expect(canChooseEntry("database-create", plain)).toBe(true);
-    expect(canChooseEntry("folder", file)).toBe(false);
-    expect(canChooseEntry("database-open", file)).toBe(true);
-    expect(canChooseEntry("database-open", plain)).toBe(false);
-    expect(canChooseEntry("folder", undefined)).toBe(false);
-    expect(canChooseEntry("folder", blocked)).toBe(false);
+describe("PickerTree", () => {
+  it("renders folders, files, Loading and Show more rows, and reports toggles and selection", () => {
+    const onToggle = vi.fn();
+    const onSelect = vi.fn();
+    const onMore = vi.fn();
+    const props = {
+      nodes,
+      expanded: new Set(["root"]),
+      selected: "api",
+      label: "Folders",
+      onToggle,
+      onSelect,
+      onMore,
+    };
+    const html = renderToStaticMarkup(<PickerTree {...props} />);
+    for (const text of [
+      "api",
+      "Loading…",
+      "Show more",
+      "work.sqlite",
+      'title="/home/ann"',
+      "This location cannot be chosen.",
+    ])
+      expect(html).toContain(text);
+    const tree = PickerTree(props);
+    const all = elements(tree);
+    const view = all.find((element) => typeof element.props.onActivate === "function");
+    fire(view, "onActivate");
+    fire(view, "onSelect", ["api"]);
+    fire(view, "onSelect", [7]);
+    fire(view, "onSelect", undefined);
+    expect(onSelect.mock.calls).toEqual([["api"]]);
+    const root = all.find((element) => element.props.id === "root");
+    fire(root, "onToggle", true);
+    expect(onToggle).toHaveBeenCalledWith("root", true);
+    const more = all.find((element) => element.props.id === "root:more");
+    fire(more, "onSelect");
+    expect(onMore).toHaveBeenCalledWith("root", 200);
   });
+});
 
-  it("chooses only Git repository roots for repositories, and says why not", () => {
-    expect(canChooseEntry("repository", repo)).toBe(true);
-    expect(canChooseEntry("repository", plain)).toBe(false);
-    expect(canChooseEntry("repository", blocked)).toBe(false);
-    expect(selectionNote("repository", plain)).toBe("Not a Git repository");
-    expect(selectionNote("repository", repo)).toBeUndefined();
-    expect(selectionNote("repository", blocked)).toBeUndefined();
-    expect(selectionNote("folder", plain)).toBeUndefined();
+describe("revealTreeNode", () => {
+  it("scrolls the row into view and focuses it once rendered", () => {
+    const target = { scrollIntoView: vi.fn(), focus: vi.fn() };
+    vi.stubGlobal("requestAnimationFrame", (callback: () => void) => callback());
+    vi.stubGlobal("document", { getElementById: vi.fn(() => target) });
+    revealTreeNode(undefined);
+    expect(target.scrollIntoView).not.toHaveBeenCalled();
+    revealTreeNode("api");
+    expect(target.scrollIntoView).toHaveBeenCalledWith({ block: "nearest" });
+    expect(target.focus).toHaveBeenCalledWith({ preventScroll: true });
   });
 });
 
