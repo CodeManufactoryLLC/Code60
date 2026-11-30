@@ -97,7 +97,13 @@ describe("Docker-only validation", () => {
       ])
         expect(text).not.toContain(forbidden);
     }
-    for (const removed of ["native-tests.yml", "native-validation.yml"])
+    // Droid reviews were removed: the Factory subscription lapsed and the checks only failed.
+    for (const removed of [
+      "native-tests.yml",
+      "native-validation.yml",
+      "droid-review.yml",
+      "droid.yml",
+    ])
       await expect(
         access(new URL(`../.github/workflows/${removed}`, import.meta.url)),
       ).rejects.toThrow();
