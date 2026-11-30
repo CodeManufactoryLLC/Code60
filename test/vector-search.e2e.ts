@@ -4,7 +4,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { expect, test } from "@playwright/test";
 import { BUNDLED_EMBEDDING_MODEL } from "../src/application/embedding-model-info.js";
-import { expandNavigation } from "./fixtures/browser-actions.js";
+import { expandNavigation, pickerLabel } from "./fixtures/browser-actions.js";
 import { browserApp, onboard } from "./fixtures/browser-app.js";
 
 const bundledModelDir = resolve("models", BUNDLED_EMBEDDING_MODEL.id);
@@ -65,7 +65,7 @@ test("browser: Context → Vector Search lists indexed repos, sizes, expandable 
       .click();
     const chooser = local.page.getByRole("dialog", { name: "Choose folder", exact: true });
     await expect(chooser).toBeVisible();
-    await chooser.getByRole("option", { name: "vector-ui-repo", exact: true }).click();
+    await pickerLabel(chooser, "vector-ui-repo").click();
     await chooser.getByRole("button", { name: "Choose folder", exact: true }).click();
     await expect(chooser).toHaveCount(0);
 

@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { type Browser, expect, type Page, test } from "@playwright/test";
 import type { startGateway as GatewayFactory } from "../src/gateway/index.js";
-import { expandNavigation } from "./fixtures/browser-actions.js";
+import { expandNavigation, pickerLabel } from "./fixtures/browser-actions.js";
 import { commitFixture } from "./fixtures/git-repository.js";
 
 const root = resolve(import.meta.dirname, "..");
@@ -64,7 +64,7 @@ type WorkflowBrowser = Awaited<ReturnType<typeof launchWorkflowBrowser>>;
 async function chooseRepository(page: Page, _directory: string, name: string) {
   const chooser = page.getByRole("dialog", { name: "Choose folder", exact: true });
   await expect(chooser).toBeVisible();
-  await chooser.getByRole("option", { name, exact: true }).dblclick();
+  await pickerLabel(chooser, name).click();
   await chooser.getByRole("button", { name: "Choose folder", exact: true }).click();
   await expect(chooser).toHaveCount(0);
 }

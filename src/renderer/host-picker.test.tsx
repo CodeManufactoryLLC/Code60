@@ -2,90 +2,130 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { Choice, Choices } from "../bridge/index.js";
 import HostPicker, {
+  disabledReason,
+  findNode,
   isRowDisabled,
-  rowIconName,
-  rowMetadataLabels,
-  targetDisplayPath,
+  type PickerNode,
+  pathOf,
+  revealLocation,
+  toNodes,
+  updateNode,
+  withChildren,
 } from "./host-picker.js";
 
-describe("HostPicker presentation helpers", () => {
-  it("disables unavailable, out-of-root symlinks, and blocked folders while keeping in-root and warn folders selectable", () => {
-    const unavailable: Choice = {
-      id: "1",
-      name: "/Volumes/Offline",
-      directory: true,
+const dir = (id: string, name: string, extra: Partial<Choice> = {}): Choice => ({
+  id,
+  name,
+  directory: true,
+  ...extra,
+});
+const listing = (entries: Choice[], extra: Partial<Choices> = {}): Choices => ({
+  directory: "/",
+  entries: [dir("self", "."), dir("up", ".."), ...entries],
+  truncated: false,
+  ...extra,
+});
+
+describe("HostPicker tree helpers", () => {
+  it("disables unavailable, out-of-root and blocked rows, and explains why", () => {
+    const unavailable = dir("1", "/Volumes/Offline", {
       unavailable: true,
       unavailableReason: "Path not found or inaccessible",
-    };
-    const outSymlink: Choice = {
-      id: "2",
-      name: "ext-link",
-      directory: true,
+    });
+    const outside = dir("2", "ext", {
       kind: "symlink-outside-root",
       symlinkHint: "Points outside configured roots. Run: code60 roots add /ext",
-    };
-    const blocked: Choice = {
-      id: "3",
-      name: ".git",
-      directory: true,
+    });
+    const blocked = dir("3", ".git", {
       restriction: "blocked",
-    };
-    const warn: Choice = {
-      id: "4",
-      name: ".ssh",
-      directory: true,
-      restriction: "warn",
-    };
-    const inSymlink: Choice = {
-      id: "5",
-      name: "dev",
-      directory: true,
-      kind: "symlink-in-root",
-      isGitRepo: true,
-      alreadyOpen: true,
-    };
-
+      restrictionReason: "Internal folder",
+    });
+    const warn = dir("4", ".ssh", { restriction: "warn" });
     expect(isRowDisabled(unavailable)).toBe(true);
-    expect(isRowDisabled(outSymlink)).toBe(true);
+    expect(isRowDisabled(outside)).toBe(true);
     expect(isRowDisabled(blocked)).toBe(true);
     expect(isRowDisabled(warn)).toBe(false);
-    expect(isRowDisabled(inSymlink)).toBe(false);
-
-    expect(rowIconName(unavailable)).toBe("locked");
-    expect(rowIconName(outSymlink)).toBe("link");
-    expect(rowIconName(inSymlink)).toBe("link");
-    expect(rowIconName(blocked)).toBe("locked");
-    expect(rowIconName(warn)).toBe("folder");
-
-    expect(rowMetadataLabels(inSymlink)).toEqual(["Symlink", "Git", "Open"]);
-    expect(rowMetadataLabels(outSymlink)).toEqual(["Outside roots"]);
-    expect(rowMetadataLabels(unavailable)).toEqual(["Unavailable"]);
-    expect(rowMetadataLabels(warn)).toEqual(["Restricted"]);
+    expect(disabledReason(unavailable)).toBe("Path not found or inaccessible");
+    expect(disabledReason(outside)).toContain("code60 roots add");
+    expect(disabledReason(blocked)).toBe("Internal folder");
+    expect(disabledReason(warn)).toBeUndefined();
   });
 
-  it("computes unambiguous target preview paths for current folder vs selected child vs roots view", () => {
-    const dirChoices: Choices = {
-      directory: "/Users/alice/work",
-      isRootsView: false,
-      entries: [],
-      truncated: false,
-    };
-    const child: Choice = { id: "c1", name: "api", directory: true };
-    expect(targetDisplayPath(dirChoices, undefined)).toBe("/Users/alice/work");
-    expect(targetDisplayPath(dirChoices, child)).toBe("/Users/alice/work/api");
+  it("drops the dot entries and carries the next page offset", () => {
+    const page = listing([dir("a", "alpha"), dir("b", "beta")], {
+      truncated: true,
+      nextOffset: 200,
+    });
+    expect(toNodes(page).map((node) => node.entry.name)).toEqual(["alpha", "beta"]);
+    const node = withChildren({ entry: dir("root", "/root") }, page);
+    expect(node.children?.map((child) => child.entry.id)).toEqual(["a", "b"]);
+    expect(node.more).toBe(200);
+  });
 
-    const rootsChoices: Choices = {
+  it("finds and updates nodes at any depth without touching the rest", () => {
+    const tree: PickerNode[] = [
+      {
+        entry: dir("r", "/r"),
+        children: [{ entry: dir("c", "child"), children: [{ entry: dir("g", "grand") }] }],
+      },
+      { entry: dir("s", "/s") },
+    ];
+    expect(findNode(tree, "g")?.entry.name).toBe("grand");
+    expect(findNode(tree, "missing")).toBeUndefined();
+    const next = updateNode(tree, "c", (node) => ({ ...node, children: [] }));
+    expect(findNode(next, "c")?.children).toEqual([]);
+    expect(next[1]).toBe(tree[1]);
+  });
+
+  it("builds a selected folder's full path from its root", () => {
+    const tree: PickerNode[] = [
+      {
+        entry: dir("r", "/home/ann"),
+        children: [{ entry: dir("c", "work"), children: [{ entry: dir("g", "api") }] }],
+      },
+      { entry: dir("s", "/"), children: [{ entry: dir("t", "tmp") }] },
+    ];
+    expect(pathOf(tree, "r")).toBe("/home/ann");
+    expect(pathOf(tree, "g")).toBe("/home/ann/work/api");
+    expect(pathOf(tree, "t")).toBe("/tmp");
+    expect(pathOf(tree, "missing")).toBeUndefined();
+  });
+
+  it("opens the tree down to the server's starting location", () => {
+    const tops = toNodes({
       directory: "Workspace roots",
       isRootsView: true,
-      entries: [],
+      entries: [dir("r1", "/home/ann"), dir("r2", "/srv")],
       truncated: false,
-    };
-    const rootItem: Choice = { id: "r1", name: "/srv/repos", directory: true };
-    expect(targetDisplayPath(rootsChoices, undefined)).toBeNull();
-    expect(targetDisplayPath(rootsChoices, rootItem)).toBe("/srv/repos");
+    });
+    const crumbs = [{ label: "/home/ann" }, { label: "work" }, { label: "api" }];
+    const listings = [
+      listing([dir("w", "work"), dir("x", "other")]),
+      listing([dir("a", "api"), dir("b", "web")]),
+      listing([dir("src", "src")]),
+    ];
+    const reveal = revealLocation(tops, crumbs, listings);
+    expect(reveal.target).toBe("a");
+    expect(reveal.expanded).toEqual(["r1", "w", "a"]);
+    expect(findNode(reveal.nodes, "src")?.entry.name).toBe("src");
+    expect(findNode(reveal.nodes, "x")?.children).toBeUndefined();
+    expect(reveal.nodes[1]?.children).toBeUndefined();
   });
 
-  it("renders initial modal chrome with Workspace roots and Choose folder controls", () => {
+  it("leaves the tree collapsed when the start location is not under a listed root", () => {
+    const tops = toNodes({
+      directory: "Workspace roots",
+      isRootsView: true,
+      entries: [dir("r1", "/home/ann")],
+      truncated: false,
+    });
+    expect(revealLocation(tops, [], []).expanded).toEqual([]);
+    expect(revealLocation(tops, [{ label: "/elsewhere" }], [listing([])]).target).toBeUndefined();
+  });
+});
+
+describe("HostPicker", () => {
+  it("renders a standard folder chooser: a tree, New folder, Cancel and Choose folder", () => {
     const html = renderToStaticMarkup(
       <HostPicker
         session={{ token: "t", generation: 1, controlling: true, version: 1 }}
@@ -102,12 +142,19 @@ describe("HostPicker presentation helpers", () => {
       />,
     );
     expect(html).toContain("Choose folder");
-    expect(html).toContain("Workspace roots");
     expect(html).toContain("New folder");
-    // One way to go inside a folder is the row itself (double-click or Enter); the toolbar has no
-    // second, similarly named command, and the filter does not repeat its label as a placeholder.
-    expect(html).not.toContain("Open folder");
-    expect(html).not.toContain("Manage roots");
-    expect(html).not.toContain("Filter folders in this location");
+    expect(html).toContain("Cancel");
+    expect(html).toContain("Selected folder");
+    expect(html).toContain("None");
+    for (const gone of [
+      "Workspace roots",
+      "Manage roots",
+      "Open folder",
+      "Filter folders",
+      "Show hidden folders",
+      "Use current folder",
+      "auto-approve",
+    ])
+      expect(html).not.toContain(gone);
   });
 });

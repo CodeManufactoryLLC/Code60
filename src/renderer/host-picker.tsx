@@ -1,44 +1,29 @@
-import { Button } from "@carbon/react";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ListBox, ListBoxItem } from "react-aria-components/ListBox";
+import { Document, Folder, FolderAdd, FolderOpen } from "@carbon/icons-react";
+import { Button, FeatureFlags, TreeNode, TreeView } from "@carbon/react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import type { BrowserSession, Choice, Choices, Interaction } from "../bridge/index.js";
 import { browserRequest } from "./browser-client.js";
 import { Button as AppButton } from "./carbon/button.js";
-import { Checkbox as CarbonCheckbox } from "./carbon/choices.js";
 import { TextInput as CarbonTextInput } from "./carbon/fields.js";
-import { FolderFacts, GIT_NONE, GIT_READY } from "./folder-facts.js";
-import { Icon } from "./icons.js";
 import { Modal } from "./modal.js";
-
-type Visit = {
-  directory?: string | undefined;
-  index?: number;
-  createDirectory?: string;
-  filter?: string | undefined;
-  filterOnly?: boolean;
-  showHidden?: boolean | undefined;
-  offset?: number | undefined;
-  append?: boolean;
-  rootsView?: boolean;
-};
-
-type HistoryEntry = {
-  directory?: string | undefined;
-  rootsView?: boolean;
-};
-
-type Listing = {
-  choices: Choices;
-  history: HistoryEntry[];
-  index: number;
-  directoryKey: string;
-  serverFiltered: boolean;
-};
 
 export interface HostPickerAnswerOptions {
   disableAutoApprove?: boolean;
   acknowledgeWarning?: boolean;
 }
+
+/** One folder or file in the tree. `children` stays undefined until the folder is first opened. */
+export interface PickerNode {
+  entry: Choice;
+  children?: PickerNode[];
+  /** Offset of the next page when the folder holds more entries than one listing returns. */
+  more?: number | undefined;
+}
+
+type Visit = { directory?: string; createDirectory?: string; offset?: number; rootsView?: true };
+
+const MORE = ":more";
+const LOADING = ":loading";
 
 const validName = (name: string) =>
   !!name.trim() &&
@@ -53,44 +38,117 @@ export function isRowDisabled(entry: Choice): boolean {
   );
 }
 
-export function rowMetadataLabels(entry: Choice): string[] {
-  const labels: string[] = [];
-  if (entry.unavailable) {
-    labels.push("Unavailable");
-    return labels;
-  }
-  if (entry.kind === "symlink-outside-root") {
-    labels.push("Outside roots");
-    return labels;
-  }
-  if (entry.kind === "symlink-in-root") labels.push("Symlink");
-  if (entry.restriction === "blocked" || entry.restriction === "warn") labels.push("Restricted");
-  if (entry.access === "denied") labels.push("No access");
-  if (entry.isGitRepo) labels.push("Git");
-  if (entry.alreadyOpen) labels.push("Open");
-  return labels;
+/** Why a row cannot be chosen, shown as its tooltip. */
+export function disabledReason(entry: Choice): string | undefined {
+  if (!isRowDisabled(entry)) return undefined;
+  return (
+    entry.unavailableReason ??
+    entry.symlinkHint ??
+    entry.restrictionReason ??
+    "This location cannot be chosen."
+  );
 }
 
-export function rowIconName(entry: Choice) {
-  if (entry.unavailable || entry.access === "denied" || entry.restriction === "blocked") {
-    return "locked" as const;
-  }
-  if (entry.kind === "symlink-in-root" || entry.kind === "symlink-outside-root") {
-    return "link" as const;
-  }
-  return entry.directory ? ("folder" as const) : ("document" as const);
+export function toNodes(choices: Choices): PickerNode[] {
+  return choices.entries
+    .filter((entry) => entry.name !== "." && entry.name !== "..")
+    .map((entry) => ({ entry }));
 }
 
-export function targetDisplayPath(
-  choices: Choices | undefined,
-  item: Choice | undefined,
-): string | null {
-  if (!choices) return null;
-  if (!item) return choices.isRootsView ? null : choices.directory;
-  if (choices.isRootsView) return item.name;
-  const base = choices.directory.endsWith("/") ? choices.directory.slice(0, -1) : choices.directory;
-  return `${base}/${item.name}`;
+export function withChildren(node: PickerNode, choices: Choices): PickerNode {
+  return {
+    entry: node.entry,
+    children: toNodes(choices),
+    more: choices.nextOffset,
+  };
 }
+
+export function findNode(nodes: readonly PickerNode[], id: string): PickerNode | undefined {
+  for (const node of nodes) {
+    if (node.entry.id === id) return node;
+    const found = node.children && findNode(node.children, id);
+    if (found) return found;
+  }
+  return undefined;
+}
+
+/** The full path of a node: roots are named by their absolute path, folders by their own name. */
+export function pathOf(
+  nodes: readonly PickerNode[],
+  id: string,
+  parent?: string,
+): string | undefined {
+  for (const node of nodes) {
+    const here =
+      parent === undefined
+        ? node.entry.name
+        : `${parent.endsWith("/") ? parent : `${parent}/`}${node.entry.name}`;
+    if (node.entry.id === id) return here;
+    const found = node.children && pathOf(node.children, id, here);
+    if (found) return found;
+  }
+  return undefined;
+}
+
+export function updateNode(
+  nodes: readonly PickerNode[],
+  id: string,
+  change: (node: PickerNode) => PickerNode,
+): PickerNode[] {
+  return nodes.map((node) =>
+    node.entry.id === id
+      ? change(node)
+      : node.children
+        ? { ...node, children: updateNode(node.children, id, change) }
+        : node,
+  );
+}
+
+/**
+ * Opens the tree down to the location the server chose to start in. `crumbs` are the ancestors
+ * of that location from its workspace root, and `listings` hold each one's own contents.
+ */
+export function revealLocation(
+  tops: readonly PickerNode[],
+  crumbs: readonly { label: string }[],
+  listings: readonly Choices[],
+): { nodes: PickerNode[]; expanded: string[]; target: string | undefined } {
+  const first = crumbs[0];
+  const rootIndex = first ? tops.findIndex((node) => node.entry.name === first.label) : -1;
+  const top = tops[rootIndex];
+  const rootListing = listings[0];
+  if (!top || !rootListing) return { nodes: [...tops], expanded: [], target: undefined };
+  const path: PickerNode[] = [withChildren(top, rootListing)];
+  for (let index = 1; index < crumbs.length; index++) {
+    const listing = listings[index];
+    const label = crumbs[index]?.label;
+    const child = path[index - 1]?.children?.find(
+      (node) => node.entry.name === label && node.entry.directory,
+    );
+    if (!child || !listing) break;
+    path.push(withChildren(child, listing));
+  }
+  for (let index = path.length - 1; index > 0; index--) {
+    const child = path[index];
+    const parent = path[index - 1];
+    if (child && parent)
+      path[index - 1] = {
+        ...parent,
+        children: (parent.children ?? []).map((node) =>
+          node.entry.id === child.entry.id ? child : node,
+        ),
+      };
+  }
+  const nodes = tops.map((node, index) => (index === rootIndex ? (path[0] ?? node) : node));
+  return {
+    nodes,
+    expanded: path.map((node) => node.entry.id),
+    target: path[path.length - 1]?.entry.id,
+  };
+}
+
+const message = (cause: unknown, fallback: string) =>
+  cause instanceof Error && cause.message ? cause.message : fallback;
 
 export default function HostPicker({
   session,
@@ -110,400 +168,270 @@ export default function HostPicker({
     options?: HostPickerAnswerOptions,
   ): Promise<void>;
 }) {
-  const [listing, setListing] = useState<Listing>();
-  const [selected, select] = useState<string>();
-  const [folderName, setFolderName] = useState<string | null>(null);
-  const [filter, setFilter] = useState("");
-  const [showHidden, setShowHidden] = useState(interaction.picker !== "folder");
-  const [rootsPanelOpen, setRootsPanelOpen] = useState(false);
-  const [copiedText, setCopiedText] = useState<string | null>(null);
-  const [disableAutoApprove, setDisableAutoApprove] = useState(false);
-  const [ackedTargetId, setAckedTargetId] = useState<string | null>(null);
-  const [filename, setFilename] = useState("code60.sqlite");
+  const folder = interaction.picker === "folder";
+  const creating = interaction.picker === "database-create";
+  const [nodes, setNodes] = useState<PickerNode[]>([]);
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
+  const [selected, setSelected] = useState<string>();
   const [loading, setLoading] = useState(true);
-  const [failure, setFailure] = useState<{ message: string; visit: Visit }>();
+  const [failure, setFailure] = useState("");
+  const [folderName, setFolderName] = useState<string | null>(null);
+  const [folderTouched, setFolderTouched] = useState(false);
+  const [filename, setFilename] = useState("code60.sqlite");
+  const [confirming, setConfirming] = useState(false);
+  const [working, setWorking] = useState(false);
   const [showAnswerError, setShowAnswerError] = useState(false);
-  const [useCurrent, setUseCurrent] = useState(false);
-  const generation = useRef(0);
-  const pending = useRef(false);
-  const formInput = useRef<HTMLInputElement>(null);
-  const newFolder = useRef<HTMLButtonElement>(null);
-  const listRef = useRef<HTMLDivElement>(null);
-  const touch = useRef(false);
-  const lastFocusedDir = useRef<string | undefined>(undefined);
-  const showHiddenRef = useRef(showHidden);
-  showHiddenRef.current = showHidden;
+  const opening = useRef(new Set<string>());
+  const mounted = useRef(true);
+  const tree = useRef<HTMLDivElement>(null);
+  const [attempt, setAttempt] = useState(0);
 
-  const load = useCallback(
-    async (visit: Visit) => {
-      if (pending.current && !visit.filterOnly) return;
-      pending.current = true;
-      const token = ++generation.current;
-      setLoading(true);
-      setFailure(undefined);
-      setShowAnswerError(false);
-      if (!visit.filterOnly && !visit.append) setFilter("");
-      const effectiveHidden = visit.showHidden ?? showHiddenRef.current;
-      try {
-        const trimmedFilter = visit.filter?.trim();
-        const choices = await browserRequest<Choices>("/api/chooser", session, {
-          id: interaction.id,
-          ...(visit.directory ? { directory: visit.directory } : {}),
-          ...(visit.createDirectory ? { createDirectory: visit.createDirectory } : {}),
-          ...(trimmedFilter ? { filter: trimmedFilter } : {}),
-          showHidden: effectiveHidden,
-          ...(visit.offset ? { offset: visit.offset } : {}),
-          ...(visit.rootsView ? { rootsView: true } : {}),
-        });
-        if (generation.current !== token) return;
-        if (choices.showHidden !== undefined) setShowHidden(choices.showHidden);
-        const currentEntryId = choices.entries.find((entry) => entry.name === ".")?.id;
-        setListing((previous) => {
-          if (previous && visit.append) {
-            const existingIds = new Set(previous.choices.entries.map((entry) => entry.id));
-            const appended = choices.entries.filter(
-              (entry) => entry.name !== "." && entry.name !== ".." && !existingIds.has(entry.id),
-            );
-            return {
-              ...previous,
-              choices: {
-                ...choices,
-                entries: [...previous.choices.entries, ...appended],
-              },
-            };
-          }
-          if (previous && visit.filterOnly) {
-            return {
-              ...previous,
-              choices,
-              serverFiltered: Boolean(trimmedFilter),
-            };
-          }
-          if (previous && visit.index !== undefined)
-            return {
-              choices,
-              history: previous.history,
-              index: visit.index,
-              directoryKey: choices.directory,
-              serverFiltered: false,
-            };
-          const history = previous ? previous.history.slice(0, previous.index + 1) : [];
-          history.push(choices.isRootsView ? { rootsView: true } : { directory: currentEntryId });
-          return {
-            choices,
-            history,
-            index: history.length - 1,
-            directoryKey: choices.directory,
-            serverFiltered: false,
-          };
-        });
-        if (!visit.append) select(undefined);
-        if (!visit.filterOnly && !visit.append) {
-          setFolderName(null);
-          setUseCurrent(false);
-        }
-      } catch (cause) {
-        if (generation.current === token)
-          setFailure({
-            message: cause instanceof Error ? cause.message : "Could not list this folder.",
-            visit,
-          });
-      } finally {
-        if (generation.current === token) {
-          pending.current = false;
-          setLoading(false);
-        }
-      }
-    },
+  const request = useCallback(
+    (visit: Visit) =>
+      browserRequest<Choices>("/api/chooser", session, {
+        id: interaction.id,
+        ...(visit.directory ? { directory: visit.directory } : {}),
+        ...(visit.createDirectory ? { createDirectory: visit.createDirectory } : {}),
+        ...(visit.offset ? { offset: visit.offset } : {}),
+        ...(visit.rootsView ? { rootsView: true } : {}),
+      }),
     [interaction.id, session],
   );
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: The retry counter reloads the tree.
   useEffect(() => {
-    void load({});
+    mounted.current = true;
+    let current = true;
+    setLoading(true);
+    setFailure("");
+    void (async () => {
+      try {
+        const [roots, start] = await Promise.all([request({ rootsView: true }), request({})]);
+        const tops = toNodes(roots);
+        const crumbs = start.isRootsView
+          ? []
+          : (start.breadcrumbs ?? []).flatMap((crumb) =>
+              crumb.id ? [{ id: crumb.id, label: crumb.label }] : [],
+            );
+        const listings = await Promise.all(crumbs.map((crumb) => request({ directory: crumb.id })));
+        if (!current) return;
+        const reveal = revealLocation(tops, crumbs, listings);
+        setNodes(reveal.nodes);
+        setExpanded(new Set(reveal.expanded));
+        if (creating) setSelected(reveal.target);
+        setLoading(false);
+        requestAnimationFrame(() => {
+          const target = reveal.target && document.getElementById(reveal.target);
+          if (target) {
+            target.scrollIntoView({ block: "nearest" });
+            target.focus({ preventScroll: true });
+          }
+        });
+      } catch (cause) {
+        if (!current) return;
+        setFailure(message(cause, "Could not list folders."));
+        setLoading(false);
+      }
+    })();
     return () => {
-      generation.current++;
-      pending.current = false;
+      current = false;
+      mounted.current = false;
     };
-  }, [load]);
+  }, [request, creating, attempt]);
 
-  useLayoutEffect(() => {
-    if (listing && listing.directoryKey !== lastFocusedDir.current) {
-      lastFocusedDir.current = listing.directoryKey;
-      listRef.current?.focus();
-    }
-  }, [listing]);
+  const loadChildren = useCallback(
+    async (id: string, offset?: number) => {
+      if (opening.current.has(id)) return;
+      opening.current.add(id);
+      setFailure("");
+      try {
+        const listing = await request({
+          directory: id,
+          ...(offset ? { offset } : {}),
+        });
+        if (!mounted.current) return;
+        setNodes((previous) =>
+          updateNode(previous, id, (node) =>
+            offset
+              ? {
+                  entry: node.entry,
+                  children: [...(node.children ?? []), ...toNodes(listing)],
+                  more: listing.nextOffset,
+                }
+              : withChildren(node, listing),
+          ),
+        );
+        if (listing.diagnostic) setFailure(listing.diagnostic.message);
+      } catch (cause) {
+        if (!mounted.current) return;
+        setFailure(message(cause, "Could not list this folder."));
+        setExpanded((previous) => {
+          const next = new Set(previous);
+          next.delete(id);
+          return next;
+        });
+      } finally {
+        opening.current.delete(id);
+      }
+    },
+    [request],
+  );
 
-  const editing = folderName !== null;
-  useEffect(() => {
-    if (editing) formInput.current?.focus();
-  }, [editing]);
+  const toggle = (node: PickerNode, open: boolean | undefined) => {
+    const id = node.entry.id;
+    setExpanded((previous) => {
+      const next = new Set(previous);
+      if (open) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+    if (open && node.children === undefined) void loadChildren(id);
+  };
 
-  const choices = listing?.choices;
-  const entries = choices?.entries ?? [];
-  const current = entries.find((entry) => entry.name === ".");
-  const parent = entries.find((entry) => entry.name === "..");
-  const allItems = entries.filter((entry) => entry.name !== "." && entry.name !== "..");
-  const needle = filter.trim().toLowerCase();
-  const items =
-    needle && !listing?.serverFiltered
-      ? allItems.filter((entry) => entry.name.toLowerCase().includes(needle))
-      : allItems;
-  const disabledKeys = useMemo(() => items.filter(isRowDisabled).map((entry) => entry.id), [items]);
-  const currentId = current?.id;
-  const needsServerFilter = Boolean(choices?.truncated || listing?.serverFiltered);
-  useEffect(() => {
-    if (!currentId || !needsServerFilter) return;
-    if (!needle && !listing?.serverFiltered) return;
-    const timer = setTimeout(() => {
-      void load({
-        directory: currentId,
-        filter: needle || undefined,
-        filterOnly: true,
-        showHidden,
-      });
-    }, 180);
-    return () => clearTimeout(timer);
-  }, [currentId, needle, needsServerFilter, listing?.serverFiltered, showHidden, load]);
+  const chosen = selected ? findNode(nodes, selected) : undefined;
+  const chosenPath = selected ? pathOf(nodes, selected) : undefined;
+  const chosenFolder = chosen?.entry.directory === true && !isRowDisabled(chosen.entry);
+  const needsConfirmation = folder && chosen?.entry.restriction === "warn";
+  const locked = loading || busy || working;
+  const canChoose =
+    !locked &&
+    !!chosen &&
+    !isRowDisabled(chosen.entry) &&
+    (creating || folder ? chosen.entry.directory : !chosen.entry.directory) &&
+    (!creating || validName(filename));
 
-  const item = items.find((entry) => entry.id === selected && !isRowDisabled(entry));
-  const creating = interaction.picker === "database-create";
-  const folder = interaction.picker === "folder";
-  let target: Choice | undefined = item?.directory ? undefined : item;
-  // A restricted location (such as the home directory) is never the silent default: the user
-  // must pick a folder or explicitly choose the current one before any warning applies.
-  const awaitingChoice =
-    folder && !item && choices?.currentRestriction?.level === "warn" && !useCurrent;
-  if (folder) target = item ?? (awaitingChoice ? undefined : current);
-  if (creating) target = validName(filename) ? current : undefined;
-
-  const targetRestriction =
-    folder && target
-      ? target.restriction === "blocked" || target.restriction === "warn"
-        ? { level: target.restriction, reason: target.restrictionReason ?? "" }
-        : target.id === current?.id && choices?.currentRestriction
-          ? choices.currentRestriction
-          : undefined
-      : undefined;
-  const targetBlocked =
-    targetRestriction?.level === "blocked" || Boolean(target && isRowDisabled(target));
-  const targetNeedsAck = targetRestriction?.level === "warn";
-
-  const targetId = target?.id;
-  const acknowledgeWarning = Boolean(targetId && ackedTargetId === targetId);
-
-  const locked = loading || busy;
-  const submitDisabled =
-    locked || !target || targetBlocked || editing || (targetNeedsAck && !acknowledgeWarning);
-
-  const submit = async (accepted: boolean, id?: string) => {
-    if (pending.current || locked) return;
-    pending.current = true;
+  const submit = async (options?: HostPickerAnswerOptions) => {
+    if (!canChoose || !chosen) return;
+    setWorking(true);
     setShowAnswerError(true);
     try {
-      await answer(
-        accepted,
-        id,
-        creating && accepted ? filename : undefined,
-        accepted && folder
-          ? {
-              ...(disableAutoApprove ? { disableAutoApprove: true } : {}),
-              ...(acknowledgeWarning ? { acknowledgeWarning: true } : {}),
-            }
-          : undefined,
-      );
+      await answer(true, chosen.entry.id, creating ? filename : undefined, options);
     } finally {
-      pending.current = false;
+      if (mounted.current) setWorking(false);
     }
   };
 
-  const confirmChoice = () => {
-    if (!submitDisabled && target) void submit(true, target.id);
+  const choose = () => {
+    if (needsConfirmation) setConfirming(true);
+    else void submit();
   };
 
-  const travel = (index: number) => {
-    const entry = listing?.history[index];
-    if (!entry) return;
-    void load({
-      index,
-      directory: entry.directory,
-      rootsView: entry.rootsView === true,
-      showHidden,
-    });
+  const createFolder = async () => {
+    if (!chosen || !chosenFolder || folderName === null || !validName(folderName) || locked) return;
+    const name = folderName.trim();
+    setWorking(true);
+    setFailure("");
+    try {
+      await request({ directory: chosen.entry.id, createDirectory: name });
+      const refreshed = await request({ directory: chosen.entry.id });
+      if (!mounted.current) return;
+      setNodes((previous) =>
+        updateNode(previous, chosen.entry.id, (node) => withChildren(node, refreshed)),
+      );
+      setExpanded((previous) => new Set(previous).add(chosen.entry.id));
+      const created = toNodes(refreshed).find((node) => node.entry.name === name);
+      if (created) setSelected(created.entry.id);
+      setFolderName(null);
+      setFolderTouched(false);
+      requestAnimationFrame(() => {
+        const target = created && document.getElementById(created.entry.id);
+        target?.scrollIntoView({ block: "nearest" });
+        target?.focus({ preventScroll: true });
+      });
+    } catch (cause) {
+      if (mounted.current) setFailure(message(cause, "Could not create the folder."));
+    } finally {
+      if (mounted.current) setWorking(false);
+    }
   };
 
   const closeEditor = () => {
     setFolderName(null);
-    setFailure(undefined);
-    newFolder.current?.focus();
+    setFolderTouched(false);
   };
 
-  const copyToClipboard = (value: string) => {
-    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
-      void navigator.clipboard.writeText(value).then(
-        () => {
-          setCopiedText(value);
-          setTimeout(() => setCopiedText((prev) => (prev === value ? null : prev)), 2000);
-        },
-        () => {},
-      );
-    }
+  const renderNode = (node: PickerNode): ReactNode => {
+    const { entry } = node;
+    const disabled = isRowDisabled(entry);
+    const open = expanded.has(entry.id);
+    const loaded = node.children !== undefined;
+    const children =
+      !entry.directory || disabled
+        ? undefined
+        : !loaded
+          ? [
+              <TreeNode
+                key={`${entry.id}${LOADING}`}
+                id={`${entry.id}${LOADING}`}
+                label="Loading…"
+                disabled
+              />,
+            ]
+          : node.children && (node.children.length > 0 || node.more !== undefined)
+            ? [
+                ...node.children.map(renderNode),
+                ...(node.more !== undefined
+                  ? [
+                      <TreeNode
+                        key={`${entry.id}${MORE}`}
+                        id={`${entry.id}${MORE}`}
+                        label="Show more"
+                        onSelect={() => void loadChildren(entry.id, node.more)}
+                      />,
+                    ]
+                  : []),
+              ]
+            : undefined;
+    const reason = disabledReason(entry);
+    return (
+      <TreeNode
+        key={entry.id}
+        id={entry.id}
+        value={entry.id}
+        label={entry.name}
+        aria-label={entry.name}
+        disabled={disabled}
+        {...(reason || entry.name.startsWith("/") ? { title: reason ?? entry.name } : {})}
+        renderIcon={!entry.directory ? Document : open ? FolderOpen : Folder}
+        isExpanded={open}
+        onToggle={(isOpen?: boolean) => toggle(node, isOpen)}
+      >
+        {children}
+      </TreeNode>
+    );
   };
 
-  const breadcrumbs = choices?.breadcrumbs ?? [];
-  const roots = choices?.roots ?? [];
-  const canGoUp = Boolean(parent || (!choices?.isRootsView && roots.length > 1));
-  const showFilter = Boolean(current || (choices?.isRootsView && allItems.length > 1));
-  const targetPath = targetDisplayPath(choices, item);
-  const rootAddCommand = "code60 roots add /path/to/folder --yes";
-
+  const title = interaction.title;
   return (
     <Modal
-      title={interaction.title}
+      title={title}
       className="host-picker"
-      busy={locked}
-      onClose={() => void submit(false)}
+      size="sm"
+      busy={busy || working}
+      onClose={() => void answer(false)}
       footer={
         <>
-          <Button kind="secondary" disabled={locked} onClick={() => void submit(false)}>
+          <Button kind="secondary" disabled={busy || working} onClick={() => void answer(false)}>
             Cancel
           </Button>
-          <Button kind="primary" disabled={submitDisabled} onClick={confirmChoice}>
+          <Button kind="primary" disabled={!canChoose} onClick={choose}>
             {creating ? "Create database" : folder ? "Choose folder" : "Open"}
           </Button>
         </>
       }
     >
-      <div className="picker-path">
-        <span className="cds--label">Location</span>
-        <div className="picker-location">
-          {breadcrumbs.length > 1 ? (
-            <nav className="picker-breadcrumbs" aria-label="Folder path">
-              {breadcrumbs.map((crumb, index) => {
-                const isLast = index === breadcrumbs.length - 1;
-                return (
-                  <span key={crumb.id ?? "roots-crumb"} className="picker-crumb">
-                    {index > 0 && (
-                      <span className="picker-crumb-sep" aria-hidden="true">
-                        /
-                      </span>
-                    )}
-                    {isLast ? (
-                      <bdi>{crumb.label}</bdi>
-                    ) : (
-                      <AppButton
-                        type="button"
-                        variant="quiet"
-                        className="picker-crumb-btn"
-                        disabled={locked}
-                        onClick={() =>
-                          void load(
-                            crumb.id
-                              ? { directory: crumb.id, showHidden }
-                              : { rootsView: true, showHidden },
-                          )
-                        }
-                      >
-                        <bdi>{crumb.label}</bdi>
-                      </AppButton>
-                    )}
-                  </span>
-                );
-              })}
-            </nav>
-          ) : (
-            <bdi>{choices?.directory ?? "Workspace roots"}</bdi>
-          )}
-        </div>
-      </div>
-
-      <nav className="picker-navigation" aria-label="Folder navigation">
-        <div className="picker-directions">
-          <AppButton
-            type="button"
-            className="icon-button"
-            aria-label="Back"
-            disabled={locked || !listing?.index}
-            onClick={() => listing && travel(listing.index - 1)}
-          >
-            <Icon name="arrow--left" />
-          </AppButton>
-          <AppButton
-            type="button"
-            className="icon-button"
-            aria-label="Forward"
-            disabled={locked || !listing || listing.index >= listing.history.length - 1}
-            onClick={() => listing && travel(listing.index + 1)}
-          >
-            <Icon name="arrow--right" />
-          </AppButton>
-          <AppButton
-            type="button"
-            className="icon-button"
-            aria-label="Up"
-            disabled={locked || !canGoUp}
-            onClick={() =>
-              void load(
-                parent ? { directory: parent.id, showHidden } : { rootsView: true, showHidden },
-              )
-            }
-          >
-            <Icon name="arrow--up" />
-          </AppButton>
-        </div>
-        <div className="picker-tools">
+      {(folder || creating) && (
+        <div className="picker-toolbar">
           <Button
             kind="ghost"
             size="sm"
-            ref={newFolder}
-            disabled={locked || !current}
+            renderIcon={FolderAdd}
+            disabled={locked || !chosenFolder}
             onClick={() => setFolderName("")}
           >
             New folder
           </Button>
-          <Button
-            kind="ghost"
-            size="sm"
-            aria-expanded={rootsPanelOpen}
-            onClick={() => setRootsPanelOpen((open) => !open)}
-          >
-            Workspace roots
-          </Button>
         </div>
-      </nav>
-
-      {rootsPanelOpen && (
-        <section className="picker-roots-panel" aria-label="Configured workspace roots">
-          <div className="picker-roots-header">
-            <strong>Configured workspace roots</strong>
-          </div>
-          {roots.length > 0 && (
-            <ul className="picker-roots-list">
-              {roots.map((rootEntry) => (
-                <li key={rootEntry.path} className="picker-roots-item">
-                  <span className="picker-roots-path">
-                    <bdi>{rootEntry.path}</bdi>
-                  </span>
-                  <span className="picker-roots-state">
-                    {rootEntry.available ? "Available" : (rootEntry.reason ?? "Unavailable")}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-          <div className="picker-roots-cli">
-            <span>Add or remove roots from your local terminal:</span>
-            <div className="picker-roots-command">
-              <code>{rootAddCommand}</code>
-              <AppButton
-                type="button"
-                variant="quiet"
-                onClick={() => copyToClipboard(rootAddCommand)}
-              >
-                {copiedText === rootAddCommand ? "Copied" : "Copy command"}
-              </AppButton>
-            </div>
-          </div>
-        </section>
       )}
 
       {folderName !== null && (
@@ -516,24 +444,26 @@ export default function HostPicker({
               closeEditor();
             }
           }}
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (current && validName(folderName))
-              void load({ directory: current.id, createDirectory: folderName, showHidden });
+          onSubmit={(event) => {
+            event.preventDefault();
+            void createFolder();
           }}
         >
-          <div>
-            <CarbonTextInput
-              labelText="New folder name"
-              ref={formInput}
-              maxLength={200}
-              value={folderName}
-              onChange={(e) => setFolderName(e.target.value)}
-            />
-          </div>
+          <CarbonTextInput
+            labelText="New folder name"
+            autoFocus
+            maxLength={200}
+            value={folderName}
+            invalid={folderTouched && !validName(folderName)}
+            invalidText="Enter a name without slashes."
+            onChange={(event) => {
+              setFolderTouched(true);
+              setFolderName(event.target.value);
+            }}
+          />
           <div className="picker-tools">
             <Button type="button" kind="ghost" size="sm" disabled={locked} onClick={closeEditor}>
-              Dismiss
+              Cancel
             </Button>
             <Button
               kind="tertiary"
@@ -547,295 +477,114 @@ export default function HostPicker({
         </form>
       )}
 
-      {(showFilter || current) && (
-        <div className="picker-controls-row">
-          {showFilter && (
-            <div className="picker-filter">
-              <CarbonTextInput
-                labelText="Filter folders"
-                value={filter}
-                maxLength={120}
-                disabled={busy}
-                onChange={(event) => setFilter(event.target.value)}
-              />
-            </div>
-          )}
-          {current && (
-            <div className="picker-hidden-toggle">
-              <CarbonCheckbox
-                id={`picker-hidden-${interaction.id}`}
-                labelText="Show hidden folders"
-                checked={showHidden}
-                disabled={locked}
-                onChange={(event) => {
-                  const nextHidden = event.target.checked;
-                  setShowHidden(nextHidden);
-                  void load({
-                    directory: current.id,
-                    filter: filter.trim() || undefined,
-                    filterOnly: true,
-                    showHidden: nextHidden,
-                  });
-                }}
-              />
-            </div>
-          )}
-        </div>
-      )}
-
-      {choices?.diagnostic && (
-        <section className="picker-diagnostic" role="alert">
-          <strong>
-            {choices.diagnostic.category === "macos-tcc"
-              ? "macOS folder access required"
-              : "Folder permission denied"}
-          </strong>
-          <p>{choices.diagnostic.message}</p>
-          {choices.diagnostic.runtimePath && (
-            <div className="picker-roots-command">
-              <span>
-                Backend runtime: <code>{choices.diagnostic.runtimePath}</code>
-              </span>
-              <AppButton
-                type="button"
-                variant="quiet"
-                onClick={() => copyToClipboard(choices.diagnostic?.runtimePath ?? "")}
-              >
-                {copiedText === choices.diagnostic.runtimePath ? "Copied" : "Copy path"}
-              </AppButton>
-            </div>
-          )}
-          <div>
-            <AppButton
-              type="button"
-              disabled={locked || !current}
-              onClick={() => current && void load({ directory: current.id, showHidden })}
+      <div className="picker-tree" ref={tree}>
+        {loading ? (
+          <p role="status" className="picker-status">
+            Loading folders…
+          </p>
+        ) : nodes.length === 0 ? (
+          <p role="status" className="picker-status">
+            No folders available.
+          </p>
+        ) : (
+          <FeatureFlags flags={{ "enable-treeview-controllable": true }}>
+            <TreeView
+              label={folder || creating ? "Folders" : "Folders and databases"}
+              hideLabel
+              selected={selected ? [selected] : []}
+              {...(selected ? { active: selected } : {})}
+              onActivate={() => {}}
+              onSelect={(ids: Array<string | number> | undefined) => {
+                const id = ids?.[0];
+                if (typeof id === "string" && !locked && findNode(nodes, id)) setSelected(id);
+              }}
             >
-              Retry folder access
-            </AppButton>
-          </div>
-        </section>
-      )}
-
-      <div
-        className="picker-contents"
-        onPointerDownCapture={(e) => {
-          touch.current = e.pointerType === "touch" || e.pointerType === "pen";
-        }}
-        onKeyDownCapture={() => {
-          touch.current = false;
-        }}
-      >
-        <ListBox
-          ref={listRef}
-          aria-label="Folders and databases"
-          items={items}
-          selectionMode="single"
-          selectionBehavior="replace"
-          selectedKeys={selected ? [selected] : []}
-          disabledKeys={disabledKeys}
-          escapeKeyBehavior="none"
-          onSelectionChange={(keys) => {
-            if (!locked && keys !== "all") select(keys.values().next().value?.toString());
-          }}
-          onAction={(id) => {
-            const entry = items.find((option) => option.id === id);
-            if (!entry || locked || isRowDisabled(entry)) return;
-            if (touch.current) select(entry.id);
-            else if (entry.directory) void load({ directory: entry.id, showHidden });
-            else void submit(true, entry.id);
-          }}
-          renderEmptyState={() =>
-            loading
-              ? "Loading folders…"
-              : failure || choices?.diagnostic
-                ? null
-                : needle
-                  ? "No matching folders."
-                  : "No items in this location."
-          }
-        >
-          {(entry) => {
-            const disabled = isRowDisabled(entry);
-            const metaLabels = rowMetadataLabels(entry);
-            const subtext =
-              entry.symlinkHint ??
-              entry.unavailableReason ??
-              (entry.restriction === "blocked" ? entry.restrictionReason : undefined);
-            return (
-              <ListBoxItem
-                id={entry.id}
-                textValue={entry.name}
-                aria-label={entry.name}
-                className="picker-row"
-                data-disabled-row={disabled || undefined}
-              >
-                <Icon name={rowIconName(entry)} />
-                <div className="picker-row-main">
-                  <div className="picker-row-line">
-                    <span className="file-entry-name" title={entry.name}>
-                      {entry.name}
-                    </span>
-                    {metaLabels.length > 0 && (
-                      <span className="picker-row-meta">{metaLabels.join(", ")}</span>
-                    )}
-                  </div>
-                  {subtext && <span className="picker-row-subtext">{subtext}</span>}
-                </div>
-                {entry.directory && !disabled && (
-                  <button
-                    type="button"
-                    className="icon-button picker-row-open"
-                    aria-label={`Open ${entry.name}`}
-                    disabled={locked}
-                    onPointerDown={(event) => event.stopPropagation()}
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      void load({ directory: entry.id, showHidden });
-                    }}
-                  >
-                    <Icon name="chevron--right" />
-                  </button>
-                )}
-              </ListBoxItem>
-            );
-          }}
-        </ListBox>
+              {nodes.map(renderNode)}
+            </TreeView>
+          </FeatureFlags>
+        )}
       </div>
 
-      {choices?.truncated && choices.nextOffset !== undefined && current && (
-        <div className="picker-load-more">
-          <span role="status">
-            Showing {allItems.length}
-            {choices.totalCount ? ` of ${choices.totalCount}` : ""} items.
-          </span>
-          <Button
-            kind="ghost"
-            size="sm"
-            disabled={locked}
-            onClick={() =>
-              void load({
-                directory: current.id,
-                filter: filter.trim() || undefined,
-                offset: choices.nextOffset,
-                append: true,
-                showHidden,
-              })
-            }
-          >
-            Load more
-          </Button>
-        </div>
-      )}
-
-      {choices?.truncated && choices.nextOffset === undefined && (
-        <p role="status">
-          Folder listing limit reached. Type in Filter folders to narrow this directory.
-        </p>
-      )}
-
-      {loading && choices && items.length > 0 && <p role="status">Loading folders…</p>}
-
-      {targetPath && (
-        <section className="picker-summary" aria-label="Selection summary">
-          <div className="picker-summary-target">
-            <span>
-              {awaitingChoice ? (
-                "Select a folder to open."
-              ) : (
-                <>
-                  Selected:{" "}
-                  <strong>
-                    <bdi>{targetPath}</bdi>
-                  </strong>
-                </>
-              )}
-            </span>
-            {folder && current && (item || awaitingChoice) && (
-              <AppButton
-                type="button"
-                variant="quiet"
-                disabled={locked}
-                onClick={() => {
-                  select(undefined);
-                  setUseCurrent(true);
-                }}
-              >
-                Use current folder
-              </AppButton>
+      <div className="picker-selected" role="status">
+        <span className="picker-selected-label">
+          {folder || creating ? "Selected folder" : "Selected database"}
+        </span>
+        {chosen ? (
+          <>
+            <strong className="picker-selected-name">{chosen.entry.name}</strong>
+            {chosenPath && chosenPath !== chosen.entry.name && (
+              <span className="picker-selected-path">{chosenPath}</span>
             )}
-          </div>
-          {folder && target && !targetBlocked && (
-            <FolderFacts
-              git={target.isGitRepo ? GIT_READY : GIT_NONE}
-              hasMcpConfig={Boolean(target.hasMcpConfig)}
-            />
-          )}
-          {folder && target && !targetBlocked && choices?.autoApproveEnabled && (
-            <div className="picker-summary-option">
-              <CarbonCheckbox
-                id={`picker-auto-approve-${interaction.id}`}
-                labelText="Turn off auto-approve before opening"
-                checked={disableAutoApprove}
-                disabled={locked}
-                onChange={(event) => setDisableAutoApprove(event.target.checked)}
-              />
-            </div>
-          )}
-          {targetRestriction?.level === "blocked" && (
-            <p className="picker-error" role="alert">
-              {targetRestriction.reason || "This folder cannot be opened as a project."}
-            </p>
-          )}
-          {targetRestriction?.level === "warn" && (
-            <div className="picker-warning" role="alert">
-              <p>
-                <strong>Restricted folder warning:</strong> {targetRestriction.reason}
-              </p>
-              <CarbonCheckbox
-                id={`picker-ack-${interaction.id}`}
-                labelText="I understand the risks and want to open this folder"
-                checked={acknowledgeWarning}
-                disabled={locked}
-                onChange={(event) =>
-                  setAckedTargetId(event.target.checked && targetId ? targetId : null)
-                }
-              />
-            </div>
-          )}
-        </section>
-      )}
+          </>
+        ) : (
+          <span className="picker-selected-none">None</span>
+        )}
+      </div>
 
-      {failure && (
-        <div className="picker-error" role="alert">
-          {failure.message}{" "}
-          {!failure.visit.createDirectory && (
-            <AppButton type="button" disabled={locked} onClick={() => void load(failure.visit)}>
-              Retry
-            </AppButton>
-          )}
-        </div>
-      )}
-      {showAnswerError && error && (
-        <p role="alert" className="picker-error">
-          {error}
-        </p>
-      )}
       {creating && (
         <form
           className="picker-filename"
           onSubmit={(event) => {
             event.preventDefault();
-            confirmChoice();
+            void submit();
           }}
         >
           <CarbonTextInput
             labelText="Database filename"
             value={filename}
             maxLength={200}
+            invalid={!validName(filename)}
+            invalidText="Enter a name without slashes."
             onChange={(event) => setFilename(event.target.value)}
           />
         </form>
+      )}
+
+      {failure && (
+        <p className="picker-error" role="alert">
+          {failure}{" "}
+          {nodes.length === 0 && (
+            <AppButton type="button" onClick={() => setAttempt((value) => value + 1)}>
+              Retry
+            </AppButton>
+          )}
+        </p>
+      )}
+      {showAnswerError && error && (
+        <p role="alert" className="picker-error">
+          {error}
+        </p>
+      )}
+
+      {confirming && chosen && (
+        <Modal
+          title="Open this folder?"
+          size="sm"
+          busy={working}
+          initialFocus=".cds--btn--secondary"
+          onClose={() => setConfirming(false)}
+          footer={
+            <>
+              <AppButton variant="secondary" type="button" onClick={() => setConfirming(false)}>
+                Cancel
+              </AppButton>
+              <AppButton
+                variant="primary"
+                type="button"
+                className="destructive"
+                disabled={working}
+                onClick={() => {
+                  setConfirming(false);
+                  void submit({ acknowledgeWarning: true });
+                }}
+              >
+                Open folder
+              </AppButton>
+            </>
+          }
+        >
+          <p>{chosen.entry.restrictionReason ?? "This folder is restricted."}</p>
+        </Modal>
       )}
     </Modal>
   );

@@ -2,21 +2,27 @@ import { join } from "node:path";
 import { expect, type Locator, type Page } from "@playwright/test";
 
 /**
- * Choosers open at a remembered or default location inside the workspace root, and show
- * "Workspace roots" until the first listing arrives. Wait for that listing before deciding
- * whether to climb back to the root, or a slow runner skips the climb and races ahead.
+ * The folder chooser is a tree that opens at a remembered or default location inside the workspace
+ * root, expanded down to it. Click a row's label to select it; the chevron opens or closes a folder.
  */
+export function pickerLabel(chooser: Locator, name: string) {
+  return chooser
+    .getByRole("treeitem", { name, exact: true })
+    .locator(".cds--tree-node__label")
+    .first();
+}
+
+export async function pickerExpand(chooser: Locator, name: string) {
+  const item = chooser.getByRole("treeitem", { name, exact: true });
+  await expect(item).toBeVisible();
+  if ((await item.getAttribute("aria-expanded")) !== "true")
+    await item.locator(".cds--tree-parent-node__toggle").first().click();
+  await expect(item).toHaveAttribute("aria-expanded", "true");
+}
+
 async function chooseRootDirectory(chooser: Locator, directory: string) {
-  const location = chooser.locator(".picker-location");
-  const escaped = directory.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  await expect(location).toHaveText(new RegExp(`^${escaped}(/.*)?$`));
-  if ((await location.textContent())?.trim() !== directory) {
-    await chooser
-      .getByRole("navigation", { name: "Folder path", exact: true })
-      .getByRole("button", { name: directory, exact: true })
-      .click();
-  }
-  await expect(location).toHaveText(directory);
+  await expect(chooser.getByRole("tree")).toBeVisible();
+  await pickerLabel(chooser, directory).click();
 }
 
 export async function expandNavigation(
@@ -146,8 +152,8 @@ export async function openProject(page: Page, directory: string, name: string) {
   }
   const chooser = page.getByRole("dialog", { name: "Choose folder", exact: true });
   await expect(chooser).toBeVisible();
-  await chooseRootDirectory(chooser, directory);
-  await chooser.getByRole("option", { name, exact: true }).click();
+  await expect(chooser.getByRole("tree")).toBeVisible();
+  await pickerLabel(chooser, name).click();
   await chooser.getByRole("button", { name: "Choose folder", exact: true }).click();
   const target = join(directory, name);
   await expect
