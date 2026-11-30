@@ -1,14 +1,14 @@
 import { describe, expect, it } from "vitest";
+import { GithubKeychainError, GithubService } from "../src/application/github.js";
+import { credentialRequestSchema } from "../src/platform/credential-protocol.js";
 import {
   fakeGithub,
   fakeKeychain,
   issueFixture,
   json,
   pullFixture,
-} from "../../test/support/fake-github.js";
-import { syntheticSecret } from "../../test/support/synthetic-secrets.js";
-import { credentialRequestSchema } from "../platform/credential-protocol.js";
-import { GithubKeychainError, GithubService } from "./github.js";
+} from "./support/fake-github.js";
+import { syntheticSecret } from "./support/synthetic-secrets.js";
 
 const TOKEN = syntheticSecret("github", "pat", "service", "fixture");
 const BAD = syntheticSecret("github", "pat", "service", "rejected");

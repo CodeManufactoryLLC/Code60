@@ -72,7 +72,7 @@ Yes. Code60 supports MCP for both its own orchestration tools and external tool 
 Yes. Code60 has a built-in, read-only GitHub connection for the open project's `github.com` repository.
 
 - **Connecting:** Open **Connect → GitHub**, paste a personal access token, and select **Connect**. Code60 checks the token with GitHub before it saves the token. **Actions → Disconnect** removes the token.
-- **What Code60 shows:** The **GitHub** page lists up to **30** open pull requests and **30** open issues from the project's `origin` remote, with a check summary for the **10** most recently updated pull requests.
+- **What Code60 shows:** The **GitHub** page lists up to **30** open pull requests and **30** open issues from the project's `origin` remote. The **10** most recently updated pull requests also show a check summary.
 - **What agents can do:** The orchestrator of a project chat can read pull requests, issues, and check runs with three read-only tools. **Relay** and workers do not get these tools. Code60 marks text from GitHub as untrusted data.
 - **Token permissions:** A fine-grained token needs read access to **Metadata**, **Pull requests**, **Issues**, and **Checks**. A classic token needs the `repo` scope for private repositories.
 - **Token storage:** The token stays in macOS Keychain or Linux Secret Service, or in backend memory until restart when a user accepts that. Code60 sends the token only to `api.github.com` and never gives the token to an agent.

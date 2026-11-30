@@ -63,6 +63,7 @@ describe("navigation registry", () => {
       "usage",
       "mcp-servers",
       "vector-search",
+      "github",
     ]);
     expect(pagesInGroup("primary")).toEqual([
       "home",

@@ -1067,7 +1067,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/reference/faq/orchestration-and-workers.md",
       "lines": 91,
-      "bytes": 7675,
+      "bytes": 7676,
       "code_refs": [
         "src/core/orchestrator.ts",
         "src/core/config.ts",

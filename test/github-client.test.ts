@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { fakeGithub, issueFixture, json, pullFixture } from "../../test/support/fake-github.js";
-import { syntheticSecret } from "../../test/support/synthetic-secrets.js";
-import { GithubError, githubClient, parseGithubRemote, summarizeChecks } from "./github-client.js";
+import {
+  GithubError,
+  githubClient,
+  parseGithubRemote,
+  summarizeChecks,
+} from "../src/application/github-client.js";
+import { fakeGithub, issueFixture, json, pullFixture } from "./support/fake-github.js";
+import { syntheticSecret } from "./support/synthetic-secrets.js";
 
 const TOKEN = syntheticSecret("github", "pat", "client", "fixture");
 const repository = { owner: "acme", name: "widgets" };
