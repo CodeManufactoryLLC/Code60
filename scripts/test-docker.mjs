@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer, request as httpRequest } from "node:http";
@@ -191,6 +191,9 @@ export async function runDockerAcceptance(options, { signal } = {}) {
     assert.match(checkOut, /768-dimensional offline model passed/);
 
     // 2. Start the real container with a remapped loopback host port and custom CODE60_ORIGIN.
+    // The operator-supplied OpenRouter key is random per run and never written to the repository.
+    const openRouterKey = `sk-or-v1-${randomBytes(24).toString("hex")}`;
+    const scanMarker = `code60-scan-${randomBytes(12).toString("hex")}`;
     await docker(["volume", "create", "--label", label, homeVolume], { signal });
     const hostPort = await freeLoopbackPort();
     const expectedOrigin = `http://127.0.0.1:${hostPort}`;
@@ -213,6 +216,8 @@ export async function runDockerAcceptance(options, { signal } = {}) {
         `CODE60_ORIGIN=${expectedOrigin}`,
         "-e",
         "CODE60_WORKSPACE_ROOTS=/workspaces",
+        "-e",
+        `OPENROUTER_API_KEY=${openRouterKey}`,
         "-v",
         `${homeVolume}:/home/node`,
         "-v",
@@ -221,6 +226,34 @@ export async function runDockerAcceptance(options, { signal } = {}) {
       ],
       { signal },
     );
+
+    // Files under the persistent home, temporary and workspace directories that contain `needle`.
+    const filesContaining = async (name, needle) => {
+      try {
+        return (
+          await docker(
+            [
+              "exec",
+              name,
+              "grep",
+              "-rlsF",
+              "-D",
+              "skip",
+              "-e",
+              needle,
+              "/home/node",
+              "/tmp",
+              "/workspaces",
+            ],
+            { signal },
+          )
+        ).trim();
+      } catch (error) {
+        // grep exits 1 with no match and 2 when some entry was unreadable; what it printed stands.
+        if (error.code === 1 || error.code === 2) return String(error.stdout ?? "").trim();
+        throw new Error("Could not scan the container for the OpenRouter key.");
+      }
+    };
 
     const waitForHealth = async (name) => {
       const deadline = Date.now() + 60_000;
@@ -322,12 +355,53 @@ export async function runDockerAcceptance(options, { signal } = {}) {
     assert.ok(pairOutput.includes(`Open ${expectedOrigin}`));
     assert.match(pairOutput, /Pairing code \(valid for 60 seconds\): \S+/);
 
+    // 5b. An operator-supplied OpenRouter key reaches the container (SEC-4.2.18) but is never
+    // written to disk, logged or returned to a browser. The marker proves the scan can find text.
+    assert.equal(
+      (await docker(["exec", containerName, "printenv", "OPENROUTER_API_KEY"], { signal })).trim()
+        .length,
+      openRouterKey.length,
+      "The container did not receive OPENROUTER_API_KEY.",
+    );
+    await docker(
+      [
+        "exec",
+        containerName,
+        "sh",
+        "-c",
+        'printf %s "$1" > /tmp/code60-scan-marker',
+        "sh",
+        scanMarker,
+      ],
+      { signal },
+    );
+    assert.equal(await filesContaining(containerName, scanMarker), "/tmp/code60-scan-marker");
+    assert.equal(
+      await filesContaining(containerName, openRouterKey),
+      "",
+      "The OpenRouter key was written to a file in the container.",
+    );
+    assert.ok(
+      ![indexRes.body, connRes.body, pairingOn, pairOutput, JSON.stringify(initialDb)].some(
+        (text) => text.includes(openRouterKey),
+      ),
+      "The OpenRouter key appeared in a gateway or management response.",
+    );
+
     // 6. Verify graceful SIGTERM shutdown exits 0 and remove the original container.
     await docker(["stop", "--time", "20", containerName], { signal });
     const exitCode = (
       await docker(["inspect", "--format", "{{.State.ExitCode}}", containerName], { signal })
     ).trim();
     assert.equal(exitCode, "0");
+    const logs = await execute("docker", ["logs", containerName], {
+      signal,
+      maxBuffer: 16 * 1024 ** 2,
+    });
+    assert.ok(
+      !`${logs.stdout}${logs.stderr}`.includes(openRouterKey),
+      "The OpenRouter key appeared in the container logs.",
+    );
     await docker(["rm", containerName], { signal });
 
     // 7. Recreate a fresh container against the same named volume and verify DB + settings persist.
@@ -359,6 +433,12 @@ export async function runDockerAcceptance(options, { signal } = {}) {
       { signal },
     );
     await waitForHealth(recreatedName);
+    // This container was started without the key: nothing may have persisted it in the volume.
+    assert.equal(
+      await filesContaining(recreatedName, openRouterKey),
+      "",
+      "The OpenRouter key was persisted in the home volume.",
+    );
 
     const persistedDb = await inspectPersistedDatabase(recreatedName);
     assert.deepEqual(persistedDb.database, { state: "ready" });

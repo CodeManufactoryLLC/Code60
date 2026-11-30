@@ -13,7 +13,34 @@ const address = {
   account: createHash("sha256").update("code60.provider.openrouter.api-key").digest("hex"),
 } as const;
 
-export type OpenRouterKeyStatus = "configured" | "temporary" | "missing" | "locked" | "unavailable";
+export type OpenRouterKeyStatus =
+  | "configured"
+  | "temporary"
+  | "environment"
+  | "missing"
+  | "locked"
+  | "unavailable";
+
+/** The operator supplied the key in the backend environment; the browser cannot change it. */
+export class EnvironmentKeyError extends Error {
+  constructor() {
+    super(
+      "The OpenRouter key is set in the backend environment (OPENROUTER_API_KEY). Change it there and restart the backend.",
+    );
+  }
+}
+
+/**
+ * Take an operator-supplied key out of the backend environment (SEC-4.2.18). Removing it here,
+ * before any child process starts, keeps other providers, terminals and helpers from inheriting
+ * it; the key store then hands it only to the built-in Code60 Agent (SEC-4.2.20).
+ */
+export function takeEnvironmentKey(env: NodeJS.ProcessEnv): string | null {
+  if (!(OPENROUTER_KEY_ENV in env)) return null;
+  const key = env[OPENROUTER_KEY_ENV]?.trim() || null;
+  delete env[OPENROUTER_KEY_ENV];
+  return key;
+}
 
 /** The keychain could not store the key; the caller may offer explicitly accepted temporary RAM. */
 export class KeychainUnavailableError extends Error {
@@ -29,8 +56,13 @@ export class KeychainUnavailableError extends Error {
 /**
  * Write-only OpenRouter key storage in the OS keychain, with an explicitly accepted backend-RAM
  * fallback for hosts without one (SEC-4.2.18). The key is never returned outside the backend.
+ * An `environmentKey` taken from the backend environment is read-only, held only in RAM, never
+ * copied to the keychain, and takes precedence over a stored key.
  */
-export function openRouterKeyStore(credentials: CredentialStorePort) {
+export function openRouterKeyStore(
+  credentials: CredentialStorePort,
+  environmentKey: string | null = null,
+) {
   /** Explicitly accepted temporary key; lives only until this backend process exits. */
   let temporary: string | null = null;
   const keychain = async (signal?: AbortSignal) => {
@@ -41,12 +73,16 @@ export function openRouterKeyStore(credentials: CredentialStorePort) {
     }
   };
   return {
+    /** True when the operator supplied the key in the backend environment. */
+    fromEnvironment: environmentKey !== null,
     /** Backend-only: the stored key, or null when none is stored or the keychain is unusable. */
     async read(signal?: AbortSignal): Promise<string | null> {
+      if (environmentKey) return environmentKey;
       const result = await keychain(signal);
       return result.status === "available" && result.secret ? result.secret : temporary;
     },
     async status(signal?: AbortSignal): Promise<OpenRouterKeyStatus> {
+      if (environmentKey) return "environment";
       const result = await keychain(signal);
       if (result.status === "available" && result.secret) return "configured";
       if (temporary) return "temporary";
@@ -58,6 +94,7 @@ export function openRouterKeyStore(credentials: CredentialStorePort) {
       key: string,
       options: { signal?: AbortSignal; temporary?: boolean } = {},
     ): Promise<"keychain" | "temporary"> {
+      if (environmentKey) throw new EnvironmentKeyError();
       let status: "available" | "locked" | "unavailable" | "uncertain";
       try {
         status = (await credentials({ action: "set", ...address, secret: key }, options.signal))
@@ -75,6 +112,7 @@ export function openRouterKeyStore(credentials: CredentialStorePort) {
       return "temporary";
     },
     async clear(signal?: AbortSignal): Promise<void> {
+      if (environmentKey) throw new EnvironmentKeyError();
       temporary = null;
       let status: string;
       try {
@@ -93,8 +131,9 @@ export type OpenRouterKeyStore = ReturnType<typeof openRouterKeyStore>;
 const standardCommand = () => PROVIDERS.find((provider) => provider.id === "code60")?.command ?? [];
 
 /**
- * Inject the stored OpenRouter key into the built-in Code60 Agent only. A key already present in
- * the backend or spec environment wins, and custom launch commands are left untouched.
+ * Inject the stored or environment-supplied OpenRouter key into the built-in Code60 Agent only.
+ * A key already present in the spec environment wins, and custom launch commands are left
+ * untouched.
  */
 export function code60ProviderAgents(
   agents: CoreDeps["agents"],
@@ -133,11 +172,12 @@ export function code60ProviderAgents(
 
 /** Setup for the bundled agent: nothing to install; "sign in" asks for an OpenRouter API key. */
 export function code60SetupPolicy(
-  keys: Pick<OpenRouterKeyStore, "write">,
+  keys: Pick<OpenRouterKeyStore, "write"> & Partial<Pick<OpenRouterKeyStore, "fromEnvironment">>,
   env: NodeJS.ProcessEnv,
 ): ProviderSetupPolicy {
   return {
-    supported: !env[OPENROUTER_KEY_ENV],
+    // An environment-supplied key is the operator's: setup verifies it but never asks for one.
+    supported: !keys.fromEnvironment && !env[OPENROUTER_KEY_ENV],
     install: async () => {},
     cleanup: async () => {},
     login: async (context) => {

@@ -28,11 +28,14 @@ async function freePort(): Promise<number> {
   return address.port;
 }
 
-async function containerFixture(container: {
-  port: number;
-  bindHost: "0.0.0.0" | "127.0.0.1";
-  origin: string;
-}) {
+async function containerFixture(
+  container: {
+    port: number;
+    bindHost: "0.0.0.0" | "127.0.0.1";
+    origin: string;
+  },
+  extraEnv: Record<string, string> = {},
+) {
   const directory = await realpath(await mkdtemp(join(tmpdir(), "code60-container-gw-")));
   const assets = join(directory, "assets");
   await mkdir(assets);
@@ -44,6 +47,7 @@ async function containerFixture(container: {
     XDG_DATA_HOME: join(directory, "data"),
     XDG_STATE_HOME: join(directory, "state"),
     XDG_CONFIG_HOME: join(directory, "config"),
+    ...extraEnv,
   };
   const gateway = await startGateway({
     env,
@@ -240,6 +244,23 @@ describe("container gateway server mode", () => {
     expect(gateway.requirePairing).toBe(true);
     await expect(pairingControl(env, false)).rejects.toThrow();
     expect(gateway.requirePairing).toBe(true);
+  });
+  it("removes an operator-supplied OpenRouter key from the environment before serving", async () => {
+    // Assembled at runtime so repository secret scanning does not flag the fixture.
+    const key = ["sk", "or", "v1", "container", "fixture"].join("-");
+    const port = await freePort();
+    const { env } = await containerFixture(
+      { port, bindHost: "127.0.0.1", origin: `http://127.0.0.1:${port}` },
+      { OPENROUTER_API_KEY: key },
+    );
+    // Children that inherit the backend environment (other providers, terminals) cannot see it.
+    expect("OPENROUTER_API_KEY" in env).toBe(false);
+    expect(Object.values(env)).not.toContain(key);
+    for (const path of ["/", "/api/connection"]) {
+      const response = await rawRequest(port, "GET", path, { Host: `127.0.0.1:${port}` });
+      expect(response.status).toBe(200);
+      expect(response.body).not.toContain(key);
+    }
   });
 });
 

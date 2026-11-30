@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 import type { ApplicationClient, Snapshot } from "../bridge/index.js";
+import { EnvironmentKeyRow } from "./openrouter-key.js";
 import { type ProviderManagement, providerActionReasons } from "./provider-management.js";
 import { ProvidersPage } from "./providers-page.js";
 
@@ -115,4 +116,12 @@ it("shows write-only OpenRouter key management only on the Code60 Agent row", ()
     <ProvidersPage snapshot={withCode60} api={api} management={management} />,
   );
   expect(without).not.toContain("OpenRouter");
+});
+
+it("shows an environment-supplied OpenRouter key as read-only", () => {
+  const html = renderToStaticMarkup(<EnvironmentKeyRow />);
+  expect(html).toContain("OPENROUTER_API_KEY");
+  expect(html).toContain('role="status"');
+  // Nothing to type into and nothing to press: the operator changes it in the environment.
+  expect(html).not.toMatch(/<input|<button|<form/);
 });

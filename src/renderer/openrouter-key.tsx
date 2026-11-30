@@ -6,10 +6,23 @@ import { TextInput } from "./carbon/fields.js";
 const statusText: Record<OpenRouterKeyState["status"], string> = {
   configured: "Saved in your system keychain",
   temporary: "Kept in memory until the backend restarts",
+  environment: "Set in the backend environment (OPENROUTER_API_KEY); change it there and restart",
   missing: "Not set",
   locked: "System keychain is locked; you can keep a key in memory until restart",
   unavailable: "System keychain is unavailable; you can keep a key in memory until restart",
 };
+
+/** The operator owns an environment-supplied key: show its status and offer nothing to change. */
+export function EnvironmentKeyRow() {
+  return (
+    <div className="settings-row openrouter-key">
+      <span>
+        OpenRouter API key
+        <small role="status">{statusText.environment}</small>
+      </span>
+    </div>
+  );
+}
 
 /** Write-only management of the built-in Code60 Agent's OpenRouter key. The key is never shown. */
 export function OpenRouterKeyRow({ api }: { api: ApplicationClient }) {
@@ -52,6 +65,7 @@ export function OpenRouterKeyRow({ api }: { api: ApplicationClient }) {
       setPending(false);
     }
   };
+  if (status === "environment") return <EnvironmentKeyRow />;
   return (
     <form
       id={formId}
