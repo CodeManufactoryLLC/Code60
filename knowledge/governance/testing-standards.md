@@ -5,7 +5,7 @@ domain: governance
 kind: normative
 status: active
 summary: Normative rules for collaborator mock discipline, post-recovery liveness, multi-cycle maintenance tests, cross-subsystem seams, and fault-injected E2E journeys.
-updated: 2026-11-27
+updated: 2026-11-29
 rule_prefix: TEST
 code_refs:
   - src/application/controller.ts
@@ -52,3 +52,8 @@ This policy governs automated unit, integration, seam, and browser end-to-end ve
 
 - `TEST-1.4.1` Features whose purpose includes fault detection, graceful degradation, or self-healing MUST include fault-injected verification in addition to happy-path browser E2E coverage.
 - `TEST-1.4.2` Browser E2E tests MUST NOT wrap expected outcome assertions in conditional guards (such as `if (await element.isVisible())`) that allow regressions to pass silently.
+
+### 1.5 New-code coverage and synthetic secrets
+
+- `TEST-1.5.1` A pull request MUST cover at least 80% of the executable lines it adds or changes in `src/` (enforced by `scripts/check-new-coverage.mjs` once at least 20 executable lines change); contributors MUST NOT rely on a per-file coverage tolerance or baseline, and SHOULD run `npm run check:pr` before pushing to see uncovered new lines locally.
+- `TEST-1.5.2` New or changed tests, fixtures, and comments MUST NOT contain literals that look like real provider credentials; they MUST assemble synthetic secrets at runtime with `syntheticSecret` from `test/support/synthetic-secrets.ts`, because history scanning ignores allow markers and a committed literal can only be removed by rewriting history. Existing fixtures SHOULD migrate to the helper when next touched, provided the token formats their redaction tests exercise are preserved.
