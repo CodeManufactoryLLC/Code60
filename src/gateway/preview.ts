@@ -31,8 +31,6 @@ const HOP_BY_HOP = new Set([
 ]);
 /** RFC 9110 token characters in lowercase; Node lowercases incoming names. */
 const SAFE_HEADER_NAME = /^[!#$%&'*+.^_`|~0-9a-z-]+$/;
-/** Names that must never reach an object as a key, even indirectly. */
-const RESERVED = new Set(["__proto__", "constructor", "prototype"]);
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]", "::1"]);
 const IPV4_REACHABLE = new Set(["0100007F", "00000000"]);
 const IPV6_ANY = new Set(["00000000000000000000000000000000", "0000000000000000FFFF00000100007F"]);
@@ -124,8 +122,9 @@ interface Active {
 function headerList(headers: IncomingHttpHeaders, skip: (name: string) => boolean): string[] {
   const out: string[] = [];
   for (const [name, value] of Object.entries(headers)) {
-    if (value === undefined || skip(name) || !SAFE_HEADER_NAME.test(name) || RESERVED.has(name))
-      continue;
+    if (value === undefined || skip(name) || !SAFE_HEADER_NAME.test(name)) continue;
+    // Literal comparisons so that a prototype-related name can never reach a header or key.
+    if (name === "__proto__" || name === "constructor" || name === "prototype") continue;
     for (const item of Array.isArray(value) ? value : [value]) out.push(name, item);
   }
   return out;
