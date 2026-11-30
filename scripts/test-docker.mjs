@@ -289,9 +289,42 @@ export async function runDockerAcceptance(options, { signal } = {}) {
       }
     };
 
-    const waitForHealth = async (name) => {
+    // What a container that failed to start can tell us: its state, its processes and both of
+    // its output streams. The gateway logs to stderr, which a plain stdout capture loses.
+    const describeContainer = async (name) => {
+      const capture = (args) =>
+        execute("docker", args, { maxBuffer: 16 * 1024 ** 2 }).then(
+          ({ stdout, stderr }) => `${stdout}${stderr}`.trim() || "(empty)",
+          (error) =>
+            `(unavailable: ${String(error.stderr || error.message)
+              .trim()
+              .slice(0, 300)})`,
+        );
+      const state = await capture([
+        "inspect",
+        "--format",
+        "{{.State.Status}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}} error={{.State.Error}}",
+        name,
+      ]);
+      const processes = await capture([
+        "exec",
+        name,
+        "sh",
+        "-c",
+        // biome-ignore lint/suspicious/noTemplateCurlyInString: literal shell parameter expansion
+        'for p in /proc/[0-9]*; do printf "%s %s\\n" "${p#/proc/}" "$(tr "\\0" " " < "$p/cmdline" 2>/dev/null)"; done',
+      ]);
+      const logs = await capture(["logs", "--tail", "200", name]);
+      return `state: ${state}\nprocesses:\n${processes}\nlogs:\n${logs}`.replaceAll(
+        openRouterKey,
+        "[redacted]",
+      );
+    };
+
+    const waitForHealth = async (name, note = "") => {
       const deadline = Date.now() + 60_000;
       let healthy = false;
+      let lastFailure = "";
       while (Date.now() < deadline) {
         signal?.throwIfAborted();
         try {
@@ -301,14 +334,17 @@ export async function runDockerAcceptance(options, { signal } = {}) {
           });
           healthy = true;
           break;
-        } catch {
+        } catch (error) {
+          lastFailure = String(error.stderr || error.message)
+            .trim()
+            .slice(0, 300);
           await delay(500, undefined, { signal });
         }
       }
-      if (!healthy) {
-        const logs = await docker(["logs", name]).catch(() => "(logs unavailable)");
-        throw new Error(`Container gateway (${name}) did not become healthy in time.\n${logs}`);
-      }
+      if (!healthy)
+        throw new Error(
+          `Container gateway (${name}) did not become healthy in time.${note}\nlast health error: ${lastFailure.replaceAll(openRouterKey, "[redacted]")}\n${await describeContainer(name)}`,
+        );
     };
 
     const inspectPersistedDatabase = async (name) => {
@@ -708,7 +744,7 @@ export async function runDockerAcceptance(options, { signal } = {}) {
       ],
       { signal },
     );
-    await waitForHealth(legacyRecoveredName);
+    await waitForHealth(legacyRecoveredName, ` Stale legacy owner pid: ${crashedPid}.`);
     const legacyStatus = JSON.parse(
       await docker(
         [
