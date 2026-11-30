@@ -10,7 +10,10 @@
 - Do not import `core` or `agents`.
 - Run `git` with argument arrays, an explicit working directory, and a timeout. Never build shell strings.
 - Touch only worktrees and `code60/<run-id>` branches that the tool created.
-- Never merge, push, rebase, or prune. Use normal Git operations for guided initial commits,
+- Never merge, rebase, or prune. Push only on an explicit user command for that push, only a
+  `code60/<run-id>` branch that the tool created, and only to the `origin` remote. Never
+  force-push, never push to another branch name, and never push tags. Run the push with
+  `GIT_TERMINAL_PROMPT=0` and a timeout. Use normal Git operations for guided initial commits,
   preserving hooks, signing and unrelated staged entries. Internal desktop task commits are
   limited to snapshot refs.
 - Return structured results and errors. Do not print.
