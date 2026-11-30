@@ -46,7 +46,8 @@ export interface SetupDependencies {
   scan?(id: string, command: Command, signal: AbortSignal): Promise<boolean>;
   detect(id: string, command: Command, signal: AbortSignal): Promise<void>;
   probe(id: string, command: Command, signal: AbortSignal): Promise<void>;
-  save(record: AgentSetupRecord): Promise<void>;
+  /** A null record clears setup after the only connected provider is disconnected. */
+  save(record: AgentSetupRecord | null): Promise<void>;
   changed(): void;
   canChangePrimary(): boolean;
   providers?: Partial<Record<SetupProviderId, ProviderSetupPolicy>>;
@@ -119,7 +120,11 @@ export class AgentSetup {
   restore(value: unknown): void {
     this.record = value == null ? null : parseAgentSetupRecord(value);
   }
-  async manage(value: ProviderAction): Promise<AgentSetupRecord> {
+  /**
+   * Applies a human set-primary or disconnect. Returns the new record, or null when the only
+   * connected provider was disconnected (membership only; credentials are never touched).
+   */
+  async manage(value: ProviderAction): Promise<AgentSetupRecord | null> {
     this.ready();
     const action = parseProviderAction(value);
     if (this.managing) throw new Error("Wait for the provider change to finish");
@@ -133,26 +138,34 @@ export class AgentSetup {
       throw new Error("Connect and verify this provider first");
     const previous = this.record;
     if (!previous) throw new Error("Complete provider setup first");
-    if (action.provider === previous.primary)
+    // The only connected provider is always the primary; disconnecting it leaves no provider
+    // and returns to first-run setup, which reconnects through the normal verified transaction.
+    const sole =
+      action.type === "disconnect" &&
+      action.provider === previous.primary &&
+      this.enabled.length === 1;
+    if (action.provider === previous.primary && !sole)
       throw new Error(
         action.type === "disconnect"
           ? "Set another provider as primary first"
           : "This is already the primary provider",
       );
-    const record = parseAgentSetupRecord(
-      action.type === "set-primary"
-        ? {
-            ...previous,
-            primary: action.provider,
-          }
-        : {
-            ...previous,
-            enabled: previous.enabled.filter((id) => id !== action.provider),
-            commands: Object.fromEntries(
-              Object.entries(previous.commands).filter(([id]) => id !== action.provider),
-            ),
-          },
-    );
+    const record = sole
+      ? null
+      : parseAgentSetupRecord(
+          action.type === "set-primary"
+            ? {
+                ...previous,
+                primary: action.provider,
+              }
+            : {
+                ...previous,
+                enabled: previous.enabled.filter((id) => id !== action.provider),
+                commands: Object.fromEntries(
+                  Object.entries(previous.commands).filter(([id]) => id !== action.provider),
+                ),
+              },
+        );
     this.managing = true;
     try {
       await this.deps.save(record);

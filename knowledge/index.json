@@ -865,7 +865,7 @@
       "updated": "2026-11-27",
       "path": "knowledge/reference/capabilities/providers-and-access.md",
       "lines": 52,
-      "bytes": 5221,
+      "bytes": 5382,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
@@ -1199,8 +1199,8 @@
       "summary": "Per-provider ACP authentication steps and credential boundaries for Code60 Agent, Antigravity, Claude, Codex, Copilot, Droid, Kiro, OpenCode, and Cursor.",
       "updated": "2026-11-29",
       "path": "knowledge/reference/faq/provider-authentication.md",
-      "lines": 119,
-      "bytes": 8195,
+      "lines": 120,
+      "bytes": 8402,
       "code_refs": [
         "src/application/provider-catalog.ts",
         "src/application/code60-provider.ts",
