@@ -12,6 +12,7 @@ import { ChatWorkspace } from "./chat-workspace.js";
 import { builtinRelayId, conversationId } from "./chats.js";
 import { CommandsPage } from "./commands-page.js";
 import { ConfigurationsTable } from "./configurations.js";
+import { ContainerPreviewPage } from "./container-preview.js";
 import { ContentHeaderSlot } from "./content-page-header.js";
 import { CustomAgentsPage } from "./custom-agents.js";
 import { EpisodicMemoryPage } from "./episodic-memory.js";
@@ -596,6 +597,9 @@ export function AppPages(props: AppPagesProps) {
       </>
     ),
     "web-server": <WebServerPage api={api} visible={tabs.active === "web-server"} />,
+    "container-preview": (
+      <ContainerPreviewPage api={api} visible={tabs.active === "container-preview"} />
+    ),
     "mission-control": (
       <MissionControlPage
         api={api}

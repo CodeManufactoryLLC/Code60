@@ -75,6 +75,27 @@ Scope: LAN HTTP traffic is unencrypted; TLS, passwords, public hosting, and auto
 - `SEC-1.4.20` Dev-container forwarding protocol requests MUST enforce ten-second deadlines, and the host MUST withdraw unrenewed publication after fifteen seconds or upon backend or launcher loss.
 - `SEC-1.4.21` Dev-container forwarding cleanup uncertainty MUST be reported as an error rather than claiming exposure stopped.
 
+### 1.5 Container preview of agent-started web servers (Draft)
+
+Scope: this section lets the browser view an HTTP or WebSocket server that an agent or the user started inside the Code60 container, such as a development server. A preview behaves like a development server on `localhost` of a native install: it needs no sign-in, and any page open in a browser on the same computer can send requests to it. This is a deliberate trade for ordinary development, where typing or bookmarking the address must work. Code60 therefore protects the application, not the previewed server: previewed content is untrusted code, never shares the Code60 application origin, and never receives Code60 credentials. Agents already run with the container user's permissions (see 1.3), so a preview does not widen agent authority. Do not run servers in the container that depend on being unreachable from other local browser pages.
+
+- `SEC-1.5.1` Container preview MUST be available only when the gateway runs in the container entrypoint, and MUST be disabled when `CODE60_ORIGIN` is not a loopback `http://` origin.
+- `SEC-1.5.2` The gateway MUST serve each previewed port from its own origin of the form `http://<port>.localhost:<gateway-port>` and MUST NOT serve previewed content from the application origin or any path beneath it.
+- `SEC-1.5.3` The gateway MUST resolve a preview target only to a TCP port observed listening on the container loopback interface, and MUST refuse the gateway port, ports below 1024, any port not currently listening, and any port held by a socket owned by the gateway process itself.
+- `SEC-1.5.4` The gateway MUST forward only to a container loopback address (`127.0.0.1` or `::1`) and MUST NOT accept a host, address, path, or scheme for the target from the browser or from previewed content.
+- `SEC-1.5.5` The preview origin MUST pass an exact Host check, and a WebSocket upgrade MUST additionally present an `Origin` equal to that preview origin so that a page on another site cannot open a socket to the previewed server.
+- `SEC-1.5.6` Preview origins MUST NOT require, set, or accept Code60 session tokens, pairing codes, or cookies, and Code60 MUST NOT describe a preview as private or authenticated.
+- `SEC-1.5.7` The application session token MUST NOT be sent to, or readable by, a previewed page, even while local pairing is off.
+- `SEC-1.5.8` The gateway MUST dispatch preview-origin requests by exact Host before any Code60 route matching so that they never reach `/management/*` or application API handlers, and MUST strip Code60 session, generation, and client headers before forwarding upstream.
+- `SEC-1.5.9` Previewed responses MUST NOT inherit the application Content Security Policy, and MUST be sent with `X-Content-Type-Options: nosniff` and without any Code60 cookie or header that identifies the application session.
+- `SEC-1.5.10` Preview responses MUST NOT permit framing by any origin other than the preview origin itself.
+- `SEC-1.5.11` Preview proxying MUST enforce bounds on concurrent connections per port and in total, upstream connect and idle deadlines, request line and header size, and a maximum lifetime for upgraded connections.
+- `SEC-1.5.12` A preview MUST stop serving when its upstream port stops listening or the backend stops, and open connections MUST close with it; approved execution and local application access MUST continue.
+- `SEC-1.5.13` Container preview MUST NOT be reachable through LAN ingress, and the LAN ingress MUST NOT serve preview origins.
+- `SEC-1.5.14` Only the controlling browser MUST be permitted to list previewable ports, and preview requests MUST NOT mutate application state.
+- `SEC-1.5.15` Preview diagnostics MUST record only fixed event names, port numbers, outcomes, and durations, and MUST NOT record preview URLs with query strings, request or response bodies, cookies, or upstream headers.
+- `SEC-1.5.16` Users SHOULD treat any previewed page as untrusted content and SHOULD NOT enter credentials into a preview that they did not expect an agent to start.
+
 ## 2. Agent permissions and execution policy
 
 Scope: Code60 answers permission requests reported by an agent through ACP. This policy is not an operating-system sandbox and cannot constrain actions an agent does not submit for approval.

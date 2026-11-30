@@ -10,6 +10,7 @@ code_refs:
   - docker/Dockerfile
   - docker/compose.yaml
   - src/gateway/container.ts
+  - src/gateway/preview.ts
   - scripts/package-docker.mjs
 related:
   - KB-OPS-007
@@ -49,6 +50,7 @@ Open `http://127.0.0.1:6060` in a browser. See [docker/compose.yaml](../../../do
   - `docker exec code60 code60-gateway pair` — print the browser URL and a fresh 60-second pairing code.
   - `docker exec code60 code60-gateway health` — run the container loopback health check.
 - **Persistence and Compose variables:** Mount a private named volume at `/home/node` (`0700`) so databases, Relay state, and provider logins survive upgrades, and bind-mount project directories at `/workspaces` (or set `CODE60_WORKSPACE_ROOTS`). On first startup, gateway initialization automatically creates `/home/node/.local/share/code60/databases/default.sqlite` when no selection exists yet. [docker/compose.yaml](../../../docker/compose.yaml) parameterizes `CODE60_IMAGE_TAG` (`latest`), `CODE60_HOST_PORT` (`6060`), `CODE60_WORKSPACES` (`./workspaces`), and `CODE60_HOME_VOLUME` (`code60-home`) so sessions share one named volume across directories.
+- **Previewing servers inside the container:** Open **Experiments → Container Preview** to list TCP ports (1024 and above) that listen on container loopback, such as an agent's development server, and open each at `http://<port>.localhost:<host-port>/` in its own tab. Browsers resolve `*.localhost` to loopback, so no extra `-p` mapping is needed, and the published Code60 port carries the traffic. Previews work like a development server on localhost, with no sign-in, so any page in a browser on the same computer can reach them. They require a loopback `CODE60_ORIGIN`, are never served over the LAN, and stop when the server stops (see `SEC-1.5.*` in [SECURITY.md](../../../SECURITY.md)).
 - **Upgrades:** Pull the newer image tag and recreate the container while keeping the `/home/node` volume. Host `code60 service` and `code60 update` commands do not manage Docker containers.
 
 ## Local build and acceptance test

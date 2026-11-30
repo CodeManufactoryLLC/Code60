@@ -39,6 +39,7 @@ describe("page tabs", () => {
         "heartbeat",
         "vector-search",
         "mission-control",
+        "container-preview",
       ],
       active: "chat",
     });

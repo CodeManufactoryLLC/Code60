@@ -66,6 +66,7 @@ it("routes every application method through an authenticated known gateway opera
       "web-server-status",
       "web-server-enabled",
       "web-server-code",
+      "preview-ports",
     ]);
     expect(writes.length).toBeGreaterThan(60);
     for (const request of writes) {

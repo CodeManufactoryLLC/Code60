@@ -217,6 +217,15 @@ export const pages = [
     icon: "app-system-manager",
   },
   {
+    id: "container-preview",
+    label: "Container Preview",
+    group: "advanced",
+    order: 4,
+    initialOrder: 34,
+    database: false,
+    icon: "app-system-manager",
+  },
+  {
     id: "mission-control",
     label: "Mission Control",
     group: "advanced",

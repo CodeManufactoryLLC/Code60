@@ -82,6 +82,7 @@ import { createLanPublisher } from "./lan-publisher.js";
 import { createMcpBroker } from "./mcp-broker.js";
 import { openOAuthCallback } from "./oauth-callback.js";
 import { applicationOperations } from "./operations.js";
+import { ContainerPreview, type PreviewListener } from "./preview.js";
 import { computeNextRoots, inspectWorkspaceRoots } from "./roots.js";
 import { Sessions, sameSecret } from "./sessions.js";
 import { readGatewaySettings, writeGatewaySettings } from "./settings.js";
@@ -111,6 +112,8 @@ export interface GatewayOptions {
   developmentAssets?: string;
   developmentPort?: number;
   container?: ContainerGatewayOptions;
+  /** Test seam: replaces the container listening-port scan used by preview. */
+  previewPorts?: () => Promise<readonly PreviewListener[]>;
   onStop?: () => Promise<void>;
   lanPublisher?: LanPublisher;
   lanAddress?: () => Promise<string | null>;
@@ -209,6 +212,13 @@ export async function startGateway(options: GatewayOptions = {}) {
     containerOrigin = parseStrictOrigin(options.container.origin);
     containerRequiresPairing = !isLoopbackHostname(containerOrigin.hostname);
   }
+  const preview = options.container
+    ? new ContainerPreview({
+        appOrigin: options.container.origin,
+        gatewayPort: options.container.port,
+        ...(options.previewPorts ? { listeningPorts: options.previewPorts } : {}),
+      })
+    : undefined;
   const env = await prepareCodexEnvironment(options.env ?? process.env);
   const lanPublisher =
     options.lanPublisher ??
@@ -765,6 +775,15 @@ export async function startGateway(options: GatewayOptions = {}) {
   const handle =
     (remote: boolean, expectedOrigin: () => string) =>
     (request: IncomingMessage, response: ServerResponse) => {
+      if (preview?.owns(request.headers.host)) {
+        // SEC-1.5.8, SEC-1.5.13: preview origins are dispatched by exact Host before any
+        // Code60 route and never through the LAN ingress.
+        if (remote || closing) {
+          response.writeHead(remote ? 403 : 503, { "Content-Type": "application/json" });
+          response.end(JSON.stringify({ error: "Preview is unavailable." }));
+        } else preview.handle(request, response);
+        return;
+      }
       const origin = expectedOrigin();
       const scope = remote ? `lan:${lanGeneration}:${origin}` : "local";
       response.setHeader("Cache-Control", "no-store");
@@ -1208,35 +1227,43 @@ export async function startGateway(options: GatewayOptions = {}) {
           }
           const value = operationRequestSchema.parse(await body(request));
           assertPage();
+          const previewOperation = value.operation === "preview-ports";
           const networkOperation =
             value.operation === "web-server-status" ||
             value.operation === "web-server-enabled" ||
             value.operation === "web-server-code";
-          const operation = networkOperation
+          const operation = previewOperation
             ? async (input: unknown) => {
-                if (!webServer) throw new Error("Web Server Beta is unavailable.");
-                if (value.operation === "web-server-status") {
-                  if (input != null) throw new Error("Unexpected server status arguments.");
-                  return webServer.status(!remote);
-                }
-                if (remote) throw new Error("Manage Web Server Beta from the localhost browser.");
-                if (value.operation === "web-server-enabled") {
-                  const next = webServerEnabledSchema.parse(input);
-                  await webServer.set(next.enabled);
-                  assertPage();
-                  return webServer.status(true);
-                }
-                if (input != null) throw new Error("Unexpected pairing arguments.");
-                const state = webServer.status();
-                if (!state.enabled || state.state !== "listening" || !state.url)
-                  throw new Error("Enable Web Server Beta before creating a code.");
-                sessions.clearProofs("lan:");
-                return {
-                  code: sessions.proof(`lan:${lanGeneration}:${state.url}`),
-                  expiresAt: Date.now() + GATEWAY_LIMITS.pairingMs,
-                };
+                if (remote || !preview?.enabled)
+                  throw new Error("Container preview is unavailable.");
+                if (input != null) throw new Error("Unexpected preview arguments.");
+                return { enabled: true, ports: await preview.list() };
               }
-            : operations.get(value.operation);
+            : networkOperation
+              ? async (input: unknown) => {
+                  if (!webServer) throw new Error("Web Server Beta is unavailable.");
+                  if (value.operation === "web-server-status") {
+                    if (input != null) throw new Error("Unexpected server status arguments.");
+                    return webServer.status(!remote);
+                  }
+                  if (remote) throw new Error("Manage Web Server Beta from the localhost browser.");
+                  if (value.operation === "web-server-enabled") {
+                    const next = webServerEnabledSchema.parse(input);
+                    await webServer.set(next.enabled);
+                    assertPage();
+                    return webServer.status(true);
+                  }
+                  if (input != null) throw new Error("Unexpected pairing arguments.");
+                  const state = webServer.status();
+                  if (!state.enabled || state.state !== "listening" || !state.url)
+                    throw new Error("Enable Web Server Beta before creating a code.");
+                  sessions.clearProofs("lan:");
+                  return {
+                    code: sessions.proof(`lan:${lanGeneration}:${state.url}`),
+                    expiresAt: Date.now() + GATEWAY_LIMITS.pairingMs,
+                  };
+                }
+              : operations.get(value.operation);
           if (!operation) throw new Error("Unknown application operation.");
           const receiptKey = `${owner}:${value.id}`;
           const fingerprint = createHash("sha256").update(json(value)).digest("hex");
@@ -1331,6 +1358,10 @@ export async function startGateway(options: GatewayOptions = {}) {
   const server = createServer(handle(false, () => origin));
   server.requestTimeout = 30_000;
   server.headersTimeout = 10_000;
+  server.on("upgrade", (request, socket, head) => {
+    if (preview?.owns(request.headers.host) && !closing) preview.upgrade(request, socket, head);
+    else socket.destroy();
+  });
   async function prepareUninstall() {
     if (uninstallPrepared && uninstallProof) return { ...uninstallProof };
     if (preparingUninstall || quiescing || changingPairing || transferring)
@@ -1397,6 +1428,7 @@ export async function startGateway(options: GatewayOptions = {}) {
     stopped ??= (async () => {
       await quiesce();
       closing = true;
+      preview?.close();
       for (const dispose of disposers) dispose();
       await heartbeat.stop();
       missionControl.stop();

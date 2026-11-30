@@ -355,7 +355,7 @@ const sidebarGroups = {
     "usage",
   ],
   "Contributor Tools": ["episodic-memory", "rag"],
-  Experiments: ["mission-control", "web-server"],
+  Experiments: ["mission-control", "web-server", "container-preview"],
 } as const satisfies Record<
   string,
   readonly (PageId | SettingsSectionId | "customize-mcp-servers")[]

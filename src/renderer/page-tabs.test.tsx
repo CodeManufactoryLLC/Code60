@@ -82,7 +82,7 @@ describe("database connection navigation", () => {
         "usage",
       ],
       ["episodic-memory", "rag"],
-      ["mission-control", "web-server"],
+      ["mission-control", "web-server", "container-preview"],
     ]);
     for (const label of [
       "Chat",

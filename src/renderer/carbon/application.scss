@@ -960,7 +960,7 @@
     .content-page-title .navigation-icon, .navigation-destination-icon:has(.navigation-icon) {display:none;}
     .home-content,.settings-section,.workflow-content {margin-inline:0; align-items:flex-start;}
     .home-content, .system-manager-page, .health-check-page, .heartbeat-page,
-    .prompt-editor-body, .rag-page, .web-server-page, .contributor-tools {
+    .prompt-editor-body, .rag-page, .web-server-page, .container-preview-page, .contributor-tools {
       padding: 0 0 space.$spacing-07;
     }
     .home-content { scrollbar-gutter: stable; }

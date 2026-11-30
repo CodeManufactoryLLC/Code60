@@ -79,6 +79,7 @@ describe("navigation tree", () => {
       "worktrees",
     ]);
     expect(staticChildren("advanced", null).map(({ id }) => id)).toEqual([
+      "container-preview",
       "contributor-tools",
       "experiments",
       "mission-control",
