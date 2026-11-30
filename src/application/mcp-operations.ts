@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomBytes, scrypt } from "node:crypto";
 import {
   type ConfirmationId,
   type McpAuthenticationRequest,
@@ -35,6 +35,21 @@ import type { McpAuthentication } from "./mcp-authentication.js";
 import { CredentialFailure } from "./mcp-credentials.js";
 import type { McpManagement } from "./mcp-management.js";
 import type { McpRuntime } from "./mcp-runtime.js";
+
+/** Per-process salt for in-memory request fingerprints; never persisted. */
+const fingerprintSalt = randomBytes(16);
+
+/**
+ * Fingerprint of request text that may contain a secret, used only to detect a reused request ID
+ * with different arguments. Uses scrypt so a memory capture cannot cheaply brute-force secrets.
+ */
+function secretFingerprint(text: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    scrypt(text, fingerprintSalt, 32, (error, key) =>
+      error ? reject(error) : resolve(key.toString("hex")),
+    );
+  });
+}
 
 /** What MCP human operations need from the application host that owns them. */
 export interface McpOperationsPorts {
@@ -169,10 +184,10 @@ export class McpOperations {
     if ("target" in request)
       await this.ports.serialize(() => this.mcp.authorizeRuntimeAddress(request.target));
     if (!("requestId" in request)) return this.performAuthentication(request, page);
-    // RAM-only request replay fingerprint; never persisted or used to verify a password.
-    const fingerprint = createHash("sha256")
-      .update(JSON.stringify([request, page]))
-      .digest("hex");
+    // RAM-only request replay fingerprint; never persisted or used to verify a password. The
+    // request can carry a credential secret, so derive it with a salted password KDF rather than a
+    // fast digest. Lookup and insert below stay synchronous after this await.
+    const fingerprint = await secretFingerprint(JSON.stringify([request, page]));
     const prior = this.authenticationRequests.get(request.requestId);
     if (prior) {
       if (prior.fingerprint !== fingerprint)
