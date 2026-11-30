@@ -8,6 +8,8 @@ permissions:
   contents: read
 env:
   IBM_TELEMETRY_DISABLED: "true"
+  # Required runs skip quarantined test files; the quarantine job below runs only those.
+  CODE60_QUARANTINE: exclude
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
@@ -50,6 +52,16 @@ jobs:
             retention-days: 7,
             if-no-files-found: warn,
           }
+      - name: Summarize flaky and failed tests
+        if: always() && contains(fromJSON(needs.impact.outputs.plan), 'check')
+        run: node scripts/flake-ledger.mjs summarize
+      - uses: actions/upload-artifact@v7.0.2
+        if: always() && contains(fromJSON(needs.impact.outputs.plan), 'check')
+        with:
+          name: reports-linux-node-24
+          path: test-results/reports/
+          retention-days: 7
+          if-no-files-found: warn
   browser:
     needs: impact
     if: contains(fromJSON(needs.impact.outputs.jobs), 'browser')
@@ -65,6 +77,16 @@ jobs:
       - run: npx --no-install playwright install --with-deps chromium
       - run: npm run prepare:models
       - run: npm run test:browser
+      - name: Summarize flaky and failed tests
+        if: always()
+        run: node scripts/flake-ledger.mjs summarize
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: reports-linux-browser
+          path: test-results/reports/
+          retention-days: 7
+          if-no-files-found: warn
       - uses: actions/upload-artifact@v7.0.2
         if: failure()
         with:
@@ -120,6 +142,34 @@ jobs:
         with: { node-version: "24", package-manager-cache: false }
       # Needs no npm install: scripts/tla.mjs uses Node built-ins and the runner's preinstalled Java.
       - run: npm run tla:check
+  quarantine:
+    # Not part of "CI passed": quarantined tests keep producing data without blocking merges.
+    name: Quarantined tests (not required)
+    if: hashFiles('test/quarantine.json') != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    continue-on-error: true
+    env:
+      CODE60_QUARANTINE: only
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v7
+        with: { node-version: "24", cache: npm, package-manager-cache: false }
+      - run: ONNXRUNTIME_NODE_INSTALL=skip npm ci
+      - run: npx --no-install playwright install --with-deps chromium
+      - run: npm run prepare:models
+      - run: node scripts/run-quarantine.mjs
+      - name: Summarize flaky and failed tests
+        if: always()
+        run: node scripts/flake-ledger.mjs summarize
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: reports-quarantine
+          path: test-results/reports/
+          retention-days: 7
+          if-no-files-found: ignore
   passed:
     name: CI passed
     needs: [impact, check, browser, payload, docker, tla]
