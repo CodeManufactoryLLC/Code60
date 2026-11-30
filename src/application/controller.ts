@@ -3048,13 +3048,14 @@ export class ApplicationHost {
         await this.setConfig(desktopConfig(await loadConfig(this.deps.fs, this.env)));
         await this.cancelOrchestrationTest();
         const record = await this.agentSetup.manage(request);
-        if (request.type === "set-primary") {
+        // A null record means the only provider was disconnected, so there is no primary left.
+        if (request.type === "set-primary" || record === null) {
           await this.stopMemoryExtraction();
           await this.cancelSearchSummary();
           this.chatKey = "";
           this.orchestration = {
             ...this.orchestration,
-            provider: record.primary,
+            provider: record?.primary ?? null,
             connection: "idle",
             error: null,
           };

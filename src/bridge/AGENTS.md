@@ -130,7 +130,9 @@ Follow the Providers navigation and management section of `ARCHITECTURE.md`.
 Providers replaces the Agents settings destination. Preserve v1 verified membership,
 model defaults, histories and external logins. Set-primary/disconnect are strict
 human-only bridge actions, guarded in main against active desktop work, setup and
-overlapping writes. The primary must be replaced before disconnecting. Publish
+overlapping writes. The primary must be replaced before disconnecting, unless it is the only
+connected provider; that disconnect clears setup and returns to first-run setup
+without touching credentials. Publish
 main-owned blocking reasons; keep sidebar/gallery/details state and actions aligned.
 
 ## Plan execution time

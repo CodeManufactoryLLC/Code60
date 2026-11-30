@@ -25,7 +25,8 @@ export interface DesktopPreferences {
   modelDefaults?(): Promise<ModelDefaultsRecord>;
   setModelDefaults?(record: ModelDefaultsRecord): Promise<void>;
   agentSetup?(): Promise<AgentSetupRecord | null>;
-  setAgentSetup?(record: AgentSetupRecord): Promise<void>;
+  /** A null record clears agent setup and its mirrored orchestration provider. */
+  setAgentSetup?(record: AgentSetupRecord | null): Promise<void>;
   selection?(): Promise<{ path?: string; identity: FileIdentity | null }>;
   selectInitial?(database: string, previous: FileIdentity | null): Promise<void>;
   read(): Promise<string | undefined>;
@@ -129,6 +130,7 @@ export function filePreferences(file: string): DesktopPreferences & {
       return value == null ? null : parseAgentSetupRecord(value);
     },
     setAgentSetup(value) {
+      if (value === null) return update({ agentSetup: null, orchestrationProvider: undefined });
       const record = parseAgentSetupRecord(value);
       return update({ agentSetup: record, orchestrationProvider: record.primary });
     },

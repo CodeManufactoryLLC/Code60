@@ -273,14 +273,51 @@ it("publishes management eligibility, saves membership changes and preserves it 
   expect(agents.specs).toHaveLength(probeCount);
   await controller.providerAction({ type: "disconnect", provider: "claude" });
   expect(await preferences.agentSetup?.()).toMatchObject({ primary: "codex", enabled: ["codex"] });
-  await expect(
-    controller.providerAction({ type: "disconnect", provider: "codex" }),
-  ).rejects.toThrow("Set another provider");
   const restored = create();
   await restored.restore();
   expect(restored.snapshot().agents).toEqual(["codex"]);
   expect(await preferences.modelDefaults?.()).toEqual(defaults);
   expect(restored.snapshot().orchestration.provider).toBe("codex");
+});
+
+it("disconnects the only provider, keeps model defaults, and reconnects through first-run setup", async () => {
+  const { controller, preferences, create, identity, attempt, dir } = await fixture();
+  await controller.beginAgentSetup({ mode: "primary" });
+  await attempt("claude");
+  await controller.finishAgentSetup(identity());
+  const defaults = {
+    version: 1 as const,
+    providers: { claude: { worker: [{ configId: "model", value: "saved", name: "Saved" }] } },
+  };
+  await preferences.setModelDefaults?.(defaults);
+  await controller.providerAction({ type: "disconnect", provider: "claude" });
+  expect(controller.snapshot().agentSetup).toMatchObject({
+    complete: false,
+    primary: null,
+    enabled: [],
+  });
+  expect(controller.snapshot().agents).toEqual([]);
+  expect(controller.snapshot().orchestration.provider).toBeNull();
+  expect(await preferences.agentSetup?.()).toBeNull();
+  expect(await preferences.orchestrationProvider?.()).toBeNull();
+  const saved = JSON.parse(await fs.readFile(join(dir, "state", "desktop.json"), "utf8"));
+  expect(saved.agentSetup).toBeNull();
+  expect(saved).not.toHaveProperty("orchestrationProvider");
+  expect(await preferences.modelDefaults?.()).toEqual(defaults);
+  const restored = create();
+  await restored.restore();
+  expect(restored.snapshot().agentSetup).toMatchObject({ complete: false, enabled: [] });
+  await expect(restored.beginAgentSetup({ mode: "add" })).rejects.toThrow("primary first");
+  await restored.beginAgentSetup({ mode: "primary" });
+  await restored.attemptAgentSetup({
+    sessionId: restored.snapshot().agentSetup?.session?.id ?? "",
+    provider: "claude",
+  });
+  await restored.finishAgentSetup({
+    sessionId: restored.snapshot().agentSetup?.session?.id ?? "",
+  });
+  expect(restored.snapshot().agentSetup).toMatchObject({ complete: true, primary: "claude" });
+  expect(restored.snapshot().orchestration.provider).toBe("claude");
 });
 
 it("rejects duplicate queued management requests and retains state when persistence fails", async () => {
