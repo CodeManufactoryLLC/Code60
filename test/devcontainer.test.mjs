@@ -122,6 +122,28 @@ it("generates isolated amd64 mounts and keeps root initialization away from the 
   expect(JSON.stringify(compose)).not.toContain("docker.sock");
 });
 
+it.each([
+  [undefined, []],
+  ["1", ["--force"]],
+])(
+  "forwards an explicit CODE60_FORCE_INSTALL=%s to the in-container installer",
+  async (value, flags) => {
+    vi.stubEnv("CODE60_FORCE_INSTALL", value ?? "");
+    try {
+      const ports = control({ fresh: true });
+      ports.forward = vi.fn(async () => vi.fn());
+      await manageContainer(await checkout(), "start", [], ports);
+      const install = ports.run.mock.calls
+        .filter(([file]) => file === process.execPath)
+        .map(([, args]) => args.slice(args.indexOf("--") + 1))
+        .find((args) => args[1] === "scripts/ensure-dependencies.mjs");
+      expect(install).toEqual(["node", "scripts/ensure-dependencies.mjs", ...flags]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  },
+);
+
 it.each([false, true])(
   "starts the app with dependencies, models and browser forwarding (%s)",
   async (linked) => {

@@ -20,8 +20,9 @@ npm run devcontainer -- start
 ```
 
 This prepares and starts this worktree's container, installs dependencies
-(`npm ci`, skipped when `package-lock.json`, the Node version and the platform are
-unchanged since the last successful install; set `CODE60_FORCE_INSTALL=1` to force it)
+(`npm ci`, skipped when `package.json`, `package-lock.json`, the Node version, the platform
+and the installed tree are unchanged since the last successful install; set
+`CODE60_FORCE_INSTALL=1` on the host when running `start` to force it),
 and runs `npm run prepare:models` inside it, forwards the gateway and Vite/HMR ports to
 host loopback, and runs the development servers in the foreground. The first run needs
 network access to download dependencies and pinned models. Startup uses the bundled
