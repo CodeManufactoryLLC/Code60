@@ -42,6 +42,7 @@ export const confirmationPresentation = {
     danger: false,
   },
   "start-scheduler": { title: "Start Scheduling Service?", action: "Start service", danger: false },
+  "clone-code60": { title: "Clone Code60?", action: "Clone Code60", danger: false },
   "clear-logs": { title: "Clear logs?", action: "Clear logs", danger: true },
   "clear-usage": { title: "Clear usage history?", action: "Clear usage history", danger: true },
   "stop-backend": { title: "Stop Code60 Backend?", action: "Stop backend", danger: true },

@@ -81,7 +81,7 @@ describe("database connection navigation", () => {
         "updates",
         "usage",
       ],
-      ["episodic-memory", "rag"],
+      ["clone-code60", "episodic-memory", "rag"],
       ["mission-control", "web-server"],
     ]);
     for (const label of [
@@ -93,6 +93,7 @@ describe("database connection navigation", () => {
       "Internal Prompts",
       "Table Defaults",
       "Updates",
+      "Clone Code60",
       "Memory Tester",
       "Retrieval Tests",
       "Mission Control",

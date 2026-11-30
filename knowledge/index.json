@@ -767,11 +767,11 @@
       "domain": "reference",
       "kind": "reference",
       "status": "active",
-      "summary": "Generated capability specs for navigation, history, Files, Terminal, Memory Recall, Plans, Reviews, and Undo.",
+      "summary": "Generated capability specs for navigation, history, Files, Terminal, Memory Recall, Plans, Reviews, Undo, and Clone Code60.",
       "updated": "2026-11-27",
       "path": "knowledge/reference/capabilities/workspace.md",
-      "lines": 136,
-      "bytes": 8463,
+      "lines": 150,
+      "bytes": 9168,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
@@ -926,8 +926,8 @@
       "summary": "Frequently asked questions on what Code60 is, supported platforms, system and software requirements, Docker, CLI, and app format.",
       "updated": "2026-11-28",
       "path": "knowledge/reference/faq/overview-and-setup.md",
-      "lines": 103,
-      "bytes": 6335,
+      "lines": 104,
+      "bytes": 6580,
       "code_refs": [
         "src/management/cli.ts",
         "src/gateway/server.ts",

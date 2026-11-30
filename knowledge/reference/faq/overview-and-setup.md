@@ -76,6 +76,7 @@ Code60 also provides a Linux `x64` Docker image (`mjholliday/code60`) on port `6
 Only optional contributor workflows require a local Linux Docker engine with Compose v2. Docker Desktop remains optional.
 
 - **Linux development container:** Contributors run `npm run devcontainer -- start` for the optional [Linux development container](../../../.devcontainer/README.md).
+- **Clone Code60:** In the Docker image, open **Contributor Tools → Clone Code60** and confirm. Code60 clones its public repository into your first writable workspace root, such as `/workspaces/code60`. It never overwrites an existing folder.
 - **Clean-install acceptance tests:** Contributors run `npm run test:packaged:clean` for the container acceptance test suite.
 
 Optional Docker agent workers for stricter filesystem and network boundaries appear on the future roadmap. Code60 runs without them.

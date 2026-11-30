@@ -8,6 +8,7 @@ import {
   ALERT_PREFIXES,
   AlertService,
   ApplicationHost,
+  CloneCode60Service,
   collectApprovalAlerts,
   collectDraftPlanAlerts,
   collectFailedPlanAlerts,
@@ -44,6 +45,7 @@ import {
   operationRequestSchema,
   pairingPolicySchema,
   pairingRequestSchema,
+  parseCloneCode60Request,
   parseHeartbeatRequest,
   parseUsageReportQuery,
   parseUsageTurnsQuery,
@@ -595,6 +597,15 @@ export async function startGateway(options: GatewayOptions = {}) {
     heartbeat,
     missionControl,
     env,
+  );
+  const cloneCode60 = new CloneCode60Service({
+    available: Boolean(options.container) || env.CODE60_DEV_CONTAINER === "1",
+    roots: () => activeRoots,
+  });
+  operations.set("clone-code60", (value) =>
+    cloneCode60.handle(parseCloneCode60Request(value), (presentation, detail) =>
+      interactions.confirm(presentation, detail),
+    ),
   );
   operations.set("backend-stop", async () => {
     if (
@@ -1398,6 +1409,7 @@ export async function startGateway(options: GatewayOptions = {}) {
       await quiesce();
       closing = true;
       for (const dispose of disposers) dispose();
+      await cloneCode60.close();
       await heartbeat.stop();
       missionControl.stop();
       healthCheck.dispose();
@@ -1504,6 +1516,7 @@ export async function startGateway(options: GatewayOptions = {}) {
     };
   } catch (error) {
     for (const dispose of disposers) dispose();
+    await cloneCode60.close().catch(() => {});
     await heartbeat.stop().catch(() => {});
     missionControl.stop();
     healthCheck.dispose();
