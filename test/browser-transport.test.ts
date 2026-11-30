@@ -61,11 +61,12 @@ it("routes every application method through an authenticated known gateway opera
     const operations = applicationOperations(
       ...([{}, {}, {}, {}, () => {}, {}] as unknown as Parameters<typeof applicationOperations>),
     );
-    // Listener policy belongs to the gateway rather than ApplicationHost.
+    // Listener and container workspace-root policy belongs to the gateway rather than ApplicationHost.
     const networkOperations = new Set([
       "web-server-status",
       "web-server-enabled",
       "web-server-code",
+      "clone-code60",
     ]);
     expect(writes.length).toBeGreaterThan(60);
     for (const request of writes) {

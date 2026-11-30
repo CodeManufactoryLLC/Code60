@@ -8,6 +8,7 @@ import { coordinateMetadata } from "./metadata.js";
 import { type GitSetupOps, gitSetup } from "./setup.js";
 import { type TaskGit, taskGit } from "./tasks.js";
 
+export { type CloneRepositoryOps, cloneRepository } from "./clone.js";
 export type { CodebaseGitOps, CodebaseMainSnapshot } from "./codebase.js";
 export type { GitReadiness, GitSetupFile, GitSetupOps } from "./setup.js";
 export type { TaskEntry, TaskGit } from "./tasks.js";

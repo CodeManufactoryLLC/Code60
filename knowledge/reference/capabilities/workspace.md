@@ -4,7 +4,7 @@ title: "Capabilities: Workspace Navigation and Panels"
 domain: reference
 kind: reference
 status: active
-summary: Generated capability specs for navigation, history, Files, Terminal, Memory Recall, Plans, Reviews, and Undo.
+summary: Generated capability specs for navigation, history, Files, Terminal, Memory Recall, Plans, Reviews, Undo, and Clone Code60.
 updated: 2026-11-27
 code_refs:
   - src/contracts/knowledge.ts
@@ -131,5 +131,19 @@ Schema version: 1
 - Confirmation: Browser confirmation names request and targets, warns about replacing an unsent draft and direct-folder manual edits. Isolated conflicts block rather than overwrite newer edits.
 - Limits: Zero-edit requests can rewind. The request and saved-code references return unsent. Direct-folder snapshots also rewind manual edits since their checkpoint; Git metadata and Code60 state are excluded. Direct preimages and current Undo reads allow 32 MiB total regular-file contents, 10,000 entries per folder and 64 directory levels; links are unsupported. Nested children share parent coverage; adding a parent after child execution needs a new request. Checkpoints have bounded 256 MiB storage and 100 prior requests. Interrupted Undo requires explicit recovery, even without a live provider. No automatic commit or reversal of external effects.
 - Pages: none
+- Settings sections: none
+- Tools: none
+
+## Clone Code60
+
+- ID: `clone-source`
+- Status: shipped
+- Purpose: Clone the Code60 source into the container's first writable workspace root for development.
+- Access: Contributor Tools → Clone Code60
+- Prerequisite: none
+- Agent access: human-only
+- Confirmation: Choose Clone Code60 and confirm the source and destination. Cancel downloads nothing.
+- Limits: Only in the Code60 container runtimes. The fixed public repository URL and the code60 directory name cannot be changed from the browser; an existing destination is never overwritten, and failures show fixed messages, not Git output. No Git credentials are used.
+- Pages: `clone-code60`
 - Settings sections: none
 - Tools: none

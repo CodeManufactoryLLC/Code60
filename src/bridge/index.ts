@@ -80,6 +80,7 @@ import { modeChangeSchema } from "../contracts/index.js";
 import type { AgentSetupSnapshot, SetupAttempt, SetupBegin, SetupIdentity } from "./agent-setup.js";
 
 export * from "./agent-setup.js";
+export * from "./clone-code60.js";
 export * from "./git-setup.js";
 
 import { z } from "zod";
@@ -467,6 +468,9 @@ export interface ApplicationClient {
   ): Promise<import("./index.js").McpManagementResult>;
   onMcpChanged(listener: () => void): () => void;
 
+  cloneCode60?(
+    request: import("./clone-code60.js").CloneCode60Request,
+  ): Promise<import("./clone-code60.js").CloneCode60Status>;
   webServerStatus?(): Promise<import("./web-server.js").WebServerStatus>;
   setWebServerEnabled?(request: {
     enabled: boolean;

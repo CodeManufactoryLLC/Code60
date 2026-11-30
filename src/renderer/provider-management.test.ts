@@ -68,6 +68,24 @@ it("shares single-flight state and retryable failures across consumers", async (
   await render().act({ type: "disconnect", provider: "codex" });
   expect(render().error).toBe("");
 });
+it("sends a disconnect for the only connected provider and returns to first-run setup", async () => {
+  const { api, snapshot } = fixture();
+  if (!snapshot.agentSetup) throw new Error("Missing setup");
+  snapshot.agentSetup.enabled = ["claude"];
+  hooks.index = 0;
+  const sole = useProviderManagement(api, snapshot);
+  await sole.act({ type: "disconnect", provider: "claude" });
+  expect(api.providerAction).toHaveBeenCalledWith({ type: "disconnect", provider: "claude" });
+  await sole.act({ type: "set-primary", provider: "claude" });
+  expect(api.providerAction).toHaveBeenCalledTimes(1);
+  snapshot.agentSetup = { ...snapshot.agentSetup, complete: false, primary: null, enabled: [] };
+  hooks.index = 0;
+  const empty = useProviderManagement(api, snapshot);
+  expect(empty.addReason).toBeNull();
+  empty.add();
+  hooks.index = 0;
+  expect(useProviderManagement(api, snapshot).mode).toBe("primary");
+});
 it("keeps primary actions blocked and clears only the selected role's saved default", async () => {
   const { api, render } = fixture();
   await render().act({ type: "disconnect", provider: "claude" });

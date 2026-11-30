@@ -212,6 +212,32 @@ it("changes primary without probing or losing other memberships, then disconnect
   });
 });
 
+it("disconnects the only connected provider, clears setup and keeps the guards", async () => {
+  const { setup, deps, identity } = await connectedFixture();
+  await setup.manage({ type: "disconnect", provider: "codex" });
+  await setup.manage({ type: "disconnect", provider: "droid" });
+  expect(setup.enabled).toEqual(["claude"]);
+  deps.canChangePrimary = () => false;
+  await expect(setup.manage({ type: "disconnect", provider: "claude" })).rejects.toThrow(
+    "active agent work",
+  );
+  deps.canChangePrimary = () => true;
+  setup.begin({ mode: "primary" });
+  await expect(setup.manage({ type: "disconnect", provider: "claude" })).rejects.toThrow("setup");
+  await setup.abandon(identity());
+  expect(setup.record).not.toBeNull();
+  const changed = vi.mocked(deps.changed).mock.calls.length;
+  await expect(setup.manage({ type: "disconnect", provider: "claude" })).resolves.toBeNull();
+  expect(vi.mocked(deps.save)).toHaveBeenLastCalledWith(null);
+  expect(vi.mocked(deps.changed).mock.calls.length).toBeGreaterThan(changed);
+  expect(setup.record).toBeNull();
+  expect(setup.snapshot()).toMatchObject({ complete: false, primary: null, enabled: [] });
+  // First-run setup is the reconnect path: add mode stays unavailable until a primary exists.
+  expect(() => setup.begin({ mode: "add" })).toThrow("primary first");
+  setup.begin({ mode: "primary" });
+  await setup.abandon(identity());
+});
+
 it("rejects stale membership, changed commands, current primary, active work and setup transactions", async () => {
   const { setup, deps, commands, identity } = await connectedFixture();
   const saved = structuredClone(setup.record);
