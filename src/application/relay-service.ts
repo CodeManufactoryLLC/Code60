@@ -43,8 +43,8 @@ import {
   type RunEvent,
   type RunRecord,
   readOrchestrationChat,
-  stateHome,
 } from "../core/index.js";
+import { code60Paths } from "../platform/index.js";
 import { ActivityDisplay } from "./activity-display.js";
 import { BrowserAutomation } from "./browser-automation.js";
 import { ChatCheckpoints } from "./chat-checkpoints.js";
@@ -691,7 +691,7 @@ export class RelayService {
     };
     try {
       this.storeOpening ??= RelayStore.open(
-        this.identity?.root ?? join(stateHome(this.env), "code60", "relay"),
+        this.identity?.root ?? code60Paths(this.env).relay,
       ).then(
         (store) => {
           this.store = store;
@@ -1578,9 +1578,7 @@ export class RelayService {
         runId: worker.id,
       };
     }
-    this.storeOpening ??= RelayStore.open(
-      this.identity?.root ?? join(stateHome(this.env), "code60", "relay"),
-    ).then(
+    this.storeOpening ??= RelayStore.open(this.identity?.root ?? code60Paths(this.env).relay).then(
       (store) => {
         this.store = store;
         return store;

@@ -3,7 +3,8 @@ import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { browserApp } from "./fixtures/browser-app.js";
 
-const version = ".local/share/code60/providers/codex/0.171.0";
+// Managed providers live under $XDG_DATA_HOME/code60, which the browser fixture sets.
+const version = "code60/providers/codex/0.171.0";
 async function stopped(log: string, setupOnly = false) {
   const records = await Promise.all(
     (await readdir(log)).map(
@@ -59,7 +60,7 @@ test("browser: fresh Codex install, private device login, ACP verification, save
         JSON.stringify([Object.entries(localStorage), Object.entries(sessionStorage)]),
       ),
     ).not.toMatch(/QA60-1234|auth\.openai/);
-    expect((await stat(join(fixture.directory, version))).mode & 0o777).toBe(0o700);
+    expect((await stat(join(fixture.env.XDG_DATA_HOME, version))).mode & 0o777).toBe(0o700);
     await page.screenshot({ path: test.info().outputPath("codex-device-login.png") });
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     await wizard.getByRole("button", { name: "Copy code", exact: true }).click();
@@ -117,7 +118,7 @@ test("browser: fresh Codex install, private device login, ACP verification, save
     const reopened = await fixture.open();
     await expect(reopened.page.locator(".agent-setup-dialog")).toHaveCount(0);
     expect(fixture.gateway.application.snapshot().agentSetup?.complete).toBe(true);
-    expect((await stat(join(fixture.directory, version, "bin/codex"))).isFile()).toBe(true);
+    expect((await stat(join(fixture.env.XDG_DATA_HOME, version, "bin/codex"))).isFile()).toBe(true);
     await fixture.gateway.stop();
     await stopped(fixture.processLog);
   } finally {

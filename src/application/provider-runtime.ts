@@ -16,6 +16,8 @@ import { delimiter, join } from "node:path";
 import type { SetupProviderId } from "../bridge/index.js";
 import type { CoreDeps } from "../core/index.js";
 import {
+  code60DataChain,
+  code60Paths,
   type OwnedProcess,
   privateDirectory,
   spawnOwnedProcess,
@@ -56,15 +58,7 @@ const overrideKeys: Record<string, readonly string[]> = {
   opencode: [],
 };
 export const managedProviderDirectory = (env: NodeJS.ProcessEnv, id: string) =>
-  join(
-    userHome(env),
-    ".local",
-    "share",
-    "code60",
-    "providers",
-    id,
-    PROVIDER_RELEASES[id]?.version ?? "unknown",
-  );
+  join(code60Paths(env).providers, id, PROVIDER_RELEASES[id]?.version ?? "unknown");
 export function createProviderRuntime(
   env: NodeJS.ProcessEnv,
   options: {
@@ -151,8 +145,9 @@ export function createProviderRuntime(
     if (await valid(id)) return;
     const timeout = AbortSignal.timeout(options.installMs ?? 10 * 60_000);
     const combined = AbortSignal.any([signal, timeout]);
-    let parent = userHome(env);
-    for (const component of [".local", "share", "code60", "providers", id]) {
+    const chain = code60DataChain(env, "providers", id);
+    let parent = chain.anchor;
+    for (const component of chain.components) {
       parent = join(parent, component);
       await privateDirectory(parent);
       const info = await lstat(parent);

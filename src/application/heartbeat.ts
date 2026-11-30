@@ -35,9 +35,9 @@ import {
   nextOccurrence,
   reconcileWorkspaceRuns,
   runHeartbeatSweep,
-  stateHome,
 } from "../core/index.js";
 import {
+  code60Paths,
   diagnosticMessage,
   fileCode,
   privateDirectory,
@@ -109,8 +109,7 @@ export interface HeartbeatPorts {
   };
 }
 
-const heartbeatRoot = (env: Readonly<NodeJS.ProcessEnv>) =>
-  join(stateHome(env), "code60", "heartbeat");
+const heartbeatRoot = (env: Readonly<NodeJS.ProcessEnv>) => code60Paths(env).heartbeat;
 
 function defaultPersistedState(now: Date): HeartbeatPersistedState {
   return {
@@ -568,7 +567,7 @@ export class HeartbeatService {
           if (!policy.lowDiskGuard) {
             return { status: "skipped", summary: "Disabled by Heartbeat policy." };
           }
-          const stateDir = join(stateHome(this.ports.env), "code60");
+          const stateDir = code60Paths(this.ports.env).state;
           const tmp = this.ports.tempDir?.() ?? tmpdir();
           const inputs: VolumeProbeInput[] = [
             { id: "state", label: "Code60 state volume", path: stateDir },
@@ -1074,12 +1073,8 @@ export class HeartbeatService {
         definition: findHeartbeatActionDef("temp-and-git-hygiene"),
         execute: async (signal): Promise<HeartbeatActionOutcome> => {
           const tmp = this.ports.tempDir?.() ?? tmpdir();
-          const stateRoot = join(stateHome(this.ports.env), "code60");
-          const privateDirs = [
-            join(stateRoot, "heartbeat"),
-            join(stateRoot, "automations"),
-            join(stateRoot, "gateway"),
-          ];
+          const paths = code60Paths(this.ports.env);
+          const privateDirs = [paths.heartbeat, paths.automations, paths.gateway];
           const tempRes = await cleanStaleTempArtifacts(
             tmp,
             privateDirs,

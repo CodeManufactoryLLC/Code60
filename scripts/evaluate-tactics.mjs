@@ -8,15 +8,14 @@ import { ApplicationHost } from "../dist/application/controller.js";
 import { filePreferences } from "../dist/application/preferences.js";
 import { openProjectDatabase } from "../dist/application/projects.js";
 import { defaultDeps, loadConfig } from "../dist/core/index.js";
+import { code60Paths } from "../dist/platform/index.js";
 
 // Opt-in, billed live-provider evaluation. Never run from the routine test suite.
 const exec = promisify(execFile);
 const repository = fileURLToPath(new URL("../", import.meta.url));
-const source = filePreferences(
-  join(process.env.XDG_STATE_HOME ?? join(process.env.HOME, ".local/state"), "code60/desktop.json"),
-);
+const source = filePreferences(code60Paths(process.env).desktopPreferences);
 const verified = await source.agentSetup();
-const provider = await source.orchestrationProvider();
+const provider = verified?.primary;
 const deps = defaultDeps();
 const config = await loadConfig(deps.fs, process.env);
 if (!verified || !provider || !config.agents[provider])
@@ -119,7 +118,6 @@ async function run(task, tactic) {
       openDatabase: openProjectDatabase,
       preferences: {
         agentSetup: async () => verified,
-        orchestrationProvider: async () => provider,
         read: async () => database,
         write: async (value) => {
           database = value;

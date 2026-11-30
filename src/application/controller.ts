@@ -179,6 +179,7 @@ import {
   type AgentMcpServer,
   buildHandoffPrompt,
   CODE60_VERSION,
+  type Config,
   type CoreDeps,
   commandDeps,
   discardRun,
@@ -200,7 +201,6 @@ import {
   type RunView,
   readOrchestrationChat,
   listWorktrees as readWorktrees,
-  stateHome,
   stopRun,
   summarizeSearch,
   TaskLoop,
@@ -211,12 +211,12 @@ import {
 } from "../core/index.js";
 import {
   type CredentialStorePort,
+  code60Paths,
   diagnosticMessage,
   guardedFetch,
   privateDirectory,
   samePath,
   setEnvironmentPath,
-  userHome,
 } from "../platform/index.js";
 import { probeAgent } from "./agent-connection.js";
 import { AgentSetup } from "./agent-setup.js";
@@ -284,7 +284,7 @@ import {
 import { ProjectSessionStore } from "./project-session.js";
 import { type OpenProjectDatabase, type ProjectDatabase, SCHEMA } from "./projects.js";
 import { effectivePrompts, promptStates } from "./prompt-templates.js";
-import { commandIdentity, desktopConfig, detectProvider, PROVIDERS } from "./provider-catalog.js";
+import { commandIdentity, detectProvider, PROVIDERS } from "./provider-catalog.js";
 import { formatProviderHandoffNote, formatProviderHandoffSummary } from "./provider-handoff.js";
 import { createProviderRuntime, providerAgents } from "./provider-runtime.js";
 import { type RagExecutor, RagService } from "./rag-service.js";
@@ -1055,7 +1055,7 @@ export class ApplicationHost {
   private set history(value: DesktopRun[]) {
     this.projectState.history = value;
   }
-  private config: Awaited<ReturnType<typeof loadConfig>> | undefined;
+  private config: Config | undefined;
   private revision = 0;
   private publishedRevision = 0;
   private get events(): SequencedEvent[] {
@@ -2578,21 +2578,18 @@ export class ApplicationHost {
     private readonly dialogs: DesktopDialogs,
     private readonly storage: DesktopStorage,
   ) {
-    this.mcp = new McpManagement(
-      join(stateHome(env), "code60", "mcp-configuration"),
-      join(env.XDG_CONFIG_HOME || join(userHome(env), ".config"), "code60"),
-      () =>
-        this.projectHost.all().flatMap((owner) =>
-          !owner.closed && owner.state.workspace
-            ? [
-                {
-                  projectId: owner.id,
-                  databaseEpoch: owner.epoch,
-                  root: owner.state.workspace.dir,
-                },
-              ]
-            : [],
-        ),
+    this.mcp = new McpManagement(code60Paths(env).mcpConfiguration, code60Paths(env).config, () =>
+      this.projectHost.all().flatMap((owner) =>
+        !owner.closed && owner.state.workspace
+          ? [
+              {
+                projectId: owner.id,
+                databaseEpoch: owner.epoch,
+                root: owner.state.workspace.dir,
+              },
+            ]
+          : [],
+      ),
     );
     this.terminals = new ApplicationTerminals(env as NodeJS.ProcessEnv);
     this.openRouterKeys = storage.providerCredentials
@@ -2609,14 +2606,14 @@ export class ApplicationHost {
     });
     this.authentication = storage.mcpAuthentication
       ? new McpAuthentication(
-          join(stateHome(env), "code60", "mcp-authentication"),
+          code60Paths(env).mcpAuthentication,
           storage.mcpAuthentication,
           () => this.mcp.notifyRuntime(),
           (targetId, serverId) => this.connectors.revokeCredentials(targetId, serverId),
         )
       : undefined;
     this.connectors = new McpRuntime(
-      join(stateHome(env), "code60", "mcp-runtime"),
+      code60Paths(env).mcpRuntime,
       storage.mcpRuntime,
       () => this.mcp.notifyRuntime(),
       Object.fromEntries(
@@ -2647,13 +2644,13 @@ export class ApplicationHost {
     const modelRoot =
       storage.ragModelRoot ?? fileURLToPath(new URL("../../models/", import.meta.url));
     this.codebase = new CodebaseIndexService(
-      join(stateHome(env), "code60", "codebase-index"),
+      code60Paths(env).codebaseIndex,
       modelRoot,
       deps.git,
       ...(storage.codebaseWorker ? [{ worker: storage.codebaseWorker }] : []),
     );
     this.memory = new MemoryService(
-      join(stateHome(env), "code60", "memory"),
+      code60Paths(env).memory,
       modelRoot,
       deps,
       () => {
@@ -2899,7 +2896,7 @@ export class ApplicationHost {
     await this.exclusive(async () => {
       if (!current()) return;
       if (key === "config") {
-        const config = desktopConfig(await loadConfig(this.deps.fs, this.env));
+        const config = await this.readConfig();
         if (current()) {
           const provider = this.orchestration.provider;
           if (
@@ -3021,7 +3018,22 @@ export class ApplicationHost {
     this.relayFiles.visibility(visibility);
   }
 
-  private async setConfig(config: Awaited<ReturnType<typeof loadConfig>>): Promise<void> {
+  /**
+   * The only place the application reads `config.json`. It is re-read before actions that launch or
+   * change agents, so edits apply without a restart; the "config" poller also reloads it.
+   */
+  private readConfig(): Promise<Config> {
+    return loadConfig(this.deps.fs, this.env);
+  }
+
+  /** Reads `config.json` and publishes it as the current configuration. */
+  private async reloadConfig(): Promise<Config> {
+    const config = await this.readConfig();
+    await this.setConfig(config);
+    return config;
+  }
+
+  private async setConfig(config: Config): Promise<void> {
     if (JSON.stringify(this.config?.agents) !== JSON.stringify(config.agents))
       await this.agentSetup.cancel();
     const changed = JSON.stringify(this.config) !== JSON.stringify(config);
@@ -3036,8 +3048,7 @@ export class ApplicationHost {
   }
 
   private async enabledConfig() {
-    const config = desktopConfig(await loadConfig(this.deps.fs, this.env));
-    await this.setConfig(config);
+    const config = await this.reloadConfig();
     if (!this.agentSetup.complete) throw new Error("Complete agent setup first");
     return {
       ...config,
@@ -3057,7 +3068,7 @@ export class ApplicationHost {
     return this.exclusive(async () => {
       const release = this.relay?.beginProviderChange();
       try {
-        await this.setConfig(desktopConfig(await loadConfig(this.deps.fs, this.env)));
+        await this.reloadConfig();
         await this.cancelOrchestrationTest();
         const record = await this.agentSetup.manage(request);
         // A null record means the only provider was disconnected, so there is no primary left.
@@ -3085,13 +3096,13 @@ export class ApplicationHost {
   beginAgentSetup(request: SetupBegin): Promise<void> {
     return this.exclusive(async () => {
       await this.cancelOrchestrationTest();
-      await this.setConfig(desktopConfig(await loadConfig(this.deps.fs, this.env)));
+      await this.reloadConfig();
       this.agentSetup.begin(request);
     });
   }
   async attemptAgentSetup(request: SetupAttempt): Promise<void> {
     const { done } = await this.exclusive(async () => {
-      await this.setConfig(desktopConfig(await loadConfig(this.deps.fs, this.env)));
+      await this.reloadConfig();
       return { done: this.agentSetup.attempt(request) };
     });
     await done;
@@ -3101,7 +3112,7 @@ export class ApplicationHost {
   }
   startCodexSetup(request: SetupIdentity, owner: string, install: boolean) {
     return this.exclusive(async () => {
-      await this.setConfig(desktopConfig(await loadConfig(this.deps.fs, this.env)));
+      await this.reloadConfig();
       return this.agentSetup.startCodex(request, owner, install);
     });
   }
@@ -3135,7 +3146,7 @@ export class ApplicationHost {
   }
   finishAgentSetup(request: SetupIdentity): Promise<void> {
     return this.exclusive(async () => {
-      await this.setConfig(desktopConfig(await loadConfig(this.deps.fs, this.env)));
+      await this.reloadConfig();
       const mode = this.agentSetup.snapshot().session?.mode;
       const record = await this.agentSetup.finish(request);
       if (mode === "primary") {
@@ -3175,9 +3186,7 @@ export class ApplicationHost {
       await this.cancelOrchestrationTest();
       await this.stopAllMemoryExtractions();
       await this.cancelSearchSummary();
-      if (!this.storage.preferences.setOrchestrationProvider)
-        throw new Error("Orchestration settings cannot be saved");
-      await this.storage.preferences.setOrchestrationProvider(provider);
+      // Nothing to save: agent setup's primary is the orchestration provider.
       this.orchestration = { ...this.orchestration, provider, connection: "idle", error: null };
       await this.syncOrchestrationChat();
       this.changed();
@@ -5732,7 +5741,7 @@ export class ApplicationHost {
         this.warnings.push("Invalid saved polling settings. Using defaults.");
       }
       try {
-        await this.setConfig(desktopConfig(await loadConfig(this.deps.fs, this.env)));
+        await this.reloadConfig();
       } catch (error) {
         this.warnings.push(message(error));
       }
@@ -6052,7 +6061,7 @@ export class ApplicationHost {
       await this.stopAllMemoryExtractions();
       await this.stopSearchSummary();
       this.orchestration = { ...this.orchestration, connection: "idle", error: null };
-      const config = desktopConfig(await loadConfig(this.deps.fs, this.env));
+      const config = await this.readConfig();
       const database = this.storage.openDatabase(path, create);
       try {
         await this.storage.preferences.write(database.path);
@@ -6150,7 +6159,7 @@ export class ApplicationHost {
         // `attach()` ran in a project that was just replaced, so its skipped-prompt warnings
         // went with it; record them in the new database's application context.
         this.savedPrompts = this.readPrompts(database);
-        await this.setConfig(desktopConfig(await loadConfig(this.deps.fs, this.env)));
+        await this.reloadConfig();
         await this.syncOrchestrationChat();
         await this.restoreOpenProjects();
       });
@@ -6219,7 +6228,7 @@ export class ApplicationHost {
     } catch {
       throw new Error(`This folder is not available: ${directory}`);
     }
-    const config = desktopConfig(await loadConfig(this.deps.fs, this.env));
+    const config = await this.readConfig();
     const workspace = await openWorkspace(this.deps, dir, this.env, true);
     const history = await listRuns(commandDeps(this.deps, workspace));
     await this.clearWorkspace();
@@ -7420,7 +7429,7 @@ export class ApplicationHost {
   }
 
   private async assertCapacity(session: ChatSession, ownReservation = 0): Promise<void> {
-    const config = this.config ?? desktopConfig(await loadConfig(this.deps.fs, this.env));
+    const config = this.config ?? (await this.readConfig());
     this.conversations.assertCapacity(session, config.maxParallel, ownReservation);
   }
 
@@ -7562,7 +7571,7 @@ export class ApplicationHost {
       case "code60_get_context":
         parseControlArgs(name, args);
         return this.chatExclusive(session, async () => {
-          const config = this.config ?? desktopConfig(await loadConfig(this.deps.fs, this.env));
+          const config = this.config ?? (await this.readConfig());
           const workspace = this.workspace;
           return {
             project: workspace?.dir ?? null,
@@ -7771,9 +7780,8 @@ export class ApplicationHost {
         const assignment = this.planTask(session, request.planTaskId);
         await this.requireGitRun();
         const workspace = this.requireWorkspace();
-        const config = desktopConfig(await loadConfig(this.deps.fs, this.env));
+        const config = await this.reloadConfig();
         const provider = request.provider ?? this.orchestration.provider;
-        await this.setConfig(config);
         this.requireEnabled(provider ?? "");
         if (!provider || !Object.hasOwn(config.agents, provider))
           throw new Error(

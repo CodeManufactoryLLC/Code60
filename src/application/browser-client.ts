@@ -8,8 +8,12 @@ import {
   MCP_PROTOCOL_VERSION,
   MCP_PROTOCOL_VERSIONS,
 } from "../bridge/index.js";
-import { stateHome } from "../core/index.js";
-import { type OwnedProcess, privateDirectory, spawnOwnedProcess } from "../platform/index.js";
+import {
+  code60Paths,
+  type OwnedProcess,
+  privateDirectory,
+  spawnOwnedProcess,
+} from "../platform/index.js";
 
 const MAX_MESSAGE_BYTES = 8 * 1024 * 1024;
 const MAX_TOOLS = 128;
@@ -63,7 +67,7 @@ export async function startBrowserClient(
   const runtime = await mkdtemp(join(tmpdir(), "code60-browser-runtime-"));
   const config = join(runtime, ".npmrc");
   const globalConfig = join(runtime, "global.npmrc");
-  const cache = join(stateHome(environment), "code60", "browser-npm-cache");
+  const cache = code60Paths(environment).browserNpmCache;
   try {
     await privateDirectory(cache);
     await writeFile(

@@ -476,25 +476,57 @@ describe("desktop preferences", () => {
     expect(await preferences.read()).toBeUndefined();
   });
 
-  it("persists the orchestration provider alongside concurrent desktop preferences", async () => {
+  it("keeps every setting when concurrent writes share the file", async () => {
     const file = join(directory, "desktop.json");
     const preferences = filePreferences(file);
-    expect(await preferences.orchestrationProvider()).toBeNull();
     await Promise.all([
       preferences.write("/data/projects.sqlite"),
       preferences.setTransparent(true),
-      preferences.setOrchestrationProvider("claude"),
+      preferences.setUpdateCheck(false),
+      preferences.setPolling({}),
     ]);
     const again = filePreferences(file);
-    expect(await again.orchestrationProvider()).toBe("claude");
     expect(await again.read()).toBe("/data/projects.sqlite");
     expect(await again.transparent()).toBe(true);
-    await again.setOrchestrationProvider(null);
-    expect(await again.orchestrationProvider()).toBeNull();
+    expect(await again.updateCheck()).toBe(false);
+  });
+
+  it("drops the legacy orchestrationProvider copy when agent setup is saved", async () => {
+    const file = join(directory, "desktop.json");
     await writeFile(
       file,
-      JSON.stringify({ orchestrationProvider: { provider: "claude", allowAll: false } }),
+      JSON.stringify({ database: "/data/projects.sqlite", orchestrationProvider: "claude" }),
+      { mode: 0o600 },
     );
-    await expect(again.orchestrationProvider()).rejects.toThrow();
+    const preferences = filePreferences(file);
+    await preferences.setAgentSetup?.(null);
+    const saved = JSON.parse(await readFile(file, "utf8"));
+    expect(saved).toEqual({ database: "/data/projects.sqlite", agentSetup: null });
   });
+
+  it.each(["{not json", "[]", "null", '"text"'])(
+    "never overwrites unreadable preferences (%s) and reads them as defaults",
+    async (text) => {
+      const file = join(directory, "desktop.json");
+      await writeFile(file, text, { mode: 0o600 });
+      const preferences = filePreferences(file);
+      expect(await preferences.read()).toBeUndefined();
+      expect(await preferences.transparent()).toBe(false);
+      for (const write of [
+        () => preferences.write("/data/projects.sqlite"),
+        () => preferences.setTransparent(true),
+        () => preferences.setUpdateCheck(false),
+        () => preferences.setPolling({}),
+        () => preferences.setOrchestrationAutoApproval?.(false),
+        () => preferences.setAgentSetup?.(null),
+        () => preferences.setModelDefaults?.({ version: 1, providers: {} }),
+      ])
+        await expect(write()).rejects.toThrow("the file was preserved");
+      expect(await readFile(file, "utf8")).toBe(text);
+      // Once the file is removed, saving works again.
+      await rm(file);
+      await preferences.write("/data/projects.sqlite");
+      expect(await preferences.read()).toBe("/data/projects.sqlite");
+    },
+  );
 });

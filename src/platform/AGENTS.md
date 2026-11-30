@@ -31,6 +31,11 @@ through `index.ts`. Bridge, renderer and contracts must never import this module
 - Retry failed cleanup verification without resending termination signals to
   a potentially stale process-group identifier.
 - Fail closed when native identity, privacy or file containment cannot be verified.
+- Derive per-user Code60 locations from `code60Paths` (`code60-paths.ts`); never join
+  `XDG_*_HOME` or `~/.local` paths elsewhere. Relative or unsafe XDG values fall back to the
+  default. Supervised services record `serviceEnvironment`, so the gateway and scheduler
+  resolve the same locations. Installation roots (`management/install-state.ts`) keep their
+  stricter install-time validation.
 - Guarded configuration files use bounded same-handle byte reads and full-precision
   native identities. Reject linked/foreign/writable-by-others managed paths; retain
   fixed roots across awaits. Stage exclusively, sync, recheck, rename and sync the

@@ -199,11 +199,6 @@ const preferences: DesktopPreferences = {
           orchestrationProvider,
         )
       : null,
-  orchestrationProvider: async () => orchestrationProvider,
-  setOrchestrationProvider: async (provider) => {
-    if (preferencesFail) throw new Error("read-only");
-    orchestrationProvider = provider;
-  },
   read: async () => stored,
   write: async (path) => {
     if (preferencesFail) throw new Error("read-only");
@@ -283,8 +278,10 @@ beforeEach(async () => {
     },
   );
   // These controller scenarios start after onboarding; wizard integration has separate tests.
+  // Kiro stays unverified so tests cover a catalog agent that is not enabled.
+  const { kiro: _unverified, ...verified } = DEFAULT_CONFIG.agents;
   // biome-ignore lint/complexity/useLiteralKeys: Seed isolated post-setup lifecycle fixtures without exposing a production bypass.
-  controller["agentSetup"].restore(verifiedAgents(DEFAULT_CONFIG));
+  controller["agentSetup"].restore(verifiedAgents({ ...DEFAULT_CONFIG, agents: verified }));
   await controller.connect(join(directory, "first.sqlite"), true);
 });
 afterEach(async () => {
@@ -513,6 +510,7 @@ async function setProvider(provider: string | null) {
   } else {
     // biome-ignore lint/complexity/useLiteralKeys: Seed isolated post-setup lifecycle fixtures without exposing a production bypass.
     controller["agentSetup"].restore(verifiedAgents(config, provider));
+    orchestrationProvider = provider;
     await controller.setOrchestrationProvider(provider);
   }
 }
