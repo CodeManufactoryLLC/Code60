@@ -356,7 +356,8 @@ export async function manageContainer(directory, action, args = [], ports = {}) 
           },
         );
       write("Preparing container dependencies and offline models…\n");
-      await executeInContainer(["npm", "ci"]);
+      // Reinstall only when the lockfile, Node version, or platform changed; see ensure-dependencies.
+      await executeInContainer(["node", "scripts/ensure-dependencies.mjs"]);
       await executeInContainer(["npm", "run", "prepare:models"]);
       const running = (
         await invoke("docker", [

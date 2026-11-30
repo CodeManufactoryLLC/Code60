@@ -133,7 +133,7 @@ it.each([false, true])(
     const calls = ports.run.mock.calls.filter(([file]) => file === process.execPath);
     expect(calls.map(([, args]) => args.slice(args.indexOf("--") + 1))).toEqual([
       calls[0][1],
-      ["npm", "ci"],
+      ["node", "scripts/ensure-dependencies.mjs"],
       ["npm", "run", "prepare:models"],
     ]);
     expect(calls[2][2]).toMatchObject({ inherit: true, stdin: "ignore" });
@@ -205,7 +205,8 @@ it.each(["ci", "prepare:models", "forward", "dev"])(
       return closed;
     });
     ports.run = vi.fn(async (file, args, options) => {
-      if (file === process.execPath && args.at(-1) === step) {
+      const last = step === "ci" ? "scripts/ensure-dependencies.mjs" : step;
+      if (file === process.execPath && args.at(-1) === last) {
         throw new Error(`${step} failed`);
       }
       return invoke(file, args, options);
