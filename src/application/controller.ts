@@ -5058,10 +5058,15 @@ export class ApplicationHost {
                         session.run ? [session.run.id] : [],
                       ),
                       workerIds: owner.state.history.map((run) => run.record.id),
-                      workerSummaries: this.projectHost.run(
-                        owner,
-                        () => this.projectSnapshot(false, true).runs,
-                      ),
+                      // `runs` already lists the selected project's history.
+                      ...(owner === this.projectHost.current
+                        ? {}
+                        : {
+                            workerSummaries: this.projectHost.run(
+                              owner,
+                              () => this.projectSnapshot(false, true).runs,
+                            ),
+                          }),
                     },
                   ]
                 : [],

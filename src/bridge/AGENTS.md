@@ -82,6 +82,13 @@ preserve captured owner identities. Native shell APIs are not browser capabiliti
   needs the epoch, not project membership. Main never refreshes a stale address.
 - App update frames include the preceding broadcast revision so missed deltas
   require a full snapshot read. Full snapshot responses omit that delta marker.
+- Run lists grow with project history, so an event stream that sends
+  `X-Code60-Run-Deltas: 1` receives app update and project detail frames whose
+  run lists hold only changed records (`runDelta`). appSummary and detail reads
+  carry the base those patches build on. A patch that does not fit the receiver's
+  base, or is too large to send, requires a full read. A stream that does not ask
+  keeps complete frames. The selected project's history is `runs` and is not
+  repeated in its workerSummaries.
 - Production updates and appSummary reads carry summaryOnly and omit all
   transcripts/history/file/worktree/review detail, including the selected view.
   Explicit snapshot reads retain compatibility. Run summaries include constant-size

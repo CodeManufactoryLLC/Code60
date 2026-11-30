@@ -887,6 +887,10 @@ describe("retained project runtimes", {
       );
     });
     expect(controller.snapshot().directory).toBe(b.path);
+    // The selected project's history is `runs`; repeating it would double every summary.
+    const selected = controller.snapshot(false, true).openProjects?.find((o) => o.id === b.id);
+    expect(selected).toMatchObject({ workerIds: [] });
+    expect(selected).not.toHaveProperty("workerSummaries");
     expect(JSON.stringify(controller.snapshot(false, true))).not.toContain(
       "Not a summary transcript",
     );

@@ -324,6 +324,8 @@ export function createBrowserClient(
           "X-Code60-Session": session.token,
           "X-Code60-Generation": String(session.generation),
           ...(session.clientId ? { "X-Code60-Client": session.clientId } : {}),
+          // This page rebuilds run lists from patches; without it frames stay complete.
+          "X-Code60-Run-Deltas": "1",
         },
         signal: abort.signal,
       });

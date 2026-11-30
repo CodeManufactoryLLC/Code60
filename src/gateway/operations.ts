@@ -22,6 +22,7 @@ import {
 import type { UsageStore } from "../core/index.js";
 import { classifyRestrictedDirectory } from "./chooser.js";
 import type { Interactions } from "./interactions.js";
+import type { RunDeltaStreams } from "./run-deltas.js";
 
 /** Handlers for every application operation; the gateway server adds its own operations. */
 export type ApplicationOperationHandlers = Omit<OperationHandlers, ServerOperationName>;
@@ -57,6 +58,7 @@ export function applicationOperations(
   heartbeat?: HeartbeatService,
   missionControl?: MissionControlService,
   env: Readonly<NodeJS.ProcessEnv> = process.env,
+  runDeltas?: RunDeltaStreams,
 ): ApplicationOperationHandlers {
   const confirmProjectOpen = async (directory: string): Promise<boolean> => {
     const canonical = await realpath(directory).catch(() => directory);
@@ -190,12 +192,22 @@ export function applicationOperations(
     },
 
     snapshot: () => controller.snapshot(),
-    "snapshot-summary": () => controller.snapshot(true, true),
+    // Tagged reads are the bases that live run-list patches build on.
+    "snapshot-summary": () => {
+      const summary = controller.snapshot(true, true);
+      return runDeltas ? runDeltas.readSummary(summary) : summary;
+    },
     "detail-subscribe": (request) => {
       controller.subscribeDetails(request, (frame) => emit("detail", frame));
     },
-    "detail-read": (request) => controller.readDetails(request),
-    "detail-unsubscribe": (identity) => controller.unsubscribeDetails(identity),
+    "detail-read": (request) => {
+      const frame = controller.readDetails(request);
+      return runDeltas ? runDeltas.readDetail(frame) : frame;
+    },
+    "detail-unsubscribe": (identity) => {
+      runDeltas?.release(identity.subscriptionId);
+      controller.unsubscribeDetails(identity);
+    },
     "relay-files": (value) => controller.setRelayFileContext(value),
     "knowledge-renderer": () => controller.knowledge.rendererIdentity(),
     "knowledge-report": (value) => controller.knowledge.report(value),

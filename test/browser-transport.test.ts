@@ -94,6 +94,12 @@ it("routes every application method through an authenticated known gateway opera
         /^[a-f0-9-]{36}$/,
       );
     }
+    // Only the event stream asks for run-list patches; operations are unchanged.
+    const patched = requests.filter(
+      (request) => (request.headers as Record<string, string>)["X-Code60-Run-Deltas"] === "1",
+    );
+    expect(patched).toHaveLength(1);
+    expect(patched[0]?.body).toBeUndefined();
   } finally {
     client.stop();
   }
