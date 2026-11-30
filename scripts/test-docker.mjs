@@ -680,6 +680,9 @@ export async function runDockerAcceptance(options, { signal } = {}) {
     await docker(["rm", recoveredName], { signal });
 
     // 10. Verify automatic self-healing of a legacy 1.0.0-alpha.2 wedged volume (0-byte owner-<pid>-* + legacy connection.json).
+    // The stale PIDs are the crashed gateway's and the two after it. In the new container those
+    // are the gateway's own PID, one of its thread IDs, or unused: a container's main PID varies
+    // by one between starts, and thread IDs share the PID space, so every case must self-heal.
     await docker(
       [
         "run",
@@ -702,15 +705,15 @@ export async function runDockerAcceptance(options, { signal } = {}) {
           `const pid = ${crashedPid};`,
           'const base = "/home/node/.local/state/code60";',
           "const past = new Date(Date.now() - 3600_000);",
-          'for (const sub of ["gateway", "automations", "relay", "workflows", "custom-agents", "mcp-configuration", "mcp-runtime"]) {',
+          'for (const [index, sub] of ["gateway", "automations", "relay", "workflows", "custom-agents", "mcp-configuration", "mcp-runtime"].entries()) {',
           '  const dir = path.join(base, sub, ".writer");',
           "  await fs.mkdir(dir, { recursive: true, mode: 0o700 });",
-          '  const file = path.join(dir, ["owner", pid, crypto.randomUUID()].join("-"));',
+          '  const file = path.join(dir, ["owner", pid + (index % 3), crypto.randomUUID()].join("-"));',
           '  await fs.writeFile(file, "", { mode: 0o600 });',
           "  await fs.utimes(file, past, past);",
           "}",
           'const conn = path.join(base, "gateway", "connection.json");',
-          'await fs.writeFile(conn, JSON.stringify({ version: 1, origin: "http://127.0.0.1:6060", token: "a".repeat(64), pid }), { mode: 0o600 });',
+          'await fs.writeFile(conn, JSON.stringify({ version: 1, origin: "http://127.0.0.1:6060", token: "a".repeat(64), pid: pid + 1 }), { mode: 0o600 });',
           "await fs.utimes(conn, past, past);",
         ].join(" "),
       ],
@@ -744,7 +747,10 @@ export async function runDockerAcceptance(options, { signal } = {}) {
       ],
       { signal },
     );
-    await waitForHealth(legacyRecoveredName, ` Stale legacy owner pid: ${crashedPid}.`);
+    await waitForHealth(
+      legacyRecoveredName,
+      ` Stale legacy owner pids: ${crashedPid} to ${crashedPid + 2}.`,
+    );
     const legacyStatus = JSON.parse(
       await docker(
         [
