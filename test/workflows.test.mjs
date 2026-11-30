@@ -263,6 +263,11 @@ describe("test result reporting and the CI passed gate", () => {
       const reports = uploads(job).find((step) => step.with.path === "test-results/reports/");
       expect(reports.if).toContain("always()");
     }
+    // The reports have their own artifact, so the failure artifact does not upload them again.
+    const failure = ci.jobs.browser.steps.find(
+      (step) => step.if === "failure()" && step.uses?.startsWith("actions/upload-artifact@"),
+    );
+    expect(failure.with.path).toContain("!test-results/reports/");
   });
 
   it("excludes quarantined tests from required runs and runs them in a non-required job", () => {

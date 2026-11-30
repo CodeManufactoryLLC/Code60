@@ -90,12 +90,13 @@ jobs:
       - uses: actions/upload-artifact@v7.0.2
         if: failure()
         with:
-          {
-            name: browser-failure,
-            path: test-results/,
-            retention-days: 7,
-            if-no-files-found: ignore,
-          }
+          name: browser-failure
+          # The test reports have their own artifact; keep traces and other diagnostics here.
+          path: |
+            test-results/
+            !test-results/reports/
+          retention-days: 7
+          if-no-files-found: ignore
   payload:
     needs: impact
     if: contains(fromJSON(needs.impact.outputs.jobs), 'payload')
