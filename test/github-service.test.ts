@@ -176,6 +176,106 @@ describe("GitHub token from the backend environment", () => {
   });
 });
 
+describe("GithubService repositories", () => {
+  const listing = (origins: Record<string, string | null | Error>, token = false) => {
+    const github = fakeGithub(TOKEN, routes());
+    const read: string[] = [];
+    const service = new GithubService({
+      ...(token ? { environmentToken: { token: TOKEN } } : {}),
+      fetch: github.network,
+      originUrl: async (directory) => {
+        read.push(directory);
+        const origin = origins[directory];
+        if (origin instanceof Error) throw origin;
+        return origin ?? null;
+      },
+    });
+    const projects = Object.keys(origins).map((directory, index) => ({
+      projectId: `project-${index}`,
+      label: directory.slice(1),
+      directory,
+    }));
+    return { service, github, read, projects };
+  };
+
+  it("merges projects that share a repository, ignoring case, and sorts by owner and name", async () => {
+    const { service, github, read, projects } = listing({
+      "/widgets": "git@github.com:acme/widgets.git",
+      "/api": "https://github.com/acme/api.git",
+      "/api-hotfix": "https://github.com/Acme/API",
+      "/zeta": "https://github.com/acme/Zeta.git",
+    });
+    expect(await service.repositories(projects)).toEqual({
+      repositories: [
+        {
+          // The first spelling seen is kept.
+          repository: { owner: "acme", name: "api" },
+          projects: [
+            { projectId: "project-1", label: "api" },
+            { projectId: "project-2", label: "api-hotfix" },
+          ],
+        },
+        {
+          repository: { owner: "acme", name: "widgets" },
+          projects: [{ projectId: "project-0", label: "widgets" }],
+        },
+        {
+          repository: { owner: "acme", name: "Zeta" },
+          projects: [{ projectId: "project-3", label: "zeta" }],
+        },
+      ],
+      otherProjects: 0,
+    });
+    // Local only: every project's remote is read once and GitHub is never asked, token or not.
+    expect(read).toEqual(["/widgets", "/api", "/api-hotfix", "/zeta"]);
+    expect(github.requests).toEqual([]);
+  });
+
+  it("counts projects without a readable github.com origin instead of listing them", async () => {
+    const { service, github, projects } = listing(
+      {
+        "/notes": null,
+        "/mirror": "https://gitlab.com/acme/widgets.git",
+        "/broken": new Error("git failed"),
+        "/widgets": "https://token@github.com/acme/widgets.git",
+      },
+      true,
+    );
+    const listed = await service.repositories(projects);
+    expect(listed.otherProjects).toBe(3);
+    expect(listed.repositories).toEqual([
+      {
+        repository: { owner: "acme", name: "widgets" },
+        projects: [{ projectId: "project-3", label: "widgets" }],
+      },
+    ]);
+    // Credentials embedded in a remote URL are dropped, never listed (SEC-4.5.6).
+    expect(JSON.stringify(listed)).not.toContain("token@");
+    expect(github.requests).toEqual([]);
+    expect(await service.repositories([])).toEqual({ repositories: [], otherProjects: 0 });
+  });
+
+  it("reads every project when more are open than one batch holds", async () => {
+    const origins = Object.fromEntries(
+      Array.from({ length: 20 }, (_, index) => [
+        `/p${index}`,
+        `https://github.com/acme/r${index % 5}.git`,
+      ]),
+    );
+    const { service, read, projects } = listing(origins);
+    const listed = await service.repositories(projects);
+    expect(read).toHaveLength(20);
+    expect(listed.repositories.map((target) => target.projects.length)).toEqual([4, 4, 4, 4, 4]);
+    // Projects stay in the order they were given within a repository.
+    expect(listed.repositories[0]?.projects.map((project) => project.label)).toEqual([
+      "p0",
+      "p5",
+      "p10",
+      "p15",
+    ]);
+  });
+});
+
 describe("GithubService connection", () => {
   it("stores a token at the fixed keychain address the credential helper accepts", async () => {
     const seen: unknown[] = [];

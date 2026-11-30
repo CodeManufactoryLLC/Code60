@@ -69,14 +69,14 @@ Yes. Code60 supports MCP for both its own orchestration tools and external tool 
 
 ### Does Code60 connect to GitHub?
 
-Yes. Code60 has a built-in, read-only GitHub connection for the open project's `github.com` repository.
+Yes. Code60 has a built-in, read-only GitHub connection for the `github.com` repositories of open projects.
 
-- **Connecting:** Open **Connect → GitHub**, paste a personal access token, and select **Connect**. Code60 checks the token with GitHub before it saves the token. **Actions → Disconnect** removes the token.
-- **What Code60 shows:** The **GitHub** page lists up to **30** open pull requests and **30** open issues from the project's `origin` remote. The **10** most recently updated pull requests also show a check summary.
+- **Connecting:** Open **Connect → GitHub**, paste a personal access token, and select **Connect**. Code60 checks the token with GitHub before it saves the token. **Actions** holds **Replace Token** and **Disconnect**.
+- **What Code60 shows:** The **GitHub** page lists up to **30** open pull requests and **30** open issues for one repository. With several projects open, a **Repository** list switches between them. The **10** newest pull requests show check counts.
 - **What agents can do:** The orchestrator of a project chat can read pull requests, issues, and check runs with three read-only tools. **Relay** and workers do not get these tools. Code60 marks text from GitHub as untrusted data.
 - **Token permissions:** A fine-grained token needs read access to **Metadata**, **Pull requests**, **Issues**, and **Checks**. A classic token needs the `repo` scope for private repositories.
 - **Token from the environment:** An operator can instead set `CODE60_GITHUB_TOKEN` in the backend environment, for example in a container. Code60 keeps that token in memory only, and the **GitHub** page shows the token as read-only.
-- **Token storage:** The token stays in macOS Keychain or Linux Secret Service, or in backend memory until restart when a user accepts that. Code60 sends the token only to `api.github.com` and never gives the token to an agent.
+- **Token storage:** The token stays in macOS Keychain or Linux Secret Service, or in backend memory with consent. Code60 sends the token only to `api.github.com`, never to an agent.
 - **Current limits:** Code60 cannot push, open pull requests, comment, merge, or rerun checks. Code60 does not support GitHub Enterprise Server, OAuth sign-in, or more than one GitHub account.
 
 ### Does Code60 limit the number of agents that I can run simultaneously?

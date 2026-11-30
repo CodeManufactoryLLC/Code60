@@ -95,6 +95,35 @@ export interface GithubOverview {
   checkedAt: number;
 }
 
+/**
+ * Names one open project by its opaque instance identity (SEC-4.5.8). The browser never sends a
+ * path, URL, owner or repository name.
+ */
+const overviewRequest = z.strictObject({
+  projectId: z.string().uuid(),
+  databaseEpoch: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
+});
+export type GithubOverviewRequest = z.infer<typeof overviewRequest>;
+/** Absent: the selected project. Present: one open project by opaque identity. */
+export const parseGithubOverviewRequest = (value: unknown): GithubOverviewRequest | null =>
+  value == null ? null : overviewRequest.parse(value);
+
+/** One github.com repository and the open projects whose `origin` names it. */
+export interface GithubRepositoryTarget {
+  repository: GithubRepository;
+  /** In the order the projects were opened; `label` is the project folder's name. */
+  projects: { projectId: string; label: string }[];
+}
+/** The open projects' repositories, read locally without any request to GitHub. */
+export interface GithubRepositories {
+  /** Sent back with a `projectId` to read one repository. */
+  databaseEpoch: number;
+  /** Sorted by owner and name, ignoring case. */
+  repositories: GithubRepositoryTarget[];
+  /** Open projects without a github.com `origin` remote. */
+  otherProjects: number;
+}
+
 const number = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER).optional();
 const githubToolSchemas = {
   code60_github_pull_requests: z.strictObject({ number }),

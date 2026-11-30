@@ -6,6 +6,7 @@ import {
   type GithubConnectionState,
   type GithubOverview,
   type GithubRepository,
+  type GithubRepositoryTarget,
   type GithubTool,
   parseGithubTool,
 } from "../bridge/index.js";
@@ -222,6 +223,49 @@ export class GithubService {
     const url = await this.options.originUrl(directory, signal);
     if (!url) return "no-remote";
     return parseGithubRemote(url) ?? "not-github";
+  }
+
+  /**
+   * The github.com repositories of the given open projects, merged where projects share one
+   * (worktrees, second clones). Reads only each project's local `origin` URL: no token and no
+   * request to GitHub (SEC-4.5.8). A project whose remote is missing, is not github.com or
+   * cannot be read counts in `otherProjects`.
+   */
+  async repositories(
+    projects: readonly { projectId: string; label: string; directory: string }[],
+    signal?: AbortSignal,
+  ): Promise<{ repositories: GithubRepositoryTarget[]; otherProjects: number }> {
+    const found: (GithubRepository | null)[] = [];
+    // Bounded: up to 64 projects can be open, each read being one local git process.
+    for (let start = 0; start < projects.length; start += 8)
+      found.push(
+        ...(await Promise.all(
+          projects.slice(start, start + 8).map(async ({ directory }) => {
+            const repository = await this.repository(directory, signal).catch(() => "no-remote");
+            return typeof repository === "string" ? null : repository;
+          }),
+        )),
+      );
+    const merged = new Map<string, GithubRepositoryTarget>();
+    let otherProjects = 0;
+    projects.forEach(({ projectId, label }, index) => {
+      const repository = found[index];
+      if (!repository) {
+        otherProjects += 1;
+        return;
+      }
+      // GitHub owner and repository names are case-insensitive; keep the first spelling seen.
+      const key = `${repository.owner}/${repository.name}`.toLowerCase();
+      const target = merged.get(key) ?? { repository, projects: [] };
+      target.projects.push({ projectId, label });
+      merged.set(key, target);
+    });
+    return {
+      repositories: [...merged.entries()]
+        .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
+        .map(([, target]) => target),
+      otherProjects,
+    };
   }
 
   /** Open pull requests and issues of the project's repository, for the GitHub page. */

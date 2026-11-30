@@ -39,6 +39,7 @@ import {
   parseDiffRequest,
   parseFileContext,
   parseGithubConnectionAction,
+  parseGithubOverviewRequest,
   parseGitProject,
   parseGitSetupCommit,
   parseGitSetupFile,
@@ -247,9 +248,12 @@ export function applicationOperations(
   handle("model-default", (value) => controller.modelDefault(parseModelDefaultAction(value)));
   handle("openrouter-key", (value) => controller.openRouterKey(parseOpenRouterKeyAction(value)));
   handle("github-connection", (value) => controller.github(parseGithubConnectionAction(value)));
-  handle("github-overview", (value) => {
-    if (value != null) throw new Error("Invalid GitHub overview request.");
-    return controller.githubOverview();
+  handle("github-overview", (value) =>
+    controller.githubOverview(parseGithubOverviewRequest(value)),
+  );
+  handle("github-repositories", (value) => {
+    if (value != null) throw new Error("Invalid GitHub repositories request.");
+    return controller.githubRepositories();
   });
   handle("logs-query", (value) => {
     const query = parseLogQuery(value);
