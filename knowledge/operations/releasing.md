@@ -8,6 +8,8 @@ summary: Release preparation checklist, tag-and-dispatch validation workflow, Li
 updated: 2026-11-29
 code_refs:
   - .github/workflows/release.yml
+  - .github/actions/linux-payload/action.yml
+  - .github/actions/docker-image-acceptance/action.yml
   - .github/workflows/publish-docker.yml
   - scripts/verify-artifact-handoff.mjs
 related:
@@ -42,11 +44,11 @@ Code60 ships as a `linux/amd64` Docker image built from the verified `linux-x64`
 Tag the merged release commit on `main` with its exact package version (`vX.Y.Z` or `vX.Y.Z-beta.N`) and push the tag only as an explicitly authorized release action. Manually dispatch `.github/workflows/release.yml` from `main` with that tag:
 
 - **`preflight`:** Verifies tag and manifest agreement on `main` (`scripts/release/preflight.mjs`).
-- **`validate`:** Runs `npm run check`, browser tests, and offline model checks (`scripts/test-rag-model.mjs`).
-- **`payload`:** Builds `linux-x64` inside the pinned Debian `amd64` dev container (`COMPOSE_BAKE=false`), runs strict Linux process-identity tests (`CODE60_REQUIRE_NATIVE_PROCESS_INSPECTION=1`) and `test:payload`, and uploads `code60-linux-payload`.
-- **`docker`:** Depends on `preflight` and `payload`; verifies artifact handoff (`npm run verify:artifact`) and runs `npm run test:docker` without registry credentials.
+- **`validate`:** Runs `npm run check` and the browser tests.
+- **`payload`:** Uses `.github/actions/linux-payload` to build `linux-x64` inside the pinned Debian `amd64` dev container (`COMPOSE_BAKE=false`), run strict Linux process-identity tests (`CODE60_REQUIRE_NATIVE_PROCESS_INSPECTION=1`), `test:payload`, and the offline model check (`scripts/test-rag-model.mjs`), retain `test-results/payload/` evidence even on failure, and upload `code60-linux-payload`.
+- **`docker`:** Depends on `preflight` and `payload`; uses `.github/actions/docker-image-acceptance` to verify artifact handoff (`npm run verify:artifact`) and run `npm run test:docker` without registry credentials.
 
-Every job runs on a Linux hosted runner. Pull requests run the same `payload` and `docker` jobs in `.github/workflows/ci.yml` whenever a change can affect the image.
+Every job runs on a Linux hosted runner. Pull requests run the same two shared actions in `.github/workflows/ci.yml` whenever a change can affect the image.
 
 Review all captured evidence before publishing the image. Never publish an image or mutate GitHub Releases during ordinary development.
 

@@ -48,7 +48,6 @@ jobs:
       - run: npx --no-install playwright install --with-deps chromium
       - run: npm run prepare:models
       - run: npm run test:browser
-      - run: node scripts/test-rag-model.mjs
   payload:
     needs: preflight
     runs-on: ubuntu-24.04
@@ -59,36 +58,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ needs.preflight.outputs.sha }}
           persist-credentials: false
+          ref: ${{ needs.preflight.outputs.sha }}
       - uses: actions/setup-node@v7
         with: { node-version: "24", cache: npm, package-manager-cache: false }
-      - run: ONNXRUNTIME_NODE_INSTALL=skip npm ci
-      - name: Prepare isolated runner Docker engine
-        timeout-minutes: 2
-        run: |
-          sudo systemctl start docker
-          docker info
-      - run: npm run devcontainer -- up
-      - run: npm run devcontainer -- exec npm ci
-      - run: npm run devcontainer -- exec npm run prepare:models
-      - run: npm run devcontainer -- exec env CODE60_REQUIRE_NATIVE_PROCESS_INSPECTION=1 npx --no-install vitest run src/platform/process-identity.test.ts
-      - run: npm run devcontainer -- exec npm run package:payload
-      - run: npm run devcontainer -- exec npm run test:payload
-      - run: npm run devcontainer -- down
-        if: always()
-      - uses: actions/upload-artifact@v7.0.2
-        if: always()
-        with:
-          name: release-linux-acceptance-evidence
-          path: test-results/payload/
-          retention-days: 14
-      - uses: actions/upload-artifact@v7.0.2
-        with:
-          name: code60-linux-payload
-          path: release/payloads/
-          retention-days: 14
-          if-no-files-found: error
+      - uses: ./.github/actions/linux-payload
+        with: { evidence-name: release-linux-acceptance-evidence, retention-days: 14 }
   docker:
     needs: [preflight, payload]
     runs-on: ubuntu-24.04
@@ -96,27 +71,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ needs.preflight.outputs.sha }}
           persist-credentials: false
+          ref: ${{ needs.preflight.outputs.sha }}
       - uses: actions/setup-node@v7
         with: { node-version: "24", package-manager-cache: false }
-      - name: Prepare isolated runner Docker engine
-        timeout-minutes: 2
-        run: |
-          sudo systemctl start docker
-          docker info
-      - uses: actions/download-artifact@v8.0.2
-        with:
-          name: code60-linux-payload
-          path: release/payloads/
-      - run: npm run verify:artifact -- release/payloads/linux-x64.json
-      - run: npm run test:docker -- release/payloads/linux-x64.json
-      - uses: actions/upload-artifact@v7.0.2
-        if: always()
-        with:
-          name: release-docker-acceptance-evidence
-          path: |
-            test-results/artifact-handoff/
-            test-results/docker/
-          retention-days: 14
-          if-no-files-found: warn
+      - uses: ./.github/actions/docker-image-acceptance
+        with: { evidence-name: release-docker-acceptance-evidence, retention-days: 14 }

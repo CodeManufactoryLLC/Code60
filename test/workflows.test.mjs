@@ -9,6 +9,10 @@ const release = parse(
 const protection = JSON.parse(
   await readFile(new URL("../.github/rulesets/protected-branches.json", import.meta.url), "utf8"),
 );
+const action = async (name) =>
+  parse(await readFile(new URL(`../.github/actions/${name}/action.yml`, import.meta.url), "utf8"));
+const payloadAction = await action("linux-payload");
+const imageAction = await action("docker-image-acceptance");
 const packageJson = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
 describe("branch protection policy", () => {
   it("actively protects the default, main, and dev branches without bypasses or exclusions", () => {
@@ -99,59 +103,93 @@ describe("Docker-only validation", () => {
       ).rejects.toThrow();
   });
 
-  it.each(workflows)(
-    "builds and proves the Linux payload in the dev container (%s)",
-    (_name, workflow) => {
-      const producer = workflow.jobs.payload;
-      expect(producer.env).toEqual({ COMPOSE_BAKE: "false" });
-      expect(producer["timeout-minutes"]).toBe(20);
-      const order = [
-        "npm run devcontainer -- up",
-        `${exec}npm ci`,
-        `${exec}npm run prepare:models`,
-        `${exec}env CODE60_REQUIRE_NATIVE_PROCESS_INSPECTION=1 npx --no-install vitest run src/platform/process-identity.test.ts`,
-        `${exec}npm run package:payload`,
-        `${exec}npm run test:payload`,
-        "npm run devcontainer -- down",
-      ].map((command) => position(producer, command));
-      expect(order.every((index) => index >= 0)).toBe(true);
-      expect(order).toEqual([...order].sort((a, b) => a - b));
-      expect(producer.steps[order.at(-1)].if).toBe("always()");
-      const upload = producer.steps.find((step) => step.with?.name === "code60-linux-payload");
-      expect(upload.if).toBeUndefined();
-      expect(upload.with).toMatchObject({
-        path: "release/payloads/",
-        "if-no-files-found": "error",
-      });
-    },
-  );
+  it("builds, proves and hands off the Linux payload in one shared action", () => {
+    const steps = payloadAction.runs.steps;
+    expect(payloadAction.runs.using).toBe("composite");
+    const order = [
+      "ONNXRUNTIME_NODE_INSTALL=skip npm ci",
+      "npm run devcontainer -- up",
+      `${exec}npm ci`,
+      `${exec}npm run prepare:models`,
+      `${exec}env CODE60_REQUIRE_NATIVE_PROCESS_INSPECTION=1 npx --no-install vitest run src/platform/process-identity.test.ts`,
+      `${exec}npm run package:payload`,
+      `${exec}npm run test:payload`,
+      // Real-model ranking and worker behavior stay merge-gating without npm package acceptance.
+      `${exec}node scripts/test-rag-model.mjs`,
+      "npm run devcontainer -- down",
+    ].map((command) => steps.findIndex((step) => step.run === command));
+    expect(order.every((index) => index >= 0)).toBe(true);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(steps[order.at(-1)].if).toBe("always()");
+    for (const step of steps.filter((entry) => entry.run)) expect(step.shell).toBe("bash");
+    // Smoke evidence is retained even when acceptance fails and the handoff is skipped.
+    const evidence = steps.find((step) => step.with?.path === "test-results/payload/");
+    expect(evidence.if).toBe("always()");
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression
+    expect(evidence.with.name).toBe("${{ inputs.evidence-name }}");
+    expect(steps.indexOf(evidence)).toBeGreaterThan(order.at(-1));
+    const upload = steps.find((step) => step.with?.name === "code60-linux-payload");
+    expect(upload.if).toBeUndefined();
+    expect(upload.with).toMatchObject({
+      path: "release/payloads/",
+      "if-no-files-found": "error",
+    });
+    expect(steps.at(-1)).toBe(upload);
+  });
 
-  it.each(workflows)(
-    "accepts the image built from the verified payload (%s)",
-    (_name, workflow) => {
-      const job = workflow.jobs.docker;
-      expect([job.needs].flat()).toContain("payload");
-      expect(job["timeout-minutes"]).toBe(25);
-      expect(job.steps[0].with.ref).toBe(workflow.jobs.payload.steps[0].with.ref);
-      expect(
-        job.steps.some(
-          (step) =>
-            step.name === "Prepare isolated runner Docker engine" && step["timeout-minutes"] === 2,
-        ),
-      ).toBe(true);
-      const download = job.steps.findIndex((step) =>
-        step.uses?.startsWith("actions/download-artifact@"),
-      );
-      expect(job.steps[download].with).toEqual({
-        name: "code60-linux-payload",
-        path: "release/payloads/",
-      });
-      expect(download).toBeLessThan(position(job, verifyArtifact));
-      expect(position(job, verifyArtifact)).toBeLessThan(position(job, imageTest));
-      const evidence = job.steps.find((step) => step.with?.name?.endsWith("acceptance-evidence"));
-      expect(evidence.if).toBe("always()");
-      expect(evidence.with.path).toContain("test-results/artifact-handoff/");
-      expect(evidence.with.path).toContain("test-results/docker/");
+  it("verifies the payload artifact before accepting the image in one shared action", () => {
+    const steps = imageAction.runs.steps;
+    expect(imageAction.runs.using).toBe("composite");
+    expect(steps[0].name).toBe("Prepare isolated runner Docker engine");
+    const download = steps.findIndex((step) => step.uses?.startsWith("actions/download-artifact@"));
+    expect(steps[download].with).toEqual({
+      name: "code60-linux-payload",
+      path: "release/payloads/",
+    });
+    const verify = steps.findIndex((step) => step.run === verifyArtifact);
+    const run = steps.findIndex((step) => step.run === imageTest);
+    expect(download).toBeLessThan(verify);
+    expect(verify).toBeLessThan(run);
+    const evidence = steps.at(-1);
+    expect(evidence.if).toBe("always()");
+    expect(evidence.with.path).toContain("test-results/artifact-handoff/");
+    expect(evidence.with.path).toContain("test-results/docker/");
+  });
+
+  it.each([
+    ["ci", ci, "payload-acceptance-evidence", "docker-acceptance-evidence", 7],
+    [
+      "release",
+      release,
+      "release-linux-acceptance-evidence",
+      "release-docker-acceptance-evidence",
+      14,
+    ],
+  ])(
+    "shares payload and image acceptance instead of repeating it (%s)",
+    (_name, workflow, payloadEvidence, imageEvidence, days) => {
+      const { payload, docker } = workflow.jobs;
+      expect(payload.env).toEqual({ COMPOSE_BAKE: "false" });
+      expect(payload["timeout-minutes"]).toBe(20);
+      expect(docker["timeout-minutes"]).toBe(25);
+      expect([docker.needs].flat()).toContain("payload");
+      for (const [job, uses, evidence] of [
+        [payload, "./.github/actions/linux-payload", payloadEvidence],
+        [docker, "./.github/actions/docker-image-acceptance", imageEvidence],
+      ]) {
+        // Checkout and Node setup stay with the caller; everything else is the shared action.
+        expect(job.steps.map((step) => step.uses.replace(/@.*/, ""))).toEqual([
+          "actions/checkout",
+          "actions/setup-node",
+          uses,
+        ]);
+        expect(job.steps[0].with["persist-credentials"]).toBe(false);
+        expect(job.steps.at(-1).with).toEqual({
+          "evidence-name": evidence,
+          "retention-days": days,
+        });
+      }
+      expect(docker.steps[0].with.ref).toBe(payload.steps[0].with.ref);
     },
   );
 
@@ -179,8 +217,8 @@ describe("Docker-only validation", () => {
     expect(release.jobs.validate.needs).toBe("preflight");
     expect(release.jobs.payload.needs).toBe("preflight");
     expect(release.jobs.docker.needs).toEqual(["preflight", "payload"]);
-    const order = ["npm run check", "npm run test:browser", "node scripts/test-rag-model.mjs"].map(
-      (command) => position(release.jobs.validate, command),
+    const order = ["npm run check", "npm run test:browser"].map((command) =>
+      position(release.jobs.validate, command),
     );
     expect(order.every((index) => index >= 0)).toBe(true);
     expect(order).toEqual([...order].sort((a, b) => a - b));

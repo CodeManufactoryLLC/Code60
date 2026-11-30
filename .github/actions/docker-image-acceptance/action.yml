@@ -1,0 +1,36 @@
+name: Accept the Docker image
+description: >-
+  Download the Linux payload artifact, verify it against the checked-out commit, then build and
+  accept the image without registry credentials. The caller checks out the commit and sets up Node.
+inputs:
+  evidence-name:
+    description: Artifact name for the retained acceptance evidence.
+    required: true
+  retention-days:
+    description: Days to keep the evidence.
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Prepare isolated runner Docker engine
+      shell: bash
+      run: |
+        sudo systemctl start docker
+        docker info
+    - uses: actions/download-artifact@v8.0.2
+      with:
+        name: code60-linux-payload
+        path: release/payloads/
+    - shell: bash
+      run: npm run verify:artifact -- release/payloads/linux-x64.json
+    - shell: bash
+      run: npm run test:docker -- release/payloads/linux-x64.json
+    - uses: actions/upload-artifact@v7.0.2
+      if: always()
+      with:
+        name: ${{ inputs.evidence-name }}
+        path: |
+          test-results/artifact-handoff/
+          test-results/docker/
+        retention-days: ${{ inputs.retention-days }}
+        if-no-files-found: warn
