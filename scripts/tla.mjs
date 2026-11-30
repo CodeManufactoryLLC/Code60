@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -49,10 +49,16 @@ async function verifiedJar() {
   const bytes = Buffer.from(await response.arrayBuffer());
   if (!matchesPin(bytes))
     throw new Error("Downloaded TLC does not match its pinned SHA-256; nothing was run");
+  // Only bytes that already matched the pin reach the disk, at a fixed path under the
+  // repository, through a private file created exclusively and renamed into place.
   await mkdir(directory, { recursive: true });
-  const temporary = `${path}.${process.pid}.tmp`;
-  await writeFile(temporary, bytes);
-  await rename(temporary, path);
+  const temporary = `${path}.${randomUUID()}.tmp`;
+  try {
+    await writeFile(temporary, bytes, { mode: 0o600, flag: "wx" });
+    await rename(temporary, path);
+  } finally {
+    await rm(temporary, { force: true });
+  }
   return path;
 }
 
