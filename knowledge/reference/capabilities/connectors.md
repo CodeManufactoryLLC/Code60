@@ -1,10 +1,10 @@
 ---
 id: KB-REF-005
-title: "Capabilities: MCP Servers and Browser Automation"
+title: "Capabilities: MCP Servers, Browser Automation, and GitHub"
 domain: reference
 kind: reference
 status: active
-summary: Generated capability specs for backend-owned MCP server management and conversational Playwright browser automation.
+summary: Generated capability specs for backend-owned MCP server management, conversational Playwright browser automation, and the read-only GitHub integration.
 updated: 2026-11-27
 code_refs:
   - src/contracts/knowledge.ts
@@ -13,10 +13,11 @@ tags:
   - capabilities
   - mcp
   - browser
+  - github
   - reference
 ---
 
-# Capabilities: MCP Servers and Browser Automation
+# Capabilities: MCP Servers, Browser Automation, and GitHub
 
 Generated from `src/contracts/knowledge.ts`. Do not edit by hand; run `npm run generate:capabilities`.
 
@@ -49,3 +50,17 @@ Schema version: 1
 - Pages: none
 - Settings sections: none
 - Tools: `code60_browser`
+
+## GitHub
+
+- ID: `github`
+- Status: shipped
+- Purpose: Connect Code60 to GitHub with a personal access token, then read the open pull requests, open issues and CI check summaries of the open project's github.com repository.
+- Access: Connect → GitHub → Personal access token → Connect; Actions → Disconnect; project chat → code60_github_pull_requests, code60_github_issues, code60_github_checks
+- Prerequisite: none
+- Agent access: read
+- Confirmation: Connecting and disconnecting are explicit human-only actions; Disconnect asks for confirmation and removes the stored token. Agent tools are read-only and need no confirmation.
+- Limits: Database- and provider-independent. Read-only: Code60 cannot push, create, comment on, merge or close anything on GitHub, and cannot rerun checks or read check logs. Supports github.com only; the repository is the open project's origin remote. The token is verified with GitHub before it is stored, is stored write-only in the OS keychain (or, with explicit consent when no keychain is usable, in backend memory until restart), is sent only to api.github.com, and is never given to agents, providers, terminals or MCP connectors. A fine-grained token needs read access to Metadata, Pull requests, Issues and Checks of the repository; a classic token needs the repo scope for private repositories. One read returns at most 30 open pull requests and 30 open issues, newest first, with check summaries for the 10 most recently updated pull requests; pull requests without readable checks show no summary. Agent tools return at most 8000 characters of a body and 100 check runs, and mark GitHub text as untrusted. The agent tools are available in project chats, not in Relay or workers. No OAuth sign-in, GitHub Enterprise Server, multiple accounts, webhooks or background polling.
+- Pages: `github`
+- Settings sections: none
+- Tools: `code60_github_pull_requests`, `code60_github_issues`, `code60_github_checks`

@@ -41,6 +41,15 @@ describe("git", () => {
     await expect(g.repoInfo(dir)).rejects.toThrow(/not inside a Git working tree/);
   });
 
+  it("reads the origin URL without contacting it, and null without an origin or a repository", async () => {
+    expect(await g.originUrl?.(repo)).toBeNull();
+    git(repo, "remote", "add", "origin", "https://github.com/acme/widgets.git");
+    expect(await g.originUrl?.(repo)).toBe("https://github.com/acme/widgets.git");
+    expect(await g.originUrl?.(dir)).toBeNull();
+    const aborted = AbortSignal.abort();
+    await expect(g.originUrl?.(repo, aborted)).rejects.toThrow();
+  });
+
   it("resolves revisions to commits and rejects bad ones", async () => {
     const head = git(repo, "rev-parse", "HEAD").trim();
     expect(await g.resolveCommit(repo, "HEAD")).toBe(head);

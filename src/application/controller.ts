@@ -20,6 +20,9 @@ import type {
   DiffRequest,
   FileContext,
   FileSnapshot,
+  GithubConnectionAction,
+  GithubConnectionState,
+  GithubOverview,
   McpTable,
   MemoryExtractionRequest,
   MemoryExtractionResult,
@@ -68,6 +71,7 @@ import {
   type GitSetupIdentity,
   isActivityTool,
   isCodebaseSearchTool,
+  isGithubTool,
   isKnowledgeTool,
   isMcpControlTool,
   type KnowledgeOwner,
@@ -206,6 +210,7 @@ import {
 import {
   type CredentialStorePort,
   diagnosticMessage,
+  guardedFetch,
   privateDirectory,
   samePath,
   setEnvironmentPath,
@@ -240,6 +245,7 @@ import { DiffReads, prepareUnlessAborted } from "./diff-reads.js";
 import { desktopPath } from "./environment.js";
 import { readFiles } from "./files.js";
 import { GitSetup } from "./git-setup.js";
+import { GithubService } from "./github.js";
 import { buildProviderDescriptors, type HealthProviderDescriptor } from "./health-check.js";
 import { INFERENCE_VERSIONS } from "./inference-versions.js";
 import {
@@ -302,6 +308,8 @@ export interface DesktopStorage {
   providerCredentials?: CredentialStorePort;
   /** OpenRouter key taken from the backend environment at startup; read-only and never stored. */
   openRouterEnvironmentKey?: string | null;
+  /** Network boundary of the GitHub integration; defaults to the guarded fetch (SEC-4.5.3). */
+  githubFetch?: typeof fetch;
   /** App-owned Relay runtime. Omit for consumers that host only project work. */
   relay?: boolean;
   ragModelRoot?: string;
@@ -394,6 +402,7 @@ export class ApplicationHost {
   private readonly connectors: McpRuntime;
   private readonly authentication: McpAuthentication | undefined;
   private readonly openRouterKeys: OpenRouterKeyStore | undefined;
+  private readonly githubService: GithubService;
   mcpRecovery(value: McpRecoveryRequest) {
     const request = parseMcpManagement(mcpRecoveryRequestSchema, value);
     return this.mcpOperation(() => this.mcp.recovery(request)).finally(() =>
@@ -2578,6 +2587,14 @@ export class ApplicationHost {
     this.openRouterKeys = storage.providerCredentials
       ? openRouterKeyStore(storage.providerCredentials, storage.openRouterEnvironmentKey ?? null)
       : undefined;
+    this.githubService = new GithubService({
+      ...(storage.providerCredentials ? { credentials: storage.providerCredentials } : {}),
+      fetch:
+        storage.githubFetch ??
+        guardedFetch({ credentials: true, maximumBytes: 4 * 1024 * 1024, timeoutMs: 20_000 }),
+      originUrl: async (directory, signal) =>
+        (await this.deps.git.originUrl?.(directory, signal)) ?? null,
+    });
     this.authentication = storage.mcpAuthentication
       ? new McpAuthentication(
           join(stateHome(env), "code60", "mcp-authentication"),
@@ -3605,6 +3622,8 @@ export class ApplicationHost {
     }
     if (isKnowledgeTool(name))
       return this.knowledge.call(name, args, this.knowledgeCaller(session));
+    if (isGithubTool(name))
+      return this.githubService.tool(name, args, this.workspace?.dir ?? null, signal);
     if (isActivityTool(name)) {
       const run = session.chat?.runs()[0];
       if (!run || run.stopping || !["running", "waiting"].includes(run.status))
@@ -7043,6 +7062,16 @@ export class ApplicationHost {
       await keys.write(action.key, { temporary: action.temporary === true });
     if (action.action === "clear") await keys.clear();
     return { status: await keys.status() };
+  }
+
+  /** Connect, disconnect or read the status of the GitHub integration. The token is write-only. */
+  github(action: GithubConnectionAction): Promise<GithubConnectionState> {
+    return this.githubService.connection(action);
+  }
+
+  /** Open pull requests and issues of the open project's GitHub repository. */
+  githubOverview(): Promise<GithubOverview> {
+    return this.githubService.overview(this.workspace?.dir ?? null);
   }
 
   private saveModelDefault(id: string, chat: boolean): Promise<void> {

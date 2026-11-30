@@ -17,6 +17,7 @@ describe("Apps home", () => {
       "Appearance",
       "Commands",
       "Data Viewer",
+      "GitHub",
       "Health Check",
       "Heartbeat",
       "Internal Prompts",

@@ -341,7 +341,8 @@ function HistoryControls({
 
 const sidebarGroups = {
   Automate: ["automations", "workflows"],
-  Connect: ["mcp-servers", "providers"],
+  // Alphanumeric order (UX-1.2.3).
+  Connect: ["github", "mcp-servers", "providers"],
   Context: ["vector-search", "memory", "commands", "prompts"],
   Customize: ["custom-agents", "customize-mcp-servers"],
   Personalize: ["appearance", "table-defaults", "text"],

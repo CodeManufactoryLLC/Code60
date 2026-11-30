@@ -4,13 +4,14 @@ title: "FAQ: Orchestration, Workers, MCP, and Concurrency"
 domain: reference
 kind: reference
 status: active
-summary: Frequently asked questions on Code60 workers versus provider subagents, browser automation, MCP support, and concurrency limits.
-updated: 2026-11-28
+summary: Frequently asked questions on Code60 workers versus provider subagents, browser automation, MCP support, the GitHub connection, and concurrency limits.
+updated: 2026-11-30
 code_refs:
   - src/core/orchestrator.ts
   - src/core/config.ts
   - src/contracts/automation.ts
   - src/application/mcp-gateway.ts
+  - src/application/github.ts
 related:
   - KB-REF-011
   - KB-REF-015
@@ -20,11 +21,12 @@ tags:
   - orchestration
   - workers
   - mcp
+  - github
 ---
 
 # FAQ: Orchestration, Workers, MCP, and Concurrency
 
-> **Applies to:** Code60 `v1.0.0-alpha.2` · **Last update:** `2026-11-28`
+> **Applies to:** Code60 `v1.0.0-alpha.2` · **Last update:** `2026-11-30`
 > Open **Manage → About** or run `code60 status` to check the local Code60 version.
 
 ## Orchestration and Workers
@@ -64,6 +66,17 @@ Yes. Code60 supports MCP for both its own orchestration tools and external tool 
 - **External MCP servers:** Under **Connect → MCP Servers**, a user can manage User and open-project servers with visual forms or strict JSON. Project server IDs override User IDs, new servers start off, and project servers require human approval for their exact revision.
 - **Transports and scope:** Code60 supports `stdio` and Streamable HTTP transports for tools only. It omits legacy Server-Sent Events (SSE), resources, prompts, sampling, and elicitation.
 - **Secrets and limits:** MCP secrets stay in macOS Keychain, Linux Secret Service, or explicit temporary memory, with S256 PKCE OAuth support. **Scheduled Jobs**, setup probes, and internal helpers receive no external MCP servers.
+
+### Does Code60 connect to GitHub?
+
+Yes. Code60 has a built-in, read-only GitHub connection for the open project's `github.com` repository.
+
+- **Connecting:** Open **Connect → GitHub**, paste a personal access token, and select **Connect**. Code60 checks the token with GitHub before it saves the token. **Actions → Disconnect** removes the token.
+- **What Code60 shows:** The **GitHub** page lists up to **30** open pull requests and **30** open issues from the project's `origin` remote. The **10** most recently updated pull requests also show a check summary.
+- **What agents can do:** The orchestrator of a project chat can read pull requests, issues, and check runs with three read-only tools. **Relay** and workers do not get these tools. Code60 marks text from GitHub as untrusted data.
+- **Token permissions:** A fine-grained token needs read access to **Metadata**, **Pull requests**, **Issues**, and **Checks**. A classic token needs the `repo` scope for private repositories.
+- **Token storage:** The token stays in macOS Keychain or Linux Secret Service, or in backend memory until restart when a user accepts that. Code60 sends the token only to `api.github.com` and never gives the token to an agent.
+- **Current limits:** Code60 cannot push, open pull requests, comment, merge, or rerun checks. Code60 does not support GitHub Enterprise Server, OAuth sign-in, or more than one GitHub account.
 
 ### Does Code60 limit the number of agents that I can run simultaneously?
 
