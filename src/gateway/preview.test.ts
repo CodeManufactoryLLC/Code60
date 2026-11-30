@@ -94,6 +94,7 @@ async function upstream(
   const sockets = new Set<Duplex>();
   const server = createServer((request, response) => {
     seen.push(request);
+    response.setHeader("Content-Type", "text/plain; charset=utf-8");
     if (handler) return handler(request, response);
     response.setHeader("Set-Cookie", "app=1");
     response.setHeader("X-App", "yes");
@@ -308,6 +309,31 @@ describe("ContainerPreview request handling", () => {
     expect(forwarded?.host).toBe(hostFor(h, app.port));
   });
 
+  it("treats hostile header names as data, never as object properties", async () => {
+    const app = await upstream((_request, response) => {
+      response.setHeader("Content-Type", "text/plain");
+      response.writeHead(200, ["__proto__", "polluted", "constructor", "x"]);
+      response.end("ok");
+    });
+    const h = await harness([app.port]);
+    const raw = await new Promise<string>((resolve, reject) => {
+      const socket = connect({ host: "127.0.0.1", port: h.gatewayPort });
+      let data = "";
+      socket.on("data", (chunk) => {
+        data += chunk.toString();
+      });
+      socket.on("close", () => resolve(data));
+      socket.on("error", reject);
+      socket.write(
+        `GET / HTTP/1.1\r\nHost: ${hostFor(h, app.port)}\r\n__proto__: polluted\r\nconstructor: x\r\nConnection: close\r\n\r\n`,
+      );
+    });
+    expect(raw).toMatch(/^HTTP\/1\.1 200 /);
+    expect(raw).toContain("ok");
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+    expect(Object.getPrototypeOf({})).toBe(Object.prototype);
+  });
+
   it("adds nosniff and frame-ancestors without discarding app policy (SEC-1.5.9, SEC-1.5.10)", async () => {
     const app = await upstream();
     const h = await harness([app.port]);
@@ -334,7 +360,10 @@ describe("ContainerPreview request handling", () => {
   });
 
   it("reaches IPv6-only loopback servers such as a default Vite dev server", async () => {
-    const server = createServer((request, response) => response.end(`v6 ${request.url}`));
+    const server = createServer((request, response) => {
+      response.setHeader("Content-Type", "text/plain; charset=utf-8");
+      response.end(`v6 ${request.url}`);
+    });
     server.listen(0, "::1");
     try {
       await once(server, "listening");

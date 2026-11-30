@@ -4,7 +4,6 @@ import {
   request as httpRequest,
   type IncomingHttpHeaders,
   type IncomingMessage,
-  type OutgoingHttpHeaders,
   type ServerResponse,
 } from "node:http";
 import { connect, type Socket } from "node:net";
@@ -114,27 +113,38 @@ interface Active {
   destroy(): void;
 }
 
-function forwardedHeaders(headers: IncomingHttpHeaders): OutgoingHttpHeaders {
-  const out: OutgoingHttpHeaders = {};
+/**
+ * Flat `[name, value, ...]` list. Header names come from the network, so they are never
+ * used as object keys (a name such as `__proto__` must not write a property).
+ */
+function headerList(headers: IncomingHttpHeaders, skip: (name: string) => boolean): string[] {
+  const out: string[] = [];
   for (const [name, value] of Object.entries(headers)) {
-    if (value === undefined || HOP_BY_HOP.has(name) || name.startsWith("x-code60-")) continue;
-    out[name] = value;
+    if (value === undefined || skip(name)) continue;
+    for (const item of Array.isArray(value) ? value : [value]) out.push(name, item);
   }
   return out;
 }
-function responseHeaders(headers: IncomingHttpHeaders): OutgoingHttpHeaders {
-  const out: OutgoingHttpHeaders = {};
-  for (const [name, value] of Object.entries(headers)) {
-    if (value === undefined || HOP_BY_HOP.has(name)) continue;
-    out[name] = value;
-  }
-  const policy: string | string[] | undefined = headers["content-security-policy"];
-  out["content-security-policy"] = [
-    ...(Array.isArray(policy) ? policy : policy ? [policy] : []),
-    "frame-ancestors 'self'",
-  ].join(", ");
-  out["x-content-type-options"] = "nosniff";
-  return out;
+function forwardedHeaders(headers: IncomingHttpHeaders): string[] {
+  return headerList(headers, (name) => HOP_BY_HOP.has(name) || name.startsWith("x-code60-"));
+}
+function responseHeaders(headers: IncomingHttpHeaders): string[] {
+  const policy = headers["content-security-policy"];
+  return [
+    ...headerList(
+      headers,
+      (name) =>
+        HOP_BY_HOP.has(name) ||
+        name === "content-security-policy" ||
+        name === "x-content-type-options",
+    ),
+    "content-security-policy",
+    [...(Array.isArray(policy) ? policy : policy ? [policy] : []), "frame-ancestors 'self'"].join(
+      ", ",
+    ),
+    "x-content-type-options",
+    "nosniff",
+  ];
 }
 
 export class ContainerPreview {

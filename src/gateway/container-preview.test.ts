@@ -160,6 +160,7 @@ function application() {
   const seen: { url: string | undefined; headers: Record<string, unknown> }[] = [];
   const server = createServer((request, response) => {
     seen.push({ url: request.url, headers: request.headers });
+    response.setHeader("Content-Type", "text/plain; charset=utf-8");
     response.end(`app:${request.url}`);
   });
   return { server, seen };
