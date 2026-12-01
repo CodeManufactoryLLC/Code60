@@ -1,34 +1,40 @@
 # Code60
 
-Code60 runs coding agents in isolated Git worktrees, with a browser interface and a local Node backend. It supports macOS Apple Silicon and Linux x64 and requires Node 24, npm, Git and a supported coding-agent provider.
+Code60 runs coding agents in isolated Git worktrees, with a browser interface and a local Node backend. It is distributed as a Linux x64 Docker image and needs a supported coding-agent provider. Contributors can also run it from source on macOS Apple Silicon and Linux x64 with Node 24, npm and Git.
 
-The opt-in per-user backend starts at login. Closing the browser keeps approved agents and scheduled jobs running. Stop all in Chat stops interactive work; Stop Code60 Backend stops interactive and scheduled work together. Your computer must be awake and logged in for scheduling.
+Code60 is being converted to desktop apps for macOS, Windows and Linux; see [ARCHITECTURE.md](ARCHITECTURE.md). Until those ship, there is no installer, updater or background service.
+
+Closing the browser keeps approved agents and scheduled jobs running. Stop all in Chat stops interactive work; Stop Code60 Backend stops interactive and scheduled work together. Scheduled jobs run only while Code60 is running, and your computer must be awake.
 
 For common questions, see the [FAQ](knowledge/reference/faq/INDEX.md).
 
 ## Install and open
 
-Install a downloaded Code60 npm tarball using Node 24. Code60 runs embeddings on the CPU. The install command skips the optional ONNX GPU download and uses the CPU runtime bundled in the npm package.
+Run the Docker image, bound to your machine's loopback interface on port `6060`:
 
 ```sh
-ONNXRUNTIME_NODE_INSTALL=skip npm install --global "./code60-<version>.tgz"
-code60 service install
-code60 open
+docker run --rm -it \
+  --name code60 \
+  -p 127.0.0.1:6060:6060 \
+  -v code60-home:/home/node \
+  -v "$HOME/projects:/workspaces" \
+  mjholliday/code60:latest
 ```
 
-Installation asks for confirmation before creating a launchd or user systemd service. Use `--yes` only for an explicitly authorized unattended service change. Provider CLIs keep their own authentication; Code60 never asks for their passwords. Standard Codex setup can install a pinned compatible CLI after you explicitly choose **Install Codex and sign in**. The other catalog harnesses also support explicit in-app installation and browser sign-in.
+Open `http://127.0.0.1:6060` in your browser. See the [Docker guide](docker/README.md) for Compose, environment variables and security options.
+
+Provider CLIs keep their own authentication; Code60 never asks for their passwords. Standard Codex setup can install a pinned compatible CLI after you explicitly choose **Install Codex and sign in**. The other catalog harnesses also support explicit in-app installation and browser sign-in.
 
 See [COMPATIBILITY.md](COMPATIBILITY.md) for supported platforms, protocol versions, pinned provider releases and their support tiers.
 
-`code60 open` opens Code60 directly. Pairing codes are skipped by default. Each
+Inside the container, or in a source checkout, `code60 open` prints the address of the running backend and opens it. It never starts a backend. Pairing codes are skipped by default. Each
 browser still gets its own session, and **Take control** explicitly replaces the
 current controlling window. Refresh reconnects the same tab.
 
 To require a code, run `code60 pairing on`. Use `code60 pairing off` to skip it
 again, or `code60 pairing status` to inspect the setting. Changes ask for local
 confirmation; add `--yes` for an explicitly intended noninteractive change. The
-setting works before service installation and takes effect immediately when the
-backend is running. Browser sessions reconnect; approved agents keep running.
+setting takes effect immediately when the backend is running. Browser sessions reconnect; approved agents keep running.
 
 When pairing is enabled, `code60 open` prints a single-use code valid for sixty
 seconds. Enter it in the browser. Restarting the backend requires a new code in
@@ -70,27 +76,17 @@ Disabling access disconnects LAN views while approved agents and schedules conti
 
 Use a trusted LAN: HTTP traffic is unencrypted. File choosers show files on the
 computer running Code60. There is no public hosting, TLS certificate setup or
-router/firewall configuration. This works with native Code60 and the standalone
+router/firewall configuration. This works with Code60 run from source and the standalone
 `npm run devcontainer -- start` launcher. Leave the localhost URL available for
 server administration and recovery.
 
 ## Backend management
 
 ```sh
-code60 service status
-code60 service start
-code60 service stop
-code60 service repair
-code60 service uninstall
+code60 status
 ```
 
-Status is read-only. Stop, repair and uninstall require consent and preserve histories, databases, worktrees and settings. Repair refreshes the registered Node/application paths after an update or runtime move. Only one backend can own application state. An existing scheduler service is transferred only with installation consent and verified shutdown; uncertain work is never replayed.
-
-For a managed installation, `code60 uninstall` also removes its owned application
-releases and launcher after verifying idle ownership. It preserves user data.
-Service/application consent and interactive profile approval are
-separate; non-TTY removal requires `--yes` and retains profiles. Keep the printed
-absolute recovery command if cleanup is interrupted. See [uninstall and recovery](knowledge/operations/distribution/uninstall.md).
+Status is read-only: it reports the runtime and whether a backend is running, and never starts or repairs anything. There are no `service`, `setup`, `update` or `uninstall` commands. Stop the backend with **Stop Code60 Backend** in the interface, or by stopping its container or process; histories, databases, worktrees and settings are preserved. Only one backend can own application state, and uncertain work is never replayed.
 
 Workspace chooser roots default to the user's home directory. Manage roots from your local terminal without stopping active runs:
 
@@ -107,19 +103,16 @@ In the chooser, single-root setups open directly into the root folder and rememb
 In the chat File Explorer, click a row to select it. Use the chevron or Left and Right to collapse or expand folders. Double-click or press Enter on a file to open its read-only preview tab.
 
 
-## Manual updates
+## Updates
 
-Stop the backend before replacing its package:
+Code60 does not update itself. Pull a newer image and recreate the container, keeping the `code60-home` volume:
 
 ```sh
-code60 service stop
-ONNXRUNTIME_NODE_INSTALL=skip npm install --global "./code60-<new-version>.tgz"
-code60 service repair
-code60 service start
-code60 open
+docker pull mjholliday/code60:latest
+docker stop code60 && docker rm code60
 ```
 
-There is no automatic updater, Electron shell, bundled Node runtime, DMG, DEB or AppImage installer. The public command handles local lifecycle only; it cannot submit prompts or run agents.
+Then start the new container with the same volume. There is no Electron shell, bundled Node runtime, DMG, DEB or AppImage installer yet. The `code60` command handles local status and settings only; it cannot submit prompts or run agents.
 
 ## Development
 
@@ -129,7 +122,7 @@ npm run prepare:models
 npm run dev
 ```
 
-Development uses isolated configuration/state under ignored `test-results/dev`, a foreground Node backend and Vite React Fast Refresh. It prints a browser address, plus a code only when pairing is enabled. UI edits preserve running agents; backend edits restart gracefully. Production login services and user data are untouched.
+Development uses isolated configuration/state under ignored `test-results/dev`, a foreground Node backend and Vite React Fast Refresh. It prints a browser address, plus a code only when pairing is enabled. UI edits preserve running agents; backend edits restart gracefully. Your normal Code60 data is untouched.
 
 An optional [Linux development container](.devcontainer/README.md) provides an
 isolated non-root x64 environment for development and headless browser tests.
@@ -139,17 +132,16 @@ to prepare the container and open the printed browser URL without VS Code.
 Ctrl+C stops it and cleans up its containers/images, retaining caches and each
 worktree's private provider home. Provider tools and file-based logins persist
 across container recreation; see the guide for installation and sign-in.
-Native host development does not require Docker.
+Development from source does not require Docker.
 
 ```sh
 npm run check
 npm run test:browser
 npm run build
-npm run package:app
-npm run test:packaged
+npm start
 ```
 
-Browser tests run headlessly with fake providers and isolated state. Package checks install the npm tarball into a temporary prefix. Native service tests need an isolated, explicitly authorized supervisor environment; ordinary checks never register a real service.
+Browser tests run headlessly with fake providers and isolated state. `npm start` runs the built backend in the foreground; use `node dist/management/main.js open` in another terminal to open it.
 
 See [FAQ](knowledge/reference/faq/INDEX.md), [architecture](ARCHITECTURE.md), [capabilities](knowledge/reference/capabilities/INDEX.md), [MCP integration](MCP.md), [security](SECURITY.md), [releases](knowledge/operations/releasing.md) and [recovery runbooks](knowledge/operations/runbooks/INDEX.md).
 

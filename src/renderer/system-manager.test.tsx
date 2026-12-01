@@ -15,7 +15,8 @@ it("shows backend status and directs native lifecycle actions to the local CLI",
   expect(markup).toContain("Active Terminals");
   expect(markup).toContain("No active terminal sessions.");
   expect(markup).toContain("Backend Service");
-  expect(markup).toContain("code60 service repair");
+  expect(markup).toContain("code60 status");
+  expect(markup).not.toContain("code60 service");
   expect(markup).toContain("Last checked:");
   expect(markup).toContain('aria-label="Refresh"');
   expect(markup).toContain('data-state="checking"');

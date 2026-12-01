@@ -1,18 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { constants } from "node:fs";
-import {
-  chmod,
-  lstat,
-  mkdir,
-  open,
-  readlink,
-  realpath,
-  rename,
-  rm,
-  rmdir,
-  symlink,
-  unlink,
-} from "node:fs/promises";
+import { lstat, mkdir, open, rename, unlink } from "node:fs/promises";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 
 export const installationFileCode = (error: unknown) => (error as NodeJS.ErrnoException)?.code;
@@ -190,116 +178,6 @@ export async function syncInstallationDirectory(path: string) {
   } finally {
     await file.close();
   }
-}
-export async function installationLink(path: string): Promise<string | null> {
-  await installationDirectory(dirname(path));
-  const info = await lstat(path).catch((error: unknown) => {
-    if (installationFileCode(error) !== "ENOENT") throw error;
-    return null;
-  });
-  if (!info) return null;
-  if (!info.isSymbolicLink() || info.uid !== uid()) throw new Error("Unowned installation link");
-  return readlink(path);
-}
-export async function publishInstallationLink(
-  path: string,
-  target: string,
-  expected: string | null,
-) {
-  await installationDirectory(dirname(path), false, true);
-  if (
-    isAbsolute(target) ||
-    target.split("/").some((part) => !part || part === "." || part === "..")
-  )
-    throw new Error("Unsafe activation link target");
-  if ((await installationLink(path)) !== expected)
-    throw new Error("Activation changed outside its owner");
-  const temporary = join(dirname(path), `.current-${randomUUID()}`);
-  try {
-    await symlink(target, temporary);
-    if ((await installationLink(path)) !== expected)
-      throw new Error("Activation changed outside its owner");
-    await rename(temporary, path);
-    await syncInstallationDirectory(dirname(path));
-  } finally {
-    await unlink(temporary).catch((error: unknown) => {
-      if (installationFileCode(error) !== "ENOENT") throw error;
-    });
-  }
-}
-export async function lockInstallation(root: string, kind: "install" | "setup" = "install") {
-  await installationDirectory(root, false, true);
-  const path = join(root, kind === "setup" ? ".setup-lock" : ".install-lock");
-  try {
-    await mkdir(path, { mode: 0o700 });
-  } catch (error) {
-    if (installationFileCode(error) === "EEXIST")
-      throw new Error(
-        `Installation ownership is busy or uncertain: ${path}. Preserve it; see installation recovery guidance.`,
-      );
-    throw error;
-  }
-  const token = randomUUID();
-  const owner = join(path, "owner.json");
-  const info = await lstat(path, { bigint: true });
-  try {
-    await writeInstallationFile(owner, JSON.stringify({ token, pid: process.pid }), null);
-  } catch (error) {
-    await rmdir(path);
-    throw error;
-  }
-  let released = false;
-  return async () => {
-    if (released) return;
-    await installationDirectory(path, false, true);
-    const current = await lstat(path, { bigint: true });
-    const record = await installationSnapshot(owner, 4096, true);
-    if (
-      current.dev !== info.dev ||
-      current.ino !== info.ino ||
-      !record ||
-      JSON.parse(record.text).token !== token
-    )
-      throw new Error("Installation lock ownership changed; preserved lock");
-    await unlink(owner);
-    await rmdir(path);
-    released = true;
-  };
-}
-export async function verifyInstallationNode(path = process.execPath) {
-  const canonical = await realpath(path);
-  const info = await lstat(canonical);
-  if (!info.isFile() || ![0, uid()].includes(info.uid) || info.mode & 0o022 || !(info.mode & 0o111))
-    throw new Error("Unsafe Node executable");
-  return canonical;
-}
-export async function removeInstallationTree(path: string, identity: { dev: string; ino: string }) {
-  const info = await lstat(path, { bigint: true });
-  if (
-    !info.isDirectory() ||
-    info.isSymbolicLink() ||
-    info.uid !== BigInt(uid()) ||
-    String(info.dev) !== identity.dev ||
-    String(info.ino) !== identity.ino
-  )
-    throw new Error("Installation cleanup ownership changed");
-  await rm(path, { recursive: true });
-}
-export async function installationTreeIdentity(path: string) {
-  await installationDirectory(path, false, true);
-  const info = await lstat(path, { bigint: true });
-  return { dev: String(info.dev), ino: String(info.ino) };
-}
-export async function executableInstallationFile(path: string, contents: string) {
-  await writeInstallationFile(path, contents, null);
-  await chmod(path, 0o700);
-}
-export async function exclusiveInstallationLink(path: string, target: string) {
-  await installationDirectory(dirname(path));
-  if ((await lstat(dirname(path))).uid !== uid())
-    throw new Error("Refusing to write a foreign launcher directory");
-  await symlink(target, path);
-  await syncInstallationDirectory(dirname(path));
 }
 
 export async function removeOwnedInstallationFile(

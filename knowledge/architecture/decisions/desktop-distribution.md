@@ -11,7 +11,6 @@ code_refs:
   - docker
   - .github/workflows/publish-docker.yml
   - src/management
-  - src/platform/user-service.ts
   - src/application/provider-artifacts.ts
   - scripts/distribution
 related:

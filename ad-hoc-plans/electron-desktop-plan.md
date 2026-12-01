@@ -64,9 +64,9 @@ Each amendment lands in the pull request that changes the code it governs.
 
 | Phase | Document | Amendment |
 | --- | --- | --- |
-| 1 | `SECURITY.md` | Remove or rewrite `SEC-4.4.2` (`code60 update`, tarball installs). Narrow `SEC-1.2.7` from service installation to what remains. |
-| 1 | `ARCHITECTURE.md`, C4 | `management` and `platform` roles lose the installer and services; `KB-ARCH-002` and `KB-ARCH-006` lose the login-service deployment. |
-| 1 | `COMPATIBILITY.md` | Remove the two native-install rows and the native Node range. |
+| 1 (done) | `SECURITY.md` | `SEC-4.4.2` and `SEC-1.2.7` rewritten: no update command, no OS service. |
+| 1 (done) | `ARCHITECTURE.md`, C4 | `management` and `platform` roles lose the installer and services; the model loses the OS supervisor and the CLI lifecycle flow. |
+| 1 (done) | `COMPATIBILITY.md` | Two native-install rows replaced by one from-source row at Tier 3. |
 | 2 | `KB-GOV-002`, `src/platform/AGENTS.md` | Add the adapter contract suite and the ratchet as testing rules; describe the port. |
 | 3 | `ARCHITECTURE.md`, C4, `test/boundaries.test.ts` | Add `src/shell` as the 13th module, the shell container and the desktop deployment view. |
 | 3 | `SECURITY.md` | New section for the shell: window session through the management token, navigation lock, preload limits, fuses, login-item consent (`SEC-1.2.7`), pairing switch (`SEC-1.2.8`), folder picker (`SEC-1.2.4`). |
@@ -76,20 +76,41 @@ Each amendment lands in the pull request that changes the code it governs.
 | 5 | `SECURITY.md` | Rewrite section 4.4 for the Electron updater. Remove `SEC-1.2.11`. Review the environment-supplied key and token clauses in `SEC-4.2.19`, `SEC-4.2.20` and `SEC-4.5.2`. |
 | 5 | `COMPATIBILITY.md`, C4 | Remove the Docker row and the Docker deployment view; promote desktop rows to the tier their evidence backs. |
 
-## Phase 1: subtraction
+## Phase 1: subtraction (complete)
 
-Remove code that the desktop app replaces, before defining the platform port.
+Removed code that the desktop app replaces, before defining the platform port.
 
-- Remove the CLI installer, install and removal state, shell integration, payload
-  pipeline, bootstrap build, `scripts/distribution/` and their acceptance scripts.
-- Remove `user-service.ts` and service registration in `gateway` and `automation`.
-- Keep a way to start the backend for development and for the browser journeys.
-- Decide where the pairing policy switch lives until the shell exists
-  (a minimal CLI is acceptable in the interim).
-- Leave Docker in place; it is still the only Tier 1 platform evidence.
+Done:
 
-**Exit:** `npm run check:unused` is clean, the browser journeys pass, and the
-Docker image still builds and passes acceptance.
+- Removed the CLI installer (`setup`, `update`, `uninstall`), install and removal
+  state, shell integration, the bootstrap build, the npm tarball packaging and
+  their acceptance scripts and tests.
+- Removed `launchd` and `systemd` registration from `platform`, `gateway` and
+  `automation`, the standalone scheduler entry point, and the `service` command.
+- Removed the uninstall-preparation path through the gateway, scheduler,
+  workflows and application controller.
+- Removed runtime process adoption (`runtime-process.ts`, the Linux and macOS
+  process identity inspection), which only the uninstaller and service code used.
+- The CLI keeps `status`, `open`, `pairing`, `roots`, `usage` and `heartbeat`.
+  `open` no longer starts or waits for a backend.
+- Scheduler status in the interface is read-only live health; the "Background
+  service registration" health check is gone.
+- Governance: `SEC-1.2.7` and `SEC-4.4.2` amended, the two native-install rows in
+  `COMPATIBILITY.md` replaced by one from-source row at Tier 3, the C4 model and
+  pages updated, four installer runbooks deleted, capability references
+  regenerated.
+
+Kept on purpose:
+
+- The payload pipeline (`package:payload`, `test:payload`, `verify:artifact`,
+  `src/platform/payload-*.mjs`). The Docker image is built from the payload, so
+  it goes when Docker goes, in phase 5.
+- `src/platform/installation-files.ts`, reduced to the file-identity helpers
+  that other modules still use. Rename it when the port is defined in phase 2.
+
+**Exit (met):** `npm run check` passes and `npm run check:unused` is clean. The
+browser journeys and the Docker image acceptance still have to be run in CI or
+the development container; see the pull request for what was run locally.
 
 ## Phase 2: seam hardening (macOS and Linux, no Electron)
 

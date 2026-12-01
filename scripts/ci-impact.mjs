@@ -20,14 +20,14 @@ function forPath(path) {
     /^(?:docs|knowledge|ad-hoc-plans|\.factory\/skills)\/.+\.md$/.test(path) ||
     /^knowledge\/(?:index|schema)\.json$/.test(path) ||
     /^architecture\/structurizr\/.+\.dsl$/.test(path) ||
-    /^(?:\.devcontainer|test\/clean-install)\/README\.md$/.test(path) ||
+    /^\.devcontainer\/README\.md$/.test(path) ||
     /^docs\/review\/.+\.(?:png|webp|jpe?g)$/.test(path)
   )
     return ["instructions"];
 
   // Tests that pin CI, packaging and the image run everything they describe.
   if (
-    /^test\/(?:workflows|ci-impact|build|release(?:-git)?|(?:docker-)?distribution|artifact-handoff|backend-supervisor|devcontainer[^/]*)\.test\./.test(
+    /^test\/(?:workflows|ci-impact|build|release(?:-git)?|(?:docker-)?distribution|artifact-handoff|devcontainer[^/]*)\.test\./.test(
       path,
     )
   )

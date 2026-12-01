@@ -1,20 +1,11 @@
-import { backendControl, restoreSchedulerHandoff } from "./registration.js";
 import { startGateway } from "./server.js";
 
 if (Number(process.versions.node.split(".")[0]) !== 24) {
   process.stderr.write("Code60 requires Node 24.\n");
   process.exitCode = 1;
 } else {
-  startGateway({
-    onStop: async () => {
-      await backendControl(process.env, "stop", true);
-    },
-  })
-    .then(async (gateway) => {
-      if (gateway.scheduler)
-        await restoreSchedulerHandoff(process.env, gateway.scheduler.request).catch(() => {
-          process.stderr.write("Scheduler handoff needs recovery. Saved evidence is preserved.\n");
-        });
+  startGateway()
+    .then((gateway) => {
       const stop = () => {
         void gateway.stop().then(
           () => {
@@ -31,7 +22,7 @@ if (Number(process.versions.node.split(".")[0]) !== 24) {
     })
     .catch(() => {
       process.stderr.write(
-        "Code60 backend could not start. Check Node 24, private storage, assets and service ownership.\n",
+        "Code60 backend could not start. Check Node 24, private storage and assets.\n",
       );
       process.exitCode = 1;
     });

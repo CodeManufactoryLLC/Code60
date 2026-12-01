@@ -32,7 +32,7 @@ it.each([
   ["architecture/tla/WriterLock_fix.cfg", ["tla"]],
   ["scripts/tla.mjs", ["check", "tla"]],
   ["src/platform/private-state-race.test.ts", full],
-  ["src/management/update.ts", full],
+  ["src/management/cli.ts", full],
   // Tests that pin CI, packaging and the image run what they describe.
   ["test/workflows.test.mjs", full],
   ["test/docker-distribution.test.mjs", full],
@@ -59,7 +59,7 @@ it("unions different owners and defaults missing or empty changes to full", () =
     "check",
     "browser",
   ]);
-  expect(classify(["README.md", "src/renderer/A.tsx", "src/management/update.ts"])).toEqual(full);
+  expect(classify(["README.md", "src/renderer/A.tsx", "src/management/cli.ts"])).toEqual(full);
   expect(selectedJobs(classify(["README.md"]))).toEqual(["check"]);
   expect(selectedJobs(classify(["src/renderer/A.tsx"]))).toEqual(["check", "burn-in", "browser"]);
   // The image is built from the payload, so both jobs are selected together.

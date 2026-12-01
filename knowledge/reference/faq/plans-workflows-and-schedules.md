@@ -5,7 +5,7 @@ domain: reference
 kind: reference
 status: active
 summary: Frequently asked questions on Code60 Plans versus Workflows, provider planning modes, and Scheduled Jobs execution and recovery.
-updated: 2026-11-30
+updated: 2026-12-01
 code_refs:
   - src/core/workflow-engine.ts
   - src/application/plans.ts
@@ -22,7 +22,7 @@ tags:
 
 # FAQ: Plans, Workflows, and Scheduled Jobs
 
-> **Applies to:** Code60 `v1.0.0-alpha.3` · **Last update:** `2026-11-30`
+> **Applies to:** Code60 `v1.0.0-alpha.3` · **Last update:** `2026-12-01`
 > Open **Settings → About** or run `code60 status` to check the local Code60 version.
 
 ## Plans and Workflows
@@ -56,7 +56,7 @@ Code60 **Plans** are application-level plans with human approval gates and worke
 
 **Scheduled Jobs** run locally on the host computer inside a mandatory separate Git worktree. There is no cloud runner or remote service.
 
-- **Local backend service:** The per-user Code60 Gateway service (`launchd` on macOS or user `systemd` without linger on Linux) runs each job directly on the host machine. The machine must stay awake with an active user login session.
+- **Local backend:** Code60 Gateway runs each job directly on the host machine, for as long as Code60 itself is running. Code60 installs no background service, and the machine must stay awake.
 - **Separate Git worktree:** Each run creates a separate Git worktree from the job's local repository and base branch. Single-prompt jobs run one headless turn under an explicit deny-by-default allowlist, while workflow jobs run multi-task **Workflows** with an `autoApprove` option. Both receive Code60's read-only Vector Codebase Search tools without external MCP servers or implicit memory.
 - **Manual review:** Code60 keeps the worktree, transcript, and diff on disk and never automatically applies, merges, commits, or pushes changes.
 
@@ -70,9 +70,9 @@ Code60 **Plans** are application-level plans with human approval gates and worke
 
 ### Do Scheduled Jobs automatically resume when I restart my computer?
 
-Future occurrences resume automatically when the per-user Code60 Gateway service is active, while incomplete prompt runs and occurrences during downtime never replay.
+Future occurrences resume when Code60 Gateway is running again, while incomplete prompt runs and occurrences during downtime never replay.
 
-- **Automatic service startup:** After `code60 service install`, `launchd` (macOS) or user `systemd` without linger (Linux) starts Code60 Gateway again when the user logs in. Future occurrences from **Scheduled Jobs** continue on their normal cadence.
+- **Startup after a restart:** Code60 does not start itself at login. Start it again yourself, or give its Docker container a restart policy. Future occurrences from **Scheduled Jobs** then continue on their normal cadence.
 - **No catch-up or prompt replay:** Code60 never catches up on downtime occurrences and never replays a single-prompt run that stops during a reboot. Active **Workflow** runs still use **Workflows** restart reconciliation under **Automations → Workflows** and re-attach their status in **Scheduled Jobs**.
 - **Uncertain leftover processes:** If a reboot leaves uncertain process ownership behind, Code60 pauses new launches. A user must confirm the old process no longer runs and clear the block in **System → Services**.
 

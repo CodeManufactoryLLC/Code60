@@ -139,7 +139,6 @@ function healthCheckFixHint(check: HealthCheckItem): string {
     case "disk-space":
       return "Free disk space on the affected volume and inspect disk usage in Health Check.";
     case "scheduler-status":
-    case "scheduler-registration":
     case "scheduler-health":
       return "Inspect the background scheduler status in Services or Health Check.";
     case "mcp-gateway":

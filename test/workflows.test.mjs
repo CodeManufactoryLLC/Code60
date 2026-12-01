@@ -129,7 +129,6 @@ describe("Docker-only validation", () => {
       "npm run devcontainer -- up",
       `${exec}npm ci`,
       `${exec}npm run prepare:models`,
-      `${exec}env CODE60_REQUIRE_NATIVE_PROCESS_INSPECTION=1 npx --no-install vitest run src/platform/process-identity.test.ts`,
       `${exec}npm run package:payload`,
       `${exec}npm run test:payload`,
       // Real-model ranking and worker behavior stay merge-gating without npm package acceptance.

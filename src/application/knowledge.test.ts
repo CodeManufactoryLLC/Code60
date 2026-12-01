@@ -205,7 +205,7 @@ describe("DesktopKnowledge", () => {
           id: "updates",
           availability: expect.objectContaining({
             status: "available",
-            reason: expect.stringContaining("Explicit code60 update"),
+            reason: expect.stringContaining("does not update itself"),
           }),
         }),
       ]),
@@ -219,34 +219,11 @@ describe("DesktopKnowledge", () => {
           id: "system-manager",
           availability: expect.objectContaining({
             status: "available",
-            reason: expect.stringContaining("Local code60 service commands"),
+            reason: expect.stringContaining("no service to install or control"),
           }),
         }),
       ]),
     );
-    expect(reads).toEqual([]);
-  });
-  it("describes terminal-only uninstall with unknown ownership and no service or filesystem probes", async () => {
-    const { knowledge, reads } = setup({ database: null, providers: [] });
-    const response = result(
-      await knowledge.call("code60_get_capabilities", { query: "Uninstall Code60" }, relay),
-    );
-    expect(response.entries).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          id: "uninstall",
-          prerequisite: "none",
-          agentAccess: "human-only",
-          tools: [],
-          availability: expect.objectContaining({
-            status: "unknown",
-            reason: expect.stringContaining("cannot verify managed installation"),
-            action: expect.stringContaining("local terminal"),
-          }),
-        }),
-      ]),
-    );
-    expect(JSON.stringify(response)).toContain("Linux procfs");
     expect(reads).toEqual([]);
   });
   it("exposes approval settings as human-only even without a provider or database", async () => {

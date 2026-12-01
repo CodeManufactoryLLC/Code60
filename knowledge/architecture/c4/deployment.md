@@ -1,16 +1,16 @@
 ---
 id: KB-ARCH-006
-title: "C4 Deployment Views: Native Host and Docker"
+title: "C4 Deployment Views: Source Host and Docker"
 domain: architecture
 kind: subsystem
 status: active
-summary: Production deployment topologies for native macOS/Linux login services and the mjholliday/code60 Docker image.
+summary: Deployment topologies for a macOS or Linux host running from source and the mjholliday/code60 Docker image.
 updated: 2026-12-01
 code_refs:
   - architecture/structurizr/model/deployment.dsl
   - docker/Dockerfile
   - docker/compose.yaml
-  - src/platform/user-service.ts
+  - src/gateway/main.ts
 related:
   - KB-ARCH-001
   - KB-ARCH-002
@@ -23,14 +23,14 @@ tags:
   - docker
 ---
 
-# C4 Deployment Views: Native Host and Docker
+# C4 Deployment Views: Source Host and Docker
 
 Structurizr views: `deploy-native` and `deploy-docker` ([deployment.dsl](../../../architecture/structurizr/model/deployment.dsl)).
 
-## 1. `NativeHost` — macOS arm64 & Linux x64 Login Service
+## 1. `NativeHost`: macOS arm64 and Linux x64 from source
 
-- **Host requirements:** Node.js 24 (`>=24.22.0 <25` for managed `setup`/`update`/`uninstall`), npm, Git, and a supported ACP provider.
-- **Supervision:** Opt-in per-user login service registered with macOS `launchd` (`com.codemanufactory.code60.backend`) or Linux `systemd --user` (`code60-backend.service`).
+- **Host requirements:** Node.js 24 (`>=24.22.0 <25`), npm, Git, and a supported ACP provider. Contributor use only; there is no installer, updater or uninstaller.
+- **Supervision:** None. The backend is a foreground process (`node dist/gateway/main.js`, or `npm run dev`) and runs only while that process runs. Code60 registers no `launchd` or `systemd` service (`SEC-1.2.7`).
 - **Process layout:** Gateway binds `127.0.0.1:0` (ephemeral loopback port) and spawns bounded child processes as needed (ACP harnesses, MCP sidecar/adapters, RAG/Memory IPC workers, `credential-helper`, `code60-pty`).
 - **Private storage:** Mode `0700`/`0600` directories under `$XDG_CONFIG_HOME/code60`, `$XDG_DATA_HOME/code60`, and `$XDG_STATE_HOME/code60`, plus user-selected Git repos and SQLite databases.
 - **Optional LAN ingress:** Localhost-only Remote Access (Beta) binds a second HTTP listener on the host's primary RFC1918 IPv4 address using the same gateway port (`SEC-1.4.*`).
@@ -46,4 +46,4 @@ Structurizr views: `deploy-native` and `deploy-docker` ([deployment.dsl](../../.
 
 ## 3. Planned: Desktop Packages
 
-Both deployments above are being replaced by Electron desktop packages for six targets (`KB-ARCH-008`, `KB-ARCH-011`). In that deployment the app supervises the backend itself, with no `launchd` or `systemd` service and no container. It is not built yet and has no Structurizr view; the view and this page change in the pull request that adds the shell (`CON-3.1.2`).
+Both deployments above are being replaced by Electron desktop packages for six targets (`KB-ARCH-008`, `KB-ARCH-011`). In that deployment the app supervises the backend itself, with no OS service and no container. It is not built yet and has no Structurizr view; the view and this page change in the pull request that adds the shell (`CON-3.1.2`).

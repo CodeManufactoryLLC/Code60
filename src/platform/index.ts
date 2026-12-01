@@ -2,8 +2,6 @@ export {
   type Code60Paths,
   code60DataChain,
   code60Paths,
-  SERVICE_ENVIRONMENT_KEYS,
-  serviceEnvironment,
   type XdgBaseDirectory,
   xdgHome,
 } from "./code60-paths.js";
@@ -48,40 +46,14 @@ export {
 export {
   absoluteInstallationPath,
   createInstallationParents,
-  exclusiveInstallationLink,
-  executableInstallationFile,
   type FileIdentity,
   installationDirectory,
   installationFileCode,
-  installationLink,
   installationSnapshot,
-  installationTreeIdentity,
-  lockInstallation,
-  publishInstallationLink,
-  removeInstallationTree,
   removeOwnedInstallationFile,
   syncInstallationDirectory,
-  verifyInstallationNode,
   writeInstallationFile,
 } from "./installation-files.js";
-export { installationPrerequisite, runInstallationCommand } from "./installation-process.js";
-export {
-  type InstallationRemovalEntry,
-  type InstallationRemovalInventory,
-  type InstallationRemovalLink,
-  inventoryInstallationRemoval,
-  removeInstallationInventory,
-  removeRecordedInstallationLink,
-  snapshotRemovalLink,
-  validateInstallationRemovalInventory,
-  verifyInstallationRemovalRemainder,
-} from "./installation-removal.js";
-export {
-  captureRemovalServiceProof,
-  type RemovalServiceProof,
-  reserveRemovedBackend,
-  validateRemovalServiceProof,
-} from "./installation-removal-service.js";
 export { isPrivateIPv4, primaryPrivateIPv4 } from "./lan-address.js";
 export {
   type GuardedNetworkOptions,
@@ -89,14 +61,6 @@ export {
   registerPrivateListener,
 } from "./network-policy.js";
 export { containedPath, samePath } from "./paths.js";
-export { acquirePayload, type PayloadTransport } from "./payload-acquire.mjs";
-export { extractArchive as extractPayloadArchive } from "./payload-archive.mjs";
-export {
-  descriptor as parsePayloadDescriptor,
-  descriptorPair as parsePayloadDescriptors,
-  type PayloadDescriptor,
-  platform as payloadPlatform,
-} from "./payload-descriptor.mjs";
 export {
   acquireLockOwnerLease,
   currentProcessLockOwner,
@@ -112,20 +76,8 @@ export {
   writePrivateJson,
 } from "./private-state.js";
 export { type OwnedProcess, spawnOwnedProcess } from "./process.js";
-export {
-  type RuntimeProcessIdentity,
-  runtimeProcessExists,
-  waitForRuntimeExit,
-} from "./process-identity.js";
+export { runtimeProcessExists } from "./process-identity.js";
 export { type OwnedPty, type SpawnPtyOptions, spawnOwnedPty } from "./pty.js";
-export {
-  findRuntimeProcesses,
-  inspectRuntimeProcess,
-  runtimeFileProcesses,
-  runtimeInspectionSupported,
-  runtimeProcessFamily,
-  verifyRuntimeInspection,
-} from "./runtime-process.js";
 export {
   appendPrivateFile,
   atomicReplace,
@@ -138,16 +90,3 @@ export {
   writePrivateFile,
 } from "./storage.js";
 export { assertSupportedPlatform } from "./support.js";
-export {
-  newerStableRelease,
-  readStableBootstrap,
-  registryTransport,
-  type StableBootstrap,
-} from "./update-registry.js";
-export {
-  controlUserService,
-  inspectUserService,
-  type ServiceRuntime,
-  userServiceDefinition,
-  userServiceSnapshot,
-} from "./user-service.js";

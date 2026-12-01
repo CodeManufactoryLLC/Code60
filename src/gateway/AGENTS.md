@@ -113,33 +113,12 @@ selections and unsafe files. The private prepare-database management operation
 accepts no payload or browser Origin, requires the management token, remains
 idempotent, and must not be exposed through the browser bridge. Management status
 reports bounded database/engine availability without provider probes, pairing codes
-or repair. Preserve XDG_DATA_HOME in the registered runtime so setup and the backend
-use the same data location.
+or repair.
 
-Update interruption inspection is a payload-free authenticated management read.
-Report only bounded interactive/scheduled availability; do not mint pairing codes,
-stop work, launch engines or grant a browser replacement authority. Terminal
-updates must verify quiescence and native/backend process exit before activation.
-The private uninstall summary likewise accepts no body or browser Origin. Saved
-workflow counts are read-only evidence, not proof that engine processes are gone;
-removal must separately verify process ownership and refuse uncertain work.
-The private no-body `prepare-uninstall` operation reserves scheduler, application
-and workflow owners before gating new browser operations. Refuse pending human
-operations promptly. Release reservations after failed inspection; never reopen
-owners after shutdown begins. Quiescence is distinct from native backend process
-exit, service unregistration or installation deletion, which require their own proof.
-Guarded application removal pins the installed Node/entrypoint/version and prepared
-backend PID inside service-operation ownership. Require completed uninstall
-preparation, not generic shutdown, before supervisor stop. Refuse restarted PIDs
-or uncertain exit/absence. For a stopped backend, reserve and inspect saved workflow
-ownership without starting an ApplicationHost or engine; inspect native absence
-again afterward. Partial unregistration may finish only after positive supervisor
-and connection absence. The ordinary service-uninstall command remains separate.
-
-The service-definition serializer is part of registration ownership version 1.
-Changing its byte format requires an explicit versioned ownership/migration path
-and old/new-definition tests. Preserve outside edits; do not bypass ownership
-checks to accommodate a new formatter.
+The gateway registers no operating-system service and has no update or uninstall
+operations (`SEC-1.2.7`, `SEC-4.4.2`). Do not add service control, release
+acquisition or installation ownership here; the desktop shell will own supervision
+(`KB-ARCH-008`).
 
 
 Provider installation/authentication operations accept strict catalog/session/attempt
@@ -166,7 +145,7 @@ Replay keys change no authority, path selection or bytes; never put credentials 
 
 Connection lifecycle state lives in `GatewayLifecycle` (`lifecycle.ts`): one backend phase
 (`running` → `quiescing` → `closing`), at most one connection change (control transfer or
-pairing-policy change) and the uninstall-preparation overlay. Gate requests with its named
+pairing-policy change). Gate requests with its named
 predicates rather than new flags. Request-ID receipts and the per-session pending limit live in
 `OperationReceipts` (`operation-receipts.ts`).
 

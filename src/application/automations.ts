@@ -6,13 +6,14 @@ import {
   type AutomationRequest,
   automationClient,
   automationRoot,
-  schedulerControl,
   subscribeService,
 } from "../automation/index.js";
 import type {
   AutomationEditor,
   ConfirmationId,
   RendererAutomationActionDraft,
+  SchedulerStatus,
+  ServiceStatus,
 } from "../bridge/index.js";
 import { parseAutomationUiRequest } from "../bridge/index.js";
 import { upcomingOccurrences } from "../core/index.js";
@@ -56,7 +57,7 @@ export class DesktopAutomations {
     private readonly integration?: {
       request: ReturnType<typeof automationClient>;
       subscribe: (listener: () => void) => () => void;
-      control: typeof schedulerControl;
+      control: () => Promise<SchedulerStatus>;
     },
   ) {}
   reset() {
@@ -137,23 +138,15 @@ export class DesktopAutomations {
         value.toISOString(),
       );
     if (request.action === "scheduler") {
-      if (
-        request.control !== "status" &&
-        !(await this.dialogs.confirm(
-          `${request.control}-scheduler`,
-          "The local service can run saved jobs while Code60 is quit. Your computer must be awake and logged in. Worktrees are not a sandbox. Stop/uninstall pauses schedules and preserves evidence.",
-        ))
-      )
-        return null;
       check();
-      const result = await (this.integration?.control ?? schedulerControl)(
-        this.env,
-        request.control,
-        true,
-      );
-      if (request.control === "status") {
-        if (result && "service" in result && result.service) await this.watch();
-      } else this.changed();
+      // Read-only: the backend owns the scheduler, so there is nothing to install or control.
+      const result: SchedulerStatus = this.integration
+        ? await this.integration.control()
+        : await client({ action: "status" }).then(
+            (service) => ({ nativeState: "running" as const, service: service as ServiceStatus }),
+            () => ({ nativeState: "stopped" as const, service: null }),
+          );
+      if (result.service) await this.watch();
       return result;
     }
     if (request.action === "create" || request.action === "update") {

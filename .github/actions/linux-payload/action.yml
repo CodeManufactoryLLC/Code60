@@ -26,9 +26,6 @@ runs:
       run: npm run devcontainer -- exec npm ci
     - shell: bash
       run: npm run devcontainer -- exec npm run prepare:models
-    # The image runs this payload on Linux: native process inspection must work there.
-    - shell: bash
-      run: npm run devcontainer -- exec env CODE60_REQUIRE_NATIVE_PROCESS_INSPECTION=1 npx --no-install vitest run src/platform/process-identity.test.ts
     - shell: bash
       run: npm run devcontainer -- exec npm run package:payload
     - shell: bash

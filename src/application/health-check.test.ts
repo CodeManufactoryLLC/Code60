@@ -237,7 +237,6 @@ describe("HealthCheckService", () => {
     expect(byId.get("backend-connection")?.status).toBe("healthy");
     expect(byId.get("backend-version")?.status).toBe("healthy");
     expect(byId.get("scheduler-status")?.status).toBe("healthy");
-    expect(byId.get("scheduler-registration")?.status).toBe("healthy");
     expect(byId.get("scheduler-health")?.status).toBe("healthy");
     expect(byId.get("providers-installed")?.status).toBe("healthy");
     expect(byId.get("providers-authenticated")?.status).toBe("not_checked");
@@ -334,7 +333,6 @@ describe("HealthCheckService", () => {
     const byId = new Map(snapshot.checks.map((c) => [c.id, c]));
     expect(byId.get("scheduler-status")?.status).toBe("warning");
     expect(byId.get("scheduler-status")?.summary).toContain("0.3.9");
-    expect(byId.get("scheduler-registration")?.status).toBe("warning");
     expect(byId.get("scheduler-health")?.status).toBe("error");
     expect(byId.get("disk-space")?.status).toBe("error");
     expect(byId.get("storage-safety")?.status).toBe("error");

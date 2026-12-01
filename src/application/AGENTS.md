@@ -411,22 +411,6 @@ Cleanup verification retries retained revoked handles for the captured scope onl
 coalesces concurrent attempts and retains ownership on failure. It never reconnects,
 launches a process, retries a business call or discovers/kills processes by name.
 
-Uninstall inspection reads strict saved workflow evidence without acquiring a
-writer or creating storage. Pending stops, uncertain starts, inconsistent
-terminal snapshots and duplicate ownership cannot authorize removal.
-Idle uninstall reservations share the application action queue and closing gate;
-refuse live work before reserving. Releasing a refused overall preparation may
-reopen an idle owner, but must never reopen one whose shutdown has begun.
-Workflow reservations also fence draft admission and queued starts; an active
-draft or another writer cannot be treated as idle.
-Refuse reservations promptly while application/workflow actions await completion;
-never wait behind a human operation whose answer an uninstall gate would block.
-Stopped-backend uninstall preparation is called only while gateway owns the
-service-operation lock and has proved backend absence. Verify an existing
-workflow writer without reclaiming stale evidence; refuse active/uncertain history.
-A fresh missing workflow root needs no creation. Release the writer afterward,
-preserving every registry and database.
-
 ## Vector codebase search
 
 CodebaseIndexService owns private repository indexing (`$XDG_STATE_HOME/code60/codebase-index/index.sqlite`)

@@ -204,14 +204,6 @@ const CHECK_CATALOG: readonly CheckMeta[] = [
     deepLink: { kind: "page", id: "system-manager", label: "Services" },
   },
   {
-    id: "scheduler-registration",
-    group: "scheduler",
-    title: "Background service registration",
-    question: "Is the OS background service installed and active?",
-    mode: "passive",
-    deepLink: { kind: "page", id: "system-manager", label: "Services" },
-  },
-  {
     id: "scheduler-health",
     group: "scheduler",
     title: "Scheduled jobs state",
@@ -925,7 +917,7 @@ export class HealthCheckService {
           return {
             status: "unavailable",
             summary: "Scheduler is not running.",
-            detail: "Start the backend service with code60 service start.",
+            detail: "Restart Code60 to start the scheduler.",
           };
         }
         const versionMatches = service.appVersion === CODE60_VERSION;
@@ -936,35 +928,7 @@ export class HealthCheckService {
             : `Running v${service.appVersion}, which does not match Code60 v${CODE60_VERSION}.`,
           detail: versionMatches
             ? `Started ${service.startedAt}.`
-            : "Run code60 service repair in a terminal to align the background service with this Code60 version.",
-        };
-      }
-
-      case "scheduler-registration": {
-        const sched = await this.ports.schedulerStatus();
-        const { installed, nativeState } = sched.status;
-        if (installed && nativeState === "running") {
-          return {
-            status: "healthy",
-            summary: "OS login background service is installed and running.",
-            detail: "Managed via per-user launchd / systemd without linger.",
-          };
-        }
-        if (!installed) {
-          return {
-            status: "not_configured",
-            summary: "Login background service is not installed (running in foreground session).",
-            detail:
-              "Install with code60 service install if you want scheduled jobs after closing the terminal.",
-          };
-        }
-        return {
-          status: nativeState === "stopped" ? "warning" : "unavailable",
-          summary:
-            nativeState === "stopped"
-              ? "OS background service is installed but currently stopped."
-              : "OS background service status could not be verified.",
-          detail: "Inspect with code60 service status or repair with code60 service repair.",
+            : "Restart Code60 so the scheduler runs this Code60 version.",
         };
       }
 

@@ -48,7 +48,7 @@ const schema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("diff"), executionId: id }),
   z.strictObject({
     action: z.literal("scheduler"),
-    control: z.enum(["status", "install", "repair", "start", "stop", "uninstall"]),
+    control: z.literal("status"),
   }),
 ]);
 export type AutomationUiRequest = z.infer<typeof schema>;

@@ -466,9 +466,8 @@ export interface ServiceStatus {
   activeExecutionIds?: string[];
 }
 
-/** Read-only native registration and live scheduler health; not persisted state. */
+/** Read-only live scheduler health; not persisted state. */
 export interface SchedulerStatus {
-  installed: boolean;
   nativeState: "running" | "stopped" | "unavailable";
   service: ServiceStatus | null;
 }

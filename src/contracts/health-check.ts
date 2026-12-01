@@ -27,7 +27,6 @@ export const HEALTH_CHECK_IDS = [
   "backend-version",
   "mcp-gateway",
   "scheduler-status",
-  "scheduler-registration",
   "scheduler-health",
   "providers-installed",
   "providers-authenticated",

@@ -6,8 +6,6 @@
  *   `closing` is terminal and implies all work has quiesced.
  * - At most one connection change at a time: a browser control transfer or a pairing-policy
  *   change. They are mutually exclusive by construction.
- * Uninstall preparation is an overlay on `running` that reserves execution owners before the
- * phase moves to `quiescing`.
  *
  * Each predicate names one gate the server applies; callers keep their own error messages.
  */
@@ -17,7 +15,6 @@ export type ConnectionChange = "control-transfer" | "pairing-change";
 export class GatewayLifecycle {
   #phase: GatewayPhase = "running";
   #change: ConnectionChange | undefined;
-  #preparingUninstall = false;
 
   get phase(): GatewayPhase {
     return this.#phase;
@@ -25,10 +22,6 @@ export class GatewayLifecycle {
 
   get change(): ConnectionChange | undefined {
     return this.#change;
-  }
-
-  get preparingUninstall(): boolean {
-    return this.#preparingUninstall;
   }
 
   /** The listener is shutting down: every request and broker call is refused. */
@@ -43,7 +36,7 @@ export class GatewayLifecycle {
 
   /** Background publication (alerts, scheduler sync) and roots changes must stand down. */
   get stopping(): boolean {
-    return this.quiescing || this.#preparingUninstall;
+    return this.quiescing;
   }
 
   /** New `/api/` browser traffic is refused while work stops or the pairing policy changes. */
@@ -56,14 +49,14 @@ export class GatewayLifecycle {
     return this.quiescing || this.#change !== undefined;
   }
 
-  /** A connection change or uninstall preparation cannot start now. */
+  /** A connection change cannot start now. */
   get busy(): boolean {
-    return this.quiescing || this.#change !== undefined || this.#preparingUninstall;
+    return this.quiescing || this.#change !== undefined;
   }
 
   /** A browser control transfer cannot start now. */
   get controlTransferBlocked(): boolean {
-    return this.#change !== undefined || this.#preparingUninstall;
+    return this.#change !== undefined;
   }
 
   /** Claims the single connection-change slot; call the returned function when finished. */
@@ -89,13 +82,5 @@ export class GatewayLifecycle {
   /** Terminal: all work has quiesced and the listener is closing. */
   close(): void {
     this.#phase = "closing";
-  }
-
-  beginUninstallPreparation(): void {
-    this.#preparingUninstall = true;
-  }
-
-  endUninstallPreparation(): void {
-    this.#preparingUninstall = false;
   }
 }

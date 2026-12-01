@@ -18,20 +18,11 @@ test("browser: first use through accepted plan, automatic edits, diff, attachmen
     open: fixture.open,
     close: async () => {
       try {
-        const before = await readdir(join(fixture.directory, "state/code60"));
-        expect(await managementRequest(fixture.env, "uninstall-summary")).toMatchObject({
-          interactiveActive: false,
-          scheduledActive: false,
-          schedulerAvailable: true,
-          scheduledUncertain: false,
-          workflows: { completed: 0, active: 0, uncertain: 0 },
-        });
-        expect(await readdir(join(fixture.directory, "state/code60"))).toEqual(before);
         const audit = JSON.parse(
           await readFile(test.info().outputPath("golden-filesystem.json"), "utf8"),
         );
         // A failed earlier checkpoint must retain its original failure, rather
-        // than attempting destructive lifecycle preparation in a partial journey.
+        // than stopping the backend in a partial journey.
         if (audit.observations.length === 4) {
           const repo = join(fixture.directory, "project with spaces");
           const git = (...args: string[]) =>
@@ -65,10 +56,7 @@ test("browser: first use through accepted plan, automatic edits, diff, attachmen
             expect(Number.isInteger(provider.pid) && provider.pid > 0).toBe(true);
             expect(provider.pid).not.toBe(process.pid);
           }
-          expect(await managementRequest(fixture.env, "prepare-uninstall")).toEqual({
-            quiescent: true,
-            pid: process.pid,
-          });
+          expect(await managementRequest(fixture.env, "shutdown")).toEqual({ stopped: true });
           await expect
             .poll(() => providers.map(({ pid }) => runtimeProcessExists(pid)), {
               timeout: 10_000,
@@ -77,7 +65,7 @@ test("browser: first use through accepted plan, automatic edits, diff, attachmen
           const after = await capture();
           expect(after).toEqual(original);
           await writeFile(
-            test.info().outputPath("uninstall-quiescence.json"),
+            test.info().outputPath("shutdown-quiescence.json"),
             JSON.stringify(
               {
                 classification: "in-process backend quiescence; no OS service exit claim",

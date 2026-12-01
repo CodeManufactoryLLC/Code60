@@ -39,7 +39,6 @@ Structurizr views: [dynamic.dsl](../../../architecture/structurizr/views/dynamic
 2. Gateway persists tokens via short-lived `credential-helper` -> OS Keychain / Secret Service (or explicit RAM-only).
 3. ACP sessions receive only fixed `mcp-adapter.ts` stdio proxies holding a streaming `/lease` against Gateway's `mcp-broker`; revoking the lease immediately aborts in-flight tool calls (`SEC-4.3.2`).
 
-## 4. `flow-cli-lifecycle`, `flow-scheduled-job` & `flow-lan-pairing`
-- **CLI lifecycle:** `code60` CLI verifies npm/GitHub SHA-256 payloads, checks idle ownership via `/management/*` (`connection.json` secret), updates atomic activation receipts, and manages `launchd` / `systemd --user`.
+## 4. `flow-scheduled-job` & `flow-lan-pairing`
 - **Scheduled jobs:** In-process 1s tick scheduler evaluates `automations/state.json`, acquires lane (`1` prompt / `2` workflow) and per-repo locks, branches an isolated worktree, and runs headless deny-by-default ACP turns or native `WorkflowEngine` steps.
 - **LAN pairing:** Localhost enables Remote Access (Beta) on primary RFC1918 IPv4 and generates a 60s 6-digit code; LAN browser exchanges it at `POST /api/pair` for a LAN-scoped session (`SEC-1.4.*`).

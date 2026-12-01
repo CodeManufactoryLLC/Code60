@@ -222,8 +222,8 @@
       "summary": "Actors, external systems, and trust boundaries surrounding Code60 in Structurizr view code60-context.",
       "updated": "2026-11-30",
       "path": "knowledge/architecture/c4/context.md",
-      "lines": 50,
-      "bytes": 3653,
+      "lines": 49,
+      "bytes": 3489,
       "code_refs": [
         "architecture/structurizr/model/people-and-external.dsl",
         "architecture/structurizr/views/context-and-containers.dsl",
@@ -249,7 +249,7 @@
       "updated": "2026-12-01",
       "path": "knowledge/architecture/c4/containers.md",
       "lines": 53,
-      "bytes": 4192,
+      "bytes": 4171,
       "code_refs": [
         "architecture/structurizr/model/containers.dsl",
         "src/gateway/main.ts",
@@ -331,8 +331,8 @@
       "summary": "End-to-end runtime interaction sequences modeled in Structurizr views/dynamic.dsl.",
       "updated": "2026-11-30",
       "path": "knowledge/architecture/c4/runtime-flows.md",
-      "lines": 46,
-      "bytes": 2965,
+      "lines": 45,
+      "bytes": 2723,
       "code_refs": [
         "architecture/structurizr/views/dynamic.dsl",
         "src/gateway/server.ts",
@@ -351,20 +351,20 @@
     },
     {
       "id": "KB-ARCH-006",
-      "title": "C4 Deployment Views: Native Host and Docker",
+      "title": "C4 Deployment Views: Source Host and Docker",
       "domain": "architecture",
       "kind": "subsystem",
       "status": "active",
-      "summary": "Production deployment topologies for native macOS/Linux login services and the mjholliday/code60 Docker image.",
+      "summary": "Deployment topologies for a macOS or Linux host running from source and the mjholliday/code60 Docker image.",
       "updated": "2026-12-01",
       "path": "knowledge/architecture/c4/deployment.md",
       "lines": 50,
-      "bytes": 3924,
+      "bytes": 3957,
       "code_refs": [
         "architecture/structurizr/model/deployment.dsl",
         "docker/Dockerfile",
         "docker/compose.yaml",
-        "src/platform/user-service.ts"
+        "src/gateway/main.ts"
       ],
       "related": [
         "KB-ARCH-001",
@@ -514,14 +514,13 @@
       "summary": "Code60 distributes signed Electron packages for six OS and architecture targets and retires the Docker image, CLI installer and login services.",
       "updated": "2026-12-01",
       "path": "knowledge/architecture/decisions/desktop-distribution.md",
-      "lines": 122,
-      "bytes": 6301,
+      "lines": 121,
+      "bytes": 6268,
       "code_refs": [
         "COMPATIBILITY.md",
         "docker",
         ".github/workflows/publish-docker.yml",
         "src/management",
-        "src/platform/user-service.ts",
         "src/application/provider-artifacts.ts",
         "scripts/distribution"
       ],
@@ -540,15 +539,15 @@
     },
     {
       "id": "KB-OPS-001",
-      "title": "Backend Service and Scheduled Jobs Recovery",
+      "title": "Backend and Scheduled Jobs Recovery",
       "domain": "operations",
       "kind": "runbook",
       "status": "active",
-      "summary": "Diagnose and recover Code60 Backend Service registration, paused schedules, and unfinished-work blocks.",
-      "updated": "2026-11-30",
+      "summary": "Diagnose and recover the Code60 backend's in-process scheduler, paused schedules, and unfinished-work blocks.",
+      "updated": "2026-12-01",
       "path": "knowledge/operations/runbooks/scheduler.md",
-      "lines": 55,
-      "bytes": 4113,
+      "lines": 52,
+      "bytes": 3616,
       "code_refs": [
         "src/gateway/server.ts",
         "src/management/cli.ts",
@@ -562,7 +561,7 @@
       "tags": [
         "runbook",
         "scheduler",
-        "service"
+        "backend"
       ]
     },
     {
@@ -575,7 +574,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/operations/runbooks/low-disk.md",
       "lines": 50,
-      "bytes": 3349,
+      "bytes": 3325,
       "code_refs": [
         "src/automation/executor.ts",
         "src/application/health-check.ts"
@@ -626,7 +625,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/operations/runbooks/relay-history.md",
       "lines": 49,
-      "bytes": 3142,
+      "bytes": 3122,
       "code_refs": [
         "src/application/relay-store.ts",
         "src/application/relay-storage.ts",
@@ -700,147 +699,32 @@
     },
     {
       "id": "KB-OPS-007",
-      "title": "Distribution Artifacts and Bootstrap Packaging",
+      "title": "Distribution Artifacts and Payload Packaging",
       "domain": "operations",
       "kind": "reference",
       "status": "active",
-      "summary": "Build, verify, and accept unpublished platform payloads and the builtins-only npm bootstrap.",
-      "updated": "2026-11-29",
+      "summary": "Build, verify, and accept the unpublished Linux x64 payload that the Docker image is made from.",
+      "updated": "2026-12-01",
       "path": "knowledge/operations/distribution/artifacts.md",
-      "lines": 72,
-      "bytes": 6478,
+      "lines": 62,
+      "bytes": 3664,
       "code_refs": [
         "scripts/package-payload.mjs",
-        "scripts/package-bootstrap.mjs",
+        "scripts/test-payload.mjs",
         "src/platform/payload-acquire.mjs",
         "src/platform/payload-archive.mjs",
         ".github/actions/linux-payload/action.yml",
         ".github/actions/docker-image-acceptance/action.yml"
       ],
       "related": [
-        "KB-OPS-008",
-        "KB-OPS-009"
+        "KB-OPS-012",
+        "KB-ARCH-011"
       ],
       "tags": [
         "distribution",
         "packaging",
-        "bootstrap",
+        "payload",
         "artifacts"
-      ]
-    },
-    {
-      "id": "KB-OPS-008",
-      "title": "Managed Installation Internals",
-      "domain": "operations",
-      "kind": "reference",
-      "status": "active",
-      "summary": "Managed installation layout, atomic activation, shell profile consent, and failure or uninstall recovery internals.",
-      "updated": "2026-11-27",
-      "path": "knowledge/operations/distribution/installation.md",
-      "lines": 73,
-      "bytes": 7497,
-      "code_refs": [
-        "src/management/installation.ts",
-        "src/management/install-state.ts",
-        "src/management/installed-launcher.ts",
-        "src/management/shell-integration.ts"
-      ],
-      "related": [
-        "KB-OPS-007",
-        "KB-OPS-009",
-        "KB-OPS-010",
-        "KB-OPS-011"
-      ],
-      "tags": [
-        "distribution",
-        "installation",
-        "launcher",
-        "shell"
-      ]
-    },
-    {
-      "id": "KB-OPS-009",
-      "title": "Setup and First Use",
-      "domain": "operations",
-      "kind": "runbook",
-      "status": "active",
-      "summary": "Managed setup consent, default database initialization, read-only status checks, failure handling, and validation boundaries.",
-      "updated": "2026-11-27",
-      "path": "knowledge/operations/distribution/setup.md",
-      "lines": 65,
-      "bytes": 5177,
-      "code_refs": [
-        "src/management/setup.ts",
-        "src/application/setup-database.ts",
-        "src/gateway/server.ts"
-      ],
-      "related": [
-        "KB-OPS-007",
-        "KB-OPS-008",
-        "KB-OPS-010"
-      ],
-      "tags": [
-        "distribution",
-        "setup",
-        "database",
-        "cli"
-      ]
-    },
-    {
-      "id": "KB-OPS-010",
-      "title": "Explicit Updates and Recovery",
-      "domain": "operations",
-      "kind": "runbook",
-      "status": "active",
-      "summary": "Run guarded terminal updates, inspect update state, recover interrupted activations, and respect browser read-only authority.",
-      "updated": "2026-11-27",
-      "path": "knowledge/operations/distribution/updates.md",
-      "lines": 71,
-      "bytes": 5351,
-      "code_refs": [
-        "src/management/update.ts",
-        "src/management/update-state.ts",
-        "src/platform/update-registry.ts",
-        "src/renderer/updates.tsx"
-      ],
-      "related": [
-        "KB-OPS-008",
-        "KB-OPS-009",
-        "KB-OPS-011"
-      ],
-      "tags": [
-        "distribution",
-        "updates",
-        "recovery",
-        "cli"
-      ]
-    },
-    {
-      "id": "KB-OPS-011",
-      "title": "Uninstall and Recovery",
-      "domain": "operations",
-      "kind": "runbook",
-      "status": "active",
-      "summary": "Remove managed Code60 installations safely while preserving user data, recover interrupted removals, and reinstall cleanly.",
-      "updated": "2026-11-27",
-      "path": "knowledge/operations/distribution/uninstall.md",
-      "lines": 53,
-      "bytes": 4602,
-      "code_refs": [
-        "src/management/uninstall.ts",
-        "src/management/uninstall-plan.ts",
-        "src/management/removal-state.ts"
-      ],
-      "related": [
-        "KB-OPS-008",
-        "KB-OPS-009",
-        "KB-OPS-010"
-      ],
-      "tags": [
-        "distribution",
-        "uninstall",
-        "recovery",
-        "cli"
       ]
     },
     {
@@ -852,8 +736,8 @@
       "summary": "Run, configure, build, test, and publish the optional linux/amd64 Code60 Docker image (mjholliday/code60).",
       "updated": "2026-11-29",
       "path": "knowledge/operations/distribution/docker.md",
-      "lines": 88,
-      "bytes": 7421,
+      "lines": 87,
+      "bytes": 7366,
       "code_refs": [
         "docker/Dockerfile",
         "docker/compose.yaml",
@@ -861,8 +745,7 @@
         "scripts/package-docker.mjs"
       ],
       "related": [
-        "KB-OPS-007",
-        "KB-OPS-009"
+        "KB-OPS-007"
       ],
       "tags": [
         "distribution",
@@ -880,8 +763,8 @@
       "summary": "Release preparation checklist, tag-and-dispatch validation workflow, Linux image acceptance gates, and Docker Hub publishing.",
       "updated": "2026-11-29",
       "path": "knowledge/operations/releasing.md",
-      "lines": 66,
-      "bytes": 4568,
+      "lines": 62,
+      "bytes": 4272,
       "code_refs": [
         ".github/workflows/release.yml",
         ".github/actions/linux-payload/action.yml",
@@ -891,10 +774,6 @@
       ],
       "related": [
         "KB-OPS-007",
-        "KB-OPS-008",
-        "KB-OPS-009",
-        "KB-OPS-010",
-        "KB-OPS-011",
         "KB-OPS-012"
       ],
       "tags": [
@@ -1044,11 +923,11 @@
       "domain": "reference",
       "kind": "reference",
       "status": "active",
-      "summary": "Generated capability specs for browser/backend lifecycle, Updates, Uninstall, Services, Health Check, Usage, and Alerts.",
+      "summary": "Generated capability specs for browser/backend lifecycle, Updates, Services, Health Check, Usage, and Alerts.",
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/runtime.md",
-      "lines": 123,
-      "bytes": 9716,
+      "lines": 109,
+      "bytes": 7255,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
@@ -1090,10 +969,10 @@
       "kind": "reference",
       "status": "active",
       "summary": "Frequently asked questions on what Code60 is, supported platforms, system and software requirements, Docker, CLI, and app format.",
-      "updated": "2026-11-30",
+      "updated": "2026-12-01",
       "path": "knowledge/reference/faq/overview-and-setup.md",
-      "lines": 104,
-      "bytes": 6599,
+      "lines": 102,
+      "bytes": 6609,
       "code_refs": [
         "src/management/cli.ts",
         "src/gateway/server.ts",
@@ -1101,7 +980,6 @@
       ],
       "related": [
         "KB-REF-010",
-        "KB-OPS-009",
         "KB-OPS-012"
       ],
       "tags": [
@@ -1117,10 +995,10 @@
       "kind": "reference",
       "status": "active",
       "summary": "Frequently asked questions on repository setup, Git worktree lifecycle, local storage locations, and disk usage.",
-      "updated": "2026-11-30",
+      "updated": "2026-12-01",
       "path": "knowledge/reference/faq/workspaces-and-storage.md",
       "lines": 81,
-      "bytes": 6583,
+      "bytes": 6525,
       "code_refs": [
         "src/git/tasks.ts",
         "src/application/health-check.ts",
@@ -1172,10 +1050,10 @@
       "kind": "reference",
       "status": "active",
       "summary": "Frequently asked questions on Code60's browser, API, process, MCP, and packaging safeguards and how Code60 handles secrets.",
-      "updated": "2026-11-30",
+      "updated": "2026-12-01",
       "path": "knowledge/reference/faq/security-and-secrets.md",
       "lines": 67,
-      "bytes": 5783,
+      "bytes": 5729,
       "code_refs": [
         "src/gateway/server.ts",
         "src/application/mcp-gateway.ts",
@@ -1282,10 +1160,10 @@
       "kind": "reference",
       "status": "active",
       "summary": "Frequently asked questions on Code60 Plans versus Workflows, provider planning modes, and Scheduled Jobs execution and recovery.",
-      "updated": "2026-11-30",
+      "updated": "2026-12-01",
       "path": "knowledge/reference/faq/plans-workflows-and-schedules.md",
       "lines": 84,
-      "bytes": 6794,
+      "bytes": 6696,
       "code_refs": [
         "src/core/workflow-engine.ts",
         "src/application/plans.ts",

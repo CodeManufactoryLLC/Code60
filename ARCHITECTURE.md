@@ -33,7 +33,7 @@ All 12 modules under `src/` are enforced statically by [test/boundaries.test.ts]
 | --- | --- | --- |
 | `gateway` | `application`, `automation`, `bridge`, `contracts`, `core`, `platform`, `agents` | HTTP/SSE server, pairing/sessions, LAN ingress, MCP broker, OAuth callback |
 | `application` | `core`, `bridge`, `platform`, `automation` | `ApplicationHost`, Relay, projects, MCP, workflows facade, terminals, Memory/RAG |
-| `management` | `gateway`, `platform`, `core`, `contracts` | `code60` CLI (`setup`, `status`, `open`, `service`, `pairing`, `usage`, `update`, `uninstall`) |
+| `management` | `gateway`, `platform`, `core`, `contracts` | `code60` CLI (`status`, `open`, `pairing`, `roots`, `usage`, `heartbeat`) |
 | `automation` | `core`, `contracts`, `platform` | In-process 1s scheduler, lanes, per-repo locks, headless prompt executor |
 | `renderer` | `bridge`, `core` *(type-only)* | React 19 + Carbon SPA, Monaco, Headless Tree, xterm.js, `BrowserClient` |
 | `bridge` | `core` *(type-only)*, `contracts` | Typed `ApplicationClient` RPC contract |
@@ -42,7 +42,7 @@ All 12 modules under `src/` are enforced statically by [test/boundaries.test.ts]
 | `commuter` | *(none)* | Built-in Code60 Agent (default provider): pi coding agent served over ACP on stdio, launched as a child process (`@earendil-works/pi-*`, `@agentclientprotocol/sdk`) |
 | `git` | `platform` | Worktrees (`code60/*`), diffs, disposable-index snapshots, repo setup |
 | `contracts` | *(none)* | Browser-safe Zod v4 schemas, capabilities catalog, prompt catalog, navigation |
-| `platform` | *(none)* | Process groups, `launchd`/`systemd`, guarded writes, keyring helper, PTYs, payloads |
+| `platform` | *(none)* | Process groups, guarded writes, keyring helper, PTYs, payload archives |
 
 ## Viewing & Validating the C4 Model
 

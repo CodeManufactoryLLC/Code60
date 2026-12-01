@@ -319,8 +319,7 @@ export function BrowserApp() {
         {error && <p role="alert">{error}</p>}
         {error && (
           <p>
-            Start or inspect the local backend with <code>code60 open</code> or{" "}
-            <code>code60 service status</code>, then retry.
+            Start Code60, check it with <code>code60 status</code>, then retry.
           </p>
         )}
         {error && (

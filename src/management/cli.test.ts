@@ -19,44 +19,29 @@ async function environment() {
   directories.push(directory);
   return { directory, env: { HOME: directory, XDG_STATE_HOME: join(directory, "state") } };
 }
-it("prints machine-readable uninstalled status without mutating storage", async () => {
-  const { env, directory } = await environment();
-  const output = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
-  await runManagement(["service", "status"], env);
-  expect(JSON.parse(String(output.mock.calls[0]?.[0]))).toEqual({
-    installed: false,
-    nativeState: "stopped",
-    service: null,
-  });
-  expect(await readdir(directory)).toEqual([]);
-});
-it.each(["install", "repair", "stop", "uninstall"])(
-  "does not prompt indefinitely for non-TTY %s",
-  async (action) => {
-    const { env, directory } = await environment();
-    Object.defineProperty(process.stdin, "isTTY", { configurable: true, value: false });
-    await expect(runManagement(["service", action], env)).rejects.toThrow("--yes");
-    expect(await readdir(directory)).toEqual([]);
-  },
-);
-it("rejects execution commands and unknown flags; open requires existing enrollment", async () => {
+it("rejects execution, installer and service commands and unknown flags; open requires a running backend", async () => {
   const { env } = await environment();
   for (const args of [
     ["run", "prompt"],
     ["open", "extra"],
-    ["service", "install", "--force"],
-    ["service", "run"],
+    ["service", "install", "--yes"],
+    ["service", "status"],
+    ["setup"],
+    ["update", "--yes"],
+    ["uninstall", "--yes"],
     ["pairing", "maybe"],
     ["pairing", "off", "--force"],
     ["workflows", "start"],
     ["workflows", "login", "--yes"],
   ])
     await expect(runManagement(args, env)).rejects.toThrow("Use code60");
-  await expect(runManagement(["open"], env)).rejects.toThrow("Install the login backend");
+  await expect(runManagement(["open"], env)).rejects.toThrow("backend is not running");
   const output = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
   await runManagement(["--help"], env);
-  expect(String(output.mock.calls[0]?.[0])).toContain("code60 service");
-  expect(String(output.mock.calls[0]?.[0])).toContain("code60 pairing");
+  const help = String(output.mock.calls[0]?.[0]);
+  expect(help).toContain("code60 pairing");
+  expect(help).toContain("code60 roots list|add <abs-path>|remove <abs-path> [--yes]");
+  expect(help).not.toMatch(/code60 (service|setup|update|uninstall)/);
 });
 
 it("exposes the default and persists consented pairing policy changes without installing a service", async () => {
@@ -85,42 +70,11 @@ it("combined status is read-only on fresh state and accepts no mutation flags", 
   const output = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
   await runManagement(["status"], env);
   const value = JSON.parse(String(output.mock.calls[0]?.[0]));
-  expect(value.installation.state).toBe("not-installed");
-  expect(value.backend.installed).toBe(false);
+  expect(value.installation).toBeUndefined();
+  expect(value.backend).toEqual({ available: false });
   expect(value.database.state).toBe("unavailable");
   expect(await readdir(directory)).toEqual([]);
   await expect(runManagement(["status", "--yes"], env)).rejects.toThrow("Use code60 status");
-});
-
-it("parses update arguments before filesystem/registry/service effects", async () => {
-  const { env, directory } = await environment();
-  for (const args of [
-    ["update", "--force"],
-    ["update", "status", "--yes"],
-    ["update", "recover", "--yes", "--yes"],
-  ])
-    await expect(runManagement(args, env)).rejects.toThrow("Use code60 update");
-  expect(await readdir(directory)).toEqual([]);
-});
-
-it("parses uninstall flags before effects and leaves a fresh HOME untouched", async () => {
-  const { env, directory } = await environment();
-  for (const args of [
-    ["uninstall", "--purge"],
-    ["uninstall", "--yes", "--yes"],
-    ["uninstall", "extra"],
-  ])
-    await expect(runManagement(args, env)).rejects.toThrow("Use code60 uninstall");
-  const output = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
-  await runManagement(["uninstall", "--yes"], env);
-  expect(String(output.mock.calls[0]?.[0])).toContain("No managed Code60 installation");
-  expect(await readdir(directory)).toEqual([]);
-  output.mockClear();
-  await runManagement(["--help"], env);
-  expect(String(output.mock.calls[0]?.[0])).toContain("code60 uninstall [--yes]");
-  expect(String(output.mock.calls[0]?.[0])).toContain(
-    "code60 roots list|add <abs-path>|remove <abs-path> [--yes]",
-  );
 });
 
 it("lists, adds, and removes workspace roots with consent and validates CLI arguments", async () => {

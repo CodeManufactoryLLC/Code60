@@ -63,13 +63,12 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
       console.log(
         `Burning in ${files.length} test file(s) ${runs} times, shuffled, without retries:\n${files.join("\n")}`,
       );
-      // The same prerequisites as npm test; only paid when there is something to burn in.
-      for (const [command, args] of [
-        ["npm", ["run", "build:distribution"]],
-        ["node", ["scripts/build-pty-helper.mjs"]],
-      ])
-        if (spawnSync(command, args, { cwd: root, stdio: "inherit" }).status !== 0)
-          throw new Error(`${command} ${args.join(" ")} failed`);
+      // The same prerequisite as npm test; only paid when there is something to burn in.
+      if (
+        spawnSync("node", ["scripts/build-pty-helper.mjs"], { cwd: root, stdio: "inherit" })
+          .status !== 0
+      )
+        throw new Error("node scripts/build-pty-helper.mjs failed");
       const seedBase = Number(process.env.GITHUB_RUN_ID ?? Date.now()) % 1_000_000;
       for (let run = 1; run <= runs; run += 1) {
         const seed = seedBase * 100 + run;

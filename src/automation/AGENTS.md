@@ -18,13 +18,8 @@ through their public indexes. Never import application or gateway or expose a TC
   never permission to erase history or displace a live/unverifiable writer.
 - Bound storage reads, protocol frames, clients and notices. Keep diagnostics
   fixed and free of paths, prompts, tokens and provider output.
-- Service installation requires explicit consent. Browser closure and interactive Stop all must not
-  terminate scheduler-owned work; backend shutdown must stop it. Tests use fake agents and injected clocks.
-- Scheduler registration status is read-only: validate installed flags and native
-  definition presence; installed:false markers never imply installation. Return
-  typed native runtime state and optional live status. Unverifiable registration
-  fails visibly without repairing/deleting metadata or starting a service.
-- An uninstall idle reservation shares the scheduler's claim queue. Refuse active,
-  unfinished or uncertain ownership without cancelling execution. Fence ticks and
-  mutations until release or shutdown; keep saved schedules and pause state intact.
-  Releasing an older reservation must never release a later one.
+- The scheduler runs only inside the backend. There is no standalone scheduler service and no
+  OS service registration (`SEC-1.2.7`). Browser closure and interactive Stop all must not
+  terminate scheduler-owned work; backend shutdown must stop it. Tests use fake agents and
+  injected clocks.
+- Scheduler status is read-only live health: a native state and an optional live status.

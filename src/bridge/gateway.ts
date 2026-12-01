@@ -26,17 +26,6 @@ export const confirmationPresentation = {
     action: "Recover changes",
     danger: false,
   },
-  "install-scheduler": {
-    title: "Install Scheduling Service?",
-    action: "Install service",
-    danger: false,
-  },
-  "repair-scheduler": {
-    title: "Repair Scheduling Service?",
-    action: "Repair service",
-    danger: false,
-  },
-  "start-scheduler": { title: "Start Scheduling Service?", action: "Start service", danger: false },
   "clone-code60": { title: "Clone Code60?", action: "Clone Code60", danger: false },
   "clear-logs": { title: "Clear logs?", action: "Clear logs", danger: true },
   "clear-usage": { title: "Clear usage history?", action: "Clear usage history", danger: true },
@@ -78,12 +67,6 @@ export const confirmationPresentation = {
   },
   "delete-automation": { title: "Delete automation?", action: "Delete automation", danger: true },
   "undo-changes": { title: "Undo reviewed changes?", action: "Undo changes", danger: true },
-  "stop-scheduler": { title: "Stop Scheduling Service?", action: "Stop service", danger: true },
-  "uninstall-scheduler": {
-    title: "Uninstall Scheduling Service?",
-    action: "Uninstall service",
-    danger: true,
-  },
 } as const;
 export type ConfirmationId = keyof typeof confirmationPresentation;
 export interface ProjectConfirmContext {
