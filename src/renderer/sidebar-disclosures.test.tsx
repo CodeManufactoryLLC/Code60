@@ -194,3 +194,33 @@ it("shows Providers as a single tab in Integrations", () => {
   expect(tab.props["aria-selected"]).toBe(true);
   expect(tab.props["aria-expanded"]).toBeUndefined();
 });
+
+it("opens a settings destination through its section and the Settings page", () => {
+  const onSelect = vi.fn();
+  const onSettingsSectionSelect = vi.fn();
+  const view = tabList({ onSelect, onSettingsSectionSelect });
+  click(view.tree(), "tab-settings-appearance");
+  expect(onSettingsSectionSelect).toHaveBeenCalledExactlyOnceWith("appearance");
+  expect(onSelect).toHaveBeenCalledExactlyOnceWith("settings");
+});
+
+it("returns Left Arrow to the group heading and leaves top-level rows alone", () => {
+  const view = tabList();
+  const press = (id: string, heading: { focus(): void } | undefined) => {
+    const event = {
+      key: "ArrowLeft",
+      preventDefault: vi.fn(),
+      currentTarget: {
+        closest: (selector: string) =>
+          selector === "li[id^=nav-group-]" && heading ? { querySelector: () => heading } : null,
+      },
+    };
+    (byId(view.tree(), id).props.onKeyDown as (value: typeof event) => void)(event);
+    return event.preventDefault;
+  };
+  const heading = { focus: vi.fn() };
+  expect(press("tab-workflows", heading)).toHaveBeenCalledOnce();
+  expect(heading.focus).toHaveBeenCalledOnce();
+  // Home, Search, Chat and Assistants have no group heading, so the key keeps its default.
+  expect(press("tab-home", undefined)).not.toHaveBeenCalled();
+});
