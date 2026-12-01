@@ -71,6 +71,7 @@ export * from "./projects.js";
 export * from "./relay.js";
 export * from "./relay-files.js";
 export * from "./relay-reviews.js";
+export * from "./run-delta.js";
 export * from "./tactics.js";
 export * from "./terminal.js";
 export * from "./usage.js";
@@ -378,6 +379,8 @@ export interface Snapshot {
   revision: number;
   /** Delta broadcasts only. Full snapshot reads have no predecessor. */
   previousRevision?: number;
+  /** Transport only: how the run lists relate to earlier frames of the app summary stream. */
+  runDelta?: import("./run-delta.js").RunDelta;
   database: string | null;
   databaseError: string | null;
   projects: ProjectEntry[];

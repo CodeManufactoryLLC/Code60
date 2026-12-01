@@ -93,6 +93,7 @@ import { openOAuthCallback } from "./oauth-callback.js";
 import { OperationReceipts } from "./operation-receipts.js";
 import { applicationOperations, bindOperations } from "./operations.js";
 import { computeNextRoots, inspectWorkspaceRoots } from "./roots.js";
+import { RunDeltaStreams } from "./run-deltas.js";
 import { Sessions, sameSecret } from "./sessions.js";
 import { readGatewaySettings, writeGatewaySettings } from "./settings.js";
 import { type LanPublisher, WebServerBeta } from "./web-server.js";
@@ -304,9 +305,19 @@ export async function startGateway(options: GatewayOptions = {}) {
     }
     response.write(text);
   };
+  // Half the frame limit leaves room for the rest of a live frame.
+  const runDeltas = new RunDeltaStreams(GATEWAY_LIMITS.streamBytes / 2);
+  /** Streams whose page asked for run-list patches; any other client keeps complete frames. */
+  const patchedStreams = new WeakSet<ServerResponse>();
   const emit = (event: string, value?: unknown) => {
     const controlling = sessions.controlling;
-    if (controlling) send(controlling, event, value);
+    if (!controlling) return;
+    const response = streams.get(controlling);
+    send(
+      controlling,
+      event,
+      response && patchedStreams.has(response) ? runDeltas.live(event, value) : value,
+    );
   };
   const logs = new DesktopLogStore(code60Paths(env).logs);
   const alerts = new AlertService(code60Paths(env).alerts);
@@ -661,6 +672,7 @@ export async function startGateway(options: GatewayOptions = {}) {
       heartbeat,
       missionControl,
       env,
+      runDeltas,
     ),
     ...serverOperations,
   });
@@ -777,6 +789,7 @@ export async function startGateway(options: GatewayOptions = {}) {
     if (attachedController === session) attachedController = undefined;
     if (!isController) return;
     application.clearDetailSubscriptions();
+    runDeltas.clearDetails();
     application.knowledge.resetRenderer();
     application.setVisibility({ visible: false, worktrees: false });
     automations.reset();
@@ -1186,6 +1199,7 @@ export async function startGateway(options: GatewayOptions = {}) {
               "X-Accel-Buffering": "no",
             });
             streams.set(session, response);
+            if (request.headers["x-code60-run-deltas"] === "1") patchedStreams.add(response);
             send(session, "resync");
             for (const pending of interactions.list(owner)) send(session, "interaction", pending);
             const heartbeat = setInterval(() => {

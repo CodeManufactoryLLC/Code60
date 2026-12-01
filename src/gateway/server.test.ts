@@ -1439,3 +1439,99 @@ it("hot-reloads workspace roots over /management/roots with 0600 settings withou
     await reader.cancel().catch(() => {});
   }
 });
+
+it("sends run-list patches only to an event stream that asks for them", async () => {
+  const { gateway } = await fixture();
+  const post = (path: string, body: unknown, headers: Record<string, string> = {}) =>
+    fetch(`${gateway.origin}${path}`, {
+      method: "POST",
+      headers: { Origin: gateway.origin, "Content-Type": "application/json", ...headers },
+      body: JSON.stringify(body),
+    });
+  const session = await (await post("/api/connect", { version: 1 })).json();
+  const auth = {
+    "X-Code60-Session": session.token,
+    "X-Code60-Generation": String(session.generation),
+    "X-Code60-Client": crypto.randomUUID(),
+  };
+  const operation = (name: string, value?: unknown) =>
+    post(
+      "/api/operation",
+      { id: crypto.randomUUID(), operation: name, ...(value === undefined ? {} : { value }) },
+      auth,
+    );
+  interface Frame {
+    event: string;
+    value?: { runs?: unknown[]; runDelta?: { id: string; at: number; from?: number } };
+  }
+  /** Opens the page's stream and resolves the first frame `wanted` accepts. */
+  const listen = async (headers: Record<string, string>) => {
+    const abort = new AbortController();
+    const stream = await fetch(`${gateway.origin}/api/events`, {
+      headers: { ...auth, ...headers },
+      signal: abort.signal,
+    });
+    const reader = stream.body?.getReader();
+    if (!reader) throw new Error("Missing browser event stream");
+    const decoder = new TextDecoder();
+    let text = "";
+    return {
+      async next(wanted: (frame: Frame) => boolean): Promise<Frame> {
+        for (;;) {
+          for (let end = text.indexOf("\n\n"); end >= 0; end = text.indexOf("\n\n")) {
+            const line = text.slice(0, end);
+            text = text.slice(end + 2);
+            if (!line.startsWith("data: ")) continue;
+            const frame = JSON.parse(line.slice(6)) as Frame;
+            if (wanted(frame)) return frame;
+          }
+          const chunk = await reader.read();
+          if (chunk.done) throw new Error("Browser event stream ended unexpectedly");
+          text += decoder.decode(chunk.value, { stream: true });
+        }
+      },
+      async close() {
+        abort.abort();
+        await reader.read().catch(() => {});
+      },
+    };
+  };
+  let visible = false;
+  const change = async () => {
+    visible = !visible;
+    expect((await operation("visibility", { visible, worktrees: false })).status).toBe(200);
+  };
+
+  // A client that never asks keeps receiving complete, untagged frames.
+  const plain = await listen({});
+  try {
+    await plain.next((frame) => frame.event === "resync");
+    await change();
+    const update = await plain.next((frame) => frame.event === "update");
+    expect(update.value?.runDelta).toBeUndefined();
+    expect(Array.isArray(update.value?.runs)).toBe(true);
+  } finally {
+    await plain.close();
+  }
+
+  const patched = await listen({ "X-Code60-Run-Deltas": "1" });
+  try {
+    await patched.next((frame) => frame.event === "resync");
+    const read = (await (await operation("snapshot-summary")).json()) as NonNullable<
+      Frame["value"]
+    >;
+    expect(read.runDelta).toMatchObject({ order: { runs: [] } });
+    expect(read.runDelta).not.toHaveProperty("from");
+    const base = read.runDelta as { id: string; at: number };
+    await change();
+    // A frame published before the read is behind it; the next one builds on the read.
+    const update = await patched.next(
+      (frame) => frame.event === "update" && (frame.value?.runDelta?.at ?? 0) > base.at,
+    );
+    expect(update.value?.runDelta).toMatchObject({ id: base.id, changed: [], order: {} });
+    expect(update.value?.runDelta?.from).toBeLessThanOrEqual(base.at);
+    expect(update.value?.runs).toEqual([]);
+  } finally {
+    await patched.close();
+  }
+});
