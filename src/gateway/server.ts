@@ -619,7 +619,7 @@ export async function startGateway(options: GatewayOptions = {}) {
       if (
         await interactions.confirm(
           "stop-backend",
-          "Interactive agents, scheduled jobs, and active workflows will stop. Unfinished workflows resume when Code60 restarts. History and worktrees are kept. Start Code60 again with code60 service start.",
+          "Interactive agents, scheduled jobs, and active workflows will stop. Unfinished workflows resume when Code60 restarts. History and worktrees are kept. Start Code60 again the same way you started it.",
         )
       )
         shutdownRequested = true;
