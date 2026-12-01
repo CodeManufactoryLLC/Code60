@@ -366,8 +366,7 @@ it.runIf(process.platform === "linux")(
          server.listen("/proc/self/fd/" + fd + "/" + ${JSON.stringify(socketName)}, () => {
            fs.chmodSync(${JSON.stringify(join(liveDir, socketName))}, 0o600);
            process.stdout.write("READY\\n");
-         });
-         setInterval(() => {}, 60_000);`,
+         });`,
       ],
       { stdio: ["ignore", "pipe", "inherit"] },
     );
