@@ -202,6 +202,16 @@ new loopback listeners.
   a saved review does not restore worker-control authority.
   Validate and read saved JSON through the same handle, rejecting links and bounding actual reads.
 
+## Host facades
+
+ApplicationHost composes focused facades rather than growing more public methods:
+`mcpOperations` (`McpOperations`, Apps → MCP Servers human operations), `health`
+(`HostHealth`, Health Check ports) and `heartbeat` (`HostHeartbeat`, Heartbeat ports).
+Each facade receives only a narrow ports object (serialization, confirmation, closing,
+snapshot reads) built in the ApplicationHost constructor; it never reaches into host
+private state. Gateway handlers call the facade directly. Extract further groups the
+same way, moving method bodies unchanged and keeping lifecycle serialization in the host.
+
 `src/application` owns application state and domain orchestration under the gateway.
 Read [ARCHITECTURE.md](../../ARCHITECTURE.md) before changing it.
 
