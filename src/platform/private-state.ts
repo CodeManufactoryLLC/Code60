@@ -402,7 +402,8 @@ export async function readLockOwnerFile(
  * socket through a pinned, identity-verified handle of the .live directory instead, so liveness
  * remains provable across PID namespaces. Other platforms keep the direct path or skip the socket.
  */
-async function liveSocketAddress(
+/** Exported for tests. */
+export async function liveSocketAddress(
   liveDir: string,
   name: string,
   expected: BigIntStats,

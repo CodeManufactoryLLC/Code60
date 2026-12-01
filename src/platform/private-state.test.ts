@@ -19,6 +19,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { lockPrivateState, privateDirectory, readPrivateJson, writePrivateJson } from "./index.js";
+import { liveSocketAddress } from "./private-state.js";
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -414,5 +415,28 @@ it.runIf(process.platform === "linux")(
     } finally {
       if (holder.exitCode === null && holder.signalCode === null) holder.kill("SIGKILL");
     }
+  },
+);
+it.runIf(process.platform === "linux")(
+  "pins a long .live path through /proc only while its identity matches the verified directory",
+  async () => {
+    const base = await realpath(await mkdtemp(join(tmpdir(), "c60-alias-")));
+    roots.push(base);
+    const liveDir = join(base, "a".repeat(60), "b".repeat(40), ".live");
+    await privateDirectory(liveDir);
+    const socketName = `${randomBytes(8).toString("hex")}.sock`;
+    expect(Buffer.byteLength(join(liveDir, socketName))).toBeGreaterThan(108);
+    const verified = await stat(liveDir, { bigint: true });
+
+    // A directory replaced after verification is refused, and the pinned handle is released.
+    const replaced = Object.assign(Object.create(verified), { ino: verified.ino + 1n });
+    await expect(liveSocketAddress(liveDir, socketName, replaced)).rejects.toThrow(
+      "Unsafe private storage",
+    );
+
+    // The verified directory gets a short alias through its pinned descriptor.
+    const target = await liveSocketAddress(liveDir, socketName, verified);
+    expect(target?.address).toMatch(/^\/proc\/self\/fd\/\d+\/[a-f0-9]{16}\.sock$/);
+    await target?.directory?.close();
   },
 );
