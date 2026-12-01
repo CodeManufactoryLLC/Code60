@@ -60,6 +60,7 @@ describe("branch protection policy", () => {
     expect(ci.jobs.passed.needs).toEqual([
       "impact",
       "check",
+      "burn-in",
       "browser",
       "payload",
       "docker",
@@ -83,6 +84,7 @@ describe("Docker-only validation", () => {
     expect(Object.keys(ci.jobs)).toEqual([
       "impact",
       "check",
+      "burn-in",
       "browser",
       "payload",
       "docker",
@@ -345,5 +347,15 @@ describe("workflow expressions GitHub rejects", () => {
     expect(gated.map((step) => step.run).filter(Boolean)).toContain(
       "node scripts/run-quarantine.mjs",
     );
+  });
+});
+
+describe("burn-in of changed tests", () => {
+  it("runs in the required gate on full history, shuffled and without retries", () => {
+    const job = ci.jobs["burn-in"];
+    expect(ci.jobs.passed.needs).toContain("burn-in");
+    const checkout = job.steps.find((step) => step.uses?.startsWith("actions/checkout@"));
+    expect(checkout.with["fetch-depth"]).toBe(0);
+    expect(job.steps.some((step) => step.run === "node scripts/burn-in.mjs")).toBe(true);
   });
 });

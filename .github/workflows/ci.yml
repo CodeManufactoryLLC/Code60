@@ -63,6 +63,24 @@ jobs:
           path: test-results/reports/
           retention-days: 7
           if-no-files-found: warn
+  burn-in:
+    needs: impact
+    if: contains(fromJSON(needs.impact.outputs.jobs), 'burn-in')
+    name: Burn-in of changed tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      # Full history: the changed files are found against the merge base.
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false, fetch-depth: 0 }
+      - uses: actions/setup-node@v7
+        with: { node-version: "24", cache: npm, package-manager-cache: false }
+      - run: ONNXRUNTIME_NODE_INSTALL=skip npm ci
+      - uses: ./.github/actions/private-node
+      - name: Run every new or changed unit test file 20 times, shuffled, without retries
+        env:
+          CODE60_BURN_IN_BASE: ${{ github.event.pull_request.base.sha }}
+        run: node scripts/burn-in.mjs
   browser:
     needs: impact
     if: contains(fromJSON(needs.impact.outputs.jobs), 'browser')
@@ -181,7 +199,7 @@ jobs:
           if-no-files-found: ignore
   passed:
     name: CI passed
-    needs: [impact, check, browser, payload, docker, tla]
+    needs: [impact, check, burn-in, browser, payload, docker, tla]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5

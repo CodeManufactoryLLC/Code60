@@ -31,3 +31,9 @@ Keep `AGENTS.md` optimized for progressive disclosure, serving as a concise guid
 - [.factory/skills/knowledge-base/SKILL.md](.factory/skills/knowledge-base/SKILL.md) — workflow for navigating nested indexes, staying within KB size/nesting limits, authoring docs, indexing (`npm run kb:index`), and validating (`npm run kb:check`).
 - [.factory/skills/c4-architecture/SKILL.md](.factory/skills/c4-architecture/SKILL.md) — workflow for updating, validating, and viewing Code60's C4 Structurizr model and architecture KB pages.
 - [.factory/skills/mission-control-metrics/SKILL.md](.factory/skills/mission-control-metrics/SKILL.md) — workflow for adding new live or historical telemetry metrics to `Experiments → Mission Control` across contracts, backend sampling, Carbon chart styling, capabilities, and tests.
+
+## Test Reliability
+
+- Write hermetic, condition-based tests: private `HOME`/`XDG_*`/`PATH`, waits on conditions rather than elapsed time, named timeout budgets, and no shared mutable state. Use the helpers in `test/support/` and follow `TEST-1.5` to `TEST-1.7` in [knowledge/governance/testing-standards.md](knowledge/governance/testing-standards.md); `npm run check:test-hygiene` and the `burn-in` CI job enforce them.
+- Before pushing, run `npm run check:pr`. After a red check, re-run only the failed jobs (`gh run rerun --failed`) and quarantine a flaky test in `test/quarantine.json` with an owner, an issue, and an expiry; never admin-merge past a red check.
+
