@@ -54,7 +54,14 @@ describe("branch protection policy", () => {
     expect(ci.on.push).toEqual({ branches: ["main"] });
     expect(ci.on).toHaveProperty("workflow_dispatch", null);
     expect(ci.jobs.passed.if).toBe("always()");
-    expect(ci.jobs.passed.needs).toEqual(["impact", "check", "browser", "payload", "docker"]);
+    expect(ci.jobs.passed.needs).toEqual([
+      "impact",
+      "check",
+      "browser",
+      "payload",
+      "docker",
+      "tla",
+    ]);
   });
 });
 
@@ -76,6 +83,7 @@ describe("Docker-only validation", () => {
       "browser",
       "payload",
       "docker",
+      "tla",
       "passed",
     ]);
     expect(Object.keys(release.jobs)).toEqual(["preflight", "validate", "payload", "docker"]);
@@ -200,7 +208,7 @@ describe("Docker-only validation", () => {
   );
 
   it("uses Node 24, runs the real browser journeys and gates on the aggregate check", () => {
-    for (const name of ["check", "browser", "payload", "docker"])
+    for (const name of ["check", "browser", "payload", "docker", "tla"])
       expect(
         ci.jobs[name].steps.some(
           (step) =>
@@ -210,10 +218,15 @@ describe("Docker-only validation", () => {
     expect(position(ci.jobs.browser, "npm run test:browser")).toBeGreaterThanOrEqual(0);
     expect(packageJson.scripts["test:browser"]).toBe("npm run build && playwright test");
     expect(ci.jobs.docker.needs).toEqual(["impact", "payload"]);
+    // The lock model needs no install: its runner uses Node built-ins and the runner's Java.
+    expect(ci.jobs.tla.steps.map((step) => step.run).filter(Boolean)).toEqual([
+      "npm run tla:check",
+    ]);
+    expect(packageJson.scripts["tla:check"]).toBe("node scripts/tla.mjs check");
     const passedStep = ci.jobs.passed.steps.at(-1);
     expect(passedStep.env.CI_NEEDS).toContain("toJSON(needs)");
     expect(passedStep.run).toBe("node scripts/ci-impact.mjs gate");
-    for (const job of ["check", "browser", "payload", "docker"])
+    for (const job of ["check", "browser", "payload", "docker", "tla"])
       expect(ci.jobs[job].if).toBe(`contains(fromJSON(needs.impact.outputs.jobs), '${job}')`);
   });
 

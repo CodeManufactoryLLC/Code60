@@ -135,13 +135,14 @@ describe("splash entry", () => {
     expect(html).toContain("Set up agents");
     expect(html).not.toContain("Recent projects");
     expect(html).not.toContain(">Start<");
-    expect(html).toContain(">Web Server (Beta)</button>");
+    expect(html).toContain(">Remote Access (Beta)</button>");
   });
 
   it("preserves the database warning and permits entry without a database", () => {
     const html = render({ database: null });
     expect(html).toContain("Database connection required");
-    expect(html).toContain("Connect to database");
+    expect(html).toContain("Open database…");
+    expect(html).toContain("New database…");
     expect(html).not.toContain("/projects/recent");
     expect(html.match(/<button[^>]*class="splash-enter[^"]*"[^>]*>/)?.[0]).not.toContain(
       "disabled",

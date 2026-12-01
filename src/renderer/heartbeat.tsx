@@ -385,7 +385,7 @@ export function HeartbeatPage({
   })();
 
   return (
-    <section className="heartbeat-page" aria-label="Heartbeat">
+    <section className="heartbeat-page" aria-label="Maintenance">
       <header className="table-controls">
         <PageTitle
           page="heartbeat"

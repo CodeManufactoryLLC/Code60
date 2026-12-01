@@ -21,7 +21,7 @@ tags:
 # FAQ: Accessibility, Architecture, and Support
 
 > **Applies to:** Code60 `v1.0.0-alpha.3` · **Last update:** `2026-11-30`
-> Open **Manage → About** or run `code60 status` to check the local Code60 version.
+> Open **Settings → About** or run `code60 status` to check the local Code60 version.
 
 ## Accessibility
 
@@ -52,7 +52,7 @@ Search existing issues first, then open the **Bug report** form on [GitHub Issue
 
 - **Details to include:** Include the Code60 version or commit SHA, operating system, architecture, actual versus target behavior, and minimal reproduction steps.
 - **Privacy checks:** Remove credentials, private prompts, repository content, and personal data from logs and screenshots before posting. Never attach whole run directories, raw transcripts, or private MCP journals and backups.
-- **MCP reports:** For MCP problems, review and copy the opt-in safe troubleshooting report under **Connect → MCP Servers**.
+- **MCP reports:** For MCP problems, review and copy the opt-in safe troubleshooting report under **Integrations → MCP Servers**.
 
 ### How do I report a security vulnerability?
 

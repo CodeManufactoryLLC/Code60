@@ -4,8 +4,8 @@ title: "Capabilities: Providers and Network Access"
 domain: reference
 kind: reference
 status: active
-summary: Generated capability specs for catalog coding-agent providers and Web Server (Beta) private-LAN access.
-updated: 2026-11-27
+summary: Generated capability specs for catalog coding-agent providers and Remote Access (Beta) private-LAN access.
+updated: 2026-11-30
 code_refs:
   - src/contracts/knowledge.ts
   - src/contracts/navigation.ts
@@ -27,7 +27,7 @@ Schema version: 1
 - ID: `providers`
 - Status: shipped
 - Purpose: Verify and choose coding-agent providers, starting with the built-in Code60 Agent (the default) connected by an OpenRouter API key; inspect and clear saved per-connector orchestrator and worker model defaults.
-- Access: Connect → Providers → More actions beside a provider → Disconnect or Set as Primary; Connect → Providers → Code60 Agent → OpenRouter API key
+- Access: Integrations → Providers → More actions beside a provider → Disconnect or Set as Primary; Integrations → Providers → Code60 Agent → OpenRouter API key
 - Prerequisite: none
 - Agent access: read
 - Confirmation: Installation and login are explicit human-only setup actions. Install [provider] and sign in authorizes the fixed release installation and continuation into browser login; authorization happens on the official provider website.
@@ -36,15 +36,15 @@ Schema version: 1
 - Settings sections: none
 - Tools: none
 
-## Web Server (Beta)
+## Remote Access (Beta)
 
 - ID: `web-server`
 - Status: shipped
 - Purpose: Enable paired access to Code60 from another device on the same trusted LAN.
-- Access: Experiments → Web Server (Beta)
+- Access: Experiments → Remote Access (Beta)
 - Prerequisite: none
 - Agent access: human-only
-- Confirmation: Turning the switch on explicitly enables trusted-LAN access. Pair each remote browser using six digits displayed as 123-456 (the hyphen is optional when entering it); take control explicitly. Server administration is localhost-only. Before provider setup, close the setup dialog and choose Web Server (Beta) on the start screen.
+- Confirmation: Turning the switch on explicitly enables trusted-LAN access. Pair each remote browser using six digits displayed as 123-456 (the hyphen is optional when entering it); take control explicitly. Server administration is localhost-only. Before provider setup, close the setup dialog and choose Remote Access (Beta) on the start screen.
 - Limits: Off by default; remembers the enabled preference. Uses the current primary private IPv4 address and existing application port. Only the controlling localhost browser can toggle access or create single-use 60-second pairing codes; LAN always requires pairing, with ten attempts per minute. Paired devices use the full app with explicit single-browser control takeover. Disabling, address changes and backend restart revoke LAN sessions; approved work continues. HTTP is not encrypted. Native execution and the dev-container start launcher are supported; ordinary containers without the host controller report unavailable. LAN serves bundled assets without Vite/HMR or source maps. No custom ports, TLS, public hosting, router/firewall changes, passwords or separate service. Codes are private responses, never snapshots, diagnostics or saved storage.
 - Pages: `web-server`
 - Settings sections: none

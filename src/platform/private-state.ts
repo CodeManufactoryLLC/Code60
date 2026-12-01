@@ -813,6 +813,25 @@ export async function lockPrivateState(
       throw error;
     }
     const ownerIdentity = await verifyPrivatePath(ownerPath, false);
+    // mkdir and the owner write address the lock by path, so a concurrent empty-directory
+    // reclaim can swap the directory between them and leave two owner files in one directory.
+    // Hold the lock only as the sole owner of the directory verified above; otherwise remove
+    // only our own file. Modeled as PostWriteCheck in architecture/tla/WriterLock.tla.
+    let soleOwner = false;
+    try {
+      const current = await verifyPrivatePath(lock, true);
+      soleOwner =
+        current.dev === directoryIdentity.dev &&
+        current.ino === directoryIdentity.ino &&
+        (await readdir(lock)).join(",") === owner;
+    } catch (error) {
+      await unlink(ownerPath).catch(() => {});
+      throw error;
+    }
+    if (!soleOwner) {
+      await unlink(ownerPath).catch(() => {});
+      throw new Error("Service is already running");
+    }
     const activeLegacyKey = lease ? undefined : lockOwnerKey(directoryIdentity, owner);
     if (activeLegacyKey) activeLegacyLockOwners.add(activeLegacyKey);
     let released = false;

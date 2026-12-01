@@ -5,7 +5,7 @@ domain: architecture
 kind: subsystem
 status: active
 summary: Actors, external systems, and trust boundaries surrounding Code60 in Structurizr view code60-context.
-updated: 2026-11-29
+updated: 2026-11-30
 code_refs:
   - architecture/structurizr/model/people-and-external.dsl
   - architecture/structurizr/views/context-and-containers.dsl
@@ -31,7 +31,7 @@ Code60 is a local Node.js 24 backend and React/IBM Carbon browser application th
 
 | Actor | Access path | Authority |
 | --- | --- | --- |
-| **Developer / Local Operator** | Localhost browser (`127.0.0.1:<port>`) and local terminal `code60` CLI | Full application control, local service lifecycle, pairing policy, and Web Server (Beta) toggle. |
+| **Developer / Local Operator** | Localhost browser (`127.0.0.1:<port>`) and local terminal `code60` CLI | Full application control, local service lifecycle, pairing policy, and Remote Access (Beta) toggle. |
 | **LAN Paired User** | Trusted RFC1918 IPv4 browser (`http://<lan-ip>:<port>`) with 60s single-use 6-digit code | Full application control after explicit takeover; cannot toggle LAN policy or call `/management/*` (`SEC-1.4.12`, `SEC-1.4.14`). |
 
 ## 3. External Systems

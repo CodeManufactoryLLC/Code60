@@ -141,7 +141,7 @@ function healthCheckFixHint(check: HealthCheckItem): string {
     case "scheduler-status":
     case "scheduler-registration":
     case "scheduler-health":
-      return "Inspect the background scheduler status in System Manager or Health Check.";
+      return "Inspect the background scheduler status in Services or Health Check.";
     case "mcp-gateway":
     case "mcp-servers":
       return "Check your MCP server configuration and status in MCP.";
@@ -676,7 +676,7 @@ export class HeartbeatService {
                 summary: `Paused Scheduled Jobs due to low disk space on ${first.label}.`,
                 remediatedCount: 1,
                 findings,
-                deepLink: { kind: "page", id: "system-manager", label: "Open System Manager" },
+                deepLink: { kind: "page", id: "system-manager", label: "Open Services" },
               };
             }
             findings.push({
@@ -898,11 +898,11 @@ export class HeartbeatService {
                   severity: "error",
                   title: `Wedged run ${item.runId} (${item.label})`,
                   summary: `Run ${item.runId} could not be stopped automatically.`,
-                  howToFix: "Open System Manager to inspect and stop the stuck agent process.",
+                  howToFix: "Open Services to inspect and stop the stuck agent process.",
                   remediation: "escalate",
                   runId: item.runId,
                   targetLabel: item.label,
-                  deepLink: { kind: "page", id: "system-manager", label: "Open System Manager" },
+                  deepLink: { kind: "page", id: "system-manager", label: "Open Services" },
                 });
               }
             } else {
@@ -913,11 +913,11 @@ export class HeartbeatService {
                 severity: "warning",
                 title: `Wedged run ${item.runId} (${item.label})`,
                 summary: `Run ${item.runId} appears wedged (${item.reason}).`,
-                howToFix: "Run a live heartbeat sweep or stop the run in System Manager.",
+                howToFix: "Run a live heartbeat sweep or stop the run in Services.",
                 remediation: "user_action",
                 runId: item.runId,
                 targetLabel: item.label,
-                deepLink: { kind: "page", id: "system-manager", label: "Open System Manager" },
+                deepLink: { kind: "page", id: "system-manager", label: "Open Services" },
               });
             }
           }
@@ -959,9 +959,9 @@ export class HeartbeatService {
                   summary:
                     "Scheduler remains blocked by a live or unverifiable leftover agent process.",
                   howToFix:
-                    "Confirm the old agent process has exited in System Manager, then clear the scheduler block.",
+                    "Confirm the old agent process has exited in Services, then clear the scheduler block.",
                   remediation: "escalate",
-                  deepLink: { kind: "page", id: "system-manager", label: "Open System Manager" },
+                  deepLink: { kind: "page", id: "system-manager", label: "Open Services" },
                 });
               }
             } else {
@@ -974,10 +974,10 @@ export class HeartbeatService {
                 summary: "Scheduler has an active leftover_agent block preventing scheduled runs.",
                 howToFix:
                   mode === "inspect"
-                    ? "Run a live heartbeat sweep to verify and clear the block, or inspect in System Manager."
-                    : "Inspect the leftover process in System Manager and clear the scheduler block.",
+                    ? "Run a live heartbeat sweep to verify and clear the block, or inspect in Services."
+                    : "Inspect the leftover process in Services and clear the scheduler block.",
                 remediation: "user_action",
-                deepLink: { kind: "page", id: "system-manager", label: "Open System Manager" },
+                deepLink: { kind: "page", id: "system-manager", label: "Open Services" },
               });
             }
           }
@@ -996,7 +996,7 @@ export class HeartbeatService {
               summary: `${remediated} stuck item${remediated === 1 ? "" : "s"} resolved; ${escalated} require manual attention.`,
               remediatedCount: remediated,
               findings,
-              deepLink: { kind: "page", id: "system-manager", label: "Open System Manager" },
+              deepLink: { kind: "page", id: "system-manager", label: "Open Services" },
             };
           }
           if (remediated > 0) {
@@ -1051,7 +1051,7 @@ export class HeartbeatService {
               summary: issue,
               howToFix: canRestart
                 ? "Inspect Memory and sidecar health in Health Check."
-                : "Automatic restarts are paused to prevent a crash loop. Check Health Check or System Manager for the underlying error.",
+                : "Automatic restarts are paused to prevent a crash loop. Check Health Check or Services for the underlying error.",
               remediation: canRestart ? "user_action" : "escalate",
               deepLink: { kind: "page", id: "health-check", label: "Open Health Check" },
             });

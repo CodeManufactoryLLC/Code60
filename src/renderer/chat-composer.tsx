@@ -1,0 +1,297 @@
+import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { availableCommands, type Command } from "../bridge/index.js";
+import { Button } from "./carbon/button.js";
+import { Icon } from "./icons.js";
+
+/** Commands offered while the caret is inside a leading `/` or `$` token. */
+export function matchingCommands(commands: readonly Command[], text: string, cursor: number) {
+  const token = /^[$/]([^\s]*)/.exec(text);
+  if (!token || cursor < 1 || cursor > token[0].length) return [];
+  const query = (token[1] ?? "").toLowerCase();
+  return availableCommands(commands).filter(
+    (entry) => entry.name.includes(query) || entry.title.toLowerCase().includes(query),
+  );
+}
+
+/** The canonical `$name` token replaces whatever was typed; arguments stay editable. */
+export function insertCommand(text: string, name: string) {
+  const prefix = `$${name} `;
+  return { text: prefix + text.replace(/^[$/]\S*\s?/, ""), caret: prefix.length };
+}
+
+export type ComposerKey =
+  | { type: "send" }
+  | { type: "insert" }
+  | { type: "select"; index: number }
+  | { type: "dismiss" };
+
+/** Enter sends, Shift+Enter breaks the line, and an open command list takes the keys first. */
+export function composerKey(input: {
+  key: string;
+  shiftKey: boolean;
+  composing: boolean;
+  /** Commands currently offered; zero when the list is closed. */
+  options: number;
+  selected: number;
+}): ComposerKey | null {
+  if (input.composing) return null;
+  if (input.options > 0) {
+    if (input.key === "Escape") return { type: "dismiss" };
+    if (input.key === "ArrowDown" || input.key === "ArrowUp") {
+      const step = input.key === "ArrowDown" ? 1 : -1;
+      return { type: "select", index: (input.selected + step + input.options) % input.options };
+    }
+    if (input.key === "Tab" || (input.key === "Enter" && !input.shiftKey))
+      return { type: "insert" };
+  }
+  return input.key === "Enter" && !input.shiftKey ? { type: "send" } : null;
+}
+
+/** Opening a conversation may place the caret, but never steals focus from other work. */
+function canTakeAutoFocus(root: HTMLElement): boolean {
+  if (root.closest('dialog[open], [role="dialog"]')) return true;
+  if (document.querySelector('dialog[open], [role="dialog"]')) return false;
+  const active = document.activeElement;
+  if (!active || active === document.body || active === document.documentElement) return true;
+  if (root.contains(active)) return true;
+  return Boolean(
+    active.closest(".orchestration-chat-page, cds-aichat-history-shell, .review-panel"),
+  );
+}
+
+export interface ChatComposerProps {
+  active: boolean;
+  label: string;
+  draft: string;
+  disabled: boolean;
+  canSend: boolean;
+  onEdit(text: string): void;
+  /** Resolves true once the message was accepted; the owner then clears the draft. */
+  onSend(text: string): Promise<boolean>;
+  stop?: (() => unknown) | undefined;
+  commands?: readonly Command[] | undefined;
+  limit?: number;
+  /** A new truthy value requests focus once. */
+  focus?: number | boolean | undefined;
+  onInputFocusChange?: ((focused: boolean) => void) | undefined;
+  /** Session controls shown beside Send. */
+  controls?: ReactNode;
+  /** Attachments and hints about the draft, shown above the text. */
+  tray?: ReactNode;
+  /** Keep the controls but offer no text entry. */
+  hideInput?: boolean;
+  /**
+   * False while the conversation is retained off screen. Its draft is kept, but only
+   * the conversation on screen has a text field to find, focus or type into.
+   */
+  present?: boolean;
+}
+
+/**
+ * The dock at the bottom of every chat. The draft is owned by the caller and read
+ * directly, so what is typed, sent and restored is always one value.
+ */
+export function ChatComposer({
+  active,
+  label,
+  draft,
+  disabled,
+  canSend,
+  onEdit,
+  onSend,
+  stop,
+  commands,
+  limit = 1_000_000,
+  focus,
+  onInputFocusChange,
+  controls,
+  tray,
+  hideInput = false,
+  present = true,
+}: ChatComposerProps) {
+  const id = useId();
+  const root = useRef<HTMLElement>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
+  const caret = useRef<number | null>(null);
+  const mounted = useRef(true);
+  const requested = useRef<number | boolean>(false);
+  // The accepted text leaves the field at once; a refused send shows it again.
+  const [sending, setSending] = useState<string | null>(null);
+  const [cursor, setCursor] = useState(0);
+  const [dismissed, setDismissed] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const [selected, setSelected] = useState(0);
+  const value = sending !== null && draft === sending ? "" : draft;
+  const offered = commands && !disabled && !dismissed ? commands : [];
+  const matches = matchingCommands(offered, value, cursor);
+  const open = focused && matches.length > 0;
+  const index = Math.min(selected, Math.max(0, matches.length - 1));
+  const listId = `${id}-commands`;
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  const field = !hideInput && present;
+  useLayoutEffect(() => {
+    const element = input.current;
+    if (!element || !field) return;
+    void value;
+    // Grow with the text up to the CSS maximum, then scroll inside the field.
+    element.style.height = "auto";
+    if (element.scrollHeight > 0) element.style.height = `${element.scrollHeight}px`;
+    if (caret.current !== null) {
+      element.focus();
+      element.setSelectionRange(caret.current, caret.current);
+      caret.current = null;
+    }
+  }, [value, field]);
+  useEffect(() => {
+    if (!focus || !active || disabled || requested.current === focus) return;
+    requested.current = focus;
+    if (root.current && canTakeAutoFocus(root.current)) input.current?.focus();
+  }, [focus, active, disabled]);
+  useEffect(() => {
+    if (!onInputFocusChange || !active || disabled) return;
+    return () => onInputFocusChange(false);
+  }, [onInputFocusChange, active, disabled]);
+
+  const insert = (command: Command) => {
+    const next = insertCommand(value, command.name);
+    caret.current = next.caret;
+    setCursor(next.caret);
+    setDismissed(true);
+    onEdit(next.text);
+  };
+  const submit = async () => {
+    const text = value.trim();
+    if (!canSend || !text || sending !== null) return;
+    setSending(draft);
+    try {
+      await onSend(text);
+    } finally {
+      if (mounted.current) setSending(null);
+    }
+  };
+  return (
+    <section
+      className="chat-composer"
+      ref={root}
+      aria-label="Chat composer"
+      data-can-send={canSend || undefined}
+    >
+      {tray && <div className="chat-composer-tray">{tray}</div>}
+      {field && open && (
+        <div className="command-picker">
+          <div role="listbox" id={listId} aria-label="Commands">
+            {matches.map((command, position) => (
+              <button
+                type="button"
+                role="option"
+                tabIndex={-1}
+                key={command.id}
+                id={`${listId}-${command.id}`}
+                aria-selected={position === index}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => insert(command)}
+              >
+                <span>${command.name}</span>
+                <span>{command.title}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      {field && (
+        <textarea
+          ref={input}
+          id={id}
+          className="chat-composer-input"
+          aria-label={label}
+          // Stays a multiline textbox; the command list is announced as its suggestions.
+          aria-autocomplete={commands ? "list" : undefined}
+          aria-controls={open ? listId : undefined}
+          aria-activedescendant={
+            open && matches[index] ? `${listId}-${matches[index].id}` : undefined
+          }
+          placeholder={commands ? "Message… (type / for commands)" : label}
+          rows={2}
+          value={value}
+          disabled={disabled}
+          maxLength={limit}
+          // Windows native spellchecking of long pasted code or JSON can keep the app
+          // from exiting. Prompts are often code, like the other code editors.
+          spellCheck={false}
+          onFocus={() => {
+            setFocused(true);
+            onInputFocusChange?.(true);
+          }}
+          onBlur={() => {
+            setFocused(false);
+            onInputFocusChange?.(false);
+          }}
+          onSelect={(event) => setCursor(event.currentTarget.selectionStart)}
+          onChange={(event) => {
+            onEdit(event.target.value);
+            setCursor(event.target.selectionStart);
+            setSelected(0);
+            setDismissed(false);
+          }}
+          onKeyDown={(event) => {
+            // Selection events can trail input, so read the caret from the field itself.
+            const element = event.currentTarget;
+            const live = matchingCommands(offered, element.value, element.selectionStart);
+            const position = Math.min(selected, Math.max(0, live.length - 1));
+            const action = composerKey({
+              key: event.key,
+              shiftKey: event.shiftKey,
+              composing: event.nativeEvent.isComposing,
+              options: live.length,
+              selected: position,
+            });
+            if (!action) return;
+            event.preventDefault();
+            if (action.type === "dismiss") setDismissed(true);
+            else if (action.type === "select") {
+              setSelected(action.index);
+              document
+                .getElementById(`${listId}-${live[action.index]?.id}`)
+                ?.scrollIntoView({ block: "nearest" });
+            } else if (action.type === "insert") {
+              const command = live[position];
+              if (command) insert(command);
+            } else void submit();
+          }}
+        />
+      )}
+      <div className="chat-composer-actions">
+        <div className="chat-composer-controls">{controls}</div>
+        {!hideInput &&
+          (stop ? (
+            <Button
+              type="button"
+              className="icon-button chat-composer-stop"
+              aria-label="Stop"
+              data-tooltip="Stop"
+              onClick={() => void stop()}
+            >
+              <Icon name="stop" aria-hidden="true" />
+            </Button>
+          ) : (
+            <Button
+              type="button"
+              variant="primary"
+              className="icon-button chat-composer-send"
+              aria-label="Send"
+              data-tooltip="Send"
+              disabled={disabled || !canSend || !value.trim() || sending !== null}
+              onClick={() => void submit()}
+            >
+              <Icon name="arrow--up" aria-hidden="true" />
+            </Button>
+          ))}
+      </div>
+    </section>
+  );
+}

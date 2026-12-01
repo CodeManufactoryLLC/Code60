@@ -151,7 +151,8 @@ export class WebServerBeta {
     this.origin = "";
     if (errors.length || this.published) {
       this.state = "unavailable";
-      this.error = "LAN listener cleanup could not be confirmed. Retry disabling Web Server Beta.";
+      this.error =
+        "LAN listener cleanup could not be confirmed. Retry disabling Remote Access Beta.";
       throw new Error(this.error);
     }
     this.state = "disabled";

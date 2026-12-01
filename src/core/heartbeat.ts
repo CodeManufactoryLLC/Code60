@@ -205,12 +205,12 @@ export async function checkAndCleanOrphans(
           title: `Unverified orphan process for run ${record.id}`,
           summary: `Orphan agent in ${label} could not be stopped automatically. ${reason}`,
           howToFix:
-            "Inspect the process in System Manager or your OS process list and stop it manually if it still belongs to Code60.",
+            "Inspect the process in Services or your OS process list and stop it manually if it still belongs to Code60.",
           remediation: "escalate",
           targetLabel: label,
           targetHash,
           runId: record.id,
-          deepLink: { kind: "page", id: "system-manager", label: "Open System Manager" },
+          deepLink: { kind: "page", id: "system-manager", label: "Open Services" },
         });
         continue;
       }
@@ -225,13 +225,13 @@ export async function checkAndCleanOrphans(
       summary: `Ended run ${record.id} in ${label} still has a live agent process.`,
       howToFix:
         options.mode === "inspect"
-          ? "Run a live heartbeat sweep or stop the process from System Manager."
-          : "Enable automatic orphan cleanup in Policy or stop the process in System Manager.",
+          ? "Run a live heartbeat sweep or stop the process from Services."
+          : "Enable automatic orphan cleanup in Policy or stop the process in Services.",
       remediation: "user_action",
       targetLabel: label,
       targetHash,
       runId: record.id,
-      deepLink: { kind: "page", id: "system-manager", label: "Open System Manager" },
+      deepLink: { kind: "page", id: "system-manager", label: "Open Services" },
     });
   }
 
@@ -671,9 +671,9 @@ export async function runHeartbeatSweep(options: {
             title: `${runner.definition.title} timed out`,
             summary: `${runner.definition.title} exceeded its ${seconds}s deadline.`,
             howToFix:
-              "Rerun Heartbeat once host load settles, or check System Manager for stalled processes.",
+              "Rerun Heartbeat once host load settles, or check Services for stalled processes.",
             remediation: "escalate",
-            deepLink: { kind: "page", id: "system-manager", label: "Open System Manager" },
+            deepLink: { kind: "page", id: "system-manager", label: "Open Services" },
           },
         ];
       } else {
@@ -688,7 +688,7 @@ export async function runHeartbeatSweep(options: {
             title: `${runner.definition.title} failed`,
             summary: message,
             howToFix:
-              "Inspect the error detail below and check Health Check or System Manager before rerunning Heartbeat.",
+              "Inspect the error detail below and check Health Check or Services before rerunning Heartbeat.",
             remediation: "escalate",
             deepLink: { kind: "page", id: "health-check", label: "Open Health Check" },
           },

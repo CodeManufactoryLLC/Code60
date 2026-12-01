@@ -10,6 +10,7 @@ import {
 import { Button as AppButton } from "./carbon/button.js";
 import { Checkbox as CarbonCheckbox } from "./carbon/choices.js";
 import { TextInput as CarbonTextInput } from "./carbon/fields.js";
+import { ChatNotice } from "./chat-notice.js";
 import { Modal } from "./modal.js";
 
 export function GitReadinessNotice({
@@ -24,31 +25,40 @@ export function GitReadinessNotice({
   if (state.status === "ready") return null;
   const canSetup = ["not_repository", "no_commits"].includes(state.status);
   return (
-    <section className="git-readiness" aria-label="Project Git setup">
-      <div className="git-readiness-copy">
-        <p className="git-readiness-title">Set up Git to enable workers and change review</p>
-        <p className="git-readiness-detail">
-          {state.status === "missing" ? (
-            <>
-              Git is not installed. Install it (macOS: <code>xcode-select --install</code> · Linux:{" "}
-              <code>sudo apt install git</code>), then check again.
-            </>
-          ) : (
-            state.message
-          )}
-        </p>
-      </div>
-      <div className="review-actions">
-        {canSetup ? (
-          <AppButton type="button" variant="primary" onClick={onSetup}>
-            Set up Git
-          </AppButton>
-        ) : null}
-        <AppButton type="button" variant={canSetup ? "quiet" : "primary"} onClick={onCheck}>
-          Check again
+    <ChatNotice
+      tone="warning"
+      label="Project Git setup"
+      className="git-readiness"
+      text={
+        <>
+          <p className="git-readiness-title">Set up Git to enable workers and change review</p>
+          <p className="git-readiness-detail">
+            {state.status === "missing" ? (
+              <>
+                Git is not installed. Install it (macOS: <code>xcode-select --install</code>, Linux:{" "}
+                <code>sudo apt install git</code>), then check again.
+              </>
+            ) : (
+              state.message
+            )}
+          </p>
+        </>
+      }
+    >
+      {canSetup ? (
+        <AppButton type="button" variant="primary" className="small" onClick={onSetup}>
+          Set up Git
         </AppButton>
-      </div>
-    </section>
+      ) : null}
+      <AppButton
+        type="button"
+        variant={canSetup ? "quiet" : "primary"}
+        className="small"
+        onClick={onCheck}
+      >
+        Check again
+      </AppButton>
+    </ChatNotice>
   );
 }
 

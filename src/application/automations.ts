@@ -123,8 +123,7 @@ export class DesktopAutomations {
     if (request.action === "pickRepository") {
       const path = await this.dialogs.pick();
       check();
-      if (!path || !(await this.dialogs.confirm("use-repository", path))) return null;
-      check();
+      if (!path) return null;
       for (const [id, choice] of this.repositories)
         if (choice.expires < Date.now()) this.repositories.delete(id);
       if (this.repositories.size >= 32)

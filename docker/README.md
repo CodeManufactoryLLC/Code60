@@ -92,7 +92,7 @@ Code60 takes the key out of its own environment at startup, keeps it only in mem
 
 ## GitHub token
 
-The read-only GitHub integration has the same limit: a token typed into **Connect → GitHub** is kept in memory only and is lost when the container restarts. To stay connected across restarts, add the token to the same private file as `CODE60_GITHUB_TOKEN`, again from a hidden prompt:
+The read-only GitHub integration has the same limit: a token typed into **Integrations → GitHub** is kept in memory only and is lost when the container restarts. To stay connected across restarts, add the token to the same private file as `CODE60_GITHUB_TOKEN`, again from a hidden prompt:
 
 ```sh
 (

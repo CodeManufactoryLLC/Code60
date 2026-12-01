@@ -177,7 +177,7 @@ const CHECK_CATALOG: readonly CheckMeta[] = [
     title: "Backend server connection",
     question: "Is Code60 connected to the backend server?",
     mode: "passive",
-    deepLink: { kind: "page", id: "system-manager", label: "System Manager" },
+    deepLink: { kind: "page", id: "system-manager", label: "Services" },
   },
   {
     id: "backend-version",
@@ -201,7 +201,7 @@ const CHECK_CATALOG: readonly CheckMeta[] = [
     title: "Scheduler running & version",
     question: "Is the scheduler running, which version is it, and does the version match?",
     mode: "passive",
-    deepLink: { kind: "page", id: "system-manager", label: "System Manager" },
+    deepLink: { kind: "page", id: "system-manager", label: "Services" },
   },
   {
     id: "scheduler-registration",
@@ -209,7 +209,7 @@ const CHECK_CATALOG: readonly CheckMeta[] = [
     title: "Background service registration",
     question: "Is the OS background service installed and active?",
     mode: "passive",
-    deepLink: { kind: "page", id: "system-manager", label: "System Manager" },
+    deepLink: { kind: "page", id: "system-manager", label: "Services" },
   },
   {
     id: "scheduler-health",
@@ -887,7 +887,7 @@ export class HealthCheckService {
         return {
           status: "healthy",
           summary: `Connected to Code60 backend (PID ${gateway.pid}).`,
-          detail: `Started ${gateway.startedAt}. Pairing ${gateway.requirePairing ? "required" : "optional"}; Web Server (Beta) ${gateway.webServerEnabled ? "enabled" : "disabled"}.`,
+          detail: `Started ${gateway.startedAt}. Pairing ${gateway.requirePairing ? "required" : "optional"}; Remote Access (Beta) ${gateway.webServerEnabled ? "enabled" : "disabled"}.`,
           ...(gateway.origin ? { hostDetail: `Origin ${gateway.origin}` } : {}),
         };
       }
@@ -985,7 +985,7 @@ export class HealthCheckService {
               service.block.reason === "leftover_agent"
                 ? "Blocked by an unfinished scheduled agent process."
                 : "Blocked by a scheduler state persistence failure.",
-            detail: "Open Apps → System Manager to inspect and recheck once resolved.",
+            detail: "Open System → Services to inspect and recheck once resolved.",
           };
         }
         if (sched.recentLowDiskCount > 0) {
@@ -999,7 +999,7 @@ export class HealthCheckService {
           return {
             status: "warning",
             summary: "All scheduled jobs are currently paused.",
-            detail: "Resume jobs in Apps → System Manager when ready.",
+            detail: "Resume jobs in System → Services when ready.",
           };
         }
         if (sched.recentFailedCount > 0) {
@@ -1525,7 +1525,7 @@ export class HealthCheckService {
           return {
             status: "warning",
             summary: `Diagnostic log capture active; ${logs.dropped} record(s) dropped under backpressure.`,
-            detail: "Open Apps → Data Viewer → Logs to inspect captured events.",
+            detail: "Open System → Data Viewer → Logs to inspect captured events.",
           };
         }
         return {

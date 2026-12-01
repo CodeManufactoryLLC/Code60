@@ -4,8 +4,8 @@ title: "Capabilities: Customization, Memory, and Settings"
 domain: reference
 kind: reference
 status: active
-summary: Generated capability specs for Commands, Tactics, Internal Prompts, Configurations, model defaults, Memory, handoff, and Settings.
-updated: 2026-11-27
+summary: Generated capability specs for Commands, Tactics, System Prompts, Configurations, model defaults, Memory, handoff, and Settings.
+updated: 2026-11-30
 code_refs:
   - src/contracts/knowledge.ts
   - src/contracts/navigation.ts
@@ -27,7 +27,7 @@ Schema version: 1
 - ID: `commands`
 - Status: shipped
 - Purpose: Use bundled or saved reusable prompts with a leading $name. Bundled commands: $create-command: Create a reusable $ command from your instructions. $plan: Propose a plan for your request and wait for Code60 acceptance. $business-evaluation: Plan an evidence-based business evaluation, then wait for Code60 acceptance. $catch-me-up: Explain the broader context and anything I may have missed. $big-picture: Step back from the details and reassess the value and approach. $pushback: Challenge your conclusion and re-evaluate the evidence. $simplify: Explain the current topic in simple, plain language.
-- Access: Context → Commands (also Apps → Commands); project composer / or $ command picker
+- Access: Prompts → Commands (also Apps → Commands); project composer / or $ command picker
 - Prerequisite: database
 - Agent access: existing-tools
 - Confirmation: Existing permissions apply.
@@ -41,21 +41,21 @@ Schema version: 1
 - ID: `tactics`
 - Status: shipped
 - Purpose: Bundled workflow templates stored in the prompt catalog and preserved on existing project chats.
-- Access: Context → Internal Prompts (read-only tactic.* templates)
+- Access: Prompts → System Prompts (read-only tactic.* templates)
 - Prerequisite: database
 - Agent access: read
 - Confirmation: Existing permissions apply.
-- Limits: The chat composer tactics cards picker has been removed; bundled tactic templates remain inspectable in Internal Prompts and role/iteration instructions are not runtime guarantees.
+- Limits: The chat composer tactics cards picker has been removed; bundled tactic templates remain inspectable in System Prompts and role/iteration instructions are not runtime guarantees.
 - Pages: none
 - Settings sections: none
 - Tools: none
 
-## Internal Prompts
+## System Prompts
 
 - ID: `prompts`
 - Status: shipped
 - Purpose: Inspect all 44 internal prompts by canonical dotted ID and customize the 10 editable project, handoff, and utility templates.
-- Access: Context → Internal Prompts (also Apps → Internal Prompts) → filter by ID/name and Save, Discard changes, or Reset to default
+- Access: Prompts → System Prompts (also Apps → System Prompts) → filter by ID/name and Save, Discard changes, or Reset to default
 - Prerequisite: database
 - Agent access: read
 - Confirmation: Existing permissions apply.
@@ -69,7 +69,7 @@ Schema version: 1
 - ID: `configurations`
 - Status: shipped
 - Purpose: Reuse saved run settings.
-- Access: Apps → Data Viewer → Configurations
+- Access: System → Data Viewer → Configurations
 - Prerequisite: database
 - Agent access: read
 - Confirmation: Existing permissions apply.
@@ -83,7 +83,7 @@ Schema version: 1
 - ID: `model-settings`
 - Status: shipped
 - Purpose: Switch connector-advertised model and reasoning settings between turns and save confirmed role defaults for new sessions.
-- Access: Chat or worker composer → Model; Connect → Providers → Clear beside a saved model default
+- Access: Chat or worker composer → Model; Integrations → Providers → Clear beside a saved model default
 - Prerequisite: provider
 - Agent access: human-only
 - Confirmation: Human selection only; no model-switching MCP tool. Main derives saved values from the owned session.
@@ -97,7 +97,7 @@ Schema version: 1
 - ID: `memory`
 - Status: shipped
 - Purpose: Learn and recall scoped evidence when enabled.
-- Access: Context → Memory (also Apps → Memory); Apps → Data Viewer → Memories
+- Access: Knowledge → Memory (also Apps → Memory); System → Data Viewer → Memories
 - Prerequisite: none
 - Agent access: human-only
 - Confirmation: Existing permissions apply.
@@ -125,7 +125,7 @@ Schema version: 1
 - ID: `settings`
 - Status: shipped
 - Purpose: Choose Light, Dark or System, interface text size, signal colors and table defaults. Table defaults start at Low density (Carbon 64px rows), with row, column and heading lines off. Saved table settings retain their column order, visibility and density. Apply saves the draft, including a Reset to defaults. Cancel or Escape discards it. Browser-native window management is outside Code60.
-- Access: Personalize → Text, Table Defaults or Appearance, Manage → About or Polling, Workspace → Color theme
+- Access: Settings → About, Appearance, Auto-Refresh, Table Defaults or Text, Workspace → Color theme
 - Prerequisite: none
 - Agent access: human-only
 - Confirmation: Existing permissions apply.

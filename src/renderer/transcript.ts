@@ -10,6 +10,8 @@ export interface Block {
   /** Set on prompts Code60 generated instead of the user. */
   automatic?: boolean;
   mcp?: Extract<RunEvent, { type: "toolCall" }>["mcp"];
+  /** Structured fields for one-line step rows; `text` stays the plain-text form. */
+  step?: { title: string; meta: string };
 }
 
 /** Chat blocks: the text of each event, without speaker, turn, or status labels. */
@@ -47,8 +49,10 @@ export function transcript(events: readonly RunEvent[]): Block[] {
       case "toolCall": {
         const existing = tools.get(event.toolCallId);
         text = `${event.title}\n${event.kind} / ${event.status}`;
+        const step = { title: event.title, meta: `${event.kind} / ${event.status}` };
         if (existing) {
           existing.text = text;
+          existing.step = step;
           existing.mcp = event.mcp;
           continue;
         }
@@ -56,6 +60,7 @@ export function transcript(events: readonly RunEvent[]): Block[] {
           key: String(index),
           type: event.type,
           text,
+          step,
           ...(event.mcp === undefined ? {} : { mcp: event.mcp }),
         };
         tools.set(event.toolCallId, block);
@@ -64,7 +69,13 @@ export function transcript(events: readonly RunEvent[]): Block[] {
       }
       case "permission":
         text = `${event.decision} by ${event.by} / ${event.title}`;
-        break;
+        blocks.push({
+          key: String(index),
+          type: event.type,
+          text,
+          step: { title: event.title, meta: `${event.decision} by ${event.by}` },
+        });
+        continue;
       case "note":
         blocks.push({
           key: String(index),

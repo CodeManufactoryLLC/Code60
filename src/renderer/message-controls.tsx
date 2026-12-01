@@ -1,8 +1,7 @@
-import { ChevronDown } from "@carbon/icons-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { copyText } from "./browser-platform.js";
 import { Button as AppButton } from "./carbon/button.js";
-import { durationText, messageAgeText, type TurnTiming, timingText } from "./chat-presentation.js";
+import { durationText, messageAgeText } from "./chat-presentation.js";
 import { formatDateTime } from "./date-format.js";
 import { Icon } from "./icons.js";
 import { useTicker } from "./ticker.js";
@@ -100,43 +99,6 @@ export function MessageCopy({
           : ""}
       </span>
     </div>
-  );
-}
-
-export function TurnTimer({
-  timing,
-  visible,
-  disclosure,
-  compact = false,
-}: {
-  timing: TurnTiming | undefined;
-  visible: boolean;
-  disclosure?: { id: string; controls: string; expanded: boolean; toggle(): void } | undefined;
-  compact?: boolean;
-}) {
-  const now = useTicker(visible && timing?.active === true);
-  if (!timing) return null;
-  return (
-    <>
-      {disclosure ? (
-        <AppButton
-          type="button"
-          id={disclosure.id}
-          className="turn-timer activity-history-toggle"
-          aria-expanded={disclosure.expanded}
-          aria-controls={disclosure.controls}
-          onClick={disclosure.toggle}
-        >
-          <span className="turn-timer-text">{timingText(timing, now)}</span>
-          {compact && <ChevronDown size={14} className="turn-timer-chevron" aria-hidden="true" />}
-        </AppButton>
-      ) : (
-        <p className="turn-timer" aria-live="off">
-          <span className="turn-timer-text">{timingText(timing, now)}</span>
-        </p>
-      )}
-      {!timing.active && !compact && <hr className="turn-separator" />}
-    </>
   );
 }
 
