@@ -51,7 +51,7 @@ it.each([
 
 it("never selects a native or macOS suite", () => {
   for (const suite of full) expect(suite).not.toMatch(/mac|package|install|setup|update|shell/);
-  expect(selectedJobs(full)).toEqual(["check", "browser", "payload", "docker"]);
+  expect(selectedJobs(full)).toEqual(["check", "burn-in", "browser", "payload", "docker"]);
 });
 
 it("unions different owners and defaults missing or empty changes to full", () => {
@@ -61,10 +61,11 @@ it("unions different owners and defaults missing or empty changes to full", () =
   ]);
   expect(classify(["README.md", "src/renderer/A.tsx", "src/management/update.ts"])).toEqual(full);
   expect(selectedJobs(classify(["README.md"]))).toEqual(["check"]);
-  expect(selectedJobs(classify(["src/renderer/A.tsx"]))).toEqual(["check", "browser"]);
+  expect(selectedJobs(classify(["src/renderer/A.tsx"]))).toEqual(["check", "burn-in", "browser"]);
   // The image is built from the payload, so both jobs are selected together.
   expect(selectedJobs(classify(["src/gateway/container.ts"]))).toEqual([
     "check",
+    "burn-in",
     "browser",
     "payload",
     "docker",
@@ -78,6 +79,7 @@ it("unions different owners and defaults missing or empty changes to full", () =
   ]);
   expect(selectedJobs(classify(["src/platform/private-state.ts"]))).toEqual([
     "check",
+    "burn-in",
     "browser",
     "payload",
     "docker",
