@@ -34,6 +34,19 @@ it("binds a single-use decision to its active page and revokes later async reque
   );
 });
 
+it("titles repository pickers so callers can tell them from project folders", async () => {
+  const interactions = new Interactions([], () => {});
+  interactions.attach("page");
+  const pending = interactions.run("page", () => interactions.pick("repository"));
+  expect(interactions.list("page")[0]).toMatchObject({
+    kind: "pick",
+    picker: "repository",
+    title: "Choose repository",
+  });
+  interactions.detach("page");
+  expect(await pending).toBeNull();
+});
+
 it("expires unanswered decisions and dismisses the browser dialog", async () => {
   vi.useFakeTimers();
   const ended = vi.fn();

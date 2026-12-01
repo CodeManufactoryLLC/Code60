@@ -13,15 +13,10 @@ export const GATEWAY_LIMITS = {
   interactionMs: 120_000,
   maxChooserMs: 30 * 60_000,
 } as const;
-export type PickKind = "folder" | "database-open" | "database-create";
+export type PickKind = "folder" | "repository" | "database-open" | "database-create";
 export const confirmationPresentation = {
   "open-project": { title: "Open project?", action: "Open project", danger: false },
   "open-search-project": { title: "Open this project?", action: "Open project", danger: false },
-  "use-repository": {
-    title: "Use this automation repository?",
-    action: "Use repository",
-    danger: false,
-  },
   "test-mcp": { title: "Test MCP server?", action: "Test connection", danger: false },
   "open-link": { title: "Open web link?", action: "Open link", danger: false },
   "share-memory": { title: "Share this memory globally?", action: "Share memory", danger: false },
@@ -55,7 +50,11 @@ export const confirmationPresentation = {
   },
   "undo-request": { title: "Undo this request?", action: "Undo request", danger: true },
   "replace-database": { title: "Replace database?", action: "Replace database", danger: true },
-  "clear-history": { title: "Clear project history?", action: "Clear history", danger: true },
+  "clear-history": {
+    title: "Clear recent projects?",
+    action: "Clear recent projects",
+    danger: true,
+  },
   "close-project": { title: "Close project?", action: "Close project", danger: true },
   "stop-folder": { title: "Stop folder?", action: "Stop folder", danger: true },
   "delete-configuration": {

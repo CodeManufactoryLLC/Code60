@@ -221,8 +221,11 @@ describe("browser capability catalog", () => {
       access: "Automate → Scheduled Jobs (also Apps → Scheduled Jobs)",
       prerequisite: "none",
       agentAccess: "human-only",
-      confirmation: "Human installation and schedule consent.",
+      confirmation: expect.stringContaining("Human installation and schedule consent."),
     });
+    expect(
+      APPLICATION_CAPABILITIES.find((capability) => capability.id === "automations")?.confirmation,
+    ).toContain("only Git repository roots");
   });
   it("describes scheduled-job controls independently from recurring enablement", () => {
     const jobs = APPLICATION_CAPABILITIES.find((capability) => capability.id === "automations");
@@ -280,7 +283,7 @@ describe("browser capability catalog", () => {
   it("describes chooser and Explorer navigation", () => {
     expect(
       APPLICATION_CAPABILITIES.find((c) => c.id === "projects")?.confirmation.includes(
-        "Back, Forward and Up",
+        "standard Carbon tree view",
       ),
     ).toBe(true);
     expect(APPLICATION_CAPABILITIES.find((c) => c.id === "files")?.purpose).toContain(
@@ -445,7 +448,7 @@ describe("browser capability catalog", () => {
       access: expect.stringContaining(
         "Chat History → New chat (Open Project Folder, New Session, Close Project)",
       ),
-      confirmation: expect.stringContaining("choose the folder to open it directly"),
+      confirmation: expect.stringContaining("Select a folder and choose it"),
       limitations: expect.stringContaining(
         "Archiving the last displayed project chat returns to Relay without creating a replacement",
       ),

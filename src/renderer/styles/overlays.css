@@ -272,19 +272,6 @@ label.check-label {
   --letter-spacing: normal;
 }
 
-.connected-path {
-  font-family: var(--font);
-  --letter-spacing: normal;
-  font-size: 11px;
-  overflow-wrap: anywhere;
-}
-
-.project-confirmation-path {
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
-  text-transform: none;
-}
-
 .recovery-reason {
   font-family: var(--font);
 }

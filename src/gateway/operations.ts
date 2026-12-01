@@ -280,7 +280,7 @@ export function applicationOperations(
     "codebase-index-overview": () => controller.codebase.overview(),
     "codebase-index-reindex": ({ repoKey }) => controller.codebase.reindexByKey(repoKey),
     "codebase-index-add": async () => {
-      const path = await interactions.pick("folder");
+      const path = await interactions.pick("repository");
       if (!path) return { added: false };
       const { repoKey } = await controller.codebase.indexDirectory(path);
       return { added: true, repoKey };

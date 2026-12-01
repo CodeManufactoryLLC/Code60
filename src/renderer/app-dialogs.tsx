@@ -1,12 +1,8 @@
 import type { AppPagesProps } from "./app-page-props.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { Modal } from "./modal.js";
-import { ProjectConfirmation } from "./project-confirmation.js";
-import type { useProjectConnection } from "./project-connection.js";
-import { ProjectDialog } from "./project-dialog.js";
 import { LaunchConfirmation, NewRun, NewSession } from "./run-dialogs.js";
 import type { useUpdateNotice } from "./updates.js";
-import { DatabaseDialog } from "./workspace-dialogs.js";
 
 type DialogProps = Pick<
   AppPagesProps,
@@ -21,7 +17,6 @@ type DialogProps = Pick<
   | "updates"
   | "orchestratorConfigured"
 > & {
-  connection: ReturnType<typeof useProjectConnection>;
   updateNotice: ReturnType<typeof useUpdateNotice>;
   openUpdates(): void;
 };
@@ -36,7 +31,6 @@ export function AppDialogs({
   notify,
   updates,
   orchestratorConfigured,
-  connection,
   updateNotice,
   openUpdates,
 }: DialogProps) {
@@ -52,26 +46,8 @@ export function AppDialogs({
     setConfirmation,
     setSelected,
   } = project;
-  const {
-    picker,
-    setPicker,
-    projectChoice,
-    setProjectChoice,
-    projectActions,
-    connectDatabase,
-    confirmProject,
-  } = connection;
   return (
     <>
-      {picker === "database" && (
-        <DatabaseDialog
-          database={database}
-          busy={busy}
-          error={error}
-          onClose={() => setPicker(undefined)}
-          onChoose={connectDatabase}
-        />
-      )}
       {updateNotice.notice && (
         <Modal
           footer={
@@ -101,36 +77,6 @@ export function AppDialogs({
           <p>Download now, or keep working and download later from the footer or Settings.</p>
         </Modal>
       )}
-      {picker === "project" && snapshot && (
-        <ProjectDialog
-          {...projectActions}
-          projects={snapshot.projects}
-          database={database}
-          busy={busy}
-          error={error}
-          onClose={() => setPicker(undefined)}
-        />
-      )}
-      {projectChoice &&
-        projectChoice.database === database &&
-        projectChoice.project === (directory ?? null) &&
-        projectChoice.generation === (state?.projectGeneration ?? 0) &&
-        orchestratorConfigured && (
-          <ProjectConfirmation
-            path={projectChoice.path}
-            busy={busy}
-            blocked={Boolean(snapshot?.active && !snapshot.openProjects)}
-            error={error}
-            onCancel={() => {
-              setProjectChoice(undefined);
-              setError("");
-            }}
-            onConfirm={() => {
-              if (snapshot?.active && !snapshot.openProjects) return;
-              confirmProject(projectChoice.path);
-            }}
-          />
-        )}
       {setup && snapshot && (
         <NewSession
           snapshot={snapshot}

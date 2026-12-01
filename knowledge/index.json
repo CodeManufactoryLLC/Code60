@@ -754,7 +754,7 @@
       "updated": "2026-11-27",
       "path": "knowledge/reference/capabilities/orchestration.md",
       "lines": 122,
-      "bytes": 8072,
+      "bytes": 8252,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
@@ -820,7 +820,7 @@
       "updated": "2026-11-27",
       "path": "knowledge/reference/capabilities/automation.md",
       "lines": 67,
-      "bytes": 6917,
+      "bytes": 7008,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
@@ -911,7 +911,7 @@
       "updated": "2026-11-27",
       "path": "knowledge/reference/capabilities/inspection.md",
       "lines": 150,
-      "bytes": 8061,
+      "bytes": 8147,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
