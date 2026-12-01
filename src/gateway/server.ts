@@ -621,25 +621,25 @@ export async function startGateway(options: GatewayOptions = {}) {
       return shutdownRequested;
     },
     "web-server-status": async (input, { remote }) => {
-      if (!webServer) throw new Error("Web Server Beta is unavailable.");
+      if (!webServer) throw new Error("Remote Access Beta is unavailable.");
       if (input != null) throw new Error("Unexpected server status arguments.");
       return webServer.status(!remote);
     },
     "web-server-enabled": async (input, { remote, assertPage }) => {
-      if (!webServer) throw new Error("Web Server Beta is unavailable.");
-      if (remote) throw new Error("Manage Web Server Beta from the localhost browser.");
+      if (!webServer) throw new Error("Remote Access Beta is unavailable.");
+      if (remote) throw new Error("Manage Remote Access Beta from the localhost browser.");
       const next = webServerEnabledSchema.parse(input);
       await webServer.set(next.enabled);
       assertPage();
       return webServer.status(true);
     },
     "web-server-code": async (input, { remote }) => {
-      if (!webServer) throw new Error("Web Server Beta is unavailable.");
-      if (remote) throw new Error("Manage Web Server Beta from the localhost browser.");
+      if (!webServer) throw new Error("Remote Access Beta is unavailable.");
+      if (remote) throw new Error("Manage Remote Access Beta from the localhost browser.");
       if (input != null) throw new Error("Unexpected pairing arguments.");
       const state = webServer.status();
       if (!state.enabled || state.state !== "listening" || !state.url)
-        throw new Error("Enable Web Server Beta before creating a code.");
+        throw new Error("Enable Remote Access Beta before creating a code.");
       sessions.clearProofs("lan:");
       return {
         code: sessions.proof(`lan:${lanGeneration}:${state.url}`),

@@ -5,7 +5,7 @@ domain: architecture
 kind: subsystem
 status: active
 summary: Production deployment topologies for native macOS/Linux login services and the mjholliday/code60 Docker image.
-updated: 2026-11-29
+updated: 2026-11-30
 code_refs:
   - architecture/structurizr/model/deployment.dsl
   - docker/Dockerfile
@@ -31,7 +31,7 @@ Structurizr views: `deploy-native` and `deploy-docker` ([deployment.dsl](../../.
 - **Supervision:** Opt-in per-user login service registered with macOS `launchd` (`com.codemanufactory.code60.backend`) or Linux `systemd --user` (`code60-backend.service`).
 - **Process layout:** Gateway binds `127.0.0.1:0` (ephemeral loopback port) and spawns bounded child processes as needed (ACP harnesses, MCP sidecar/adapters, RAG/Memory IPC workers, `credential-helper`, `code60-pty`).
 - **Private storage:** Mode `0700`/`0600` directories under `$XDG_CONFIG_HOME/code60`, `$XDG_DATA_HOME/code60`, and `$XDG_STATE_HOME/code60`, plus user-selected Git repos and SQLite databases.
-- **Optional LAN ingress:** Localhost-only Web Server (Beta) binds a second HTTP listener on the host's primary RFC1918 IPv4 address using the same gateway port (`SEC-1.4.*`).
+- **Optional LAN ingress:** Localhost-only Remote Access (Beta) binds a second HTTP listener on the host's primary RFC1918 IPv4 address using the same gateway port (`SEC-1.4.*`).
 
 ## 2. `DockerContainer` — `mjholliday/code60` (Linux x64)
 

@@ -5,7 +5,7 @@ domain: reference
 kind: reference
 status: active
 summary: Generated capability specs for Relay, Assistants, Custom Assistants, Projects, Workers, auto-approval, and activity display.
-updated: 2026-11-27
+updated: 2026-11-30
 code_refs:
   - src/contracts/knowledge.ts
   - src/contracts/navigation.ts
@@ -26,7 +26,7 @@ Schema version: 1
 
 - ID: `relay`
 - Status: shipped
-- Purpose: Application-wide orchestration across explicit targets. Select the relay animation checkbox beside Forward to show the dot above Chat. It defaults to off and remembers your choice in this browser. The dot shows Relay activity across pages: Idle, Listening, Thinking, Speaking, Complete or Attention. The embedded Carbon prompt line opens the selected Code60 thread. Enter sends and Shift+Enter adds a line. Stop targets the current turn.
+- Purpose: Application-wide orchestration across explicit targets. Select the relay animation checkbox beside Forward to show the dot at the top of the sidebar. It defaults to off and remembers your choice in this browser. The dot shows Relay activity across pages: Idle, Listening, Thinking, Speaking, Complete or Attention. The embedded Carbon prompt line opens the selected Code60 thread. Enter sends and Shift+Enter adds a line. Stop targets the current turn.
 - Access: Sidebar → Chat (also available from Home and Chat History)
 - Prerequisite: provider
 - Agent access: existing-tools
@@ -55,7 +55,7 @@ Schema version: 1
 - ID: `custom-agents`
 - Status: shipped
 - Purpose: Create application-wide assistants with special instructions and one persistent Relay-style conversation each.
-- Access: Home → Custom Assistants or Sidebar → Customize → Custom Assistants → New Assistant; assistant row → More actions → Edit or Archive; title actions → Archived → row → More actions → Restore; Chat History
+- Access: Home → Custom Assistants or Sidebar → Assistants → New Assistant; assistant row → More actions → Edit or Archive; title actions → Archived → row → More actions → Restore; Chat History
 - Prerequisite: none
 - Agent access: human-only
 - Confirmation: Archiving requires browser confirmation, stops only the assistant and preserves history.

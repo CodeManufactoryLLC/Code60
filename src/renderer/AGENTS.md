@@ -25,7 +25,7 @@ No comparison destination, preference or feature flag is introduced.
   storage scoped to the active database or the database-independent workspace.
   Preserve navigation handlers, availability checks and view ownership. Resume
   must never dispatch a prompt, start a job or accept pending work.
-- Keep Chat, Develop, Automate, Connect, Context, Customize, Personalize, Manage, Contributor Tools and Experiments in Carbon SideNavMenu disclosures. Use compact heading typography above indented destination rows. Reveal the active route on navigation and preserve manual toggles during background updates. Keep enabled
+- Keep Home, Search, Chat and Assistants as top-level rows, then Automations, Integrations, Knowledge, Prompts, System, Settings, Contributor Tools and Experiments in Carbon SideNavMenu disclosures. Give every destination one sidebar row and order destinations inside a group alphanumerically. Use compact heading typography above indented destination rows. Reveal the active route on navigation and preserve manual toggles during background updates. Keep enabled
   projects and conversations directly reachable. Use Home and Apps as task indexes.
   Use one descriptive heading per destination. Keep install, login, verification,
   retry and cancel controls at the relevant provider step. Preserve saved decorative
@@ -51,7 +51,7 @@ No comparison destination, preference or feature flag is introduced.
 
 # Browser interface
 
-Web Server Beta is a database/provider-independent Settings → Advanced page, also
+Remote Access Beta is a database/provider-independent Settings → Advanced page, also
 reachable from the unconfigured splash. Use PageTitle, one grouped settings surface
 for the switch/status/URL/pairing controls and the requested short Help section about
 trusted-network HTTP and backend file choosers. Only the controlling localhost page
@@ -71,7 +71,7 @@ keyboard controls, drafts and domain ownership. Never put authentication in link
 
 # Renderer
 
-- System Manager labels Backend Service and reads typed installation/live scheduler
+- Services labels Backend Service and reads typed installation/live scheduler
   status. Native lifecycle management stays in the local CLI. Keep live job pause,
   recovery and cancel controls, refresh after actions, and preserve hidden-read,
   coalescing and stale-response guards. Browser close preserves approved work.
@@ -973,7 +973,7 @@ setting is described in the self-knowledge catalog.
 
 All Card shells now use a 1px border, including navigation/creation cards,
 conversation composers, approval and job-detail cards, Settings cards/groups,
-and System Manager service cards. Use the shared product shell and Carbon tables described above.
+and Services page cards. Use the shared product shell and Carbon tables described above.
 Retain existing fills, shadows, focus indicators, padding and borderless retained
 wrappers. This presentation change adds no capability or availability rule.
 

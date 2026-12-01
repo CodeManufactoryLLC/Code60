@@ -14,7 +14,7 @@ test("browser: Health Check runs passive checks, supports granular rechecks and 
     await local.page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
     await onboard(local.page);
 
-    await expandNavigation(local.page, "Manage");
+    await expandNavigation(local.page, "System");
     await local.page.locator("#tab-health-check").click();
 
     const panel = local.page.locator("#panel-health-check");

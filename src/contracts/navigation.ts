@@ -138,7 +138,7 @@ export const pages = [
   {
     id: "system-manager",
     initialOrder: 17,
-    label: "System Manager",
+    label: "Services",
     group: "apps",
     order: 2,
     database: false,
@@ -156,7 +156,7 @@ export const pages = [
   {
     id: "heartbeat",
     initialOrder: 31,
-    label: "Heartbeat",
+    label: "Maintenance",
     group: "apps",
     order: 2,
     database: false,
@@ -174,7 +174,7 @@ export const pages = [
   {
     id: "vector-search",
     initialOrder: 32,
-    label: "Vector Search",
+    label: "Codebase Index",
     group: "apps",
     order: 5,
     database: false,
@@ -228,7 +228,7 @@ export const pages = [
   },
   {
     id: "web-server",
-    label: "Web Server (Beta)",
+    label: "Remote Access (Beta)",
     group: "advanced",
     order: 2,
     initialOrder: 28,
@@ -347,7 +347,7 @@ export const pages = [
   {
     id: "prompts",
     initialOrder: 11,
-    label: "Internal Prompts",
+    label: "System Prompts",
     group: "apps",
     order: 1,
     database: true,
@@ -378,7 +378,7 @@ export const settingsSections = [
   { id: "about", label: "About", icon: "app-info", parent: "settings" },
   { id: "appearance", label: "Appearance", icon: "app-color-palette", parent: "apps" },
   { id: "memory", label: "Memory", icon: "app-bookshelf", parent: "apps" },
-  { id: "polling-settings", label: "Polling", icon: "app-heart-rate", parent: "apps" },
+  { id: "polling-settings", label: "Auto-Refresh", icon: "app-heart-rate", parent: "apps" },
   { id: "table-defaults", label: "Table Defaults", icon: "app-table", parent: "settings" },
   { id: "text", label: "Text", icon: "app-text-size", parent: "settings" },
   { id: "updates", label: "Updates", icon: "app-cloud-computing", parent: "apps" },

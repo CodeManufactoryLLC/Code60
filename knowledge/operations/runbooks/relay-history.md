@@ -5,7 +5,7 @@ domain: operations
 kind: runbook
 status: active
 summary: Diagnose and safely recover damaged or blocked Relay storage under $XDG_STATE_HOME/code60/relay.
-updated: 2026-11-27
+updated: 2026-11-30
 code_refs:
   - src/application/relay-store.ts
   - src/application/relay-storage.ts
@@ -23,7 +23,7 @@ tags:
 
 ## 1. Symptoms
 
-Relay cannot connect or reconnect because private storage fails validation, **Manage → Health Check** reports Relay history issues, or the live conversation warns that history saving failed. A recorded history gap is distinct from malformed frames or changed journal identity.
+Relay cannot connect or reconnect because private storage fails validation, **System → Health Check** reports Relay history issues, or the live conversation warns that history saving failed. A recorded history gap is distinct from malformed frames or changed journal identity.
 
 ## 2. Read-only diagnosis
 

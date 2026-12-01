@@ -148,7 +148,7 @@ it("activates Chat through the top-level Chat button", () => {
   expect(onOpenChat).toHaveBeenCalledExactlyOnceWith();
 });
 
-it("places Workflows in Automate and Custom Assistants in Customize", () => {
+it("places Workflows in Automations and keeps Assistants a top-level row", () => {
   const view = tabList({ tabs: { ...initialTabs, active: "workflows" } });
   const group = (title: string) =>
     find(
@@ -158,24 +158,36 @@ it("places Workflows in Automate and Custom Assistants in Customize", () => {
         element.type.name === "NavigationSection" &&
         element.props.title === title,
     );
-  expect(group("Automate").props.destination).toBeDefined();
-  expect(group("Customize").props.destination).toBeUndefined();
-  expect(() => group("Develop")).toThrow("Missing navigation element");
-  expect(() => group("Chat")).toThrow("Missing navigation element");
+  expect(group("Automations").props.destination).toBeDefined();
+  expect(group("Knowledge").props.destination).toBeUndefined();
+  for (const retired of ["Customize", "Develop", "Chat"])
+    expect(() => group(retired)).toThrow("Missing navigation element");
 
   view.render({ tabs: { ...initialTabs, active: "custom-agents" } });
-  expect(group("Automate").props.destination).toBeUndefined();
-  expect(group("Customize").props.destination).toBeDefined();
+  for (const title of ["Automations", "Integrations", "Knowledge", "Settings"])
+    expect(group(title).props.destination).toBeUndefined();
   const customTab = byId(view.tree(), "tab-custom-agents");
   expect(customTab.props["aria-controls"]).toBe("panel-custom-agents");
+  expect(customTab.props["aria-selected"]).toBe(true);
   expect(customTab.props["aria-expanded"]).toBeUndefined();
 
   view.render({ tabs: { ...initialTabs, active: "vector-search" } });
-  expect(group("Context").props.destination).toBeDefined();
-  expect(group("Customize").props.destination).toBeUndefined();
+  expect(group("Knowledge").props.destination).toBeDefined();
+  expect(group("Prompts").props.destination).toBeUndefined();
+
+  view.render({ tabs: { ...initialTabs, active: "tables" } });
+  expect(group("System").props.destination).toBeDefined();
+  expect(byId(view.tree(), "tab-tables").props["aria-controls"]).toBe("panel-tables");
 });
 
-it("shows Providers as a single tab in Connect", () => {
+it("opens Home, Search and Assistants from their top-level rows", () => {
+  const onSelect = vi.fn();
+  const view = tabList({ onSelect });
+  for (const id of ["home", "search", "custom-agents"]) click(view.tree(), `tab-${id}`);
+  expect(onSelect.mock.calls.map(([id]) => id)).toEqual(["home", "search", "custom-agents"]);
+});
+
+it("shows Providers as a single tab in Integrations", () => {
   const view = tabList({ tabs: { ...initialTabs, active: "providers" } });
   const tab = byId(view.tree(), "tab-providers");
   expect(tab.props["aria-controls"]).toBe("panel-providers");

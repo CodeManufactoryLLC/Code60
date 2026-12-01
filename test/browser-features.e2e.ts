@@ -144,8 +144,8 @@ test("browser: approved conversation continues with no browser and reattaches wi
       const layout = await header.evaluate((content) => {
         const top = content.getBoundingClientRect();
         const dot = content.querySelector(".relay-pulse")?.getBoundingClientRect();
-        const chat = content.querySelector(".product-nav-chat")?.getBoundingClientRect();
-        if (!dot || !chat) throw new Error("Relay and Chat must be present");
+        const chat = content.querySelector(".product-nav-primary")?.getBoundingClientRect();
+        if (!dot || !chat) throw new Error("Relay and the top-level rows must be present");
         return [
           chat.top - top.top,
           dot.x + dot.width / 2 - (top.x + top.width / 2),
@@ -291,8 +291,7 @@ test("browser: custom assistant, memory settings and manual update information s
   try {
     const { page } = await fixture.open();
     await start(page, fixture.directory);
-    await expandNavigation(page, "Customize");
-    await page.getByRole("tab", { name: "Custom Assistants", exact: true }).click();
+    await page.getByRole("tab", { name: "Assistants", exact: true }).click();
     await page.getByRole("button", { name: "New Assistant", exact: true }).click();
     const editor = page.getByRole("dialog", { name: "New Assistant", exact: true });
     await editor.getByLabel("Name", { exact: true }).fill("Browser reviewer");
@@ -406,10 +405,10 @@ test("browser: Carbon application navigation, appearance controls and retained d
     await expectPageAlignment("#panel-apps .content-page-title", "#panel-apps .navigation-list");
     const nav = page.getByRole("navigation", { name: "Product navigation" });
     const group = (name: string) => nav.getByRole("button", { name, exact: true });
-    await expandNavigation(page, "Connect");
-    const connect = group("Connect");
+    await expandNavigation(page, "Integrations");
+    const connect = group("Integrations");
     const mcp = nav.getByRole("tab", { name: "MCP Servers", exact: true });
-    for (const name of ["Automate", "Experiments"])
+    for (const name of ["Automations", "Experiments"])
       await expect(group(name)).toHaveAttribute("aria-expanded", "false");
     const fontSize = (el: Element) => parseFloat(getComputedStyle(el).fontSize);
     expect(
@@ -425,20 +424,17 @@ test("browser: Carbon application navigation, appearance controls and retained d
     await connect.press("Space");
     await expect(mcp).toBeVisible();
     await mcp.click();
-    await expandNavigation(page, "Customize");
-    const alternate = nav
-      .getByRole("tablist", { name: "Customize", exact: true })
-      .getByRole("tab", { name: "MCP Servers" });
-    await alternate.click();
-    await expect(alternate).toHaveAttribute("aria-selected", "true");
-    await expect(alternate).toBeFocused();
+    // MCP Servers has exactly one sidebar row.
+    await expect(nav.getByRole("tab", { name: "MCP Servers" })).toHaveCount(1);
+    await expect(mcp).toHaveAttribute("aria-selected", "true");
+    await expect(mcp).toBeFocused();
     await expect(page.locator("#panel-mcp-servers")).toBeVisible();
     await openFromHome(page, "Apps");
-    await group("Automate").press("Enter");
+    await group("Automations").press("Enter");
     await expect(nav.getByRole("tab", { name: "Scheduled Jobs" })).toBeVisible();
-    await group("Automate").click();
+    await group("Automations").click();
     await page.getByRole("button", { name: "Open Scheduled Jobs", exact: true }).click();
-    await expect(group("Automate")).toHaveAttribute("aria-expanded", "true");
+    await expect(group("Automations")).toHaveAttribute("aria-expanded", "true");
     await expect(nav.getByRole("tab", { name: "Scheduled Jobs" })).toHaveAttribute(
       "aria-selected",
       "true",
@@ -446,19 +442,17 @@ test("browser: Carbon application navigation, appearance controls and retained d
     await page.getByRole("link", { name: "Skip to main content" }).press("Enter");
     await expect(page.locator("#panel-automations")).toBeFocused();
     await expectPageAlignment("#jobs-page-heading", "#panel-automations .cds--tabs");
-    const customize = nav.getByRole("tablist", { name: "Customize", exact: true });
-    await expect(customize.getByRole("tab")).toHaveText(["Custom Assistants", "MCP Servers"]);
-    await expandNavigation(page, "Context");
-    const contextNav = nav.getByRole("tablist", { name: "Context", exact: true });
-    await expect(contextNav.getByRole("tab")).toHaveText([
-      "Vector Search",
-      "Memory",
-      "Commands",
-      "Internal Prompts",
-    ]);
-    await contextNav.getByRole("tab", { name: "Internal Prompts", exact: true }).click();
+    const primary = nav.getByRole("tablist", { name: "Primary", exact: true });
+    await expect(primary.getByRole("tab")).toHaveText(["Home", "Search", "Chat", "Assistants"]);
+    await expandNavigation(page, "Knowledge");
+    const knowledgeNav = nav.getByRole("tablist", { name: "Knowledge", exact: true });
+    await expect(knowledgeNav.getByRole("tab")).toHaveText(["Codebase Index", "Memory"]);
+    await expandNavigation(page, "Prompts");
+    const promptsNav = nav.getByRole("tablist", { name: "Prompts", exact: true });
+    await expect(promptsNav.getByRole("tab")).toHaveText(["Commands", "System Prompts"]);
+    await promptsNav.getByRole("tab", { name: "System Prompts", exact: true }).click();
     await expect(
-      page.getByRole("heading", { name: "Internal Prompts", level: 1, exact: true }),
+      page.getByRole("heading", { name: "System Prompts", level: 1, exact: true }),
     ).toBeVisible();
     const promptPanel = page.locator("#panel-prompts");
     await expect(promptPanel.locator(".prompt-system-toggle span:first-of-type")).toHaveText([
@@ -507,7 +501,7 @@ test("browser: Carbon application navigation, appearance controls and retained d
     );
     await expect(promptPanel.getByRole("button", { name: "Save", exact: true })).toHaveCount(0);
     await promptFilter.fill("");
-    await contextNav.getByRole("tab", { name: "Commands", exact: true }).click();
+    await promptsNav.getByRole("tab", { name: "Commands", exact: true }).click();
     await expect(
       page.getByRole("heading", { name: "Commands", level: 1, exact: true }),
     ).toBeVisible();
@@ -605,15 +599,16 @@ test("browser: Carbon application navigation, appearance controls and retained d
         ],
       ],
       [
-        "Manage",
+        "Settings",
         [
           ["About", "settings-about"],
-          ["Polling", "settings-polling-settings"],
+          ["Auto-Refresh", "settings-polling-settings"],
+          ["Table Defaults", "settings-table-defaults"],
           ["Updates", "settings-updates"],
         ],
       ],
-      ["Personalize", [["Table Defaults", "settings-table-defaults"]]],
-      ["Experiments", [["Web Server (Beta)", "web-server"]]],
+      ["System", [["Data Viewer", "tables"]]],
+      ["Experiments", [["Remote Access (Beta)", "web-server"]]],
     ] as const) {
       await expandNavigation(page, groupName);
       for (const [label, panelId] of destinations) {
@@ -622,7 +617,7 @@ test("browser: Carbon application navigation, appearance controls and retained d
         await expect(page.getByRole("heading", { name: label, exact: true })).toBeVisible();
       }
     }
-    for (const groupName of ["Automate", "Context", "Customize"] as const)
+    for (const groupName of ["Automations", "Integrations", "Knowledge", "Prompts"] as const)
       await expandNavigation(page, groupName);
     await page.setViewportSize({ width: 1600, height: 1280 });
     await page.screenshot({ path: test.info().outputPath("sidebar-groups.png") });
@@ -675,8 +670,11 @@ test("browser: Carbon scheduled jobs edit, run, evidence, cancellation and brows
     const first = await fixture.open();
     first.page.setDefaultTimeout(10_000);
     await start(first.page, fixture.directory);
-    await expandNavigation(first.page, "Manage");
-    const appsTab = first.page.getByRole("tab", { name: "System Manager", exact: true });
+    await expandNavigation(first.page, "System");
+    // The Services page has its own Services tab, so scope to the sidebar row.
+    const appsTab = first.page
+      .getByRole("navigation", { name: "Product navigation" })
+      .getByRole("tab", { name: "Services", exact: true });
     const tabStyles = () =>
       appsTab.evaluate((element) => {
         const style = getComputedStyle(element);
@@ -936,16 +934,17 @@ test("browser: Carbon scheduled jobs edit, run, evidence, cancellation and brows
     await expect(content.getByText("No scheduled jobs.", { exact: true })).toBeVisible();
     await tab(second.page, "Execution history").click();
     await expect(table.getByRole("radio")).toHaveCount(2);
-    await expandNavigation(second.page, "Manage");
+    await expandNavigation(second.page, "System");
     await second.page
       .getByRole("navigation", { name: "Product navigation" })
-      .getByRole("tab", { name: "System Manager", exact: true })
+      .getByRole("tab", { name: "Services", exact: true })
       .click();
     await second.page.mouse.move(1590, 10);
     await expect
       .poll(() =>
         second.page
-          .getByRole("tab", { name: "System Manager", exact: true })
+          .getByRole("navigation", { name: "Product navigation" })
+          .getByRole("tab", { name: "Services", exact: true })
           .evaluate((element) => {
             const style = getComputedStyle(element);
             return {
@@ -1338,9 +1337,9 @@ test("browser: GitHub page offers write-only token entry while not connected", a
   try {
     const { page } = await fixture.open();
     await onboard(page);
-    await expandNavigation(page, "Connect");
+    await expandNavigation(page, "Integrations");
     await page
-      .getByRole("tablist", { name: "Connect", exact: true })
+      .getByRole("tablist", { name: "Integrations", exact: true })
       .getByRole("tab", { name: "GitHub", exact: true })
       .click();
     const github = page.getByRole("main", { name: "GitHub", exact: true });
@@ -1420,9 +1419,9 @@ test("browser: GitHub page switches between the open projects' repositories", as
     const { page } = await fixture.open();
     await start(page, fixture.directory);
     for (const name of ["alpha", "gamma", "beta"]) await openProject(page, fixture.directory, name);
-    await expandNavigation(page, "Connect");
+    await expandNavigation(page, "Integrations");
     await page
-      .getByRole("tablist", { name: "Connect", exact: true })
+      .getByRole("tablist", { name: "Integrations", exact: true })
       .getByRole("tab", { name: "GitHub", exact: true })
       .click();
     const main = page.getByRole("main", { name: "GitHub", exact: true });
@@ -1543,8 +1542,8 @@ test("browser: manage providers on a single page", async ({ browser }) => {
     await fixture.restart();
     const { page } = await fixture.open();
     await onboard(page);
-    await expandNavigation(page, "Connect");
-    const nav = page.getByRole("tablist", { name: "Connect", exact: true });
+    await expandNavigation(page, "Integrations");
+    const nav = page.getByRole("tablist", { name: "Integrations", exact: true });
     await expect(nav.getByRole("tab")).toHaveText(["GitHub", "MCP Servers", "Providers"]);
     await nav.getByRole("tab", { name: "Providers", exact: true }).click();
     const providers = page.getByRole("main", { name: "Providers", exact: true });
@@ -1677,7 +1676,7 @@ test("browser: Carbon project commands retain arguments after a rejected send an
       }),
     );
     await start(page, fixture.directory);
-    await expandNavigation(page, "Context");
+    await expandNavigation(page, "Prompts");
     await page.getByRole("tab", { name: "Commands", exact: true }).click();
     const commands = page.locator(".commands-page");
     await commands.getByRole("button", { name: "New command", exact: true }).click();
@@ -1979,7 +1978,7 @@ test("browser: removes focus highlight borders across Carbon controls, shadow ch
     };
 
     const verifySurface = async (scheme: "light" | "dark") => {
-      await expandNavigation(page, "Personalize");
+      await expandNavigation(page, "Settings");
       const appearanceTab = page.getByRole("tab", { name: "Appearance", exact: true });
       await appearanceTab.click();
       await expectNoFocusBorder(`${scheme} sidebar Appearance tab (click)`);
@@ -2277,7 +2276,7 @@ test("browser: redesigned Carbon Commands menu supports search, recovery, keyboa
   }
 });
 
-test("browser: top-level Chat button opens Relay with Carbon Chat History beside left nav, Workflows in Automate, and Custom Assistants in Customize", async ({
+test("browser: top-level Chat button opens Relay with Carbon Chat History beside left nav, Workflows in Automations, and Assistants as a top-level row", async ({
   browser,
 }) => {
   test.setTimeout(90_000);
@@ -2291,7 +2290,13 @@ test("browser: top-level Chat button opens Relay with Carbon Chat History beside
     await start(page, fixture.directory);
 
     const sidebar = page.locator("#navigation-sidebar");
-    // Left nav has top-level Chat button, no Develop or Chat sections, no Projects node.
+    // Left nav has top-level Home, Search, Chat and Assistants rows, no Develop or Chat sections, no Projects node.
+    await expect(sidebar.locator(".product-nav-primary [role=tab]")).toHaveText([
+      "Home",
+      "Search",
+      "Chat",
+      "Assistants",
+    ]);
     await expect(sidebar.locator("#tab-chat")).toBeVisible();
     await expect(sidebar.locator("#tab-chat")).toHaveText("Chat");
     const pkg = JSON.parse(await readFile(resolve("package.json"), "utf8")) as { version: string };
@@ -2315,17 +2320,17 @@ test("browser: top-level Chat button opens Relay with Carbon Chat History beside
     await expect(sidebar.locator("#nav-group-Chat")).toHaveCount(0);
     await expect(sidebar.locator('[data-sidebar-item="projects"]')).toHaveCount(0);
 
-    // Workflows lives under Automate.
-    await expandNavigation(page, "Automate");
-    await expect(sidebar.locator("#nav-group-Automate #tab-workflows")).toBeVisible();
+    // Workflows lives under Automations.
+    await expandNavigation(page, "Automations");
+    await expect(sidebar.locator("#nav-group-Automations #tab-workflows")).toBeVisible();
 
-    // Custom Assistants lives under Customize without nested conversation children.
-    await expandNavigation(page, "Customize");
-    await expect(sidebar.locator("#nav-group-Customize #tab-custom-agents")).toBeVisible();
+    // Assistants is a top-level row without nested conversation children.
+    await expect(sidebar.locator("#nav-group-Customize")).toHaveCount(0);
+    await expect(sidebar.locator(".product-nav-primary #tab-custom-agents")).toBeVisible();
     await expect(sidebar.locator("#custom-agent-pages")).toHaveCount(0);
 
     // Create two Custom Assistants out of alphabetical order to verify flat alpha-sorted listing.
-    await sidebar.locator("#nav-group-Customize #tab-custom-agents").click();
+    await sidebar.locator("#tab-custom-agents").click();
     for (const assistantName of ["Zebra Helper", "Alpha Helper"]) {
       await page.getByRole("button", { name: "New Assistant", exact: true }).click();
       const editor = page.getByRole("dialog", { name: "New Assistant", exact: true });

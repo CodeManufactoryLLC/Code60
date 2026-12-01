@@ -60,7 +60,7 @@ describe("browser capability catalog", () => {
     expect(hb).toMatchObject({
       prerequisite: "none",
       agentAccess: "read",
-      access: expect.stringContaining("Manage → Heartbeat"),
+      access: expect.stringContaining("System → Maintenance"),
     });
     expect(PAGE_CAPABILITIES.heartbeat).toBe("heartbeat");
     expect(TOOL_CAPABILITIES.code60_get_heartbeat_status).toBe("heartbeat");
@@ -128,7 +128,7 @@ describe("browser capability catalog", () => {
       agentAccess: "human-only",
       access: expect.stringContaining("Left navigation sidebar"),
       limitations: expect.stringMatching(
-        /Chat is a top-level navigation button.*Automate, Connect, Context, Customize, Personalize, Manage, Contributor Tools and Experiments.*Skip to main content/,
+        /Home, Search, Chat and Assistants are top-level navigation buttons.*Automations, Integrations, Knowledge, Prompts, System, Settings, Contributor Tools and Experiments.*Skip to main content/,
       ),
     });
     expect(
@@ -218,7 +218,7 @@ describe("browser capability catalog", () => {
       APPLICATION_CAPABILITIES.find((capability) => capability.id === "automations"),
     ).toMatchObject({
       label: "Scheduled Jobs",
-      access: "Automate → Scheduled Jobs (also Apps → Scheduled Jobs)",
+      access: "Automations → Scheduled Jobs (also Apps → Scheduled Jobs)",
       prerequisite: "none",
       agentAccess: "human-only",
       confirmation: "Human installation and schedule consent.",
@@ -242,7 +242,7 @@ describe("browser capability catalog", () => {
     );
     expect(APPLICATION_CAPABILITIES.find((c) => c.id === "custom-agents")).toMatchObject({
       label: "Custom Assistants",
-      access: expect.stringContaining("Sidebar → Customize → Custom Assistants → New Assistant"),
+      access: expect.stringContaining("Sidebar → Assistants → New Assistant"),
       prerequisite: "none",
       agentAccess: "human-only",
     });
@@ -261,7 +261,7 @@ describe("browser capability catalog", () => {
   it("describes Apps-owned preferences and Updates with unchanged human-only access", () => {
     expect(APPLICATION_CAPABILITIES.find((cap) => cap.id === "updates")).toMatchObject({
       label: "Updates",
-      access: "Manage → Updates (also available from Apps → Updates)",
+      access: "Settings → Updates (also available from Apps → Updates)",
       prerequisite: "none",
       agentAccess: "human-only",
     });
@@ -340,7 +340,7 @@ describe("browser capability catalog", () => {
     expect(providers).toMatchObject({
       label: "Providers",
       access:
-        "Connect → Providers → More actions beside a provider → Disconnect or Set as Primary; Connect → Providers → Code60 Agent → OpenRouter API key",
+        "Integrations → Providers → More actions beside a provider → Disconnect or Set as Primary; Integrations → Providers → Code60 Agent → OpenRouter API key",
       prerequisite: "none",
     });
     expect(providers?.limitations).toContain("stopped interactive agent work");
@@ -543,7 +543,7 @@ it("describes LAN beta as human-only and separate from local pairing policy", ()
   expect(APPLICATION_CAPABILITIES.find((cap) => cap.id === "web-server")).toMatchObject({
     agentAccess: "human-only",
     prerequisite: "none",
-    access: "Experiments → Web Server (Beta)",
+    access: "Experiments → Remote Access (Beta)",
     limitations: expect.stringContaining("LAN always requires pairing"),
     confirmation: expect.stringContaining("123-456"),
   });

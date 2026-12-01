@@ -49,7 +49,7 @@ There is a shared limit of 64 forwarded connections for this command.
 
 ## GitHub token
 
-A development container has no keychain, so a token typed into **Connect → GitHub** is
+A development container has no keychain, so a token typed into **Integrations → GitHub** is
 lost whenever the backend restarts. To stay connected, set `CODE60_GITHUB_TOKEN` in the
 shell that runs `start`:
 

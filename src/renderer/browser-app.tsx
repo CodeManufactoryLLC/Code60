@@ -366,7 +366,7 @@ export function BrowserApp() {
           >
             <p>
               {lanPairing ? (
-                "Enter the 6-digit pairing code from Web Server (Beta) on the computer running Code60 (codes expire after 60 seconds)."
+                "Enter the 6-digit pairing code from Remote Access (Beta) on the computer running Code60 (codes expire after 60 seconds)."
               ) : (
                 <>
                   Run <code>code60 open</code> on this computer and enter its pairing code (codes

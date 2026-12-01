@@ -13,7 +13,7 @@ test("browser: Heartbeat prioritizes actionable fixes, shows all actions, runs m
     local.page.on("pageerror", (error) => errors.push(error.message));
     await onboard(local.page);
 
-    await expandNavigation(local.page, "Manage");
+    await expandNavigation(local.page, "System");
     await local.page.locator("#tab-heartbeat").click();
 
     const page = local.page.locator("section.heartbeat-page");

@@ -99,6 +99,6 @@ export function isNavigationHome(id: PageId) {
 }
 
 export function sidebarPageElementId(id: PageId) {
-  if (id === "tables" || id === "advanced" || id === "experiments") return `${id}-toggle`;
+  if (id === "advanced" || id === "experiments") return `${id}-toggle`;
   return `tab-${id}`;
 }
