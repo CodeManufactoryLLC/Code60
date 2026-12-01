@@ -9,9 +9,9 @@ export interface ExecutableCommand {
 export async function resolveCommand(
   command: readonly [string, ...string[]],
   _env: NodeJS.ProcessEnv = process.env,
-  platform: NodeJS.Platform = process.platform,
+  os: string = process.platform,
 ): Promise<ExecutableCommand> {
-  assertSupportedPlatform(platform);
+  assertSupportedPlatform(os);
   const [file, ...args] = command;
   return { file, args };
 }

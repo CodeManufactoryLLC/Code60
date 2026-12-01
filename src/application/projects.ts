@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, lstatSync, rmSync } from "node:fs";
+import { existsSync, lstatSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import {
@@ -18,7 +18,11 @@ import {
 import {
   createPrivateFileSync,
   diagnosticMessage,
+  hostPlatform,
+  PRIVATE_FILE_MODE,
   privateDirectorySync,
+  setPathModeSync,
+  specialOrSharedWrite,
 } from "../platform/index.js";
 
 /** Saved template edits; rows that cannot be used are described in `skipped`, never applied. */
@@ -151,9 +155,9 @@ export const openProjectDatabase: OpenProjectDatabase = (path, create) => {
     if (!info.isFile()) throw new Error(`Not a database file: ${path}`);
     if (info.nlink !== 1)
       throw new Error(`Unsafe database file: ${path} (hard-linked files are not allowed)`);
-    if (info.uid !== process.getuid?.())
+    if (!hostPlatform().ownedByCurrentUser(info.uid))
       throw new Error(`Unsafe database file: ${path} (must be owned by the current user)`);
-    if (info.mode & 0o7022)
+    if (specialOrSharedWrite(info.mode))
       throw new Error(
         `Unsafe database file: ${path} (group or world write permissions are not allowed; run chmod 600)`,
       );
@@ -169,7 +173,7 @@ export const openProjectDatabase: OpenProjectDatabase = (path, create) => {
     // not freeze cancellation and the window for the previous two-second timeout.
     db.exec("PRAGMA busy_timeout = 2000");
     prepare(db, path);
-    if (!existed) chmodSync(path, 0o600);
+    if (!existed) setPathModeSync(path, PRIVATE_FILE_MODE);
     privateDirectorySync(join(dirname(path), ".code60_workspace"));
   } catch (error) {
     db?.close();

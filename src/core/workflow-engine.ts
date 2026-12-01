@@ -22,6 +22,7 @@ import {
   type PermissionRequest,
 } from "../agents/index.js";
 import type { WorkflowEvent, WorkflowSnapshot } from "../contracts/index.js";
+import { PRIVATE_DIRECTORY_MODE, PRIVATE_FILE_MODE } from "../platform/index.js";
 import { isBuiltinCodebaseSearchPermission } from "./codebase-chunker.js";
 import { type SessionResourceFactory, sessionResourceAgents } from "./session-resources.js";
 import {
@@ -262,7 +263,7 @@ export class WorkflowEngine {
       role: "worker" | "verifier",
     ) => SessionResourceFactory | undefined,
   ) {
-    mkdirSync(stateDir, { recursive: true, mode: 0o700 });
+    mkdirSync(stateDir, { recursive: true, mode: PRIVATE_DIRECTORY_MODE });
     this.db = new DatabaseSync(join(stateDir, "workflows.sqlite"));
     this.db.exec(`PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;
       CREATE TABLE IF NOT EXISTS runs(id TEXT PRIMARY KEY, caller_key TEXT UNIQUE NOT NULL, body TEXT NOT NULL);
@@ -1015,7 +1016,7 @@ export class WorkflowEngine {
         };
         const patchPath = join(this.runDir(r), `${revision}.patch`);
         const tmpPath = `${patchPath}.tmp`;
-        const fd = openSync(tmpPath, "w", 0o600);
+        const fd = openSync(tmpPath, "w", PRIVATE_FILE_MODE);
         try {
           try {
             writeWorkflowPatch(r.plan.repository, this.runDir(r), r.baseline, revision, fd);

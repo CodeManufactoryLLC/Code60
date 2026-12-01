@@ -69,6 +69,7 @@ import {
   currentProcessLockOwner,
   diagnosticMessage,
   fileCode,
+  hostPlatform,
   isLockOwnerDead,
   isPrivateIPv4,
   type LockOwnerRecord,
@@ -1015,7 +1016,7 @@ export async function startGateway(options: GatewayOptions = {}) {
               database: await application.initialDatabaseStatus(),
               engines: {
                 bundled: false,
-                platform: process.platform === "darwin" ? "supported" : "unsupported",
+                platform: hostPlatform().os === "darwin" ? "supported" : "unsupported",
               },
             });
           else if (path === "/management/shutdown") {

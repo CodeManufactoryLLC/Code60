@@ -148,6 +148,25 @@ jobs:
         with: { node-version: "24", package-manager-cache: false }
       - uses: ./.github/actions/docker-image-acceptance
         with: { evidence-name: docker-acceptance-evidence, retention-days: 7 }
+  platform:
+    # L1 of KB-ARCH-010: the host adapter contract on every supported operating system. No Electron
+    # and no packaging. The timeout is the layer's budget, so growth fails the job.
+    needs: impact
+    if: contains(fromJSON(needs.impact.outputs.jobs), 'platform')
+    name: Platform contract / ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v7
+        with: { node-version: "24", cache: npm, package-manager-cache: false }
+      - run: ONNXRUNTIME_NODE_INSTALL=skip npm ci
+      - run: npm run test:platform
   tla:
     needs: impact
     if: contains(fromJSON(needs.impact.outputs.jobs), 'tla')
@@ -198,7 +217,7 @@ jobs:
           if-no-files-found: ignore
   passed:
     name: CI passed
-    needs: [impact, check, burn-in, browser, payload, docker, tla]
+    needs: [impact, check, burn-in, browser, payload, docker, platform, tla]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5

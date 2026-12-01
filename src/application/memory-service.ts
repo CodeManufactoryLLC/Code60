@@ -26,7 +26,7 @@ import {
   memoryGenerationPrompt,
   validateMemoryGeneration,
 } from "../core/index.js";
-import { privateDirectory } from "../platform/index.js";
+import { hostPlatform, privateDirectory } from "../platform/index.js";
 import { MEMORY_LIMITS } from "./memory-limits.js";
 import { MemoryRuntime } from "./memory-runtime.js";
 
@@ -262,7 +262,7 @@ export class MemoryService {
       };
       const timer = setTimeout(() => {
         try {
-          child.kill("SIGKILL");
+          hostPlatform().forceStop(child);
         } catch {}
       }, 1000);
       timer.unref?.();

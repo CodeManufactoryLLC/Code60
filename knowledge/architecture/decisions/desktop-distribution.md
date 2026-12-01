@@ -4,7 +4,7 @@ title: "ADR: Desktop Distribution Targets and Retired Channels"
 domain: architecture
 kind: adr
 status: active
-summary: Code60 distributes signed Electron packages for six OS and architecture targets and retires the Docker image, CLI installer and login services.
+summary: Code60 distributes signed Electron packages for five OS and architecture targets and retires the Docker image, CLI installer and login services.
 updated: 2026-12-01
 code_refs:
   - COMPATIBILITY.md
@@ -39,7 +39,8 @@ User testing showed the Docker path is impracticable for many projects. The proj
 - the Docker image is retired
 - the CLI installer is removed
 - scheduled work continues through a tray keep-alive and login item, not a system service
-- the first release covers both architectures on all three operating systems
+- the first release covers both architectures on Windows and Linux, and Apple Silicon on macOS
+- Intel Mac is not supported (decided 2026-12-01): the pinned embedding runtime ships no macOS x64 binary
 
 ## 2. Decision
 
@@ -48,13 +49,12 @@ User testing showed the Docker path is impracticable for many projects. The proj
 | Target | Package | Signing |
 | --- | --- | --- |
 | macOS arm64 | dmg and zip | Developer ID, notarized |
-| macOS x64 | dmg and zip | Developer ID, notarized |
 | Windows x64 | per-user NSIS installer | Authenticode |
 | Windows arm64 | per-user NSIS installer | Authenticode |
 | Linux x64 | AppImage and deb | checksums and signed release metadata |
 | Linux arm64 | AppImage and deb | checksums and signed release metadata |
 
-Each architecture gets its own package. There is no universal macOS binary.
+Each architecture gets its own package. There is no universal macOS binary and no macOS x64 package.
 
 ### 2.2 Support tiers
 
@@ -84,15 +84,14 @@ The shell updates the app from GitHub Releases using Electron's updater. Package
 
 | Dependency | State on 2026-12-01 |
 | --- | --- |
-| Electron and Node 24 | published for all six targets |
-| `@napi-rs/keyring` 2.1.2 | prebuilt for all six |
-| `onnxruntime-node` 1.30.0 | prebuilt for five; no macOS x64 binary |
-| native helpers | compiled per target; six binaries |
+| Electron and Node 24 | published for all five targets |
+| `@napi-rs/keyring` 2.1.2 | prebuilt for all five |
+| `onnxruntime-node` 1.30.0 | prebuilt for all five (none for macOS x64, which is why that target is excluded) |
+| native helpers | compiled per target; five binaries |
 | provider pins | only `linux-x64` and `darwin-arm64` are pinned |
 
-Two consequences are decided here:
+One consequence is decided here:
 
-- macOS x64 needs an embedding runtime. The choice between a WASM fallback, an older pinned runtime, and shipping that target without local embeddings is made in phase 2 of the plan, before the target is packaged.
 - Each catalog provider is pinned per target in `provider-artifacts.ts` with an integrity hash. A provider with no build for a target is marked unavailable on that target in the catalog and in `COMPATIBILITY.md`; it is never installed from an unpinned source.
 
 ## 3. Tradeoffs
@@ -107,7 +106,8 @@ Two consequences are decided here:
 ### 3.2 Cons
 
 - Headless and server use loses its supported channel when the Docker image goes.
-- Six targets mean six packages to sign, smoke-test and support, and four new provider pins per provider.
+- Five targets mean five packages to sign, smoke-test and support, and three new provider pins per provider.
+- Intel Mac users have no supported build.
 - Signing identities for Apple and Windows cost money and add release-time dependencies on outside services.
 - Until L2 exists for Linux x64, retiring Docker would leave no Tier 1 platform, which is why the removal is ordered last.
 

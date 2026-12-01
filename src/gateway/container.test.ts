@@ -351,8 +351,8 @@ describe("runContainerCommand", () => {
       env: { CODE60_PORT: "6060", CODE60_WORKSPACE_ROOTS: "/workspaces" },
       stdout: { write: (s) => out.push(s) },
       stderr: { write: (s) => err.push(s) },
-      onSignal: (signal, listener) => {
-        handlers.set(signal, listener);
+      onTerminationRequest: (listener) => {
+        for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) handlers.set(signal, listener);
       },
       start: start as unknown as typeof startGateway,
     });
@@ -420,8 +420,8 @@ describe("runContainerCommand", () => {
       env: sighupEnv,
       stdout: { write: (s) => sighupOut.push(s) },
       stderr: { write: (s) => err.push(s) },
-      onSignal: (signal, listener) => {
-        sighupHandlers.set(signal, listener);
+      onTerminationRequest: (listener) => {
+        for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) sighupHandlers.set(signal, listener);
       },
       start: (opts) => startGateway({ ...opts, assets: sighupAssets }),
     });
@@ -452,8 +452,8 @@ describe("runContainerCommand", () => {
       env: sighupEnv,
       stdout: { write: () => {} },
       stderr: { write: (s) => err.push(s) },
-      onSignal: (signal, listener) => {
-        earlyHandlers.set(signal, listener);
+      onTerminationRequest: (listener) => {
+        for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) earlyHandlers.set(signal, listener);
       },
       start: async (opts) => {
         earlyHandlers.get("SIGHUP")?.();
@@ -479,8 +479,8 @@ describe("runContainerCommand", () => {
       env: {},
       stdout: { write: () => {} },
       stderr: { write: (s) => err.push(s) },
-      onSignal: (signal, listener) => {
-        handlers.set(signal, listener);
+      onTerminationRequest: (listener) => {
+        for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) handlers.set(signal, listener);
       },
       start: vi.fn().mockResolvedValue({
         origin: "http://127.0.0.1:6060",

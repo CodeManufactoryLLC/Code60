@@ -1,11 +1,16 @@
 import { randomUUID } from "node:crypto";
-import { constants } from "node:fs";
 import { lstat, open, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import type { RagHit, RagSummary } from "../bridge/index.js";
 import { checkedVector, RAG_CHUNKER } from "../core/index.js";
-import { atomicReplace, privateDirectory, writePrivateFile } from "../platform/index.js";
+import {
+  atomicReplace,
+  hostPlatform,
+  PRIVATE_FILE_MODE,
+  privateDirectory,
+  writePrivateFile,
+} from "../platform/index.js";
 
 export const RAG_LIMITS = {
   indexBytes: 96 * 1_048_576,
@@ -63,7 +68,7 @@ export interface RagIndex {
 /** Bounded same-handle reads, refusing links, special files and concurrent growth. */
 export async function readRagFile(path: string, limit: number): Promise<string> {
   // Validate the opened handle, not the path, so a swapped file cannot pass the checks.
-  const file = await open(path, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW);
+  const file = await open(path, hostPlatform().readNoFollow);
   try {
     const info = await file.stat();
     if (!info.isFile() || info.size > limit) throw new Error("RAG source is unsafe or too large");
@@ -168,7 +173,7 @@ export class RagStore {
     });
     if (Buffer.byteLength(text) > RAG_LIMITS.indexBytes)
       throw new Error("RAG index exceeds 96 MiB");
-    await writePrivateFile(this.path(generation), text, { flag: "wx", mode: 0o600 });
+    await writePrivateFile(this.path(generation), text, { flag: "wx", mode: PRIVATE_FILE_MODE });
   }
   async publish(generation: string, summary: RagSummary, signal?: AbortSignal): Promise<void> {
     const manifest = manifestSchema.parse({
@@ -181,7 +186,10 @@ export class RagStore {
     });
     const tmp = join(this.root, `${randomUUID()}.tmp`);
     try {
-      await writePrivateFile(tmp, JSON.stringify(manifest), { mode: 0o600, flag: "wx" });
+      await writePrivateFile(tmp, JSON.stringify(manifest), {
+        mode: PRIVATE_FILE_MODE,
+        flag: "wx",
+      });
       signal?.throwIfAborted();
       await atomicReplace(tmp, join(this.root, "current.json"));
     } finally {

@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { createInterface } from "node:readline/promises";
 import { managementRequest, pairingControl, rootsControl } from "../gateway/index.js";
+import { hostPlatform } from "../platform/index.js";
 import { runHeartbeatCli } from "./heartbeat.js";
 import { runUsageCli } from "./usage.js";
 
@@ -19,7 +20,7 @@ async function confirmChange(description: string, flags: readonly string[]) {
 async function backendStatus(env: NodeJS.ProcessEnv) {
   const live = await managementRequest(env, "status").catch(() => null);
   return {
-    runtime: { node: process.versions.node, platform: `${process.platform}-${process.arch}` },
+    runtime: { node: process.versions.node, platform: hostPlatform().target },
     backend: { available: !!live },
     database: live?.database ?? { state: "unavailable" },
     engines: live?.engines ?? { bundled: false, state: "unavailable" },
@@ -107,9 +108,9 @@ export async function runManagement(args: readonly string[], env: NodeJS.Process
   process.stdout.write(`Open ${pairing.origin}\n`);
   if (pairing.requirePairing)
     process.stdout.write(`Pairing code (valid for 60 seconds): ${pairing.code}\n`);
-  const opener = process.platform === "darwin" ? "/usr/bin/open" : "xdg-open";
+  const opener = hostPlatform().openCommand(pairing.origin);
   await new Promise<void>((resolve) =>
-    execFile(opener, [pairing.origin as string], { timeout: 5000, env }, (error) => {
+    execFile(opener.file, opener.args, { timeout: 5000, env }, (error) => {
       if (error) process.stderr.write("Open the address above in your browser.\n");
       resolve();
     }),

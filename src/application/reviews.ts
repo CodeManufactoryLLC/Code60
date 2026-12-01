@@ -1,5 +1,4 @@
 import { createHash, randomUUID } from "node:crypto";
-import { constants } from "node:fs";
 import { lstat, open, readdir, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import {
@@ -11,7 +10,13 @@ import {
   reviewSchema,
 } from "../bridge/index.js";
 import type { ReviewSnapshotFile, TaskSource } from "../core/index.js";
-import { atomicReplace, privateDirectory, writePrivateFile } from "../platform/index.js";
+import {
+  atomicReplace,
+  hostPlatform,
+  PRIVATE_FILE_MODE,
+  privateDirectory,
+  writePrivateFile,
+} from "../platform/index.js";
 import { reviewLineStats } from "./review-line-stats.js";
 
 const message = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause));
@@ -19,7 +24,7 @@ const digest = (text: string) => createHash("sha256").update(text).digest("hex")
 const MAX_RECORD = 16 * 1_048_576;
 const MAX_LINE_STATS_WORK = 2_000_000;
 async function readJson(path: string): Promise<unknown> {
-  const file = await open(path, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW);
+  const file = await open(path, hostPlatform().readNoFollow);
   try {
     // Inspect and read the same handle, even if the pathname is replaced meanwhile.
     const info = await file.stat({ bigint: true });
@@ -43,7 +48,7 @@ async function save(path: string, value: unknown): Promise<void> {
   if (Buffer.byteLength(data) > MAX_RECORD) throw new Error("Review storage limit reached");
   const temp = join(dirname(path), `${randomUUID()}.tmp`);
   try {
-    await writePrivateFile(temp, data, { mode: 0o600, flag: "wx" });
+    await writePrivateFile(temp, data, { mode: PRIVATE_FILE_MODE, flag: "wx" });
     await atomicReplace(temp, path);
   } finally {
     await rm(temp, { force: true });

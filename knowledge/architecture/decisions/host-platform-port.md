@@ -35,12 +35,7 @@ Status: active, accepted 2026-12-01. Not yet implemented; see `KB-ARCH-008`.
 
 The earlier desktop attempt failed on real machines because OS-native concerns were mixed into cross-platform code. Tests passed on one OS and the product broke on another.
 
-`src/platform` is the intended home for OS concerns, but as of 2026-12-01 they leak:
-
-- `process.platform` is read in 9 non-test files outside `platform` (`application`, `management`, `gateway`, `core`, `automation`).
-- About 45 non-test files outside `platform` contain POSIX idioms such as signal names, octal modes or service commands.
-- `assertSupportedPlatform` in `src/platform/support.ts` refuses every host except macOS and Linux.
-- `SEC-3.1.1` and `SEC-3.2.7` state their requirements as POSIX file modes.
+`src/platform` was the intended home for OS concerns, but before this decision they leaked: 164 OS-specific constructs sat in about 45 production files outside it (platform checks, signal names, octal file modes, user-identity calls and system paths).
 
 Windows has no process groups, no `forkpty`, no file modes and different file-replacement rules. Without one seam, every one of those differences becomes a scattered conditional.
 
@@ -48,16 +43,17 @@ Windows has no process groups, no `forkpty`, no file modes and different file-re
 
 ### 2.1 One port
 
-`src/platform` exports a single `HostPlatform` interface. Every other module reaches the operating system only through it. The port covers:
+`src/platform` exports a `HostPlatform` interface (`host.ts`) and `hostPlatform()`, which returns the adapter for the running OS. Every other module asks it instead of reading `process.platform`, naming a signal, or spelling a system path. As built, the port covers:
 
-- owned process trees: launch, identity, graceful stop, forced stop, exit proof
-- private storage: create, verify and repair-refusal for owner-only files and directories
-- guarded file replacement and the private-state writer lock
-- pseudo-terminals
-- the credential store
-- per-user paths, path identity and path comparison
-- executable and shell resolution, including command shims
-- opening a URL or folder, and login-item registration
+- identity: `os`, `arch`, `target`, a diagnostic name
+- paths: a comparison key for path spellings, the null device
+- shells and tools: default, terminal and script shells, tool directories, the search-path probe, the browser opener
+- ownership: superuser check, file owner check, owner-only mode check, no-follow and non-blocking open flags
+- processes: existence of a process or an agent's process group, polite and forced stops, command line, stop-request listeners
+
+File modes are named constants and predicates in `modes.ts`. A host without POSIX modes ignores the constants and protects private data in its adapter.
+
+Guarded file replacement, the private-state lock, pseudo-terminals and the credential store are still POSIX implementations inside `src/platform` that other modules call directly. They become port members when the Windows adapter is written (section 2.7).
 
 ### 2.2 Three adapters
 
@@ -82,12 +78,14 @@ OS primitives that Node cannot reach stay in small standalone executables, as `c
 
 ### 2.5 The ratchet
 
-A static check forbids OS-specific constructs outside `src/platform`: `process.platform`, `os.platform()`, signal names, octal file modes and service-manager commands. It starts from a recorded baseline of today's violations and the baseline may only shrink, the same pattern as `npm run check:test-hygiene`.
+`npm run check:platform-seam` (part of `npm run check`) counts OS-specific constructs in production code outside `src/platform`: platform and architecture reads, signal names, octal file modes, user-identity and mode-changing calls, system paths and open flags, and service-manager commands. Counts are held to `test/platform-seam-baseline.json`, which may only shrink.
+
+The baseline holds four signal names in two files and nothing else. Both files are standalone child entry points that stay free of the platform module's import closure: `src/commuter/index.ts` (the `commuter` module depends on no other module) and `src/agents/mcp-adapter.ts` (the provider-facing MCP adapter).
 
 ### 2.6 The contract suite and the fake
 
-- One adapter contract suite states what every adapter must do. It runs against each real adapter on its own OS.
-- An in-memory fake adapter implements the same port and passes the same suite where behavior is observable.
+- `test/support/host-contract.ts` states what every adapter does. `test/host-platform.test.ts` runs it against the real adapter of the OS it runs on, and against the fake of each OS.
+- `createFakeHost` takes every fixed property (shells, tool directories, path comparison) from the real adapter and simulates effects (process table, current user, stop requests) in memory, so it cannot drift on the fixed part and is held to the contract on the rest.
 - Modules above `platform` are tested against the fake and against the real Linux adapter. They need no macOS or Windows runner.
 
 ### 2.7 Order of work for Windows

@@ -44,6 +44,14 @@ export {
   type VolumeProbeResult,
 } from "./health-probes.js";
 export {
+  type HostOs,
+  type HostPlatform,
+  hostPlatform,
+  hostPlatformFor,
+  type StoppableProcess,
+} from "./host.js";
+export { createFakeHost, type FakeHost, type FakeHostOptions } from "./host-fake.js";
+export {
   absoluteInstallationPath,
   createInstallationParents,
   type FileIdentity,
@@ -55,6 +63,25 @@ export {
   writeInstallationFile,
 } from "./installation-files.js";
 export { isPrivateIPv4, primaryPrivateIPv4 } from "./lan-address.js";
+export {
+  isExecutableMode,
+  newFilePermissions,
+  ownerWritable,
+  PERMISSION_BITS,
+  PRIVATE_DIRECTORY_MODE,
+  PRIVATE_EXECUTABLE_MODE,
+  PRIVATE_FILE_MODE,
+  permissionBits,
+  SHARED_EXECUTABLE_MODE,
+  SHARED_FILE_MODE,
+  setHandleMode,
+  setPathMode,
+  setPathModeSync,
+  sharedWithOthers,
+  specialOrSharedWrite,
+  withExecutable,
+  writableByOthers,
+} from "./modes.js";
 export {
   type GuardedNetworkOptions,
   guardedFetch,

@@ -1,3 +1,4 @@
+import { hostPlatform } from "../platform/index.js";
 import { startGateway } from "./server.js";
 
 if (Number(process.versions.node.split(".")[0]) !== 24) {
@@ -17,8 +18,10 @@ if (Number(process.versions.node.split(".")[0]) !== 24) {
           },
         );
       };
-      process.once("SIGINT", stop);
-      process.once("SIGTERM", stop);
+      const unsubscribe = hostPlatform().onTerminationRequest(() => {
+        unsubscribe();
+        stop();
+      });
     })
     .catch(() => {
       process.stderr.write(

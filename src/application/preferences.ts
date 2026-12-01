@@ -14,6 +14,7 @@ import {
   atomicReplace,
   type FileIdentity,
   installationSnapshot,
+  PRIVATE_FILE_MODE,
   privateDirectory,
   writeInstallationFile,
   writePrivateFile,
@@ -78,7 +79,7 @@ export function filePreferences(file: string): DesktopPreferences & {
       const temporary = `${file}.${randomUUID()}.tmp`;
       try {
         await writePrivateFile(temporary, `${JSON.stringify(value)}\n`, {
-          mode: 0o600,
+          mode: PRIVATE_FILE_MODE,
           flag: "wx",
         });
         await atomicReplace(temporary, file);

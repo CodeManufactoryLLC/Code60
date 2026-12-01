@@ -11,6 +11,7 @@ import type {
 import { createGit, type Git } from "../git/index.js";
 import {
   appendPrivateFile,
+  PRIVATE_DIRECTORY_MODE,
   privateDirectory,
   renameFile,
   userHome,
@@ -161,7 +162,7 @@ export async function prepareOrchestrationChat(
 ): Promise<Orchestrator> {
   const agent = Object.hasOwn(config.agents, name) ? config.agents[name] : undefined;
   if (!agent) throw new UsageError(`Unavailable orchestration provider: ${name}`);
-  await deps.fs.mkdir(directory, { recursive: true, mode: 0o700 });
+  await deps.fs.mkdir(directory, { recursive: true, mode: PRIVATE_DIRECTORY_MODE });
   return createOrchestrator(
     { ...deps, store: createRecordStore(deps.fs, join(directory, ".code60", "runs")) },
     {

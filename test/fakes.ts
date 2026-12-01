@@ -257,7 +257,8 @@ export class FakeProcesses implements Processes {
   async commandLine(pid: number) {
     return this.commandLines.get(pid);
   }
-  signalGroup(pgid: number, signal: NodeJS.Signals) {
+  stopGroup(pgid: number, force: boolean) {
+    const signal: NodeJS.Signals = force ? "SIGKILL" : "SIGTERM";
     this.signals.push({ pgid, signal });
     if (!this.ignores.has(signal)) this.groups.delete(pgid);
   }

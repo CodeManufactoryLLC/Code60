@@ -26,8 +26,10 @@ pull request or short series, and each must pass `npm run check:pr`.
 - The CLI installer (`setup`, `update`, `uninstall`) is removed.
 - Scheduled work continues through a tray keep-alive and an opt-in login item.
   The `launchd` and `systemd` services are removed.
-- The first release covers six targets: macOS arm64 and x64, Windows x64 and
-  arm64, Linux x64 and arm64.
+- The first release covers five targets: macOS arm64, Windows x64 and arm64,
+  Linux x64 and arm64.
+- Intel Mac is not supported. The pinned embedding runtime ships no macOS x64
+  binary, and no fallback was pursued.
 
 ## Phase 0: governance (complete)
 
@@ -39,7 +41,7 @@ Done:
 - `ARCHITECTURE.md` states the accepted direction, links the ADRs, and says the
   rest of the document describes the shipped system.
 - `AGENTS.md` points agents at the ADRs and this plan.
-- `COMPATIBILITY.md` lists the six planned targets, with no support tier.
+- `COMPATIBILITY.md` lists the planned targets, with no support tier.
 - `KB-ARCH-002`, `KB-ARCH-003` and `KB-ARCH-006` link to the ADRs; the deployment
   page notes the planned desktop deployment.
 
@@ -67,7 +69,7 @@ Each amendment lands in the pull request that changes the code it governs.
 | 1 (done) | `SECURITY.md` | `SEC-4.4.2` and `SEC-1.2.7` rewritten: no update command, no OS service. |
 | 1 (done) | `ARCHITECTURE.md`, C4 | `management` and `platform` roles lose the installer and services; the model loses the OS supervisor and the CLI lifecycle flow. |
 | 1 (done) | `COMPATIBILITY.md` | Two native-install rows replaced by one from-source row at Tier 3. |
-| 2 | `KB-GOV-002`, `src/platform/AGENTS.md` | Add the adapter contract suite and the ratchet as testing rules; describe the port. |
+| 2 (done) | `KB-GOV-002`, `src/platform/AGENTS.md` | `TEST-1.8.1` to `TEST-1.8.3` added; the port is described. |
 | 3 | `ARCHITECTURE.md`, C4, `test/boundaries.test.ts` | Add `src/shell` as the 13th module, the shell container and the desktop deployment view. |
 | 3 | `SECURITY.md` | New section for the shell: window session through the management token, navigation lock, preload limits, fuses, login-item consent (`SEC-1.2.7`), pairing switch (`SEC-1.2.8`), folder picker (`SEC-1.2.4`). |
 | 3 | `COMPATIBILITY.md` | Add macOS and Linux desktop rows and the pinned Electron release. |
@@ -112,21 +114,39 @@ Kept on purpose:
 browser journeys and the Docker image acceptance still have to be run in CI or
 the development container; see the pull request for what was run locally.
 
-## Phase 2: seam hardening (macOS and Linux, no Electron)
+## Phase 2: seam hardening (complete, with items carried forward)
 
-- Define the `HostPlatform` port and move existing behavior into `darwin` and
-  `linux` adapters.
-- Add the ratchet check with a recorded baseline, then drive the baseline to zero.
-- Write the adapter contract suite and the in-memory fake; move tests in higher
-  modules onto the fake.
-- Add the L1 job for macOS and Linux with its 10-minute budget, routed by
-  `ci-impact.mjs`.
-- Decide the embedding runtime for macOS x64 (WASM fallback, older pinned runtime,
-  or no local embeddings on that target).
+Done:
 
-**Exit:** no OS construct outside `src/platform`; the contract suite passes on
-macOS and Linux inside the budget; pull requests that do not touch platform paths
-run no macOS job.
+- `HostPlatform` port in `src/platform/host.ts` with `darwin` and `linux`
+  adapters over a shared POSIX base, and named file modes in `modes.ts`.
+- `npm run check:platform-seam` ratchet, part of `npm run check`. The baseline
+  went from 164 occurrences in about 45 files to 4 signal names in the two
+  standalone child entry points (`src/commuter/index.ts`,
+  `src/agents/mcp-adapter.ts`), which stay free of the platform import closure.
+- Adapter contract suite (`test/support/host-contract.ts`) run against the real
+  adapter and against the in-memory fake (`createFakeHost`) of each OS.
+- Core process tests moved onto the fake; the POSIX process tests moved into
+  `src/platform`.
+- L1 `platform` CI job on `ubuntu-24.04` and `macos-15` with a ten-minute
+  timeout, selected by `ci-impact.mjs` only for changes that can affect the OS
+  seam. Backend changes outside `src/platform` do not select it.
+- Governance: `TEST-1.8.1` to `TEST-1.8.3`, `KB-ARCH-009` and `KB-ARCH-010`
+  updated to what was built.
+
+Carried forward:
+
+- **Platform internals.** Guarded writes, the private-state lock, PTYs and the
+  credential store are still POSIX implementations inside `src/platform`. They
+  become port members in phase 4, when the Windows adapter needs them.
+- **Per-OS flake containment** (a platform field in the quarantine list and the
+  flake ledger, and the nightly hunt on every OS) from `KB-ARCH-010` section 2.7.
+- **First CI run of the `platform` job.** It has passed locally on macOS arm64
+  only; its ten-minute budget is unverified on hosted runners.
+
+**Exit:** met for the seam (no OS construct outside `src/platform` except the two
+standalone entry points) and for routing. The contract suite passing on both
+hosted runners inside the budget is still to be confirmed by CI.
 
 ## Phase 3: shell on macOS and Linux
 
@@ -134,10 +154,10 @@ run no macOS job.
   folder picker, login item, pairing switch.
 - Bundle the pinned Node runtime and the native helper per target.
 - Apply the hardening in `KB-ARCH-008` section 2.6, with tests.
-- Produce unsigned packages for the four macOS and Linux targets.
+- Produce unsigned packages for the three macOS and Linux targets.
 - Add the L2 job for those targets, on `main` and nightly.
 
-**Exit:** L2 is green on all four targets for seven consecutive nights; closing
+**Exit:** L2 is green on all three targets for seven consecutive nights; closing
 the window keeps scheduled work running and Quit stops it.
 
 ## Phase 4: Windows
@@ -158,27 +178,26 @@ both Windows targets for seven consecutive nights.
 
 - Obtain signing identities; add signing and notarization to L3.
 - Add the updater and its `SEC-4.4` tests; L2 gains an update-from-previous step.
-- Pin every catalog provider for all six targets, or mark it unavailable there.
+- Pin every catalog provider for all five targets, or mark it unavailable there.
 - Promote platform rows in `COMPATIBILITY.md` to the tier their evidence supports.
 - Retire Docker: remove the image, its workflow, its CI job and its matrix row in
   one pull request, once Linux x64 L2 is the Tier 1 evidence.
 - Rewrite `README.md` and the installation, update and uninstall runbooks under
   `knowledge/operations/distribution/`.
 
-**Exit:** a tagged release publishes six signed packages that L2 accepted, and
+**Exit:** a tagged release publishes five signed packages that L2 accepted, and
 each updates from the previous build.
 
 ## Open items
 
 These are not yet verified and can change the plan:
 
-- **Hosted runners.** Whether native runners for Intel Mac, Windows arm64 and
+- **Hosted runners.** Whether native runners for Windows arm64 and
   Linux arm64 are available on the project's GitHub plan. Without one, that
   target cannot reach Tier 1.
 - **Provider coverage.** Which of the six pinned catalog providers publish builds
-  for Windows, Intel Mac and Linux arm64. Only `linux-x64` and `darwin-arm64` are
+  for Windows and Linux arm64. Only `linux-x64` and `darwin-arm64` are
   pinned today.
-- **Intel Mac embeddings.** `onnxruntime-node` 1.30.0 ships no macOS x64 binary.
 - **Linux tray.** Stock GNOME has no tray; the background fallback needs a design.
 - **Signing cost and lead time.** Apple Developer ID and a Windows signing
   identity must be in hand before phase 5.

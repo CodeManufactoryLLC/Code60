@@ -62,12 +62,14 @@ describe("branch protection policy", () => {
       "browser",
       "payload",
       "docker",
+      "platform",
       "tla",
     ]);
   });
 });
 
-// Code60 ships only as a Docker image: validation is Linux-only and ends in image acceptance.
+// Code60 ships only as a Docker image: the gate is Linux and ends in image acceptance. The one
+// job that leaves Linux is the platform contract layer (KB-ARCH-010).
 describe("Docker-only validation", () => {
   const exec = "npm run devcontainer -- exec ";
   const verifyArtifact = "npm run verify:artifact -- release/payloads/linux-x64.json";
@@ -78,7 +80,7 @@ describe("Docker-only validation", () => {
   ];
   const position = (job, command) => job.steps.findIndex((step) => step.run === command);
 
-  it("keeps only Linux jobs and no native distribution acceptance", async () => {
+  it("keeps Linux jobs, one bounded platform contract job and no native distribution acceptance", async () => {
     expect(Object.keys(ci.jobs)).toEqual([
       "impact",
       "check",
@@ -86,16 +88,19 @@ describe("Docker-only validation", () => {
       "browser",
       "payload",
       "docker",
+      "platform",
       "tla",
       "quarantine",
       "passed",
     ]);
     expect(Object.keys(release.jobs)).toEqual(["preflight", "validate", "payload", "docker"]);
     for (const [, workflow] of workflows) {
-      for (const job of Object.values(workflow.jobs)) expect(job["runs-on"]).toBe("ubuntu-24.04");
+      for (const [name, job] of Object.entries(workflow.jobs))
+        if (name !== "platform") expect(job["runs-on"]).toBe("ubuntu-24.04");
+      const { platform: _platform, ...linuxJobs } = workflow.jobs;
+      expect(JSON.stringify(linuxJobs)).not.toContain("macos");
       const text = JSON.stringify(workflow);
       for (const forbidden of [
-        "macos",
         "native-tests",
         "test:setup",
         "test:update",
@@ -109,6 +114,21 @@ describe("Docker-only validation", () => {
       ])
         expect(text).not.toContain(forbidden);
     }
+    // The platform layer runs the adapter contract only: plain Node, no packaging, no Electron, and
+    // its timeout is the layer's ten-minute budget.
+    const platform = ci.jobs.platform;
+    expect(platform["runs-on"]).toBe("${{ matrix.os }}");
+    expect(platform.strategy).toEqual({
+      "fail-fast": false,
+      matrix: { os: ["ubuntu-24.04", "macos-15"] },
+    });
+    expect(platform["timeout-minutes"]).toBe(10);
+    expect(platform.if).toBe("contains(fromJSON(needs.impact.outputs.jobs), 'platform')");
+    expect(platform.steps.map((step) => step.run).filter(Boolean)).toEqual([
+      "ONNXRUNTIME_NODE_INSTALL=skip npm ci",
+      "npm run test:platform",
+    ]);
+    expect(release.jobs).not.toHaveProperty("platform");
     // Droid reviews were removed: the Factory subscription lapsed and the checks only failed.
     for (const removed of [
       "native-tests.yml",

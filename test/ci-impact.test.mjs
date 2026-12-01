@@ -5,9 +5,12 @@ import { join } from "node:path";
 import { expect, it } from "vitest";
 import { changedPaths, checkGate, classify, selectedJobs } from "../scripts/ci-impact.mjs";
 
-const full = classify(null);
+const everything = classify(null);
+// Linux unit checks, browser journeys and the image: the gate for code that cannot affect
+// operating-system behavior.
+const full = ["check", "browser", "docker"];
 it("selects every suite when nothing narrower applies", () => {
-  expect(full).toEqual(["check", "browser", "docker"]);
+  expect(everything).toEqual([...full, "platform"]);
 });
 
 it.each([
@@ -27,14 +30,25 @@ it.each([
   ["src/gateway/container.ts", full],
   ["src/gateway/registration.ts", full],
   // The writer lock, its TLA+ model and the model runner recheck the model.
-  ["src/platform/private-state.ts", [...full, "tla"]],
+  ["src/platform/private-state.ts", [...everything, "tla"]],
+  // Operating-system behavior runs the adapter contract on every supported operating system.
+  ["src/platform/host-darwin.ts", everything],
+  ["src/platform/pty.ts", everything],
+  ["native/posix/code60-pty.c", everything],
+  ["src/shell/main.ts", everything],
+  ["scripts/build-pty-helper.mjs", everything],
+  ["scripts/check-platform-seam.mjs", everything],
+  ["test/support/host-contract.ts", everything],
+  ["test/host-platform.test.ts", everything],
+  ["test/platform-seam-baseline.json", everything],
   ["architecture/tla/WriterLock.tla", ["tla"]],
   ["architecture/tla/WriterLock_fix.cfg", ["tla"]],
   ["scripts/tla.mjs", ["check", "tla"]],
-  ["src/platform/private-state-race.test.ts", full],
+  ["src/platform/private-state-race.test.ts", everything],
   ["src/management/cli.ts", full],
   // Tests that pin CI, packaging and the image run what they describe.
-  ["test/workflows.test.mjs", full],
+  ["test/workflows.test.mjs", everything],
+  ["test/ci-impact.test.mjs", everything],
   ["test/docker-distribution.test.mjs", full],
   ["test/distribution.test.mjs", full],
   // Build inputs, packaging, CI and unknown owners default to everything.
@@ -42,16 +56,26 @@ it.each([
   ["docker/README.md", full],
   ["scripts/package-docker.mjs", full],
   ["scripts/test-docker.mjs", full],
-  ["package-lock.json", full],
-  [".github/workflows/ci.yml", full],
-  ["scripts/ci-impact.mjs", full],
-  ["future/unknown.md", full],
-  ["packaging/icon.png", full],
+  ["package-lock.json", everything],
+  [".github/workflows/ci.yml", everything],
+  ["scripts/ci-impact.mjs", everything],
+  ["future/unknown.md", everything],
+  ["packaging/icon.png", everything],
 ])("routes %s", (path, expected) => expect(classify([path])).toEqual(expected));
 
-it("never selects a native or macOS suite", () => {
+it("leaves Linux only for the platform suite, and only when a change can affect the OS seam", () => {
   for (const suite of full) expect(suite).not.toMatch(/mac|package|install|setup|update|shell/);
   expect(selectedJobs(full)).toEqual(["check", "burn-in", "browser", "payload", "docker"]);
+  expect(selectedJobs(everything)).toEqual([
+    "check",
+    "burn-in",
+    "browser",
+    "payload",
+    "docker",
+    "platform",
+  ]);
+  for (const path of ["src/application/controller.ts", "src/core/run.ts", "src/gateway/server.ts"])
+    expect(selectedJobs(classify([path]))).not.toContain("platform");
 });
 
 it("unions different owners and defaults missing or empty changes to full", () => {
@@ -70,7 +94,7 @@ it("unions different owners and defaults missing or empty changes to full", () =
     "payload",
     "docker",
   ]);
-  expect(classify([])).toEqual(full);
+  expect(classify([])).toEqual(everything);
   // The lock model is path-triggered only and runs without the other suites.
   expect(selectedJobs(classify(["architecture/tla/WriterLock.tla"]))).toEqual(["tla"]);
   expect(selectedJobs(classify(["README.md", "architecture/tla/WriterLock.tla"]))).toEqual([
@@ -83,6 +107,7 @@ it("unions different owners and defaults missing or empty changes to full", () =
     "browser",
     "payload",
     "docker",
+    "platform",
     "tla",
   ]);
 });
@@ -139,7 +164,7 @@ it("reads both sides of renames, deletions and the correct event range", () => {
 it("accepts only expected skips and successful required jobs", () => {
   const plan = classify(["README.md"]);
   const needs = Object.fromEntries(
-    [...selectedJobs(full), "tla"].map((key) => [
+    [...selectedJobs(everything), "tla"].map((key) => [
       key,
       { result: key === "check" ? "success" : "skipped" },
     ]),

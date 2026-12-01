@@ -36,7 +36,7 @@ In the earlier desktop attempt, macOS and Windows build and test times became a 
 
 The pipeline at that time ran the whole desktop suite on every OS: three desktop shards per platform plus a unit job, each with a 45-minute timeout, across twenty routed suites. Since 2026-11-29 CI runs on Linux only, with three routed suites.
 
-Adding three operating systems and six targets must not bring that cost back.
+Adding three operating systems and five targets must not bring that cost back.
 
 ## 2. Decision
 
@@ -46,8 +46,8 @@ Adding three operating systems and six targets must not bring that cost back.
 | --- | --- | --- | --- | --- |
 | L0 | Linux | every pull request | `check`, browser journeys, burn-in | merge |
 | L1 | macOS, Windows, Linux | pull requests that touch platform paths | helper compile, adapter contract suite | merge |
-| L2 | all six targets | merge to `main`, nightly | unsigned package, launch, smoke journeys, update | release |
-| L3 | all six targets | release tag | sign, notarize, publish | publication |
+| L2 | all five targets | merge to `main`, nightly | unsigned package, launch, smoke journeys, update | release |
+| L3 | all five targets | release tag | sign, notarize, publish | publication |
 
 ### 2.2 L0: the default gate
 
@@ -56,13 +56,13 @@ L0 is today's pipeline. Most changes touch only cross-platform code and are full
 ### 2.3 L1: the platform contract layer
 
 - L1 runs only when a change touches `src/platform`, `native/`, `src/shell`, packaging scripts or the workflows themselves. `scripts/ci-impact.mjs` already routes suites by path and gains this one.
-- L1 runs one job per OS, on that OS's primary architecture. It does not run once per target.
+- L1 runs one job per OS, on that OS's primary architecture. It does not run once per target. Today that is `ubuntu-24.04` and `macos-15`; Windows joins with its adapter.
 - L1 contains no Electron and no packaging: it compiles the native helper and runs the adapter contract suite on plain Node.
 - L1 has a budget of 10 minutes per job. Exceeding the budget fails the job, so growth is noticed when it happens.
 
 ### 2.4 L2: packaged smoke
 
-- L2 builds the real package for each of the six targets and runs it on a native runner for that target.
+- L2 builds the real package for each of the five targets and runs it on a native runner for that target.
 - It launches the app, waits for gateway health, and runs a short fixed set of journeys (5 to 10) through the shell, followed by an update from the previous build.
 - L2 does not block pull requests. A failure opens an issue, and a release cannot be cut from a commit whose L2 run is red.
 - L2 is the evidence that `CON-7.1.4` requires for a Tier 1 platform row.
@@ -89,19 +89,19 @@ The JavaScript payload (`dist` and the renderer bundle) is platform-independent.
 - Typical pull requests cost what they cost today.
 - macOS and Windows minutes are spent on the smallest suite that can detect an OS difference.
 - A failing check names its layer: cross-platform logic, adapter, or packaging.
-- Six targets cost six nightly jobs, not six jobs per pull request.
+- Five targets cost five nightly jobs, not five jobs per pull request.
 
 ### 3.2 Cons
 
 - A packaging or shell regression can reach `main` and be caught only by the next L2 run.
 - Path routing can be wrong; a missed path lets a platform change skip L1. Unknown paths therefore select every suite, as they do today.
-- L2 needs native runners for Intel Mac, Windows arm64 and Linux arm64. Their availability on the project's GitHub plan is not yet confirmed.
+- L2 needs native runners for Windows arm64 and Linux arm64. Their availability on the project's GitHub plan is not yet confirmed.
 - Someone has to triage nightly failures promptly, or L2 loses its value.
 
 ## 4. Verification and code boundaries
 
 - `test/ci-impact.test.mjs` pins the path routing, including that unknown paths select all suites.
 - `test/workflows.test.mjs` pins the workflow shape: L1 has no packaging step, L2 is not a required pull-request check, and L3 has no build step.
-- The L1 budget is enforced by job timeout and by a duration assertion in the job.
+- The L1 budget is the `platform` job's `timeout-minutes: 10`, pinned by `test/workflows.test.mjs`.
 - `npm run check:quarantine` validates the platform field and expiry of quarantine entries.
 - `COMPATIBILITY.md` names the L1 and L2 jobs as evidence for each platform row (`CON-7.1.4`).

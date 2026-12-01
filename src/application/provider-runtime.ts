@@ -18,7 +18,9 @@ import type { CoreDeps } from "../core/index.js";
 import {
   code60DataChain,
   code60Paths,
+  hostPlatform,
   type OwnedProcess,
+  PRIVATE_FILE_MODE,
   privateDirectory,
   spawnOwnedProcess,
   userHome,
@@ -139,8 +141,8 @@ export function createProviderRuntime(
     await cleanup();
     signal.throwIfAborted();
     const releaseInfo = PROVIDER_RELEASES[id];
-    const artifact = releaseInfo?.archives[`${process.platform}-${process.arch}`];
-    if (process.getuid?.() === 0 || !releaseInfo || !artifact)
+    const artifact = releaseInfo?.archives[hostPlatform().target];
+    if (hostPlatform().isSuperuser() || !releaseInfo || !artifact)
       throw new ProviderSetupError("install");
     if (await valid(id)) return;
     const timeout = AbortSignal.timeout(options.installMs ?? 10 * 60_000);
@@ -151,7 +153,11 @@ export function createProviderRuntime(
       parent = join(parent, component);
       await privateDirectory(parent);
       const info = await lstat(parent);
-      if (!info.isDirectory() || info.isSymbolicLink() || info.uid !== process.getuid?.())
+      if (
+        !info.isDirectory() ||
+        info.isSymbolicLink() ||
+        !hostPlatform().ownedByCurrentUser(info.uid)
+      )
         throw new ProviderSetupError("install");
     }
     await verifyPrivatePath(parent, true);
@@ -225,7 +231,7 @@ export function createProviderRuntime(
         JSON.stringify({
           identity: createHash("sha256").update(JSON.stringify(releaseInfo)).digest("hex"),
         }),
-        { mode: 0o600 },
+        { mode: PRIVATE_FILE_MODE },
       );
       for (const name of [executableNames[id], ...(id === "claude" ? ["claude-agent-acp"] : [])]) {
         const path = join(stage, "bin", name as string);

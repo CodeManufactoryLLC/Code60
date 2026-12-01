@@ -67,12 +67,11 @@ Pins live in [`provider-artifacts.ts`](src/application/provider-artifacts.ts) (r
 
 ### Planned desktop targets
 
-Code60 is being converted to Electron desktop apps ([`KB-ARCH-011`](knowledge/architecture/decisions/desktop-distribution.md)). The targets below are planned. None is built or released yet, so none has a support tier; the table above remains the statement of what is supported today. Each target joins that table, at the tier its CI evidence backs, in the pull request that adds the evidence.
+Code60 is being converted to Electron desktop apps ([`KB-ARCH-011`](knowledge/architecture/decisions/desktop-distribution.md)). The targets below are planned. None is built or released yet, so none has a support tier. macOS on Intel is not planned; the table above remains the statement of what is supported today. Each target joins that table, at the tier its CI evidence backs, in the pull request that adds the evidence.
 
 | Planned target | Package | Supported today |
 |---|---|---|
 | macOS arm64 | dmg and zip | From source only, see above |
-| macOS x64 (Intel) | dmg and zip | No |
 | Windows x64 | Per-user installer | No |
 | Windows arm64 | Per-user installer | No |
 | Linux x64 | AppImage and deb | Docker image, see above |

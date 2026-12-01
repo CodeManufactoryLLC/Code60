@@ -1,0 +1,107 @@
+import { execFile } from "node:child_process";
+import { constants } from "node:fs";
+import type { HostOs, HostPlatform, StoppableProcess } from "./host.js";
+import { GROUP_AND_OTHER_BITS } from "./modes.js";
+
+/** What differs between the POSIX operating systems; everything else is shared below. */
+export type PosixHostSpec = Pick<
+  HostPlatform,
+  | "describe"
+  | "pathKey"
+  | "defaultShell"
+  | "terminalShells"
+  | "terminalShellArgs"
+  | "toolDirectories"
+  | "openCommand"
+  | "guardsUserFolders"
+> & { os: HostOs };
+
+/** An agent's process group: never init's (1), the caller's own, or a non-integer value. */
+function isAgentGroup(group: number): boolean {
+  return Number.isSafeInteger(group) && group > 1 && group !== process.pid;
+}
+
+/** `kill(target, 0)`: a permission refusal still proves the target exists. */
+function probe(target: number): boolean {
+  try {
+    process.kill(target, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
+const currentUser = () => process.getuid?.();
+
+/** Shared implementation for macOS and Linux: POSIX signals, process groups, modes and user IDs. */
+export function posixHost(spec: PosixHostSpec, arch: string): HostPlatform {
+  return {
+    ...spec,
+    arch,
+    target: `${spec.os}-${arch}`,
+    nullDevice: "/dev/null",
+    scriptShell: "/bin/sh",
+    noopExecutable: "/usr/bin/true",
+    searchPathProbe: (marker) =>
+      `/usr/bin/printf '%s\\n' '${marker}_BEGIN'; /usr/bin/printenv PATH; /usr/bin/printf '%s\\n' '${marker}_END'`,
+    isSuperuser: () => currentUser() === 0,
+    ownedByCurrentUser(owner) {
+      const user = currentUser();
+      return user !== undefined && BigInt(owner) === BigInt(user);
+    },
+    ownerOnly: (mode) => (BigInt(mode) & BigInt(GROUP_AND_OTHER_BITS)) === 0n,
+    noFollow: constants.O_NOFOLLOW,
+    nonBlocking: constants.O_NONBLOCK,
+    readNoFollow: constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW,
+    processExists: (pid) => Number.isSafeInteger(pid) && pid > 0 && probe(pid),
+    processGroupExists: (group) => isAgentGroup(group) && probe(-group),
+    stopProcessGroup(group, force) {
+      // kill(-1) signals every process the user owns, and kill(-0) the caller's own group.
+      if (!isAgentGroup(group)) throw new Error(`refusing to signal process group ${group}`);
+      try {
+        process.kill(-group, force ? "SIGKILL" : "SIGTERM");
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
+      }
+    },
+    forceStop(child: StoppableProcess) {
+      child.kill("SIGKILL");
+    },
+    forceStopTree(child: StoppableProcess) {
+      try {
+        // The child leads its own process group when it was spawned detached.
+        if (child.pid !== undefined && isAgentGroup(child.pid)) {
+          process.kill(-child.pid, "SIGKILL");
+          return;
+        }
+      } catch {
+        // Not a group leader, or already gone: fall through to the child itself.
+      }
+      child.kill("SIGKILL");
+    },
+    commandLine(pid) {
+      return new Promise((resolve) => {
+        execFile(
+          "ps",
+          ["-ww", "-o", "command=", "-p", String(pid)],
+          { timeout: 5_000, encoding: "utf8" },
+          (error, stdout) => {
+            const line = stdout.trim();
+            resolve(error !== null || line === "" ? undefined : line);
+          },
+        );
+      });
+    },
+    onTerminationRequest(listener, options = {}) {
+      const signals: NodeJS.Signals[] = [
+        "SIGINT",
+        "SIGTERM",
+        ...(options.hangup ? ["SIGHUP" as const] : []),
+      ];
+      for (const signal of signals) process.on(signal, listener);
+      return () => {
+        for (const signal of signals) process.off(signal, listener);
+      };
+    },
+  };
+}

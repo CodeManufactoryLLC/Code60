@@ -25,5 +25,6 @@ Keep `AGENTS.md` optimized for progressive disclosure, serving as a concise guid
 ## Test Reliability
 
 - Write hermetic, condition-based tests: private `HOME`/`XDG_*`/`PATH`, waits on conditions rather than elapsed time, named timeout budgets, and no shared mutable state. Use the helpers in `test/support/` and follow `TEST-1.5` to `TEST-1.7` in [knowledge/governance/testing-standards.md](knowledge/governance/testing-standards.md); `npm run check:test-hygiene` and the `burn-in` CI job enforce them.
+- Keep operating-system behavior behind the host platform port in `src/platform` (`KB-ARCH-009`, `TEST-1.8.1` to `TEST-1.8.3`): outside that module, ask `hostPlatform()` or use the mode constants instead of `process.platform`, signal names, octal modes or system paths; `npm run check:platform-seam` enforces it. Test higher modules with `createFakeHost`.
 - Before pushing, run `npm run check:pr`. After a red check, re-run only the failed jobs (`gh run rerun --failed`) and quarantine a flaky test in `test/quarantine.json` with an owner, an issue, and an expiry; never admin-merge past a red check.
 

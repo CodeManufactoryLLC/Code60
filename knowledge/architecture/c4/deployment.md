@@ -46,4 +46,4 @@ Structurizr views: `deploy-native` and `deploy-docker` ([deployment.dsl](../../.
 
 ## 3. Planned: Desktop Packages
 
-Both deployments above are being replaced by Electron desktop packages for six targets (`KB-ARCH-008`, `KB-ARCH-011`). In that deployment the app supervises the backend itself, with no OS service and no container. It is not built yet and has no Structurizr view; the view and this page change in the pull request that adds the shell (`CON-3.1.2`).
+Both deployments above are being replaced by Electron desktop packages for five targets (`KB-ARCH-008`, `KB-ARCH-011`). In that deployment the app supervises the backend itself, with no OS service and no container. It is not built yet and has no Structurizr view; the view and this page change in the pull request that adds the shell (`CON-3.1.2`).

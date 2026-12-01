@@ -4,6 +4,18 @@ Node-only leaf module for native process ownership, executable resolution, path
 identity and private storage. Import no application modules or Electron. Export
 through `index.ts`. Bridge, renderer and contracts must never import this module.
 
+- `HostPlatform` (`host.ts`) is the host platform port (`KB-ARCH-009`). `host-darwin.ts` and
+  `host-linux.ts` hold only what differs between the two; `host-posix.ts` holds what they share
+  (signals, process groups, user identity, open flags). `host-fake.ts` is the in-memory fake:
+  fixed properties come from the real adapter, effects are simulated and recorded.
+  Add an operating-system difference as a port member, implement it in every adapter and the
+  fake, and add a case to `test/support/host-contract.ts`. Never branch on `process.platform`
+  in another module; `npm run check:platform-seam` fails it.
+- `modes.ts` names every file mode and mode test. Other modules use these names, never an octal
+  literal. A host without POSIX modes will ignore them and protect private data in its adapter.
+- Guarded writes, the private-state lock, PTYs and the credential store are still POSIX
+  implementations called directly. They move behind port members when the Windows adapter is
+  written; until then keep their operating-system branches inside this module.
 - Payload archive, descriptor and acquisition implementations are shared source
   ES modules, consumed by the host packaging tools that build the Docker image.
   Keep them Node-only and validate them with the archive attack tests.

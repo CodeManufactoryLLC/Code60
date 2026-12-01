@@ -3,7 +3,7 @@ import { constants } from "node:fs";
 import { access, stat } from "node:fs/promises";
 import { basename, isAbsolute, join } from "node:path";
 import { type SetupProvider, STANDARD_AGENT_COMMANDS } from "../bridge/index.js";
-import { assertSupportedPlatform, environmentValue } from "../platform/index.js";
+import { assertSupportedPlatform, environmentValue, hostPlatform } from "../platform/index.js";
 
 type Command = readonly [string, ...string[]];
 export class ProviderMissingError extends Error {
@@ -92,9 +92,9 @@ export const providerDisplayName = (id: string) =>
 export async function executableExists(
   file: string,
   env: NodeJS.ProcessEnv,
-  platform: NodeJS.Platform = process.platform,
+  os: string = hostPlatform().os,
 ): Promise<boolean> {
-  assertSupportedPlatform(platform);
+  assertSupportedPlatform(os);
   if (file.includes("/") && !isAbsolute(file)) return false;
   const candidates = isAbsolute(file)
     ? [file]

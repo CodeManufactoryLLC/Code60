@@ -5,7 +5,7 @@ domain: governance
 kind: normative
 status: active
 summary: Normative rules for collaborator mock discipline, post-recovery liveness, multi-cycle maintenance tests, cross-subsystem seams, and fault-injected E2E journeys.
-updated: 2026-11-30
+updated: 2026-12-01
 rule_prefix: TEST
 code_refs:
   - src/application/controller.ts
@@ -75,3 +75,8 @@ This policy governs automated unit, integration, seam, and browser end-to-end ve
 - `TEST-1.7.5` Every new or changed unit test file MUST pass 20 shuffled, retry-free burn-in runs (`npm run burn-in`, run by the `burn-in` CI job) and a single failure MUST block the pull request; focused tests (`.only`) MUST NOT be committed.
 - `TEST-1.7.6` Credential-shaped test values MUST be built with `syntheticSecret` as `TEST-1.5.2` requires.
 
+### 1.8 Operating-system seam
+
+- `TEST-1.8.1` Production code outside `src/platform` MUST reach operating-system behavior through the host platform port (`KB-ARCH-009`); `npm run check:platform-seam` MUST fail any new platform check, signal name, octal file mode, user-identity call, system path, or service-manager command outside that module, and its baseline in `test/platform-seam-baseline.json` MUST only shrink.
+- `TEST-1.8.2` Every host adapter and the in-memory fake (`createFakeHost`) MUST pass the adapter contract suite in `test/support/host-contract.ts` unchanged, and the `platform` CI job MUST run that suite on every supported operating system within its ten-minute budget.
+- `TEST-1.8.3` Tests above `src/platform` SHOULD use `createFakeHost` instead of stubbing `process`, and a test that needs a real operating-system effect MUST live in `src/platform`.

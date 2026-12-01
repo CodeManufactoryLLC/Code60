@@ -10,7 +10,9 @@ import {
 } from "../bridge/index.js";
 import {
   code60Paths,
+  hostPlatform,
   type OwnedProcess,
+  PRIVATE_FILE_MODE,
   privateDirectory,
   spawnOwnedProcess,
 } from "../platform/index.js";
@@ -73,10 +75,10 @@ export async function startBrowserClient(
     await writeFile(
       join(runtime, "package.json"),
       '{"name":"code60-browser-runtime","private":true}\n',
-      { mode: 0o600 },
+      { mode: PRIVATE_FILE_MODE },
     );
-    await writeFile(config, "", { mode: 0o600 });
-    await writeFile(globalConfig, "", { mode: 0o600 });
+    await writeFile(config, "", { mode: PRIVATE_FILE_MODE });
+    await writeFile(globalConfig, "", { mode: PRIVATE_FILE_MODE });
   } catch (error) {
     await rm(runtime, { recursive: true, force: true });
     throw error;
@@ -89,7 +91,7 @@ export async function startBrowserClient(
     NPM_CONFIG_GLOBAL: "false",
     NPM_CONFIG_REGISTRY: "https://registry.npmjs.org",
     NPM_CONFIG_IGNORE_SCRIPTS: "true",
-    NPM_CONFIG_SCRIPT_SHELL: "/bin/sh",
+    NPM_CONFIG_SCRIPT_SHELL: hostPlatform().scriptShell,
   });
   let child: OwnedProcess;
   try {

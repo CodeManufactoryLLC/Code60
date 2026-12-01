@@ -30,6 +30,7 @@ import {
   boundedDirectorySize,
   code60Paths,
   diagnosticMessage,
+  hostPlatform,
   inspectPrivateDirectorySafety,
   type PlatformMachineInfo,
   readMachineInfo,
@@ -445,10 +446,10 @@ export class HealthCheckService {
     const versions = app.versions;
     return {
       collectedAt: this.nowIso(),
-      platform: process.platform,
-      osName: process.platform,
+      platform: hostPlatform().os,
+      osName: hostPlatform().os,
       osRelease: "",
-      arch: process.arch,
+      arch: hostPlatform().arch,
       cpuModel: "",
       cpuCores: 0,
       totalMemoryBytes: 0,
@@ -500,10 +501,10 @@ export class HealthCheckService {
     ).catch(() => null);
     this.environment = {
       collectedAt: this.nowIso(),
-      platform: machine?.platform ?? process.platform,
-      osName: machine?.osName ?? process.platform,
+      platform: machine?.platform ?? hostPlatform().os,
+      osName: machine?.osName ?? hostPlatform().os,
       osRelease: machine?.osRelease ?? "",
-      arch: machine?.arch ?? process.arch,
+      arch: machine?.arch ?? hostPlatform().arch,
       cpuModel: machine?.cpuModel ?? "Unknown CPU",
       cpuCores: machine?.cpuCores ?? 0,
       totalMemoryBytes: machine?.totalMemoryBytes ?? 0,
