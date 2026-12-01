@@ -45,7 +45,7 @@ dynamic code60 "flow-scheduled-job" "In-process scheduler executing recurring jo
     autoLayout lr
 }
 
-dynamic code60 "flow-lan-pairing" "Web Server (Beta) private-LAN pairing." {
+dynamic code60 "flow-lan-pairing" "Remote Access (Beta) private-LAN pairing." {
     developer -> code60.browserSpa "1. Enables LAN & creates code"
     code60.browserSpa -> code60.gateway "2. Binds RFC1918 + 60s code"
     lanUser -> code60.browserSpa "3. Opens LAN URL + enters code"

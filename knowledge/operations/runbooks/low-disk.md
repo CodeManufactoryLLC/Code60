@@ -5,7 +5,7 @@ domain: operations
 kind: runbook
 status: active
 summary: Diagnose volume exhaustion affecting the 2 GiB scheduler floor, transcripts, databases, or diagnostics.
-updated: 2026-11-27
+updated: 2026-11-30
 code_refs:
   - src/automation/executor.ts
   - src/application/health-check.ts
@@ -23,11 +23,11 @@ tags:
 
 ## 1. Symptoms
 
-Scheduled Jobs history or **Manage → Health Check** reports `low_disk`, scheduled dispatches pause, persistence fails, or chat history and diagnostic logs cannot save. Scheduled job launches enforce a **2 GiB** free-space floor (not a capacity guarantee); interactive chat turns do not have that automatic guard.
+Scheduled Jobs history or **System → Health Check** reports `low_disk`, scheduled dispatches pause, persistence fails, or chat history and diagnostic logs cannot save. Scheduled job launches enforce a **2 GiB** free-space floor (not a capacity guarantee); interactive chat turns do not have that automatic guard.
 
 ## 2. Read-only diagnosis
 
-1. Check free space on the repository, `HOME`/`XDG` state, and temporary/build volumes using `df -h` (or OS storage tools) and inspect `code60 heartbeat status --json` or **Manage → Heartbeat** — these can be separate mounts. Core Heartbeat proactively pauses future scheduled dispatches below 2 GiB and resumes them only when headroom recovers above 4 GiB (never overriding a manual pause or persistence-failure latch).
+1. Check free space on the repository, `HOME`/`XDG` state, and temporary/build volumes using `df -h` (or OS storage tools) and inspect `code60 heartbeat status --json` or **System → Maintenance** — these can be separate mounts. Core Heartbeat proactively pauses future scheduled dispatches below 2 GiB and resumes them only when headroom recovers above 4 GiB (never overriding a manual pause or persistence-failure latch).
 2. Inspect backend service status and execution history using [scheduler.md](scheduler.md).
 3. Distinguish disk exhaustion from permissions, unsafe path identity, or live process ownership; freeing disk space does not repair those conditions.
 4. Do not run builds or image builds during disk pressure merely to diagnose an installation.
@@ -42,7 +42,7 @@ Scheduled Jobs history or **Manage → Health Check** reports `low_disk`, schedu
 
 ## 4. Verify
 
-Recheck free space on every affected volume, **Manage → Health Check**, **Automate → Scheduled Jobs**, and history-saving status. Confirm checkouts, Git indexes, and worker evidence remain intact. A successful read does not prove writes recovered; verify a user-authorized synthetic write rather than replaying a failed or uncertain task.
+Recheck free space on every affected volume, **System → Health Check**, **Automations → Scheduled Jobs**, and history-saving status. Confirm checkouts, Git indexes, and worker evidence remain intact. A successful read does not prove writes recovered; verify a user-authorized synthetic write rather than replaying a failed or uncertain task.
 
 ## 5. Stop and escalate
 

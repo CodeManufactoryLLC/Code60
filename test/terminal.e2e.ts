@@ -10,7 +10,7 @@ import {
   openProject,
 } from "./fixtures/browser-app.js";
 
-test("browser: right sidebar terminal opens in project folder and appears in System Manager Terminals", async ({
+test("browser: right sidebar terminal opens in project folder and appears in Services Terminals", async ({
   browser,
 }) => {
   const fixture = await browserApp(browser);
@@ -45,10 +45,14 @@ test("browser: right sidebar terminal opens in project folder and appears in Sys
     await page.keyboard.press("Enter");
     await expect(terminalRegion).toContainText("CODE60_BROWSER_TERM_OK", { timeout: 15_000 });
 
-    // Navigate to System Manager -> Terminals and verify the active session and associated project.
-    await expandNavigation(page, "Manage");
-    await page.getByRole("tab", { name: "System Manager", exact: true }).click();
-    await expect(page.getByRole("tab", { name: "Services", exact: true })).toBeVisible();
+    // Navigate to Services -> Terminals and verify the active session and associated project.
+    await expandNavigation(page, "System");
+    // The Services page has its own Services tab, so scope to the sidebar row.
+    const servicesRow = page
+      .getByRole("navigation", { name: "Product navigation" })
+      .getByRole("tab", { name: "Services", exact: true });
+    await servicesRow.click();
+    await expect(servicesRow).toHaveAttribute("aria-selected", "true");
     const terminalsTab = page.getByRole("tab", { name: /Terminals \(1\)/ });
     await expect(terminalsTab).toBeVisible({ timeout: 10_000 });
     await terminalsTab.click();
@@ -61,7 +65,7 @@ test("browser: right sidebar terminal opens in project folder and appears in Sys
       projectDir,
     );
 
-    // Close the terminal from System Manager, confirm the danger modal, and verify the list becomes empty.
+    // Close the terminal from Services, confirm the danger modal, and verify the list becomes empty.
     await item.getByRole("button", { name: "Close terminal", exact: true }).click();
     const closeModal = page.getByRole("dialog", { name: "Close terminal?" });
     await expect(closeModal).toBeVisible();

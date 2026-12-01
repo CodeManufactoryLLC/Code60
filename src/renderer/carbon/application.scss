@@ -1250,13 +1250,13 @@
     .page-tab button[aria-selected=true],button[aria-current=true] {background:var(--cds-layer-selected-01);box-shadow:inset 3px 0 var(--cds-border-interactive);}
     button:not(:disabled):hover {background:var(--cds-layer-hover-01);}
 
-    .product-nav-chat .page-tab .cds--btn {
+    .product-nav-primary .page-tab .cds--btn {
       @include type.type-style('heading-compact-02');
       font-family: inherit;
       color: var(--cds-text-primary);
       padding-inline: 1rem;
     }
-    .product-nav-chat .page-tab-label {
+    .product-nav-primary .page-tab-label {
       @include type.type-style('heading-compact-02');
       font-family: inherit;
     }

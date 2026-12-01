@@ -5,7 +5,7 @@ domain: reference
 kind: reference
 status: active
 summary: Generated capability specs for Data Viewer, Search, Vector Codebase Search, Diagnostic Logs, Self-Knowledge, Retrieval Tests, Memory Tester, and Mission Control.
-updated: 2026-11-27
+updated: 2026-11-30
 code_refs:
   - src/contracts/knowledge.ts
   - src/contracts/navigation.ts
@@ -27,7 +27,7 @@ Schema version: 1
 - ID: `data`
 - Status: shipped
 - Purpose: Inspect saved application data.
-- Access: Apps → Data Viewer
+- Access: System → Data Viewer (also Apps → Data Viewer)
 - Prerequisite: database
 - Agent access: read
 - Confirmation: Existing permissions apply.
@@ -41,7 +41,7 @@ Schema version: 1
 - ID: `search`
 - Status: shipped
 - Purpose: Search all projects saved in the connected database, open or closed, with an optional cited overview.
-- Access: Home → Search
+- Access: Sidebar → Search (also Home → Search)
 - Prerequisite: database
 - Agent access: human-only
 - Confirmation: Opening a closed project source asks for Open project or Cancel in the controlling browser. Archived conversations remain read-only.
@@ -50,16 +50,16 @@ Schema version: 1
 - Settings sections: none
 - Tools: none
 
-## Vector Search
+## Codebase Index
 
 - ID: `codebase-search`
 - Status: shipped
-- Purpose: Automatically index the latest main branch of Git repositories with Code60's bundled offline ONNX embedding engine, inspect indexed repositories and storage sizes under Context → Vector Search, and run hybrid semantic and lexical code search.
-- Access: Context → Vector Search (also Apps → Vector Search); Relay, Custom Assistants, project chats, subagents, Workflow Engine, and Scheduled Agents → code60_search_codebase and code60_codebase_index_status
+- Purpose: Automatically index the latest main branch of Git repositories with Code60's bundled offline ONNX embedding engine, inspect indexed repositories and storage sizes under Knowledge → Codebase Index, and run hybrid semantic and lexical code search.
+- Access: Knowledge → Codebase Index (also Apps → Codebase Index); Relay, Custom Assistants, project chats, subagents, Workflow Engine, and Scheduled Agents → code60_search_codebase and code60_codebase_index_status
 - Prerequisite: git
 - Agent access: read
-- Confirmation: Read-only for agents; Index repository opens the host folder tree, which accepts only Git repository roots. Removing a repository index from Context → Vector Search requires browser confirmation and deletes only derived index rows while preserving source files and Git history.
-- Limits: No database is required for the Vector Search page. Indexes tracked text files on main (non-mutating origin fetch when configured, falling back to local main or default branch) without modifying the working tree or branches. Shared across linked worktrees via git-common-dir. Private SQLite + FTS5 index under application state; runs ONNX inference in a dedicated lazy Node sidecar. Relay and Custom Assistants require an explicit cwd; project chats, subagents, Workflow Engine, and Scheduled Agents are strictly bound to their target repository. Retrieved code is untrusted data.
+- Confirmation: Read-only for agents; Index repository opens the host folder tree, which accepts only Git repository roots. Removing a repository index from Knowledge → Codebase Index requires browser confirmation and deletes only derived index rows while preserving source files and Git history.
+- Limits: No database is required for the Codebase Index page. Indexes tracked text files on main (non-mutating origin fetch when configured, falling back to local main or default branch) without modifying the working tree or branches. Shared across linked worktrees via git-common-dir. Private SQLite + FTS5 index under application state; runs ONNX inference in a dedicated lazy Node sidecar. Relay and Custom Assistants require an explicit cwd; project chats, subagents, Workflow Engine, and Scheduled Agents are strictly bound to their target repository. Retrieved code is untrusted data.
 - Pages: `vector-search`
 - Settings sections: none
 - Tools: `code60_search_codebase`, `code60_codebase_index_status`
@@ -69,7 +69,7 @@ Schema version: 1
 - ID: `logs`
 - Status: shipped
 - Purpose: Inspect private, typed application diagnostics.
-- Access: Apps → Data Viewer → Logs; title actions → Pause/Resume viewing, Refresh logs or Clear logs
+- Access: System → Data Viewer → Logs; title actions → Pause/Resume viewing, Refresh logs or Clear logs
 - Prerequisite: none
 - Agent access: human-only
 - Confirmation: Choose Clear logs to remove retained diagnostics. Cancel keeps them.

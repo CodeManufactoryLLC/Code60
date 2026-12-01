@@ -28,12 +28,12 @@ async function chooseRootDirectory(chooser: Locator, directory: string) {
 export async function expandNavigation(
   page: Page,
   group:
-    | "Automate"
-    | "Connect"
-    | "Context"
-    | "Customize"
-    | "Personalize"
-    | "Manage"
+    | "Automations"
+    | "Integrations"
+    | "Knowledge"
+    | "Prompts"
+    | "System"
+    | "Settings"
     | "Contributor Tools"
     | "Experiments",
 ) {
@@ -44,9 +44,9 @@ export async function expandNavigation(
 }
 
 export async function openMcpServers(page: Page) {
-  await expandNavigation(page, "Connect");
+  await expandNavigation(page, "Integrations");
   await page
-    .getByRole("tablist", { name: "Connect", exact: true })
+    .getByRole("tablist", { name: "Integrations", exact: true })
     .getByRole("tab", { name: "MCP Servers", exact: true })
     .click();
 }

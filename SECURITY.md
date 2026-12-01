@@ -50,7 +50,7 @@ Non-sandbox boundary: these safeguards do not sandbox agent processes. Agents ru
 - `SEC-1.3.6` Users SHOULD read these non-sandbox limitations before granting an agent access to sensitive repositories.
 - `SEC-1.3.7` Users SHOULD review agent changes themselves; a `finished` run indicates only that the agent ended its turn normally, not that its changes were verified.
 
-### 1.4 Web Server (Beta) private-LAN access
+### 1.4 Remote Access (Beta) private-LAN access
 
 Scope: LAN HTTP traffic is unencrypted; TLS, passwords, public hosting, and automatic firewall changes are out of scope for this beta. Paired LAN devices receive full application authority (including agent dispatch and backend-owned file choosers), subject to the same confirmations and single-controller rules. Provider storage and approved execution records remain independent of this policy.
 

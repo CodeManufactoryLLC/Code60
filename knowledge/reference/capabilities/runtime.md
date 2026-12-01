@@ -4,8 +4,8 @@ title: "Capabilities: Runtime Lifecycle and Monitoring"
 domain: reference
 kind: reference
 status: active
-summary: Generated capability specs for browser/backend lifecycle, Updates, Uninstall, System Manager, Health Check, Usage, and Alerts.
-updated: 2026-11-27
+summary: Generated capability specs for browser/backend lifecycle, Updates, Uninstall, Services, Health Check, Usage, and Alerts.
+updated: 2026-11-30
 code_refs:
   - src/contracts/knowledge.ts
   - src/contracts/navigation.ts
@@ -42,7 +42,7 @@ Schema version: 1
 - ID: `updates`
 - Status: shipped
 - Purpose: Inspect the installed version and terminal update/recovery commands.
-- Access: Manage → Updates (also available from Apps → Updates)
+- Access: Settings → Updates (also available from Apps → Updates)
 - Prerequisite: none
 - Agent access: human-only
 - Confirmation: Local terminal consent is required before interrupting interactive/scheduled work; non-TTY changes require Code60's --yes. Prior releases, histories, custom databases, worktrees and settings are preserved. The browser shows installed version and terminal instructions only.
@@ -65,12 +65,12 @@ Schema version: 1
 - Settings sections: none
 - Tools: none
 
-## System Manager
+## Services
 
 - ID: `system-manager`
 - Status: shipped
 - Purpose: Inspect Backend Service scheduling health on the Services tab and active right-sidebar terminal sessions with their associated project on the Terminals tab.
-- Access: Manage → System Manager (also Apps → System Manager; Services and Terminals tabs)
+- Access: System → Services (also Apps → Services; Services and Terminals tabs)
 - Prerequisite: none
 - Agent access: human-only
 - Confirmation: Human CLI consent is required for service changes; scheduled jobs and terminal sessions retain their own explicit controls.
@@ -84,7 +84,7 @@ Schema version: 1
 - ID: `health-check`
 - Status: shipped
 - Purpose: Inspect read-only system health across the Code60 backend, scheduler, providers, workspace stores, memory, MCP connectors, disk space and local machine context with granular per-check, category or full rechecks.
-- Access: Manage → Health Check (also available from Apps → Health Check)
+- Access: System → Health Check (also available from Apps → Health Check)
 - Prerequisite: none
 - Agent access: human-only
 - Confirmation: Read-only diagnostics; active probes run only when explicitly requested by the user.
@@ -98,7 +98,7 @@ Schema version: 1
 - ID: `usage`
 - Status: shipped
 - Purpose: Monitor estimated token burn rates by provider, model and surface, inspect heavy chats and workflows, audit individual turns, and export JSON, CSV or Markdown reports.
-- Access: Manage → Usage (also Apps → Usage) and local terminal → code60 usage
+- Access: System → Usage (also Apps → Usage) and local terminal → code60 usage
 - Prerequisite: none
 - Agent access: human-only
 - Confirmation: Choose Clear usage history to remove retained usage rows while keeping transcripts, databases and worktrees. Cancel keeps history.

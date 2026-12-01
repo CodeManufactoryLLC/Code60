@@ -76,7 +76,7 @@ describe("navigation registry", () => {
     expect(pageGroup("automations")).toBe("apps");
     expect(pageDefinitions.automations.label).toBe("Scheduled Jobs");
     expect(pageGroup("system-manager")).toBe("apps");
-    expect(pageDefinitions["system-manager"].label).toBe("System Manager");
+    expect(pageDefinitions["system-manager"].label).toBe("Services");
     expect(pageGroup("health-check")).toBe("apps");
     expect(pageDefinitions["health-check"].label).toBe("Health Check");
   });

@@ -5,7 +5,7 @@ domain: operations
 kind: runbook
 status: active
 summary: Diagnose MCP connection failures, Keychain/OAuth auth issues, cleanup verification, and safe troubleshooting reports.
-updated: 2026-11-27
+updated: 2026-11-30
 code_refs:
   - src/application/mcp-runtime.ts
   - src/application/mcp-authentication.ts
@@ -26,7 +26,7 @@ A failed MCP connector leaves the agent session and other tools usable. Keep con
 
 ## 1. Connection & cleanup recovery
 
-1. In **Connect → MCP Servers** (or **Customize → MCP Servers**), check captured target identity, revision, enabled state, and project approval independently of health. Invalid, unsafe, or recovery-blocked project files do not fall back to shadowed User definitions.
+1. In **Integrations → MCP Servers**, check captured target identity, revision, enabled state, and project approval independently of health. Invalid, unsafe, or recovery-blocked project files do not fall back to shadowed User definitions.
 2. **Test connection** initializes and discovers tools only (requiring project approval and confirming stdio launch); cancelling or detaching stops its owned process group without interrupting approved chat sessions.
 3. **Reconnect** applies only to idle sessions with provider load/resume support and replaces all connectors in that session; otherwise start a new session. **Disconnect** revokes selected instances without altering enablement.
 4. For unresolved cleanup (`MCP_CLEANUP`), open the MCP Servers actions menu → **Verify cleanup** and confirm. It retries only retained revoked handles without starting connectors, replaying calls, searching process names, or deleting locks (`SEC-4.3.13`). Remote HTTP cleanup can remain unverifiable after local transport closure.

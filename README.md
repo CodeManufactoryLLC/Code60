@@ -35,9 +35,9 @@ seconds. Enter it in the browser. Restarting the backend requires a new code in
 that mode. With pairing off, any browser on this computer can connect; enable
 pairing when you want an explicit local authorization step.
 
-Complete provider verification in the browser. **Code60 Agent** is built in and is the default provider: select it, choose **Enter OpenRouter API key**, paste a key from openrouter.ai/keys and select **Save key**. Code60 keeps the key in your system keychain, passes it only to Code60 Agent and starts new sessions on `openrouter/anthropic/claude-haiku-5.5` (change models from the composer). Replace or remove the key later under **Connect → Providers**. To use Codex instead, select **Codex** to connect an existing authenticated installation. If missing, choose **Install Codex and sign in**; otherwise choose **Sign in to Codex** when prompted. Copy the displayed device code, open the sign-in page in its separate tab, and authorize with your ChatGPT account. Device-code login must be enabled in your ChatGPT security settings. Keep setup open until the fresh connection check and automatic save finish. **Connected** confirms both succeeded.
+Complete provider verification in the browser. **Code60 Agent** is built in and is the default provider: select it, choose **Enter OpenRouter API key**, paste a key from openrouter.ai/keys and select **Save key**. Code60 keeps the key in your system keychain, passes it only to Code60 Agent and starts new sessions on `openrouter/anthropic/claude-haiku-5.5` (change models from the composer). Replace or remove the key later under **Integrations → Providers**. To use Codex instead, select **Codex** to connect an existing authenticated installation. If missing, choose **Install Codex and sign in**; otherwise choose **Sign in to Codex** when prompted. Copy the displayed device code, open the sign-in page in its separate tab, and authorize with your ChatGPT account. Device-code login must be enabled in your ChatGPT security settings. Keep setup open until the fresh connection check and automatic save finish. **Connected** confirms both succeeded.
 
-Manage verified providers under **Connect → Providers**. The primary provider has **(Primary)** beside its name. Use a provider’s **More actions** menu to change the primary provider or disconnect it. Disconnecting your only provider returns Code60 to setup, and **Add Provider** reconnects it with your saved key. Saved model defaults can be cleared in the same list.
+Manage verified providers under **Integrations → Providers**. The primary provider has **(Primary)** beside its name. Use a provider’s **More actions** menu to change the primary provider or disconnect it. Disconnecting your only provider returns Code60 to setup, and **Add Provider** reconnects it with your saved key. Saved model defaults can be cleared in the same list.
 
 The same dialog installs and signs in to **Antigravity, Claude, Copilot, Droid, Kiro and OpenCode**. Choose Claude subscription or Anthropic Console, or choose ChatGPT/GitHub Copilot for OpenCode. Some providers return an authorization code to paste into Code60; others display a device code to enter on their website. If Copilot cannot use a system keychain, Code60 asks before allowing its private-file credential fallback. Keep setup open until verification and saving finish.
 
@@ -51,10 +51,10 @@ Create or select a database and open a project through the host-side chooser. Pr
 
 ## LAN access (beta)
 
-Before setting up a provider, close provider setup and choose **Web Server (Beta)**
+Before setting up a provider, close provider setup and choose **Remote Access (Beta)**
 on the start screen to open its settings directly. No database is required.
 
-Open **Experiments → Web Server (Beta)** from Code60's localhost browser
+Open **Experiments → Remote Access (Beta)** from Code60's localhost browser
 and enable the switch. The page shows the current LAN URL, for example
 `http://192.168.0.16:47994`, and a single-use six-digit pairing code valid for sixty seconds.
 Codes appear as `123-456`; enter them with or without the hyphen.
@@ -184,6 +184,6 @@ Execution history shows all schedules by default. View history on a job applies 
 
 ### Application-wide Carbon migration
 
-Code60 uses upstream Carbon controls and White/G100 themes across its browser UI. Under **Personalize → Appearance**, use **Accent color** to change the default verdigris. The browser remembers your choice across themes. Home, Apps, Settings and project/provider homes
+Code60 uses upstream Carbon controls and White/G100 themes across its browser UI. Under **Settings → Appearance**, use **Accent color** to change the default verdigris. The browser remembers your choice across themes. Home, Apps, Settings and project/provider homes
 use destination rows with direct creation buttons. Backend operations, retained
 conversations and saved appearance records are preserved.

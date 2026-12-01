@@ -49,7 +49,7 @@ There is a shared limit of 64 forwarded connections for this command.
 
 ## GitHub token
 
-A development container has no keychain, so a token typed into **Connect → GitHub** is
+A development container has no keychain, so a token typed into **Integrations → GitHub** is
 lost whenever the backend restarts. To stay connected, set `CODE60_GITHUB_TOKEN` in the
 shell that runs `start`:
 
@@ -67,8 +67,8 @@ variable works for native `npm run dev`.
 
 ## Optional LAN access
 
-With the standalone `start` command running, open **Settings → Advanced → Web
-Server Beta** through localhost. Enable it and use the displayed host LAN URL
+With the standalone `start` command running, open **Experiments → Remote Access
+(Beta)** through localhost. Enable it and use the displayed host LAN URL
 and single-use pairing code from the other device. LAN always requires pairing;
 only the controlling localhost browser manages the switch or creates codes.
 The preference persists with development state. Backend restart requires fresh

@@ -7,11 +7,13 @@ import { browserApp, createDatabase, onboard } from "./fixtures/browser-app.js";
 async function serverPage(page: Page) {
   await expandNavigation(page, "Experiments");
   await page.locator("#tab-web-server").click();
-  await expect(page.getByRole("heading", { name: "Web Server (Beta)", exact: true })).toBeVisible();
-  return page.getByRole("main", { name: "Web Server (Beta)", exact: true });
+  await expect(
+    page.getByRole("heading", { name: "Remote Access (Beta)", exact: true }),
+  ).toBeVisible();
+  return page.getByRole("main", { name: "Remote Access (Beta)", exact: true });
 }
 
-test("browser: Web Server (Beta) is available before provider setup", async ({ browser }) => {
+test("browser: Remote Access (Beta) is available before provider setup", async ({ browser }) => {
   const fixture = await browserApp(browser, [], false);
   try {
     const local = await fixture.open();
@@ -20,8 +22,8 @@ test("browser: Web Server (Beta) is available before provider setup", async ({ b
       .locator(".cds--modal-footer")
       .getByRole("button", { name: "Cancel", exact: true })
       .click();
-    await local.page.getByRole("button", { name: "Web Server (Beta)", exact: true }).click();
-    const settings = local.page.getByRole("main", { name: "Web Server (Beta)", exact: true });
+    await local.page.getByRole("button", { name: "Remote Access (Beta)", exact: true }).click();
+    const settings = local.page.getByRole("main", { name: "Remote Access (Beta)", exact: true });
     await expect(settings.getByRole("switch")).toBeEnabled();
     await expect(settings.locator("p[role=status]")).toHaveText("Off");
     const snapshot = await local.page.evaluate(() => window.code60.snapshot());
@@ -50,7 +52,7 @@ test("browser: LAN beta pairs an HTTP browser, preserves approved work on disabl
     await createDatabase(local.page, fixture.directory);
     await expect(local.page.getByRole("banner", { name: "Code60" })).toBeVisible();
     const settings = await serverPage(local.page);
-    const toggle = settings.getByRole("switch", { name: "Enable Web Server Beta", exact: true });
+    const toggle = settings.getByRole("switch", { name: "Enable Remote Access Beta", exact: true });
     await expect(toggle).not.toBeChecked();
     await expect(toggle).toBeEnabled();
     await toggle.press("Space");
