@@ -17,6 +17,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createPrivateDirectory, createPrivateFileSync } from "../platform/index.js";
+import { relayHistoryWindow } from "./relay-history.js";
 import * as storage from "./relay-storage.js";
 import { type RelaySourceCursor, RelayStore } from "./relay-store.js";
 
@@ -257,6 +258,32 @@ it("pages every original Unicode fragment exactly once without gaps or duplicati
     ).toBe(original.text);
 });
 
+it("keeps every message of an older page that nearly fills the budget at a clean boundary", async () => {
+  const store = await open();
+  const at = new Date().toISOString();
+  const earlier = { id: randomUUID(), role: "human" as const, at, text: "Earlier request\n" };
+  const middle = { id: randomUUID(), role: "assistant" as const, at, text: "" };
+  // Size the older page to land 10 characters under the 64,000-character budget: too little
+  // room for a "partial excerpt" label, which used to be added after budgeting.
+  const target = 64_000 - 10;
+  const measure = (length: number) =>
+    relayHistoryWindow([earlier, { ...middle, text: "m".repeat(length) }]).characters;
+  middle.text = "m".repeat(40_000 + target - measure(40_000));
+  expect(measure(middle.text.length)).toBe(target);
+  const latest = { id: randomUUID(), role: "human" as const, at, text: "l".repeat(63_000) };
+  for (const message of [earlier, middle, latest]) await store.append(message);
+  const first = await store.history();
+  expect(first.messages.map((message) => message.id)).toEqual([latest.id]);
+  expect(first.older).toBe(true);
+  const second = await store.history(first.cursor);
+  // The page ends on a clean message boundary, so nothing is marked partial or dropped.
+  expect(second.messages.map((message) => [message.id, message.partial])).toEqual([
+    [earlier.id, false],
+    [middle.id, false],
+  ]);
+  expect(second.messages.map((message) => message.text)).toEqual([earlier.text, middle.text]);
+  expect(second.older).toBe(false);
+});
 it("persists incomplete evidence even when every retained frame is valid", async () => {
   const store = await open();
   await store.markIncomplete();

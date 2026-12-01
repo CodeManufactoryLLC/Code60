@@ -885,6 +885,13 @@ export class ApplicationHost {
     );
   }
 
+  /** Loads a restored chat's saved history, failing rather than continuing without it. */
+  private async ensureChatHistory(session: ChatSession) {
+    await this.loadChatHistory(session);
+    if (session.restored && session.saved && session.chatDirectory && !session.historyLoaded)
+      throw new Error("Saved chat history could not be loaded. Reopen the chat and try again.");
+  }
+
   private async loadChatHistory(session: ChatSession) {
     if (!session.restored || session.historyLoaded || !session.saved || !session.chatDirectory)
       return;
@@ -2417,7 +2424,7 @@ export class ApplicationHost {
               JSON.stringify(config.agents[provider])
           ) {
             await this.cancelOrchestrationTest();
-            await this.stopMemoryExtraction();
+            await this.stopAllMemoryExtractions();
             await this.cancelSearchSummary();
             this.orchestration = { ...this.orchestration, connection: "idle", error: null };
           }
@@ -2585,7 +2592,7 @@ export class ApplicationHost {
         const record = await this.agentSetup.manage(request);
         // A null record means the only provider was disconnected, so there is no primary left.
         if (request.type === "set-primary" || record === null) {
-          await this.stopMemoryExtraction();
+          await this.stopAllMemoryExtractions();
           await this.cancelSearchSummary();
           this.chatKey = "";
           this.orchestration = {
@@ -2662,7 +2669,7 @@ export class ApplicationHost {
       const mode = this.agentSetup.snapshot().session?.mode;
       const record = await this.agentSetup.finish(request);
       if (mode === "primary") {
-        await this.stopMemoryExtraction();
+        await this.stopAllMemoryExtractions();
         await this.cancelSearchSummary();
         this.chatKey = "";
       }
@@ -2696,7 +2703,7 @@ export class ApplicationHost {
       if (provider !== null && !Object.hasOwn(this.config?.agents ?? {}, provider))
         throw new Error(`Unavailable provider: ${provider}`);
       await this.cancelOrchestrationTest();
-      await this.stopMemoryExtraction();
+      await this.stopAllMemoryExtractions();
       await this.cancelSearchSummary();
       // Nothing to save: agent setup's primary is the orchestration provider.
       this.orchestration = { ...this.orchestration, provider, connection: "idle", error: null };
@@ -3083,6 +3090,15 @@ export class ApplicationHost {
       .find((owner) => owner.state.memoryExtraction?.requestId === id);
     if (!owner) return Promise.resolve();
     return this.projectHost.run(owner, () => this.exclusive(() => this.stopMemoryExtraction(id)));
+  }
+
+  /** Provider and configuration changes affect every open project, not only the selected one. */
+  private async stopAllMemoryExtractions(): Promise<void> {
+    await Promise.allSettled(
+      this.projectHost
+        .all()
+        .map((owner) => this.projectHost.run(owner, () => this.stopMemoryExtraction())),
+    );
   }
 
   private async stopMemoryExtraction(requestId?: string): Promise<void> {
@@ -4005,6 +4021,9 @@ export class ApplicationHost {
     session: ChatSession,
     request: Extract<OrchestrationChatAction, { type: "undo-request" }>,
   ): Promise<ChatUndoResult | undefined> {
+    // Undo hides events up to the current history length and rewinds plans, so both must be
+    // the real saved ones rather than the empty placeholders of a chat that was never opened.
+    await this.ensureChatHistory(session);
     const checkpoints = await this.chatCheckpoints(session);
     const checkpoint = checkpoints.undoTarget;
     if (!checkpoint || checkpoint.id !== request.checkpointId)
@@ -4117,8 +4136,9 @@ export class ApplicationHost {
           return Promise.reject(cause);
         }
       }
-      if (request.type === "select") this.relaySelected = true;
       return this.relay.action(request).then((result) => {
+        // Select only once Relay accepted the action, so a rejected request changes nothing.
+        if (request.type === "select") this.relaySelected = true;
         this.changed();
         return result;
       });
@@ -4141,13 +4161,10 @@ export class ApplicationHost {
             : this.projectHost.current;
     if (this.relay && !owner)
       return Promise.reject(new Error("This orchestration chat is no longer current"));
-    if (owner && (request.type === "select" || request.type === "new"))
-      this.projectHost.select(owner);
     if (owner && owner !== this.projectHost.current)
       return this.projectHost.run(owner, () => this.orchestrationChatAction(request));
     if (this.relay && !this.workspace)
       return Promise.reject(new Error("Open a project to create or use a project chat."));
-    if (request.type === "select" || request.type === "new") this.relaySelected = false;
     // A provider operation inside exclusive() may itself be waiting for this decision.
     if (request.type === "permission") {
       if (this.closing) return Promise.reject(new Error("The app is stopping"));
@@ -4161,7 +4178,8 @@ export class ApplicationHost {
     if (request.type === "save-model-default")
       return this.saveModelDefault(request.id, true).then(() => undefined);
     if (this.orchestration.provider) this.requireEnabled(this.orchestration.provider);
-    return this.exclusive(async () => {
+    const target = this.projectHost.current;
+    const action = this.exclusive(async () => {
       if (request.type === "new") {
         if (!this.database) throw new Error("Connect to a database first");
         const provider = this.orchestration.provider;
@@ -4223,7 +4241,13 @@ export class ApplicationHost {
         }
         if (this.conversations.current === session) {
           const next = this.conversations.sessions.find((entry) => !entry.archived);
-          if (next) this.conversations.current = next;
+          if (next) {
+            this.conversations.current = next;
+            await this.loadChatHistory(next).catch(() => {
+              next.chatError =
+                "Saved chat history or plans could not be read safely. Files were preserved; repair them or start a new chat.";
+            });
+          }
         }
       } else if (request.type === "resume-updates") {
         if (session.restored || !session.chat)
@@ -4256,6 +4280,10 @@ export class ApplicationHost {
         if (!run) throw new Error("No orchestration session is available");
         if (!session.restored && run.status !== "idle" && ACTIVE_STATUSES.has(run.status))
           throw new Error("Wait for the current turn to end before sending");
+        // The checkpoint records the history and plans this request starts from. A restored chat
+        // that was never opened has neither loaded yet, and recording that empty state would let
+        // Undo of this one message wipe every earlier turn and plan.
+        await this.ensureChatHistory(session);
         const checkpoints = await this.chatCheckpoints(session);
         if (request.references?.length)
           deliveredText =
@@ -4266,12 +4294,13 @@ export class ApplicationHost {
                 throw new Error("The reference belongs to another chat");
               return store;
             }));
-        await checkpoints.begin({
+        const before = session.chatEvents.length;
+        const checkpointId = await checkpoints.begin({
           runId: run.id,
           turn: run.turns + 1,
           text: request.text,
           references: request.references ?? [],
-          before: session.chatEvents.length,
+          before,
           taskCount: session.tasks.length,
           title: session.title ?? null,
           continuityKey: `${session.chatDirectory}:branch:${checkpoints.revision}`,
@@ -4310,6 +4339,9 @@ export class ApplicationHost {
         } catch (cause) {
           session.tasks = session.tasks.filter((entry) => entry !== task);
           session.taskId = previous;
+          // Nothing reached the chat, so the request's checkpoint must not remain as an Undo target.
+          if (session.chatEvents.length === before)
+            await checkpoints.abandon(checkpointId).catch(() => {});
           this.persistChatSoon(session);
           throw cause;
         } finally {
@@ -4335,6 +4367,15 @@ export class ApplicationHost {
           throw new Error("Some conversation processes could not be stopped. Retry cleanup.");
       }
       this.changed();
+    });
+    if (request.type !== "select" && request.type !== "new") return action;
+    // Switch the visible project and leave Relay only after the chat action succeeded.
+    return action.then((result) => {
+      if (target.closed) return result;
+      this.projectHost.select(target);
+      this.relaySelected = false;
+      this.changed(target.id);
+      return result;
     });
   }
   get hasActiveWork(): boolean {
@@ -5367,7 +5408,7 @@ export class ApplicationHost {
       if (this.taskOperation) throw new Error("Wait for the task operation to finish");
       if (this.active) throw new Error("Finish or stop all runs before switching databases");
       await this.cancelOrchestrationTest();
-      await this.stopMemoryExtraction();
+      await this.stopAllMemoryExtractions();
       await this.stopSearchSummary();
       this.orchestration = { ...this.orchestration, connection: "idle", error: null };
       const config = await this.readConfig();
@@ -5465,6 +5506,9 @@ export class ApplicationHost {
       this.projectHost.replaceDatabase();
       this.relaySelected = true;
       await this.projectHost.run(this.projectHost.fallback, async () => {
+        // `attach()` ran in a project that was just replaced, so its skipped-prompt warnings
+        // went with it; record them in the new database's application context.
+        this.savedPrompts = this.readPrompts(database);
         await this.reloadConfig();
         await this.syncOrchestrationChat();
         await this.restoreOpenProjects();
@@ -5677,7 +5721,8 @@ export class ApplicationHost {
     for (const session of owner.state.conversations.sessions)
       session.chatPending = [...session.chatEvents];
     this.projectHost.run(owner, () => this.poller.context(this.active));
-    this.changed();
+    // Bump the selected project's detail revision, not whichever owner the caller ran in.
+    this.changed(owner.id);
   }
 
   async openTerminal(value: unknown): Promise<TerminalSessionInfo> {
@@ -7330,11 +7375,7 @@ export class ApplicationHost {
     this.authentication?.beginShutdown();
     const results = await Promise.allSettled([
       this.terminals.closeAll(true),
-      this.connectors
-        .close()
-        .then(() => this.authentication?.close())
-        .then(() => this.queue)
-        .then(() => this.mcp.close()),
+      this.closeMcp(),
       this.memory.close(),
       this.codebase.close(),
       this.clearSearch(),
@@ -7345,6 +7386,22 @@ export class ApplicationHost {
       throw new Error(
         "Some agents or memory operations could not be stopped. Workspaces and Relay ownership were retained.",
       );
+  }
+
+  /**
+   * Closes MCP in order, but runs every step even when an earlier one fails. A connector that
+   * cannot be cleaned up must not leave the credential vault marked unclean (which demotes every
+   * saved credential on the next launch) or keep the MCP writer lock held.
+   */
+  private async closeMcp(): Promise<void> {
+    const results = [
+      ...(await Promise.allSettled([this.connectors.close()])),
+      ...(await Promise.allSettled([this.authentication?.close()])),
+      ...(await Promise.allSettled([this.queue])),
+      ...(await Promise.allSettled([this.mcp.close()])),
+    ];
+    const failed = results.find((result) => result.status === "rejected");
+    if (failed) throw failed.reason;
   }
 
   private async shutdownAgents(force: boolean): Promise<void> {

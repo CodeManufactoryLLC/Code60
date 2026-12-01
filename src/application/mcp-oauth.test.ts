@@ -112,6 +112,24 @@ it("binds metadata-URL registrations to advertised support, client ID and native
     }),
   );
   await verifyMetadataClient(client, "http://127.0.0.1:2000/oauth/callback", d, signal(), n.port);
+  const loopback = redirect;
+  // A custom-scheme redirect listed before the loopback entry must not abort verification.
+  redirect = "com.example.app:/oauth/callback";
+  const listed = network(() =>
+    Response.json({
+      client_id: client,
+      client_name: "Owned registration",
+      redirect_uris: [redirect, loopback],
+      token_endpoint_auth_method: "none",
+    }),
+  );
+  await verifyMetadataClient(
+    client,
+    "http://127.0.0.1:2000/oauth/callback",
+    d,
+    signal(),
+    listed.port,
+  );
   redirect = "http://127.0.0.1:1000/other";
   await expect(
     verifyMetadataClient(client, "http://127.0.0.1:2000/oauth/callback", d, signal(), n.port),

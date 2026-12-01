@@ -48,8 +48,11 @@ export async function indexMemoryBatch(db: MemoryStore, load: () => Promise<RagE
   const records = db.unindexed(MEMORY_MODEL);
   if (!records.length) return false;
   const embed = await load();
+  let indexed = 0;
   for (const record of records) {
     const spans = chunkText(record.text, embed.countTokens);
+    // Blank text has nothing to embed; reporting progress for it would reschedule forever.
+    if (!spans.length) continue;
     const vectors = [];
     for (let start = 0; start < spans.length; start += 4) {
       const batch = await embed.embedDocuments(
@@ -59,8 +62,9 @@ export async function indexMemoryBatch(db: MemoryStore, load: () => Promise<RagE
       vectors.push(...batch);
     }
     db.setVectors(record.id, MEMORY_MODEL, vectors);
+    indexed++;
   }
-  return true;
+  return indexed > 0;
 }
 let pending = Promise.resolve();
 let indexing = false;
@@ -101,7 +105,8 @@ function scheduleIndex() {
       .then(async () => {
         let more = false;
         try {
-          if (store) more = await indexMemoryBatch(store, embedder);
+          // Memory may have been switched off while this pass waited in the queue.
+          if (store?.settings().enabled) more = await indexMemoryBatch(store, embedder);
           indexAttempts = 0;
         } catch {
           model = undefined;

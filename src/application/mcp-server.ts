@@ -186,56 +186,82 @@ export async function handleMcpRequest(request: RpcRequest): Promise<void> {
   errorResponse(request.id, -32601, "Method not found");
 }
 
+/**
+ * Splits stdin into newline-delimited messages. A line longer than `maxLength` is reported once
+ * and skipped through its terminating newline, even when it arrives across many chunks, so its
+ * tail is never parsed as a separate message.
+ */
+export function mcpLineReader(
+  maxLength: number,
+  onLine: (line: string) => void,
+  onOversized: () => void,
+): (chunk: string) => void {
+  let pending = "";
+  let discarding = false;
+  return (chunk) => {
+    let data = chunk;
+    if (discarding) {
+      const newline = data.indexOf("\n");
+      if (newline === -1) return;
+      discarding = false;
+      data = data.slice(newline + 1);
+    }
+    pending += data;
+    for (;;) {
+      const newline = pending.indexOf("\n");
+      if (newline === -1) break;
+      const line = pending.slice(0, newline);
+      pending = pending.slice(newline + 1);
+      if (line.length > maxLength) onOversized();
+      else onLine(line);
+    }
+    if (pending.length > maxLength) {
+      pending = "";
+      discarding = true;
+      onOversized();
+    }
+  };
+}
+
 /** Runs the MCP stdio transport. Stdout is reserved exclusively for JSON-RPC messages. */
 export function serveMcpStdio(): void {
-  let pending = "";
   let inFlight = 0;
   process.stdin.setEncoding("utf8");
   process.stdin.once("end", () => {
     for (const cancellation of cancellations.values())
       if (cancellation.browser) cancellation.abort.abort();
   });
-  process.stdin.on("data", (chunk: string) => {
-    pending += chunk;
-    if (pending.length > MAX_LINE_LENGTH && !pending.includes("\n")) {
-      pending = "";
-      errorResponse(null, -32700, "Message too large");
+  const handleLine = (line: string) => {
+    let value: unknown;
+    try {
+      value = JSON.parse(line) as unknown;
+    } catch {
+      errorResponse(null, -32700, "Parse error");
       return;
     }
-    for (;;) {
-      const newline = pending.indexOf("\n");
-      if (newline === -1) break;
-      const line = pending.slice(0, newline);
-      pending = pending.slice(newline + 1);
-      if (line.length > MAX_LINE_LENGTH) {
-        errorResponse(null, -32700, "Message too large");
-        continue;
-      }
-      let value: unknown;
-      try {
-        value = JSON.parse(line) as unknown;
-      } catch {
-        errorResponse(null, -32700, "Parse error");
-        continue;
-      }
-      if (!isObject(value)) {
-        errorResponse(null, -32600, "Invalid request");
-        continue;
-      }
-      if (inFlight >= 8) {
-        if (Object.hasOwn(value, "id")) errorResponse(value.id, -32000, "Too many requests");
-        continue;
-      }
-      inFlight++;
-      void handleMcpRequest(value as RpcRequest)
-        .catch(() => {
-          if (Object.hasOwn(value, "id")) errorResponse(value.id, -32603, "Internal error");
-        })
-        .finally(() => {
-          inFlight--;
-        });
+    if (!isObject(value)) {
+      errorResponse(null, -32600, "Invalid request");
+      return;
     }
-  });
+    if (inFlight >= 8) {
+      if (Object.hasOwn(value, "id")) errorResponse(value.id, -32000, "Too many requests");
+      return;
+    }
+    inFlight++;
+    void handleMcpRequest(value as RpcRequest)
+      .catch(() => {
+        if (Object.hasOwn(value, "id")) errorResponse(value.id, -32603, "Internal error");
+      })
+      .finally(() => {
+        inFlight--;
+      });
+  };
+  process.stdin.on(
+    "data",
+    mcpLineReader(MAX_LINE_LENGTH, handleLine, () =>
+      errorResponse(null, -32700, "Message too large"),
+    ),
+  );
 }
 
 if (

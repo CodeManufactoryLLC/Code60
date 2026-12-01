@@ -202,6 +202,24 @@ it("rewinds a zero-edit request, retires its provider, and sends only surviving 
   expect(agents.sessions[2]?.prompts[0]).toContain("Surviving prefix");
   expect(agents.sessions[2]?.prompts[0]).not.toContain("Discarded request marker");
 });
+it("keeps the reply summary of surviving turns after Undo reconnects Relay", async () => {
+  agents.script = (_text, session) => {
+    session.update({ type: "message", text: "Reply" });
+    return "end_turn";
+  };
+  relay = create(undefined, vi.fn(), async () => true);
+  await connect();
+  const id = required(relay.snapshot().run).id;
+  await relay.action({ type: "send", id, text: "Surviving request" });
+  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  await relay.action({ type: "send", id, text: "Discarded request" });
+  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  await vi.waitFor(() => expect(relay.snapshot().replies?.count).toBe(2));
+  const checkpointId = required(relay.snapshot().checkpoint).id;
+  await relay.action({ type: "undo-request", id, checkpointId, replacesDraft: false });
+  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  expect(relay.snapshot().replies).toEqual({ count: 1, lastTurn: 1 });
+});
 it("does not await a worker update queued behind the native Undo confirmation", async () => {
   let accept!: (value: boolean) => void;
   const confirm = vi.fn(
