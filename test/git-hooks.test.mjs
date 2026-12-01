@@ -99,6 +99,7 @@ describe("opt-in repository hooks", () => {
     const commands = [
       "check:instructions",
       "check:quarantine",
+      "check:test-hygiene",
       "kb:check",
       "c4:check",
       "typecheck",
