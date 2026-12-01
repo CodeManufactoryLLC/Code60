@@ -209,7 +209,8 @@ describe("distribution identities", () => {
       { ...linux, version: "../1" },
       { ...linux, commit: "bad" },
       { ...linux, dirty: null },
-      { ...linux, arch: "arm64" },
+      { ...linux, arch: "riscv64" },
+      { ...linux, os: "darwin", arch: "x64" },
       { ...linux, runtime: { node: ">=24" } },
       { ...linux, archive: { ...linux.archive, size: limits.download + 1 } },
       { ...linux, archive: { ...linux.archive, url: "https://example.com/payload" } },
@@ -222,8 +223,10 @@ describe("distribution identities", () => {
   });
   it("rejects unsupported architectures, Node versions and musl", () => {
     expect(platform(host)).toBe("linux-x64");
+    expect(platform({ ...host, arch: "arm64" })).toBe("linux-arm64");
     for (const patch of [
-      { arch: "arm64" },
+      { arch: "riscv64" },
+      { platform: "darwin", arch: "x64" },
       { platform: "win32" },
       { versions: { node: "24.21.0" } },
       { versions: { node: "25.0.0" } },

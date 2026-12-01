@@ -55,3 +55,30 @@ deploymentEnvironment "DockerContainer" {
         }
     }
 }
+
+# Deployment Environment 3: Desktop package (unsigned; macOS arm64, Linux x64, Linux arm64)
+deploymentEnvironment "DesktopPackage" {
+    deploymentNode "User Machine" "macOS arm64 or Linux x64/arm64." "macOS / Linux" {
+        deploymentNode "Code60 Desktop App" "Electron 45; app.asar holds only the bundled shell." "Electron" {
+            containerInstance code60.desktopShell
+            containerInstance code60.browserSpa
+        }
+        deploymentNode "Packaged Backend" "resources/backend run by resources/node (Node 24.22.0) as an owned process." "Node 24" {
+            containerInstance code60.gateway
+            containerInstance code60.mcpSidecar
+            containerInstance code60.mcpAdapter
+            containerInstance code60.ragWorker
+            containerInstance code60.memoryWorker
+            containerInstance code60.credentialHelper
+            containerInstance code60.ptyHelper
+            containerInstance code60.embeddingModel
+        }
+        deploymentNode "Private Local Storage" "Mode 0700/0600 XDG directories." "APFS / ext4" {
+            containerInstance code60.projectDb
+            containerInstance code60.memoryDb
+            containerInstance code60.opsStores
+            containerInstance code60.recordsAndLogs
+            containerInstance code60.configAndMcpState
+        }
+    }
+}

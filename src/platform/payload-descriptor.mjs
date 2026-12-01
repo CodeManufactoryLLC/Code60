@@ -4,11 +4,12 @@ export const limits = Object.freeze({
   entries: 200_000,
   path: 4096,
 });
-const targets = ["darwin-arm64", "linux-x64"];
+const targets = ["darwin-arm64", "linux-arm64", "linux-x64"];
 export const nodeRange = ">=24.22.0 <25";
 export function platform(host = process) {
   const target = `${host.platform}-${host.arch}`;
-  if (!targets.includes(target)) throw new Error("Payload requires macOS arm64 or Linux x64");
+  if (!targets.includes(target))
+    throw new Error("Payload requires macOS arm64, Linux x64 or Linux arm64");
   const [major, minor] = host.versions.node.split(".").map(Number);
   if (major !== 24 || minor < 22) throw new Error(`Payload requires Node ${nodeRange}`);
   if (host.platform === "linux" && !host.report.getReport().header.glibcVersionRuntime)

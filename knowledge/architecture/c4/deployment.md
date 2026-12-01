@@ -1,16 +1,18 @@
 ---
 id: KB-ARCH-006
-title: "C4 Deployment Views: Source Host and Docker"
+title: "C4 Deployment Views: Source Host, Docker and Desktop"
 domain: architecture
 kind: subsystem
 status: active
-summary: Deployment topologies for a macOS or Linux host running from source and the mjholliday/code60 Docker image.
+summary: Deployment topologies for a host running from source, the mjholliday/code60 Docker image, and the unsigned desktop package.
 updated: 2026-12-01
 code_refs:
   - architecture/structurizr/model/deployment.dsl
   - docker/Dockerfile
   - docker/compose.yaml
   - src/gateway/main.ts
+  - src/shell/main.ts
+  - scripts/package-desktop.mjs
 related:
   - KB-ARCH-001
   - KB-ARCH-002
@@ -23,9 +25,9 @@ tags:
   - docker
 ---
 
-# C4 Deployment Views: Source Host and Docker
+# C4 Deployment Views: Source Host, Docker and Desktop
 
-Structurizr views: `deploy-native` and `deploy-docker` ([deployment.dsl](../../../architecture/structurizr/model/deployment.dsl)).
+Structurizr views: `deploy-native`, `deploy-docker` and `deploy-desktop` ([deployment.dsl](../../../architecture/structurizr/model/deployment.dsl)).
 
 ## 1. `NativeHost`: macOS arm64 and Linux x64 from source
 
@@ -44,6 +46,11 @@ Structurizr views: `deploy-native` and `deploy-docker` ([deployment.dsl](../../.
 - **Code60 Agent key:** Optional `OPENROUTER_API_KEY` in the container environment. Only `serve` receives it: the backend takes it out of its environment at startup, holds it in memory, and injects it only into the catalog `code60` command, which in turn removes it from its own environment before starting tools or MCP servers. Every other launcher and the health check drop it. It is never written to the `code60-home` volume, and changing it requires recreating the container (`SEC-4.2.18` to `SEC-4.2.20`).
 - **GitHub token:** Optional `CODE60_GITHUB_TOKEN` in the container environment, handled the same way: only `serve` receives it, the backend holds it in memory for the read-only GitHub integration and sends it only to `api.github.com`, and it is never written to the volume (`SEC-4.5.1` to `SEC-4.5.3`).
 
-## 3. Planned: Desktop Packages
+## 3. `DesktopPackage`: macOS arm64, Linux x64 and Linux arm64 (unsigned, not released)
 
-Both deployments above are being replaced by Electron desktop packages for five targets (`KB-ARCH-008`, `KB-ARCH-011`). In that deployment the app supervises the backend itself, with no OS service and no container. It is not built yet and has no Structurizr view; the view and this page change in the pull request that adds the shell (`CON-3.1.2`).
+Structurizr view: `deploy-desktop`. Built by `npm run package:desktop` and smoke-tested nightly by `.github/workflows/desktop.yml`; see [desktop packages](../../operations/distribution/desktop.md).
+
+- **Shell:** Electron runs `app.asar`, which holds only the bundled shell. Its window loads the Gateway's loopback origin and nothing else (`SEC-1.6.1`).
+- **Backend:** The same payload tree the Docker image is built from, under `resources/backend`, run by the Node.js shipped under `resources/node` as a separate owned process (`SEC-1.6.4`).
+- **Supervision:** The shell starts the backend, restarts it a bounded number of times, and stops it on Quit. There is no OS service and no container; starting at login is an opt-in login item (`SEC-1.6.7`).
+- **Not yet:** Windows targets, release signing and notarization, and updates (`KB-ARCH-011`).

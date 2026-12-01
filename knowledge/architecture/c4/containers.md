@@ -31,6 +31,7 @@ Structurizr view: `code60-containers` ([containers.dsl](../../../architecture/st
 | --- | --- | --- |
 | **Browser SPA** | React 19 + Carbon bundle (`dist/renderer/`, `src/renderer/main.tsx`) | Interactive UI; talks only to Gateway over same-origin HTTP + SSE. |
 | **Code60 Gateway** | Node.js 24 (`src/gateway/main.ts`, `src/gateway/container.ts`) | Serves SPA, HTTP/SSE RPCs, single-controller sessions, LAN ingress, `ApplicationHost`, in-process Scheduler, MCP Gateway/Broker, and OAuth callbacks. |
+| **Desktop Shell** | Electron 45 (`src/shell/main.ts`) | Window confined to the Gateway origin, tray, opt-in login item, and supervisor that runs the Gateway on the packaged Node.js; private `/management/*` requests only (`SEC-1.6.*`). |
 | **Management CLI (`code60`)** | Node.js 24 CLI (`src/management/cli.ts`) | `status`, `open`, `pairing`, `roots`, `usage`, `heartbeat`; talks to `/management/*` via `connection.json` secret. |
 | **Orchestration MCP Sidecar** | Node.js stdio (`src/application/mcp-server.ts`) | Spawned by ACP orchestrators; forwards `code60_*` tool calls to loopback `POST /v1/call` with Bearer token. |
 | **External MCP Stdio Adapter** | Node.js stdio (`src/agents/mcp-adapter.ts`) | Capability-leased per-session proxy to Gateway's loopback `mcp-broker`; never receives upstream configs or secrets. |

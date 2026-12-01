@@ -32,7 +32,7 @@ Code60 runs coding agents on the local machine. Its browser safeguards protect t
 - `SEC-1.2.4` Host file selection MUST use opaque IDs scoped to locally configured roots.
 - `SEC-1.2.5` The gateway MUST NOT expose any generic shell or filesystem RPC.
 - `SEC-1.2.6` Private filesystem metadata MUST authenticate the management CLI separately from browsers.
-- `SEC-1.2.7` Code60 MUST NOT install, register, start, or stop an operating-system service; the backend runs only while its own process or container runs (amended 2026-12-01: the `launchd` and `systemd` login services were removed under `KB-ARCH-011`, so there is no service change left to consent to).
+- `SEC-1.2.7` Code60 MUST NOT install, register, start, or stop an operating-system service; the backend runs only while its own process, container, or desktop shell runs, and the only login-time registration permitted is the opt-in login item of `SEC-1.6.7` (amended 2026-12-01: the `launchd` and `systemd` login services were removed under `KB-ARCH-011`).
 - `SEC-1.2.8` Pairing policy changes MUST be executed as local management actions and MUST revoke active browser sessions without cancelling approved work.
 - `SEC-1.2.9` Closing a browser tab MUST preserve approved execution, whereas stopping the backend MUST stop application and scheduler work together.
 - `SEC-1.2.10` Backend restart MUST restore persisted evidence without replaying uncertain work or approvals.
@@ -96,6 +96,21 @@ Scope: this section lets the browser view an HTTP or WebSocket server that an ag
 - `SEC-1.5.14` Only the controlling browser MUST be permitted to list previewable ports, and preview requests MUST NOT mutate application state.
 - `SEC-1.5.15` Preview diagnostics MUST record only fixed event names, port numbers, outcomes, and durations, and MUST NOT record preview URLs with query strings, request or response bodies, cookies, or upstream headers.
 - `SEC-1.5.16` Users SHOULD treat any previewed page as untrusted content and SHOULD NOT enter credentials into a preview that they did not expect an agent to start.
+
+### 1.6 Desktop shell
+
+The desktop shell (`src/shell`, `KB-ARCH-008`) is an Electron window, tray and supervisor around the same backend. It adds no application logic and no second way to control the backend. Rationale: a desktop window is a more privileged container than a browser tab, so it is confined to the backend's own origin and given nothing the browser interface does not already have.
+
+- `SEC-1.6.1` The shell window MUST load only the backend's own loopback origin; it MUST refuse every other navigation, redirect, and new window, and MAY hand only a credential-free `http` or `https` link to the system browser.
+- `SEC-1.6.2` The shell window MUST run sandboxed with context isolation, without Node.js integration, without a preload script, and without embedded web views.
+- `SEC-1.6.3` The shell MUST deny every web permission request except sanitized clipboard writes from the backend's own origin.
+- `SEC-1.6.4` The shell MUST run the backend as a separate owned process on the Node.js runtime shipped in the package, MUST NOT run it on Electron's runtime, and MUST NOT pass Electron's own environment variables or `NODE_OPTIONS` to it.
+- `SEC-1.6.5` The shell MUST reach the backend only through the private management protocol authenticated by its connection metadata (`SEC-1.2.6`), and MUST NOT hold project, run, provider, or credential data.
+- `SEC-1.6.6` A desktop package MUST disable the Electron fuses that run it as Node.js, honor `NODE_OPTIONS`, or accept debugger arguments, and MUST load its code only from an integrity-checked archive.
+- `SEC-1.6.7` Starting at login MUST be off by default and MUST change only on the user's explicit choice in the shell; turning it off MUST remove only an entry Code60 itself wrote.
+- `SEC-1.6.8` Changing the pairing policy from the shell MUST require an explicit confirmation (`SEC-1.2.8`), and a pairing code MUST be shown only in a native dialog and MUST NOT be logged or placed in a URL (`SEC-1.4.13`).
+- `SEC-1.6.9` Closing the shell window MUST leave approved and scheduled work running, and Quit MUST stop the backend the shell started before the shell exits (`SEC-1.2.9`); a backend the shell did not start MUST be left running.
+- `SEC-1.6.10` The desktop package build MUST verify the pinned SHA-256 of the Node.js runtime and the integrity of the backend payload before packaging either, and MUST NOT publish.
 
 ## 2. Agent permissions and execution policy
 

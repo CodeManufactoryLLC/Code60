@@ -251,8 +251,8 @@
       "summary": "Executable runtime processes, sidecars, helpers, and persistent data stores in Structurizr view code60-containers.",
       "updated": "2026-12-01",
       "path": "knowledge/architecture/c4/containers.md",
-      "lines": 53,
-      "bytes": 4171,
+      "lines": 54,
+      "bytes": 4410,
       "code_refs": [
         "architecture/structurizr/model/containers.dsl",
         "src/gateway/main.ts",
@@ -276,11 +276,11 @@
       "domain": "architecture",
       "kind": "subsystem",
       "status": "active",
-      "summary": "Gateway internal components and the 12-module import dependency rules enforced by test/boundaries.test.ts.",
+      "summary": "Gateway internal components and the 13-module import dependency rules enforced by test/boundaries.test.ts.",
       "updated": "2026-12-01",
       "path": "knowledge/architecture/c4/components-backend.md",
-      "lines": 53,
-      "bytes": 2779,
+      "lines": 54,
+      "bytes": 2829,
       "code_refs": [
         "architecture/structurizr/model/components-gateway.dsl",
         "test/boundaries.test.ts"
@@ -354,20 +354,22 @@
     },
     {
       "id": "KB-ARCH-006",
-      "title": "C4 Deployment Views: Source Host and Docker",
+      "title": "C4 Deployment Views: Source Host, Docker and Desktop",
       "domain": "architecture",
       "kind": "subsystem",
       "status": "active",
-      "summary": "Deployment topologies for a macOS or Linux host running from source and the mjholliday/code60 Docker image.",
+      "summary": "Deployment topologies for a host running from source, the mjholliday/code60 Docker image, and the unsigned desktop package.",
       "updated": "2026-12-01",
       "path": "knowledge/architecture/c4/deployment.md",
-      "lines": 50,
-      "bytes": 3958,
+      "lines": 57,
+      "bytes": 4616,
       "code_refs": [
         "architecture/structurizr/model/deployment.dsl",
         "docker/Dockerfile",
         "docker/compose.yaml",
-        "src/gateway/main.ts"
+        "src/gateway/main.ts",
+        "src/shell/main.ts",
+        "scripts/package-desktop.mjs"
       ],
       "related": [
         "KB-ARCH-001",
@@ -417,8 +419,8 @@
       "summary": "Code60 ships as an Electron desktop app whose shell only hosts a window, tray and updater around the unchanged Node gateway and browser SPA.",
       "updated": "2026-12-01",
       "path": "knowledge/architecture/decisions/electron-shell.md",
-      "lines": 126,
-      "bytes": 6256,
+      "lines": 134,
+      "bytes": 7118,
       "code_refs": [
         "src/gateway",
         "src/renderer",
@@ -785,6 +787,38 @@
         "distribution",
         "ci",
         "docker"
+      ]
+    },
+    {
+      "id": "KB-OPS-014",
+      "title": "Desktop Packages",
+      "domain": "operations",
+      "kind": "reference",
+      "status": "active",
+      "summary": "Build, run and smoke-test the unsigned Electron desktop package for macOS arm64, Linux x64 and Linux arm64.",
+      "updated": "2026-12-01",
+      "path": "knowledge/operations/distribution/desktop.md",
+      "lines": 84,
+      "bytes": 4127,
+      "code_refs": [
+        "scripts/package-desktop.mjs",
+        "scripts/test-desktop.mjs",
+        "scripts/test-shell.mjs",
+        "scripts/shell.mjs",
+        "src/shell",
+        ".github/workflows/desktop.yml"
+      ],
+      "related": [
+        "KB-OPS-007",
+        "KB-ARCH-008",
+        "KB-ARCH-010",
+        "KB-ARCH-011"
+      ],
+      "tags": [
+        "distribution",
+        "desktop",
+        "electron",
+        "packaging"
       ]
     },
     {

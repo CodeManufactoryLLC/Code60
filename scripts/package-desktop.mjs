@@ -1,0 +1,290 @@
+// Builds the unsigned desktop package for the operating system and architecture this runs on
+// (KB-ARCH-011). It never cross-builds, signs with a real identity, or publishes.
+//
+// Layout inside the package's resources directory:
+//   app.asar   the bundled shell (one file) and its manifest
+//   backend/   the verified payload tree the Docker image is also built from
+//   node/      the pinned Node.js runtime the backend runs on (never Electron's)
+import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
+import { createReadStream, createWriteStream } from "node:fs";
+import {
+  cp,
+  mkdir,
+  mkdtemp,
+  readFile,
+  realpath,
+  rename,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
+import { acquirePayload } from "./distribution/acquire.mjs";
+import { runCommand } from "./distribution/command.mjs";
+import { platform } from "./distribution/descriptor.mjs";
+
+const execute = promisify(execFile);
+const repository = fileURLToPath(new URL("..", import.meta.url));
+
+/** The Node.js release the backend runs on, with the official SHA-256 of each archive. */
+export const BACKEND_NODE = Object.freeze({
+  version: "24.22.0",
+  sha256: Object.freeze({
+    "darwin-arm64": "6a9724d9b50a5f22b4816cded441b5a8d9ddae546191a5e5b7efa5a5e2ee26d5",
+    "linux-arm64": "b7e7991d5407815adfa74a2a9cd4db683552c8ce32ff4a295c22e972849c3f5d",
+    "linux-x64": "28ea0a438de9a13bd7891fd758eee6c7819ee8af5442dfd8d45bd65e56d4228c",
+  }),
+});
+
+/** Desktop targets this script can package; Windows joins with its adapter. */
+export const DESKTOP_TARGETS = Object.freeze(Object.keys(BACKEND_NODE.sha256));
+
+export function nodeArchive(target) {
+  const sha256 = BACKEND_NODE.sha256[target];
+  if (!sha256) throw new Error(`No desktop package is built for ${target}`);
+  const name = `node-v${BACKEND_NODE.version}-${target}.tar.gz`;
+  return { name, sha256, url: `https://nodejs.org/dist/v${BACKEND_NODE.version}/${name}` };
+}
+
+/**
+ * Hardening applied to every package (KB-ARCH-008 section 2.6). The Node.js command-line inspect
+ * fuse stays off, so a packaged app cannot be driven through a debugger port.
+ */
+export const ELECTRON_FUSES = Object.freeze({
+  runAsNode: false,
+  enableNodeOptionsEnvironmentVariable: false,
+  enableNodeCliInspectArguments: false,
+  // Cookie encryption stays off: the interface keeps its session in page storage, not cookies
+  // (SEC-1.1.4), and turning it on makes macOS ask for keychain access on behalf of the app.
+  enableCookieEncryption: false,
+  onlyLoadAppFromAsar: true,
+  enableEmbeddedAsarIntegrityValidation: true,
+  grantFileProtocolExtraPrivileges: false,
+});
+
+/** The electron-builder configuration for one staged build. Pure, so tests can pin it. */
+export function builderConfiguration({ stage, output, version, os, formats, electronVersion }) {
+  return {
+    // Named explicitly: the staged project has no dependencies to read the version from.
+    electronVersion,
+    appId: "com.codemanufactory.code60",
+    productName: "Code60",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: electron-builder expands these macros.
+    artifactName: "Code60-${version}-${os}-${arch}.${ext}",
+    directories: { app: "app", output, buildResources: join(repository, "packaging") },
+    extraMetadata: { version },
+    files: ["main.js", "package.json"],
+    asar: true,
+    npmRebuild: false,
+    publish: null,
+    extraResources: [
+      { from: join(stage, "node"), to: "node" },
+      { from: join(repository, "packaging", "icon.png"), to: "icon.png" },
+    ],
+    // The backend tree is copied here, before signing, because the packaging tool drops every
+    // node_modules directory from extraResources.
+    afterPack: async (context) => {
+      const resources =
+        os === "darwin"
+          ? join(
+              context.appOutDir,
+              `${context.packager.appInfo.productFilename}.app`,
+              "Contents",
+              "Resources",
+            )
+          : join(context.appOutDir, "resources");
+      await cp(join(stage, "backend"), join(resources, "backend"), {
+        recursive: true,
+        verbatimSymlinks: true,
+      });
+    },
+    electronFuses: { ...ELECTRON_FUSES, resetAdHocDarwinSignature: os === "darwin" },
+    mac: {
+      category: "public.app-category.developer-tools",
+      target: formats,
+      // Unsigned build: an ad-hoc signature only, so Apple Silicon will run it. Release signing and
+      // notarization belong to the release phase and replace these three settings.
+      identity: "-",
+      hardenedRuntime: false,
+      notarize: false,
+    },
+    linux: { category: "Development", target: formats, executableName: "code60" },
+  };
+}
+
+const defaultFormats = (os) => (os === "darwin" ? ["dmg", "zip"] : ["AppImage", "deb"]);
+
+async function sha256(path) {
+  const hash = createHash("sha256");
+  await pipeline(createReadStream(path), hash);
+  return hash.digest("hex");
+}
+
+/** Downloads the pinned Node.js archive, verifies its checksum, and extracts it to `destination`. */
+async function stageNode(target, destination, signal) {
+  const archive = nodeArchive(target);
+  const cache = join(repository, "build", "desktop", "cache");
+  const file = join(cache, archive.name);
+  await mkdir(cache, { recursive: true });
+  const cached = await stat(file).then(
+    () => true,
+    () => false,
+  );
+  if (!cached || (await sha256(file)) !== archive.sha256) {
+    const response = await fetch(archive.url, { redirect: "error", signal });
+    if (!response.ok || !response.body) throw new Error(`Could not download ${archive.name}`);
+    const partial = `${file}.partial`;
+    await pipeline(Readable.fromWeb(response.body), createWriteStream(partial));
+    if ((await sha256(partial)) !== archive.sha256) {
+      await rm(partial, { force: true });
+      throw new Error(`Checksum mismatch for ${archive.name}`);
+    }
+    await rename(partial, file);
+  }
+  await mkdir(destination, { recursive: true });
+  // Only the runtime itself ships: no npm, no headers, no documentation.
+  const prefix = archive.name.replace(/\.tar\.gz$/, "");
+  await execute(
+    "tar",
+    [
+      "-xzf",
+      file,
+      "-C",
+      destination,
+      "--strip-components=1",
+      `${prefix}/bin/node`,
+      `${prefix}/LICENSE`,
+    ],
+    { signal, timeout: 120_000 },
+  );
+}
+
+/** Bundles the shell and everything it imports into one file; Electron itself stays external. */
+async function stageShell(stage, version) {
+  const { build } = await import("vite");
+  const app = join(stage, "app");
+  await build({
+    configFile: false,
+    logLevel: "warn",
+    root: repository,
+    build: {
+      ssr: join(repository, "dist", "shell", "main.js"),
+      outDir: app,
+      emptyOutDir: true,
+      minify: false,
+      target: "node22",
+      rollupOptions: {
+        external: ["electron"],
+        output: { entryFileNames: "main.js", format: "es" },
+      },
+    },
+    ssr: { noExternal: true },
+  });
+  await writeFile(
+    join(app, "package.json"),
+    `${JSON.stringify(
+      {
+        name: "code60",
+        productName: "Code60",
+        version,
+        description: "Desktop application for orchestrating coding agents",
+        author: "Code Manufactory LLC",
+        license: "Apache-2.0",
+        homepage: "https://github.com/CodeManufactoryLLC/code60",
+        type: "module",
+        main: "main.js",
+      },
+      null,
+      2,
+    )}\n`,
+  );
+}
+
+/** Verifies and extracts the payload named by `descriptorPath` into the stage's backend directory. */
+async function stageBackend(descriptorPath, stage, signal) {
+  const descriptor = JSON.parse(await readFile(descriptorPath, "utf8"));
+  // The payload extractor requires a canonical parent; macOS temporary directories are links.
+  const parent = await realpath(await mkdtemp(join(tmpdir(), "code60-desktop-payload-")));
+  try {
+    const candidate = await acquirePayload(descriptor, {
+      parent,
+      signal,
+      transport: () => createReadStream(join(dirname(descriptorPath), descriptor.archive.name)),
+    });
+    await cp(candidate.root, join(stage, "backend"), { recursive: true, verbatimSymlinks: true });
+    return descriptor;
+  } finally {
+    await rm(parent, { recursive: true, force: true });
+  }
+}
+
+export function parsePackageDesktopArgs(args, cwd = repository) {
+  let descriptorPath;
+  let directoryOnly = false;
+  for (const arg of args) {
+    if (arg === "--dir") directoryOnly = true;
+    else if (arg.startsWith("-")) throw new Error(`Unknown option: ${arg}`);
+    else if (!descriptorPath) descriptorPath = arg;
+    else throw new Error(`Unexpected argument: ${arg}`);
+  }
+  const target = platform();
+  return {
+    target,
+    directoryOnly,
+    descriptorPath: resolve(cwd, descriptorPath ?? `release/payloads/${target}.json`),
+  };
+}
+
+export async function packageDesktop(options, { signal } = {}) {
+  const { target, descriptorPath, directoryOnly } = options;
+  if (!DESKTOP_TARGETS.includes(target))
+    throw new Error(`No desktop package is built for ${target}`);
+  const [os] = target.split("-");
+  // Outside the repository, so the packaging tool finds no parent manifest or node_modules.
+  const stage = join(await realpath(tmpdir()), `code60-desktop-stage-${target}`);
+  const output = join(repository, "release", "desktop", target);
+  await rm(stage, { recursive: true, force: true });
+  await rm(output, { recursive: true, force: true });
+  await mkdir(stage, { recursive: true });
+  const descriptor = await stageBackend(descriptorPath, stage, signal);
+  await stageNode(target, join(stage, "node"), signal);
+  await stageShell(stage, descriptor.version);
+  const manifest = JSON.parse(await readFile(join(repository, "package.json"), "utf8"));
+  // The packaging tool requires a project manifest; this one declares nothing to collect.
+  await writeFile(
+    join(stage, "package.json"),
+    `${JSON.stringify({ name: "code60-desktop-stage", version: descriptor.version, private: true })}\n`,
+  );
+  const { build } = await import("electron-builder");
+  const artifacts = await build({
+    // The stage is the whole project: the repository's own dependencies must never be collected.
+    projectDir: stage,
+    [os === "darwin" ? "mac" : "linux"]: directoryOnly ? ["dir"] : defaultFormats(os),
+    [process.arch]: true,
+    publish: "never",
+    config: builderConfiguration({
+      stage,
+      output,
+      version: descriptor.version,
+      os,
+      formats: directoryOnly ? ["dir"] : defaultFormats(os),
+      electronVersion: manifest.devDependencies.electron,
+    }),
+  });
+  console.log(
+    `Desktop package built in ${output}${artifacts.length ? `:\n${artifacts.join("\n")}` : ""}`,
+  );
+  return { output, artifacts };
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  await runCommand(async (signal) => {
+    await packageDesktop(parsePackageDesktopArgs(process.argv.slice(2)), { signal });
+  });
+}

@@ -50,6 +50,14 @@ export interface HostPlatform {
   toolDirectories(home: string): readonly string[];
   /** The command that opens a URL in the user's default browser. */
   openCommand(url: string): ExecutableCommand;
+  /**
+   * The file that makes `command` start when the user logs in, or null when this operating system
+   * registers login items through its own API instead of a file.
+   */
+  autostartEntry(
+    env: Readonly<NodeJS.ProcessEnv>,
+    command: readonly [string, ...string[]],
+  ): { path: string; contents: string } | null;
   /** Whether the OS itself can deny access to folders the user owns (macOS privacy controls). */
   readonly guardsUserFolders: boolean;
 

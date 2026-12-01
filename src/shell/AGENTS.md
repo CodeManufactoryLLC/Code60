@@ -1,0 +1,21 @@
+# Shell
+
+The Electron desktop shell (`KB-ARCH-008`, `SEC-1.6.*`): a window, a tray and a supervisor around
+the unchanged backend. It is the only module that may import `electron`, and it may depend only on
+`platform`.
+
+- No application logic lives here. The shell knows whether a backend answers and at what address;
+  it holds no project, run, provider or credential data.
+- Reach the backend only through `requestBackendManagement` (the private management protocol the
+  CLI uses). Do not add IPC channels, a preload script or a second control path.
+- The window loads only the backend's own origin. Every navigation, redirect, new window and
+  permission request goes through `navigation.ts`; change the policy there, with tests.
+- The backend runs on the packaged Node.js (`runtime.ts`), never on Electron's. Keep Electron's
+  environment variables out of the backend's environment.
+- Closing the window hides it. Only Quit stops the backend, and only a backend this shell started.
+- `main.ts` is Electron glue with no unit tests: keep every decision in the other files, which are
+  pure and tested. `main.ts` is pinned by `test/shell-hardening.test.ts` and exercised by
+  `npm run test:shell` (from source) and `npm run test:desktop` (packaged).
+- Starting at login is opt-in. Linux writes an XDG autostart entry through the host platform port;
+  macOS uses its own login-item service.
+- Operating-system differences belong in `src/platform`, behind the host platform port.

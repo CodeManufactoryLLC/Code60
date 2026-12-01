@@ -92,6 +92,20 @@ export function describeHostContract(name: string, create: () => HostContractHar
       expect(probe.indexOf("CODE60_MARK_END")).toBeGreaterThan(probe.indexOf("CODE60_MARK_BEGIN"));
     });
 
+    it("describes a login-item file completely, or names none", () => {
+      const { host } = use();
+      const command = ["/opt/Code60/code60", "--with space", "100%"] as const;
+      const entry = host.autostartEntry({ HOME: "/home/someone" }, command);
+      if (entry === null) return;
+      expect(isAbsolute(entry.path)).toBe(true);
+      expect(entry.path.startsWith("/home/someone/")).toBe(true);
+      for (const argument of ["/opt/Code60/code60", "--with space"])
+        expect(entry.contents).toContain(argument);
+      // A percent sign would be read as a field code unless it is doubled.
+      expect(entry.contents).toContain("100%%");
+      expect(() => host.autostartEntry({ HOME: "/home/someone" }, ["/bin/x\nExec=evil"])).toThrow();
+    });
+
     it("compares path spellings stably", () => {
       const { host } = use();
       const path = join("/Work", "Project");

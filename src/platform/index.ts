@@ -69,6 +69,11 @@ export {
   parseProcNetTcp,
 } from "./loopback-listeners.js";
 export {
+  type BackendConnection,
+  readBackendConnection,
+  requestBackendManagement,
+} from "./management-client.js";
+export {
   isExecutableMode,
   newFilePermissions,
   ownerWritable,

@@ -7,3 +7,8 @@ deployment code60 "DockerContainer" "deploy-docker" "Containerized Linux x64 Doc
     include *
     autoLayout lr
 }
+
+deployment code60 "DesktopPackage" "deploy-desktop" "Unsigned Electron desktop package: shell, packaged backend and bundled Node.js." {
+    include *
+    autoLayout lr
+}

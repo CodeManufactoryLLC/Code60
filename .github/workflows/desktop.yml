@@ -1,0 +1,55 @@
+name: Desktop packages
+# Layer L2 of KB-ARCH-010. Not a required check: it builds the unsigned desktop package for every
+# supported target on a native runner, launches it, and smoke-tests it. A failure here blocks a
+# release, not a pull request.
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "41 5 * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  IBM_TELEMETRY_DISABLED: "true"
+jobs:
+  package:
+    name: Package and smoke test / ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: darwin-arm64, os: macos-15 }
+          - { target: linux-x64, os: ubuntu-24.04 }
+          - { target: linux-arm64, os: ubuntu-24.04-arm }
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v7
+        with: { node-version: "24.22.0", cache: npm, package-manager-cache: false }
+      - run: ONNXRUNTIME_NODE_INSTALL=skip npm ci
+      - run: npm run prepare:models
+      - run: npm run package:payload
+      - run: npm run package:desktop
+      - name: Smoke test the packaged app
+        run: |
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            xvfb-run --auto-servernum node scripts/test-desktop.mjs
+          else
+            node scripts/test-desktop.mjs
+          fi
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: desktop-${{ matrix.target }}
+          path: |
+            release/desktop/${{ matrix.target }}/*.dmg
+            release/desktop/${{ matrix.target }}/*.zip
+            release/desktop/${{ matrix.target }}/*.AppImage
+            release/desktop/${{ matrix.target }}/*.deb
+          retention-days: 7
+          if-no-files-found: error

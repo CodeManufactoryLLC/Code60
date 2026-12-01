@@ -13,6 +13,7 @@ export type PosixHostSpec = Pick<
   | "terminalShellArgs"
   | "toolDirectories"
   | "openCommand"
+  | "autostartEntry"
   | "guardsUserFolders"
 > & { os: HostOs };
 

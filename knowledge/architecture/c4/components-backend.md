@@ -4,7 +4,7 @@ title: "C4 Level 3: Backend Components and Module Boundaries"
 domain: architecture
 kind: subsystem
 status: active
-summary: Gateway internal components and the 12-module import dependency rules enforced by test/boundaries.test.ts.
+summary: Gateway internal components and the 13-module import dependency rules enforced by test/boundaries.test.ts.
 updated: 2026-12-01
 code_refs:
   - architecture/structurizr/model/components-gateway.dsl
@@ -25,12 +25,13 @@ tags:
 
 Structurizr view: `code60-gateway-components` ([components-gateway.dsl](../../../architecture/structurizr/model/components-gateway.dsl)).
 
-## 1. Enforced 11-Module Dependency Graph
+## 1. Enforced 13-Module Dependency Graph
 
-[test/boundaries.test.ts](../../../test/boundaries.test.ts) statically enforces that every file under `src/` belongs to one of 12 modules, imports sibling modules exclusively through `../<module>/index.js`, never imports `electron`, keeps `renderer`/`bridge`/`contracts` free of `node:*` imports, and allows only the edges below:
+[test/boundaries.test.ts](../../../test/boundaries.test.ts) statically enforces that every file under `src/` belongs to one of 13 modules, imports sibling modules exclusively through `../<module>/index.js`, imports `electron` only from `shell`, keeps `renderer`/`bridge`/`contracts` free of `node:*` imports, and allows only the edges below:
 
 | Module (`src/<name>`) | Allowed internal dependencies | Exclusive package ownership |
 | --- | --- | --- |
+| `shell` | `platform` | `electron` |
 | `gateway` | `application`, `automation`, `bridge`, `contracts`, `core`, `platform`, `agents` | — |
 | `application` | `core`, `bridge`, `platform`, `automation` | — |
 | `management` | `gateway`, `platform`, `core`, `contracts` | — |

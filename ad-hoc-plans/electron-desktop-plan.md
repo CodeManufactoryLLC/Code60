@@ -70,9 +70,9 @@ Each amendment lands in the pull request that changes the code it governs.
 | 1 (done) | `ARCHITECTURE.md`, C4 | `management` and `platform` roles lose the installer and services; the model loses the OS supervisor and the CLI lifecycle flow. |
 | 1 (done) | `COMPATIBILITY.md` | Two native-install rows replaced by one from-source row at Tier 3. |
 | 2 (done) | `KB-GOV-002`, `src/platform/AGENTS.md` | `TEST-1.8.1` to `TEST-1.8.3` added; the port is described. |
-| 3 | `ARCHITECTURE.md`, C4, `test/boundaries.test.ts` | Add `src/shell` as the 13th module, the shell container and the desktop deployment view. |
-| 3 | `SECURITY.md` | New section for the shell: window session through the management token, navigation lock, preload limits, fuses, login-item consent (`SEC-1.2.7`), pairing switch (`SEC-1.2.8`), folder picker (`SEC-1.2.4`). |
-| 3 | `COMPATIBILITY.md` | Add macOS and Linux desktop rows and the pinned Electron release. |
+| 3 (done) | `ARCHITECTURE.md`, C4, `test/boundaries.test.ts` | `src/shell` added as the 13th module, with the shell container and the desktop deployment view. |
+| 3 (done) | `SECURITY.md` | Section 1.6 for the shell (`SEC-1.6.1` to `SEC-1.6.10`); `SEC-1.2.7` allows the opt-in login item. No preload and no native folder picker were added. |
+| 3 (partly) | `COMPATIBILITY.md` | Pinned Electron and bundled Node.js stated. Desktop rows wait for a green L2 run to cite. |
 | 4 | `SECURITY.md` | Windows wording for stipulations that name POSIX mechanisms: `SEC-3.1.1`, `SEC-3.2.7` (modes), `SEC-4.3.5`, `SEC-4.2.15` (process groups), `SEC-4.3.15` (`O_NOFOLLOW`), `SEC-4.2.12` (install path), `SEC-4.2.18`, `SEC-4.3.8`, `SEC-4.5.1` (credential store). |
 | 4 | `COMPATIBILITY.md` | Move native Windows out of the unsupported row. |
 | 5 | `SECURITY.md` | Rewrite section 4.4 for the Electron updater. Remove `SEC-1.2.11`. Review the environment-supplied key and token clauses in `SEC-4.2.19`, `SEC-4.2.20` and `SEC-4.5.2`. |
@@ -148,17 +148,42 @@ Carried forward:
 standalone entry points) and for routing. The contract suite passing on both
 hosted runners inside the budget is still to be confirmed by CI.
 
-## Phase 3: shell on macOS and Linux
+## Phase 3: shell on macOS and Linux (built; CI evidence pending)
 
-- Add `src/shell`: backend supervision, window, menu, tray, single-instance lock,
-  folder picker, login item, pairing switch.
-- Bundle the pinned Node runtime and the native helper per target.
-- Apply the hardening in `KB-ARCH-008` section 2.6, with tests.
-- Produce unsigned packages for the three macOS and Linux targets.
-- Add the L2 job for those targets, on `main` and nightly.
+Done:
 
-**Exit:** L2 is green on all three targets for seven consecutive nights; closing
-the window keeps scheduled work running and Quit stops it.
+- `src/shell`, the 13th module: backend supervisor, window confined to the backend
+  origin, tray and application menu, single-instance lock, opt-in login item,
+  pairing switch and pairing code dialog. Only `shell` may import `electron`,
+  and it depends on `platform` only.
+- The management client moved into `platform`, so the shell never loads the gateway.
+- `SEC-1.6.1` to `SEC-1.6.10`, with unit tests for every decision and a source pin
+  for the Electron entry point.
+- `npm run shell` and `npm run test:shell`: the shell from a source checkout, and
+  a real-Electron smoke test of it.
+- `npm run package:desktop` and `npm run test:desktop`: an unsigned package with
+  the payload as its backend and Node.js 24.22.0 bundled, and a smoke test of the
+  packaged app. Both pass on macOS arm64.
+- `linux-arm64` added as a payload target.
+- `.github/workflows/desktop.yml`: the L2 job for macOS arm64, Linux x64 and
+  Linux arm64, on pushes to `main` and nightly.
+
+Not done, or not verified:
+
+- **Linux packages have never been built or run.** Only macOS arm64 was built
+  and smoke-tested, locally. The L2 workflow has not run.
+- **No native folder picker.** It needs a preload bridge; the in-page chooser stays.
+- **Package size.** About 1.7 GB unpacked, because the payload carries every
+  production dependency. Splitting interface-only dependencies out of the
+  payload is a separate change.
+- **Linux C library floor.** The PTY helper is compiled on the CI runner, so it
+  needs that distribution's C library or newer.
+- **Tray on stock GNOME.** The actions are also in the application menu; the
+  no-tray experience is untested.
+
+**Exit:** L2 green on all three targets for seven consecutive nights is still to
+come. Closing the window keeps the backend running and Quit stops it: verified
+from source and in the macOS package.
 
 ## Phase 4: Windows
 
