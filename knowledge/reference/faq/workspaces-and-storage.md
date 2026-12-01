@@ -24,7 +24,7 @@ tags:
 # FAQ: Workspaces, Worktrees, Data, and Storage
 
 > **Applies to:** Code60 `v1.0.0-alpha.3` · **Last update:** `2026-11-30`
-> Open **Manage → About** or run `code60 status` to check the local Code60 version.
+> Open **Settings → About** or run `code60 status` to check the local Code60 version.
 
 ## Workspaces and Worktrees
 
@@ -41,7 +41,7 @@ No. Code60 requires no special configuration files, scripts, or dependencies ins
 Only empty `code60/*` worktrees or worktrees with a discard mark past the **Heartbeat** age limit, while **Heartbeat** clean-worktree pruning stays on. Code60 never deletes a worktree with edits automatically.
 
 - **Normal lifecycle events:** Finishing, cancelling, or stopping a run leaves existing worktrees intact. Closing the browser, stopping or restarting **Code60 Gateway**, updating Code60, or running `code60 uninstall` or `code60 service uninstall` also keeps them on disk.
-- **Heartbeat clean-worktree pruning:** Under **Manage → Heartbeat**, Heartbeat removes inactive `code60/*` worktrees with zero diff against their base branch after 24 hours by default. It skips active runs, live processes, workflows, checkpoints, and every worktree with edits, while keeping `run.json` and `events.jsonl`.
+- **Heartbeat clean-worktree pruning:** Under **System → Maintenance**, Heartbeat removes inactive `code60/*` worktrees with zero diff against their base branch after 24 hours by default. It skips active runs, live processes, workflows, checkpoints, and every worktree with edits, while keeping `run.json` and `events.jsonl`.
 - **Manual removal:** For an inactive run, open its actions menu (for example, in **Apps → Data Viewer**) and choose **Delete worktree**. Code60 blocks removal while the run or its agent process remains active.
 - **Confirmation and history:** Before removing a worktree and its run branch manually, Code60 shows a confirmation dialog. That dialog lists the worktree path, branch, and every file with edits that removal erases. After removal, the session record stays visible as inactive.
 
@@ -51,7 +51,7 @@ Only empty `code60/*` worktrees or worktrees with a discard mark past the **Hear
 
 Code60 keeps all application data locally on the host machine. New run directories and files use private permissions (`0700` and `0600`), and Code60 does not encrypt local files.
 
-- **Databases:** Project history, configurations, **Internal Prompts** edits, and `$` commands live in SQLite (default `$XDG_DATA_HOME/code60/databases/default.sqlite`). Application memory uses a separate private `memory.sqlite`.
+- **Databases:** Project history, configurations, **System Prompts** edits, and `$` commands live in SQLite (default `$XDG_DATA_HOME/code60/databases/default.sqlite`). Application memory uses a separate private `memory.sqlite`.
 - **Run records and transcripts:** Runs write `run.json` and `events.jsonl` under `<git-common-dir>/code60/runs/`, `$XDG_STATE_HOME/code60/dirs/<key>/runs/`, or `.code60_workspace/` beside the database. Code60 does not automatically scrub or expire transcripts.
 - **Configuration, workflows, and logs:** MCP files live at `$XDG_CONFIG_HOME/code60/mcp.json` and `<project>/.code60/mcp.json`, and **Workflows** state lives under `$XDG_STATE_HOME/code60/workflows`. Diagnostic logs under `$XDG_STATE_HOME/code60/logs` carry a 7-day, 20 MiB cap.
 - **Usage ledger:** Token metrics live in `$XDG_STATE_HOME/code60/usage/usage.sqlite` with a 90-day, 500,000-turn cap. That file holds numeric counts, provider IDs, model IDs, and opaque IDs without prompts, replies, file paths, or secrets.

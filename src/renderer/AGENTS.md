@@ -25,7 +25,7 @@ No comparison destination, preference or feature flag is introduced.
   storage scoped to the active database or the database-independent workspace.
   Preserve navigation handlers, availability checks and view ownership. Resume
   must never dispatch a prompt, start a job or accept pending work.
-- Keep Chat, Develop, Automate, Connect, Context, Customize, Personalize, Manage, Contributor Tools and Experiments in Carbon SideNavMenu disclosures. Use compact heading typography above indented destination rows. Reveal the active route on navigation and preserve manual toggles during background updates. Keep enabled
+- Keep Home, Search, Chat and Assistants as top-level rows, then Automations, Integrations, Knowledge, Prompts, System, Settings, Contributor Tools and Experiments in Carbon SideNavMenu disclosures. Give every destination one sidebar row and order destinations inside a group alphanumerically. Use compact heading typography above indented destination rows. Reveal the active route on navigation and preserve manual toggles during background updates. Keep enabled
   projects and conversations directly reachable. Use Home and Apps as task indexes.
   Use one descriptive heading per destination. Keep install, login, verification,
   retry and cancel controls at the relevant provider step. Preserve saved decorative
@@ -51,7 +51,7 @@ No comparison destination, preference or feature flag is introduced.
 
 # Browser interface
 
-Web Server Beta is a database/provider-independent Settings → Advanced page, also
+Remote Access Beta is a database/provider-independent Settings → Advanced page, also
 reachable from the unconfigured splash. Use PageTitle, one grouped settings surface
 for the switch/status/URL/pairing controls and the requested short Help section about
 trusted-network HTTP and backend file choosers. Only the controlling localhost page
@@ -71,7 +71,7 @@ keyboard controls, drafts and domain ownership. Never put authentication in link
 
 # Renderer
 
-- System Manager labels Backend Service and reads typed installation/live scheduler
+- Services labels Backend Service and reads typed installation/live scheduler
   status. Native lifecycle management stays in the local CLI. Keep live job pause,
   recovery and cancel controls, refresh after actions, and preserve hidden-read,
   coalescing and stale-response guards. Browser close preserves approved work.
@@ -190,8 +190,8 @@ keyboard controls, drafts and domain ownership. Never put authentication in link
   hiding preserve its state.
   Reuse anchored menu behavior for conversations, including bounds, dismissal and keyboard focus.
   The Projects heading has a circular Carbon plus action labelled “Add Project”,
-  immediately left of its circular disclosure chevron. It opens the existing project
-  picker or database connection flow when disconnected. Keep it outside the
+  immediately left of its circular disclosure chevron. It opens the host folder
+  tree directly and is disabled without a database. Keep it outside the
   disclosure, available when collapsed and in keyboard order.
 
 - Projects and individual project homes use a first-position creation card,
@@ -199,7 +199,7 @@ keyboard controls, drafts and domain ownership. Never put authentication in link
   page-header plus button. Match normal card width/corners, use a 1px dashed
   border without gradient artwork or a corner arrow, and center the label.
   Keep these cards present for empty lists, keyboard-native and disabled while
-  navigation is pending. New Project uses the existing database/project picker;
+  navigation is pending. New Project opens the host folder tree directly;
   New Session captures its rendered project ID. Preserve sidebar add controls,
   retained view state, errors, database gates and main-process ownership.
 
@@ -500,7 +500,7 @@ worker artwork disclosure and independent Rename/Archive targets without clippin
 
 - Files uses borderless page and inspector surfaces with `--chat-neutral` fill, neutral selection and blue hover. The + New Tab dropdown item creates blank tabs with a single centered, compact, left-aligned list of blank-tab choices, including Open Files and any Open Changes/saved-plan actions. Open Files replaces the blank with Explorer; multiple Explorers are allowed and share expansions and hidden-file preferences. Deduplicate file tabs by relative path. File/document views offer Close current tab below the header; main and blank views have no close symbol. Delete on the closed selector remains available for every stored tab. Use keyboard-only Alt+Left/Right reordering; arrow/Home/End/typeahead highlight options for explicit Enter/Space selection. Restore selector focus after add/close/reorder; closing the last tab keeps the empty panel open and focuses the enabled empty selector. Keep file names and code case-preserving; resolve Monaco preview colors from the app theme tokens, including System appearance.
 
-- Without a database, show Connect to database on the sidebar and preserve database warnings and connection controls. Relay remains available under the exceptions above. The Projects heading has a circular Add Project icon action immediately left of its circular chevron, opening the database connection flow before connection and the existing project picker afterward. Keep the list free of a duplicate Add Project row. Use a content-sized Carbon Open Project modal with a scrollable recent-project list, an independent history removal button per row, and Cancel and Open Folder in the shared Carbon modal footer. Keep open/remove buttons independent, with one row hover fill and no separately filled Remove region. Do not show a standalone Open Project header. Keep cancellation/errors in the modal and show a success toast after project opening. Retained projects may be opened or selected while other projects are active.
+- Without a database, offer Open database… and New database… (each opens the host chooser directly; there is no Select database dialog) and preserve database warnings. Relay remains available under the exceptions above. The Projects heading has a circular Add Project icon action immediately left of its circular chevron, disabled without a database and otherwise opening the host folder tree directly. Keep the list free of a duplicate Add Project row. Every Open or Add Project control opens the same tree; there is no Open Project dialog. Recent projects live only in the command palette (Open recent, Remove from recent, Clear recent projects). Report project and database action errors as toasts and show a success toast after project opening. Retained projects may be opened or selected while other projects are active.
 
 - Chat File Explorer always opens the current project root. Route legacy Files, palette and Browse project files through Chat to an existing or newly created Explorer tab; Search file sources open or select file tabs directly. Never select a worktree/private orchestration root; offer Open project when absent. Clear stale selections on project changes and discard stale reads. Put Show hidden files only in the native modal opened by the settings icon beside the Explorer title; changes apply immediately, Escape/Done closes and restores trigger focus, and workspace/page/tab changes and hiding the panel dismiss it. Do not show a Reveal in Files preview button.
 - Show current-project worker sessions, including history, in the normal Chat hierarchy. Nest only known owned workers beneath their controlling orchestrator; unknown/manual sessions stay directly beneath Chat, except finished ones, which are hidden unless a current orchestrator owns them or the user opened them. Name workers, in rows and their chat heading, by the role label the orchestrator assigned at dispatch, falling back to provider / short run ID. Keep sidebar names as text beside their decorative icons, with role and status in accessible descriptions and tooltips, plus independent approval counts. Show unread reply counts only for orchestrators, never worker badges, tooltips or accessible descriptions. Separate worker disclosures expand on new children without changing selection; otherwise retain manual collapse. External navigation reveals ancestors. Preserve visible-row keyboard navigation, drafts, scroll, permissions, recovery, Copy, timing and shared file panel. No popup, dock, fullscreen, close/minimize or reorder controls. Worker selection must not change backend orchestrator selection. Load history on demand through the shared cache, never merely to populate rows.
@@ -928,7 +928,7 @@ setting is described in the self-knowledge catalog.
 
 All Card shells now use a 1px border, including navigation/creation cards,
 conversation composers, approval and job-detail cards, Settings cards/groups,
-and System Manager service cards. Use the shared product shell and Carbon tables described above.
+and Services page cards. Use the shared product shell and Carbon tables described above.
 Retain existing fills, shadows, focus indicators, padding and borderless retained
 wrappers. This presentation change adds no capability or availability rule.
 

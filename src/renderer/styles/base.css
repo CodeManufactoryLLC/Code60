@@ -512,8 +512,7 @@ summary:hover {
 }
 
 .diff,
-.project-item .path,
-.connected-path {
+.project-item .path {
   text-transform: none;
 }
 

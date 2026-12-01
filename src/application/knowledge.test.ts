@@ -211,7 +211,7 @@ describe("DesktopKnowledge", () => {
       ]),
     );
     const service = result(
-      await knowledge.call("code60_get_capabilities", { query: "System Manager" }, relay),
+      await knowledge.call("code60_get_capabilities", { query: "Services" }, relay),
     );
     expect(service.entries).toEqual(
       expect.arrayContaining([
@@ -279,7 +279,7 @@ describe("DesktopKnowledge", () => {
           availability: expect.objectContaining({
             status: verified ? "unknown" : "blocked",
             action: verified
-              ? expect.stringContaining("Connect → Providers")
+              ? expect.stringContaining("Integrations → Providers")
               : "Providers → Add Provider.",
           }),
         }),
@@ -328,7 +328,7 @@ describe("DesktopKnowledge", () => {
           availability: expect.objectContaining({
             status: "available",
             reason: expect.stringContaining("human-only"),
-            action: expect.stringContaining("Sidebar → Chat → Custom Assistants"),
+            action: expect.stringContaining("Sidebar → Assistants"),
           }),
         }),
       ]),
@@ -818,7 +818,7 @@ it("describes human MCP authentication prerequisites without exposing definition
 it("keeps LAN beta discoverable without probing or granting server authority", async () => {
   const { knowledge } = setup({ database: null, providers: [] });
   const capabilities = result(
-    await knowledge.call("code60_get_capabilities", { query: "Web Server (Beta)" }, relay),
+    await knowledge.call("code60_get_capabilities", { query: "Remote Access (Beta)" }, relay),
   );
   expect(capabilities.entries).toEqual([
     expect.objectContaining({

@@ -24,11 +24,11 @@ export interface ChatHistoryPanelProps {
   customAgents: readonly CustomAgentSummary[];
   selectedId: string | undefined;
   database: string | null;
-  recentProjectsCount?: number;
+  busy?: boolean;
   eventsByRun: Readonly<Record<string, readonly RunEvent[]>>;
   navigation: NavigationActions;
   onOpenProject(): void;
-  onBrowseFolder?(): void;
+  onConnectDatabase(mode: import("../bridge/index.js").DatabaseMode): void;
   stayOnPage?: boolean;
   idPrefix?: string;
   onConversationActivated?: (item: ChatHistoryItem) => void;
@@ -46,11 +46,11 @@ export function ChatHistoryPanel({
   customAgents,
   selectedId,
   database,
-  recentProjectsCount,
+  busy,
   eventsByRun,
   navigation,
   onOpenProject,
-  onBrowseFolder,
+  onConnectDatabase,
   stayOnPage = false,
   idPrefix,
   onConversationActivated,
@@ -191,11 +191,11 @@ export function ChatHistoryPanel({
           collapsedGroups={collapsedGroups}
           openProjects={openProjects ?? []}
           database={database}
-          recentProjectsCount={recentProjectsCount}
+          busy={busy}
           navigation={navigation}
           onClose={() => onOpenChange(false)}
           onOpenProject={onOpenProject}
-          onBrowseFolder={onBrowseFolder}
+          onConnectDatabase={onConnectDatabase}
           stayOnPage={stayOnPage}
           idPrefix={idPrefix}
           onConversationActivated={onConversationActivated}

@@ -34,7 +34,9 @@ type ChatWorkspaceProps = Pick<
   | "fileBrowser"
   | "transcripts"
   | "openReview"
-  | "showPicker"
+  | "busy"
+  | "openProjectFolder"
+  | "connectDatabase"
   | "notify"
   | "fileAction"
   | "setError"
@@ -53,7 +55,9 @@ export function ChatWorkspace({
   fileBrowser,
   transcripts,
   openReview,
-  showPicker,
+  busy,
+  openProjectFolder,
+  connectDatabase,
   notify,
   fileAction,
   setError,
@@ -209,11 +213,11 @@ export function ChatWorkspace({
         customAgents={snapshot?.customAgents ?? []}
         selectedId={selectedHistoryId}
         database={database}
-        recentProjectsCount={snapshot?.projects.length ?? 0}
         eventsByRun={{ ...transcripts.events, ...state?.chatEventsByRun }}
+        busy={busy}
         navigation={navigation}
-        onOpenProject={() => showPicker(database ? "project" : "database")}
-        onBrowseFolder={() => showPicker(database ? "folder" : "database")}
+        onOpenProject={openProjectFolder}
+        onConnectDatabase={connectDatabase}
       />
       <Card className="chat-conversations">
         <div id="workspace-panel-actions" />
@@ -366,7 +370,7 @@ export function ChatWorkspace({
             open={explorerOpen}
             onToggle={() => setExplorerOpen((value) => !value)}
             active={!splash && conversationActive && projectFiles}
-            onOpenProject={() => showPicker("project")}
+            onOpenProject={openProjectFolder}
           />
         </RetainedProjectPanels>
       </section>

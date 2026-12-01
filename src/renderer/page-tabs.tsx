@@ -339,32 +339,27 @@ function HistoryControls({
   );
 }
 
+// Conceptual order (UX-1.2.3): Home first, then Search, then the conversational destinations.
+const primaryItems = ["home", "search", "chat", "custom-agents"] as const;
+// The sidebar names the concept; the page heading keeps the entity name.
+const sidebarLabels: { readonly [item: string]: string } = { "custom-agents": "Assistants" };
+
+// Groups run from everyday work to administration, with contributor and experimental
+// destinations last. Destinations inside a group are alphanumeric (UX-1.2.3).
 const sidebarGroups = {
-  Automate: ["automations", "workflows"],
-  // Alphanumeric order (UX-1.2.3).
-  Connect: ["github", "mcp-servers", "providers"],
-  Context: ["vector-search", "memory", "commands", "prompts"],
-  Customize: ["custom-agents", "customize-mcp-servers"],
-  Personalize: ["appearance", "table-defaults", "text"],
-  Manage: [
-    "about",
-    "health-check",
-    "heartbeat",
-    "polling-settings",
-    "system-manager",
-    "updates",
-    "usage",
-  ],
+  Automations: ["automations", "workflows"],
+  Integrations: ["github", "mcp-servers", "providers"],
+  Knowledge: ["vector-search", "memory"],
+  Prompts: ["commands", "prompts"],
+  System: ["tables", "health-check", "heartbeat", "system-manager", "usage"],
+  Settings: ["about", "appearance", "polling-settings", "table-defaults", "text", "updates"],
   "Contributor Tools": ["clone-code60", "episodic-memory", "rag"],
   Experiments: ["mission-control", "web-server"],
-} as const satisfies Record<
-  string,
-  readonly (PageId | SettingsSectionId | "customize-mcp-servers")[]
->;
+} as const satisfies Record<string, readonly (PageId | SettingsSectionId)[]>;
 
 type NavigationGroup = keyof typeof sidebarGroups;
 type GroupItem = (typeof sidebarGroups)[NavigationGroup][number];
-type SidebarItem = "chat" | GroupItem;
+type SidebarItem = (typeof primaryItems)[number] | GroupItem;
 const groupNames = Object.keys(sidebarGroups) as NavigationGroup[];
 
 function NavigationSection({
@@ -425,33 +420,15 @@ function PageTabList({
   onSettingsSectionSelect(id: SettingsSectionId | null): void;
   database: string | null;
 }) {
-  const [mcpItem, setMcpItem] = useState<"mcp-servers" | "customize-mcp-servers">("mcp-servers");
-  function activeSidebarItem() {
-    switch (tabs.active) {
-      case "mcp-servers":
-        return mcpItem;
-      case "settings":
-        return settingsSection;
-      default:
-        return tabs.active;
-    }
-  }
-  const activeItem = activeSidebarItem();
+  const activeItem = tabs.active === "settings" ? settingsSection : tabs.active;
   const destinationFor = (group: NavigationGroup) =>
     sidebarGroups[group].some((item) => item === activeItem)
       ? JSON.stringify([activeItem, tabs.active])
       : undefined;
-  const visible: SidebarItem[] = [
-    "chat",
-    ...groupNames
-      .flatMap<GroupItem>((group) => [...sidebarGroups[group]])
-      .filter(
-        (item) =>
-          item === "customize-mcp-servers" ||
-          isSettingsSection(item) ||
-          pageAvailable(item, database),
-      ),
-  ];
+  const visible = [
+    ...primaryItems,
+    ...groupNames.flatMap<GroupItem>((group) => [...sidebarGroups[group]]),
+  ].filter((item) => isSettingsSection(item) || pageAvailable(item, database));
   function moveTo(item: SidebarItem | undefined) {
     if (!item) return;
     const row = document.querySelector(`[data-sidebar-item="${item}"]`);
@@ -465,12 +442,14 @@ function PageTabList({
     button?.focus();
   }
   function navigate(event: KeyboardEvent<HTMLButtonElement>, id: SidebarItem) {
-    if (event.key === "ArrowLeft" && id !== "chat") {
-      event.preventDefault();
-      event.currentTarget
+    if (event.key === "ArrowLeft") {
+      // Top-level rows have no group heading to return to.
+      const toggle = event.currentTarget
         .closest("li[id^=nav-group-]")
-        ?.querySelector<HTMLButtonElement>(":scope > button")
-        ?.focus();
+        ?.querySelector<HTMLButtonElement>(":scope > button");
+      if (!toggle) return;
+      event.preventDefault();
+      toggle.focus();
       return;
     }
     const index = visible.indexOf(id);
@@ -488,41 +467,32 @@ function PageTabList({
     event.preventDefault();
     moveTo(visible[next]);
   }
-  function link(item: GroupItem) {
-    const id = item === "customize-mcp-servers" ? "mcp-servers" : item;
-    const setting = isSettingsSection(id);
-    const label = setting ? settingsLabels[id] : pageDefinitions[id].label;
+  function link(item: SidebarItem) {
+    const setting = isSettingsSection(item);
+    const label =
+      sidebarLabels[item] ?? (setting ? settingsLabels[item] : pageDefinitions[item].label);
     const selected = activeItem === item;
-    const panel = setting ? `panel-settings-${id}` : `panel-${id}`;
-    const icon = setting ? settingsIcons[id] : pageDefinitions[id].icon;
+    const icon = setting ? settingsIcons[item] : pageDefinitions[item].icon;
     return (
       <div className="page-tab" data-nav-active={selected}>
         <AppButton
           type="button"
           role="tab"
-          id={
-            setting
-              ? `tab-settings-${id}`
-              : id === "mcp-servers" && item !== mcpItem
-                ? "tab-mcp-servers-alternate"
-                : sidebarPageElementId(id)
-          }
-          aria-controls={panel}
+          id={setting ? `tab-settings-${item}` : sidebarPageElementId(item)}
+          aria-controls={setting ? `panel-settings-${item}` : `panel-${item}`}
           aria-selected={selected}
-          disabled={!setting && !pageAvailable(id, database)}
+          disabled={!setting && !pageAvailable(item, database)}
           tabIndex={0}
           onClick={() => {
-            if (isSettingsSection(id)) {
-              onSettingsSectionSelect(id);
+            if (item === "chat") onOpenChat();
+            else if (isSettingsSection(item)) {
+              onSettingsSectionSelect(item);
               onSelect("settings");
-            } else {
-              if (item === "mcp-servers" || item === "customize-mcp-servers") setMcpItem(item);
-              onSelect(id);
-            }
+            } else onSelect(item);
           }}
           onKeyDown={(event: KeyboardEvent<HTMLButtonElement>) => navigate(event, item)}
         >
-          {icon && <NavigationIcon name={icon} />}
+          {icon && item !== "chat" && <NavigationIcon name={icon} />}
           <span className="page-tab-label">{label}</span>
         </AppButton>
       </div>
@@ -530,26 +500,13 @@ function PageTabList({
   }
   return (
     <SideNavItems className="page-tabs">
-      <li className="cds--side-nav__item product-nav-chat" data-sidebar-item="chat">
-        <div
-          className="page-tab"
-          role="tablist"
-          aria-label="Chat"
-          aria-orientation="vertical"
-          data-nav-active={tabs.active === "chat"}
-        >
-          <AppButton
-            type="button"
-            role="tab"
-            id="tab-chat"
-            aria-controls="panel-chat"
-            aria-selected={tabs.active === "chat"}
-            tabIndex={0}
-            onClick={onOpenChat}
-            onKeyDown={(event: KeyboardEvent<HTMLButtonElement>) => navigate(event, "chat")}
-          >
-            <span className="page-tab-label">Chat</span>
-          </AppButton>
+      <li className="cds--side-nav__item product-nav-primary">
+        <div role="tablist" aria-label="Primary" aria-orientation="vertical">
+          {primaryItems.map((item) => (
+            <div key={item} data-sidebar-item={item}>
+              {link(item)}
+            </div>
+          ))}
         </div>
       </li>
       {groupNames.map((group) => (

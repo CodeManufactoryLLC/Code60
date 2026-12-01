@@ -15,6 +15,7 @@ import { CommandsPage } from "./commands-page.js";
 import { ConfigurationsTable } from "./configurations.js";
 import { ContentHeaderSlot } from "./content-page-header.js";
 import { CustomAgentsPage } from "./custom-agents.js";
+import { DatabaseActions } from "./database-actions.js";
 import { EpisodicMemoryPage } from "./episodic-memory.js";
 import { EventsPage } from "./events.js";
 import { GithubPage } from "./github-page.js";
@@ -76,7 +77,8 @@ export function AppPages(props: AppPagesProps) {
     orchestratorConfigured,
     setTabs,
     setError,
-    showPicker,
+    openProjectFolder,
+    connectDatabase,
     attempt,
     notify,
     openChat,
@@ -364,11 +366,7 @@ export function AppPages(props: AppPagesProps) {
         relayAvailable={Boolean(builtinRelayId(snapshot?.chats ?? []))}
         onOpenRelay={props.openRelay}
         onOpenPage={(id) => void navigation.open({ kind: "page", id })}
-        onOpenProject={() =>
-          showPicker(
-            !database ? "database" : (snapshot?.projects.length ?? 0) === 0 ? "folder" : "project",
-          )
-        }
+        {...(database ? { onOpenProject: openProjectFolder } : {})}
       />
     ),
     chat: <ChatWorkspace {...props} />,
@@ -474,14 +472,7 @@ export function AppPages(props: AppPagesProps) {
         ) : (
           <section className="welcome">
             <p>Connect to a database to manage run configurations.</p>
-            <AppButton
-              type="button"
-              className="primary"
-              disabled={busy || !snapshot}
-              onClick={() => showPicker("database")}
-            >
-              Connect to database
-            </AppButton>
+            <DatabaseActions disabled={busy || !snapshot} onConnect={connectDatabase} />
           </section>
         )}
       </>
@@ -515,14 +506,7 @@ export function AppPages(props: AppPagesProps) {
         ) : (
           <section className="welcome">
             <p>Connect to a database to edit prompt templates.</p>
-            <AppButton
-              type="button"
-              className="primary"
-              disabled={busy || !snapshot}
-              onClick={() => showPicker("database")}
-            >
-              Connect to database
-            </AppButton>
+            <DatabaseActions disabled={busy || !snapshot} onConnect={connectDatabase} />
           </section>
         )}
       </>
@@ -620,7 +604,9 @@ export function AppPages(props: AppPagesProps) {
           transcripts,
           workerId: props.workerId,
           splash,
-          showPicker,
+          busy,
+          openProjectFolder,
+          connectDatabase,
           notify,
           openReview: props.openReview,
           fileAction,
@@ -684,7 +670,7 @@ export function AppPages(props: AppPagesProps) {
           database={database}
           databaseEpoch={snapshot?.databaseEpoch ?? 0}
           hasProjects={Boolean(snapshot?.projects.length)}
-          onProjects={() => showPicker(database ? "project" : "database")}
+          onProjects={openProjectFolder}
           onOpen={setSearchTarget}
         />
       </>
@@ -756,14 +742,7 @@ export function AppPages(props: AppPagesProps) {
           </main>
         ) : (
           <section className="welcome">
-            <AppButton
-              type="button"
-              className="primary"
-              disabled={busy || !snapshot}
-              onClick={() => showPicker("database")}
-            >
-              Connect to database
-            </AppButton>
+            <DatabaseActions disabled={busy || !snapshot} onConnect={connectDatabase} />
           </section>
         )}
       </>

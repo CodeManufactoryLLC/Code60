@@ -197,7 +197,7 @@ async function restoreUpdate(
       if (running.block)
         throw new AutomationError(
           "refused",
-          "Scheduler recovery is blocked. Review System Manager.",
+          "Scheduler recovery is blocked. Review System → Services.",
         );
       if (running.pausedAll !== saved.pausedAll)
         await client(

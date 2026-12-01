@@ -31,7 +31,7 @@ export function Splash({
   theme: Theme;
   onThemeChange(theme: Theme): void;
   onEnter(): void;
-  onConnectDatabase(): void;
+  onConnectDatabase(mode: import("../bridge/index.js").DatabaseMode): void;
   onOpenWebServer?(): void;
 }) {
   const screen = useRef<HTMLElement>(null);

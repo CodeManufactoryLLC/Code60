@@ -276,7 +276,7 @@ export function SystemManagerPage({
           setTab(selectedIndex);
         }}
       >
-        <TabList aria-label="System Manager views">
+        <TabList aria-label="Services views">
           <Tab>Services</Tab>
           <Tab>{terminals.length > 0 ? `Terminals (${terminals.length})` : "Terminals"}</Tab>
         </TabList>

@@ -25,7 +25,7 @@ deploymentEnvironment "NativeHost" {
             containerInstance code60.embeddingModel
         }
     }
-    deploymentNode "Trusted LAN Device" "Optional Web Server (Beta) browser." "Web Browser" {
+    deploymentNode "Trusted LAN Device" "Optional Remote Access (Beta) browser." "Web Browser" {
         containerInstance code60.browserSpa
     }
 }
