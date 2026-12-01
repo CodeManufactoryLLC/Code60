@@ -43,6 +43,17 @@ describe("leftover ownership checks", () => {
     expect(() => processes.signalGroup(42, "SIGTERM")).not.toThrow();
   });
 
+  it("never probes or signals init's group, every process (-1), or Code60's own group", () => {
+    const kill = vi.fn();
+    platform("linux", kill);
+    const processes = createProcesses();
+    for (const pgid of [0, 1, process.pid, 1.5, Number.NaN]) {
+      expect(processes.groupAlive(pgid)).toBe(false);
+      expect(() => processes.signalGroup(pgid, "SIGKILL")).toThrow("refusing to signal");
+    }
+    expect(kill).not.toHaveBeenCalled();
+  });
+
   it("bounds command discovery and returns no identity for failed or empty ps output", async () => {
     platform("linux");
     const { execFile } = await import("node:child_process");

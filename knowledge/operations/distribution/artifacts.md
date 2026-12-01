@@ -5,12 +5,14 @@ domain: operations
 kind: reference
 status: active
 summary: Build, verify, and accept unpublished platform payloads and the builtins-only npm bootstrap.
-updated: 2026-11-27
+updated: 2026-11-29
 code_refs:
   - scripts/package-payload.mjs
   - scripts/package-bootstrap.mjs
   - src/platform/payload-acquire.mjs
   - src/platform/payload-archive.mjs
+  - .github/actions/linux-payload/action.yml
+  - .github/actions/docker-image-acceptance/action.yml
 related:
   - KB-OPS-008
   - KB-OPS-009
@@ -66,4 +68,4 @@ The legacy `npm run test:packaged:clean` command remains independent. Its `--pay
 
 Follow shared-host isolation rules (one worktree per task; never inspect or touch another task's containers, processes, or state). Retain per-run evidence and ownership labels (`test-results/payload` for native smoke, `test-results/clean-install` for Docker). Remove only owned staging, containers, exported images, and temporary volumes, including after failure; keep BuildKit/dependency caches and never prune globally or delete locks/history. Failed staging cleanup reports its owned path and fails acceptance.
 
-PR CI selects Linux payload and native Apple Silicon checks via `scripts/ci-impact.mjs`. CI scopes `COMPOSE_BAKE=false` to its disposable Linux payload job so Compose 2.x uses its classic builder with the Dev Container CLI's temporary Dockerfile without altering host Docker settings. The PR payload job checks out the exact PR head commit to match the manual native workflow's source identity; manual release generation verifies both targets against the clean selected commit and uploads workflow artifacts only.
+PR CI and release validation build and accept only the Linux `x64` payload and the Docker image made from it; `scripts/ci-impact.mjs` selects the `payload` and `docker` jobs together whenever a change can affect the image. Both workflows share `.github/actions/linux-payload` (dev-container build, strict process inspection, `test:payload`, the offline model check, and an always-retained `test-results/payload/` evidence upload) and `.github/actions/docker-image-acceptance` (artifact download, `npm run verify:artifact`, `npm run test:docker`). Each payload job scopes `COMPOSE_BAKE=false` to itself so Compose 2.x uses its classic builder with the Dev Container CLI's temporary Dockerfile without altering host Docker settings, and checks out the exact commit under validation. No workflow builds or verifies the macOS `arm64` payload, pairs two targets, or assembles the bootstrap; the commands above for those remain manual and are retired with native distribution.

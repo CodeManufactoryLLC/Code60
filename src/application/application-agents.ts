@@ -7,7 +7,7 @@ import {
   parseCustomAgentRequest,
 } from "../bridge/index.js";
 import type { SessionResourceFactory } from "../core/index.js";
-import { stateHome } from "../core/index.js";
+import { code60Paths } from "../platform/index.js";
 import type { CodebaseIndexService } from "./codebase-service.js";
 import { CustomAgentStore } from "./custom-agent-store.js";
 import type { McpConnectorRole } from "./mcp-configuration.js";
@@ -82,7 +82,7 @@ export class ApplicationAgents {
     return owner;
   }
   private load() {
-    this.opening ??= CustomAgentStore.open(join(stateHome(this.env), "code60", "custom-agents"))
+    this.opening ??= CustomAgentStore.open(code60Paths(this.env).customAgents)
       .then((store) => {
         this.store = store;
         this.error = undefined;

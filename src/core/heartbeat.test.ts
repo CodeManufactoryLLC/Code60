@@ -11,6 +11,7 @@ import {
 import type { Git, GitWorktree } from "../git/index.js";
 import {
   auditAndPruneWorktrees,
+  boundHeartbeatFindings,
   type CoreDeps,
   checkAndCleanOrphans,
   cleanStaleTempArtifacts,
@@ -387,5 +388,53 @@ describe("core heartbeat engine", () => {
     await writeFile(join(dir, "keep.json"), "{}");
     const res = await cleanStaleTempArtifacts(dir, [dir], Date.now() + 7_200_000, "inspect");
     expect(res.candidateCount).toBe(0);
+  });
+});
+
+describe("heartbeat finding bounds", () => {
+  it("fits free-text findings to the saved schema without losing valid fields", () => {
+    const [bounded, kept] = boundHeartbeatFindings([
+      {
+        code: "action_failed",
+        audience: "user",
+        severity: "error",
+        title: "   ",
+        summary: "s".repeat(500),
+        howToFix: "   ",
+        remediation: "escalate",
+        targetLabel: "  ",
+        targetHash: "NOT-A-HASH",
+        runId: "Bad Run Id",
+        count: -1,
+        deepLink: { kind: "page", id: "x".repeat(100), label: " " },
+      },
+      {
+        code: "action_failed",
+        audience: "user",
+        severity: "warning",
+        title: "Kept",
+        summary: "Kept summary",
+        howToFix: "h".repeat(400),
+        remediation: "escalate",
+        targetLabel: "r".repeat(200),
+        targetHash: "0123456789abcdef",
+        runId: "run-1",
+        count: 3,
+      },
+    ]);
+    expect(bounded).toMatchObject({
+      title: "Heartbeat finding",
+      summary: "s".repeat(300),
+      deepLink: { id: "x".repeat(64), label: "Open" },
+    });
+    for (const field of ["howToFix", "targetLabel", "targetHash", "runId", "count"])
+      expect(bounded).not.toHaveProperty(field);
+    expect(kept).toMatchObject({
+      howToFix: "h".repeat(300),
+      targetLabel: "r".repeat(120),
+      targetHash: "0123456789abcdef",
+      runId: "run-1",
+      count: 3,
+    });
   });
 });

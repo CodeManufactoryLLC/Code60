@@ -11,6 +11,7 @@ import {
   privateDirectory,
   readPrivateJson,
   type ServiceRuntime,
+  serviceEnvironment,
   userHome,
   userServiceDefinition,
   writePrivateJson,
@@ -196,7 +197,7 @@ async function restoreUpdate(
       if (running.block)
         throw new AutomationError(
           "refused",
-          "Scheduler recovery is blocked. Review System Manager.",
+          "Scheduler recovery is blocked. Review System → Services.",
         );
       if (running.pausedAll !== saved.pausedAll)
         await client(
@@ -221,16 +222,14 @@ async function restoreUpdate(
 
 async function schedulerRuntime(
   env: Readonly<NodeJS.ProcessEnv>,
-  _validate = false,
+  validate = false,
 ): Promise<ServiceRuntime> {
   const executable = await realpath(process.execPath);
-  const runtimeEnv: Record<string, string> = {};
-  for (const key of ["PATH", "HOME", "XDG_STATE_HOME", "XDG_CONFIG_HOME"])
-    if (env[key]) runtimeEnv[key] = env[key];
   return {
     executable,
     args: [resolve(dirname(fileURLToPath(import.meta.url)), "main.js")],
-    env: runtimeEnv,
+    // The same variables as the gateway, so scheduled work resolves the same Code60 locations.
+    env: serviceEnvironment(env, validate),
   };
 }
 

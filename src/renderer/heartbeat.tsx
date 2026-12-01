@@ -1,4 +1,4 @@
-import { Chat, Close, Launch, Play, Renew } from "@carbon/icons-react";
+import { Chat, Launch, Play } from "@carbon/icons-react";
 import {
   ActionableNotification,
   Button,
@@ -385,7 +385,7 @@ export function HeartbeatPage({
   })();
 
   return (
-    <section className="heartbeat-page" aria-label="Heartbeat">
+    <section className="heartbeat-page" aria-label="Maintenance">
       <header className="table-controls">
         <PageTitle
           page="heartbeat"

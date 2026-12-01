@@ -354,10 +354,6 @@ button.settings-group-reset {
   pointer-events: none;
 }
 
-.transition-settings .settings-group-title {
-  padding-right: 140px;
-}
-
 .sidebar-appearance-settings {
   margin-top: var(--space-4);
 }
@@ -456,20 +452,6 @@ button.settings-group-reset {
 .transition-time-controls input[type="number"] {
   width: 100%;
   min-width: 0;
-}
-
-@media (max-width: 480px) {
-  .transition-settings .settings-group-title {
-    padding-right: 0;
-  }
-}
-
-@media (max-width: 480px) {
-  .transition-settings .settings-group-reset {
-    position: static;
-    float: right;
-    margin-bottom: 12px;
-  }
 }
 
 @media (max-width: 480px) {
@@ -712,6 +694,22 @@ button.settings-group-reset {
 }
 .web-server-controls > a {
   overflow-wrap: anywhere;
+}
+.clone-code60-controls {
+  position: relative;
+}
+.clone-code60-done {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--cds-support-success, #24a148);
+  font-weight: 600;
+}
+.clone-code60-done svg {
+  fill: currentColor;
 }
 .web-server-pairing {
   display: flex;

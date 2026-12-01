@@ -296,7 +296,7 @@ describe("new-code coverage gate, real git and the command", () => {
 describe("history for the base comparison", () => {
   it("every job that runs npm run check checks out full history", async () => {
     const root = new URL("../.github/workflows/", import.meta.url);
-    for (const file of ["ci.yml", "native-tests.yml", "release.yml"]) {
+    for (const file of ["ci.yml", "release.yml"]) {
       const workflow = parse(await readFile(new URL(file, root), "utf8"));
       for (const [name, job] of Object.entries(workflow.jobs)) {
         const steps = job.steps ?? [];

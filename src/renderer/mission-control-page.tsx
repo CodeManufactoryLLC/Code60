@@ -638,14 +638,14 @@ export function MissionControlPage({
             customAgents={chatSnapshot?.customAgents ?? []}
             selectedId={selectedHistoryId}
             database={chatDatabase}
-            recentProjectsCount={chatSnapshot?.projects.length ?? 0}
             eventsByRun={{
               ...chatContext.transcripts.events,
               ...chatContext.state?.chatEventsByRun,
             }}
+            busy={chatContext.busy}
             navigation={chatContext.navigation}
-            onOpenProject={() => chatContext.showPicker(chatDatabase ? "project" : "database")}
-            onBrowseFolder={() => chatContext.showPicker(chatDatabase ? "folder" : "database")}
+            onOpenProject={chatContext.openProjectFolder}
+            onConnectDatabase={chatContext.connectDatabase}
             stayOnPage
             idPrefix="mc-"
             onConversationActivated={openNarrowChat}

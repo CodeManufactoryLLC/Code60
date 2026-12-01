@@ -30,7 +30,7 @@ const sampleSnapshot: HealthSnapshot = {
     nodeVersion: "24.22.0",
     installMode: "managed",
     acpProtocol: "1",
-    mcpProtocol: "2025-03-26",
+    mcpProtocol: "2025-11-25",
     databaseSchema: "5",
     runRecordFormat: "1",
     embeddingModelId: "jinaai/jina-embeddings-v2-base-code",

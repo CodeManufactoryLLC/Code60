@@ -15,6 +15,12 @@ const compose = parse(await readFile(new URL("../docker/compose.yaml", import.me
 const releaseWorkflow = parse(
   await readFile(new URL("../.github/workflows/release.yml", import.meta.url), "utf8"),
 );
+const imageAcceptance = parse(
+  await readFile(
+    new URL("../.github/actions/docker-image-acceptance/action.yml", import.meta.url),
+    "utf8",
+  ),
+);
 const publishDockerWorkflow = parse(
   await readFile(new URL("../.github/workflows/publish-docker.yml", import.meta.url), "utf8"),
 );
@@ -108,7 +114,23 @@ describe("Docker image and workflow definitions", () => {
     expect(dockerfile).toContain("USER node");
     expect(dockerfile).toContain("EXPOSE 6060");
     expect(dockerfile).toContain("CODE60_PORT=6060");
-    expect(dockerfile).toContain('ENTRYPOINT ["/usr/bin/tini", "--", "code60-gateway"]');
+    expect(dockerfile).toContain(
+      'ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/code60-gateway"]',
+    );
+    // PATH starts with the writable home, and Docker hands OPENROUTER_API_KEY and
+    // CODE60_GITHUB_TOKEN to every exec and health check: launchers use absolute paths and only
+    // "serve" keeps them (SEC-4.2.18, SEC-4.5.1).
+    expect(dockerfile).toContain(
+      'CMD ["/usr/bin/env", "-u", "OPENROUTER_API_KEY", "-u", "CODE60_GITHUB_TOKEN", "/usr/local/bin/node", "/opt/code60/dist/gateway/container.js", "health"]',
+    );
+    expect(dockerfile).not.toMatch(/exec node |CMD \["code60-gateway"/);
+    expect(dockerfile).toContain(
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: literal shell parameter expansion
+      '[ "${1:-serve}" = serve ] || unset OPENROUTER_API_KEY CODE60_GITHUB_TOKEN\\nexec /usr/local/bin/node /opt/code60/dist/gateway/container.js',
+    );
+    expect(dockerfile).toContain(
+      "unset OPENROUTER_API_KEY CODE60_GITHUB_TOKEN\\nexec /usr/local/bin/node /opt/code60/dist/management/main.js",
+    );
     // biome-ignore lint/suspicious/noTemplateCurlyInString: literal Compose interpolation
     expect(compose.services.code60.image).toBe("mjholliday/code60:${CODE60_IMAGE_TAG:-latest}");
     // biome-ignore lint/suspicious/noTemplateCurlyInString: literal Compose interpolation
@@ -121,6 +143,11 @@ describe("Docker image and workflow definitions", () => {
     expect(releaseWorkflow.jobs.docker.needs).toEqual(["preflight", "payload"]);
     expect(
       releaseWorkflow.jobs.docker.steps.some(
+        (step) => step.uses === "./.github/actions/docker-image-acceptance",
+      ),
+    ).toBe(true);
+    expect(
+      imageAcceptance.runs.steps.some(
         (step) => step.run === "npm run test:docker -- release/payloads/linux-x64.json",
       ),
     ).toBe(true);

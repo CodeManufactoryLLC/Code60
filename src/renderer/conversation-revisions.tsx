@@ -225,6 +225,18 @@ export function useConversationRevisions({
       setRetrying(false);
     }
   }
+  const partial = latestCaptures.filter(
+    (card) => card.revision.incomplete && !(card.revision.fileCount ?? 0),
+  );
+  const outcomes = [...new Set(failedOutcomes)];
+  const direct = relay
+    ? runs.filter(
+        (run) =>
+          run.relay?.conversationId === conversationId &&
+          run.relay?.generation === generation &&
+          run.relay?.workspaceMode === "direct",
+      )
+    : [];
   return {
     cards,
     summaries: entries.map((item) => item.summary),
@@ -235,46 +247,38 @@ export function useConversationRevisions({
       current.current?.({ scope, revisionId, title: item.summary.title });
       return true;
     },
-    footer: (
-      <>
-        {failures.map((failure) => (
-          <p role="alert" key={failure}>
-            {failure}
-          </p>
-        ))}
-        {!!failures.length && (
-          <AppButton type="button" disabled={retrying} onClick={() => void retryChanges()}>
-            Retry changes
-          </AppButton>
-        )}
-        {latestCaptures
-          .filter((card) => card.revision.incomplete && !(card.revision.fileCount ?? 0))
-          .map((card) => (
+    // Null when there is nothing to report, so the transcript adds no empty row.
+    footer:
+      failures.length || partial.length || outcomes.length || direct.length ? (
+        <>
+          {failures.map((failure) => (
+            <p role="alert" key={failure}>
+              {failure}
+            </p>
+          ))}
+          {!!failures.length && (
+            <AppButton type="button" disabled={retrying} onClick={() => void retryChanges()}>
+              Retry changes
+            </AppButton>
+          )}
+          {partial.map((card) => (
             <p role="note" key={card.key}>
               Partial capture
             </p>
           ))}
-        {[...new Set(failedOutcomes)].map((outcome) => (
-          <p role="note" key={outcome}>
-            {outcome}
-          </p>
-        ))}
-        {relay &&
-          runs
-            .filter(
-              (run) =>
-                run.relay?.conversationId === conversationId &&
-                run.relay?.generation === generation &&
-                run.relay?.workspaceMode === "direct",
-            )
-            .map((run) => (
-              <p role="note" key={run.record.id}>
-                Direct edits ({run.relay?.cwd}),{" "}
-                {statusSpec[run.view?.status ?? run.record.status].label}
-                {" (Undo also rewinds manual edits since the checkpoint.)"}
-              </p>
-            ))}
-      </>
-    ),
+          {outcomes.map((outcome) => (
+            <p role="note" key={outcome}>
+              {outcome}
+            </p>
+          ))}
+          {direct.map((run) => (
+            <p role="note" key={run.record.id}>
+              Direct edits ({run.relay?.cwd}),{" "}
+              {statusSpec[run.view?.status ?? run.record.status].label}
+              {" (Undo also rewinds manual edits since the checkpoint.)"}
+            </p>
+          ))}
+        </>
+      ) : null,
   };
 }

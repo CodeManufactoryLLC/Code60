@@ -5,6 +5,7 @@ import {
   codebaseSearchToolsForRole,
   type McpCodebaseToolDefinition,
 } from "./codebase-search.js";
+import { MCP_GITHUB_TOOL_DEFINITIONS } from "./github.js";
 import { MCP_KNOWLEDGE_TOOL_DEFINITIONS } from "./knowledge.js";
 
 export function mcpToolsForRole(role: "relay" | "project") {
@@ -95,10 +96,6 @@ export function mcpToolsForRole(role: "relay" | "project") {
   });
 }
 
-/** MCP protocol versions the Code60 MCP server accepts; the last one is preferred. */
-export const MCP_PROTOCOL_VERSIONS = ["2024-11-05", "2025-03-26"] as const;
-export const MCP_PROTOCOL_VERSION = "2025-03-26";
-
 /** UI-backed Code60 tables available through the read-only MCP server. */
 export const MCP_TABLES = [
   "sessions",
@@ -179,6 +176,7 @@ export type McpToolDefinition =
   | typeof BROWSER_TOOL
   | McpCodebaseToolDefinition
   | (typeof MCP_KNOWLEDGE_TOOL_DEFINITIONS)[number]
+  | (typeof MCP_GITHUB_TOOL_DEFINITIONS)[number]
   | McpTableToolDefinition
   | McpControlToolDefinition
   | McpActivityToolDefinition;
@@ -749,6 +747,7 @@ export const MCP_TOOL_DEFINITIONS: readonly McpToolDefinition[] = [
   ...CODEBASE_SEARCH_TOOL_DEFINITIONS,
   ...MCP_KNOWLEDGE_TOOL_DEFINITIONS,
   ...MCP_ACTIVITY_TOOL_DEFINITIONS,
+  ...MCP_GITHUB_TOOL_DEFINITIONS,
   ...MCP_TABLE_TOOL_DEFINITIONS,
   ...MCP_CONTROL_TOOL_DEFINITIONS,
 ];

@@ -20,6 +20,11 @@ import type {
   DiffRequest,
   FileContext,
   FileSnapshot,
+  GithubConnectionAction,
+  GithubConnectionState,
+  GithubOverview,
+  GithubOverviewRequest,
+  GithubRepositories,
   McpTable,
   MemoryExtractionRequest,
   MemoryExtractionResult,
@@ -68,39 +73,12 @@ import {
   type GitSetupIdentity,
   isActivityTool,
   isCodebaseSearchTool,
+  isGithubTool,
   isKnowledgeTool,
   isMcpControlTool,
   type KnowledgeOwner,
   MCP_PROTOCOL_VERSION,
-  type McpAuthenticationRequest,
-  type McpAuthenticationResponse,
-  type McpBackupRequest,
   type McpControlTool,
-  type McpMovePreviewRequest,
-  type McpMoveRequest,
-  type McpRecoveryRequest,
-  type McpResetRequest,
-  type McpResetSelection,
-  type McpRestore,
-  type McpRuntimeRequest,
-  type McpRuntimeResponse,
-  type McpSaveRequest,
-  type McpSaveText,
-  type McpTargetAddress,
-  type McpTroubleshootingReport,
-  mcpAuthenticationRequestSchema,
-  mcpBackupSchema,
-  mcpMovePreviewSchema,
-  mcpMoveSchema,
-  mcpRecoveryRequestSchema,
-  mcpResetPreviewSchema,
-  mcpResetSchema,
-  mcpRestoreSchema,
-  mcpRuntimeRequestSchema,
-  mcpSaveSchema,
-  mcpSaveTextSchema,
-  mcpTargetSchema,
-  mcpTroubleshootingReportSchema,
   type Plan,
   type PlanAction,
   type PlanRead,
@@ -117,7 +95,6 @@ import {
   parseGitSetupCommit,
   parseGitSetupFile,
   parseGitSetupIdentity,
-  parseMcpManagement,
   parseMemoryExtraction,
   parseMemoryRequestId,
   parseOrchestrationChatAction,
@@ -173,6 +150,7 @@ import {
   type AgentMcpServer,
   buildHandoffPrompt,
   CODE60_VERSION,
+  type Config,
   type CoreDeps,
   commandDeps,
   discardRun,
@@ -194,7 +172,6 @@ import {
   type RunView,
   readOrchestrationChat,
   listWorktrees as readWorktrees,
-  stateHome,
   stopRun,
   summarizeSearch,
   TaskLoop,
@@ -205,11 +182,12 @@ import {
 } from "../core/index.js";
 import {
   type CredentialStorePort,
+  code60Paths,
   diagnosticMessage,
+  guardedFetch,
   privateDirectory,
   samePath,
   setEnvironmentPath,
-  userHome,
 } from "../platform/index.js";
 import { probeAgent } from "./agent-connection.js";
 import { AgentSetup } from "./agent-setup.js";
@@ -240,7 +218,9 @@ import { DiffReads, prepareUnlessAborted } from "./diff-reads.js";
 import { desktopPath } from "./environment.js";
 import { readFiles } from "./files.js";
 import { GitSetup } from "./git-setup.js";
-import { buildProviderDescriptors, type HealthProviderDescriptor } from "./health-check.js";
+import { type GithubEnvironmentToken, GithubService } from "./github.js";
+import { HostHealth } from "./host-health.js";
+import { HostHeartbeat } from "./host-heartbeat.js";
 import { INFERENCE_VERSIONS } from "./inference-versions.js";
 import {
   type Customization,
@@ -257,9 +237,9 @@ import {
   parseControlArgs,
   workerTranscript,
 } from "./mcp-control.js";
-import { CredentialFailure } from "./mcp-credentials.js";
 import { createMcpGateway } from "./mcp-gateway.js";
 import { McpManagement } from "./mcp-management.js";
+import { McpOperations } from "./mcp-operations.js";
 import { McpRuntime, type McpRuntimePorts } from "./mcp-runtime.js";
 import { type McpTableRow, readMcpTool } from "./mcp-tables.js";
 import { MemoryService } from "./memory-service.js";
@@ -276,7 +256,7 @@ import {
 import { ProjectSessionStore } from "./project-session.js";
 import { type OpenProjectDatabase, type ProjectDatabase, SCHEMA } from "./projects.js";
 import { effectivePrompts, promptStates } from "./prompt-templates.js";
-import { commandIdentity, desktopConfig, detectProvider, PROVIDERS } from "./provider-catalog.js";
+import { commandIdentity, detectProvider, PROVIDERS } from "./provider-catalog.js";
 import { formatProviderHandoffNote, formatProviderHandoffSummary } from "./provider-handoff.js";
 import { createProviderRuntime, providerAgents } from "./provider-runtime.js";
 import { type RagExecutor, RagService } from "./rag-service.js";
@@ -300,6 +280,12 @@ export interface DesktopStorage {
   mcpAuthentication?: McpAuthenticationPorts;
   /** OS keychain for the built-in Code60 Agent's OpenRouter key. Omit to disable in-app key entry. */
   providerCredentials?: CredentialStorePort;
+  /** OpenRouter key taken from the backend environment at startup; read-only and never stored. */
+  openRouterEnvironmentKey?: string | null;
+  /** Network boundary of the GitHub integration; defaults to the guarded fetch (SEC-4.5.3). */
+  githubFetch?: typeof fetch;
+  /** GitHub token taken from the backend environment at startup; read-only and never stored. */
+  githubEnvironmentToken?: GithubEnvironmentToken | null;
   /** App-owned Relay runtime. Omit for consumers that host only project work. */
   relay?: boolean;
   ragModelRoot?: string;
@@ -392,95 +378,9 @@ export class ApplicationHost {
   private readonly connectors: McpRuntime;
   private readonly authentication: McpAuthentication | undefined;
   private readonly openRouterKeys: OpenRouterKeyStore | undefined;
-  mcpRecovery(value: McpRecoveryRequest) {
-    const request = parseMcpManagement(mcpRecoveryRequestSchema, value);
-    return this.mcpOperation(() => this.mcp.recovery(request)).finally(() =>
-      this.authentication?.recheckOwners(),
-    );
-  }
-  mcpReadText(value: McpTargetAddress) {
-    const request = parseMcpManagement(mcpTargetSchema, value);
-    return this.mcpOperation(() => this.mcp.readText(request));
-  }
-  mcpSaveText(value: McpSaveText) {
-    const request = parseMcpManagement(mcpSaveTextSchema, value);
-    return this.mcpOperation(() => this.mcp.saveText(request)).finally(() =>
-      this.authentication?.recheckOwners(),
-    );
-  }
-  mcpBackups(value: McpTargetAddress) {
-    const request = parseMcpManagement(mcpTargetSchema, value);
-    return this.mcpOperation(() => this.mcp.backups(request));
-  }
-  mcpPreviewBackup(value: McpBackupRequest) {
-    const request = parseMcpManagement(mcpBackupSchema, value);
-    return this.mcpOperation(() => this.mcp.previewBackup(request));
-  }
-  mcpRestore(value: McpRestore) {
-    const request = parseMcpManagement(mcpRestoreSchema, value);
-    return this.mcpOperation(() => this.mcp.restore(request)).finally(() =>
-      this.authentication?.recheckOwners(),
-    );
-  }
-  mcpPreviewReset(value: McpResetSelection) {
-    const request = parseMcpManagement(mcpResetPreviewSchema, value);
-    return this.mcpOperation(() => this.mcp.previewReset(request));
-  }
-  mcpReset(value: McpResetRequest) {
-    const request = parseMcpManagement(mcpResetSchema, value);
-    return this.mcpOperation(() => this.mcp.reset(request)).finally(() =>
-      this.authentication?.recheckOwners(),
-    );
-  }
-  mcpTargets() {
-    return this.mcpOperation(() => this.mcp.targets());
-  }
-  mcpRead(value: McpTargetAddress) {
-    const target = parseMcpManagement(mcpTargetSchema, value);
-    return this.mcpOperation(async () => {
-      const read = await this.mcp.read(target);
-      const approved =
-        target.scope === "project" &&
-        (await this.connectors.approval(target.targetId, read.revision).catch(() => false));
-      for (const row of read.rows) {
-        if (approved && row.source.scope === "project") {
-          row.approval = "approved";
-          row.eligibility = row.enabled ? "eligible" : "disabled";
-        }
-        const targetId =
-          row.source.scope === "project"
-            ? row.source.projectId
-            : (await this.mcp.targets()).targets.find((t) => t.address.scope === "user")!.address
-                .targetId;
-        const observed = this.connectors.observation(targetId, row.id, row.source.revision);
-        row.observation = {
-          authentication: this.connectors.authenticationObservation(
-            targetId,
-            row.id,
-            row.source.revision,
-          ),
-          connection: observed === "authentication-required" ? "failed" : observed,
-        };
-      }
-      return read;
-    });
-  }
-  mcpSave(value: McpSaveRequest) {
-    const request = parseMcpManagement(mcpSaveSchema, value);
-    return this.mcpOperation(() => this.mcp.save(request)).finally(() =>
-      this.authentication?.recheckOwners(),
-    );
-  }
-  mcpPreviewMove(value: McpMovePreviewRequest) {
-    const request = parseMcpManagement(mcpMovePreviewSchema, value);
-    return this.mcpOperation(() => this.mcp.preview(request));
-  }
-  mcpMove(value: McpMoveRequest) {
-    const request = parseMcpManagement(mcpMoveSchema, value);
-    return this.mcpOperation(() => this.mcp.move(request)).finally(() =>
-      this.authentication?.recheckOwners(),
-    );
-  }
+  private readonly githubService: GithubService;
+  /** Apps → MCP Servers human operations, validated and serialized with lifecycle actions. */
+  readonly mcpOperations: McpOperations;
   private mcpSessionLabel(runId: string): string | undefined {
     const relayLabel = this.relay?.sessionLabel(runId);
     if (relayLabel) return relayLabel;
@@ -576,391 +476,6 @@ export class ApplicationHost {
       },
     );
   }
-  mcpDetach(page: string) {
-    this.connectors.detach(page);
-    this.authentication?.detach(page);
-  }
-  private readonly mcpAuthenticationRequests = new Map<
-    string,
-    { fingerprint: string; result: Promise<McpAuthenticationResponse> }
-  >();
-  async mcpAuthentication(value: unknown, page: string): Promise<McpAuthenticationResponse> {
-    const request = parseMcpManagement(mcpAuthenticationRequestSchema, value);
-    if (this.closing || !this.authentication)
-      throw new Error("Secure MCP authentication is unavailable");
-    if ("target" in request)
-      await this.mcpOperation(() => this.mcp.authorizeRuntimeAddress(request.target));
-    if (!("requestId" in request)) return this.performMcpAuthentication(request, page);
-    // RAM-only request replay fingerprint; never persisted or used to verify a password.
-    const fingerprint = createHash("sha256")
-      .update(JSON.stringify([request, page]))
-      .digest("hex");
-    const prior = this.mcpAuthenticationRequests.get(request.requestId);
-    if (prior) {
-      if (prior.fingerprint !== fingerprint)
-        throw new Error("Conflicting authentication request ID");
-      return prior.result;
-    }
-    if (this.mcpAuthenticationRequests.size >= 4096)
-      throw new Error(
-        "Authentication request limit reached; restart the backend before more requests",
-      );
-    const result = this.performMcpAuthentication(request, page);
-    this.mcpAuthenticationRequests.set(request.requestId, { fingerprint, result });
-    return result;
-  }
-  private async performMcpAuthentication(
-    request: McpAuthenticationRequest,
-    page: string,
-  ): Promise<McpAuthenticationResponse> {
-    const auth = this.authentication!;
-    if (request.action === "cancel") {
-      auth.cancel(page, request.attemptId);
-      return { completed: true };
-    }
-    if (request.action === "sign-out")
-      return auth.signOut({ targetId: request.target.targetId, serverId: request.serverId });
-    const current = await this.mcpOperation(() =>
-      this.mcp.runtimeTarget(request.target, request.expectedRevision),
-    );
-    const definition = Object.hasOwn(current.saved.document!.servers, request.serverId)
-      ? current.saved.document!.servers[request.serverId]
-      : undefined;
-    if (!definition) throw new Error("MCP server no longer exists; reload its configuration");
-    const validate = async () => {
-      if (this.closing) throw new Error("Authentication owner is stopping");
-      await this.mcpOperation(() =>
-        this.mcp.runtimeTarget(request.target, request.expectedRevision),
-      );
-      if (
-        request.target.scope === "project" &&
-        definition.type === "http" &&
-        definition.auth.type === "oauth" &&
-        !(await this.connectors.approval(request.target.targetId, request.expectedRevision))
-      )
-        throw new Error(
-          "Review and approve the project configuration before OAuth discovery or sign-in",
-        );
-    };
-    const capture = {
-      targetId: request.target.targetId,
-      serverId: request.serverId,
-      revision: request.expectedRevision,
-      definition,
-      validate,
-    };
-    if (
-      request.action !== "status" &&
-      request.target.scope === "project" &&
-      definition.type === "http" &&
-      definition.auth.type === "oauth" &&
-      !(await this.connectors
-        .approval(request.target.targetId, request.expectedRevision)
-        .catch(() => false))
-    )
-      throw new Error(
-        "Review and approve the project configuration before OAuth discovery or sign-in",
-      );
-    try {
-      if (request.action === "status") return await auth.status(capture, page);
-      if (request.action === "preview")
-        return await auth.preview(capture, page, request.issuer, request.allowPrivateIssuer);
-      if (request.action === "credential-write")
-        return await auth.write(
-          capture,
-          page,
-          request.previewId,
-          request.reference,
-          request.secret,
-          request.storage,
-          request.requestId,
-        );
-      if (request.action === "credential-forget")
-        return await auth.forget(capture, page, request.previewId, request.reference);
-      return await auth.start(capture, page, request.previewId, request.storage);
-    } catch (error) {
-      if (error instanceof CredentialFailure) throw error;
-      throw new Error(
-        "MCP authentication failed or is uncertain. Reload and review the configuration, issuer, scopes and registration before trying again. No tool call was replayed and no temporary fallback was used",
-      );
-    }
-  }
-  private readonly mcpRuntimeRequests = new Map<
-    string,
-    { fingerprint: string; result: Promise<McpRuntimeResponse> }
-  >();
-  async mcpRuntime(value: unknown, page: string): Promise<McpRuntimeResponse> {
-    const request = parseMcpManagement(mcpRuntimeRequestSchema, value);
-    if ("target" in request)
-      await this.mcpOperation(() => this.mcp.authorizeRuntimeAddress(request.target));
-    if (!("requestId" in request) || request.action === "cancel-test")
-      return this.performMcpRuntime(request, page);
-    // RAM-only request replay fingerprint; never persisted or used to verify a password.
-    const fingerprint = createHash("sha256")
-      .update(JSON.stringify([request, page]))
-      .digest("hex");
-    const previous = this.mcpRuntimeRequests.get(request.requestId);
-    if (previous) {
-      if (previous.fingerprint !== fingerprint) throw new Error("Conflicting MCP request ID");
-      return previous.result;
-    }
-    if (this.mcpRuntimeRequests.size >= 4096)
-      throw new Error(
-        "MCP runtime request limit reached; restart the backend before more requests",
-      );
-    const result = this.performMcpRuntime(request, page);
-    this.mcpRuntimeRequests.set(request.requestId, { fingerprint, result });
-    return result;
-  }
-  private async performMcpRuntime(
-    request: McpRuntimeRequest,
-    page: string,
-  ): Promise<McpRuntimeResponse> {
-    if (request.action === "cancel-test") {
-      this.connectors.cancelTest(page, request.requestId);
-      return { completed: true };
-    }
-    if (request.action === "enable") {
-      const result = await this.mcpOperation(() => this.mcp.setEnabled(request)).finally(() =>
-        this.authentication?.recheckOwners(),
-      );
-      if (result.status === "recovery-required")
-        throw new Error("MCP configuration recovery is required; enablement outcome is uncertain");
-      return { completed: true };
-    }
-    if (request.action === "approve" || request.action === "revoke-approval") {
-      if (request.target.scope !== "project")
-        throw new Error("Only project configuration requires approval");
-      await this.mcpOperation(() =>
-        this.connectors.approve(
-          request.target.targetId,
-          request.expectedRevision,
-          request.requestId,
-          request.action === "approve",
-          () => this.mcp.runtimeTarget(request.target, request.expectedRevision),
-        ),
-      );
-      this.authentication?.recheckOwners();
-      return { completed: true };
-    }
-    if (request.action === "verify-cleanup") {
-      await this.mcpOperation(() => this.mcp.authorizeRuntimeAddress(request.target));
-      const unresolvedCleanup = await this.connectors.verifyCleanup(request.target.targetId);
-      return { completed: unresolvedCleanup === 0, unresolvedCleanup };
-    }
-    if (request.action === "report") {
-      return {
-        report: await this.mcpOperation(async () => {
-          await this.mcp.authorizeRuntimeAddress(request.target);
-          const captured = this.connectors
-            .status(request.target.targetId)
-            .flatMap((session) =>
-              session.connectors.filter(
-                (connector) => connector.targetId === request.target.targetId,
-              ),
-            );
-          const value: McpTroubleshootingReport = {
-            version: 1,
-            scope: request.target.scope,
-            configuration: "unavailable",
-            issues: 0,
-            pendingTransactions: 0,
-            definitions: 0,
-            enabled: 0,
-            projectApproval: request.target.scope === "user" ? "not-required" : "not-checked",
-            authentication: {
-              notChecked: 0,
-              notRequired: 0,
-              required: 0,
-              authenticated: 0,
-              failed: 0,
-            },
-            connections: {
-              notTested: 0,
-              connecting: 0,
-              connected: 0,
-              failed: 0,
-              disconnected: 0,
-              cleanupUnresolved: 0,
-              authenticationRequired: 0,
-            },
-            failures: this.connectors.failureStatus(request.target.targetId),
-            unresolvedCleanup: this.connectors.cleanupCount(request.target.targetId),
-            capturedInstances: captured.length,
-            connectedInstances: captured.filter((connector) => connector.connection === "connected")
-              .length,
-          };
-          const read = await this.mcp.read(request.target).catch(() => undefined);
-          if (read) {
-            value.configuration = !read.exists ? "missing" : read.document ? "valid" : "invalid";
-            value.issues = read.issues.length;
-            value.pendingTransactions = read.pendingRecovery.length;
-            value.definitions = Object.keys(read.document?.servers ?? {}).length;
-            value.enabled = Object.values(read.document?.servers ?? {}).filter(
-              (s) => s.enabled,
-            ).length;
-            if (request.target.scope === "project")
-              value.projectApproval = (await this.connectors
-                .approval(request.target.targetId, read.revision)
-                .catch(() => false))
-                ? "approved"
-                : "required";
-            for (const row of read.rows) {
-              const source =
-                row.source.scope === "project"
-                  ? row.source.projectId
-                  : (await this.mcp.targets()).targets.find((t) => t.address.scope === "user")!
-                      .address.targetId;
-              const auth = this.connectors.authenticationObservation(
-                source,
-                row.id,
-                row.source.revision,
-              );
-              const authKey = {
-                "not-checked": "notChecked",
-                "not-required": "notRequired",
-                required: "required",
-                authenticated: "authenticated",
-                failed: "failed",
-              } as const;
-              value.authentication[authKey[auth]]++;
-              const connection = this.connectors.observation(source, row.id, row.source.revision);
-              const healthKey = {
-                "not-tested": "notTested",
-                connecting: "connecting",
-                connected: "connected",
-                failed: "failed",
-                disconnected: "disconnected",
-                "cleanup-unresolved": "cleanupUnresolved",
-                "authentication-required": "authenticationRequired",
-              } as const;
-              value.connections[healthKey[connection]]++;
-            }
-          }
-          await this.mcp.authorizeRuntimeAddress(request.target);
-          return mcpTroubleshootingReportSchema.parse(value);
-        }),
-      };
-    }
-    if (request.action === "status") {
-      await this.mcpOperation(() => this.mcp.authorizeRuntimeAddress(request.target));
-      const current = await this.mcpOperation(() => this.mcp.runtimeTarget(request.target)).catch(
-        () => null,
-      );
-      return {
-        sessions: this.connectors.status(request.target.targetId).map((session) => {
-          const label = this.mcpSessionLabel(session.runId);
-          return label ? { ...session, label } : session;
-        }),
-        failures: this.connectors.failureStatus(request.target.targetId),
-        unresolvedCleanup: this.connectors.cleanupCount(request.target.targetId),
-        approved:
-          request.target.scope === "user" ||
-          Boolean(
-            current &&
-              (await this.connectors
-                .approval(request.target.targetId, current.saved.revision)
-                .catch(() => false)),
-          ),
-      };
-    }
-    if (request.action === "preview-disconnect") {
-      await this.mcpOperation(() => this.mcp.authorizeRuntimeAddress(request.target));
-      return this.connectors.review(
-        request.target.targetId,
-        request.sessionGeneration,
-        "disconnect",
-        request.serverIds,
-        page,
-      );
-    }
-    if (request.action === "reconnect" || request.action === "disconnect") {
-      await this.connectors.connectionAction(
-        request.target.targetId,
-        request.sessionGeneration,
-        request.action,
-        request.serverIds,
-        request.requestId,
-        async () => {
-          await this.mcpOperation<unknown>(() =>
-            request.action === "disconnect"
-              ? this.mcp.authorizeRuntimeAddress(request.target)
-              : this.mcp.runtimeTarget(request.target, request.expectedRevision),
-          );
-          await this.connectors.validateReview(
-            request.previewId,
-            page,
-            request.target.targetId,
-            request.sessionGeneration,
-            request.action,
-            request.serverIds,
-          );
-        },
-      );
-      return { completed: true };
-    }
-    const captured = await this.mcpOperation(() =>
-      this.mcp.runtimeTarget(
-        request.target,
-        "expectedRevision" in request ? request.expectedRevision : undefined,
-      ),
-    );
-    if (request.action === "review-approval")
-      return {
-        approved:
-          request.target.scope === "user" ||
-          (await this.connectors.approval(request.target.targetId, captured.saved.revision)),
-      };
-    if (request.action === "test") {
-      const definition = captured.saved.document!.servers[request.serverId];
-      if (!definition) throw new Error("MCP server no longer exists");
-      if (
-        request.target.scope === "project" &&
-        !(await this.connectors.approval(request.target.targetId, request.expectedRevision))
-      )
-        throw new Error("Review and approve this project configuration before testing");
-      if (
-        definition.type === "stdio" &&
-        !(await this.dialogs.confirm(
-          "test-mcp",
-          "This launches the configured command with its arguments and bindings. Only initialization and tool discovery are performed.",
-        ))
-      )
-        return { connection: "cancelled", tools: 0 };
-      await this.mcpOperation(() =>
-        this.mcp.runtimeTarget(request.target, request.expectedRevision),
-      );
-      const result = await this.connectors.test({
-        targetId: request.target.targetId,
-        serverId: request.serverId,
-        revision: request.expectedRevision,
-        definition,
-        cwd: captured.cwd,
-        page,
-        requestId: request.requestId,
-      });
-      this.connectors.noteTest(
-        request.target.targetId,
-        request.serverId,
-        request.expectedRevision,
-        result.connection,
-      );
-      return result;
-    }
-    const action = request.action.endsWith("reconnect") ? "reconnect" : "disconnect";
-    return this.connectors.review(
-      request.target.targetId,
-      request.sessionGeneration,
-      action,
-      request.serverIds,
-      page,
-    );
-  }
-
-  private mcpOperation<T>(operation: () => Promise<T>) {
-    // Scope is explicit in requests, never captured from the selected sidebar owner.
-    return this.projectHost.run(this.projectHost.fallback, () => this.exclusive(operation));
-  }
   private readonly projectHost = new ProjectHost(() => this.makeProjectState());
   private makeProjectState() {
     return {
@@ -1016,11 +531,10 @@ export class ApplicationHost {
   readonly modelDefaults: ModelDefaults;
   private providerMutation = false;
   private readonly agentSetup: AgentSetup;
-  private readonly healthOps: {
-    refreshPath(signal: AbortSignal): Promise<boolean>;
-    detectProvider(id: string, signal: AbortSignal): Promise<void>;
-    probeProvider(id: string, signal: AbortSignal): Promise<void>;
-  };
+  /** Read-only host facts and provider checks for the Health Check service. */
+  readonly health: HostHealth;
+  /** Host inspection and bounded self-healing for the Heartbeat service. */
+  readonly heartbeat: HostHeartbeat;
   private readonly diffReads = new DiffReads();
   private get workspace(): Workspace | undefined {
     return this.projectState.workspace;
@@ -1040,7 +554,7 @@ export class ApplicationHost {
   private set history(value: DesktopRun[]) {
     this.projectState.history = value;
   }
-  private config: Awaited<ReturnType<typeof loadConfig>> | undefined;
+  private config: Config | undefined;
   private revision = 0;
   private publishedRevision = 0;
   private get events(): SequencedEvent[] {
@@ -2556,36 +2070,42 @@ export class ApplicationHost {
     private readonly dialogs: DesktopDialogs,
     private readonly storage: DesktopStorage,
   ) {
-    this.mcp = new McpManagement(
-      join(stateHome(env), "code60", "mcp-configuration"),
-      join(env.XDG_CONFIG_HOME || join(userHome(env), ".config"), "code60"),
-      () =>
-        this.projectHost.all().flatMap((owner) =>
-          !owner.closed && owner.state.workspace
-            ? [
-                {
-                  projectId: owner.id,
-                  databaseEpoch: owner.epoch,
-                  root: owner.state.workspace.dir,
-                },
-              ]
-            : [],
-        ),
+    this.mcp = new McpManagement(code60Paths(env).mcpConfiguration, code60Paths(env).config, () =>
+      this.projectHost.all().flatMap((owner) =>
+        !owner.closed && owner.state.workspace
+          ? [
+              {
+                projectId: owner.id,
+                databaseEpoch: owner.epoch,
+                root: owner.state.workspace.dir,
+              },
+            ]
+          : [],
+      ),
     );
     this.terminals = new ApplicationTerminals(env as NodeJS.ProcessEnv);
     this.openRouterKeys = storage.providerCredentials
-      ? openRouterKeyStore(storage.providerCredentials)
+      ? openRouterKeyStore(storage.providerCredentials, storage.openRouterEnvironmentKey ?? null)
       : undefined;
+    this.githubService = new GithubService({
+      ...(storage.providerCredentials ? { credentials: storage.providerCredentials } : {}),
+      environmentToken: storage.githubEnvironmentToken ?? null,
+      fetch:
+        storage.githubFetch ??
+        guardedFetch({ credentials: true, maximumBytes: 4 * 1024 * 1024, timeoutMs: 20_000 }),
+      originUrl: async (directory, signal) =>
+        (await this.deps.git.originUrl?.(directory, signal)) ?? null,
+    });
     this.authentication = storage.mcpAuthentication
       ? new McpAuthentication(
-          join(stateHome(env), "code60", "mcp-authentication"),
+          code60Paths(env).mcpAuthentication,
           storage.mcpAuthentication,
           () => this.mcp.notifyRuntime(),
           (targetId, serverId) => this.connectors.revokeCredentials(targetId, serverId),
         )
       : undefined;
     this.connectors = new McpRuntime(
-      join(stateHome(env), "code60", "mcp-runtime"),
+      code60Paths(env).mcpRuntime,
       storage.mcpRuntime,
       () => this.mcp.notifyRuntime(),
       Object.fromEntries(
@@ -2606,6 +2126,13 @@ export class ApplicationHost {
       ),
       this.authentication,
     );
+    this.mcpOperations = new McpOperations(this.mcp, this.connectors, this.authentication, {
+      serialize: (operation) =>
+        this.projectHost.run(this.projectHost.fallback, () => this.exclusive(operation)),
+      confirm: (presentation, detail) => this.dialogs.confirm(presentation, detail),
+      isClosing: () => this.closing,
+      sessionLabel: (runId) => this.mcpSessionLabel(runId),
+    });
 
     const deps = {
       ...dependencies,
@@ -2616,13 +2143,13 @@ export class ApplicationHost {
     const modelRoot =
       storage.ragModelRoot ?? fileURLToPath(new URL("../../models/", import.meta.url));
     this.codebase = new CodebaseIndexService(
-      join(stateHome(env), "code60", "codebase-index"),
+      code60Paths(env).codebaseIndex,
       modelRoot,
       deps.git,
       ...(storage.codebaseWorker ? [{ worker: storage.codebaseWorker }] : []),
     );
     this.memory = new MemoryService(
-      join(stateHome(env), "code60", "memory"),
+      code60Paths(env).memory,
       modelRoot,
       deps,
       () => {
@@ -2721,19 +2248,32 @@ export class ApplicationHost {
         },
         signal,
       );
-    this.healthOps = {
-      refreshPath: refreshPathForHealth,
-      detectProvider: async (id, signal) => {
-        const command = this.config?.agents[id]?.command;
-        if (!command) throw new Error("Provider command unavailable.");
-        await detectProviderForHealth(id, command, signal);
+    this.health = new HostHealth({
+      summary: () => this.snapshot(false, true),
+      providerCommand: (id) => this.config?.agents[id]?.command,
+      savedCommands: () => this.agentSetup.record?.commands,
+      probeGit: (directory) => this.probeGit(directory),
+      ragModelRoot: storage.ragModelRoot ?? "",
+      providers: {
+        refreshPath: refreshPathForHealth,
+        detectProvider: async (id, signal) => {
+          const command = this.config?.agents[id]?.command;
+          if (!command) throw new Error("Provider command unavailable.");
+          await detectProviderForHealth(id, command, signal);
+        },
+        probeProvider: async (id, signal) => {
+          const command = this.config?.agents[id]?.command;
+          if (!command) throw new Error("Provider command unavailable.");
+          await probeProviderForHealth(id, command, signal);
+        },
       },
-      probeProvider: async (id, signal) => {
-        const command = this.config?.agents[id]?.command;
-        if (!command) throw new Error("Provider command unavailable.");
-        await probeProviderForHealth(id, command, signal);
-      },
-    };
+    });
+    this.heartbeat = new HostHeartbeat({
+      summary: () => this.snapshot(false, true),
+      stopRun: (runId) => this.action({ type: "stop", id: runId }),
+      isClosing: () => this.closing,
+      memory: this.memory,
+    });
     this.agentSetup = new AgentSetup({
       codex: codexProvider,
       providers: {
@@ -2868,7 +2408,7 @@ export class ApplicationHost {
     await this.exclusive(async () => {
       if (!current()) return;
       if (key === "config") {
-        const config = desktopConfig(await loadConfig(this.deps.fs, this.env));
+        const config = await this.readConfig();
         if (current()) {
           const provider = this.orchestration.provider;
           if (
@@ -2990,7 +2530,22 @@ export class ApplicationHost {
     this.relayFiles.visibility(visibility);
   }
 
-  private async setConfig(config: Awaited<ReturnType<typeof loadConfig>>): Promise<void> {
+  /**
+   * The only place the application reads `config.json`. It is re-read before actions that launch or
+   * change agents, so edits apply without a restart; the "config" poller also reloads it.
+   */
+  private readConfig(): Promise<Config> {
+    return loadConfig(this.deps.fs, this.env);
+  }
+
+  /** Reads `config.json` and publishes it as the current configuration. */
+  private async reloadConfig(): Promise<Config> {
+    const config = await this.readConfig();
+    await this.setConfig(config);
+    return config;
+  }
+
+  private async setConfig(config: Config): Promise<void> {
     if (JSON.stringify(this.config?.agents) !== JSON.stringify(config.agents))
       await this.agentSetup.cancel();
     const changed = JSON.stringify(this.config) !== JSON.stringify(config);
@@ -3005,8 +2560,7 @@ export class ApplicationHost {
   }
 
   private async enabledConfig() {
-    const config = desktopConfig(await loadConfig(this.deps.fs, this.env));
-    await this.setConfig(config);
+    const config = await this.reloadConfig();
     if (!this.agentSetup.complete) throw new Error("Complete agent setup first");
     return {
       ...config,
@@ -3026,16 +2580,17 @@ export class ApplicationHost {
     return this.exclusive(async () => {
       const release = this.relay?.beginProviderChange();
       try {
-        await this.setConfig(desktopConfig(await loadConfig(this.deps.fs, this.env)));
+        await this.reloadConfig();
         await this.cancelOrchestrationTest();
         const record = await this.agentSetup.manage(request);
-        if (request.type === "set-primary") {
+        // A null record means the only provider was disconnected, so there is no primary left.
+        if (request.type === "set-primary" || record === null) {
           await this.stopMemoryExtraction();
           await this.cancelSearchSummary();
           this.chatKey = "";
           this.orchestration = {
             ...this.orchestration,
-            provider: record.primary,
+            provider: record?.primary ?? null,
             connection: "idle",
             error: null,
           };
@@ -3053,13 +2608,13 @@ export class ApplicationHost {
   beginAgentSetup(request: SetupBegin): Promise<void> {
     return this.exclusive(async () => {
       await this.cancelOrchestrationTest();
-      await this.setConfig(desktopConfig(await loadConfig(this.deps.fs, this.env)));
+      await this.reloadConfig();
       this.agentSetup.begin(request);
     });
   }
   async attemptAgentSetup(request: SetupAttempt): Promise<void> {
     const { done } = await this.exclusive(async () => {
-      await this.setConfig(desktopConfig(await loadConfig(this.deps.fs, this.env)));
+      await this.reloadConfig();
       return { done: this.agentSetup.attempt(request) };
     });
     await done;
@@ -3069,7 +2624,7 @@ export class ApplicationHost {
   }
   startCodexSetup(request: SetupIdentity, owner: string, install: boolean) {
     return this.exclusive(async () => {
-      await this.setConfig(desktopConfig(await loadConfig(this.deps.fs, this.env)));
+      await this.reloadConfig();
       return this.agentSetup.startCodex(request, owner, install);
     });
   }
@@ -3103,7 +2658,7 @@ export class ApplicationHost {
   }
   finishAgentSetup(request: SetupIdentity): Promise<void> {
     return this.exclusive(async () => {
-      await this.setConfig(desktopConfig(await loadConfig(this.deps.fs, this.env)));
+      await this.reloadConfig();
       const mode = this.agentSetup.snapshot().session?.mode;
       const record = await this.agentSetup.finish(request);
       if (mode === "primary") {
@@ -3143,9 +2698,7 @@ export class ApplicationHost {
       await this.cancelOrchestrationTest();
       await this.stopMemoryExtraction();
       await this.cancelSearchSummary();
-      if (!this.storage.preferences.setOrchestrationProvider)
-        throw new Error("Orchestration settings cannot be saved");
-      await this.storage.preferences.setOrchestrationProvider(provider);
+      // Nothing to save: agent setup's primary is the orchestration provider.
       this.orchestration = { ...this.orchestration, provider, connection: "idle", error: null };
       await this.syncOrchestrationChat();
       this.changed();
@@ -3603,6 +3156,8 @@ export class ApplicationHost {
     }
     if (isKnowledgeTool(name))
       return this.knowledge.call(name, args, this.knowledgeCaller(session));
+    if (isGithubTool(name))
+      return this.githubService.tool(name, args, this.workspace?.dir ?? null, signal);
     if (isActivityTool(name)) {
       const run = session.chat?.runs()[0];
       if (!run || run.stopping || !["running", "waiting"].includes(run.status))
@@ -5503,10 +5058,15 @@ export class ApplicationHost {
                         session.run ? [session.run.id] : [],
                       ),
                       workerIds: owner.state.history.map((run) => run.record.id),
-                      workerSummaries: this.projectHost.run(
-                        owner,
-                        () => this.projectSnapshot(false, true).runs,
-                      ),
+                      // `runs` already lists the selected project's history.
+                      ...(owner === this.projectHost.current
+                        ? {}
+                        : {
+                            workerSummaries: this.projectHost.run(
+                              owner,
+                              () => this.projectSnapshot(false, true).runs,
+                            ),
+                          }),
                     },
                   ]
                 : [],
@@ -5664,7 +5224,7 @@ export class ApplicationHost {
         this.warnings.push("Invalid saved polling settings. Using defaults.");
       }
       try {
-        await this.setConfig(desktopConfig(await loadConfig(this.deps.fs, this.env)));
+        await this.reloadConfig();
       } catch (error) {
         this.warnings.push(message(error));
       }
@@ -5741,14 +5301,6 @@ export class ApplicationHost {
     });
   }
 
-  healthProviders(): HealthProviderDescriptor[] {
-    return buildProviderDescriptors(
-      this.snapshot(false, true),
-      (id) => this.config?.agents[id]?.command,
-      this.agentSetup.record?.commands,
-    );
-  }
-
   workflowProviders(): {
     providers: import("../bridge/index.js").WorkflowProviderOption[];
     defaultProvider: string | null;
@@ -5787,172 +5339,6 @@ export class ApplicationHost {
     return { name: target, command: agent.command, cwd };
   }
 
-  healthRefreshPath(signal: AbortSignal): Promise<boolean> {
-    return this.healthOps.refreshPath(signal);
-  }
-
-  healthDetectProvider(id: string, signal: AbortSignal): Promise<void> {
-    return this.healthOps.detectProvider(id, signal);
-  }
-
-  healthProbeProvider(id: string, signal: AbortSignal): Promise<void> {
-    return this.healthOps.probeProvider(id, signal);
-  }
-
-  healthRagModelRoot(): string {
-    return this.storage.ragModelRoot ?? "";
-  }
-
-  async healthProjectGitStatuses(): Promise<
-    Array<{
-      id: string;
-      label: string;
-      status: "ready" | "no_commits" | "not_repository" | "error";
-    }>
-  > {
-    const open = this.snapshot(false, true).openProjects ?? [];
-    return Promise.all(
-      open.map(async (project) => {
-        try {
-          const readiness = await this.probeGit(project.path);
-          return {
-            id: project.id,
-            label: basename(project.path),
-            status:
-              readiness.status === "ready" ||
-              readiness.status === "no_commits" ||
-              readiness.status === "not_repository"
-                ? readiness.status
-                : ("error" as const),
-          };
-        } catch {
-          return { id: project.id, label: basename(project.path), status: "error" as const };
-        }
-      }),
-    );
-  }
-
-  async healthMcpSummary(): Promise<{
-    targetCount: number;
-    unavailableProjects: number;
-    recoveryPending: number;
-    issueCount: number;
-  }> {
-    const { targets, unavailableProjects } = await this.mcpTargets();
-    let recoveryPending = 0;
-    let issueCount = 0;
-    for (const target of targets) {
-      try {
-        const read = await this.mcpRead(target.address);
-        recoveryPending += read.pendingRecovery.length;
-        issueCount += read.issues.length;
-      } catch {
-        issueCount++;
-      }
-    }
-    return {
-      targetCount: targets.length,
-      unavailableProjects,
-      recoveryPending,
-      issueCount,
-    };
-  }
-
-  heartbeatRepoPaths(): string[] {
-    const snap = this.snapshot(false, true);
-    const paths = new Set<string>();
-    for (const project of snap.openProjects ?? []) paths.add(project.path);
-    if (snap.directory) paths.add(snap.directory);
-    return [...paths];
-  }
-
-  heartbeatPinnedWorktreesAndRuns(): { worktrees: Set<string>; runIds: Set<string> } {
-    const worktrees = new Set<string>();
-    const runIds = new Set<string>();
-    const snap = this.snapshot(false, true);
-    for (const id of snap.liveIds) runIds.add(id);
-    for (const run of snap.runs) {
-      if (
-        run.view &&
-        !["finished", "failed", "cancelled", "timed_out", "interrupted"].includes(run.view.status)
-      ) {
-        runIds.add(run.record.id);
-        worktrees.add(run.record.worktree);
-      }
-    }
-    return { worktrees, runIds };
-  }
-
-  heartbeatInspectWedgedRuns(): Array<{ runId: string; label: string; reason: string }> {
-    const wedged: Array<{ runId: string; label: string; reason: string }> = [];
-    const snap = this.snapshot(false, true);
-    for (const run of snap.runs) {
-      if (run.view?.stopping && run.agentAlive) {
-        wedged.push({
-          runId: run.record.id,
-          label: run.record.agent,
-          reason: "Run remained in stopping state with a live agent process.",
-        });
-      }
-    }
-    return wedged;
-  }
-
-  async heartbeatRecoverWedgedRun(runId: string): Promise<boolean> {
-    try {
-      await this.action({ type: "stop", id: runId });
-      return true;
-    } catch {
-      return false;
-    }
-  }
-
-  async heartbeatHealRuntime(options: {
-    canRestartSidecar: boolean;
-    mode: "maintain" | "inspect";
-  }): Promise<{
-    restartedSidecars: number;
-    sidecarIssues: string[];
-    relayReconnected: boolean;
-    relayError: string | null;
-  }> {
-    let restartedSidecars = 0;
-    const sidecarIssues: string[] = [];
-    const relayReconnected = false;
-    let relayError: string | null = null;
-
-    if (!this.closing) {
-      try {
-        const mem = await this.memory.snapshot();
-        if (mem.warning) {
-          sidecarIssues.push(mem.warning);
-        }
-      } catch {
-        if (options.mode === "maintain" && options.canRestartSidecar && !this.closing) {
-          await this.memory.retireSidecar();
-          restartedSidecars++;
-          try {
-            const recovered = await this.memory.snapshot();
-            if (recovered.warning) {
-              sidecarIssues.push(recovered.warning);
-            }
-          } catch {
-            sidecarIssues.push("Memory sidecar did not respond after restart.");
-          }
-        } else {
-          sidecarIssues.push("Memory sidecar did not respond to health check.");
-        }
-      }
-    }
-
-    const snap = this.snapshot(false, true);
-    if (snap.chat.kind === "relay" && snap.chat.error) {
-      relayError = snap.chat.error;
-    }
-
-    return { restartedSidecars, sidecarIssues, relayReconnected, relayError };
-  }
-
   async initialDatabaseStatus(): Promise<{ state: "ready" | "not-selected" | "unavailable" }> {
     try {
       const selected = await this.storage.preferences.selection?.();
@@ -5984,7 +5370,7 @@ export class ApplicationHost {
       await this.stopMemoryExtraction();
       await this.stopSearchSummary();
       this.orchestration = { ...this.orchestration, connection: "idle", error: null };
-      const config = desktopConfig(await loadConfig(this.deps.fs, this.env));
+      const config = await this.readConfig();
       const database = this.storage.openDatabase(path, create);
       try {
         await this.storage.preferences.write(database.path);
@@ -6079,7 +5465,7 @@ export class ApplicationHost {
       this.projectHost.replaceDatabase();
       this.relaySelected = true;
       await this.projectHost.run(this.projectHost.fallback, async () => {
-        await this.setConfig(desktopConfig(await loadConfig(this.deps.fs, this.env)));
+        await this.reloadConfig();
         await this.syncOrchestrationChat();
         await this.restoreOpenProjects();
       });
@@ -6148,7 +5534,7 @@ export class ApplicationHost {
     } catch {
       throw new Error(`This folder is not available: ${directory}`);
     }
-    const config = desktopConfig(await loadConfig(this.deps.fs, this.env));
+    const config = await this.readConfig();
     const workspace = await openWorkspace(this.deps, dir, this.env, true);
     const history = await listRuns(commandDeps(this.deps, workspace));
     await this.clearWorkspace();
@@ -7043,6 +6429,75 @@ export class ApplicationHost {
     return { status: await keys.status() };
   }
 
+  /** Connect, disconnect or read the status of the GitHub integration. The token is write-only. */
+  github(action: GithubConnectionAction): Promise<GithubConnectionState> {
+    return this.githubService.connection(action);
+  }
+
+  /**
+   * The open projects' github.com repositories for the GitHub page's switcher, read from each
+   * project's local `origin` remote without any request to GitHub (SEC-4.5.8).
+   */
+  async githubRepositories(): Promise<GithubRepositories> {
+    // Capture the owners before the first await; the reads run outside the action queue.
+    const databaseEpoch = this.projectHost.databaseEpoch;
+    const owners = this.projectHost
+      .all()
+      .flatMap((owner) =>
+        owner.key && owner.state.workspace && !owner.closed
+          ? [{ owner, directory: owner.state.workspace.dir }]
+          : [],
+      );
+    const { repositories, otherProjects } = await this.githubService.repositories(
+      owners.map(({ owner, directory }) => ({
+        projectId: owner.id,
+        label: basename(directory),
+        directory,
+      })),
+    );
+    if (this.projectHost.databaseEpoch !== databaseEpoch)
+      throw new Error("This project or database instance is no longer open");
+    // A project closed during the read is not offered: its identity could no longer be read.
+    const open = new Set(
+      owners.flatMap(({ owner }) => {
+        try {
+          this.projectHost.assertCurrent(owner);
+          return [owner.id];
+        } catch {
+          return [];
+        }
+      }),
+    );
+    return {
+      databaseEpoch,
+      repositories: repositories.flatMap((target) => {
+        const projects = target.projects.filter((project) => open.has(project.projectId));
+        return projects.length ? [{ ...target, projects }] : [];
+      }),
+      otherProjects,
+    };
+  }
+
+  /**
+   * Open pull requests and issues of one project's GitHub repository. Without a request this
+   * reads the selected project; with one, the open project it names by opaque identity, never by
+   * a path (SEC-4.5.8).
+   */
+  async githubOverview(request: GithubOverviewRequest | null = null): Promise<GithubOverview> {
+    if (!request) return this.githubService.overview(this.workspace?.dir ?? null);
+    const owner = this.projectHost.byId(request.projectId);
+    const directory = owner.state.workspace?.dir;
+    // The application context (no project) shares the registry but is never a project.
+    if (owner.key === null || !directory || request.databaseEpoch !== owner.epoch)
+      throw new Error("This project or database instance is no longer open");
+    const overview = await this.projectHost.run(owner, () =>
+      this.githubService.overview(directory),
+    );
+    // Closed or replaced during the read: the result no longer belongs to an open project.
+    this.projectHost.assertCurrent(owner);
+    return overview;
+  }
+
   private saveModelDefault(id: string, chat: boolean): Promise<void> {
     return this.exclusive(async () => {
       const owner = chat
@@ -7279,7 +6734,7 @@ export class ApplicationHost {
   }
 
   private async assertCapacity(session: ChatSession, ownReservation = 0): Promise<void> {
-    const config = this.config ?? desktopConfig(await loadConfig(this.deps.fs, this.env));
+    const config = this.config ?? (await this.readConfig());
     this.conversations.assertCapacity(session, config.maxParallel, ownReservation);
   }
 
@@ -7421,7 +6876,7 @@ export class ApplicationHost {
       case "code60_get_context":
         parseControlArgs(name, args);
         return this.chatExclusive(session, async () => {
-          const config = this.config ?? desktopConfig(await loadConfig(this.deps.fs, this.env));
+          const config = this.config ?? (await this.readConfig());
           const workspace = this.workspace;
           return {
             project: workspace?.dir ?? null,
@@ -7630,9 +7085,8 @@ export class ApplicationHost {
         const assignment = this.planTask(session, request.planTaskId);
         await this.requireGitRun();
         const workspace = this.requireWorkspace();
-        const config = desktopConfig(await loadConfig(this.deps.fs, this.env));
+        const config = await this.reloadConfig();
         const provider = request.provider ?? this.orchestration.provider;
-        await this.setConfig(config);
         this.requireEnabled(provider ?? "");
         if (!provider || !Object.hasOwn(config.agents, provider))
           throw new Error(

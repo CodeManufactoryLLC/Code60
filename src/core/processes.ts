@@ -20,11 +20,16 @@ function probe(target: number): boolean {
   }
 }
 
+/** An agent's process group: never init's (1), the caller's own, or a non-integer value. */
+function isAgentGroup(pgid: number): boolean {
+  return Number.isSafeInteger(pgid) && pgid > 1 && pgid !== process.pid;
+}
+
 export function createProcesses(): Processes {
   assertSupportedPlatform();
   return {
     isAlive: (pid) => pid > 0 && probe(pid),
-    groupAlive: (pgid) => pgid > 0 && probe(-pgid),
+    groupAlive: (pgid) => isAgentGroup(pgid) && probe(-pgid),
     commandLine(pid) {
       return new Promise((resolve) => {
         execFile(
@@ -39,6 +44,8 @@ export function createProcesses(): Processes {
       });
     },
     signalGroup(pgid, signal) {
+      // kill(-1) signals every process the user owns, and kill(-0) the caller's own group.
+      if (!isAgentGroup(pgid)) throw new Error(`refusing to signal process group ${pgid}`);
       try {
         process.kill(-pgid, signal);
       } catch (error) {

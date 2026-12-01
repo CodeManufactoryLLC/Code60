@@ -5,7 +5,7 @@ domain: architecture
 kind: subsystem
 status: active
 summary: Actors, external systems, and trust boundaries surrounding Code60 in Structurizr view code60-context.
-updated: 2026-11-27
+updated: 2026-11-30
 code_refs:
   - architecture/structurizr/model/people-and-external.dsl
   - architecture/structurizr/views/context-and-containers.dsl
@@ -31,7 +31,7 @@ Code60 is a local Node.js 24 backend and React/IBM Carbon browser application th
 
 | Actor | Access path | Authority |
 | --- | --- | --- |
-| **Developer / Local Operator** | Localhost browser (`127.0.0.1:<port>`) and local terminal `code60` CLI | Full application control, local service lifecycle, pairing policy, and Web Server (Beta) toggle. |
+| **Developer / Local Operator** | Localhost browser (`127.0.0.1:<port>`) and local terminal `code60` CLI | Full application control, local service lifecycle, pairing policy, and Remote Access (Beta) toggle. |
 | **LAN Paired User** | Trusted RFC1918 IPv4 browser (`http://<lan-ip>:<port>`) with 60s single-use 6-digit code | Full application control after explicit takeover; cannot toggle LAN policy or call `/management/*` (`SEC-1.4.12`, `SEC-1.4.14`). |
 
 ## 3. External Systems
@@ -39,7 +39,8 @@ Code60 is a local Node.js 24 backend and React/IBM Carbon browser application th
 | External system | Protocol / boundary | Notes |
 | --- | --- | --- |
 | **ACP Coding-Agent Harnesses** | ACP JSON-RPC over stdio | 8 catalog providers (Code60 Agent, built in and the default; Antigravity, Claude, Codex, Copilot, Droid, Kiro, OpenCode) plus custom commands; authenticate externally or via scoped setup, or with an OpenRouter key for Code60 Agent (`SEC-4.2.*`). |
-| **OpenRouter** | HTTPS (BYOK) | Model API for the built-in Code60 Agent; key held in the OS secret store, never in config. |
+| **OpenRouter** | HTTPS (BYOK) | Model API for the built-in Code60 Agent. A browser-entered key is held in the OS secret store (or, with consent, backend memory); in a container the operator supplies `OPENROUTER_API_KEY`, which the backend takes out of its environment at startup and holds in memory. Never in config or files (`SEC-4.2.18` to `SEC-4.2.20`). |
+| **GitHub** | HTTPS REST (`api.github.com`), read-only | Open pull requests, issues, and check summaries of an open project's `origin` repository, one at a time, for the GitHub page and read-only agent tools. The personal access token is held in the OS secret store (or, with consent, backend memory) and never reaches agents (`SEC-4.5.*`). |
 | **External MCP Servers & OAuth IdPs** | Stdio / Streamable HTTP + OAuth 2.1 PKCE S256 | Backend-owned connectors; agents receive only capability-leased local stdio adapters (`SEC-4.3.*`). |
 | **Chrome / Chromium (Playwright MCP)** | Pinned `@playwright/mcp@0.0.84` over stdio | Lazy per-conversation `code60_browser` tool in headless, visible isolated, or extension mode. |
 | **OS Service Supervisor** | `launchctl` / `systemctl --user` | Opt-in per-user login service managed strictly via local CLI consent (`SEC-1.2.7`). |

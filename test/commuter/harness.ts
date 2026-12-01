@@ -26,6 +26,8 @@ export interface HarnessOptions {
   contextWindow?: number;
   /** pi settings for the session (for example compaction tuning). */
   settings?: Record<string, unknown>;
+  /** Environment the agent takes its OpenRouter key from. Default: the test process's own. */
+  env?: NodeJS.ProcessEnv;
 }
 
 /**
@@ -106,6 +108,7 @@ export async function createHarness(opts: HarnessOptions = {}) {
     settings: () => SettingsManager.inMemory((opts.settings ?? {}) as never),
     inMemorySessions: true,
     permissionPolicy: opts.permissionPolicy ?? "auto",
+    ...(opts.env ? { env: opts.env } : {}),
     resourceLoader: {
       noSkills: true,
       noPromptTemplates: true,

@@ -59,6 +59,7 @@ export { chatReferenceSchema } from "./chat-context.js";
 export * from "./custom-agents.js";
 export * from "./database.js";
 export * from "./details.js";
+export * from "./github.js";
 export * from "./health-check.js";
 export * from "./heartbeat.js";
 export * from "./logs.js";
@@ -70,6 +71,7 @@ export * from "./projects.js";
 export * from "./relay.js";
 export * from "./relay-files.js";
 export * from "./relay-reviews.js";
+export * from "./run-delta.js";
 export * from "./tactics.js";
 export * from "./terminal.js";
 export * from "./usage.js";
@@ -79,6 +81,7 @@ import { modeChangeSchema } from "../contracts/index.js";
 import type { AgentSetupSnapshot, SetupAttempt, SetupBegin, SetupIdentity } from "./agent-setup.js";
 
 export * from "./agent-setup.js";
+export * from "./clone-code60.js";
 export * from "./git-setup.js";
 
 import { z } from "zod";
@@ -130,6 +133,7 @@ import { projectRequestFields } from "./project-identity.js";
 import type { WebLink } from "./web-links.js";
 
 export {
+  ACP_ADAPTER_PINS,
   ACTIVITY_LIFETIME_MS,
   ACTIVITY_MESSAGE_MS,
   ACTIVITY_TYPES,
@@ -155,6 +159,7 @@ export {
   type InternalPromptId,
   isActivityTool,
   isMcpControlTool,
+  LEGACY_ADAPTER_COMMANDS,
   leadingCommand,
   MCP_ACTIVITY_TOOL_DEFINITIONS,
   MCP_CONTROL_LIMITS,
@@ -166,6 +171,7 @@ export {
   MCP_TOOL_DEFINITIONS,
   type McpControlTool,
   type McpTable,
+  migrateLegacyAdapterCommand,
   OPERATING_CONTRACT_CLAUSE_IDS,
   OPERATING_CONTRACT_CLAUSES,
   operatingContractClausePromptId,
@@ -182,6 +188,7 @@ export {
   parseActivityContextArgs,
   parseActivityReport,
   parseValue,
+  pinnedAdapterCommand,
   RELAY_OPERATING_ADDENDUM,
   type ReadOnlyPromptCatalogEntry,
   renderEpisodicMemoryPrompt,
@@ -192,6 +199,7 @@ export {
   SEARCH_QUERY_LIMIT,
   SEARCH_SOURCE_LIMIT,
   type SearchSummarySource,
+  STANDARD_AGENT_COMMANDS,
   searchEvidenceExcerpt,
   searchKeywords,
   validatePromptTemplate,
@@ -371,6 +379,8 @@ export interface Snapshot {
   revision: number;
   /** Delta broadcasts only. Full snapshot reads have no predecessor. */
   previousRevision?: number;
+  /** Transport only: how the run lists relate to earlier frames of the app summary stream. */
+  runDelta?: import("./run-delta.js").RunDelta;
   database: string | null;
   databaseError: string | null;
   projects: ProjectEntry[];
@@ -466,6 +476,9 @@ export interface ApplicationClient {
   ): Promise<import("./index.js").McpManagementResult>;
   onMcpChanged(listener: () => void): () => void;
 
+  cloneCode60?(
+    request: import("./clone-code60.js").CloneCode60Request,
+  ): Promise<import("./clone-code60.js").CloneCode60Status>;
   webServerStatus?(): Promise<import("./web-server.js").WebServerStatus>;
   setWebServerEnabled?(request: {
     enabled: boolean;
@@ -477,6 +490,15 @@ export interface ApplicationClient {
   openRouterKey?(
     request: import("./agent-setup.js").OpenRouterKeyAction,
   ): Promise<import("./agent-setup.js").OpenRouterKeyState>;
+  github?(
+    request: import("./github.js").GithubConnectionAction,
+  ): Promise<import("./github.js").GithubConnectionState>;
+  /** Without a request: the selected project. With one: the open project it names. */
+  githubOverview?(
+    request?: import("./github.js").GithubOverviewRequest,
+  ): Promise<import("./github.js").GithubOverview>;
+  /** The open projects' github.com repositories, read locally. */
+  githubRepositories?(): Promise<import("./github.js").GithubRepositories>;
   customAgent?(
     request: import("./custom-agents.js").CustomAgentRequest,
   ): Promise<import("./custom-agents.js").CustomAgentResponse>;
@@ -1250,6 +1272,7 @@ export {
   parseMcpManagement,
 } from "../contracts/index.js";
 export * from "./gateway.js";
+export * from "./operations.js";
 export * from "./reviews.js";
 export { parseTaskAction, type TaskAction, type TaskView } from "./tasks.js";
 

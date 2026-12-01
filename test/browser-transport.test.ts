@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
+import { isOperationName, operationNames, SERVER_OPERATIONS } from "../src/bridge/index.js";
 import { applicationOperations } from "../src/gateway/operations.js";
-import { createBrowserClient } from "../src/renderer/browser-client.js";
+import { createBrowserClient, operationRequest } from "../src/renderer/browser-client.js";
 
 // Contract tests replace native preload wiring checks: exercise the actual browser
 // adapter against the gateway's fixed operation surface without starting runtimes.
@@ -58,23 +59,25 @@ it("routes every application method through an authenticated known gateway opera
       ([name]) => !name.startsWith("on") && name !== "openWebLink",
     );
     for (const [, method] of methods) await (method as () => unknown)();
-    const operations = applicationOperations(
+    const handlers = applicationOperations(
       ...([{}, {}, {}, {}, () => {}, {}] as unknown as Parameters<typeof applicationOperations>),
     );
-    // Listener policy belongs to the gateway rather than ApplicationHost.
-    const networkOperations = new Set([
-      "web-server-status",
-      "web-server-enabled",
-      "web-server-code",
-    ]);
     expect(writes.length).toBeGreaterThan(60);
     for (const request of writes) {
-      expect(
-        operations.has(request.operation) || networkOperations.has(request.operation),
-        request.operation,
-      ).toBe(true);
+      expect(isOperationName(request.operation), request.operation).toBe(true);
       expect(request.id).toMatch(/^[a-f0-9-]{36}$/);
     }
+    // Every operation has a browser caller, except these gateway-only ones: the shell's
+    // Stop button posts backend-stop, and web-link has a handler but no browser caller.
+    const gatewayOnly = new Set(["backend-stop", "web-link"]);
+    const sent = new Set(writes.map((request) => request.operation));
+    expect(operationNames.filter((name) => !sent.has(name) && !gatewayOnly.has(name))).toEqual([]);
+    expect([...gatewayOnly].filter((name) => sent.has(name))).toEqual([]);
+    // Application handlers cover every operation the gateway server does not own.
+    const serverOwned: readonly string[] = SERVER_OPERATIONS;
+    expect(Object.keys(handlers).sort()).toEqual(
+      operationNames.filter((name) => !serverOwned.includes(name)).sort(),
+    );
     expect(new Set(writes.map((request) => request.id)).size).toBe(writes.length);
     for (const request of requests) {
       expect(request).toMatchObject({
@@ -91,6 +94,12 @@ it("routes every application method through an authenticated known gateway opera
         /^[a-f0-9-]{36}$/,
       );
     }
+    // Only the event stream asks for run-list patches; operations are unchanged.
+    const patched = requests.filter(
+      (request) => (request.headers as Record<string, string>)["X-Code60-Run-Deltas"] === "1",
+    );
+    expect(patched).toHaveLength(1);
+    expect(patched[0]?.body).toBeUndefined();
   } finally {
     client.stop();
   }
@@ -108,4 +117,15 @@ it("does not retry a consequential operation when its transport result is uncert
   } finally {
     fixture.client.stop();
   }
+});
+it("rejects unknown operation names and mistyped values at compile time", () => {
+  const neverCalled = () => [
+    // @ts-expect-error not an operation
+    operationRequest(null, "mcp-raed"),
+    // @ts-expect-error diff-read needs a diff request, not a number
+    operationRequest(null, "diff-read", 42),
+    // @ts-expect-error mcp-targets takes no value
+    operationRequest(null, "mcp-targets", {}),
+  ];
+  expect(typeof neverCalled).toBe("function");
 });

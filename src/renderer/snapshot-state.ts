@@ -1,4 +1,9 @@
-import type { DesktopRun, Snapshot } from "../bridge/index.js";
+import {
+  type DesktopRun,
+  expandSnapshot,
+  type RunDeltaBase,
+  type Snapshot,
+} from "../bridge/index.js";
 import type { RunEvent } from "../core/index.js";
 import { chatEventKey } from "./chats.js";
 export interface DesktopState {
@@ -15,6 +20,13 @@ export interface DesktopState {
     string,
     { runs: DesktopRun[]; events: Record<string, RunEvent[]>; revision: number }
   >;
+  /** Run lists as the app summary stream last sent them; explicit snapshots never replace it. */
+  runBase?: RunDeltaBase;
+}
+
+/** A live frame whose run-list patch needs a newer full read than this state holds. */
+export function missesRunBase(state: DesktopState | undefined, frame: Snapshot): boolean {
+  return expandSnapshot(state?.runBase, frame) === "gap";
 }
 
 export function hasOrchestrationProvider(
@@ -29,8 +41,15 @@ export function hasOrchestrationProvider(
 }
 
 /** Snapshot revisions and event revisions avoid duplicates across initial load and reload. */
-export function applyUpdate(state: DesktopState | undefined, update: Snapshot): DesktopState {
-  if (state && update.revision <= state.snapshot.revision) return state;
+export function applyUpdate(state: DesktopState | undefined, frame: Snapshot): DesktopState {
+  const expanded = expandSnapshot(state?.runBase, frame);
+  // The stream rereads on a gap before merging, so only a superseded frame reaches this.
+  if (state && typeof expanded === "string") return state;
+  const { snapshot: update, base: runBase } =
+    typeof expanded === "string" ? { snapshot: frame, base: undefined } : expanded;
+  // An explicit snapshot may be newer than the stream, whose own position still advances.
+  if (state && update.revision <= state.snapshot.revision)
+    return runBase === state.runBase || !runBase ? state : { ...state, runBase };
   const sameDatabase =
     state?.snapshot.database === update.database &&
     state?.snapshot.databaseEpoch === update.databaseEpoch;
@@ -115,6 +134,7 @@ export function applyUpdate(state: DesktopState | undefined, update: Snapshot): 
     }
   }
   return {
+    ...(runBase ? { runBase } : {}),
     projectViews,
     databaseGeneration: (state?.databaseGeneration ?? 0) + (state && !sameDatabase ? 1 : 0),
     projectGeneration: (state?.projectGeneration ?? 0) + (state && !sameWorkspace ? 1 : 0),

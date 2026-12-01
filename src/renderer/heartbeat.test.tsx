@@ -31,7 +31,7 @@ describe("HeartbeatPage", () => {
       />,
     );
 
-    expect(html).toContain('<span class="page-title-text">Heartbeat</span>');
+    expect(html).toContain('<span class="page-title-text">Maintenance</span>');
     expect(html).toContain("Not yet run");
     expect(html).toContain("Initiated");
     expect(html).toContain("Terminated");

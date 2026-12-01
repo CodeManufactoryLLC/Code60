@@ -14,9 +14,11 @@ export {
 } from "./alert-producers.js";
 export { AlertService } from "./alerts.js";
 export { DesktopAutomations } from "./automations.js";
-export { openRouterKeyStore } from "./code60-provider.js";
+export { CloneCode60Service } from "./clone-code60.js";
+export { openRouterKeyStore, takeEnvironmentKey } from "./code60-provider.js";
 export { prepareCodexEnvironment } from "./codex-provider.js";
 export { ApplicationHost } from "./controller.js";
+export { takeGithubEnvironmentToken } from "./github.js";
 export { HealthCheckService } from "./health-check.js";
 export { HeartbeatService } from "./heartbeat.js";
 export { DesktopLogStore, logProjectId } from "./log-store.js";

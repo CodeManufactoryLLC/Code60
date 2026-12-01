@@ -108,8 +108,6 @@ export function App({
   const alerts = useAlerts(transport, !splash && connected !== false);
   const returnToSplash = () => {
     returnSplash();
-    setPicker(undefined);
-    setProjectChoice(undefined);
     setError("");
   };
   const updateNotice = useUpdateNotice(updates.state, !splash && !busy);
@@ -161,7 +159,6 @@ export function App({
     setPollMenu,
     setMenu,
     setExplorerOpen,
-    chatRequest,
   } = project;
   const databaseLoaded = snapshot !== undefined;
   useEffect(() => {
@@ -288,7 +285,7 @@ export function App({
     orchestratorConfigured,
     enterApp,
   });
-  const { setPicker, setProjectChoice, showPicker } = connection;
+  const { connectDatabase, openProjectFolder } = connection;
   const sessionCommands = (target: DesktopRun) =>
     createSessionCommands(target, {
       busy,
@@ -308,7 +305,7 @@ export function App({
     setSettingsSection,
     preferences,
     fileAction,
-    showPicker,
+    connection,
     attempt: projectAttempt,
     notify,
     snapshot,
@@ -378,7 +375,7 @@ export function App({
       tabs={tabs}
       workerId={workerId}
       busy={busy}
-      showPicker={showPicker}
+      connectDatabase={connectDatabase}
       navigation={navigation}
       navigationRuns={navigationRuns}
       updates={updates}
@@ -418,7 +415,7 @@ export function App({
           error={error}
           theme={theme}
           onThemeChange={setTheme}
-          onConnectDatabase={() => showPicker("database")}
+          onConnectDatabase={connectDatabase}
           onOpenWebServer={() => {
             selectPage("web-server");
             enterApp();
@@ -430,11 +427,7 @@ export function App({
         />
       )}
       {!splash && snapshot && !database && (
-        <DatabaseNotice
-          busy={busy}
-          error={snapshot.databaseError}
-          onConnect={() => showPicker("database")}
-        />
+        <DatabaseNotice busy={busy} error={snapshot.databaseError} onConnect={connectDatabase} />
       )}
       <div
         className="app-workspace"
@@ -513,7 +506,8 @@ export function App({
           orchestratorConfigured={orchestratorConfigured}
           setTabs={setTabs}
           setError={setError}
-          showPicker={showPicker}
+          openProjectFolder={openProjectFolder}
+          connectDatabase={connectDatabase}
           attempt={databaseAttempt}
           notify={notify}
           openChat={openChat}
@@ -551,7 +545,6 @@ export function App({
         notify={notify}
         updates={updates}
         orchestratorConfigured={orchestratorConfigured}
-        connection={connection}
         updateNotice={updateNotice}
         openUpdates={openUpdates}
       />

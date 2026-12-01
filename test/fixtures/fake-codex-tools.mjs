@@ -37,7 +37,9 @@ if (kind === "npm") {
   await symlink("../lib/node_modules/@openai/codex/cli.mjs", join(prefix, "bin/codex"));
 } else if (kind === "npx") {
   if (!process.env.CODEX_PATH || !existsSync(process.env.CODEX_PATH)) process.exit(98);
-  if (process.argv.slice(2).join(" ") !== "-y @agentclientprotocol/codex-acp") process.exit(93);
+  // Must match ACP_ADAPTER_PINS.codex in src/contracts/compatibility.ts.
+  if (process.argv.slice(2).join(" ") !== "-y @agentclientprotocol/codex-acp@2.12.0")
+    process.exit(93);
   const child = spawn(
     process.execPath,
     [

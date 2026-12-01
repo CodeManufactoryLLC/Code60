@@ -125,7 +125,7 @@ export async function handleMcpRequest(request: RpcRequest): Promise<void> {
             readOnlyHint: tool.readOnly,
             destructiveHint: tool.destructive,
             idempotentHint: tool.readOnly,
-            openWorldHint: tool.kind === "browser",
+            openWorldHint: tool.kind === "browser" || tool.kind === "github",
           },
         })),
       },
@@ -135,6 +135,12 @@ export async function handleMcpRequest(request: RpcRequest): Promise<void> {
   if (request.method === "tools/call") {
     if (!isObject(request.params) || typeof request.params.name !== "string") {
       toolResponse(request.id, { error: "Invalid tool call" }, true);
+      return;
+    }
+    // Unknown tools are protocol errors in every MCP revision; tool failures stay isError results.
+    const requested = request.params.name;
+    if (!toolDefinitions().some((tool) => tool.name === requested)) {
+      errorResponse(request.id, -32602, "Unknown tool");
       return;
     }
     if (cancellations.has(request.id)) {

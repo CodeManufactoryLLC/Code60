@@ -5,7 +5,7 @@ domain: reference
 kind: reference
 status: active
 summary: Frequently asked questions on what Code60 is, supported platforms, system and software requirements, Docker, CLI, and app format.
-updated: 2026-11-28
+updated: 2026-11-30
 code_refs:
   - src/management/cli.ts
   - src/gateway/server.ts
@@ -22,8 +22,8 @@ tags:
 
 # FAQ: Overview, Requirements, and Setup
 
-> **Applies to:** Code60 `v1.0.0-alpha.2` · **Last update:** `2026-11-28`
-> Open **Manage → About** or run `code60 status` to check the local Code60 version.
+> **Applies to:** Code60 `v1.0.0-alpha.3` · **Last update:** `2026-11-30`
+> Open **Settings → About** or run `code60 status` to check the local Code60 version.
 
 ## Overview
 
@@ -42,13 +42,13 @@ Code60 supports **macOS Apple Silicon** (`arm64`) and **Linux `x64`**.
 - **macOS:** Requires Apple Silicon (`arm64`).
 - **Linux:** Requires `x64` with `glibc` and `libgomp1`. Per-user background service setup also requires an active user `systemd` session. Alpine (`musl`) and Linux `arm64` remain outside current support.
 - **Software prerequisites:** Requires Node.js 24 (`>=24.22.0 <25` for setup, updates, and uninstall), `npm`, Git, and at least one **Agent Provider**.
-- **Browser access:** Runs in a modern browser on the host machine, or from another device on a private network through **Web Server (Beta)**.
+- **Browser access:** Runs in a modern browser on the host machine, or from another device on a private network through **Remote Access (Beta)**.
 
 ### Does Code60 support Windows?
 
 No. Code60 currently supports **macOS Apple Silicon** and **Linux `x64`** only and blocks startup on Windows hosts.
 
-A Windows device can still open Code60's browser interface over a private local network through **Web Server (Beta)**. Code60 must still run on a macOS or Linux host for that setup.
+A Windows device can still open Code60's browser interface over a private local network through **Remote Access (Beta)**. Code60 must still run on a macOS or Linux host for that setup.
 
 ### What are the system requirements for running Code60?
 
@@ -60,7 +60,7 @@ A Windows device can still open Code60's browser interface over a private local 
 ### What software do I need to run Code60?
 
 - **Core software:** Node.js 24 (`>=24.22.0 <25` for setup, updates, and uninstall), `npm`, Git, and a modern web browser.
-- **Agent Provider:** At least one Agent Provider. A user can connect an existing command-line interface (CLI) or install a private copy for catalog providers from **Connect → Providers**.
+- **Agent Provider:** At least one Agent Provider. A user can connect an existing command-line interface (CLI) or install a private copy for catalog providers from **Integrations → Providers**.
 - **Optional software:** Chrome on the host machine for `code60_browser` web automation (plus Microsoft's Playwright Chrome extension for existing-browser mode). Docker with Compose v2 is only for optional contributor container workflows.
 
 See [What are the system requirements for running Code60?](#what-are-the-system-requirements-for-running-code60) for operating-system and hardware details.
@@ -76,6 +76,7 @@ Code60 also provides a Linux `x64` Docker image (`mjholliday/code60`) on port `6
 Only optional contributor workflows require a local Linux Docker engine with Compose v2. Docker Desktop remains optional.
 
 - **Linux development container:** Contributors run `npm run devcontainer -- start` for the optional [Linux development container](../../../.devcontainer/README.md).
+- **Clone Code60:** In the Docker image, open **Contributor Tools → Clone Code60** and confirm. Code60 clones its public repository into your first writable workspace root, such as `/workspaces/code60`. It never overwrites an existing folder.
 - **Clean-install acceptance tests:** Contributors run `npm run test:packaged:clean` for the container acceptance test suite.
 
 Optional Docker agent workers for stricter filesystem and network boundaries appear on the future roadmap. Code60 runs without them.
@@ -99,4 +100,4 @@ There is no Electron wrapper, native window application, or DMG, DEB, or AppImag
 
 No. Code60 has no native iOS or Android app.
 
-A phone or tablet on the same private local network can open Code60's browser interface through **Web Server (Beta)**. A user turns it on from the controlling localhost browser under **Experiments → Web Server (Beta)** and enters the single-use 60-second code. File choosers still browse files on the host machine running Code60.
+A phone or tablet on the same private local network can open Code60's browser interface through **Remote Access (Beta)**. A user turns it on from the controlling localhost browser under **Experiments → Remote Access (Beta)** and enters the single-use 60-second code. File choosers still browse files on the host machine running Code60.

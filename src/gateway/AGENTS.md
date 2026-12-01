@@ -1,6 +1,6 @@
 # Gateway
 
-Own one application host and scheduler. Depend on application, automation, bridge, contracts, core, platform and agents through indexes. Keep authenticated loopback HTTP and the explicit private-LAN Web Server Beta ingress described in ARCHITECTURE.md; never expose generic commands or paths. Private management authentication is separate from browser sessions. Revoke page interactions on detach and never replay uncertain effects. Preserve cleanup ownership on failure.
+Own one application host and scheduler. Depend on application, automation, bridge, contracts, core, platform and agents through indexes. Keep authenticated loopback HTTP and the explicit private-LAN Remote Access Beta ingress described in ARCHITECTURE.md; never expose generic commands or paths. Private management authentication is separate from browser sessions. Revoke page interactions on detach and never replay uncertain effects. Preserve cleanup ownership on failure.
 
 MCP connector phase 1 defines contracts and protocol fixtures only. The target
 composition injects agents-owned transports into application through a narrow
@@ -104,7 +104,7 @@ Cleanup verification retries retained revoked handles for the captured scope onl
 coalesces concurrent attempts and retains ownership on failure. It never reconnects,
 launches a process, retries a business call or discovers/kills processes by name.
 
-Web Server Beta has separate origin/activation-bound mandatory pairing. Only the controlling localhost page manages LAN or issues codes; LAN cannot reach private management. Preserve local pairing policy, fixed host/origin checks and the shared single-controller model. Serve bundled manifested assets on LAN; never proxy Vite there. Revoke LAN views without stopping approved work.
+Remote Access Beta has separate origin/activation-bound mandatory pairing. Only the controlling localhost page manages LAN or issues codes; LAN cannot reach private management. Preserve local pairing policy, fixed host/origin checks and the shared single-controller model. Serve bundled manifested assets on LAN; never proxy Vite there. Revoke LAN views without stopping approved work.
 
 Ordinary gateway startup initializes the default database under
 XDG_DATA_HOME/code60/databases/default.sqlite through ApplicationHost serialization
@@ -144,7 +144,8 @@ checks to accommodate a new formatter.
 
 Provider installation/authentication operations accept strict catalog/session/attempt
 identities and bounded code/confirmation inputs only. Derive the controlling-page owner
-server-side. Do not retain provider progress responses in request-receipt caches; never
+server-side. Do not retain provider progress responses in request-receipt caches (mark them
+`noReplay()` in `bridge/operations.ts`); never
 expose provider server APIs, install descriptors, commands, paths or environment overrides.
 
 Preserve an explicitly configured absolute CODEX_HOME path for workflow login and
@@ -162,6 +163,15 @@ Animation replay URLs may carry one bounded `play` key on GET requests for an
 existing manifested GIF only. Reject other production queries, duplicate/extra
 keys, missing assets, non-GIF files, non-GET and all API/management queries.
 Replay keys change no authority, path selection or bytes; never put credentials in them.
+
+Connection lifecycle state lives in `GatewayLifecycle` (`lifecycle.ts`): one backend phase
+(`running` → `quiescing` → `closing`), at most one connection change (control transfer or
+pairing-policy change) and the uninstall-preparation overlay. Gate requests with its named
+predicates rather than new flags. Request-ID receipts and the per-session pending limit live in
+`OperationReceipts` (`operation-receipts.ts`).
+
+Application operation handlers are a typed object checked against `bridge/operations.ts`;
+`bindOperations` runs each table parser when the operation runs. See `src/bridge/AGENTS.md`.
 
 Cross-service gateway seams wired in `src/gateway/server.ts` (such as
 `HeartbeatService`, `ApplicationHost`, `MemoryService`, and `HealthCheckService`)

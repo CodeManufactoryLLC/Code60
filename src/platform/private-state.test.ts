@@ -186,6 +186,54 @@ it("reclaims a crashed container lock via ECONNREFUSED even when PID equals proc
     if (holder.exitCode === null && holder.signalCode === null) holder.kill("SIGKILL");
   }
 });
+it.runIf(process.platform === "linux")(
+  "reclaims a legacy pre-start lock whose PID was reused by this process's own thread or a later process, and fails closed for an earlier process",
+  async () => {
+    const past = new Date(Date.now() - 3_600_000);
+    const legacyLock = async (pid: number, mtime?: Date) => {
+      const root = await fixture();
+      await privateDirectory(root);
+      const lock = join(root, ".writer");
+      await mkdir(lock, { mode: 0o700 });
+      const owner = join(lock, `owner-${pid}-${randomUUID()}`);
+      await writeFile(owner, "", { mode: 0o600 });
+      if (mtime) await utimes(owner, mtime, mtime);
+      return root;
+    };
+
+    // Thread IDs share the PID space and answer kill(id, 0): PID 8 under a gateway with PID 7.
+    const thread = (await readdir("/proc/self/task")).map(Number).find((id) => id !== process.pid);
+    if (thread === undefined) throw new Error("This process has no other thread");
+    expect(() => process.kill(thread, 0)).not.toThrow();
+    await (await lockPrivateState(await legacyLock(thread, past)))();
+    // The same thread ID on a lock written after this process started may be a real owner.
+    await expect(lockPrivateState(await legacyLock(thread))).rejects.toThrow(
+      "Service is already running",
+    );
+
+    // A process that started after this one cannot own a lock that predates this one.
+    const later = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], {
+      stdio: "ignore",
+    });
+    try {
+      await new Promise<void>((resolve, reject) => {
+        later.once("spawn", resolve);
+        later.once("error", reject);
+      });
+      if (later.pid === undefined) throw new Error("Child has no PID");
+      // Start times have 10 ms resolution; "later" must be strictly later than this process.
+      await (await lockPrivateState(await legacyLock(later.pid, past)))();
+    } finally {
+      later.kill("SIGKILL");
+    }
+
+    // A live process that predates this one may be the owner: never reclaimed.
+    await expect(lockPrivateState(await legacyLock(process.ppid, past))).rejects.toThrow(
+      "Service is already running",
+    );
+  },
+);
+
 it("reclaims a legacy pre-start self-PID lock (upgrading wedged alpha volumes) while preserving post-start self-PID locks and failing closed on tampered metadata", async () => {
   const root = await fixture();
   await privateDirectory(root);

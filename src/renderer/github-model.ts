@@ -1,0 +1,328 @@
+import type {
+  ApplicationClient,
+  GithubConnectionState,
+  GithubOverview,
+  GithubOverviewRequest,
+  GithubProblem,
+  GithubRepositories,
+  GithubRepository,
+  GithubRepositoryTarget,
+} from "../bridge/index.js";
+
+export interface GithubView {
+  /** Nothing yet, a failed status request, or the backend's answer. */
+  connection: "loading" | "failed" | GithubConnectionState;
+  /** The open projects' repositories; null before the first listing or when it failed. */
+  repositories: GithubRepositories | null;
+  /** The repository on show, as a lower-cased `owner/name` key; null when there is none. */
+  selected: string | null;
+  overview: GithubOverview | null;
+  /** A repository read is in progress. */
+  refreshing: boolean;
+  /** A connect or disconnect is in progress. */
+  pending: boolean;
+  /** Why the last repository read failed. */
+  error: string;
+  /** Why the open projects could not be listed. */
+  listError: string;
+  /** Why the last connect or disconnect failed. */
+  changeError: string;
+}
+export const initialGithubView: GithubView = {
+  connection: "loading",
+  repositories: null,
+  selected: null,
+  overview: null,
+  refreshing: false,
+  pending: false,
+  error: "",
+  listError: "",
+  changeError: "",
+};
+
+export const githubProblemText: Record<GithubProblem, string> = {
+  unauthorized: "GitHub rejected the token",
+  forbidden: "The token does not have permission",
+  "not-found": "Repository not found, or the token cannot read it",
+  "rate-limited": "GitHub rate limit reached",
+  network: "Could not reach GitHub",
+  "invalid-response": "GitHub sent an unexpected response",
+};
+
+/** True when the backend holds a token, so it can be replaced, removed or rechecked. */
+export const githubHasToken = (connection: GithubView["connection"]): boolean =>
+  typeof connection === "object" &&
+  (connection.status === "connected" ||
+    connection.status === "temporary" ||
+    connection.status === "environment");
+
+/** True when the held token works, so repository data can be read. */
+export const githubCanRead = (connection: GithubView["connection"]): boolean =>
+  typeof connection === "object" && githubHasToken(connection) && connection.problem === null;
+
+/** True when the operator owns the token through the backend environment: nothing to type or press. */
+export const githubReadOnly = (connection: GithubView["connection"]): boolean =>
+  typeof connection === "object" && connection.status === "environment";
+
+/** True when the keychain cannot store a token, so Connect is the consent to keep it in RAM. */
+export const githubNeedsMemory = (connection: GithubView["connection"]): boolean =>
+  typeof connection === "object" &&
+  (connection.status === "locked" ||
+    connection.status === "unavailable" ||
+    connection.status === "temporary");
+
+/** GitHub owner and repository names are case-insensitive. */
+export const githubRepositoryKey = (repository: GithubRepository): string =>
+  `${repository.owner}/${repository.name}`.toLowerCase();
+
+/**
+ * A repository's name for the switcher. The open projects are named only when that adds
+ * something: several share the repository, or the folder is not called what the repository is.
+ */
+export function githubRepositoryLabel(target: GithubRepositoryTarget): string {
+  const name = `${target.repository.owner}/${target.repository.name}`;
+  const labels = target.projects.map((project) => project.label);
+  if (
+    labels.length === 0 ||
+    (labels.length === 1 && labels[0]?.toLowerCase() === target.repository.name.toLowerCase())
+  )
+    return name;
+  const more = labels.length > 3 ? ` and ${labels.length - 3} more` : "";
+  return `${name} (${labels.slice(0, 3).join(", ")}${more})`;
+}
+
+/** The pick made on the page, else the sidebar's project, else the first repository. */
+export function resolveGithubRepository(
+  list: GithubRepositories,
+  choice: { chosen: string | null; selectedProjectId: string | null },
+): GithubRepositoryTarget | null {
+  const targets = list.repositories;
+  return (
+    (choice.chosen
+      ? targets.find((target) => githubRepositoryKey(target.repository) === choice.chosen)
+      : undefined) ??
+    targets.find((target) =>
+      target.projects.some((project) => project.projectId === choice.selectedProjectId),
+    ) ??
+    targets[0] ??
+    null
+  );
+}
+
+type Api = Pick<ApplicationClient, "github" | "githubOverview" | "githubRepositories">;
+
+/** The GitHub page's behavior without React, so every path can be tested without a browser. */
+export function createGithubModel(api: Api, publish: (view: GithubView) => void) {
+  let view = initialGithubView;
+  let live = true;
+  /** Bumped whenever a newer read supersedes the ones in flight; stale replies are dropped. */
+  let sequence = 0;
+  /** The repository picked on the page. It lasts until the sidebar selects another project. */
+  let chosen: string | null = null;
+  let sidebar: string | null = null;
+  let loaded = false;
+  const set = (next: Partial<GithubView>) => {
+    view = { ...view, ...next };
+    if (live) publish(view);
+  };
+  const message = (cause: unknown, fallback: string) =>
+    (cause instanceof Error && cause.message) || fallback;
+
+  /** The identity the backend reads one repository by: an open project, never a path or name. */
+  const identity = (
+    list: GithubRepositories,
+    target: GithubRepositoryTarget,
+  ): GithubOverviewRequest | undefined => {
+    const project =
+      target.projects.find((entry) => entry.projectId === sidebar) ?? target.projects[0];
+    return project
+      ? { projectId: project.projectId, databaseEpoch: list.databaseEpoch }
+      : undefined;
+  };
+
+  const status = async (token: number): Promise<boolean> => {
+    if (!api.github) {
+      set({ connection: "failed" });
+      return false;
+    }
+    try {
+      const connection = await api.github({ action: "status" });
+      if (token !== sequence) return false;
+      set({ connection, ...(githubCanRead(connection) ? {} : { overview: null }) });
+      return githubCanRead(connection);
+    } catch {
+      if (token === sequence) set({ connection: "failed" });
+      return false;
+    }
+  };
+
+  /** List the open projects' repositories (local, no GitHub request) and settle the selection. */
+  const list = async (token: number): Promise<GithubRepositories | null | undefined> => {
+    // An older backend has no listing: read the selected project, as the page always did.
+    if (!api.githubRepositories) return null;
+    try {
+      const repositories = await api.githubRepositories();
+      if (token !== sequence) return undefined;
+      const target = resolveGithubRepository(repositories, { chosen, selectedProjectId: sidebar });
+      const selected = target ? githubRepositoryKey(target.repository) : null;
+      // A pick whose projects have all closed no longer holds.
+      if (chosen !== selected) chosen = null;
+      set({
+        repositories,
+        selected,
+        listError: "",
+        ...(selected === view.selected ? {} : { overview: null }),
+      });
+      return repositories;
+    } catch (cause) {
+      if (token === sequence)
+        set({
+          repositories: null,
+          selected: null,
+          overview: null,
+          refreshing: false,
+          listError: message(cause, "Could not read the open projects. Retry."),
+        });
+      return undefined;
+    }
+  };
+
+  /** Read the selected repository. `retry` allows one fresh listing when the target went stale. */
+  const overview = async (
+    token: number,
+    repositories: GithubRepositories | null,
+    retry: boolean,
+  ): Promise<void> => {
+    if (!api.githubOverview) return set({ refreshing: false });
+    const target = repositories
+      ? resolveGithubRepository(repositories, { chosen, selectedProjectId: sidebar })
+      : null;
+    // Projects are open but none has a GitHub repository: there is nothing to read.
+    if (repositories && !target && repositories.otherProjects > 0)
+      return set({ overview: null, refreshing: false, error: "" });
+    const request = repositories && target ? identity(repositories, target) : undefined;
+    const again = async () => {
+      const fresh = await list(token);
+      if (fresh !== undefined && token === sequence) await overview(token, fresh, false);
+    };
+    let result: GithubOverview;
+    try {
+      result = await (request ? api.githubOverview(request) : api.githubOverview());
+    } catch (cause) {
+      if (token !== sequence) return;
+      // The project closed or the database changed since the listing: list again, once.
+      if (retry && request) return again();
+      return set({
+        overview: null,
+        refreshing: false,
+        error: message(cause, "Could not read the repository. Retry."),
+      });
+    }
+    if (token !== sequence) return;
+    // The project's remote changed since the listing: list again, once.
+    if (retry && request && (result.state === "no-remote" || result.state === "not-github"))
+      return again();
+    set({ overview: result, refreshing: false, error: "" });
+    // The token stopped working: show that on the connection rather than as a repository error.
+    if (
+      result.state === "not-connected" ||
+      (result.state === "failed" && result.problem === "unauthorized")
+    )
+      await status(token);
+  };
+
+  /** List, then read the selected repository. */
+  const read = async (token: number) => {
+    set({ refreshing: true, error: "", listError: "" });
+    const repositories = await list(token);
+    if (repositories === undefined || token !== sequence) return;
+    await overview(token, repositories, true);
+  };
+
+  const change = async (action: Parameters<NonNullable<Api["github"]>>[0]): Promise<boolean> => {
+    // Never send a change before the backend has answered, two at once, or one it will refuse.
+    if (
+      !api.github ||
+      view.pending ||
+      typeof view.connection !== "object" ||
+      githubReadOnly(view.connection)
+    )
+      return false;
+    const token = ++sequence;
+    set({ pending: true, changeError: "", refreshing: false });
+    try {
+      const connection = await api.github(action);
+      // The backend's answer stands even if the page was hidden meanwhile; only the read is skipped.
+      set({
+        connection,
+        pending: false,
+        ...(githubCanRead(connection)
+          ? {}
+          : { overview: null, repositories: null, selected: null, error: "", listError: "" }),
+      });
+      if (token === sequence && githubCanRead(connection)) await read(token);
+      return true;
+    } catch (cause) {
+      set({
+        pending: false,
+        changeError: message(cause, "Could not update the GitHub connection."),
+      });
+      return false;
+    }
+  };
+
+  return {
+    /**
+     * Read the connection, then the repository when the token works. `selectedProjectId` is the
+     * sidebar's project: the default repository, and the one the page returns to when it changes.
+     */
+    load: async (context: { selectedProjectId?: string | null } = {}) => {
+      live = true;
+      const selectedProjectId = context.selectedProjectId ?? null;
+      // The most recent signal wins: a pick on the page holds until the sidebar moves on.
+      if (loaded && sidebar !== selectedProjectId) chosen = null;
+      loaded = true;
+      sidebar = selectedProjectId;
+      const token = ++sequence;
+      // A read this load supersedes never reports back, so its progress flag ends here.
+      if (view.refreshing) set({ refreshing: false });
+      if (await status(token)) await read(token);
+    },
+    /** Read again. With a rejected or unknown connection that starts with the connection. */
+    refresh: async () => {
+      if (view.refreshing || view.pending) return;
+      const token = ++sequence;
+      if (githubCanRead(view.connection)) return read(token);
+      if (await status(token)) await read(token);
+    },
+    /** Show another open repository; the pick is kept while the sidebar stays where it is. */
+    select: async (key: string) => {
+      const repositories = view.repositories;
+      if (!repositories || key === view.selected || view.pending) return;
+      if (
+        !repositories.repositories.some((target) => githubRepositoryKey(target.repository) === key)
+      )
+        return;
+      chosen = key;
+      const token = ++sequence;
+      set({ selected: key, overview: null, refreshing: true, error: "" });
+      await overview(token, repositories, true);
+    },
+    /** Connect with trimmed text. Resolves true once the backend accepted the token. */
+    connect: (text: string): Promise<boolean> => {
+      const value = text.trim();
+      if (!value) return Promise.resolve(false);
+      return change({
+        action: "connect",
+        token: value,
+        ...(githubNeedsMemory(view.connection) ? { temporary: true } : {}),
+      });
+    },
+    disconnect: () => change({ action: "disconnect" }),
+    /** Stop publishing and drop replies in flight, for example after the page is hidden. */
+    dispose: () => {
+      live = false;
+      sequence += 1;
+    },
+  };
+}

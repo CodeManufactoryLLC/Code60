@@ -98,6 +98,7 @@ describe("opt-in repository hooks", () => {
     const { root, git, environment } = await fixture();
     const commands = [
       "check:instructions",
+      "check:quarantine",
       "kb:check",
       "c4:check",
       "typecheck",

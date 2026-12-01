@@ -15,16 +15,17 @@ import {
   connectBrowser,
   createBrowserClient,
   normalizePairingInput,
+  operationRequest,
   pairBrowser,
   saveBrowserSession,
   savedBrowserSession,
   validatePairingCode,
 } from "./browser-client.js";
-import { randomId } from "./browser-platform.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { Checkbox as CarbonCheckbox } from "./carbon/choices.js";
 import { TextInput as CarbonTextInput } from "./carbon/fields.js";
 import { ConnectionStateContext } from "./connection-state.js";
+import { FolderFacts, GIT_NONE, GIT_READY } from "./folder-facts.js";
 import { Modal } from "./modal.js";
 
 const HostPicker = lazy(() => import("./host-picker.js"));
@@ -118,43 +119,25 @@ function BrowserInteraction({
     >
       {projectContext ? (
         <div className="project-confirm-card">
-          <dl className="picker-summary-grid">
-            <div className="picker-summary-field">
-              <dt>Folder</dt>
-              <dd>
-                <bdi>{projectContext.path}</bdi>
-              </dd>
-            </div>
-            <div className="picker-summary-field">
-              <dt>Git isolation</dt>
-              <dd>
-                {projectContext.gitStatus === "ready"
-                  ? "Worktree ready"
-                  : projectContext.gitStatus === "not_repository" ||
-                      projectContext.gitStatus === "no_commits"
-                    ? "No Git: direct in-place edits until Git is initialized"
-                    : (projectContext.gitMessage ?? "Git status unavailable")}
-              </dd>
-            </div>
-            <div className="picker-summary-field">
-              <dt>Execution boundary</dt>
-              <dd>Agents run unsandboxed with your OS user permissions.</dd>
-            </div>
-            {projectContext.hasMcpConfig && (
+          <FolderFacts
+            git={
+              projectContext.gitStatus === "ready"
+                ? GIT_READY
+                : projectContext.gitStatus === "not_repository" ||
+                    projectContext.gitStatus === "no_commits"
+                  ? GIT_NONE
+                  : (projectContext.gitMessage ?? "Git status unavailable")
+            }
+            hasMcpConfig={Boolean(projectContext.hasMcpConfig)}
+            leading={
               <div className="picker-summary-field">
-                <dt>Project MCP config</dt>
-                <dd>.mcp.json detected. Servers stay inactive until approved in MCP Servers.</dd>
+                <dt>Folder</dt>
+                <dd>
+                  <bdi>{projectContext.path}</bdi>
+                </dd>
               </div>
-            )}
-            <div className="picker-summary-field">
-              <dt>Auto-approve</dt>
-              <dd>
-                {projectContext.autoApproveEnabled
-                  ? "Currently on for orchestration chats and workers."
-                  : "Currently off."}
-              </dd>
-            </div>
-          </dl>
+            }
+          />
           {projectContext.autoApproveEnabled && (
             <div className="picker-summary-option">
               <CarbonCheckbox
@@ -366,7 +349,7 @@ export function BrowserApp() {
           >
             <p>
               {lanPairing ? (
-                "Enter the 6-digit pairing code from Web Server (Beta) on the computer running Code60 (codes expire after 60 seconds)."
+                "Enter the 6-digit pairing code from Remote Access (Beta) on the computer running Code60 (codes expire after 60 seconds)."
               ) : (
                 <>
                   Run <code>code60 open</code> on this computer and enter its pairing code (codes
@@ -462,10 +445,9 @@ export function BrowserApp() {
                   className="small ghost"
                   type="button"
                   onClick={() =>
-                    void browserRequest("/api/operation", session, {
-                      id: randomId(),
-                      operation: "backend-stop",
-                    }).catch((cause) => setError(String(cause)))
+                    void operationRequest(session, "backend-stop").catch((cause) =>
+                      setError(String(cause)),
+                    )
                   }
                 >
                   Stop Code60 Backend

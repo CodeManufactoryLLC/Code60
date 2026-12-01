@@ -54,6 +54,8 @@ export type DetailPayload =
       kind: "project";
       projectId: string;
       databaseEpoch: number;
+      /** Transport only: how `runs` relates to earlier frames of this subscription. */
+      runDelta?: import("./run-delta.js").RunDelta;
     } & Pick<
       Snapshot,
       "directory" | "runs" | "events" | "files" | "worktrees" | "reviews" | "liveIds"

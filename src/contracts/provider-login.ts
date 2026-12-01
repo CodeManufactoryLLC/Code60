@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { pinnedAdapterCommand } from "./compatibility.js";
 
 z.config({ jitless: true });
 
@@ -35,6 +36,23 @@ const setupProviderIdSchema = z.enum([
   "opencode",
 ]);
 export type SetupProviderId = z.infer<typeof setupProviderIdSchema>;
+
+/**
+ * Standard launch commands for every catalog agent, in catalog order. Core configuration defaults
+ * and the Providers catalog both read this list, so the browser, scheduled jobs and the CLI agree.
+ */
+export const STANDARD_AGENT_COMMANDS: Readonly<
+  Record<SetupProviderId, readonly [string, ...string[]]>
+> = {
+  code60: ["code60-agent"],
+  antigravity: ["agy", "acp"],
+  claude: pinnedAdapterCommand("claude"),
+  codex: pinnedAdapterCommand("codex"),
+  copilot: ["copilot", "--acp", "--stdio"],
+  droid: ["droid", "exec", "--output-format", "acp"],
+  kiro: ["kiro-cli", "acp"],
+  opencode: ["opencode", "acp"],
+};
 const providerLoginMethodSchema = z.enum([
   "default",
   "api-key",
@@ -132,5 +150,6 @@ const openRouterKeyAction = z.discriminatedUnion("action", [
 export type OpenRouterKeyAction = z.infer<typeof openRouterKeyAction>;
 export const parseOpenRouterKeyAction = (value: unknown) => openRouterKeyAction.parse(value);
 export interface OpenRouterKeyState {
-  status: "configured" | "temporary" | "missing" | "locked" | "unavailable";
+  /** "environment": the operator supplied the key to the backend; it cannot be changed here. */
+  status: "configured" | "temporary" | "environment" | "missing" | "locked" | "unavailable";
 }

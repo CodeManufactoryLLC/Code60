@@ -25,7 +25,7 @@ deploymentEnvironment "NativeHost" {
             containerInstance code60.embeddingModel
         }
     }
-    deploymentNode "Trusted LAN Device" "Optional Web Server (Beta) browser." "Web Browser" {
+    deploymentNode "Trusted LAN Device" "Optional Remote Access (Beta) browser." "Web Browser" {
         containerInstance code60.browserSpa
     }
 }
@@ -36,7 +36,7 @@ deploymentEnvironment "DockerContainer" {
         deploymentNode "Host Browser" "http://127.0.0.1:6060" "Web Browser" {
             containerInstance code60.browserSpa
         }
-        deploymentNode "Container: mjholliday/code60" "Debian 12 + Node 24.22.0 + tini." "Docker (linux/amd64)" {
+        deploymentNode "Container: mjholliday/code60" "Debian 12 + Node 24.22.0 + tini. Optional OPENROUTER_API_KEY is taken from the environment at startup and held in memory." "Docker (linux/amd64)" {
             containerInstance code60.gateway
             containerInstance code60.managementCli
             containerInstance code60.mcpSidecar

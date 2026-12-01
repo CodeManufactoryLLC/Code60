@@ -5,7 +5,7 @@ domain: reference
 kind: reference
 status: active
 summary: Frequently asked questions on context sent to agents, triggers, long conversation history, and automatic context handoff.
-updated: 2026-11-28
+updated: 2026-11-30
 code_refs:
   - src/application/memory-limits.ts
   - src/application/relay-service.ts
@@ -22,8 +22,8 @@ tags:
 
 # FAQ: Context, History, and Compaction
 
-> **Applies to:** Code60 `v1.0.0-alpha.2` · **Last update:** `2026-11-28`
-> Open **Manage → About** or run `code60 status` to check the local Code60 version.
+> **Applies to:** Code60 `v1.0.0-alpha.3` · **Last update:** `2026-11-30`
+> Open **Settings → About** or run `code60 status` to check the local Code60 version.
 
 ## Context and History
 
@@ -71,4 +71,4 @@ Vector Codebase Search indexes each repository's latest `main` branch locally us
 - **Non-mutating Git sync:** Code60 Gateway fetches `origin/main` when a remote exists and reads commit blobs without altering local files, branches, or the Git index. When `origin` is offline or absent, Code60 indexes the local `main` branch or `HEAD`.
 - **Available surfaces:** **Relay**, **Custom Assistants**, project orchestrators, workers, **Workflows**, and **Scheduled Jobs** receive `code60_search_codebase` and `code60_codebase_index_status`. **Relay** and **Custom Assistants** pass an explicit repository path, while other surfaces search their active repository automatically.
 - **Local privacy and sharing:** Code60 runs CPU embeddings offline in a separate Node.js worker process and saves vectors in `$XDG_STATE_HOME/code60/codebase-index/index.sqlite`. Worktrees of the same repository share one index.
-- **Inspection and management:** Open **Context → Vector Search** to view every repository index, file and chunk counts, storage size, and last run time. That page also supports re-indexing, removal after confirmation, and live query tests.
+- **Inspection and management:** Open **Knowledge → Codebase Index** to view every repository index, file and chunk counts, storage size, and last run time. That page also supports re-indexing, removal after confirmation, and live query tests.

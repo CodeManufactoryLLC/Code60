@@ -1,20 +1,22 @@
-import { type ReactNode, useEffect, useState } from "react";
+import { memo, type ReactNode } from "react";
 import type { ApplicationClient } from "../bridge/index.js";
 import { BubbleContent } from "./carbon/transcript-content.js";
 import { ChatMarkdown } from "./chat-markdown.js";
-import { McpBadge } from "./mcp-badge.js";
 import { MessageCopy } from "./message-controls.js";
 import type { Block } from "./transcript.js";
-export function ChatMessage({
+
+/**
+ * A user prompt or an assistant reply. Steps and notices have their own rows, so
+ * every chat surface shows exactly these two message styles.
+ */
+export const ChatMessage = memo(function ChatMessage({
   block,
   at,
   prompt,
-  detail,
   className = "",
   eventIndex,
   tabIndex,
   openLink,
-  incoming = false,
   visible = true,
   onCopied,
   copyable = true,
@@ -23,76 +25,34 @@ export function ChatMessage({
 }: {
   block: Block;
   at?: string | undefined;
+  /** Rich rendering of a prompt's text, such as a highlighted command. */
   prompt?: ReactNode;
-  detail?: ReactNode;
-  className?: string;
-  eventIndex?: string;
-  tabIndex?: number;
+  className?: string | undefined;
+  eventIndex?: string | undefined;
+  tabIndex?: number | undefined;
   openLink: ApplicationClient["openWebLink"];
-  incoming?: boolean;
   visible?: boolean;
   onCopied?: (() => void) | undefined;
   copyable?: boolean;
   readSource?: (() => Promise<string>) | undefined;
   actions?: ReactNode;
 }) {
-  const [entering, setEntering] = useState(incoming);
-  useEffect(() => {
-    if (!visible) setEntering(false);
-  }, [visible]);
-  useEffect(() => {
-    if (!entering) return;
-    const media = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const settle = () => {
-      if (media.matches || document.visibilityState !== "visible") setEntering(false);
-    };
-    settle();
-    media.addEventListener("change", settle);
-    document.addEventListener("visibilitychange", settle);
-    return () => {
-      media.removeEventListener("change", settle);
-      document.removeEventListener("visibilitychange", settle);
-    };
-  }, [entering]);
-  const speaker =
-    block.type === "prompt"
-      ? block.automatic
-        ? "Automatic worker update"
-        : "You"
-      : block.type === "message"
-        ? "Assistant"
-        : block.type === "thought"
-          ? "Thinking"
-          : block.type === "toolCall"
-            ? "Tool"
-            : block.type === "permission"
-              ? "Permission"
-              : block.type === "stderr"
-                ? "Error"
-                : "Session";
+  const reply = block.type === "message";
   return (
     <article
-      className={`event ${block.type}${block.automatic ? " automatic" : ""}${className ? ` ${className}` : ""}`}
+      className={`event ${reply ? "message" : "prompt"}${className ? ` ${className}` : ""}`}
       data-event-index={eventIndex}
       tabIndex={tabIndex}
-      aria-label={speaker}
-      data-entering={entering || undefined}
-      onAnimationEnd={(event) => {
-        if (event.target === event.currentTarget) setEntering(false);
-      }}
+      aria-label={reply ? "Assistant" : "You"}
     >
-      {block.type !== "message" && <div className="chat-message-speaker">{speaker}</div>}
-      <McpBadge mcp={block.mcp} />
-      {block.type === "message" ? (
+      {reply ? (
         <BubbleContent as="div" variant="agent" className="agent-message-bubble">
           <ChatMarkdown text={block.text} openLink={openLink} />
         </BubbleContent>
-      ) : block.type === "prompt" && !block.automatic ? (
-        <BubbleContent>{prompt ?? block.text}</BubbleContent>
       ) : (
-        <pre>{block.text}</pre>
+        <BubbleContent>{prompt ?? block.text}</BubbleContent>
       )}
-      {copyable && (block.type === "message" || (block.type === "prompt" && !block.automatic)) && (
+      {copyable && (
         <MessageCopy
           text={block.text}
           at={at}
@@ -102,7 +62,6 @@ export function ChatMessage({
           actions={actions}
         />
       )}
-      {detail ?? (block.detail && <pre>{block.detail}</pre>)}
     </article>
   );
-}
+});

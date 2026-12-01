@@ -17,7 +17,11 @@ import {
   providerAgents,
 } from "../src/application/provider-runtime.js";
 import { loginMethods } from "../src/application/provider-setup-policy.js";
-import type { ProviderLoginChallenge, SetupProviderId } from "../src/bridge/index.js";
+import {
+  type ProviderLoginChallenge,
+  pinnedAdapterCommand,
+  type SetupProviderId,
+} from "../src/bridge/index.js";
 import { syntheticProviderDownload } from "./fixtures/provider-artifacts.js";
 
 const homes: string[] = [];
@@ -109,7 +113,7 @@ it("uses managed tools for standard execution/restore and preserves explicit ove
   const agents = providerAgents({ start, restore } as never, f.env);
   const spec = {
     name: "claude",
-    command: ["npx", "-y", "@agentclientprotocol/claude-agent-acp"],
+    command: pinnedAdapterCommand("claude"),
     cwd: f.HOME,
   } as const;
   await agents.start(spec);

@@ -1,4 +1,4 @@
-name: Build release npm package
+name: Validate release image
 on:
   workflow_dispatch:
     inputs:
@@ -29,15 +29,12 @@ jobs:
         env:
           RELEASE_TAG: ${{ inputs.tag }}
         run: node scripts/release/preflight.mjs
-  mac:
+  validate:
     needs: preflight
-    uses: ./.github/workflows/native-tests.yml
-    with:
-      ref: ${{ needs.preflight.outputs.sha }}
-  package:
-    needs: [preflight, mac]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    env:
+      CODE60_QUARANTINE: exclude
     steps:
       - uses: actions/checkout@v7
         with:
@@ -53,146 +50,22 @@ jobs:
       - run: npx --no-install playwright install --with-deps chromium
       - run: npm run prepare:models
       - run: npm run test:browser
-      - run: npm run package:app
-      - run: npm run test:packaged
-      - run: node scripts/test-rag-model.mjs
-      - run: npm run test:packaged:clean
-      - uses: actions/upload-artifact@v7.0.2
-        if: always()
-        with:
-          name: release-clean-install-evidence
-          path: test-results/clean-install/
-          retention-days: 14
-      - name: Verify release package manifest
-        env:
-          RELEASE_TAG: ${{ inputs.tag }}
-          RELEASE_SHA: ${{ needs.preflight.outputs.sha }}
-        run: node scripts/release/manifest.mjs
-      - uses: actions/upload-artifact@v7.0.2
-        with:
-          {
-            name: code60-npm-package,
-            path: release/build/,
-            retention-days: 14,
-            if-no-files-found: error,
-          }
   payload:
     needs: preflight
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 20
     # The runner's Compose 2.x Bake path omits the CLI's temporary Dockerfile grant.
     # Scope the classic builder selection to this disposable job only.
     env: { COMPOSE_BAKE: "false" }
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ needs.preflight.outputs.sha }}
           persist-credentials: false
+          ref: ${{ needs.preflight.outputs.sha }}
       - uses: actions/setup-node@v7
         with: { node-version: "24", cache: npm, package-manager-cache: false }
-      - run: ONNXRUNTIME_NODE_INSTALL=skip npm ci
-      - name: Prepare isolated runner Docker engine
-        timeout-minutes: 2
-        run: |
-          sudo systemctl start docker
-          docker info
-      - run: npm run devcontainer -- up
-      - run: npm run devcontainer -- exec npm ci
-      - run: npm run devcontainer -- exec npm run prepare:models
-      - run: npm run devcontainer -- exec env CODE60_REQUIRE_NATIVE_PROCESS_INSPECTION=1 npx --no-install vitest run src/platform/process-identity.test.ts
-      - run: npm run devcontainer -- exec npm run package:payload
-      - run: npm run devcontainer -- exec npx --no-install playwright install chromium
-      - run: npm run devcontainer -- exec npm run test:payload
-      - run: npm run devcontainer -- exec npm run test:update
-      - run: npm run devcontainer -- exec npm run test:setup
-      - run: npm run devcontainer -- exec npm run test:installation -- --require-fish
-      - run: npm run test:packaged:clean -- --payload release/payloads/linux-x64.json
-      - run: npm run test:packaged:clean -- --managed release/payloads/linux-x64.json
-      - run: npm run test:packaged:clean -- --setup release/payloads/linux-x64.json
-      - run: npm run test:packaged:clean -- --update release/payloads/linux-x64.json
-      - run: npm run devcontainer -- down
-        if: always()
-      - uses: actions/upload-artifact@v7.0.2
-        if: always()
-        with:
-          name: release-linux-acceptance-evidence
-          path: |
-            test-results/clean-install/
-            test-results/clean-install-concurrent/
-            test-results/payload/
-            test-results/installation/
-            test-results/setup/
-            test-results/update/
-          retention-days: 14
-      - uses: actions/upload-artifact@v7.0.2
-        with:
-          name: code60-linux-payload
-          path: release/payloads/
-          retention-days: 14
-          if-no-files-found: error
-  uninstall:
-    needs: [preflight, payload]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ needs.preflight.outputs.sha }}
-          persist-credentials: false
-      - uses: actions/setup-node@v7
-        with: { node-version: "24", package-manager-cache: false }
-      - run: ONNXRUNTIME_NODE_INSTALL=skip npm ci
-      - run: npm run build:distribution
-      - name: Prepare isolated runner Docker engine
-        timeout-minutes: 2
-        run: |
-          sudo systemctl start docker
-          docker info
-      - uses: actions/download-artifact@v8.0.2
-        with:
-          name: code60-linux-payload
-          path: release/payloads/
-      - run: npm run verify:artifact -- release/payloads/linux-x64.json
-      - run: npm run test:packaged:concurrent -- --uninstall release/payloads/linux-x64.json
-      - uses: actions/upload-artifact@v7.0.2
-        if: always()
-        with:
-          name: linux-uninstall-acceptance-evidence
-          path: |
-            test-results/artifact-handoff/
-            test-results/clean-install/
-            test-results/clean-install-concurrent/
-          retention-days: 14
-          if-no-files-found: warn
-  bootstrap:
-    needs: [preflight, mac, package, payload, uninstall]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ needs.preflight.outputs.sha }}
-          persist-credentials: false
-      - uses: actions/setup-node@v7
-        with: { node-version: "24", package-manager-cache: false }
-      - run: ONNXRUNTIME_NODE_INSTALL=skip npm ci
-      - uses: actions/download-artifact@v8.0.2
-        with:
-          pattern: code60-*-payload
-          merge-multiple: true
-          path: release/payloads/
-      - name: Require clean matching release payloads
-        env:
-          RELEASE_SHA: ${{ needs.preflight.outputs.sha }}
-        run: node scripts/release/verify-payloads.mjs
-      - run: npm run package:bootstrap -- release/payloads
-      - run: npm run test:bootstrap
-      - uses: actions/upload-artifact@v7.0.2
-        with:
-          name: code60-bootstrap
-          path: release/bootstrap/
-          retention-days: 14
-          if-no-files-found: error
+      - uses: ./.github/actions/linux-payload
+        with: { evidence-name: release-linux-acceptance-evidence, retention-days: 14 }
   docker:
     needs: [preflight, payload]
     runs-on: ubuntu-24.04
@@ -200,27 +73,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ needs.preflight.outputs.sha }}
           persist-credentials: false
+          ref: ${{ needs.preflight.outputs.sha }}
       - uses: actions/setup-node@v7
         with: { node-version: "24", package-manager-cache: false }
-      - name: Prepare isolated runner Docker engine
-        timeout-minutes: 2
-        run: |
-          sudo systemctl start docker
-          docker info
-      - uses: actions/download-artifact@v8.0.2
-        with:
-          name: code60-linux-payload
-          path: release/payloads/
-      - run: npm run verify:artifact -- release/payloads/linux-x64.json
-      - run: npm run test:docker -- release/payloads/linux-x64.json
-      - uses: actions/upload-artifact@v7.0.2
-        if: always()
-        with:
-          name: release-docker-acceptance-evidence
-          path: |
-            test-results/artifact-handoff/
-            test-results/docker/
-          retention-days: 14
-          if-no-files-found: warn
+      - uses: ./.github/actions/docker-image-acceptance
+        with: { evidence-name: release-docker-acceptance-evidence, retention-days: 14 }

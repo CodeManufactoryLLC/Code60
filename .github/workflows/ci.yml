@@ -8,6 +8,8 @@ permissions:
   contents: read
 env:
   IBM_TELEMETRY_DISABLED: "true"
+  # Required runs skip quarantined test files; the quarantine job below runs only those.
+  CODE60_QUARANTINE: exclude
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
@@ -50,6 +52,16 @@ jobs:
             retention-days: 7,
             if-no-files-found: warn,
           }
+      - name: Summarize flaky and failed tests
+        if: always() && contains(fromJSON(needs.impact.outputs.plan), 'check')
+        run: node scripts/flake-ledger.mjs summarize
+      - uses: actions/upload-artifact@v7.0.2
+        if: always() && contains(fromJSON(needs.impact.outputs.plan), 'check')
+        with:
+          name: reports-linux-node-24
+          path: test-results/reports/
+          retention-days: 7
+          if-no-files-found: warn
   browser:
     needs: impact
     if: contains(fromJSON(needs.impact.outputs.jobs), 'browser')
@@ -65,72 +77,32 @@ jobs:
       - run: npx --no-install playwright install --with-deps chromium
       - run: npm run prepare:models
       - run: npm run test:browser
-      - uses: actions/upload-artifact@v7.0.2
-        if: failure()
-        with:
-          {
-            name: browser-failure,
-            path: test-results/,
-            retention-days: 7,
-            if-no-files-found: ignore,
-          }
-  package:
-    needs: impact
-    if: contains(fromJSON(needs.impact.outputs.jobs), 'package')
-    name: Linux installed npm package
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v7
-        with: { persist-credentials: false }
-      - uses: actions/setup-node@v7
-        with: { node-version: "24", cache: npm, package-manager-cache: false }
-      - run: ONNXRUNTIME_NODE_INSTALL=skip npm ci
-      - uses: ./.github/actions/private-node
-      - run: npm run prepare:models
-      - run: npm run package:app
-      - run: npm run test:packaged
-      - run: node scripts/test-rag-model.mjs
-      - uses: actions/upload-artifact@v7.0.2
-        with:
-          name: code60-linux-baseline-package
-          path: release/build/code60-*.tgz
-          retention-days: 1
-          if-no-files-found: error
-  clean-install:
-    needs: [impact, package]
-    if: contains(fromJSON(needs.impact.outputs.jobs), 'clean-install')
-    name: Linux clean installation acceptance
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v7
-        with: { persist-credentials: false }
-      - uses: actions/setup-node@v7
-        with: { node-version: "24", package-manager-cache: false }
-      - name: Prepare isolated runner Docker engine
-        timeout-minutes: 2
-        run: |
-          sudo systemctl start docker
-          docker info
-      - uses: actions/download-artifact@v8.0.2
-        with:
-          name: code60-linux-baseline-package
-          path: release/build
-      - run: npm run test:packaged:clean
+      - name: Summarize flaky and failed tests
+        if: always()
+        run: node scripts/flake-ledger.mjs summarize
       - uses: actions/upload-artifact@v7.0.2
         if: always()
         with:
-          name: clean-installation-evidence
-          path: test-results/clean-install/
+          name: reports-linux-browser
+          path: test-results/reports/
           retention-days: 7
           if-no-files-found: warn
+      - uses: actions/upload-artifact@v7.0.2
+        if: failure()
+        with:
+          name: browser-failure
+          # The test reports have their own artifact; keep traces and other diagnostics here.
+          path: |
+            test-results/
+            !test-results/reports/
+          retention-days: 7
+          if-no-files-found: ignore
   payload:
     needs: impact
     if: contains(fromJSON(needs.impact.outputs.jobs), 'payload')
     name: Linux platform payload
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     # The runner's Compose 2.x Bake path omits the CLI's temporary Dockerfile grant.
     # Scope the classic builder selection to this disposable job only.
     env: { COMPOSE_BAKE: "false" }
@@ -141,213 +113,74 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/setup-node@v7
         with: { node-version: "24", cache: npm, package-manager-cache: false }
-      - run: ONNXRUNTIME_NODE_INSTALL=skip npm ci
-      - name: Prepare isolated runner Docker engine
-        timeout-minutes: 2
-        run: |
-          sudo systemctl start docker
-          docker info
-      - run: npm run devcontainer -- up
-      - run: npm run devcontainer -- exec npm ci
-      - run: npm run devcontainer -- exec npm run prepare:models
-      - run: npm run devcontainer -- exec npm run package:payload
-      - run: npm run devcontainer -- down
-        if: always()
-      - uses: actions/upload-artifact@v7.0.2
-        with:
-          name: code60-linux-payload
-          path: release/payloads/
-          retention-days: 7
-          if-no-files-found: error
-  payload-acceptance:
+      - uses: ./.github/actions/linux-payload
+        with: { evidence-name: payload-acceptance-evidence, retention-days: 7 }
+  docker:
     needs: [impact, payload]
-    if: contains(fromJSON(needs.impact.outputs.jobs), 'payload-acceptance')
-    name: Linux platform payload acceptance
+    if: contains(fromJSON(needs.impact.outputs.jobs), 'docker')
+    name: Docker image acceptance
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    # The runner's Compose 2.x Bake path omits the CLI's temporary Dockerfile grant.
-    # Scope the classic builder selection to this disposable job only.
-    env: { COMPOSE_BAKE: "false" }
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/setup-node@v7
-        with: { node-version: "24", cache: npm, package-manager-cache: false }
-      - run: ONNXRUNTIME_NODE_INSTALL=skip npm ci
-      - uses: actions/download-artifact@v8.0.2
-        with:
-          name: code60-linux-payload
-          path: release/payloads/
-      - run: npm run verify:artifact -- release/payloads/linux-x64.json
-      - name: Prepare isolated runner Docker engine
-        timeout-minutes: 2
-        run: |
-          sudo systemctl start docker
-          docker info
-      - run: npm run devcontainer -- up
-      - run: npm run devcontainer -- exec npm ci
-      - run: npm run devcontainer -- exec npm run build
-      - if: contains(fromJSON(needs.impact.outputs.plan), 'update') || contains(fromJSON(needs.impact.outputs.plan), 'setup')
-        run: npm run devcontainer -- exec npx --no-install playwright install chromium
-      - run: npm run devcontainer -- exec env CODE60_REQUIRE_NATIVE_PROCESS_INSPECTION=1 npx --no-install vitest run src/platform/process-identity.test.ts
-      - if: contains(fromJSON(needs.impact.outputs.plan), 'payload-smoke')
-        run: npm run devcontainer -- exec npm run test:payload
-      - if: contains(fromJSON(needs.impact.outputs.plan), 'setup')
-        run: npm run devcontainer -- exec npm run test:setup
-      - if: contains(fromJSON(needs.impact.outputs.plan), 'update')
-        run: npm run devcontainer -- exec npm run test:update
-      - if: contains(fromJSON(needs.impact.outputs.plan), 'shell')
-        run: npm run devcontainer -- exec npm run test:installation -- --require-fish
-      - run: npm run devcontainer -- down
-        if: always()
-      - uses: actions/upload-artifact@v7.0.2
-        if: always()
-        with:
-          name: payload-acceptance-evidence
-          path: |
-            test-results/artifact-handoff/
-            test-results/payload/
-            test-results/installation/
-            test-results/setup/
-            test-results/update/
-          retention-days: 7
-          if-no-files-found: warn
-  payload-clean-install:
-    needs: [impact, payload]
-    if: contains(fromJSON(needs.impact.outputs.jobs), 'payload-clean-install')
-    name: Linux offline payload acceptance
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
-      - uses: actions/setup-node@v7
-        with: { node-version: "24", cache: npm, package-manager-cache: false }
-      - run: ONNXRUNTIME_NODE_INSTALL=skip npm ci
-      - run: npm run build:distribution
-      - name: Prepare isolated runner Docker engine
-        timeout-minutes: 2
-        run: |
-          sudo systemctl start docker
-          docker info
-      - uses: actions/download-artifact@v8.0.2
-        with:
-          name: code60-linux-payload
-          path: release/payloads/
-      - run: npm run verify:artifact -- release/payloads/linux-x64.json
-      - if: contains(fromJSON(needs.impact.outputs.plan), 'clean-payload')
-        run: npm run test:packaged:clean -- --payload release/payloads/linux-x64.json
-      - if: contains(fromJSON(needs.impact.outputs.plan), 'managed')
-        run: npm run test:packaged:clean -- --managed release/payloads/linux-x64.json
-      - if: contains(fromJSON(needs.impact.outputs.plan), 'clean-setup')
-        run: npm run test:packaged:clean -- --setup release/payloads/linux-x64.json
-      - uses: actions/upload-artifact@v7.0.2
-        if: always()
-        with:
-          name: payload-clean-install-evidence
-          path: |
-            test-results/artifact-handoff/
-            test-results/clean-install/
-          retention-days: 7
-          if-no-files-found: warn
-  update:
-    needs: [impact, payload]
-    if: contains(fromJSON(needs.impact.outputs.jobs), 'update')
-    name: Linux offline update acceptance
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
-      - uses: actions/setup-node@v7
-        with: { node-version: "24", cache: npm, package-manager-cache: false }
-      - run: ONNXRUNTIME_NODE_INSTALL=skip npm ci
-      - run: npm run build:distribution
-      - name: Prepare isolated runner Docker engine
-        timeout-minutes: 2
-        run: |
-          sudo systemctl start docker
-          docker info
-      - uses: actions/download-artifact@v8.0.2
-        with:
-          name: code60-linux-payload
-          path: release/payloads/
-      - run: npm run verify:artifact -- release/payloads/linux-x64.json
-      - run: npm run test:packaged:clean -- --update release/payloads/linux-x64.json
-      - uses: actions/upload-artifact@v7.0.2
-        if: always()
-        with:
-          name: offline-update-evidence
-          path: |
-            test-results/artifact-handoff/
-            test-results/clean-install/
-          retention-days: 7
-          if-no-files-found: warn
-  uninstall:
-    needs: [impact, payload]
-    if: contains(fromJSON(needs.impact.outputs.jobs), 'uninstall')
-    name: Linux concurrent uninstall acceptance
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
-      - uses: actions/setup-node@v7
-        with: { node-version: "24", cache: npm, package-manager-cache: false }
-      - run: ONNXRUNTIME_NODE_INSTALL=skip npm ci
-      - run: npm run build:distribution
-      - name: Prepare isolated runner Docker engine
-        timeout-minutes: 2
-        run: |
-          sudo systemctl start docker
-          docker info
-      - uses: actions/download-artifact@v8.0.2
-        with:
-          name: code60-linux-payload
-          path: release/payloads/
-      - run: npm run verify:artifact -- release/payloads/linux-x64.json
-      - run: npm run test:packaged:concurrent -- --uninstall release/payloads/linux-x64.json
-      - uses: actions/upload-artifact@v7.0.2
-        if: always()
-        with:
-          name: concurrent-uninstall-evidence
-          path: |
-            test-results/artifact-handoff/
-            test-results/clean-install/
-            test-results/clean-install-concurrent/
-          retention-days: 7
-          if-no-files-found: warn
-  mac:
+        with: { node-version: "24", package-manager-cache: false }
+      - uses: ./.github/actions/docker-image-acceptance
+        with: { evidence-name: docker-acceptance-evidence, retention-days: 7 }
+  tla:
     needs: impact
-    if: contains(fromJSON(needs.impact.outputs.jobs), 'mac')
-    uses: ./.github/workflows/native-tests.yml
-    with:
-      ref: ${{ github.event.pull_request.head.sha || github.sha }}
-      suites: ${{ needs.impact.outputs.plan }}
+    if: contains(fromJSON(needs.impact.outputs.jobs), 'tla')
+    name: TLA+ lock model
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v7
+        with: { node-version: "24", package-manager-cache: false }
+      # Needs no npm install: scripts/tla.mjs uses Node built-ins and the runner's preinstalled Java.
+      - run: npm run tla:check
+  quarantine:
+    # Not part of "CI passed": quarantined tests keep producing data without blocking merges.
+    name: Quarantined tests (not required)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    continue-on-error: true
+    env:
+      CODE60_QUARANTINE: only
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v7
+        with: { node-version: "24", cache: npm, package-manager-cache: false }
+      # hashFiles() is not allowed in a job-level condition, so decide per step instead.
+      - name: Check for quarantined tests
+        id: quarantined
+        run: echo "any=$(node -p "require('./test/quarantine.json').entries.length > 0")" >> "$GITHUB_OUTPUT"
+      - if: steps.quarantined.outputs.any == 'true'
+        run: ONNXRUNTIME_NODE_INSTALL=skip npm ci
+      - if: steps.quarantined.outputs.any == 'true'
+        run: npx --no-install playwright install --with-deps chromium
+      - if: steps.quarantined.outputs.any == 'true'
+        run: npm run prepare:models
+      - if: steps.quarantined.outputs.any == 'true'
+        run: node scripts/run-quarantine.mjs
+      - name: Summarize flaky and failed tests
+        if: always() && steps.quarantined.outputs.any == 'true'
+        run: node scripts/flake-ledger.mjs summarize
+      - uses: actions/upload-artifact@v7.0.2
+        if: always() && steps.quarantined.outputs.any == 'true'
+        with:
+          name: reports-quarantine
+          path: test-results/reports/
+          retention-days: 7
+          if-no-files-found: ignore
   passed:
     name: CI passed
-    needs:
-      [
-        impact,
-        check,
-        browser,
-        package,
-        clean-install,
-        payload,
-        payload-acceptance,
-        payload-clean-install,
-        update,
-        uninstall,
-        mac,
-      ]
+    needs: [impact, check, browser, payload, docker, tla]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5

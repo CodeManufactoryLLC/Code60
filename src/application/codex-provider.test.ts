@@ -1,4 +1,13 @@
-import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import {
+  lstat,
+  mkdir,
+  mkdtemp,
+  readFile,
+  realpath,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
@@ -62,6 +71,19 @@ it("installs only the pinned package privately, activates atomically and reuses 
   expect(f.spawn).toHaveBeenCalledOnce();
   expect(f.children[0]?.stop).toHaveBeenCalled();
   expect(f.env.PATH).toBe("/usr/bin:/bin");
+});
+it("installs under a configured XDG_DATA_HOME, like databases and releases", async () => {
+  const f = await fixture();
+  const env = { ...f.env, XDG_DATA_HOME: join(f.HOME, "custom data") };
+  const provider = createCodexProvider(env, { spawn: f.spawn });
+  await provider.install(new AbortController().signal);
+  expect(managedCodexDirectory(env)).toBe(
+    join(f.HOME, "custom data", "code60", "providers", "codex", MANAGED_CODEX_VERSION),
+  );
+  expect((await provider.environment()).PATH?.split(":")[0]).toBe(
+    join(managedCodexDirectory(env), "bin"),
+  );
+  await expect(lstat(join(f.HOME, ".local"))).rejects.toMatchObject({ code: "ENOENT" });
 });
 it("preserves existing installations and removes only failed staging data", async () => {
   const f = await fixture(true);

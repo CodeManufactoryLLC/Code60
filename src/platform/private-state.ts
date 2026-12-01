@@ -760,8 +760,30 @@ export async function isLockOwnerDead(
   }
 
   if (processAbsent(recordedPid)) return true;
-  if (recordedPid === process.pid && fileStat.mtimeNs < PROCESS_START_NS) return true;
-  return false;
+  // A legacy owner records only a PID, and its lock predates this process. A task that holds the
+  // PID now but started after this process cannot be that owner: the PID was reused.
+  if (fileStat.mtimeNs >= PROCESS_START_NS) return false;
+  if (recordedPid === process.pid) return true;
+  return legacyPidReusedSinceStart(recordedPid);
+}
+
+/**
+ * Whether the live task holding `pid` is one of this process's own threads, or started after
+ * this process. Thread IDs share the PID space and answer kill(id, 0), so a stale lock whose PID
+ * equals one of the gateway's own thread IDs (PID 8 under a gateway with PID 7) otherwise looks
+ * held by another live process forever. Unreadable evidence fails closed.
+ */
+async function legacyPidReusedSinceStart(pid: number): Promise<boolean> {
+  const self = await currentLinuxSelfIdentity();
+  if (!self?.startTicks) return false;
+  const status = await readBoundedProcText(`/proc/${pid}/status`, 16_384);
+  const group = status ? /^Tgid:\s+(\d+)$/m.exec(status)?.[1] : undefined;
+  if (group === String(process.pid)) return true;
+  const ticks = await readLinuxProcessStartTicks(pid);
+  if (ticks === null) return true; // Exited between the liveness probe and this read.
+  if (ticks === undefined) return false;
+  // Strictly later: a process that started in the same clock tick might predate this one.
+  return BigInt(ticks) > BigInt(self.startTicks);
 }
 
 /** Conservative ownership: live or inaccessible owners never authorize takeover. */
@@ -876,6 +898,25 @@ export async function lockPrivateState(
       throw error;
     }
     const ownerIdentity = await verifyPrivatePath(ownerPath, false);
+    // mkdir and the owner write address the lock by path, so a concurrent empty-directory
+    // reclaim can swap the directory between them and leave two owner files in one directory.
+    // Hold the lock only as the sole owner of the directory verified above; otherwise remove
+    // only our own file. Modeled as PostWriteCheck in architecture/tla/WriterLock.tla.
+    let soleOwner = false;
+    try {
+      const current = await verifyPrivatePath(lock, true);
+      soleOwner =
+        current.dev === directoryIdentity.dev &&
+        current.ino === directoryIdentity.ino &&
+        (await readdir(lock)).join(",") === owner;
+    } catch (error) {
+      await unlink(ownerPath).catch(() => {});
+      throw error;
+    }
+    if (!soleOwner) {
+      await unlink(ownerPath).catch(() => {});
+      throw new Error("Service is already running");
+    }
     const activeLegacyKey = lease ? undefined : lockOwnerKey(directoryIdentity, owner);
     if (activeLegacyKey) activeLegacyLockOwners.add(activeLegacyKey);
     let released = false;

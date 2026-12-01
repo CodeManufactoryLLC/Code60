@@ -10,8 +10,7 @@ import type {
   ChooserRootSummary,
   PickKind,
 } from "../bridge/index.js";
-import { stateHome } from "../core/index.js";
-import { fileCode, userHome } from "../platform/index.js";
+import { code60Paths, fileCode, userHome } from "../platform/index.js";
 
 type Selection = {
   path: string;
@@ -40,6 +39,9 @@ export interface RestrictedClassification {
   level: ChoiceRestriction;
   reason?: string;
 }
+
+/** Folder-like pickers: projects (any folder) and repositories (Git roots only). */
+const projectLike = (kind: PickKind) => kind === "folder" || kind === "repository";
 
 const PAGE_SIZE = 200;
 const MAX_RAW_ENTRIES = 50_000;
@@ -71,14 +73,6 @@ const contained = (root: string, path: string) => {
 const quoteShellArg = (value: string) =>
   /^[A-Za-z0-9_./:@+-]+$/.test(value) ? value : `'${value.replaceAll("'", `'\\''`)}'`;
 
-function dataHomePath(env: Readonly<NodeJS.ProcessEnv>): string {
-  const configured = env.XDG_DATA_HOME;
-  if (configured && configured.startsWith("/") && !configured.includes("\0")) {
-    return resolve(configured);
-  }
-  return join(userHome(env), ".local", "share");
-}
-
 async function canonicalOrResolve(path: string): Promise<string> {
   try {
     return await realpath(path);
@@ -98,9 +92,10 @@ interface PolicyPaths {
 
 async function resolvePolicyPaths(env: Readonly<NodeJS.ProcessEnv>): Promise<PolicyPaths> {
   const homeDir = await canonicalOrResolve(userHome(env));
-  const code60StateDir = await canonicalOrResolve(join(stateHome(env), "code60"));
-  const code60DataDir = await canonicalOrResolve(join(dataHomePath(env), "code60"));
-  const code60DatabasesDir = await canonicalOrResolve(join(code60DataDir, "databases"));
+  const paths = code60Paths(env);
+  const code60StateDir = await canonicalOrResolve(paths.state);
+  const code60DataDir = await canonicalOrResolve(paths.data);
+  const code60DatabasesDir = await canonicalOrResolve(paths.databases);
   const sensitiveSpecs: [string, string][] = [
     [join(homeDir, ".ssh"), "Contains SSH keys and private credentials."],
     [join(homeDir, ".aws"), "Contains AWS credentials and configuration."],
@@ -171,7 +166,7 @@ function classifyWithPolicy(
       };
     }
   }
-  if (kind !== "folder") {
+  if (!projectLike(kind)) {
     return { level: "none" };
   }
   if (canonicalPath === "/") {
@@ -436,6 +431,9 @@ export class HostChooser {
         access: readable ? "ok" : "denied",
         restriction: restriction.level,
         ...(restriction.reason ? { restrictionReason: restriction.reason } : {}),
+        ...(projectLike(this.kind)
+          ? { isGitRepo: readable && (await exists(join(summary.path, ".git"))) }
+          : {}),
         ...(this.kind === "folder" && this.openProjectSet.has(summary.path)
           ? { alreadyOpen: true }
           : {}),
@@ -493,13 +491,12 @@ export class HostChooser {
     const currentId = await this.capture(selected.path, selected.symlinkPath);
     pageIds.add(currentId);
     this.rememberTrail(currentId);
-    const [currentIsGitRepo, currentHasMcp] =
-      this.kind === "folder"
-        ? await Promise.all([
-            exists(join(selected.path, ".git")),
-            exists(join(selected.path, ".mcp.json")),
-          ])
-        : [false, false];
+    const [currentIsGitRepo, currentHasMcp] = projectLike(this.kind)
+      ? await Promise.all([
+          exists(join(selected.path, ".git")),
+          exists(join(selected.path, ".mcp.json")),
+        ])
+      : [false, false];
     const currentEntry: Choice = {
       id: currentId,
       name: ".",
@@ -508,7 +505,7 @@ export class HostChooser {
       access: "ok",
       restriction: currentRestriction.level,
       ...(currentRestriction.reason ? { restrictionReason: currentRestriction.reason } : {}),
-      ...(this.kind === "folder"
+      ...(projectLike(this.kind)
         ? { isGitRepo: currentIsGitRepo, hasMcpConfig: currentHasMcp }
         : {}),
       ...(this.kind === "folder" && this.openProjectSet.has(selected.path)
@@ -661,7 +658,7 @@ export class HostChooser {
           pageIds.add(id);
           const readable = targetIsDir ? await isReadableDirectory(targetCanonical) : true;
           const [isGitRepo, hasMcpConfig] =
-            targetIsDir && this.kind === "folder" && readable
+            targetIsDir && projectLike(this.kind) && readable
               ? await Promise.all([
                   exists(join(targetCanonical, ".git")),
                   exists(join(targetCanonical, ".mcp.json")),
@@ -675,7 +672,7 @@ export class HostChooser {
             access: readable ? "ok" : "denied",
             restriction: restriction.level,
             ...(restriction.reason ? { restrictionReason: restriction.reason } : {}),
-            ...(targetIsDir && this.kind === "folder" ? { isGitRepo, hasMcpConfig } : {}),
+            ...(targetIsDir && projectLike(this.kind) ? { isGitRepo, hasMcpConfig } : {}),
             ...(targetIsDir && this.kind === "folder" && this.openProjectSet.has(targetCanonical)
               ? { alreadyOpen: true }
               : {}),
@@ -695,7 +692,7 @@ export class HostChooser {
           const restriction = this.classify(canonicalEntry);
           const readable = await isReadableDirectory(canonicalEntry);
           const [isGitRepo, hasMcpConfig] =
-            this.kind === "folder" && readable
+            projectLike(this.kind) && readable
               ? await Promise.all([
                   exists(join(canonicalEntry, ".git")),
                   exists(join(canonicalEntry, ".mcp.json")),
@@ -709,7 +706,7 @@ export class HostChooser {
             access: readable ? "ok" : "denied",
             restriction: restriction.level,
             ...(restriction.reason ? { restrictionReason: restriction.reason } : {}),
-            ...(this.kind === "folder" ? { isGitRepo, hasMcpConfig } : {}),
+            ...(projectLike(this.kind) ? { isGitRepo, hasMcpConfig } : {}),
             ...(this.kind === "folder" && this.openProjectSet.has(canonicalEntry)
               ? { alreadyOpen: true }
               : {}),
@@ -774,7 +771,7 @@ export class HostChooser {
   ): Promise<Choices> {
     await this.ensureInitialized();
     const needle = filter?.trim().toLowerCase() ?? "";
-    const showHidden = options.showHidden ?? this.kind !== "folder";
+    const showHidden = options.showHidden ?? !projectLike(this.kind);
     const offset = Math.max(0, options.offset ?? 0);
 
     if (options.rootsView) {
@@ -829,7 +826,7 @@ export class HostChooser {
   ): Promise<string> {
     await this.ensureInitialized();
     const selected = await this.selection(id);
-    if (this.kind === "folder") {
+    if (projectLike(this.kind)) {
       if (!selected.directory || name) throw new Error("Choose a folder.");
       const restriction = this.classify(selected.path);
       if (restriction.level === "blocked") {
@@ -842,6 +839,8 @@ export class HostChooser {
             : "Explicit confirmation is required for this restricted folder.",
         );
       }
+      if (this.kind === "repository" && !(await exists(join(selected.path, ".git"))))
+        throw new Error("Choose a Git repository root.");
       return selected.path;
     }
     if (this.kind === "database-open") {

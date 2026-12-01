@@ -99,7 +99,7 @@ const sampleSnapshot: HealthSnapshot = {
       checkedAt: "2026-11-25T14:00:00.000Z",
       durationMs: 4,
       running: false,
-      deepLink: { kind: "page", id: "system-manager", label: "System Manager" },
+      deepLink: { kind: "page", id: "system-manager", label: "Services" },
     },
     {
       id: "backend-version",
@@ -240,7 +240,7 @@ describe("HealthCheckPage lifecycle", () => {
     expect(html).toContain("health-target-meter");
     expect(html).toContain('aria-valuenow="2"');
     expect(html).toContain("available disk space");
-    expect(html).toContain("System Manager");
+    expect(html).toContain("Services");
     expect(html).toContain("macOS (Darwin 24.1.0)");
     expect(html).toContain("192.168.1.55");
     expect(html).toContain("en0");

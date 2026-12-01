@@ -4,11 +4,20 @@ import { appCommands } from "./app-commands.js";
 import type { useAppPreferences } from "./app-preferences.js";
 import { initialTabs } from "./tabs.js";
 
-function makeContext(snapshot: Partial<Snapshot> | undefined) {
-  const showPicker = vi.fn();
+function makeContext(
+  snapshot: Partial<Snapshot> | undefined,
+  { database = "/data/default.sqlite" as string | null, busy = false } = {},
+) {
+  const connection = {
+    connectDatabase: vi.fn(),
+    openProjectFolder: vi.fn(),
+    openRecentProject: vi.fn(),
+    removeRecentProject: vi.fn(),
+    clearRecentProjects: vi.fn(),
+  };
   const commands = appCommands({
     api: {} as ApplicationClient,
-    busy: false,
+    busy,
     tabs: initialTabs,
     setTabs: () => {},
     setSettingsSection: () => {},
@@ -21,48 +30,75 @@ function makeContext(snapshot: Partial<Snapshot> | undefined) {
       setCharts: () => {},
     } as unknown as ReturnType<typeof useAppPreferences>,
     fileAction: () => {},
-    showPicker,
+    connection,
     attempt: async () => true,
     notify: () => {},
     snapshot: snapshot as Snapshot | undefined,
-    database: "/data/default.sqlite",
+    database,
     directory: "/work/project-1",
     run: undefined,
     sessionCommands: () => [],
     setSetup: () => {},
     setExplorerOpen: () => {},
   });
-  return { commands, showPicker };
+  const find = (id: string) => commands.find((command) => command.id === id);
+  return { commands, connection, find };
 }
 
-describe("appCommands Open project concurrency", () => {
-  it("keeps Open project enabled during active runs when openProjects is present", () => {
-    const { commands, showPicker } = makeContext({
-      active: true,
-      openProjects: [
-        {
-          id: "p1",
-          path: "/work/project-1",
-          active: true,
-          chatIds: [],
-          workerIds: [],
-        },
-      ],
-    });
-    const openProjectCmd = commands.find((cmd) => cmd.id === "project");
-    expect(openProjectCmd).toBeDefined();
-    expect(openProjectCmd?.disabled).toBe(false);
-    expect(openProjectCmd?.reason).toBeUndefined();
-    openProjectCmd?.run();
-    expect(showPicker).toHaveBeenCalledWith("project");
+const recent = [{ path: "/work/api" }, { path: "/work/web app" }] as Snapshot["projects"];
+
+describe("appCommands project and database commands", () => {
+  it("opens the folder tree directly, even while runs are active", () => {
+    const { find, connection } = makeContext({ active: true, projects: [] });
+    const open = find("project");
+    expect(open).toMatchObject({ label: "Open project", disabled: false });
+    expect(open?.reason).toBeUndefined();
+    open?.run();
+    expect(connection.openProjectFolder).toHaveBeenCalledOnce();
   });
 
-  it("still blocks Open project during active runs when legacy single-project mode lacks openProjects", () => {
-    const { commands } = makeContext({
-      active: true,
+  it("needs a database before opening a project", () => {
+    const { find, commands } = makeContext({ projects: recent }, { database: null });
+    expect(find("project")).toMatchObject({
+      disabled: true,
+      reason: "Connect to a database first",
     });
-    const openProjectCmd = commands.find((cmd) => cmd.id === "project");
-    expect(openProjectCmd?.disabled).toBe(true);
-    expect(openProjectCmd?.reason).toBe("Stop active runs first");
+    expect(commands.some((command) => command.group === "Recent projects")).toBe(false);
+  });
+
+  it("lists recent projects newest first with open, remove and clear", () => {
+    const { commands, connection, find } = makeContext({ projects: recent });
+    const group = commands.filter((command) => command.group === "Recent projects");
+    expect(group.map((command) => command.label)).toEqual([
+      "Open recent: api",
+      "Remove from recent: api",
+      "Open recent: web app",
+      "Remove from recent: web app",
+      "Clear recent projects",
+    ]);
+    expect(find("recent-open-1")).toMatchObject({ hint: "/work/web app", icon: "folder" });
+    find("recent-open-1")?.run();
+    expect(connection.openRecentProject).toHaveBeenCalledWith("/work/web app");
+    find("recent-remove-0")?.run();
+    expect(connection.removeRecentProject).toHaveBeenCalledWith("/work/api");
+    expect(find("recent-clear")).toMatchObject({ danger: true, disabled: false });
+    find("recent-clear")?.run();
+    expect(connection.clearRecentProjects).toHaveBeenCalledOnce();
+  });
+
+  it("has no recent group without recent projects", () => {
+    const { commands } = makeContext({ projects: [] });
+    expect(commands.some((command) => command.group === "Recent projects")).toBe(false);
+  });
+
+  it("offers Open database and New database directly", () => {
+    const { find, connection } = makeContext({ projects: [] });
+    expect(find("database")).toBeUndefined();
+    find("database-open")?.run();
+    find("database-create")?.run();
+    expect(connection.connectDatabase.mock.calls).toEqual([["open"], ["create"]]);
+    const active = makeContext({ active: true, projects: [] });
+    for (const id of ["database-open", "database-create"])
+      expect(active.find(id)).toMatchObject({ disabled: true, reason: "Stop active runs first" });
   });
 });
