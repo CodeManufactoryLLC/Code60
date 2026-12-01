@@ -90,10 +90,10 @@
       "kind": "normative",
       "status": "active",
       "summary": "Normative rules for collaborator mock discipline, post-recovery liveness, multi-cycle maintenance tests, cross-subsystem seams, and fault-injected E2E journeys.",
-      "updated": "2026-11-29",
+      "updated": "2026-11-30",
       "path": "knowledge/governance/testing-standards.md",
-      "lines": 60,
-      "bytes": 4654,
+      "lines": 69,
+      "bytes": 5919,
       "rule_prefix": "TEST",
       "code_refs": [
         "src/application/controller.ts",
@@ -124,7 +124,12 @@
         "TEST-1.4.1",
         "TEST-1.4.2",
         "TEST-1.5.1",
-        "TEST-1.5.2"
+        "TEST-1.5.2",
+        "TEST-1.6.1",
+        "TEST-1.6.2",
+        "TEST-1.6.3",
+        "TEST-1.6.4",
+        "TEST-1.6.5"
       ]
     },
     {

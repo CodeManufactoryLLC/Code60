@@ -1,0 +1,43 @@
+name: Flake report
+# Weekly summary of the last seven days of CI runs: top flaky tests, flake rate per suite,
+# p50/p95/max duration per test, and tests whose p95 is near their timeout. Not a required check.
+on:
+  schedule:
+    - cron: "31 6 * * 1"
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  report:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v7
+        with: { node-version: "24", package-manager-cache: false }
+      - name: Collect result files from recent CI runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          since=$(date -u -d '7 days ago' +%Y-%m-%dT%H:%M:%SZ)
+          gh run list --workflow ci.yml --limit 300 --created ">=$since" \
+            --json databaseId,headSha,attempt,createdAt \
+            --jq '.[] | [.databaseId, .headSha, .attempt, .createdAt] | @tsv' > runs.tsv
+          mkdir -p data
+          while IFS=$'\t' read -r id sha attempt created; do
+            if gh run download "$id" --pattern 'reports-*' --dir "data/$id" 2>/dev/null; then
+              meta=$(node -e 'console.log(JSON.stringify({runId:process.argv[1],attempt:Number(process.argv[2]),commit:process.argv[3],at:process.argv[4]}))' "$id" "$attempt" "$sha" "$created")
+              node scripts/flake-ledger.mjs collect --dir "data/$id" --out ledger.jsonl --meta "$meta"
+            fi
+          done < runs.tsv
+          touch ledger.jsonl
+      - name: Build the report
+        run: node scripts/flake-ledger.mjs report ledger.jsonl --days 7
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: flake-ledger
+          path: ledger.jsonl
+          retention-days: 90
+          if-no-files-found: warn
