@@ -19,6 +19,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { lockPrivateState, privateDirectory, readPrivateJson, writePrivateJson } from "./index.js";
+import { liveSocketAddress } from "./private-state.js";
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -330,3 +331,112 @@ it("completes liveness socket teardown promptly even when a peer uses allowHalfO
   expect(performance.now() - started).toBeLessThan(500);
   client.destroy();
 });
+it.runIf(process.platform === "linux")(
+  "proves liveness for long state paths so a foreign PID namespace owner is reclaimed only once dead",
+  async () => {
+    // Development containers keep state under long checkout paths in a retained volume, and each
+    // container has a new PID namespace, so the liveness socket is the only usable evidence.
+    const base = await realpath(await mkdtemp(join(tmpdir(), "c60-long-")));
+    roots.push(base);
+    const parent = join(base, "a".repeat(60), "b".repeat(40));
+    const root = join(parent, "gateway");
+    const liveDir = join(parent, ".live");
+    const socketName = `${randomBytes(8).toString("hex")}.sock`;
+    expect(Buffer.byteLength(join(liveDir, socketName))).toBeGreaterThan(108);
+
+    // The current process records a socket even though the absolute path exceeds sun_path.
+    const own = await lockPrivateState(root);
+    const [ownerName] = await readdir(join(root, ".writer"));
+    const ownRecord = JSON.parse(
+      await readFile(join(root, ".writer", ownerName as string), "utf8"),
+    ) as { socket?: string };
+    expect(ownRecord.socket).toMatch(/^[a-f0-9]{16}\.sock$/);
+    expect(await readdir(liveDir)).toEqual([ownRecord.socket]);
+    await own();
+    expect(await readdir(liveDir)).toEqual([]);
+
+    // A separate process (standing in for an older container) binds through its own pinned
+    // directory descriptor and records a PID namespace this process cannot inspect.
+    const holder = spawn(
+      process.execPath,
+      [
+        "-e",
+        `const net = require("node:net"); const fs = require("node:fs");
+         const fd = fs.openSync(${JSON.stringify(liveDir)}, "r");
+         const server = net.createServer((s) => s.end());
+         server.listen("/proc/self/fd/" + fd + "/" + ${JSON.stringify(socketName)}, () => {
+           fs.chmodSync(${JSON.stringify(join(liveDir, socketName))}, 0o600);
+           process.stdout.write("READY\\n");
+         });`,
+      ],
+      { stdio: ["ignore", "pipe", "inherit"] },
+    );
+    try {
+      await new Promise<void>((resolve, reject) => {
+        holder.once("error", reject);
+        holder.once("exit", (code) => reject(new Error(`Holder exited early (${code})`)));
+        holder.stdout.on("data", (chunk) => {
+          if (String(chunk).includes("READY")) resolve();
+        });
+      });
+      const lock = join(root, ".writer");
+      await mkdir(lock, { mode: 0o700 });
+      const foreign = { v: 1, pid: 1995, instance: randomUUID(), pidNs: "pid:[1]" };
+      const ownerPath = join(lock, `owner-1995-${randomUUID()}`);
+
+      // Without socket evidence a foreign namespace owner is never presumed dead.
+      await writeFile(ownerPath, `${JSON.stringify(foreign)}\n`, { mode: 0o600 });
+      await expect(lockPrivateState(root)).rejects.toThrow("Service is already running");
+
+      // A live socket in another namespace is still respected.
+      await writeFile(ownerPath, `${JSON.stringify({ ...foreign, socket: socketName })}\n`, {
+        mode: 0o600,
+      });
+      await expect(lockPrivateState(root)).rejects.toThrow("Service is already running");
+
+      // Once that owner is gone (its socket file remains, refusing connections) it is reclaimed.
+      holder.kill("SIGKILL");
+      await new Promise<void>((resolve) => holder.once("exit", () => resolve()));
+      const release = await lockPrivateState(root);
+      await release();
+      await expect(readdir(lock)).rejects.toMatchObject({ code: "ENOENT" });
+
+      // Follow-up acquisition on the same long-path root records and tears down a fresh socket.
+      const followUp = await lockPrivateState(root);
+      const [followName] = await readdir(lock);
+      const followRecord = JSON.parse(await readFile(join(lock, followName as string), "utf8")) as {
+        socket?: string;
+      };
+      expect(followRecord.socket).toMatch(/^[a-f0-9]{16}\.sock$/);
+      expect(await readdir(liveDir)).toContain(followRecord.socket);
+      await followUp();
+      expect(await readdir(liveDir)).not.toContain(followRecord.socket);
+      await expect(readdir(lock)).rejects.toMatchObject({ code: "ENOENT" });
+    } finally {
+      if (holder.exitCode === null && holder.signalCode === null) holder.kill("SIGKILL");
+    }
+  },
+);
+it.runIf(process.platform === "linux")(
+  "pins a long .live path through /proc only while its identity matches the verified directory",
+  async () => {
+    const base = await realpath(await mkdtemp(join(tmpdir(), "c60-alias-")));
+    roots.push(base);
+    const liveDir = join(base, "a".repeat(60), "b".repeat(40), ".live");
+    await privateDirectory(liveDir);
+    const socketName = `${randomBytes(8).toString("hex")}.sock`;
+    expect(Buffer.byteLength(join(liveDir, socketName))).toBeGreaterThan(108);
+    const verified = await stat(liveDir, { bigint: true });
+
+    // A directory replaced after verification is refused, and the pinned handle is released.
+    const replaced = Object.assign(Object.create(verified), { ino: verified.ino + 1n });
+    await expect(liveSocketAddress(liveDir, socketName, replaced)).rejects.toThrow(
+      "Unsafe private storage",
+    );
+
+    // The verified directory gets a short alias through its pinned descriptor.
+    const target = await liveSocketAddress(liveDir, socketName, verified);
+    expect(target?.address).toMatch(/^\/proc\/self\/fd\/\d+\/[a-f0-9]{16}\.sock$/);
+    await target?.directory?.close();
+  },
+);

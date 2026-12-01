@@ -4,7 +4,7 @@ title: "Capabilities: Providers and Network Access"
 domain: reference
 kind: reference
 status: active
-summary: Generated capability specs for catalog coding-agent providers and Remote Access (Beta) private-LAN access.
+summary: Generated capability specs for catalog coding-agent providers and Remote Access (Beta) private-LAN access and Container Preview.
 updated: 2026-11-30
 code_refs:
   - src/contracts/knowledge.ts
@@ -47,5 +47,19 @@ Schema version: 1
 - Confirmation: Turning the switch on explicitly enables trusted-LAN access. Pair each remote browser using six digits displayed as 123-456 (the hyphen is optional when entering it); take control explicitly. Server administration is localhost-only. Before provider setup, close the setup dialog and choose Remote Access (Beta) on the start screen.
 - Limits: Off by default; remembers the enabled preference. Uses the current primary private IPv4 address and existing application port. Only the controlling localhost browser can toggle access or create single-use 60-second pairing codes; LAN always requires pairing, with ten attempts per minute. Paired devices use the full app with explicit single-browser control takeover. Disabling, address changes and backend restart revoke LAN sessions; approved work continues. HTTP is not encrypted. Native execution and the dev-container start launcher are supported; ordinary containers without the host controller report unavailable. LAN serves bundled assets without Vite/HMR or source maps. No custom ports, TLS, public hosting, router/firewall changes, passwords or separate service. Codes are private responses, never snapshots, diagnostics or saved storage.
 - Pages: `web-server`
+- Settings sections: none
+- Tools: none
+
+## Container Preview
+
+- ID: `container-preview`
+- Status: shipped
+- Purpose: Open a web server that an agent or you started inside the Code60 Docker container, such as a development server, in its own browser tab.
+- Access: Experiments → Container Preview
+- Prerequisite: none
+- Agent access: human-only
+- Confirmation: Click the address beside a listening port to open it in a new tab, or bookmark it. Only open servers that you or your agents started.
+- Limits: Docker container on a loopback origin only; otherwise the page reports it is not available. Lists TCP ports 1024 and above that listen on container loopback (IPv4 or IPv6), excluding Code60's own sockets. Only the controlling browser can list ports, and previews are never served over the LAN. Each preview has its own address (http://<port>.localhost:<Code60 port>/) so the previewed page cannot reach Code60. Like a development server on localhost, a preview needs no sign-in: any page open in a browser on this computer can reach it, so do not rely on it being private. It works while the server runs, can be bookmarked or typed directly, and stops when the server stops. HTTP and WebSocket traffic (hot reload) are supported. Agents cannot list or open previews.
+- Pages: `container-preview`
 - Settings sections: none
 - Tools: none

@@ -739,12 +739,13 @@
       "summary": "Run, configure, build, test, and publish the optional linux/amd64 Code60 Docker image (mjholliday/code60).",
       "updated": "2026-11-29",
       "path": "knowledge/operations/distribution/docker.md",
-      "lines": 87,
-      "bytes": 7366,
+      "lines": 89,
+      "bytes": 8089,
       "code_refs": [
         "docker/Dockerfile",
         "docker/compose.yaml",
         "src/gateway/container.ts",
+        "src/gateway/preview.ts",
         "scripts/package-docker.mjs"
       ],
       "related": [
@@ -904,11 +905,11 @@
       "domain": "reference",
       "kind": "reference",
       "status": "active",
-      "summary": "Generated capability specs for catalog coding-agent providers and Remote Access (Beta) private-LAN access.",
+      "summary": "Generated capability specs for catalog coding-agent providers and Remote Access (Beta) private-LAN access and Container Preview.",
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/providers-and-access.md",
-      "lines": 52,
-      "bytes": 5628,
+      "lines": 66,
+      "bytes": 6953,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"

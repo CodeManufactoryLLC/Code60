@@ -81,6 +81,7 @@ describe("navigation tree", () => {
     ]);
     expect(staticChildren("advanced", null).map(({ id }) => id)).toEqual([
       "clone-code60",
+      "container-preview",
       "contributor-tools",
       "experiments",
       "mission-control",

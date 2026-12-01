@@ -164,6 +164,7 @@ export function createBrowserClient(
     webServerStatus: () => call("web-server-status"),
     setWebServerEnabled: (request) => call("web-server-enabled", request),
     createWebServerCode: () => call("web-server-code"),
+    previewPorts: () => call("preview-ports"),
     modelDefault: (request) => call("model-default", request),
     openRouterKey: (request) => call("openrouter-key", request),
     github: (request) => call("github-connection", request),

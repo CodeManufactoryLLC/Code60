@@ -31,6 +31,7 @@ describe("branch protection policy", () => {
   it("requires PRs without a second approver, resolved discussions, and prevents destructive branch updates", () => {
     expect(protection.rules.map((rule) => rule.type).sort()).toEqual([
       "deletion",
+      "merge_queue",
       "non_fast_forward",
       "pull_request",
       "required_status_checks",
@@ -40,6 +41,19 @@ describe("branch protection policy", () => {
       required_approving_review_count: 0,
       dismiss_stale_reviews_on_push: true,
       required_review_thread_resolution: true,
+    });
+  });
+
+  it("merges through a squash merge queue that builds all-green groups of up to five", () => {
+    const queue = protection.rules.find((rule) => rule.type === "merge_queue");
+    expect(queue.parameters).toEqual({
+      merge_method: "SQUASH",
+      grouping_strategy: "ALLGREEN",
+      max_entries_to_build: 5,
+      min_entries_to_merge: 1,
+      max_entries_to_merge: 5,
+      min_entries_to_merge_wait_minutes: 0,
+      check_response_timeout_minutes: 60,
     });
   });
 
@@ -53,6 +67,8 @@ describe("branch protection policy", () => {
     // Every PR must emit the required check, including documentation-only PRs.
     expect(ci.on.pull_request).toBeNull();
     expect(ci.on.push).toEqual({ branches: ["main"] });
+    // A merge queue builds a temporary merge-group commit and needs the same aggregate check there.
+    expect(ci.on).toHaveProperty("merge_group", null);
     expect(ci.on).toHaveProperty("workflow_dispatch", null);
     expect(ci.jobs.passed.if).toBe("always()");
     expect(ci.jobs.passed.needs).toEqual([

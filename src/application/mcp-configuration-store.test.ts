@@ -418,6 +418,32 @@ describe("MCP configuration store (supporting filesystem integration)", () => {
     expect(await store.listBackups(user)).toHaveLength(20);
   });
 
+  it("recovers from a staging file left by a crash before rename and keeps working across restarts", async () => {
+    const first = await open();
+    expect((await save(first.store, first.user)).status).toBe("saved");
+    await first.store.close();
+    stores.splice(stores.indexOf(first.store), 1);
+    // The shape `writePrivateJson` leaves when the process dies after writing its staging file.
+    const orphan = join(options.stateRoot, `${randomUUID()}.tmp`);
+    await fs.writeFile(orphan, '{"partial":', { mode: 0o600 });
+    const second = await open();
+    await expect(fs.stat(orphan)).rejects.toMatchObject({ code: "ENOENT" });
+    expect((await second.store.read(second.user)).document?.servers.docs).toBeDefined();
+    expect((await save(second.store, second.user, empty)).status).toBe("saved");
+    await second.store.close();
+    stores.splice(stores.indexOf(second.store), 1);
+    // A second crash on the next run is recovered the same way.
+    await fs.writeFile(join(options.stateRoot, `${randomUUID()}.tmp`), "", { mode: 0o600 });
+    const third = await open();
+    expect((await third.store.read(third.user)).document?.servers).toEqual({});
+    // Anything else, including a link that merely uses the staging name, stays unsafe evidence.
+    const link = join(options.stateRoot, `${randomUUID()}.tmp`);
+    await fs.symlink(join(root, "project"), link);
+    await expect(third.store.listBackups(third.user)).rejects.toMatchObject({ code: "unsafe" });
+    expect((await fs.lstat(link)).isSymbolicLink()).toBe(true);
+    await fs.unlink(link);
+  });
+
   it("rejects oversized reservations, preserves pinned evidence, and does not prune corrupt artifacts", async () => {
     const { store, user } = await open({
       budgetBytes: 60_000,

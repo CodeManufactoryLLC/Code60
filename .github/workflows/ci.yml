@@ -3,6 +3,7 @@ on:
   push:
     branches: [main]
   pull_request: null
+  merge_group: null
   workflow_dispatch: null
 permissions:
   contents: read

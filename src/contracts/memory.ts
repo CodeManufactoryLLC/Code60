@@ -4,6 +4,8 @@ z.config({ jitless: true });
 export const MEMORY_TYPES = ["episodic", "semantic", "lesson", "history"] as const;
 const memoryTypeSchema = z.enum(MEMORY_TYPES);
 const text = z.string().min(1).max(2000);
+/** Text a person or agent submits; whitespace-only text has nothing to recall or embed. */
+const meaningfulText = text.regex(/\S/, "Memory text cannot be blank");
 const id = z.string().uuid();
 export const memorySettingsSchema = z.strictObject({
   version: z.literal(2),
@@ -84,7 +86,7 @@ export const memoryActionSchema = z.discriminatedUnion("type", [
     type: z.literal("edit"),
     id,
     revision: z.number().int().positive(),
-    text,
+    text: meaningfulText,
     pinned: z.boolean(),
   }),
   z.strictObject({ type: z.literal("promote"), id, revision: z.number().int().positive() }),

@@ -324,8 +324,7 @@ export class McpAuthentication {
   }
   async status(capture: AuthenticationCapture, page: string): Promise<McpAuthenticationResponse> {
     this.assertPage(page);
-    if (this.revoked.has(scope(capture)))
-      return { status: "signed-out", secureStorage: this.vault.availability() };
+    // A sign-in started after sign-out is pending, not signed out; check attempts first.
     const active = [...this.attempts.values()].find(
       (entry) =>
         entry.page === page && entry.scope === scope(capture) && entry.status === "pending",
@@ -336,6 +335,8 @@ export class McpAuthentication {
       .filter((entry) => entry.page === page && entry.scope === scope(capture))
       .at(-1);
     if (prior?.status === "cancelled") return { status: "cancelled" };
+    if (this.revoked.has(scope(capture)))
+      return { status: "signed-out", secureStorage: this.vault.availability() };
     const oauth = capture.definition.type === "http" && capture.definition.auth.type === "oauth";
     if (!oauth && references(capture.definition).length === 0)
       return { status: "not-required", references: [] };

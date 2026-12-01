@@ -10,6 +10,7 @@ The active policy:
 - Dismisses stale approvals after new commits and requires resolved discussions.
 - Requires the branch to be up to date and **CI passed** from GitHub Actions
   (integration ID `15368`), not a same-named status from another integration.
+- Merges through a merge queue (squash; see below).
 - Blocks force pushes and deletion.
 - Has no bypass actors, including administrators, apps, or deploy keys.
 
@@ -18,8 +19,19 @@ journeys, installed npm package/offline-model smoke checks and clean installatio
 acceptance plus pinned Linux platform-payload acceptance to succeed. Clean installation downloads the exact tarball produced
 by the package job; the other jobs start independently. Failures, cancellations
 and skips block aggregate success.
-macOS validation runs separately. Do not require release-only checks or enable a merge queue
-without first adding its `merge_group` CI trigger.
+macOS validation runs separately. Do not require release-only checks.
+
+The merge queue is enabled. Enabling auto-merge on a PR (or choosing **Merge
+when ready**) adds it to the queue once **CI passed** succeeds on the PR; the
+queue then tests it on top of `main` and every PR ahead of it, so PRs no longer
+need to be updated from `main` by hand. The `merge_queue` rule in this JSON
+squash-merges, groups all-green entries, builds and merges up to five entries at
+once, starts without waiting for more entries, and allows 60 minutes for checks.
+
+`ci.yml` also runs on `merge_group`, so the **CI passed** check is emitted for
+merge-queue commits. Merge-queue events carry no pull request payload, so
+`scripts/ci-impact.mjs` falls back to the full validation matrix there (safe, but
+slower than a PR run).
 
 ## Apply or update
 
@@ -59,8 +71,8 @@ npm test -- test/workflows.test.mjs
 
 If the ruleset was just created, retrieve `ruleset_id` with the lookup above
 before running verification. Check that enforcement is `active`, bypass actors
-are empty, and the effective rules contain the PR, review, CI, force-push, and
-deletion requirements. `main` must report `true` for protection. A missing `dev`
+are empty, and the effective rules contain the PR, review, CI, force-push,
+deletion, and merge-queue requirements. `main` must report `true` for protection. A missing `dev`
 branch is not an error; its rule takes effect if that branch is created.
 
 Tests guard the checked-in policy and its CI check name. API verification is

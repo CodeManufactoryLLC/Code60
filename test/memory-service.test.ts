@@ -490,6 +490,42 @@ describe.skipIf(!sqliteFtsAvailable())("scoped runtime memory and handoff", () =
     expect(await service.generate(cid)).toBeUndefined();
     m.dispose();
   });
+  it("cancelling learning on purpose leaves no warning and frees the cancelled chat's queue slot", async () => {
+    service.limits.capacity = 32000;
+    const first = runtime();
+    exchange(first);
+    await first.prepare(turn(), new AbortController().signal);
+    const second = runtime();
+    exchange(second, "The second chat deploys on Fridays.");
+    await second.prepare(turn(), new AbortController().signal);
+    const [cidB, cidA] = store.snapshot().conversations.map((conversation) => conversation.id);
+    if (!cidA || !cidB) throw new Error("Expected two conversations");
+    let release = () => {};
+    helpers.startGate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const active = service.generate(cidA);
+    const activeRejected = expect(active).rejects.toThrow();
+    await vi.waitFor(() => expect(helpers.specs).toHaveLength(1));
+    const queued = service.generate(cidB);
+    const queuedRejected = expect(queued).rejects.toThrow(/cancelled/i);
+    // Chat close, rewind and rollover cancel generation through this path.
+    service.cancelConversation(cidB);
+    await queuedRejected;
+    // A new request for the cancelled chat must queue, not replay the stale rejection.
+    const retry = service.generate(cidB);
+    service.cancelConversation(cidA);
+    await activeRejected;
+    expect((await service.snapshot()).warning).toBeNull();
+    release();
+    expect(await retry).toBeDefined();
+    const settled = await service.snapshot();
+    expect(settled.warning).toBeNull();
+    expect(settled.busy).toBe(false);
+    expect(settled.count).toBeGreaterThan(0);
+    first.dispose();
+    second.dispose();
+  });
   it("rejects a stale recall preparation if Off is saved while search is in flight", async () => {
     const m = runtime();
     const original = must(vi.mocked(service.call).getMockImplementation());

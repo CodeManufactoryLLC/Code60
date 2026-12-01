@@ -31,6 +31,13 @@ const normalize = (text: string) => text.toLocaleLowerCase("en").replace(/\s+/g,
 const json = (value: unknown) => JSON.stringify(value);
 const decode = <T>(value: unknown): T => JSON.parse(String(value)) as T;
 const now = () => new Date().toISOString();
+/** JavaScript `String.prototype.trim()` whitespace, so SQL agrees with `chunkText()` on blank text. */
+const WHITESPACE_CODE_POINTS = [
+  9, 10, 11, 12, 13, 32, 160, 5760, 8192, 8193, 8194, 8195, 8196, 8197, 8198, 8199, 8200, 8201,
+  8202, 8232, 8233, 8239, 8287, 12288, 65279,
+];
+/** Blank memories produce no chunks; selecting them for embedding would never make progress. */
+const EMBEDDABLE_TEXT = `trim(json_extract(m.value,'$.text'),char(${WHITESPACE_CODE_POINTS.join(",")}))<>''`;
 
 /** Runs only in a Node sidecar. SQLite has a separate schema from project databases. */
 export class MemoryStore {
@@ -558,6 +565,7 @@ export class MemoryStore {
       if (action.type === "forget") return this.forget(record.id);
       const next = { ...record, revision: record.revision + 1, updatedAt: now() };
       if (action.type === "edit") {
+        if (!action.text.trim()) throw new Error("Memory text cannot be blank");
         next.text = action.text;
         next.pinned = action.pinned;
         next.evidence = "human-edited";
@@ -588,8 +596,8 @@ export class MemoryStore {
     for (const citation of citations)
       this.db.prepare("DELETE FROM sources WHERE id=?").run(citation.sourceId);
     this.db.prepare("DELETE FROM checkpoints WHERE cid=?").run(record.conversationId);
-    if (!preserveGlobal)
-      this.db.prepare("UPDATE conversations SET cursor=0 WHERE id=?").run(record.conversationId);
+    // The cursor stays put: re-reading earlier turns would recreate the other memories they
+    // support and mark edited ones as disputed. Suppressed sources cannot recreate this one.
     this.db.prepare("DELETE FROM memories WHERE id=?").run(id);
     this.db.prepare("DELETE FROM state_effects WHERE cause=? OR memory=?").run(id, id);
     this.db.prepare("DELETE FROM revisions WHERE id=?").run(id);
@@ -671,7 +679,7 @@ export class MemoryStore {
   }
   unindexed(model: string, limit = 8): MemoryRecord[] {
     return this.db
-      .prepare(`SELECT value FROM memories m WHERE state='active' AND
+      .prepare(`SELECT value FROM memories m WHERE state='active' AND ${EMBEDDABLE_TEXT} AND
       NOT EXISTS(SELECT 1 FROM vectors v WHERE v.id=m.id AND v.model=?)
       ORDER BY m.id LIMIT ?`)
       .all(model, limit)
@@ -748,7 +756,7 @@ export class MemoryStore {
       indexPending: Number(
         this.db
           .prepare(
-            "SELECT count(*) AS n FROM memories m WHERE state='active' AND NOT EXISTS(SELECT 1 FROM vectors v WHERE v.id=m.id)",
+            `SELECT count(*) AS n FROM memories m WHERE state='active' AND ${EMBEDDABLE_TEXT} AND NOT EXISTS(SELECT 1 FROM vectors v WHERE v.id=m.id)`,
           )
           .get()?.n ?? 0,
       ),

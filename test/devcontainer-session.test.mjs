@@ -17,6 +17,8 @@ async function session(source) {
   const children = [];
   const launch = (_file, args, options) => {
     expect(args.slice(0, 4)).toEqual(["exec", "-i", "owned-container", "node"]);
+    // Terminal Ctrl+C must not reach the session client directly (see runContainerDevelopment).
+    if (process.platform !== "win32") expect(options.detached).toBe(true);
     const child = spawn(process.execPath, [args[4]], {
       ...options,
       cwd: directory,

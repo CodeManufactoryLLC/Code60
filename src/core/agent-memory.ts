@@ -61,6 +61,8 @@ export function validateMemoryGeneration(
       throw new Error("Generated memory has invalid source evidence");
   };
   result.citations.forEach(validate);
+  // A blank memory has nothing to recall and nothing to embed, so it is dropped, not stored.
+  result.memories = result.memories.filter((memory) => memory.text.trim());
   if (sources.length && result.citations.length === 0)
     throw new Error("Continuity checkpoint has no source evidence");
   for (const memory of result.memories) {

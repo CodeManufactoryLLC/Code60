@@ -136,6 +136,44 @@ describe("memory sidecar lifecycle", () => {
     expect(await service.retireSidecar()).toBe(false);
     await expect(service.snapshot()).rejects.toThrow("Memory service is stopping");
   });
+  it("retires a worker whose init failed so the next request starts a working sidecar", async () => {
+    // The real worker answers a failed `init` with an `error` reply and stays connected.
+    let failInit = 2;
+    vi.mocked(fork).mockImplementation(() => {
+      const child = new Sidecar();
+      const reply = child.send.getMockImplementation();
+      child.send.mockImplementation((message, callback) => {
+        if (message.op === "init" && failInit > 0) {
+          failInit--;
+          callback(null);
+          queueMicrotask(() =>
+            child.emit("message", { id: message.id, error: "Memory storage is unavailable" }),
+          );
+          return;
+        }
+        reply?.(message, callback);
+      });
+      children.push(child);
+      return child as unknown as ReturnType<typeof fork>;
+    });
+    for (const attempt of [0, 1]) {
+      await expect(service.snapshot()).rejects.toThrow("Memory storage is unavailable");
+      const failed = children[attempt];
+      expect(failed?.kill).toHaveBeenCalled();
+      await vi.waitFor(() => expect(failed?.signalCode).not.toBeNull());
+    }
+    const recovered = await service.snapshot();
+    expect(recovered.count).toBe(0);
+    expect(recovered.warning).toBeNull();
+    expect(children).toHaveLength(3);
+    expect(children[2]?.send.mock.calls.map(([message]) => message.op)).toEqual([
+      "init",
+      "snapshot",
+    ]);
+    // Later requests keep using the healthy worker.
+    await service.snapshot();
+    expect(children).toHaveLength(3);
+  });
   it("clears transient availability warnings once snapshot succeeds while preserving operational warnings", async () => {
     service.reportUnavailable("Saved memory is unavailable. Check private storage.");
     const recovered = await service.snapshot();

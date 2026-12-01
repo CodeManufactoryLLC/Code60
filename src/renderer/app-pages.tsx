@@ -13,6 +13,7 @@ import { builtinRelayId, conversationId } from "./chats.js";
 import { CloneCode60Page } from "./clone-code60.js";
 import { CommandsPage } from "./commands-page.js";
 import { ConfigurationsTable } from "./configurations.js";
+import { ContainerPreviewPage } from "./container-preview.js";
 import { ContentHeaderSlot } from "./content-page-header.js";
 import { CustomAgentsPage } from "./custom-agents.js";
 import { DatabaseActions } from "./database-actions.js";
@@ -591,6 +592,9 @@ export function AppPages(props: AppPagesProps) {
     ),
     "clone-code60": <CloneCode60Page api={api} visible={tabs.active === "clone-code60"} />,
     "web-server": <WebServerPage api={api} visible={tabs.active === "web-server"} />,
+    "container-preview": (
+      <ContainerPreviewPage api={api} visible={tabs.active === "container-preview"} />
+    ),
     "mission-control": (
       <MissionControlPage
         api={api}

@@ -724,6 +724,42 @@ button.settings-group-reset {
 .web-server-help {
   margin-top: 24px;
 }
+.container-preview-page {
+  box-sizing: border-box;
+  max-width: 808px;
+  width: 100%;
+  padding: 0 var(--page-padding) var(--page-padding);
+}
+.container-preview-controls {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+}
+.container-preview-controls p {
+  margin: 0;
+}
+.container-preview-ports {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.container-preview-ports li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.container-preview-port {
+  font-variant-numeric: tabular-nums;
+}
+.container-preview-url {
+  overflow-wrap: anywhere;
+}
+.container-preview-help {
+  margin-top: 24px;
+}
 
 .provider-code-login {
   display: grid;

@@ -354,7 +354,7 @@ const sidebarGroups = {
   System: ["tables", "health-check", "heartbeat", "system-manager", "usage"],
   Settings: ["about", "appearance", "polling-settings", "table-defaults", "text", "updates"],
   "Contributor Tools": ["clone-code60", "episodic-memory", "rag"],
-  Experiments: ["mission-control", "web-server"],
+  Experiments: ["container-preview", "mission-control", "web-server"],
 } as const satisfies Record<string, readonly (PageId | SettingsSectionId)[]>;
 
 type NavigationGroup = keyof typeof sidebarGroups;

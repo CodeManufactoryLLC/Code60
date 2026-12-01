@@ -129,6 +129,51 @@ it("fences human writes/retries, preserves configuration and exposes no credenti
     call({ action: "preview", ...capture(), allowPrivateIssuer: false }),
   ).rejects.toThrow("No tool call was replayed");
 });
+it("closes the credential vault cleanly even when connector cleanup fails at shutdown", async () => {
+  const review = await call({ action: "preview", ...capture(), allowPrivateIssuer: false });
+  await call({
+    action: "credential-write",
+    ...capture(),
+    requestId: randomUUID(),
+    previewId: review.previewId!,
+    reference: "token",
+    secret: "synthetic-shutdown-secret",
+    storage: "temporary",
+  });
+  // Fault injection rationale (CON-5.1.3): a stdio connector whose process group survives its
+  // stop makes McpRuntime.close() reject with exactly this error. Reproducing a process that
+  // cannot be killed is not portable, so only the rejection is injected; the assertions below
+  // check real on-disk vault state and lock release, not call counts.
+  const runtime = (host as unknown as { connectors: { close(): Promise<void> } }).connectors;
+  const close = runtime.close.bind(runtime);
+  runtime.close = async () => {
+    await close();
+    throw new Error("MCP cleanup remains unresolved");
+  };
+  await expect(host.shutdown(true)).rejects.toThrow();
+  const metadata = join(root, "state", "code60", "mcp-authentication", "vault", "metadata.json");
+  expect(JSON.parse(await fs.readFile(metadata, "utf8")).clean).toBe(true);
+  // The MCP writer lock was released, so the next backend opens the same configuration.
+  host = new ApplicationHost(
+    {
+      ...defaultDeps(),
+      agents: new FakeAgents(),
+      git: new FakeGit(),
+      clock: new FakeClock(),
+      processes: new FakeProcesses(),
+    },
+    { XDG_CONFIG_HOME: join(root, "config"), XDG_STATE_HOME: join(root, "state") },
+    { confirm: async () => true },
+    {
+      relay: true,
+      openDatabase: openProjectDatabase,
+      preferences: filePreferences(join(root, "preferences.json")),
+      mcpAuthentication: { credentials: native, callback: openOAuthCallback },
+    },
+  );
+  await host.restore();
+  expect((await host.mcpOperations.read(target)).revision).toBe(revision);
+});
 it("surfaces locked storage without fallback and invalidates review after exact revision changes", async () => {
   const preview = await call({ action: "preview", ...capture(), allowPrivateIssuer: false });
   const request: McpAuthenticationRequest = {

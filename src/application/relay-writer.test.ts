@@ -133,3 +133,20 @@ it("flushes message boundaries in order and leaves no timer after shutdown flush
   expect(store.appendBatch).toHaveBeenCalledTimes(1);
   expect(vi.getTimerCount()).toBe(0);
 });
+
+it("marks the journal incomplete when capacity overflows just as a drain finishes", async () => {
+  // The overflow can land at any microtask between the drain's last write and its cleanup;
+  // try each position so the window cannot be missed.
+  for (let depth = 0; depth < 8; depth++) {
+    const { writer, store } = fixture();
+    store.appendBatch.mockImplementationOnce(async () => {
+      let tick = Promise.resolve();
+      for (let step = 0; step < depth; step++) tick = tick.then(() => {});
+      void tick.then(() => writer.enqueue(message("x".repeat(1_048_577)), true));
+    });
+    writer.enqueue(message("a".repeat(65_536)), true);
+    await writer.flush();
+    await vi.waitFor(() => expect(store.markIncomplete).toHaveBeenCalledTimes(1));
+    expect(writer.failed).toBe(true);
+  }
+});

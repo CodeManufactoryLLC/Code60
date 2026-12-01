@@ -789,6 +789,46 @@ describe("retained project runtimes", {
     expect(controller.snapshot().chat.plans).toMatchObject([{ title: "Saved plan" }]);
     expect(agents.specs).toHaveLength(launches);
   });
+  it("keeps a restored chat's earlier history and plans when Undo follows archive auto-select", async () => {
+    await prepareRelay();
+    const a = await project("a");
+    const first = await newChat(a.id);
+    const firstId = first.run?.id as string;
+    await controller.orchestrationChatAction({
+      type: "send",
+      id: firstId,
+      text: "Earlier request in the first chat",
+    });
+    await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
+    await call(firstId, "code60_create_plan", {
+      requestId: "first-chat-plan",
+      title: "First chat plan",
+      description: "Must survive Undo",
+      tasks: [{ text: "Do the work" }],
+    });
+    const second = await newChat(a.id);
+    const secondId = second.run?.id as string;
+    await controller.projectAction({ type: "close", projectId: a.id });
+    await controller.open(a.path);
+    expect(controller.snapshot().chat.run?.id).toBe(secondId);
+    // Archiving the selected chat selects the first one, which has not been opened since restore.
+    await controller.orchestrationChatAction({ type: "archive", id: secondId });
+    expect(controller.snapshot().chat.run?.id).toBe(firstId);
+    await controller.orchestrationChatAction({ type: "send", id: firstId, text: "Follow-up" });
+    await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
+    await controller.orchestrationChatAction({
+      type: "undo-request",
+      id: firstId,
+      checkpointId: controller.snapshot().chat.checkpoint?.id as string,
+      replacesDraft: false,
+    });
+    const prompts = controller
+      .snapshot()
+      .chat.events.flatMap(({ event }) => (event.type === "prompt" ? [event.text] : []));
+    expect(prompts).toContain("Earlier request in the first chat");
+    expect(prompts).not.toContain("Follow-up");
+    expect(controller.snapshot().chat.plans).toMatchObject([{ title: "First chat plan" }]);
+  });
   it("pushes compact worker summaries for inactive projects without selecting them", async () => {
     await prepareRelay();
     const a = await project("a");

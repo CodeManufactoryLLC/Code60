@@ -64,6 +64,11 @@ export {
 } from "./installation-files.js";
 export { isPrivateIPv4, primaryPrivateIPv4 } from "./lan-address.js";
 export {
+  type LoopbackHost,
+  listLoopbackListeners,
+  parseProcNetTcp,
+} from "./loopback-listeners.js";
+export {
   isExecutableMode,
   newFilePermissions,
   ownerWritable,

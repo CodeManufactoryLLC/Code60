@@ -82,6 +82,13 @@ export class RagService {
   ) {}
   select(databasePath: string) {
     const key = createHash("sha256").update(databasePath).digest("hex");
+    // An operation bound to the previous database must not finish against the new one or keep
+    // the new database waiting behind it.
+    const previous = this.active;
+    if (previous) {
+      this.active = undefined;
+      previous.abort.abort();
+    }
     this.store = new RagStore(join(dirname(databasePath), ".code60_workspace", "rag", key), key);
     this.index = null;
     this.error = null;
@@ -207,7 +214,7 @@ export class RagService {
         progress({ phase: "Saving index", completed: summary.chunks, total: summary.chunks });
         await store.publish(generation, summary, signal);
         published = true;
-        this.index = summary;
+        if (store === this.store) this.index = summary;
         // Also reclaim unfinished generations left by a previous process crash.
         await store.prune(generation).catch(() => {});
       } finally {
@@ -250,8 +257,9 @@ export class RagService {
       });
       if (!accepted) return false;
       signal.throwIfAborted();
+      if (store !== this.store) throw new Error("The RAG database changed");
       await store.clear();
-      this.index = null;
+      if (store === this.store) this.index = null;
       return true;
     });
   }

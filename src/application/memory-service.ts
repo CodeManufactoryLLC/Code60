@@ -234,6 +234,12 @@ export class MemoryService {
         this.availabilityWarning = null;
         this.scheduleMaintenance();
       })
+      .catch(async (error: unknown) => {
+        // A worker that failed `init` has no store. Keeping it would make every later
+        // `ready()` succeed while every request fails, so retire it and let the next call retry.
+        if (this.child === child) await this.retireChild(false);
+        throw error;
+      })
       .finally(() => {
         this.booting = undefined;
       });
@@ -426,9 +432,17 @@ export class MemoryService {
     const abort = new AbortController();
     let started = false;
     let cancelQueued = () => {};
+    let entry: { abort: AbortController; done: Promise<unknown> } | undefined;
+    const forget = () => {
+      // A newer job may already use this id; only remove the entry this job created.
+      if (entry && this.jobs.get(id) === entry) this.jobs.delete(id);
+    };
     const cancelled = new Promise<T>((_resolve, reject) => {
       cancelQueued = () => {
-        if (!started) reject(new Error("Memory generation cancelled"));
+        if (started) return;
+        forget();
+        this.changed();
+        reject(new Error("Memory generation cancelled"));
       };
       abort.signal.addEventListener("abort", cancelQueued, { once: true });
     });
@@ -443,11 +457,12 @@ export class MemoryService {
     });
     const settled = job.finally(() => {
       abort.signal.removeEventListener("abort", cancelQueued);
-      this.jobs.delete(id);
+      forget();
       this.changed();
     });
     const done = Promise.race([settled, cancelled]);
-    this.jobs.set(id, { abort, done });
+    entry = { abort, done };
+    this.jobs.set(id, entry);
     this.generationQueue = settled.then(
       () => {},
       () => {},
@@ -498,7 +513,8 @@ export class MemoryService {
   generate(cid: string): Promise<GeneratedMemory | undefined> {
     const existing = this.jobs.get(cid);
     if (existing) return existing.done as Promise<GeneratedMemory | undefined>;
-    return this.enqueue(cid, async (signal) => {
+    const startRevision = this.revision;
+    const done = this.enqueue(cid, async (signal) => {
       if (!this.learning) return;
       const revision = this.revision;
       const range = await this.call<Range>("range", cid);
@@ -520,8 +536,14 @@ export class MemoryService {
       );
       this.warning = null;
       return { result, sources: range.sources, previous: range.previous };
-    }).catch((error: unknown) => {
-      if (this.learning)
+    });
+    const abort = this.jobs.get(cid)?.abort;
+    // Close, rewind, rollover, provider changes and settings edits cancel or supersede jobs on
+    // purpose; those are not provider failures and must not leave a lasting warning.
+    const cancelledOnPurpose = () =>
+      Boolean(abort?.signal.aborted) || this.revision !== startRevision;
+    return done.catch((error: unknown) => {
+      if (this.learning && !cancelledOnPurpose())
         this.report("Learning is unavailable. Check the verified provider and available storage.");
       throw error;
     });

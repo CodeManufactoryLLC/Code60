@@ -606,6 +606,90 @@ it("persists a half-finished multi-target restore and resumes explicitly without
   completed.mockRestore();
   expect(await readFile(join(b, "file.txt"), "utf8")).toBe("before\n");
 });
+it("withdraws an undelivered request's checkpoint but never one that recorded work", async () => {
+  const a = await project("a");
+  const first = await begin();
+  const second = await checkpoints.begin({
+    runId: "chat",
+    turn: 2,
+    text: "Never delivered",
+    before: 8,
+    taskCount: 1,
+  });
+  await checkpoints.abandon(second);
+  expect(checkpoints.undoTarget?.id).toBe(first);
+  // The withdrawal is durable.
+  checkpoints = await ChatCheckpoints.open(checkpoints.root, taskGit);
+  expect(checkpoints.undoTarget?.id).toBe(first);
+  // A request whose work was recorded keeps its checkpoint.
+  const third = await checkpoints.begin({
+    runId: "chat",
+    turn: 2,
+    text: "Delivered",
+    before: 8,
+    taskCount: 1,
+  });
+  const { loop, operation } = await proposal(a, "after\n");
+  await checkpoints.integrate(
+    loop,
+    async () => operation,
+    () => {},
+  );
+  await checkpoints.abandon(third);
+  expect(checkpoints.undoTarget?.id).toBe(third);
+  // Withdrawing an older id is ignored.
+  await checkpoints.abandon(first);
+  expect(checkpoints.undoTarget?.id).toBe(third);
+});
+it("finishes a failed Undo whose files were already restored by hand instead of blocking forever", async () => {
+  const a = await project("a");
+  const id = await begin();
+  const { loop: worker, operation } = await proposal(a, "after\n");
+  await checkpoints.integrate(
+    worker,
+    async () => operation,
+    () => {},
+  );
+  const interrupt = vi
+    .spyOn(TaskLoop.prototype, "execute")
+    .mockRejectedValueOnce(new Error("Stopped"));
+  await expect(checkpoints.restore(id, 12)).rejects.toThrow("Stopped");
+  interrupt.mockRestore();
+  const entry = checkpoints.latest?.restores[0];
+  if (!entry) throw new Error("Missing inverse intent");
+  const loop = new TaskLoop(entry.project, entry.root, taskGit);
+  // Reproduce a crash part-way through the inverse write: the journal says "applying" and the
+  // file already holds the pre-turn content. Real recovery then rolls back and marks it failed.
+  const inverse = await loop.proposal(entry.taskId, entry.operationId);
+  inverse.status = "applying";
+  inverse.direction = "apply";
+  await writeFile(join(entry.root, `${inverse.id}.op`), JSON.stringify(inverse));
+  const change = inverse.changes[0];
+  if (!change?.after) throw new Error("Missing inverse content");
+  await writeFile(join(a, change.path), Buffer.from(change.after.data, "base64"));
+  await writeFile(
+    await taskGit.lockPath(a),
+    JSON.stringify({
+      pid: process.pid,
+      taskId: id,
+      operation: inverse.id,
+      root: createHash("sha256").update(entry.root).digest("hex"),
+    }),
+  );
+  await loop.execute(entry.taskId, entry.operationId, "recover");
+  expect((await loop.proposal(entry.taskId, entry.operationId)).status).toBe("failed");
+  expect(await readFile(join(a, "file.txt"), "utf8")).toBe("after\n");
+  // The person restores the file themselves (for example with git checkout) before retrying.
+  command(a, "checkout", "--", "file.txt");
+  expect(await readFile(join(a, "file.txt"), "utf8")).toBe("before\n");
+  checkpoints = await ChatCheckpoints.open(checkpoints.root, taskGit);
+  const restored = await checkpoints.restore(id, 12);
+  expect(restored.phase).toBe("restored");
+  expect(await readFile(join(a, "file.txt"), "utf8")).toBe("before\n");
+  await checkpoints.complete(id);
+  // New messages are accepted again.
+  await expect(begin()).resolves.toEqual(expect.any(String));
+});
 it("recovers a partially written inverse journal without overwriting newer files in another target", async () => {
   const a = await project("a"),
     b = await project("b");

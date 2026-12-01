@@ -322,6 +322,49 @@ describe.skipIf(!sqliteFtsAvailable())("private application memory", () => {
     store.action({ type: "forget-scope", projectId: null });
     expect(store.range(c.id).sources).toEqual([]);
   });
+  it("forgetting one memory does not re-extract earlier turns that support surviving memories", () => {
+    const c = store.register("c", "Chat", null);
+    const kept = publish(c.id, source(c.id, "Use Redis for the cache."));
+    store.action({
+      type: "edit",
+      id: kept.id,
+      revision: kept.revision,
+      text: "Use Redis 7 for the cache.",
+      pinned: false,
+    });
+    const later = source(c.id, "Deploy on Fridays.");
+    const forgotten = publish(c.id, later, {
+      ...generation(later, "episodic"),
+      memories: [{ ...must(generation(later, "episodic").memories[0]), subject: "deploy" }],
+    });
+    const cursor = store.range(c.id).cursor;
+    store.action({ type: "forget", id: forgotten.id, revision: forgotten.revision });
+    const after = store.range(c.id);
+    expect(after.cursor).toBe(cursor);
+    // The earlier turn is not offered for extraction again, so the edit cannot be disputed.
+    expect(after.sources).toEqual([]);
+    const survivor = store.detail(kept.id).record;
+    expect(survivor.state).toBe("active");
+    expect(survivor.text).toBe("Use Redis 7 for the cache.");
+  });
+  it("rejects blank edits and drops blank generated memories", () => {
+    const c = store.register("c", "Chat", null);
+    const s = source(c.id);
+    const value = generation(s);
+    value.memories.push({ ...must(value.memories[0]), subject: "blank", text: " \n\t " });
+    const saved = publish(c.id, s, value);
+    expect(store.browse({ conversationId: c.id }).records).toHaveLength(1);
+    expect(() =>
+      store.action({
+        type: "edit",
+        id: saved.id,
+        revision: saved.revision,
+        text: "   ",
+        pinned: false,
+      }),
+    ).toThrow();
+    expect(store.detail(saved.id).record.text).toBe(s.text);
+  });
   it("scope forgetting preserves promoted globals and their shared evidence without regenerating local records", () => {
     const c = store.register("local", "Local", null);
     const s = source(c.id);
