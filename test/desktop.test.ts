@@ -4077,11 +4077,11 @@ describe("app-wide orchestration chat", {
 
   it("replays identical human runtime requests without another confirmation or publication and rejects changed arguments", async () => {
     await configureMcp();
-    const target = (await controller.mcpTargets()).targets.find(
+    const target = (await controller.mcpOperations.targets()).targets.find(
       (target) => target.address.scope === "user",
     )?.address;
     if (!target) throw new Error("Missing user target");
-    const before = await controller.mcpRead(target);
+    const before = await controller.mcpOperations.read(target);
     const request = {
       action: "enable",
       target,
@@ -4090,13 +4090,13 @@ describe("app-wide orchestration chat", {
       serverId: "tools",
       enabled: false,
     };
-    const saved = await controller.mcpRuntime(request, "synthetic-page");
-    expect(await controller.mcpRuntime(request, "synthetic-page")).toEqual(saved);
+    const saved = await controller.mcpOperations.runtime(request, "synthetic-page");
+    expect(await controller.mcpOperations.runtime(request, "synthetic-page")).toEqual(saved);
     await expect(
-      controller.mcpRuntime({ ...request, enabled: true }, "synthetic-page"),
+      controller.mcpOperations.runtime({ ...request, enabled: true }, "synthetic-page"),
     ).rejects.toThrow("Conflicting MCP request ID");
-    expect((await controller.mcpBackups(target)).length).toBe(1);
-    const current = await controller.mcpRead(target);
+    expect((await controller.mcpOperations.backups(target)).length).toBe(1);
+    const current = await controller.mcpOperations.read(target);
     const test = {
       action: "test",
       target,
@@ -4105,15 +4105,18 @@ describe("app-wide orchestration chat", {
       serverId: "tools",
     };
     confirm.mockClear();
-    const tested = await controller.mcpRuntime(test, "synthetic-page");
-    expect(await controller.mcpRuntime(test, "synthetic-page")).toEqual(tested);
+    const tested = await controller.mcpOperations.runtime(test, "synthetic-page");
+    expect(await controller.mcpOperations.runtime(test, "synthetic-page")).toEqual(tested);
     expect(confirm).toHaveBeenCalledOnce();
     expect(connectorStarts).toHaveLength(1);
     await expect(
-      controller.mcpRuntime({ ...test, expectedRevision: before.revision }, "synthetic-page"),
+      controller.mcpOperations.runtime(
+        { ...test, expectedRevision: before.revision },
+        "synthetic-page",
+      ),
     ).rejects.toThrow("Conflicting MCP request ID");
     expect(
-      await controller.mcpRuntime(
+      await controller.mcpOperations.runtime(
         { action: "cancel-test", requestId: test.requestId },
         "synthetic-page",
       ),
@@ -4187,12 +4190,15 @@ describe("app-wide orchestration chat", {
     await controller.open(directory);
     const [manualId] = await controller.start({ ...request, prompt: "hello" });
     await vi.waitFor(() => expect(agents.specs).toHaveLength(2));
-    const target = (await controller.mcpTargets()).targets.find(
+    const target = (await controller.mcpOperations.targets()).targets.find(
       (entry) => entry.address.scope === "user",
     )?.address;
     if (!target) throw new Error("Missing user target");
     const projectName = basename(directory);
-    const status = await controller.mcpRuntime({ action: "status", target }, "synthetic-page");
+    const status = await controller.mcpOperations.runtime(
+      { action: "status", target },
+      "synthetic-page",
+    );
     expect(status.sessions).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ runId: id, label: `${projectName}: Chat 1` }),
@@ -4202,7 +4208,10 @@ describe("app-wide orchestration chat", {
         }),
       ]),
     );
-    const report = await controller.mcpRuntime({ action: "report", target }, "synthetic-page");
+    const report = await controller.mcpOperations.runtime(
+      { action: "report", target },
+      "synthetic-page",
+    );
     expect(JSON.stringify(report)).not.toContain(projectName);
     expect(JSON.stringify(report)).not.toContain("Chat 1");
   });
@@ -7475,12 +7484,12 @@ describe("controller terminals", () => {
 
   it("exposes Heartbeat runtime helpers for repos, pinned runs, wedged recovery, and sidecar healing", async () => {
     await controller.open(directory);
-    expect(controller.heartbeatRepoPaths()).toContain(controller.snapshot().directory);
+    expect(controller.heartbeat.repoPaths()).toContain(controller.snapshot().directory);
 
-    const emptyPins = controller.heartbeatPinnedWorktreesAndRuns();
+    const emptyPins = controller.heartbeat.pinnedWorktreesAndRuns();
     expect(emptyPins.worktrees.size).toBe(0);
     expect(emptyPins.runIds.size).toBe(0);
-    expect(controller.heartbeatInspectWedgedRuns()).toEqual([]);
+    expect(controller.heartbeat.inspectWedgedRuns()).toEqual([]);
 
     // Exercise pinned active runs and wedged-run detection via snapshot state.
     const realSnap = controller.snapshot(false, true);
@@ -7501,11 +7510,11 @@ describe("controller terminals", () => {
       chat: { ...realSnap.chat, kind: "relay", error: "Relay disconnected" } as never,
     });
 
-    const pins = controller.heartbeatPinnedWorktreesAndRuns();
+    const pins = controller.heartbeat.pinnedWorktreesAndRuns();
     expect(pins.runIds.has("live-1")).toBe(true);
     expect(pins.runIds.has("wedged-1")).toBe(true);
     expect(pins.worktrees.has("/tmp/wt-wedged")).toBe(true);
-    expect(controller.heartbeatInspectWedgedRuns()).toEqual([
+    expect(controller.heartbeat.inspectWedgedRuns()).toEqual([
       {
         runId: "wedged-1",
         label: "claude",
@@ -7514,9 +7523,9 @@ describe("controller terminals", () => {
     ]);
 
     const actionSpy = vi.spyOn(controller, "action").mockResolvedValueOnce(undefined as never);
-    expect(await controller.heartbeatRecoverWedgedRun("wedged-1")).toBe(true);
+    expect(await controller.heartbeat.recoverWedgedRun("wedged-1")).toBe(true);
     actionSpy.mockRejectedValueOnce(new Error("stop failed"));
-    expect(await controller.heartbeatRecoverWedgedRun("wedged-1")).toBe(false);
+    expect(await controller.heartbeat.recoverWedgedRun("wedged-1")).toBe(false);
     actionSpy.mockRestore();
 
     // Healthy sidecar baseline + Relay error reporting (assert empty sidecarIssues per KB-GOV-002 TEST-1.1.3).
@@ -7539,7 +7548,7 @@ describe("controller terminals", () => {
     const memSnapSpy = vi
       .spyOn(controller.memory, "snapshot")
       .mockResolvedValueOnce(healthyMemory as never);
-    const healthy = await controller.heartbeatHealRuntime({
+    const healthy = await controller.heartbeat.healRuntime({
       canRestartSidecar: true,
       mode: "inspect",
     });
@@ -7552,7 +7561,7 @@ describe("controller terminals", () => {
       ...healthyMemory,
       warning: "Learning is unavailable. Check the verified provider and available storage.",
     } as never);
-    const warned = await controller.heartbeatHealRuntime({
+    const warned = await controller.heartbeat.healRuntime({
       canRestartSidecar: true,
       mode: "maintain",
     });
@@ -7566,7 +7575,7 @@ describe("controller terminals", () => {
     memSnapSpy
       .mockRejectedValueOnce(new Error("Memory operation timed out"))
       .mockResolvedValueOnce(healthyMemory as never);
-    const healed = await controller.heartbeatHealRuntime({
+    const healed = await controller.heartbeat.healRuntime({
       canRestartSidecar: true,
       mode: "maintain",
     });
@@ -7576,7 +7585,7 @@ describe("controller terminals", () => {
 
     // Unresponsive sidecar in inspect mode (or when restart-capped) reports the issue without restarting.
     memSnapSpy.mockRejectedValueOnce(new Error("Memory operation timed out"));
-    const inspected = await controller.heartbeatHealRuntime({
+    const inspected = await controller.heartbeat.healRuntime({
       canRestartSidecar: true,
       mode: "inspect",
     });
@@ -7587,7 +7596,7 @@ describe("controller terminals", () => {
     memSnapSpy
       .mockRejectedValueOnce(new Error("Memory operation timed out"))
       .mockRejectedValueOnce(new Error("Memory sidecar stopped"));
-    const stillBroken = await controller.heartbeatHealRuntime({
+    const stillBroken = await controller.heartbeat.healRuntime({
       canRestartSidecar: true,
       mode: "maintain",
     });
