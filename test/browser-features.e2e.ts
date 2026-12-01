@@ -1892,7 +1892,7 @@ test("browser: picking a command with Enter, Tab or hover completes it instead o
   try {
     const { page } = await fixture.open();
     await start(page, fixture.directory);
-    await expandNavigation(page, "Context");
+    await expandNavigation(page, "Prompts");
     await page.getByRole("tab", { name: "Commands", exact: true }).click();
     const commands = page.locator(".commands-page");
     await commands.getByRole("button", { name: "New command", exact: true }).click();
@@ -1946,9 +1946,9 @@ test("browser: picking a command with Enter, Tab or hover completes it instead o
       // The command was completed in place: nothing was sent and the composer keeps focus.
       expect(sends).toHaveLength(0);
       await expect(input).toBeFocused();
-      await expect(input).toContainText("review-fixture");
+      await expect(input).toHaveValue(/^\$review-fixture\s*$/);
       await page.keyboard.type(" with arguments");
-      await expect(input).toContainText("with arguments");
+      await expect(input).toHaveValue(/with arguments$/);
       await input.press("Enter");
       await expect.poll(() => sends.length).toBe(1);
       expect(sends[0]?.command).toBe("review-fixture");
