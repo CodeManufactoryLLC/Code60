@@ -9,7 +9,8 @@ import { posixHost } from "./host-posix.js";
  */
 function desktopExecArgument(argument: string): string {
   if (/[\0\r\n\\]/.test(argument)) throw new Error("Unsafe autostart command");
-  return `"${argument.replace(/["`$]/g, "\\$&").replace(/%/g, "%%")}"`;
+  // Backslashes are refused above; they are escaped here as well so the quoting never depends on it.
+  return `"${argument.replace(/[\\"`$]/g, "\\$&").replace(/%/g, "%%")}"`;
 }
 
 /** Linux: case-sensitive filesystems, sh as the fallback shell, XDG opener. */

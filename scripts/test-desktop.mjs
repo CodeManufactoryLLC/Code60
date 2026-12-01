@@ -86,7 +86,11 @@ try {
     START_MS,
   );
   backendPid = connection.pid;
-  assert.match(connection.origin, /^http:\/\/127\.0\.0\.1:\d+$/);
+  // Requests go only to a loopback address rebuilt from the validated port number, never to an
+  // address taken as text from the connection record.
+  const port = Number(/^http:\/\/127\.0\.0\.1:(\d{1,5})$/.exec(connection.origin)?.[1]);
+  assert.ok(Number.isInteger(port) && port > 0 && port < 65536, "the backend listens on loopback");
+  const origin = `http://127.0.0.1:${port}`;
   assert.notEqual(backendPid, app.pid, "the backend is a separate process");
 
   // The backend runs on the Node.js shipped inside the package, never on Electron or a system Node.
@@ -101,13 +105,13 @@ try {
   const page = await until(
     "the interface to be served",
     async () => {
-      const response = await fetch(`${connection.origin}/`).catch(() => null);
+      const response = await fetch(`${origin}/`).catch(() => null);
       return response?.ok ? response.text() : null;
     },
     START_MS,
   );
   assert.match(page, /<div id="root"|<title>/i);
-  const api = await fetch(`${connection.origin}/api/connection`);
+  const api = await fetch(`${origin}/api/connection`);
   assert.equal(api.status, 200, "the backend API answers");
 
   // A stop request quits the app, and the backend stops with it.
