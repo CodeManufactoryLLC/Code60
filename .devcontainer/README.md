@@ -19,8 +19,11 @@ With Docker running and host dependencies installed (see [Prepare on the host](#
 npm run devcontainer -- start
 ```
 
-This prepares and starts this worktree's container, runs `npm ci` and
-`npm run prepare:models` inside it, forwards the gateway and Vite/HMR ports to
+This prepares and starts this worktree's container, installs dependencies
+(`npm ci`, skipped when `package.json`, `package-lock.json`, the Node version, the platform
+and the installed tree are unchanged since the last successful install; set
+`CODE60_FORCE_INSTALL=1` on the host when running `start` to force it),
+and runs `npm run prepare:models` inside it, forwards the gateway and Vite/HMR ports to
 host loopback, and runs the development servers in the foreground. The first run needs
 network access to download dependencies and pinned models. Startup uses the bundled
 CPU inference runtime and skips the optional GPU binary download. Open the printed
@@ -140,6 +143,15 @@ native Linux storage instead of a macOS host bind mount.
 When upgrading an older container that has no home volume, preserve any provider
 files from that container before running `down`; a new mount cannot recover files
 already removed with the old container.
+
+### OpenRouter key for Code60 Agent
+
+The container has no system keychain (no Secret Service), so the key cannot be saved
+the way it is on a desktop. Code60 reports that the keychain is unavailable and, only
+after you explicitly agree, keeps the key in memory until the backend restarts; you
+then enter it again after each restart. The backend also reads `OPENROUTER_API_KEY`
+from its own environment, but this container does not copy variables from the host.
+Never write the key into tracked files or the generated Compose configuration.
 
 ## Prepare on the host
 
