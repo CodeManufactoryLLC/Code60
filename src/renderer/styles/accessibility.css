@@ -185,20 +185,20 @@
     background-color: var(--scrollbar-thumb-hover);
   }
 
-  /* Native adaptation of Neobrutalism Scroll Area: compact solid rounded thumb.
-     Scope to chat viewports; system high-contrast scrollbars remain native. */
-  [data-slot="scroll-area-viewport"]::-webkit-scrollbar {
-    width: var(--chat-scrollbar-size);
-    height: var(--chat-scrollbar-size);
+  /* Compact solid rounded thumb for chat transcripts; system high-contrast
+     scrollbars remain native. */
+  .chat-transcript::-webkit-scrollbar {
+    width: 14px;
+    height: 14px;
   }
-  [data-slot="scroll-area-viewport"]::-webkit-scrollbar-thumb {
+  .chat-transcript::-webkit-scrollbar-thumb {
     background: var(--control-border);
     border: 3px solid var(--surface);
     border-radius: 999px;
     background-clip: padding-box;
     min-height: 32px;
   }
-  [data-slot="scroll-area-viewport"]::-webkit-scrollbar-thumb:hover {
+  .chat-transcript::-webkit-scrollbar-thumb:hover {
     background-color: var(--text);
   }
 }
@@ -213,10 +213,6 @@
   textarea,
   .button-group {
     border: 1px solid ButtonText;
-  }
-  .composer {
-    background: Canvas;
-    outline: 1px solid ButtonText;
   }
   .page-tab [aria-selected="true"],
   .search-results [aria-selected="true"],
@@ -274,18 +270,6 @@
   }
 }
 
-@media (prefers-reduced-motion: reduce), (forced-colors: active) {
-  .chat-message-layout {
-    transition: none;
-  }
-}
-
-@media (prefers-reduced-motion: reduce), (forced-colors: active) {
-  .orchestration-chat-body .event.message[data-entering="true"] {
-    animation: none;
-  }
-}
-
 @media (forced-colors: active) {
   .event.prompt:not(.automatic) pre {
     border: 1px solid CanvasText;
@@ -299,9 +283,6 @@
     border-color: CanvasText;
     color: CanvasText;
     box-shadow: none;
-  }
-  .composer:focus-within {
-    background: Canvas;
   }
 }
 
@@ -324,12 +305,6 @@
   }
   .message-copy button:active .message-copy-glyph {
     transform: none;
-  }
-}
-
-@media (forced-colors: active) {
-  .turn-separator {
-    border-top-color: CanvasText;
   }
 }
 
@@ -385,19 +360,8 @@
 }
 
 @media (prefers-reduced-motion: reduce), (forced-colors: active) {
-  .activity-display,
-  .chat-connecting,
-  .chat-connection-frame .chat-empty {
-    transition: none;
-  }
   .chat-loading.cds--loading {
     animation: none;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .activity-details {
-    transition: none;
   }
 }
 

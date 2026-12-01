@@ -156,8 +156,12 @@ export function ChatWorkspace({
       document.removeEventListener("visibilitychange", refresh);
     };
   }, [api, directory, gitProjectId, gitDatabaseEpoch, needsGitCheck]);
+  // Null once Git is ready, so chats add no notice row for a met requirement.
   const projectNotice =
-    snapshot?.chat.kind !== "relay" && directory && snapshot?.gitReadiness ? (
+    snapshot?.chat.kind !== "relay" &&
+    directory &&
+    snapshot?.gitReadiness &&
+    snapshot.gitReadiness.status !== "ready" ? (
       <GitReadinessNotice
         state={snapshot.gitReadiness}
         onSetup={() => setGitSetupProject(directory)}

@@ -512,14 +512,11 @@ summary:hover {
 }
 
 .diff,
-.event.toolCall pre,
-.event.stderr pre,
 .project-item .path,
 .connected-path {
   text-transform: none;
 }
 
-.composer textarea,
 .setup-dialog textarea {
   font-family: var(--human-font, var(--font));
   font-size: var(--human-size, 14px);
