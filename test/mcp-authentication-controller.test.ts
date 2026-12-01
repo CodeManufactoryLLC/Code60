@@ -172,7 +172,7 @@ it("closes the credential vault cleanly even when connector cleanup fails at shu
     },
   );
   await host.restore();
-  expect((await host.mcpRead(target)).revision).toBe(revision);
+  expect((await host.mcpOperations.read(target)).revision).toBe(revision);
 });
 it("surfaces locked storage without fallback and invalidates review after exact revision changes", async () => {
   const preview = await call({ action: "preview", ...capture(), allowPrivateIssuer: false });
