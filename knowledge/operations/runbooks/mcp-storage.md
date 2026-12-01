@@ -5,7 +5,7 @@ domain: operations
 kind: runbook
 status: active
 summary: Recover guarded User/Project mcp.json conflicts, malformed files, backups, resets, and interrupted transactions.
-updated: 2026-11-27
+updated: 2026-11-30
 code_refs:
   - src/application/mcp-configuration-store.ts
   - src/application/mcp-management.ts
@@ -24,7 +24,7 @@ tags:
 
 # MCP Configuration Storage and Transaction Recovery
 
-User (`$XDG_CONFIG_HOME/code60/mcp.json`) and Project (`<project>/.code60/mcp.json`) definitions are managed in **Connect → MCP Servers** (or **Customize → MCP Servers**) using the **User** / **Project** tabs, guided forms, and **Edit JSON** modal. There is no CLI recovery command. See [MCP.md](../../../MCP.md) and `SEC-4.3.*` in [SECURITY.md](../../../SECURITY.md).
+User (`$XDG_CONFIG_HOME/code60/mcp.json`) and Project (`<project>/.code60/mcp.json`) definitions are managed in **Integrations → MCP Servers** using the **User** / **Project** tabs, guided forms, and **Edit JSON** modal. There is no CLI recovery command. See [MCP.md](../../../MCP.md) and `SEC-4.3.*` in [SECURITY.md](../../../SECURITY.md).
 
 ## 1. Symptoms
 
@@ -39,7 +39,7 @@ MCP configuration operations report invalid input, revision conflict, unsafe sto
 
 ## 3. Supported recovery
 
-1. **Interrupted moves and combined resets:** In **Connect → MCP Servers**, open the actions menu → **Configuration recovery**. Reopen any closed affected project first (replaced owners require a fresh review), then click **Review transaction** to inspect the recorded operation, publication order, scopes, and before/after validity/counts without exposing private bodies.
+1. **Interrupted moves and combined resets:** In **Integrations → MCP Servers**, open the actions menu → **Configuration recovery**. Reopen any closed affected project first (replaced owners require a fresh review), then click **Review transaction** to inspect the recorded operation, publication order, scopes, and before/after validity/counts without exposing private bodies.
    - Moves publish destination first (a partially moved server may appear in both files; do not hand-delete either).
    - Combined resets publish User first, then the selected project, preserving inheritance guards.
    - Choose **Complete transaction** (writes only missing postimages / completes directory sync) or **Roll back transaction** (restores exact preimages, including a recorded malformed original), or Cancel.

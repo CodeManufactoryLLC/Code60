@@ -1,5 +1,6 @@
 import type { SessionUpdate, Stream } from "@agentclientprotocol/sdk";
 import { describe, expect, it } from "vitest";
+import { ACP_PROTOCOL_VERSIONS } from "../contracts/index.js";
 import {
   ACP_PROTOCOL_VERSION,
   AcpRestoreUnavailableError,
@@ -73,6 +74,8 @@ function fakeAgent(
   capabilities: Record<string, unknown>,
   promptError?: string,
   authElicitation = false,
+  protocolVersion = 1,
+  authState = "unknown",
 ) {
   const requests = new TransformStream<Rpc, Rpc>();
   const responses = new TransformStream<Rpc, Rpc>();
@@ -132,12 +135,14 @@ function fakeAgent(
       }
       const result =
         method === "initialize"
-          ? { protocolVersion: 1, agentCapabilities: capabilities }
+          ? { protocolVersion, agentCapabilities: capabilities }
           : method === "session/prompt"
             ? { stopReason: "end_turn" }
             : method === "session/new"
               ? { sessionId: "new-session" }
-              : {};
+              : method === "auth/status"
+                ? { state: authState }
+                : {};
       await writer.write({ jsonrpc: "2.0", id: request.id, result });
     }
   })();
@@ -369,6 +374,22 @@ describe("ACP session restoration", () => {
     agent.close();
   });
 
+  it("requests the highest ACP protocol version Code60 supports", () => {
+    expect(ACP_PROTOCOL_VERSION).toBe(Math.max(...ACP_PROTOCOL_VERSIONS));
+  });
+
+  it("rejects an agent that answers with an unsupported ACP protocol version", async () => {
+    const agent = fakeAgent({}, undefined, false, 2);
+    try {
+      await expect(openSession(agent.stream, { cwd: "/work", agentName: "fake" })).rejects.toThrow(
+        "agent 'fake' answered ACP protocol version 2; Code60 supports 1. Update Code60 or use a provider release that supports ACP v1.",
+      );
+      expect(agent.seen).toEqual(["initialize"]);
+    } finally {
+      agent.close();
+    }
+  });
+
   it("passes client-provided MCP servers to new sessions and restoration", async () => {
     const mcpServers = [
       {
@@ -586,6 +607,73 @@ it("reports Droid startup sign-in as authentication required without exposing it
   } finally {
     agent.close();
   }
+});
+
+describe("advertised sign-in state", () => {
+  const signedOut = (capabilities: Record<string, unknown> = {}) =>
+    fakeAgent({ ...capabilities, auth: { status: {} } }, undefined, false, 1, "unauthenticated");
+
+  // Claude's adapter opens a session while signed out and refuses only the first prompt.
+  it("requires authentication before opening a session when the agent reports signed out", async () => {
+    const agent = signedOut();
+    try {
+      await expect(
+        openSession(agent.stream, { cwd: "/tmp", agentName: "claude" }),
+      ).rejects.toMatchObject({
+        authRequired: true,
+        message: expect.stringContaining("requires authentication"),
+      });
+      expect(agent.seen).toEqual(["initialize", "auth/status"]);
+    } finally {
+      agent.close();
+    }
+  });
+
+  it("requires authentication before restoring a session when the agent reports signed out", async () => {
+    const agent = signedOut({ loadSession: true });
+    try {
+      await expect(
+        restoreSession(agent.stream, {
+          cwd: "/worktree/run-1",
+          agentName: "claude",
+          sessionId: "saved-session",
+        }),
+      ).rejects.toMatchObject({ authRequired: true });
+      expect(agent.seen).toEqual(["initialize", "auth/status"]);
+    } finally {
+      agent.close();
+    }
+  });
+
+  it.each(["authenticated", "not_required", "unknown", "future-state"])(
+    "opens a usable session when the agent reports %s",
+    async (state) => {
+      const agent = fakeAgent({ auth: { status: {} } }, undefined, false, 1, state);
+      const session = await openSession(agent.stream, { cwd: "/tmp", agentName: "claude" });
+      try {
+        expect(agent.seen).toEqual(["initialize", "auth/status", "session/new"]);
+        expect(await session.prompt("hello")).toBe("end_turn");
+      } finally {
+        session.close();
+        agent.close();
+      }
+    },
+  );
+
+  it.each([{}, { auth: {} }, { auth: { status: null } }, { auth: { logout: {} } }])(
+    "does not ask agents that do not advertise it %#",
+    async (capabilities) => {
+      const agent = fakeAgent(capabilities, undefined, false, 1, "unauthenticated");
+      const session = await openSession(agent.stream, { cwd: "/tmp", agentName: "codex" });
+      try {
+        expect(agent.seen).toEqual(["initialize", "session/new"]);
+        expect(await session.prompt("hello")).toBe("end_turn");
+      } finally {
+        session.close();
+        agent.close();
+      }
+    },
+  );
 });
 
 it("inherits known toolCall kind and honors cleared MCP attribution on requestPermission", async () => {

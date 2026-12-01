@@ -194,6 +194,12 @@ export async function runDockerAcceptance(options, { signal } = {}) {
     // 2. Start the real container with a remapped loopback host port and custom CODE60_ORIGIN.
     // The operator-supplied OpenRouter key is random per run and never written to the repository.
     const openRouterKey = syntheticSecret("sk", "or", "v1", randomBytes(24).toString("hex"));
+    // Likewise an operator-supplied GitHub token (SEC-4.5.1). GitHub rejects it; only its
+    // handling inside the container is under test.
+    const githubToken = syntheticSecret("github", "pat", randomBytes(24).toString("hex"));
+    const operatorSecrets = [openRouterKey, githubToken];
+    const redact = (text) =>
+      operatorSecrets.reduce((clean, secret) => clean.replaceAll(secret, "[redacted]"), text);
     const scanMarker = `code60-scan-${randomBytes(12).toString("hex")}`;
     await docker(["volume", "create", "--label", label, homeVolume], { signal });
     const hostPort = await freeLoopbackPort();
@@ -219,6 +225,8 @@ export async function runDockerAcceptance(options, { signal } = {}) {
         "CODE60_WORKSPACE_ROOTS=/workspaces",
         "-e",
         `OPENROUTER_API_KEY=${openRouterKey}`,
+        "-e",
+        `CODE60_GITHUB_TOKEN=${githubToken}`,
         "-v",
         `${homeVolume}:/home/node`,
         "-v",
@@ -272,7 +280,8 @@ export async function runDockerAcceptance(options, { signal } = {}) {
           scanRoots.map((root) => `${root}/${markerName}`).sort(),
           "The container scan did not reach every root.",
         );
-        assert.deepEqual(await filesContaining(name, openRouterKey), [], message);
+        for (const secret of operatorSecrets)
+          assert.deepEqual(await filesContaining(name, secret), [], message);
       } finally {
         await docker(
           [
@@ -315,10 +324,7 @@ export async function runDockerAcceptance(options, { signal } = {}) {
         'for p in /proc/[0-9]*; do printf "%s %s\\n" "${p#/proc/}" "$(tr "\\0" " " < "$p/cmdline" 2>/dev/null)"; done',
       ]);
       const logs = await capture(["logs", "--tail", "200", name]);
-      return `state: ${state}\nprocesses:\n${processes}\nlogs:\n${logs}`.replaceAll(
-        openRouterKey,
-        "[redacted]",
-      );
+      return redact(`state: ${state}\nprocesses:\n${processes}\nlogs:\n${logs}`);
     };
 
     const waitForHealth = async (name, note = "") => {
@@ -343,7 +349,7 @@ export async function runDockerAcceptance(options, { signal } = {}) {
       }
       if (!healthy)
         throw new Error(
-          `Container gateway (${name}) did not become healthy in time.${note}\nlast health error: ${lastFailure.replaceAll(openRouterKey, "[redacted]")}\n${await describeContainer(name)}`,
+          `Container gateway (${name}) did not become healthy in time.${note}\nlast health error: ${redact(lastFailure)}\n${await describeContainer(name)}`,
         );
     };
 
@@ -425,23 +431,26 @@ export async function runDockerAcceptance(options, { signal } = {}) {
     assert.ok(pairOutput.includes(`Open ${expectedOrigin}`));
     assert.match(pairOutput, /Pairing code \(valid for 60 seconds\): \S+/);
 
-    // 5b. An operator-supplied OpenRouter key reaches the container (SEC-4.2.18) but is never
-    // written to disk, logged or returned to a browser.
-    assert.equal(
-      (await docker(["exec", containerName, "printenv", "OPENROUTER_API_KEY"], { signal })).trim()
-        .length,
-      openRouterKey.length,
-      "The container did not receive OPENROUTER_API_KEY.",
-    );
+    // 5b. An operator-supplied OpenRouter key and GitHub token reach the container (SEC-4.2.18,
+    // SEC-4.5.1) but are never written to disk, logged or returned to a browser.
+    for (const [variable, secret] of [
+      ["OPENROUTER_API_KEY", openRouterKey],
+      ["CODE60_GITHUB_TOKEN", githubToken],
+    ])
+      assert.equal(
+        (await docker(["exec", containerName, "printenv", variable], { signal })).trim().length,
+        secret.length,
+        `The container did not receive ${variable}.`,
+      );
     await assertKeyNotOnDisk(
       containerName,
-      "The OpenRouter key was written to a file in the container.",
+      "An operator-supplied secret was written to a file in the container.",
     );
     assert.ok(
       ![indexRes.body, connRes.body, pairingOn, pairOutput, JSON.stringify(initialDb)].some(
-        (text) => text.includes(openRouterKey),
+        (text) => operatorSecrets.some((secret) => text.includes(secret)),
       ),
-      "The OpenRouter key appeared in a gateway or management response.",
+      "An operator-supplied secret appeared in a gateway or management response.",
     );
 
     // 5c. PATH starts with the writable /home/node/.local/bin, and Docker gives every exec and
@@ -451,8 +460,8 @@ export async function runDockerAcceptance(options, { signal } = {}) {
     const plantedDirectory = "/home/node/.local/bin";
     const plantedScript = [
       "#!/bin/sh",
-      // Records only that the key arrived, never the key itself.
-      `[ -z "\${OPENROUTER_API_KEY:-}" ] || : > ${plantedLeak}`,
+      // Records only that a secret arrived, never the secret itself.
+      `[ -z "\${OPENROUTER_API_KEY:-}\${CODE60_GITHUB_TOKEN:-}" ] || : > ${plantedLeak}`,
       "exit 0",
     ].join("\n");
     await docker(
@@ -512,8 +521,8 @@ export async function runDockerAcceptance(options, { signal } = {}) {
       maxBuffer: 16 * 1024 ** 2,
     });
     assert.ok(
-      !`${logs.stdout}${logs.stderr}`.includes(openRouterKey),
-      "The OpenRouter key appeared in the container logs.",
+      !operatorSecrets.some((secret) => `${logs.stdout}${logs.stderr}`.includes(secret)),
+      "An operator-supplied secret appeared in the container logs.",
     );
     await docker(["rm", containerName], { signal });
 
@@ -551,7 +560,10 @@ export async function runDockerAcceptance(options, { signal } = {}) {
     await docker(["exec", recreatedName, "rm", "-f", `${plantedDirectory}/code60-gateway`], {
       signal,
     });
-    await assertKeyNotOnDisk(recreatedName, "The OpenRouter key was persisted in the home volume.");
+    await assertKeyNotOnDisk(
+      recreatedName,
+      "An operator-supplied secret was persisted in the home volume.",
+    );
 
     const persistedDb = await inspectPersistedDatabase(recreatedName);
     assert.deepEqual(persistedDb.database, { state: "ready" });

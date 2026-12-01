@@ -44,6 +44,6 @@ Testing done or Relevant context section rather than implying it was tested. -->
 - [ ] CLI help and relevant documentation reflect user-visible changes.
 - [ ] `knowledge/reference/faq/` reflects user-visible changes (using `refreshingly-simple-english` and updated metadata), or the description explains why no update is needed.
 - [ ] Capability-affecting changes update `src/contracts/knowledge.ts` and the semantic files under `knowledge/reference/capabilities/` (`npm run generate:capabilities`), or the description explains why no knowledge change is needed.
+- [ ] Changes to protocol versions, provider or adapter pins, bundled MCP servers, the Node.js range, the Docker base image, or supported platforms update `COMPATIBILITY.md` (`CON-7.1.3`), or the description explains why no matrix change is needed.
 - [ ] Changes follow `ARCHITECTURE.md`, `architecture/structurizr/` (`npm run c4:check`), and the applicable `AGENTS.md` instructions.
-- [ ] Each commit includes the Developer Certificate of Origin (`Signed-off-by:`) sign-off (`git commit -s`).
 - [ ] Auto-merge is enabled once the PR is ready (`gh pr merge --auto --squash`), so it merges when `CI passed` is green.

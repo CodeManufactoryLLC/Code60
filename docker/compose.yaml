@@ -14,6 +14,8 @@ services:
       # Optional key for the built-in Code60 Agent. Supply it from a private file outside this
       # folder: docker compose --env-file "$HOME/.config/code60/docker.env" up -d
       OPENROUTER_API_KEY: "${OPENROUTER_API_KEY:-}"
+      # Optional personal access token for the read-only GitHub integration, from the same file.
+      CODE60_GITHUB_TOKEN: "${CODE60_GITHUB_TOKEN:-}"
     volumes:
       # Private persistent home for Code60 databases, Relay state, and provider logins.
       - code60-home:/home/node

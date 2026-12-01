@@ -20,9 +20,11 @@ export function providerActionReasons(
   const membership = setup?.enabled.includes(provider)
     ? null
     : "Connect and verify this provider first";
+  // The only connected provider is the primary; it may be disconnected to retry its connection.
+  const sole = setup?.enabled.length === 1 && setup.enabled[0] === provider;
   return {
     disconnect:
-      provider === setup?.primary
+      provider === setup?.primary && !sole
         ? "Set another provider as primary first"
         : (blocked ?? membership),
     primary:

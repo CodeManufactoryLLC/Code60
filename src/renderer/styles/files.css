@@ -410,8 +410,7 @@ button.file-open-link {
   flex: 0 0 22px;
   align-self: stretch;
 }
-.file-tree-item .carbon-icon,
-.picker-row .carbon-icon {
+.file-tree-item .carbon-icon {
   flex-shrink: 0;
 }
 .file-tree-item {
@@ -427,11 +426,9 @@ button.file-open-link {
   box-shadow: inset 3px 0 var(--accent);
 }
 @media (forced-colors: active) {
-  .picker-row[data-selected],
   .file-tree-item[aria-selected="true"] {
     border-inline-start: 3px solid Highlight;
   }
-  .picker-row[data-focus-visible],
   .file-tree-item:focus-visible {
     outline-color: ButtonText;
   }

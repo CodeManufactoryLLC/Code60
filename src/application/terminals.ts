@@ -45,12 +45,19 @@ interface ManagedTerminal {
 const FLUSH_INTERVAL_MS = 16;
 const FLUSH_MAX_BYTES = 64 * 1024;
 
+interface PendingOpen {
+  target: ResolvedTerminalTarget;
+  cancelled: boolean;
+  settled: Promise<void>;
+}
+
 export class ApplicationTerminals {
   private readonly sessions = new Map<string, ManagedTerminal>();
   private readonly eventListeners = new Set<(event: TerminalEvent) => void>();
   private readonly changeListeners = new Set<() => void>();
   private closing = false;
   private openingCount = 0;
+  private readonly pendingOpens = new Set<PendingOpen>();
 
   constructor(
     private readonly env: NodeJS.ProcessEnv,
@@ -101,6 +108,15 @@ export class ApplicationTerminals {
       );
     }
     this.openingCount++;
+    let settle = () => {};
+    const pending: PendingOpen = {
+      target: resolved,
+      cancelled: false,
+      settled: new Promise<void>((resolve) => {
+        settle = resolve;
+      }),
+    };
+    this.pendingOpens.add(pending);
     try {
       const info = await stat(resolved.cwd).catch(() => null);
       if (!info?.isDirectory()) {
@@ -112,9 +128,11 @@ export class ApplicationTerminals {
         rows,
         env: this.env,
       });
-      if (this.closing) {
+      if (this.closing || pending.cancelled) {
         await pty.stop().catch(() => {});
-        throw new Error("Terminals are closing");
+        throw new Error(
+          this.closing ? "Terminals are closing" : "The terminal's project or run was closed",
+        );
       }
       const id = randomUUID();
       const startedAt = new Date().toISOString();
@@ -188,8 +206,21 @@ export class ApplicationTerminals {
         startedAt,
       };
     } finally {
+      this.pendingOpens.delete(pending);
       this.openingCount--;
+      settle();
     }
+  }
+
+  /**
+   * Cancels terminals still being opened for a closing owner and waits for them to settle.
+   * `open()` spawns its shell outside the controller's exclusive section, so closing a project,
+   * run or database must also reach the opens that have not registered a session yet.
+   */
+  private async cancelOpening(matches: (target: ResolvedTerminalTarget) => boolean) {
+    const cancelled = [...this.pendingOpens].filter((pending) => matches(pending.target));
+    for (const pending of cancelled) pending.cancelled = true;
+    await Promise.all(cancelled.map((pending) => pending.settled));
   }
 
   write(request: TerminalWriteRequest): void {
@@ -211,11 +242,13 @@ export class ApplicationTerminals {
   }
 
   async closeByRun(runId: string): Promise<void> {
+    await this.cancelOpening((target) => target.runId === runId);
     const matching = [...this.sessions.values()].filter((session) => session.runId === runId);
     await Promise.allSettled(matching.map((session) => this.disposeSession(session)));
   }
 
   async closeByProject(projectId: string): Promise<void> {
+    await this.cancelOpening((target) => target.projectId === projectId);
     const matching = [...this.sessions.values()].filter(
       (session) => session.projectId === projectId,
     );
@@ -223,12 +256,14 @@ export class ApplicationTerminals {
   }
 
   async closeDatabaseOwned(): Promise<void> {
+    await this.cancelOpening((target) => target.databaseOwned);
     const matching = [...this.sessions.values()].filter((session) => session.databaseOwned);
     await Promise.allSettled(matching.map((session) => this.disposeSession(session)));
   }
 
   async closeAll(permanent = false): Promise<void> {
     if (permanent) this.closing = true;
+    await this.cancelOpening(() => true);
     const active = [...this.sessions.values()];
     await Promise.allSettled(active.map((session) => this.disposeSession(session)));
   }

@@ -72,6 +72,87 @@ describe("platform PTY", () => {
     }
   });
 
+  it("delivers all trailing output before reporting the exit", async () => {
+    const dir = await realpath(await mkdtemp(join(tmpdir(), "code60-pty-tail-")));
+    dirs.push(dir);
+    const pty = await spawnOwnedPty({
+      cwd: dir,
+      cols: 80,
+      rows: 24,
+      env: { ...process.env, SHELL: "/bin/sh", PS1: "$ " },
+    });
+    try {
+      let output = "";
+      let outputAtExit = "";
+      pty.onData((chunk) => {
+        output += chunk;
+      });
+      void pty.exited.then(() => {
+        outputAtExit = output;
+      });
+      // About 120 KiB written in the shell's final moments, ending with a marker.
+      pty.write(
+        "i=0; while [ $i -lt 1500 ]; do echo 0123456789012345678901234567890123456789012345678901234567890123456789012345678; i=$((i+1)); done; echo CODE60_TAIL_END; exit 0\n",
+      );
+      const result = await pty.exited;
+      expect(result.code).toBe(0);
+      await Promise.resolve();
+      expect(outputAtExit).toContain("CODE60_TAIL_END");
+    } finally {
+      await pty.stop();
+    }
+  }, 20_000);
+
+  it("reports how the shell ended when stopped and stops a foreground job that ignores SIGHUP", async () => {
+    const dir = await realpath(await mkdtemp(join(tmpdir(), "code60-pty-stop-")));
+    dirs.push(dir);
+    const marker = join(dir, "job.pid");
+    const pty = await spawnOwnedPty({
+      cwd: dir,
+      cols: 80,
+      rows: 24,
+      env: { ...process.env, SHELL: "/bin/sh", PS1: "$ " },
+    });
+    let jobPid = 0;
+    try {
+      // Job control puts the foreground job in its own process group; it ignores HUP and TERM.
+      pty.write(
+        `set -m; sh -c 'trap "" HUP TERM; echo $$ > ${marker}; while :; do sleep 1; done'\n`,
+      );
+      const { readFile } = await import("node:fs/promises");
+      await expect
+        .poll(async () => (await readFile(marker, "utf8").catch(() => "")).trim(), {
+          timeout: 5_000,
+        })
+        .not.toBe("");
+      jobPid = Number((await readFile(marker, "utf8")).trim());
+      expect(() => process.kill(jobPid, 0)).not.toThrow();
+      await pty.stop();
+      const result = await pty.exited;
+      // The exit frame still arrives after stop, so the signal is reported, not a bare null.
+      expect(result.signal ?? result.code).not.toBeNull();
+      await expect
+        .poll(
+          () => {
+            try {
+              process.kill(jobPid, 0);
+              return true;
+            } catch {
+              return false;
+            }
+          },
+          { timeout: 5_000 },
+        )
+        .toBe(false);
+    } finally {
+      await pty.stop();
+      if (jobPid)
+        try {
+          process.kill(jobPid, "SIGKILL");
+        } catch {}
+    }
+  }, 20_000);
+
   it("clears /dev/null GIT_CONFIG_GLOBAL and disabled GIT_TERMINAL_PROMPT in interactive shells", async () => {
     const dir = await realpath(await mkdtemp(join(tmpdir(), "code60-pty-env-")));
     dirs.push(dir);

@@ -5,7 +5,7 @@ domain: architecture
 kind: subsystem
 status: active
 summary: End-to-end runtime interaction sequences modeled in Structurizr views/dynamic.dsl.
-updated: 2026-11-27
+updated: 2026-11-30
 code_refs:
   - architecture/structurizr/views/dynamic.dsl
   - src/gateway/server.ts
@@ -42,4 +42,4 @@ Structurizr views: [dynamic.dsl](../../../architecture/structurizr/views/dynamic
 ## 4. `flow-cli-lifecycle`, `flow-scheduled-job` & `flow-lan-pairing`
 - **CLI lifecycle:** `code60` CLI verifies npm/GitHub SHA-256 payloads, checks idle ownership via `/management/*` (`connection.json` secret), updates atomic activation receipts, and manages `launchd` / `systemd --user`.
 - **Scheduled jobs:** In-process 1s tick scheduler evaluates `automations/state.json`, acquires lane (`1` prompt / `2` workflow) and per-repo locks, branches an isolated worktree, and runs headless deny-by-default ACP turns or native `WorkflowEngine` steps.
-- **LAN pairing:** Localhost enables Web Server (Beta) on primary RFC1918 IPv4 and generates a 60s 6-digit code; LAN browser exchanges it at `POST /api/pair` for a LAN-scoped session (`SEC-1.4.*`).
+- **LAN pairing:** Localhost enables Remote Access (Beta) on primary RFC1918 IPv4 and generates a 60s 6-digit code; LAN browser exchanges it at `POST /api/pair` for a LAN-scoped session (`SEC-1.4.*`).

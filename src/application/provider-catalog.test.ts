@@ -2,8 +2,8 @@ import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
-import { DEFAULT_CONFIG } from "../core/index.js";
-import { desktopConfig, detectProvider, executableExists, PROVIDERS } from "./provider-catalog.js";
+import { DEFAULT_CONFIG, parseConfig } from "../core/index.js";
+import { detectProvider, executableExists, PROVIDERS } from "./provider-catalog.js";
 
 const directories: string[] = [];
 afterEach(async () => {
@@ -20,14 +20,15 @@ it("lists the built-in default first, then the catalog alphabetically, preservin
     "Kiro",
     "OpenCode",
   ]);
-  const config = desktopConfig({
-    ...DEFAULT_CONFIG,
-    agents: { ...DEFAULT_CONFIG.agents, kiro: { command: ["/custom/kiro", "acp"] } },
-  });
+  // Core defaults are the catalog: same agents, same order, same standard commands.
+  expect(Object.keys(DEFAULT_CONFIG.agents)).toEqual(PROVIDERS.map((p) => p.id));
+  for (const provider of PROVIDERS)
+    expect(DEFAULT_CONFIG.agents[provider.id]?.command).toEqual(provider.command);
+  const config = parseConfig({ agents: { kiro: { command: ["/custom/kiro", "acp"] } } });
   expect(config.agents.kiro?.command).toEqual(["/custom/kiro", "acp"]);
   expect(config.agents.antigravity?.command).toEqual(["agy", "acp"]);
   expect(config.agents.copilot?.command).toEqual(["copilot", "--acp", "--stdio"]);
-  expect(DEFAULT_CONFIG.agents.kiro).toBeUndefined();
+  expect(Object.keys(config.agents)).toEqual(PROVIDERS.map((p) => p.id));
 });
 it.each(["claude", "codex"])("does not detect %s from npx alone", async (id) => {
   const command = PROVIDERS.find((p) => p.id === id)?.command ?? ["missing"];

@@ -11,11 +11,11 @@ import type {
 import { createGit, type Git } from "../git/index.js";
 import {
   appendPrivateFile,
-  environmentValue,
   privateDirectory,
   renameFile,
   userHome,
   writePrivateFile,
+  xdgHome,
 } from "../platform/index.js";
 import { type Clock, systemClock } from "./clock.js";
 import { type CommandDeps, markInterrupted } from "./commands.js";
@@ -56,6 +56,7 @@ export type {
   GitWorktree,
   ReviewSnapshotFile,
 } from "../git/index.js";
+export { type CloneRepositoryOps, cloneRepository } from "../git/index.js";
 export * from "./agent-memory.js";
 export {
   discardRun,
@@ -68,6 +69,7 @@ export {
 export { DEFAULT_CONFIG, loadConfig, parseConfig } from "./config.js";
 export {
   auditAndPruneWorktrees,
+  boundHeartbeatFindings,
   checkAndCleanOrphans,
   cleanStaleTempArtifacts,
   findHeartbeatActionDef,
@@ -229,11 +231,9 @@ export function listWorktrees(
 
 type Env = Readonly<Record<string, string | undefined>>;
 
-/** The base directory for state files: `$XDG_STATE_HOME`, or `~/.local/state`. */
+/** The base directory for state files: an absolute `$XDG_STATE_HOME`, or `~/.local/state`. */
 export function stateHome(env: Env): string {
-  const xdg = environmentValue(env, "XDG_STATE_HOME");
-  if (xdg !== undefined && isAbsolute(xdg)) return xdg;
-  return join(userHome(env), ".local", "state");
+  return xdgHome(env, "XDG_STATE_HOME");
 }
 
 /**

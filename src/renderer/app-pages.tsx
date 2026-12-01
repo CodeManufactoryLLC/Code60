@@ -10,13 +10,16 @@ import { Surface as Card } from "./carbon/surfaces.js";
 import { chatDraftKey, prefillChatDraft } from "./chat-draft.js";
 import { ChatWorkspace } from "./chat-workspace.js";
 import { builtinRelayId, conversationId } from "./chats.js";
+import { CloneCode60Page } from "./clone-code60.js";
 import { CommandsPage } from "./commands-page.js";
 import { ConfigurationsTable } from "./configurations.js";
 import { ContainerPreviewPage } from "./container-preview.js";
 import { ContentHeaderSlot } from "./content-page-header.js";
 import { CustomAgentsPage } from "./custom-agents.js";
+import { DatabaseActions } from "./database-actions.js";
 import { EpisodicMemoryPage } from "./episodic-memory.js";
 import { EventsPage } from "./events.js";
+import { GithubPage } from "./github-page.js";
 import { HealthCheckPage } from "./health-check.js";
 import { HeartbeatPage } from "./heartbeat.js";
 import { HomePage } from "./home-page.js";
@@ -75,11 +78,11 @@ export function AppPages(props: AppPagesProps) {
     orchestratorConfigured,
     setTabs,
     setError,
-    showPicker,
+    openProjectFolder,
+    connectDatabase,
     attempt,
     notify,
     openChat,
-    act,
     fileAction,
     accept,
     onChatHistoryOpenChange,
@@ -144,7 +147,6 @@ export function AppPages(props: AppPagesProps) {
     chartTickMs,
     setChartTickMs,
   } = preferences;
-  const run = snapshot?.runs.find((item) => item.record.id === selected);
   const rows = useMemo(() => sessionRows(snapshot?.runs ?? []), [snapshot?.runs]);
   const parentHome = (page: "tables" | "advanced" | "experiments") => (
     <NavigationHomePage
@@ -201,15 +203,17 @@ export function AppPages(props: AppPagesProps) {
     openChat,
     onChatHistoryOpenChange,
   ]);
+  // Pages that read per-project data reload when a project opens or closes or the database changes.
+  const projectsKey = JSON.stringify([
+    snapshot?.databaseEpoch,
+    snapshot?.openProjects?.map((p) => p.id),
+  ]);
   const views = {
     "mcp-servers": (
       <McpWorkspace
         api={api}
         active={!splash && tabs.active === "mcp-servers"}
-        contextKey={JSON.stringify([
-          snapshot?.databaseEpoch,
-          snapshot?.openProjects?.map((p) => p.id),
-        ])}
+        contextKey={projectsKey}
         lines={lines}
         density={density}
         fit={fit}
@@ -240,6 +244,14 @@ export function AppPages(props: AppPagesProps) {
         snapshot={snapshot}
         management={props.providerManagement}
         active={!splash && tabs.active === "providers"}
+      />
+    ),
+    github: (
+      <GithubPage
+        api={api}
+        active={!splash && tabs.active === "github"}
+        contextKey={projectsKey}
+        selectedProjectId={snapshot?.projectInstanceId ?? null}
       />
     ),
     tables: parentHome("tables"),
@@ -355,11 +367,7 @@ export function AppPages(props: AppPagesProps) {
         relayAvailable={Boolean(builtinRelayId(snapshot?.chats ?? []))}
         onOpenRelay={props.openRelay}
         onOpenPage={(id) => void navigation.open({ kind: "page", id })}
-        onOpenProject={() =>
-          showPicker(
-            !database ? "database" : (snapshot?.projects.length ?? 0) === 0 ? "folder" : "project",
-          )
-        }
+        {...(database ? { onOpenProject: openProjectFolder } : {})}
       />
     ),
     chat: <ChatWorkspace {...props} />,
@@ -465,14 +473,7 @@ export function AppPages(props: AppPagesProps) {
         ) : (
           <section className="welcome">
             <p>Connect to a database to manage run configurations.</p>
-            <AppButton
-              type="button"
-              className="primary"
-              disabled={busy || !snapshot}
-              onClick={() => showPicker("database")}
-            >
-              Connect to database
-            </AppButton>
+            <DatabaseActions disabled={busy || !snapshot} onConnect={connectDatabase} />
           </section>
         )}
       </>
@@ -506,14 +507,7 @@ export function AppPages(props: AppPagesProps) {
         ) : (
           <section className="welcome">
             <p>Connect to a database to edit prompt templates.</p>
-            <AppButton
-              type="button"
-              className="primary"
-              disabled={busy || !snapshot}
-              onClick={() => showPicker("database")}
-            >
-              Connect to database
-            </AppButton>
+            <DatabaseActions disabled={busy || !snapshot} onConnect={connectDatabase} />
           </section>
         )}
       </>
@@ -596,6 +590,7 @@ export function AppPages(props: AppPagesProps) {
         />
       </>
     ),
+    "clone-code60": <CloneCode60Page api={api} visible={tabs.active === "clone-code60"} />,
     "web-server": <WebServerPage api={api} visible={tabs.active === "web-server"} />,
     "container-preview": (
       <ContainerPreviewPage api={api} visible={tabs.active === "container-preview"} />
@@ -613,7 +608,9 @@ export function AppPages(props: AppPagesProps) {
           transcripts,
           workerId: props.workerId,
           splash,
-          showPicker,
+          busy,
+          openProjectFolder,
+          connectDatabase,
           notify,
           openReview: props.openReview,
           fileAction,
@@ -677,7 +674,7 @@ export function AppPages(props: AppPagesProps) {
           database={database}
           databaseEpoch={snapshot?.databaseEpoch ?? 0}
           hasProjects={Boolean(snapshot?.projects.length)}
-          onProjects={() => showPicker(database ? "project" : "database")}
+          onProjects={openProjectFolder}
           onOpen={setSearchTarget}
         />
       </>
@@ -749,14 +746,7 @@ export function AppPages(props: AppPagesProps) {
           </main>
         ) : (
           <section className="welcome">
-            <AppButton
-              type="button"
-              className="primary"
-              disabled={busy || !snapshot}
-              onClick={() => showPicker("database")}
-            >
-              Connect to database
-            </AppButton>
+            <DatabaseActions disabled={busy || !snapshot} onConnect={connectDatabase} />
           </section>
         )}
       </>

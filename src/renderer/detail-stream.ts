@@ -4,6 +4,8 @@ import {
   type DetailPayload,
   type DetailRequest,
   detailScopeKey,
+  expandDetail,
+  type RunDeltaBase,
   type SequencedEvent,
 } from "../bridge/index.js";
 import { startSnapshotStream } from "./snapshot-stream.js";
@@ -24,11 +26,24 @@ function rewound(previous: DetailFrame, frame: DetailFrame): boolean {
     (previous.payload.chat.rewindRevision ?? 0) !== (frame.payload.chat.rewindRevision ?? 0)
   );
 }
+/** Run lists as the server last sent them, kept beside the merged frame they produced. */
+const runBases = new WeakMap<DetailFrame, RunDeltaBase>();
+const runBase = (frame: DetailFrame | undefined) => (frame ? runBases.get(frame) : undefined);
+function withRunBase(frame: DetailFrame, base: RunDeltaBase | undefined): DetailFrame {
+  if (base) runBases.set(frame, base);
+  return frame;
+}
 export function mergeDetailFrame(
   previous: DetailFrame | undefined,
-  frame: DetailFrame,
+  wire: DetailFrame,
 ): DetailFrame {
-  if (previous && frame.revision <= previous.revision) return previous;
+  if (previous && wire.revision <= previous.revision) return previous;
+  const expanded = expandDetail(runBase(previous), wire);
+  // The stream rereads on a gap before merging, so only a superseded frame reaches this.
+  if (typeof expanded === "string") return previous ?? wire;
+  return withRunBase(mergeExpandedFrame(previous, expanded.frame), expanded.base);
+}
+function mergeExpandedFrame(previous: DetailFrame | undefined, frame: DetailFrame): DetailFrame {
   if (
     frame.closed ||
     !previous ||
@@ -122,8 +137,9 @@ export function startDetailStream(
     hasGap: (previous, frame) =>
       !frame.closed &&
       frame.revision > previous.revision &&
-      frame.previousRevision !== null &&
-      (frame.previousRevision > previous.revision || rewound(previous, frame)),
+      ((frame.previousRevision !== null &&
+        (frame.previousRevision > previous.revision || rewound(previous, frame))) ||
+        expandDetail(runBase(previous), frame) === "gap"),
     publish: (frame) => {
       if (frame === current) return;
       current = frame;

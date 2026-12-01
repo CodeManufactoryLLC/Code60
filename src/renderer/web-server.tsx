@@ -43,7 +43,7 @@ export function WebServerPage({ api, visible }: { api: ApplicationClient; visibl
         setNow(Date.now());
       } catch {
         if (generation.current === current)
-          setError("Could not read Web Server Beta status. Retry.");
+          setError("Could not read Remote Access Beta status. Retry.");
       }
       if (generation.current === current) timer = setTimeout(() => void poll(), 1_000);
     };
@@ -74,7 +74,7 @@ export function WebServerPage({ api, visible }: { api: ApplicationClient; visibl
     try {
       await perform();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Web Server Beta could not be changed.");
+      setError(cause instanceof Error ? cause.message : "Remote Access Beta could not be changed.");
     } finally {
       inFlight.current = false;
       setBusy(false);
@@ -82,7 +82,7 @@ export function WebServerPage({ api, visible }: { api: ApplicationClient; visibl
   };
   const change = (enabled: boolean) =>
     action(async () => {
-      if (!api.setWebServerEnabled) throw new Error("Web Server Beta is unavailable.");
+      if (!api.setWebServerEnabled) throw new Error("Remote Access Beta is unavailable.");
       setCode(null);
       const current = generation.current;
       const next = await api.setWebServerEnabled({ enabled });
@@ -96,7 +96,7 @@ export function WebServerPage({ api, visible }: { api: ApplicationClient; visibl
       <section className="settings-group web-server-controls" aria-label="LAN access">
         <div className="settings-row">
           <CarbonSwitch
-            labelText={<>Enable Web Server Beta</>}
+            labelText={<>Enable Remote Access Beta</>}
             checked={status?.enabled ?? false}
             disabled={busy || !status?.canManage}
             onChange={(checked) => void change(checked)}

@@ -1,4 +1,4 @@
-import { Add, Renew, Search as SearchIcon } from "@carbon/icons-react";
+import { Search as SearchIcon } from "@carbon/icons-react";
 import {
   Button,
   Dropdown,
@@ -283,7 +283,7 @@ export function VectorSearchPage({
   const selectedRepoItem = searchableRepos.find((repo) => repo.repoKey === selectedRepoKey) ?? null;
 
   return (
-    <section className="vector-search-page" aria-label="Vector Search">
+    <section className="vector-search-page" aria-label="Codebase Index">
       <div className="table-controls">
         <PageTitle
           page="vector-search"
@@ -304,7 +304,7 @@ export function VectorSearchPage({
       </div>
 
       <Tabs selectedIndex={tabIndex} onChange={({ selectedIndex }) => setTabIndex(selectedIndex)}>
-        <TabList aria-label="Vector Search views">
+        <TabList aria-label="Codebase Index views">
           <Tab>Repositories</Tab>
           <Tab>Query</Tab>
         </TabList>

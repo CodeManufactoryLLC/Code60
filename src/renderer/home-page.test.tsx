@@ -99,7 +99,7 @@ describe("Home destinations", () => {
         ["relay", "app-steering-wheel", relayAvailable],
         ["custom-agents", "app-custom-agents", true],
         ["search", "app-search", Boolean(database)],
-        ["projects", "app-folder", true],
+        ["projects", "app-folder", Boolean(database)],
         ["apps", "app-apps", true],
         ["sessions", "app-table", Boolean(database)],
       ] as const) {
@@ -115,7 +115,7 @@ describe("Home destinations", () => {
           );
       }
       const projectsCard = forwarded.view?.cards.find((card) => card.id === "projects");
-      expect(projectsCard?.available).toBe(true);
+      expect(projectsCard?.available).toBe(Boolean(database));
       if (projectsCard) forwarded.view?.onOpen(projectsCard);
       expect(onOpenProject).toHaveBeenCalledOnce();
     },

@@ -117,18 +117,19 @@ describe("Docker image and workflow definitions", () => {
     expect(dockerfile).toContain(
       'ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/code60-gateway"]',
     );
-    // PATH starts with the writable home, and Docker hands OPENROUTER_API_KEY to every exec and
-    // health check: launchers use absolute paths and only "serve" keeps the key (SEC-4.2.20).
+    // PATH starts with the writable home, and Docker hands OPENROUTER_API_KEY and
+    // CODE60_GITHUB_TOKEN to every exec and health check: launchers use absolute paths and only
+    // "serve" keeps them (SEC-4.2.18, SEC-4.5.1).
     expect(dockerfile).toContain(
-      'CMD ["/usr/bin/env", "-u", "OPENROUTER_API_KEY", "/usr/local/bin/node", "/opt/code60/dist/gateway/container.js", "health"]',
+      'CMD ["/usr/bin/env", "-u", "OPENROUTER_API_KEY", "-u", "CODE60_GITHUB_TOKEN", "/usr/local/bin/node", "/opt/code60/dist/gateway/container.js", "health"]',
     );
     expect(dockerfile).not.toMatch(/exec node |CMD \["code60-gateway"/);
     expect(dockerfile).toContain(
       // biome-ignore lint/suspicious/noTemplateCurlyInString: literal shell parameter expansion
-      '[ "${1:-serve}" = serve ] || unset OPENROUTER_API_KEY\\nexec /usr/local/bin/node /opt/code60/dist/gateway/container.js',
+      '[ "${1:-serve}" = serve ] || unset OPENROUTER_API_KEY CODE60_GITHUB_TOKEN\\nexec /usr/local/bin/node /opt/code60/dist/gateway/container.js',
     );
     expect(dockerfile).toContain(
-      "unset OPENROUTER_API_KEY\\nexec /usr/local/bin/node /opt/code60/dist/management/main.js",
+      "unset OPENROUTER_API_KEY CODE60_GITHUB_TOKEN\\nexec /usr/local/bin/node /opt/code60/dist/management/main.js",
     );
     // biome-ignore lint/suspicious/noTemplateCurlyInString: literal Compose interpolation
     expect(compose.services.code60.image).toBe("mjholliday/code60:${CODE60_IMAGE_TAG:-latest}");

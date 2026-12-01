@@ -1,11 +1,11 @@
 ---
 id: KB-REF-005
-title: "Capabilities: MCP Servers and Browser Automation"
+title: "Capabilities: MCP Servers, Browser Automation, and GitHub"
 domain: reference
 kind: reference
 status: active
-summary: Generated capability specs for backend-owned MCP server management and conversational Playwright browser automation.
-updated: 2026-11-27
+summary: Generated capability specs for backend-owned MCP server management, conversational Playwright browser automation, and the read-only GitHub integration.
+updated: 2026-11-30
 code_refs:
   - src/contracts/knowledge.ts
   - src/contracts/navigation.ts
@@ -13,10 +13,11 @@ tags:
   - capabilities
   - mcp
   - browser
+  - github
   - reference
 ---
 
-# Capabilities: MCP Servers and Browser Automation
+# Capabilities: MCP Servers, Browser Automation, and GitHub
 
 Generated from `src/contracts/knowledge.ts`. Do not edit by hand; run `npm run generate:capabilities`.
 
@@ -27,7 +28,7 @@ Schema version: 1
 - ID: `mcp-servers`
 - Status: shipped
 - Purpose: Switch between the User and Project configuration tabs. Use Add server to open the guided form or Edit JSON to edit raw mcp.json in a modal with Save and Reset controls. Use each server row's Actions menu to edit, move, manage credentials or OAuth sign-in, enable or disable, test connection, or remove the server. Connections shows project approval and active session disconnect/reconnect controls. The MCP Servers actions menu groups reload, backup restoration, reset, interrupted transaction recovery, cleanup verification and the safe troubleshooting report.
-- Access: Connect → MCP Servers or Customize → MCP Servers
+- Access: Integrations → MCP Servers
 - Prerequisite: none
 - Agent access: human-only
 - Confirmation: Review forms and Edit JSON changes before Save or Reset. Confirm removal, moves, backup restoration and reset after scope/inheritance review. Review exact project configuration before approval; confirm stdio tests and reviewed Disconnect/Reconnect effects. Explicitly choose persistent or temporary storage; review issuer, scopes, resource and registration before sign-in; confirm forgetting credentials or sign-out. Review captured revisions and effects before confirming Complete/Roll back; confirm owned cleanup verification. Review the safe report before copying.
@@ -49,3 +50,17 @@ Schema version: 1
 - Pages: none
 - Settings sections: none
 - Tools: `code60_browser`
+
+## GitHub
+
+- ID: `github`
+- Status: shipped
+- Purpose: Connect Code60 to GitHub with a personal access token, then read the open pull requests, open issues and CI check summaries of one open project's github.com repository at a time.
+- Access: Integrations → GitHub → Personal access token → Connect; Repository (when several repositories are open); Actions → Replace Token; Actions → Disconnect; or set CODE60_GITHUB_TOKEN in the backend environment; project chat → code60_github_pull_requests, code60_github_issues, code60_github_checks
+- Prerequisite: none
+- Agent access: read
+- Confirmation: Connecting and disconnecting are explicit human-only actions; Disconnect asks for confirmation and removes the stored token. Agent tools are read-only and need no confirmation.
+- Limits: Database- and provider-independent. Read-only: Code60 cannot push, create, comment on, merge or close anything on GitHub, and cannot rerun checks or read check logs. Supports github.com only; each repository is an open project's origin remote, read locally. The page shows one repository at a time and starts on the selected project's; with several open, a Repository list switches between them, and projects that share a repository are one entry. The browser names a project only by an opaque identifier, never a path. Agent tools read their own chat's project. The token is verified with GitHub before it is stored, is stored write-only in the OS keychain (or, with explicit consent when no keychain is usable, in backend memory until restart), is sent only to api.github.com, and is never given to agents, providers, terminals or MCP connectors. An operator can instead supply the token as CODE60_GITHUB_TOKEN in the backend environment (the path for containers, which have no keychain): the backend takes it out of its environment at startup, holds it only in memory, prefers it over a stored token, and the GitHub page then shows it as read-only with no Connect or Disconnect; change it in the environment and recreate the container or restart a native backend. A fine-grained token needs read access to Metadata, Pull requests, Issues and Checks of the repository; a classic token needs the repo scope for private repositories. One read returns at most 30 open pull requests and 30 open issues, newest first, with check summaries for the 10 most recently updated pull requests; pull requests without readable checks show no summary. Agent tools return at most 8000 characters of a body and 100 check runs, and mark GitHub text as untrusted. The agent tools are available in project chats, not in Relay or workers. No OAuth sign-in, GitHub Enterprise Server, multiple accounts, webhooks or background polling.
+- Pages: `github`
+- Settings sections: none
+- Tools: `code60_github_pull_requests`, `code60_github_issues`, `code60_github_checks`

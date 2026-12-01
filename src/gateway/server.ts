@@ -8,6 +8,7 @@ import {
   ALERT_PREFIXES,
   AlertService,
   ApplicationHost,
+  CloneCode60Service,
   collectApprovalAlerts,
   collectDraftPlanAlerts,
   collectFailedPlanAlerts,
@@ -32,6 +33,7 @@ import {
   type SchedulerExecutionNotice,
   schedulerExecutionAlertKey,
   takeEnvironmentKey,
+  takeGithubEnvironmentToken,
 } from "../application/index.js";
 import { startSchedulerRuntime } from "../automation/index.js";
 import {
@@ -41,7 +43,10 @@ import {
   GATEWAY_VERSION,
   type GatewayFrame,
   interactionAnswerSchema,
+  isOperationName,
   type MissionControlEventSink,
+  OPERATIONS,
+  type OperationHandlers,
   operationRequestSchema,
   pairingPolicySchema,
   pairingRequestSchema,
@@ -50,6 +55,7 @@ import {
   parseUsageTurnsQuery,
   type RootsManagementRequest,
   rootsManagementRequestSchema,
+  type ServerOperationName,
   webServerEnabledSchema,
 } from "../bridge/index.js";
 import {
@@ -60,6 +66,7 @@ import {
   UsageStore,
 } from "../core/index.js";
 import {
+  code60Paths,
   currentProcessLockOwner,
   diagnosticMessage,
   fileCode,
@@ -80,18 +87,20 @@ import {
 } from "../platform/index.js";
 import { Interactions } from "./interactions.js";
 import { createLanPublisher } from "./lan-publisher.js";
+import { GatewayLifecycle } from "./lifecycle.js";
 import { createMcpBroker } from "./mcp-broker.js";
 import { openOAuthCallback } from "./oauth-callback.js";
-import { applicationOperations } from "./operations.js";
+import { OperationReceipts } from "./operation-receipts.js";
+import { applicationOperations, bindOperations } from "./operations.js";
 import { ContainerPreview, type PreviewListener } from "./preview.js";
 import { computeNextRoots, inspectWorkspaceRoots } from "./roots.js";
+import { RunDeltaStreams } from "./run-deltas.js";
 import { Sessions, sameSecret } from "./sessions.js";
 import { readGatewaySettings, writeGatewaySettings } from "./settings.js";
 import { type LanPublisher, WebServerBeta } from "./web-server.js";
 import { createWorkflowActionHandler } from "./workflow-automation.js";
 
-export const gatewayRoot = (env: Readonly<NodeJS.ProcessEnv>) =>
-  join(stateHome(env), "code60", "gateway");
+export const gatewayRoot = (env: Readonly<NodeJS.ProcessEnv>) => code60Paths(env).gateway;
 export interface GatewayConnection {
   version: number;
   origin: string;
@@ -120,6 +129,8 @@ export interface GatewayOptions {
   lanAddress?: () => Promise<string | null>;
   lanIntervalMs?: number;
   providerFetch?: typeof fetch;
+  /** Network boundary of the GitHub integration; tests replace the guarded fetch. */
+  githubFetch?: typeof fetch;
   providerDownload?: typeof import("../application/index.js").ProviderDownload;
   /** Trusted host composition only; browser/CLI requests cannot select a PATH. */
   refreshPath?: (signal: AbortSignal) => Promise<void>;
@@ -186,6 +197,10 @@ const mime: Record<string, string> = {
 };
 
 /** One application owner and scheduler; clients never construct runtimes or open stores. */
+/** The single error a page receives when its connection is no longer valid. */
+const connectionChangedError = () =>
+  new Error("This browser connection changed. Reconnect before continuing.");
+
 export async function startGateway(options: GatewayOptions = {}) {
   if (
     options.developmentPort !== undefined &&
@@ -224,6 +239,9 @@ export async function startGateway(options: GatewayOptions = {}) {
   // Before anything can inherit it: an operator-supplied OpenRouter key leaves the environment
   // here and is handed only to the built-in Code60 Agent (SEC-4.2.18, SEC-4.2.20).
   const openRouterEnvironmentKey = takeEnvironmentKey(sourceEnvironment);
+  // Likewise an operator-supplied GitHub token: held only by the GitHub integration, which sends
+  // it nowhere but api.github.com (SEC-4.5.1, SEC-4.5.3).
+  const githubEnvironmentToken = takeGithubEnvironmentToken(sourceEnvironment);
   const env = await prepareCodexEnvironment(sourceEnvironment);
   const lanPublisher =
     options.lanPublisher ??
@@ -253,11 +271,7 @@ export async function startGateway(options: GatewayOptions = {}) {
   const streams = new Map<string, ServerResponse>();
   const owners = new Map<string, string>();
   const clients = new Map<string, string>();
-  const calls = new Map<string, number>();
-  const receipts = new Map<
-    string,
-    { fingerprint: string; result: Promise<unknown>; settled: boolean }
-  >();
+  const receipts = new OperationReceipts({ receipts: 256, perSession: GATEWAY_LIMITS.requests });
   let sequence = 0;
   let origin = "";
   let managementOrigin = "";
@@ -265,15 +279,11 @@ export async function startGateway(options: GatewayOptions = {}) {
   let lanGeneration = 0;
   const pairAttempts: number[] = [];
   let settingWrites: Promise<unknown> = Promise.resolve();
-  let closing = false;
-  let quiescing = false;
-  let preparingUninstall = false;
+  const lifecycle = new GatewayLifecycle();
   let uninstallPrepared = false;
   let uninstallProof: { quiescent: true; pid: number } | undefined;
   let stopped: Promise<void> | undefined;
   let shutdownRequested = false;
-  let transferring = false;
-  let changingPairing = false;
   let pairingChange: Promise<void> | undefined;
   let attachedController: string | undefined;
   let connectionWritten = false;
@@ -305,14 +315,24 @@ export async function startGateway(options: GatewayOptions = {}) {
     }
     response.write(text);
   };
+  // Half the frame limit leaves room for the rest of a live frame.
+  const runDeltas = new RunDeltaStreams(GATEWAY_LIMITS.streamBytes / 2);
+  /** Streams whose page asked for run-list patches; any other client keeps complete frames. */
+  const patchedStreams = new WeakSet<ServerResponse>();
   const emit = (event: string, value?: unknown) => {
     const controlling = sessions.controlling;
-    if (controlling) send(controlling, event, value);
+    if (!controlling) return;
+    const response = streams.get(controlling);
+    send(
+      controlling,
+      event,
+      response && patchedStreams.has(response) ? runDeltas.live(event, value) : value,
+    );
   };
-  const logs = new DesktopLogStore(join(stateHome(env), "code60", "logs"));
-  const alerts = new AlertService(join(stateHome(env), "code60", "alerts"));
+  const logs = new DesktopLogStore(code60Paths(env).logs);
+  const alerts = new AlertService(code60Paths(env).alerts);
   await alerts.load();
-  const usage = new UsageStore(join(stateHome(env), "code60", "usage"));
+  const usage = new UsageStore(code60Paths(env).usage);
   let recordTelemetryEvent: MissionControlEventSink | undefined;
   const telemetrySink: MissionControlEventSink = (kind, meta) => recordTelemetryEvent?.(kind, meta);
   let settings = await readGatewaySettings(root);
@@ -357,10 +377,12 @@ export async function startGateway(options: GatewayOptions = {}) {
       mcpAuthentication: { credentials, callback: openOAuthCallback },
       providerCredentials: credentials,
       openRouterEnvironmentKey,
+      githubEnvironmentToken,
+      ...(options.githubFetch ? { githubFetch: options.githubFetch } : {}),
       mcpRuntime: {
         connect: connectMcpUpstream,
         expose: async (input) => {
-          if (closing) throw new Error("MCP broker is stopping");
+          if (lifecycle.closing) throw new Error("MCP broker is stopping");
           connectorBroker ??= createMcpBroker();
           return (await connectorBroker).expose(input);
         },
@@ -372,7 +394,7 @@ export async function startGateway(options: GatewayOptions = {}) {
       relay: true,
       memory: true,
       openDatabase: openProjectDatabase,
-      preferences: filePreferences(join(stateHome(env), "code60", "desktop.json")),
+      preferences: filePreferences(code60Paths(env).desktopPreferences),
       ragModelRoot: options.modelRoot ?? fileURLToPath(new URL("../../models/", import.meta.url)),
     },
   );
@@ -386,7 +408,7 @@ export async function startGateway(options: GatewayOptions = {}) {
   const workflows = new DesktopWorkflows(
     env,
     { ...workflowBaseDeps, agents: providerAgents(workflowBaseDeps.agents, env, openRouterKeys) },
-    () => interactions.pick("folder"),
+    () => interactions.pick("repository"),
     (input, signal) => application.draftWorkflow(input, signal),
     {
       list: () => application.workflowProviders(),
@@ -438,7 +460,7 @@ export async function startGateway(options: GatewayOptions = {}) {
   const automations = new DesktopAutomations(
     env,
     {
-      pick: () => interactions.pick("folder"),
+      pick: () => interactions.pick("repository"),
       confirm: (title, detail) => interactions.confirm(title, detail),
     },
     () => emit("automation-changed"),
@@ -511,17 +533,17 @@ export async function startGateway(options: GatewayOptions = {}) {
         recentFailedCount,
       };
     },
-    providers: () => application.healthProviders(),
-    refreshPath: (signal) => application.healthRefreshPath(signal),
-    detectProvider: (id, signal) => application.healthDetectProvider(id, signal),
-    probeProvider: (id, signal) => application.healthProbeProvider(id, signal),
-    projectGitStatuses: () => application.healthProjectGitStatuses(),
+    providers: () => application.health.providers(),
+    refreshPath: (signal) => application.health.refreshPath(signal),
+    detectProvider: (id, signal) => application.health.detectProvider(id, signal),
+    probeProvider: (id, signal) => application.health.probeProvider(id, signal),
+    projectGitStatuses: () => application.health.projectGitStatuses(),
     memorySnapshot: () => application.memory.snapshot(),
     ragStatus: async () => ({
       status: await application.rag.status(),
-      modelRoot: application.healthRagModelRoot(),
+      modelRoot: application.health.ragModelRoot(),
     }),
-    mcpSummary: () => application.healthMcpSummary(),
+    mcpSummary: () => application.mcpOperations.healthSummary(),
     logStatus: () => logs.status(),
   });
   const heartbeatDeps = options.deps ?? defaultDeps(logs.sink, usage.sink, telemetrySink);
@@ -570,17 +592,17 @@ export async function startGateway(options: GatewayOptions = {}) {
       },
     },
     runtime: {
-      repoPaths: () => application.heartbeatRepoPaths(),
+      repoPaths: () => application.heartbeat.repoPaths(),
       pinnedWorktreesAndRuns: () => {
-        const appPins = application.heartbeatPinnedWorktreesAndRuns();
+        const appPins = application.heartbeat.pinnedWorktreesAndRuns();
         const worktrees = new Set<string>(appPins.worktrees);
         for (const wt of workflows.pinnedWorktrees()) worktrees.add(wt);
         for (const wt of scheduler?.scheduler.pinnedWorktrees() ?? []) worktrees.add(wt);
         return { worktrees, runIds: appPins.runIds };
       },
-      inspectWedgedRuns: () => application.heartbeatInspectWedgedRuns(),
-      recoverWedgedRun: (runId) => application.heartbeatRecoverWedgedRun(runId),
-      healRuntime: (opts) => application.heartbeatHealRuntime(opts),
+      inspectWedgedRuns: () => application.heartbeat.inspectWedgedRuns(),
+      recoverWedgedRun: (runId) => application.heartbeat.recoverWedgedRun(runId),
+      healRuntime: (opts) => application.heartbeat.healRuntime(opts),
     },
   });
   application.knowledge.setHeartbeatStatus(() => heartbeat.redactedStatus());
@@ -598,40 +620,87 @@ export async function startGateway(options: GatewayOptions = {}) {
       usage.cumulativeTokenSeries(windowStartMs, windowEndMs, bucketMs, bucketCount),
   });
   recordTelemetryEvent = missionControl.eventSink;
-  const operations = applicationOperations(
-    application,
-    logs,
-    automations,
-    interactions,
-    emit,
-    workflows,
-    healthCheck,
-    usage,
-    alerts,
-    heartbeat,
-    missionControl,
-    env,
-  );
-  operations.set("backend-stop", async () => {
-    if (
-      await interactions.confirm(
-        "stop-backend",
-        "Interactive agents, scheduled jobs, and active workflows will stop. Unfinished workflows resume when Code60 restarts. History and worktrees are kept. Start Code60 again with code60 service start.",
+  const cloneCode60 = new CloneCode60Service({
+    available: Boolean(options.container) || env.CODE60_DEV_CONTAINER === "1",
+    roots: () => activeRoots,
+  });
+  // Listener, pairing and container workspace-root policy belongs to the gateway rather
+  // than ApplicationHost, so these operations are implemented here.
+  const serverOperations: Pick<OperationHandlers, ServerOperationName> = {
+    "preview-ports": async (input, { remote }) => {
+      if (remote || !preview?.enabled) throw new Error("Container preview is unavailable.");
+      if (input != null) throw new Error("Unexpected preview arguments.");
+      return { enabled: true, ports: await preview.list() };
+    },
+    "clone-code60": (request) =>
+      cloneCode60.handle(request, (presentation, detail) =>
+        interactions.confirm(presentation, detail),
+      ),
+    "backend-stop": async () => {
+      if (
+        await interactions.confirm(
+          "stop-backend",
+          "Interactive agents, scheduled jobs, and active workflows will stop. Unfinished workflows resume when Code60 restarts. History and worktrees are kept. Start Code60 again with code60 service start.",
+        )
       )
-    )
-      shutdownRequested = true;
-    return shutdownRequested;
+        shutdownRequested = true;
+      return shutdownRequested;
+    },
+    "web-server-status": async (input, { remote }) => {
+      if (!webServer) throw new Error("Remote Access Beta is unavailable.");
+      if (input != null) throw new Error("Unexpected server status arguments.");
+      return webServer.status(!remote);
+    },
+    "web-server-enabled": async (input, { remote, assertPage }) => {
+      if (!webServer) throw new Error("Remote Access Beta is unavailable.");
+      if (remote) throw new Error("Manage Remote Access Beta from the localhost browser.");
+      const next = webServerEnabledSchema.parse(input);
+      await webServer.set(next.enabled);
+      assertPage();
+      return webServer.status(true);
+    },
+    "web-server-code": async (input, { remote }) => {
+      if (!webServer) throw new Error("Remote Access Beta is unavailable.");
+      if (remote) throw new Error("Manage Remote Access Beta from the localhost browser.");
+      if (input != null) throw new Error("Unexpected pairing arguments.");
+      const state = webServer.status();
+      if (!state.enabled || state.state !== "listening" || !state.url)
+        throw new Error("Enable Remote Access Beta before creating a code.");
+      sessions.clearProofs("lan:");
+      return {
+        code: sessions.proof(`lan:${lanGeneration}:${state.url}`),
+        expiresAt: Date.now() + GATEWAY_LIMITS.pairingMs,
+      };
+    },
+  };
+  const operations = bindOperations({
+    ...applicationOperations(
+      application,
+      logs,
+      automations,
+      interactions,
+      emit,
+      workflows,
+      healthCheck,
+      usage,
+      alerts,
+      heartbeat,
+      missionControl,
+      env,
+      runDeltas,
+    ),
+    ...serverOperations,
   });
   let appAlertSyncInFlight = false;
   let pendingAppAlertSnapshot: ReturnType<ApplicationHost["snapshot"]> | undefined;
   const syncApplicationAlerts = (snapshot: ReturnType<ApplicationHost["snapshot"]>) => {
-    if (closing || quiescing || preparingUninstall) return;
+    if (lifecycle.stopping) return;
     pendingAppAlertSnapshot = snapshot;
     if (appAlertSyncInFlight) return;
     appAlertSyncInFlight = true;
     void (async () => {
       try {
-        while (pendingAppAlertSnapshot && !closing && !quiescing && !preparingUninstall) {
+        while (pendingAppAlertSnapshot && !lifecycle.stopping) {
           const current = pendingAppAlertSnapshot;
           pendingAppAlertSnapshot = undefined;
           await alerts.syncSource(ALERT_PREFIXES.approval, collectApprovalAlerts(current));
@@ -649,7 +718,7 @@ export async function startGateway(options: GatewayOptions = {}) {
   let schedulerAlertSyncInFlight = false;
   let schedulerAlertSyncPending = false;
   const syncSchedulerAlerts = (): Promise<void> => {
-    if (closing || quiescing || preparingUninstall) return Promise.resolve();
+    if (lifecycle.stopping) return Promise.resolve();
     if (schedulerAlertSyncInFlight) {
       schedulerAlertSyncPending = true;
       return Promise.resolve();
@@ -663,7 +732,7 @@ export async function startGateway(options: GatewayOptions = {}) {
             ALERT_PREFIXES.automation,
             collectSchedulerLiveAlerts(schedulerError),
           );
-          if (!scheduler || closing || quiescing || preparingUninstall) continue;
+          if (!scheduler || lifecycle.stopping) continue;
           const history = await scheduler.request({ action: "history", limit: 20 });
           const executions = Array.isArray(history) ? (history as SchedulerExecutionNotice[]) : [];
           if (!alerts.schedulerHistorySeeded) {
@@ -675,7 +744,7 @@ export async function startGateway(options: GatewayOptions = {}) {
           for (const item of collectSchedulerExecutionAlerts(executions)) {
             await alerts.publish(item);
           }
-        } while (schedulerAlertSyncPending && !closing && !quiescing && !preparingUninstall);
+        } while (schedulerAlertSyncPending && !lifecycle.stopping);
       } finally {
         schedulerAlertSyncInFlight = false;
       }
@@ -726,9 +795,8 @@ export async function startGateway(options: GatewayOptions = {}) {
     const owner = owners.get(session);
     if (owner) {
       interactions.detach(owner);
-      application.mcpDetach(owner);
-      const prefix = `${owner}:`;
-      for (const key of receipts.keys()) if (key.startsWith(prefix)) receipts.delete(key);
+      application.mcpOperations.detach(owner);
+      receipts.forgetOwner(owner);
     }
     owners.delete(session);
     clients.delete(session);
@@ -736,6 +804,7 @@ export async function startGateway(options: GatewayOptions = {}) {
     if (attachedController === session) attachedController = undefined;
     if (!isController) return;
     application.clearDetailSubscriptions();
+    runDeltas.clearDetails();
     application.knowledge.resetRenderer();
     application.setVisibility({ visible: false, worktrees: false });
     automations.reset();
@@ -784,7 +853,7 @@ export async function startGateway(options: GatewayOptions = {}) {
       if (preview?.owns(request.headers.host)) {
         // SEC-1.5.8, SEC-1.5.13: preview origins are dispatched by exact Host before any
         // Code60 route and never through the LAN ingress.
-        if (remote || closing) {
+        if (remote || lifecycle.closing) {
           response.writeHead(remote ? 403 : 503, { "Content-Type": "application/json" });
           response.end(JSON.stringify({ error: "Preview is unavailable." }));
         } else preview.handle(request, response);
@@ -792,6 +861,10 @@ export async function startGateway(options: GatewayOptions = {}) {
       }
       const origin = expectedOrigin();
       const scope = remote ? `lan:${lanGeneration}:${origin}` : "local";
+      /** A LAN page's listener or activation changed since this request began. */
+      const lanAccessChanged = () =>
+        remote &&
+        (webServer?.status().state !== "listening" || scope !== `lan:${lanGeneration}:${origin}`);
       response.setHeader("Cache-Control", "no-store");
       response.setHeader("X-Content-Type-Options", "nosniff");
       response.setHeader("Referrer-Policy", "no-referrer");
@@ -805,7 +878,7 @@ export async function startGateway(options: GatewayOptions = {}) {
           respond(response, { error: "LAN access is unavailable." }, 503);
           return;
         }
-        if (closing) {
+        if (lifecycle.closing) {
           respond(response, { error: "Backend is stopping." }, 503);
           return;
         }
@@ -886,13 +959,12 @@ export async function startGateway(options: GatewayOptions = {}) {
           else if (path === "/management/pairing") {
             const value = await body(request);
             if (value !== null) {
-              if (changingPairing || transferring || quiescing || preparingUninstall)
-                throw new Error("Backend is busy. Try again.");
+              if (lifecycle.busy) throw new Error("Backend is busy. Try again.");
               const next = pairingPolicySchema.parse(value).requirePairing;
               if (containerRequiresPairing && !next)
                 throw new Error("Pairing cannot be disabled for a non-loopback container origin.");
               if (next !== requirePairing || settings?.requirePairing !== next) {
-                changingPairing = true;
+                const endPairingChange = lifecycle.beginChange("pairing-change");
                 pairingChange = (async () => {
                   const changed = next !== requirePairing;
                   await saveSettings({ requirePairing: next });
@@ -917,7 +989,7 @@ export async function startGateway(options: GatewayOptions = {}) {
                   owners.clear();
                   clients.clear();
                 })().finally(() => {
-                  changingPairing = false;
+                  endPairingChange();
                   pairingChange = undefined;
                 });
                 await pairingChange;
@@ -938,7 +1010,7 @@ export async function startGateway(options: GatewayOptions = {}) {
                 throw new Error(
                   "Workspace roots are controlled by CODE60_WORKSPACE_ROOTS in this runtime.",
                 );
-              if (quiescing || preparingUninstall) throw new Error("Backend is busy. Try again.");
+              if (lifecycle.stopping) throw new Error("Backend is busy. Try again.");
               const next = await computeNextRoots(activeRoots, parsed.action, parsed.path);
               await saveSettings({ roots: next });
               activeRoots = [...next];
@@ -997,6 +1069,8 @@ export async function startGateway(options: GatewayOptions = {}) {
           } else if (path === "/management/heartbeat") {
             const payload = await body(request);
             const parsed = parseHeartbeatRequest(payload ?? { action: "snapshot" });
+            if (lifecycle.stopping && parsed.action !== "snapshot" && parsed.action !== "cancel")
+              throw new Error("Backend is busy. Try again.");
             respond(response, await heartbeat.handle(parsed));
           } else if (path === "/management/prepare-database") {
             for await (const chunk of request)
@@ -1019,7 +1093,7 @@ export async function startGateway(options: GatewayOptions = {}) {
               },
             });
           else if (path === "/management/shutdown") {
-            if (preparingUninstall)
+            if (lifecycle.preparingUninstall)
               throw new Error("Backend is preparing to uninstall. Try again.");
             await quiesce();
             respond(response, { stopped: true });
@@ -1027,7 +1101,7 @@ export async function startGateway(options: GatewayOptions = {}) {
           return;
         }
         if (path.startsWith("/api/")) {
-          if (quiescing || changingPairing) {
+          if (lifecycle.refusesBrowserApi) {
             respond(response, { error: "Backend is stopping." }, 503);
             return;
           }
@@ -1083,9 +1157,9 @@ export async function startGateway(options: GatewayOptions = {}) {
             return;
           }
           if (path === "/api/control" && request.method === "POST") {
-            if (transferring || preparingUninstall)
+            if (lifecycle.controlTransferBlocked)
               throw new Error("Backend control is busy. Try again.");
-            transferring = true;
+            const endTransfer = lifecycle.beginChange("control-transfer");
             try {
               const previous = sessions.controlling ?? attachedController;
               if (previous && previous !== session) await detach(previous);
@@ -1097,7 +1171,7 @@ export async function startGateway(options: GatewayOptions = {}) {
               }
               respond(response, next.session);
             } finally {
-              transferring = false;
+              endTransfer();
             }
             return;
           }
@@ -1105,8 +1179,7 @@ export async function startGateway(options: GatewayOptions = {}) {
           if (path === "/api/events" && request.method === "GET") {
             if (typeof client !== "string" || !/^[a-f0-9-]{36}$/.test(client))
               throw new Error("Invalid browser page identity.");
-            if (transferring || changingPairing || quiescing || closing)
-              throw new Error("This browser connection changed. Reconnect before continuing.");
+            if (lifecycle.connectionChanged) throw connectionChangedError();
             let aborted = request.aborted || response.closed || response.destroyed;
             const markAborted = () => {
               aborted = true;
@@ -1126,16 +1199,7 @@ export async function startGateway(options: GatewayOptions = {}) {
               ) {
                 return;
               }
-              if (
-                closing ||
-                quiescing ||
-                changingPairing ||
-                transferring ||
-                (remote &&
-                  (webServer?.status().state !== "listening" ||
-                    scope !== `lan:${lanGeneration}:${origin}`))
-              )
-                throw new Error("This browser connection changed. Reconnect before continuing.");
+              if (lifecycle.connectionChanged || lanAccessChanged()) throw connectionChangedError();
               sessions.assertController(session, generation, scope);
             } finally {
               request.off("aborted", markAborted);
@@ -1144,7 +1208,7 @@ export async function startGateway(options: GatewayOptions = {}) {
             const priorOwner = owners.get(session);
             if (priorOwner && priorOwner !== owner) {
               interactions.detach(priorOwner);
-              application.mcpDetach(priorOwner);
+              application.mcpOperations.detach(priorOwner);
             }
             clients.set(session, client);
             owners.set(session, owner);
@@ -1159,6 +1223,7 @@ export async function startGateway(options: GatewayOptions = {}) {
               "X-Accel-Buffering": "no",
             });
             streams.set(session, response);
+            if (request.headers["x-code60-run-deltas"] === "1") patchedStreams.add(response);
             send(session, "resync");
             for (const pending of interactions.list(owner)) send(session, "interaction", pending);
             const heartbeat = setInterval(() => {
@@ -1199,16 +1264,12 @@ export async function startGateway(options: GatewayOptions = {}) {
           const assertPage = () => {
             sessions.assertController(session, generation, scope);
             if (
-              (remote &&
-                (webServer?.status().state !== "listening" ||
-                  scope !== `lan:${lanGeneration}:${origin}`)) ||
-              changingPairing ||
-              transferring ||
-              quiescing ||
+              lanAccessChanged() ||
+              lifecycle.connectionChanged ||
               typeof client !== "string" ||
               clients.get(session) !== client
             )
-              throw new Error("This browser connection changed. Reconnect before continuing.");
+              throw connectionChangedError();
           };
           assertPage();
           if (request.method !== "POST") {
@@ -1233,89 +1294,22 @@ export async function startGateway(options: GatewayOptions = {}) {
           }
           const value = operationRequestSchema.parse(await body(request));
           assertPage();
-          const previewOperation = value.operation === "preview-ports";
-          const networkOperation =
-            value.operation === "web-server-status" ||
-            value.operation === "web-server-enabled" ||
-            value.operation === "web-server-code";
-          const operation = previewOperation
-            ? async (input: unknown) => {
-                if (remote || !preview?.enabled)
-                  throw new Error("Container preview is unavailable.");
-                if (input != null) throw new Error("Unexpected preview arguments.");
-                return { enabled: true, ports: await preview.list() };
-              }
-            : networkOperation
-              ? async (input: unknown) => {
-                  if (!webServer) throw new Error("Web Server Beta is unavailable.");
-                  if (value.operation === "web-server-status") {
-                    if (input != null) throw new Error("Unexpected server status arguments.");
-                    return webServer.status(!remote);
-                  }
-                  if (remote) throw new Error("Manage Web Server Beta from the localhost browser.");
-                  if (value.operation === "web-server-enabled") {
-                    const next = webServerEnabledSchema.parse(input);
-                    await webServer.set(next.enabled);
-                    assertPage();
-                    return webServer.status(true);
-                  }
-                  if (input != null) throw new Error("Unexpected pairing arguments.");
-                  const state = webServer.status();
-                  if (!state.enabled || state.state !== "listening" || !state.url)
-                    throw new Error("Enable Web Server Beta before creating a code.");
-                  sessions.clearProofs("lan:");
-                  return {
-                    code: sessions.proof(`lan:${lanGeneration}:${state.url}`),
-                    expiresAt: Date.now() + GATEWAY_LIMITS.pairingMs,
-                  };
-                }
-              : operations.get(value.operation);
-          if (!operation) throw new Error("Unknown application operation.");
+          const operation = operations.get(value.operation);
+          if (!operation || !isOperationName(value.operation))
+            throw new Error("Unknown application operation.");
           const receiptKey = `${owner}:${value.id}`;
           const fingerprint = createHash("sha256").update(json(value)).digest("hex");
-          const privateProgress = [
-            "setup-provider-read",
-            "setup-provider-submit",
-            "setup-codex-read",
-            "terminal-write",
-            "terminal-resize",
-            "web-server-code",
-            "mcp-authentication",
-          ].includes(value.operation);
-          const existing = privateProgress ? undefined : receipts.get(receiptKey);
-          if (existing) {
-            if (existing.fingerprint !== fingerprint)
-              throw new Error("Request ID was reused with different arguments.");
-            respond(response, await existing.result);
+          const privateProgress = !OPERATIONS[value.operation].replay;
+          const replays = !privateProgress;
+          const prior = receipts.replay(receiptKey, fingerprint, replays);
+          if (prior) {
+            respond(response, await prior);
             return;
           }
-          if (receipts.size >= 256) {
-            const disposable = [...receipts].find(([, entry]) => entry.settled);
-            if (!disposable)
-              throw new Error("Request history is busy. Wait for pending operations.");
-            receipts.delete(disposable[0]);
-          }
-          if ((calls.get(session) ?? 0) >= GATEWAY_LIMITS.requests)
-            throw new Error("Too many pending operations.");
-          calls.set(session, (calls.get(session) ?? 0) + 1);
-          const task = Promise.resolve()
-            .then(() => {
-              assertPage();
-              return interactions.run(owner, () => operation(value.value));
-            })
-            .finally(() => {
-              const remaining = (calls.get(session) ?? 1) - 1;
-              if (remaining > 0) calls.set(session, remaining);
-              else calls.delete(session);
-            });
-          const receipt = { fingerprint, result: task, settled: false };
-          if (!privateProgress) receipts.set(receiptKey, receipt);
-          void task
-            .finally(() => {
-              receipt.settled = true;
-            })
-            .catch(() => {});
-          void task.catch(() => {});
+          const task = receipts.start(receiptKey, fingerprint, session, replays, () => {
+            assertPage();
+            return interactions.run(owner, () => operation(value.value, { remote, assertPage }));
+          });
           respond(response, await task);
           if (shutdownRequested) {
             shutdownRequested = false;
@@ -1365,14 +1359,14 @@ export async function startGateway(options: GatewayOptions = {}) {
   server.requestTimeout = 30_000;
   server.headersTimeout = 10_000;
   server.on("upgrade", (request, socket, head) => {
-    if (preview?.owns(request.headers.host) && !closing) preview.upgrade(request, socket, head);
+    if (preview?.owns(request.headers.host) && !lifecycle.closing)
+      preview.upgrade(request, socket, head);
     else socket.destroy();
   });
   async function prepareUninstall() {
     if (uninstallPrepared && uninstallProof) return { ...uninstallProof };
-    if (preparingUninstall || quiescing || changingPairing || transferring)
-      throw Error("Backend is busy; finish current changes before uninstalling");
-    preparingUninstall = true;
+    if (lifecycle.busy) throw Error("Backend is busy; finish current changes before uninstalling");
+    lifecycle.beginUninstallPreparation();
     const signal = AbortSignal.timeout(85_000);
     const releases: (() => Promise<void>)[] = [];
     let shutdownStarted = false;
@@ -1386,7 +1380,7 @@ export async function startGateway(options: GatewayOptions = {}) {
       releases.push(await workflows.reserveIdleForUninstall(signal));
       // Existing human operations can settle before reservation; new browser
       // requests are blocked only once all execution owners have granted it.
-      quiescing = true;
+      lifecycle.quiesce();
       signal.throwIfAborted();
       shutdownStarted = true;
       await quiesce();
@@ -1398,13 +1392,16 @@ export async function startGateway(options: GatewayOptions = {}) {
       failure = error;
     } finally {
       const released = await Promise.allSettled(releases.reverse().map((release) => release()));
-      preparingUninstall = false;
+      lifecycle.endUninstallPreparation();
       if (released.some((entry) => entry.status === "rejected")) {
-        quiescing = true;
+        lifecycle.quiesce();
         failure = Error(
           "Uninstall reservation cleanup is uncertain; inspect the backend before continuing",
         );
-      } else if (failure) quiescing = shutdownStarted;
+      } else if (failure) {
+        if (shutdownStarted) lifecycle.quiesce();
+        else lifecycle.resume();
+      }
     }
     if (failure) throw failure;
     if (!result) throw Error("Uninstall preparation is uncertain; preserve the installation");
@@ -1413,7 +1410,10 @@ export async function startGateway(options: GatewayOptions = {}) {
     return result;
   }
   async function quiesce() {
-    quiescing = true;
+    lifecycle.quiesce();
+    // Heartbeat sweeps change worktrees, memory and scheduled jobs, so they stop before the
+    // owners they act on are released.
+    await heartbeat.stop();
     await pairingChange?.catch(() => {});
     interactions.close();
     const schedulerResult = await Promise.allSettled([scheduler?.stop()]);
@@ -1426,16 +1426,18 @@ export async function startGateway(options: GatewayOptions = {}) {
       ])),
     ];
     if (results.some((result) => result.status === "rejected")) {
-      quiescing = false;
+      lifecycle.resume();
+      if (!lifecycle.closing) await heartbeat.resume();
       throw new Error("Some work could not be stopped. Ownership and evidence were retained.");
     }
   }
   async function stop() {
     stopped ??= (async () => {
       await quiesce();
-      closing = true;
+      lifecycle.close();
       preview?.close();
       for (const dispose of disposers) dispose();
+      await cloneCode60.close();
       await heartbeat.stop();
       missionControl.stop();
       healthCheck.dispose();
@@ -1542,6 +1544,7 @@ export async function startGateway(options: GatewayOptions = {}) {
     };
   } catch (error) {
     for (const dispose of disposers) dispose();
+    await cloneCode60.close().catch(() => {});
     await heartbeat.stop().catch(() => {});
     missionControl.stop();
     healthCheck.dispose();

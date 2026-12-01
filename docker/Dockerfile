@@ -28,11 +28,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY --chown=root:root payload/ /opt/code60/
 
 # Launchers name Node by absolute path: PATH starts with the writable /home/node/.local/bin, and
-# Docker gives every exec and health check the container's OPENROUTER_API_KEY. Only "serve" may
-# receive that key; every other entry point drops it before Node starts.
+# Docker gives every exec and health check the container's OPENROUTER_API_KEY and
+# CODE60_GITHUB_TOKEN. Only "serve" may receive them; every other entry point drops both before
+# Node starts.
 RUN chmod 0755 /opt/code60/dist/platform/code60-pty \
-    && printf '#!/bin/sh\n[ "${1:-serve}" = serve ] || unset OPENROUTER_API_KEY\nexec /usr/local/bin/node /opt/code60/dist/gateway/container.js "$@"\n' > /usr/local/bin/code60-gateway \
-    && printf '#!/bin/sh\nunset OPENROUTER_API_KEY\nexec /usr/local/bin/node /opt/code60/dist/management/main.js "$@"\n' > /usr/local/bin/code60 \
+    && printf '#!/bin/sh\n[ "${1:-serve}" = serve ] || unset OPENROUTER_API_KEY CODE60_GITHUB_TOKEN\nexec /usr/local/bin/node /opt/code60/dist/gateway/container.js "$@"\n' > /usr/local/bin/code60-gateway \
+    && printf '#!/bin/sh\nunset OPENROUTER_API_KEY CODE60_GITHUB_TOKEN\nexec /usr/local/bin/node /opt/code60/dist/management/main.js "$@"\n' > /usr/local/bin/code60 \
     && chmod 0755 /usr/local/bin/code60-gateway /usr/local/bin/code60
 
 ENV HOME=/home/node \
@@ -48,7 +49,7 @@ WORKDIR /workspaces
 EXPOSE 6060
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
-  CMD ["/usr/bin/env", "-u", "OPENROUTER_API_KEY", "/usr/local/bin/node", "/opt/code60/dist/gateway/container.js", "health"]
+  CMD ["/usr/bin/env", "-u", "OPENROUTER_API_KEY", "-u", "CODE60_GITHUB_TOKEN", "/usr/local/bin/node", "/opt/code60/dist/gateway/container.js", "health"]
 
 ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/code60-gateway"]
 CMD ["serve"]

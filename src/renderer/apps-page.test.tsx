@@ -15,19 +15,20 @@ describe("Apps home", () => {
     const labels = home.props.cards.map((card: { label: string }) => card.label);
     expect(labels).toEqual([
       "Appearance",
+      "Auto-Refresh",
+      "Codebase Index",
       "Commands",
       "Data Viewer",
+      "GitHub",
       "Health Check",
-      "Heartbeat",
-      "Internal Prompts",
+      "Maintenance",
       "MCP Servers",
       "Memory",
-      "Polling",
       "Scheduled Jobs",
-      "System Manager",
+      "Services",
+      "System Prompts",
       "Updates",
       "Usage",
-      "Vector Search",
       "Workflows",
     ]);
     for (const card of home.props.cards.filter((card: { id: string }) =>
@@ -38,8 +39,8 @@ describe("Apps home", () => {
     }
     expect(onOpen.mock.calls.map(([id]) => id)).toEqual([
       "appearance",
-      "memory",
       "polling-settings",
+      "memory",
       "updates",
     ]);
   });
@@ -69,24 +70,20 @@ describe("Apps home", () => {
       expect(studio).toContain('aria-label="Open Scheduled Jobs"');
       expect(studio).not.toContain('data-icon="app-robotic-arm"');
       expect(studio).not.toContain("disabled");
-      expect(html.indexOf("Open Internal Prompts")).toBeLessThan(
-        html.indexOf("Open Scheduled Jobs"),
-      );
+      expect(html.indexOf("Open Scheduled Jobs")).toBeLessThan(html.indexOf("Open System Prompts"));
       const viewer = html.match(/<button[^>]*data-feature="tables"[\s\S]*?<\/button>/)?.[0];
       expect(viewer).toContain('aria-label="Open Data Viewer"');
       expect(viewer).not.toContain('data-icon="app-database"');
       expect(viewer).not.toContain("disabled");
       expect(html.indexOf("Open Commands")).toBeLessThan(html.indexOf("Open Data Viewer"));
-      expect(html.indexOf("Open Data Viewer")).toBeLessThan(html.indexOf("Open Internal Prompts"));
+      expect(html.indexOf("Open Data Viewer")).toBeLessThan(html.indexOf("Open System Prompts"));
       const manager = html.match(
         /<button[^>]*data-feature="system-manager"[\s\S]*?<\/button>/,
       )?.[0];
-      expect(manager).toContain('aria-label="Open System Manager"');
+      expect(manager).toContain('aria-label="Open Services"');
       expect(manager).not.toContain('data-icon="app-system-manager"');
       expect(manager).not.toContain("disabled");
-      expect(html.indexOf("Open Internal Prompts")).toBeLessThan(
-        html.indexOf("Open System Manager"),
-      );
+      expect(html.indexOf("Open Services")).toBeLessThan(html.indexOf("Open System Prompts"));
       expect(html).not.toContain("Open Relay");
     },
   );

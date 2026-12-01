@@ -4,6 +4,8 @@ import { delimiter, join } from "node:path";
 import type { CodexChallenge } from "../bridge/index.js";
 import type { CoreDeps } from "../core/index.js";
 import {
+  code60DataChain,
+  code60Paths,
   type OwnedProcess,
   privateDirectory,
   spawnOwnedProcess,
@@ -58,15 +60,7 @@ export function codexProviderAgents(
   };
 }
 export function managedCodexDirectory(env: NodeJS.ProcessEnv): string {
-  return join(
-    userHome(env),
-    ".local",
-    "share",
-    "code60",
-    "providers",
-    "codex",
-    MANAGED_CODEX_VERSION,
-  );
+  return join(code60Paths(env).providers, "codex", MANAGED_CODEX_VERSION);
 }
 
 /** Private provider policy. Browser callers cannot select a package, command or location. */
@@ -145,8 +139,9 @@ export function createCodexProvider(
     if (await validManaged()) return;
     const parent = join(directory, "..");
     // Check each private managed component; never redirect installation through a symlink.
-    let path = userHome(env);
-    for (const component of [".local", "share", "code60", "providers", "codex"]) {
+    const chain = code60DataChain(env, "providers", "codex");
+    let path = chain.anchor;
+    for (const component of chain.components) {
       path = join(path, component);
       await privateDirectory(path);
       const info = await lstat(path);

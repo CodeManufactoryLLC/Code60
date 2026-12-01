@@ -129,7 +129,7 @@ export function AppMenus({
             ],
             [
               {
-                label: "Polling settings",
+                label: "Auto-Refresh settings",
                 icon: "settings",
                 disabled: false,
                 run: () => {

@@ -357,3 +357,157 @@ describe("HeartbeatService", () => {
     await service.stop();
   });
 });
+
+describe("HeartbeatService reliability", () => {
+  it("cancels and stops promptly when a probe ignores its abort signal, then runs again", async () => {
+    const env = await makeStateEnv();
+    let hang = true;
+    const started = vi.fn();
+    const service = new HeartbeatService(
+      makePorts(env, {
+        // The passive sweep used to drop its signal entirely; this probe never settles.
+        runPassiveHealthCheck: async () => {
+          started();
+          if (hang) return new Promise<HealthSnapshot>(() => {});
+          return healthyHealthSnapshot();
+        },
+      }),
+    );
+    await service.start();
+    const first = service.handle({ action: "run", mode: "inspect" });
+    await vi.waitFor(() => expect(started).toHaveBeenCalledTimes(1));
+    const cancelled = await service.handle({ action: "cancel" });
+    expect(cancelled.running).toBe(false);
+    expect((await first).lastCompletedRun?.status).toBe("cancelled");
+    hang = false;
+    const second = await service.handle({ action: "run", mode: "inspect" });
+    expect(second.lastCompletedRun?.actions[0]?.status).not.toBe("skipped");
+    hang = true;
+    void service.handle({ action: "run", mode: "inspect" });
+    await vi.waitFor(() => expect(started).toHaveBeenCalledTimes(3));
+    await service.stop();
+    expect(service.snapshot().running).toBe(false);
+  });
+
+  it("saves overlapping policy updates in order without a storage conflict", async () => {
+    const env = await makeStateEnv();
+    const service = new HeartbeatService(makePorts(env));
+    // No start(): the first requests race the initial load.
+    await Promise.all(
+      ([5, 15, 60, 30] as const).map((intervalMinutes) =>
+        service.handle({
+          action: "updatePolicy",
+          policy: { ...DEFAULT_HEARTBEAT_POLICY, enabled: false, intervalMinutes },
+        }),
+      ),
+    );
+    const snapshot = service.snapshot();
+    expect(snapshot.storageWarning).toBeNull();
+    expect(snapshot.policy.intervalMinutes).toBe(30);
+    const reloaded = new HeartbeatService(makePorts(env));
+    const restored = await reloaded.handle({ action: "snapshot" });
+    expect(restored.policy.intervalMinutes).toBe(30);
+    expect(restored.storageWarning).toBeNull();
+  });
+
+  it("keeps saving after a sweep reports an oversized finding, across consecutive sweeps", async () => {
+    const env = await makeStateEnv();
+    const ports = makePorts(env);
+    const service = new HeartbeatService({
+      ...ports,
+      runtime: {
+        ...ports.runtime,
+        healRuntime: async () => ({
+          restartedSidecars: 0,
+          sidecarIssues: [],
+          relayReconnected: false,
+          relayError: `Relay failed: ${"x".repeat(2000)}`,
+        }),
+      },
+    });
+    await service.start();
+    for (let cycle = 1; cycle <= 2; cycle++) {
+      const snapshot = await service.handle({ action: "run", mode: "maintain" });
+      expect(snapshot.storageWarning).toBeNull();
+      expect(snapshot.recentRuns).toHaveLength(cycle);
+    }
+    const updated = await service.handle({
+      action: "updatePolicy",
+      policy: { ...DEFAULT_HEARTBEAT_POLICY, enabled: false, intervalMinutes: 60 },
+    });
+    expect(updated.storageWarning).toBeNull();
+    const restored = await new HeartbeatService(makePorts(env)).handle({ action: "snapshot" });
+    expect(restored.recentRuns).toHaveLength(2);
+    expect(restored.policy.intervalMinutes).toBe(60);
+    const finding = restored.recentRuns
+      .flatMap((run) => run.actions.flatMap((action) => action.findings))
+      .find((item) => item.code === "relay_reconnect_failed");
+    expect(finding?.summary.length).toBe(300);
+    await service.stop();
+  });
+
+  it("does not undo a manual pause after the user resumed jobs Heartbeat had paused", async () => {
+    const env = await makeStateEnv();
+    let availableBytes = 1 * 1024 ** 3;
+    let pausedAll = false;
+    const resumeAll = vi.fn(async () => {
+      pausedAll = false;
+    });
+    const ports = makePorts(env);
+    const service = new HeartbeatService({
+      ...ports,
+      probeVolumes: async (inputs) =>
+        inputs.map((i) => ({
+          id: i.id,
+          label: i.label,
+          path: i.path,
+          availableBytes,
+          totalBytes: 100 * 1024 ** 3,
+          freePercent: Math.round((availableBytes / (100 * 1024 ** 3)) * 100),
+        })),
+      scheduler: {
+        ...ports.scheduler,
+        status: () => ({ ...(ports.scheduler.status() ?? never()), pausedAll, block: null }),
+        pauseAll: async () => {
+          pausedAll = true;
+        },
+        resumeAll,
+      },
+    });
+    await service.start();
+    expect(
+      (await service.handle({ action: "run", mode: "maintain" })).lowDiskPausedByHeartbeat,
+    ).toBe(true);
+    // The user frees space and resumes jobs by hand, then later pauses them on purpose.
+    availableBytes = 5 * 1024 ** 3;
+    pausedAll = false;
+    expect(
+      (await service.handle({ action: "run", mode: "maintain" })).lowDiskPausedByHeartbeat,
+    ).toBe(false);
+    pausedAll = true;
+    await service.handle({ action: "run", mode: "maintain" });
+    expect(resumeAll).not.toHaveBeenCalled();
+    expect(pausedAll).toBe(true);
+    await service.stop();
+  });
+});
+
+describe("HeartbeatService resume", () => {
+  it("schedules again after a stop when the Gateway keeps serving", async () => {
+    const env = await makeStateEnv();
+    const service = new HeartbeatService(makePorts(env));
+    await service.start();
+    expect(service.snapshot().nextRunAt).not.toBeNull();
+    await service.stop();
+    expect(service.snapshot().nextRunAt).toBeNull();
+    await expect(service.handle({ action: "run", mode: "inspect" })).rejects.toThrow("stopping");
+    await service.resume();
+    expect(service.snapshot().nextRunAt).not.toBeNull();
+    expect((await service.handle({ action: "run", mode: "inspect" })).recentRuns).toHaveLength(1);
+    await service.stop();
+  });
+});
+
+function never(): never {
+  throw new Error("Expected a scheduler status");
+}

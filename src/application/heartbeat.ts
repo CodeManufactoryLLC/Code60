@@ -24,6 +24,7 @@ import {
 } from "../bridge/index.js";
 import {
   auditAndPruneWorktrees,
+  boundHeartbeatFindings,
   type CoreDeps,
   checkAndCleanOrphans,
   cleanStaleTempArtifacts,
@@ -35,9 +36,9 @@ import {
   nextOccurrence,
   reconcileWorkspaceRuns,
   runHeartbeatSweep,
-  stateHome,
 } from "../core/index.js";
 import {
+  code60Paths,
   diagnosticMessage,
   fileCode,
   privateDirectory,
@@ -109,8 +110,7 @@ export interface HeartbeatPorts {
   };
 }
 
-const heartbeatRoot = (env: Readonly<NodeJS.ProcessEnv>) =>
-  join(stateHome(env), "code60", "heartbeat");
+const heartbeatRoot = (env: Readonly<NodeJS.ProcessEnv>) => code60Paths(env).heartbeat;
 
 function defaultPersistedState(now: Date): HeartbeatPersistedState {
   return {
@@ -141,7 +141,7 @@ function healthCheckFixHint(check: HealthCheckItem): string {
     case "scheduler-status":
     case "scheduler-registration":
     case "scheduler-health":
-      return "Inspect the background scheduler status in System Manager or Health Check.";
+      return "Inspect the background scheduler status in Services or Health Check.";
     case "mcp-gateway":
     case "mcp-servers":
       return "Check your MCP server configuration and status in MCP.";
@@ -190,7 +190,9 @@ export class HeartbeatService {
   private readonly statePath: string;
   private state: HeartbeatPersistedState;
   private diskState: unknown;
-  private loaded = false;
+  private loading: Promise<void> | undefined;
+  /** Saves run one at a time; each writes the latest state against the last saved copy. */
+  private saving: Promise<void> = Promise.resolve();
   private stopped = false;
   private storageWarning: string | null = null;
   private timer: ReturnType<typeof setTimeout> | undefined;
@@ -244,9 +246,19 @@ export class HeartbeatService {
     }
   }
 
-  private async loadState(): Promise<void> {
-    if (this.loaded) return;
-    this.loaded = true;
+  /** Restarts scheduling after a Gateway quiesce that failed and kept serving. */
+  async resume(): Promise<void> {
+    this.stopped = false;
+    await this.start();
+  }
+
+  /** Every caller waits for the one real load, so none sees the default state meanwhile. */
+  private loadState(): Promise<void> {
+    this.loading ??= this.readState();
+    return this.loading;
+  }
+
+  private async readState(): Promise<void> {
     try {
       const raw = await readPrivateJson(this.statePath, HEARTBEAT_STATE_MAX_BYTES);
       const migrated = migrateLegacyState(raw, this.now());
@@ -254,7 +266,7 @@ export class HeartbeatService {
         this.state = migrated;
         this.diskState = raw;
         this.storageWarning = null;
-        await this.persistState();
+        await this.writeState();
         return;
       }
       this.state = heartbeatPersistedStateSchema.parse(raw);
@@ -274,7 +286,37 @@ export class HeartbeatService {
     }
   }
 
-  private async persistState(): Promise<void> {
+  private persistState(): Promise<void> {
+    const write = this.saving.then(() => this.writeState());
+    this.saving = write.catch(() => {});
+    return write;
+  }
+
+  /**
+   * Keeps saved history within the schema and the 512 KiB file bound. Runs that still fail
+   * validation are dropped, and the oldest runs go first when the file would be too large, so
+   * one bad or oversized run cannot block every later policy change and sweep from saving.
+   */
+  private persistableRuns(runs: readonly HeartbeatRunRecord[]): HeartbeatRunRecord[] {
+    const valid = runs.slice(0, HEARTBEAT_HISTORY_LIMIT).flatMap((run) => {
+      const bounded = {
+        ...run,
+        actions: run.actions.map((action) => ({
+          ...action,
+          summary: [...action.summary].slice(0, 400).join(""),
+          findings: boundHeartbeatFindings(action.findings),
+        })),
+      };
+      const parsed = heartbeatPersistedStateSchema.shape.runs.element.safeParse(bounded);
+      return parsed.success ? [parsed.data] : [];
+    });
+    const size = (kept: readonly HeartbeatRunRecord[]) =>
+      Buffer.byteLength(`${JSON.stringify({ ...this.state, runs: kept })}\n`);
+    while (valid.length && size(valid) > HEARTBEAT_STATE_MAX_BYTES) valid.pop();
+    return valid;
+  }
+
+  private async writeState(): Promise<void> {
     if (this.storageWarning && this.diskState === undefined) {
       // Do not overwrite an unreadable/unsafe file on disk.
       return;
@@ -284,7 +326,7 @@ export class HeartbeatService {
       await privateDirectory(root);
       const next: HeartbeatPersistedState = {
         ...this.state,
-        runs: this.state.runs.slice(0, HEARTBEAT_HISTORY_LIMIT),
+        runs: this.persistableRuns(this.state.runs),
       };
       const parsed = heartbeatPersistedStateSchema.parse(next);
       await writePrivateJson(this.statePath, parsed, this.diskState, HEARTBEAT_STATE_MAX_BYTES);
@@ -414,6 +456,7 @@ export class HeartbeatService {
     if (this.activeFlight) {
       return this.activeFlight;
     }
+    if (this.stopped) throw new Error("Heartbeat is stopping");
     const abort = new AbortController();
     this.activeAbort = abort;
     const runId = randomUUID();
@@ -568,7 +611,7 @@ export class HeartbeatService {
           if (!policy.lowDiskGuard) {
             return { status: "skipped", summary: "Disabled by Heartbeat policy." };
           }
-          const stateDir = join(stateHome(this.ports.env), "code60");
+          const stateDir = code60Paths(this.ports.env).state;
           const tmp = this.ports.tempDir?.() ?? tmpdir();
           const inputs: VolumeProbeInput[] = [
             { id: "state", label: "Code60 state volume", path: stateDir },
@@ -594,6 +637,10 @@ export class HeartbeatService {
             (v) => v.availableBytes === null || v.availableBytes >= LOW_DISK_RESUME_BYTES,
           );
           const sched = this.ports.scheduler.status();
+          // Jobs resumed by hand since Heartbeat paused them: the pause is no longer Heartbeat's,
+          // so a later pause by the user must not be undone automatically.
+          if (this.state.lowDiskPausedByHeartbeat && sched !== null && !sched.pausedAll)
+            this.state.lowDiskPausedByHeartbeat = false;
           const findings: HeartbeatFinding[] = [];
 
           if (lowVolumes.length > 0) {
@@ -629,7 +676,7 @@ export class HeartbeatService {
                 summary: `Paused Scheduled Jobs due to low disk space on ${first.label}.`,
                 remediatedCount: 1,
                 findings,
-                deepLink: { kind: "page", id: "system-manager", label: "Open System Manager" },
+                deepLink: { kind: "page", id: "system-manager", label: "Open Services" },
               };
             }
             findings.push({
@@ -851,11 +898,11 @@ export class HeartbeatService {
                   severity: "error",
                   title: `Wedged run ${item.runId} (${item.label})`,
                   summary: `Run ${item.runId} could not be stopped automatically.`,
-                  howToFix: "Open System Manager to inspect and stop the stuck agent process.",
+                  howToFix: "Open Services to inspect and stop the stuck agent process.",
                   remediation: "escalate",
                   runId: item.runId,
                   targetLabel: item.label,
-                  deepLink: { kind: "page", id: "system-manager", label: "Open System Manager" },
+                  deepLink: { kind: "page", id: "system-manager", label: "Open Services" },
                 });
               }
             } else {
@@ -866,11 +913,11 @@ export class HeartbeatService {
                 severity: "warning",
                 title: `Wedged run ${item.runId} (${item.label})`,
                 summary: `Run ${item.runId} appears wedged (${item.reason}).`,
-                howToFix: "Run a live heartbeat sweep or stop the run in System Manager.",
+                howToFix: "Run a live heartbeat sweep or stop the run in Services.",
                 remediation: "user_action",
                 runId: item.runId,
                 targetLabel: item.label,
-                deepLink: { kind: "page", id: "system-manager", label: "Open System Manager" },
+                deepLink: { kind: "page", id: "system-manager", label: "Open Services" },
               });
             }
           }
@@ -912,9 +959,9 @@ export class HeartbeatService {
                   summary:
                     "Scheduler remains blocked by a live or unverifiable leftover agent process.",
                   howToFix:
-                    "Confirm the old agent process has exited in System Manager, then clear the scheduler block.",
+                    "Confirm the old agent process has exited in Services, then clear the scheduler block.",
                   remediation: "escalate",
-                  deepLink: { kind: "page", id: "system-manager", label: "Open System Manager" },
+                  deepLink: { kind: "page", id: "system-manager", label: "Open Services" },
                 });
               }
             } else {
@@ -927,10 +974,10 @@ export class HeartbeatService {
                 summary: "Scheduler has an active leftover_agent block preventing scheduled runs.",
                 howToFix:
                   mode === "inspect"
-                    ? "Run a live heartbeat sweep to verify and clear the block, or inspect in System Manager."
-                    : "Inspect the leftover process in System Manager and clear the scheduler block.",
+                    ? "Run a live heartbeat sweep to verify and clear the block, or inspect in Services."
+                    : "Inspect the leftover process in Services and clear the scheduler block.",
                 remediation: "user_action",
-                deepLink: { kind: "page", id: "system-manager", label: "Open System Manager" },
+                deepLink: { kind: "page", id: "system-manager", label: "Open Services" },
               });
             }
           }
@@ -949,7 +996,7 @@ export class HeartbeatService {
               summary: `${remediated} stuck item${remediated === 1 ? "" : "s"} resolved; ${escalated} require manual attention.`,
               remediatedCount: remediated,
               findings,
-              deepLink: { kind: "page", id: "system-manager", label: "Open System Manager" },
+              deepLink: { kind: "page", id: "system-manager", label: "Open Services" },
             };
           }
           if (remediated > 0) {
@@ -1004,7 +1051,7 @@ export class HeartbeatService {
               summary: issue,
               howToFix: canRestart
                 ? "Inspect Memory and sidecar health in Health Check."
-                : "Automatic restarts are paused to prevent a crash loop. Check Health Check or System Manager for the underlying error.",
+                : "Automatic restarts are paused to prevent a crash loop. Check Health Check or Services for the underlying error.",
               remediation: canRestart ? "user_action" : "escalate",
               deepLink: { kind: "page", id: "health-check", label: "Open Health Check" },
             });
@@ -1074,12 +1121,8 @@ export class HeartbeatService {
         definition: findHeartbeatActionDef("temp-and-git-hygiene"),
         execute: async (signal): Promise<HeartbeatActionOutcome> => {
           const tmp = this.ports.tempDir?.() ?? tmpdir();
-          const stateRoot = join(stateHome(this.ports.env), "code60");
-          const privateDirs = [
-            join(stateRoot, "heartbeat"),
-            join(stateRoot, "automations"),
-            join(stateRoot, "gateway"),
-          ];
+          const paths = code60Paths(this.ports.env);
+          const privateDirs = [paths.heartbeat, paths.automations, paths.gateway];
           const tempRes = await cleanStaleTempArtifacts(
             tmp,
             privateDirs,
