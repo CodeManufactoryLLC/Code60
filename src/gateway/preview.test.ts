@@ -9,7 +9,7 @@ import {
 } from "node:http";
 import { connect, type Socket } from "node:net";
 import type { Duplex } from "node:stream";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   ContainerPreview,
   PREVIEW_LIMITS,
@@ -462,12 +462,16 @@ describe("ContainerPreview limits and shutdown", () => {
   });
 });
 
-async function waitFor(condition: () => boolean, ms = 3_000): Promise<void> {
-  const deadline = Date.now() + ms;
-  while (!condition()) {
-    if (Date.now() > deadline) throw new Error("Timed out waiting for condition.");
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
+/** Loopback proxy round trips settle well within this budget. */
+const LOOPBACK_CONDITION_WAIT_MS = 3_000;
+
+async function waitFor(condition: () => boolean): Promise<void> {
+  await vi.waitFor(
+    () => {
+      if (!condition()) throw new Error("Timed out waiting for condition.");
+    },
+    { timeout: LOOPBACK_CONDITION_WAIT_MS, interval: 10 },
+  );
 }
 
 function webSocket(
@@ -491,20 +495,21 @@ function webSocket(
       `Host: ${hostFor(h, port)}`,
       ...Object.entries(all).map(([name, value]) => `${name}: ${value}`),
     ];
+    let settled = false;
     socket.on("error", reject);
+    // Resolve as soon as the response status line arrives; later data stays in the buffer.
     socket.on("data", (chunk) => {
       data += chunk.toString();
+      const status = Number(/^HTTP\/1\.1 (\d{3})/.exec(data)?.[1] ?? 0);
+      if (status && !settled) {
+        settled = true;
+        resolve({ status, socket, buffer: () => data });
+      }
     });
     socket.write(`${lines.join("\r\n")}\r\n\r\n`);
     closers.push(() => {
       socket.destroy();
     });
-    const settle = () => {
-      const status = Number(/^HTTP\/1\.1 (\d{3})/.exec(data)?.[1] ?? 0);
-      if (status) resolve({ status, socket, buffer: () => data });
-      else setTimeout(settle, 10);
-    };
-    settle();
   });
 }
 
