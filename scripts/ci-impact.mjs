@@ -6,7 +6,7 @@ import { pathToFileURL } from "node:url";
 // journeys, and acceptance of the image built from the Linux payload.
 const suites = ["check", "browser", "docker"];
 // The TLA+ lock model is rechecked only when the lock, its specification or its runner changes.
-const jobs = ["check", "browser", "payload", "docker", "tla"];
+const jobs = ["check", "burn-in", "browser", "payload", "docker", "tla"];
 const order = ["instructions", ...suites, "tla"];
 
 function forPath(path) {
@@ -60,6 +60,8 @@ export function classify(paths) {
 export function selectedJobs(plan) {
   return jobs.filter((job) => {
     if (job === "check") return plan.includes("instructions") || plan.includes("check");
+    // Burn-in of changed unit tests; a fast no-op when no test file changed.
+    if (job === "burn-in") return plan.includes("check");
     // The image is built from the payload, so the two jobs are selected together.
     if (job === "payload") return plan.includes("docker");
     return plan.includes(job);

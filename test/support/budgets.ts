@@ -1,0 +1,11 @@
+/**
+ * Named wait budgets for tests that depend on real processes, in milliseconds.
+ *
+ * These are provisional: they keep the values the tests already used, now with one place to
+ * change them. Replace each with the measured p99 duration times three once the flake ledger
+ * (Phase 1 of the test reliability plan) records real durations.
+ */
+/** Condition waits in unit tests: shorter than Vitest's default 5 s per-test timeout. */
+export const UNIT_CONDITION_WAIT_MS = 4_000;
+/** Condition waits that depend on a real child process starting or stopping. */
+export const PROCESS_CONDITION_WAIT_MS = 20_000;
