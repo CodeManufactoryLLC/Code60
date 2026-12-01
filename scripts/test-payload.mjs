@@ -60,7 +60,7 @@ try {
       signal: controller.signal,
       maxBuffer: 1024 ** 2,
     });
-  assert.match((await cli("--help")).stdout, /code60 service/);
+  assert.match((await cli("--help")).stdout, /code60 pairing/);
   assert.equal(JSON.parse((await cli("pairing", "status")).stdout).requirePairing, false);
   assert.equal(JSON.parse((await cli("pairing", "on", "--yes")).stdout).requirePairing, true);
   assert.equal(JSON.parse((await cli("pairing", "off", "--yes")).stdout).requirePairing, false);

@@ -14,10 +14,6 @@ code_refs:
   - scripts/verify-artifact-handoff.mjs
 related:
   - KB-OPS-007
-  - KB-OPS-008
-  - KB-OPS-009
-  - KB-OPS-010
-  - KB-OPS-011
   - KB-OPS-012
 tags:
   - release
@@ -28,7 +24,7 @@ tags:
 
 # Releasing Code60
 
-Code60 ships as a `linux/amd64` Docker image built from the verified `linux-x64` payload. The npm tarball, the `darwin-arm64` payload, the bootstrap and managed host installation are retired: release validation no longer builds, tests, or publishes them, and their code is kept only until it is removed. Publishing remains an explicit release action; see [Docker Hub distribution](distribution/docker.md).
+Code60 ships as a `linux/amd64` Docker image built from the verified `linux-x64` payload. The npm tarball, the `darwin-arm64` payload, the bootstrap and the managed host installation have been removed (`KB-ARCH-011`). Publishing remains an explicit release action; see [Docker Hub distribution](distribution/docker.md).
 
 ## Prepare a release
 
@@ -45,7 +41,7 @@ Tag the merged release commit on `main` with its exact package version (`vX.Y.Z`
 
 - **`preflight`:** Verifies tag and manifest agreement on `main` (`scripts/release/preflight.mjs`).
 - **`validate`:** Runs `npm run check` and the browser tests.
-- **`payload`:** Uses `.github/actions/linux-payload` to build `linux-x64` inside the pinned Debian `amd64` dev container (`COMPOSE_BAKE=false`), run strict Linux process-identity tests (`CODE60_REQUIRE_NATIVE_PROCESS_INSPECTION=1`), `test:payload`, and the offline model check (`scripts/test-rag-model.mjs`), retain `test-results/payload/` evidence even on failure, and upload `code60-linux-payload`.
+- **`payload`:** Uses `.github/actions/linux-payload` to build `linux-x64` inside the pinned Debian `amd64` dev container (`COMPOSE_BAKE=false`), run `test:payload`, and the offline model check (`scripts/test-rag-model.mjs`), retain `test-results/payload/` evidence even on failure, and upload `code60-linux-payload`.
 - **`docker`:** Depends on `preflight` and `payload`; uses `.github/actions/docker-image-acceptance` to verify artifact handoff (`npm run verify:artifact`) and run `npm run test:docker` without registry credentials.
 
 Every job runs on a Linux hosted runner. Pull requests run the same two shared actions in `.github/workflows/ci.yml` whenever a change can affect the image.
@@ -54,7 +50,7 @@ Review all captured evidence before publishing the image. Never publish an image
 
 ## Upgrade and removal
 
-Upgrading is pulling a newer image tag and recreating the container while keeping the `/home/node` volume; removal is deleting the container and, when the data is no longer wanted, its volume. The retired host commands (`code60 update`, `code60 uninstall`, `code60 service`) are not part of release acceptance.
+Upgrading is pulling a newer image tag and recreating the container while keeping the `/home/node` volume; removal is deleting the container and, when the data is no longer wanted, its volume. Code60 has no update, uninstall or service command.
 
 ## Workflow bounds
 

@@ -5,7 +5,7 @@ domain: architecture
 kind: subsystem
 status: active
 summary: Executable runtime processes, sidecars, helpers, and persistent data stores in Structurizr view code60-containers.
-updated: 2026-11-27
+updated: 2026-12-01
 code_refs:
   - architecture/structurizr/model/containers.dsl
   - src/gateway/main.ts
@@ -14,6 +14,7 @@ related:
   - KB-ARCH-001
   - KB-ARCH-003
   - KB-ARCH-004
+  - KB-ARCH-008
 tags:
   - c4
   - architecture
@@ -30,7 +31,7 @@ Structurizr view: `code60-containers` ([containers.dsl](../../../architecture/st
 | --- | --- | --- |
 | **Browser SPA** | React 19 + Carbon bundle (`dist/renderer/`, `src/renderer/main.tsx`) | Interactive UI; talks only to Gateway over same-origin HTTP + SSE. |
 | **Code60 Gateway** | Node.js 24 (`src/gateway/main.ts`, `src/gateway/container.ts`) | Serves SPA, HTTP/SSE RPCs, single-controller sessions, LAN ingress, `ApplicationHost`, in-process Scheduler, MCP Gateway/Broker, and OAuth callbacks. |
-| **Management CLI (`code60`)** | Node.js 24 CLI (`src/management/cli.ts`) | `setup`, `status`, `open`, `service`, `pairing`, `usage`, `update`, `uninstall`; talks to `/management/*` via `connection.json` secret. |
+| **Management CLI (`code60`)** | Node.js 24 CLI (`src/management/cli.ts`) | `status`, `open`, `pairing`, `roots`, `usage`, `heartbeat`; talks to `/management/*` via `connection.json` secret. |
 | **Orchestration MCP Sidecar** | Node.js stdio (`src/application/mcp-server.ts`) | Spawned by ACP orchestrators; forwards `code60_*` tool calls to loopback `POST /v1/call` with Bearer token. |
 | **External MCP Stdio Adapter** | Node.js stdio (`src/agents/mcp-adapter.ts`) | Capability-leased per-session proxy to Gateway's loopback `mcp-broker`; never receives upstream configs or secrets. |
 | **RAG Worker** | Forked Node IPC (`src/application/rag-worker.ts`) | Single-flight conversation indexing and retrieval via local ONNX embeddings. |

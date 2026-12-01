@@ -30,6 +30,7 @@ import {
   boundedDirectorySize,
   code60Paths,
   diagnosticMessage,
+  hostPlatform,
   inspectPrivateDirectorySafety,
   type PlatformMachineInfo,
   readMachineInfo,
@@ -200,14 +201,6 @@ const CHECK_CATALOG: readonly CheckMeta[] = [
     group: "scheduler",
     title: "Scheduler running & version",
     question: "Is the scheduler running, which version is it, and does the version match?",
-    mode: "passive",
-    deepLink: { kind: "page", id: "system-manager", label: "Services" },
-  },
-  {
-    id: "scheduler-registration",
-    group: "scheduler",
-    title: "Background service registration",
-    question: "Is the OS background service installed and active?",
     mode: "passive",
     deepLink: { kind: "page", id: "system-manager", label: "Services" },
   },
@@ -453,10 +446,10 @@ export class HealthCheckService {
     const versions = app.versions;
     return {
       collectedAt: this.nowIso(),
-      platform: process.platform,
-      osName: process.platform,
+      platform: hostPlatform().os,
+      osName: hostPlatform().os,
       osRelease: "",
-      arch: process.arch,
+      arch: hostPlatform().arch,
       cpuModel: "",
       cpuCores: 0,
       totalMemoryBytes: 0,
@@ -508,10 +501,10 @@ export class HealthCheckService {
     ).catch(() => null);
     this.environment = {
       collectedAt: this.nowIso(),
-      platform: machine?.platform ?? process.platform,
-      osName: machine?.osName ?? process.platform,
+      platform: machine?.platform ?? hostPlatform().os,
+      osName: machine?.osName ?? hostPlatform().os,
       osRelease: machine?.osRelease ?? "",
-      arch: machine?.arch ?? process.arch,
+      arch: machine?.arch ?? hostPlatform().arch,
       cpuModel: machine?.cpuModel ?? "Unknown CPU",
       cpuCores: machine?.cpuCores ?? 0,
       totalMemoryBytes: machine?.totalMemoryBytes ?? 0,
@@ -925,7 +918,7 @@ export class HealthCheckService {
           return {
             status: "unavailable",
             summary: "Scheduler is not running.",
-            detail: "Start the backend service with code60 service start.",
+            detail: "Restart Code60 to start the scheduler.",
           };
         }
         const versionMatches = service.appVersion === CODE60_VERSION;
@@ -936,35 +929,7 @@ export class HealthCheckService {
             : `Running v${service.appVersion}, which does not match Code60 v${CODE60_VERSION}.`,
           detail: versionMatches
             ? `Started ${service.startedAt}.`
-            : "Run code60 service repair in a terminal to align the background service with this Code60 version.",
-        };
-      }
-
-      case "scheduler-registration": {
-        const sched = await this.ports.schedulerStatus();
-        const { installed, nativeState } = sched.status;
-        if (installed && nativeState === "running") {
-          return {
-            status: "healthy",
-            summary: "OS login background service is installed and running.",
-            detail: "Managed via per-user launchd / systemd without linger.",
-          };
-        }
-        if (!installed) {
-          return {
-            status: "not_configured",
-            summary: "Login background service is not installed (running in foreground session).",
-            detail:
-              "Install with code60 service install if you want scheduled jobs after closing the terminal.",
-          };
-        }
-        return {
-          status: nativeState === "stopped" ? "warning" : "unavailable",
-          summary:
-            nativeState === "stopped"
-              ? "OS background service is installed but currently stopped."
-              : "OS background service status could not be verified.",
-          detail: "Inspect with code60 service status or repair with code60 service repair.",
+            : "Restart Code60 so the scheduler runs this Code60 version.",
         };
       }
 

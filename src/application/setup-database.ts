@@ -7,9 +7,12 @@ import {
   absoluteInstallationPath,
   code60Paths,
   createInstallationParents,
+  hostPlatform,
   installationDirectory,
   installationFileCode,
+  PRIVATE_FILE_MODE,
   removeOwnedInstallationFile,
+  specialOrSharedWrite,
   syncInstallationDirectory,
 } from "../platform/index.js";
 import type { DesktopPreferences } from "./preferences.js";
@@ -26,8 +29,8 @@ export async function inspectSetupDatabase(path: string) {
   if (
     !before.isFile() ||
     before.nlink !== 1n ||
-    before.uid !== BigInt(process.getuid?.() ?? -1) ||
-    before.mode & 0o7022n
+    !hostPlatform().ownedByCurrentUser(before.uid) ||
+    specialOrSharedWrite(before.mode)
   )
     throw Error("Unsafe database file; existing data preserved");
   const db = new DatabaseSync(path, { readOnly: true });
@@ -81,8 +84,8 @@ export async function prepareSetupDatabase(
       const temporary = join(dirname(path), `.code60-database-${randomUUID()}.sqlite`);
       const file = await open(
         temporary,
-        constants.O_RDWR | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW,
-        0o600,
+        constants.O_RDWR | constants.O_CREAT | constants.O_EXCL | hostPlatform().noFollow,
+        PRIVATE_FILE_MODE,
       );
       const owned = await file.stat({ bigint: true });
       try {

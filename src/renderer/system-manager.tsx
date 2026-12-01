@@ -195,14 +195,7 @@ export function SystemManagerPage({
     const owner = generation.current;
     setProgress(
       request.action === "scheduler"
-        ? {
-            install: "Installing…",
-            start: "Starting…",
-            stop: "Stopping…",
-            repair: "Repairing…",
-            uninstall: "Uninstalling…",
-            status: "Checking…",
-          }[request.control]
+        ? "Checking…"
         : request.action === "resumeAll"
           ? "Resuming jobs…"
           : "Rechecking…",
@@ -247,11 +240,9 @@ export function SystemManagerPage({
       ? "play--filled"
       : state === "stopped"
         ? "stop"
-        : state === "not-installed"
-          ? "subtract"
-          : state === "checking"
-            ? "renew"
-            : "warning--alt";
+        : state === "checking"
+          ? "renew"
+          : "warning--alt";
   return (
     <section className="system-manager-page">
       <header className="table-controls">
@@ -296,7 +287,6 @@ export function SystemManagerPage({
                       <Icon name={stateIcon} />
                       {schedulingServiceLabels[state]}
                     </span>
-                    {state === "running" && !status?.installed && <span>, Not installed</span>}
                     {live?.pausedAll && <span>, Jobs paused</span>}
                     {live?.activeExecutionId && <span>, A run is active</span>}
                     {progress && <span>, {progress}</span>}
@@ -337,9 +327,8 @@ export function SystemManagerPage({
                 </div>
               )}
               <p>
-                Manage the login backend locally with <code>code60 service status</code>,{" "}
-                <code>code60 service repair</code> or <code>code60 service uninstall</code>. Closing
-                this browser keeps approved work running.
+                The backend runs scheduled jobs for as long as Code60 is running. Check it locally
+                with <code>code60 status</code>. Closing this browser keeps approved work running.
               </p>
             </section>
             {error && (

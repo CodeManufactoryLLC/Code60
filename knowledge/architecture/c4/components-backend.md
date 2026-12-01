@@ -5,13 +5,15 @@ domain: architecture
 kind: subsystem
 status: active
 summary: Gateway internal components and the 12-module import dependency rules enforced by test/boundaries.test.ts.
-updated: 2026-11-27
+updated: 2026-12-01
 code_refs:
   - architecture/structurizr/model/components-gateway.dsl
   - test/boundaries.test.ts
 related:
   - KB-ARCH-002
   - KB-ARCH-004
+  - KB-ARCH-008
+  - KB-ARCH-009
 tags:
   - c4
   - architecture

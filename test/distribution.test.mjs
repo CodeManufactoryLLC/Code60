@@ -1,9 +1,6 @@
-import { execFile } from "node:child_process";
-import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
 import {
   chmod,
-  cp,
   mkdir,
   mkdtemp,
   readdir,
@@ -17,7 +14,6 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { Readable } from "node:stream";
-import { promisify } from "node:util";
 import { gzipSync } from "node:zlib";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { acquirePayload, releaseTransport, sha256 } from "../scripts/distribution/acquire.mjs";
@@ -35,11 +31,7 @@ import {
   nativeAllowed,
   pruneNative,
 } from "../scripts/distribution/policy.mjs";
-import { updateFixture } from "../scripts/distribution/update-fixture.mjs";
-import { packageBootstrap } from "../scripts/package-bootstrap.mjs";
-import { readStableBootstrap } from "../src/platform/index.js";
 
-const execute = promisify(execFile);
 const directories = [];
 afterEach(async () => {
   vi.unstubAllGlobals();
@@ -456,70 +448,7 @@ it("round-trips long UTF-8 paths and contained links", async () => {
   await extractArchive(join(root, "archive"), join(root, "out"), join(root, "tar"));
   expect(await readFile(join(root, "out/link"), "utf8")).toBe("content");
 });
-it("packs only builtins bootstrap files with both exact descriptors and strict setup CLI", async () => {
-  const f = await fixture();
-  const input = join(f.parent, "descriptors");
-  await mkdir(input);
-  const mac = value("darwin", "arm64");
-  mac.archive.size = f.expected.archive.size;
-  mac.archive.sha256 = f.expected.archive.sha256;
-  for (const d of [f.expected, mac]) {
-    await writeFile(join(input, `${d.os}-${d.arch}.json`), JSON.stringify(d));
-    await cp(f.archive, join(input, d.archive.name));
-  }
-  const root = join(f.parent, "repository");
-  await mkdir(root);
-  await cp("scripts", join(root, "scripts"), { recursive: true });
-  for (const name of ["LICENSE", "NOTICE", "TRADEMARKS.md"]) await cp(name, join(root, name));
-  await writeFile(
-    join(root, "package.json"),
-    JSON.stringify({ name: "code60", version: "0.4.1", license: "Apache-2.0" }),
-  );
-  await cp("build/distribution", join(root, "build/distribution"), { recursive: true });
-  const archive = await packageBootstrap(root, input);
-  const result = await execute("tar", ["-tzf", archive]);
-  expect(result.stdout).not.toMatch(/node_modules|dist\/|models\/|test\//);
-  expect(result.stdout).not.toMatch(/credential|network-policy|application\/|gateway\/|renderer\//);
-  expect(result.stdout).toContain("lib/runtime/platform/installation-removal.js");
-  expect(result.stdout).toContain("lib/runtime/management/removal-support.js");
-  const unpack = join(f.parent, "unpack");
-  await mkdir(unpack);
-  await execute("tar", ["-xzf", archive, "-C", unpack]);
-  const manifest = JSON.parse(await readFile(join(unpack, "package/package.json"), "utf8"));
-  expect(manifest.private).toBe(true);
-  expect(manifest.dependencies).toBeUndefined();
-  expect(manifest.scripts).toBeUndefined();
-  expect(
-    (
-      await execute(process.execPath, [join(unpack, "package/bin/code60.mjs"), "--version"])
-    ).stdout.trim(),
-  ).toBe("0.4.1");
-  await expect(
-    execute(process.execPath, [join(unpack, "package/bin/code60.mjs"), "setup", "--unexpected"]),
-  ).rejects.toMatchObject({ code: 1 });
-  expect((await stat(archive)).size).toBeLessThan(1024 ** 2);
-  const tarball = await readFile(archive);
-  const registryResult = await readStableBootstrap({
-    parent: f.parent,
-    transport: (url) =>
-      Readable.from([
-        url.endsWith("/latest")
-          ? JSON.stringify({
-              name: "code60",
-              version: "0.4.1",
-              dist: {
-                tarball: "https://registry.npmjs.org/code60/-/code60-0.4.1.tgz",
-                integrity: `sha512-${createHash("sha512").update(tarball).digest("base64")}`,
-              },
-            })
-          : tarball,
-      ]),
-  });
-  expect(registryResult.descriptor).toEqual(process.platform === "darwin" ? mac : f.expected);
-  await writeFile(join(input, mac.archive.name), "changed");
-  await expect(packageBootstrap(root, input)).rejects.toThrow("checksum");
-});
-it("round-trips empty, small, and large archive entries at custom compression levels and updates fixture inventory incrementally", async () => {
+it("round-trips empty, small, and large archive entries at custom compression levels", async () => {
   const root = await temp();
   const source = join(root, "source");
   await mkdir(join(source, "nested"), { recursive: true });
@@ -537,17 +466,6 @@ it("round-trips empty, small, and large archive entries at custom compression le
   expect((await stat(join(out, "nested/small.sh"))).mode & 0o111).toBeTruthy();
   expect(await readFile(join(out, "large.bin"))).toEqual(large);
   expect(await readFile(join(out, "run.sh"), "utf8")).toBe("#!/bin/sh\necho ok\n");
-
-  const [hostOs, hostArch] = platform().split("-");
-  const f = await fixture(hostOs, hostArch);
-  const candidate = await updateFixture(f.expected, f.parent, () => createReadStream(f.archive));
-  const acquired = await acquirePayload(candidate.descriptor, {
-    parent: f.parent,
-    transport: () => createReadStream(candidate.archive),
-  });
-  const metadata = JSON.parse(await readFile(join(acquired.root, "payload.json"), "utf8"));
-  await rm(join(acquired.root, "payload.json"));
-  expect(metadata.files).toEqual(await inventory(acquired.root));
 });
 
 it("rejects intermediate symlink traversal, cyclic symlink chains, and malformed PAX records in extractArchive", async () => {

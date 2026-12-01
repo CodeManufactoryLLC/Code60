@@ -1,0 +1,199 @@
+import { mkdtemp, open, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { isAbsolute, join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import type { HostPlatform, StoppableProcess } from "../../src/platform/index.js";
+import { PROCESS_CONDITION_WAIT_MS } from "./budgets.js";
+import { waitForCondition } from "./poll.js";
+
+/** A process the harness started for one contract case. */
+interface ContractProcess {
+  pid: number;
+  child: StoppableProcess;
+}
+
+/** What a harness supplies so one set of cases can run against a real adapter or the fake. */
+export interface HostContractHarness {
+  host: HostPlatform;
+  /** Starts a long-running process that leads its own process group. */
+  start(): Promise<ContractProcess>;
+  /** The owner `stat` would report for a file this process creates, and a different owner. */
+  owners(): Promise<{ current: number | bigint; other: number | bigint }>;
+  /** Delivers a stop request to this process without ending it. */
+  requestTermination(kind: "stop" | "hangup"): void;
+  /** Releases everything the harness started. */
+  cleanup(): Promise<void>;
+}
+
+const gone = (host: HostPlatform, pid: number) =>
+  waitForCondition(
+    `process ${pid} to end`,
+    () => !host.processExists(pid),
+    PROCESS_CONDITION_WAIT_MS,
+  );
+
+/**
+ * The host platform contract (KB-ARCH-009). Every adapter and the in-memory fake must pass these
+ * cases unchanged. Cases assert observable process, file and listener state, never call counts.
+ */
+export function describeHostContract(name: string, create: () => HostContractHarness): void {
+  describe(`host platform contract: ${name}`, () => {
+    let harness: HostContractHarness;
+    const directories: string[] = [];
+    const use = () => {
+      harness = create();
+      return harness;
+    };
+    const temporary = async () => {
+      const directory = await mkdtemp(join(tmpdir(), "code60-host-contract-"));
+      directories.push(directory);
+      return directory;
+    };
+    afterEach(async () => {
+      await harness?.cleanup();
+      for (const directory of directories.splice(0))
+        await rm(directory, { recursive: true, force: true });
+    });
+
+    it("names its target from the operating system and architecture", () => {
+      const { host } = use();
+      expect(host.target).toBe(`${host.os}-${host.arch}`);
+      expect(host.describe("1.2.3")).toContain("1.2.3");
+    });
+
+    it("gives absolute shells, tool directories and system paths", () => {
+      const { host } = use();
+      const paths = [
+        host.defaultShell,
+        host.scriptShell,
+        host.nullDevice,
+        host.noopExecutable,
+        ...host.terminalShells,
+        ...host.toolDirectories("/home/someone"),
+      ];
+      expect(host.terminalShells.length).toBeGreaterThan(0);
+      for (const path of paths) expect(isAbsolute(path), path).toBe(true);
+      expect(Array.isArray(host.terminalShellArgs("sh"))).toBe(true);
+    });
+
+    it("opens a URL as one argument, never through a shell string", () => {
+      const { host } = use();
+      const url = "http://127.0.0.1:6060/?a=1&b=$(id);c";
+      const command = host.openCommand(url);
+      expect(command.file.length).toBeGreaterThan(0);
+      expect(command.args.filter((argument) => argument === url)).toHaveLength(1);
+      expect(command.file).not.toContain(url);
+    });
+
+    it("prints the search path between its markers and names no relative tool", () => {
+      const { host } = use();
+      const probe = host.searchPathProbe("CODE60_MARK");
+      expect(probe.indexOf("CODE60_MARK_BEGIN")).toBeGreaterThanOrEqual(0);
+      expect(probe.indexOf("CODE60_MARK_END")).toBeGreaterThan(probe.indexOf("CODE60_MARK_BEGIN"));
+    });
+
+    it("compares path spellings stably", () => {
+      const { host } = use();
+      const path = join("/Work", "Project");
+      expect(host.pathKey(path)).toBe(host.pathKey(path));
+      expect(host.pathKey(host.pathKey(path))).toBe(host.pathKey(path));
+    });
+
+    it("recognizes the current user's files and owner-only modes", async () => {
+      const { host, owners } = use();
+      const { current, other } = await owners();
+      expect(host.ownedByCurrentUser(current)).toBe(true);
+      expect(host.ownedByCurrentUser(other)).toBe(false);
+      const privateFile = 0o100600;
+      const sharedFile = 0o100644;
+      expect(host.ownerOnly(privateFile)).toBe(true);
+      expect(host.ownerOnly(BigInt(privateFile))).toBe(true);
+      expect(host.ownerOnly(sharedFile)).toBe(false);
+      expect(typeof host.isSuperuser()).toBe("boolean");
+    });
+
+    it("refuses to read through a final symbolic link", async () => {
+      const { host } = use();
+      const directory = await temporary();
+      const target = join(directory, "target.txt");
+      const link = join(directory, "link.txt");
+      await writeFile(target, "content");
+      await symlink(target, link);
+      const direct = await open(target, host.readNoFollow);
+      try {
+        expect(await direct.readFile("utf8")).toBe("content");
+      } finally {
+        await direct.close();
+      }
+      await expect(open(link, host.readNoFollow)).rejects.toThrow();
+      expect(host.readNoFollow & host.noFollow).toBe(host.noFollow);
+      expect(host.readNoFollow & host.nonBlocking).toBe(host.nonBlocking);
+    });
+
+    it("reports a started process and its group, then their absence after a polite stop", async () => {
+      const { host, start } = use();
+      const { pid } = await start();
+      expect(host.processExists(pid)).toBe(true);
+      expect(host.processGroupExists(pid)).toBe(true);
+      host.stopProcessGroup(pid, false);
+      await gone(host, pid);
+      expect(host.processGroupExists(pid)).toBe(false);
+      expect(await host.commandLine(pid)).toBeUndefined();
+      // Stopping a group that is already gone is not an error.
+      expect(() => host.stopProcessGroup(pid, true)).not.toThrow();
+    });
+
+    it("forces a single process and a whole tree to stop", async () => {
+      const { host, start } = use();
+      const first = await start();
+      host.forceStop(first.child);
+      await gone(host, first.pid);
+      const second = await start();
+      host.forceStopTree(second.child);
+      await gone(host, second.pid);
+      expect(host.processGroupExists(second.pid)).toBe(false);
+    });
+
+    it("reports the command line of a live process", async () => {
+      const { host, start } = use();
+      const { pid } = await start();
+      const line = await host.commandLine(pid);
+      expect(typeof line).toBe("string");
+      expect((line ?? "").length).toBeGreaterThan(0);
+    });
+
+    it("never treats an unsafe identifier as a process or as an agent's group", () => {
+      const { host } = use();
+      for (const id of [0, -1, 1.5, Number.NaN]) {
+        expect(host.processExists(id), String(id)).toBe(false);
+        expect(host.processGroupExists(id), String(id)).toBe(false);
+        expect(() => host.stopProcessGroup(id, true), String(id)).toThrow("refusing to signal");
+      }
+      expect(host.processGroupExists(1)).toBe(false);
+      expect(() => host.stopProcessGroup(1, false)).toThrow("refusing to signal");
+    });
+
+    it("delivers stop requests to listeners until they unsubscribe", () => {
+      const { host, requestTermination } = use();
+      const calls: string[] = [];
+      const offStop = host.onTerminationRequest(() => calls.push("stop-only"));
+      const offHangup = host.onTerminationRequest(() => calls.push("with-hangup"), {
+        hangup: true,
+      });
+      try {
+        requestTermination("stop");
+        expect(calls.sort()).toEqual(["stop-only", "with-hangup"]);
+        calls.length = 0;
+        requestTermination("hangup");
+        expect(calls).toEqual(["with-hangup"]);
+      } finally {
+        offStop();
+        offHangup();
+      }
+      calls.length = 0;
+      requestTermination("stop");
+      requestTermination("hangup");
+      expect(calls).toEqual([]);
+    });
+  });
+}

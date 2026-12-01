@@ -1,12 +1,6 @@
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import {
-  code60DataChain,
-  code60Paths,
-  SERVICE_ENVIRONMENT_KEYS,
-  serviceEnvironment,
-  xdgHome,
-} from "./code60-paths.js";
+import { code60DataChain, code60Paths, xdgHome } from "./code60-paths.js";
 
 const HOME = "/home/someone";
 
@@ -97,35 +91,5 @@ describe("code60DataChain", () => {
     const chain = code60DataChain(env, "providers", "codex");
     expect(chain).toEqual({ anchor: "/d", components: ["code60", "providers", "codex"] });
     expect(join(chain.anchor, ...chain.components)).toBe(join(code60Paths(env).providers, "codex"));
-  });
-});
-
-describe("serviceEnvironment", () => {
-  it("passes only the shared allowlist, in a stable order", () => {
-    const env = {
-      OPENAI_API_KEY: "not-passed",
-      CODEX_HOME: "/codex",
-      XDG_DATA_HOME: "/d",
-      PATH: "/usr/bin",
-      HOME,
-      SHELL: "/bin/zsh",
-      XDG_STATE_HOME: "/s",
-      XDG_CONFIG_HOME: "/c",
-    };
-    const result = serviceEnvironment(env, true);
-    expect(Object.keys(result)).toEqual([...SERVICE_ENVIRONMENT_KEYS]);
-    expect(result).not.toHaveProperty("OPENAI_API_KEY");
-  });
-
-  it("leaves out unset and empty values", () => {
-    expect(serviceEnvironment({ HOME, PATH: "", XDG_DATA_HOME: undefined }, true)).toEqual({
-      HOME,
-    });
-  });
-
-  it("refuses an unsafe CODEX_HOME when validating and omits it otherwise", () => {
-    const env = { HOME, CODEX_HOME: "relative/codex" };
-    expect(() => serviceEnvironment(env, true)).toThrow(/safe absolute paths/);
-    expect(serviceEnvironment(env, false)).toEqual({ HOME });
   });
 });

@@ -1,13 +1,13 @@
-# Deployment Environment 1: Native macOS arm64 / Linux x64 Host
+# Deployment Environment 1: macOS arm64 / Linux x64 host running from source
 deploymentEnvironment "NativeHost" {
     deploymentNode "Developer Machine" "macOS arm64 or Linux x64 (Node 24)." "macOS / Linux" {
         deploymentNode "Local Browser" "http://127.0.0.1:<port>" "Web Browser" {
             containerInstance code60.browserSpa
         }
-        deploymentNode "Local Terminal" "~/.local/bin/code60" "zsh / bash" {
+        deploymentNode "Local Terminal" "node dist/management/main.js" "zsh / bash" {
             containerInstance code60.managementCli
         }
-        deploymentNode "Login Service" "launchd or systemd --user." "Node 24" {
+        deploymentNode "Backend Process" "Foreground node dist/gateway/main.js; no OS service." "Node 24" {
             containerInstance code60.gateway
             containerInstance code60.mcpSidecar
             containerInstance code60.mcpAdapter

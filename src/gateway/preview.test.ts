@@ -10,12 +10,8 @@ import {
 import { connect, type Socket } from "node:net";
 import type { Duplex } from "node:stream";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import {
-  ContainerPreview,
-  PREVIEW_LIMITS,
-  type PreviewListener,
-  parseProcNetTcp,
-} from "./preview.js";
+import { parseProcNetTcp } from "../platform/index.js";
+import { ContainerPreview, PREVIEW_LIMITS, type PreviewListener } from "./preview.js";
 
 const closers: (() => Promise<void> | void)[] = [];
 afterEach(async () => {

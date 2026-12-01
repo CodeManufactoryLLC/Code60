@@ -7,7 +7,6 @@ function flags(lifecycle: GatewayLifecycle) {
     closing: lifecycle.phase === "closing",
     // Closing only ever followed a completed quiesce, so the old quiescing flag stayed true.
     quiescing: lifecycle.phase !== "running",
-    preparingUninstall: lifecycle.preparingUninstall,
     transferring: lifecycle.change === "control-transfer",
     changingPairing: lifecycle.change === "pairing-change",
   };
@@ -16,26 +15,20 @@ function flags(lifecycle: GatewayLifecycle) {
 function every(): GatewayLifecycle[] {
   const states: GatewayLifecycle[] = [];
   for (const phase of ["running", "quiescing", "closing"] as const)
-    for (const change of [undefined, "control-transfer", "pairing-change"] as const)
-      for (const preparing of [false, true]) {
-        const lifecycle = new GatewayLifecycle();
-        if (preparing) lifecycle.beginUninstallPreparation();
-        if (change) lifecycle.beginChange(change);
-        if (phase !== "running") lifecycle.quiesce();
-        if (phase === "closing") lifecycle.close();
-        states.push(lifecycle);
-      }
+    for (const change of [undefined, "control-transfer", "pairing-change"] as const) {
+      const lifecycle = new GatewayLifecycle();
+      if (change) lifecycle.beginChange(change);
+      if (phase !== "running") lifecycle.quiesce();
+      if (phase === "closing") lifecycle.close();
+      states.push(lifecycle);
+    }
   return states;
 }
 
 describe("GatewayLifecycle", () => {
-  it("starts running with no change or uninstall preparation", () => {
+  it("starts running with no change", () => {
     const lifecycle = new GatewayLifecycle();
-    expect([lifecycle.phase, lifecycle.change, lifecycle.preparingUninstall]).toEqual([
-      "running",
-      undefined,
-      false,
-    ]);
+    expect([lifecycle.phase, lifecycle.change]).toEqual(["running", undefined]);
     expect(lifecycle.busy || lifecycle.stopping || lifecycle.connectionChanged).toBe(false);
   });
 
@@ -45,17 +38,13 @@ describe("GatewayLifecycle", () => {
       const label = JSON.stringify(f);
       expect(lifecycle.closing, label).toBe(f.closing);
       expect(lifecycle.quiescing, label).toBe(f.quiescing);
-      expect(lifecycle.stopping, label).toBe(f.closing || f.quiescing || f.preparingUninstall);
+      expect(lifecycle.stopping, label).toBe(f.closing || f.quiescing);
       expect(lifecycle.refusesBrowserApi, label).toBe(f.quiescing || f.changingPairing);
       expect(lifecycle.connectionChanged, label).toBe(
         f.transferring || f.changingPairing || f.quiescing || f.closing,
       );
-      expect(lifecycle.busy, label).toBe(
-        f.changingPairing || f.transferring || f.quiescing || f.preparingUninstall,
-      );
-      expect(lifecycle.controlTransferBlocked, label).toBe(
-        f.transferring || f.changingPairing || f.preparingUninstall,
-      );
+      expect(lifecycle.busy, label).toBe(f.changingPairing || f.transferring || f.quiescing);
+      expect(lifecycle.controlTransferBlocked, label).toBe(f.transferring || f.changingPairing);
     }
   });
 
@@ -87,18 +76,5 @@ describe("GatewayLifecycle", () => {
     lifecycle.resume();
     lifecycle.quiesce();
     expect(lifecycle.phase).toBe("closing");
-  });
-
-  it("overlays uninstall preparation on the phase", () => {
-    const lifecycle = new GatewayLifecycle();
-    lifecycle.beginUninstallPreparation();
-    expect([lifecycle.phase, lifecycle.busy, lifecycle.controlTransferBlocked]).toEqual([
-      "running",
-      true,
-      true,
-    ]);
-    expect(lifecycle.refusesBrowserApi).toBe(false);
-    lifecycle.endUninstallPreparation();
-    expect(lifecycle.busy).toBe(false);
   });
 });

@@ -116,11 +116,13 @@ describe("COMPATIBILITY.md", () => {
     }
   });
 
-  it("states the Docker base image and the native Node.js range", () => {
+  it("states the Docker base image and the source Node.js range", () => {
     const node = /^FROM .*node:(\d+\.\d+\.\d+)-/m.exec(read("docker/Dockerfile"))?.[1];
     expect(node).toBeDefined();
     expect(row("Docker image")).toContain(`Node ${code(node ?? "")}`);
-    expect(row("Linux x64, native install")).toContain(code(nodeRange));
+    expect(row("Linux x64 or macOS on Apple Silicon (arm64), from source")).toContain(
+      code(nodeRange),
+    );
     expect(row("macOS on Apple Silicon")).toContain(code(nodeRange));
   });
 

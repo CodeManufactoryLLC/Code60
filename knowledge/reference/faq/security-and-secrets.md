@@ -5,7 +5,7 @@ domain: reference
 kind: reference
 status: active
 summary: Frequently asked questions on Code60's browser, API, process, MCP, and packaging safeguards and how Code60 handles secrets.
-updated: 2026-11-30
+updated: 2026-12-01
 code_refs:
   - src/gateway/server.ts
   - src/application/mcp-gateway.ts
@@ -21,7 +21,7 @@ tags:
 
 # FAQ: Security Measures and Secrets
 
-> **Applies to:** Code60 `v1.0.0-alpha.3` · **Last update:** `2026-11-30`
+> **Applies to:** Code60 `v1.0.0-alpha.3` · **Last update:** `2026-12-01`
 > Open **Settings → About** or run `code60 status` to check the local Code60 version.
 
 ## Security Measures
@@ -51,7 +51,7 @@ Code60 protects the browser interface, local API, orchestration gateway, files, 
 
 #### Package integrity and repository checks
 
-- **Provider setup and updates:** In-app provider setup checks release integrity, disables npm lifecycle scripts, and accepts only exact official HTTPS login domains. Code60 updates verify SHA-512 digests and complete file inventories before replacing a release, without running registry bootstrap code.
+- **Provider setup and updates:** In-app provider setup checks release integrity, disables npm lifecycle scripts, and accepts only exact official HTTPS login domains. Code60 does not update itself. You update the Docker image by pulling a newer tag.
 - **Repository security scans:** Security workflows run CodeQL, lockfile dependency audits, and Gitleaks secret scans on pull requests, pushes to `main`, and a weekly schedule.
 
 ## Secret Handling

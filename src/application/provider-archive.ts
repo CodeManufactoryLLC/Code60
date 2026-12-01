@@ -3,6 +3,12 @@ import { createReadStream } from "node:fs";
 import { mkdir, open, symlink } from "node:fs/promises";
 import { dirname, join, posix } from "node:path";
 import { createGunzip } from "node:zlib";
+import {
+  isExecutableMode,
+  PRIVATE_DIRECTORY_MODE,
+  PRIVATE_EXECUTABLE_MODE,
+  PRIVATE_FILE_MODE,
+} from "../platform/index.js";
 import { ProviderSetupError } from "./provider-setup-policy.js";
 
 export interface ProviderArtifact {
@@ -25,7 +31,7 @@ export async function downloadProviderArtifact(
   if (!expected || !["sha256", "sha512"].includes(algorithm ?? ""))
     throw new ProviderSetupError("install");
   const hash = createHash(algorithm as string);
-  const output = await open(file, "wx", 0o600);
+  const output = await open(file, "wx", PRIVATE_FILE_MODE);
   let size = 0;
   try {
     for await (const bytes of response.body) {
@@ -77,7 +83,7 @@ export async function extractProviderArchive(
 ): Promise<void> {
   // Complete asynchronous preparation before starting a stream whose errors
   // are consumed by the iterator below. A failed mkdir must open no input.
-  await mkdir(destination, { recursive: true, mode: 0o700 });
+  await mkdir(destination, { recursive: true, mode: PRIVATE_DIRECTORY_MODE });
   const source = createReadStream(file);
   const gzip = source.pipe(createGunzip());
   source.on("error", (error) => gzip.destroy(error));
@@ -156,8 +162,9 @@ export async function extractProviderArchive(
         }
         const path = pathName(name);
         const target = join(destination, path);
-        await mkdir(dirname(target), { recursive: true, mode: 0o700 });
-        if (type === "5" && size === 0) await mkdir(target, { recursive: true, mode: 0o700 });
+        await mkdir(dirname(target), { recursive: true, mode: PRIVATE_DIRECTORY_MODE });
+        if (type === "5" && size === 0)
+          await mkdir(target, { recursive: true, mode: PRIVATE_DIRECTORY_MODE });
         else if (type === "2" && size === 0) {
           const link = overrides.linkpath ?? textField(header, 157, 100);
           if (!link || link.startsWith("/") || invalidCharacters(link))
@@ -168,7 +175,9 @@ export async function extractProviderArchive(
           const output = await open(
             target,
             "wx",
-            octal(textField(header, 100, 8)) & 0o111 ? 0o700 : 0o600,
+            isExecutableMode(octal(textField(header, 100, 8)))
+              ? PRIVATE_EXECUTABLE_MODE
+              : PRIVATE_FILE_MODE,
           );
           try {
             for (let left = size; left > 0; ) {

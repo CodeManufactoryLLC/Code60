@@ -1,4 +1,3 @@
-import { readdir, readFile, readlink } from "node:fs/promises";
 import {
   type ClientRequest,
   request as httpRequest,
@@ -8,6 +7,7 @@ import {
 } from "node:http";
 import { connect, type Socket } from "node:net";
 import type { Duplex } from "node:stream";
+import { type LoopbackHost, listLoopbackListeners } from "../platform/index.js";
 
 /** SEC-1.5.* container preview of agent-started web servers. */
 export const PREVIEW_LIMITS = {
@@ -32,74 +32,13 @@ const HOP_BY_HOP = new Set([
 /** RFC 9110 token characters in lowercase; Node lowercases incoming names. */
 const SAFE_HEADER_NAME = /^[!#$%&'*+.^_`|~0-9a-z-]+$/;
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]", "::1"]);
-const IPV4_REACHABLE = new Set(["0100007F", "00000000"]);
-const IPV6_ANY = new Set(["00000000000000000000000000000000", "0000000000000000FFFF00000100007F"]);
-const IPV6_LOOPBACK = "00000000000000000000000001000000";
-
 /** Container loopback address that reaches a listening port. */
-export type PreviewHost = "127.0.0.1" | "::1";
+export type PreviewHost = LoopbackHost;
 export type PreviewListener = number | { port: number; host: PreviewHost };
 export interface PreviewEntry {
   port: number;
   /** Address of the preview; any browser on this computer can open it. */
   url: string;
-}
-
-/**
- * Pure parser for Linux `/proc/net/tcp{,6}`: LISTEN sockets reachable through container
- * loopback (127.0.0.1, or ::1 for IPv6-only listeners such as a default Vite server),
- * minus sockets whose inode belongs to `ownInodes`.
- */
-export function parseProcNetTcp(
-  text: string,
-  version: 4 | 6,
-  ownInodes: ReadonlySet<string> = new Set(),
-): { port: number; host: PreviewHost }[] {
-  const found = new Map<number, PreviewHost>();
-  for (const line of text.split("\n").slice(1)) {
-    const fields = line.trim().split(/\s+/);
-    if (fields.length < 10 || fields[3] !== "0A") continue;
-    const [rawAddress, hexPort] = (fields[1] ?? "").split(":");
-    const address = rawAddress?.toUpperCase();
-    if (!address || !hexPort || ownInodes.has(fields[9] ?? "")) continue;
-    let host: PreviewHost;
-    if (version === 4 ? IPV4_REACHABLE.has(address) : IPV6_ANY.has(address)) host = "127.0.0.1";
-    else if (version === 6 && address === IPV6_LOOPBACK) host = "::1";
-    else continue;
-    const port = Number.parseInt(hexPort, 16);
-    if (Number.isInteger(port) && found.get(port) !== "127.0.0.1") found.set(port, host);
-  }
-  return [...found].map(([port, host]) => ({ port, host })).sort((a, b) => a.port - b.port);
-}
-
-async function ownSocketInodes(): Promise<Set<string>> {
-  const inodes = new Set<string>();
-  for (const name of await readdir("/proc/self/fd")) {
-    try {
-      const match = /^socket:\[(\d+)\]$/.exec(await readlink(`/proc/self/fd/${name}`));
-      if (match?.[1]) inodes.add(match[1]);
-    } catch {
-      // The descriptor closed while scanning.
-    }
-  }
-  return inodes;
-}
-
-/** Linux only; any other platform reports no previewable ports. */
-async function listContainerPorts(): Promise<{ port: number; host: PreviewHost }[]> {
-  try {
-    const [v4, v6, own] = await Promise.all([
-      readFile("/proc/net/tcp", "utf8"),
-      readFile("/proc/net/tcp6", "utf8").catch(() => ""),
-      ownSocketInodes(),
-    ]);
-    const merged = new Map<number, PreviewHost>();
-    for (const entry of [...parseProcNetTcp(v4, 4, own), ...parseProcNetTcp(v6, 6, own)])
-      if (merged.get(entry.port) !== "127.0.0.1") merged.set(entry.port, entry.host);
-    return [...merged].map(([port, host]) => ({ port, host }));
-  } catch {
-    return [];
-  }
 }
 
 export interface PreviewOptions {
@@ -168,7 +107,7 @@ export class ContainerPreview {
     this.#enabled = this.#origin.protocol === "http:" && LOOPBACK_HOSTS.has(this.#origin.hostname);
     this.#gatewayPort = options.gatewayPort;
     this.#suffix = this.#origin.port ? `:${this.#origin.port}` : "";
-    this.#source = options.listeningPorts ?? listContainerPorts;
+    this.#source = options.listeningPorts ?? listLoopbackListeners;
     this.#now = options.now ?? Date.now;
   }
 

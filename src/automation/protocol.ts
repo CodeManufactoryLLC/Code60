@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
-import { chmod, lstat, unlink } from "node:fs/promises";
+import { lstat, unlink } from "node:fs/promises";
 import { createConnection, createServer, type Socket } from "node:net";
 import { join } from "node:path";
 import {
@@ -11,7 +11,10 @@ import {
 } from "../contracts/index.js";
 import {
   fileCode,
+  hostPlatform,
+  PRIVATE_FILE_MODE,
   readPrivateJson,
+  setPathMode,
   verifyPrivatePath,
   writePrivateJson,
 } from "../platform/index.js";
@@ -84,7 +87,7 @@ export async function listenService(
       return null;
     });
     if (existing) {
-      if (!existing.isSocket() || existing.uid !== process.getuid?.())
+      if (!existing.isSocket() || !hostPlatform().ownedByCurrentUser(existing.uid))
         throw new Error("Unsafe scheduler endpoint");
       await unlink(address); // Caller must already hold exclusive service ownership.
     }
@@ -185,7 +188,7 @@ export async function listenService(
     for (const socket of sockets) socket.destroy();
   });
   try {
-    await chmod(address, 0o600);
+    await setPathMode(address, PRIVATE_FILE_MODE);
     const previous = await readPrivateJson(endpointPath(root), 4096).catch((error) => {
       if (fileCode(error) !== "ENOENT") throw error;
       return undefined;

@@ -4,7 +4,7 @@ import type { BigIntStats } from "node:fs";
 import { lstat, realpath } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
-import { privateDirectory, writePrivateFile } from "../platform/index.js";
+import { PRIVATE_FILE_MODE, privateDirectory, writePrivateFile } from "../platform/index.js";
 import { type RelayMessage, relayHistoryWindow } from "./relay-history.js";
 import { changedJournalFields, RelayPersistenceError } from "./relay-persistence.js";
 import {
@@ -182,7 +182,10 @@ export class RelayStore {
           runId: null,
         };
         await privateDirectory(join(root, "workspace"));
-        await writePrivateFile(join(root, "history.frames"), "", { mode: 0o600, flag: "wx" });
+        await writePrivateFile(join(root, "history.frames"), "", {
+          mode: PRIVATE_FILE_MODE,
+          flag: "wx",
+        });
         await writeRelayState(join(root, "state.json"), raw);
       }
       const state = stateSchema.parse(raw);

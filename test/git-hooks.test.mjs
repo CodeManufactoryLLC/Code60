@@ -100,6 +100,7 @@ describe("opt-in repository hooks", () => {
       "check:instructions",
       "check:quarantine",
       "check:test-hygiene",
+      "check:platform-seam",
       "kb:check",
       "c4:check",
       "typecheck",

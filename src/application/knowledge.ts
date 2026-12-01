@@ -357,18 +357,12 @@ export class DesktopKnowledge {
       action = state.providers.length > 0 ? "Open Apps → Workflows." : "Open Apps → Providers.";
     } else if (cap.id === "system-manager") {
       reason =
-        "The browser shows scheduler health on Services and active interactive terminal sessions with their associated project on Terminals. Local code60 service commands manage the unified macOS/Linux login backend; awareness never probes or controls services or terminals.";
+        "The browser shows scheduler health on Services and active interactive terminal sessions with their associated project on Terminals. The backend owns the scheduler, so there is no service to install or control; awareness never probes or controls services or terminals.";
       action = "System → Services.";
     } else if (cap.id === "updates") {
       reason =
-        "Explicit code60 update verifies the stable npm bootstrap and payload before consent and shutdown. Read-only code60 update status and explicit code60 update recover diagnose interruption; awareness never checks, downloads or replaces code.";
+        "Code60 does not update itself. Pull a newer Docker image and recreate the container, keeping its data volume; awareness never checks, downloads or replaces code.";
       action = "Apps → Updates.";
-    } else if (cap.id === "uninstall") {
-      status = "unknown";
-      reason =
-        "Awareness cannot verify managed installation, service or workflow ownership. The local terminal command checks idle ownership and native process/file evidence (Linux procfs or macOS inspection), asks for removal consent and preserves user data; it separately asks before profile edits.";
-      action =
-        "Run code60 uninstall in the local terminal; use its printed absolute recovery command after interruption.";
     } else if (cap.prerequisite === "runtime") {
       status = "unknown";
       reason =

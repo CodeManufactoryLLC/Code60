@@ -1,6 +1,5 @@
 import { isAbsolute, join, resolve } from "node:path";
 import { userHome } from "./environment.js";
-import { absoluteInstallationPath } from "./installation-files.js";
 
 type Env = Readonly<Record<string, string | undefined>>;
 
@@ -77,34 +76,4 @@ export function code60DataChain(
         anchor: userHome(env),
         components: [...XDG_DEFAULTS.XDG_DATA_HOME, "code60", ...components],
       };
-}
-
-/** Variables a supervised Code60 service (gateway or scheduler) inherits from its installer. */
-export const SERVICE_ENVIRONMENT_KEYS = [
-  "PATH",
-  "HOME",
-  "SHELL",
-  "XDG_STATE_HOME",
-  "XDG_CONFIG_HOME",
-  "XDG_DATA_HOME",
-  "CODEX_HOME",
-] as const;
-
-/**
- * The environment recorded in a service definition, so the service resolves the same Code60
- * locations as the command that registered it. With `validate`, an unsafe `CODEX_HOME` is refused;
- * otherwise it is left out.
- */
-export function serviceEnvironment(env: Env, validate: boolean): Record<string, string> {
-  const result: Record<string, string> = {};
-  for (const name of SERVICE_ENVIRONMENT_KEYS) {
-    const value = env[name];
-    if (!value) continue;
-    if (name === "CODEX_HOME") {
-      if (validate) absoluteInstallationPath(value);
-      else if (!isAbsolute(value) || /[\0\r\n]/.test(value)) continue;
-    }
-    result[name] = value;
-  }
-  return result;
 }

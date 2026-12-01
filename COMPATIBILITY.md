@@ -2,7 +2,7 @@
 
 This page lists the protocols, coding-agent providers, platforms and tools Code60 works with, and how strongly each claim is backed. It describes Code60 `1.0.0-alpha.3`.
 
-Last verified: 2026-11-30.
+Last verified: 2026-12-01.
 
 ## Support tiers
 
@@ -58,13 +58,26 @@ Pins live in [`provider-artifacts.ts`](src/application/provider-artifacts.ts) (r
 | Target | Details | Tier | Evidence |
 |---|---|---|---|
 | Docker image [`mjholliday/code60`](docker/README.md) | `linux/amd64`, Debian 12, Node `24.22.0`, port `6060` | 1 | Docker image acceptance in CI and at release |
-| Linux x64, native install | Node `>=24.22.0 <25`, npm, Git, and a working user systemd session for the background service | 2 | Platform payload acceptance in CI; the native install itself is not run in CI |
-| macOS on Apple Silicon (arm64), native install | Node `>=24.22.0 <25`, npm, Git; credentials in the macOS keychain | 2 | Not run in CI since [#399](https://github.com/CodeManufactoryLLC/code60/pull/399) |
+| Linux x64 or macOS on Apple Silicon (arm64), from source | Contributor use only: Node `>=24.22.0 <25`, npm and Git; `npm run dev`, or `npm run build` then `npm start`. There is no installer, updater or background service | 3 | |
 | Docker on Apple Silicon | Runs the `linux/amd64` image under emulation | 3 | |
-| Windows Subsystem for Linux 2 (x64) | Behaves as Linux x64; the background service needs systemd enabled in WSL | 3 | |
-| Windows (native), macOS on Intel, Linux arm64 | | X | Refused by platform and architecture checks ([`support.ts`](src/platform/support.ts), [`runtime-process.ts`](src/platform/runtime-process.ts)); no release payload is built for them. |
+| Windows Subsystem for Linux 2 (x64) | Behaves as Linux x64 | 3 | |
+| Windows (native), macOS on Intel, Linux arm64 | | X | Windows is refused at startup ([`support.ts`](src/platform/support.ts)). macOS on Intel and Linux arm64 are not payload targets ([`payload-descriptor.mjs`](src/platform/payload-descriptor.mjs)), so nothing is built or released for them, and running from source there is untested. |
 | Alpine or other musl-based Linux | | X | The bundled ONNX embedding runtime needs glibc. |
 | Running the backend as root | | X | Provider setup requires a non-root backend user. |
+
+### Planned desktop targets
+
+Code60 is being converted to Electron desktop apps ([`KB-ARCH-011`](knowledge/architecture/decisions/desktop-distribution.md)). The targets below are planned. None is built or released yet, so none has a support tier. macOS on Intel is not planned; the table above remains the statement of what is supported today. Each target joins that table, at the tier its CI evidence backs, in the pull request that adds the evidence.
+
+| Planned target | Package | Supported today |
+|---|---|---|
+| macOS arm64 | dmg and zip | From source only, see above |
+| Windows x64 | Per-user installer | No |
+| Windows arm64 | Per-user installer | No |
+| Linux x64 | AppImage and deb | Docker image, see above |
+| Linux arm64 | AppImage and deb | No |
+
+The native install (CLI installer, updater and login service) has been removed. The Docker image is retired later in this conversion: its row keeps Tier 1 until the Linux x64 desktop package has its own CI evidence.
 
 **Git:** required. Code60 doesn't enforce a minimum version yet; the Docker image ships Debian 12's Git.
 
@@ -89,7 +102,7 @@ These are configured in [`mcp.default.json`](mcp.default.json).
 
 - **Providers and adapters:** Code60 supports the exact pinned release, not a range. Updating a pin is a code change that goes through CI like any other.
 - **Protocols:** Code60 keeps accepting older MCP revisions so that existing servers and clients keep working, and prefers the newest revision it supports.
-- **Node:** native installs require Node 24 (`>=24.22.0 <25`).
+- **Node:** running from source requires Node 24 (`>=24.22.0 <25`); the Docker image ships its own.
 
 ## Updating this page
 

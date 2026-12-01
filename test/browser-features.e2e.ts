@@ -384,7 +384,7 @@ test("browser: custom assistant, memory settings and manual update information s
     await expect(memory).toBeChecked();
     await app(page, "Updates");
     await expect(page.locator(".updates-page, #app-updates").first()).toContainText(
-      "code60 update",
+      "does not check for or install updates",
     );
     await expect(page.locator("#app-updates")).toContainText("Installed version:");
     await page.setViewportSize({ width: 900, height: 760 });

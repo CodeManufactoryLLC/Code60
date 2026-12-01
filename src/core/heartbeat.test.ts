@@ -92,7 +92,7 @@ function makeFakeDeps(
       isAlive: (pid) => alivePids.has(pid),
       groupAlive: (pgid) => aliveGroups.has(pgid),
       commandLine: async (pid) => commandLines[pid],
-      signalGroup(pgid) {
+      stopGroup(pgid) {
         aliveGroups.delete(pgid);
       },
     },

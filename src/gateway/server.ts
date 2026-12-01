@@ -24,7 +24,6 @@ import {
   filePreferences,
   HealthCheckService,
   HeartbeatService,
-  inspectWorkflowRecordsForUninstall,
   MissionControlService,
   openProjectDatabase,
   openRouterKeyStore,
@@ -70,6 +69,7 @@ import {
   currentProcessLockOwner,
   diagnosticMessage,
   fileCode,
+  hostPlatform,
   isLockOwnerDead,
   isPrivateIPv4,
   type LockOwnerRecord,
@@ -124,7 +124,6 @@ export interface GatewayOptions {
   container?: ContainerGatewayOptions;
   /** Test seam: replaces the container listening-port scan used by preview. */
   previewPorts?: () => Promise<readonly PreviewListener[]>;
-  onStop?: () => Promise<void>;
   lanPublisher?: LanPublisher;
   lanAddress?: () => Promise<string | null>;
   lanIntervalMs?: number;
@@ -280,8 +279,6 @@ export async function startGateway(options: GatewayOptions = {}) {
   const pairAttempts: number[] = [];
   let settingWrites: Promise<unknown> = Promise.resolve();
   const lifecycle = new GatewayLifecycle();
-  let uninstallPrepared = false;
-  let uninstallProof: { quiescent: true; pid: number } | undefined;
   let stopped: Promise<void> | undefined;
   let shutdownRequested = false;
   let pairingChange: Promise<void> | undefined;
@@ -468,21 +465,10 @@ export async function startGateway(options: GatewayOptions = {}) {
     {
       request: automationRequest,
       subscribe: (listener) => scheduler?.subscribe(listener) ?? (() => {}),
-      control: async (_env, action) => {
-        if (action !== "status")
-          throw new Error("Use code60 service commands to manage the backend.");
-        const registration = (await readPrivateJson(join(root, "registration.json"), 16_384).catch(
-          (error) => {
-            if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-            return null;
-          },
-        )) as { installed?: boolean } | null;
-        return {
-          installed: registration?.installed === true,
-          nativeState: "running" as const,
-          service: scheduler?.scheduler.status() ?? null,
-        };
-      },
+      control: async () => ({
+        nativeState: "running" as const,
+        service: scheduler?.scheduler.status() ?? null,
+      }),
     },
   );
   const startedAt = new Date().toISOString();
@@ -500,12 +486,6 @@ export async function startGateway(options: GatewayOptions = {}) {
     }),
     appSnapshot: () => application.snapshot(false, true),
     schedulerStatus: async () => {
-      const registration = (await readPrivateJson(join(root, "registration.json"), 16_384).catch(
-        (error) => {
-          if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-          return null;
-        },
-      )) as { installed?: boolean } | null;
       let recentLowDiskCount = 0;
       let recentFailedCount = 0;
       if (scheduler) {
@@ -524,7 +504,6 @@ export async function startGateway(options: GatewayOptions = {}) {
       }
       return {
         status: {
-          installed: registration?.installed === true,
           nativeState: scheduler ? ("running" as const) : ("unavailable" as const),
           service: scheduler?.scheduler.status() ?? null,
         },
@@ -640,7 +619,7 @@ export async function startGateway(options: GatewayOptions = {}) {
       if (
         await interactions.confirm(
           "stop-backend",
-          "Interactive agents, scheduled jobs, and active workflows will stop. Unfinished workflows resume when Code60 restarts. History and worktrees are kept. Start Code60 again with code60 service start.",
+          "Interactive agents, scheduled jobs, and active workflows will stop. Unfinished workflows resume when Code60 restarts. History and worktrees are kept. Start Code60 again the same way you started it.",
         )
       )
         shutdownRequested = true;
@@ -1021,33 +1000,6 @@ export async function startGateway(options: GatewayOptions = {}) {
                 live: true,
               });
             }
-          } else if (path === "/management/update-summary") {
-            for await (const chunk of request)
-              if (chunk.length) throw new Error("Update inspection accepts no payload");
-            const scheduled = scheduler?.scheduler.status();
-            respond(response, {
-              pid: process.pid,
-              interactiveActive: application.hasActiveWork,
-              scheduledActive: scheduled ? scheduled.activeExecutionId !== null : null,
-              schedulerAvailable: !!scheduled && !schedulerError,
-            });
-          } else if (path === "/management/uninstall-summary") {
-            for await (const chunk of request)
-              if (chunk.length) throw new Error("Uninstall inspection accepts no payload");
-            const workflows = await inspectWorkflowRecordsForUninstall(env);
-            const scheduled = scheduler?.scheduler.status();
-            respond(response, {
-              pid: process.pid,
-              interactiveActive: application.hasActiveWork,
-              scheduledActive: scheduled ? scheduled.activeExecutionId !== null : null,
-              schedulerAvailable: !!scheduled && !schedulerError,
-              scheduledUncertain: scheduled ? scheduled.block !== null : null,
-              workflows,
-            });
-          } else if (path === "/management/prepare-uninstall") {
-            for await (const chunk of request)
-              if (chunk.length) throw new Error("Uninstall preparation accepts no payload");
-            respond(response, await prepareUninstall());
           } else if (path === "/management/usage") {
             const payload = (await body(request)) as {
               query?: unknown;
@@ -1079,7 +1031,6 @@ export async function startGateway(options: GatewayOptions = {}) {
           } else if (path === "/management/status")
             respond(response, {
               pid: process.pid,
-              uninstallPrepared,
               appVersion: CODE60_VERSION,
               version: GATEWAY_VERSION,
               requirePairing,
@@ -1089,12 +1040,10 @@ export async function startGateway(options: GatewayOptions = {}) {
               database: await application.initialDatabaseStatus(),
               engines: {
                 bundled: false,
-                platform: process.platform === "darwin" ? "supported" : "unsupported",
+                platform: hostPlatform().os === "darwin" ? "supported" : "unsupported",
               },
             });
           else if (path === "/management/shutdown") {
-            if (lifecycle.preparingUninstall)
-              throw new Error("Backend is preparing to uninstall. Try again.");
             await quiesce();
             respond(response, { stopped: true });
           } else respond(response, { error: "Unknown management operation." }, 404);
@@ -1313,10 +1262,7 @@ export async function startGateway(options: GatewayOptions = {}) {
           respond(response, await task);
           if (shutdownRequested) {
             shutdownRequested = false;
-            response.once(
-              "finish",
-              () => void (options.onStop ? options.onStop() : stop()).catch(() => {}),
-            );
+            response.once("finish", () => void stop().catch(() => {}));
           }
           return;
         }
@@ -1363,52 +1309,6 @@ export async function startGateway(options: GatewayOptions = {}) {
       preview.upgrade(request, socket, head);
     else socket.destroy();
   });
-  async function prepareUninstall() {
-    if (uninstallPrepared && uninstallProof) return { ...uninstallProof };
-    if (lifecycle.busy) throw Error("Backend is busy; finish current changes before uninstalling");
-    lifecycle.beginUninstallPreparation();
-    const signal = AbortSignal.timeout(85_000);
-    const releases: (() => Promise<void>)[] = [];
-    let shutdownStarted = false;
-    let failure: unknown;
-    let result: { quiescent: true; pid: number } | undefined;
-    try {
-      if (!scheduler || schedulerError)
-        throw Error("Scheduler ownership is unavailable; preserve state before uninstalling");
-      releases.push(await scheduler.scheduler.reserveIdleForUninstall(signal));
-      releases.push(await application.reserveIdleForUninstall(signal));
-      releases.push(await workflows.reserveIdleForUninstall(signal));
-      // Existing human operations can settle before reservation; new browser
-      // requests are blocked only once all execution owners have granted it.
-      lifecycle.quiesce();
-      signal.throwIfAborted();
-      shutdownStarted = true;
-      await quiesce();
-      result = {
-        quiescent: true,
-        pid: process.pid,
-      };
-    } catch (error) {
-      failure = error;
-    } finally {
-      const released = await Promise.allSettled(releases.reverse().map((release) => release()));
-      lifecycle.endUninstallPreparation();
-      if (released.some((entry) => entry.status === "rejected")) {
-        lifecycle.quiesce();
-        failure = Error(
-          "Uninstall reservation cleanup is uncertain; inspect the backend before continuing",
-        );
-      } else if (failure) {
-        if (shutdownStarted) lifecycle.quiesce();
-        else lifecycle.resume();
-      }
-    }
-    if (failure) throw failure;
-    if (!result) throw Error("Uninstall preparation is uncertain; preserve the installation");
-    uninstallProof = result;
-    uninstallPrepared = true;
-    return result;
-  }
   async function quiesce() {
     lifecycle.quiesce();
     // Heartbeat sweeps change worktrees, memory and scheduled jobs, so they stop before the
@@ -1583,12 +1483,12 @@ async function readGatewayConnection(env: Readonly<NodeJS.ProcessEnv>): Promise<
     !Number.isSafeInteger(value.pid) ||
     value.pid <= 0
   )
-    throw new Error("Backend connection is invalid. Use code60 service status.");
+    throw new Error("Backend connection is invalid. Restart Code60.");
   if (value.owner !== undefined) {
     try {
       parseLockOwnerRecord(value.owner, value.pid);
     } catch {
-      throw new Error("Backend connection is invalid. Use code60 service status.");
+      throw new Error("Backend connection is invalid. Restart Code60.");
     }
   }
   return value;

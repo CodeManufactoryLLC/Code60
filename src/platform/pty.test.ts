@@ -2,6 +2,7 @@ import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { hostPlatformFor } from "./host.js";
 import { clampDimensions, resolveUserShell, spawnOwnedPty } from "./pty.js";
 
 describe("platform PTY", () => {
@@ -18,19 +19,19 @@ describe("platform PTY", () => {
   });
 
   it("resolves macOS and Linux shells cleanly", () => {
-    const mac = resolveUserShell({ SHELL: "/bin/zsh" }, "darwin", {
+    const mac = resolveUserShell({ SHELL: "/bin/zsh" }, hostPlatformFor("darwin"), {
       isExecutable: (path) => path === "/bin/zsh",
     });
     expect(mac).toEqual({ file: "/bin/zsh", args: ["-l"], name: "zsh" });
 
-    const linux = resolveUserShell({ SHELL: "/nonexistent" }, "linux", {
+    const linux = resolveUserShell({ SHELL: "/nonexistent" }, hostPlatformFor("linux"), {
       accountShell: () => "/bin/bash",
       isExecutable: (path) => path === "/bin/bash",
     });
     expect(linux).toEqual({ file: "/bin/bash", args: [], name: "bash" });
 
     expect(() =>
-      resolveUserShell({ SHELL: "/missing" }, "linux", {
+      resolveUserShell({ SHELL: "/missing" }, hostPlatformFor("linux"), {
         accountShell: () => null,
         isExecutable: () => false,
       }),

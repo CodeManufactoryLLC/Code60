@@ -4,7 +4,7 @@ export const limits = Object.freeze({
   entries: 200_000,
   path: 4096,
 });
-export const targets = ["darwin-arm64", "linux-x64"];
+const targets = ["darwin-arm64", "linux-x64"];
 export const nodeRange = ">=24.22.0 <25";
 export function platform(host = process) {
   const target = `${host.platform}-${host.arch}`;

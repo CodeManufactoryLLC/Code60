@@ -1,0 +1,112 @@
+import type { ExecutableCommand } from "./command.js";
+import { darwinHost } from "./host-darwin.js";
+import { linuxHost } from "./host-linux.js";
+
+/** Operating systems with a host adapter. Windows joins when its adapter passes the contract suite. */
+export type HostOs = "darwin" | "linux";
+
+/** The part of a child process the host needs in order to stop it. */
+export interface StoppableProcess {
+  readonly pid?: number | undefined;
+  kill(signal?: NodeJS.Signals | number): boolean;
+}
+
+/**
+ * The host platform port (KB-ARCH-009): every operating-system difference that code outside
+ * `src/platform` depends on. One adapter per operating system implements it, an in-memory fake
+ * implements it for tests, and the adapter contract suite holds all of them to the same behavior.
+ * Code outside this module must ask the port instead of reading `process.platform`, naming a
+ * signal, or spelling a system path.
+ */
+export interface HostPlatform {
+  readonly os: HostOs;
+  readonly arch: string;
+  /** `<os>-<arch>`: the key release archives and payloads are published under. */
+  readonly target: string;
+  /** Human-readable operating-system name for diagnostics. */
+  describe(osRelease: string): string;
+
+  /** Key under which two spellings of one path compare equal on the default filesystem. */
+  pathKey(path: string): string;
+  /** A path that discards writes and reads as empty. */
+  readonly nullDevice: string;
+
+  /** Shell used to recover the user's search path when the account names none. */
+  readonly defaultShell: string;
+  /** Interactive terminal shells to fall back on, in preference order. */
+  readonly terminalShells: readonly string[];
+  /** Arguments that make the named shell start as the user's terminal shell. */
+  terminalShellArgs(shellName: string): readonly string[];
+  /** Shell given to package-manager scripts. */
+  readonly scriptShell: string;
+  /** An executable that does nothing and succeeds. */
+  readonly noopExecutable: string;
+  /**
+   * A shell command that prints the search path between `<marker>_BEGIN` and `<marker>_END` lines,
+   * using absolute tool paths so the user's startup files cannot replace them.
+   */
+  searchPathProbe(marker: string): string;
+  /** System directories searched for tools after the user's own search path. */
+  toolDirectories(home: string): readonly string[];
+  /** The command that opens a URL in the user's default browser. */
+  openCommand(url: string): ExecutableCommand;
+  /** Whether the OS itself can deny access to folders the user owns (macOS privacy controls). */
+  readonly guardsUserFolders: boolean;
+
+  /** Whether this process runs with administrative rights that setup must refuse. */
+  isSuperuser(): boolean;
+  /** Whether a file owner reported by `stat` is the user running this process. */
+  ownedByCurrentUser(owner: number | bigint): boolean;
+  /** Whether a `stat` mode grants nothing to anyone but the owner. */
+  ownerOnly(mode: number | bigint): boolean;
+  /** `open` flag that refuses to follow a final symbolic link. */
+  readonly noFollow: number;
+  /** `open` flag that returns at once instead of waiting on a FIFO or device. */
+  readonly nonBlocking: number;
+  /** `open` flags for a read that neither follows a final link nor blocks on a FIFO. */
+  readonly readNoFollow: number;
+
+  /** Whether a process exists. Existence does not establish ownership. */
+  processExists(pid: number): boolean;
+  /** Whether any process remains in an agent's process group. */
+  processGroupExists(group: number): boolean;
+  /** Asks an agent's process group to stop, or forces it. Refuses groups that are not an agent's. */
+  stopProcessGroup(group: number, force: boolean): void;
+  /** Stops one child immediately, without a grace period. */
+  forceStop(child: StoppableProcess): void;
+  /** Stops a child and everything it started immediately. */
+  forceStopTree(child: StoppableProcess): void;
+  /** The command line the OS reports for a process, or undefined when it is gone. */
+  commandLine(pid: number): Promise<string | undefined>;
+  /**
+   * Calls `listener` when the user or a supervisor asks this process to stop. With `hangup`, a
+   * closed controlling terminal counts too. Returns a function that removes the listener.
+   */
+  onTerminationRequest(listener: () => void, options?: { hangup?: boolean }): () => void;
+}
+
+const adapters: Record<HostOs, (arch: string) => HostPlatform> = {
+  darwin: darwinHost,
+  linux: linuxHost,
+};
+
+export const isHostOs = (value: string): value is HostOs => Object.hasOwn(adapters, value);
+
+/** The adapter for a named operating system. Throws for one Code60 does not support. */
+export function hostPlatformFor(os: string, arch: string = process.arch): HostPlatform {
+  if (!isHostOs(os)) throw new Error("Code60 supports macOS and Linux only");
+  return adapters[os](arch);
+}
+
+const resolved = new Map<string, HostPlatform>();
+
+/** The adapter for the operating system this process runs on. */
+export function hostPlatform(): HostPlatform {
+  const key = `${process.platform}-${process.arch}`;
+  let host = resolved.get(key);
+  if (!host) {
+    host = hostPlatformFor(process.platform, process.arch);
+    resolved.set(key, host);
+  }
+  return host;
+}

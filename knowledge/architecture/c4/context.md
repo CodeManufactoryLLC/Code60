@@ -43,7 +43,6 @@ Code60 is a local Node.js 24 backend and React/IBM Carbon browser application th
 | **GitHub** | HTTPS REST (`api.github.com`), read-only | Open pull requests, issues, and check summaries of an open project's `origin` repository, one at a time, for the GitHub page and read-only agent tools. The personal access token is held in the OS secret store (or, with consent, backend memory) and never reaches agents (`SEC-4.5.*`). |
 | **External MCP Servers & OAuth IdPs** | Stdio / Streamable HTTP + OAuth 2.1 PKCE S256 | Backend-owned connectors; agents receive only capability-leased local stdio adapters (`SEC-4.3.*`). |
 | **Chrome / Chromium (Playwright MCP)** | Pinned `@playwright/mcp@0.0.84` over stdio | Lazy per-conversation `code60_browser` tool in headless, visible isolated, or extension mode. |
-| **OS Service Supervisor** | `launchctl` / `systemctl --user` | Opt-in per-user login service managed strictly via local CLI consent (`SEC-1.2.7`). |
 | **OS Secret Store** | macOS Keychain / Linux Secret Service | Accessed only via short-lived isolated `credential-helper` process (`SEC-4.3.8`). |
 | **Local Git & Workspaces** | `git` CLI & POSIX filesystem | Constrained to configured chooser `roots`; worktrees isolate repo edits (`code60/*`). |
-| **Package & Release Registries** | HTTPS (npm, GitHub Releases, provider CDNs, Docker Hub) | Explicit SHA-256 verified payload/provider installs and `mjholliday/code60` image. |
+| **Package & Release Registries** | HTTPS (npm, GitHub Releases, provider CDNs, Docker Hub) | SHA-256 verified provider installs and the `mjholliday/code60` image. |

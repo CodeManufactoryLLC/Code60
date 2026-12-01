@@ -95,7 +95,3 @@ export function automationClient(env: Readonly<NodeJS.ProcessEnv>) {
   return (request: Parameters<typeof serviceRequest>[1]) =>
     serviceRequest(automationRoot(env), request);
 }
-
-/** Legacy protocol adapter; the production gateway owns the runtime. */
-export const startService = (env: Readonly<NodeJS.ProcessEnv>, deps: CoreDeps = defaultDeps()) =>
-  startSchedulerRuntime(env, deps, true);

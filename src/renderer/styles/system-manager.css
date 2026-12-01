@@ -63,10 +63,6 @@
   font: var(--button-weight, 600) var(--button-size, 13px) / 1.4 var(--button-font, var(--font));
 }
 
-.automation-service-badge[data-state="not-installed"] {
-  border-style: dashed;
-}
-
 .automation-service-badge[data-state="running"] {
   background: var(--primary);
   color: var(--primary-text);

@@ -5,6 +5,7 @@ import { basename, isAbsolute } from "node:path";
 import type { Duplex } from "node:stream";
 import { StringDecoder } from "node:string_decoder";
 import { fileURLToPath } from "node:url";
+import { type HostPlatform, hostPlatform } from "./host.js";
 import { assertSupportedPlatform } from "./support.js";
 
 interface PtyExit {
@@ -79,7 +80,7 @@ function posixPtyHelper(): string {
 
 export function resolveUserShell(
   env: NodeJS.ProcessEnv = process.env,
-  platform: NodeJS.Platform = process.platform,
+  host: HostPlatform = hostPlatform(),
   options: {
     accountShell?: () => string | null;
     isExecutable?: (path: string) => boolean;
@@ -95,18 +96,13 @@ export function resolveUserShell(
         return null;
       }
     });
-  const candidates = [
-    env.SHELL,
-    login(),
-    ...(platform === "darwin" ? ["/bin/zsh", "/bin/bash", "/bin/sh"] : ["/bin/bash", "/bin/sh"]),
-  ];
+  const candidates = [env.SHELL, login(), ...host.terminalShells];
   const shell = candidates.find((entry): entry is string =>
     Boolean(entry && isAbsolute(entry) && !entry.includes("\0") && check(entry)),
   );
   if (!shell) throw new Error("No executable shell found");
   const name = basename(shell);
-  const args = platform === "darwin" && (name === "zsh" || name === "bash") ? ["-l"] : [];
-  return { file: shell, args, name };
+  return { file: shell, args: [...host.terminalShellArgs(name)], name };
 }
 
 function ptyEnvironment(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
@@ -143,7 +139,7 @@ export async function spawnOwnedPty(options: SpawnPtyOptions): Promise<OwnedPty>
   assertSupportedPlatform();
   const { cols, rows } = clampDimensions(options.cols, options.rows);
   const env = options.env ?? process.env;
-  const shell = resolveUserShell(env, process.platform);
+  const shell = resolveUserShell(env);
   const helper = posixPtyHelper();
   const child: ChildProcess = spawn(
     helper,

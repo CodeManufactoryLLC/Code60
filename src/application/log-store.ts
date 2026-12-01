@@ -15,7 +15,9 @@ import {
 import {
   acquireLockOwnerLease,
   createPrivateDirectory,
+  hostPlatform,
   isLockOwnerDead,
+  PRIVATE_FILE_MODE,
   privateDirectory,
   readLockOwnerFile,
   writePrivateFile,
@@ -174,7 +176,7 @@ export class DesktopLogStore {
               await writePrivateFile(
                 join(this.directory, `${this.now()}-${randomUUID()}.jsonl`),
                 data,
-                { mode: 0o600, flag: "wx" },
+                { mode: PRIVATE_FILE_MODE, flag: "wx" },
               );
             }
             this.health.unavailable = false;
@@ -203,7 +205,7 @@ export class DesktopLogStore {
       (!directory && stat.nlink !== 1)
     )
       throw new Error("Unsafe diagnostic storage");
-    if ((stat.mode & 0o077) !== 0 || stat.uid !== process.getuid?.())
+    if (!hostPlatform().ownerOnly(stat.mode) || !hostPlatform().ownedByCurrentUser(stat.uid))
       throw new Error("Unsafe diagnostic permissions");
     return stat;
   }
@@ -226,7 +228,7 @@ export class DesktopLogStore {
       (access === "read"
         ? constants.O_RDONLY
         : constants.O_RDWR | (access === "append" ? constants.O_APPEND : 0)) |
-        (constants.O_NOFOLLOW ?? 0),
+        hostPlatform().noFollow,
     );
     try {
       const stat = await handle.stat();
@@ -238,8 +240,8 @@ export class DesktopLogStore {
         stat.dev !== checked.dev ||
         stat.ino !== entry.ino ||
         stat.dev !== entry.dev ||
-        (stat.mode & 0o077) !== 0 ||
-        stat.uid !== process.getuid?.()
+        !hostPlatform().ownerOnly(stat.mode) ||
+        !hostPlatform().ownedByCurrentUser(stat.uid)
       )
         throw new Error("Diagnostic file changed");
       return handle;
@@ -263,7 +265,7 @@ export class DesktopLogStore {
         created = true;
         await this.verify(lock, true);
         await writePrivateFile(join(lock, ownerName), lease.serialized, {
-          mode: 0o600,
+          mode: PRIVATE_FILE_MODE,
           flag: "wx",
         });
         break;

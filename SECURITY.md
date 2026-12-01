@@ -32,7 +32,7 @@ Code60 runs coding agents on the local machine. Its browser safeguards protect t
 - `SEC-1.2.4` Host file selection MUST use opaque IDs scoped to locally configured roots.
 - `SEC-1.2.5` The gateway MUST NOT expose any generic shell or filesystem RPC.
 - `SEC-1.2.6` Private filesystem metadata MUST authenticate the management CLI separately from browsers.
-- `SEC-1.2.7` Service installation, repair, stop, and uninstall MUST require explicit local consent.
+- `SEC-1.2.7` Code60 MUST NOT install, register, start, or stop an operating-system service; the backend runs only while its own process or container runs (amended 2026-12-01: the `launchd` and `systemd` login services were removed under `KB-ARCH-011`, so there is no service change left to consent to).
 - `SEC-1.2.8` Pairing policy changes MUST be executed as local management actions and MUST revoke active browser sessions without cancelling approved work.
 - `SEC-1.2.9` Closing a browser tab MUST preserve approved execution, whereas stopping the backend MUST stop application and scheduler work together.
 - `SEC-1.2.10` Backend restart MUST restore persisted evidence without replaying uncertain work or approvals.
@@ -217,7 +217,7 @@ Scope: MCP tools run with the local user's permissions and are not sandboxed. SH
 ### 4.4 Application updates
 
 - `SEC-4.4.1` The browser MUST NOT silently download or install application updates.
-- `SEC-4.4.2` Managed installations MUST update explicitly via `code60 update` using verified release metadata and checksums (see [updates](knowledge/operations/distribution/updates.md)), while manual tarball installations stop work, install the reviewed package, repair local backend registration, and restart the service.
+- `SEC-4.4.2` Code60 MUST NOT download, verify, or activate application releases itself and MUST NOT offer an update command; an operator updates the Docker image by pulling a newer tag and recreating the container (see [Docker distribution](knowledge/operations/distribution/docker.md)) (amended 2026-12-01: the `code60 update` command and manual tarball installs were removed under `KB-ARCH-011`).
 - `SEC-4.4.3` Provider network access MUST remain independent of the application update process.
 
 ### 4.5 GitHub integration

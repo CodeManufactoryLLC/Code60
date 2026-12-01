@@ -2,32 +2,47 @@ import { execFileSync } from "node:child_process";
 import { appendFileSync, readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
-// Code60 ships only as a Docker image, so validation is Linux-only: unit checks, browser
-// journeys, and acceptance of the image built from the Linux payload.
+// The merge gate is Linux: unit checks, browser journeys, and acceptance of the image built from
+// the Linux payload. The platform suite is the only one that leaves Linux (KB-ARCH-010): it runs
+// the host adapter contract on every supported operating system, and only when a change can
+// affect operating-system behavior.
 const suites = ["check", "browser", "docker"];
+const everything = [...suites, "platform"];
 // The TLA+ lock model is rechecked only when the lock, its specification or its runner changes.
-const jobs = ["check", "burn-in", "browser", "payload", "docker", "tla"];
-const order = ["instructions", ...suites, "tla"];
+const jobs = ["check", "burn-in", "browser", "payload", "docker", "platform", "tla"];
+const order = ["instructions", ...suites, "platform", "tla"];
 
 function forPath(path) {
   // The compatibility matrix is checked against the code by test/compatibility-matrix.test.ts.
   if (path === "COMPATIBILITY.md") return ["check"];
   if (/^architecture\/tla\//.test(path)) return ["tla"];
   if (path === "scripts/tla.mjs") return ["check", "tla"];
-  if (path === "src/platform/private-state.ts") return [...suites, "tla"];
+  if (path === "src/platform/private-state.ts") return [...everything, "tla"];
+  // Operating-system behavior: the platform module, native helpers, the desktop shell, the seam
+  // ratchet and the contract suite itself.
+  if (
+    /^(?:src\/(?:platform|shell)|native)\//.test(path) ||
+    /^scripts\/(?:build-pty-helper|check-platform-seam)\.mjs$/.test(path) ||
+    /^test\/(?:support\/host-contract\.ts|host-platform\.test\.ts|platform-seam(?:-baseline\.json|\.test\.mjs))$/.test(
+      path,
+    )
+  )
+    return everything;
   if (
     /^(?:[A-Z][A-Z0-9_-]*\.md|src\/[a-z]+\/AGENTS\.md)$/.test(path) ||
     /^(?:docs|knowledge|ad-hoc-plans|\.factory\/skills)\/.+\.md$/.test(path) ||
     /^knowledge\/(?:index|schema)\.json$/.test(path) ||
     /^architecture\/structurizr\/.+\.dsl$/.test(path) ||
-    /^(?:\.devcontainer|test\/clean-install)\/README\.md$/.test(path) ||
+    /^\.devcontainer\/README\.md$/.test(path) ||
     /^docs\/review\/.+\.(?:png|webp|jpe?g)$/.test(path)
   )
     return ["instructions"];
 
-  // Tests that pin CI, packaging and the image run everything they describe.
+  // Tests that pin CI itself run every suite, including the platform layer they describe.
+  if (/^test\/(?:workflows|ci-impact)\.test\./.test(path)) return everything;
+  // Tests that pin packaging and the image run what they describe.
   if (
-    /^test\/(?:workflows|ci-impact|build|release(?:-git)?|(?:docker-)?distribution|artifact-handoff|backend-supervisor|devcontainer[^/]*)\.test\./.test(
+    /^test\/(?:build|release(?:-git)?|(?:docker-)?distribution|artifact-handoff|devcontainer[^/]*)\.test\./.test(
       path,
     )
   )
@@ -47,12 +62,18 @@ function forPath(path) {
     /\.(?:[cm]?[jt]sx?|css|scss|html|png|svg|woff2?)$/.test(path)
   )
     return ["check", "browser"];
-  // Backend code, build inputs, packaging, CI and unknown owners validate the shipped image too.
-  return suites;
+  // Backend code outside the platform module reaches the operating system only through the host
+  // port (enforced by check:platform-seam), so it is validated on Linux and in the shipped image.
+  if (/^src\/[a-z]+\//.test(path)) return suites;
+  // The image and its packaging are Linux-only.
+  if (/^docker\//.test(path) || /^scripts\/(?:package|test)-(?:docker|payload)\.mjs$/.test(path))
+    return suites;
+  // Tests that pin CI, dependencies, build inputs, CI itself and unknown owners run everything.
+  return everything;
 }
 
 export function classify(paths) {
-  const selected = new Set(paths?.length ? paths.flatMap(forPath) : suites);
+  const selected = new Set(paths?.length ? paths.flatMap(forPath) : everything);
   if (selected.has("check")) selected.delete("instructions"); // npm run check includes it
   return order.filter((suite) => selected.has(suite));
 }

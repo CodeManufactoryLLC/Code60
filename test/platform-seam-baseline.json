@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "platform": {},
+  "signal": {
+    "src/agents/mcp-adapter.ts": 1,
+    "src/commuter/index.ts": 3
+  },
+  "mode": {},
+  "identity": {},
+  "posix": {},
+  "service": {}
+}

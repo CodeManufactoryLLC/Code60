@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import {
@@ -34,6 +34,7 @@ import {
   type UsageTurnsQuery,
   usageTurnObservationSchema,
 } from "../contracts/index.js";
+import { PRIVATE_DIRECTORY_MODE, PRIVATE_FILE_MODE, setPathModeSync } from "../platform/index.js";
 import { estimateTurnUsage } from "./usage-estimator.js";
 import { buildUsageExport } from "./usage-report-format.js";
 
@@ -452,14 +453,14 @@ export class UsageStore {
         this.db = db;
         return;
       }
-      mkdirSync(this.directory, { recursive: true, mode: 0o700 });
+      mkdirSync(this.directory, { recursive: true, mode: PRIVATE_DIRECTORY_MODE });
       const db = new DatabaseSync(this.filePath);
       db.exec(
         "PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000; PRAGMA synchronous = NORMAL;",
       );
       db.exec(SCHEMA_SQL);
       try {
-        chmodSync(this.filePath, 0o600);
+        setPathModeSync(this.filePath, PRIVATE_FILE_MODE);
       } catch {
         /* Best-effort permission hardening. */
       }

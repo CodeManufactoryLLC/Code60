@@ -14,7 +14,7 @@ import {
 } from "../contracts/index.js";
 import { buildUsageExport, openUsageStoreReadOnly, USAGE_METHODOLOGY } from "../core/index.js";
 import { managementRequest } from "../gateway/index.js";
-import { code60Paths } from "../platform/index.js";
+import { code60Paths, PRIVATE_FILE_MODE } from "../platform/index.js";
 
 type UsageCliFormat = "table" | "json" | "markdown" | "csv";
 
@@ -426,7 +426,7 @@ export async function runUsageCli(
   if (options.out) {
     await writeFile(options.out, output, {
       encoding: "utf8",
-      mode: 0o600,
+      mode: PRIVATE_FILE_MODE,
       flag: options.force ? "w" : "wx",
     });
     writeOut(`Wrote ${options.format} usage report to ${options.out}\n`);

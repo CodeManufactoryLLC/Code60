@@ -2,12 +2,13 @@ import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { homedir, userInfo } from "node:os";
 import { isAbsolute, join } from "node:path";
-import { assertSupportedPlatform, mergeSearchPath, userHome } from "../platform/index.js";
+import { hostPlatform, hostPlatformFor, mergeSearchPath, userHome } from "../platform/index.js";
 
 interface PathOptions {
   env?: NodeJS.ProcessEnv;
   home?: string;
-  platform?: NodeJS.Platform;
+  /** Operating system to resolve for; defaults to the one this process runs on. */
+  platform?: string;
   accountShell?: () => string | null;
   signal?: AbortSignal;
   timeoutMs?: number;
@@ -30,28 +31,20 @@ function absolute(value: string | undefined | null): value is string {
 export async function desktopPath(options: PathOptions = {}): Promise<string> {
   const env = options.env ?? process.env;
   const home = options.home ?? (absolute(userHome(env)) ? userHome(env) : homedir());
-  const platform = options.platform ?? process.platform;
-  assertSupportedPlatform(platform);
+  const host = options.platform ? hostPlatformFor(options.platform) : hostPlatform();
   const accountShell = absolute(env.SHELL) ? null : (options.accountShell ?? loginShell)();
   const shell = absolute(env.SHELL)
     ? env.SHELL
     : absolute(accountShell)
       ? accountShell
-      : platform === "darwin"
-        ? "/bin/zsh"
-        : "/bin/sh";
+      : host.defaultShell;
   const recovered = await shellPath(shell, home, env, options).catch(() => undefined);
   const paths = [
     ...(recovered ?? "").split(":"),
     ...(env.PATH ?? "").split(":"),
     join(home, ".local/bin"),
     join(home, "bin"),
-    ...(platform === "darwin" ? ["/opt/homebrew/bin"] : []),
-    "/usr/local/bin",
-    "/usr/bin",
-    "/bin",
-    "/usr/sbin",
-    "/sbin",
+    ...host.toolDirectories(home),
   ];
   return mergeSearchPath(paths);
 }
@@ -68,7 +61,7 @@ function shellPath(
   const end = `${marker}_END\n`;
   // Fixed commands only: never interpolate project paths or agent commands into a shell.
   // Absolute utilities also work when Finder supplies no useful PATH.
-  const command = `/usr/bin/printf '%s\\n' '${marker}_BEGIN'; /usr/bin/printenv PATH; /usr/bin/printf '%s\\n' '${marker}_END'`;
+  const command = hostPlatform().searchPathProbe(marker);
   return new Promise((resolve) => {
     const child = spawn(shell, ["-ilc", command], {
       cwd: home,
@@ -88,13 +81,7 @@ function shellPath(
       options.signal?.removeEventListener("abort", abort);
       // Kill the entire probe group, including background jobs from shell startup files.
       // This probe owns no user work and must never delay startup or shutdown.
-      if (child.pid) {
-        try {
-          process.kill(-child.pid, "SIGKILL");
-        } catch {
-          child.kill("SIGKILL");
-        }
-      }
+      if (child.pid) hostPlatform().forceStopTree(child);
       child.stdout.destroy();
       child.stderr.destroy();
       resolve(path);

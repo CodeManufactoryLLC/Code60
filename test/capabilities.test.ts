@@ -68,24 +68,6 @@ describe("browser capability catalog", () => {
     expect(hb?.limitations).toContain("code60_get_heartbeat_status");
     expect(hb?.limitations).toContain("Never replays uncertain work");
   });
-  it("describes consented state-preserving uninstall without granting agent or browser authority", () => {
-    const capability = APPLICATION_CAPABILITIES.find((cap) => cap.id === "uninstall");
-    expect(capability).toMatchObject({
-      prerequisite: "none",
-      agentAccess: "human-only",
-      access: expect.stringContaining("code60 uninstall [--yes]"),
-    });
-    expect(capability?.limitations).toContain("No data-purge option");
-    expect(capability?.limitations).toContain("readable native procfs ownership evidence");
-    expect(capability?.limitations).toContain(
-      "unverifiable emulated process mappings refuse removal",
-    );
-    expect(capability?.limitations).toContain(
-      "Databases, configuration, run records and project worktrees remain",
-    );
-    expect(capability?.limitations).toContain("absolute recovery launcher");
-    expect(capability?.confirmation).toContain("--yes never approves profiles");
-  });
   it("describes bounded human-only JSON editing and recovery choices without runtime authority", () => {
     const mcp = APPLICATION_CAPABILITIES.find((cap) => cap.id === "mcp-servers");
     expect(mcp).toMatchObject({ prerequisite: "none", agentAccess: "human-only" });
@@ -116,11 +98,11 @@ describe("browser capability catalog", () => {
       limitations: expect.stringContaining("Accent color picker"),
     });
   });
-  it("describes scheduler upgrade recovery without granting service authority", () => {
+  it("describes updates as operator-run image replacement without granting update authority", () => {
     const updates = APPLICATION_CAPABILITIES.find((cap) => cap.id === "updates");
     expect(updates).toMatchObject({ prerequisite: "none", agentAccess: "human-only" });
-    expect(updates?.limitations).toContain("before shutdown");
-    expect(updates?.limitations).toContain("No automatic downloads");
+    expect(updates?.limitations).toContain("no automatic checks or downloads");
+    expect(updates?.limitations).toContain("recreating the container");
   });
   it("describes human-only sidebar/card navigation without a current-page menu", () => {
     expect(APPLICATION_CAPABILITIES.find((cap) => cap.id === "page-navigation")).toMatchObject({
@@ -310,29 +292,23 @@ describe("browser capability catalog", () => {
   });
   it("describes browser-only distribution and retained scheduler controls", () => {
     const browser = APPLICATION_CAPABILITIES.find((cap) => cap.id === "browser-runtime");
-    expect(browser?.limitations).toContain(
-      "macOS Apple Silicon and Linux x64 setup requires Node >=24.22.0 <25",
-    );
-    expect(browser?.limitations).toContain("code60 setup [--yes] [--no-open]");
-    expect(browser?.limitations).toContain("read-only code60 status");
-    expect(browser?.limitations).toContain("no profiles are edited");
-    expect(browser?.limitations).toContain("preserves valid custom selections");
-    expect(browser?.limitations).toContain("starts at login");
+    expect(browser?.limitations).toContain("Node >=24.22.0 <25");
+    expect(browser?.limitations).toContain("no installer, update or uninstall command");
+    expect(browser?.limitations).toContain("Read-only code60 status");
+    expect(browser?.limitations).toContain("never starts one");
     expect(browser?.limitations).toContain("Browsers connect without a code by default");
     expect(browser?.limitations).toContain("code60 pairing on/off/status");
     expect(browser?.limitations).toContain(
       "Closing or refreshing a browser preserves approved work",
     );
     const service = APPLICATION_CAPABILITIES.find((cap) => cap.id === "system-manager");
-    expect(service?.limitations).toContain("local code60 service commands");
+    expect(service?.limitations).toContain("no separate service to install");
     expect(service?.agentAccess).toBe("human-only");
   });
   it("describes the scheduler update ownership and executable prerequisites without agent authority", () => {
     const updates = APPLICATION_CAPABILITIES.find((cap) => cap.id === "updates");
-    expect(updates?.limitations).toContain("Node >=24.22.0 <25");
-    expect(updates?.limitations).toContain("repairs service registration");
-    expect(updates?.limitations).toContain("code60 update recover");
-    expect(updates?.limitations).toContain("Setup never updates");
+    expect(updates?.limitations).toContain("does not update itself");
+    expect(updates?.limitations).toContain("no update command");
     expect(updates?.agentAccess).toBe("human-only");
   });
   it("classifies Providers navigation and human management without retaining an Agents settings route", () => {

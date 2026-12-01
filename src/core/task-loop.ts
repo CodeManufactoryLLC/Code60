@@ -1,5 +1,4 @@
 import { createHash, randomUUID } from "node:crypto";
-import { constants } from "node:fs";
 import * as fs from "node:fs/promises";
 import { dirname, join, resolve, sep } from "node:path";
 import { z } from "zod";
@@ -7,7 +6,16 @@ import type { TaskEntry, TaskGit } from "../git/index.js";
 import {
   atomicReplace,
   containedPath,
+  hostPlatform,
+  isExecutableMode,
+  newFilePermissions,
+  PRIVATE_FILE_MODE,
+  permissionBits,
   privateDirectory,
+  SHARED_EXECUTABLE_MODE,
+  SHARED_FILE_MODE,
+  setHandleMode,
+  withExecutable,
   writePrivateFile,
 } from "../platform/index.js";
 
@@ -63,16 +71,9 @@ const diskSame = (a: Content, b: Content) => same(a, b) && a?.permissions === b?
 const sameEntry = (a: TaskEntry | undefined, b: TaskEntry | undefined) =>
   a?.mode === b?.mode && a?.oid === b?.oid;
 const explain = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause));
-const dead = (pid: number) => {
-  try {
-    process.kill(pid, 0);
-    return false;
-  } catch (cause) {
-    return (cause as NodeJS.ErrnoException).code === "ESRCH";
-  }
-};
+const dead = (pid: number) => !hostPlatform().processExists(pid);
 
-const readFlags = constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW;
+const readFlags = hostPlatform().readNoFollow;
 
 async function readExact(file: fs.FileHandle, size: number): Promise<Buffer> {
   const buffer = Buffer.alloc(size + 1);
@@ -120,7 +121,7 @@ export class TaskLoop {
       ...new Set(
         projects.map((project) => {
           const path = resolve(project);
-          return process.platform === "linux" ? path : path.toLowerCase();
+          return hostPlatform().pathKey(path);
         }),
       ),
     ];
@@ -155,7 +156,10 @@ export class TaskLoop {
     await privateDirectory(dirname(path));
     const temporary = join(dirname(path), `${randomUUID()}.tmp`);
     try {
-      await writePrivateFile(temporary, JSON.stringify(data), { flag: "wx", mode: 0o600 });
+      await writePrivateFile(temporary, JSON.stringify(data), {
+        flag: "wx",
+        mode: PRIVATE_FILE_MODE,
+      });
       await atomicReplace(temporary, path);
     } finally {
       await this.io.rm(temporary, { force: true });
@@ -338,8 +342,8 @@ export class TaskLoop {
         throw new Error("Project file changed while opening");
       return {
         data: (await readExact(handle, Number(info.size))).toString("base64"),
-        mode: info.mode & 0o111n ? "100755" : "100644",
-        permissions: Number(info.mode & 0o777n),
+        mode: isExecutableMode(info.mode) ? "100755" : "100644",
+        permissions: permissionBits(info.mode),
       };
     } finally {
       await handle.close();
@@ -538,12 +542,10 @@ export class TaskLoop {
       bytes += (value.before?.data.length ?? 0) + (value.after?.data.length ?? 0);
       if (value.after) {
         const permissions =
-          value.before?.permissions ?? value.after.permissions ?? 0o666 & ~process.umask();
+          value.before?.permissions ?? value.after.permissions ?? newFilePermissions();
         value.after = {
           ...value.after,
-          permissions:
-            (permissions & ~0o111) |
-            (value.after.mode === "100755" ? (permissions & 0o444) >> 2 : 0),
+          permissions: withExecutable(permissions, value.after.mode === "100755"),
         };
       }
       proposal.changes.push({ id: randomUUID(), path, ...value });
@@ -591,14 +593,13 @@ export class TaskLoop {
           if (restored === undefined) throw new Error("Newer edits conflict with Undo");
           if (restored) {
             const permissions = operation.wholeFolder
-              ? (restored.permissions ?? 0o666 & ~process.umask())
-              : (current.before?.permissions ?? restored.permissions ?? 0o666 & ~process.umask());
+              ? (restored.permissions ?? newFilePermissions())
+              : (current.before?.permissions ?? restored.permissions ?? newFilePermissions());
             current.after = {
               ...restored,
               permissions: operation.wholeFolder
                 ? permissions
-                : (permissions & ~0o111) |
-                  (restored.mode === "100755" ? (permissions & 0o444) >> 2 : 0),
+                : withExecutable(permissions, restored.mode === "100755"),
             };
           } else current.after = null;
           paths.set(change.path, current);
@@ -659,11 +660,15 @@ export class TaskLoop {
       const handle = await this.io.open(
         temporary,
         "wx",
-        value.permissions ?? (value.mode === "100755" ? 0o755 : 0o644),
+        value.permissions ?? (value.mode === "100755" ? SHARED_EXECUTABLE_MODE : SHARED_FILE_MODE),
       );
       try {
         await handle.writeFile(Buffer.from(value.data, "base64"));
-        await handle.chmod(value.permissions ?? (value.mode === "100755" ? 0o755 : 0o644));
+        await setHandleMode(
+          handle,
+          value.permissions ??
+            (value.mode === "100755" ? SHARED_EXECUTABLE_MODE : SHARED_FILE_MODE),
+        );
         await handle.sync();
       } finally {
         await handle.close();
@@ -702,7 +707,7 @@ export class TaskLoop {
     }
     const temporary = `${path}.${randomUUID()}.tmp`;
     try {
-      const handle = await this.io.open(temporary, "wx", 0o600);
+      const handle = await this.io.open(temporary, "wx", PRIVATE_FILE_MODE);
       try {
         await handle.writeFile(JSON.stringify(owner));
         await handle.sync();

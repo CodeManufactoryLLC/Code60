@@ -36,6 +36,7 @@ const stop = () => {
 };
 process.stdin.once("end", stop);
 process.stdin.once("close", stop);
+// A standalone provider-facing process: it stays free of the platform module's import closure.
 process.once("SIGTERM", stop);
 const lease = await fetch(`${endpoint}/lease`, {
   headers,

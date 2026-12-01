@@ -33,7 +33,5 @@ export type { downloadProviderArtifact as ProviderDownload } from "./provider-ar
 export { providerAgents } from "./provider-runtime.js";
 export {
   DesktopWorkflows,
-  inspectWorkflowRecordsForUninstall,
-  verifyOfflineWorkflowsIdleForUninstall,
   WorkflowCheckoutBusyError,
 } from "./workflows.js";

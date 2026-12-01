@@ -6,6 +6,7 @@ import type { CoreDeps } from "../core/index.js";
 import {
   code60DataChain,
   code60Paths,
+  hostPlatform,
   type OwnedProcess,
   privateDirectory,
   spawnOwnedProcess,
@@ -135,7 +136,7 @@ export function createCodexProvider(
   const install = async (signal: AbortSignal) => {
     await cleanup();
     signal.throwIfAborted();
-    if (process.getuid?.() === 0) throw new CodexSetupError("install");
+    if (hostPlatform().isSuperuser()) throw new CodexSetupError("install");
     if (await validManaged()) return;
     const parent = join(directory, "..");
     // Check each private managed component; never redirect installation through a symlink.
@@ -145,7 +146,11 @@ export function createCodexProvider(
       path = join(path, component);
       await privateDirectory(path);
       const info = await lstat(path);
-      if (!info.isDirectory() || info.isSymbolicLink() || info.uid !== (process.getuid?.() ?? -1))
+      if (
+        !info.isDirectory() ||
+        info.isSymbolicLink() ||
+        !hostPlatform().ownedByCurrentUser(info.uid)
+      )
         throw new CodexSetupError("install");
     }
     await verifyPrivatePath(parent, true);

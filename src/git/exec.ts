@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { spawnOwnedProcess } from "../platform/index.js";
+import { hostPlatform, spawnOwnedProcess } from "../platform/index.js";
 
 const DEFAULT_GIT_TIMEOUT_MS = 60_000;
 const MAX_BUFFER = 256 * 1024 * 1024;
@@ -68,7 +68,7 @@ function execGit(
       reject(signal.reason);
       return;
     }
-    const abort = () => child.kill("SIGKILL");
+    const abort = () => hostPlatform().forceStop(child);
     // Do not pass execFile a signal: its abort callback can precede process exit.
     // Settle only from the normal completion callback, after Git releases its index.
     const child = execFile(

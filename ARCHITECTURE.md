@@ -1,6 +1,17 @@
 # Code60 Architecture
 
-Code60 is a local Node.js 24 backend and React 19 / IBM Carbon browser application for orchestrating coding agents in isolated Git worktrees on macOS (`darwin-arm64`) and Linux (`linux-x64`). There is no Electron runtime, preload bridge, or external workflow-engine daemon.
+Code60 is a local Node.js 24 backend and React 19 / IBM Carbon browser application for orchestrating coding agents in isolated Git worktrees on macOS (`darwin-arm64`) and Linux (`linux-x64`). The shipped system has no Electron runtime, preload bridge, or external workflow-engine daemon.
+
+## Accepted Direction: Electron Desktop Apps
+
+Code60 is being converted to Electron desktop apps for macOS, Windows and Linux. The decision is recorded in four ADRs under [knowledge/architecture/decisions/INDEX.md](knowledge/architecture/decisions/INDEX.md), and the work is sequenced in [ad-hoc-plans/electron-desktop-plan.md](ad-hoc-plans/electron-desktop-plan.md):
+
+- [`KB-ARCH-008`](knowledge/architecture/decisions/electron-shell.md): Electron is a thin shell around the unchanged Node backend, in a new `src/shell` module.
+- [`KB-ARCH-009`](knowledge/architecture/decisions/host-platform-port.md): all OS-native behavior sits behind one `HostPlatform` port in `src/platform`.
+- [`KB-ARCH-010`](knowledge/architecture/decisions/cross-platform-ci.md): pull requests stay gated on Linux; other operating systems run a small contract layer.
+- [`KB-ARCH-011`](knowledge/architecture/decisions/desktop-distribution.md): five desktop targets; the Docker image, CLI installer and login services are retired.
+
+None of this is implemented yet. The rest of this document, the C4 model and the module table describe the system as shipped, and each is amended in the pull request that changes the code it describes (`CON-3.1.2`).
 
 ## C4 Architecture & Progressive Navigation
 
@@ -22,7 +33,7 @@ All 12 modules under `src/` are enforced statically by [test/boundaries.test.ts]
 | --- | --- | --- |
 | `gateway` | `application`, `automation`, `bridge`, `contracts`, `core`, `platform`, `agents` | HTTP/SSE server, pairing/sessions, LAN ingress, MCP broker, OAuth callback |
 | `application` | `core`, `bridge`, `platform`, `automation` | `ApplicationHost`, Relay, projects, MCP, workflows facade, terminals, Memory/RAG |
-| `management` | `gateway`, `platform`, `core`, `contracts` | `code60` CLI (`setup`, `status`, `open`, `service`, `pairing`, `usage`, `update`, `uninstall`) |
+| `management` | `gateway`, `platform`, `core`, `contracts` | `code60` CLI (`status`, `open`, `pairing`, `roots`, `usage`, `heartbeat`) |
 | `automation` | `core`, `contracts`, `platform` | In-process 1s scheduler, lanes, per-repo locks, headless prompt executor |
 | `renderer` | `bridge`, `core` *(type-only)* | React 19 + Carbon SPA, Monaco, Headless Tree, xterm.js, `BrowserClient` |
 | `bridge` | `core` *(type-only)*, `contracts` | Typed `ApplicationClient` RPC contract |
@@ -31,7 +42,7 @@ All 12 modules under `src/` are enforced statically by [test/boundaries.test.ts]
 | `commuter` | *(none)* | Built-in Code60 Agent (default provider): pi coding agent served over ACP on stdio, launched as a child process (`@earendil-works/pi-*`, `@agentclientprotocol/sdk`) |
 | `git` | `platform` | Worktrees (`code60/*`), diffs, disposable-index snapshots, repo setup |
 | `contracts` | *(none)* | Browser-safe Zod v4 schemas, capabilities catalog, prompt catalog, navigation |
-| `platform` | *(none)* | Process groups, `launchd`/`systemd`, guarded writes, keyring helper, PTYs, payloads |
+| `platform` | *(none)* | Host platform port (`HostPlatform`) with macOS and Linux adapters and an in-memory fake; process groups, guarded writes, keyring helper, PTYs, payload archives |
 
 ## Viewing & Validating the C4 Model
 

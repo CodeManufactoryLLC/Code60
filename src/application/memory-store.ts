@@ -22,6 +22,7 @@ import { checkpointText, validateMemoryGeneration } from "../core/index.js";
 import {
   createPrivateFileSync,
   privateDirectorySync,
+  sharedWithOthers,
   verifyPrivateSync,
 } from "../platform/index.js";
 import { migrateMemorySettings } from "./memory-migration.js";
@@ -53,7 +54,7 @@ export class MemoryStore {
     const info = lstatSync(file);
     if (!info.isFile() || info.isSymbolicLink() || info.nlink !== 1)
       throw new Error("Unsafe memory database");
-    if (info.mode & 0o077) throw new Error("Memory database permissions are unsafe");
+    if (sharedWithOthers(info.mode)) throw new Error("Memory database permissions are unsafe");
     verifyPrivateSync(file);
     const sqlite = process.getBuiltinModule("node:sqlite") as
       | typeof import("node:sqlite")

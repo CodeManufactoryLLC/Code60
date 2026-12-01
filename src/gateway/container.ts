@@ -1,7 +1,7 @@
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CODE60_VERSION } from "../core/index.js";
-import { diagnosticMessage } from "../platform/index.js";
+import { diagnosticMessage, hostPlatform } from "../platform/index.js";
 import { type ContainerGatewayOptions, managementRequest, startGateway } from "./server.js";
 
 export const DEFAULT_CONTAINER_PORT = 6060;
@@ -16,7 +16,8 @@ export interface ContainerIo {
   nodeMajor?: number;
   stdout?: { write(chunk: string): unknown };
   stderr?: { write(chunk: string): unknown };
-  onSignal?: (signal: "SIGINT" | "SIGTERM" | "SIGHUP", listener: () => void) => void;
+  /** Registers the listener for stop requests, including a closed terminal. */
+  onTerminationRequest?: (listener: () => void) => void;
   start?: typeof startGateway;
   request?: typeof managementRequest;
 }
@@ -164,10 +165,10 @@ export async function runContainerCommand(
     return 1;
   }
 
-  const onSignal =
-    io.onSignal ??
-    ((signal, listener) => {
-      process.once(signal, listener);
+  const onTerminationRequest =
+    io.onTerminationRequest ??
+    ((listener) => {
+      hostPlatform().onTerminationRequest(listener, { hangup: true });
     });
 
   let stopRequested = false;
@@ -176,9 +177,7 @@ export async function runContainerCommand(
     stopRequested = true;
     triggerStop?.();
   };
-  onSignal("SIGINT", handleSignal);
-  onSignal("SIGTERM", handleSignal);
-  onSignal("SIGHUP", handleSignal);
+  onTerminationRequest(handleSignal);
 
   const start = io.start ?? startGateway;
   let gateway: Awaited<ReturnType<typeof startGateway>>;

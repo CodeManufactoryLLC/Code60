@@ -10,7 +10,15 @@ import type {
   ChooserRootSummary,
   PickKind,
 } from "../bridge/index.js";
-import { code60Paths, fileCode, userHome } from "../platform/index.js";
+import {
+  code60Paths,
+  fileCode,
+  type HostPlatform,
+  hostPlatform,
+  hostPlatformFor,
+  PRIVATE_DIRECTORY_MODE,
+  userHome,
+} from "../platform/index.js";
 
 type Selection = {
   path: string;
@@ -25,7 +33,8 @@ export interface HostChooserOptions {
   initialDirectory?: string;
   openProjectPaths?: readonly string[];
   autoApproveEnabled?: boolean;
-  platform?: NodeJS.Platform;
+  /** Operating system to behave as; defaults to the one this process runs on. */
+  platform?: string;
   execPath?: string;
 }
 
@@ -233,7 +242,7 @@ export class HostChooser {
   private policy: PolicyPaths | undefined;
   private openProjectSet = new Set<string>();
   private readonly env: Readonly<NodeJS.ProcessEnv>;
-  private readonly platform: NodeJS.Platform;
+  private readonly host: HostPlatform;
   private readonly execPath: string;
 
   constructor(
@@ -242,7 +251,7 @@ export class HostChooser {
     private readonly options: HostChooserOptions = {},
   ) {
     this.env = options.env ?? process.env;
-    this.platform = options.platform ?? process.platform;
+    this.host = options.platform ? hostPlatformFor(options.platform) : hostPlatform();
     this.execPath = options.execPath ?? process.execPath;
   }
 
@@ -377,7 +386,7 @@ export class HostChooser {
     if (code !== "EPERM" && code !== "EACCES") return null;
     const folderLabel = basename(canonicalPath) || canonicalPath;
     const isMacTcc =
-      this.platform === "darwin" &&
+      this.host.guardsUserFolders &&
       Boolean(this.policy?.tccDirs.some((dir) => contained(dir, canonicalPath)));
     if (isMacTcc) {
       return {
@@ -812,7 +821,7 @@ export class HostChooser {
     let targetId = id;
     if (createDirectory) {
       const path = join(selected.path, filename(createDirectory));
-      await mkdir(path, { mode: 0o700 });
+      await mkdir(path, { mode: PRIVATE_DIRECTORY_MODE });
       targetId = await this.capture(path);
       selected = await this.selection(targetId);
     }

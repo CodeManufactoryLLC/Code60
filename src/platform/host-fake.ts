@@ -1,0 +1,101 @@
+import { constants } from "node:fs";
+import { type HostOs, type HostPlatform, hostPlatformFor } from "./host.js";
+import { GROUP_AND_OTHER_BITS } from "./modes.js";
+
+export interface FakeHostOptions {
+  os?: HostOs;
+  arch?: string;
+  /** The user this fake process runs as; 0 is the superuser. */
+  user?: number;
+  /** Process identifiers that exist when the fake starts. */
+  processes?: Iterable<number>;
+  /** Process groups that exist when the fake starts. */
+  groups?: Iterable<number>;
+  /** Command lines reported for existing processes. */
+  commandLines?: Record<number, string>;
+  /** Groups that ignore a polite stop request and only end when forced. */
+  stubbornGroups?: Iterable<number>;
+}
+
+interface FakeHostStop {
+  target: "process" | "tree" | "group";
+  id: number | undefined;
+  force: boolean;
+}
+
+/** A host platform whose processes, user and stop requests live in memory. */
+export interface FakeHost extends HostPlatform {
+  /** Live process identifiers. Stopping a process or its tree removes it. */
+  readonly processes: Set<number>;
+  /** Live process groups. A stop removes the group, unless it is stubborn and the stop is polite. */
+  readonly groups: Set<number>;
+  /** Every stop request, in order. */
+  readonly stops: FakeHostStop[];
+  /** Number of termination listeners currently registered. */
+  terminationListeners(): number;
+  /** Delivers a stop request as the user, a supervisor, or a closed terminal would. */
+  requestTermination(kind?: "stop" | "hangup"): void;
+}
+
+/**
+ * In-memory implementation of the host platform port for tests above `src/platform`. Everything
+ * that is a fixed property of an operating system (shells, tool directories, path comparison) comes
+ * from that system's real adapter, so the fake cannot drift from it. Everything with an effect
+ * (signals, process tables, the current user) is simulated and recorded.
+ */
+export function createFakeHost(options: FakeHostOptions = {}): FakeHost {
+  const real = hostPlatformFor(options.os ?? "linux", options.arch ?? "x64");
+  const user = options.user ?? 501;
+  const processes = new Set(options.processes ?? []);
+  const groups = new Set(options.groups ?? []);
+  const stubborn = new Set(options.stubbornGroups ?? []);
+  const stops: FakeHostStop[] = [];
+  const listeners = new Set<{ listener: () => void; hangup: boolean }>();
+  const agentGroup = (group: number) => Number.isSafeInteger(group) && group > 1;
+  return {
+    ...real,
+    processes,
+    groups,
+    stops,
+    isSuperuser: () => user === 0,
+    ownedByCurrentUser: (owner) => BigInt(owner) === BigInt(user),
+    ownerOnly: (mode) => (BigInt(mode) & BigInt(GROUP_AND_OTHER_BITS)) === 0n,
+    noFollow: constants.O_NOFOLLOW,
+    nonBlocking: constants.O_NONBLOCK,
+    readNoFollow: constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW,
+    processExists: (pid) => Number.isSafeInteger(pid) && pid > 0 && processes.has(pid),
+    processGroupExists: (group) => agentGroup(group) && groups.has(group),
+    stopProcessGroup(group, force) {
+      if (!agentGroup(group)) throw new Error(`refusing to signal process group ${group}`);
+      stops.push({ target: "group", id: group, force });
+      if (force || !stubborn.has(group)) {
+        groups.delete(group);
+        processes.delete(group);
+      }
+    },
+    forceStop(child) {
+      stops.push({ target: "process", id: child.pid, force: true });
+      if (child.pid !== undefined) processes.delete(child.pid);
+    },
+    forceStopTree(child) {
+      stops.push({ target: "tree", id: child.pid, force: true });
+      if (child.pid !== undefined) {
+        processes.delete(child.pid);
+        groups.delete(child.pid);
+      }
+    },
+    commandLine: async (pid) =>
+      processes.has(pid) ? (options.commandLines?.[pid] ?? `process ${pid}`) : undefined,
+    onTerminationRequest(listener, { hangup = false } = {}) {
+      const entry = { listener, hangup };
+      listeners.add(entry);
+      return () => {
+        listeners.delete(entry);
+      };
+    },
+    terminationListeners: () => listeners.size,
+    requestTermination(kind = "stop") {
+      for (const entry of [...listeners]) if (kind === "stop" || entry.hangup) entry.listener();
+    },
+  };
+}

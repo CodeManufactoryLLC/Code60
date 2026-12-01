@@ -30,14 +30,14 @@ Relay cannot connect or reconnect because private storage fails validation, **Sy
 1. Record Code60 version, platform, and fixed error category.
 2. Check [low-disk.md](low-disk.md) and **Apps → Data Viewer → Logs** ([diagnostics.md](diagnostics.md)).
 3. Relay private state lives under `$XDG_STATE_HOME/code60/relay` (default `~/.local/state/code60/relay`), with state metadata outside its `workspace/` directory.
-4. Inspect storage metadata and backend ownership (`code60 service status`) only. Never copy prompts, transcripts, tokens, or journal contents into diagnostics.
+4. Inspect storage metadata and whether a backend is running (`code60 status`) only. Never copy prompts, transcripts, tokens, or journal contents into diagnostics.
 
 ## 3. Supported recovery (only after explicit consent)
 
 1. Preserve original state, `workspace/`, journals, and saved reviews. Never delete, truncate, replace, migrate, or hand-edit them; switching or creating a project database does not repair application-owned Relay state.
 2. For a transient storage failure, restore storage health first, then request permission to use the offered reconnect/Retry control. Reconnection revalidates storage before creating a writer; Retry clears a transient write-failure latch only after validation passes.
 3. A recorded history gap alone permits a fresh connection once the journal validates (it does not reconstruct missing messages or authorize replay). Damaged frames, missing workspace data, unsafe paths, or changed journal identity remain blocked; there is no general history-repair CLI.
-4. If a clean backend restart is needed, explain the full interruption first: stopping the Code60 Gateway (`Stop Code60 Backend` or `code60 service stop`) stops **interactive agents, scheduled jobs, and active workflows together** because the scheduler runs in-process (`SEC-1.2.9`). Restart restores persisted evidence without restoring provider context, pending plans, live workers, or feedback authority.
+4. If a clean backend restart is needed, explain the full interruption first: stopping the Code60 Gateway (**Stop Code60 Backend**) stops **interactive agents, scheduled jobs, and active workflows together** because the scheduler runs in-process (`SEC-1.2.9`). Restart restores persisted evidence without restoring provider context, pending plans, live workers, or feedback authority.
 
 ## 4. Verify
 

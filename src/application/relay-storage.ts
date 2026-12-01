@@ -8,7 +8,9 @@ import {
   acquireLockOwnerLease,
   atomicReplace,
   createPrivateDirectory,
+  hostPlatform,
   isLockOwnerDead,
+  PRIVATE_FILE_MODE,
   privateDirectory,
   readLockOwnerFile,
   writePrivateFile,
@@ -24,7 +26,7 @@ export async function verifyRelayStorage(path: string, directory: boolean): Prom
     (directory ? !info.isDirectory() : !info.isFile() || info.nlink !== 1n)
   )
     throw new Error("Unsafe Relay storage");
-  if ((info.mode & 0o077n) !== 0n || info.uid !== BigInt(process.getuid?.() ?? -1))
+  if (!hostPlatform().ownerOnly(info.mode) || !hostPlatform().ownedByCurrentUser(info.uid))
     throw new Error("Unsafe Relay permissions");
   return info;
 }
@@ -34,8 +36,8 @@ export async function relayFile(path: string, writable = false) {
   const handle = await open(
     path,
     (writable ? constants.O_RDWR : constants.O_RDONLY) |
-      constants.O_NONBLOCK |
-      (constants.O_NOFOLLOW ?? 0),
+      hostPlatform().nonBlocking |
+      hostPlatform().noFollow,
   );
   try {
     const current = await handle.stat({ bigint: true });
@@ -47,8 +49,8 @@ export async function relayFile(path: string, writable = false) {
       current.ino !== entry.ino ||
       !current.isFile() ||
       current.nlink !== 1n ||
-      (current.mode & 0o077n) !== 0n ||
-      current.uid !== BigInt(process.getuid?.() ?? -1)
+      !hostPlatform().ownerOnly(current.mode) ||
+      !hostPlatform().ownedByCurrentUser(current.uid)
     )
       throw new RelayPersistenceError("open", "identity", undefined, [
         ...new Set([
@@ -106,7 +108,7 @@ export async function writeRelayState(
   };
   await verify();
   const temporary = join(dirname(path), `${randomUUID()}.tmp`);
-  await writePrivateFile(temporary, data, { mode: 0o600, flag: "wx" });
+  await writePrivateFile(temporary, data, { mode: PRIVATE_FILE_MODE, flag: "wx" });
   try {
     await verify();
     await atomicReplace(temporary, path);
@@ -173,7 +175,7 @@ export async function lockRelay(root: string): Promise<() => Promise<void>> {
     }
     const ownerPath = join(lock, owner);
     try {
-      await writePrivateFile(ownerPath, lease.serialized, { mode: 0o600, flag: "wx" });
+      await writePrivateFile(ownerPath, lease.serialized, { mode: PRIVATE_FILE_MODE, flag: "wx" });
     } catch (error) {
       await unlink(ownerPath).catch(() => {});
       await rmdir(lock).catch(() => {});

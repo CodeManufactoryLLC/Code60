@@ -26,7 +26,7 @@ import {
   isIndexableCodeFile,
   type SessionResourceFactory,
 } from "../core/index.js";
-import { diagnosticText } from "../platform/index.js";
+import { diagnosticText, hostPlatform } from "../platform/index.js";
 import {
   CODEBASE_CHUNKER_IDENTITY,
   CODEBASE_MODEL_IDENTITY,
@@ -98,7 +98,7 @@ function createSidecarClient(
       child = undefined;
       if (current.exitCode !== null || current.signalCode !== null) return;
       retiring = new Promise<void>((resolve) => {
-        const kill = setTimeout(() => current.kill("SIGKILL"), 1_000);
+        const kill = setTimeout(() => hostPlatform().forceStop(current), 1_000);
         current.once("exit", () => {
           clearTimeout(kill);
           resolve();
@@ -221,7 +221,7 @@ function createSidecarClient(
       requests.clear();
       if (current && current.exitCode === null && current.signalCode === null) {
         await new Promise<void>((resolve) => {
-          const kill = setTimeout(() => current.kill("SIGKILL"), 1_000);
+          const kill = setTimeout(() => hostPlatform().forceStop(current), 1_000);
           current.once("exit", () => {
             clearTimeout(kill);
             resolve();

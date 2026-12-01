@@ -593,8 +593,6 @@ export class ApplicationHost {
   private queue: Promise<unknown> = Promise.resolve();
   private queuedActions = 0;
   private closing = false;
-  private shutdownStarted = false;
-  private removalReservation: symbol | null = null;
   private forceClosing = false;
   private database: ProjectDatabase | undefined;
   private databaseError: string | null = null;
@@ -5201,31 +5199,6 @@ export class ApplicationHost {
     });
   }
 
-  /** Reserve the idle lifecycle on the action queue before a consented uninstall shutdown. */
-  async reserveIdleForUninstall(signal?: AbortSignal): Promise<() => Promise<void>> {
-    signal?.throwIfAborted();
-    if (this.queuedActions)
-      throw Error("Application operation is pending; finish it before uninstalling.");
-    return this.exclusive(async () => {
-      signal?.throwIfAborted();
-      if (this.hasActiveWork || this.taskOperation || this.providerMutation)
-        throw Error("Application work is active or changing; finish it before uninstalling.");
-      const token = Symbol("uninstall reservation");
-      this.removalReservation = token;
-      this.closing = true;
-      let released = false;
-      return () =>
-        this.queueAction(async () => {
-          if (released) return;
-          if (this.removalReservation !== token)
-            throw Error("Application uninstall reservation changed.");
-          this.removalReservation = null;
-          if (!this.shutdownStarted) this.closing = false;
-          released = true;
-        });
-    });
-  }
-
   /** Reconnects to the database remembered from the previous launch, optionally initializing the default database when none is selected. */
   restore(options: { prepareDefaultDatabase?: boolean } = {}): Promise<void> {
     return this.exclusive(async () => {
@@ -7370,7 +7343,6 @@ export class ApplicationHost {
 
   async shutdown(force = false): Promise<void> {
     this.details.clear();
-    this.shutdownStarted = true;
     this.closing = true;
     this.authentication?.beginShutdown();
     const results = await Promise.allSettled([

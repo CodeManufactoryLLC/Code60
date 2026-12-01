@@ -1,4 +1,4 @@
-deployment code60 "NativeHost" "deploy-native" "Native macOS arm64 (launchd) and Linux x64 (systemd --user) host deployment." {
+deployment code60 "NativeHost" "deploy-native" "macOS arm64 and Linux x64 host running the backend from source as a foreground process." {
     include *
     autoLayout lr
 }
