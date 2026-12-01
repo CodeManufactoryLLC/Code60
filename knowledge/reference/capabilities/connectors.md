@@ -5,7 +5,7 @@ domain: reference
 kind: reference
 status: active
 summary: Generated capability specs for backend-owned MCP server management, conversational Playwright browser automation, and the read-only GitHub integration.
-updated: 2026-11-27
+updated: 2026-11-30
 code_refs:
   - src/contracts/knowledge.ts
   - src/contracts/navigation.ts
@@ -28,7 +28,7 @@ Schema version: 1
 - ID: `mcp-servers`
 - Status: shipped
 - Purpose: Switch between the User and Project configuration tabs. Use Add server to open the guided form or Edit JSON to edit raw mcp.json in a modal with Save and Reset controls. Use each server row's Actions menu to edit, move, manage credentials or OAuth sign-in, enable or disable, test connection, or remove the server. Connections shows project approval and active session disconnect/reconnect controls. The MCP Servers actions menu groups reload, backup restoration, reset, interrupted transaction recovery, cleanup verification and the safe troubleshooting report.
-- Access: Connect → MCP Servers or Customize → MCP Servers
+- Access: Integrations → MCP Servers
 - Prerequisite: none
 - Agent access: human-only
 - Confirmation: Review forms and Edit JSON changes before Save or Reset. Confirm removal, moves, backup restoration and reset after scope/inheritance review. Review exact project configuration before approval; confirm stdio tests and reviewed Disconnect/Reconnect effects. Explicitly choose persistent or temporary storage; review issuer, scopes, resource and registration before sign-in; confirm forgetting credentials or sign-out. Review captured revisions and effects before confirming Complete/Roll back; confirm owned cleanup verification. Review the safe report before copying.
@@ -56,7 +56,7 @@ Schema version: 1
 - ID: `github`
 - Status: shipped
 - Purpose: Connect Code60 to GitHub with a personal access token, then read the open pull requests, open issues and CI check summaries of one open project's github.com repository at a time.
-- Access: Connect → GitHub → Personal access token → Connect; Repository (when several repositories are open); Actions → Replace Token; Actions → Disconnect; or set CODE60_GITHUB_TOKEN in the backend environment; project chat → code60_github_pull_requests, code60_github_issues, code60_github_checks
+- Access: Integrations → GitHub → Personal access token → Connect; Repository (when several repositories are open); Actions → Replace Token; Actions → Disconnect; or set CODE60_GITHUB_TOKEN in the backend environment; project chat → code60_github_pull_requests, code60_github_issues, code60_github_checks
 - Prerequisite: none
 - Agent access: read
 - Confirmation: Connecting and disconnecting are explicit human-only actions; Disconnect asks for confirmation and removes the stored token. Agent tools are read-only and need no confirmation.

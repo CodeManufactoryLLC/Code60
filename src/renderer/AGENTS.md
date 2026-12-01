@@ -25,7 +25,7 @@ No comparison destination, preference or feature flag is introduced.
   storage scoped to the active database or the database-independent workspace.
   Preserve navigation handlers, availability checks and view ownership. Resume
   must never dispatch a prompt, start a job or accept pending work.
-- Keep Chat, Develop, Automate, Connect, Context, Customize, Personalize, Manage, Contributor Tools and Experiments in Carbon SideNavMenu disclosures. Use compact heading typography above indented destination rows. Reveal the active route on navigation and preserve manual toggles during background updates. Keep enabled
+- Keep Home, Search, Chat and Assistants as top-level rows, then Automations, Integrations, Knowledge, Prompts, System, Settings, Contributor Tools and Experiments in Carbon SideNavMenu disclosures. Give every destination one sidebar row and order destinations inside a group alphanumerically. Use compact heading typography above indented destination rows. Reveal the active route on navigation and preserve manual toggles during background updates. Keep enabled
   projects and conversations directly reachable. Use Home and Apps as task indexes.
   Use one descriptive heading per destination. Keep install, login, verification,
   retry and cancel controls at the relevant provider step. Preserve saved decorative
@@ -33,7 +33,7 @@ No comparison destination, preference or feature flag is introduced.
 - Use upstream Carbon controls through the small native-prop adapters in `carbon/`.
   Keep specialist tree, Monaco, telemetry SVG and native transcript/scroll logic.
   Color inputs use the browser's accessible native chooser.
-- Interactive conversations and workflow prompt drafting use the lazy embedded Carbon AI Chat and its prompt line. The conversation workspace fills the area between the navigation and inspector, from behind the page title to the viewport bottom. Place model, context usage and harness approval mode beside Send inside the expanded prompt line. Keep supplementary session controls in the after-input slot and keep standard page gutters on other destinations. Keep Code60's authenticated thread and draft ownership, render rich actions as user-defined responses, and keep Carbon history and session persistence off. Project command suggestions accept / or $ and insert the existing $name token with arguments.
+- Interactive conversations and workflow prompt drafting use the native React chat: `ChatTranscript` (one scroll container fed by the pure `chatTimeline` model) above `ChatComposer`, inside `.chat-surface`. Do not embed `@carbon/ai-chat` or portal rows into web components; the Carbon chat history sidebar is the only `@carbon/ai-chat-components` surface. The chat contract is normative in `UX-2.1.1` to `UX-2.2.2` (knowledge/governance/ui-ux-standards.md) and supersedes any older note in this file about reply entrances, eased scrolling, activity fades, transition sliders, per-row activity disclosures, banners above the transcript or content below the composer. The conversation workspace fills the area between the navigation and inspector, from behind the page title to the viewport bottom. Place provider, model, context usage and harness approval mode beside Send inside the composer. Keep Code60's authenticated thread and draft ownership. Project command suggestions accept / or $ and insert the existing $name token with arguments.
 - Shared tables use HTML Carbon tables with ID selection, sort, bounded loaded-row
   paging and search; preserve backend cursors, retained-log submissions and filters.
   Table settings use visible column switches, width selects and Earlier/Later actions.
@@ -51,7 +51,7 @@ No comparison destination, preference or feature flag is introduced.
 
 # Browser interface
 
-Web Server Beta is a database/provider-independent Settings → Advanced page, also
+Remote Access Beta is a database/provider-independent Settings → Advanced page, also
 reachable from the unconfigured splash. Use PageTitle, one grouped settings surface
 for the switch/status/URL/pairing controls and the requested short Help section about
 trusted-network HTTP and backend file choosers. Only the controlling localhost page
@@ -71,7 +71,7 @@ keyboard controls, drafts and domain ownership. Never put authentication in link
 
 # Renderer
 
-- System Manager labels Backend Service and reads typed installation/live scheduler
+- Services labels Backend Service and reads typed installation/live scheduler
   status. Native lifecycle management stays in the local CLI. Keep live job pause,
   recovery and cancel controls, refresh after actions, and preserve hidden-read,
   coalescing and stale-response guards. Browser close preserves approved work.
@@ -190,8 +190,8 @@ keyboard controls, drafts and domain ownership. Never put authentication in link
   hiding preserve its state.
   Reuse anchored menu behavior for conversations, including bounds, dismissal and keyboard focus.
   The Projects heading has a circular Carbon plus action labelled “Add Project”,
-  immediately left of its circular disclosure chevron. It opens the existing project
-  picker or database connection flow when disconnected. Keep it outside the
+  immediately left of its circular disclosure chevron. It opens the host folder
+  tree directly and is disabled without a database. Keep it outside the
   disclosure, available when collapsed and in keyboard order.
 
 - Projects and individual project homes use a first-position creation card,
@@ -199,7 +199,7 @@ keyboard controls, drafts and domain ownership. Never put authentication in link
   page-header plus button. Match normal card width/corners, use a 1px dashed
   border without gradient artwork or a corner arrow, and center the label.
   Keep these cards present for empty lists, keyboard-native and disabled while
-  navigation is pending. New Project uses the existing database/project picker;
+  navigation is pending. New Project opens the host folder tree directly;
   New Session captures its rendered project ID. Preserve sidebar add controls,
   retained view state, errors, database gates and main-process ownership.
 
@@ -467,7 +467,7 @@ keyboard controls, drafts and domain ownership. Never put authentication in link
 
 - Put the circular Add Project icon action immediately left of the Projects heading’s circular chevron, separate from its heading tab. Keep it available when collapsed, with its accessible name, tooltip and native keyboard activation. Each project row also has a New Session + left of its red × and a disclosure chevron right of it. Remove the duplicate New Session row. Nest labelled conversations beneath their projects. Use 2px vertical navigation padding and shared fixed 40px rows, growing together only for larger saved navigation text. Share in-flight guards and visible errors between creation and conversation selection. Remember expansion; reveal externally selected conversations. Collapse never changes the conversation. Preserve independent drafts, transcripts and scroll positions; unread and approval counts remain visible on background conversations, with status/errors in accessible descriptions and the conversation itself. No secondary sidebar or standalone Files page.
 
-- Present orchestration Chat as a conversation: right-aligned user messages, borderless assistant replies without repeated speaker labels, inline activity dropdowns for thoughts/tools/permissions, toggled by the live animation/status or completed turn timing, and a persistent composer. Show “Give Code60 a task.” in the empty conversation view. Keep session metadata inside the shared composer footer: mode at left, then context donut/model/harness logo/Send or Stop at right. Use N/A for unavailable metadata, shared keyboard-accessible tooltips, and a custom mode menu preserving advertised option groups and idle-only changes. Keep Code60 approval policy in the mode tooltip. Keep orchestrator progress visible with an activity row below the latest transcript message, with the animation on the left and a Normal Text-weight state name on the right, with a local current-activity timer after its ellipsis. Hide idle activity entirely; keep the name left-aligned within a fixed-width area, and fade ordinary activity changes while respecting reduced motion. Expand/collapse the activity row when opening/closing. Follow transcript size changes only while the user is already following the bottom. Present waiting_for_workers as Monitoring subagents with the radar artwork. Align status text with agent reply text and keep artwork in a reserved left gutter. Activity dropdowns smoothly expand/collapse with reduced-motion support and expand fully with no nested scrolling; preserve per-turn expansion and reading position, and support keyboard toggle/Escape. Composer and sidebar entries have no striped loader; replace Send with Stop during a turn. Errors stay outside collapsed activity.
+- Present orchestration Chat as a conversation: right-aligned user messages, borderless assistant replies without repeated speaker labels, one collapsed step summary per turn for thoughts/tools/permissions (labelled by step count while live and by completed turn timing afterwards), one live status row as the last transcript row, and a persistent composer. Show “Give Code60 a task.” in the empty conversation view. Keep session metadata inside the shared composer footer: mode at left, then context donut/model/harness logo/Send or Stop at right. Use N/A for unavailable metadata, shared keyboard-accessible tooltips, and a custom mode menu preserving advertised option groups and idle-only changes. Keep Code60 approval policy in the mode tooltip. Keep orchestrator progress visible with an activity row below the latest transcript message, with the animation on the left and a Normal Text-weight state name on the right, with a local current-activity timer after its ellipsis. Hide idle activity entirely; keep the name left-aligned within a fixed-width area, and fade ordinary activity changes while respecting reduced motion. Expand/collapse the activity row when opening/closing. Follow transcript size changes only while the user is already following the bottom. Present waiting_for_workers as Monitoring subagents with the radar artwork. Align status text with agent reply text and keep artwork in a reserved left gutter. Activity dropdowns smoothly expand/collapse with reduced-motion support and expand fully with no nested scrolling; preserve per-turn expansion and reading position, and support keyboard toggle/Escape. Composer and sidebar entries have no striped loader; replace Send with Stop during a turn. Errors stay outside collapsed activity.
 
 - Plan tabs are plain React DOM, never a Markdown renderer or webview. Keep progress and actions in the toolbar outside the document. Task rows use a grid whose checkbox and status cells are one line box tall, so they stay centred on the first text line at any size or wrap; notes align with the task text. Completion checkboxes stay disabled indicators without the unavailable-control hatching.
 - New and revised draft plans open in the existing side panel. Do not duplicate
@@ -500,13 +500,13 @@ worker artwork disclosure and independent Rename/Archive targets without clippin
 
 - Files uses borderless page and inspector surfaces with `--chat-neutral` fill, neutral selection and blue hover. The + New Tab dropdown item creates blank tabs with a single centered, compact, left-aligned list of blank-tab choices, including Open Files and any Open Changes/saved-plan actions. Open Files replaces the blank with Explorer; multiple Explorers are allowed and share expansions and hidden-file preferences. Deduplicate file tabs by relative path. File/document views offer Close current tab below the header; main and blank views have no close symbol. Delete on the closed selector remains available for every stored tab. Use keyboard-only Alt+Left/Right reordering; arrow/Home/End/typeahead highlight options for explicit Enter/Space selection. Restore selector focus after add/close/reorder; closing the last tab keeps the empty panel open and focuses the enabled empty selector. Keep file names and code case-preserving; resolve Monaco preview colors from the app theme tokens, including System appearance.
 
-- Without a database, show Connect to database on the sidebar and preserve database warnings and connection controls. Relay remains available under the exceptions above. The Projects heading has a circular Add Project icon action immediately left of its circular chevron, opening the database connection flow before connection and the existing project picker afterward. Keep the list free of a duplicate Add Project row. Use a content-sized Carbon Open Project modal with a scrollable recent-project list, an independent history removal button per row, and Cancel and Open Folder in the shared Carbon modal footer. Keep open/remove buttons independent, with one row hover fill and no separately filled Remove region. Do not show a standalone Open Project header. Keep cancellation/errors in the modal and show a success toast after project opening. Retained projects may be opened or selected while other projects are active.
+- Without a database, offer Open database… and New database… (each opens the host chooser directly; there is no Select database dialog) and preserve database warnings. Relay remains available under the exceptions above. The Projects heading has a circular Add Project icon action immediately left of its circular chevron, disabled without a database and otherwise opening the host folder tree directly. Keep the list free of a duplicate Add Project row. Every Open or Add Project control opens the same tree; there is no Open Project dialog. Recent projects live only in the command palette (Open recent, Remove from recent, Clear recent projects). Report project and database action errors as toasts and show a success toast after project opening. Retained projects may be opened or selected while other projects are active.
 
 - Chat File Explorer always opens the current project root. Route legacy Files, palette and Browse project files through Chat to an existing or newly created Explorer tab; Search file sources open or select file tabs directly. Never select a worktree/private orchestration root; offer Open project when absent. Clear stale selections on project changes and discard stale reads. Put Show hidden files only in the native modal opened by the settings icon beside the Explorer title; changes apply immediately, Escape/Done closes and restores trigger focus, and workspace/page/tab changes and hiding the panel dismiss it. Do not show a Reveal in Files preview button.
 - Show current-project worker sessions, including history, in the normal Chat hierarchy. Nest only known owned workers beneath their controlling orchestrator; unknown/manual sessions stay directly beneath Chat, except finished ones, which are hidden unless a current orchestrator owns them or the user opened them. Name workers, in rows and their chat heading, by the role label the orchestrator assigned at dispatch, falling back to provider / short run ID. Keep sidebar names as text beside their decorative icons, with role and status in accessible descriptions and tooltips, plus independent approval counts. Show unread reply counts only for orchestrators, never worker badges, tooltips or accessible descriptions. Separate worker disclosures expand on new children without changing selection; otherwise retain manual collapse. External navigation reveals ancestors. Preserve visible-row keyboard navigation, drafts, scroll, permissions, recovery, Copy, timing and shared file panel. No popup, dock, fullscreen, close/minimize or reorder controls. Worker selection must not change backend orchestrator selection. Load history on demand through the shared cache, never merely to populate rows.
 - Use per-conversation current-project owned worker IDs for aggregate activity, not the global worker list or process existence. Keep sendability and Stop tied to the orchestrator alone.
-- Both chat interfaces use shared turn timing and icon-only Carbon Copy controls with accessible labels. Show dispatch-to-completion timing with outcomes; persisted history gaps stay recorded in the snapshot without a Chat warning; current history-saving failures keep their warning. During an active orchestrator turn, use the activity animation/status/timer instead of a duplicate Working for line; retain completed Worked for summaries. Use the local ticker only in small displays, without per-tick announcements or scroll/focus changes. Copy exact message source at invocation, await clipboard success, then show “Copied.” through the shared application success toast, never a local success tooltip. Keep actionable inline failure feedback with Retry Copy. Keep the full runtime Code60 version at the bottom right of the application footer.
-- Put a compact relative message age immediately before Copy, using the original prompt or first response-chunk timestamp, never replay time. Agent message ages align left with their message text and use their natural content width, without blank reserved width before Copy. Both message types share an 8px timestamp-to-button gap and 4px Copy glyph padding (12px visible text-to-icon spacing), retaining the 24px hit target. Human-message ages keep their existing reserved width and right alignment. Keep failure feedback out of flow so Copy actions, success, failure or toast dismissal/expiry do not move the icon. Fade the entire row in/out on message or controls hover, with keyboard focus also revealing it. Keep its layout space while hidden, stop local clocks in hidden chats/documents, and do not announce clock ticks. Give every mouse/keyboard Copy activation a brief glyph-only depression without moving the hit target. Respect reduced motion.
+- Both chat interfaces use shared turn timing and icon-only Carbon Copy controls with accessible labels. Show dispatch-to-completion timing with outcomes; persisted history gaps stay recorded in the snapshot without a Chat warning; current history-saving failures keep their warning. During an active turn, the live status row shows the activity and its timer instead of a duplicate Working for line; retain completed Worked for summaries on the step summary. Use the local ticker only in small displays, without per-tick announcements or scroll/focus changes. Copy exact message source at invocation, await clipboard success, then show “Copied.” through the shared application success toast, never a local success tooltip. Keep actionable inline failure feedback with Retry Copy. Keep the full runtime Code60 version at the bottom right of the application footer.
+- Put a compact relative message age immediately before Copy, using the original prompt or first response-chunk timestamp, never replay time. Agent message ages align left with their message text and use their natural content width, without blank reserved width before Copy. Both message types share an 8px timestamp-to-button gap and 4px Copy glyph padding (12px visible text-to-icon spacing), retaining the 24px hit target. Human-message ages keep their existing reserved width and right alignment. Keep failure feedback out of flow so Copy actions, success, failure or toast dismissal/expiry do not move the icon. Reveal the entire row on message or controls hover without a fade, with keyboard focus also revealing it. Keep its layout space while hidden, stop local clocks in hidden chats/documents, and do not announce clock ticks. Give every mouse/keyboard Copy activation a brief glyph-only depression without moving the hit target. Respect reduced motion.
 
 - Search shows square Type and Sort dropdowns with accessible names after the Search button, wrapping at narrow widths. Submit only on Enter or Search. Center the bundled Search GIF tinted with the current theme’s primary blue and a spotlight-animated Searching... label below the form while reads or overview generation are pending. Show AI overview paragraph placeholders followed by skeleton result rows with timestamp, title and snippet placeholders. Fade and collapse the loading content as the completed overview and results fade in. Use a static search icon, label and skeleton for reduced motion and forced colors. The overview heading appears after loading. Keep submitted criteria internal. Show an Unapplied Search Changes notification icon beside the dropdowns with a hover and keyboard-focus tooltip while draft edits are pending. Preserve filter choices when clearing the query. Capture results after database-wide reads settle, keep them stable until resubmission, and keep AI overview failures separate from usable results. Use single-column title actions and local numeric citations; never render generated markup or links. Start an overview even without literal matches, use relevant saved context for natural-language questions, and map citations to the exact returned evidence. File sources open the read-only file tab in the Chat panel. Cancel stale requests and preserve page-switch state.
 
@@ -524,53 +524,9 @@ worker artwork disclosure and independent Rename/Archive targets without clippin
 - Sidebar navigation rows and the project header have square button and highlight corners and fill the navigation area inside a shared 12px right gutter. Keep the tab list scrollable with the scrollbar hidden so the gutter stays consistent when content overflows. Apply hierarchy indentation inside labeled buttons instead, so nested page and conversation highlights remain full width. Use a 40px minimum base page inset that grows to fit larger icons, with 24px hierarchy steps; conversation labels retain their 4px alignment offset. Selected rows use the neutral selection fill without an underline or bottom border. When Chat is open, highlight the selected conversation rather than the parent Chat disclosure; clear conversation current state on other pages. Keep every navigation row, project header and adjacent row action at one shared fixed height: 40px at the default text size, growing together only for larger saved text. Selection, press, disclosure and animation must never resize a row; keep actions on one line and ellipsize long labels. Settings and orchestrator action controls share their row's highlight. Keep a labelled Carbon database icon action in the application footer, on the same line as the Last Message indicator and aligned to the sidebar's right edge as it resizes. Immediately to its left, put a separate Carbon back-arrow icon action with the tooltip and label “return to splash page”. Returning preserves the database, open project, chats, drafts and active work. Keep that explicit return visible even with an open project and across renderer reload; Start/Escape re-enters the app. Do not block return merely because project runs are active. Use the compact footer height, outside the scrolling tab list; reuse the database modal and project selector's busy/active-project-run restrictions. The right file panel has no top, bottom or left container padding.
 
 - Chat bodies reserve 16px of bottom padding beneath the composer in both wide and narrow layouts, including worker conversations.
-- Chat uses the local Neobrutalism Scroll Area native adapter: a compact solid,
-  rounded, theme-contrasting thumb at the conversation Card's inner right edge,
-  not beside the centered reading column. Retain native viewport identity, refs,
-  wheel/keyboard/drag input, stable gutter, streaming follow and saved scroll state.
-  Constrain inner messages, approvals and composer to the existing reading widths;
-  keep the composer fixed with its 16px bottom inset. Worker chats use the same
-  viewport and inner reading-column layout. Keep inspector scrolling independent,
-  including stacked layouts. Do not restyle code, tables or other app scrollbars.
-  Forced colors retains native system scrollbars and independent keyboard focus.
-  This presentation change adds no capability, API, setting, schema or migration,
-  so the self-knowledge catalog and generated capabilities need no change.
-- Main Chat follows streamed growth with one retargetable scroll animation. Preserve
-  follow across resize-generated scroll events between measurement and the next
-  controller write. Upward input or reading activity details still cancels follow.
-  This fix adds no capability, setting or self-knowledge catalog change.
-  Restore history/reading positions
-  without animation. Fade/translate new visible assistant messages only once, never
-  each chunk or historical/background messages. Respect reduced motion and hidden
-  documents; preserve exact source, Copy and Markdown behavior.
-- Appearance includes four local transition-time sliders (reply entrance, scroll
-  response, activity fade and activity dropdown), each defaulting to 175 ms and
-  accepting 0–30,000 ms with fine
-  short-duration control, exact numeric entry and Reset transitions. Zero is instant;
-  preserve reduced-motion, hidden-view and urgent-state overrides. Keep CSS/JS
-  timing synchronized and cancel long automatic reveals on reader input or stale views.
-  Other UI transitions also default to 175 ms. Read unversioned saved chat timings
-  at half their previous bounded duration, rounded to whole milliseconds, without
-  changing missing/invalid fields from the new defaults. Save version 1 alongside
-  later edits so reloads never halve them again. Reset transitions restores the
-  current defaults; leave non-transition timers and backend timeouts unchanged.
-- Smooth occupied message height, not just opacity/translation, so new prompts and
-  streamed replies move the status row without a jump or overlap. Bottom-follow
-  tracks already-smoothed height directly rather than adding a second lag. Keep
-  the final resize anchored even when transitionend clears the animation marker
-  before that measurement; explicit reader input still releases follow.
-  Keep pending status above the empty placeholder, preserve instant history/width reflows,
-  and leave activity dropdowns outside these message-height wrappers.
 
 - Keep the left sidebar borderless from the drag strip through the footer; do not
   replace the removed border with a full-height divider overlay.
-- New chat connections use a centered, non-interactive Carbon loading circle above
-  a steady “Connecting...” label. Live chat status disclosures use a transparent background
-  and the same small loading circle. Active sidebar entries keep their labels steady.
-  Reuse activity fade timing for gentle entrance/exit. Hide the empty task prompt
-  until the session is ready and the loader has faded out. Preserve Cancel, errors,
-  drafts, transcript layout and scroll; stop animation in hidden/reduced-motion/
-  forced-color views, using a static 16px Carbon fallback.
 - Resolve the shared sidebar track width on `.app`, where the live sidebar width
   override is set, rather than inheriting a root-computed track width. Navigation,
   header breadcrumbs and the footer database action must all follow pointer/keyboard resize.
@@ -822,8 +778,7 @@ only and adds no capability, setting or persisted schema.
 
 Main-page entrances move only visible content over a fully opaque, stationary card.
 Never dim the whole page panel: its fill, outline and hard shadow must not flash.
-Use the shared motion token, target the visible Settings section or conversation
-transcript, keep Chat's composer and inspector stationary, and retain hidden views and their drafts/scroll. Late initial chat/project identities
+Use the shared motion token and target the visible Settings section. Chat never plays an entrance: conversations appear in place. Retain hidden views and their drafts/scroll. Late initial chat/project identities
 and background updates must not replay entrance motion. Cancel effects on
 replacement, visibility/preference changes and disposal; skip initial hydration,
 reduced motion and forced colors. No new preference or capability is introduced.
@@ -973,7 +928,7 @@ setting is described in the self-knowledge catalog.
 
 All Card shells now use a 1px border, including navigation/creation cards,
 conversation composers, approval and job-detail cards, Settings cards/groups,
-and System Manager service cards. Use the shared product shell and Carbon tables described above.
+and Services page cards. Use the shared product shell and Carbon tables described above.
 Retain existing fills, shadows, focus indicators, padding and borderless retained
 wrappers. This presentation change adds no capability or availability rule.
 

@@ -180,6 +180,14 @@ export async function spawnOwnedPty(options: SpawnPtyOptions): Promise<OwnedPty>
     info = value;
     exitResolve(value);
   };
+  // The helper writes the shell's last output to stdout and then the exit frame to the control
+  // channel. Report the exit only after stdout has ended, so that output is not dropped.
+  let stdoutEnded = false;
+  let reported: PtyExit | undefined;
+  const finishAfterOutput = (value: PtyExit) => {
+    reported ??= value;
+    if (stdoutEnded) finish(reported);
+  };
 
   let readyResolve!: (pid: number) => void;
   let readyReject!: (error: Error) => void;
@@ -218,7 +226,7 @@ export async function spawnOwnedPty(options: SpawnPtyOptions): Promise<OwnedPty>
           const code =
             typeof value.exit === "number" && Number.isSafeInteger(value.exit) ? value.exit : null;
           const signal = typeof value.signal === "string" ? value.signal : null;
-          finish({ code, signal });
+          finishAfterOutput({ code, signal });
         }
       } catch {
         if (!gotReady) readyReject(new Error("Invalid PTY helper handshake"));
@@ -239,10 +247,16 @@ export async function spawnOwnedPty(options: SpawnPtyOptions): Promise<OwnedPty>
           new Error(detail || `PTY helper exited before startup (${signal ?? code ?? "unknown"})`),
         );
       }
-      setTimeout(() => {
-        finish({ code: code === 0 ? null : code, signal });
+      const settle = () => {
+        finish(reported ?? { code: code === 0 ? null : code, signal });
         resolve();
-      }, 25);
+      };
+      // Normally stdout ends first; a stuck pipe must not hold the exit forever.
+      if (stdoutEnded) setTimeout(settle, 25);
+      else {
+        stdout.once("close", settle);
+        setTimeout(settle, 1_000).unref?.();
+      }
     });
   });
 
@@ -277,14 +291,15 @@ export async function spawnOwnedPty(options: SpawnPtyOptions): Promise<OwnedPty>
   });
   stdout.on("end", () => {
     const tail = decoder.end();
-    if (!tail) return;
-    for (const listener of listeners) {
+    for (const listener of tail ? listeners : []) {
       try {
         listener(tail);
       } catch {
         // Ignore subscriber error on stream end.
       }
     }
+    stdoutEnded = true;
+    if (reported) finish(reported);
   });
 
   let stopping: Promise<void> | undefined;
@@ -310,7 +325,8 @@ export async function spawnOwnedPty(options: SpawnPtyOptions): Promise<OwnedPty>
     hasExited: () => info !== undefined,
     stop() {
       stopping ??= (async () => {
-        if (!control.destroyed) control.end("stop\n");
+        // Keep the control channel open: closing it makes the helper skip its exit frame.
+        if (!control.destroyed) control.write("stop\n");
         try {
           await boundedExit(helperExited);
         } catch {

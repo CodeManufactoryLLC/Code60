@@ -162,21 +162,21 @@ export const MCP_GITHUB_TOOL_DEFINITIONS = [
   {
     name: "code60_github_pull_requests" as const,
     title: "Read GitHub pull requests",
-    description: `List the open pull requests of the open project's GitHub repository (the origin remote), newest first, or read one by number with its body and check summary. Read-only: cannot create, comment, merge or push. Requires a GitHub connection made by the user on Connect → GitHub. ${UNTRUSTED}`,
+    description: `List the open pull requests of the open project's GitHub repository (the origin remote), newest first, or read one by number with its body and check summary. Read-only: cannot create, comment, merge or push. Requires a GitHub connection made by the user on Integrations → GitHub. ${UNTRUSTED}`,
     properties: numberInput("pull request"),
     required: [] as string[],
   },
   {
     name: "code60_github_issues" as const,
     title: "Read GitHub issues",
-    description: `List the open issues of the open project's GitHub repository (the origin remote), newest first, or read one by number with its body. Read-only: cannot create, comment or close. Requires a GitHub connection made by the user on Connect → GitHub. ${UNTRUSTED}`,
+    description: `List the open issues of the open project's GitHub repository (the origin remote), newest first, or read one by number with its body. Read-only: cannot create, comment or close. Requires a GitHub connection made by the user on Integrations → GitHub. ${UNTRUSTED}`,
     properties: numberInput("issue"),
     required: [] as string[],
   },
   {
     name: "code60_github_checks" as const,
     title: "Read GitHub checks",
-    description: `Read the CI check runs GitHub reports for a branch, tag or commit SHA of the open project's GitHub repository. Read-only: cannot rerun or cancel checks, and returns no logs. Requires a GitHub connection made by the user on Connect → GitHub. ${UNTRUSTED}`,
+    description: `Read the CI check runs GitHub reports for a branch, tag or commit SHA of the open project's GitHub repository. Read-only: cannot rerun or cancel checks, and returns no logs. Requires a GitHub connection made by the user on Integrations → GitHub. ${UNTRUSTED}`,
     properties: {
       ref: {
         type: "string",

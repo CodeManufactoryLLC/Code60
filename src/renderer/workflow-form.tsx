@@ -13,7 +13,9 @@ import { randomId } from "./browser-platform.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { Checkbox as CarbonCheckbox } from "./carbon/choices.js";
 import { Select as CarbonSelect, TextInput as CarbonTextInput } from "./carbon/fields.js";
-import { ChatTurn, EmbeddedChat } from "./embedded-chat.js";
+import { ChatComposer } from "./chat-composer.js";
+import type { TimelineItem } from "./chat-timeline.js";
+import { ChatTranscript } from "./chat-transcript.js";
 import { Modal } from "./modal.js";
 import { emptyWorkflowTask, WorkflowTaskEditor } from "./workflow-task-editor.js";
 
@@ -354,8 +356,48 @@ export function WorkflowForm({
         >
           {error && <p role="alert">{error}</p>}
           {providerReady && (
-            <div className="workflow-draft-chat">
-              <EmbeddedChat
+            <div className="workflow-draft-chat chat-surface" data-compact>
+              <ChatTranscript
+                scrollKey="workflow-draft"
+                active
+                plain
+                label="Workflow draft conversation"
+                openLink={api.openWebLink}
+                items={[
+                  ...messages.map(
+                    (message, index): TimelineItem =>
+                      message.role === "user"
+                        ? {
+                            kind: "prompt",
+                            id: message.id,
+                            block: { key: message.id, type: "prompt", text: message.text },
+                          }
+                        : {
+                            kind: "reply",
+                            id: message.id,
+                            index,
+                            at: undefined,
+                            block: { key: message.id, type: "message", text: message.text },
+                          },
+                  ),
+                  ...(generating
+                    ? [
+                        {
+                          kind: "status",
+                          id: "status",
+                          status: {
+                            state: "planning",
+                            label: "Drafting",
+                            active: true,
+                            detail: "Host activity: Drafting",
+                          },
+                        } satisfies TimelineItem,
+                      ]
+                    : []),
+                ]}
+                follow={messages.length}
+              />
+              <ChatComposer
                 active
                 label="Describe the workflow"
                 draft={prompt}
@@ -366,13 +408,7 @@ export function WorkflowForm({
                 focus
                 limit={16_000}
                 stop={generating ? cancelDraft : undefined}
-              >
-                {messages.map((message) => (
-                  <ChatTurn key={message.id} from={message.role}>
-                    <p>{message.text}</p>
-                  </ChatTurn>
-                ))}
-              </EmbeddedChat>
+              />
             </div>
           )}
         </Modal>

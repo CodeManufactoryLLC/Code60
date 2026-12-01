@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { type Browser, expect, type Page, test } from "@playwright/test";
 import type { startGateway as GatewayFactory } from "../src/gateway/index.js";
-import { expandNavigation } from "./fixtures/browser-actions.js";
+import { expandNavigation, pickerLabel } from "./fixtures/browser-actions.js";
 import { commitFixture } from "./fixtures/git-repository.js";
 
 const root = resolve(import.meta.dirname, "..");
@@ -62,10 +62,10 @@ async function launchWorkflowBrowser(
 type WorkflowBrowser = Awaited<ReturnType<typeof launchWorkflowBrowser>>;
 
 async function chooseRepository(page: Page, _directory: string, name: string) {
-  const chooser = page.getByRole("dialog", { name: "Choose folder", exact: true });
+  const chooser = page.getByRole("dialog", { name: "Choose repository", exact: true });
   await expect(chooser).toBeVisible();
-  await chooser.getByRole("option", { name, exact: true }).dblclick();
-  await chooser.getByRole("button", { name: "Choose folder", exact: true }).click();
+  await pickerLabel(chooser, name).click();
+  await chooser.getByRole("button", { name: "Choose repository", exact: true }).click();
   await expect(chooser).toHaveCount(0);
 }
 
@@ -114,7 +114,7 @@ test("workflow: native engine prompt creation, provider selection, pause/resume,
     application = await launchWorkflowBrowser(browser, directory);
     const page = await application.firstWindow();
     const openWorkflows = async () => {
-      await expandNavigation(page, "Automate");
+      await expandNavigation(page, "Automations");
       await page.locator("#tab-workflows").click();
     };
     const menu = (label: string) =>

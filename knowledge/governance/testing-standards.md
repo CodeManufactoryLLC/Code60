@@ -5,7 +5,7 @@ domain: governance
 kind: normative
 status: active
 summary: Normative rules for collaborator mock discipline, post-recovery liveness, multi-cycle maintenance tests, cross-subsystem seams, and fault-injected E2E journeys.
-updated: 2026-11-29
+updated: 2026-11-30
 rule_prefix: TEST
 code_refs:
   - src/application/controller.ts
@@ -57,3 +57,12 @@ This policy governs automated unit, integration, seam, and browser end-to-end ve
 
 - `TEST-1.5.1` A pull request MUST cover at least 80% of the executable lines it adds or changes in `src/` (enforced by `scripts/check-new-coverage.mjs` once at least 20 executable lines change); contributors MUST NOT rely on a per-file coverage tolerance or baseline, and SHOULD run `npm run check:pr` before pushing to see uncovered new lines locally.
 - `TEST-1.5.2` New or changed tests, fixtures, and comments MUST NOT contain literals that look like real provider credentials; they MUST assemble synthetic secrets at runtime with `syntheticSecret` from `test/support/synthetic-secrets.ts`, because history scanning ignores allow markers and a committed literal can only be removed by rewriting history. Existing fixtures SHOULD migrate to the helper when next touched, provided the token formats their redaction tests exercise are preserved.
+
+### 1.6 Flaky tests, quarantine, and red merge gates
+
+- `TEST-1.6.1` A flake is a test that passed only on a retry, or that both failed and passed on the same commit (including across reruns); a test that passes only on retry MUST be reported as flaky in the job summary and the flake ledger and MUST NOT be counted as a clean pass.
+- `TEST-1.6.2` A known-flaky test file MUST be quarantined in `test/quarantine.json` within one working day, with an owner, a linked GitHub issue, and an expiry at most 14 days after it was added; `npm run check` MUST fail once an entry has expired, so the test is fixed, deleted, or explicitly re-justified.
+- `TEST-1.6.3` Quarantined tests MUST keep running in the non-gating quarantine job so they keep producing data, and gating runs MUST exclude them with `CODE60_QUARANTINE=exclude`.
+- `TEST-1.6.4` A red merge-gating check caused by a flake MUST be answered by re-running only the failed jobs (`gh run rerun --failed <run-id>`) and quarantining the test; contributors MUST NOT admin-merge past a red merge-gating check.
+- `TEST-1.6.5` Scheduled flake hunts (`.github/workflows/flake-hunt.yml`) and the weekly report (`.github/workflows/flake-report.yml`) are informational and MUST NOT be added to the merge-gating checks.
+

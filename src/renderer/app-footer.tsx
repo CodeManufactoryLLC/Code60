@@ -13,7 +13,7 @@ type FooterProps = Pick<
   | "tabs"
   | "workerId"
   | "busy"
-  | "showPicker"
+  | "connectDatabase"
   | "navigation"
   | "navigationRuns"
 > & {
@@ -29,7 +29,7 @@ export function AppFooter({
   tabs,
   workerId,
   busy,
-  showPicker,
+  connectDatabase,
   navigation,
   navigationRuns,
   updates,
@@ -76,9 +76,9 @@ export function AppFooter({
         <SidebarFooterActions
           returnDisabled={busy || !snapshot}
           databaseDisabled={busy || !snapshot || Boolean(snapshot.active)}
-          onDatabase={() => {
+          onDatabase={(mode) => {
             closeWorkspace();
-            showPicker("database");
+            connectDatabase(mode);
           }}
           onReturn={onReturn}
         />

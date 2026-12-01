@@ -284,6 +284,52 @@ it("enforces tiered restricted-folder guards (hard-block Code60/.git, warn $HOME
   );
 });
 
+it("repository chooser marks Git roots, hides dotfolders and refuses folders that are not roots", async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "code60-chooser-repo-")));
+  directories.push(root);
+  const env = { HOME: join(root, "home-elsewhere") };
+  await mkdir(join(root, "repo", ".git"), { recursive: true });
+  await mkdir(join(root, "repo", "sub"));
+  await mkdir(join(root, "worktree"));
+  await writeFile(join(root, "worktree", ".git"), "gitdir: /elsewhere\n");
+  await mkdir(join(root, "plain"));
+  await mkdir(join(root, ".hidden"));
+  const chooser = new HostChooser([root], "repository", { env });
+
+  const roots = await chooser.list(undefined, undefined, undefined, { rootsView: true });
+  expect(roots.entries[0]).toMatchObject({ name: root, isGitRepo: false });
+
+  const listing = await chooser.list();
+  const entry = (name: string) => listing.entries.find((item) => item.name === name);
+  expect(entry("repo")?.isGitRepo).toBe(true);
+  expect(entry("worktree")?.isGitRepo).toBe(true);
+  expect(entry("plain")?.isGitRepo).toBe(false);
+  expect(entry(".hidden")).toBeUndefined();
+  expect(await chooser.resolve(entry("repo")?.id ?? "")).toBe(join(root, "repo"));
+  expect(await chooser.resolve(entry("worktree")?.id ?? "")).toBe(join(root, "worktree"));
+  await expect(chooser.resolve(entry("plain")?.id ?? "")).rejects.toThrow(
+    "Choose a Git repository root.",
+  );
+  const repo = await chooser.list(entry("repo")?.id);
+  const sub = repo.entries.find((item) => item.name === "sub");
+  expect(sub?.isGitRepo).toBe(false);
+  await expect(chooser.resolve(sub?.id ?? "")).rejects.toThrow("Choose a Git repository root.");
+});
+
+it("repository chooser keeps the restricted-folder acknowledgement", async () => {
+  const home = await realpath(await mkdtemp(join(tmpdir(), "code60-chooser-repo-home-")));
+  directories.push(home);
+  await mkdir(join(home, ".git"));
+  const chooser = new HostChooser([home], "repository", { env: { HOME: home } });
+  const listing = await chooser.list();
+  const current = listing.entries.find((item) => item.name === ".");
+  expect(current).toMatchObject({ restriction: "warn", isGitRepo: true });
+  await expect(chooser.resolve(current?.id ?? "")).rejects.toThrow("Explicit confirmation");
+  expect(await chooser.resolve(current?.id ?? "", undefined, { acknowledgeWarning: true })).toBe(
+    home,
+  );
+});
+
 it("classifies EACCES/EPERM errors into structured macOS TCC vs POSIX diagnostics", async () => {
   if (process.getuid?.() === 0) return;
   const fakeHome = await realpath(await mkdtemp(join(tmpdir(), "code60-chooser-perm-")));

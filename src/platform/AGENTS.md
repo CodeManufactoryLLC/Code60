@@ -31,6 +31,9 @@ through `index.ts`. Bridge, renderer and contracts must never import this module
 - Retry failed cleanup verification without resending termination signals to
   a potentially stale process-group identifier.
 - Fail closed when native identity, privacy or file containment cannot be verified.
+- `lockPrivateState` is modeled in `architecture/tla/WriterLock.tla`. Keep its post-write
+  sole-owner check; a change to the lock protocol must update the model and its regression
+  tests in `private-state-race.test.ts`, and pass `npm run tla:check`.
 - Derive per-user Code60 locations from `code60Paths` (`code60-paths.ts`); never join
   `XDG_*_HOME` or `~/.local` paths elsewhere. Relative or unsafe XDG values fall back to the
   default. Supervised services record `serviceEnvironment`, so the gateway and scheduler

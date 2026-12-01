@@ -23,7 +23,7 @@ tags:
 # FAQ: Permissions and Sandboxing
 
 > **Applies to:** Code60 `v1.0.0-alpha.3` · **Last update:** `2026-11-30`
-> Open **Manage → About** or run `code60 status` to check the local Code60 version.
+> Open **Settings → About** or run `code60 status` to check the local Code60 version.
 
 ## Security and Permissions
 

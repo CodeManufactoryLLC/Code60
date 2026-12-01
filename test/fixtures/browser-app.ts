@@ -141,4 +141,11 @@ export async function browserApp(
   };
 }
 
-export { createDatabase, newProjectSession, onboard, openProject } from "./browser-actions.js";
+export {
+  createDatabase,
+  newProjectSession,
+  onboard,
+  openProject,
+  pickerExpand,
+  pickerLabel,
+} from "./browser-actions.js";

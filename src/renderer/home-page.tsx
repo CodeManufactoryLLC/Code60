@@ -73,8 +73,10 @@ export function HomePage({
             label: "Open Project",
             task: "Add or switch a project folder",
             icon: "app-folder" as const,
-            available: Boolean(onOpenProject) && !pending,
-            reason: "Wait for the current action to finish",
+            available: Boolean(database && onOpenProject) && !pending,
+            reason: !database
+              ? "Connect to a database first"
+              : "Wait for the current action to finish",
             action: () => onOpenProject?.(),
           },
           pageCard("apps"),

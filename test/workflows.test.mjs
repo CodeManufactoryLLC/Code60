@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { access, readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
@@ -54,7 +55,14 @@ describe("branch protection policy", () => {
     expect(ci.on.push).toEqual({ branches: ["main"] });
     expect(ci.on).toHaveProperty("workflow_dispatch", null);
     expect(ci.jobs.passed.if).toBe("always()");
-    expect(ci.jobs.passed.needs).toEqual(["impact", "check", "browser", "payload", "docker"]);
+    expect(ci.jobs.passed.needs).toEqual([
+      "impact",
+      "check",
+      "browser",
+      "payload",
+      "docker",
+      "tla",
+    ]);
   });
 });
 
@@ -76,6 +84,8 @@ describe("Docker-only validation", () => {
       "browser",
       "payload",
       "docker",
+      "tla",
+      "quarantine",
       "passed",
     ]);
     expect(Object.keys(release.jobs)).toEqual(["preflight", "validate", "payload", "docker"]);
@@ -200,7 +210,7 @@ describe("Docker-only validation", () => {
   );
 
   it("uses Node 24, runs the real browser journeys and gates on the aggregate check", () => {
-    for (const name of ["check", "browser", "payload", "docker"])
+    for (const name of ["check", "browser", "payload", "docker", "tla"])
       expect(
         ci.jobs[name].steps.some(
           (step) =>
@@ -210,10 +220,15 @@ describe("Docker-only validation", () => {
     expect(position(ci.jobs.browser, "npm run test:browser")).toBeGreaterThanOrEqual(0);
     expect(packageJson.scripts["test:browser"]).toBe("npm run build && playwright test");
     expect(ci.jobs.docker.needs).toEqual(["impact", "payload"]);
+    // The lock model needs no install: its runner uses Node built-ins and the runner's Java.
+    expect(ci.jobs.tla.steps.map((step) => step.run).filter(Boolean)).toEqual([
+      "npm run tla:check",
+    ]);
+    expect(packageJson.scripts["tla:check"]).toBe("node scripts/tla.mjs check");
     const passedStep = ci.jobs.passed.steps.at(-1);
     expect(passedStep.env.CI_NEEDS).toContain("toJSON(needs)");
     expect(passedStep.run).toBe("node scripts/ci-impact.mjs gate");
-    for (const job of ["check", "browser", "payload", "docker"])
+    for (const job of ["check", "browser", "payload", "docker", "tla"])
       expect(ci.jobs[job].if).toBe(`contains(fromJSON(needs.impact.outputs.jobs), '${job}')`);
   });
 
@@ -238,5 +253,95 @@ describe("Docker-only validation", () => {
     expect(release.permissions).toEqual({ contents: "read" });
     expect(ci.env?.IBM_TELEMETRY_DISABLED).toBe("true");
     expect(release.env?.IBM_TELEMETRY_DISABLED).toBe("true");
+  });
+});
+
+describe("test result reporting and the CI passed gate", () => {
+  it("keeps result files from every test job, pass or fail", () => {
+    const uploads = (job) =>
+      job.steps.filter((step) => step.uses?.startsWith("actions/upload-artifact@"));
+    for (const job of [ci.jobs.check, ci.jobs.browser]) {
+      const reports = uploads(job).find((step) => step.with.path === "test-results/reports/");
+      expect(reports.if).toContain("always()");
+    }
+    // The reports have their own artifact, so the failure artifact does not upload them again.
+    const failure = ci.jobs.browser.steps.find(
+      (step) => step.if === "failure()" && step.uses?.startsWith("actions/upload-artifact@"),
+    );
+    expect(failure.with.path).toContain("!test-results/reports/");
+  });
+
+  it("excludes quarantined tests from required runs and runs them in a non-required job", () => {
+    expect(ci.env.CODE60_QUARANTINE).toBe("exclude");
+    expect(release.jobs.validate.env.CODE60_QUARANTINE).toBe("exclude");
+    expect(ci.jobs.quarantine.env.CODE60_QUARANTINE).toBe("only");
+    expect(ci.jobs.quarantine["continue-on-error"]).toBe(true);
+    expect(ci.jobs.passed.needs).not.toContain("quarantine");
+  });
+
+  it("summarizes retried passes and failures in every test job", () => {
+    for (const job of [ci.jobs.check, ci.jobs.browser]) {
+      const step = job.steps.find(
+        (entry) => entry.run === "node scripts/flake-ledger.mjs summarize",
+      );
+      expect(step.if).toContain("always()");
+    }
+  });
+});
+
+describe("flake hunt and report workflows", () => {
+  const hunt = parse(
+    readFileSync(new URL("../.github/workflows/flake-hunt.yml", import.meta.url), "utf8"),
+  );
+  const report = parse(
+    readFileSync(new URL("../.github/workflows/flake-report.yml", import.meta.url), "utf8"),
+  );
+
+  it("hunts nightly with ten shuffled, retry-free runs plus one under CPU pressure", () => {
+    expect(hunt.on.schedule).toHaveLength(1);
+    expect(hunt.on).toHaveProperty("workflow_dispatch");
+    expect(hunt.permissions).toEqual({ contents: "read" });
+    expect(hunt.jobs.shuffle.strategy.matrix.run).toHaveLength(10);
+    expect(hunt.jobs.shuffle.strategy["fail-fast"]).toBe(false);
+    for (const job of [hunt.jobs.shuffle, hunt.jobs.stress]) {
+      const command = job.steps.map((step) => step.run ?? "").join("\n");
+      expect(command).toContain("--sequence.shuffle");
+      expect(command).toContain("--retry=0");
+    }
+    expect(hunt.jobs.stress.steps.map((step) => step.run ?? "").join("\n")).toContain(
+      "stress-ng --cpu 2",
+    );
+  });
+
+  it("reports weekly with read-only access and never as a required check", () => {
+    expect(report.on.schedule).toHaveLength(1);
+    expect(report.permissions).toEqual({ contents: "read", actions: "read" });
+    expect(JSON.stringify(report)).not.toContain("secrets.");
+    expect(JSON.stringify(hunt)).not.toContain("secrets.");
+  });
+});
+
+describe("workflow expressions GitHub rejects", () => {
+  it("never uses hashFiles in a job-level condition, which makes the whole workflow invalid", async () => {
+    const { readdir } = await import("node:fs/promises");
+    const directory = new URL("../.github/workflows/", import.meta.url);
+    for (const file of (await readdir(directory)).filter((name) => /\.ya?ml$/.test(name))) {
+      const workflow = parse(await readFile(new URL(file, directory), "utf8"));
+      for (const [name, job] of Object.entries(workflow.jobs ?? {}))
+        expect(String(job.if ?? ""), `${file} job ${name}`).not.toContain("hashFiles");
+    }
+  });
+
+  it("decides whether quarantined tests exist inside the quarantine job, step by step", () => {
+    const job = ci.jobs.quarantine;
+    expect(job.if).toBeUndefined();
+    const check = job.steps.find((step) => step.id === "quarantined");
+    expect(check.run).toContain("test/quarantine.json");
+    const gated = job.steps.filter((step) =>
+      String(step.if ?? "").includes("steps.quarantined.outputs.any"),
+    );
+    expect(gated.map((step) => step.run).filter(Boolean)).toContain(
+      "node scripts/run-quarantine.mjs",
+    );
   });
 });

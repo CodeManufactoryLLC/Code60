@@ -4,12 +4,12 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { expect, test } from "@playwright/test";
 import { BUNDLED_EMBEDDING_MODEL } from "../src/application/embedding-model-info.js";
-import { expandNavigation } from "./fixtures/browser-actions.js";
+import { expandNavigation, pickerLabel } from "./fixtures/browser-actions.js";
 import { browserApp, onboard } from "./fixtures/browser-app.js";
 
 const bundledModelDir = resolve("models", BUNDLED_EMBEDDING_MODEL.id);
 
-test("browser: Context → Vector Search lists indexed repos, sizes, expandable details, and supports Query and confirmed removal", async ({
+test("browser: Knowledge → Codebase Index lists indexed repos, sizes, expandable details, and supports Query and confirmed removal", async ({
   browser,
 }) => {
   test.skip(
@@ -40,15 +40,10 @@ test("browser: Context → Vector Search lists indexed repos, sizes, expandable 
     local.page.on("pageerror", (error) => errors.push(error.message));
     await onboard(local.page);
 
-    // Open Context -> Vector Search without needing a database.
-    await expandNavigation(local.page, "Context");
-    const contextNav = local.page.getByRole("tablist", { name: "Context", exact: true });
-    await expect(contextNav.getByRole("tab")).toHaveText([
-      "Vector Search",
-      "Memory",
-      "Commands",
-      "Internal Prompts",
-    ]);
+    // Open Knowledge -> Codebase Index without needing a database.
+    await expandNavigation(local.page, "Knowledge");
+    const knowledgeNav = local.page.getByRole("tablist", { name: "Knowledge", exact: true });
+    await expect(knowledgeNav.getByRole("tab")).toHaveText(["Codebase Index", "Memory"]);
     await local.page.locator("#tab-vector-search").click();
 
     const section = local.page.locator("section.vector-search-page");
@@ -63,10 +58,10 @@ test("browser: Context → Vector Search lists indexed repos, sizes, expandable 
       .locator("#panel-vector-search")
       .getByRole("button", { name: "Index repository", exact: true })
       .click();
-    const chooser = local.page.getByRole("dialog", { name: "Choose folder", exact: true });
+    const chooser = local.page.getByRole("dialog", { name: "Choose repository", exact: true });
     await expect(chooser).toBeVisible();
-    await chooser.getByRole("option", { name: "vector-ui-repo", exact: true }).click();
-    await chooser.getByRole("button", { name: "Choose folder", exact: true }).click();
+    await pickerLabel(chooser, "vector-ui-repo").click();
+    await chooser.getByRole("button", { name: "Choose repository", exact: true }).click();
     await expect(chooser).toHaveCount(0);
 
     // Wait for indexing to complete and appear in the table with chunks, size, and Ready tag.

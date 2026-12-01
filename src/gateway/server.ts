@@ -93,6 +93,7 @@ import { openOAuthCallback } from "./oauth-callback.js";
 import { OperationReceipts } from "./operation-receipts.js";
 import { applicationOperations, bindOperations } from "./operations.js";
 import { computeNextRoots, inspectWorkspaceRoots } from "./roots.js";
+import { RunDeltaStreams } from "./run-deltas.js";
 import { Sessions, sameSecret } from "./sessions.js";
 import { readGatewaySettings, writeGatewaySettings } from "./settings.js";
 import { type LanPublisher, WebServerBeta } from "./web-server.js";
@@ -304,9 +305,19 @@ export async function startGateway(options: GatewayOptions = {}) {
     }
     response.write(text);
   };
+  // Half the frame limit leaves room for the rest of a live frame.
+  const runDeltas = new RunDeltaStreams(GATEWAY_LIMITS.streamBytes / 2);
+  /** Streams whose page asked for run-list patches; any other client keeps complete frames. */
+  const patchedStreams = new WeakSet<ServerResponse>();
   const emit = (event: string, value?: unknown) => {
     const controlling = sessions.controlling;
-    if (controlling) send(controlling, event, value);
+    if (!controlling) return;
+    const response = streams.get(controlling);
+    send(
+      controlling,
+      event,
+      response && patchedStreams.has(response) ? runDeltas.live(event, value) : value,
+    );
   };
   const logs = new DesktopLogStore(code60Paths(env).logs);
   const alerts = new AlertService(code60Paths(env).alerts);
@@ -387,7 +398,7 @@ export async function startGateway(options: GatewayOptions = {}) {
   const workflows = new DesktopWorkflows(
     env,
     { ...workflowBaseDeps, agents: providerAgents(workflowBaseDeps.agents, env, openRouterKeys) },
-    () => interactions.pick("folder"),
+    () => interactions.pick("repository"),
     (input, signal) => application.draftWorkflow(input, signal),
     {
       list: () => application.workflowProviders(),
@@ -439,7 +450,7 @@ export async function startGateway(options: GatewayOptions = {}) {
   const automations = new DesktopAutomations(
     env,
     {
-      pick: () => interactions.pick("folder"),
+      pick: () => interactions.pick("repository"),
       confirm: (title, detail) => interactions.confirm(title, detail),
     },
     () => emit("automation-changed"),
@@ -621,25 +632,25 @@ export async function startGateway(options: GatewayOptions = {}) {
       return shutdownRequested;
     },
     "web-server-status": async (input, { remote }) => {
-      if (!webServer) throw new Error("Web Server Beta is unavailable.");
+      if (!webServer) throw new Error("Remote Access Beta is unavailable.");
       if (input != null) throw new Error("Unexpected server status arguments.");
       return webServer.status(!remote);
     },
     "web-server-enabled": async (input, { remote, assertPage }) => {
-      if (!webServer) throw new Error("Web Server Beta is unavailable.");
-      if (remote) throw new Error("Manage Web Server Beta from the localhost browser.");
+      if (!webServer) throw new Error("Remote Access Beta is unavailable.");
+      if (remote) throw new Error("Manage Remote Access Beta from the localhost browser.");
       const next = webServerEnabledSchema.parse(input);
       await webServer.set(next.enabled);
       assertPage();
       return webServer.status(true);
     },
     "web-server-code": async (input, { remote }) => {
-      if (!webServer) throw new Error("Web Server Beta is unavailable.");
-      if (remote) throw new Error("Manage Web Server Beta from the localhost browser.");
+      if (!webServer) throw new Error("Remote Access Beta is unavailable.");
+      if (remote) throw new Error("Manage Remote Access Beta from the localhost browser.");
       if (input != null) throw new Error("Unexpected pairing arguments.");
       const state = webServer.status();
       if (!state.enabled || state.state !== "listening" || !state.url)
-        throw new Error("Enable Web Server Beta before creating a code.");
+        throw new Error("Enable Remote Access Beta before creating a code.");
       sessions.clearProofs("lan:");
       return {
         code: sessions.proof(`lan:${lanGeneration}:${state.url}`),
@@ -661,6 +672,7 @@ export async function startGateway(options: GatewayOptions = {}) {
       heartbeat,
       missionControl,
       env,
+      runDeltas,
     ),
     ...serverOperations,
   });
@@ -777,6 +789,7 @@ export async function startGateway(options: GatewayOptions = {}) {
     if (attachedController === session) attachedController = undefined;
     if (!isController) return;
     application.clearDetailSubscriptions();
+    runDeltas.clearDetails();
     application.knowledge.resetRenderer();
     application.setVisibility({ visible: false, worktrees: false });
     automations.reset();
@@ -1032,6 +1045,8 @@ export async function startGateway(options: GatewayOptions = {}) {
           } else if (path === "/management/heartbeat") {
             const payload = await body(request);
             const parsed = parseHeartbeatRequest(payload ?? { action: "snapshot" });
+            if (lifecycle.stopping && parsed.action !== "snapshot" && parsed.action !== "cancel")
+              throw new Error("Backend is busy. Try again.");
             respond(response, await heartbeat.handle(parsed));
           } else if (path === "/management/prepare-database") {
             for await (const chunk of request)
@@ -1184,6 +1199,7 @@ export async function startGateway(options: GatewayOptions = {}) {
               "X-Accel-Buffering": "no",
             });
             streams.set(session, response);
+            if (request.headers["x-code60-run-deltas"] === "1") patchedStreams.add(response);
             send(session, "resync");
             for (const pending of interactions.list(owner)) send(session, "interaction", pending);
             const heartbeat = setInterval(() => {
@@ -1366,6 +1382,9 @@ export async function startGateway(options: GatewayOptions = {}) {
   }
   async function quiesce() {
     lifecycle.quiesce();
+    // Heartbeat sweeps change worktrees, memory and scheduled jobs, so they stop before the
+    // owners they act on are released.
+    await heartbeat.stop();
     await pairingChange?.catch(() => {});
     interactions.close();
     const schedulerResult = await Promise.allSettled([scheduler?.stop()]);
@@ -1379,6 +1398,7 @@ export async function startGateway(options: GatewayOptions = {}) {
     ];
     if (results.some((result) => result.status === "rejected")) {
       lifecycle.resume();
+      if (!lifecycle.closing) await heartbeat.resume();
       throw new Error("Some work could not be stopped. Ownership and evidence were retained.");
     }
   }

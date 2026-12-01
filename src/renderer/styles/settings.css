@@ -354,10 +354,6 @@ button.settings-group-reset {
   pointer-events: none;
 }
 
-.transition-settings .settings-group-title {
-  padding-right: 140px;
-}
-
 .sidebar-appearance-settings {
   margin-top: var(--space-4);
 }
@@ -456,20 +452,6 @@ button.settings-group-reset {
 .transition-time-controls input[type="number"] {
   width: 100%;
   min-width: 0;
-}
-
-@media (max-width: 480px) {
-  .transition-settings .settings-group-title {
-    padding-right: 0;
-  }
-}
-
-@media (max-width: 480px) {
-  .transition-settings .settings-group-reset {
-    position: static;
-    float: right;
-    margin-bottom: 12px;
-  }
 }
 
 @media (max-width: 480px) {

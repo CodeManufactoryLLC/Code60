@@ -9,7 +9,7 @@ it("shows backend status and directs native lifecycle actions to the local CLI",
       active={false}
     />,
   );
-  expect(markup).toContain('<span class="page-title-text">System Manager</span>');
+  expect(markup).toContain('<span class="page-title-text">Services</span>');
   expect(markup).toContain("Services");
   expect(markup).toContain("Terminals");
   expect(markup).toContain("Active Terminals");
