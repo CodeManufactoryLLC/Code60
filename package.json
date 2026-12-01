@@ -102,6 +102,7 @@
     "zod": "4.6.7"
   },
   "overrides": {
+    "cross-spawn": "7.1.2",
     "monaco-editor": {
       "dompurify": "3.4.17"
     }
