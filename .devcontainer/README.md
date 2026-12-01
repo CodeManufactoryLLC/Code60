@@ -67,8 +67,8 @@ variable works for native `npm run dev`.
 
 ## Optional LAN access
 
-With the standalone `start` command running, open **Settings → Advanced → Web
-Server Beta** through localhost. Enable it and use the displayed host LAN URL
+With the standalone `start` command running, open **Experiments → Remote Access
+(Beta)** through localhost. Enable it and use the displayed host LAN URL
 and single-use pairing code from the other device. LAN always requires pairing;
 only the controlling localhost browser manages the switch or creates codes.
 The preference persists with development state. Backend restart requires fresh
