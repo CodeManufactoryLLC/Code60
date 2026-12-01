@@ -85,6 +85,7 @@ describe("Docker-only validation", () => {
       "payload",
       "docker",
       "tla",
+      "quarantine",
       "passed",
     ]);
     expect(Object.keys(release.jobs)).toEqual(["preflight", "validate", "payload", "docker"]);
