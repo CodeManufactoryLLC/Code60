@@ -224,4 +224,63 @@ describe("ApplicationTerminals", () => {
     await manager.close({ id: r1.id });
     expect(manager.list()).toEqual([]);
   });
+
+  it.each([
+    ["project", (manager: ApplicationTerminals) => manager.closeByProject(PROJECT)],
+    ["run", (manager: ApplicationTerminals) => manager.closeByRun("run-1")],
+    ["database", (manager: ApplicationTerminals) => manager.closeDatabaseOwned()],
+    ["all", (manager: ApplicationTerminals) => manager.closeAll(false)],
+  ] as const)("closing the %s owner stops a terminal that is still opening", async (_, close) => {
+    const cwd = await dir();
+    const fake = fakePty(5151, "zsh");
+    let spawned: ((pty: OwnedPty) => void) | undefined;
+    const manager = new ApplicationTerminals(
+      {},
+      () =>
+        new Promise<OwnedPty>((resolve) => {
+          spawned = resolve;
+        }),
+    );
+    const opening = manager.open(
+      {
+        cwd,
+        label: "Worker 1",
+        project: "/repo",
+        projectId: PROJECT,
+        targetKind: "project-worker",
+        runId: "run-1",
+        databaseOwned: true,
+      },
+      80,
+      24,
+    );
+    const rejected = expect(opening).rejects.toThrow();
+    await vi.waitFor(() => expect(spawned).toBeDefined());
+    const closing = close(manager);
+    spawned?.(fake.pty);
+    await closing;
+    await rejected;
+    expect(fake.pty.stop).toHaveBeenCalled();
+    expect(manager.list()).toEqual([]);
+    // The manager is still usable for a new terminal afterwards.
+    const next = fakePty(6161);
+    const reopened = new ApplicationTerminals({}, async () => next.pty);
+    const again = await reopened.open(
+      {
+        cwd,
+        label: "Again",
+        project: null,
+        projectId: null,
+        targetKind: "project",
+        runId: null,
+        databaseOwned: false,
+      },
+      80,
+      24,
+    );
+    expect(again.pid).toBe(6161);
+    await reopened.closeAll(true);
+  });
 });
+
+const PROJECT = "11111111-1111-4111-8111-111111111111";

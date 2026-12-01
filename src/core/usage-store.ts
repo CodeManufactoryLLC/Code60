@@ -201,8 +201,12 @@ function buildFilter(
     params.push(query.surface);
   }
   if (query?.model) {
-    parts.push("model = ?");
-    params.push(query.model);
+    // Reports label rows without a model "unknown", so that filter must match them too.
+    if (query.model === "unknown") parts.push("(model IS NULL OR model = 'unknown')");
+    else {
+      parts.push("model = ?");
+      params.push(query.model);
+    }
   }
   if (query?.confidence) {
     parts.push("confidence = ?");
@@ -442,7 +446,10 @@ export class UsageStore {
     try {
       if (this.readOnly) {
         if (!existsSync(this.filePath)) return;
-        this.db = new DatabaseSync(this.filePath, { readOnly: true });
+        const db = new DatabaseSync(this.filePath, { readOnly: true });
+        // The writer may hold the WAL lock briefly; wait instead of failing the read.
+        db.exec("PRAGMA busy_timeout = 5000;");
+        this.db = db;
         return;
       }
       mkdirSync(this.directory, { recursive: true, mode: 0o700 });
@@ -953,7 +960,7 @@ export class UsageStore {
       .all(...params) as HotspotRow[];
 
     const hotspots: UsageHotspot[] = hotspotRows.map((row) =>
-      mapHotspotRow(row, `${row.surface}:${row.provider}:${row.targetKey}`),
+      mapHotspotRow(row, `${row.surface}:${row.helperKind ?? ""}:${row.provider}:${row.targetKey}`),
     );
 
     const workflowWhere = where
@@ -990,7 +997,10 @@ export class UsageStore {
       .all(...params) as HotspotRow[];
 
     const sessions: UsageHotspot[] = sessionRows.map((row) =>
-      mapHotspotRow(row, `session:${row.surface}:${row.provider}:${row.targetKey}`),
+      mapHotspotRow(
+        row,
+        `session:${row.surface}:${row.helperKind ?? ""}:${row.provider}:${row.targetKey}`,
+      ),
     );
 
     // 4. Timeline buckets (hourly for <=48h, daily otherwise)

@@ -69,6 +69,7 @@ export {
 export { DEFAULT_CONFIG, loadConfig, parseConfig } from "./config.js";
 export {
   auditAndPruneWorktrees,
+  boundHeartbeatFindings,
   checkAndCleanOrphans,
   cleanStaleTempArtifacts,
   findHeartbeatActionDef,

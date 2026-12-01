@@ -515,6 +515,72 @@ function createInitialHeartbeatActions(
   }));
 }
 
+const clip = (text: string, max: number, fallback: string) =>
+  [...(text.trim() || fallback)].slice(0, max).join("");
+
+/**
+ * Fits runner-provided findings to the persisted schema's bounds. Findings carry free text such
+ * as error messages and repository names; one oversized string would otherwise make the whole
+ * state fail validation and stop every later Heartbeat save.
+ */
+export function boundHeartbeatFindings(findings: readonly HeartbeatFinding[]): HeartbeatFinding[] {
+  return findings.slice(0, HEARTBEAT_FINDING_LIMIT).map((finding) => {
+    const bounded: HeartbeatFinding = {
+      ...finding,
+      title: clip(finding.title, 140, "Heartbeat finding"),
+      summary: clip(finding.summary, 300, "No details were reported."),
+    };
+    if (finding.howToFix !== undefined) {
+      const howToFix = finding.howToFix.trim();
+      if (howToFix) bounded.howToFix = clip(howToFix, 300, "");
+      else delete bounded.howToFix;
+    }
+    if (finding.targetLabel !== undefined) {
+      const targetLabel = finding.targetLabel.trim();
+      if (targetLabel) bounded.targetLabel = clip(targetLabel, 120, "");
+      else delete bounded.targetLabel;
+    }
+    if (finding.targetHash !== undefined && !/^[a-f0-9]{16}$/.test(finding.targetHash))
+      delete bounded.targetHash;
+    if (finding.runId !== undefined && !/^[a-z0-9][a-z0-9-]{0,63}$/.test(finding.runId))
+      delete bounded.runId;
+    if (finding.count !== undefined && !(Number.isInteger(finding.count) && finding.count >= 0))
+      delete bounded.count;
+    if (finding.deepLink)
+      bounded.deepLink = {
+        ...finding.deepLink,
+        id: clip(finding.deepLink.id, 64, "health-check"),
+        label: clip(finding.deepLink.label, 80, "Open"),
+      };
+    return bounded;
+  });
+}
+
+/** Settles as soon as `signal` aborts, leaving the abandoned promise to finish on its own. */
+function raceAbort<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) {
+    void work.catch(() => {});
+    return Promise.reject(signal.reason);
+  }
+  return new Promise<T>((resolve, reject) => {
+    const abort = () => {
+      void work.catch(() => {});
+      reject(signal.reason);
+    };
+    signal.addEventListener("abort", abort, { once: true });
+    work.then(
+      (value) => {
+        signal.removeEventListener("abort", abort);
+        resolve(value);
+      },
+      (error: unknown) => {
+        signal.removeEventListener("abort", abort);
+        reject(error);
+      },
+    );
+  });
+}
+
 /**
  * Runs a single-flight sequence of heartbeat actions with per-action deadlines,
  * exact initiation/termination/duration timestamps, fault isolation, and progress callbacks.
@@ -575,14 +641,16 @@ export async function runHeartbeatSweep(options: {
     timer.unref?.();
 
     try {
-      const outcome = await runner.execute(actionAbort.signal);
+      // Most runners cannot cancel their underlying probe, so race the abort signal: a hung
+      // action must not keep the sweep, later ticks, Cancel or Gateway shutdown waiting.
+      const outcome = await raceAbort(runner.execute(actionAbort.signal), actionAbort.signal);
       const actionEnd = options.now();
       record.endedAt = actionEnd.toISOString();
       record.durationMs = Math.max(0, actionEnd.getTime() - actionStart.getTime());
       record.status = outcome.status;
       record.summary = outcome.summary.slice(0, 400);
       record.remediatedCount = Math.max(0, outcome.remediatedCount ?? 0);
-      record.findings = (outcome.findings ?? []).slice(0, HEARTBEAT_FINDING_LIMIT);
+      record.findings = boundHeartbeatFindings(outcome.findings ?? []);
       if (outcome.deepLink) record.deepLink = outcome.deepLink;
     } catch (error) {
       const actionEnd = options.now();
