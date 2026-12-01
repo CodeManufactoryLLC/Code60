@@ -1,7 +1,7 @@
 {
   "$schema": "./schema.json",
   "schemaVersion": 1,
-  "generatedAt": "2026-11-30",
+  "generatedAt": "2026-12-01",
   "limits": {
     "maxLines": 150,
     "maxBytes": 10240,
@@ -51,6 +51,7 @@
     "knowledge/INDEX.md",
     "knowledge/architecture/INDEX.md",
     "knowledge/architecture/c4/INDEX.md",
+    "knowledge/architecture/decisions/INDEX.md",
     "knowledge/governance/INDEX.md",
     "knowledge/operations/INDEX.md",
     "knowledge/operations/distribution/INDEX.md",
@@ -397,6 +398,139 @@
         "c4",
         "structurizr",
         "tooling"
+      ]
+    },
+    {
+      "id": "KB-ARCH-008",
+      "title": "ADR: Electron Shell Around the Node Backend",
+      "domain": "architecture",
+      "kind": "adr",
+      "status": "draft",
+      "summary": "Code60 ships as an Electron desktop app whose shell only hosts a window, tray and updater around the unchanged Node gateway and browser SPA.",
+      "updated": "2026-12-01",
+      "path": "knowledge/architecture/decisions/electron-shell.md",
+      "lines": 126,
+      "bytes": 6271,
+      "code_refs": [
+        "src/gateway",
+        "src/renderer",
+        "src/bridge/operations.ts",
+        "src/management",
+        "test/boundaries.test.ts"
+      ],
+      "related": [
+        "KB-ARCH-002",
+        "KB-ARCH-003",
+        "KB-ARCH-006",
+        "KB-ARCH-009",
+        "KB-ARCH-010",
+        "KB-ARCH-011"
+      ],
+      "tags": [
+        "adr",
+        "electron",
+        "desktop",
+        "shell"
+      ]
+    },
+    {
+      "id": "KB-ARCH-009",
+      "title": "ADR: Host Platform Port and OS Adapters",
+      "domain": "architecture",
+      "kind": "adr",
+      "status": "draft",
+      "summary": "All OS-native behavior sits behind one HostPlatform port in src/platform with darwin, linux and win32 adapters verified by a shared contract suite.",
+      "updated": "2026-12-01",
+      "path": "knowledge/architecture/decisions/host-platform-port.md",
+      "lines": 124,
+      "bytes": 6358,
+      "code_refs": [
+        "src/platform",
+        "src/platform/support.ts",
+        "src/platform/pty.ts",
+        "src/platform/process.ts",
+        "src/platform/private-state.ts",
+        "native/posix/code60-pty.c",
+        "scripts/check-test-hygiene.mjs"
+      ],
+      "related": [
+        "KB-ARCH-003",
+        "KB-ARCH-008",
+        "KB-ARCH-010",
+        "KB-ARCH-011",
+        "KB-GOV-002"
+      ],
+      "tags": [
+        "adr",
+        "platform",
+        "windows",
+        "ports-and-adapters"
+      ]
+    },
+    {
+      "id": "KB-ARCH-010",
+      "title": "ADR: Layered Cross-Platform CI",
+      "domain": "architecture",
+      "kind": "adr",
+      "status": "draft",
+      "summary": "Pull requests stay gated on Linux; macOS and Windows runners execute only a small platform contract layer, with packaged smoke tests nightly.",
+      "updated": "2026-12-01",
+      "path": "knowledge/architecture/decisions/cross-platform-ci.md",
+      "lines": 108,
+      "bytes": 5411,
+      "code_refs": [
+        ".github/workflows/ci.yml",
+        ".github/workflows/release.yml",
+        ".github/workflows/flake-hunt.yml",
+        "scripts/ci-impact.mjs",
+        "scripts/flake-ledger.mjs",
+        "test/quarantine.json",
+        "scripts/verify-artifact-handoff.mjs"
+      ],
+      "related": [
+        "KB-ARCH-008",
+        "KB-ARCH-009",
+        "KB-ARCH-011",
+        "KB-GOV-002"
+      ],
+      "tags": [
+        "adr",
+        "ci",
+        "testing",
+        "flaky-tests"
+      ]
+    },
+    {
+      "id": "KB-ARCH-011",
+      "title": "ADR: Desktop Distribution Targets and Retired Channels",
+      "domain": "architecture",
+      "kind": "adr",
+      "status": "draft",
+      "summary": "Code60 distributes signed Electron packages for six OS and architecture targets and retires the Docker image, CLI installer and login services.",
+      "updated": "2026-12-01",
+      "path": "knowledge/architecture/decisions/desktop-distribution.md",
+      "lines": 122,
+      "bytes": 6299,
+      "code_refs": [
+        "COMPATIBILITY.md",
+        "docker",
+        ".github/workflows/publish-docker.yml",
+        "src/management",
+        "src/platform/user-service.ts",
+        "src/application/provider-artifacts.ts",
+        "scripts/distribution"
+      ],
+      "related": [
+        "KB-ARCH-006",
+        "KB-ARCH-008",
+        "KB-ARCH-009",
+        "KB-ARCH-010"
+      ],
+      "tags": [
+        "adr",
+        "distribution",
+        "release",
+        "docker"
       ]
     },
     {
