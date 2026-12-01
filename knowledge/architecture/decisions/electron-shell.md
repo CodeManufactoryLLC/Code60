@@ -28,7 +28,7 @@ tags:
 
 # ADR: Electron Shell Around the Node Backend
 
-Status: active, accepted 2026-12-01. Not yet implemented: [ARCHITECTURE.md](../../../ARCHITECTURE.md) describes the shipped system, and [ad-hoc-plans/electron-desktop-plan.md](../../../ad-hoc-plans/electron-desktop-plan.md) sequences the work.
+Status: active, accepted 2026-12-01. Implemented for macOS and Linux as unsigned packages ([desktop packages](../../operations/distribution/desktop.md)); not released. Differences from this decision as first written are listed in section 2.7.
 
 ## 1. Context and motivation
 
@@ -99,6 +99,14 @@ A 13th module, `src/shell`, is the only module allowed to import `electron`.
 - The preload script is limited to the folder picker and window controls.
 - Electron fuses disable `RunAsNode` and `NODE_OPTIONS`, and enable ASAR integrity.
 - The existing CSP (`SEC-1.1.7`) and Host/Origin checks (`SEC-1.1.6`) stay in force.
+
+### 2.7 As built
+
+- **No preload script at all.** The folder picker stays the backend's in-page chooser, so the window has no bridge to the shell (`SEC-1.6.2`). A native picker would need one and is deferred.
+- **Pairing.** The shell does not pair the window on the user's behalf. With pairing on, the tray shows the code in a native dialog and the user types it into the window (`SEC-1.6.8`).
+- **Module rule.** `shell` depends on `platform` only. The management client moved into `platform` so the shell does not load the gateway, and the shell keeps its own copy of the protocol version, pinned to the gateway's by a test.
+- **Attach.** If a backend already runs against the same state, the shell attaches to it and never stops it.
+- **Cookie encryption fuse is off**, because the interface stores no cookies and the fuse makes macOS ask for keychain access.
 
 ## 3. Tradeoffs
 

@@ -1,0 +1,83 @@
+---
+id: KB-OPS-014
+title: Desktop Packages
+domain: operations
+kind: reference
+status: active
+summary: Build, run and smoke-test the unsigned Electron desktop package for macOS arm64, Linux x64 and Linux arm64.
+updated: 2026-12-01
+code_refs:
+  - scripts/package-desktop.mjs
+  - scripts/test-desktop.mjs
+  - scripts/test-shell.mjs
+  - scripts/shell.mjs
+  - src/shell
+  - .github/workflows/desktop.yml
+related:
+  - KB-OPS-007
+  - KB-ARCH-008
+  - KB-ARCH-010
+  - KB-ARCH-011
+tags:
+  - distribution
+  - desktop
+  - electron
+  - packaging
+---
+
+# Desktop Packages
+
+Code60's desktop app is an Electron shell around the same backend the Docker image runs (`KB-ARCH-008`). Packages are unsigned build candidates. Nothing here signs with a real identity, notarizes, or publishes, and no package has been released.
+
+## Run the shell from source
+
+```sh
+npm run shell
+```
+
+This builds, then starts Electron on the checkout. The backend runs on the Node.js that ran the command, never on Electron's. It uses your normal Code60 state; set `HOME` and the `XDG_*` variables to keep a trial separate.
+
+`npm run test:shell` launches the same shell against an isolated home and checks that it supervises a backend, confines the window to it, keeps running when the window closes, and stops the backend on Quit.
+
+## Build a package
+
+A package is built on the operating system and architecture it is for. There is no cross-building.
+
+```sh
+ONNXRUNTIME_NODE_INSTALL=skip npm ci
+npm run prepare:models
+npm run package:payload
+npm run package:desktop            # dmg and zip on macOS; AppImage and deb on Linux
+npm run package:desktop -- --dir   # unpacked app only, for a quick local check
+npm run test:desktop
+```
+
+`package:desktop` reads `release/payloads/<os>-<arch>.json`, verifies and extracts that [payload](artifacts.md), downloads the pinned Node.js archive and verifies its SHA-256 (`SEC-1.6.10`), bundles the shell into one file, and writes to `release/desktop/<os>-<arch>/`.
+
+## What is inside
+
+| Path in the package's resources | Contents |
+| --- | --- |
+| `app.asar` | The bundled shell and its manifest. Nothing else. |
+| `backend/` | The payload tree: compiled backend, interface bundle, production dependencies, embedding model. |
+| `node/bin/node` | Node.js 24.22.0, the same release the Docker image uses. |
+| `icon.png` | The tray and window icon. |
+
+Hardening fuses are applied to every package (`SEC-1.6.6`): the app cannot be run as Node.js, ignores `NODE_OPTIONS`, refuses debugger arguments, and loads code only from the integrity-checked archive. Cookie encryption is left off on purpose: the interface keeps its session in page storage (`SEC-1.1.4`), and turning it on makes macOS ask for keychain access.
+
+macOS packages carry an ad-hoc signature only, so Apple Silicon will run them. Gatekeeper still treats them as unidentified until release signing exists.
+
+## Smoke test
+
+`npm run test:desktop` launches the unpacked package against an isolated home and asserts observable state: a backend process separate from the app, running on the bundled Node.js from the packaged backend tree; the interface and its API answering on loopback; and both the app and the backend gone after a stop request.
+
+Because the debugger fuses are off, the test drives the package by process and address, not through a browser automation channel. On Linux it needs a display (`xvfb-run`) and passes `--no-sandbox`, because an unpacked build has no privileged sandbox helper.
+
+`.github/workflows/desktop.yml` runs build and smoke test for all three targets on native runners, on pushes to `main` and nightly. It is not a required check (`KB-ARCH-010`, layer L2).
+
+## Known limits
+
+- No Windows package: the Windows adapter is not written (`KB-ARCH-009`).
+- The package is large (about 1.7 GB unpacked on macOS arm64) because the payload carries every production dependency, including interface libraries already compiled into the bundle.
+- Linux packages are built on the CI runner's distribution, so the native PTY helper requires that distribution's C library version or newer.
+- There is no native folder picker and no update mechanism yet.

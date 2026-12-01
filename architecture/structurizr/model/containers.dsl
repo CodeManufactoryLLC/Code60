@@ -16,6 +16,13 @@ code60 = softwareSystem "Code60" "Local browser app for orchestrating coding age
         !include components-gateway.dsl
     }
 
+    desktopShell = container "Desktop Shell" "Electron window, tray and backend supervisor. No application logic." "Electron 45" "Desktop" {
+        properties {
+            src_module "shell"
+            code_path "src/shell"
+        }
+    }
+
     managementCli = container "Management CLI" "Local status, pairing, roots, and usage CLI." "Node 24 CLI" "CLI" {
         properties {
             src_module "management"
@@ -77,6 +84,8 @@ code60 = softwareSystem "Code60" "Local browser app for orchestrating coding age
     # Container-to-Container Relationships
     browserSpa -> gateway "RPCs and live events" "HTTP / SSE"
     managementCli -> gateway "Lifecycle and pairing" "Loopback HTTP"
+    desktopShell -> gateway "Starts, supervises and stops; private management requests" "Owned process / Loopback HTTP"
+    desktopShell -> browserSpa "Loads in a sandboxed window confined to the gateway origin" "Chromium"
     managementCli -> configAndMcpState "Pairing and roots settings" "POSIX FS"
     managementCli -> opsStores "Reads usage stats" "SQLite"
 
@@ -103,6 +112,7 @@ code60 = softwareSystem "Code60" "Local browser app for orchestrating coding age
 # Person -> Code60 & External Relationships
 developer -> code60.browserSpa "Uses localhost UI" "HTTP (127.0.0.1)"
 developer -> code60.managementCli "Checks status and pairing" "Terminal"
+developer -> code60.desktopShell "Opens, quits, sets start at login and pairing" "Desktop"
 lanUser -> code60.browserSpa "Uses paired LAN UI" "HTTP (LAN)"
 developer -> externalMcp "Approves OAuth login" "HTTPS"
 

@@ -22,6 +22,8 @@ export function darwinHost(arch: string): HostPlatform {
         "/sbin",
       ],
       openCommand: (url) => ({ file: "/usr/bin/open", args: [url] }),
+      // macOS registers login items through its own service; there is no file to write.
+      autostartEntry: () => null,
       guardsUserFolders: true,
     },
     arch,

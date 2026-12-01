@@ -139,9 +139,10 @@ npm run check
 npm run test:browser
 npm run build
 npm start
+npm run shell
 ```
 
-Browser tests run headlessly with fake providers and isolated state. `npm start` runs the built backend in the foreground; use `node dist/management/main.js open` in another terminal to open it.
+Browser tests run headlessly with fake providers and isolated state. `npm start` runs the built backend in the foreground; use `node dist/management/main.js open` in another terminal to open it. `npm run shell` runs the desktop shell from source; see [desktop packages](knowledge/operations/distribution/desktop.md).
 
 See [FAQ](knowledge/reference/faq/INDEX.md), [architecture](ARCHITECTURE.md), [capabilities](knowledge/reference/capabilities/INDEX.md), [MCP integration](MCP.md), [security](SECURITY.md), [releases](knowledge/operations/releasing.md) and [recovery runbooks](knowledge/operations/runbooks/INDEX.md).
 

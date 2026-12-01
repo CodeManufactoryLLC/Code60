@@ -22,6 +22,7 @@ import {
   ControlError,
   type PermissionPolicy,
 } from "./session.js";
+import { sessionDirectoryFor } from "./session-directory.js";
 import { VERSION } from "./version.js";
 
 /** Model for new sessions when only an OpenRouter key is configured and `CODE60_MODEL` is unset. */
@@ -247,7 +248,9 @@ export function createCode60Agent(options: Code60Options = {}): Code60AgentApp {
   ): Promise<Code60Session> {
     const live = sessions.get(sessionId);
     if (live) return live;
-    const path = options.inMemorySessions ? undefined : SessionManager.findById(cwd, sessionId);
+    const path = options.inMemorySessions
+      ? undefined
+      : SessionManager.findById(cwd, sessionId, sessionDirectoryFor(cwd, agentDir));
     if (!path) throw acp.RequestError.sessionNotFound(sessionId);
     return open(cwd, SessionManager.open(path), client, mcpServers);
   }
@@ -313,7 +316,7 @@ export function createCode60Agent(options: Code60Options = {}): Code60AgentApp {
       const cwd = ctx.params.cwd;
       const sm = options.inMemorySessions
         ? SessionManager.inMemory(cwd)
-        : SessionManager.create(cwd);
+        : SessionManager.create(cwd, sessionDirectoryFor(cwd, agentDir));
       const session = await open(cwd, sm, ctx.client, ctx.params.mcpServers ?? []);
       try {
         await session.ensureAuthenticated();
@@ -349,7 +352,9 @@ export function createCode60Agent(options: Code60Options = {}): Code60AgentApp {
         };
       }
       const cwd = ctx.params.cwd ?? undefined;
-      const infos = cwd ? await SessionManager.list(cwd) : await SessionManager.listAll();
+      const infos = cwd
+        ? await SessionManager.list(cwd, sessionDirectoryFor(cwd, agentDir))
+        : await SessionManager.listAll();
       return {
         sessions: infos.map((i) => ({
           sessionId: i.id,

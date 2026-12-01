@@ -65,6 +65,7 @@ import {
   UsageStore,
 } from "../core/index.js";
 import {
+  type BackendConnection,
   code60Paths,
   currentProcessLockOwner,
   diagnosticMessage,
@@ -72,15 +73,14 @@ import {
   hostPlatform,
   isLockOwnerDead,
   isPrivateIPv4,
-  type LockOwnerRecord,
   lockPrivateState,
   nativeCredentialStore,
-  parseLockOwnerRecord,
   privateDirectory,
   pruneDeadLiveSockets,
+  readBackendConnection,
   readDiskUsedPercent,
-  readPrivateJson,
   registerPrivateListener,
+  requestBackendManagement,
   userHome,
   verifyPrivatePath,
   writePrivateJson,
@@ -101,13 +101,7 @@ import { type LanPublisher, WebServerBeta } from "./web-server.js";
 import { createWorkflowActionHandler } from "./workflow-automation.js";
 
 export const gatewayRoot = (env: Readonly<NodeJS.ProcessEnv>) => code60Paths(env).gateway;
-export interface GatewayConnection {
-  version: number;
-  origin: string;
-  token: string;
-  pid: number;
-  owner?: LockOwnerRecord;
-}
+type GatewayConnection = BackendConnection;
 export interface ContainerGatewayOptions {
   port: number;
   bindHost: "0.0.0.0" | "127.0.0.1";
@@ -1376,7 +1370,7 @@ export async function startGateway(options: GatewayOptions = {}) {
     // The exclusive writer lock is held. Replace only verified dead-owner metadata,
     // using the private storage CAS so an outside change cannot be overwritten.
     const connectionPath = join(root, "connection.json");
-    const previousConnection = await readGatewayConnection(env).catch((error) => {
+    const previousConnection = await readBackendConnection(env, GATEWAY_VERSION).catch((error) => {
       if (fileCode(error) === "ENOENT") return undefined;
       throw error;
     });
@@ -1465,34 +1459,6 @@ export async function startGateway(options: GatewayOptions = {}) {
   }
 }
 
-async function readGatewayConnection(env: Readonly<NodeJS.ProcessEnv>): Promise<GatewayConnection> {
-  const value = (await readPrivateJson(join(gatewayRoot(env), "connection.json"), 4096).catch(
-    (error: unknown) => {
-      if (fileCode(error) === "ENOENT") throw error;
-      throw Error(
-        "Backend connection metadata is unavailable or invalid. Existing state was preserved.",
-      );
-    },
-  )) as GatewayConnection;
-  if (
-    !value ||
-    typeof value !== "object" ||
-    value.version !== GATEWAY_VERSION ||
-    !/^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/.test(value.origin) ||
-    !/^[a-f0-9]{64}$/.test(value.token) ||
-    !Number.isSafeInteger(value.pid) ||
-    value.pid <= 0
-  )
-    throw new Error("Backend connection is invalid. Restart Code60.");
-  if (value.owner !== undefined) {
-    try {
-      parseLockOwnerRecord(value.owner, value.pid);
-    } catch {
-      throw new Error("Backend connection is invalid. Restart Code60.");
-    }
-  }
-  return value;
-}
 export async function managementRequest(
   env: Readonly<NodeJS.ProcessEnv>,
   action:
@@ -1502,34 +1468,18 @@ export async function managementRequest(
     | "pairing"
     | "roots"
     | "prepare-database"
-    | "update-summary"
     | "usage"
-    | "heartbeat"
-    | "uninstall-summary"
-    | "prepare-uninstall",
+    | "heartbeat",
   value?:
     | { requirePairing: boolean }
     | RootsManagementRequest
     | { query?: unknown; includeTurns?: boolean; turnLimit?: number }
     | { action: string; mode?: string },
 ) {
-  const connection = await readGatewayConnection(env);
   const sendsBody =
     action === "pairing" || action === "roots" || action === "usage" || action === "heartbeat";
-  const response = await fetch(`${connection.origin}/management/${action}`, {
-    method: "POST",
-    redirect: "error",
-    headers: {
-      "X-Code60-Management": connection.token,
-      ...(sendsBody ? { "Content-Type": "application/json" } : {}),
-    },
-    ...(sendsBody ? { body: JSON.stringify(value ?? null) } : {}),
-    signal: AbortSignal.timeout(
-      ["shutdown", "prepare-uninstall", "heartbeat"].includes(action) ? 90_000 : 5000,
-    ),
+  return requestBackendManagement(env, GATEWAY_VERSION, action, {
+    ...(sendsBody ? { body: value ?? null } : {}),
+    timeoutMs: ["shutdown", "heartbeat"].includes(action) ? 90_000 : 5000,
   });
-  const result = (await response.json()) as Record<string, unknown>;
-  if (!response.ok)
-    throw new Error(typeof result.error === "string" ? result.error : "Backend operation failed.");
-  return result;
 }

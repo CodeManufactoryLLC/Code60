@@ -5,6 +5,7 @@
   "description": "Local browser application for orchestrating coding agents on macOS and Linux",
   "license": "Apache-2.0",
   "type": "module",
+  "main": "dist/shell/main.js",
   "engines": {
     "node": ">=24 <25"
   },
@@ -60,14 +61,18 @@
     "dev": "node scripts/dev.mjs",
     "devcontainer": "node scripts/devcontainer.mjs",
     "start": "node dist/gateway/main.js",
+    "shell": "npm run build && node scripts/shell.mjs",
+    "test:shell": "npm run build && node scripts/test-shell.mjs",
     "test:mcp:native": "node scripts/test-mcp-native.mjs",
     "test:memory:performance": "npm run build && node scripts/benchmark-memory.mjs",
     "test:browser": "npm run build && playwright test",
     "test:mcp:credentials": "node scripts/test-mcp-credentials-native.mjs",
     "package:payload": "npm run build && node scripts/prepare-package.mjs && node scripts/package-payload.mjs",
     "package:docker": "node scripts/package-docker.mjs",
+    "package:desktop": "node scripts/package-desktop.mjs",
     "test:payload": "node scripts/test-payload.mjs",
     "test:docker": "node scripts/test-docker.mjs",
+    "test:desktop": "node scripts/test-desktop.mjs",
     "verify:artifact": "node scripts/verify-artifact-handoff.mjs"
   },
   "dependencies": {
@@ -110,6 +115,8 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.0",
     "@vitest/coverage-v8": "5.1.2",
+    "electron": "45.5.0",
+    "electron-builder": "26.18.0",
     "knip": "6.49.0",
     "sass": "1.108.2",
     "tsx": "4.23.15",

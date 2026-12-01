@@ -19,6 +19,8 @@ const ALLOWED: Readonly<Record<string, readonly string[]>> = {
   contracts: [],
   git: ["platform"],
   platform: [],
+  // The Electron desktop shell: it supervises the backend and never contains application logic.
+  shell: ["platform"],
 };
 
 /** Packages only one module may import, so integrations stay in their module. */
@@ -71,7 +73,8 @@ function findViolations(files: readonly SourceFile[]): string[] {
       )
         violations.push(`${where}: renderer contracts may not import Node.js`);
       if (spec === "electron" || spec === "electron-updater") {
-        violations.push(`${where}: Electron is not part of the browser application`);
+        if (from !== "shell")
+          violations.push(`${where}: only the desktop shell may import Electron`);
         continue;
       }
       if (!spec.startsWith(".")) {
@@ -152,6 +155,23 @@ describe("module boundaries", () => {
     expect(findViolations([f('import { app } from "electron";')])).not.toEqual([]);
   });
 
+  it("lets only the desktop shell import Electron, and the shell only the platform module", () => {
+    const f = (module: string, text: string) => ({ path: join(SRC, module, "x.ts"), text });
+    expect(findViolations([f("shell", 'import { app } from "electron";')])).toEqual([]);
+    expect(
+      findViolations([f("shell", 'import { hostPlatform } from "../platform/index.js";')]),
+    ).toEqual([]);
+    for (const module of ["gateway", "application", "platform", "core", "management"])
+      expect(findViolations([f(module, 'import { app } from "electron";')]), module).toEqual([
+        `${module}/x.ts imports "electron": only the desktop shell may import Electron`,
+      ]);
+    for (const module of ["gateway", "application", "core", "bridge", "contracts", "renderer"])
+      expect(
+        findViolations([f("shell", `import { x } from "../${module}/index.js";`)]),
+        module,
+      ).toEqual([`shell/x.ts imports "../${module}/index.js": shell may not depend on ${module}`]);
+  });
+
   it("keeps native capabilities out of browser modules and platform independent", () => {
     for (const module of ["renderer", "bridge", "contracts"]) {
       expect(
@@ -196,7 +216,7 @@ describe("module boundaries", () => {
       'automation/x.ts imports "../core/run.js": import core through its index.js',
       'core/x.ts imports "@agentclientprotocol/sdk": only agents or commuter may import @agentclientprotocol/sdk',
       'core/x.ts imports "react-dom": only renderer may import react-dom',
-      'renderer/x.ts imports "electron": Electron is not part of the browser application',
+      'renderer/x.ts imports "electron": only the desktop shell may import Electron',
       'application/x.ts imports "react-dom": only renderer may import react-dom',
       'renderer/x.ts imports "../core/index.js": core imports must be type-only',
     ]);

@@ -75,6 +75,21 @@ export interface RestoreSessionOptions extends OpenSessionOptions {
   sessionId: string;
 }
 
+/**
+ * Whether a provider error reports the operating system's "file name too long" code. Agents that
+ * store sessions under a name derived from the working directory fail this way on a long path.
+ * Only the fixed code is read; the rest of the error, which can hold private paths, is discarded.
+ */
+function nameTooLong(error: unknown): boolean {
+  try {
+    const text =
+      error instanceof Error ? `${error.message} ${JSON.stringify(error)}` : JSON.stringify(error);
+    return typeof text === "string" && text.includes("ENAMETOOLONG");
+  } catch {
+    return false;
+  }
+}
+
 export class AcpError extends Error {
   constructor(
     message: string,
@@ -478,7 +493,12 @@ async function connectSession(
         throw new AcpError("the ACP connection closed");
       if (error instanceof Error && /^agent exited with code \d+$/.test(error.message))
         throw new AcpError(error.message);
-      // Provider errors can echo private prompts, tool payloads, or credentials.
+      // Provider errors can echo private prompts, tool payloads, or credentials, so only a fixed
+      // message is reported. The one cause named here is recognized by its error code alone.
+      if (nameTooLong(error))
+        throw new AcpError(
+          `agent '${options.agentName}' could not use this working folder because its path is too long; move the project or Code60's data folder to a shorter path`,
+        );
       throw new AcpError("ACP request failed; check the agent's connection and configuration");
     }
   };

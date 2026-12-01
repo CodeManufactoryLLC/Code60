@@ -341,6 +341,28 @@ describe("toToolKind", () => {
   });
 });
 
+describe("ACP provider errors", () => {
+  it("names a too-long working folder without echoing the provider's private path", async () => {
+    const privatePath = "/Users/someone/private/customer-project";
+    const agent = fakeAgent({}, `ENAMETOOLONG: name too long, mkdir '${privatePath}'`);
+    const session = await openSession(agent.stream, { cwd: "/work", agentName: "fake" });
+    try {
+      const failure = await session.prompt("anything").then(
+        () => undefined,
+        (error: Error) => error,
+      );
+      expect(failure?.message).toBe(
+        "agent 'fake' could not use this working folder because its path is too long; move the project or Code60's data folder to a shorter path",
+      );
+      expect(failure?.message).not.toContain(privatePath);
+      expect(failure?.message).not.toContain("ENAMETOOLONG");
+    } finally {
+      session.close();
+      agent.close();
+    }
+  });
+});
+
 describe("ACP session restoration", () => {
   it("does not echo provider errors containing private prompts into operational failures", async () => {
     const privatePrompt = "a private task with sensitive repository content";
