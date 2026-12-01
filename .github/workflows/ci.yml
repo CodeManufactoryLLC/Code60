@@ -107,9 +107,22 @@ jobs:
         with: { node-version: "24", package-manager-cache: false }
       - uses: ./.github/actions/docker-image-acceptance
         with: { evidence-name: docker-acceptance-evidence, retention-days: 7 }
+  tla:
+    needs: impact
+    if: contains(fromJSON(needs.impact.outputs.jobs), 'tla')
+    name: TLA+ lock model
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v7
+        with: { node-version: "24", package-manager-cache: false }
+      # Needs no npm install: scripts/tla.mjs uses Node built-ins and the runner's preinstalled Java.
+      - run: npm run tla:check
   passed:
     name: CI passed
-    needs: [impact, check, browser, payload, docker]
+    needs: [impact, check, browser, payload, docker, tla]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5

@@ -5,11 +5,16 @@ import { pathToFileURL } from "node:url";
 // Code60 ships only as a Docker image, so validation is Linux-only: unit checks, browser
 // journeys, and acceptance of the image built from the Linux payload.
 const suites = ["check", "browser", "docker"];
-const jobs = ["check", "browser", "payload", "docker"];
+// The TLA+ lock model is rechecked only when the lock, its specification or its runner changes.
+const jobs = ["check", "browser", "payload", "docker", "tla"];
+const order = ["instructions", ...suites, "tla"];
 
 function forPath(path) {
   // The compatibility matrix is checked against the code by test/compatibility-matrix.test.ts.
   if (path === "COMPATIBILITY.md") return ["check"];
+  if (/^architecture\/tla\//.test(path)) return ["tla"];
+  if (path === "scripts/tla.mjs") return ["check", "tla"];
+  if (path === "src/platform/private-state.ts") return [...suites, "tla"];
   if (
     /^(?:[A-Z][A-Z0-9_-]*\.md|src\/[a-z]+\/AGENTS\.md)$/.test(path) ||
     /^(?:docs|knowledge|ad-hoc-plans|\.factory\/skills)\/.+\.md$/.test(path) ||
@@ -49,7 +54,7 @@ function forPath(path) {
 export function classify(paths) {
   const selected = new Set(paths?.length ? paths.flatMap(forPath) : suites);
   if (selected.has("check")) selected.delete("instructions"); // npm run check includes it
-  return ["instructions", ...suites].filter((suite) => selected.has(suite));
+  return order.filter((suite) => selected.has(suite));
 }
 
 export function selectedJobs(plan) {
@@ -115,8 +120,7 @@ function summary(paths, plan) {
     "",
     `Selected: ${plan.join(", ")}`,
     "",
-    "Skipped: " +
-      (["instructions", ...suites].filter((s) => !plan.includes(s)).join(", ") || "none"),
+    `Skipped: ${order.filter((s) => !plan.includes(s)).join(", ") || "none"}`,
     "",
     "<details><summary>Changed paths and routing</summary><pre>",
     list || "Empty or unavailable diff; full matrix selected.",
