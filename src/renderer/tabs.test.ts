@@ -41,6 +41,7 @@ describe("page tabs", () => {
         "vector-search",
         "mission-control",
         "clone-code60",
+        "container-preview",
       ],
       active: "chat",
     });

@@ -92,6 +92,7 @@ import { createMcpBroker } from "./mcp-broker.js";
 import { openOAuthCallback } from "./oauth-callback.js";
 import { OperationReceipts } from "./operation-receipts.js";
 import { applicationOperations, bindOperations } from "./operations.js";
+import { ContainerPreview, type PreviewListener } from "./preview.js";
 import { computeNextRoots, inspectWorkspaceRoots } from "./roots.js";
 import { RunDeltaStreams } from "./run-deltas.js";
 import { Sessions, sameSecret } from "./sessions.js";
@@ -121,6 +122,8 @@ export interface GatewayOptions {
   developmentAssets?: string;
   developmentPort?: number;
   container?: ContainerGatewayOptions;
+  /** Test seam: replaces the container listening-port scan used by preview. */
+  previewPorts?: () => Promise<readonly PreviewListener[]>;
   onStop?: () => Promise<void>;
   lanPublisher?: LanPublisher;
   lanAddress?: () => Promise<string | null>;
@@ -225,6 +228,13 @@ export async function startGateway(options: GatewayOptions = {}) {
     containerOrigin = parseStrictOrigin(options.container.origin);
     containerRequiresPairing = !isLoopbackHostname(containerOrigin.hostname);
   }
+  const preview = options.container
+    ? new ContainerPreview({
+        appOrigin: options.container.origin,
+        gatewayPort: options.container.port,
+        ...(options.previewPorts ? { listeningPorts: options.previewPorts } : {}),
+      })
+    : undefined;
   const sourceEnvironment = options.env ?? process.env;
   // Before anything can inherit it: an operator-supplied OpenRouter key leaves the environment
   // here and is handed only to the built-in Code60 Agent (SEC-4.2.18, SEC-4.2.20).
@@ -617,6 +627,11 @@ export async function startGateway(options: GatewayOptions = {}) {
   // Listener, pairing and container workspace-root policy belongs to the gateway rather
   // than ApplicationHost, so these operations are implemented here.
   const serverOperations: Pick<OperationHandlers, ServerOperationName> = {
+    "preview-ports": async (input, { remote }) => {
+      if (remote || !preview?.enabled) throw new Error("Container preview is unavailable.");
+      if (input != null) throw new Error("Unexpected preview arguments.");
+      return { enabled: true, ports: await preview.list() };
+    },
     "clone-code60": (request) =>
       cloneCode60.handle(request, (presentation, detail) =>
         interactions.confirm(presentation, detail),
@@ -835,6 +850,15 @@ export async function startGateway(options: GatewayOptions = {}) {
   const handle =
     (remote: boolean, expectedOrigin: () => string) =>
     (request: IncomingMessage, response: ServerResponse) => {
+      if (preview?.owns(request.headers.host)) {
+        // SEC-1.5.8, SEC-1.5.13: preview origins are dispatched by exact Host before any
+        // Code60 route and never through the LAN ingress.
+        if (remote || lifecycle.closing) {
+          response.writeHead(remote ? 403 : 503, { "Content-Type": "application/json" });
+          response.end(JSON.stringify({ error: "Preview is unavailable." }));
+        } else preview.handle(request, response);
+        return;
+      }
       const origin = expectedOrigin();
       const scope = remote ? `lan:${lanGeneration}:${origin}` : "local";
       /** A LAN page's listener or activation changed since this request began. */
@@ -1334,6 +1358,11 @@ export async function startGateway(options: GatewayOptions = {}) {
   const server = createServer(handle(false, () => origin));
   server.requestTimeout = 30_000;
   server.headersTimeout = 10_000;
+  server.on("upgrade", (request, socket, head) => {
+    if (preview?.owns(request.headers.host) && !lifecycle.closing)
+      preview.upgrade(request, socket, head);
+    else socket.destroy();
+  });
   async function prepareUninstall() {
     if (uninstallPrepared && uninstallProof) return { ...uninstallProof };
     if (lifecycle.busy) throw Error("Backend is busy; finish current changes before uninstalling");
@@ -1406,6 +1435,7 @@ export async function startGateway(options: GatewayOptions = {}) {
     stopped ??= (async () => {
       await quiesce();
       lifecycle.close();
+      preview?.close();
       for (const dispose of disposers) dispose();
       await cloneCode60.close();
       await heartbeat.stop();

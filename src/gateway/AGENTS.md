@@ -22,6 +22,13 @@ validation for container access, restrict `/management/*` to loopback sockets,
 and require pairing for any non-loopback container origin.
 
 
+Container preview (`preview.ts`, SECURITY.md 1.5) proxies servers an agent started
+inside the container, like a localhost dev server: no credentials by design, and only
+listing ports is controller-only. Dispatch preview origins (`<port>.localhost`) by
+exact Host before any Code60 route, never serve them from the application origin or
+LAN ingress, never forward Code60 headers upstream, require a matching Origin on
+WebSocket upgrades, and never offer sockets owned by the gateway process.
+
 ## MCP connector guided management (phase 3)
 
 Apps → MCP Servers manages dedicated mcp.json files through five narrow human

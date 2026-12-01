@@ -439,6 +439,16 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
     "Turning the switch on explicitly enables trusted-LAN access. Pair each remote browser using six digits displayed as 123-456 (the hyphen is optional when entering it); take control explicitly. Server administration is localhost-only. Before provider setup, close the setup dialog and choose Remote Access (Beta) on the start screen.",
   ),
   feature(
+    "container-preview",
+    "Container Preview",
+    "Open a web server that an agent or you started inside the Code60 Docker container, such as a development server, in its own browser tab.",
+    "Experiments → Container Preview",
+    "none",
+    "human-only",
+    "Docker container on a loopback origin only; otherwise the page reports it is not available. Lists TCP ports 1024 and above that listen on container loopback (IPv4 or IPv6), excluding Code60's own sockets. Only the controlling browser can list ports, and previews are never served over the LAN. Each preview has its own address (http://<port>.localhost:<Code60 port>/) so the previewed page cannot reach Code60. Like a development server on localhost, a preview needs no sign-in: any page open in a browser on this computer can reach it, so do not rely on it being private. It works while the server runs, can be bookmarked or typed directly, and stops when the server stops. HTTP and WebSocket traffic (hot reload) are supported. Agents cannot list or open previews.",
+    "Click the address beside a listening port to open it in a new tab, or bookmark it. Only open servers that you or your agents started.",
+  ),
+  feature(
     "mission-control",
     "Mission Control",
     "Inspect live periodic line-graph telemetry for cumulative estimated token spend, host CPU utilization, disk space used, running agents, working agents, and live ACP/turn event counts (tool calls, thoughts, ACP payloads, turns started, turns ended) in the upper half alongside a newest-first live event stream in the lower half, with a left-hand Chat History sidebar that opens conversations in a docked narrow sidebar chat.",
@@ -717,6 +727,7 @@ export const PAGE_CAPABILITIES = {
   tables: "data",
   advanced: "settings",
   "web-server": "web-server",
+  "container-preview": "container-preview",
   "mission-control": "mission-control",
   experiments: "settings",
   workflows: "workflows",
@@ -899,9 +910,9 @@ export const CAPABILITY_CATEGORIES: readonly CapabilityCategory[] = [
     kbId: "KB-REF-006",
     title: "Capabilities: Providers and Network Access",
     summary:
-      "Generated capability specs for catalog coding-agent providers and Remote Access (Beta) private-LAN access.",
+      "Generated capability specs for catalog coding-agent providers and Remote Access (Beta) private-LAN access and Container Preview.",
     tags: ["capabilities", "providers", "lan", "reference"],
-    capabilities: ["providers", "web-server"],
+    capabilities: ["providers", "web-server", "container-preview"],
   },
   {
     id: "runtime",

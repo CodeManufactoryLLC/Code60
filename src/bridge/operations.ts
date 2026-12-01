@@ -374,6 +374,7 @@ export const OPERATIONS = {
     .returns<Bridge.WebServerStatus>()
     .accepts<{ enabled: boolean }>(),
   "web-server-code": op(unchecked).returns<Bridge.WebServerCode>().accepts<undefined>().noReplay(),
+  "preview-ports": op(unchecked).returns<Bridge.PreviewPorts>().accepts<undefined>(),
 } satisfies Record<string, Operation<unknown, unknown, unknown>>;
 
 export type OperationName = keyof typeof OPERATIONS;
@@ -394,6 +395,7 @@ export const SERVER_OPERATIONS = [
   "web-server-status",
   "web-server-enabled",
   "web-server-code",
+  "preview-ports",
 ] as const satisfies readonly OperationName[];
 export type ServerOperationName = (typeof SERVER_OPERATIONS)[number];
 

@@ -280,6 +280,12 @@ export class DesktopKnowledge {
         "The page is available without a database or provider. Listener availability depends on the host LAN and, in a container, the owned start launcher; awareness does not probe or enable it.";
       action =
         "Open Experiments → Remote Access (Beta) from the controlling localhost browser. Before provider setup, close the setup dialog and choose Remote Access (Beta) on the start screen. Enable access and pair the remote browser with a short-lived code.";
+    } else if (cap.id === "container-preview") {
+      status = "unknown";
+      reason =
+        "The page is available without a database or provider. Previews work only in the Docker container on a loopback origin; awareness does not probe listening ports.";
+      action =
+        "Open Experiments → Container Preview from the controlling browser and open the address beside a listening port.";
     } else if (cap.id === "providers") {
       reason =
         "Provider setup is available without a database or verified provider; Codex installation and device-code login require an explicit action in the controlling setup dialog.";

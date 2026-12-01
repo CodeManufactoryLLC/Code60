@@ -484,6 +484,7 @@ export interface ApplicationClient {
     enabled: boolean;
   }): Promise<import("./web-server.js").WebServerStatus>;
   createWebServerCode?(): Promise<import("./web-server.js").WebServerCode>;
+  previewPorts?(): Promise<import("./preview.js").PreviewPorts>;
 
   workflow(request: import("./workflows.js").WorkflowRequest): Promise<unknown>;
   modelDefault?(request: import("./model-defaults.js").ModelDefaultAction): Promise<void>;
@@ -1273,8 +1274,8 @@ export {
 } from "../contracts/index.js";
 export * from "./gateway.js";
 export * from "./operations.js";
+export * from "./preview.js";
 export * from "./reviews.js";
 export { parseTaskAction, type TaskAction, type TaskView } from "./tasks.js";
-
 export * from "./web-server.js";
 export * from "./workflows.js";

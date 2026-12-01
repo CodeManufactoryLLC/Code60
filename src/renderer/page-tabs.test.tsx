@@ -72,7 +72,7 @@ describe("database connection navigation", () => {
       ["tables", "health-check", "heartbeat", "system-manager", "usage"],
       ["about", "appearance", "polling-settings", "table-defaults", "text", "updates"],
       ["clone-code60", "episodic-memory", "rag"],
-      ["mission-control", "web-server"],
+      ["container-preview", "mission-control", "web-server"],
     ]);
     // Destinations inside a group are alphanumeric by their visible label (UX-1.2.3).
     for (const group of groups) {
