@@ -1885,6 +1885,82 @@ test("browser: Carbon project commands retain arguments after a rejected send an
   }
 });
 
+test("browser: picking a command with Enter, Tab or hover completes it instead of sending (#359)", async ({
+  browser,
+}) => {
+  const fixture = await browserApp(browser);
+  try {
+    const { page } = await fixture.open();
+    await start(page, fixture.directory);
+    await expandNavigation(page, "Prompts");
+    await page.getByRole("tab", { name: "Commands", exact: true }).click();
+    const commands = page.locator(".commands-page");
+    await commands.getByRole("button", { name: "New command", exact: true }).click();
+    await commands.getByLabel("Title", { exact: true }).fill("Review fixture");
+    await commands.getByLabel("Name", { exact: true }).fill("review-fixture");
+    await commands.getByLabel("Prompt", { exact: true }).fill("Review the requested fixture.");
+    await page
+      .locator("#panel-commands")
+      .getByRole("button", { name: "Save", exact: true })
+      .click();
+    await expect(
+      commands.getByRole("button", { name: /review-fixture.*Review fixture/ }),
+    ).toBeVisible();
+    const repo = join(fixture.directory, "picker-project");
+    await mkdir(repo);
+    execFileSync("git", ["init", "-q", "-b", "main"], { cwd: repo });
+    await writeFile(join(repo, "README.md"), "picker test");
+    execFileSync("git", ["add", "README.md"], { cwd: repo });
+    commitFixture(repo);
+    await openProject(page, fixture.directory, "picker-project");
+    const chat = page.locator(".orchestration-chat-page:visible");
+    const input = chat.getByRole("textbox", { name: "Message to orchestrator" });
+    await expect(input).toBeEditable();
+    const sends: { text: string; command?: string }[] = [];
+    await page.route("**/api/operation", async (route) => {
+      const body = route.request().postDataJSON();
+      if (body.operation === "orchestration-chat" && body.value.type === "send") {
+        sends.push(body.value);
+        await route.fulfill({ status: 503, json: { error: "Fixture send recorded" } });
+        return;
+      }
+      await route.continue();
+    });
+    for (const [trigger, pick] of [
+      ["/", "Enter"],
+      ["/", "Tab"],
+      ["/", "hover"],
+      ["$", "Enter"],
+    ] as const) {
+      await input.click();
+      await page.keyboard.press("ControlOrMeta+a");
+      await page.keyboard.press("Backspace");
+      await input.pressSequentially(`${trigger}review-fix`);
+      const option = chat.getByRole("option").filter({ hasText: "review-fixture" });
+      await expect(option).toBeVisible();
+      if (pick === "hover") {
+        await option.hover();
+        await input.press("Enter");
+      } else await input.press(pick);
+      await expect(option).toBeHidden();
+      // The command was completed in place: nothing was sent and the composer keeps focus.
+      expect(sends).toHaveLength(0);
+      await expect(input).toBeFocused();
+      await expect(input).toHaveValue(/^\$review-fixture\s*$/);
+      await page.keyboard.type(" with arguments");
+      await expect(input).toHaveValue(/with arguments$/);
+      await input.press("Enter");
+      await expect.poll(() => sends.length).toBe(1);
+      expect(sends[0]?.command).toBe("review-fixture");
+      expect(sends[0]?.text).toMatch(/^\$review-fixture\s+with arguments$/);
+      sends.length = 0;
+      await expect(chat.getByRole("alert")).toContainText("Fixture send recorded");
+    }
+  } finally {
+    await fixture.close();
+  }
+});
+
 test("browser: the worker prompt line owns its permission decision and follow-up", async ({
   browser,
 }) => {
