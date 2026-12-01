@@ -126,11 +126,12 @@ it("still animates explicit Settings home-to-section navigation", () => {
   expect(content.animate).toHaveBeenCalledOnce();
 });
 
-it("selects the active settings/chat content and never animates hidden views or the card", () => {
+it("selects the active settings content and never animates hidden views or the card", () => {
   const hidden = new Content();
   hidden.closest.mockReturnValue({});
   panel.querySelectorAll.mockReturnValue([hidden, content]);
-  panel.id = "panel-chat";
+  panel.children = [];
+  panel.id = "panel-settings";
   cleanup = animatePageTransition(panel as unknown as HTMLElement);
   expect(content.animate).toHaveBeenCalledOnce();
   expect(panel.animate).not.toHaveBeenCalled();
@@ -139,6 +140,14 @@ it("selects the active settings/chat content and never animates hidden views or 
   expect(content.removeAttribute).toHaveBeenCalledWith("data-page-entering");
   panel.querySelectorAll.mockReturnValue([hidden]);
   expect(animatePageTransition(panel as unknown as HTMLElement)).toBeUndefined();
+});
+
+it("never moves a conversation: the chat panel appears in place", () => {
+  panel.querySelectorAll.mockReturnValue([content]);
+  panel.id = "panel-chat";
+  expect(animatePageTransition(panel as unknown as HTMLElement)).toBeUndefined();
+  expect(content.animate).not.toHaveBeenCalled();
+  expect(panel.animate).not.toHaveBeenCalled();
 });
 
 it.each(["reduced", "forced", "hidden", "inert", "splash"] as const)(

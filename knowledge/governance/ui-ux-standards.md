@@ -5,12 +5,13 @@ domain: governance
 kind: normative
 status: active
 summary: Normative RFC 2119 standards governing Code60's browser interface layout, interaction behavior, onboarding, chat experience, and accessibility.
-updated: 2026-11-28
+updated: 2026-11-30
 rule_prefix: UX
 code_refs:
   - src/renderer/app.tsx
   - src/renderer/chat-page.tsx
-  - src/renderer/carbon-conversation.tsx
+  - src/renderer/chat-timeline.ts
+  - src/renderer/chat-transcript.tsx
   - src/renderer/agent-setup.tsx
   - src/renderer/carbon/application.scss
 related:
@@ -66,9 +67,19 @@ This policy governs Code60's browser user interface, layout density, interaction
 
 ### 2.1 Transcript layout and scroll behavior
 
-- `UX-2.1.1` Error, warning, and requirement messages triggered by agent or user activity within a chat SHOULD appear inline as messages within the chat transcript rather than as toasts, header banners, or other modalities outside the chat.
+- `UX-2.1.1` Error, warning, and requirement messages triggered by agent or user activity within a chat MUST appear inline as notices within the chat transcript rather than as toasts, header banners, or other modalities outside the chat.
+- `UX-2.1.2` A transcript MUST use one scroll container in chronological order; each turn MUST read as the prompt, at most one collapsed summary of the agent's steps, then the reply.
+- `UX-2.1.3` While a turn is live or a chat action is pending, exactly one live status row MUST be shown, as the last transcript row.
+- `UX-2.1.4` Pending approvals, then session notices, MUST follow the history and precede the live status row.
+- `UX-2.1.5` Chat content MUST NOT animate: rows, status, disclosures, and conversation switches MUST change without transitions; only a loading spinner MAY move.
+- `UX-2.1.6` A transcript MUST follow new content, without easing, only while the reader is at the bottom, and MUST offer "Jump to latest" otherwise.
+- `UX-2.1.7` Every chat surface MUST share row styles: a right-aligned user bubble, borderless assistant text, a one-line step summary with unframed rows, and one notice style.
+- `UX-2.1.8` A sent prompt MUST appear at once and be replaced in place by its record; a rejected prompt MUST be removed, keeping the draft.
 
 ### 2.2 Composer and prompt controls
+
+- `UX-2.2.1` The composer MUST be the last element of the chat column; attachments and draft hints MUST render inside it, above the text.
+- `UX-2.2.2` Enter MUST send and Shift+Enter MUST break the line, never during input-method composition; Stop MUST replace Send while a turn runs.
 
 ## 3. Onboarding, dialogs, and feedback
 

@@ -1,4 +1,4 @@
-import type { DesktopRun } from "../bridge/index.js";
+import type { ActivitySnapshot, ActivityState, DesktopRun } from "../bridge/index.js";
 import type { RunEvent, RunStatus, RunView } from "../core/index.js";
 import { statusSpec } from "./session-presentation.js";
 
@@ -156,4 +156,110 @@ export function timingText(timing: TurnTiming, now: number): string {
   )
     return `Timing unavailable${timing.active ? "" : " / incomplete"}${outcome}`;
   return `${timing.active ? "Working" : "Worked"} for ${durationText(end - timing.start)}${outcome}`;
+}
+
+function activityLabel(state: ActivityState): string {
+  if (state === "waiting_for_workers") return "Monitoring subagents";
+  const words = state.replaceAll("_", " ");
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/** The one live status a chat shows, as the last transcript row. */
+export interface LiveStatus {
+  state: ActivityState;
+  label: string;
+  /** Work is in progress: show the spinner and elapsed time. */
+  active: boolean;
+  /** Attribution and counts for the accessible description. */
+  detail: string;
+}
+
+const hostActions: Record<string, [ActivityState, string]> = {
+  cancel: ["stopping", "Stopping"],
+  stop: ["stopping", "Stopping"],
+  "switch-provider": ["connecting", "Switching provider"],
+  restart: ["connecting", "Connecting"],
+  send: ["sending", "Sending"],
+  continue: ["connecting", "Resuming session"],
+  reply: ["sending", "Sending"],
+};
+const settled = new Set<ActivityState>([
+  "idle",
+  "finished",
+  "failed",
+  "cancelled",
+  "timed_out",
+  "interrupted",
+]);
+
+/**
+ * Local requests outrank the snapshot, the snapshot outranks run status. Settled
+ * states return null: outcomes belong to turn timing and notices, not a live row.
+ */
+export function liveStatus({
+  run,
+  activity,
+  pending,
+  latest,
+  delegated = "",
+}: {
+  run: Pick<RunView, "status" | "turns" | "stopping"> | null | undefined;
+  activity?: ActivitySnapshot | undefined;
+  pending?: string | null | undefined;
+  latest?: RunEvent["type"] | undefined;
+  delegated?: string;
+}): LiveStatus | null {
+  const attribute = (source: string, name: string, extra: (string | null)[] = []) =>
+    [`${source} activity: ${name}`, ...extra, delegated || null].filter(Boolean).join(", ");
+  const host = (state: ActivityState, label: string): LiveStatus => ({
+    state,
+    label,
+    active: true,
+    detail: attribute("Host", label),
+  });
+  if (run?.stopping) return host("stopping", "Stopping");
+  const action = pending ? hostActions[pending] : undefined;
+  if (action) return host(...action);
+  if (run?.status === "queued" || (run?.status === "running" && run.turns === 0))
+    return host("connecting", "Connecting");
+  if (activity && !settled.has(activity.state) && activity.state !== "connecting") {
+    const label = activityLabel(activity.state);
+    return {
+      state: activity.state,
+      label,
+      active:
+        activity.active ||
+        activity.state === "waiting_for_workers" ||
+        activity.state === "waiting_for_approval",
+      detail: attribute(
+        activity.source === "declared"
+          ? "Agent-reported"
+          : activity.source === "observed"
+            ? "Observed"
+            : "Host",
+        label,
+        [
+          activity.declaration ? `Agent-reported purpose: ${activity.declaration.label}` : null,
+          activity.otherOperations
+            ? `${activity.otherOperations} other operation${activity.otherOperations === 1 ? "" : "s"}`
+            : null,
+        ],
+      ),
+    };
+  }
+  if (run?.status === "waiting") return host("waiting_for_approval", "Waiting for approval");
+  if (run?.status === "running")
+    return latest === "message"
+      ? host("responding", "Responding")
+      : latest === "toolCall" || latest === "permission"
+        ? host("working", "Working")
+        : host("working", "Thinking");
+  return null;
+}
+
+/** The newest event that says what the agent is doing, ignoring bookkeeping records. */
+export function latestActivityEvent(events: readonly RunEvent[]): RunEvent["type"] | undefined {
+  return events.findLast(
+    (event) => !["status", "turnEnd", "acp", "sessionState"].includes(event.type),
+  )?.type;
 }

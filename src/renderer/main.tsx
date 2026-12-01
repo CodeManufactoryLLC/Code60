@@ -10,6 +10,7 @@ import "@fontsource/ibm-plex-sans/700.css";
 import "@fontsource/ibm-plex-sans/700-italic.css";
 import "./style.css";
 import "./carbon/application.scss";
+import "./carbon/chat.scss";
 import "./carbon/scheduled-jobs.scss";
 import "./carbon/health-check.scss";
 import "./carbon/github.scss";

@@ -191,15 +191,22 @@ test("browser: approved conversation continues with no browser and reattaches wi
     );
     await composer.press("Enter");
     const chat = first.page.locator(".orchestration-chat-page:visible");
-    const status = chat.locator(".activity-display");
+    const status = chat.locator(".chat-status");
     const circle = status.locator(".cds--loading--small");
+    const rowKinds = () =>
+      chat
+        .locator(".chat-row")
+        .evaluateAll((rows) => rows.map((row) => row.getAttribute("data-kind")));
     await expect(pulse).toHaveAccessibleName("Relay: Thinking");
     await expect(pulse.locator(".relay-orbit")).not.toHaveCSS("animation-name", "none");
     await expect(circle).toBeVisible();
     await expect(circle).not.toHaveCSS("animation-name", "none");
     await expect(status).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
     await expect(status).toHaveCSS("border-top-width", "0px");
-    await expect(status.locator(".activity-name")).toHaveCSS("animation-name", "none");
+    await expect(status.locator(".chat-status-label")).toHaveCSS("animation-name", "none");
+    // The live status is one row, and it is always the last row of the transcript.
+    await expect(status).toHaveCount(1);
+    await expect.poll(rowKinds).toEqual(["prompt", "status"]);
     await first.page.emulateMedia({ colorScheme: "dark" });
     await status.hover();
     await expect(circle.locator(".cds--loading__svg")).toHaveCSS("fill", "none");
@@ -208,10 +215,6 @@ test("browser: approved conversation continues with no browser and reattaches wi
       .locator(".relay-pulse-row")
       .screenshot({ path: test.info().outputPath("relay-room-dark.png") });
     await first.page.screenshot({ path: test.info().outputPath("chat-activity-circle-dark.png") });
-    await status.press("Enter");
-    await expect(status).toHaveAttribute("aria-expanded", "true");
-    await status.press("Escape");
-    await expect(status).toHaveAttribute("aria-expanded", "false");
     await first.page.emulateMedia({ reducedMotion: "reduce" });
     await expect(circle).toHaveCSS("animation-name", "none");
     await expect(pulse.locator(".relay-orbit")).toHaveCSS("animation-name", "none");
@@ -219,18 +222,49 @@ test("browser: approved conversation continues with no browser and reattaches wi
     await expect(pulse.locator(".relay-pulse-core")).toHaveCSS("background-image", "none");
     await expect(first.page.locator(".relay-pulse-room")).toBeHidden();
     await expect(pulse.locator(".relay-orbit")).toBeVisible();
-    await first.page.emulateMedia({ forcedColors: "none" });
+    await first.page.emulateMedia({ forcedColors: "none", reducedMotion: "no-preference" });
     await writeFile(startReply, "release");
     await expect(pulse).toHaveAccessibleName("Relay: Speaking");
     await expect(chat.getByRole("article", { name: "Assistant" })).toContainText(
       "Before tab closed",
     );
     await expect(chat.getByRole("button", { name: "Stop", exact: true })).toBeVisible();
-    await expect(chat.locator(".cds-aichat--message--response")).toHaveCount(2);
-    await expect(chat.locator('.activity-display[data-activity="responding"]')).toHaveCount(0);
-    await expect(
-      chat.locator(".embedded-chat .activity-details:not(.chat-turn-content *)"),
-    ).toHaveCount(0);
+    // The reply streams above the status; nothing in the conversation is in motion
+    // except the status spinner, and nothing renders below the composer.
+    await expect.poll(rowKinds).toEqual(["prompt", "reply", "status"]);
+    const contract = await chat.evaluate((root) => {
+      const surface = root.querySelector(".chat-surface");
+      const moving = root
+        .getAnimations({ subtree: true })
+        .map((animation) => animation.effect)
+        .filter((effect): effect is KeyframeEffect => effect instanceof KeyframeEffect)
+        .map((effect) => effect.target)
+        .filter((target): target is Element => target instanceof Element)
+        .filter((target) => !target.closest(".chat-status-visual"))
+        .map((target) => target.className.toString());
+      return {
+        moving,
+        last: surface?.lastElementChild?.className,
+        embedded: root.querySelectorAll("cds-aichat-container, cds-aichat-custom-element").length,
+      };
+    });
+    expect(contract).toEqual({ moving: [], last: "chat-composer", embedded: 0 });
+    // Reading earlier content stops following; one control returns to the newest row.
+    const transcript = chat.locator(".chat-transcript");
+    await transcript.evaluate((element) => {
+      element.style.maxHeight = "60px";
+    });
+    // Following keeps the newest row in view once the content overflows.
+    await expect.poll(() => transcript.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+    await transcript.evaluate((element) => element.scrollTo(0, 0));
+    const jump = chat.getByRole("button", { name: "Jump to latest" });
+    await expect(jump).toBeVisible();
+    await jump.click();
+    await expect(jump).toHaveCount(0);
+    await expect(status).toBeInViewport();
+    await transcript.evaluate((element) => {
+      element.style.maxHeight = "";
+    });
     const launches = await readdir(fixture.processLog);
     await first.context.close();
     await writeFile(gate, "release");
@@ -1715,6 +1749,8 @@ test("browser: Carbon project commands retain arguments after a rejected send an
       [model, "Model settings"],
       [mode, "Harness modes"],
     ] as const) {
+      // Session controls stay unavailable until the provider has connected.
+      await expect(trigger).toHaveAttribute("aria-disabled", "false");
       await trigger.press("ArrowDown");
       const menu = page.getByRole("menu", { name: label, exact: true });
       await expect(menu).toBeVisible();
@@ -1723,13 +1759,9 @@ test("browser: Carbon project commands retain arguments after a rejected send an
       await expect(trigger).toBeFocused();
     }
     await input.click();
-    const promptFrame = chat.locator('[part~="prompt-container"]');
+    const promptFrame = chat.getByRole("region", { name: "Chat composer" });
     await expect(promptFrame).toHaveCSS("outline-style", "none");
     await expect(promptFrame).toHaveCSS("box-shadow", "none");
-    await expect(chat.getByRole("region", { name: "Chat composer" })).toHaveCSS(
-      "outline-style",
-      "none",
-    );
     await input.click();
     await input.pressSequentially("/review-fix");
     const option = chat.getByRole("option").filter({ hasText: "review-fixture" });
@@ -1750,7 +1782,7 @@ test("browser: Carbon project commands retain arguments after a rejected send an
     });
     await input.press("Enter");
     await expect(chat.getByRole("alert")).toContainText("Fixture send unavailable");
-    await expect(input).toContainText("project arguments");
+    await expect(input).toHaveValue(/project arguments$/);
     await expect(chat.locator("article.event.prompt")).toHaveCount(0);
     await chat.getByRole("button", { name: "Send", exact: true }).click();
     await expect(chat.locator("article.event.prompt")).toHaveCount(1);
@@ -1791,7 +1823,7 @@ test("browser: Carbon project commands retain arguments after a rejected send an
       }
       const lastControl = (await mode.boundingBox())!;
       expect(frame.x + frame.width - lastControl.x - lastControl.width).toBeLessThan(72);
-      const surface = chat.locator(".embedded-chat-element");
+      const surface = chat.locator(".chat-surface");
       const panelToggle = page.locator("#workspace-panel-actions").getByRole("button");
       const assertChatEdges = () =>
         expect
@@ -1887,8 +1919,16 @@ test("browser: the worker prompt line owns its permission decision and follow-up
     const allow = worker.getByRole("button", { name: "Allow once", exact: true });
     await expect(allow).toBeVisible();
     const waiting = worker.locator('.worker-chat-subtitle[data-status="waiting"]');
-    await expect(waiting.locator(".cds--loading--small")).toBeVisible();
     await expect(waiting).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    // The worker shows the same single live status as every chat: last row, after approvals.
+    const workerStatus = worker.locator(".chat-status");
+    await expect(workerStatus).toHaveCount(1);
+    await expect(workerStatus.locator(".cds--loading--small")).toBeVisible();
+    await expect(workerStatus).toContainText("Waiting for approval");
+    await expect(worker.locator(".chat-row").last()).toHaveAttribute("data-kind", "status");
+    await expect(
+      worker.locator(".chat-row[data-kind='approvals'] ~ .chat-row[data-kind='prompt']"),
+    ).toHaveCount(0);
     await expect(readFile(join(target, "approved.txt"))).rejects.toMatchObject({ code: "ENOENT" });
     await allow.click();
     await expect
@@ -2459,56 +2499,42 @@ test("browser: top-level Chat button opens Relay with Carbon Chat History beside
       name: "Message to orchestrator",
       exact: true,
     });
-    await expect(promptInput).toHaveAttribute("contenteditable", "true");
+    await expect(promptInput).toBeEditable();
     await promptInput.fill(JSON.stringify([{ message: "Hello from assistant" }]));
     await promptInput.press("Enter");
     await expect(chatMain.getByRole("article", { name: "Assistant" })).toHaveText(
       /Hello from assistant/,
     );
-    const visibleAvatarLabels = await chatMain.evaluate((rootEl) => {
-      const labels: string[] = [];
-      const visit = (node: ParentNode) => {
-        for (const el of node.querySelectorAll(".cds-aichat--message__avatar-line")) {
-          if (getComputedStyle(el).display !== "none") {
-            labels.push((el.textContent ?? "").trim());
-          }
-        }
-        for (const el of node.querySelectorAll("*")) {
-          if (el.shadowRoot) visit(el.shadowRoot);
-        }
-      };
-      visit(rootEl);
-      return labels;
-    });
-    expect(visibleAvatarLabels.some((label) => label.startsWith("You "))).toBe(false);
-    expect(visibleAvatarLabels.some((label) => label.startsWith("Code60 "))).toBe(true);
+    // Messages carry no repeated speaker heading: the user's bubble sits at the trailing
+    // edge and the reply starts at the leading edge of the same reading column.
+    await expect(chatMain.locator(".chat-row").first()).toHaveAttribute("data-kind", "prompt");
     const messageAlignment = await chatMain.evaluate((rootEl) => {
-      let labelLeft: number | null = null;
-      const visit = (node: ParentNode) => {
-        for (const el of node.querySelectorAll(".cds-aichat--message__label span")) {
-          if (getComputedStyle(el).display !== "none" && el.textContent?.includes("Code60 ")) {
-            labelLeft = el.getBoundingClientRect().left;
-          }
-        }
-        for (const el of node.querySelectorAll("*")) {
-          if (el.shadowRoot) visit(el.shadowRoot);
-        }
-      };
-      visit(rootEl);
+      const list = rootEl.querySelector(".chat-transcript-list");
+      const style = list ? getComputedStyle(list) : null;
+      const bounds = list?.getBoundingClientRect();
       const agentText = rootEl.querySelector(".agent-message-bubble .chat-markdown");
       const userBubble = rootEl.querySelector('.transcript-content[data-variant="human"]');
       const userStyle = userBubble ? getComputedStyle(userBubble) : null;
       return {
-        labelLeft,
+        columnLeft: bounds && style ? bounds.left + Number.parseFloat(style.paddingLeft) : null,
+        columnRight: bounds && style ? bounds.right - Number.parseFloat(style.paddingRight) : null,
         agentLeft: agentText ? agentText.getBoundingClientRect().left : null,
+        userRight: userBubble ? userBubble.getBoundingClientRect().right : null,
+        headings: [...rootEl.querySelectorAll(".chat-transcript *")].filter(
+          (node) =>
+            node.children.length === 0 && /^(You|Code60|Assistant)$/.test(node.textContent ?? ""),
+        ).length,
         userRadius: userStyle?.borderTopLeftRadius ?? "",
         userBg: userStyle?.backgroundColor ?? "",
       };
     });
-    expect(messageAlignment.labelLeft).not.toBeNull();
+    expect(messageAlignment.headings).toBe(0);
     expect(messageAlignment.agentLeft).not.toBeNull();
     expect(
-      Math.abs((messageAlignment.labelLeft ?? 0) - (messageAlignment.agentLeft ?? 0)),
+      Math.abs((messageAlignment.columnLeft ?? 0) - (messageAlignment.agentLeft ?? -99)),
+    ).toBeLessThanOrEqual(2);
+    expect(
+      Math.abs((messageAlignment.columnRight ?? 0) - (messageAlignment.userRight ?? -99)),
     ).toBeLessThanOrEqual(2);
     expect(Number.parseFloat(messageAlignment.userRadius)).toBeGreaterThan(0);
     expect(messageAlignment.userBg).not.toBe("rgba(0, 0, 0, 0)");
