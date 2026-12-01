@@ -387,7 +387,7 @@ export async function startGateway(options: GatewayOptions = {}) {
   const workflows = new DesktopWorkflows(
     env,
     { ...workflowBaseDeps, agents: providerAgents(workflowBaseDeps.agents, env, openRouterKeys) },
-    () => interactions.pick("folder"),
+    () => interactions.pick("repository"),
     (input, signal) => application.draftWorkflow(input, signal),
     {
       list: () => application.workflowProviders(),
@@ -439,7 +439,7 @@ export async function startGateway(options: GatewayOptions = {}) {
   const automations = new DesktopAutomations(
     env,
     {
-      pick: () => interactions.pick("folder"),
+      pick: () => interactions.pick("repository"),
       confirm: (title, detail) => interactions.confirm(title, detail),
     },
     () => emit("automation-changed"),

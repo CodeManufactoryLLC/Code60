@@ -141,7 +141,8 @@ describe("splash entry", () => {
   it("preserves the database warning and permits entry without a database", () => {
     const html = render({ database: null });
     expect(html).toContain("Database connection required");
-    expect(html).toContain("Connect to database");
+    expect(html).toContain("Open database…");
+    expect(html).toContain("New database…");
     expect(html).not.toContain("/projects/recent");
     expect(html.match(/<button[^>]*class="splash-enter[^"]*"[^>]*>/)?.[0]).not.toContain(
       "disabled",

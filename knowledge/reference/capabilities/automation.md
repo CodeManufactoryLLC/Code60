@@ -31,7 +31,7 @@ Schema version: 1
 - Access: Automations → Scheduled Jobs (also Apps → Scheduled Jobs)
 - Prerequisite: none
 - Agent access: human-only
-- Confirmation: Human installation and schedule consent.
+- Confirmation: Human installation and schedule consent. The repository is chosen in the host folder tree, which accepts only Git repository roots.
 - Limits: Concurrency uses per-type lanes (1 single-prompt job and 2 workflow jobs globally) plus per-repository exclusivity, holding slots until terminal state. Prompt jobs use a deny-by-default tool allowlist; workflow jobs branch from the saved local base branch, expose autoApprove and run natively inside Workflows. Transcripts subscribe before reading, refresh from saved-chunk notices, retain partial content on errors and show bounded evidence with execution status. Closing the browser and interactive Stop all leave scheduled work running. Stopping the backend stops both. Delete requires browser confirmation and refuses active jobs; evidence is preserved. Run state is independent of schedule enablement and history paging. Older services without live job state require a service restart for run/stop controls. Run/Stop controls use text labels; Carbon content follows Light/Dark/System while retaining its own productive typography and standard controls. Awareness never installs or probes the service.
 - Pages: `automations`
 - Settings sections: none

@@ -58,7 +58,7 @@ Schema version: 1
 - Access: Knowledge → Codebase Index (also Apps → Codebase Index); Relay, Custom Assistants, project chats, subagents, Workflow Engine, and Scheduled Agents → code60_search_codebase and code60_codebase_index_status
 - Prerequisite: git
 - Agent access: read
-- Confirmation: Read-only for agents; removing a repository index from Knowledge → Codebase Index requires browser confirmation and deletes only derived index rows while preserving source files and Git history.
+- Confirmation: Read-only for agents; Index repository opens the host folder tree, which accepts only Git repository roots. Removing a repository index from Knowledge → Codebase Index requires browser confirmation and deletes only derived index rows while preserving source files and Git history.
 - Limits: No database is required for the Codebase Index page. Indexes tracked text files on main (non-mutating origin fetch when configured, falling back to local main or default branch) without modifying the working tree or branches. Shared across linked worktrees via git-common-dir. Private SQLite + FTS5 index under application state; runs ONNX inference in a dedicated lazy Node sidecar. Relay and Custom Assistants require an explicit cwd; project chats, subagents, Workflow Engine, and Scheduled Agents are strictly bound to their target repository. Retrieved code is untrusted data.
 - Pages: `vector-search`
 - Settings sections: none

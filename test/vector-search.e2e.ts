@@ -4,7 +4,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { expect, test } from "@playwright/test";
 import { BUNDLED_EMBEDDING_MODEL } from "../src/application/embedding-model-info.js";
-import { expandNavigation } from "./fixtures/browser-actions.js";
+import { expandNavigation, pickerLabel } from "./fixtures/browser-actions.js";
 import { browserApp, onboard } from "./fixtures/browser-app.js";
 
 const bundledModelDir = resolve("models", BUNDLED_EMBEDDING_MODEL.id);
@@ -58,10 +58,10 @@ test("browser: Knowledge → Codebase Index lists indexed repos, sizes, expandab
       .locator("#panel-vector-search")
       .getByRole("button", { name: "Index repository", exact: true })
       .click();
-    const chooser = local.page.getByRole("dialog", { name: "Choose folder", exact: true });
+    const chooser = local.page.getByRole("dialog", { name: "Choose repository", exact: true });
     await expect(chooser).toBeVisible();
-    await chooser.getByRole("option", { name: "vector-ui-repo", exact: true }).click();
-    await chooser.getByRole("button", { name: "Choose folder", exact: true }).click();
+    await pickerLabel(chooser, "vector-ui-repo").click();
+    await chooser.getByRole("button", { name: "Choose repository", exact: true }).click();
     await expect(chooser).toHaveCount(0);
 
     // Wait for indexing to complete and appear in the table with chunks, size, and Ready tag.
