@@ -5,7 +5,7 @@ domain: architecture
 kind: subsystem
 status: active
 summary: Production deployment topologies for native macOS/Linux login services and the mjholliday/code60 Docker image.
-updated: 2026-11-30
+updated: 2026-12-01
 code_refs:
   - architecture/structurizr/model/deployment.dsl
   - docker/Dockerfile
@@ -14,6 +14,8 @@ code_refs:
 related:
   - KB-ARCH-001
   - KB-ARCH-002
+  - KB-ARCH-008
+  - KB-ARCH-011
 tags:
   - c4
   - architecture
@@ -41,3 +43,7 @@ Structurizr views: `deploy-native` and `deploy-docker` ([deployment.dsl](../../.
 - **Health & pairing:** Container `HEALTHCHECK` runs the gateway `health` command through absolute paths with `OPENROUTER_API_KEY` and `CODE60_GITHUB_TOKEN` removed; operators enable/manage pairing via `docker exec ... code60 pairing ...`.
 - **Code60 Agent key:** Optional `OPENROUTER_API_KEY` in the container environment. Only `serve` receives it: the backend takes it out of its environment at startup, holds it in memory, and injects it only into the catalog `code60` command, which in turn removes it from its own environment before starting tools or MCP servers. Every other launcher and the health check drop it. It is never written to the `code60-home` volume, and changing it requires recreating the container (`SEC-4.2.18` to `SEC-4.2.20`).
 - **GitHub token:** Optional `CODE60_GITHUB_TOKEN` in the container environment, handled the same way: only `serve` receives it, the backend holds it in memory for the read-only GitHub integration and sends it only to `api.github.com`, and it is never written to the volume (`SEC-4.5.1` to `SEC-4.5.3`).
+
+## 3. Planned: Desktop Packages
+
+Both deployments above are being replaced by Electron desktop packages for six targets (`KB-ARCH-008`, `KB-ARCH-011`). In that deployment the app supervises the backend itself, with no `launchd` or `systemd` service and no container. It is not built yet and has no Structurizr view; the view and this page change in the pull request that adds the shell (`CON-3.1.2`).

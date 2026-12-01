@@ -3,7 +3,7 @@
 Convert Code60 from a Docker-distributed browser application into Electron desktop
 apps for macOS, Windows and Linux, on x64 and arm64.
 
-This plan sequences the work. The decisions themselves live in four draft ADRs:
+This plan sequences the work. The decisions themselves live in four accepted ADRs:
 
 - `KB-ARCH-008` [Electron shell around the Node backend](../knowledge/architecture/decisions/electron-shell.md)
 - `KB-ARCH-009` [Host platform port and OS adapters](../knowledge/architecture/decisions/host-platform-port.md)
@@ -29,22 +29,52 @@ pull request or short series, and each must pass `npm run check:pr`.
 - The first release covers six targets: macOS arm64 and x64, Windows x64 and
   arm64, Linux x64 and arm64.
 
-## Phase 0: governance
+## Phase 0: governance (complete)
 
-Make the documents agree with the decisions before code changes.
+Record the accepted direction without describing unbuilt things as shipped.
 
-- Amend `ARCHITECTURE.md`: add `src/shell` as the 13th module and drop the
-  statement that there is no Electron runtime.
-- Amend `SECURITY.md` with rationale (`CON-4.1.3`): shell window sessions in
-  section 1.1, Windows equivalents for `SEC-3.1.1` and `SEC-3.2.7`, a rewritten
-  section 4.4 for the Electron updater, and the future of `SEC-1.2.11`.
-- Update the Structurizr model and `KB-ARCH-002`, `KB-ARCH-003`, `KB-ARCH-006`
-  (`CON-3.1.2`).
-- Add planned rows to `COMPATIBILITY.md` at the tier their evidence supports.
-- Set the four ADRs to `active`.
+Done:
 
-**Exit:** `npm run kb:check`, `npm run c4:check` and `npm run check` pass, and no
-governance document contradicts an ADR.
+- The four ADRs are `active`.
+- `ARCHITECTURE.md` states the accepted direction, links the ADRs, and says the
+  rest of the document describes the shipped system.
+- `AGENTS.md` points agents at the ADRs and this plan.
+- `COMPATIBILITY.md` lists the six planned targets, with no support tier.
+- `KB-ARCH-002`, `KB-ARCH-003` and `KB-ARCH-006` link to the ADRs; the deployment
+  page notes the planned desktop deployment.
+
+Deliberately not changed in phase 0, because governance requires each of these
+to land with the code it describes:
+
+- **The C4 model and the module table.** `npm run c4:check` requires the model to
+  match the directories under `src/` one to one, so `src/shell` cannot be modeled
+  before it exists (`CON-3.1.2`).
+- **`SEC-*` stipulations.** A changed security requirement must arrive with its
+  rationale and test coverage in the same pull request (`CON-4.1.2`, `CON-4.1.3`).
+  The stipulations also still bind code that exists until later phases remove it.
+- **Support tiers.** A row cannot claim a tier without CI evidence (`CON-7.1.4`).
+
+**Exit (met):** `npm run kb:check`, `npm run c4:check`, `npm run check:instructions`
+and the compatibility and boundary tests pass, and no governance document
+contradicts an ADR.
+
+## Governance amendments by phase
+
+Each amendment lands in the pull request that changes the code it governs.
+
+| Phase | Document | Amendment |
+| --- | --- | --- |
+| 1 | `SECURITY.md` | Remove or rewrite `SEC-4.4.2` (`code60 update`, tarball installs). Narrow `SEC-1.2.7` from service installation to what remains. |
+| 1 | `ARCHITECTURE.md`, C4 | `management` and `platform` roles lose the installer and services; `KB-ARCH-002` and `KB-ARCH-006` lose the login-service deployment. |
+| 1 | `COMPATIBILITY.md` | Remove the two native-install rows and the native Node range. |
+| 2 | `KB-GOV-002`, `src/platform/AGENTS.md` | Add the adapter contract suite and the ratchet as testing rules; describe the port. |
+| 3 | `ARCHITECTURE.md`, C4, `test/boundaries.test.ts` | Add `src/shell` as the 13th module, the shell container and the desktop deployment view. |
+| 3 | `SECURITY.md` | New section for the shell: window session through the management token, navigation lock, preload limits, fuses, login-item consent (`SEC-1.2.7`), pairing switch (`SEC-1.2.8`), folder picker (`SEC-1.2.4`). |
+| 3 | `COMPATIBILITY.md` | Add macOS and Linux desktop rows and the pinned Electron release. |
+| 4 | `SECURITY.md` | Windows wording for stipulations that name POSIX mechanisms: `SEC-3.1.1`, `SEC-3.2.7` (modes), `SEC-4.3.5`, `SEC-4.2.15` (process groups), `SEC-4.3.15` (`O_NOFOLLOW`), `SEC-4.2.12` (install path), `SEC-4.2.18`, `SEC-4.3.8`, `SEC-4.5.1` (credential store). |
+| 4 | `COMPATIBILITY.md` | Move native Windows out of the unsupported row. |
+| 5 | `SECURITY.md` | Rewrite section 4.4 for the Electron updater. Remove `SEC-1.2.11`. Review the environment-supplied key and token clauses in `SEC-4.2.19`, `SEC-4.2.20` and `SEC-4.5.2`. |
+| 5 | `COMPATIBILITY.md`, C4 | Remove the Docker row and the Docker deployment view; promote desktop rows to the tier their evidence backs. |
 
 ## Phase 1: subtraction
 

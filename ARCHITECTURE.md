@@ -1,6 +1,17 @@
 # Code60 Architecture
 
-Code60 is a local Node.js 24 backend and React 19 / IBM Carbon browser application for orchestrating coding agents in isolated Git worktrees on macOS (`darwin-arm64`) and Linux (`linux-x64`). There is no Electron runtime, preload bridge, or external workflow-engine daemon.
+Code60 is a local Node.js 24 backend and React 19 / IBM Carbon browser application for orchestrating coding agents in isolated Git worktrees on macOS (`darwin-arm64`) and Linux (`linux-x64`). The shipped system has no Electron runtime, preload bridge, or external workflow-engine daemon.
+
+## Accepted Direction: Electron Desktop Apps
+
+Code60 is being converted to Electron desktop apps for macOS, Windows and Linux. The decision is recorded in four ADRs under [knowledge/architecture/decisions/INDEX.md](knowledge/architecture/decisions/INDEX.md), and the work is sequenced in [ad-hoc-plans/electron-desktop-plan.md](ad-hoc-plans/electron-desktop-plan.md):
+
+- [`KB-ARCH-008`](knowledge/architecture/decisions/electron-shell.md): Electron is a thin shell around the unchanged Node backend, in a new `src/shell` module.
+- [`KB-ARCH-009`](knowledge/architecture/decisions/host-platform-port.md): all OS-native behavior sits behind one `HostPlatform` port in `src/platform`.
+- [`KB-ARCH-010`](knowledge/architecture/decisions/cross-platform-ci.md): pull requests stay gated on Linux; other operating systems run a small contract layer.
+- [`KB-ARCH-011`](knowledge/architecture/decisions/desktop-distribution.md): six desktop targets; the Docker image, CLI installer and login services are retired.
+
+None of this is implemented yet. The rest of this document, the C4 model and the module table describe the system as shipped, and each is amended in the pull request that changes the code it describes (`CON-3.1.2`).
 
 ## C4 Architecture & Progressive Navigation
 

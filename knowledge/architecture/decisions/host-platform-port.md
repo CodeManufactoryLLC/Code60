@@ -3,7 +3,7 @@ id: KB-ARCH-009
 title: "ADR: Host Platform Port and OS Adapters"
 domain: architecture
 kind: adr
-status: draft
+status: active
 summary: All OS-native behavior sits behind one HostPlatform port in src/platform with darwin, linux and win32 adapters verified by a shared contract suite.
 updated: 2026-12-01
 code_refs:
@@ -29,7 +29,7 @@ tags:
 
 # ADR: Host Platform Port and OS Adapters
 
-Status: draft. See `KB-ARCH-008` for when the desktop ADRs become `active`.
+Status: active, accepted 2026-12-01. Not yet implemented; see `KB-ARCH-008`.
 
 ## 1. Context and motivation
 

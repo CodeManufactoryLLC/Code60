@@ -3,7 +3,7 @@ id: KB-ARCH-008
 title: "ADR: Electron Shell Around the Node Backend"
 domain: architecture
 kind: adr
-status: draft
+status: active
 summary: Code60 ships as an Electron desktop app whose shell only hosts a window, tray and updater around the unchanged Node gateway and browser SPA.
 updated: 2026-12-01
 code_refs:
@@ -28,7 +28,7 @@ tags:
 
 # ADR: Electron Shell Around the Node Backend
 
-Status: draft. It becomes `active` when the governance amendments in phase 0 of [ad-hoc-plans/electron-desktop-plan.md](../../../ad-hoc-plans/electron-desktop-plan.md) merge. Until then [ARCHITECTURE.md](../../../ARCHITECTURE.md) describes the shipped system.
+Status: active, accepted 2026-12-01. Not yet implemented: [ARCHITECTURE.md](../../../ARCHITECTURE.md) describes the shipped system, and [ad-hoc-plans/electron-desktop-plan.md](../../../ad-hoc-plans/electron-desktop-plan.md) sequences the work.
 
 ## 1. Context and motivation
 

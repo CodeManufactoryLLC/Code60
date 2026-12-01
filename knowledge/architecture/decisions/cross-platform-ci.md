@@ -3,7 +3,7 @@ id: KB-ARCH-010
 title: "ADR: Layered Cross-Platform CI"
 domain: architecture
 kind: adr
-status: draft
+status: active
 summary: Pull requests stay gated on Linux; macOS and Windows runners execute only a small platform contract layer, with packaged smoke tests nightly.
 updated: 2026-12-01
 code_refs:
@@ -28,7 +28,7 @@ tags:
 
 # ADR: Layered Cross-Platform CI
 
-Status: draft. See `KB-ARCH-008` for when the desktop ADRs become `active`.
+Status: active, accepted 2026-12-01. Not yet implemented; see `KB-ARCH-008`.
 
 ## 1. Context and motivation
 

@@ -5,7 +5,7 @@ domain: architecture
 kind: subsystem
 status: active
 summary: Executable runtime processes, sidecars, helpers, and persistent data stores in Structurizr view code60-containers.
-updated: 2026-11-27
+updated: 2026-12-01
 code_refs:
   - architecture/structurizr/model/containers.dsl
   - src/gateway/main.ts
@@ -14,6 +14,7 @@ related:
   - KB-ARCH-001
   - KB-ARCH-003
   - KB-ARCH-004
+  - KB-ARCH-008
 tags:
   - c4
   - architecture

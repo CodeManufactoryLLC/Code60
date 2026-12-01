@@ -66,6 +66,21 @@ Pins live in [`provider-artifacts.ts`](src/application/provider-artifacts.ts) (r
 | Alpine or other musl-based Linux | | X | The bundled ONNX embedding runtime needs glibc. |
 | Running the backend as root | | X | Provider setup requires a non-root backend user. |
 
+### Planned desktop targets
+
+Code60 is being converted to Electron desktop apps ([`KB-ARCH-011`](knowledge/architecture/decisions/desktop-distribution.md)). The targets below are planned. None is built or released yet, so none has a support tier; the table above remains the statement of what is supported today. Each target joins that table, at the tier its CI evidence backs, in the pull request that adds the evidence.
+
+| Planned target | Package | Supported today |
+|---|---|---|
+| macOS arm64 | dmg and zip | Native install only, see above |
+| macOS x64 (Intel) | dmg and zip | No |
+| Windows x64 | Per-user installer | No |
+| Windows arm64 | Per-user installer | No |
+| Linux x64 | AppImage and deb | Docker image and native install, see above |
+| Linux arm64 | AppImage and deb | No |
+
+The Docker image and the native install are retired as part of this conversion. The Docker row keeps Tier 1 until the Linux x64 desktop package has its own CI evidence.
+
 **Git:** required. Code60 doesn't enforce a minimum version yet; the Docker image ships Debian 12's Git.
 
 ## Browsers (Code60 UI)

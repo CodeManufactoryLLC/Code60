@@ -3,7 +3,7 @@ id: KB-ARCH-011
 title: "ADR: Desktop Distribution Targets and Retired Channels"
 domain: architecture
 kind: adr
-status: draft
+status: active
 summary: Code60 distributes signed Electron packages for six OS and architecture targets and retires the Docker image, CLI installer and login services.
 updated: 2026-12-01
 code_refs:
@@ -28,7 +28,7 @@ tags:
 
 # ADR: Desktop Distribution Targets and Retired Channels
 
-Status: draft. See `KB-ARCH-008` for when the desktop ADRs become `active`.
+Status: active, accepted 2026-12-01. Not yet implemented; see `KB-ARCH-008`.
 
 ## 1. Context and motivation
 

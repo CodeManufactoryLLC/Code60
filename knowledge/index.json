@@ -246,10 +246,10 @@
       "kind": "subsystem",
       "status": "active",
       "summary": "Executable runtime processes, sidecars, helpers, and persistent data stores in Structurizr view code60-containers.",
-      "updated": "2026-11-27",
+      "updated": "2026-12-01",
       "path": "knowledge/architecture/c4/containers.md",
-      "lines": 52,
-      "bytes": 4176,
+      "lines": 53,
+      "bytes": 4192,
       "code_refs": [
         "architecture/structurizr/model/containers.dsl",
         "src/gateway/main.ts",
@@ -258,7 +258,8 @@
       "related": [
         "KB-ARCH-001",
         "KB-ARCH-003",
-        "KB-ARCH-004"
+        "KB-ARCH-004",
+        "KB-ARCH-008"
       ],
       "tags": [
         "c4",
@@ -273,17 +274,19 @@
       "kind": "subsystem",
       "status": "active",
       "summary": "Gateway internal components and the 12-module import dependency rules enforced by test/boundaries.test.ts.",
-      "updated": "2026-11-27",
+      "updated": "2026-12-01",
       "path": "knowledge/architecture/c4/components-backend.md",
-      "lines": 51,
-      "bytes": 2747,
+      "lines": 53,
+      "bytes": 2779,
       "code_refs": [
         "architecture/structurizr/model/components-gateway.dsl",
         "test/boundaries.test.ts"
       ],
       "related": [
         "KB-ARCH-002",
-        "KB-ARCH-004"
+        "KB-ARCH-004",
+        "KB-ARCH-008",
+        "KB-ARCH-009"
       ],
       "tags": [
         "c4",
@@ -353,10 +356,10 @@
       "kind": "subsystem",
       "status": "active",
       "summary": "Production deployment topologies for native macOS/Linux login services and the mjholliday/code60 Docker image.",
-      "updated": "2026-11-30",
+      "updated": "2026-12-01",
       "path": "knowledge/architecture/c4/deployment.md",
-      "lines": 44,
-      "bytes": 3490,
+      "lines": 50,
+      "bytes": 3924,
       "code_refs": [
         "architecture/structurizr/model/deployment.dsl",
         "docker/Dockerfile",
@@ -365,7 +368,9 @@
       ],
       "related": [
         "KB-ARCH-001",
-        "KB-ARCH-002"
+        "KB-ARCH-002",
+        "KB-ARCH-008",
+        "KB-ARCH-011"
       ],
       "tags": [
         "c4",
@@ -405,12 +410,12 @@
       "title": "ADR: Electron Shell Around the Node Backend",
       "domain": "architecture",
       "kind": "adr",
-      "status": "draft",
+      "status": "active",
       "summary": "Code60 ships as an Electron desktop app whose shell only hosts a window, tray and updater around the unchanged Node gateway and browser SPA.",
       "updated": "2026-12-01",
       "path": "knowledge/architecture/decisions/electron-shell.md",
       "lines": 126,
-      "bytes": 6271,
+      "bytes": 6256,
       "code_refs": [
         "src/gateway",
         "src/renderer",
@@ -438,12 +443,12 @@
       "title": "ADR: Host Platform Port and OS Adapters",
       "domain": "architecture",
       "kind": "adr",
-      "status": "draft",
+      "status": "active",
       "summary": "All OS-native behavior sits behind one HostPlatform port in src/platform with darwin, linux and win32 adapters verified by a shared contract suite.",
       "updated": "2026-12-01",
       "path": "knowledge/architecture/decisions/host-platform-port.md",
       "lines": 124,
-      "bytes": 6358,
+      "bytes": 6360,
       "code_refs": [
         "src/platform",
         "src/platform/support.ts",
@@ -472,12 +477,12 @@
       "title": "ADR: Layered Cross-Platform CI",
       "domain": "architecture",
       "kind": "adr",
-      "status": "draft",
+      "status": "active",
       "summary": "Pull requests stay gated on Linux; macOS and Windows runners execute only a small platform contract layer, with packaged smoke tests nightly.",
       "updated": "2026-12-01",
       "path": "knowledge/architecture/decisions/cross-platform-ci.md",
       "lines": 108,
-      "bytes": 5411,
+      "bytes": 5413,
       "code_refs": [
         ".github/workflows/ci.yml",
         ".github/workflows/release.yml",
@@ -505,12 +510,12 @@
       "title": "ADR: Desktop Distribution Targets and Retired Channels",
       "domain": "architecture",
       "kind": "adr",
-      "status": "draft",
+      "status": "active",
       "summary": "Code60 distributes signed Electron packages for six OS and architecture targets and retires the Docker image, CLI installer and login services.",
       "updated": "2026-12-01",
       "path": "knowledge/architecture/decisions/desktop-distribution.md",
       "lines": 122,
-      "bytes": 6299,
+      "bytes": 6301,
       "code_refs": [
         "COMPATIBILITY.md",
         "docker",
