@@ -1,4 +1,5 @@
-import { dirname, join } from "node:path";
+import { readFileSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   app,
@@ -12,25 +13,39 @@ import {
   Tray,
   type WebContents,
 } from "electron";
+import electronUpdater from "electron-updater";
 import { hostPlatform, requestBackendManagement, spawnOwnedProcess } from "../platform/index.js";
 import { type AutostartPorts, setStartAtLogin, startsAtLogin } from "./autostart.js";
-import { statusPage, type TrayAction, trayMenu } from "./menu.js";
+import { statusPage, TITLE_BAR_OVERLAY, type TrayAction, trayMenu } from "./menu.js";
 import { navigationDecision, permissionGranted } from "./navigation.js";
 import { BACKEND_PROTOCOL_VERSION } from "./protocol.js";
-import { backendEnvironment, resolveBackendRuntime } from "./runtime.js";
+import { backendEnvironment, quitRequested, resolveBackendRuntime } from "./runtime.js";
 import { type BackendState, BackendSupervisor } from "./supervisor.js";
+import {
+  feedFile,
+  manifestName,
+  parseUpdatePolicy,
+  prerelease,
+  Updater,
+  updateMenuLabel,
+  updateRequested,
+  updateSupport,
+} from "./updater.js";
 
 // Electron glue only. Every decision lives in the modules imported above, which have unit tests;
 // this file is exercised by the packaged smoke test (KB-ARCH-010, layer L2).
 
 const env = process.env;
+const windows = hostPlatform().os === "win32";
 const runtime = resolveBackendRuntime({
   packaged: app.isPackaged,
   resourcesPath: process.resourcesPath,
   sourceRoot: join(dirname(fileURLToPath(import.meta.url)), "..", ".."),
   env,
   // Windows runs a program only by its full file name.
-  nodeExecutable: hostPlatform().os === "win32" ? "node.exe" : "node",
+  nodeExecutable: windows ? "node.exe" : "node",
+  // Windows picks the size it needs for the tray, the taskbar and the window from one icon file.
+  iconFile: windows ? "icon.ico" : "icon.png",
 });
 const manage = (action: string, options?: { body?: unknown; timeoutMs?: number }) =>
   requestBackendManagement(env, BACKEND_PROTOCOL_VERSION, action, options);
@@ -38,6 +53,7 @@ const manage = (action: string, options?: { body?: unknown; timeoutMs?: number }
 let window: BrowserWindow | undefined;
 let tray: Tray | undefined;
 let quitting = false;
+let installOnQuit = false;
 let requirePairing: boolean | null = null;
 let startAtLogin: boolean | null = null;
 
@@ -47,7 +63,11 @@ const supervisor = new BackendSupervisor(
       spawnOwnedProcess([runtime.node, runtime.entry], runtime.cwd, backendEnvironment(env)),
     runningBackend: async () => {
       const status = await manage("status");
-      return typeof status.pid === "number" ? status.pid : null;
+      if (typeof status.pid !== "number") return null;
+      return {
+        pid: status.pid,
+        parentPid: typeof status.parentPid === "number" ? status.parentPid : null,
+      };
     },
     origin: async () => {
       const pairing = await manage("pair");
@@ -73,6 +93,116 @@ const autostart: AutostartPorts = {
     set: (openAtLogin) => app.setLoginItemSettings({ openAtLogin }),
   },
 };
+
+// Updates (SEC-4.4). The policy is read from inside the application archive, never from a
+// setting, the environment or the command line; the decisions are in updater.ts.
+const { autoUpdater } = electronUpdater;
+const updatePolicy = (() => {
+  try {
+    return parseUpdatePolicy(readFileSync(join(app.getAppPath(), "update-policy.json"), "utf8"));
+  } catch {
+    return null;
+  }
+})();
+const UPDATE_REQUEST_MS = 30_000;
+const UPDATE_METADATA_BYTES = 65_536;
+/** Reads one small release file; anything larger or slower is refused. */
+async function feedText(name: string): Promise<Uint8Array> {
+  if (!updatePolicy) throw new Error("No update source.");
+  const response = await fetch(feedFile(updatePolicy.feed, name), {
+    signal: AbortSignal.timeout(UPDATE_REQUEST_MS),
+  });
+  if (!response.ok) throw new Error("The update source did not answer.");
+  const body = new Uint8Array(await response.arrayBuffer());
+  if (body.byteLength > UPDATE_METADATA_BYTES) throw new Error("Release metadata is too large.");
+  return body;
+}
+const updater = new Updater({
+  support: updateSupport({
+    packaged: app.isPackaged,
+    os: hostPlatform().os,
+    appImage: Boolean(env.APPIMAGE),
+    policy: updatePolicy,
+  }),
+  policy: updatePolicy,
+  currentVersion: app.getVersion(),
+  onChange: (state) => {
+    // One line per step, for a request made from the command line, which shows no dialog.
+    console.info(`Update: ${state.kind}${"reason" in state ? `. ${state.reason}` : ""}`);
+    refreshTray();
+  },
+  ports: {
+    check: async () => {
+      const result = await autoUpdater.checkForUpdates();
+      if (!result?.isUpdateAvailable) return null;
+      return {
+        version: result.updateInfo.version,
+        files: result.updateInfo.files.map((file) => ({
+          name: basename(new URL(file.url, "https://feed.invalid/").pathname),
+          sha512: file.sha512,
+        })),
+      };
+    },
+    manifest: async () => {
+      const host = hostPlatform();
+      const name = manifestName(host.os, host.arch);
+      const [body, signature] = await Promise.all([feedText(name), feedText(`${name}.sig`)]);
+      return { body, signature: Buffer.from(signature).toString("utf8") };
+    },
+    download: async () => {
+      await autoUpdater.downloadUpdate();
+    },
+    // Quit first, so the backend stops the way it always does; the package is applied after.
+    install: () => {
+      installOnQuit = true;
+      app.quit();
+    },
+    confirm: async (step, version) => {
+      const answer = await dialog.showMessageBox({
+        type: "question",
+        buttons: [step === "download" ? "Download" : "Restart and install", "Not now"],
+        cancelId: 1,
+        message:
+          step === "download"
+            ? `Download Code60 ${version}?`
+            : `Restart Code60 to install version ${version}?`,
+        detail:
+          step === "download"
+            ? "The update is verified before it can be installed."
+            : "Running agents are stopped, as when you quit Code60.",
+      });
+      return answer.response === 0;
+    },
+    tell: async (message, detail) => {
+      await dialog.showMessageBox({ type: "info", message, detail });
+    },
+  },
+});
+if (updatePolicy) {
+  // Nothing is fetched or installed unless the Updater asks for it.
+  autoUpdater.autoDownload = false;
+  autoUpdater.autoInstallOnAppQuit = false;
+  autoUpdater.allowDowngrade = false;
+  // A prerelease build follows prereleases; a release build never does (SEC-4.4.7).
+  autoUpdater.allowPrerelease = prerelease(app.getVersion());
+  autoUpdater.disableWebInstaller = true;
+  autoUpdater.disableDifferentialDownload = true;
+  autoUpdater.logger = null;
+  autoUpdater.setFeedURL(updatePolicy.feed);
+  // Failures are reported by the Updater as fixed messages; this only keeps them from being thrown.
+  autoUpdater.on("error", (error) => {
+    console.warn(`Update error: ${error.message.split("\n", 1)[0]}`);
+  });
+}
+
+/** Applies the downloaded package once the backend has stopped, then lets the new version start. */
+function installUpdate(): void {
+  // The new version starts before this process is gone, so it must be able to take the lock.
+  app.releaseSingleInstanceLock();
+  autoUpdater.quitAndInstall(true, true);
+  // If the package could not be applied there is nothing left to wait for.
+  setTimeout(() => app.exit(1), UPDATE_REQUEST_MS).unref();
+}
 
 const appOrigin = () => (supervisor.state.kind === "ready" ? supervisor.state.origin : "");
 
@@ -103,6 +233,9 @@ function showWindow(): void {
       show: false,
       title: "Code60",
       icon: runtime.icon,
+      // The interface's header takes the title bar's place; see TITLE_BAR_OVERLAY.
+      titleBarStyle: "hidden",
+      titleBarOverlay: { ...TITLE_BAR_OVERLAY },
       webPreferences: {
         sandbox: true,
         contextIsolation: true,
@@ -145,6 +278,7 @@ function present(state: BackendState): void {
 async function act(action: TrayAction): Promise<void> {
   if (action === "open") showWindow();
   else if (action === "quit") app.quit();
+  else if (action === "update") await updater.request("ask");
   else if (action === "restart-backend") await supervisor.retry().catch(() => {});
   else if (action === "start-at-login") {
     await setStartAtLogin(autostart, !startAtLogin);
@@ -179,7 +313,12 @@ async function act(action: TrayAction): Promise<void> {
 }
 
 function menuTemplate(): MenuItemConstructorOptions[] {
-  return trayMenu({ backend: supervisor.state, startAtLogin, requirePairing }).map((item) => {
+  return trayMenu({
+    backend: supervisor.state,
+    startAtLogin,
+    requirePairing,
+    update: updateMenuLabel(updater.state),
+  }).map((item) => {
     if (item.kind === "separator") return { type: "separator" };
     if (item.kind === "label") return { label: item.label, enabled: false };
     return {
@@ -205,9 +344,17 @@ function refreshTray(): void {
   );
 }
 
-if (!app.requestSingleInstanceLock()) app.quit();
+// A launch that finds Code60 running hands over its command line and ends. `--quit` asks the
+// running one to quit; with nothing running there is nothing to stop. `--update` asks it to
+// update itself, and is the user's consent to do so (SEC-4.4.4).
+const handOver = (argv: readonly string[]) => {
+  if (quitRequested(argv)) app.quit();
+  else if (updateRequested(argv)) void updater.request("given");
+  else showWindow();
+};
+if (!app.requestSingleInstanceLock() || quitRequested(process.argv)) app.quit();
 else {
-  app.on("second-instance", showWindow);
+  app.on("second-instance", (_event, argv) => handOver(argv));
   app.on("activate", showWindow);
   // The tray keeps Code60 alive with no window, so closing every window must not quit it.
   app.on("window-all-closed", () => {});
@@ -217,7 +364,7 @@ else {
     event.preventDefault();
     if (quitting) return;
     quitting = true;
-    void supervisor.stop().finally(() => app.exit(0));
+    void supervisor.stop().finally(() => (installOnQuit ? installUpdate() : app.exit(0)));
   });
   hostPlatform().onTerminationRequest(() => app.quit());
 
@@ -229,7 +376,8 @@ else {
       permissionGranted(appOrigin(), origin, permission),
     );
     try {
-      const image = nativeImage.createFromPath(runtime.icon).resize({ width: 18, height: 18 });
+      const icon = nativeImage.createFromPath(runtime.icon);
+      const image = windows ? icon : icon.resize({ width: 18, height: 18 });
       tray = new Tray(image);
       tray.setToolTip("Code60");
       tray.on("click", showWindow);
@@ -239,5 +387,6 @@ else {
     startAtLogin = await startsAtLogin(autostart).catch(() => null);
     showWindow();
     await supervisor.start().catch(() => {});
+    if (updateRequested(process.argv)) void updater.request("given");
   });
 }

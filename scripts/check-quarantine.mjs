@@ -7,6 +7,8 @@ export const MAX_DAYS = 14;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const ISSUE = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/issues\/\d+$/;
 const day = (text) => Date.parse(`${text}T00:00:00Z`);
+/** Where an entry applies: one operating system, or every one when it names none. */
+export const PLATFORMS = ["linux", "macos", "windows"];
 
 /** Pure validation of the quarantine list; `today` is YYYY-MM-DD and `exists` checks a path. */
 export function quarantineFailures(list, today, exists = () => true) {
@@ -29,6 +31,8 @@ export function quarantineFailures(list, today, exists = () => true) {
     seen.add(entry.file);
     if (!exists(entry.file)) fail("file does not exist; delete the entry");
     if (typeof entry.owner !== "string" || !entry.owner.trim()) fail("owner is required");
+    if (entry.platform !== undefined && !PLATFORMS.includes(entry.platform))
+      fail(`platform must be one of ${PLATFORMS.join(", ")}, or left out for all of them`);
     if (!ISSUE.test(entry.issue ?? "")) fail("issue must be a GitHub issue URL");
     if (!DATE.test(entry.added ?? "") || !DATE.test(entry.expires ?? "")) {
       fail("added and expires must be YYYY-MM-DD dates");

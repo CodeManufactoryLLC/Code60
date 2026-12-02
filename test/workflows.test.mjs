@@ -355,6 +355,23 @@ describe("flake hunt and report workflows", () => {
     );
   });
 
+  it("repeats the platform contract suite on all three operating systems, retry-free", () => {
+    const platform = hunt.jobs.platform;
+    expect(platform.strategy).toEqual({
+      "fail-fast": false,
+      matrix: { os: ["ubuntu-24.04", "macos-15", "windows-2025"] },
+    });
+    const command = platform.steps.map((step) => step.run ?? "").join("\n");
+    expect(command).toContain("npm run test:platform --");
+    expect(command).toContain("--sequence.shuffle");
+    expect(command).toContain("--retry=0");
+    // Like L1 itself, no Electron and no packaging.
+    expect(command).not.toMatch(/package:|electron/i);
+    expect(hunt.jobs.report.needs).toEqual(["shuffle", "stress", "platform"]);
+    // The report takes each record's operating system from the job that produced it.
+    expect(JSON.stringify(hunt.jobs.report)).not.toContain('os:\\"linux\\"');
+  });
+
   it("reports weekly with read-only access and never as a required check", () => {
     expect(report.on.schedule).toHaveLength(1);
     expect(report.permissions).toEqual({ contents: "read", actions: "read" });

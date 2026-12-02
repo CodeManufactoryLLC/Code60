@@ -1,5 +1,6 @@
-import { cp, lstat, mkdir, readdir, readlink, rm } from "node:fs/promises";
-import { join, relative, resolve, sep } from "node:path";
+import { cp, lstat, mkdir, readdir, readFile, readlink, rm } from "node:fs/promises";
+import { builtinModules } from "node:module";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import { sha256 } from "./acquire.mjs";
 
 export function nativeAllowed(path, os, arch) {
@@ -68,4 +69,116 @@ export async function notices(directory, output, prefix = "") {
       await cp(path, join(output, target));
     }
   }
+}
+
+const NAME = /^(?:@[a-z0-9~-][a-z0-9._~-]*\/)?[a-z0-9~-][a-z0-9._~-]*/;
+/** Type declarations and source maps: read by tools, never by the running backend. */
+const BUILD_ONLY_FILE = /\.d\.[cm]?ts(?:\.map)?$|\.(?:[cm]?js|css)\.map$/;
+
+/** The packages a JavaScript source imports by name, without Node's own modules. */
+export function importedPackages(source) {
+  const names = new Set();
+  const pattern =
+    /(?:\bfrom|\bimport|\brequire(?:\.resolve)?\s*\(|\bimport\s*\()\s*\(?\s*["']([^"'\s]+)["']/g;
+  for (const [, specifier] of source.matchAll(pattern)) {
+    const name = specifier.startsWith("node:") ? null : NAME.exec(specifier)?.[0];
+    if (name && !builtinModules.includes(name)) names.add(name);
+  }
+  return names;
+}
+
+const present = (path) =>
+  lstat(path).then(
+    () => true,
+    () => false,
+  );
+
+/** Where Node finds `name` when a file in `from` imports it, or null. */
+async function resolvePackage(from, name, root) {
+  for (let directory = from; ; directory = dirname(directory)) {
+    const candidate = join(directory, "node_modules", name);
+    if (await present(join(candidate, "package.json"))) return candidate;
+    if (directory === root || directory === dirname(directory)) return null;
+  }
+}
+
+/**
+ * The installed packages the backend can load: those its compiled code imports, and everything
+ * they declare as a dependency, to any depth. The interface's libraries are not among them: the
+ * interface is compiled into `dist/renderer`, and the desktop shell into its own file.
+ */
+export async function runtimePackages(application, { skip = ["renderer", "shell"] } = {}) {
+  const roots = new Set();
+  async function scan(directory) {
+    for (const item of await readdir(directory, { withFileTypes: true })) {
+      const path = join(directory, item.name);
+      if (item.isDirectory()) await scan(path);
+      else if (/\.[cm]?js$/.test(item.name))
+        for (const name of importedPackages(await readFile(path, "utf8"))) roots.add(name);
+    }
+  }
+  for (const item of await readdir(join(application, "dist"), { withFileTypes: true }))
+    if (item.isDirectory() && !skip.includes(item.name))
+      await scan(join(application, "dist", item.name));
+    else if (/\.[cm]?js$/.test(item.name))
+      for (const name of importedPackages(
+        await readFile(join(application, "dist", item.name), "utf8"),
+      ))
+        roots.add(name);
+  const kept = new Set();
+  const queue = [];
+  const keep = async (from, name) => {
+    const directory = await resolvePackage(from, name, application);
+    if (!directory || kept.has(directory)) return;
+    kept.add(directory);
+    queue.push(directory);
+  };
+  for (const name of roots) await keep(application, name);
+  for (let directory = queue.pop(); directory; directory = queue.pop()) {
+    const manifest = JSON.parse(await readFile(join(directory, "package.json"), "utf8"));
+    for (const field of ["dependencies", "optionalDependencies", "peerDependencies"])
+      for (const name of Object.keys(manifest[field] ?? {})) await keep(directory, name);
+  }
+  return kept;
+}
+
+/**
+ * Removes from the staged application what the running backend never reads: packages outside
+ * `runtimePackages`, command shims, type declarations and source maps. Licence notices are
+ * collected before this runs, so every package compiled into the interface keeps its notice.
+ */
+export async function pruneToRuntime(application) {
+  const kept = await runtimePackages(application);
+  if (kept.size === 0)
+    throw new Error("The backend imports no installed package; refusing to prune");
+  const removed = { packages: 0, files: 0 };
+  async function sweep(directory) {
+    for (const item of await readdir(directory, { withFileTypes: true })) {
+      const path = join(directory, item.name);
+      if (item.isDirectory()) {
+        if (item.name === "node_modules") await modules(path);
+        else await sweep(path);
+      } else if (BUILD_ONLY_FILE.test(item.name)) {
+        await rm(path);
+        removed.files++;
+      }
+    }
+  }
+  async function modules(directory) {
+    for (const item of await readdir(directory, { withFileTypes: true })) {
+      const path = join(directory, item.name);
+      if (!item.isDirectory() && !item.isSymbolicLink()) continue;
+      if (item.name === ".bin") await rm(path, { recursive: true });
+      else if (item.name.startsWith("@")) {
+        await modules(path);
+        if ((await readdir(path)).length === 0) await rm(path, { recursive: true });
+      } else if (kept.has(path)) await sweep(path);
+      else {
+        await rm(path, { recursive: true });
+        removed.packages++;
+      }
+    }
+  }
+  await modules(join(application, "node_modules"));
+  return { kept: kept.size, ...removed };
 }

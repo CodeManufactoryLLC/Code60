@@ -262,6 +262,16 @@ function* directories(root) {
 
 const META_KEYS = ["runId", "attempt", "commit", "os", "at"];
 
+/**
+ * The operating system a job's artifact came from. Artifacts named after a macOS or Windows
+ * runner, and the older reports-native-* ones from macOS, say so; everything else ran on Linux.
+ */
+export function jobOs(job) {
+  if (job.includes("windows")) return "windows";
+  if (job.includes("macos") || job.startsWith("reports-native")) return "macos";
+  return "linux";
+}
+
 /** Ledger lines for every results file under `root`; the artifact directory names the job. */
 export function collect(root, meta) {
   const base = { ...Object.fromEntries(META_KEYS.map((name) => [name, meta?.[name]])) };
@@ -271,8 +281,7 @@ export function collect(root, meta) {
   for (const directory of directories(root)) {
     const records = readDirectory(directory);
     const job = directory === root ? "" : directory.slice(root.length + 1).split(sep)[0];
-    // Artifacts named reports-native-* come from the macOS runners; everything else is Linux.
-    const os = base.os ?? (job.startsWith("reports-native") ? "macos" : "linux");
+    const os = base.os ?? jobOs(job);
     for (const record of records) lines.push(JSON.stringify({ ...record, ...base, os, job }));
   }
   return lines;
