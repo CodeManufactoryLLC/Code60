@@ -18,11 +18,11 @@ import {
 import {
   createPrivateFileSync,
   diagnosticMessage,
+  hasSpecialBits,
   hostPlatform,
   PRIVATE_FILE_MODE,
   privateDirectorySync,
   setPathModeSync,
-  specialOrSharedWrite,
 } from "../platform/index.js";
 
 /** Saved template edits; rows that cannot be used are described in `skipped`, never applied. */
@@ -157,9 +157,9 @@ export const openProjectDatabase: OpenProjectDatabase = (path, create) => {
       throw new Error(`Unsafe database file: ${path} (hard-linked files are not allowed)`);
     if (!hostPlatform().ownedByCurrentUser(path, info))
       throw new Error(`Unsafe database file: ${path} (must be owned by the current user)`);
-    if (specialOrSharedWrite(info.mode))
+    if (hasSpecialBits(info.mode) || hostPlatform().othersCanWrite(path, info))
       throw new Error(
-        `Unsafe database file: ${path} (group or world write permissions are not allowed; run chmod 600)`,
+        `Unsafe database file: ${path} (others must not be able to write it${hostPlatform().permissionModes ? "; run chmod 600" : ""})`,
       );
     if (!create && info.size === 0)
       throw new Error(`Existing empty file is not a Code60 database: ${path}`);

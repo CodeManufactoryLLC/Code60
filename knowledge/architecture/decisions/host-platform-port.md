@@ -108,7 +108,9 @@ State of that work:
 - Terminals run on ConPTY through the helper's `pty` mode, with the POSIX helper's protocol. A shell that exits by itself is reported: the helper cancels its pending control read first.
 - Module tests make private fixtures through the port and shared ones with exact access lists; POSIX-only cases (signals, `/bin/sh`, socket files, `/proc`) are skipped on Windows, each with its reason.
 
-Windows becomes a supported host once the backend also runs headless on it (step 2).
+- The backend runs headless on Windows behind `CODE60_WINDOWS_PREVIEW=1` (step 2). Application checks ask the port, not mode bits; `permissionModes` says whether a recorded mode means anything. The helper takes paths past `MAX_PATH`.
+
+Windows becomes a supported host when step 3 accepts it without the switch.
 
 ### 2.8 Scope reduction first
 

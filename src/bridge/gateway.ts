@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isAbsoluteLocalPath } from "../contracts/index.js";
 
 z.config({ jitless: true });
 export const GATEWAY_VERSION = 1;
@@ -159,7 +160,7 @@ const absoluteRootPathSchema = z
   .string()
   .min(1)
   .max(4096)
-  .refine((value) => value.startsWith("/") && !value.includes("\0"), {
+  .refine((value) => isAbsoluteLocalPath(value) && !value.includes("\0"), {
     message: "Workspace root must be an absolute path without NUL characters.",
   });
 export const rootsManagementRequestSchema = z.discriminatedUnion("action", [

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { constants } from "node:fs";
 import { access, stat } from "node:fs/promises";
-import { basename, isAbsolute, join } from "node:path";
+import { basename, delimiter, isAbsolute, join } from "node:path";
 import { type SetupProvider, STANDARD_AGENT_COMMANDS } from "../bridge/index.js";
 import { assertSupportedPlatform, environmentValue, hostPlatform } from "../platform/index.js";
 
@@ -99,7 +99,7 @@ export async function executableExists(
   const candidates = isAbsolute(file)
     ? [file]
     : (environmentValue(env, "PATH") ?? "")
-        .split(":")
+        .split(delimiter)
         .filter(isAbsolute)
         .map((dir) => join(dir, file));
   for (const candidate of candidates) {

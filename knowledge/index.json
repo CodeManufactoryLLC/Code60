@@ -452,8 +452,8 @@
       "summary": "All OS-native behavior sits behind one HostPlatform port in src/platform with darwin, linux and win32 adapters verified by a shared contract suite.",
       "updated": "2026-12-01",
       "path": "knowledge/architecture/decisions/host-platform-port.md",
-      "lines": 140,
-      "bytes": 9701,
+      "lines": 142,
+      "bytes": 9927,
       "code_refs": [
         "src/platform",
         "src/platform/support.ts",

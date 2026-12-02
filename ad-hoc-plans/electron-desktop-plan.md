@@ -185,7 +185,7 @@ Not done, or not verified:
 come. Closing the window keeps the backend running and Quit stops it: verified
 from source and in the macOS package.
 
-## Phase 4: Windows (step 1 in progress)
+## Phase 4: Windows (step 2 done)
 
 In this order, each step gated on the one before:
 
@@ -269,13 +269,34 @@ Done so far (step 1, first slice):
   `pty` alike, reports the exit only once its job is empty, so a stopped
   program no longer holds its working folder.
 
-Still to do in step 1:
+Step 2 (done): the backend runs headless on Windows behind a development
+switch, `CODE60_WINDOWS_PREVIEW=1`, which lets `hostPlatform()` and
+`assertSupportedPlatform` accept Windows until step 3 makes it the default.
+Run once by hand against a browser on Windows 11 with the scriptable fake
+agent: provider setup, Relay and project chats, a worker dispatched into its
+own Git worktree and integrated back, the folder chooser, a terminal, the
+management CLI and a clean stop. What it took:
 
-- **Application code with POSIX mode checks.** `projects.ts` and
-  `setup-database.ts` still reject a database by `specialOrSharedWrite(mode)`,
-  which is always true on Windows. Step 2 moves them to `othersCanWrite`.
-- Windows results come from the CI runner and from a contributor's Windows 11
-  machine; there is no Windows machine in the project's own infrastructure.
+- Paths: browser contracts accept either host's absolute form
+  (`isAbsoluteLocalPath`); the backend checks roots, folders and codebase
+  search directories with its own system's `isAbsolute`; `PATH` splits on the
+  system's delimiter; built web assets are keyed by URL path whatever the
+  separator; the folder chooser joins a Windows root with backslashes.
+- Database, memory and MCP journal checks ask the port (`othersCanWrite`,
+  `ownerOnly`) instead of POSIX mode bits. A new port property,
+  `permissionModes`, says whether a recorded mode means anything (false on
+  Windows, where Node reports `0o666`). `specialOrSharedWrite` became
+  `hasSpecialBits`.
+- The helper reaches paths past `MAX_PATH` through their extended-length form,
+  so project chats and worktrees nested under the data folder work.
+- A program that cannot start (Windows refuses a working directory longer than
+  `MAX_PATH`) is reported as a failed start instead of crashing the backend
+  through an unhandled pipe error.
+
+Windows results come from the CI runner and from a contributor's Windows 11
+machine; there is no Windows machine in the project's own infrastructure. The
+application's own unit tests still assume POSIX on Windows; only
+`src/platform` runs there in CI.
 
 **Exit:** the contract suite passes on Windows with no declared gaps inside the
 budget, and the rest of `src/platform` runs on the Windows runner; L2 is green

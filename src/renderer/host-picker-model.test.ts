@@ -96,6 +96,18 @@ describe("HostPicker tree helpers", () => {
     expect(pathOf(tree, "missing")).toBeUndefined();
   });
 
+  it("joins a Windows root's folders with its own separator", () => {
+    const tree: PickerNode[] = [
+      {
+        entry: dir("r", "C:\\Users\\ann"),
+        children: [{ entry: dir("c", "work"), children: [{ entry: dir("g", "api") }] }],
+      },
+      { entry: dir("d", "D:\\"), children: [{ entry: dir("t", "data") }] },
+    ];
+    expect(pathOf(tree, "g")).toBe("C:\\Users\\ann\\work\\api");
+    expect(pathOf(tree, "t")).toBe("D:\\data");
+  });
+
   it("opens the tree down to the server's starting location", () => {
     const tops = toNodes({
       directory: "Workspace roots",

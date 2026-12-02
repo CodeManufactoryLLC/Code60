@@ -4,6 +4,15 @@ import { z } from "zod";
 z.config({ jitless: true });
 
 /** Browser-safe values shared by IPC, configuration, and persisted records. */
+
+/**
+ * Whether a value is an absolute local path in a form some Code60 host uses: POSIX (`/home/a`) or
+ * a Windows drive path (`C:\Users\a`, `C:/Users/a`). The browser cannot know the backend's
+ * operating system, so it accepts both; the backend checks a path under its own system's rules.
+ */
+export const isAbsoluteLocalPath = (value: string): boolean =>
+  value.startsWith("/") || /^[A-Za-z]:[\\/]/.test(value);
+
 export const TOOL_KINDS = [
   "read",
   "edit",

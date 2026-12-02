@@ -7,12 +7,12 @@ import {
   absoluteInstallationPath,
   code60Paths,
   createInstallationParents,
+  hasSpecialBits,
   hostPlatform,
   installationDirectory,
   installationFileCode,
   PRIVATE_FILE_MODE,
   removeOwnedInstallationFile,
-  specialOrSharedWrite,
   syncInstallationDirectory,
 } from "../platform/index.js";
 import type { DesktopPreferences } from "./preferences.js";
@@ -30,7 +30,8 @@ export async function inspectSetupDatabase(path: string) {
     !before.isFile() ||
     before.nlink !== 1n ||
     !hostPlatform().ownedByCurrentUser(path, before) ||
-    specialOrSharedWrite(before.mode)
+    hasSpecialBits(before.mode) ||
+    hostPlatform().othersCanWrite(path, before)
   )
     throw Error("Unsafe database file; existing data preserved");
   const db = new DatabaseSync(path, { readOnly: true });

@@ -47,6 +47,7 @@ export function posixHost(spec: PosixHostSpec, arch: string): HostPlatform {
     arch,
     target: `${spec.os}-${arch}`,
     nullDevice: "/dev/null",
+    permissionModes: true,
     scriptShell: "/bin/sh",
     noopExecutable: "/usr/bin/true",
     searchPathProbe: (marker) =>

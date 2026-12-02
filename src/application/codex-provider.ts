@@ -1,6 +1,6 @@
 import { constants } from "node:fs";
 import { access, lstat, mkdtemp, readFile, realpath, rename, rm, stat } from "node:fs/promises";
-import { delimiter, join } from "node:path";
+import { delimiter, isAbsolute, join } from "node:path";
 import type { CodexChallenge } from "../bridge/index.js";
 import type { CoreDeps } from "../core/index.js";
 import {
@@ -120,9 +120,7 @@ export function createCodexProvider(
   };
   const executable = async (): Promise<{ file: string; env: NodeJS.ProcessEnv }> => {
     const current = await environment();
-    for (const path of (current.PATH ?? "")
-      .split(delimiter)
-      .filter((path) => path.startsWith("/"))) {
+    for (const path of (current.PATH ?? "").split(delimiter).filter((path) => isAbsolute(path))) {
       const file = join(path, "codex");
       try {
         if ((await stat(file)).isFile()) {

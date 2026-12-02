@@ -1,5 +1,5 @@
 import { lstat, realpath } from "node:fs/promises";
-import { resolve } from "node:path";
+import { isAbsolute, resolve } from "node:path";
 import {
   type RootsManagementRequest,
   type RootsStatus,
@@ -14,7 +14,7 @@ import { readGatewaySettings, writeGatewaySettings } from "./settings.js";
 const MAX_WORKSPACE_ROOTS = 32;
 
 function normalizeRootPath(input: string): string {
-  if (typeof input !== "string" || !input.startsWith("/") || input.includes("\0"))
+  if (typeof input !== "string" || !isAbsolute(input) || input.includes("\0"))
     throw new Error("Workspace root must be an absolute path without NUL characters.");
   if (input.length > 4096) throw new Error("Workspace root path is too long.");
   return resolve(input);

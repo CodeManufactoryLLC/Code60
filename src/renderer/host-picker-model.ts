@@ -114,6 +114,13 @@ export function findNode(nodes: readonly PickerNode[], id: string): PickerNode |
   return undefined;
 }
 
+/**
+ * The separator a host path uses. The browser cannot know the backend's operating system, but a
+ * Windows path names its drive (`C:\`) or server (`\\server`), and joins with a backslash.
+ */
+const separatorOf = (path: string) =>
+  /^[A-Za-z]:\\/.test(path) || path.startsWith("\\\\") ? "\\" : "/";
+
 /** The full path of a node: roots are named by their absolute path, folders by their own name. */
 export function pathOf(
   nodes: readonly PickerNode[],
@@ -121,10 +128,11 @@ export function pathOf(
   parent?: string,
 ): string | undefined {
   for (const node of nodes) {
+    const separator = parent === undefined ? "" : separatorOf(parent);
     const here =
       parent === undefined
         ? node.entry.name
-        : `${parent.endsWith("/") ? parent : `${parent}/`}${node.entry.name}`;
+        : `${parent.endsWith(separator) ? parent : `${parent}${separator}`}${node.entry.name}`;
     if (node.entry.id === id) return here;
     const found = node.children && pathOf(node.children, id, here);
     if (found) return found;

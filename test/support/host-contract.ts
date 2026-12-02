@@ -118,6 +118,8 @@ export function describeHostContract(name: string, create: () => HostContractHar
       const { host } = use();
       expect(host.target).toBe(`${host.os}-${host.arch}`);
       expect(host.describe("1.2.3")).toContain("1.2.3");
+      // Only POSIX keeps permissions in the mode; Windows keeps them in access lists.
+      expect(host.permissionModes).toBe(host.os !== "win32");
     });
 
     it("gives absolute shells, tool directories and system paths", () => {

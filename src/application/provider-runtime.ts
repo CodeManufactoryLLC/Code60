@@ -12,7 +12,7 @@ import {
   symlink,
   writeFile,
 } from "node:fs/promises";
-import { delimiter, join } from "node:path";
+import { delimiter, isAbsolute, join } from "node:path";
 import type { SetupProviderId } from "../bridge/index.js";
 import type { CoreDeps } from "../core/index.js";
 import {
@@ -124,9 +124,7 @@ export function createProviderRuntime(
   };
   const executable = async (id: string) => {
     const current = await environment(id);
-    for (const parent of (current.PATH ?? "")
-      .split(delimiter)
-      .filter((path) => path.startsWith("/"))) {
+    for (const parent of (current.PATH ?? "").split(delimiter).filter((path) => isAbsolute(path))) {
       const file = join(parent, executableNames[id] as string);
       try {
         if ((await stat(file)).isFile()) {

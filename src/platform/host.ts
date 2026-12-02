@@ -65,6 +65,12 @@ export interface HostPlatform {
   ): { path: string; contents: string } | null;
   /** Whether the OS itself can deny access to folders the user owns (macOS privacy controls). */
   readonly guardsUserFolders: boolean;
+  /**
+   * Whether a file's mode bits say who may read or write it, as on POSIX. Windows keeps that in
+   * access lists and reports a fixed mode, so a recorded mode proves nothing there: judge a live
+   * path with `ownerOnly` and `othersCanWrite` instead.
+   */
+  readonly permissionModes: boolean;
 
   /** Whether this process runs with administrative rights that setup must refuse. */
   isSuperuser(): boolean;
@@ -184,6 +190,13 @@ export function runningAdapter(): HostPlatform {
   return running;
 }
 
+/**
+ * Whether Code60 may run on Windows before Windows is a supported host: a development switch for
+ * running the backend there while the rest of the application is made to work (phase 4, step 2).
+ */
+export const windowsPreview = (env: Readonly<NodeJS.ProcessEnv> = process.env) =>
+  env.CODE60_WINDOWS_PREVIEW === "1";
+
 const resolved = new Map<string, HostPlatform>();
 
 /** The adapter for the operating system this process runs on. */
@@ -191,7 +204,10 @@ export function hostPlatform(): HostPlatform {
   const key = `${process.platform}-${process.arch}`;
   let host = resolved.get(key);
   if (!host) {
-    host = hostPlatformFor(process.platform, process.arch);
+    host =
+      process.platform === "win32" && windowsPreview()
+        ? win32Host(process.arch)
+        : hostPlatformFor(process.platform, process.arch);
     resolved.set(key, host);
   }
   return host;

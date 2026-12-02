@@ -77,7 +77,7 @@ export * from "./terminal.js";
 export * from "./usage.js";
 export * from "./web-links.js";
 
-import { modeChangeSchema } from "../contracts/index.js";
+import { isAbsoluteLocalPath, modeChangeSchema } from "../contracts/index.js";
 import type { AgentSetupSnapshot, SetupAttempt, SetupBegin, SetupIdentity } from "./agent-setup.js";
 
 export * from "./agent-setup.js";
@@ -1070,7 +1070,7 @@ const visibilitySchema = z.strictObject(
 );
 const databaseModeSchema = z.enum(["open", "create"], { error: "Invalid database mode" });
 const projectPathSchema = boundedString("project path", 4096).refine(
-  (value) => !value.includes("\0") && value.startsWith("/"),
+  (value) => !value.includes("\0") && isAbsoluteLocalPath(value),
   "Invalid project path",
 );
 

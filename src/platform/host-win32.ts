@@ -217,6 +217,8 @@ export function win32Host(
     // Windows registers login items through the shell's own API; there is no file to write.
     autostartEntry: () => null,
     guardsUserFolders: false,
+    // Node reports 0o666, or 0o444 for a read-only file; the access list holds the permissions.
+    permissionModes: false,
     isSuperuser() {
       // `net session` succeeds only in an elevated process.
       elevated ??= system.run(win32.join(system32, "net.exe"), ["session"]) === 0;

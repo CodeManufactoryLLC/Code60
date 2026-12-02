@@ -76,6 +76,7 @@ export {
   requestBackendManagement,
 } from "./management-client.js";
 export {
+  hasSpecialBits,
   isExecutableMode,
   newFilePermissions,
   ownerWritable,
@@ -90,7 +91,6 @@ export {
   setPathMode,
   setPathModeSync,
   sharedWithOthers,
-  specialOrSharedWrite,
   withExecutable,
   writableByOthers,
 } from "./modes.js";

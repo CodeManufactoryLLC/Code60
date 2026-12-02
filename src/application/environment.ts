@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { homedir, userInfo } from "node:os";
-import { isAbsolute, join } from "node:path";
+import { delimiter, isAbsolute, join } from "node:path";
 import { hostPlatform, hostPlatformFor, mergeSearchPath, userHome } from "../platform/index.js";
 
 interface PathOptions {
@@ -40,8 +40,8 @@ export async function desktopPath(options: PathOptions = {}): Promise<string> {
       : host.defaultShell;
   const recovered = await shellPath(shell, home, env, options).catch(() => undefined);
   const paths = [
-    ...(recovered ?? "").split(":"),
-    ...(env.PATH ?? "").split(":"),
+    ...(recovered ?? "").split(delimiter),
+    ...(env.PATH ?? "").split(delimiter),
     join(home, ".local/bin"),
     join(home, "bin"),
     ...host.toolDirectories(home),
