@@ -1,7 +1,7 @@
-import { mkdir, mkdtemp, readdir, realpath, rm, rmdir, utimes, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, readdir, rm, rmdir, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
+import { privateTemporaryDirectory } from "../../test/support/private-fixtures.js";
 import { lockPrivateState, privateDirectory } from "./index.js";
 
 // Pass-through wrappers only: every call still reaches the real filesystem. They let a test
@@ -21,7 +21,8 @@ afterEach(async () => {
 });
 
 async function fixture() {
-  const parent = await realpath(await mkdtemp(join(tmpdir(), "c60-rc-")));
+  // Private, as the lock requires of the directory holding its root, on Windows too.
+  const parent = await privateTemporaryDirectory("c60-rc-");
   roots.push(parent);
   const root = join(parent, "gw");
   await privateDirectory(root);

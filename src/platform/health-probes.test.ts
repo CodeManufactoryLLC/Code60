@@ -2,6 +2,7 @@ import { chmod, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { DIRECTORY_LINK, windowsReadableByOthers } from "../../test/support/private-fixtures.js";
 import {
   boundedDirectorySize,
   inspectPrivateDirectorySafety,
@@ -9,6 +10,7 @@ import {
   readVolumeSpace,
   summarizeProxyEnv,
 } from "./health-probes.js";
+import { createPrivateDirectory } from "./storage.js";
 
 const tempDirs: string[] = [];
 
@@ -74,12 +76,15 @@ describe("platform health probes", () => {
   it("audits private directory permissions, symlinks, files and missing paths", async () => {
     const root = await makeTempDir();
     const okDir = join(root, "private");
-    await mkdir(okDir, { mode: 0o700 });
+    // The port's private directory: 0700 on POSIX, a protected owner-only list on Windows.
+    await createPrivateDirectory(okDir);
     expect(await inspectPrivateDirectorySafety(okDir)).toEqual({ status: "ok" });
 
     const broadDir = join(root, "broad");
     await mkdir(broadDir, { mode: 0o755 });
     await chmod(broadDir, 0o755);
+    // Windows ignores the mode; the same directory as an access list.
+    if (process.platform === "win32") windowsReadableByOthers(broadDir);
     expect(await inspectPrivateDirectorySafety(broadDir)).toEqual({
       status: "unsafe",
       code: "broad_permissions",
@@ -93,7 +98,7 @@ describe("platform health probes", () => {
     });
 
     const link = join(root, "link");
-    await symlink(okDir, link);
+    await symlink(okDir, link, DIRECTORY_LINK);
     expect(await inspectPrivateDirectorySafety(link)).toEqual({
       status: "unsafe",
       code: "symlink",
@@ -109,7 +114,11 @@ describe("platform health probes", () => {
     await writeFile(join(root, "a.bin"), Buffer.alloc(100));
     await mkdir(join(root, "sub"));
     await writeFile(join(root, "sub", "b.bin"), Buffer.alloc(250));
-    await symlink(join(root, "a.bin"), join(root, "link.bin"));
+    // A link is counted as an entry and never followed. Windows lets an account without
+    // elevation or Developer Mode link only to a directory, so there it links to `sub`.
+    if (process.platform === "win32")
+      await symlink(join(root, "sub"), join(root, "link.bin"), DIRECTORY_LINK);
+    else await symlink(join(root, "a.bin"), join(root, "link.bin"));
 
     const full = await boundedDirectorySize(root, { maxEntries: 100, maxDepth: 4 });
     expect(full).toEqual({ bytes: 350, entries: 4, truncated: false, missing: false });

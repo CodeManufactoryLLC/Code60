@@ -1,12 +1,14 @@
-import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { lstat, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { privateTemporaryDirectory } from "../../test/support/private-fixtures.js";
 import {
   appendPrivateFile,
   atomicReplace,
   createPrivateDirectory,
   createPrivateFileSync,
+  hostAdapterFor,
   verifyPrivateSync,
   writePrivateFile,
 } from "./index.js";
@@ -38,12 +40,15 @@ describe("exclusive private directories", () => {
     await expect(createPrivateDirectory(join(root, "missing", "lock"))).rejects.toMatchObject({
       code: "ENOENT",
     });
-    expect((await stat(lock)).mode & 0o077).toBe(0);
+    // Windows ignores modes and keeps the directory private by its access list.
+    if (process.platform !== "win32") expect((await stat(lock)).mode & 0o077).toBe(0);
+    expect(hostAdapterFor(process.platform).ownerOnly(lock, await lstat(lock))).toBe(true);
   });
 });
 
 it("preserves the destination when atomic rename fails", async () => {
-  const root = await mkdtemp(join(tmpdir(), "code60-atomic-"));
+  // Private, so the files written inside are owner-only on Windows too.
+  const root = await privateTemporaryDirectory("code60-atomic-");
   directories.push(root);
   const old = join(root, "record");
   const next = join(root, "next");

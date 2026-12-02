@@ -1,8 +1,12 @@
-import { join, posix, win32 } from "node:path";
+import { join, posix, sep, win32 } from "node:path";
 import { describe, expect, it } from "vitest";
 import { code60DataChain, code60DataChainFor, code60Paths, xdgHome } from "./code60-paths.js";
 
 const HOME = "/home/someone";
+const onWindows = process.platform === "win32";
+/** A filesystem root and home directory under the running system's path rules. */
+const ROOT = onWindows ? "C:\\" : "/";
+const HOST_HOME = onWindows ? "C:\\Users\\someone" : HOME;
 
 // POSIX rules, whatever machine runs this.
 describe("xdgHome", () => {
@@ -39,25 +43,31 @@ describe("xdgHome", () => {
   });
 });
 
+// The running system's rules: these name no path flavor, so each expectation is built under the
+// rules of the machine running the suite. On POSIX the values are the literal paths they replaced.
 describe("code60Paths", () => {
   it("places configuration, state and data under their own base directories", () => {
     const paths = code60Paths({
-      HOME,
-      XDG_CONFIG_HOME: "/c",
-      XDG_STATE_HOME: "/s",
-      XDG_DATA_HOME: "/d",
+      HOME: HOST_HOME,
+      XDG_CONFIG_HOME: join(ROOT, "c"),
+      XDG_STATE_HOME: join(ROOT, "s"),
+      XDG_DATA_HOME: join(ROOT, "d"),
     });
-    expect(paths.configFile).toBe("/c/code60/config.json");
-    expect(paths.desktopPreferences).toBe("/s/code60/desktop.json");
-    expect(paths.gateway).toBe("/s/code60/gateway");
-    expect(paths.mcpRuntime).toBe("/s/code60/mcp-runtime");
-    expect(paths.defaultDatabase).toBe("/d/code60/databases/default.sqlite");
-    expect(paths.providers).toBe("/d/code60/providers");
+    expect(paths.configFile).toBe(join(ROOT, "c", "code60", "config.json"));
+    expect(paths.desktopPreferences).toBe(join(ROOT, "s", "code60", "desktop.json"));
+    expect(paths.gateway).toBe(join(ROOT, "s", "code60", "gateway"));
+    expect(paths.mcpRuntime).toBe(join(ROOT, "s", "code60", "mcp-runtime"));
+    expect(paths.defaultDatabase).toBe(join(ROOT, "d", "code60", "databases", "default.sqlite"));
+    expect(paths.providers).toBe(join(ROOT, "d", "code60", "providers"));
   });
 
   it("keeps every state location inside the state root", () => {
-    const paths = code60Paths({ HOME });
-    const state = join(HOME, ".local", "state", "code60");
+    const paths = code60Paths({ HOME: HOST_HOME });
+    // XDG's default state home on POSIX; the local application data folder on Windows.
+    const state = onWindows
+      ? join(HOST_HOME, "AppData", "Local", "code60")
+      : join(HOME, ".local", "state", "code60");
+    expect(paths.state).toBe(state);
     for (const key of [
       "gateway",
       "automations",
@@ -75,7 +85,7 @@ describe("code60Paths", () => {
       "alerts",
       "browserNpmCache",
     ] as const)
-      expect(paths[key].startsWith(`${state}/`)).toBe(true);
+      expect(paths[key].startsWith(`${state}${sep}`)).toBe(true);
   });
 });
 
@@ -88,9 +98,10 @@ describe("code60DataChain", () => {
   });
 
   it("starts at a configured data home and ends at the same directory as code60Paths", () => {
-    const env = { HOME, XDG_DATA_HOME: "/d" };
+    const dataHome = join(ROOT, "d");
+    const env = { HOME: HOST_HOME, XDG_DATA_HOME: dataHome };
     const chain = code60DataChain(env, "providers", "codex");
-    expect(chain).toEqual({ anchor: "/d", components: ["code60", "providers", "codex"] });
+    expect(chain).toEqual({ anchor: dataHome, components: ["code60", "providers", "codex"] });
     expect(join(chain.anchor, ...chain.components)).toBe(join(code60Paths(env).providers, "codex"));
   });
 });

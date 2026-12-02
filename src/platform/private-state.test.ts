@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import {
   chmod,
+  lstat,
   mkdir,
   mkdtemp,
   readdir,
@@ -18,7 +19,14 @@ import { createConnection, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, expect, it } from "vitest";
-import { lockPrivateState, privateDirectory, readPrivateJson, writePrivateJson } from "./index.js";
+import { DIRECTORY_LINK, privateTemporaryDirectory } from "../../test/support/private-fixtures.js";
+import {
+  hostAdapterFor,
+  lockPrivateState,
+  privateDirectory,
+  readPrivateJson,
+  writePrivateJson,
+} from "./index.js";
 import {
   connectProbe,
   createdShowsGone,
@@ -27,12 +35,18 @@ import {
   parseLockOwnerRecord,
 } from "./private-state.js";
 
+const onWindows = process.platform === "win32";
+/** The address a Windows liveness endpoint listens on, for the name its owner record keeps. */
+const windowsLivePipe = (socket: string) => `\\\\.\\pipe\\code60-live-${socket}`;
+
 const roots: string[] = [];
 afterEach(async () => {
   for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true });
 });
+// Parents are private, as the lock requires of the directory holding its root: on Windows a
+// directory made by mkdtemp inherits the temporary folder's access list.
 async function fixture() {
-  const parent = await realpath(await mkdtemp(join(tmpdir(), "code60 operation lock ")));
+  const parent = await privateTemporaryDirectory("code60 operation lock ");
   roots.push(parent);
   return join(parent, "operation");
 }
@@ -117,82 +131,92 @@ it("writes private JSON atomically with 0600 permissions and rejects symlinked p
   await privateDirectory(root);
   const file = join(root, "state.json");
   await writePrivateJson(file, { version: 1 }, undefined, 4096);
-  expect((await stat(file)).mode & 0o777).toBe(0o600);
+  // Windows ignores the mode and keeps the file private by its directory's access list.
+  if (!onWindows) expect((await stat(file)).mode & 0o777).toBe(0o600);
+  expect(hostAdapterFor(process.platform).ownerOnly(file, await lstat(file))).toBe(true);
   expect(await readPrivateJson(file, 4096)).toEqual({ version: 1 });
   await writePrivateJson(file, { version: 2 }, { version: 1 }, 4096);
   expect(await readPrivateJson(file, 4096)).toEqual({ version: 2 });
   const linkDir = join(root, "..", "symlink-dir");
-  await symlink(root, linkDir);
+  await symlink(root, linkDir, DIRECTORY_LINK);
   await expect(
     writePrivateJson(join(linkDir, "state.json"), { version: 3 }, { version: 2 }, 4096),
   ).rejects.toThrow("Unsafe private storage");
 });
-it("reclaims a crashed container lock via ECONNREFUSED even when PID equals process.pid, while refusing a live socket listener", async () => {
-  const parent = await realpath(await mkdtemp(join(tmpdir(), "c60-lk-")));
-  roots.push(parent);
-  const root = join(parent, "gateway");
-  await privateDirectory(root);
-  const liveDir = join(parent, ".live");
-  await privateDirectory(liveDir);
-  const socketName = `${randomBytes(8).toString("hex")}.sock`;
-  const socketPath = join(liveDir, socketName);
+// A crashed owner leaves a socket file that refuses connections. A Windows pipe vanishes with its
+// listener, so there a dead owner is proven by its creation stamp instead, which the owner record
+// carries and test/host-platform.test.ts reclaims from a real ended process.
+it.runIf(!onWindows)(
+  "reclaims a crashed container lock via ECONNREFUSED even when PID equals process.pid, while refusing a live socket listener",
+  async () => {
+    const parent = await privateTemporaryDirectory("c60-lk-");
+    roots.push(parent);
+    const root = join(parent, "gateway");
+    await privateDirectory(root);
+    const liveDir = join(parent, ".live");
+    await privateDirectory(liveDir);
+    const socketName = `${randomBytes(8).toString("hex")}.sock`;
+    const socketPath = join(liveDir, socketName);
 
-  // Start a real separate process holding the Unix socket (simulating another live container
-  // sharing the same volume with an identical PID namespace value).
-  const holder = spawn(
-    process.execPath,
-    [
-      "-e",
-      `const net = require("node:net"); const fs = require("node:fs");
+    // Start a real separate process holding the Unix socket (simulating another live container
+    // sharing the same volume with an identical PID namespace value).
+    const holder = spawn(
+      process.execPath,
+      [
+        "-e",
+        `const net = require("node:net"); const fs = require("node:fs");
        const server = net.createServer((s) => s.end());
        server.listen(${JSON.stringify(socketPath)}, () => {
          fs.chmodSync(${JSON.stringify(socketPath)}, 0o600);
          process.stdout.write("READY\\n");
        });
        setInterval(() => {}, 60_000);`,
-    ],
-    { stdio: ["ignore", "pipe", "inherit"] },
-  );
-  try {
-    await new Promise<void>((resolve, reject) => {
-      holder.once("error", reject);
-      holder.once("exit", (code) => reject(new Error(`Holder exited early (${code})`)));
-      holder.stdout.on("data", (chunk) => {
-        if (String(chunk).includes("READY")) resolve();
+      ],
+      { stdio: ["ignore", "pipe", "inherit"] },
+    );
+    try {
+      await new Promise<void>((resolve, reject) => {
+        holder.once("error", reject);
+        holder.once("exit", (code) => reject(new Error(`Holder exited early (${code})`)));
+        holder.stdout.on("data", (chunk) => {
+          if (String(chunk).includes("READY")) resolve();
+        });
       });
-    });
 
-    const lock = join(root, ".writer");
-    await mkdir(lock, { mode: 0o700 });
-    const fakeOwnerName = `owner-${process.pid}-${randomUUID()}`;
-    const ownerRecord = {
-      v: 1,
-      pid: process.pid,
-      instance: randomUUID(),
-      socket: socketName,
-    };
-    await writeFile(join(lock, fakeOwnerName), `${JSON.stringify(ownerRecord)}\n`, { mode: 0o600 });
+      const lock = join(root, ".writer");
+      await mkdir(lock, { mode: 0o700 });
+      const fakeOwnerName = `owner-${process.pid}-${randomUUID()}`;
+      const ownerRecord = {
+        v: 1,
+        pid: process.pid,
+        instance: randomUUID(),
+        socket: socketName,
+      };
+      await writeFile(join(lock, fakeOwnerName), `${JSON.stringify(ownerRecord)}\n`, {
+        mode: 0o600,
+      });
 
-    // While the holder socket is alive, lockPrivateState must refuse even though pid === process.pid.
-    await expect(lockPrivateState(root)).rejects.toThrow("Service is already running");
+      // While the holder socket is alive, lockPrivateState must refuse even though pid === process.pid.
+      await expect(lockPrivateState(root)).rejects.toThrow("Service is already running");
 
-    // SIGKILL the holder so its socket file remains on disk (ECONNREFUSED).
-    holder.kill("SIGKILL");
-    await new Promise<void>((resolve) => holder.once("exit", () => resolve()));
+      // SIGKILL the holder so its socket file remains on disk (ECONNREFUSED).
+      holder.kill("SIGKILL");
+      await new Promise<void>((resolve) => holder.once("exit", () => resolve()));
 
-    // Now lockPrivateState reclaims the crashed lock and follow-up acquisition succeeds.
-    const release = await lockPrivateState(root);
-    // Double acquisition in the same process is refused while actively held.
-    await expect(lockPrivateState(root)).rejects.toThrow("Service is already running");
-    await release();
+      // Now lockPrivateState reclaims the crashed lock and follow-up acquisition succeeds.
+      const release = await lockPrivateState(root);
+      // Double acquisition in the same process is refused while actively held.
+      await expect(lockPrivateState(root)).rejects.toThrow("Service is already running");
+      await release();
 
-    const followUp = await lockPrivateState(root);
-    await followUp();
-    await expect(readdir(lock)).rejects.toMatchObject({ code: "ENOENT" });
-  } finally {
-    if (holder.exitCode === null && holder.signalCode === null) holder.kill("SIGKILL");
-  }
-});
+      const followUp = await lockPrivateState(root);
+      await followUp();
+      await expect(readdir(lock)).rejects.toMatchObject({ code: "ENOENT" });
+    } finally {
+      if (holder.exitCode === null && holder.signalCode === null) holder.kill("SIGKILL");
+    }
+  },
+);
 it.runIf(process.platform === "linux")(
   "reclaims a legacy pre-start lock whose PID was reused by this process's own thread or a later process, and fails closed for an earlier process",
   async () => {
@@ -289,8 +313,9 @@ it("reclaims a legacy pre-start self-PID lock (upgrading wedged alpha volumes) w
   });
   await nrRelease();
 
-  // Unsafe socket permissions fail closed.
-  const shortParent = await realpath(await mkdtemp(join(tmpdir(), "c60-us-")));
+  // Unsafe socket permissions fail closed. Windows liveness endpoints are pipes, not files.
+  if (onWindows) return;
+  const shortParent = await privateTemporaryDirectory("c60-us-");
   roots.push(shortParent);
   const shortRoot = join(shortParent, "gw");
   await privateDirectory(shortRoot);
@@ -320,16 +345,25 @@ it("reclaims a legacy pre-start self-PID lock (upgrading wedged alpha volumes) w
   }
 });
 it("completes liveness socket teardown promptly even when a peer uses allowHalfOpen", async () => {
-  const parent = await realpath(await mkdtemp("/tmp/c60-ho-"));
+  // A short POSIX path keeps the socket within the platform's address limit.
+  const parent = await privateTemporaryDirectory("c60-ho-", onWindows ? tmpdir() : "/tmp");
   roots.push(parent);
   const root = join(parent, "gw");
   const release = await lockPrivateState(root);
-  const liveEntries = await readdir(join(parent, ".live"));
-  expect(liveEntries).toHaveLength(1);
-  const client = createConnection({
-    path: join(parent, ".live", liveEntries[0] as string),
-    allowHalfOpen: true,
-  });
+  let path: string;
+  if (onWindows) {
+    // The endpoint is a pipe, named by the socket name in this owner's record.
+    const [owner] = await readdir(join(root, ".writer"));
+    const record = JSON.parse(await readFile(join(root, ".writer", owner as string), "utf8")) as {
+      socket: string;
+    };
+    path = windowsLivePipe(record.socket);
+  } else {
+    const liveEntries = await readdir(join(parent, ".live"));
+    expect(liveEntries).toHaveLength(1);
+    path = join(parent, ".live", liveEntries[0] as string);
+  }
+  const client = createConnection({ path, allowHalfOpen: true });
   client.on("error", () => {});
   await new Promise<void>((resolve) => client.once("connect", resolve));
   const started = performance.now();
@@ -342,7 +376,7 @@ it.runIf(process.platform === "linux")(
   async () => {
     // Development containers keep state under long checkout paths in a retained volume, and each
     // container has a new PID namespace, so the liveness socket is the only usable evidence.
-    const base = await realpath(await mkdtemp(join(tmpdir(), "c60-long-")));
+    const base = await privateTemporaryDirectory("c60-long-");
     roots.push(base);
     const parent = join(base, "a".repeat(60), "b".repeat(40));
     const root = join(parent, "gateway");

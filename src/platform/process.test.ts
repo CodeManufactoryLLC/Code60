@@ -9,7 +9,11 @@ const children: OwnedProcess[] = [];
 const directories: string[] = [];
 afterEach(async () => {
   await Promise.all(children.splice(0).map((child) => child.stop(0)));
-  await Promise.all(directories.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
+  // On Windows the Job Object ends a stopped program just after its helper, so the program can
+  // still hold its working directory for a moment; retrying the removal waits that out.
+  await Promise.all(
+    directories.splice(0).map((dir) => rm(dir, { recursive: true, force: true, maxRetries: 5 })),
+  );
 });
 async function directory() {
   const dir = await mkdtemp(join(tmpdir(), "code60-native-"));
@@ -94,31 +98,36 @@ describe("owned native processes", () => {
       sentinel.kill();
     }
   });
-  it("retries verification after a delayed group exit without re-signalling an old identifier", async () => {
-    const child = await launch("process.exit(0)");
-    await child.exited;
-    const original = process.kill.bind(process);
-    let groupPresent = true;
-    const signals: (number | string | undefined)[] = [];
-    const kill = vi.spyOn(process, "kill").mockImplementation((pid, signal) => {
-      if (pid === -child.pid) {
-        if (signal === 0 && groupPresent) return true;
-        if (signal !== 0) signals.push(signal);
+  // Signals the negated POSIX process group identifier; Windows has no process groups, and its
+  // helper's Job Object ends the tree, as the descendant test above shows on every system.
+  it.runIf(process.platform !== "win32")(
+    "retries verification after a delayed group exit without re-signalling an old identifier",
+    async () => {
+      const child = await launch("process.exit(0)");
+      await child.exited;
+      const original = process.kill.bind(process);
+      let groupPresent = true;
+      const signals: (number | string | undefined)[] = [];
+      const kill = vi.spyOn(process, "kill").mockImplementation((pid, signal) => {
+        if (pid === -child.pid) {
+          if (signal === 0 && groupPresent) return true;
+          if (signal !== 0) signals.push(signal);
+        }
+        return original(pid, signal);
+      });
+      vi.useFakeTimers();
+      try {
+        const failed = expect(child.stop(0)).rejects.toThrow("cleanup exceeded");
+        await vi.advanceTimersByTimeAsync(7_100);
+        await failed;
+        const previous = [...signals];
+        groupPresent = false;
+        await child.stop(0);
+        expect(signals).toEqual(previous);
+      } finally {
+        kill.mockRestore();
+        vi.useRealTimers();
       }
-      return original(pid, signal);
-    });
-    vi.useFakeTimers();
-    try {
-      const failed = expect(child.stop(0)).rejects.toThrow("cleanup exceeded");
-      await vi.advanceTimersByTimeAsync(7_100);
-      await failed;
-      const previous = [...signals];
-      groupPresent = false;
-      await child.stop(0);
-      expect(signals).toEqual(previous);
-    } finally {
-      kill.mockRestore();
-      vi.useRealTimers();
-    }
-  });
+    },
+  );
 });

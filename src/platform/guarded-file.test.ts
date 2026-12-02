@@ -1,7 +1,11 @@
 import * as fs from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  DIRECTORY_LINK,
+  privateTemporaryDirectory,
+  windowsWritableByOthers,
+} from "../../test/support/private-fixtures.js";
 import {
   bindGuardedTarget,
   captureGuardedRoot,
@@ -15,7 +19,8 @@ import {
 describe("guarded configuration files", () => {
   let root: string;
   beforeEach(async () => {
-    root = await fs.realpath(await fs.mkdtemp(join(tmpdir(), "code60-guarded-")));
+    // Private, so the files a test writes inside are owner-only on Windows too.
+    root = await privateTemporaryDirectory("code60-guarded-");
   });
   afterEach(async () => {
     await fs.rm(root, { recursive: true, force: true });
@@ -62,12 +67,18 @@ describe("guarded configuration files", () => {
     const path = join(root, "mcp.json");
     await fs.writeFile(path, "old", { mode: 0o600 });
     const target = await bindGuardedTarget(root, true);
+    // On Windows, opening without following a link checks the path before and after the open;
+    // the swap waits for the check that follows the read, the only one POSIX makes.
+    let earlierChecks = process.platform === "win32" ? 2 : 0;
     const lstat = (async (
       file: Parameters<typeof fs.lstat>[0],
       options?: Parameters<typeof fs.lstat>[1],
     ) => {
-      if (file === path) {
+      if (file === path && earlierChecks-- === 0) {
         await fs.writeFile(join(root, "replacement"), "old", { mode: 0o600 });
+        // Windows refuses to rename over a file that is open, but lets the open file itself be
+        // moved aside, so there the pathname is replaced in two steps.
+        if (process.platform === "win32") await fs.rename(path, join(root, "moved-aside"));
         await fs.rename(join(root, "replacement"), path);
       }
       return fs.lstat(file, options);
@@ -151,10 +162,12 @@ describe("guarded configuration files", () => {
   it("refuses group-writable managed paths and never follows a symlink anchor", async () => {
     await fs.mkdir(join(root, "writable"), { mode: 0o777 });
     await fs.chmod(join(root, "writable"), 0o777);
+    // Windows ignores the mode; the same directory as an access list.
+    if (process.platform === "win32") windowsWritableByOthers(join(root, "writable"));
     await expect(bindGuardedTarget(join(root, "writable"), false)).rejects.toMatchObject({
       code: "unsafe",
     });
-    await fs.symlink(root, join(root, "link"));
+    await fs.symlink(root, join(root, "link"), DIRECTORY_LINK);
     await expect(bindGuardedTarget(join(root, "link"), true)).rejects.toMatchObject({
       code: "unsafe",
     });
