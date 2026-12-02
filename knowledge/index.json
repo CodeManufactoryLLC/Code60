@@ -489,7 +489,7 @@
       "updated": "2026-12-01",
       "path": "knowledge/architecture/decisions/cross-platform-ci.md",
       "lines": 108,
-      "bytes": 5503,
+      "bytes": 5696,
       "code_refs": [
         ".github/workflows/ci.yml",
         ".github/workflows/release.yml",
@@ -521,8 +521,8 @@
       "summary": "Code60 distributes signed Electron packages for five OS and architecture targets and retires the Docker image, CLI installer and login services.",
       "updated": "2026-12-01",
       "path": "knowledge/architecture/decisions/desktop-distribution.md",
-      "lines": 121,
-      "bytes": 6239,
+      "lines": 123,
+      "bytes": 6555,
       "code_refs": [
         "COMPATIBILITY.md",
         "docker",
@@ -800,8 +800,8 @@
       "summary": "Build, run and smoke-test the unsigned Electron desktop package for macOS arm64, Linux x64 and arm64, and Windows x64 and arm64.",
       "updated": "2026-12-02",
       "path": "knowledge/operations/distribution/desktop.md",
-      "lines": 83,
-      "bytes": 4594,
+      "lines": 103,
+      "bytes": 7449,
       "code_refs": [
         "scripts/package-desktop.mjs",
         "scripts/test-desktop.mjs",

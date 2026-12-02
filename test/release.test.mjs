@@ -72,9 +72,9 @@ it("ships a Node 24 management executable and an Electron shell entry, with Elec
   // The backend payload installs production dependencies only, so Electron must stay out of them.
   for (const name of ["electron", "electron-builder", "electron-updater"])
     expect(manifest.dependencies[name]).toBeUndefined();
-  for (const name of ["electron", "electron-builder"])
+  // The update library is compiled into the shell's one file, so it is build tooling too.
+  for (const name of ["electron", "electron-builder", "electron-updater"])
     expect(manifest.devDependencies[name]).toMatch(/^\d+\.\d+\.\d+$/);
-  expect(manifest.devDependencies["electron-updater"]).toBeUndefined();
   for (const name of ["package:mac", "package:linux", "test:desktop:legacy"])
     expect(manifest.scripts[name]).toBeUndefined();
 });

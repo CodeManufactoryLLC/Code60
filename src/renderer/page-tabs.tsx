@@ -37,6 +37,28 @@ import { sidebarPageElementId } from "./navigation-tree.js";
 import { RelayPulse } from "./relay-pulse.js";
 import type { PageId, PageTabs, SettingsSectionId } from "./tabs.js";
 
+interface WindowControlsOverlay extends EventTarget {
+  readonly visible: boolean;
+}
+
+/**
+ * Whether the page runs under a window-controls overlay: the desktop app hides the system title
+ * bar and draws only the window controls over the header, which then stands in for the title bar.
+ */
+function useWindowControlsOverlay(): boolean {
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    const overlay = (navigator as Navigator & { windowControlsOverlay?: WindowControlsOverlay })
+      .windowControlsOverlay;
+    if (!overlay) return;
+    const update = () => setVisible(overlay.visible);
+    update();
+    overlay.addEventListener("geometrychange", update);
+    return () => overlay.removeEventListener("geometrychange", update);
+  }, []);
+  return visible;
+}
+
 export function PageTabBar({
   appVersion,
   relayListening = false,
@@ -96,6 +118,7 @@ export function PageTabBar({
   const [autoApprovalSaving, setAutoApprovalSaving] = useState(false);
   const [autoApprovalError, setAutoApprovalError] = useState(false);
   const closeNavigation = () => setMobileOpen(false);
+  const titleBar = useWindowControlsOverlay();
   useEffect(() => {
     const wide = window.matchMedia("(min-width: 66rem)");
     const resize = () => {
@@ -106,7 +129,10 @@ export function PageTabBar({
   }, []);
   return (
     <>
-      <Header aria-label="Code60" className="product-header">
+      <Header
+        aria-label="Code60"
+        className={titleBar ? "product-header product-header--title-bar" : "product-header"}
+      >
         <SkipToContent
           href={`#panel-${tabs.active}`}
           onClick={(event) => {
@@ -121,17 +147,20 @@ export function PageTabBar({
           aria-controls="navigation-sidebar"
           onClick={() => setMobileOpen(!mobileOpen)}
         />
-        <HeaderName
-          prefix=""
-          href="#panel-home"
-          onClick={(event) => {
-            event.preventDefault();
-            closeNavigation();
-            onSelect("home");
-          }}
-        >
-          Code60
-        </HeaderName>
+        {/* In the desktop app the header is the title bar, which carries no product name. */}
+        {!titleBar && (
+          <HeaderName
+            prefix=""
+            href="#panel-home"
+            onClick={(event) => {
+              event.preventDefault();
+              closeNavigation();
+              onSelect("home");
+            }}
+          >
+            Code60
+          </HeaderName>
+        )}
         <HistoryControls
           canGoBack={canGoBack}
           canGoForward={canGoForward}
