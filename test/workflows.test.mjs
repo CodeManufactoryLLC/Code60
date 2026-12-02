@@ -130,8 +130,8 @@ describe("Docker-only validation", () => {
       ])
         expect(text).not.toContain(forbidden);
     }
-    // The platform layer runs the adapter contract only: plain Node, no packaging, no Electron, and
-    // its timeout is the layer's ten-minute budget.
+    // The platform layer runs the platform module and the adapter contract: plain Node, no
+    // packaging, no Electron, and its timeout is the layer's ten-minute budget.
     const platform = ci.jobs.platform;
     expect(platform["runs-on"]).toBe("${{ matrix.os }}");
     expect(platform.strategy).toEqual({
@@ -147,10 +147,8 @@ describe("Docker-only validation", () => {
       ["runner.os != 'Windows'", "ONNXRUNTIME_NODE_INSTALL=skip npm ci"],
       // Windows is not in the manifest's list of supported hosts, so its install is forced there.
       ["runner.os == 'Windows'", "ONNXRUNTIME_NODE_INSTALL=skip npm ci --force"],
-      // Supported hosts run the whole platform module; Windows runs the adapter contract only
-      // until the rest of the module has Windows implementations.
-      ["runner.os != 'Windows'", "npm run test:platform"],
-      ["runner.os == 'Windows'", "npm run test:platform:contract"],
+      // Every operating system with an adapter runs the whole platform module, Windows included.
+      [null, "npm run test:platform"],
     ]);
     expect(release.jobs).not.toHaveProperty("platform");
     // Droid reviews were removed: the Factory subscription lapsed and the checks only failed.

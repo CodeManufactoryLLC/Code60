@@ -200,7 +200,8 @@ Done so far (step 1, first slice):
 
 - `host-win32.ts`: the port implemented with tools that ship with Windows.
 - The contract suite judges paths by the adapter's operating system.
-- Windows added to the L1 `platform` job, running the adapter contract only.
+- Windows added to the L1 `platform` job, which now runs `npm run test:platform`
+  there as on macOS and Linux.
 - The Windows host helper (`native/windows/code60-host.cpp`), built by
   `scripts/build-native.mjs`, answers owner and access-list queries. The port's
   ownership checks take the object's path, and the `ownership` gap is closed.
@@ -251,15 +252,25 @@ Done so far (step 1, first slice):
   file descriptor 3), so `pty.ts` only chooses the helper. A stop closes the
   pseudo-console, which sends the shell a close event, and ends the job after
   a grace period. Building the helper needs Windows SDK 10.0.17763 or later.
+- `src/platform` tests run on Windows. Private fixtures come from the port's
+  `makePrivateDirectory` instead of `mkdtemp`, whose folder inherits the
+  temporary folder's access list; shared or writable-by-others fixtures set an
+  exact security descriptor (`test/support/private-fixtures.ts`). Cases with no
+  Windows meaning (signals and process groups, `/bin/sh` job control, socket
+  files, `/proc`) are skipped there with their reasons, and PowerShell twins
+  cover the terminal cases that have one. This found a helper bug: a shell
+  that exited by itself was never reported, because the exit line waited
+  behind the control thread's pending read on the same synchronous pipe; the
+  helper now cancels that read first.
 
 Still to do in step 1:
 
 - **Port-level group stops.** `stopProcessGroup` on Windows still stops a
   tree with `taskkill /T /F`; owned processes no longer depend on it.
-- **`src/platform` tests on Windows.** Only the contract runs on the Windows
-  runner. The module's own tests (guarded files, storage, private state) still
-  assume POSIX modes and temporary folders; they need Windows fixtures before
-  the runner can run `npm run test:platform`.
+- **Stopped programs release their folder late.** On Windows, an owned
+  process's `stop()` resolves once the helper ends, and the Job Object ends
+  the program just after, so its working folder can stay busy for a moment.
+  Tests retry the removal; the helper could wait for the job to empty instead.
 - **Application code with POSIX mode checks.** `projects.ts` and
   `setup-database.ts` still reject a database by `specialOrSharedWrite(mode)`,
   which is always true on Windows. Step 2 moves them to `othersCanWrite`.
