@@ -2453,6 +2453,12 @@ test("browser: top-level Chat button opens Relay with Carbon Chat History beside
 
     // Create two Custom Assistants out of alphabetical order to verify flat alpha-sorted listing.
     await sidebar.locator("#tab-custom-agents").click();
+    // The Active/Archived selector stays within about 4 inches (384 CSS pixels) on a wide page.
+    const viewSwitcher = page.getByRole("tablist", { name: "Custom Assistants view" });
+    await expect(viewSwitcher).toBeVisible();
+    expect(
+      (await viewSwitcher.boundingBox())?.width ?? Number.POSITIVE_INFINITY,
+    ).toBeLessThanOrEqual(384);
     for (const assistantName of ["Zebra Helper", "Alpha Helper"]) {
       await page.getByRole("button", { name: "New Assistant", exact: true }).click();
       const editor = page.getByRole("dialog", { name: "New Assistant", exact: true });

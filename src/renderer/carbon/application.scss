@@ -144,6 +144,8 @@
       outline: none;
       overflow: hidden;
     }
+    // The Assistants view switcher stays compact on wide pages (about 4 inches).
+    .custom-agents-view-switcher .cds--content-switcher { max-inline-size: 4in; }
     .cds--content-switcher:has(.cds--content-switcher-btn:disabled) {
       border-color: var(--cds-border-disabled);
     }
