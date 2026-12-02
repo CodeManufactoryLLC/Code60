@@ -7,7 +7,7 @@
 //   node scripts/desktop-tree.mjs verify <tree> <manifest> [--commit <sha>] [--target <target>]
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { lstat, readdir, readFile, writeFile } from "node:fs/promises";
+import { lstat, open, readdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
@@ -64,13 +64,20 @@ export async function writeTreeManifest(root, manifestPath, descriptor) {
  * being released when those are given. Returns the manifest; throws on the first difference.
  */
 export async function verifyTree(root, manifestPath, { commit, target } = {}) {
-  if ((await lstat(manifestPath)).size > MANIFEST_BYTES)
-    throw new Error("The package tree manifest is too large");
+  // One open file for the size check and the read, so the file measured is the file parsed.
+  const handle = await open(manifestPath, "r");
   let manifest;
   try {
-    manifest = JSON.parse(await readFile(manifestPath, "utf8"));
-  } catch {
-    throw new Error("The package tree manifest is not valid");
+    const status = await handle.stat();
+    if (!status.isFile()) throw new Error("The package tree manifest is not valid");
+    if (status.size > MANIFEST_BYTES) throw new Error("The package tree manifest is too large");
+    try {
+      manifest = JSON.parse(await handle.readFile("utf8"));
+    } catch {
+      throw new Error("The package tree manifest is not valid");
+    }
+  } finally {
+    await handle.close();
   }
   if (
     !/^[a-f0-9]{40}$/.test(manifest?.commit ?? "") ||
