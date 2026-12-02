@@ -235,6 +235,22 @@ try {
     // The installed program itself must carry the signature: it is what an update is held to.
     const program = await signatureOf(installed);
     assert.equal(program.status, "Valid", "the installed program's signature is accepted");
+    // The app asks the same question of itself, from the private environment it runs in; its
+    // answer decides whether it can update at all, so the answer given there is checked too.
+    const asked = await execute(
+      join(env.SystemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
+      [
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        `$s = Get-AuthenticodeSignature -LiteralPath '${installed.replaceAll("'", "''")}'; "$($s.Status): $($s.StatusMessage)"`,
+      ],
+      { env, timeout: INSTALL_MS, windowsHide: true },
+    ).then(
+      ({ stdout, stderr }) => `${stdout.trim()} ${stderr.trim()}`.trim(),
+      (error) => `failed: ${error.message}`,
+    );
+    assert.match(asked, /^Valid:/, "the app's own environment accepts its signature");
     const archive = join(directory, "resources", "app.asar");
     identity = () => sha512(archive).catch(() => null);
     const unpacked = (await readdir(newer)).find((name) => name.endsWith("-unpacked"));
