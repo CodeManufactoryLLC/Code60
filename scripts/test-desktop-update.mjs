@@ -21,7 +21,8 @@ const START_MS = 120_000;
 const STOP_MS = 60_000;
 const UPDATE_MS = 300_000;
 const RETRY_MS = 3_000;
-const EARLIER_VERSION = "0.0.1";
+// Earlier than any release; a prerelease when needed, because only a prerelease build moves to one.
+const earlierVersion = (current) => (current.includes("-") ? "0.0.1-alpha.0" : "0.0.1");
 
 if (process.platform !== "linux") {
   console.log(`Update journey skipped: ${target} has no self-updating unsigned package.`);
@@ -97,7 +98,7 @@ const run = await isolatedHome({ xdg: true });
 const launched = [];
 let backendPid;
 try {
-  const earlier = await appImage(await build("earlier", EARLIER_VERSION));
+  const earlier = await appImage(await build("earlier", earlierVersion(current)));
   const newer = await build("current", current);
   const genuine = await appImage(newer);
 
@@ -203,7 +204,9 @@ try {
   const quit = start(updated, ["--quit"]);
   await until("the quit request to return", () => quit.exitCode !== null, STOP_MS);
   await until("the new backend to stop", () => !alive(backendPid), STOP_MS);
-  console.log(`Desktop update journey passed for ${target}: ${EARLIER_VERSION} to ${current}.`);
+  console.log(
+    `Desktop update journey passed for ${target}: ${earlierVersion(current)} to ${current}.`,
+  );
 } finally {
   for (const child of launched)
     if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");

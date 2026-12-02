@@ -37,6 +37,7 @@ describe("signed release metadata (SEC-4.4.5)", () => {
     ]);
     for (const file of manifest.files) expect(file.sha512).toMatch(/^[A-Za-z0-9+/]{86}==$/);
     await expect(updateManifest(directory, "1.2")).rejects.toThrow("Not a release version");
+    expect((await updateManifest(directory, "1.0.0-alpha.3")).version).toBe("1.0.0-alpha.3");
     await expect(updateManifest(await release({ "notes.txt": "x" }), "1.2.3")).rejects.toThrow(
       "No package",
     );

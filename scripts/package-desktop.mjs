@@ -371,7 +371,8 @@ export async function packageDesktop(options, { signal } = {}) {
   await mkdir(stage, { recursive: true });
   const descriptor = await stageBackend(descriptorPath, stage, signal);
   const version = options.version ?? descriptor.version;
-  if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error(`Not a package version: ${version}`);
+  if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/.test(version))
+    throw new Error(`Not a package version: ${version}`);
   const policy = options.policy ?? updatePolicy();
   await stageNode(target, join(stage, "node"), signal);
   await stageShell(stage, version, policy);

@@ -25,6 +25,7 @@ import {
   feedFile,
   manifestName,
   parseUpdatePolicy,
+  prerelease,
   Updater,
   updateMenuLabel,
   updateRequested,
@@ -178,7 +179,8 @@ if (updatePolicy) {
   autoUpdater.autoDownload = false;
   autoUpdater.autoInstallOnAppQuit = false;
   autoUpdater.allowDowngrade = false;
-  autoUpdater.allowPrerelease = false;
+  // A prerelease build follows prereleases; a release build never does (SEC-4.4.7).
+  autoUpdater.allowPrerelease = prerelease(app.getVersion());
   autoUpdater.disableWebInstaller = true;
   autoUpdater.disableDifferentialDownload = true;
   autoUpdater.logger = null;

@@ -63,7 +63,7 @@ describe("desktop shell entry point", () => {
       "autoUpdater.autoDownload = false",
       "autoUpdater.autoInstallOnAppQuit = false",
       "autoUpdater.allowDowngrade = false",
-      "autoUpdater.allowPrerelease = false",
+      "autoUpdater.allowPrerelease = prerelease(app.getVersion())",
       "autoUpdater.logger = null",
       "autoUpdater.setFeedURL(updatePolicy.feed)",
     ])

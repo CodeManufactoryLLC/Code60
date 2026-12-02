@@ -19,7 +19,8 @@ async function sha512(path) {
 
 /** The metadata for the packages in `directory`, in a stable order. */
 export async function updateManifest(directory, version) {
-  if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error(`Not a release version: ${version}`);
+  if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/.test(version))
+    throw new Error(`Not a release version: ${version}`);
   const names = (await readdir(directory)).filter((name) => PACKAGE.test(name)).sort();
   if (names.length === 0) throw new Error(`No package to describe in ${directory}`);
   const files = [];

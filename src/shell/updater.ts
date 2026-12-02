@@ -31,7 +31,9 @@ export interface UpdatePolicy {
 }
 
 const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
-const VERSION = /^(\d{1,6})\.(\d{1,6})\.(\d{1,6})$/;
+/** A semantic version without build metadata: x.y.z, or x.y.z-prerelease. */
+const VERSION =
+  /^(\d{1,6})\.(\d{1,6})\.(\d{1,6})(?:-([0-9A-Za-z-]{1,32}(?:\.[0-9A-Za-z-]{1,32}){0,7}))?$/;
 const SHA512 = /^[A-Za-z0-9+/]{86}==$/;
 
 function feedOf(value: unknown): UpdateFeed | null {
@@ -107,16 +109,43 @@ export function updateSupport(inputs: UpdateSupportInputs): UpdateSupport {
   return inputs.policy.metadataKey ? { supported: true } : no(unsigned);
 }
 
-/** Whether `offered` is a later release than `current`. Anything that is not x.y.z is refused. */
+/** Whether a version is a prerelease, such as 1.0.0-alpha.3. */
+export function prerelease(version: string): boolean {
+  return VERSION.exec(version)?.[4] !== undefined;
+}
+
+/** Semantic-version precedence of two prerelease tags; no tag ranks above any tag. */
+function comparePrerelease(a: string | undefined, b: string | undefined): number {
+  if (a === undefined || b === undefined) return a === b ? 0 : a === undefined ? 1 : -1;
+  const left = a.split(".");
+  const right = b.split(".");
+  for (let index = 0; index < Math.max(left.length, right.length); index++) {
+    const x = left[index];
+    const y = right[index];
+    if (x === undefined || y === undefined) return x === undefined ? -1 : 1;
+    if (x === y) continue;
+    const numeric = [/^\d+$/.test(x), /^\d+$/.test(y)];
+    if (numeric[0] && numeric[1]) return Number(x) < Number(y) ? -1 : 1;
+    if (numeric[0] !== numeric[1]) return numeric[0] ? -1 : 1;
+    return x < y ? -1 : 1;
+  }
+  return 0;
+}
+
+/**
+ * Whether `offered` is later than `current` by semantic-version precedence. A release build
+ * never moves to a prerelease, and a version that cannot be parsed is refused.
+ */
 export function newerVersion(current: string, offered: string): boolean {
   const a = VERSION.exec(current);
   const b = VERSION.exec(offered);
   if (!a || !b) return false;
+  if (b[4] !== undefined && a[4] === undefined) return false;
   for (let index = 1; index <= 3; index++) {
     const difference = Number(b[index]) - Number(a[index]);
     if (difference !== 0) return difference > 0;
   }
-  return false;
+  return comparePrerelease(b[4], a[4]) > 0;
 }
 
 interface UpdateFile {

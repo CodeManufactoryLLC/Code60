@@ -6,6 +6,7 @@ import {
   newerVersion,
   offerMatches,
   parseUpdatePolicy,
+  prerelease,
   type UpdateOffer,
   type UpdatePolicy,
   type UpdatePorts,
@@ -111,13 +112,37 @@ describe("update support (SEC-4.4.6)", () => {
 });
 
 describe("versions (SEC-4.4.7)", () => {
-  it("accepts only a strictly later x.y.z release", () => {
+  it("accepts only a strictly later release", () => {
     expect(newerVersion("1.2.3", "1.2.4")).toBe(true);
     expect(newerVersion("1.9.9", "2.0.0")).toBe(true);
     expect(newerVersion("1.2.10", "1.2.9")).toBe(false);
-    for (const offered of ["1.2.3", "1.2.2", "0.9.9", "1.2.4-beta.1", "v1.2.4", "1.2", "", "x"])
+    for (const offered of ["1.2.3", "1.2.2", "0.9.9", "v1.2.4", "1.2", "", "x", "1.2.4+build"])
       expect(newerVersion("1.2.3", offered), offered).toBe(false);
     expect(newerVersion("development", "9.9.9")).toBe(false);
+  });
+
+  it("orders prereleases by semantic-version precedence and keeps release builds off them", () => {
+    // A release build never moves to a prerelease.
+    expect(newerVersion("1.2.3", "1.2.4-beta.1")).toBe(false);
+    expect(newerVersion("1.2.3", "2.0.0-alpha.1")).toBe(false);
+    // A prerelease build moves to a later prerelease or to a release.
+    for (const [current, offered] of [
+      ["1.0.0-alpha.3", "1.0.0-alpha.4"],
+      ["1.0.0-alpha.3", "1.0.0-alpha.10"],
+      ["1.0.0-alpha.3", "1.0.0-beta.1"],
+      ["1.0.0-alpha", "1.0.0-alpha.1"],
+      ["1.0.0-alpha.3", "1.0.0"],
+      ["1.0.0-alpha.3", "1.0.1-alpha.1"],
+      ["0.0.1-alpha.0", "1.0.0-alpha.3"],
+      ["1.0.0-1", "1.0.0-alpha"],
+    ] as [string, string][]) {
+      expect(newerVersion(current, offered), `${current} to ${offered}`).toBe(true);
+      expect(newerVersion(offered, current), `${offered} to ${current}`).toBe(false);
+    }
+    expect(newerVersion("1.0.0-alpha.3", "1.0.0-alpha.3")).toBe(false);
+    expect(prerelease("1.0.0-alpha.3")).toBe(true);
+    expect(prerelease("1.0.0")).toBe(false);
+    expect(prerelease("not a version")).toBe(false);
   });
 });
 
