@@ -16,8 +16,13 @@
 //   run <owner-pid> <program> [args...]
 //                             Runs <program> in a kill-on-close Job Object with this helper's
 //                             standard handles, and exits with its exit code. The whole tree ends
-//                             when the program exits, when the helper is stopped, or when the
-//                             owner process exits.
+//                             when the program exits, when the owner closes the control channel
+//                             (file descriptor 3), when the helper is stopped, or when the owner
+//                             process exits. Except when the helper itself is stopped, it exits
+//                             only once no process is left in the job.
+//   stop-tree <pid>           Ends <pid> and every process it started, found by parent process ID
+//                             and creation time, so a reused ID is never taken for a child. A
+//                             process that is already gone is not an error.
 //   pty <cols> <rows> <shell> [args...]
 //                             Runs <shell> on a pseudo-console (ConPTY) in a kill-on-close Job
 //                             Object, with the POSIX PTY helper's protocol: stdin in, rendered
@@ -33,6 +38,7 @@
 #include <aclapi.h>
 #include <sddl.h>
 #include <io.h>
+#include <tlhelp32.h>
 #include <algorithm>
 #include <cstdio>
 #include <memory>
@@ -342,11 +348,42 @@ std::wstring quote(const std::wstring& value) {
   return result + L'"';
 }
 
+// How long a terminated job is given to empty, and how often it is checked meanwhile.
+constexpr DWORD kJobEmptyMs = 5000;
+constexpr DWORD kJobPollMs = 10;
+
+// Ends every process in a job and waits, for a bounded time, until none is left: terminating a
+// job only starts ending its processes, which hold their working directories until they are gone.
+void endJob(HANDLE job) {
+  TerminateJobObject(job, 1);
+  for (DWORD waited = 0; waited < kJobEmptyMs; waited += kJobPollMs) {
+    JOBOBJECT_BASIC_ACCOUNTING_INFORMATION info{};
+    if (!QueryInformationJobObject(job, JobObjectBasicAccountingInformation, &info, sizeof(info),
+                                   nullptr) ||
+        info.ActiveProcesses == 0)
+      return;
+    Sleep(kJobPollMs);
+  }
+}
+
+// Waits for the owner to close the control channel, or to write anything on it, then asks the
+// helper to stop.
+DWORD WINAPI awaitStop(void* raw) {
+  const auto stop = static_cast<HANDLE>(raw);
+  const intptr_t control = _get_osfhandle(3);
+  char buffer[64];
+  DWORD count = 0;
+  ReadFile(reinterpret_cast<HANDLE>(control), buffer, sizeof(buffer), &count, nullptr);
+  SetEvent(stop);
+  return 0;
+}
+
 // Runs a program as an owned process tree: it and everything it starts belong to a Job Object
 // that kills them all when its last handle closes. Only this helper holds that handle, so the
-// tree ends when the program exits, when this helper is stopped, or when the owner process that
-// started this helper exits. The program shares this helper's standard handles, working
-// directory and environment. This helper exits with the program's exit code.
+// tree ends when the program exits, when the owner closes the control channel, when this helper
+// is stopped, or when the owner process that started this helper exits. The program shares this
+// helper's standard handles, working directory and environment. This helper exits with the
+// program's exit code, or 1 when it was stopped, once nothing is left in the job.
 int run(int argc, wchar_t** argv) {
   if (argc < 4) throw std::runtime_error("Invalid launch");
   const std::wstring ownerText(argv[2]);
@@ -357,6 +394,11 @@ int run(int argc, wchar_t** argv) {
   if (ownerPid == 0 || ownerPid > 0xFFFFFFFFull) throw std::runtime_error("Invalid owner process ID");
   Handle owner(OpenProcess(SYNCHRONIZE, FALSE, static_cast<DWORD>(ownerPid)));
   if (!owner.value) fail("Cannot watch the owner process");
+  const intptr_t control = _get_osfhandle(3);
+  if (control == -1 || control == -2)
+    throw std::runtime_error("The control channel (file descriptor 3) is missing");
+  Handle stop(CreateEventW(nullptr, TRUE, FALSE, nullptr));
+  if (!stop.value) fail("Cannot create the stop event");
 
   Handle job(CreateJobObjectW(nullptr, nullptr));
   if (!job.value) fail("Cannot create the process tree's job");
@@ -414,13 +456,84 @@ int run(int argc, wchar_t** argv) {
     fail("Cannot resume the program");
   }
 
-  const HANDLE waits[] = {process.value, owner.value};
-  const DWORD woke = WaitForMultipleObjects(2, waits, FALSE, INFINITE);
+  // The control thread may stay blocked reading; exiting ends it with this helper.
+  Handle controlThread(CreateThread(nullptr, 0, awaitStop, stop.value, 0, nullptr));
+  if (!controlThread.value) {
+    TerminateJobObject(job.value, 1);
+    fail("Cannot watch the control channel");
+  }
+  const HANDLE waits[] = {process.value, owner.value, stop.value};
+  const DWORD woke = WaitForMultipleObjects(3, waits, FALSE, INFINITE);
   DWORD code = 1;
   if (woke == WAIT_OBJECT_0 && !GetExitCodeProcess(process.value, &code)) code = 1;
-  // The program has exited, or its owner has: either way nothing it started may outlive it.
-  TerminateJobObject(job.value, 1);
+  // The program has exited, or it was stopped, or its owner has gone: either way nothing it
+  // started may outlive it, and the owner hears of the exit only once the tree is gone.
+  endJob(job.value);
   return static_cast<int>(code);
+}
+
+// When a process was created, or 0 when it cannot be read.
+unsigned long long creationTime(HANDLE process) {
+  FILETIME created{}, exited{}, kernel{}, user{};
+  if (!GetProcessTimes(process, &created, &exited, &kernel, &user)) return 0;
+  return (static_cast<unsigned long long>(created.dwHighDateTime) << 32) | created.dwLowDateTime;
+}
+
+// Ends a process and every process it started. A child is a process whose recorded parent is a
+// member of the tree and that was created after that parent: Windows keeps a parent's ID after
+// the parent exits, so an older process with a reused parent ID belongs to someone else.
+void stopTree(const std::wstring& text) {
+  if (text.empty() || text.size() > 10 || text.find_first_not_of(L"0123456789") != std::wstring::npos)
+    throw std::runtime_error("Invalid process ID");
+  const unsigned long long number = std::stoull(text);
+  if (number <= 4 || number > 0xFFFFFFFFull) throw std::runtime_error("Invalid process ID");
+  const DWORD root = static_cast<DWORD>(number);
+  constexpr DWORD access = PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE;
+  Handle first(OpenProcess(access, FALSE, root));
+  if (!first.value) {
+    if (GetLastError() == ERROR_INVALID_PARAMETER) return;  // Already gone.
+    fail("Cannot open the process");
+  }
+  Handle snapshot(CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0));
+  if (snapshot.value == INVALID_HANDLE_VALUE) fail("Cannot list processes");
+  std::vector<PROCESSENTRY32W> entries;
+  PROCESSENTRY32W entry{};
+  entry.dwSize = sizeof(entry);
+  for (BOOL more = Process32FirstW(snapshot.value, &entry); more;
+       more = Process32NextW(snapshot.value, &entry))
+    entries.push_back(entry);
+
+  struct Member {
+    DWORD pid;
+    unsigned long long created;
+    HANDLE handle;
+  };
+  std::vector<Member> tree{{root, creationTime(first.value), first.value}};
+  first.value = nullptr;
+  for (size_t next = 0; next < tree.size(); ++next) {
+    for (const auto& candidate : entries) {
+      if (candidate.th32ParentProcessID != tree[next].pid || candidate.th32ProcessID == root)
+        continue;
+      if (std::any_of(tree.begin(), tree.end(),
+                      [&](const Member& member) { return member.pid == candidate.th32ProcessID; }))
+        continue;
+      HANDLE child = OpenProcess(access, FALSE, candidate.th32ProcessID);
+      if (!child) continue;
+      const unsigned long long created = creationTime(child);
+      if (created == 0 || created < tree[next].created) {
+        CloseHandle(child);
+        continue;
+      }
+      tree.push_back({candidate.th32ProcessID, created, child});
+    }
+  }
+  // The root first, so it cannot start more; each handle pins its process, so the IDs found
+  // above still name the same processes here.
+  for (const auto& member : tree) TerminateProcess(member.handle, 1);
+  for (const auto& member : tree) {
+    WaitForSingleObject(member.handle, kJobEmptyMs);
+    CloseHandle(member.handle);
+  }
 }
 
 // ---- pseudo-console terminal ------------------------------------------------------------------
@@ -659,8 +772,8 @@ int pty(int argc, wchar_t** argv) {
   }
   DWORD code = 1;
   if (!GetExitCodeProcess(process.value, &code)) code = 1;
-  // Nothing the shell started may outlive it.
-  TerminateJobObject(job.value, 1);
+  // Nothing the shell started may outlive it, and the exit is reported only once they are gone.
+  endJob(job.value);
   // Closing the pseudo-console delivers its last output and then ends it.
   EnterCriticalSection(&terminal.resize);
   if (terminal.console) ClosePseudoConsole(terminal.console);
@@ -687,6 +800,8 @@ int wmain(int argc, wchar_t** argv) {
       inspect(argv[2]);
     } else if (operation == L"identity" && argc == 3) {
       identity(argv[2]);
+    } else if (operation == L"stop-tree" && argc == 3) {
+      stopTree(argv[2]);
     } else if ((operation == L"mkdir-private" || operation == L"mkdir-private-new") && argc == 3) {
       const PrivateDescriptor security;
       makeDirectory(localPath(argv[2]), operation == L"mkdir-private-new", security);

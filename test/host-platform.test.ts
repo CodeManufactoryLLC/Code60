@@ -287,6 +287,7 @@ describe("the Windows adapter", () => {
     const directories = new Set(options.directories ?? []);
     const made: string[] = [];
     const identified: number[] = [];
+    const treeStops: number[] = [];
     const listeners = new Map<string, Set<() => void>>();
     let answer: string | undefined;
     const adapter = win32Host("x64", { SystemRoot: "C:\\Windows" }, {
@@ -305,6 +306,10 @@ describe("the Windows adapter", () => {
       },
       isDirectory: async (path) => directories.has(path),
       isDirectorySync: (path) => directories.has(path),
+      stopTree(pid) {
+        treeStops.push(pid);
+        live.delete(pid);
+      },
       async identity(pid) {
         identified.push(pid);
         if (!options.identity) throw new Error("unexpected helper call");
@@ -312,7 +317,6 @@ describe("the Windows adapter", () => {
       },
       run(file, args) {
         runs.push([file, args]);
-        if (file.endsWith("taskkill.exe")) live.delete(Number(args[1]));
         return file.endsWith("net.exe") ? (options.elevated ? 0 : 2) : 0;
       },
       async query(file, args) {
@@ -339,6 +343,7 @@ describe("the Windows adapter", () => {
       inspected,
       made,
       identified,
+      treeStops,
       registered: () =>
         [...listeners]
           .filter(([, set]) => set.size > 0)
@@ -349,7 +354,6 @@ describe("the Windows adapter", () => {
       },
     };
   }
-  const TASKKILL = "C:\\Windows\\System32\\taskkill.exe";
   // What lstat reports on Windows says nothing about ownership; the adapter must not read it.
   const anyEntry = { uid: 0, mode: 0o100666 };
 
@@ -488,22 +492,21 @@ describe("the Windows adapter", () => {
     expect(adapter.processGroupExists(700)).toBe(false);
   });
 
-  it("stops a whole process tree with one forced system command, polite or not", () => {
-    const { adapter, live, runs } = recorded({ live: [500, 501] });
+  it("stops a whole process tree through the host helper, polite or not", () => {
+    const { adapter, live, runs, treeStops } = recorded({ live: [500, 501] });
     adapter.stopProcessGroup(500, false);
     expect(adapter.processGroupExists(500)).toBe(false);
     adapter.stopProcessGroup(501, true);
-    expect(runs).toEqual([
-      [TASKKILL, ["/PID", "500", "/T", "/F"]],
-      [TASKKILL, ["/PID", "501", "/T", "/F"]],
-    ]);
+    expect(treeStops).toEqual([500, 501]);
+    // No system program is run for it: the helper walks the tree itself.
+    expect(runs).toEqual([]);
     expect(live.size).toBe(0);
     // Stopping a tree that is already gone is not an error.
     expect(() => adapter.stopProcessGroup(500, true)).not.toThrow();
   });
 
   it("stops a child and its tree, and a child that has no usable identifier directly", () => {
-    const { adapter, runs } = recorded({ live: [800] });
+    const { adapter, treeStops } = recorded({ live: [800] });
     const kills: string[] = [];
     const child = (pid: number | undefined) => ({
       pid,
@@ -518,7 +521,7 @@ describe("the Windows adapter", () => {
     adapter.forceStopTree(child(4));
     expect(kills).toEqual(["800", "800", "undefined", "4"]);
     // Only a real agent root is handed to the tree stop: never a missing or system identifier.
-    expect(runs).toEqual([[TASKKILL, ["/PID", "800", "/T", "/F"]]]);
+    expect(treeStops).toEqual([800]);
   });
 
   it("asks the system for a command line with the identifier as a number only", async () => {
@@ -863,4 +866,53 @@ describe("private state on this machine", () => {
       await release();
     });
   });
+});
+
+// The helper's tree stop on a real tree: it reaches a grandchild through its parent, and leaves a
+// process that is not in the tree alone.
+describe("tree stops on this machine", () => {
+  it.runIf(onWindows)(
+    "ends a process and its descendants, and nothing else",
+    { timeout: 2 * PROCESS_CONDITION_WAIT_MS },
+    async () => {
+      const host = hostAdapterFor(process.platform);
+      const sentinel = spawn(process.execPath, ["-e", "setInterval(Boolean, 1e3)"], {
+        stdio: "ignore",
+      });
+      const root = spawn(
+        process.execPath,
+        [
+          "-e",
+          `const { spawn } = require("node:child_process");
+           const grandchild = spawn(process.execPath, ["-e", "setInterval(Boolean, 1e3)"], { stdio: "ignore" });
+           console.log(grandchild.pid);
+           setInterval(Boolean, 1e3);`,
+        ],
+        { stdio: ["ignore", "pipe", "inherit"] },
+      );
+      try {
+        let output = "";
+        root.stdout?.on("data", (chunk) => {
+          output += String(chunk);
+        });
+        await waitForCondition(
+          "the root to start its grandchild",
+          () => output.includes("\n"),
+          PROCESS_CONDITION_WAIT_MS,
+        );
+        const grandchild = Number(output.trim());
+        expect(host.processExists(grandchild)).toBe(true);
+        host.stopProcessGroup(root.pid as number, true);
+        await waitForCondition(
+          "the tree to end",
+          () => !host.processExists(root.pid as number) && !host.processExists(grandchild),
+          PROCESS_CONDITION_WAIT_MS,
+        );
+        expect(host.processExists(sentinel.pid as number)).toBe(true);
+      } finally {
+        root.kill();
+        sentinel.kill();
+      }
+    },
+  );
 });

@@ -78,6 +78,11 @@ export interface Win32System {
   /** Whether `path` is a directory now; false when nothing is there. */
   isDirectory(path: string): Promise<boolean>;
   isDirectorySync(path: string): boolean;
+  /**
+   * Has the host helper end a process and everything it started, judged by parent and creation
+   * time so a reused process ID is never taken for a child. A process already gone is not an error.
+   */
+  stopTree(pid: number): void;
   /** Has the host helper report a running process's creation stamp. */
   identity(pid: number): Promise<string>;
 }
@@ -111,6 +116,9 @@ const notThere = (error: unknown) => {
 const realSystem: Win32System = {
   inspect: (path) => runWindowsHelper(["inspect", path]),
   identity: (pid) => runWindowsHelperAsync(["identity", String(pid)]),
+  stopTree: (pid) => {
+    runWindowsHelper(["stop-tree", String(pid)]);
+  },
   makePrivateDirectory: async (path, exclusive) => {
     await runWindowsHelperAsync([exclusive ? "mkdir-private-new" : "mkdir-private", path]);
   },
@@ -169,7 +177,6 @@ export function win32Host(
   const system32 = win32.join(systemRoot, "System32");
   const cmd = win32.join(system32, "cmd.exe");
   const powershell = win32.join(system32, "WindowsPowerShell", "v1.0", "powershell.exe");
-  const taskkill = win32.join(system32, "taskkill.exe");
   let elevated: boolean | undefined;
 
   // The helper accepts only local absolute paths; anything else is refused before it runs.
@@ -180,11 +187,6 @@ export function win32Host(
   };
   const security = (path: string): ObjectSecurity =>
     parseObjectSecurity(system.inspect(absolute(path, "Windows ownership checks")));
-
-  /** Stops a process and everything under it. Absence of the process is not an error. */
-  const stopTree = (pid: number) => {
-    system.run(taskkill, ["/PID", String(pid), "/T", "/F"]);
-  };
 
   return {
     os: "win32",
@@ -243,13 +245,13 @@ export function win32Host(
     processGroupExists: (group) => isAgentRoot(group) && probe(group),
     stopProcessGroup(group) {
       if (!isAgentRoot(group)) throw new Error(`refusing to signal process group ${group}`);
-      stopTree(group);
+      system.stopTree(group);
     },
     forceStop(child: StoppableProcess) {
       child.kill();
     },
     forceStopTree(child: StoppableProcess) {
-      if (child.pid !== undefined && isAgentRoot(child.pid)) stopTree(child.pid);
+      if (child.pid !== undefined && isAgentRoot(child.pid)) system.stopTree(child.pid);
       child.kill();
     },
     async processCreated(pid) {

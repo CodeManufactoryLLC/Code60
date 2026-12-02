@@ -21,9 +21,7 @@ const windowsEnv = (extra: NodeJS.ProcessEnv = {}) => {
 describe("platform PTY", () => {
   const dirs: string[] = [];
   afterEach(async () => {
-    // A Windows shell that has just ended can hold its working directory for a moment longer.
-    for (const dir of dirs.splice(0))
-      await rm(dir, { recursive: true, force: true, maxRetries: 5 });
+    for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true });
   });
 
   it("clamps terminal dimensions to safe bounds", () => {

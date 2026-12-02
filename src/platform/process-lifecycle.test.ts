@@ -21,14 +21,18 @@ let child: EventEmitter & {
   stdin: PassThrough;
   stdout: PassThrough;
   stderr: PassThrough;
+  stdio: PassThrough[];
 };
 beforeEach(() => {
   vi.useFakeTimers();
+  const stdio = [new PassThrough(), new PassThrough(), new PassThrough(), new PassThrough()];
+  // The fourth pipe is the Windows helper's control channel.
   child = Object.assign(new EventEmitter(), {
     pid: 12345,
-    stdin: new PassThrough(),
-    stdout: new PassThrough(),
-    stderr: new PassThrough(),
+    stdin: stdio[0] as PassThrough,
+    stdout: stdio[1] as PassThrough,
+    stderr: stdio[2] as PassThrough,
+    stdio,
   });
   mocks.spawn.mockImplementation(() => {
     queueMicrotask(() => child.emit("spawn"));

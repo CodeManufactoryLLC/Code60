@@ -262,15 +262,15 @@ Done so far (step 1, first slice):
   that exited by itself was never reported, because the exit line waited
   behind the control thread's pending read on the same synchronous pipe; the
   helper now cancels that read first.
+- Tree stops without `taskkill`: the helper's `stop-tree` ends a process and
+  its descendants, found by parent ID and creation time so a reused ID is
+  never taken for a child. An owned process is stopped by closing the
+  helper's control channel (file descriptor 3); the helper, in `run` and
+  `pty` alike, reports the exit only once its job is empty, so a stopped
+  program no longer holds its working folder.
 
 Still to do in step 1:
 
-- **Port-level group stops.** `stopProcessGroup` on Windows still stops a
-  tree with `taskkill /T /F`; owned processes no longer depend on it.
-- **Stopped programs release their folder late.** On Windows, an owned
-  process's `stop()` resolves once the helper ends, and the Job Object ends
-  the program just after, so its working folder can stay busy for a moment.
-  Tests retry the removal; the helper could wait for the job to empty instead.
 - **Application code with POSIX mode checks.** `projects.ts` and
   `setup-database.ts` still reject a database by `specialOrSharedWrite(mode)`,
   which is always true on Windows. Step 2 moves them to `othersCanWrite`.

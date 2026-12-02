@@ -103,7 +103,7 @@ State of that work:
 - `openNoFollow` checks a Windows link before the open and the handle after; every adapter refuses `O_TRUNC` and non-exclusive creates.
 - `makePrivateDirectory` gives a Windows directory the user as owner and an inherited private access list. `replaceFile` retries sharing violations; `syncDirectory` is a no-op on Windows. Data folders default to `%APPDATA%` and `%LOCALAPPDATA%`.
 - The private-state lock keeps its protocol. On Windows its liveness endpoint is a named pipe and records add the creation stamp from `processCreated`, so a reused process ID is told apart.
-- Owned processes run through the helper inside a kill-on-close Job Object; a polite stop closes their input. `resolveCommand` searches PATH with PATHEXT, runs npm shims' scripts on Node and refuses other batch files.
+- Owned processes run through the helper inside a kill-on-close Job Object; a polite stop closes their input, then the helper's control channel, and the helper exits once the job is empty. Tree stops use the helper's `stop-tree` (parent ID and creation time), not `taskkill`. `resolveCommand` searches PATH with PATHEXT, runs npm shims' scripts on Node and refuses other batch files.
 - The credential store uses Credential Manager on Windows, with a Windows environment allowlist for its helper.
 - Terminals run on ConPTY through the helper's `pty` mode, with the POSIX helper's protocol. A shell that exits by itself is reported: the helper cancels its pending control read first.
 - Module tests make private fixtures through the port and shared ones with exact access lists; POSIX-only cases (signals, `/bin/sh`, socket files, `/proc`) are skipped on Windows, each with its reason.

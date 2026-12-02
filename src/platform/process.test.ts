@@ -9,11 +9,8 @@ const children: OwnedProcess[] = [];
 const directories: string[] = [];
 afterEach(async () => {
   await Promise.all(children.splice(0).map((child) => child.stop(0)));
-  // On Windows the Job Object ends a stopped program just after its helper, so the program can
-  // still hold its working directory for a moment; retrying the removal waits that out.
-  await Promise.all(
-    directories.splice(0).map((dir) => rm(dir, { recursive: true, force: true, maxRetries: 5 })),
-  );
+  // A stopped program is gone, on Windows too: its directory is free to remove at once.
+  await Promise.all(directories.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
 });
 async function directory() {
   const dir = await mkdtemp(join(tmpdir(), "code60-native-"));

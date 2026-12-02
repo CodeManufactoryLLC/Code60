@@ -118,9 +118,11 @@ async function posixProcess(
 
 /**
  * Windows has no process groups and no polite signal for a console program. The host helper runs
- * the program in a Job Object that only the helper holds, so stopping the helper, or the program
- * or this process exiting, ends the whole tree. A polite stop closes the program's input, which
- * ends an agent speaking ACP over it, and stops the helper once the grace period is over.
+ * the program in a Job Object that only the helper holds, so the program exiting, this process
+ * closing the helper's control channel (file descriptor 3), or this process exiting ends the
+ * whole tree. A polite stop closes the program's input, which ends an agent speaking ACP over it,
+ * and closes the control channel once the grace period is over. The helper exits only once the
+ * tree is gone, so a stopped program no longer holds its working directory.
  *
  * `helper` is the helper executable, followed by any arguments it needs before `run`; tests stand
  * in a script that behaves as the helper does.
@@ -137,8 +139,10 @@ export async function helperOwnedProcess(
     cwd,
     env,
     windowsHide: true,
-    stdio: ["pipe", "pipe", "pipe"],
-  });
+    stdio: ["pipe", "pipe", "pipe", "pipe"],
+  }) as ChildProcessWithoutNullStreams;
+  const control = child.stdio[3] as Writable;
+  control.on("error", () => {}); // A helper that has exited has closed its end.
   let info: ProcessExit | undefined;
   const exited = new Promise<ProcessExit>((resolve) => {
     child.once("exit", (code, signal) => {
@@ -165,9 +169,16 @@ export async function helperOwnedProcess(
       stopping ??= (async () => {
         child.stdin.end();
         while (info === undefined && Date.now() < deadline) await sleep(25);
-        // Stopping the helper closes the job, which ends everything the program started.
-        if (info === undefined) child.kill();
-        await boundedExit(exited);
+        // Closing the control channel has the helper end the job and wait until it is empty.
+        if (info === undefined) control.end();
+        try {
+          await boundedExit(exited);
+        } catch (error) {
+          // A helper that does not answer is stopped; its job still ends the tree, if later.
+          child.kill();
+          throw error;
+        }
+        control.destroy();
         child.stdin.destroy();
         child.stdout.destroy();
         child.stderr.destroy();
