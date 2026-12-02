@@ -951,6 +951,18 @@
     #workspace-panel-actions {position:absolute;z-index:3;inset-inline-end:0;inset-block-start:var(--page-heading-inset);}
     .file-panel {--right-panel-rise:0px; margin-block-start:0; box-shadow:none;}
   }
+  // In the desktop app the header stands in for the system title bar: it drags the window, and it
+  // leaves the area the window controls cover (titlebar-area-*) free on either side.
+  .carbon-app .product-header--title-bar {
+    -webkit-app-region:drag;
+    app-region:drag;
+    padding-inline-start:env(titlebar-area-x, 0px);
+    padding-inline-end:calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw));
+    :is(a, button, input, label, select, textarea, [role="dialog"], [role="menu"], #header-alerts-panel) {
+      -webkit-app-region:no-drag;
+      app-region:no-drag;
+    }
+  }
   .carbon-app .product-header {
     @include theme.theme(themes.$g100);
     @include accent.theme(themes.$g100, $dark: true);
