@@ -11,6 +11,7 @@ import { mcpFailureGuidance } from "../bridge/index.js";
 import { randomId } from "./browser-platform.js";
 import { Button } from "./carbon/button.js";
 import { errorMessage } from "./error-message.js";
+import { ErrorNotice } from "./error-notice.js";
 import { Modal } from "./modal.js";
 
 export interface McpRuntimeActions {
@@ -287,7 +288,7 @@ export function McpRuntimePanel({
       {hasSection && (
         <section aria-label="MCP connection controls" className="mcp-details mcp-connections">
           <h2>Connections</h2>
-          {error && <p role="alert">{error}</p>}
+          {error && <ErrorNotice message={error} />}
           {retry && (
             <Button type="button" disabled={busy} onClick={() => void act(retry)}>
               Retry same operation

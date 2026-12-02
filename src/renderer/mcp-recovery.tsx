@@ -8,6 +8,7 @@ import type {
 } from "../bridge/index.js";
 import { randomId } from "./browser-platform.js";
 import { Button } from "./carbon/button.js";
+import { ErrorNotice } from "./error-notice.js";
 import { Modal } from "./modal.js";
 
 export interface McpRecoveryActions {
@@ -225,11 +226,7 @@ export function McpRecoveryPanel({
                 </div>
               ))}
               {!review.allowed && (
-                <p role="alert">
-                  MCP_RECOVERY_CONFLICT: A newer edit differs from both recorded states. Recovery is
-                  blocked. Preserve the evidence and use the recovery runbook; no force or lock
-                  deletion is offered.
-                </p>
+                <ErrorNotice message="MCP_RECOVERY_CONFLICT: A newer edit differs from both recorded states. Recovery is blocked. Preserve the evidence and use the recovery runbook; no force or lock deletion is offered." />
               )}
               {review.targets.some((t) => t.target.scope === "user") && (
                 <p>

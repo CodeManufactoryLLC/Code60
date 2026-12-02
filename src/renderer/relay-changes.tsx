@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { ApplicationClient, RelayReviewEntry, Snapshot } from "../bridge/index.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { errorMessage } from "./error-message.js";
+import { ErrorNotice } from "./error-notice.js";
 import { ReviewFlow } from "./review-flow.js";
 
 const message = errorMessage;
@@ -106,7 +107,7 @@ export function RelayChanges({
           Latest changes
         </AppButton>
       </header>
-      {error && <p role="alert">{error}</p>}
+      {error && <ErrorNotice message={error} />}
       <nav className="revision-list" aria-label="Relay target reviews">
         {[...groups].map(([targetId, reviews]) => (
           <section key={targetId}>

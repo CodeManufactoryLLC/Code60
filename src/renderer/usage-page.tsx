@@ -39,6 +39,7 @@ import {
 } from "../bridge/index.js";
 import { formatDateTime } from "./date-format.js";
 import { errorMessage } from "./error-message.js";
+import { ErrorNotice } from "./error-notice.js";
 import { PageTitle } from "./page-title.js";
 import { RefreshAction } from "./refresh-action.js";
 import { useDocumentVisible } from "./use-document-visible.js";
@@ -402,15 +403,7 @@ export function UsagePage({
         />
       </header>
 
-      {error && (
-        <InlineNotification
-          kind="error"
-          title="Usage monitoring error"
-          subtitle={error}
-          lowContrast
-          hideCloseButton
-        />
-      )}
+      {error && <ErrorNotice title="Usage monitoring error" message={error} />}
 
       {report?.status.unavailable && (
         <InlineNotification

@@ -11,6 +11,7 @@ import { Select as CarbonSelect } from "./carbon/fields.js";
 import { DataTable, type TableOptions } from "./data-table.js";
 import { formatDateTime } from "./date-format.js";
 import { errorMessage } from "./error-message.js";
+import { ErrorNotice } from "./error-notice.js";
 import { MemoriesModel } from "./memories-model.js";
 import { MemoryInspector } from "./memory.js";
 import { Modal } from "./modal.js";
@@ -179,11 +180,7 @@ export function MemoriesPage({
           {state.metadata.warning}
         </p>
       )}
-      {(error || state.error) && (
-        <p className="table-notice" role="alert">
-          {error || state.error}
-        </p>
-      )}
+      {(error || state.error) && <ErrorNotice message={error || state.error} />}
       <DataTable
         {...table}
         tableId="memories"
@@ -243,11 +240,7 @@ export function MemoriesPage({
           busy={busy}
           onClose={close}
         >
-          {error && (
-            <p className="table-notice" role="alert">
-              {error}
-            </p>
-          )}
+          {error && <ErrorNotice message={error} />}
           <MemoryInspector
             onClose={close}
             key={`${detail.record.id}:${detail.record.revision}`}

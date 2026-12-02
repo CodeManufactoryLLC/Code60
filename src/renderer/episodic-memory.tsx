@@ -10,6 +10,7 @@ import { Button as AppButton } from "./carbon/button.js";
 import { TextInput as CarbonTextInput } from "./carbon/fields.js";
 import { Textarea as CarbonTextArea } from "./carbon/textarea.js";
 import { errorMessage } from "./error-message.js";
+import { ErrorNotice } from "./error-notice.js";
 import { pageDefinitions } from "./navigation.js";
 import { PageTitle } from "./page-title.js";
 import { TranscriptNotice, type Transcripts } from "./transcripts.js";
@@ -267,11 +268,7 @@ export function EpisodicMemoryPage({
               {status}
             </p>
           )}
-          {error && (
-            <p role="alert" className="error-banner">
-              {error}
-            </p>
-          )}
+          {error && <ErrorNotice message={error} />}
         </div>
         {result && result.statements.length > 0 && (
           <ul className="memory-statements" aria-label="Extracted statements">

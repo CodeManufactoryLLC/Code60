@@ -23,6 +23,7 @@ import { Checkbox as CarbonCheckbox } from "./carbon/choices.js";
 import { Select as CarbonSelect } from "./carbon/fields.js";
 import { formatDateTime } from "./date-format.js";
 import { errorMessage } from "./error-message.js";
+import { ErrorNotice } from "./error-notice.js";
 import { FileBrowserState } from "./file-browser-state.js";
 import { sameFileContext } from "./file-navigation.js";
 import { Icon } from "./icons.js";
@@ -225,11 +226,7 @@ export function FilesPage({
           </AppButton>
         </div>
       )}
-      {browser.error && (
-        <p className="error-banner" role="alert">
-          {browser.error}
-        </p>
-      )}
+      {browser.error && <ErrorNotice message={browser.error} />}
       {browser.root && (
         <FileTree
           key={`${browser.workspace}:${browser.root}`}
@@ -421,9 +418,7 @@ export function FileInspector({
         </details>
       )}
       {browser.error || preview?.error ? (
-        <p className="error-banner" role="alert">
-          {browser.error || preview?.error}
-        </p>
+        <ErrorNotice message={browser.error || preview?.error} />
       ) : preview?.text !== null && preview?.text !== undefined ? (
         <Suspense
           fallback={

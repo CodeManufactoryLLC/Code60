@@ -26,6 +26,7 @@ import { Checkbox as CarbonCheckbox } from "./carbon/choices.js";
 import { TextInput as CarbonTextInput } from "./carbon/fields.js";
 import { ConnectionStateContext } from "./connection-state.js";
 import { errorMessage } from "./error-message.js";
+import { ErrorNotice } from "./error-notice.js";
 import { FolderFacts, GIT_NONE, GIT_READY } from "./folder-facts.js";
 import { Modal } from "./modal.js";
 
@@ -168,7 +169,7 @@ function BrowserInteraction({
       ) : (
         <p>{interaction.detail}</p>
       )}
-      {error && <p role="alert">{error}</p>}
+      {error && <ErrorNotice message={error} />}
     </Modal>
   );
 }
@@ -317,7 +318,7 @@ export function BrowserApp() {
     return (
       <main className="browser-pairing">
         <h1>{error ? "Backend unavailable" : "Connecting to Code60"}</h1>
-        {error && <p role="alert">{error}</p>}
+        {error && <ErrorNotice message={error} />}
         {error && (
           <p>
             Start Code60, check it with <code>code60 status</code>, then retry.
@@ -409,7 +410,7 @@ export function BrowserApp() {
             Connect to Code60
           </AppButton>
         )}
-        {error && <p role="alert">{error}</p>}
+        {error && <ErrorNotice message={error} />}
       </main>
     );
   return (
@@ -448,7 +449,7 @@ export function BrowserApp() {
                 >
                   Stop Code60 Backend
                 </AppButton>
-                {error && <span role="alert">{error}</span>}
+                {error && <ErrorNotice message={error} />}
               </div>
             }
           />

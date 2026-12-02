@@ -5,6 +5,7 @@ import type { BrowserSession, Choices, Interaction } from "../bridge/index.js";
 import { browserRequest } from "./browser-client.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { TextInput as CarbonTextInput } from "./carbon/fields.js";
+import { ErrorNotice } from "./error-notice.js";
 import {
   chooserBody,
   disabledReason,
@@ -342,11 +343,7 @@ export function HostPickerView({
           )}
         </p>
       )}
-      {state.showAnswerError && error && (
-        <p role="alert" className="picker-error">
-          {error}
-        </p>
-      )}
+      {state.showAnswerError && error && <ErrorNotice message={error} />}
 
       {state.confirming && chosen && (
         <Modal

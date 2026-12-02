@@ -4,6 +4,7 @@ import { copyText } from "./browser-platform.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { Switch as CarbonSwitch } from "./carbon/switch.js";
 import { errorMessage } from "./error-message.js";
+import { ErrorNotice } from "./error-notice.js";
 import { pageDefinitions } from "./navigation.js";
 import { PageTitle } from "./page-title.js";
 
@@ -119,7 +120,7 @@ export function WebServerPage({ api, visible }: { api: ApplicationClient; visibl
             {status.url}
           </a>
         )}
-        {(error || status?.error) && <p role="alert">{error || status?.error}</p>}
+        {(error || status?.error) && <ErrorNotice message={error || status?.error} />}
         {status?.canManage && status.state === "unavailable" && (
           <AppButton type="button" disabled={busy} onClick={() => void change(true)}>
             Retry

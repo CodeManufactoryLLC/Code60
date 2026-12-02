@@ -23,6 +23,7 @@ import type {
 import { Button as AppButton } from "./carbon/button.js";
 import { formatDateTime } from "./date-format.js";
 import { errorMessage } from "./error-message.js";
+import { ErrorNotice } from "./error-notice.js";
 import { PageTitle } from "./page-title.js";
 import { RefreshAction } from "./refresh-action.js";
 import { observeServiceStatusPolling } from "./service-status-polling.js";
@@ -242,8 +243,13 @@ export function WorkflowsPage({
         {creating ? "New workflow" : record ? record.name : "Workflows"}
       </PageTitle>
       <div className="workflow-content">
-        {error && <p role="alert">Refresh failed. The last verified state is retained. {error}</p>}
-        {actionError && !record && <p role="alert">{actionError}</p>}
+        {error && (
+          <ErrorNotice
+            title="Refresh failed. The last verified state is retained."
+            message={error}
+          />
+        )}
+        {actionError && !record && <ErrorNotice message={actionError} />}
         {creating ? (
           <WorkflowForm
             initialDefinition={template?.definition}

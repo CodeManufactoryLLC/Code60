@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import type { PollState, WorktreeListing } from "../bridge/index.js";
 import { DataTable, type TableOptions } from "./data-table.js";
 import { formatDateTime } from "./date-format.js";
+import { ErrorNotice } from "./error-notice.js";
 import { PageTitle } from "./page-title.js";
 import type { Rectangle } from "./table-types.js";
 
@@ -95,11 +96,7 @@ export function WorktreesPage({
           Reading worktrees and calculating file sizes…
         </p>
       )}
-      {currentError && (
-        <div className="error-banner" role="alert">
-          {currentError}
-        </div>
-      )}
+      {currentError && <ErrorNotice message={currentError} />}
       {!directory && !loading && (
         <p className="configuration-empty muted">Open a project to view its worktrees.</p>
       )}

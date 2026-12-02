@@ -29,6 +29,7 @@ import { AutomationJob } from "./automation-job.js";
 import { AutomationModal } from "./automation-modal.js";
 import { AutomationTranscriptModal } from "./automation-transcript.js";
 import { errorMessage } from "./error-message.js";
+import { ErrorNotice } from "./error-notice.js";
 import { PageTitle } from "./page-title.js";
 import { RefreshAction } from "./refresh-action.js";
 import { useDocumentVisible } from "./use-document-visible.js";
@@ -321,16 +322,13 @@ export function AutomationsPage({
           />
           {(actionError || error) && (
             <section aria-label="Scheduler feedback">
-              <InlineNotification
-                kind="error"
-                title={error ? "Scheduler unavailable" : "Job action failed"}
-                subtitle={actionError || error}
-                hideCloseButton
-              />
+              {actionError && <ErrorNotice title="Job action failed" message={actionError} />}
               {error && (
-                <Button kind="ghost" onClick={() => void refreshLatest.current()}>
-                  Retry
-                </Button>
+                <ErrorNotice
+                  title="Scheduler unavailable"
+                  message={error}
+                  action={{ label: "Retry", onClick: () => void refreshLatest.current() }}
+                />
               )}
             </section>
           )}

@@ -22,7 +22,7 @@ export function animatePageTransition(panel: HTMLElement): (() => void) | undefi
     (node): node is HTMLElement =>
       node instanceof HTMLElement &&
       !node.closest("[hidden], [inert]") &&
-      !node.matches(".error-banner, .warning-banner") &&
+      !node.matches(".error-banner, .warning-banner, .error-notice") &&
       node.getClientRects().length > 0,
   );
   if (!content) return;

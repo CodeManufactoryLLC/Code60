@@ -20,6 +20,7 @@ import {
   filterChatHistoryItems,
 } from "./chat-history-model.js";
 import { DatabaseActions } from "./database-actions.js";
+import { ErrorNotice } from "./error-notice.js";
 import { Icon } from "./icons.js";
 import { Modal } from "./modal.js";
 import type { NavigationActions } from "./navigation-actions.js";
@@ -177,9 +178,7 @@ export default function CarbonChatHistory({
           resultsCount={searching ? searchMatches.length : undefined}
         >
           {navigation.error && (
-            <p className="error-banner chat-history-error" role="alert">
-              {navigation.error}
-            </p>
+            <ErrorNotice message={navigation.error} className="chat-history-error" />
           )}
           <HistoryPanel expanded isNotChildOfHeader>
             <HistoryPanelItems>

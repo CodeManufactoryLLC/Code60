@@ -15,6 +15,7 @@ import { copyText } from "./browser-platform.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { Select, TextInput } from "./carbon/fields.js";
 import { errorMessage } from "./error-message.js";
+import { ErrorNotice } from "./error-notice.js";
 import { Icon } from "./icons.js";
 import { Modal } from "./modal.js";
 
@@ -671,7 +672,7 @@ export function AgentSetupWizard({
                 {setupPrompt ? (
                   <p className="agent-setup-prompt">{session.error}</p>
                 ) : (
-                  session.error && <p role="alert">{session.error}</p>
+                  session.error && <ErrorNotice message={session.error} />
                 )}
                 {canStartLogin && (candidate.loginMethods?.length ?? 0) > 1 && (
                   <Select
@@ -717,7 +718,7 @@ export function AgentSetupWizard({
             )}
           </div>
         )}
-        {error && <p role="alert">{error}</p>}
+        {error && <ErrorNotice message={error} />}
       </div>
     </Modal>
   );

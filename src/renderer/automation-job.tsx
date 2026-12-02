@@ -18,6 +18,7 @@ import type {
 } from "../bridge/index.js";
 import { automationDate, automationWeekdays } from "./automation-date.js";
 import { errorMessage } from "./error-message.js";
+import { ErrorNotice } from "./error-notice.js";
 
 function cadence(schedule: AutomationEditor["draft"]["trigger"]["schedule"]) {
   if (schedule.type === "interval")
@@ -55,17 +56,11 @@ function JobDetails({ api, job }: { api: ApplicationClient; job: AutomationSumma
   }, [api, job.id, attempt]);
   if (error)
     return (
-      <>
-        <InlineNotification
-          kind="error"
-          title="Job details unavailable"
-          subtitle={error}
-          hideCloseButton
-        />
-        <Button kind="ghost" onClick={() => retry((value) => value + 1)}>
-          Retry details
-        </Button>
-      </>
+      <ErrorNotice
+        title="Job details unavailable"
+        message={error}
+        action={{ label: "Retry details", onClick: () => retry((value) => value + 1) }}
+      />
     );
   if (!details) return <InlineLoading description="Loading job details…" />;
   const { draft } = details;

@@ -19,8 +19,8 @@ export function ErrorNotice({
   children,
 }: {
   /** A short heading such as "Could not load jobs."; omit it when the message says it all. */
-  title?: string | undefined;
-  message?: string | undefined;
+  title?: string | null | undefined;
+  message?: string | null | undefined;
   action?: ErrorNoticeAction | undefined;
   className?: string | undefined;
   /** Extra detail below the message, such as a list of failures. */

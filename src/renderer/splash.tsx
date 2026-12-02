@@ -4,6 +4,7 @@ import { AgentSetupWizard } from "./agent-setup.js";
 import type { Theme } from "./appearance.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { DatabaseNotice } from "./database-notice.js";
+import { ErrorNotice } from "./error-notice.js";
 import { pageDefinitions } from "./navigation.js";
 import { hasOrchestrationProvider } from "./snapshot-state.js";
 
@@ -90,11 +91,7 @@ export function Splash({
               </p>
               {ready && (
                 <>
-                  {error && (
-                    <p className="error-banner" role="alert">
-                      {error}
-                    </p>
-                  )}
+                  {error && <ErrorNotice message={error} />}
                   {!configured && onOpenWebServer && (
                     <AppButton type="button" disabled={busy} onClick={onOpenWebServer}>
                       {pageDefinitions["web-server"].label}

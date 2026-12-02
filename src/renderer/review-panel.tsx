@@ -5,6 +5,7 @@ import { Button as AppButton } from "./carbon/button.js";
 import { TextInput as CarbonTextInput } from "./carbon/fields.js";
 import { attachToChat, MAX_CHAT_ATTACHMENTS } from "./chat-draft.js";
 import { errorMessage } from "./error-message.js";
+import { ErrorNotice } from "./error-notice.js";
 import { useReviewFile } from "./review-content.js";
 
 const MonacoDiff = lazy(() => import("./monaco-diff.js"));
@@ -80,11 +81,13 @@ export function ReviewPanel({
   return (
     <section className="review-panel" aria-label="Revision diff">
       {!revision && <p role="status">Revision unavailable.</p>}
-      {review.error && <p role="alert">{review.error}</p>}
+      {review.error && <ErrorNotice message={review.error} />}
       {revision?.errors.map((entry) => (
-        <p role="alert" key={entry.runId}>
-          {label(entry.runId)}: Diff unavailable: {entry.message}
-        </p>
+        <ErrorNotice
+          key={entry.runId}
+          title={`${label(entry.runId)}: Diff unavailable.`}
+          message={entry.message}
+        />
       ))}
       {file && (
         <div className="review-workspace">
@@ -124,12 +127,10 @@ export function ReviewPanel({
               </p>
             )}
             {content.error ? (
-              <div role="alert">
-                {content.error}
-                <AppButton type="button" onClick={content.retry}>
-                  Retry file
-                </AppButton>
-              </div>
+              <ErrorNotice
+                message={content.error}
+                action={{ label: "Retry file", onClick: content.retry }}
+              />
             ) : !content.content ? (
               <p role="status">Loading file…</p>
             ) : content.content.file.limitation ? (
@@ -217,12 +218,10 @@ export function ReviewPanelLoader({
   }, [props.api, props.project, summary.projectId, summary.databaseEpoch, summary.id, version]);
   if (error)
     return (
-      <div role="alert">
-        {error}
-        <AppButton type="button" onClick={() => setAttempt((value) => value + 1)}>
-          Retry review
-        </AppButton>
-      </div>
+      <ErrorNotice
+        message={error}
+        action={{ label: "Retry review", onClick: () => setAttempt((value) => value + 1) }}
+      />
     );
   if (
     !review ||

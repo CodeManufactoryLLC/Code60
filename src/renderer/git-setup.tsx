@@ -12,6 +12,7 @@ import { Checkbox as CarbonCheckbox } from "./carbon/choices.js";
 import { TextInput as CarbonTextInput } from "./carbon/fields.js";
 import { ChatNotice } from "./chat-notice.js";
 import { errorMessage } from "./error-message.js";
+import { ErrorNotice } from "./error-notice.js";
 import { Modal } from "./modal.js";
 
 export function GitReadinessNotice({
@@ -264,11 +265,7 @@ export function GitSetupDialog({
     >
       <div className="git-setup-body">
         <p>Select files for the initial commit.</p>
-        {error && (
-          <p className="error-banner" role="alert">
-            {error}
-          </p>
-        )}
+        {error && <ErrorNotice message={error} />}
         {busy && (
           <p role="status">{session ? "Creating initial commit…" : "Checking project files…"}</p>
         )}

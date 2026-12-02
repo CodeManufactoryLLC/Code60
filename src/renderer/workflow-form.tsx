@@ -11,6 +11,7 @@ import {
 } from "../bridge/index.js";
 import { randomId } from "./browser-platform.js";
 import { errorMessage } from "./error-message.js";
+import { ErrorNotice } from "./error-notice.js";
 import { emptyWorkflowTask, WorkflowTaskEditor } from "./workflow-task-editor.js";
 import {
   focusWorkflowWizardPage,
@@ -258,7 +259,7 @@ export function WorkflowForm({
           />
         )}
       </fieldset>
-      {error && !advanced && <p role="alert">{error}</p>}
+      {error && !advanced && <ErrorNotice message={error} />}
       {blocker && step > 0 && !error && <p className="workflow-wizard-hint">{blocker}</p>}
       <WorkflowWizardNav
         step={step}

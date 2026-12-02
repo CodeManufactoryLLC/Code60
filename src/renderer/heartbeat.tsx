@@ -65,6 +65,7 @@ import {
 import { formatDateTime } from "./date-format.js";
 import { EntityMetadataCard } from "./entity-metadata-card.js";
 import { errorMessage } from "./error-message.js";
+import { ErrorNotice } from "./error-notice.js";
 import type { ToastTone } from "./overlays.js";
 import { PageTitle } from "./page-title.js";
 import { RefreshAction } from "./refresh-action.js";
@@ -427,13 +428,10 @@ export function HeartbeatPage({
       </header>
 
       {error && (
-        <ActionableNotification
-          kind="error"
+        <ErrorNotice
           title="Heartbeat error"
-          subtitle={error}
-          actionButtonLabel="Retry"
-          onActionButtonClick={() => void loadSnapshot()}
-          lowContrast
+          message={error}
+          action={{ label: "Reload", onClick: () => void loadSnapshot() }}
           className="heartbeat-notification"
         />
       )}

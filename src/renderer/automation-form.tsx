@@ -21,6 +21,7 @@ import {
   type WorkflowRecord,
 } from "../bridge/index.js";
 import { automationDate, automationWeekdays } from "./automation-date.js";
+import { ErrorNotice } from "./error-notice.js";
 import { emptyWorkflowTask, WorkflowTaskEditor } from "./workflow-task-editor.js";
 
 function defaultAction(
@@ -517,14 +518,7 @@ export function AutomationForm({
             </>
           )}
         </fieldset>
-        {error && (
-          <InlineNotification
-            kind="error"
-            title="Could not save job"
-            subtitle={error}
-            hideCloseButton
-          />
-        )}
+        {error && <ErrorNotice title="Could not save job" message={error} />}
         {busy && <InlineLoading description="Saving scheduled job…" />}
         <div className="carbon-job-actions">
           <Button type="button" kind="secondary" disabled={busy} onClick={onClose}>

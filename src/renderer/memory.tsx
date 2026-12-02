@@ -13,6 +13,7 @@ import { Switch as CarbonSwitch } from "./carbon/switch.js";
 import { Textarea as CarbonTextArea } from "./carbon/textarea.js";
 import { formatDateTime } from "./date-format.js";
 import { EntityMetadataCard, type EntityMetadataField } from "./entity-metadata-card.js";
+import { ErrorNotice } from "./error-notice.js";
 import { ModalActions } from "./modal.js";
 import { ControlDescription } from "./overlays.js";
 import { RefreshAction } from "./refresh-action.js";
@@ -130,11 +131,7 @@ export function MemoryPage({
           summarize the current conversation even when Memory is off.
         </span>
       </SettingsHeader>
-      {error && (
-        <div role="alert" className="error-banner">
-          {error}
-        </div>
-      )}
+      {error && <ErrorNotice message={error} />}
       {snapshot?.warning && <div role="status">{snapshot.warning}</div>}
       {!settings ? (
         <div role="status">Loading memory settings…</div>

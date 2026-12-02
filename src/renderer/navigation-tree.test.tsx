@@ -145,7 +145,7 @@ describe("navigation tree", () => {
       <NavigationHomePage page="tables" cards={[]} onOpen={() => {}} error="Read failed" hidden />,
     );
     expect(home).toContain("No items");
-    expect(home).toContain('role="alert">Read failed');
+    expect(home).toMatch(/role="alert"[\s\S]*Read failed/);
     expect(home).toContain('hidden=""');
   });
 });

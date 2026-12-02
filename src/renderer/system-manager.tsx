@@ -10,6 +10,7 @@ import {
 import { Button as AppButton } from "./carbon/button.js";
 import { formatDateTime } from "./date-format.js";
 import { errorMessage } from "./error-message.js";
+import { ErrorNotice } from "./error-notice.js";
 import { Icon } from "./icons.js";
 import { Modal } from "./modal.js";
 import { PageTitle } from "./page-title.js";
@@ -322,8 +323,8 @@ export function SystemManagerPage({
                 </div>
               )}
             </section>
-            {failed && pollingPaused && <p role="alert">{statusHint}</p>}
-            {actionError && <p role="alert">{actionError}</p>}
+            {failed && pollingPaused && <ErrorNotice message={statusHint} />}
+            {actionError && <ErrorNotice message={actionError} />}
           </TabPanel>
           <TabPanel>
             <section
@@ -336,7 +337,7 @@ export function SystemManagerPage({
                   {terminals.length === 1 ? "1 session" : `${terminals.length} sessions`}
                 </span>
               </div>
-              {terminalsError && <p role="alert">{terminalsError}</p>}
+              {terminalsError && <ErrorNotice message={terminalsError} />}
               {terminals.length === 0 ? (
                 <p className="system-manager-terminals-empty">No active terminal sessions.</p>
               ) : (

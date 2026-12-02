@@ -31,6 +31,7 @@ import type {
 import { formatDateTime } from "./date-format.js";
 import { EntityMetadataCard } from "./entity-metadata-card.js";
 import { errorMessage } from "./error-message.js";
+import { ErrorNotice } from "./error-notice.js";
 import { PageTitle } from "./page-title.js";
 import { RefreshAction } from "./refresh-action.js";
 import { useDocumentVisible } from "./use-document-visible.js";
@@ -328,14 +329,7 @@ export function VectorSearchPage({
               </div>
 
               {error && (
-                <InlineNotification
-                  className="vector-search-banner"
-                  kind="error"
-                  lowContrast
-                  hideCloseButton
-                  title="Index error"
-                  subtitle={error}
-                />
+                <ErrorNotice className="vector-search-banner" title="Index error" message={error} />
               )}
 
               {repositories.length === 0 ? (
@@ -564,13 +558,10 @@ export function VectorSearchPage({
               </form>
 
               {searchError && (
-                <InlineNotification
+                <ErrorNotice
                   className="vector-search-banner"
-                  kind="error"
-                  lowContrast
-                  hideCloseButton
                   title="Search failed"
-                  subtitle={searchError}
+                  message={searchError}
                 />
               )}
 

@@ -3,6 +3,7 @@ import type { ApplicationClient, ProjectRequestIdentity, ReviewContent } from ".
 import { randomId } from "./browser-platform.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { errorMessage } from "./error-message.js";
+import { ErrorNotice } from "./error-notice.js";
 import type { PreviewViewState } from "./monaco-preview.js";
 
 const MonacoPreview = lazy(() => import("./monaco-preview.js"));
@@ -108,12 +109,7 @@ export function ReviewFilePreview({
   const result = useReviewFile(api, project, address);
   if (result.error)
     return (
-      <div role="alert">
-        {result.error}
-        <AppButton type="button" onClick={result.retry}>
-          Retry
-        </AppButton>
-      </div>
+      <ErrorNotice message={result.error} action={{ label: "Retry", onClick: result.retry }} />
     );
   if (!result.content) return <p role="status">Loading…</p>;
   if (result.content.file.limitation) return <p role="status">{result.content.file.limitation}</p>;

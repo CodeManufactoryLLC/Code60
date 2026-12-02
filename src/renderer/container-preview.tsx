@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ApplicationClient, PreviewPortEntry } from "../bridge/index.js";
 import { Button as AppButton } from "./carbon/button.js";
+import { ErrorNotice } from "./error-notice.js";
 import { pageDefinitions } from "./navigation.js";
 import { PageTitle } from "./page-title.js";
 
@@ -38,7 +39,7 @@ export function ContainerPreviewView({
             loopback address.
           </p>
         )}
-        {state.kind === "error" && <p role="alert">{state.message}</p>}
+        {state.kind === "error" && <ErrorNotice message={state.message} />}
         {state.kind === "ready" && state.ports.length === 0 && (
           <p role="status">
             No web servers are listening in the container. Start one (for example a development

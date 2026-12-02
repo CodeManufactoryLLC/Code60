@@ -12,6 +12,7 @@ import {
   emptyCommand,
 } from "./commands-model.js";
 import { errorMessage } from "./error-message.js";
+import { ErrorNotice } from "./error-notice.js";
 import { ControlDescription } from "./overlays.js";
 import { PageTitle } from "./page-title.js";
 import { useScopeLifetime } from "./scope-lifetime.js";
@@ -239,11 +240,7 @@ export function CommandsPage({
                 />
               );
             })}
-            {error && (
-              <p className="prompt-editor-problem" role="alert">
-                {error}
-              </p>
-            )}
+            {error && <ErrorNotice message={error} />}
           </form>
         </div>
       </div>

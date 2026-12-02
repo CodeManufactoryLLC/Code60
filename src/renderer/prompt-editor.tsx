@@ -23,6 +23,7 @@ import {
   type PromptTemplateState,
 } from "../bridge/index.js";
 import { EntityMetadataCard } from "./entity-metadata-card.js";
+import { ErrorNotice } from "./error-notice.js";
 import { Icon } from "./icons.js";
 import { ControlDescription } from "./overlays.js";
 import { PageTitle } from "./page-title.js";
@@ -419,13 +420,7 @@ export function PromptEditorPage({
                       {preview.text}
                     </CodeSnippet>
                   ) : (
-                    <InlineNotification
-                      kind="error"
-                      lowContrast
-                      hideCloseButton
-                      title="Template error"
-                      subtitle={preview.error}
-                    />
+                    <ErrorNotice title="Template error" message={preview.error} />
                   )}
                 </section>
               ) : (
@@ -484,13 +479,7 @@ export function PromptEditorPage({
                         );
                       })}
                       {!preview.ok && (
-                        <InlineNotification
-                          kind="error"
-                          lowContrast
-                          hideCloseButton
-                          title="Template error"
-                          subtitle={preview.error}
-                        />
+                        <ErrorNotice title="Template error" message={preview.error} />
                       )}
                     </div>
                   ) : (

@@ -69,7 +69,7 @@ it.each([
 
 it("offers Close and Retry directly on a failed connection without provider guidance prose", () => {
   const html = render("failed", true);
-  expect(html).toContain('role="alert">Authentication failed');
+  expect(html).toMatch(/role="alert"[\s\S]*Authentication failed/);
   expect(html).not.toContain("Log in with the CLI.");
   expect(html).toContain(">Close</button>");
   expect(html).toContain(">Retry</button>");

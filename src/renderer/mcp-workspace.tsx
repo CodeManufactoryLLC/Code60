@@ -21,6 +21,7 @@ import { Select } from "./carbon/fields.js";
 import type { PageAction } from "./content-page-header.js";
 import type { TableOptions } from "./data-table.js";
 import { formatDateTime } from "./date-format.js";
+import { ErrorNotice } from "./error-notice.js";
 import type { McpEditorView } from "./mcp-json-editor.js";
 import { type McpRecoveryActions, McpRecoveryPanel } from "./mcp-recovery.js";
 import { McpServersPage } from "./mcp-servers.js";
@@ -433,15 +434,7 @@ export function McpWorkspace({
           <Tab disabled={busy}>User</Tab>
           <Tab disabled={busy}>Project</Tab>
         </TabList>
-        {error && !jsonOpen && (
-          <InlineNotification
-            role="alert"
-            kind="error"
-            title="Configuration error"
-            subtitle={error}
-            hideCloseButton
-          />
-        )}
+        {error && !jsonOpen && <ErrorNotice title="Configuration error" message={error} />}
         {(ownerLost || (!saved && error)) && !jsonOpen && (
           <Button
             variant="quiet"
@@ -534,15 +527,7 @@ export function McpWorkspace({
               </Button>
               <span role="status">{jsonDirty ? "Unsaved changes" : "Saved"}</span>
             </div>
-            {error && (
-              <InlineNotification
-                role="alert"
-                kind="error"
-                title="Configuration error"
-                subtitle={error}
-                hideCloseButton
-              />
-            )}
+            {error && <ErrorNotice title="Configuration error" message={error} />}
             {jsonStale && (
               <InlineNotification
                 role="alert"
@@ -562,12 +547,9 @@ export function McpWorkspace({
               />
             )}
             {!jsonEditable && (
-              <InlineNotification
-                role="alert"
-                kind="error"
-                hideCloseButton
+              <ErrorNotice
                 title="The original file is not valid UTF-8."
-                subtitle="Use a valid backup or a confirmed reset. The original bytes remain protected."
+                message="Use a valid backup or a confirmed reset. The original bytes remain protected."
               />
             )}
             {jsonValidation && !jsonValidation.valid && (
@@ -720,7 +702,7 @@ export function McpWorkspace({
               </pre>
             </>
           )}
-          {error && <p role="alert">{error}</p>}
+          {error && <ErrorNotice message={error} />}
         </Modal>
       )}
       {active && visible && reset && (
@@ -783,8 +765,8 @@ export function McpWorkspace({
             Credentials, unrelated settings, built-in capabilities and running agents/connections
             are unchanged.
           </p>
-          {reset.blocked && <p role="alert">Pending recovery blocks reset.</p>}
-          {error && <p role="alert">{error}</p>}
+          {reset.blocked && <ErrorNotice message="Pending recovery blocks reset." />}
+          {error && <ErrorNotice message={error} />}
         </Modal>
       )}
     </section>

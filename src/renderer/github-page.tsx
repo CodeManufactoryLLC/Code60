@@ -34,6 +34,7 @@ import { Button } from "./carbon/button.js";
 import { Select, TextInput } from "./carbon/fields.js";
 import { formatDateTime } from "./date-format.js";
 import { EntityMetadataCard } from "./entity-metadata-card.js";
+import { ErrorNotice } from "./error-notice.js";
 import {
   createGithubModel,
   type GithubView,
@@ -469,27 +470,11 @@ const Alert = ({
   onAction?(): void;
 }) => (
   <div className="github-alert">
-    {action && onAction ? (
-      <ActionableNotification
-        kind="error"
-        inline
-        lowContrast
-        hideCloseButton
-        title={title}
-        {...(subtitle ? { subtitle } : {})}
-        actionButtonLabel={action}
-        onActionButtonClick={onAction}
-      />
-    ) : (
-      <InlineNotification
-        role="alert"
-        kind="error"
-        lowContrast
-        hideCloseButton
-        title={title}
-        {...(subtitle ? { subtitle } : {})}
-      />
-    )}
+    <ErrorNotice
+      title={title}
+      message={subtitle}
+      action={action && onAction ? { label: action, onClick: onAction } : undefined}
+    />
   </div>
 );
 

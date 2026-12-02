@@ -12,6 +12,7 @@ import { Textarea as CarbonTextArea } from "./carbon/textarea.js";
 import { formatDateTime } from "./date-format.js";
 import { EntityMetadataCard } from "./entity-metadata-card.js";
 import { errorMessage } from "./error-message.js";
+import { ErrorNotice } from "./error-notice.js";
 import { Modal } from "./modal.js";
 import {
   type emptyWorkflowClock,
@@ -338,7 +339,7 @@ function AcceptedDiff({
       >
         Load accepted diff
       </AppButton>
-      {error && <p role="alert">{error}</p>}
+      {error && <ErrorNotice message={error} />}
       <pre>{diff}</pre>
     </details>
   );
@@ -393,7 +394,7 @@ export function WorkflowPlayer({
   const close = () => setModal(null);
   return (
     <section aria-label="Workflow status">
-      {actionError && modal?.kind !== "steer" && <p role="alert">{actionError}</p>}
+      {actionError && modal?.kind !== "steer" && <ErrorNotice message={actionError} />}
       {!snapshot && ["starting", "uncertain"].includes(record.state) && (
         <AppButton type="button" disabled={!!busy} onClick={() => void command("recover")}>
           Recover same start request
@@ -635,7 +636,7 @@ export function WorkflowPlayer({
               }
             }}
           >
-            {actionError && <p role="alert">{actionError}</p>}
+            {actionError && <ErrorNotice message={actionError} />}
             <div>
               <CarbonTextArea
                 labelText={<>Guidance for a subsequent turn</>}

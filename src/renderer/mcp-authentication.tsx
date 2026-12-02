@@ -10,6 +10,7 @@ import { randomId } from "./browser-platform.js";
 import { Button } from "./carbon/button.js";
 import { Checkbox, RadioButton } from "./carbon/choices.js";
 import { Select, TextInput } from "./carbon/fields.js";
+import { ErrorNotice } from "./error-notice.js";
 import { Modal } from "./modal.js";
 
 export function hasMcpAuthentication(definition?: McpConnectorDefinition): boolean {
@@ -356,7 +357,7 @@ export function McpAuthenticationPanel({
             Credentials stay in the backend. They are never written to mcp.json or sent to the agent
             provider. Moving a definition transfers neither credentials nor approval.
           </p>
-          {error && <p role="alert">{error}</p>}
+          {error && <ErrorNotice message={error} />}
           {outcome && <p role="status">{outcome}</p>}
           <p>
             Last OS storage result:{" "}

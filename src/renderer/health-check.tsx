@@ -65,6 +65,7 @@ import {
 import { Checkbox } from "./carbon/choices.js";
 import { formatDateTime } from "./date-format.js";
 import { EntityMetadataCard } from "./entity-metadata-card.js";
+import { ErrorNotice } from "./error-notice.js";
 import type { ToastTone } from "./overlays.js";
 import { PageTitle } from "./page-title.js";
 import { RefreshAction } from "./refresh-action.js";
@@ -1028,15 +1029,13 @@ export function HealthCheckPage({
 
       {error && (
         <div className="health-alert">
-          <ActionableNotification
-            kind="error"
-            inline
-            lowContrast
-            hideCloseButton
+          <ErrorNotice
             title="Backend connection unavailable"
-            subtitle={error}
-            actionButtonLabel="Retry connection"
-            onActionButtonClick={() => handleRun({ kind: "all", includeActive: false })}
+            message={error}
+            action={{
+              label: "Retry connection",
+              onClick: () => handleRun({ kind: "all", includeActive: false }),
+            }}
           />
         </div>
       )}

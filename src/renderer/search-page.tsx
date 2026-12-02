@@ -11,6 +11,7 @@ import { Button as AppButton } from "./carbon/button.js";
 import { Select as CarbonSelect } from "./carbon/fields.js";
 import { formatDateTime } from "./date-format.js";
 import { errorMessage } from "./error-message.js";
+import { ErrorNotice } from "./error-notice.js";
 import { Icon } from "./icons.js";
 import { Modal } from "./modal.js";
 import { PageTitle } from "./page-title.js";
@@ -333,17 +334,18 @@ export function SearchPage({
           </section>
         )}
         {submitted?.error && (
-          <section>
-            <p role="alert">Search unavailable. {submitted.error}</p>
-            <AppButton onClick={() => void submit()}>Retry search</AppButton>
-          </section>
+          <ErrorNotice
+            title="Search unavailable."
+            message={submitted.error}
+            action={{ label: "Retry search", onClick: () => void submit() }}
+          />
         )}
         {loading && (
           <InlineLoading
             description={submitted?.results === null ? "Searching…" : "Generating overview…"}
           />
         )}
-        {sourceError && <p role="alert">{sourceError}</p>}
+        {sourceError && <ErrorNotice message={sourceError} />}
         {!!submitted?.warnings.length && (
           <details className="search-warnings">
             <summary>Some sources could not be searched</summary>
@@ -390,7 +392,7 @@ export function SearchPage({
                     )}
                   </div>
                 ) : overview?.status === "error" ? (
-                  <p role="alert">{overview.error}</p>
+                  <ErrorNotice message={overview.error} />
                 ) : (
                   <p role="status">Overview unavailable.</p>
                 )}

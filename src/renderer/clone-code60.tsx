@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ApplicationClient, CloneCode60Status } from "../bridge/index.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { errorMessage } from "./error-message.js";
+import { ErrorNotice } from "./error-notice.js";
 import { Icon } from "./icons.js";
 import { pageDefinitions } from "./navigation.js";
 import { PageTitle } from "./page-title.js";
@@ -101,7 +102,7 @@ export function CloneCode60Controls({
         </p>
       )}
       {status?.message && <p>{status.message}</p>}
-      {error && <p role="alert">{error}</p>}
+      {error && <ErrorNotice message={error} />}
       {(state === "ready" || state === "failed" || busy) && (
         <div>
           <AppButton type="button" disabled={!canClone} onClick={onClone}>

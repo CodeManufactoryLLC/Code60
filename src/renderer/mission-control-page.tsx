@@ -35,6 +35,7 @@ import { Button as AppButton } from "./carbon/button.js";
 import { ChatHistoryPanel } from "./chat-history-panel.js";
 import { conversationId } from "./chats.js";
 import { errorMessage } from "./error-message.js";
+import { ErrorNotice } from "./error-notice.js";
 import { Icon } from "./icons.js";
 import {
   CHART_CURVE_STYLES,
@@ -602,13 +603,7 @@ export function MissionControlPage({
     >
       {error && (
         <div className="mission-control-notice">
-          <InlineNotification
-            kind="error"
-            title="Telemetry error"
-            subtitle={error}
-            lowContrast
-            hideCloseButton
-          />
+          <ErrorNotice title="Telemetry error" message={error} />
         </div>
       )}
 
