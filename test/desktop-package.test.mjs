@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { describe, expect, it } from "vitest";
 import {
   BACKEND_NODE,
@@ -69,6 +70,47 @@ describe("desktop package", () => {
       electronVersion: manifest.devDependencies.electron,
     });
     expect(linux.linux.target).toEqual(["AppImage", "deb"]);
+    // Each section names formats only when it is the one being built: the tool rejects the others.
+    expect(linux.mac.target).toBeUndefined();
+    expect(config.mac.target).toEqual(["dmg", "zip"]);
+    expect(config.linux.target).toBeUndefined();
     expect(linux.electronFuses.resetAdHocDarwinSignature).toBe(false);
+  });
+
+  it("passes the packaging tool's own schema for every operating system and format", async () => {
+    // The tool validates the whole configuration, including the section for the other operating
+    // system, so this catches a mistake that would otherwise only appear on that system's runner.
+    const require = createRequire(import.meta.url);
+    const { validateConfiguration } = require("app-builder-lib/out/util/config/config.js");
+    const { DebugLogger } = require("builder-util");
+    for (const [os, formats] of [
+      ["darwin", ["dmg", "zip"]],
+      ["darwin", ["dir"]],
+      ["linux", ["AppImage", "deb"]],
+      ["linux", ["dir"]],
+    ]) {
+      const config = builderConfiguration({
+        stage: "/stage",
+        output: "/out",
+        version: "1.2.3",
+        os,
+        formats,
+        electronVersion: manifest.devDependencies.electron,
+      });
+      await expect(
+        validateConfiguration(config, new DebugLogger(false)),
+        `${os} ${formats.join("+")}`,
+      ).resolves.toBeUndefined();
+    }
+    const wrong = builderConfiguration({
+      stage: "/stage",
+      output: "/out",
+      version: "1.2.3",
+      os: "linux",
+      formats: ["AppImage"],
+      electronVersion: manifest.devDependencies.electron,
+    });
+    wrong.mac.target = ["AppImage"];
+    await expect(validateConfiguration(wrong, new DebugLogger(false))).rejects.toThrow();
   });
 });
