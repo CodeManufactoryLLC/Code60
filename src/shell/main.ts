@@ -50,7 +50,11 @@ const supervisor = new BackendSupervisor(
       spawnOwnedProcess([runtime.node, runtime.entry], runtime.cwd, backendEnvironment(env)),
     runningBackend: async () => {
       const status = await manage("status");
-      return typeof status.pid === "number" ? status.pid : null;
+      if (typeof status.pid !== "number") return null;
+      return {
+        pid: status.pid,
+        parentPid: typeof status.parentPid === "number" ? status.parentPid : null,
+      };
     },
     origin: async () => {
       const pairing = await manage("pair");

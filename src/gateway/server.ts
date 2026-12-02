@@ -1025,6 +1025,8 @@ export async function startGateway(options: GatewayOptions = {}) {
           } else if (path === "/management/status")
             respond(response, {
               pid: process.pid,
+              // The desktop shell owns the helper that runs the backend on Windows, not the backend.
+              parentPid: process.ppid,
               appVersion: CODE60_VERSION,
               version: GATEWAY_VERSION,
               requirePairing,
