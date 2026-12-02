@@ -49,7 +49,10 @@ export async function packagePayload(root, { signal } = {}) {
       TMP: temporary,
       NPM_CONFIG_USERCONFIG: userConfig,
       NPM_CONFIG_GLOBALCONFIG: join(home, "empty-global-npmrc"),
-      NPM_CONFIG_CACHE: join(home, "npm-cache"),
+      // The builder's own npm cache when there is one (npm run names it). It is content-addressed
+      // and every package is checked against the lockfile's integrity hashes, so reusing it changes
+      // only how long the install takes, never what is installed.
+      NPM_CONFIG_CACHE: process.env.npm_config_cache || join(home, "npm-cache"),
       NPM_CONFIG_REGISTRY: "https://registry.npmjs.org/",
     };
     for (const name of ["package.json", "package-lock.json"])
@@ -57,13 +60,20 @@ export async function packagePayload(root, { signal } = {}) {
     // npm is a command shim on Windows; resolveCommand runs its script on Node, without a shell.
     const npm = async (args) => resolveCommand(["npm", ...args], env);
     const install = await npm(["ci", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund"]);
+    const INSTALL_BUDGET_MS = 20 * 60_000;
     await execute(install.file, install.args, {
       cwd: application,
       signal,
       env,
       // A full production install; Windows, which scans every new file, needs the most time.
-      timeout: 600_000,
+      timeout: INSTALL_BUDGET_MS,
       maxBuffer: 8 * 1024 ** 2,
+    }).catch((error) => {
+      if (error.killed && !signal?.aborted)
+        throw new Error(
+          `The payload's npm ci did not finish within ${INSTALL_BUDGET_MS / 60_000} minutes`,
+        );
+      throw error;
     });
     for (const name of ["dist", "models", "mcp.default.json", "LICENSE", "NOTICE", "TRADEMARKS.md"])
       await cp(join(root, name), join(application, name), { recursive: true });
