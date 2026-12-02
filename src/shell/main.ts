@@ -131,8 +131,11 @@ async function requestUpdate(consent: "ask" | "given"): Promise<void> {
   });
   updater = await updaterReady;
   // A request from the command line shows no dialog, so a build that cannot update says why here.
-  if (updater.state.kind === "unsupported")
+  if (updater.state.kind === "unsupported") {
     console.info(`Update: unsupported. ${updater.state.reason}`);
+    // Asked afresh next time: a signature check that failed once must not settle it for good.
+    updaterReady = undefined;
+  }
   await updater.request(consent);
 }
 const createUpdater = async () =>

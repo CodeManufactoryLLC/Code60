@@ -237,6 +237,7 @@ try {
     assert.equal(program.status, "Valid", "the installed program's signature is accepted");
     // The app asks the same question of itself, from the private environment it runs in; its
     // answer decides whether it can update at all, so the answer given there is checked too.
+    const askedAt = Date.now();
     const asked = await execute(
       join(env.SystemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
       [
@@ -250,6 +251,7 @@ try {
       ({ stdout, stderr }) => `${stdout.trim()} ${stderr.trim()}`.trim(),
       (error) => `failed: ${error.message}`,
     );
+    console.log(`Signature check in the app's environment: ${Date.now() - askedAt} ms`);
     assert.match(asked, /^Valid:/, "the app's own environment accepts its signature");
     const archive = join(directory, "resources", "app.asar");
     identity = () => sha512(archive).catch(() => null);
