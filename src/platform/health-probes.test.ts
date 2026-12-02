@@ -1,8 +1,8 @@
+import { execFileSync } from "node:child_process";
 import { chmod, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { DIRECTORY_LINK, windowsReadableByOthers } from "../../test/support/private-fixtures.js";
 import {
   boundedDirectorySize,
   inspectPrivateDirectorySafety,
@@ -11,6 +11,42 @@ import {
   summarizeProxyEnv,
 } from "./health-probes.js";
 import { createPrivateDirectory } from "./storage.js";
+
+/** A link to a directory without privileges: a junction on Windows, a symbolic link elsewhere. */
+const DIRECTORY_LINK = process.platform === "win32" ? "junction" : "dir";
+
+/**
+ * Gives `path` an exact Windows access list: the current user with full control and the Everyone
+ * group with `everyone` (SDDL rights), set through PowerShell so the code under test never made
+ * it. Editing the existing list is not enough on an elevated runner, which adds its own entries.
+ */
+function windowsAccessForEveryone(path: string, everyone: string): void {
+  const system32 = join(process.env.SystemRoot ?? "C:\\Windows", "System32");
+  const line = execFileSync(join(system32, "whoami.exe"), ["/user", "/fo", "csv", "/nh"], {
+    encoding: "utf8",
+    windowsHide: true,
+  });
+  const user = /"(S-\d+(?:-\d+)+)"/.exec(line)?.[1];
+  if (!user) throw new Error(`Cannot read the current account from: ${line}`);
+  execFileSync(
+    join(system32, "WindowsPowerShell", "v1.0", "powershell.exe"),
+    [
+      "-NoProfile",
+      "-NonInteractive",
+      "-Command",
+      "$acl = Get-Acl -LiteralPath $env:CODE60_ACL_PATH; $acl.SetSecurityDescriptorSddlForm($env:CODE60_ACL_SDDL); Set-Acl -LiteralPath $env:CODE60_ACL_PATH -AclObject $acl",
+    ],
+    {
+      env: {
+        ...process.env,
+        CODE60_ACL_PATH: path,
+        CODE60_ACL_SDDL: `O:${user}D:P(A;;FA;;;${user})(A;;${everyone};;;WD)`,
+      },
+      stdio: "ignore",
+      windowsHide: true,
+    },
+  );
+}
 
 const tempDirs: string[] = [];
 
@@ -84,7 +120,7 @@ describe("platform health probes", () => {
     await mkdir(broadDir, { mode: 0o755 });
     await chmod(broadDir, 0o755);
     // Windows ignores the mode; the same directory as an access list.
-    if (process.platform === "win32") windowsReadableByOthers(broadDir);
+    if (process.platform === "win32") windowsAccessForEveryone(broadDir, "FR");
     expect(await inspectPrivateDirectorySafety(broadDir)).toEqual({
       status: "unsafe",
       code: "broad_permissions",
