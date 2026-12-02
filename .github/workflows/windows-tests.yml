@@ -1,0 +1,43 @@
+name: Windows tests
+# Not a required check. Runs the application test suite on Windows every night, away from pull
+# requests: the suite takes several times longer there, because every private-storage check runs
+# the host helper. A green run here is the evidence COMPATIBILITY.md asks for before Windows moves
+# up a support tier. The platform contract (KB-ARCH-010, layer L1) still gates pull requests in CI.
+on:
+  schedule:
+    - cron: "23 6 * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: windows-tests-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  IBM_TELEMETRY_DISABLED: "true"
+jobs:
+  test:
+    name: Application tests / windows-2025
+    runs-on: windows-2025
+    timeout-minutes: 90
+    defaults:
+      run:
+        # The same shell as the other workflows, so the same commands run here.
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v7
+        with: { node-version: "24", cache: npm, package-manager-cache: false }
+      - run: ONNXRUNTIME_NODE_INSTALL=skip npm ci
+      # No retries: a test that passes only on its second try is reported, not hidden.
+      - run: npm test -- --retry=0
+      - name: Summarize failed tests
+        if: always()
+        run: node scripts/flake-ledger.mjs summarize --dir test-results/reports
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: reports-windows-tests
+          path: test-results/reports/
+          retention-days: 30
+          if-no-files-found: warn
