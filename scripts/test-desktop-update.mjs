@@ -14,7 +14,17 @@ import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
 import { createHash, generateKeyPairSync } from "node:crypto";
 import { openSync } from "node:fs";
-import { chmod, copyFile, mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  copyFile,
+  mkdir,
+  readdir,
+  readFile,
+  realpath,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
 import { createServer } from "node:http";
 import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -336,20 +346,65 @@ try {
     assert.ok(!(await exists(installed)), "the earlier package is replaced");
   assert.equal(await identity(), expected, "the installed version is the released one");
   const earlierBackend = backendPid;
-  backendPid = (
+  if (windows) {
+    // The installer starts the new version through the desktop shell, so it runs as the signed-in
+    // user would run it, not in this test's private environment: it is found by its program
+    // file, and asked to quit both ways.
+    const directory = join(run.home, "Code60");
+    const places = [directory, await realpath(directory).catch(() => directory)].map((place) =>
+      `${place}\\`.toLowerCase(),
+    );
+    const programs = async () => {
+      const { stdout } = await execute(
+        join(env.SystemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
+        [
+          "-NoProfile",
+          "-NonInteractive",
+          "-Command",
+          "Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath } | ForEach-Object { $_.ExecutablePath }",
+        ],
+        { env, timeout: STOP_MS, windowsHide: true },
+      );
+      return stdout
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter((line) => places.some((place) => line.toLowerCase().startsWith(place)));
+    };
     await until(
       "the new version to start",
-      async () => {
-        const record = await connection();
-        return record && record.pid !== earlierBackend && alive(record.pid) ? record : null;
-      },
+      async () => (await programs()).some((program) => basename(program) === "Code60.exe"),
       START_MS,
-    )
-  ).pid;
+    );
+    const record = await connection();
+    const kept = record && record.pid !== earlierBackend && alive(record.pid);
+    console.log(`The new version runs in ${kept ? "this test's" : "the user's own"} environment.`);
+    for (const environment of [env, process.env]) {
+      const quit = spawn(installed, ["--quit"], { env: environment, stdio: "ignore" });
+      quit.on("error", () => {});
+      launched.push(quit);
+      await until("the quit request to return", () => quit.exitCode !== null, STOP_MS);
+    }
+    await until(
+      "the new version and its backend to stop",
+      async () => (await programs()).length === 0,
+      STOP_MS,
+    );
+  } else {
+    backendPid = (
+      await until(
+        "the new version to start",
+        async () => {
+          const record = await connection();
+          return record && record.pid !== earlierBackend && alive(record.pid) ? record : null;
+        },
+        START_MS,
+      )
+    ).pid;
 
-  const quit = start(updatedFile, ["--quit"]);
-  await until("the quit request to return", () => quit.exitCode !== null, STOP_MS);
-  await until("the new backend to stop", () => !alive(backendPid), STOP_MS);
+    const quit = start(updatedFile, ["--quit"]);
+    await until("the quit request to return", () => quit.exitCode !== null, STOP_MS);
+    await until("the new backend to stop", () => !alive(backendPid), STOP_MS);
+  }
   console.log(
     `Desktop update journey passed for ${target}: ${earlierVersion(current)} to ${current}, after refusing ${phases.join(" and ")}.`,
   );
@@ -361,6 +416,23 @@ try {
   console.error(lines.slice(-40).join("\n"));
   const steps = [...new Set(said.match(/Update[ a-z]*: [^\n/]{0,300}/g) ?? [])];
   console.error(`Update steps the app reported:\n${steps.join("\n")}`);
+  if (windows) {
+    // Which Code60 programs were left running, and from where.
+    const running = await execute(
+      "powershell.exe",
+      [
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        "Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -match 'Code60' } | ForEach-Object { \"$($_.ProcessId) $($_.ExecutablePath)\" }",
+      ],
+      { timeout: STOP_MS, windowsHide: true },
+    ).then(
+      ({ stdout }) => stdout.trim(),
+      (failure) => `not known: ${failure.message}`,
+    );
+    console.error(`Code60 programs still running:\n${running || "none"}`);
+  }
   throw error;
 } finally {
   for (const child of launched)
