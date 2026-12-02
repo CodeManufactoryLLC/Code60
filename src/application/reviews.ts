@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
-import { lstat, open, readdir, rm } from "node:fs/promises";
+import { constants } from "node:fs";
+import { lstat, readdir, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import {
   type Review,
@@ -24,7 +25,7 @@ const digest = (text: string) => createHash("sha256").update(text).digest("hex")
 const MAX_RECORD = 16 * 1_048_576;
 const MAX_LINE_STATS_WORK = 2_000_000;
 async function readJson(path: string): Promise<unknown> {
-  const file = await open(path, hostPlatform().readNoFollow);
+  const file = await hostPlatform().openNoFollow(path, constants.O_RDONLY);
   try {
     // Inspect and read the same handle, even if the pathname is replaced meanwhile.
     const info = await file.stat({ bigint: true });

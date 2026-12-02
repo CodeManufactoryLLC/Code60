@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
-import { link, lstat, open } from "node:fs/promises";
+import { link, lstat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import {
@@ -82,10 +82,10 @@ export async function prepareSetupDatabase(
     });
     if (!exists) {
       const temporary = join(dirname(path), `.code60-database-${randomUUID()}.sqlite`);
-      const file = await open(
+      const file = await hostPlatform().openNoFollow(
         temporary,
-        constants.O_RDWR | constants.O_CREAT | constants.O_EXCL | hostPlatform().noFollow,
-        PRIVATE_FILE_MODE,
+        constants.O_RDWR | constants.O_CREAT | constants.O_EXCL,
+        { mode: PRIVATE_FILE_MODE },
       );
       const owned = await file.stat({ bigint: true });
       try {

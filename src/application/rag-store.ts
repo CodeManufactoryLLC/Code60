@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { lstat, open, rm } from "node:fs/promises";
+import { constants } from "node:fs";
+import { lstat, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import type { RagHit, RagSummary } from "../bridge/index.js";
@@ -68,7 +69,7 @@ export interface RagIndex {
 /** Bounded same-handle reads, refusing links, special files and concurrent growth. */
 export async function readRagFile(path: string, limit: number): Promise<string> {
   // Validate the opened handle, not the path, so a swapped file cannot pass the checks.
-  const file = await open(path, hostPlatform().readNoFollow);
+  const file = await hostPlatform().openNoFollow(path, constants.O_RDONLY);
   try {
     const info = await file.stat();
     if (!info.isFile() || info.size > limit) throw new Error("RAG source is unsafe or too large");

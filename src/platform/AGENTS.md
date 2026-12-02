@@ -6,16 +6,18 @@ through `index.ts`. Bridge, renderer and contracts must never import this module
 
 - `HostPlatform` (`host.ts`) is the host platform port (`KB-ARCH-009`). `host-darwin.ts` and
   `host-linux.ts` hold only what differs between the two; `host-posix.ts` holds what they share
-  (signals, process groups, user identity, open flags). `host-fake.ts` is the in-memory fake:
+  (signals, process groups, user identity). `open-no-follow.ts` holds the POSIX and Windows ways
+  to open a file without following a final link. `host-fake.ts` is the in-memory fake:
   fixed properties come from the real adapter, effects are simulated and recorded.
   Add an operating-system difference as a port member, implement it in every adapter and the
   fake, and add a case to `test/support/host-contract.ts`. Never branch on `process.platform`
   in another module; `npm run check:platform-seam` fails it.
 - `host-win32.ts` is the Windows adapter. Windows is not a supported host: `hostPlatform()`
   refuses it, and `hostAdapterFor` exists for the contract suite and the fake only. Where Windows
-  has no equivalent yet the adapter fails closed and the contract harness in
-  `test/host-platform.test.ts` declares the gap. Close a gap by implementing it and deleting its
-  declaration; never by returning a permissive answer.
+  has no equivalent yet the adapter fails closed, and a contract case checks that it does; never
+  return a permissive answer.
+- Open files outside this module through `hostPlatform().openNoFollow`, never with an open flag:
+  Windows has no flag that refuses a final link.
 - `win32-helper.ts` runs the Windows host helper (`native/windows/code60-host.cpp`), a standalone
   executable for what Node cannot ask Windows, such as an object's owner and access list. Each
   call is one short-lived process with an argument array. Add an operation to the helper only

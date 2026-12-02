@@ -1,7 +1,7 @@
 import { isUtf8 } from "node:buffer";
 import { randomUUID } from "node:crypto";
 import { type BigIntStats, constants } from "node:fs";
-import { lstat, open, readdir, rmdir, unlink } from "node:fs/promises";
+import { lstat, readdir, rmdir, unlink } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import {
@@ -33,11 +33,9 @@ export async function verifyRelayStorage(path: string, directory: boolean): Prom
 
 export async function relayFile(path: string, writable = false) {
   const checked = await verifyRelayStorage(path, false);
-  const handle = await open(
+  const handle = await hostPlatform().openNoFollow(
     path,
-    (writable ? constants.O_RDWR : constants.O_RDONLY) |
-      hostPlatform().nonBlocking |
-      hostPlatform().noFollow,
+    writable ? constants.O_RDWR : constants.O_RDONLY,
   );
   try {
     const current = await handle.stat({ bigint: true });

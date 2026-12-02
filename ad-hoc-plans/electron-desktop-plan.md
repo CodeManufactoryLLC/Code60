@@ -199,27 +199,29 @@ In this order, each step gated on the one before:
 Done so far (step 1, first slice):
 
 - `host-win32.ts`: the port implemented with tools that ship with Windows.
-- The contract suite judges paths by the adapter's operating system and takes a
-  list of declared gaps, each checked for failing closed.
+- The contract suite judges paths by the adapter's operating system.
 - Windows added to the L1 `platform` job, running the adapter contract only.
 - The Windows host helper (`native/windows/code60-host.cpp`), built by
   `scripts/build-native.mjs`, answers owner and access-list queries. The port's
   ownership checks take the object's path, and the `ownership` gap is closed.
+- The port's open flags are replaced by `openNoFollow`, an operation each
+  adapter implements. Windows checks the entry before the open and the handle
+  against it afterwards. The `no-follow` gap is closed, and the harness no
+  longer declares any gap.
 
 Still to do in step 1:
 
 - **Native helper, remaining operations.** A Job Object for agent process
-  trees, and ConPTY. Until they exist there is no no-follow open, and every
-  stop is a forced tree stop.
+  trees, and ConPTY. Until they exist every stop is a forced tree stop.
 - **The rest of `src/platform` on Windows.** Guarded writes, the private-state
   lock (it uses Unix sockets and file modes), PTYs and the credential store.
-- **The port's open flags.** A flag cannot refuse a final link on Windows; the
-  port needs an open operation the adapter implements.
+  Inside the module these still open with the raw `O_NOFOLLOW` flag.
 - Windows results come from the CI runner and from a contributor's Windows 11
   machine; there is no Windows machine in the project's own infrastructure.
 
 **Exit:** the contract suite passes on Windows with no declared gaps inside the
-budget; L2 is green on both Windows targets for seven consecutive nights.
+budget, and the rest of `src/platform` runs on the Windows runner; L2 is green
+on both Windows targets for seven consecutive nights.
 
 ## Phase 5: release
 

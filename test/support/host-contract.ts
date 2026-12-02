@@ -1,8 +1,13 @@
-import { mkdtemp, open, rm, symlink, writeFile } from "node:fs/promises";
+import { constants } from "node:fs";
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, posix, win32 } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import type { HostPlatform, StoppableProcess } from "../../src/platform/index.js";
+import {
+  type HostPlatform,
+  PRIVATE_FILE_MODE,
+  type StoppableProcess,
+} from "../../src/platform/index.js";
 import { PROCESS_CONDITION_WAIT_MS } from "./budgets.js";
 import { waitForCondition } from "./poll.js";
 
@@ -13,13 +18,30 @@ interface ContractProcess {
 }
 
 /**
- * Behavior an adapter cannot provide yet. A harness that declares a gap is checked for failing
- * closed (or for the documented weaker behavior) instead, so the gap is visible and removing it
- * means deleting the declaration, not editing an assertion.
+ * Final links of every kind this machine can make, all pointing at real objects in `directory`:
+ * a symbolic link to a file and, on Windows, a junction to a directory. Windows refuses file
+ * symbolic links to an account without Developer Mode or elevation; a junction needs neither.
  */
-export type ContractGap =
-  /** No `open` flag that refuses a final symbolic link. */
-  "no-follow";
+async function finalLinks(directory: string, file: string): Promise<string[]> {
+  const links: string[] = [];
+  const fileLink = join(directory, "file-link");
+  try {
+    await symlink(file, fileLink, "file");
+    links.push(fileLink);
+  } catch (error) {
+    if (process.platform !== "win32" || (error as NodeJS.ErrnoException).code !== "EPERM")
+      throw error;
+  }
+  if (process.platform === "win32") {
+    const folder = join(directory, "folder");
+    const junction = join(directory, "junction");
+    await mkdir(folder);
+    await symlink(folder, junction, "junction");
+    links.push(junction);
+  }
+  expect(links.length).toBeGreaterThan(0);
+  return links;
+}
 
 /** A file system object as a caller would hand it to the port: its path and its `lstat`. */
 export interface OwnershipSample {
@@ -32,8 +54,6 @@ export interface OwnershipSample {
 /** What a harness supplies so one set of cases can run against a real adapter or the fake. */
 export interface HostContractHarness {
   host: HostPlatform;
-  /** Contract behavior this adapter does not provide yet, on the system the suite runs on. */
-  gaps?: readonly ContractGap[];
   /** Runs a real program and resolves with its exit code. Only real adapters supply this. */
   run?(file: string, args: readonly string[]): Promise<number | null>;
   /** Starts a long-running process that leads its own process group. */
@@ -167,27 +187,49 @@ export function describeHostContract(name: string, create: () => HostContractHar
       expect(judge({ path: privateFile.path, entry: big })).toEqual([true, true]);
     });
 
-    it("refuses to read through a final symbolic link", async () => {
-      const { host, gaps = [] } = use();
+    it("opens files without following a final link", async () => {
+      const { host } = use();
       const directory = await temporary();
       const target = join(directory, "target.txt");
-      const link = join(directory, "link.txt");
       await writeFile(target, "content");
-      const direct = await open(target, host.readNoFollow);
+      const read = await host.openNoFollow(target, constants.O_RDONLY);
       try {
-        expect(await direct.readFile("utf8")).toBe("content");
+        expect(await read.readFile("utf8")).toBe("content");
       } finally {
-        await direct.close();
+        await read.close();
       }
-      if (gaps.includes("no-follow")) {
-        // The flags must at least be harmless: empty, so an ordinary read still works.
-        expect([host.noFollow, host.nonBlocking]).toEqual([0, 0]);
-        return;
-      }
-      await symlink(target, link);
-      await expect(open(link, host.readNoFollow)).rejects.toThrow();
-      expect(host.readNoFollow & host.noFollow).toBe(host.noFollow);
-      expect(host.readNoFollow & host.nonBlocking).toBe(host.nonBlocking);
+      // An exclusive create makes a new file once, and an append adds to it.
+      const created = join(directory, "created.txt");
+      const exclusive = constants.O_RDWR | constants.O_CREAT | constants.O_EXCL;
+      const fresh = await host.openNoFollow(created, exclusive, { mode: PRIVATE_FILE_MODE });
+      await fresh.write("new");
+      await fresh.close();
+      await expect(host.openNoFollow(created, exclusive)).rejects.toMatchObject({
+        code: "EEXIST",
+      });
+      const appending = await host.openNoFollow(created, constants.O_WRONLY | constants.O_APPEND);
+      await appending.write("er");
+      await appending.close();
+      expect(await readFile(created, "utf8")).toBe("newer");
+      for (const link of await finalLinks(directory, target))
+        await expect(host.openNoFollow(link, constants.O_RDONLY), link).rejects.toMatchObject({
+          code: "ELOOP",
+        });
+    });
+
+    it("refuses open flags that could change a file before the link check ends", async () => {
+      const { host } = use();
+      const directory = await temporary();
+      const target = join(directory, "target.txt");
+      await writeFile(target, "content");
+      for (const flags of [
+        constants.O_RDWR | constants.O_TRUNC,
+        constants.O_RDWR | constants.O_CREAT,
+        -1,
+        1.5,
+      ])
+        await expect(host.openNoFollow(target, flags), String(flags)).rejects.toThrow(TypeError);
+      expect(await readFile(target, "utf8")).toBe("content");
     });
 
     it("reports a started process and its group, then their absence after a polite stop", async () => {

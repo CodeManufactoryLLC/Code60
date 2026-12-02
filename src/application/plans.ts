@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { lstat, open, opendir, readdir, rm } from "node:fs/promises";
+import { constants } from "node:fs";
+import { lstat, opendir, readdir, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import {
   type Plan,
@@ -53,7 +54,7 @@ async function regular(path: string) {
 }
 async function read(path: string): Promise<unknown> {
   await regular(path);
-  const file = await open(path, hostPlatform().readNoFollow);
+  const file = await hostPlatform().openNoFollow(path, constants.O_RDONLY);
   try {
     const info = await file.stat();
     const entry = await lstat(path);
