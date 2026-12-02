@@ -7,7 +7,20 @@ on:
     branches: [main]
   schedule:
     - cron: "41 5 * * *"
+  # A run started by hand can be narrowed, for work on one target or on the update journey alone.
+  # A narrowed run leaves out packages or tests, so it is not one a release can be made from.
   workflow_dispatch:
+    inputs:
+      target:
+        description: Target to build
+        type: choice
+        default: all
+        options: [all, darwin-arm64, linux-x64, linux-arm64, win32-x64, win32-arm64]
+      journey:
+        description: Tests to run; "update" skips packaging and the install journey
+        type: choice
+        default: all
+        options: [all, update]
 permissions:
   contents: read
 concurrency:
@@ -18,18 +31,16 @@ env:
 jobs:
   package:
     name: Package and smoke test / ${{ matrix.target }}
-    runs-on: ${{ matrix.os }}
+    # Each target builds on its own native runner.
+    runs-on: ${{ fromJSON('{"darwin-arm64":"macos-15","linux-x64":"ubuntu-24.04","linux-arm64":"ubuntu-24.04-arm","win32-x64":"windows-2025","win32-arm64":"windows-11-arm"}')[matrix.target] }}
     # The timeouts are budgets, about twice what each job takes (KB-OPS-014), so growth fails here.
-    timeout-minutes: ${{ matrix.timeout || 20 }}
+    timeout-minutes: ${{ fromJSON('{"win32-x64":75,"win32-arm64":65}')[matrix.target] || 20 }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { target: darwin-arm64, os: macos-15 }
-          - { target: linux-x64, os: ubuntu-24.04 }
-          - { target: linux-arm64, os: ubuntu-24.04-arm }
-          - { target: win32-x64, os: windows-2025, timeout: 75 }
-          - { target: win32-arm64, os: windows-11-arm, timeout: 65 }
+        # Every target, unless a run started by hand names one. Pushes and nightly runs have no
+        # inputs, so they always build all five.
+        target: ${{ fromJSON((inputs.target || 'all') == 'all' && '["darwin-arm64","linux-x64","linux-arm64","win32-x64","win32-arm64"]' || format('["{0}"]', inputs.target)) }}
     defaults:
       run:
         # One shell on every runner, so the same commands run on Windows.
@@ -43,14 +54,16 @@ jobs:
       - run: npm run prepare:models
       - run: npm run package:payload
       - run: npm run package:desktop
+        if: inputs.journey != 'update'
       # The release job signs this tree, not the installer: programs inside a finished installer
       # cannot be signed. Every file is recorded before the tests and checked again after them.
       - name: Record the Windows package tree
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && inputs.journey != 'update'
         run: |
           output="release/desktop/${{ matrix.target }}"
           node scripts/desktop-tree.mjs write "$output"/win*-unpacked "$output/tree.json"
       - name: Smoke test the packaged app
+        if: inputs.journey != 'update'
         run: |
           if [ "$RUNNER_OS" = "Linux" ]; then
             xvfb-run --auto-servernum node scripts/test-desktop.mjs
@@ -85,12 +98,12 @@ jobs:
           node scripts/test-desktop-update.mjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Check the tested Windows package tree is unchanged
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && inputs.journey != 'update'
         run: |
           output="release/desktop/${{ matrix.target }}"
           node scripts/desktop-tree.mjs verify "$output"/win*-unpacked "$output/tree.json" --target "${{ matrix.target }}"
       - uses: actions/upload-artifact@v7.0.2
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && inputs.journey != 'update'
         with:
           name: desktop-tree-${{ matrix.target }}
           path: |
@@ -100,6 +113,7 @@ jobs:
           compression-level: 1
           if-no-files-found: error
       - uses: actions/upload-artifact@v7.0.2
+        if: inputs.journey != 'update'
         with:
           name: desktop-${{ matrix.target }}
           path: |

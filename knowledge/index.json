@@ -801,7 +801,7 @@
       "updated": "2026-12-02",
       "path": "knowledge/operations/distribution/desktop.md",
       "lines": 110,
-      "bytes": 8298,
+      "bytes": 8526,
       "code_refs": [
         "scripts/package-desktop.mjs",
         "scripts/test-desktop.mjs",
