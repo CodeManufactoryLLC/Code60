@@ -259,12 +259,12 @@ export function describeHostContract(name: string, create: () => HostContractHar
         expect(await isPrivate(path), path).toEqual([true, true]);
       await host.makePrivateDirectory(run);
       // A file created inside with the private mode is private: on POSIX by that mode, on
-      // Windows by the directory's inherited access list. Its owner is the creating token's
-      // default, which on an elevated runner is the administrators group, so only access is
-      // checked here.
+      // Windows by the directory's inherited access list. It counts as this user's even on an
+      // elevated Windows runner, whose token makes the administrators group the owner of new
+      // objects: that is the identity this process creates as, as root is on POSIX.
       const record = join(run, "record.json");
       await writeFile(record, "{}", { mode: PRIVATE_FILE_MODE, flag: "wx" });
-      expect(realFileJudge.ownerOnly(record, await lstat(record))).toBe(true);
+      expect(await isPrivate(record)).toEqual([true, true]);
       const synchronous = join(directory, "sync", "state");
       host.makePrivateDirectorySync(synchronous);
       expect(await isPrivate(synchronous)).toEqual([true, true]);
@@ -347,6 +347,24 @@ export function describeHostContract(name: string, create: () => HostContractHar
       const line = await host.commandLine(pid);
       expect(typeof line).toBe("string");
       expect((line ?? "").length).toBeGreaterThan(0);
+    });
+
+    it("stamps when a running process was created, so a reused identifier never matches", async () => {
+      const { host, start } = use();
+      const { pid, child } = await start();
+      const created = await host.processCreated(pid);
+      if (created === undefined) {
+        // A host without creation stamps says so for every process, never guesses.
+        expect(await host.processCreated(process.pid)).toBeUndefined();
+        return;
+      }
+      expect(typeof created).toBe("string");
+      expect(await host.processCreated(pid)).toBe(created);
+      expect(await host.processCreated(process.pid)).not.toBe(created);
+      host.forceStop(child);
+      await gone(host, pid);
+      expect(await host.processCreated(pid)).toBeNull();
+      for (const id of [0, -1, 1.5]) expect(await host.processCreated(id), String(id)).toBeNull();
     });
 
     it("never treats an unsafe identifier as a process or as an agent's group", () => {

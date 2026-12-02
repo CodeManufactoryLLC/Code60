@@ -1,25 +1,34 @@
 import { type ChildProcess, execFile, execFileSync, spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { type BigIntStats, constants } from "node:fs";
 import * as fs from "node:fs/promises";
 import { chmod, lstat, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { isHostOs } from "../src/platform/host.js";
 import { type Win32System, win32Host } from "../src/platform/host-win32.js";
 import {
   type AdapterOs,
   createFakeHost,
+  createPrivateDirectory,
   hostAdapterFor,
   hostPlatform,
   hostPlatformFor,
+  lockPrivateState,
   PRIVATE_FILE_MODE,
+  privateDirectory,
+  readPrivateJson,
   SHARED_FILE_MODE,
+  writePrivateFile,
+  writePrivateJson,
 } from "../src/platform/index.js";
 import { win32OpenNoFollow } from "../src/platform/open-no-follow.js";
 import { PROCESS_CONDITION_WAIT_MS } from "./support/budgets.js";
 import { describeHostContract, type OwnershipSample } from "./support/host-contract.js";
+import { waitForCondition } from "./support/poll.js";
 
 const onWindows = process.platform === "win32";
 
@@ -309,6 +318,7 @@ describe("the Windows adapter", () => {
       elevated?: boolean;
       inspect?: (path: string) => string;
       directories?: string[];
+      identity?: (pid: number) => string;
     } = {},
   ) {
     const live = new Set(options.live ?? []);
@@ -317,6 +327,7 @@ describe("the Windows adapter", () => {
     const inspected: string[] = [];
     const directories = new Set(options.directories ?? []);
     const made: string[] = [];
+    const identified: number[] = [];
     const listeners = new Map<string, Set<() => void>>();
     let answer: string | undefined;
     const adapter = win32Host("x64", { SystemRoot: "C:\\Windows" }, {
@@ -335,6 +346,11 @@ describe("the Windows adapter", () => {
       },
       isDirectory: async (path) => directories.has(path),
       isDirectorySync: (path) => directories.has(path),
+      async identity(pid) {
+        identified.push(pid);
+        if (!options.identity) throw new Error("unexpected helper call");
+        return options.identity(pid);
+      },
       run(file, args) {
         runs.push([file, args]);
         if (file.endsWith("taskkill.exe")) live.delete(Number(args[1]));
@@ -363,6 +379,7 @@ describe("the Windows adapter", () => {
       queries,
       inspected,
       made,
+      identified,
       registered: () =>
         [...listeners]
           .filter(([, set]) => set.size > 0)
@@ -401,6 +418,32 @@ describe("the Windows adapter", () => {
       "C:\\Users\\a\\open",
       "C:\\Windows",
     ]);
+  });
+
+  it("stamps processes from the helper and refuses anything but its exact answers", async () => {
+    const answers: Record<number, string> = {
+      800: '{"created":"134406573974185208"}\n',
+      801: "null\n",
+    };
+    const { adapter, identified } = recorded({ identity: (pid) => answers[pid] ?? "" });
+    expect(await adapter.processCreated(800)).toBe("134406573974185208");
+    expect(await adapter.processCreated(801)).toBeNull();
+    // An identifier that cannot name a process never reaches the helper.
+    for (const pid of [0, -1, 1.5, Number.NaN, 2 ** 33])
+      expect(await adapter.processCreated(pid), String(pid)).toBeNull();
+    expect(identified).toEqual([800, 801]);
+    for (const answer of [
+      "",
+      "{}",
+      '{"created":134406573974185208}',
+      '{"created":"0"}',
+      '{"created":"12x"}',
+      '{"created":"1","extra":1}',
+      '"134406573974185208"',
+    ]) {
+      const { adapter: strict } = recorded({ identity: () => answer });
+      await expect(strict.processCreated(800), answer).rejects.toThrow("unreadable answer");
+    }
   });
 
   it("replaces through a caller's rename and leaves directory flushing to NTFS", async () => {
@@ -590,5 +633,91 @@ describe("the in-memory fake", () => {
     expect(await host.commandLine(9)).toBe("node agent");
     expect(await host.commandLine(10)).toBeUndefined();
     expect(createFakeHost().isSuperuser()).toBe(false);
+  });
+});
+
+// The writer lock and private JSON on the machine running this suite. The platform job runs this
+// file on every operating system, so the lock is proven on Windows as well as macOS and Linux.
+describe("private state on this machine", () => {
+  /** The size bound a small settings file is written and read under. */
+  const MAX_SETTINGS_BYTES = 4 * 1024;
+  const holder = fileURLToPath(new URL("./fixtures/hold-private-lock.ts", import.meta.url));
+  const withState = async (body: (base: string) => Promise<void>) => {
+    const base = await mkdtemp(join(tmpdir(), "code60-private-state-"));
+    try {
+      await body(base);
+    } finally {
+      await rm(base, { recursive: true, force: true });
+    }
+  };
+  /** The identifier of a process that has started and ended. */
+  const exitedProcess = async () => {
+    const child = spawn(process.execPath, ["-e", ""], { stdio: "ignore" });
+    await once(child, "exit");
+    return child.pid as number;
+  };
+
+  it("writes and reads private JSON and refuses a change made behind its back", async () => {
+    await withState(async (base) => {
+      const directory = join(base, "state", "settings");
+      await privateDirectory(directory);
+      const path = join(directory, "settings.json");
+      const limit = MAX_SETTINGS_BYTES;
+      await writePrivateJson(path, { theme: "dark" }, undefined, limit);
+      expect(await readPrivateJson(path, limit)).toEqual({ theme: "dark" });
+      await writePrivateJson(path, { theme: "light" }, { theme: "dark" }, limit);
+      expect(await readPrivateJson(path, limit)).toEqual({ theme: "light" });
+      await expect(writePrivateJson(path, {}, { theme: "dark" }, limit)).rejects.toThrow(
+        "changed outside its owner",
+      );
+      await expect(writePrivateJson(path, {}, undefined, limit)).rejects.toThrow("already exists");
+    });
+  });
+
+  it("holds the writer lock against this and another process, and reclaims it from a dead one", async () => {
+    await withState(async (base) => {
+      const root = join(base, "state", "gateway");
+      const release = await lockPrivateState(root);
+      await expect(lockPrivateState(root)).rejects.toThrow("already running");
+      await release();
+      // Another process takes the lock and keeps it while it lives.
+      const other = spawn(process.execPath, ["--import", "tsx", holder, root], {
+        stdio: ["pipe", "pipe", "inherit"],
+      });
+      const exited = once(other, "exit");
+      try {
+        let output = "";
+        other.stdout?.on("data", (chunk) => {
+          output += String(chunk);
+        });
+        await waitForCondition(
+          "the other process to hold the lock",
+          () => output.includes("locked"),
+          PROCESS_CONDITION_WAIT_MS,
+        );
+        await expect(lockPrivateState(root)).rejects.toThrow("already running");
+      } finally {
+        // Ended without releasing, as a crash would leave it.
+        other.kill("SIGKILL");
+        await exited;
+      }
+      const reclaimed = await lockPrivateState(root);
+      await reclaimed();
+    });
+  });
+
+  it("reclaims a lock whose owner recorded only its process ID and has exited", async () => {
+    await withState(async (base) => {
+      const root = join(base, "state", "relay");
+      await privateDirectory(root);
+      const lock = join(root, ".writer");
+      await createPrivateDirectory(lock);
+      await writePrivateFile(join(lock, `owner-${await exitedProcess()}-${randomUUID()}`), "", {
+        mode: PRIVATE_FILE_MODE,
+        flag: "wx",
+      });
+      const release = await lockPrivateState(root);
+      await release();
+    });
   });
 });

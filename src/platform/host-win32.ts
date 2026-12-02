@@ -78,6 +78,28 @@ export interface Win32System {
   /** Whether `path` is a directory now; false when nothing is there. */
   isDirectory(path: string): Promise<boolean>;
   isDirectorySync(path: string): boolean;
+  /** Has the host helper report a running process's creation stamp. */
+  identity(pid: number): Promise<string>;
+}
+
+/** Parses `identity` output: a creation stamp, null for no running process, nothing else. */
+function parseIdentity(output: string): string | null {
+  let value: unknown;
+  try {
+    value = JSON.parse(output);
+  } catch {
+    throw new Error("The Windows host helper returned an unreadable answer");
+  }
+  if (value === null) return null;
+  const record = value as { created?: unknown };
+  if (
+    typeof record !== "object" ||
+    typeof record.created !== "string" ||
+    !/^[1-9]\d{0,19}$/.test(record.created) ||
+    Object.keys(record).length !== 1
+  )
+    throw new Error("The Windows host helper returned an unreadable answer");
+  return record.created;
 }
 
 const notThere = (error: unknown) => {
@@ -88,6 +110,7 @@ const notThere = (error: unknown) => {
 
 const realSystem: Win32System = {
   inspect: (path) => runWindowsHelper(["inspect", path]),
+  identity: (pid) => runWindowsHelperAsync(["identity", String(pid)]),
   makePrivateDirectory: async (path, exclusive) => {
     await runWindowsHelperAsync([exclusive ? "mkdir-private-new" : "mkdir-private", path]);
   },
@@ -228,6 +251,11 @@ export function win32Host(
     forceStopTree(child: StoppableProcess) {
       if (child.pid !== undefined && isAgentRoot(child.pid)) stopTree(child.pid);
       child.kill();
+    },
+    async processCreated(pid) {
+      // Only a real process ID reaches the helper; anything else names no running process.
+      if (!Number.isSafeInteger(pid) || pid <= 0 || pid > 0xffffffff) return null;
+      return parseIdentity(await system.identity(pid));
     },
     commandLine(pid) {
       if (!Number.isSafeInteger(pid) || pid <= 0) return Promise.resolve(undefined);

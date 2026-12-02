@@ -91,6 +91,7 @@ export function createFakeHost(options: FakeHostOptions = {}): FakeHost {
     },
     commandLine: async (pid) =>
       processes.has(pid) ? (options.commandLines?.[pid] ?? `process ${pid}`) : undefined,
+    processCreated: async (pid) => (processes.has(pid) ? `created-${pid}` : null),
     onTerminationRequest(listener, { hangup = false } = {}) {
       const entry = { listener, hangup };
       listeners.add(entry);

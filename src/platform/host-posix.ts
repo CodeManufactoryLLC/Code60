@@ -89,6 +89,8 @@ export function posixHost(spec: PosixHostSpec, arch: string): HostPlatform {
       }
       child.kill("SIGKILL");
     },
+    // Start ticks count from boot, so Linux pairs them with the boot ID in its lock records.
+    processCreated: async () => undefined,
     commandLine(pid) {
       return new Promise((resolve) => {
         execFile(

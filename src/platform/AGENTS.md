@@ -35,9 +35,12 @@ through `index.ts`. Bridge, renderer and contracts must never import this module
   `ownerOnly` and `othersCanWrite` take the path, so Windows can answer from the access list.
   POSIX-only ideas with no Windows meaning (the sticky bit, set-id bits) may still be tested on
   the mode, because Windows never reports them.
-- The private-state lock, PTYs and the credential store are still POSIX implementations called
-  directly. They move behind port members when the Windows adapter is written; until then keep
-  their operating-system branches inside this module.
+- The private-state lock's liveness endpoint is a socket file in `.live` on POSIX and a named pipe
+  (`\\.\pipe\code60-live-<name>`) on Windows; a Windows owner record also carries its process's
+  creation stamp. The lock protocol is the same on both, so `WriterLock.tla` still models it.
+- PTYs and the credential store are still POSIX implementations called directly. They move behind
+  port members when the Windows adapter is written; until then keep their operating-system
+  branches inside this module.
 - Payload archive, descriptor and acquisition implementations are shared source
   ES modules, consumed by the host packaging tools that build the Docker image.
   Keep them Node-only and validate them with the archive attack tests.

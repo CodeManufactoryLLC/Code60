@@ -52,11 +52,11 @@ Windows has no process groups, no `forkpty`, no file modes and different file-re
 - shells and tools: default, terminal and script shells, tool directories, the search-path probe, the browser opener
 - ownership: superuser check, file owner check, owner-only check, an others-can-write check, an open that refuses a final link and never waits on a FIFO
 - storage: private directories, replacing a file, flushing a directory's entries
-- processes: existence of a process or an agent's process group, polite and forced stops, command line, stop-request listeners
+- processes: existence of a process or an agent's process group, polite and forced stops, command line, a creation stamp no other process shares, stop-request listeners
 
 File modes are named constants and predicates in `modes.ts`. A host without POSIX modes ignores the constants and protects private data in its adapter.
 
-The private-state lock, pseudo-terminals and the credential store are still POSIX implementations inside `src/platform` that other modules call directly. They become port members when the Windows adapter is written (section 2.7).
+Pseudo-terminals and the credential store are still POSIX implementations inside `src/platform` that other modules call directly. They become port members when the Windows adapter is written (section 2.7).
 
 ### 2.2 Three adapters
 
@@ -97,17 +97,13 @@ The `win32` adapter passes the contract suite first. Next the backend runs headl
 
 State of that work:
 
-- `host-win32.ts` implements the port with tools that ship with Windows, and the `platform` CI job runs the contract against it on a Windows runner.
-- `hostPlatform()` still refuses Windows. `hostAdapterFor` returns the adapter for the contract suite and the fake only, and `runningAdapter()`, internal to `src/platform`, lets the module's own storage primitives use it.
-- Ownership and owner-only checks take the object's path as well as its `lstat` entry. POSIX judges the entry; Windows asks the host helper (`native/windows/code60-host.cpp`) for the object's owner and access list, judging a link as itself. Owner-only there means every entry that grants access names the user or the system account.
-- Opens without following go through `openNoFollow`, not open flags. POSIX adds `O_NOFOLLOW` and `O_NONBLOCK`; Windows refuses a link or junction before the open and checks the handle's identity against the entry afterwards. Every adapter refuses flags that could change a file before that check ends (`O_TRUNC`, `O_CREAT` without `O_EXCL`).
-- Private directories come from `makePrivateDirectory`: mode `0700` on POSIX; on Windows the helper names the user as owner and sets a protected access list for the user and the system account, which files created inside inherit. `replaceFile` retries Windows sharing violations within a deadline and then reports the last error unchanged.
-- Windows data folders default to `%APPDATA%` (configuration) and `%LOCALAPPDATA%` (state and data), under `code60`; an `XDG_*` variable still overrides.
-- `othersCanWrite` asks whether someone besides the owner and the administrators can change an object or replace a directory's entries: the group and other write bits on POSIX; on Windows any applicable allow entry with change rights for another identity. Letting others only add entries to a directory, as a drive root does, does not count, like a POSIX sticky directory, and app-package identities (`S-1-15-*`) count as the user.
-- Guarded configuration files and installation files use the port for ownership, privacy, others-can-write, no-follow opens, replacement and `syncDirectory`, which flushes on POSIX and does nothing on Windows, where Node cannot open a directory and NTFS journals the rename.
-- The harness declares no gaps.
-- Without a Job Object, a process group is the tree under its root and every stop is forced.
-- The private-state lock and private JSON, PTYs and the credential store have no Windows implementation yet.
+- `host-win32.ts` implements the port with Windows tools and the host helper (`native/windows/code60-host.cpp`); the `platform` CI job runs the contract on a Windows runner, which declares no gaps.
+- `hostPlatform()` still refuses Windows. `hostAdapterFor` serves the contract suite and the fake; `runningAdapter()`, internal to `src/platform`, serves the module's own storage.
+- Ownership checks take the path. Windows judges the owner and access list, a link as itself. The current user's objects are owned by the user or the token's default owner (administrators only when elevated, as root on POSIX). Owner-only allows only the user and the system account. `othersCanWrite` ignores rights to add entries (as a sticky directory) and app-package identities.
+- `openNoFollow` checks a Windows link before the open and the handle after; every adapter refuses `O_TRUNC` and non-exclusive creates.
+- `makePrivateDirectory` gives a Windows directory the user as owner and an inherited private access list. `replaceFile` retries sharing violations; `syncDirectory` is a no-op on Windows. Data folders default to `%APPDATA%` and `%LOCALAPPDATA%`.
+- The private-state lock keeps its protocol. On Windows its liveness endpoint is a named pipe and records add the creation stamp from `processCreated`, so a reused process ID is told apart.
+- Without a Job Object, every stop is a forced tree stop. PTYs and the credential store have no Windows implementation yet.
 
 Windows becomes a supported host when the rest of `src/platform` runs on the Windows runner.
 

@@ -223,14 +223,20 @@ Done so far (step 1, first slice):
   identities count as the user), `openNoFollow`, `replaceFile` and a new
   `syncDirectory` (a no-op on Windows, which cannot open a directory from
   Node). `SEC-4.3.15` carries Windows wording.
+- The private-state lock and private JSON work on Windows with the same lock
+  protocol. Privacy checks, opens and directory flushes go through the port.
+  The liveness endpoint is a named pipe (`\\.\pipe\code60-live-<name>`) that
+  exists only while its owner listens, and lock records carry the owner's
+  creation stamp (`processCreated`, from the helper's `identity`), so a reused
+  process ID is told apart. "Owned by the current user" on Windows accepts the
+  token's default owner too, which is the user unless the token is elevated.
+  The lock is exercised across processes on every runner.
 
 Still to do in step 1:
 
 - **Native helper, remaining operations.** A Job Object for agent process
   trees, and ConPTY. Until they exist every stop is a forced tree stop.
-- **The rest of `src/platform` on Windows.** The private-state lock and private
-  JSON (Unix sockets, file modes, procfs, raw `O_NOFOLLOW`), PTYs and the
-  credential store.
+- **The rest of `src/platform` on Windows.** PTYs and the credential store.
 - **`src/platform` tests on Windows.** Only the contract runs on the Windows
   runner. The module's own tests (guarded files, storage, private state) still
   assume POSIX modes and temporary folders; they need Windows fixtures before
@@ -238,10 +244,6 @@ Still to do in step 1:
 - **Application code with POSIX mode checks.** `projects.ts` and
   `setup-database.ts` still reject a database by `specialOrSharedWrite(mode)`,
   which is always true on Windows. Step 2 moves them to `othersCanWrite`.
-- **Elevated runs.** A file the Node process creates is owned by the token's
-  default owner, which is the administrators group when elevated. Code60
-  refuses elevated setup, but the Windows runner is elevated, so checks of a
-  new file's owner need the owner set explicitly there.
 - Windows results come from the CI runner and from a contributor's Windows 11
   machine; there is no Windows machine in the project's own infrastructure.
 

@@ -137,6 +137,13 @@ export interface HostPlatform {
   /** The command line the OS reports for a process, or undefined when it is gone. */
   commandLine(pid: number): Promise<string | undefined>;
   /**
+   * When a running process was created, as a stamp no other process ever shares, even across
+   * reboots, so a reused process ID never matches it. Null when no such process is running;
+   * undefined when this host cannot tell (POSIX, where Linux proves the same through procfs start
+   * ticks and the boot ID instead).
+   */
+  processCreated(pid: number): Promise<string | null | undefined>;
+  /**
    * Calls `listener` when the user or a supervisor asks this process to stop. With `hangup`, a
    * closed controlling terminal counts too. Returns a function that removes the listener.
    */

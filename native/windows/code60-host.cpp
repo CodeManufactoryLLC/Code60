@@ -12,6 +12,10 @@
 //                             directory is left as it is.
 //   mkdir-private-new <path>  Creates exactly <path> the same way; fails if it exists (error 183)
 //                             or its parent does not (error 3).
+//   identity <pid>            Prints {"created":"<FILETIME>"} for a running process, or null.
+//
+// "current" owner means the user, or the default owner this process's token gives new objects
+// (the administrators group on an elevated token), much as root owns what it creates on POSIX.
 //
 // Output goes to stdout. On failure the helper prints one line to stderr,
 // "Code60 Windows helper: <message> (Windows error <n>)", and exits with status 1.
@@ -65,6 +69,20 @@ std::vector<BYTE> currentUser() {
   std::vector<BYTE> data(size);
   if (!size || !GetTokenInformation(token.value, TokenUser, data.data(), size, &size))
     fail("Cannot inspect user");
+  return data;
+}
+
+// The owner this process gives the objects it creates: the user, or on an elevated token the
+// administrators group. Objects this process (or Node, which shares its token) made carry it.
+std::vector<BYTE> defaultOwner() {
+  HANDLE raw = nullptr;
+  if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &raw)) fail("Cannot inspect owner");
+  Handle token(raw);
+  DWORD size = 0;
+  GetTokenInformation(token.value, TokenOwner, nullptr, 0, &size);
+  std::vector<BYTE> data(size);
+  if (!size || !GetTokenInformation(token.value, TokenOwner, data.data(), size, &size))
+    fail("Cannot inspect owner");
   return data;
 }
 
@@ -129,8 +147,15 @@ Security securityOf(HANDLE object) {
                           &administratorsSize))
     fail("Cannot name the administrators group");
 
+  const auto creator = defaultOwner();
+  const PSID ownDefault = reinterpret_cast<const TOKEN_OWNER*>(creator.data())->Owner;
+
   Security result;
-  result.ownedByCurrent = owner != nullptr && EqualSid(owner, current);
+  // Owned by this user, or by whatever this process makes its objects' owner, as root on POSIX
+  // owns what it creates. A token that is not elevated has the user as its default owner, so
+  // there this is the user alone.
+  result.ownedByCurrent =
+      owner != nullptr && (EqualSid(owner, current) || EqualSid(owner, ownDefault));
   // A missing DACL grants everyone everything.
   if (acl == nullptr) {
     result.othersCanWrite = true;
@@ -256,6 +281,36 @@ void makeDirectory(const std::wstring& path, bool exclusive, const PrivateDescri
   verifyCreated(path);
 }
 
+// When a running process started, as a FILETIME: unique to that process across reboots, so a
+// reused process ID never matches. Prints null when no such process is running.
+void identity(const std::wstring& text) {
+  if (text.empty() || text.size() > 10 || text.find_first_not_of(L"0123456789") != std::wstring::npos)
+    throw std::runtime_error("Invalid process ID");
+  const unsigned long long number = std::stoull(text);
+  if (number == 0 || number > 0xFFFFFFFFull) throw std::runtime_error("Invalid process ID");
+  Handle process(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, static_cast<DWORD>(number)));
+  if (!process.value) {
+    if (GetLastError() == ERROR_INVALID_PARAMETER) {
+      write(GetStdHandle(STD_OUTPUT_HANDLE), "null\n");
+      return;
+    }
+    fail("Cannot inspect process");
+  }
+  // A handle can outlive its process; an exited process is not the one asked about.
+  DWORD exitCode = 0;
+  if (!GetExitCodeProcess(process.value, &exitCode)) fail("Cannot inspect process");
+  if (exitCode != STILL_ACTIVE) {
+    write(GetStdHandle(STD_OUTPUT_HANDLE), "null\n");
+    return;
+  }
+  FILETIME created{}, exited{}, kernel{}, user{};
+  if (!GetProcessTimes(process.value, &created, &exited, &kernel, &user))
+    fail("Cannot inspect process");
+  const unsigned long long value =
+      (static_cast<unsigned long long>(created.dwHighDateTime) << 32) | created.dwLowDateTime;
+  write(GetStdHandle(STD_OUTPUT_HANDLE), "{\"created\":\"" + std::to_string(value) + "\"}\n");
+}
+
 }  // namespace
 
 int wmain(int argc, wchar_t** argv) {
@@ -264,6 +319,8 @@ int wmain(int argc, wchar_t** argv) {
     const std::wstring operation(argv[1]);
     if (operation == L"inspect" && argc == 3) {
       inspect(argv[2]);
+    } else if (operation == L"identity" && argc == 3) {
+      identity(argv[2]);
     } else if ((operation == L"mkdir-private" || operation == L"mkdir-private-new") && argc == 3) {
       const PrivateDescriptor security;
       makeDirectory(localPath(argv[2]), operation == L"mkdir-private-new", security);
