@@ -8,6 +8,7 @@ import "@fontsource/ibm-plex-sans/500.css";
 import "@fontsource/ibm-plex-sans/600.css";
 import "@fontsource/ibm-plex-sans/700.css";
 import "@fontsource/ibm-plex-sans/700-italic.css";
+import "./fonts/oxanium/oxanium.css";
 import "./style.css";
 import "./carbon/application.scss";
 import "./carbon/chat.scss";

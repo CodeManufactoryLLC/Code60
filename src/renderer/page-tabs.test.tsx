@@ -124,6 +124,7 @@ describe("database connection navigation", () => {
     expect(html).toContain('aria-controls="navigation-sidebar"');
     expect(html).toContain('class="product-header-center"');
     expect(html).toContain(">auto-approve<");
+    expect(html).toContain(">TokenVision<");
     expect(html).toContain('aria-label="Commands"');
     expect(html).toContain(">Workspace</button>");
   });

@@ -654,6 +654,11 @@
     .tab-choice { display: flex; align-items: center; gap: 0.5rem; min-width: 0; }
     .tab-choice span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .transcript-content { box-sizing: border-box; min-width: 0; max-width: 100%; border-radius: 0; border: 0; color: var(--cds-text-primary); }
+    /* TokenVision: AI-generated text in Oxanium, in a shade of the theme color that suits the light or dark layer. */
+    &[data-token-vision="on"] .transcript-content[data-variant="agent"] {
+      font-family: "Oxanium", var(--font);
+      color: color-mix(in srgb, var(--cds-link-primary) 85%, var(--cds-text-primary));
+    }
     .transcript-content[data-variant="human"] {
       background: var(--cds-chat-bubble-user, var(--cds-layer-accent-01));
       border: 1px solid var(--cds-border-subtle-01);

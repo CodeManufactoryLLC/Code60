@@ -66,6 +66,8 @@ export function PageTabBar({
   onShowRelayDotChange,
   autoApproval = true,
   onAutoApprovalChange,
+  tokenVision = false,
+  onTokenVisionChange,
   alerts,
   commands,
   workspace,
@@ -91,6 +93,8 @@ export function PageTabBar({
   onShowRelayDotChange(show: boolean): void;
   autoApproval?: boolean;
   onAutoApprovalChange?: ((enabled: boolean) => Promise<void>) | undefined;
+  tokenVision?: boolean;
+  onTokenVisionChange?(enabled: boolean): void;
   alerts?: HeaderAlertsProps | undefined;
   commands?(): void;
   workspace?(close: () => void): import("react").ReactNode;
@@ -194,6 +198,14 @@ export function PageTabBar({
                 setAutoApprovalSaving(false);
               }
             }}
+          />
+          <Checkbox
+            className="auto-approve-toggle token-vision-toggle"
+            labelText="TokenVision"
+            title="Show AI-generated text in Oxanium, tinted with the theme color"
+            checked={tokenVision}
+            disabled={!onTokenVisionChange}
+            onChange={(_event, { checked }) => onTokenVisionChange?.(checked)}
           />
           {autoApprovalError && (
             <span className="header-inline-error" role="alert">

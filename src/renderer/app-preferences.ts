@@ -63,6 +63,13 @@ export function useAppPreferences() {
   useEffect(() => {
     localStorage.setItem("code60.showRelayDot", showRelayDot ? "on" : "off");
   }, [showRelayDot]);
+  const [tokenVision, setTokenVision] = useState(
+    () => localStorage.getItem("code60.tokenVision") === "on",
+  );
+  useEffect(() => {
+    document.documentElement.dataset.tokenVision = tokenVision ? "on" : "off";
+    localStorage.setItem("code60.tokenVision", tokenVision ? "on" : "off");
+  }, [tokenVision]);
   const [signals, setSignals] = useState(() => localStorage.getItem("code60.signals") === "on");
   const [charts, setCharts] = useState(() => localStorage.getItem("code60.gridCharts") !== "off");
   const [lines, setLines] = useState<TableLines>(() =>
@@ -123,6 +130,8 @@ export function useAppPreferences() {
     setTextStyles,
     showRelayDot,
     setShowRelayDot,
+    tokenVision,
+    setTokenVision,
     signals,
     setSignals,
     charts,
