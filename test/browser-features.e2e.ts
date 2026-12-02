@@ -2446,6 +2446,12 @@ test("browser: top-level Chat button opens Relay with Carbon Chat History beside
     await expandNavigation(page, "Automations");
     await expect(sidebar.locator("#nav-group-Automations #tab-workflows")).toBeVisible();
 
+    // The chat history footer offers only Add Project, with no "Projects" word beside it.
+    const projectsBar = page.getByRole("region", { name: "Projects", exact: true });
+    await expect(
+      projectsBar.getByRole("button", { name: "Add Project", exact: true }),
+    ).toBeVisible();
+    await expect(projectsBar.getByText("Projects", { exact: true })).toHaveCount(0);
     // Assistants is a top-level row without nested conversation children.
     await expect(sidebar.locator("#nav-group-Customize")).toHaveCount(0);
     await expect(sidebar.locator(".product-nav-primary #tab-custom-agents")).toBeVisible();

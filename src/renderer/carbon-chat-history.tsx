@@ -220,7 +220,6 @@ export default function CarbonChatHistory({
             {!searching && (
               <section className="chat-history-projects-bar" aria-label="Projects">
                 <div className="chat-history-projects-header">
-                  <span className="chat-history-projects-heading">Projects</span>
                   <AppButton
                     type="button"
                     variant="quiet"
