@@ -39,20 +39,47 @@ function currentWindowsUser(): string {
 }
 
 /**
- * Sets a file's owner and replaces its access list, with `icacls` rather than the host helper, so
- * the contract checks the adapter against objects it did not make. The owner is named explicitly:
- * an elevated runner would otherwise own new files through the administrators group.
+ * Replaces a file's owner and whole access list with an exact security descriptor, through
+ * PowerShell rather than the host helper, so the contract checks the adapter against objects it
+ * did not make. Editing the list is not enough: an elevated runner gives new temporary files
+ * explicit entries from its token, including one for the administrators group, which removing
+ * inherited entries leaves in place. The path and descriptor travel in the environment, so no
+ * shell parses them.
  */
-function secureWindowsFile(path: string, owner: string, grants: readonly string[]): void {
-  const icacls = (args: readonly string[]) =>
-    execFileSync(windowsTool("icacls"), [path, ...args], { stdio: "ignore", windowsHide: true });
-  icacls(["/setowner", `*${owner}`]);
-  icacls(["/inheritance:r", "/grant:r", ...grants]);
+function secureWindowsFile(path: string, sddl: string): void {
+  execFileSync(
+    join(
+      process.env.SystemRoot ?? "C:\\Windows",
+      "System32",
+      "WindowsPowerShell",
+      "v1.0",
+      "powershell.exe",
+    ),
+    [
+      "-NoProfile",
+      "-NonInteractive",
+      "-Command",
+      "$acl = Get-Acl -LiteralPath $env:CODE60_ACL_PATH; $acl.SetSecurityDescriptorSddlForm($env:CODE60_ACL_SDDL); Set-Acl -LiteralPath $env:CODE60_ACL_PATH -AclObject $acl",
+    ],
+    {
+      env: { ...process.env, CODE60_ACL_PATH: path, CODE60_ACL_SDDL: sddl },
+      stdio: "ignore",
+      windowsHide: true,
+    },
+  );
 }
 
 const sample = async (path: string): Promise<OwnershipSample> => ({
   path,
   entry: await lstat(path),
+  ...(onWindows
+    ? {
+        description: execFileSync(windowsTool("icacls"), [path], {
+          encoding: "utf8",
+          windowsHide: true,
+        }),
+      }
+    : {}),
 });
 
 // The real adapter for the operating system this suite runs on. The L1 CI layer runs this file on
@@ -89,11 +116,11 @@ describeHostContract(`real ${process.platform} adapter`, () => {
       await writeFile(privateFile, "");
       await writeFile(sharedFile, "");
       if (onWindows) {
+        // Owner named explicitly; a protected list (P) inherits nothing. SY is the system account,
+        // WD is everyone; FA grants full access and FR read access.
         const user = currentWindowsUser();
-        const system = "S-1-5-18";
-        const everyone = "S-1-1-0";
-        secureWindowsFile(privateFile, user, [`*${user}:(F)`, `*${system}:(F)`]);
-        secureWindowsFile(sharedFile, user, [`*${user}:(F)`, `*${everyone}:(R)`]);
+        secureWindowsFile(privateFile, `O:${user}D:P(A;;FA;;;SY)(A;;FA;;;${user})`);
+        secureWindowsFile(sharedFile, `O:${user}D:P(A;;FA;;;${user})(A;;FR;;;WD)`);
       } else {
         await chmod(privateFile, PRIVATE_FILE_MODE);
         await chmod(sharedFile, SHARED_FILE_MODE);

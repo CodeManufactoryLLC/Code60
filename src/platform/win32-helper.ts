@@ -36,10 +36,13 @@ function helperError(message: string): Error {
   return Object.assign(new Error(message), code ? { code } : {});
 }
 
-/** Runs one helper operation to completion and returns what it printed. */
-export function runWindowsHelper(args: readonly string[]): string {
+/**
+ * Runs one helper operation to completion and returns what it printed. `helper` replaces the
+ * built executable only in tests, which stand in a program that reports the way the helper does.
+ */
+export function runWindowsHelper(args: readonly string[], helper?: string): string {
   try {
-    return execFileSync(windowsHelperPath(), [...args], {
+    return execFileSync(helper ?? windowsHelperPath(), [...args], {
       encoding: "utf8",
       maxBuffer: 64 * 1024,
       stdio: ["ignore", "pipe", "pipe"],
