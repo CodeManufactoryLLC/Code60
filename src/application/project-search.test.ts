@@ -9,6 +9,7 @@ import {
   parseProjectSearchPage,
   parseProjectSearchQuery,
 } from "../bridge/index.js";
+import { hostPlatform } from "../platform/index.js";
 import { ProjectSearch } from "./project-search.js";
 import type { SearchEvidenceReader } from "./project-search-reader.js";
 import { sqliteAvailable } from "./projects.js";
@@ -77,7 +78,15 @@ describe.skipIf(!sqliteAvailable())("database-wide project search", () => {
       (await readdir(root)).filter((n) => n.startsWith("code60-project-search-")),
     ).toHaveLength(1);
     const temp = (await readdir(root)).find((n) => n.startsWith("code60-project-search-"));
-    expect((await lstat(join(root, temp ?? "", "results.sqlite"))).mode & 0o777).toBe(0o600);
+    // Windows keeps access in lists, not mode bits: there the host port judges the same privacy.
+    if (process.platform === "win32")
+      expect(
+        hostPlatform().ownerOnly(
+          join(root, temp ?? "", "results.sqlite"),
+          await lstat(join(root, temp ?? "", "results.sqlite")),
+        ),
+      ).toBe(true);
+    else expect((await lstat(join(root, temp ?? "", "results.sqlite"))).mode & 0o777).toBe(0o600);
     await service.cancel(input);
     expect((await readdir(root)).filter((n) => n.startsWith("code60-project-search-"))).toEqual([]);
   });

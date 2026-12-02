@@ -79,8 +79,8 @@ The JavaScript payload (`dist` and the renderer bundle) is platform-independent.
 
 ### 2.7 Flake containment across operating systems
 
-- Quarantine entries in `test/quarantine.json` and flake ledger records gain a platform field.
-- The nightly flake hunt runs the L1 suite repeatedly on all three operating systems, so native flakes are found away from pull requests.
+- Quarantine entries in `test/quarantine.json` may name a `platform` (`linux`, `macos` or `windows`); such an entry is quarantined only there. Flake ledger records carry the operating system of the job that produced them.
+- The nightly flake hunt (`flake-hunt.yml`, `platform` job) runs the L1 suite five times, shuffled and without retries, on all three operating systems, so native flakes are found away from pull requests.
 - Burn-in of changed tests applies to L1 tests on the OS they target.
 - The existing rule stands: rerun only failed jobs, quarantine with an owner, issue and expiry, and never merge past a red check.
 

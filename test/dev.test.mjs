@@ -171,9 +171,10 @@ it("gives an operator GitHub token to the backend only, across restarts", async 
 it("isolates development state only in an explicitly absolute QA root", async () => {
   const dev = session(undefined, { CODE60_DEV_DATA_ROOT: "/owned-qa" });
   await dev.done;
+  // join leaves these as written on POSIX and gives the host's separators on Windows.
   expect(dev.apps()[0].environment).toMatchObject({
-    XDG_CONFIG_HOME: "/owned-qa/config",
-    XDG_STATE_HOME: "/owned-qa/state",
+    XDG_CONFIG_HOME: join("/owned-qa", "config"),
+    XDG_STATE_HOME: join("/owned-qa", "state"),
   });
   dev.signals.SIGTERM();
   await vi.waitFor(() => expect(dev.process.exitCode).toBe(143));

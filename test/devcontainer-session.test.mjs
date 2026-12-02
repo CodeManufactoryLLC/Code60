@@ -43,7 +43,11 @@ async function session(source) {
   return { directory, done, abort, children };
 }
 
-it("waits for remote graceful shutdown before completing host cancellation", async () => {
+// These two run the real session script, which only ever runs inside the Linux container: it
+// listens on a Unix socket and signals a process group.
+const posixOnly = it.runIf(process.platform !== "win32");
+
+posixOnly("waits for remote graceful shutdown before completing host cancellation", async () => {
   const dev = await session(`import {writeFileSync} from 'node:fs';
     process.on('SIGTERM', () => {writeFileSync('stopped','graceful'); clearInterval(keep);});
     const keep=setInterval(()=>{},1000); writeFileSync('ready','yes');`);
@@ -56,7 +60,7 @@ it("waits for remote graceful shutdown before completing host cancellation", asy
   expect(dev.children[0].exitCode).toBe(0);
 });
 
-it("reports remote development failure without leaving stdin open", async () => {
+posixOnly("reports remote development failure without leaving stdin open", async () => {
   const dev = await session("process.exitCode=7;");
   await expect(dev.done).rejects.toThrow("Container development failed (7)");
   expect(dev.children[0].exitCode).toBe(7);
@@ -64,6 +68,8 @@ it("reports remote development failure without leaving stdin open", async () => 
 
 it("forwards an operator GitHub token to the container by name only, and nothing when unset", async () => {
   const token = ["github", "pat", "devcontainer", "fixture"].join("-");
+  // The checkout is mounted at its host path, so this is a host path: unchanged on POSIX.
+  const sessionScript = join("/checkout", "scripts/devcontainer-session.mjs");
   const run = async (env) => {
     const calls = [];
     const abort = new AbortController();
@@ -88,7 +94,7 @@ it("forwards an operator GitHub token to the container by name only, and nothing
     "CODE60_GITHUB_TOKEN",
     "owned-container",
     "node",
-    "/checkout/scripts/devcontainer-session.mjs",
+    sessionScript,
   ]);
   // Docker reads the value from its own environment; it is never an argument.
   expect(forwarded.args.join(" ")).not.toContain(token);
@@ -97,13 +103,7 @@ it("forwards an operator GitHub token to the container by name only, and nothing
     { PATH: process.env.PATH },
     { PATH: process.env.PATH, CODE60_GITHUB_TOKEN: "  " },
   ])
-    expect((await run(env)).args).toEqual([
-      "exec",
-      "-i",
-      "owned-container",
-      "node",
-      "/checkout/scripts/devcontainer-session.mjs",
-    ]);
+    expect((await run(env)).args).toEqual(["exec", "-i", "owned-container", "node", sessionScript]);
 });
 
 it("rejects pre-cancelled development without spawning a process", async () => {

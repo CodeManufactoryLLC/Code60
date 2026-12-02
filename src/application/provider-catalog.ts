@@ -3,7 +3,12 @@ import { constants } from "node:fs";
 import { access, stat } from "node:fs/promises";
 import { basename, delimiter, isAbsolute, join } from "node:path";
 import { type SetupProvider, STANDARD_AGENT_COMMANDS } from "../bridge/index.js";
-import { assertSupportedPlatform, environmentValue, hostPlatform } from "../platform/index.js";
+import {
+  assertSupportedPlatform,
+  environmentValue,
+  hostPlatform,
+  searchWindowsPath,
+} from "../platform/index.js";
 
 type Command = readonly [string, ...string[]];
 export class ProviderMissingError extends Error {
@@ -96,6 +101,9 @@ export async function executableExists(
 ): Promise<boolean> {
   assertSupportedPlatform(os);
   if (file.includes("/") && !isAbsolute(file)) return false;
+  // Windows finds a bare name through PATHEXT: `claude` is `claude.exe`, `npx` is `npx.cmd`.
+  if (os === "win32" && !isAbsolute(file))
+    return !/[\\/]/.test(file) && (await searchWindowsPath(file, env)) !== null;
   const candidates = isAbsolute(file)
     ? [file]
     : (environmentValue(env, "PATH") ?? "")

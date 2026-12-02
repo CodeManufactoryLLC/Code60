@@ -1,8 +1,9 @@
 import * as fs from "node:fs/promises";
 import { mkdtemp, readdir, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { hostPlatform } from "../platform/index.js";
 import { configPath, DEFAULT_CONFIG, loadConfig, parseConfig, parseDuration } from "./config.js";
 import { decide, parseToolKinds } from "./policy.js";
 import { createRecordStore, directoryRunsDir, type RecordFs, runsDir } from "./records.js";
@@ -30,11 +31,26 @@ describe("parseDuration", () => {
   );
 });
 
+/**
+ * A file only its owner can use: mode 0600 on POSIX. Windows keeps access in lists, not mode
+ * bits, so there the host port judges the same privacy.
+ */
+function expectOwnerOnly(path: string, entry: { readonly mode: number }) {
+  const host = hostPlatform();
+  if (host.permissionModes) expect(entry.mode & 0o777).toBe(0o600);
+  else expect(host.ownerOnly(path, entry)).toBe(true);
+}
+
 describe("config", () => {
   it("uses XDG_CONFIG_HOME, then ~/.config", () => {
-    expect(configPath({ XDG_CONFIG_HOME: "/x" })).toBe(join("/x", "code60", "config.json"));
+    // `resolve` adds the current drive on Windows and changes nothing on POSIX.
+    expect(configPath({ XDG_CONFIG_HOME: "/x" })).toBe(
+      join(resolve("/x"), "code60", "config.json"),
+    );
+    // Without it, Windows keeps settings in the roaming application data folder, not `~/.config`.
+    const fallback = hostPlatform().os === "win32" ? ["AppData", "Roaming"] : [".config"];
     expect(configPath({ HOME: "/home/u" })).toBe(
-      join("/home/u", ".config", "code60", "config.json"),
+      join("/home/u", ...fallback, "code60", "config.json"),
     );
   });
 
@@ -172,8 +188,8 @@ describe("record store", () => {
     ]);
     const runDir = join(dir, "code60", "runs", "r1");
     expect((await readdir(runDir)).sort()).toEqual(["events.jsonl", "run.json"]);
-    expect((await stat(join(runDir, "run.json"))).mode & 0o777).toBe(0o600);
-    expect((await stat(join(runDir, "events.jsonl"))).mode & 0o777).toBe(0o600);
+    for (const name of ["run.json", "events.jsonl"])
+      expectOwnerOnly(join(runDir, name), await stat(join(runDir, name)));
     expect((await store.read("r1")).status).toBe("running");
     const events = await store.readEvents("r1");
     expect(events.map((e) => (e.type === "message" ? e.text : ""))).toEqual(

@@ -45,9 +45,9 @@ Code60 is distributed as a Linux `x64` Docker image. Contributors can also run i
 
 ### Does Code60 support Windows?
 
-No. Code60 currently supports **macOS Apple Silicon** and **Linux `x64`** only and blocks startup on Windows hosts.
+Yes, as a build candidate. Code60 runs on **Windows 10 and 11** (`x64` and `arm64`), from source or from an unsigned per-user installer built by CI. Nothing is released for Windows yet, so there is no signed installer or automatic update.
 
-A Windows device can still open Code60's browser interface over a private local network through **Remote Access (Beta)**. Code60 must still run on a macOS or Linux host for that setup.
+See [Code60 on Windows](../../operations/distribution/windows.md) for installing, updating and uninstalling, and for the SmartScreen warning that unsigned builds show.
 
 ### What are the system requirements for running Code60?
 
@@ -68,7 +68,7 @@ See [What are the system requirements for running Code60?](#what-are-the-system-
 
 For now, yes, unless you run it from source. The released form of Code60 is a Linux `x64` Docker image (`mjholliday/code60`) on port `6060`. See the [Docker distribution guide](../../operations/distribution/docker.md) for setup and security options.
 
-The earlier command-line installer was removed. Contributors can run Code60 from a source checkout on macOS Apple Silicon and Linux x64 without Docker (`npm run dev`).
+The earlier command-line installer was removed. Contributors can run Code60 from a source checkout on macOS Apple Silicon, Linux x64 and Windows without Docker (`npm run dev`).
 
 Desktop apps for macOS, Windows, and Linux are planned to replace the Docker image. See [Does Code60 have a native desktop app?](#does-code60-have-a-native-desktop-app)
 
@@ -88,11 +88,11 @@ Yes, for local status and settings only. The `code60` CLI cannot submit prompts 
 
 ### Does Code60 have a native desktop app?
 
-Not yet. Code60 runs Code60 Gateway (a local Node.js 24 backend) with a React browser interface.
+Not a released one. Code60 runs Code60 Gateway (a local Node.js 24 backend) with a React browser interface.
 
-There is no Electron wrapper, native window application, or DMG, DEB, or AppImage installer today. Closing or refreshing the browser keeps active agents, **Scheduled Jobs**, and **Workflows** running in the background.
+An Electron desktop app is built for macOS, Windows and Linux as unsigned build candidates. None is released, signed or able to update itself yet. Closing or refreshing the browser keeps active agents, **Scheduled Jobs**, and **Workflows** running in the background.
 
-Desktop apps for macOS, Windows, and Linux are the planned way to install Code60. They are not built yet.
+Desktop apps for macOS, Windows, and Linux are the planned way to install Code60. See [desktop packages](../../operations/distribution/desktop.md).
 
 ### Does Code60 have a native mobile app?
 

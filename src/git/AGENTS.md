@@ -33,4 +33,10 @@
 - Codebase indexing reads (`codebase.ts`) use non-mutating `git fetch --no-tags --quiet origin main`
   with `GIT_TERMINAL_PROMPT=0` and stream blobs via `git ls-tree` and `git cat-file --batch` without
   modifying working files, staging indexes or local branches.
+- Windows long paths: on Windows every Code60 `git` command runs with `-c core.longpaths=true`
+  (`ownGitArgs`), and worktree creation first runs `git config --local core.longpaths true` in the
+  repository (`worktreeConfigCommands`) so an agent's own `git` commands in the worktree can check
+  out paths over 260 characters. Use the shared local config, which every worktree reads; do not
+  enable `extensions.worktreeConfig`. Never change the user's global configuration. Line endings are
+  left to each repository's `.gitattributes`: do not set `core.autocrlf` or `core.symlinks`.
 - Setup mutations use owned process trees so cancelling a commit stops its hooks/signers too. Never remove repository locks or roll back partial initialization/staging automatically. The default subprocess behavior is unchanged.

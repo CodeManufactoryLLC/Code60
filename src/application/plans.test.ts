@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { chmod, mkdir, mkdtemp, readFile, rm, symlink, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -5,6 +6,22 @@ import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { parsePlanAction, planCreateSchema, planUpdateSchema } from "../bridge/index.js";
 import { PlanStore } from "./plans.js";
+
+/** A tool that ships with Windows, by its full path so the search path cannot replace it. */
+const windowsTool = (name: string) =>
+  `${process.env.SystemRoot ?? "C:\\Windows"}\\System32\\${name}.exe`;
+
+const onWindows = process.platform === "win32";
+/**
+ * `chmod` on POSIX. Windows has no mode bits, so there the same intent goes into the access list:
+ * an entry for everyone when the mode lets others read or write, and none when it does not.
+ */
+async function setMode(path: string, mode: number) {
+  if (!onWindows) return chmod(path, mode);
+  const change =
+    mode & 0o077 ? ["/grant", `*S-1-1-0:${mode & 0o022 ? "M" : "R"}`] : ["/remove", "*S-1-1-0"];
+  execFileSync(windowsTool("icacls"), [path, ...change], { stdio: "ignore", windowsHide: true });
+}
 
 const roots: string[] = [];
 const stores: PlanStore[] = [];
@@ -81,7 +98,7 @@ it("keeps Relay target assignments and rejects private-record changes instead of
   expect(await readFile(path, "utf8")).toContain("Changed outside Code60");
   await writeFile(path, data);
   expect((await openPlanStore(root, "relay", true)).get(plan.id).tasks[0]?.target).toEqual(target);
-  await chmod(path, 0o644);
+  await setMode(path, 0o644);
   await expect(PlanStore.open(root, "relay", true)).rejects.toThrow("permissions");
 });
 it("creates one draft, preserves task identities on revision and deduplicates creation", async () => {

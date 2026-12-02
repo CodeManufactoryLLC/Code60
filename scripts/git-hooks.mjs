@@ -60,7 +60,8 @@ export async function manageHooks(directory, action, env = process.env) {
   })) {
     if (entry.name.endsWith(".sample")) continue;
     const info = await stat(join(defaultHooks, entry.name));
-    if (info.isFile() && (info.mode & 0o111) !== 0)
+    // Git for Windows runs any hook file: there is no executable bit to consult.
+    if (info.isFile() && (process.platform === "win32" || (info.mode & 0o111) !== 0))
       throw new Error("Existing active Git hooks would be hidden. Resolve them manually.");
   }
   await access(join(root, hooksPath, "pre-commit"), constants.X_OK);

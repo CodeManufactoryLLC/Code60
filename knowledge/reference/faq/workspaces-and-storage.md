@@ -67,7 +67,7 @@ A base installation typically uses about **400 MB to 1 GB**, depending on platfo
 | **Typical base total** | **About 400 MB to 1 GB** | Covers app files, local embeddings, and optional private providers. |
 | Local embedding model | About 164 MB | Local INT8 weights for offline embeddings. |
 | Embedding runtime dependencies | About 125 MB (macOS Apple Silicon) | Total with model is about 290 MB before other app files. |
-| Private provider installs | Varies by provider | Lives under `~/.local/share/code60/providers/`. |
+| Private provider installs | Varies by provider | Lives under `~/.local/share/code60/providers/`, or `%LOCALAPPDATA%\code60\providers\` on Windows. |
 | Git worktrees | Varies by repository | **Heartbeat** prunes empty `code60/*` worktrees after 24 hours while keeping every worktree with edits. |
 | Heartbeat history | Up to 512 KiB | Keeps the latest 50 sweeps in `$XDG_STATE_HOME/code60/heartbeat/state.json`. |
 | Conversation transcripts | No automatic limit | Local `events.jsonl` and **Relay** journals never expire automatically. |

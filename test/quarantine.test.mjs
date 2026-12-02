@@ -1,11 +1,12 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { MAX_DAYS, quarantineFailures } from "../scripts/check-quarantine.mjs";
+import { MAX_DAYS, PLATFORMS, quarantineFailures } from "../scripts/check-quarantine.mjs";
 import {
   applyQuarantine,
   loadQuarantine,
   quarantinedFiles,
   quarantineMode,
+  quarantinePlatform,
 } from "../scripts/quarantine.mjs";
 
 const entry = {
@@ -37,6 +38,29 @@ describe("quarantine list validation", () => {
       { ...entry, expires: undefined },
     ])
       expect(quarantineFailures(list(bad), today), JSON.stringify(bad)).not.toEqual([]);
+  });
+
+  it("accepts a named platform and rejects an unknown one", () => {
+    for (const platform of PLATFORMS)
+      expect(quarantineFailures(list({ ...entry, platform }), today)).toEqual([]);
+    for (const platform of ["win32", "all", "", 7])
+      expect(quarantineFailures(list({ ...entry, platform }), today)[0]).toContain("platform");
+  });
+
+  it("quarantines a platform's entry only on that platform", () => {
+    const entries = [
+      { ...entry, file: "test/everywhere.test.ts" },
+      { ...entry, file: "test/windows.test.ts", platform: "windows" },
+    ];
+    expect(quarantinedFiles(entries, "windows")).toEqual([
+      "test/everywhere.test.ts",
+      "test/windows.test.ts",
+    ]);
+    expect(quarantinedFiles(entries, "linux")).toEqual(["test/everywhere.test.ts"]);
+    expect(quarantinePlatform("win32")).toBe("windows");
+    expect(quarantinePlatform("darwin")).toBe("macos");
+    expect(quarantinePlatform("linux")).toBe("linux");
+    expect(PLATFORMS).toContain(quarantinePlatform());
   });
 
   it("enforces the 14 day limit and fails an expired entry", () => {

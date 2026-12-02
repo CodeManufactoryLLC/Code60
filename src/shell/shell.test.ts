@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createFakeHost } from "../platform/index.js";
 import { type AutostartPorts, setStartAtLogin, startsAtLogin } from "./autostart.js";
-import { statusPage, trayMenu } from "./menu.js";
+import { statusPage, TITLE_BAR_OVERLAY, trayMenu } from "./menu.js";
 import { navigationDecision, permissionGranted } from "./navigation.js";
 import {
   backendEnvironment,
@@ -69,18 +69,20 @@ describe("navigation policy", () => {
 
 describe("backend runtime", () => {
   it("uses the package's own Node.js and backend tree when packaged", () => {
+    // Joined, so each path is spelled with the separator of the system the shell runs on.
+    const resources = "/Applications/Code60.app/Contents/Resources";
     expect(
       resolveBackendRuntime({
         packaged: true,
-        resourcesPath: "/Applications/Code60.app/Contents/Resources",
+        resourcesPath: resources,
         sourceRoot: "/ignored",
         env: { CODE60_SHELL_NODE: "/usr/local/bin/node" },
       }),
     ).toEqual({
-      node: "/Applications/Code60.app/Contents/Resources/node/bin/node",
-      entry: "/Applications/Code60.app/Contents/Resources/backend/dist/gateway/main.js",
-      cwd: "/Applications/Code60.app/Contents/Resources/backend",
-      icon: "/Applications/Code60.app/Contents/Resources/icon.png",
+      node: join(resources, "node", "bin", "node"),
+      entry: join(resources, "backend", "dist", "gateway", "main.js"),
+      cwd: join(resources, "backend"),
+      icon: join(resources, "icon.png"),
     });
   });
 
@@ -90,9 +92,9 @@ describe("backend runtime", () => {
       resolveBackendRuntime({ ...inputs, env: { CODE60_SHELL_NODE: "/opt/node/bin/node" } }),
     ).toEqual({
       node: "/opt/node/bin/node",
-      entry: "/work/code60/dist/gateway/main.js",
+      entry: join("/work/code60", "dist", "gateway", "main.js"),
       cwd: "/work/code60",
-      icon: "/work/code60/packaging/icon.png",
+      icon: join("/work/code60", "packaging", "icon.png"),
     });
     for (const env of [
       {},
@@ -208,6 +210,15 @@ describe("tray menu", () => {
     expect(html).not.toContain("<script>");
     expect(html).toContain("&#60;script&#62;");
   });
+
+  it("gives the status page a draggable strip under the window controls", () => {
+    const page = statusPage("Starting Code60…", "The local backend is starting.");
+    const html = decodeURIComponent(page.slice(page.indexOf(",") + 1));
+    expect(html).toContain("<header></header>");
+    expect(html).toContain(`height:${TITLE_BAR_OVERLAY.height}px`);
+    expect(html).toContain(`background:${TITLE_BAR_OVERLAY.color}`);
+    expect(html).toContain("app-region:drag");
+  });
 });
 
 describe("starting at login", () => {
@@ -226,7 +237,10 @@ describe("starting at login", () => {
       command: ["/opt/Code60/code60", "--flag with space"],
       native: { get: () => false, set: (enabled) => calls.push(enabled) },
     };
-    return { ports, calls, file: join(home, "config", "autostart", "code60.desktop") };
+    // The Linux host reads the environment by Linux rules, under which a Windows path names no
+    // configuration home: on Windows the entry lands in the default, `.config` under the home.
+    const configHome = process.platform === "win32" ? ".config" : "config";
+    return { ports, calls, file: join(home, configHome, "autostart", "code60.desktop") };
   };
 
   it("writes and removes an XDG autostart entry on Linux, without the native API", async () => {

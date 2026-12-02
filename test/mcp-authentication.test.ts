@@ -12,7 +12,7 @@ import {
 import { McpRuntime } from "../src/application/mcp-runtime.js";
 import { createMcpBroker } from "../src/gateway/mcp-broker.js";
 import { openOAuthCallback } from "../src/gateway/oauth-callback.js";
-import type { CredentialStorePort } from "../src/platform/index.js";
+import { type CredentialStorePort, hostPlatform } from "../src/platform/index.js";
 import { oauthServer } from "./fixtures/mcp-oauth-server.js";
 
 let root: string, auth: McpAuthentication, remote: Awaited<ReturnType<typeof oauthServer>>;
@@ -129,7 +129,10 @@ it("reviews issuer/scopes, uses PKCE/resource binding, then calls real MCP witho
   for (const token of remote.accessTokens()) expect(files).not.toContain(token);
   expect(files).not.toContain("refresh-");
   expect(files).not.toContain('"code_verifier"');
-  expect((await stat(join(root, "auth/grants.json"))).mode & 0o777).toBe(0o600);
+  const grants = await stat(join(root, "auth/grants.json"));
+  // Windows keeps who may read a file in its access list, not in its mode.
+  if (hostPlatform().permissionModes) expect(grants.mode & 0o777).toBe(0o600);
+  else expect(hostPlatform().ownerOnly(join(root, "auth/grants.json"), grants)).toBe(true);
   expect(storage.size).toBe(0);
 });
 it("binds callbacks to state and issuer, consumes them once, and never exchanges rejected responses", async () => {

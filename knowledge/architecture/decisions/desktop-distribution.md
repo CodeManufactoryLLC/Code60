@@ -90,7 +90,7 @@ Status 2026-12-02: the mechanism, the rewritten `SEC-4.4` and the Linux update j
 | `@napi-rs/keyring` 2.1.2 | prebuilt for all five |
 | `onnxruntime-node` 1.30.0 | prebuilt for all five (none for macOS x64, which is why that target is excluded) |
 | native helpers | compiled per target; five binaries |
-| provider pins | only `linux-x64` and `darwin-arm64` are pinned |
+| provider pins | `linux-x64` and `darwin-arm64`; Claude Code also `win32-x64` and `win32-arm64` (2026-12-02) |
 
 One consequence is decided here:
 

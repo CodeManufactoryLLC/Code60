@@ -78,8 +78,23 @@ export function trayMenu(model: TrayModel): TrayItem[] {
 const escapeHtml = (text: string) =>
   text.replace(/[&<>"']/g, (character) => `&#${character.charCodeAt(0)};`);
 
-/** A self-contained page shown in the window while there is no backend to load. */
+/**
+ * The window has no system title bar or menu bar: the system draws only its window controls, over
+ * the top edge of the page, in the colors of the interface's header (Carbon g100, 3rem tall). The
+ * header itself drags the window. The menu's actions stay on the tray and their keyboard shortcuts.
+ */
+export const TITLE_BAR_OVERLAY = Object.freeze({
+  color: "#161616",
+  symbolColor: "#f4f4f4",
+  height: 48,
+});
+
+/**
+ * A self-contained page shown in the window while there is no backend to load. Its top strip
+ * stands in for the header, so the window can still be moved.
+ */
 export function statusPage(title: string, detail: string): string {
-  const html = `<!doctype html><meta charset="utf-8"><title>Code60</title><style>html{font:15px system-ui,sans-serif;color-scheme:light dark}body{margin:0;min-height:100vh;display:grid;place-content:center;text-align:center;padding:2rem}h1{font-size:1.25rem;font-weight:600}p{opacity:.75;max-width:32rem}</style><h1>${escapeHtml(title)}</h1><p>${escapeHtml(detail)}</p>`;
+  const bar = `header{position:fixed;inset:0 0 auto;height:${TITLE_BAR_OVERLAY.height}px;background:${TITLE_BAR_OVERLAY.color};-webkit-app-region:drag;app-region:drag}`;
+  const html = `<!doctype html><meta charset="utf-8"><title>Code60</title><style>html{font:15px system-ui,sans-serif;color-scheme:light dark}body{margin:0;min-height:100vh;display:grid;place-content:center;text-align:center;padding:2rem}h1{font-size:1.25rem;font-weight:600}p{opacity:.75;max-width:32rem}${bar}</style><header></header><h1>${escapeHtml(title)}</h1><p>${escapeHtml(detail)}</p>`;
   return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
 }

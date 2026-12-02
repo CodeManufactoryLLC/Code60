@@ -17,7 +17,7 @@ import {
 import electronUpdater from "electron-updater";
 import { hostPlatform, requestBackendManagement, spawnOwnedProcess } from "../platform/index.js";
 import { type AutostartPorts, setStartAtLogin, startsAtLogin } from "./autostart.js";
-import { statusPage, type TrayAction, trayMenu } from "./menu.js";
+import { statusPage, TITLE_BAR_OVERLAY, type TrayAction, trayMenu } from "./menu.js";
 import { navigationDecision, permissionGranted } from "./navigation.js";
 import { BACKEND_PROTOCOL_VERSION } from "./protocol.js";
 import { backendEnvironment, quitRequested, resolveBackendRuntime } from "./runtime.js";
@@ -263,6 +263,9 @@ function showWindow(): void {
       show: false,
       title: "Code60",
       icon: runtime.icon,
+      // The interface's header takes the title bar's place; see TITLE_BAR_OVERLAY.
+      titleBarStyle: "hidden",
+      titleBarOverlay: { ...TITLE_BAR_OVERLAY },
       webPreferences: {
         sandbox: true,
         contextIsolation: true,

@@ -54,7 +54,8 @@ it("discovers executable absolute/PATH overrides on POSIX and rechecks newly ins
     expect(await executableExists("./agy", { PATH: dir }, platform)).toBe(false);
   }
   await chmod(file, 0o600);
-  expect(await executableExists(file, {}, "linux")).toBe(false);
+  // Windows has no execute permission to take away: any file that exists can be run.
+  if (process.platform !== "win32") expect(await executableExists(file, {}, "linux")).toBe(false);
   await mkdir(join(dir, "kiro-cli"));
   expect(await executableExists("kiro-cli", { PATH: dir }, "linux")).toBe(false);
 });
@@ -72,4 +73,16 @@ it("detects the bundled Code60 Agent without a PATH lookup, but not custom overr
   await expect(detectProvider("code60", ["/custom/agent"], {}, async () => false)).rejects.toThrow(
     "was not found",
   );
+});
+it("discovers Windows programs by PATHEXT, as running them would", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "code60-catalog-win32-"));
+  directories.push(dir);
+  await writeFile(join(dir, "claude.exe"), "");
+  await writeFile(join(dir, "npx.cmd"), "");
+  const env = { PATH: dir, PATHEXT: ".exe;.cmd" };
+  expect(await executableExists("claude", env, "win32")).toBe(true);
+  expect(await executableExists("npx", env, "win32")).toBe(true);
+  expect(await executableExists("claude", { PATH: dir, PATHEXT: ".cmd" }, "win32")).toBe(false);
+  expect(await executableExists("binclaude", env, "win32")).toBe(false);
+  expect(await executableExists("codex", env, "win32")).toBe(false);
 });
