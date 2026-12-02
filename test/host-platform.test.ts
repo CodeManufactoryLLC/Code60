@@ -29,6 +29,7 @@ import {
   writePrivateJson,
 } from "../src/platform/index.js";
 import { win32OpenNoFollow } from "../src/platform/open-no-follow.js";
+import { spawnOwnedPty } from "../src/platform/pty.js";
 import { PROCESS_CONDITION_WAIT_MS } from "./support/budgets.js";
 import { describeHostContract, type OwnershipSample } from "./support/host-contract.js";
 import { waitForCondition } from "./support/poll.js";
@@ -756,6 +757,38 @@ describe("owned processes on this machine", () => {
       }
     },
   );
+});
+
+// A real terminal on the machine running this suite: forkpty on POSIX, ConPTY on Windows.
+describe("terminals on this machine", () => {
+  it("runs the user's shell, carries its output, resizes and stops it", {
+    timeout: 2 * PROCESS_CONDITION_WAIT_MS,
+  }, async () => {
+    // On Windows the account names no shell, so the terminal uses PowerShell, as Code60 does.
+    const { SHELL: _shell, ...withoutShell } = process.env;
+    const env = onWindows ? withoutShell : process.env;
+    const terminal = await spawnOwnedPty({ cwd: process.cwd(), cols: 100, rows: 30, env });
+    let screen = "";
+    terminal.onData((chunk) => {
+      screen += chunk;
+    });
+    try {
+      expect(terminal.pid).toBeGreaterThan(0);
+      // The answer appears only if the shell ran the command; the typed text does not contain it.
+      terminal.write(onWindows ? "Write-Output ('code60-' + (6*7))\r" : "echo code60-$((6*7))\r");
+      await waitForCondition(
+        "the shell to print its answer",
+        () => screen.includes("code60-42"),
+        PROCESS_CONDITION_WAIT_MS,
+      );
+      terminal.resize(120, 40);
+      expect(terminal.hasExited()).toBe(false);
+    } finally {
+      await terminal.stop();
+    }
+    expect(terminal.hasExited()).toBe(true);
+    await terminal.exited;
+  });
 });
 
 // The operating system's own credential store, through the real helper in its owned process. On

@@ -45,9 +45,8 @@ through `index.ts`. Bridge, renderer and contracts must never import this module
 - The credential helper reaches Keychain, Secret Service or Windows Credential Manager. Give it
   only `credentialHelperEnvironment` (names matched case-insensitively on Windows), never the
   backend's whole environment.
-- PTYs are still a POSIX implementation called directly. They move behind
-  port members when the Windows adapter is written; until then keep their operating-system
-  branches inside this module.
+- Terminals: `pty.ts` runs the POSIX `code60-pty` helper or the Windows host helper's `pty`
+  mode (ConPTY). Both speak one protocol; change them together.
 - Payload archive, descriptor and acquisition implementations are shared source
   ES modules, consumed by the host packaging tools that build the Docker image.
   Keep them Node-only and validate them with the archive attack tests.

@@ -245,12 +245,15 @@ Done so far (step 1, first slice):
   case-insensitively. A real Credential Manager round trip runs on the
   Windows runner. `SEC-4.2.18`, `SEC-4.3.8` and `SEC-4.5.1` name the
   operating-system credential store instead of Keychain and Secret Service.
+- Terminals work on Windows: the helper's `pty` mode runs the shell on a
+  pseudo-console (ConPTY) in a kill-on-close Job Object and speaks the POSIX
+  helper's protocol (stdin in, rendered output on stdout, control lines on
+  file descriptor 3), so `pty.ts` only chooses the helper. A stop closes the
+  pseudo-console, which sends the shell a close event, and ends the job after
+  a grace period. Building the helper needs Windows SDK 10.0.17763 or later.
 
 Still to do in step 1:
 
-- **Native helper, remaining operations.** ConPTY (needs Windows SDK
-  10.0.22621 or later to build).
-- **The rest of `src/platform` on Windows.** PTYs.
 - **Port-level group stops.** `stopProcessGroup` on Windows still stops a
   tree with `taskkill /T /F`; owned processes no longer depend on it.
 - **`src/platform` tests on Windows.** Only the contract runs on the Windows

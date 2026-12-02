@@ -18,6 +18,10 @@
 //                             standard handles, and exits with its exit code. The whole tree ends
 //                             when the program exits, when the helper is stopped, or when the
 //                             owner process exits.
+//   pty <cols> <rows> <shell> [args...]
+//                             Runs <shell> on a pseudo-console (ConPTY) in a kill-on-close Job
+//                             Object, with the POSIX PTY helper's protocol: stdin in, rendered
+//                             output on stdout, control lines on file descriptor 3.
 //
 // "current" owner means the user, or the default owner this process's token gives new objects
 // (the administrators group on an elevated token), much as root owns what it creates on POSIX.
@@ -28,6 +32,8 @@
 #include <windows.h>
 #include <aclapi.h>
 #include <sddl.h>
+#include <io.h>
+#include <algorithm>
 #include <cstdio>
 #include <memory>
 #include <stdexcept>
@@ -417,6 +423,241 @@ int run(int argc, wchar_t** argv) {
   return static_cast<int>(code);
 }
 
+// ---- pseudo-console terminal ------------------------------------------------------------------
+
+constexpr short kMinCols = 2, kMaxCols = 500, kMinRows = 1, kMaxRows = 200;
+constexpr DWORD kPoliteStopMs = 1500;
+constexpr DWORD kOutputDrainMs = 2000;
+
+COORD terminalSize(long cols, long rows) {
+  return {static_cast<short>(std::clamp<long>(cols, kMinCols, kMaxCols)),
+          static_cast<short>(std::clamp<long>(rows, kMinRows, kMaxRows))};
+}
+
+long dimension(const wchar_t* text) {
+  const std::wstring value(text);
+  if (value.empty() || value.size() > 5 || value.find_first_not_of(L"0123456789") != std::wstring::npos)
+    throw std::runtime_error("Invalid terminal size");
+  return std::stol(value);
+}
+
+// Everything the terminal's threads share. Handles are owned by `pty` and outlive the threads.
+struct Terminal {
+  HANDLE input = nullptr;    // writes keystrokes into the pseudo-console
+  HANDLE output = nullptr;   // reads what the pseudo-console renders
+  HANDLE control = nullptr;  // the owner's control channel (fd 3)
+  HPCON console = nullptr;
+  HANDLE stop = nullptr;     // set when the owner asks to stop or goes away
+  CRITICAL_SECTION resize{};
+};
+
+// Keystrokes: this helper's stdin, as the owner writes it, into the pseudo-console.
+DWORD WINAPI pumpInput(void* raw) {
+  auto& terminal = *static_cast<Terminal*>(raw);
+  char buffer[16 * 1024];
+  for (;;) {
+    DWORD count = 0;
+    if (!ReadFile(GetStdHandle(STD_INPUT_HANDLE), buffer, sizeof(buffer), &count, nullptr) || !count)
+      return 0;
+    DWORD written = 0;
+    if (!WriteFile(terminal.input, buffer, count, &written, nullptr)) return 0;
+  }
+}
+
+// Screen output: everything the pseudo-console renders, to this helper's stdout. It ends when
+// the pseudo-console closes, after the last output has been delivered.
+DWORD WINAPI pumpOutput(void* raw) {
+  auto& terminal = *static_cast<Terminal*>(raw);
+  char buffer[16 * 1024];
+  const HANDLE out = GetStdHandle(STD_OUTPUT_HANDLE);
+  for (;;) {
+    DWORD count = 0;
+    if (!ReadFile(terminal.output, buffer, sizeof(buffer), &count, nullptr) || !count) return 0;
+    DWORD offset = 0;
+    while (offset < count) {
+      DWORD written = 0;
+      if (!WriteFile(out, buffer + offset, count - offset, &written, nullptr) || !written) return 0;
+      offset += written;
+    }
+  }
+}
+
+// `resize <cols> <rows>` exactly: two decimal numbers of at most five digits, nothing else.
+bool parseResize(const std::string& line, long& cols, long& rows) {
+  const std::string prefix = "resize ";
+  if (line.compare(0, prefix.size(), prefix) != 0) return false;
+  const size_t space = line.find(' ', prefix.size());
+  if (space == std::string::npos) return false;
+  const std::string first = line.substr(prefix.size(), space - prefix.size());
+  const std::string second = line.substr(space + 1);
+  for (const auto* part : {&first, &second})
+    if (part->empty() || part->size() > 5 ||
+        part->find_first_not_of("0123456789") != std::string::npos)
+      return false;
+  cols = std::stol(first);
+  rows = std::stol(second);
+  return true;
+}
+
+// Control lines from the owner: `resize <cols> <rows>` and `stop`. Anything malformed, too long,
+// or the channel closing, stops the terminal: a lost owner must not leave a shell behind.
+DWORD WINAPI readControl(void* raw) {
+  auto& terminal = *static_cast<Terminal*>(raw);
+  std::string pending;
+  char buffer[512];
+  for (;;) {
+    DWORD count = 0;
+    if (!ReadFile(terminal.control, buffer, sizeof(buffer), &count, nullptr) || !count) break;
+    pending.append(buffer, count);
+    if (pending.size() > 4096) break;
+    for (size_t end; (end = pending.find('\n')) != std::string::npos;) {
+      const std::string line = pending.substr(0, end);
+      pending.erase(0, end + 1);
+      long cols = 0, rows = 0;
+      if (parseResize(line, cols, rows)) {
+        EnterCriticalSection(&terminal.resize);
+        if (terminal.console) ResizePseudoConsole(terminal.console, terminalSize(cols, rows));
+        LeaveCriticalSection(&terminal.resize);
+      } else {
+        SetEvent(terminal.stop);
+        return 0;
+      }
+    }
+  }
+  SetEvent(terminal.stop);
+  return 0;
+}
+
+void controlLine(HANDLE control, const std::string& line) {
+  size_t offset = 0;
+  while (offset < line.size()) {
+    DWORD written = 0;
+    if (!WriteFile(control, line.data() + offset, static_cast<DWORD>(line.size() - offset),
+                   &written, nullptr) ||
+        !written)
+      return;
+    offset += written;
+  }
+}
+
+// Runs <shell> on a pseudo-console sized <cols> x <rows>, speaking the same protocol as the POSIX
+// helper (native/posix/code60-pty.c): stdin is typed into the terminal, stdout carries what it
+// renders, and file descriptor 3 carries control lines. The shell and everything it starts
+// belong to a kill-on-close Job Object, so nothing outlives the terminal.
+int pty(int argc, wchar_t** argv) {
+  if (argc < 5) throw std::runtime_error("Invalid terminal launch");
+  const COORD size = terminalSize(dimension(argv[2]), dimension(argv[3]));
+  const intptr_t controlHandle = _get_osfhandle(3);
+  if (controlHandle == -1 || controlHandle == -2)
+    throw std::runtime_error("The control channel (file descriptor 3) is missing");
+  Terminal terminal;
+  terminal.control = reinterpret_cast<HANDLE>(controlHandle);
+  InitializeCriticalSection(&terminal.resize);
+  Handle stop(CreateEventW(nullptr, TRUE, FALSE, nullptr));
+  if (!stop.value) fail("Cannot create the stop event");
+  terminal.stop = stop.value;
+
+  HANDLE consoleInRead = nullptr, inputWrite = nullptr, outputRead = nullptr, consoleOutWrite = nullptr;
+  if (!CreatePipe(&consoleInRead, &inputWrite, nullptr, 0) ||
+      !CreatePipe(&outputRead, &consoleOutWrite, nullptr, 0))
+    fail("Cannot create the terminal's pipes");
+  Handle inputRead(consoleInRead), input(inputWrite), output(outputRead), outputWrite(consoleOutWrite);
+  terminal.input = input.value;
+  terminal.output = output.value;
+  if (FAILED(CreatePseudoConsole(size, inputRead.value, outputWrite.value, 0, &terminal.console)))
+    throw std::runtime_error("Cannot create the pseudo-console");
+  // The pseudo-console holds its own ends now; keeping ours would stop output from ever ending.
+  CloseHandle(inputRead.value);
+  inputRead.value = INVALID_HANDLE_VALUE;
+  CloseHandle(outputWrite.value);
+  outputWrite.value = INVALID_HANDLE_VALUE;
+
+  Handle job(CreateJobObjectW(nullptr, nullptr));
+  if (!job.value) fail("Cannot create the terminal's job");
+  JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
+  limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+  if (!SetInformationJobObject(job.value, JobObjectExtendedLimitInformation, &limits,
+                               sizeof(limits)))
+    fail("Cannot configure the terminal's job");
+
+  std::wstring command;
+  for (int i = 4; i < argc; ++i) {
+    if (i != 4) command += L' ';
+    command += quote(argv[i]);
+  }
+  SIZE_T attributeSize = 0;
+  InitializeProcThreadAttributeList(nullptr, 1, 0, &attributeSize);
+  std::vector<BYTE> attributeBuffer(attributeSize);
+  const auto attributes = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(attributeBuffer.data());
+  if (!InitializeProcThreadAttributeList(attributes, 1, 0, &attributeSize) ||
+      !UpdateProcThreadAttribute(attributes, 0, PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE,
+                                 terminal.console, sizeof(terminal.console), nullptr, nullptr))
+    fail("Cannot attach the pseudo-console");
+  STARTUPINFOEXW startup{};
+  startup.StartupInfo.cb = sizeof(startup);
+  // This helper's own standard handles are the owner's pipes. Without null standard handles the
+  // shell would be given their values and read its keystrokes from them instead of the
+  // pseudo-console.
+  startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+  startup.lpAttributeList = attributes;
+  PROCESS_INFORMATION child{};
+  // No handles are inherited: the shell's console is the pseudo-console, nothing of the helper's.
+  const BOOL created = CreateProcessW(
+      argv[4], command.data(), nullptr, nullptr, FALSE,
+      CREATE_SUSPENDED | EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT, nullptr,
+      nullptr, &startup.StartupInfo, &child);
+  const DWORD createError = GetLastError();
+  DeleteProcThreadAttributeList(attributes);
+  if (!created) {
+    ClosePseudoConsole(terminal.console);
+    fail("Cannot start the shell", createError);
+  }
+  Handle process(child.hProcess), thread(child.hThread);
+  if (!AssignProcessToJobObject(job.value, process.value)) {
+    TerminateProcess(process.value, 1);
+    ClosePseudoConsole(terminal.console);
+    fail("Cannot place the shell in its job");
+  }
+  ResumeThread(thread.value);
+  controlLine(terminal.control, "{\"version\":1,\"pid\":" + std::to_string(child.dwProcessId) + "}\n");
+
+  Handle outputThread(CreateThread(nullptr, 0, pumpOutput, &terminal, 0, nullptr));
+  Handle inputThread(CreateThread(nullptr, 0, pumpInput, &terminal, 0, nullptr));
+  Handle controlThread(CreateThread(nullptr, 0, readControl, &terminal, 0, nullptr));
+  if (!outputThread.value || !inputThread.value || !controlThread.value) {
+    TerminateJobObject(job.value, 1);
+    fail("Cannot start the terminal's threads");
+  }
+
+  const HANDLE waits[] = {process.value, terminal.stop};
+  if (WaitForMultipleObjects(2, waits, FALSE, INFINITE) == WAIT_OBJECT_0 + 1) {
+    // Asked to stop: closing the pseudo-console sends the shell a close event, as closing a
+    // console window would; whatever has not ended when the grace period is over is ended.
+    EnterCriticalSection(&terminal.resize);
+    ClosePseudoConsole(terminal.console);
+    terminal.console = nullptr;
+    LeaveCriticalSection(&terminal.resize);
+    if (WaitForSingleObject(process.value, kPoliteStopMs) != WAIT_OBJECT_0)
+      TerminateJobObject(job.value, 1);
+    WaitForSingleObject(process.value, INFINITE);
+  }
+  DWORD code = 1;
+  if (!GetExitCodeProcess(process.value, &code)) code = 1;
+  // Nothing the shell started may outlive it.
+  TerminateJobObject(job.value, 1);
+  // Closing the pseudo-console delivers its last output and then ends it.
+  EnterCriticalSection(&terminal.resize);
+  if (terminal.console) ClosePseudoConsole(terminal.console);
+  terminal.console = nullptr;
+  LeaveCriticalSection(&terminal.resize);
+  WaitForSingleObject(outputThread.value, kOutputDrainMs);
+  FlushFileBuffers(GetStdHandle(STD_OUTPUT_HANDLE));
+  controlLine(terminal.control,
+              "{\"stopped\":true,\"exit\":" + std::to_string(code) + ",\"signal\":null}\n");
+  // The input and control threads may still be blocked reading; leaving ends them with us.
+  ExitProcess(0);
+}
+
 }  // namespace
 
 int wmain(int argc, wchar_t** argv) {
@@ -424,6 +665,7 @@ int wmain(int argc, wchar_t** argv) {
     if (argc < 2) throw std::runtime_error("Missing operation");
     const std::wstring operation(argv[1]);
     if (operation == L"run") return run(argc, argv);
+    if (operation == L"pty") return pty(argc, argv);
     if (operation == L"inspect" && argc == 3) {
       inspect(argv[2]);
     } else if (operation == L"identity" && argc == 3) {

@@ -56,7 +56,7 @@ Windows has no process groups, no `forkpty`, no file modes and different file-re
 
 File modes are named constants and predicates in `modes.ts`. A host without POSIX modes ignores the constants and protects private data in its adapter.
 
-Pseudo-terminals are still a POSIX implementation inside `src/platform` that other modules call directly. They become port members when the Windows adapter is written (section 2.7).
+Every OS-specific implementation now has a Windows counterpart inside `src/platform` (section 2.7).
 
 ### 2.2 Three adapters
 
@@ -105,7 +105,7 @@ State of that work:
 - The private-state lock keeps its protocol. On Windows its liveness endpoint is a named pipe and records add the creation stamp from `processCreated`, so a reused process ID is told apart.
 - Owned processes run through the helper inside a kill-on-close Job Object; a polite stop closes their input. `resolveCommand` searches PATH with PATHEXT, runs npm shims' scripts on Node and refuses other batch files.
 - The credential store uses Credential Manager on Windows, with a Windows environment allowlist for its helper.
-- PTYs have no Windows implementation yet.
+- Terminals run on ConPTY through the helper's `pty` mode, with the POSIX helper's protocol.
 
 Windows becomes a supported host when the rest of `src/platform` runs on the Windows runner.
 

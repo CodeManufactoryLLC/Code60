@@ -453,7 +453,7 @@
       "updated": "2026-12-01",
       "path": "knowledge/architecture/decisions/host-platform-port.md",
       "lines": 139,
-      "bytes": 9244,
+      "bytes": 9212,
       "code_refs": [
         "src/platform",
         "src/platform/support.ts",
