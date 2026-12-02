@@ -12,9 +12,19 @@ const mode = quarantineMode();
 const quarantined = quarantinedFiles(loadQuarantine());
 const include = ["src/**/*.{test,spec}.{ts,tsx,js,mjs}", "test/**/*.{test,spec}.{ts,tsx,js,mjs}"];
 
+const windows = process.platform === "win32";
+const WINDOWS_TEST_BUDGET_MS = 60_000;
+
 export default defineConfig({
   oxc: { include: /\.[cm]?[jt]sx?$/ },
   test: {
+    // Private storage costs a helper process per check on Windows, so the same tests take seconds
+    // there instead of milliseconds. The suite runs there nightly, not on pull requests.
+    ...(windows
+      ? { testTimeout: WINDOWS_TEST_BUDGET_MS, hookTimeout: WINDOWS_TEST_BUDGET_MS }
+      : {}),
+    // Windows needs a temporary folder that is private to the user; see the file for why.
+    globalSetup: ["./test/support/global-setup.ts"],
     // CI keeps machine-readable results beside the console output so flakes can be counted.
     // A test that passes only on its single retry is reported as flaky, never as a clean pass.
     retry: process.env.CI ? 1 : 0,
