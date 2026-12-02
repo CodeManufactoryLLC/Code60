@@ -78,8 +78,40 @@ export const ELECTRON_FUSES = Object.freeze({
   grantFileProtocolExtraPrivileges: false,
 });
 
+/** Where a released Code60 looks for updates (SEC-4.4.2). */
+export const RELEASE_FEED = Object.freeze({
+  provider: "github",
+  owner: "CodeManufactoryLLC",
+  repo: "Code60",
+});
+
+/**
+ * What a package trusts when it updates itself (SEC-4.4.5); the shell reads it from inside the
+ * application archive. An unsigned build has no publisher, no metadata key and no release
+ * signature, so it never updates itself. A feed other than the release feed is accepted only on
+ * this computer's loopback address, which is how the update test serves one.
+ */
+export function updatePolicy({ feed, publisherName, metadataKey, releaseSigned } = {}) {
+  if (feed !== undefined && !/^http:\/\/127\.0\.0\.1:\d{1,5}(?:\/[\w./-]*)?$/.test(feed))
+    throw new Error("A test update feed must be an http://127.0.0.1 address");
+  return {
+    feed: feed === undefined ? { ...RELEASE_FEED } : { provider: "generic", url: feed },
+    publisherName: publisherName || null,
+    metadataKey: metadataKey || null,
+    releaseSigned: releaseSigned === true,
+  };
+}
+
 /** The electron-builder configuration for one staged build. Pure, so tests can pin it. */
-export function builderConfiguration({ stage, output, version, os, formats, electronVersion }) {
+export function builderConfiguration({
+  stage,
+  output,
+  version,
+  os,
+  formats,
+  electronVersion,
+  policy = updatePolicy(),
+}) {
   return {
     // Named explicitly: the staged project has no dependencies to read the version from.
     electronVersion,
@@ -89,10 +121,12 @@ export function builderConfiguration({ stage, output, version, os, formats, elec
     artifactName: "Code60-${version}-${os}-${arch}.${ext}",
     directories: { app: "app", output, buildResources: join(repository, "packaging") },
     extraMetadata: { version },
-    files: ["main.js", "package.json"],
+    files: ["main.js", "package.json", "update-policy.json"],
     asar: true,
     npmRebuild: false,
-    publish: null,
+    // Names the feed so the packaging tool writes the release metadata the updater reads. Nothing
+    // is uploaded: every build is run with publishing off.
+    publish: [policy.feed],
     extraResources: [
       { from: join(stage, "node"), to: "node" },
       { from: join(repository, "packaging", "icon.png"), to: "icon.png" },
@@ -227,7 +261,7 @@ async function stageNode(target, destination, signal) {
 }
 
 /** Bundles the shell and everything it imports into one file; Electron itself stays external. */
-async function stageShell(stage, version) {
+async function stageShell(stage, version, policy) {
   const { build } = await import("vite");
   const app = join(stage, "app");
   await build({
@@ -265,6 +299,7 @@ async function stageShell(stage, version) {
       2,
     )}\n`,
   );
+  await writeFile(join(app, "update-policy.json"), `${JSON.stringify(policy, null, 2)}\n`);
 }
 
 /** Verifies and extracts the payload named by `descriptorPath` into the stage's backend directory. */
@@ -289,12 +324,16 @@ export function parsePackageDesktopArgs(args, cwd = repository) {
   let descriptorPath;
   let directoryOnly = false;
   let output;
+  const named = {};
   for (let index = 0; index < args.length; index++) {
     const arg = args[index];
     if (arg === "--dir") directoryOnly = true;
     else if (arg === "--output") {
       output = args[++index];
       if (!output) throw new Error("--output requires a directory.");
+    } else if (["--update-feed", "--update-key", "--package-version", "--formats"].includes(arg)) {
+      named[arg] = args[++index];
+      if (!named[arg]) throw new Error(`${arg} requires a value.`);
     } else if (arg.startsWith("-")) throw new Error(`Unknown option: ${arg}`);
     else if (!descriptorPath) descriptorPath = arg;
     else throw new Error(`Unexpected argument: ${arg}`);
@@ -305,6 +344,18 @@ export function parsePackageDesktopArgs(args, cwd = repository) {
     directoryOnly,
     output: resolve(cwd, output ?? `release/desktop/${target}`),
     descriptorPath: resolve(cwd, descriptorPath ?? `release/payloads/${target}.json`),
+    // For the update test only: a loopback feed, the key its metadata is signed with, a version
+    // to stand for an earlier release, and the formats to build.
+    ...(named["--update-feed"] || named["--update-key"]
+      ? {
+          policy: updatePolicy({
+            feed: named["--update-feed"],
+            metadataKey: named["--update-key"],
+          }),
+        }
+      : {}),
+    ...(named["--package-version"] ? { version: named["--package-version"] } : {}),
+    ...(named["--formats"] ? { formats: named["--formats"].split(",") } : {}),
   };
 }
 
@@ -319,15 +370,18 @@ export async function packageDesktop(options, { signal } = {}) {
   await rm(output, { recursive: true, force: true });
   await mkdir(stage, { recursive: true });
   const descriptor = await stageBackend(descriptorPath, stage, signal);
+  const version = options.version ?? descriptor.version;
+  if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error(`Not a package version: ${version}`);
+  const policy = options.policy ?? updatePolicy();
   await stageNode(target, join(stage, "node"), signal);
-  await stageShell(stage, descriptor.version);
+  await stageShell(stage, version, policy);
   const manifest = JSON.parse(await readFile(join(repository, "package.json"), "utf8"));
   // The packaging tool requires a project manifest; this one declares nothing to collect.
   await writeFile(
     join(stage, "package.json"),
-    `${JSON.stringify({ name: "code60-desktop-stage", version: descriptor.version, private: true })}\n`,
+    `${JSON.stringify({ name: "code60-desktop-stage", version, private: true })}\n`,
   );
-  const formats = directoryOnly ? ["dir"] : defaultFormats(os);
+  const formats = directoryOnly ? ["dir"] : (options.formats ?? defaultFormats(os));
   const { Arch, Platform, build } = await import("electron-builder");
   const artifacts = await build({
     // The stage is the whole project: the repository's own dependencies must never be collected.
@@ -343,10 +397,11 @@ export async function packageDesktop(options, { signal } = {}) {
     config: builderConfiguration({
       stage,
       output,
-      version: descriptor.version,
+      version,
       os,
       formats,
       electronVersion: manifest.devDependencies.electron,
+      policy,
     }),
   });
   // A build that reports nothing built is a failure, not an empty success.

@@ -13,6 +13,7 @@ export type TrayAction =
   | "start-at-login"
   | "require-pairing"
   | "show-pairing-code"
+  | "update"
   | "quit";
 
 export interface TrayModel {
@@ -21,6 +22,8 @@ export interface TrayModel {
   startAtLogin: boolean | null;
   /** The backend's pairing policy; null until it has been read. */
   requirePairing: boolean | null;
+  /** The update entry: its label for the current update state, and whether it can be chosen. */
+  update?: { label: string; enabled: boolean };
 }
 
 const STATUS: Record<BackendState["kind"], string> = {
@@ -62,6 +65,7 @@ export function trayMenu(model: TrayModel): TrayItem[] {
       enabled: ready && model.requirePairing === true,
     },
     { kind: "separator" },
+    ...(model.update ? [{ kind: "action", id: "update", ...model.update } as const] : []),
     {
       kind: "action",
       id: "quit",

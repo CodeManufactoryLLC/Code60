@@ -50,6 +50,10 @@ jobs:
           else
             node scripts/test-desktop.mjs
           fi
+      # SEC-4.4: an earlier AppImage refuses unverified releases and installs the genuine one.
+      - name: Update from an earlier release
+        if: runner.os == 'Linux'
+        run: xvfb-run --auto-servernum node scripts/test-desktop-update.mjs
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: desktop-${{ matrix.target }}
