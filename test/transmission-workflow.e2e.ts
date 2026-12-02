@@ -146,6 +146,13 @@ test("workflow: native engine prompt creation, provider selection, pause/resume,
     await expect(next).toBeDisabled();
     await form.getByRole("button", { name: "Choose repository", exact: true }).click();
     await chooseRepository(page, directory, "project");
+    // Once chosen, the repository shows its path with an inline "(change)" link.
+    await expect(form.getByRole("button", { name: "Choose repository", exact: true })).toHaveCount(
+      0,
+    );
+    await expect(form.getByText(repo, { exact: true })).toBeVisible();
+    await form.getByRole("button", { name: "Change repository", exact: true }).click();
+    await chooseRepository(page, directory, "project");
     await next.click();
 
     // Page 2: Describe. The provider drafts tasks from the conversation.

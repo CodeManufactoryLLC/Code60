@@ -346,10 +346,12 @@ describe("workflow wizard pages", () => {
     );
     expect(setup).toContain("project");
     expect(setup).toContain("Codex (connect in Providers)");
+    // A chosen repository shows its name with an inline "(change)" link instead of the chooser.
     expect(setup).toMatch(
-      /workflow-repository-link[^>]*cds--btn--ghost|cds--btn--ghost[^>]*workflow-repository-link/,
+      /workflow-repository-name">project<\/span><span>\(<button[^>]*>change<\/button>\)<\/span>/,
     );
-    expect(setup).toMatch(/<svg class="carbon-icon"[^>]*>.*<\/svg>Choose repository/);
+    expect(setup).toContain('aria-label="Change repository"');
+    expect(setup).not.toContain("Choose repository");
     expect(setup).not.toContain("Connect a provider");
     const none = renderToStaticMarkup(
       <WorkflowSetupPage
@@ -362,7 +364,11 @@ describe("workflow wizard pages", () => {
         onProvider={() => {}}
       />,
     );
-    expect(none).toContain("No repository selected");
+    expect(none).toMatch(
+      /workflow-repository-link[^>]*cds--btn--ghost|cds--btn--ghost[^>]*workflow-repository-link/,
+    );
+    expect(none).toMatch(/<svg class="carbon-icon"[^>]*>.*<\/svg>Choose repository/);
+    expect(none).not.toContain("Change repository");
     expect(none).toContain("No verified provider");
     expect(none).toContain("Connect a provider");
   });

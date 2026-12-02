@@ -55,16 +55,35 @@ export function WorkflowSetupPage({
   return (
     <>
       <div className="workflow-actions">
-        <AppButton
-          type="button"
-          variant="quiet"
-          className="workflow-repository-link"
-          onClick={actions.chooseRepository}
-        >
-          <Icon name="source-control" />
-          Choose repository
-        </AppButton>
-        <span>{repositoryLabel ?? "No repository selected"}</span>
+        {repositoryLabel ? (
+          <span className="workflow-repository-selected">
+            <Icon name="source-control" />
+            <span className="workflow-repository-name">{repositoryLabel}</span>
+            <span>
+              (
+              <AppButton
+                type="button"
+                variant="quiet"
+                className="workflow-repository-change"
+                aria-label="Change repository"
+                onClick={actions.chooseRepository}
+              >
+                change
+              </AppButton>
+              )
+            </span>
+          </span>
+        ) : (
+          <AppButton
+            type="button"
+            variant="quiet"
+            className="workflow-repository-link"
+            onClick={actions.chooseRepository}
+          >
+            <Icon name="source-control" />
+            Choose repository
+          </AppButton>
+        )}
       </div>
       <div className="workflow-actions">
         <CarbonSelect

@@ -865,6 +865,26 @@
       &:hover { background: transparent; color: var(--cds-link-primary-hover); text-decoration: underline; }
       &:active { background: transparent; }
     }
+    // The selected repository: its icon and path, then an inline "(change)" link.
+    .workflow-repository-selected {
+      display: inline-flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: space.$spacing-03;
+      min-block-size: 3rem;
+      .carbon-icon { flex: none; }
+    }
+    .workflow-repository-name { overflow-wrap: anywhere; }
+    .workflow-repository-change.cds--btn--ghost {
+      display: inline;
+      min-block-size: 0;
+      block-size: auto;
+      padding: 0;
+      font: inherit;
+      color: var(--cds-link-primary);
+      &:hover { background: transparent; color: var(--cds-link-primary-hover); text-decoration: underline; }
+      &:active { background: transparent; }
+    }
     .product-page-grid[data-chat-active],
     .product-page-grid[data-mission-control-active] {
       max-inline-size: none;
