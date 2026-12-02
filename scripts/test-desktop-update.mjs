@@ -234,7 +234,8 @@ try {
       }).catch((error) => console.warn(`Could not uninstall the test install: ${error.message}`));
     const archive = join(directory, "resources", "app.asar");
     identity = () => sha512(archive).catch(() => null);
-    expected = await sha512(join(newer, "win-unpacked", "resources", "app.asar"));
+    const unpacked = (await readdir(newer)).find((name) => name.endsWith("-unpacked"));
+    expected = await sha512(join(newer, unpacked, "resources", "app.asar"));
     updatedFile = installed;
   } else {
     // Its name carries its version, so the update takes the new package's name.

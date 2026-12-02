@@ -273,6 +273,24 @@ async function stageNode(target, destination, signal) {
   }
 }
 
+/** The manifest of the packaged shell: what the packaging tool names the application from. */
+export const shellManifest = (version) =>
+  `${JSON.stringify(
+    {
+      name: "code60",
+      productName: "Code60",
+      version,
+      description: "Desktop application for orchestrating coding agents",
+      author: "Code Manufactory LLC",
+      license: "Apache-2.0",
+      homepage: "https://github.com/CodeManufactoryLLC/code60",
+      type: "module",
+      main: "main.js",
+    },
+    null,
+    2,
+  )}\n`;
+
 /** Bundles the shell and everything it imports into one file; Electron itself stays external. */
 async function stageShell(stage, version, policy) {
   const { build } = await import("vite");
@@ -294,24 +312,7 @@ async function stageShell(stage, version, policy) {
     },
     ssr: { noExternal: true },
   });
-  await writeFile(
-    join(app, "package.json"),
-    `${JSON.stringify(
-      {
-        name: "code60",
-        productName: "Code60",
-        version,
-        description: "Desktop application for orchestrating coding agents",
-        author: "Code Manufactory LLC",
-        license: "Apache-2.0",
-        homepage: "https://github.com/CodeManufactoryLLC/code60",
-        type: "module",
-        main: "main.js",
-      },
-      null,
-      2,
-    )}\n`,
-  );
+  await writeFile(join(app, "package.json"), shellManifest(version));
   await writeFile(join(app, "update-policy.json"), `${JSON.stringify(policy, null, 2)}\n`);
 }
 

@@ -43,6 +43,13 @@ jobs:
       - run: npm run prepare:models
       - run: npm run package:payload
       - run: npm run package:desktop
+      # The release job signs this tree, not the installer: programs inside a finished installer
+      # cannot be signed. Every file is recorded before the tests and checked again after them.
+      - name: Record the Windows package tree
+        if: runner.os == 'Windows'
+        run: |
+          output="release/desktop/${{ matrix.target }}"
+          node scripts/desktop-tree.mjs write "$output"/win*-unpacked "$output/tree.json"
       - name: Smoke test the packaged app
         run: |
           if [ "$RUNNER_OS" = "Linux" ]; then
@@ -77,6 +84,21 @@ jobs:
           $env:CODE60_TEST_OTHER_THUMBPRINT = $made[1]
           node scripts/test-desktop-update.mjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Check the tested Windows package tree is unchanged
+        if: runner.os == 'Windows'
+        run: |
+          output="release/desktop/${{ matrix.target }}"
+          node scripts/desktop-tree.mjs verify "$output"/win*-unpacked "$output/tree.json" --target "${{ matrix.target }}"
+      - uses: actions/upload-artifact@v7.0.2
+        if: runner.os == 'Windows'
+        with:
+          name: desktop-tree-${{ matrix.target }}
+          path: |
+            release/desktop/${{ matrix.target }}/win*-unpacked
+            release/desktop/${{ matrix.target }}/tree.json
+          retention-days: 7
+          compression-level: 1
+          if-no-files-found: error
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: desktop-${{ matrix.target }}
