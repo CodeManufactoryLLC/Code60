@@ -12,11 +12,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { afterEach, expect, it, vi } from "vitest";
-import type { OwnedProcess } from "../platform/index.js";
+import { createFakeHost, type OwnedProcess } from "../platform/index.js";
 import {
+  containedIn,
   createCodexProvider,
   MANAGED_CODEX_VERSION,
   managedCodexDirectory,
+  managedCodexLayout,
 } from "./codex-provider.js";
 
 const homes: string[] = [];
@@ -178,4 +180,64 @@ it("selects the same executable for standard ACP start and restore without alter
   const configured = codexProviderAgents({ start }, { ...f.env, CODEX_PATH: "/custom/codex" });
   await expect(configured.start(spec)).rejects.toThrow("fixture");
   expect(start.mock.calls.at(-1)?.[0]).toBe(spec);
+});
+it.each([
+  {
+    os: "linux" as const,
+    bin: ["bin"],
+    executable: ["bin", "codex"],
+    packageJson: ["lib", "node_modules", "@openai", "codex", "package.json"],
+    commands: ["codex"],
+  },
+  {
+    os: "darwin" as const,
+    bin: ["bin"],
+    executable: ["bin", "codex"],
+    packageJson: ["lib", "node_modules", "@openai", "codex", "package.json"],
+    commands: ["codex"],
+  },
+  {
+    os: "win32" as const,
+    bin: [],
+    executable: ["codex.cmd"],
+    packageJson: ["node_modules", "@openai", "codex", "package.json"],
+    commands: ["codex.exe", "codex.cmd"],
+  },
+])("knows where npm's global prefix layout puts Codex on $os", ({ os, ...layout }) => {
+  expect(managedCodexLayout(createFakeHost({ os }).os)).toEqual(layout);
+});
+it("judges containment in each system's path syntax", () => {
+  const win32 = createFakeHost({ os: "win32" }).os;
+  const linux = createFakeHost({ os: "linux" }).os;
+  const root = String.raw`C:\Users\me\code60\codex`;
+  expect(containedIn(win32, root, String.raw`${root}\codex.cmd`)).toBe(true);
+  expect(containedIn(win32, root, String.raw`c:\users\ME\code60\codex\node_modules\x.js`)).toBe(
+    true,
+  );
+  expect(containedIn(win32, root, String.raw`${root}\..\codex.cmd`)).toBe(false);
+  expect(containedIn(win32, root, String.raw`${root}-other\codex.cmd`)).toBe(false);
+  expect(containedIn(win32, root, String.raw`D:\Users\me\code60\codex\codex.cmd`)).toBe(false);
+  expect(containedIn(win32, root, root)).toBe(false);
+  expect(containedIn(win32, root, String.raw`${root}\..foo\codex.cmd`)).toBe(true);
+  expect(containedIn(linux, "/home/me/codex", "/home/me/codex/bin/codex")).toBe(true);
+  expect(containedIn(linux, "/home/me/codex", "/home/me/codex-other/bin/codex")).toBe(false);
+  expect(containedIn(linux, "/home/me/codex", "/home/me")).toBe(false);
+  expect(containedIn(linux, "/home/me/codex", "/home/me/codex")).toBe(false);
+});
+it("refuses a staged executable that resolves outside the installation", async () => {
+  const f = await fixture();
+  const outside = join(f.HOME, "outside");
+  await writeFile(outside, "#!/bin/sh\n", { mode: 0o700 });
+  const spawn = vi.fn(async (command: readonly [string, ...string[]]) => {
+    const child = await f.spawn(command);
+    const prefix = command[command.indexOf("--prefix") + 1] as string;
+    await rm(join(prefix, "bin/codex"));
+    await symlink(outside, join(prefix, "bin/codex"));
+    return child;
+  });
+  const provider = createCodexProvider(f.env, { spawn });
+  await expect(provider.install(new AbortController().signal)).rejects.toMatchObject({
+    reason: "install",
+  });
+  await expect(lstat(managedCodexDirectory(f.env))).rejects.toMatchObject({ code: "ENOENT" });
 });
