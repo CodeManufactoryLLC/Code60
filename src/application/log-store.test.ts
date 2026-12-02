@@ -17,11 +17,14 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { windowsTool } from "../../test/support/private-fixtures.js";
 import { emitLog, type LogInput, logRecordSchema, parseLogQuery } from "../bridge/index.js";
 import * as platform from "../platform/index.js";
 import { hostPlatform, privateDirectory, writePrivateFile } from "../platform/index.js";
 import { DesktopLogStore, LOG_QUOTA, LOG_RETENTION_MS } from "./log-store.js";
+
+/** A tool that ships with Windows, by its full path so the search path cannot replace it. */
+const windowsTool = (name: string) =>
+  `${process.env.SystemRoot ?? "C:\\Windows"}\\System32\\${name}.exe`;
 
 const onWindows = process.platform === "win32";
 /**

@@ -17,11 +17,14 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { windowsTool } from "../../test/support/private-fixtures.js";
 import { createPrivateDirectory, createPrivateFileSync, hostPlatform } from "../platform/index.js";
 import { relayHistoryWindow } from "./relay-history.js";
 import * as storage from "./relay-storage.js";
 import { type RelaySourceCursor, RelayStore } from "./relay-store.js";
+
+/** A tool that ships with Windows, by its full path so the search path cannot replace it. */
+const windowsTool = (name: string) =>
+  `${process.env.SystemRoot ?? "C:\\Windows"}\\System32\\${name}.exe`;
 
 const onWindows = process.platform === "win32";
 /**

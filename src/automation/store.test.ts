@@ -3,8 +3,11 @@ import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { windowsTool } from "../../test/support/private-fixtures.js";
 import { AutomationStore } from "./store.js";
+
+/** A tool that ships with Windows, by its full path so the search path cannot replace it. */
+const windowsTool = (name: string) =>
+  `${process.env.SystemRoot ?? "C:\\Windows"}\\System32\\${name}.exe`;
 
 /** Lets other accounts read a file: by mode on POSIX, by an access-list entry on Windows. */
 async function shareFile(path: string) {
