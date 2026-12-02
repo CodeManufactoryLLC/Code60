@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
  * builds it into `dist/platform`. Each call is one short-lived process with an argument array,
  * never a shell string.
  */
-function windowsHelperPath(): string {
+export function windowsHelperPath(): string {
   const here = dirname(fileURLToPath(import.meta.url));
   // Next to the compiled module in dist/platform, or in dist/platform when running from source.
   for (const candidate of [

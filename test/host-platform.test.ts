@@ -5,7 +5,7 @@ import { type BigIntStats, constants } from "node:fs";
 import * as fs from "node:fs/promises";
 import { chmod, lstat, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { isHostOs } from "../src/platform/host.js";
@@ -21,7 +21,9 @@ import {
   PRIVATE_FILE_MODE,
   privateDirectory,
   readPrivateJson,
+  resolveCommand,
   SHARED_FILE_MODE,
+  spawnOwnedProcess,
   writePrivateFile,
   writePrivateJson,
 } from "../src/platform/index.js";
@@ -634,6 +636,125 @@ describe("the in-memory fake", () => {
     expect(await host.commandLine(10)).toBeUndefined();
     expect(createFakeHost().isSuperuser()).toBe(false);
   });
+});
+
+// Owned processes on the machine running this suite: POSIX process groups, Windows Job Objects.
+describe("owned processes on this machine", () => {
+  const collect = (stream: NodeJS.ReadableStream) => {
+    let text = "";
+    stream.on("data", (chunk) => {
+      text += String(chunk);
+    });
+    return () => text;
+  };
+
+  it("passes every argument through literally and reports the exit code", async () => {
+    const literal = ["a b", 'q"uote', "tail\\", "$(id)", "%PATH%", "x & y", ""];
+    const owned = await spawnOwnedProcess(
+      [
+        process.execPath,
+        "-e",
+        "process.stdout.write(JSON.stringify(process.argv.slice(1))); process.exitCode = 3",
+        ...literal,
+      ],
+      process.cwd(),
+    );
+    const output = collect(owned.stdout);
+    owned.stdin.end();
+    expect(await owned.exited).toMatchObject({ code: 3 });
+    expect(JSON.parse(output())).toEqual(literal);
+  });
+
+  it("stops a program and everything it started (SEC-4.3.5, SEC-4.2.15)", async () => {
+    const host = hostAdapterFor(process.platform);
+    const owned = await spawnOwnedProcess(
+      [
+        process.execPath,
+        "-e",
+        [
+          "const { spawn } = require('node:child_process');",
+          "const tool = spawn(process.execPath, ['-e', 'setInterval(Boolean, 1e3)'], { stdio: 'ignore' });",
+          "process.stdout.write(tool.pid + '\\n');",
+          "setInterval(Boolean, 1e3);",
+        ].join(" "),
+      ],
+      process.cwd(),
+    );
+    const output = collect(owned.stdout);
+    await waitForCondition(
+      "the program to start its tool",
+      () => /^\d+\n/.test(output()),
+      PROCESS_CONDITION_WAIT_MS,
+    );
+    const tool = Number(output().trim());
+    expect(host.processExists(tool)).toBe(true);
+    // It ignores a polite request, so the stop is forced once the grace period is over.
+    await owned.stop(0);
+    expect(owned.hasExited()).toBe(true);
+    await waitForCondition(
+      "the tool to end with its program",
+      () => !host.processExists(tool),
+      PROCESS_CONDITION_WAIT_MS,
+    );
+  });
+
+  it("lets a program end on its own when it is asked to stop", async () => {
+    const owned = await spawnOwnedProcess(
+      [
+        process.execPath,
+        "-e",
+        "process.stdin.resume(); process.stdin.on('end', () => process.exit(0));",
+      ],
+      process.cwd(),
+    );
+    await owned.stop(PROCESS_CONDITION_WAIT_MS);
+    const exit = await owned.exited;
+    // Windows asks by closing the program's input; POSIX asks with SIGTERM.
+    if (onWindows) expect(exit).toEqual({ code: 0, signal: null });
+    else expect(exit.signal === "SIGTERM" || exit.code === 0).toBe(true);
+  });
+
+  it.runIf(onWindows)(
+    "runs an npm command shim's script on Node and refuses other batch files",
+    async () => {
+      const directory = await mkdtemp(join(tmpdir(), "code60-shim-"));
+      try {
+        const script = join(directory, "node_modules", "tool", "cli.js");
+        await fs.mkdir(dirname(script), { recursive: true });
+        await writeFile(script, "process.stdout.write(process.argv.slice(2).join(','));");
+        await writeFile(
+          join(directory, "tool.cmd"),
+          [
+            "@ECHO off",
+            "SETLOCAL",
+            'IF EXIST "%dp0%\\node.exe" (SET "_prog=%dp0%\\node.exe") ELSE (SET "_prog=node")',
+            'endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\node_modules\\tool\\cli.js" %*',
+            "",
+          ].join("\r\n"),
+        );
+        await writeFile(join(directory, "plain.bat"), "@echo %*\r\n");
+        const env = { Path: directory, PATHEXT: ".EXE;.CMD;.BAT" };
+        expect(await resolveCommand(["tool", "a b"], env, "win32")).toEqual({
+          file: process.execPath,
+          args: [script, "a b"],
+        });
+        // The child gets one spelling of the search path, so it sees the same one.
+        const owned = await spawnOwnedProcess(["tool", "x", "y z"], directory, {
+          ...process.env,
+          PATH: directory,
+          PATHEXT: env.PATHEXT,
+        });
+        const output = collect(owned.stdout);
+        owned.stdin.end();
+        expect(await owned.exited).toMatchObject({ code: 0 });
+        expect(output()).toBe("x,y z");
+        await expect(resolveCommand(["plain"], env, "win32")).rejects.toThrow("Refusing to run");
+        await expect(resolveCommand(["missing"], env, "win32")).rejects.toThrow("could not find");
+      } finally {
+        await rm(directory, { recursive: true, force: true });
+      }
+    },
+  );
 });
 
 // The writer lock and private JSON on the machine running this suite. The platform job runs this

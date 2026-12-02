@@ -103,7 +103,8 @@ State of that work:
 - `openNoFollow` checks a Windows link before the open and the handle after; every adapter refuses `O_TRUNC` and non-exclusive creates.
 - `makePrivateDirectory` gives a Windows directory the user as owner and an inherited private access list. `replaceFile` retries sharing violations; `syncDirectory` is a no-op on Windows. Data folders default to `%APPDATA%` and `%LOCALAPPDATA%`.
 - The private-state lock keeps its protocol. On Windows its liveness endpoint is a named pipe and records add the creation stamp from `processCreated`, so a reused process ID is told apart.
-- Without a Job Object, every stop is a forced tree stop. PTYs and the credential store have no Windows implementation yet.
+- Owned processes run through the helper inside a kill-on-close Job Object; a polite stop closes their input. `resolveCommand` searches PATH with PATHEXT, runs npm shims' scripts on Node and refuses other batch files.
+- PTYs and the credential store have no Windows implementation yet.
 
 Windows becomes a supported host when the rest of `src/platform` runs on the Windows runner.
 

@@ -13,6 +13,11 @@
 //   mkdir-private-new <path>  Creates exactly <path> the same way; fails if it exists (error 183)
 //                             or its parent does not (error 3).
 //   identity <pid>            Prints {"created":"<FILETIME>"} for a running process, or null.
+//   run <owner-pid> <program> [args...]
+//                             Runs <program> in a kill-on-close Job Object with this helper's
+//                             standard handles, and exits with its exit code. The whole tree ends
+//                             when the program exits, when the helper is stopped, or when the
+//                             owner process exits.
 //
 // "current" owner means the user, or the default owner this process's token gives new objects
 // (the administrators group on an elevated token), much as root owns what it creates on POSIX.
@@ -311,12 +316,114 @@ void identity(const std::wstring& text) {
   write(GetStdHandle(STD_OUTPUT_HANDLE), "{\"created\":\"" + std::to_string(value) + "\"}\n");
 }
 
+// One argument quoted for CommandLineToArgvW and the Microsoft C runtime, which every program
+// started here parses its command line with. Batch files parse differently and are never run.
+std::wstring quote(const std::wstring& value) {
+  if (!value.empty() && value.find_first_of(L" \t\n\v\"") == std::wstring::npos) return value;
+  std::wstring result = L"\"";
+  size_t slashes = 0;
+  for (wchar_t c : value) {
+    if (c == L'\\') {
+      ++slashes;
+      continue;
+    }
+    result.append(slashes * (c == L'"' ? 2 : 1), L'\\');
+    slashes = 0;
+    if (c == L'"') result += L'\\';
+    result += c;
+  }
+  result.append(slashes * 2, L'\\');
+  return result + L'"';
+}
+
+// Runs a program as an owned process tree: it and everything it starts belong to a Job Object
+// that kills them all when its last handle closes. Only this helper holds that handle, so the
+// tree ends when the program exits, when this helper is stopped, or when the owner process that
+// started this helper exits. The program shares this helper's standard handles, working
+// directory and environment. This helper exits with the program's exit code.
+int run(int argc, wchar_t** argv) {
+  if (argc < 4) throw std::runtime_error("Invalid launch");
+  const std::wstring ownerText(argv[2]);
+  if (ownerText.empty() || ownerText.size() > 10 ||
+      ownerText.find_first_not_of(L"0123456789") != std::wstring::npos)
+    throw std::runtime_error("Invalid owner process ID");
+  const unsigned long long ownerPid = std::stoull(ownerText);
+  if (ownerPid == 0 || ownerPid > 0xFFFFFFFFull) throw std::runtime_error("Invalid owner process ID");
+  Handle owner(OpenProcess(SYNCHRONIZE, FALSE, static_cast<DWORD>(ownerPid)));
+  if (!owner.value) fail("Cannot watch the owner process");
+
+  Handle job(CreateJobObjectW(nullptr, nullptr));
+  if (!job.value) fail("Cannot create the process tree's job");
+  JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
+  limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+  if (!SetInformationJobObject(job.value, JobObjectExtendedLimitInformation, &limits,
+                               sizeof(limits)))
+    fail("Cannot configure the process tree's job");
+
+  std::wstring command;
+  for (int i = 3; i < argc; ++i) {
+    if (i != 3) command += L' ';
+    command += quote(argv[i]);
+  }
+  // The program inherits exactly the three standard handles, nothing else this helper holds.
+  HANDLE handles[3]{};
+  const DWORD standard[] = {STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE};
+  for (int i = 0; i < 3; ++i)
+    if (!DuplicateHandle(GetCurrentProcess(), GetStdHandle(standard[i]), GetCurrentProcess(),
+                         &handles[i], 0, TRUE, DUPLICATE_SAME_ACCESS))
+      fail("Cannot pass on standard handles");
+  Handle input(handles[0]), output(handles[1]), error(handles[2]);
+  SIZE_T attributeSize = 0;
+  InitializeProcThreadAttributeList(nullptr, 1, 0, &attributeSize);
+  std::vector<BYTE> attributeBuffer(attributeSize);
+  const auto attributes = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(attributeBuffer.data());
+  if (!InitializeProcThreadAttributeList(attributes, 1, 0, &attributeSize))
+    fail("Cannot limit handle inheritance");
+  if (!UpdateProcThreadAttribute(attributes, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, handles,
+                                 sizeof(handles), nullptr, nullptr))
+    fail("Cannot limit handle inheritance");
+  STARTUPINFOEXW startup{};
+  startup.StartupInfo.cb = sizeof(startup);
+  startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+  startup.StartupInfo.hStdInput = handles[0];
+  startup.StartupInfo.hStdOutput = handles[1];
+  startup.StartupInfo.hStdError = handles[2];
+  startup.lpAttributeList = attributes;
+  PROCESS_INFORMATION child{};
+  // Suspended until it is in the job, so nothing it starts can escape the tree.
+  const BOOL created = CreateProcessW(
+      argv[3], command.data(), nullptr, nullptr, TRUE,
+      CREATE_SUSPENDED | CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT,
+      nullptr, nullptr, &startup.StartupInfo, &child);
+  const DWORD createError = GetLastError();
+  DeleteProcThreadAttributeList(attributes);
+  if (!created) fail("Cannot start the program", createError);
+  Handle process(child.hProcess), thread(child.hThread);
+  if (!AssignProcessToJobObject(job.value, process.value)) {
+    TerminateProcess(process.value, 1);
+    fail("Cannot place the program in its job");
+  }
+  if (ResumeThread(thread.value) == static_cast<DWORD>(-1)) {
+    TerminateJobObject(job.value, 1);
+    fail("Cannot resume the program");
+  }
+
+  const HANDLE waits[] = {process.value, owner.value};
+  const DWORD woke = WaitForMultipleObjects(2, waits, FALSE, INFINITE);
+  DWORD code = 1;
+  if (woke == WAIT_OBJECT_0 && !GetExitCodeProcess(process.value, &code)) code = 1;
+  // The program has exited, or its owner has: either way nothing it started may outlive it.
+  TerminateJobObject(job.value, 1);
+  return static_cast<int>(code);
+}
+
 }  // namespace
 
 int wmain(int argc, wchar_t** argv) {
   try {
     if (argc < 2) throw std::runtime_error("Missing operation");
     const std::wstring operation(argv[1]);
+    if (operation == L"run") return run(argc, argv);
     if (operation == L"inspect" && argc == 3) {
       inspect(argv[2]);
     } else if (operation == L"identity" && argc == 3) {

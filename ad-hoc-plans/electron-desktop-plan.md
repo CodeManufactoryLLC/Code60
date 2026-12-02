@@ -231,12 +231,22 @@ Done so far (step 1, first slice):
   process ID is told apart. "Owned by the current user" on Windows accepts the
   token's default owner too, which is the user unless the token is elevated.
   The lock is exercised across processes on every runner.
+- Owned processes on Windows: `spawnOwnedProcess` starts the program through
+  the helper's `run`, inside a kill-on-close Job Object that only the helper
+  holds, so the whole tree ends when the program exits, the helper is stopped
+  or Code60 exits. A polite stop closes the program's input; the helper is
+  stopped after the grace period. `resolveCommand` accepts Windows, looks bare
+  names up on PATH with PATHEXT, runs an npm command shim's script on Node and
+  refuses any other batch file. `mergeSearchPath` follows the running
+  system's rules. `SEC-4.3.5` and `SEC-4.2.15` carry Windows wording.
 
 Still to do in step 1:
 
-- **Native helper, remaining operations.** A Job Object for agent process
-  trees, and ConPTY. Until they exist every stop is a forced tree stop.
+- **Native helper, remaining operations.** ConPTY (needs Windows SDK
+  10.0.22621 or later to build).
 - **The rest of `src/platform` on Windows.** PTYs and the credential store.
+- **Port-level group stops.** `stopProcessGroup` on Windows still stops a
+  tree with `taskkill /T /F`; owned processes no longer depend on it.
 - **`src/platform` tests on Windows.** Only the contract runs on the Windows
   runner. The module's own tests (guarded files, storage, private state) still
   assume POSIX modes and temporary folders; they need Windows fixtures before

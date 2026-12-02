@@ -38,6 +38,10 @@ through `index.ts`. Bridge, renderer and contracts must never import this module
 - The private-state lock's liveness endpoint is a socket file in `.live` on POSIX and a named pipe
   (`\\.\pipe\code60-live-<name>`) on Windows; a Windows owner record also carries its process's
   creation stamp. The lock protocol is the same on both, so `WriterLock.tla` still models it.
+- On Windows `spawnOwnedProcess` runs the program through the helper's `run`, in a kill-on-close
+  Job Object only the helper holds; stopping the helper ends the tree. Never run a `.cmd` or
+  `.bat` file: `resolveCommand` runs an npm shim's script on Node and refuses the rest, because
+  `cmd.exe` cannot be quoted safely.
 - PTYs and the credential store are still POSIX implementations called directly. They move behind
   port members when the Windows adapter is written; until then keep their operating-system
   branches inside this module.

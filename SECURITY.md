@@ -200,7 +200,7 @@ Custom launch overrides retain external setup. Providers own their persistent cr
 - `SEC-4.2.12` Managed Codex installation MUST run as the non-root backend user with npm lifecycle scripts disabled, isolated npm configuration, private staging, and atomic activation under `~/.local/share/code60/providers/codex/0.171.0`, preserving existing CLIs and user configuration.
 - `SEC-4.2.13` The owned Codex app-server process MUST perform only initialization and structured ChatGPT device-code login over bounded stdio and MUST accept only `https://auth.openai.com/codex/device`.
 - `SEC-4.2.14` The backend MUST run at most one setup attempt at a time and MUST enforce deadlines of ten minutes for installation, fifteen minutes for login, and fifteen seconds for protocol requests.
-- `SEC-4.2.15` Cancel, dismissal, reload, control loss, configuration replacement, and shutdown MUST abort owned setup work and await process-group cleanup.
+- `SEC-4.2.15` Cancel, dismissal, reload, control loss, configuration replacement, and shutdown MUST abort owned setup work and await cleanup of its owned process tree (a POSIX process group; on Windows a kill-on-close Job Object).
 - `SEC-4.2.16` Normal agent work and fresh post-login verification MUST use ACP without login-process tools.
 - `SEC-4.2.17` The built-in Code60 Agent MUST ship inside the Code60 package and run with Code60's own Node.js; setup MUST NOT download or install anything for it.
 - `SEC-4.2.18` Code60 MAY store exactly one provider credential, the Code60 Agent's OpenRouter API key, and MUST store it only through the bounded private-pipe Keychain/Secret Service helper at the fixed service `code60.provider.openrouter` or, after explicit per-entry consent when no keychain is usable, in backend RAM until restart; never in configuration, preferences, or files. An operator MAY instead supply the key in the backend's process environment as `OPENROUTER_API_KEY`, the supported path for container deployments: the backend MUST take it once at startup, MUST remove it from its own environment before starting any other process, MUST hold it only in backend RAM, and MUST NOT copy it into the keychain, configuration, preferences, diagnostics, or files. In the container image, launchers and the health check MUST name their executables by absolute path, and every entry point other than the backend's serve command MUST drop the variable before running.
@@ -213,11 +213,13 @@ Custom launch overrides retain external setup. Providers own their persistent cr
 
 Scope: MCP tools run with the local user's permissions and are not sandboxed. SHA-256 in MCP identity/review metadata binds configuration, public discovery, client identity, and scope. Guarded writes do not claim atomic compare-and-swap against a non-cooperating editor. See [MCP configuration](MCP.md), [MCP storage recovery](knowledge/operations/runbooks/mcp-storage.md), and [MCP runtime and auth recovery](knowledge/operations/runbooks/mcp-runtime-auth.md).
 
+On Windows an owned process tree is a Job Object that only the Code60 host helper holds and that kills its members when it closes. Rationale: Windows has no process groups, and a Job Object also catches descendants that outlive their parent; batch files are refused because `cmd.exe` parses its arguments in a way no quoting makes safe.
+
 - `SEC-4.3.1` User and project `mcp.json` definitions MUST remain backend-owned.
 - `SEC-4.3.2` Each owning ACP session MUST receive only fixed local stdio adapters with ephemeral connector capabilities and MUST NOT receive upstream commands, endpoints, or credentials.
 - `SEC-4.3.3` Application policy MUST restrict MCP connector authority to authorized owning turns while keeping ACP permissions independent.
 - `SEC-4.3.4` MCP session adapters MUST expose tools only.
-- `SEC-4.3.5` Stdio MCP connectors MUST run without a shell in owned process groups with an allowlisted environment.
+- `SEC-4.3.5` Stdio MCP connectors MUST run without a shell (on Windows, an npm command shim runs its script on Node and any other batch file is refused) in owned process trees (POSIX process groups; Windows kill-on-close Job Objects) with an allowlisted environment.
 - `SEC-4.3.6` HTTP MCP connectors MUST use validated DNS and socket destinations, MUST enforce bounded requests, and MUST NOT automatically replay business calls.
 - `SEC-4.3.7` Users SHOULD configure only trusted MCP servers and providers and SHOULD review project approval against its exact canonical identity and revision.
 - `SEC-4.3.8` MCP credentials MUST use a bounded private-pipe Keychain/Secret Service helper or explicitly accepted temporary RAM.

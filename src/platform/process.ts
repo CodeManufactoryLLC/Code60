@@ -1,6 +1,7 @@
 import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
 import type { Readable, Writable } from "node:stream";
 import { resolveCommand } from "./command.js";
+import { windowsHelperPath } from "./win32-helper.js";
 
 interface ProcessExit {
   code: number | null;
@@ -115,11 +116,77 @@ async function posixProcess(
   };
 }
 
+/**
+ * Windows has no process groups and no polite signal for a console program. The host helper runs
+ * the program in a Job Object that only the helper holds, so stopping the helper, or the program
+ * or this process exiting, ends the whole tree. A polite stop closes the program's input, which
+ * ends an agent speaking ACP over it, and stops the helper once the grace period is over.
+ *
+ * `helper` is the helper executable, followed by any arguments it needs before `run`; tests stand
+ * in a script that behaves as the helper does.
+ */
+export async function helperOwnedProcess(
+  file: string,
+  args: string[],
+  cwd: string,
+  env: NodeJS.ProcessEnv,
+  helper: readonly [string, ...string[]],
+): Promise<OwnedProcess> {
+  const [program, ...before] = helper;
+  const child = spawn(program, [...before, "run", String(process.pid), file, ...args], {
+    cwd,
+    env,
+    windowsHide: true,
+    stdio: ["pipe", "pipe", "pipe"],
+  });
+  let info: ProcessExit | undefined;
+  const exited = new Promise<ProcessExit>((resolve) => {
+    child.once("exit", (code, signal) => {
+      info = { code, signal };
+      resolve(info);
+    });
+  });
+  await new Promise<void>((resolve, reject) => {
+    child.once("spawn", resolve);
+    child.once("error", (error) =>
+      reject(new Error(`could not start '${file}': ${error.message}`, { cause: error })),
+    );
+  });
+  const pid = child.pid as number;
+  let deadline = Number.POSITIVE_INFINITY;
+  let stopping: Promise<void> | undefined;
+  return {
+    pid,
+    ...streams(child),
+    exited,
+    hasExited: () => info !== undefined,
+    stop(graceMs = 5_000) {
+      deadline = Math.min(deadline, Date.now() + Math.max(0, graceMs));
+      stopping ??= (async () => {
+        child.stdin.end();
+        while (info === undefined && Date.now() < deadline) await sleep(25);
+        // Stopping the helper closes the job, which ends everything the program started.
+        if (info === undefined) child.kill();
+        await boundedExit(exited);
+        child.stdin.destroy();
+        child.stdout.destroy();
+        child.stderr.destroy();
+      })();
+      void stopping.catch(() => {
+        stopping = undefined;
+      });
+      return stopping;
+    },
+  };
+}
+
 export async function spawnOwnedProcess(
   command: readonly [string, ...string[]],
   cwd: string,
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<OwnedProcess> {
   const resolved = await resolveCommand(command, env);
-  return posixProcess(resolved.file, resolved.args, cwd, env);
+  return process.platform === "win32"
+    ? helperOwnedProcess(resolved.file, resolved.args, cwd, env, [windowsHelperPath()])
+    : posixProcess(resolved.file, resolved.args, cwd, env);
 }
