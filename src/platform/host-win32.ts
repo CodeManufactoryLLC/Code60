@@ -222,6 +222,21 @@ export function win32Host(
       elevated ??= system.run(win32.join(system32, "net.exe"), ["session"]) === 0;
       return elevated;
     },
+    codePublisher(path) {
+      // The path travels inside a single-quoted PowerShell string, where only a quote is special.
+      const literal = absolute(path, "Code signature checks").replaceAll("'", "''");
+      return system
+        .query(powershell, [
+          "-NoProfile",
+          "-NonInteractive",
+          "-Command",
+          `$s = Get-AuthenticodeSignature -LiteralPath '${literal}'; if ($s.Status -eq 'Valid') { $s.SignerCertificate.GetNameInfo('SimpleName', $false) }`,
+        ])
+        .then((output) => {
+          const name = output?.trim() ?? "";
+          return name.length > 0 && name.length <= 256 && !/[\r\n]/.test(name) ? name : null;
+        });
+    },
     // Asked afresh every time: an answer about a path is only as current as the question.
     ownedByCurrentUser: (path) => security(path).ownedByCurrentUser,
     ownerOnly: (path) => security(path).ownerOnly,

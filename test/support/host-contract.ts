@@ -153,6 +153,12 @@ export function describeHostContract(name: string, create: () => HostContractHar
       expect(probe.indexOf("CODE60_MARK_END")).toBeGreaterThan(probe.indexOf("CODE60_MARK_BEGIN"));
     });
 
+    it("names no publisher for a file that carries no code signature", async () => {
+      const { host } = use();
+      const missing = flavor(host).join(home(host), "no-such-program.exe");
+      expect(await host.codePublisher(missing)).toBeNull();
+    });
+
     it("describes a login-item file completely, or names none", () => {
       const { host } = use();
       const command = ["/opt/Code60/code60", "--with space", "100%"] as const;

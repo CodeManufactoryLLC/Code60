@@ -525,6 +525,31 @@ describe("the Windows adapter", () => {
     expect(treeStops).toEqual([800]);
   });
 
+  it("names a file's publisher only when the system reports a valid signature", async () => {
+    const { adapter, queries, answerWith } = recorded();
+    answerWith("  Example Publisher LLC \r\n");
+    expect(await adapter.codePublisher("C:\\Apps\\it's here\\Setup.exe")).toBe(
+      "Example Publisher LLC",
+    );
+    expect(queries.at(-1)?.[1].at(-1)).toBe(
+      "$s = Get-AuthenticodeSignature -LiteralPath 'C:\\Apps\\it''s here\\Setup.exe'; if ($s.Status -eq 'Valid') { $s.SignerCertificate.GetNameInfo('SimpleName', $false) }",
+    );
+    // Unsigned, untrusted or altered files print nothing; a failed query has no output at all.
+    for (const answer of ["", "   \r\n", undefined, "two\r\nlines", "x".repeat(300)]) {
+      answerWith(answer);
+      expect(await adapter.codePublisher("C:\\Apps\\Setup.exe")).toBeNull();
+    }
+    // A path that is not a local absolute path never reaches the system.
+    const asked = queries.length;
+    for (const path of ["Setup.exe", "..\\Setup.exe", "C:\\Apps\\Set\0up.exe"])
+      expect(() => adapter.codePublisher(path)).toThrow("absolute path");
+    expect(queries).toHaveLength(asked);
+    expect(await createFakeHost().codePublisher("/opt/app")).toBeNull();
+    expect(
+      await createFakeHost({ publishers: { "/opt/app": "Example" } }).codePublisher("/opt/app"),
+    ).toBe("Example");
+  });
+
   it("asks the system for a command line with the identifier as a number only", async () => {
     const { adapter, queries, answerWith } = recorded();
     answerWith("  node.exe agent.js  \r\n");

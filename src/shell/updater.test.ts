@@ -38,19 +38,17 @@ describe("update policy", () => {
       parseUpdatePolicy(
         JSON.stringify({
           feed: github,
-          publisherName: "Example",
           metadataKey: "",
           releaseSigned: true,
         }),
       ),
-    ).toEqual({ feed: github, publisherName: "Example", metadataKey: null, releaseSigned: true });
+    ).toEqual({ feed: github, metadataKey: null, releaseSigned: true });
     expect(
       parseUpdatePolicy(
         JSON.stringify({ feed: { provider: "generic", url: "http://127.0.0.1:4000/feed/" } }),
       ),
     ).toEqual({
       feed: { provider: "generic", url: "http://127.0.0.1:4000/feed" },
-      publisherName: null,
       metadataKey: null,
       releaseSigned: false,
     });
@@ -86,21 +84,26 @@ describe("update policy", () => {
 describe("update support (SEC-4.4.6)", () => {
   const policy: UpdatePolicy = {
     feed: github,
-    publisherName: "Example",
     metadataKey: "key",
     releaseSigned: true,
   };
-  const base = { packaged: true, appImage: true, policy };
+  const base = { packaged: true, appImage: true, publisher: "Example", policy };
 
   it("updates only a packaged build that can verify what it downloads", () => {
-    for (const os of ["win32", "darwin", "linux"])
+    for (const os of ["darwin", "linux"])
       expect(updateSupport({ ...base, os })).toEqual({ supported: true });
+    // Windows: the update must come from whoever signed the running program.
+    expect(updateSupport({ ...base, os: "win32" })).toEqual({
+      supported: true,
+      publisher: "Example",
+    });
+    expect(updateSupport({ ...base, os: "linux" })).not.toHaveProperty("publisher");
   });
 
   it.each([
     ["source checkout", { os: "linux", packaged: false }, "from source"],
     ["no policy", { os: "linux", policy: null }, "without an update source"],
-    ["no publisher", { os: "win32", policy: { ...policy, publisherName: null } }, "unsigned"],
+    ["unsigned program", { os: "win32", publisher: null }, "unsigned"],
     ["ad-hoc signature", { os: "darwin", policy: { ...policy, releaseSigned: false } }, "unsigned"],
     ["deb install", { os: "linux", appImage: false }, "newer package"],
     ["no metadata key", { os: "linux", policy: { ...policy, metadataKey: null } }, "unsigned"],
@@ -210,9 +213,12 @@ describe("update requests (SEC-4.4.4)", () => {
       manifest?: UpdatePorts["manifest"];
       answers?: boolean[];
       supported?: boolean;
+      publisher?: string;
+      signers?: (string | null)[];
     } = {},
   ) {
     const answers = [...(options.answers ?? [])];
+    const signers = [...(options.signers ?? [])];
     const ports = {
       check: vi.fn(async () => (options.offer === undefined ? offer : options.offer)),
       manifest: vi.fn(
@@ -221,7 +227,9 @@ describe("update requests (SEC-4.4.4)", () => {
             throw new Error("no metadata");
           }),
       ),
-      download: vi.fn(async () => {}),
+      download: vi.fn(async (): Promise<readonly string[]> => ["C:\\cache\\Setup.exe"]),
+      publisher: vi.fn(async () => signers.shift() ?? null),
+      discard: vi.fn(async () => {}),
       install: vi.fn(),
       confirm: vi.fn(async () => answers.shift() ?? false),
       tell: vi.fn(async () => {}),
@@ -231,10 +239,9 @@ describe("update requests (SEC-4.4.4)", () => {
       support:
         options.supported === false
           ? { supported: false, reason: "This is an unsigned build." }
-          : { supported: true },
+          : { supported: true, ...(options.publisher ? { publisher: options.publisher } : {}) },
       policy: options.policy ?? {
         feed: github,
-        publisherName: "Example",
         metadataKey: null,
         releaseSigned: false,
       },
@@ -308,7 +315,6 @@ describe("update requests (SEC-4.4.4)", () => {
     const k = keys();
     const policy = {
       feed: github,
-      publisherName: null,
       metadataKey: k.metadataKey,
       releaseSigned: false,
     };
@@ -357,6 +363,40 @@ describe("update requests (SEC-4.4.4)", () => {
     expect(f.ports.tell).toHaveBeenCalledOnce();
     for (const port of [f.ports.check, f.ports.manifest, f.ports.download, f.ports.install])
       expect(port).not.toHaveBeenCalled();
+  });
+
+  it("installs a Windows package only when the running program's publisher signed it (SEC-4.4.5)", async () => {
+    const genuine = fixture({ publisher: "Example LLC", signers: ["Example LLC"] });
+    await genuine.updater.request("given");
+    expect(genuine.ports.publisher).toHaveBeenCalledWith("C:\\cache\\Setup.exe");
+    expect(genuine.ports.discard).not.toHaveBeenCalled();
+    expect(genuine.ports.install).toHaveBeenCalledOnce();
+
+    // Unsigned or untrusted (no publisher), another publisher, and a near miss are all refused.
+    for (const signer of [null, "Someone Else", "Example LLC ", "example llc"]) {
+      const refused = fixture({
+        publisher: "Example LLC",
+        signers: [signer],
+        answers: [true, true],
+      });
+      expect(await refused.updater.request("ask")).toEqual({
+        kind: "failed",
+        reason: "The update could not be downloaded or verified, so it was not installed.",
+      });
+      expect(refused.ports.discard).toHaveBeenCalledWith(["C:\\cache\\Setup.exe"]);
+      expect(refused.ports.install).not.toHaveBeenCalled();
+    }
+
+    // A download that produced no file has nothing to vouch for it.
+    const empty = fixture({ publisher: "Example LLC" });
+    empty.ports.download.mockResolvedValueOnce([]);
+    expect(await empty.updater.request("given")).toMatchObject({ kind: "failed" });
+    expect(empty.ports.install).not.toHaveBeenCalled();
+
+    // Where no publisher is required, no signature is asked for.
+    const other = fixture();
+    await other.updater.request("given");
+    expect(other.ports.publisher).not.toHaveBeenCalled();
   });
 
   it("runs one request at a time", async () => {

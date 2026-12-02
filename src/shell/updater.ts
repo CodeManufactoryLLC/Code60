@@ -22,8 +22,6 @@ export type UpdateFeed =
  */
 export interface UpdatePolicy {
   feed: UpdateFeed;
-  /** Windows: the publisher an update's Authenticode signature must name. */
-  publisherName: string | null;
   /** Linux: the Ed25519 public key (base64 DER) that signs release metadata. */
   metadataKey: string | null;
   /** macOS: whether the package carries a release signature rather than an ad-hoc one. */
@@ -69,24 +67,30 @@ export function parseUpdatePolicy(text: string): UpdatePolicy | null {
     return null;
   }
   if (typeof value !== "object" || value === null) return null;
-  const { feed, publisherName, metadataKey, releaseSigned } = value as Record<string, unknown>;
+  const { feed, metadataKey, releaseSigned } = value as Record<string, unknown>;
   const parsed = feedOf(feed);
   if (!parsed) return null;
   const named = (item: unknown) =>
     typeof item === "string" && item.length > 0 && item.length <= 512 ? item : null;
   return {
     feed: parsed,
-    publisherName: named(publisherName),
     metadataKey: named(metadataKey),
     releaseSigned: releaseSigned === true,
   };
 }
 
-export type UpdateSupport = { supported: true } | { supported: false; reason: string };
+export type UpdateSupport =
+  /** `publisher`: on Windows, the publisher every downloaded package must be signed by. */
+  { supported: true; publisher?: string } | { supported: false; reason: string };
 
 export interface UpdateSupportInputs {
   packaged: boolean;
   os: string;
+  /**
+   * Windows: the publisher named by the running program's own valid code signature, or null when
+   * it has none. An update must carry the same one, so no publisher has to be written down.
+   */
+  publisher: string | null;
   /** Linux: whether this process runs from an AppImage file. */
   appImage: boolean;
   policy: UpdatePolicy | null;
@@ -102,7 +106,7 @@ export function updateSupport(inputs: UpdateSupportInputs): UpdateSupport {
   if (!inputs.policy) return no("This build was made without an update source.");
   const unsigned = "This is an unsigned build, so it cannot verify an update. Install a newer one.";
   if (inputs.os === "win32")
-    return inputs.policy.publisherName ? { supported: true } : no(unsigned);
+    return inputs.publisher ? { supported: true, publisher: inputs.publisher } : no(unsigned);
   if (inputs.os === "darwin")
     return inputs.policy.releaseSigned ? { supported: true } : no(unsigned);
   if (!inputs.appImage) return no("This install is updated by installing a newer package.");
@@ -248,8 +252,15 @@ export interface UpdatePorts {
   check(): Promise<UpdateOffer | null>;
   /** Fetches the signed release metadata and its signature. */
   manifest(): Promise<{ body: Uint8Array; signature: string }>;
-  /** Downloads the offered package and verifies it; rejects when verification fails. */
-  download(): Promise<void>;
+  /**
+   * Downloads the offered package, checks it against the checksum in the offer and, on macOS, its
+   * code signature; rejects when a check fails. Resolves with the files it downloaded.
+   */
+  download(): Promise<readonly string[]>;
+  /** The publisher named by a downloaded file's valid, trusted code signature, or null. */
+  publisher(file: string): Promise<string | null>;
+  /** Deletes downloaded files that must not be installed. */
+  discard(files: readonly string[]): Promise<void>;
   /** Quits Code60 and installs the downloaded package. */
   install(): void;
   /** Asks the person at this computer. Never called when they already asked on a command line. */
@@ -318,7 +329,8 @@ export class Updater {
   }
 
   async #run(consent: "ask" | "given"): Promise<UpdateState> {
-    const { ports, policy, currentVersion } = this.options;
+    const { ports, policy, currentVersion, support } = this.options;
+    const publisher = support.supported ? support.publisher : undefined;
     const ask = consent === "ask";
     let version = this.#state.kind === "ready" ? this.#state.version : null;
     if (version === null) {
@@ -349,7 +361,15 @@ export class Updater {
       if (ask && !(await ports.confirm("download", version))) return this.#state;
       this.#set({ kind: "downloading", version });
       try {
-        await ports.download();
+        const files = await ports.download();
+        if (publisher !== undefined) {
+          // Windows: every downloaded file must be signed by the publisher of the running program.
+          const signers = await Promise.all(files.map((file) => ports.publisher(file)));
+          if (files.length === 0 || signers.some((signer) => signer !== publisher)) {
+            await ports.discard(files).catch(() => {});
+            throw new Error("publisher");
+          }
+        }
       } catch {
         if (ask) await ports.tell("No update was installed", REASONS.download);
         return this.#set({ kind: "failed", reason: REASONS.download });
