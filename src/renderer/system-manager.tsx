@@ -51,7 +51,7 @@ export function SystemManagerPage({
   pollingPaused?: boolean;
 }) {
   const [status, setStatus] = useState<SchedulerStatus>();
-  const [error, setError] = useState("");
+  const [failed, setFailed] = useState(false);
   const [progress, setProgress] = useState("");
   const [reading, setReading] = useState(false);
   const [actionError, setActionError] = useState("");
@@ -116,7 +116,7 @@ export function SystemManagerPage({
               retry(value.nativeState === "unavailable");
               setStatus(value);
               setLastCheckedAt(Date.now());
-              setError("");
+              setFailed(false);
             } catch {
               if (disposed || pending.current || document.hidden) return;
               if (ticket !== mutation.current || visibleTicket !== visibility) {
@@ -125,9 +125,7 @@ export function SystemManagerPage({
               }
               retry(true);
               setStatus(undefined);
-              setError(
-                "Backend Service status is unavailable. Existing schedules and evidence are kept.",
-              );
+              setFailed(true);
             }
           } while (dirty && !disposed && !pending.current);
         } finally {
@@ -230,11 +228,11 @@ export function SystemManagerPage({
       setClosingId(null);
     }
   };
-  const state = schedulingServiceState(status, !!error);
+  const state = schedulingServiceState(status, failed);
   const live = status?.service;
   const statusHint = pollingPaused
     ? "Status polling is paused. Resume polling or refresh to check again."
-    : "Automatic checks will retry.";
+    : "";
   const stateIcon =
     state === "running"
       ? "play--filled"
@@ -304,7 +302,7 @@ export function SystemManagerPage({
                   )}
                 </div>
               </div>
-              {state === "unavailable" && !error && (
+              {state === "unavailable" && !failed && (
                 <p className="automation-service-note">
                   The Backend Service could not be verified. {statusHint}
                 </p>
@@ -326,16 +324,8 @@ export function SystemManagerPage({
                   </AppButton>
                 </div>
               )}
-              <p>
-                The backend runs scheduled jobs for as long as Code60 is running. Check it locally
-                with <code>code60 status</code>. Closing this browser keeps approved work running.
-              </p>
             </section>
-            {error && (
-              <p role="alert">
-                {error} {statusHint}
-              </p>
-            )}
+            {failed && pollingPaused && <p role="alert">{statusHint}</p>}
             {actionError && <p role="alert">{actionError}</p>}
           </TabPanel>
           <TabPanel>

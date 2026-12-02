@@ -29,7 +29,7 @@ it("renders labelled fields and actions without treating a saved command's metad
     expect(html).toContain(label);
   expect(html).toContain("Review &lt;script&gt; as text.");
   expect(html).toContain('class="prompt-editor-name">$review</span>');
-  expect(html).toContain("Use $name at the start of a message.");
+  expect(html).not.toContain("Use $name at the start of a message.");
   expect(html).toContain("with $name to use one.");
   expect(html).not.toContain('aria-invalid="true"');
   expect(html).toMatch(/<h1[^>]*class="content-page-title"[^>]*>.*Commands<\/span>.*<\/h1>/);

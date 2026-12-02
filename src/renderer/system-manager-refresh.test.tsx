@@ -67,7 +67,7 @@ it.each([false, true])(
       expect(hooks.setters[0]).not.toHaveBeenCalled();
     } else {
       await vi.waitFor(() => expect(hooks.setters[0]).toHaveBeenLastCalledWith(next));
-      expect(hooks.setters[1]).toHaveBeenLastCalledWith("");
+      expect(hooks.setters[1]).toHaveBeenLastCalledWith(false);
     }
   },
 );

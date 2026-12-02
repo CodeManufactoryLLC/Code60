@@ -234,7 +234,6 @@ export function CommandsPage({
                 <CarbonTextInput
                   key={field}
                   {...control}
-                  helperText={field === "name" ? "Use $name at the start of a message." : undefined}
                   autoCapitalize={field === "name" ? "none" : undefined}
                   maxLength={field === "title" ? 120 : field === "name" ? 64 : 500}
                 />
