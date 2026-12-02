@@ -104,17 +104,38 @@ export function builderConfiguration({ stage, output, version, os, formats, elec
         verbatimSymlinks: true,
       });
     },
+    afterSign: async (context) => {
+      if (os !== "darwin") return;
+      const app = join(context.appOutDir, `${context.packager.appInfo.productFilename}.app`);
+      await execute("codesign", ["--force", "--deep", "--sign", "-", app], {
+        timeout: 20 * 60_000,
+        maxBuffer: 8 * 1024 ** 2,
+      });
+      await execute("codesign", ["--verify", "--deep", "--strict", app], {
+        timeout: 20 * 60_000,
+        maxBuffer: 8 * 1024 ** 2,
+      });
+    },
     electronFuses: { ...ELECTRON_FUSES, resetAdHocDarwinSignature: os === "darwin" },
+    // Formats are named only for the operating system being built: the packaging tool validates
+    // both sections, and each rejects the other's formats.
     mac: {
       category: "public.app-category.developer-tools",
-      target: formats,
-      // Unsigned build: an ad-hoc signature only, so Apple Silicon will run it. Release signing and
-      // notarization belong to the release phase and replace these three settings.
-      identity: "-",
+      ...(os === "darwin" ? { target: formats } : {}),
+      // Unsigned build. The packaging tool's own signing step is skipped: its signing library
+      // opens every file in the app at once, and the backend tree has about 100,000 files, so it
+      // runs out of file handles and then stops without an error. The ad-hoc signature that Apple
+      // Silicon requires is applied in afterSign below with codesign, which has no such limit.
+      // Release signing and notarization belong to the release phase and replace this.
+      identity: null,
       hardenedRuntime: false,
       notarize: false,
     },
-    linux: { category: "Development", target: formats, executableName: "code60" },
+    linux: {
+      category: "Development",
+      executableName: "code60",
+      ...(os === "linux" ? { target: formats } : {}),
+    },
   };
 }
 
@@ -227,9 +248,14 @@ async function stageBackend(descriptorPath, stage, signal) {
 export function parsePackageDesktopArgs(args, cwd = repository) {
   let descriptorPath;
   let directoryOnly = false;
-  for (const arg of args) {
+  let output;
+  for (let index = 0; index < args.length; index++) {
+    const arg = args[index];
     if (arg === "--dir") directoryOnly = true;
-    else if (arg.startsWith("-")) throw new Error(`Unknown option: ${arg}`);
+    else if (arg === "--output") {
+      output = args[++index];
+      if (!output) throw new Error("--output requires a directory.");
+    } else if (arg.startsWith("-")) throw new Error(`Unknown option: ${arg}`);
     else if (!descriptorPath) descriptorPath = arg;
     else throw new Error(`Unexpected argument: ${arg}`);
   }
@@ -237,18 +263,18 @@ export function parsePackageDesktopArgs(args, cwd = repository) {
   return {
     target,
     directoryOnly,
+    output: resolve(cwd, output ?? `release/desktop/${target}`),
     descriptorPath: resolve(cwd, descriptorPath ?? `release/payloads/${target}.json`),
   };
 }
 
 export async function packageDesktop(options, { signal } = {}) {
-  const { target, descriptorPath, directoryOnly } = options;
+  const { target, descriptorPath, directoryOnly, output } = options;
   if (!DESKTOP_TARGETS.includes(target))
     throw new Error(`No desktop package is built for ${target}`);
   const [os] = target.split("-");
   // Outside the repository, so the packaging tool finds no parent manifest or node_modules.
   const stage = join(await realpath(tmpdir()), `code60-desktop-stage-${target}`);
-  const output = join(repository, "release", "desktop", target);
   await rm(stage, { recursive: true, force: true });
   await rm(output, { recursive: true, force: true });
   await mkdir(stage, { recursive: true });
@@ -261,22 +287,29 @@ export async function packageDesktop(options, { signal } = {}) {
     join(stage, "package.json"),
     `${JSON.stringify({ name: "code60-desktop-stage", version: descriptor.version, private: true })}\n`,
   );
-  const { build } = await import("electron-builder");
+  const formats = directoryOnly ? ["dir"] : defaultFormats(os);
+  const { Arch, Platform, build } = await import("electron-builder");
   const artifacts = await build({
     // The stage is the whole project: the repository's own dependencies must never be collected.
     projectDir: stage,
-    [os === "darwin" ? "mac" : "linux"]: directoryOnly ? ["dir"] : defaultFormats(os),
-    [process.arch]: true,
+    // Exactly this operating system, this architecture and these formats; nothing is inferred.
+    targets: (os === "darwin" ? Platform.MAC : Platform.LINUX).createTarget(
+      formats,
+      Arch[process.arch],
+    ),
     publish: "never",
     config: builderConfiguration({
       stage,
       output,
       version: descriptor.version,
       os,
-      formats: directoryOnly ? ["dir"] : defaultFormats(os),
+      formats,
       electronVersion: manifest.devDependencies.electron,
     }),
   });
+  // A build that reports nothing built is a failure, not an empty success.
+  if (!directoryOnly && artifacts.length === 0)
+    throw new Error(`No ${formats.join(" or ")} was produced for ${target}`);
   console.log(
     `Desktop package built in ${output}${artifacts.length ? `:\n${artifacts.join("\n")}` : ""}`,
   );
@@ -284,7 +317,16 @@ export async function packageDesktop(options, { signal } = {}) {
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  // The packaging tool can abandon its work after an internal error without rejecting, which lets
+  // the process end with a success code. Finishing is therefore recorded explicitly.
+  let finished = false;
+  process.once("beforeExit", () => {
+    if (finished || process.exitCode) return;
+    console.error("Desktop packaging stopped before it finished.");
+    process.exitCode = 1;
+  });
   await runCommand(async (signal) => {
     await packageDesktop(parsePackageDesktopArgs(process.argv.slice(2)), { signal });
   });
+  finished = true;
 }
