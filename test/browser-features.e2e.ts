@@ -2237,13 +2237,17 @@ test("browser: scheduled workflow branches from baseBranch, runs with autoApprov
     await chooser.getByRole("button", { name: "Choose repository", exact: true }).click();
     await expect(chooser).toHaveCount(0);
     await expect(form.getByLabel("Automatically approve harness permissions")).toBeChecked();
-    await form.getByLabel("Task name", { exact: true }).fill("Build check");
-    await form
-      .getByLabel("Implementation instructions", { exact: true })
-      .fill("Update README with verification note");
-    await form
-      .getByLabel("Verification criteria", { exact: true })
-      .fill("README exists and looks valid");
+    for (const [action, title, text] of [
+      ["name", "Name", "Build check"],
+      ["instructions", "Implementation instructions", "Update README with verification note"],
+      ["verification criteria", "Verification criteria", "README exists and looks valid"],
+    ] as const) {
+      await form.getByRole("button", { name: `Edit task 1 ${action}`, exact: true }).click();
+      const dialog = view.page.getByRole("dialog", { name: `Task 1: ${title}`, exact: true });
+      await dialog.getByRole("textbox").fill(text);
+      await dialog.getByRole("button", { name: "Save", exact: true }).click();
+      await expect(dialog).toHaveCount(0);
+    }
     await form.getByRole("button", { name: "Create job", exact: true }).click();
     await expect(form).toHaveCount(0);
 

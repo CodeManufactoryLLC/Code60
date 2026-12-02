@@ -171,7 +171,26 @@ test("workflow: native engine prompt creation, provider selection, pause/resume,
     // Page 3: the drafted tasks are editable.
     await next.click();
     await expect(form.getByRole("heading", { name: "Review tasks", exact: true })).toBeFocused();
-    await expect(form.getByLabel("Task name", { exact: true })).toHaveCount(2);
+    // Tasks read as summaries; each part is edited in its own dialog.
+    await expect(form.getByRole("button", { name: /^Edit task \d+ name$/ })).toHaveCount(2);
+    await expect(form.getByRole("textbox")).toHaveCount(0);
+    await form.getByRole("button", { name: "Show task 1 details", exact: true }).click();
+    await expect(form.getByRole("textbox")).toHaveCount(0);
+    await form.getByRole("button", { name: "Edit task 1 instructions", exact: true }).click();
+    const editor = page.getByRole("dialog", {
+      name: "Task 1: Implementation instructions",
+      exact: true,
+    });
+    const instructions = editor.getByRole("textbox");
+    await expect(instructions).toHaveCount(1);
+    await expect(instructions).toBeFocused();
+    const drafted = await instructions.inputValue();
+    await instructions.fill("Discarded instructions");
+    await editor.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(editor).toHaveCount(0);
+    await expect(form.getByText(drafted, { exact: true })).toBeVisible();
+    await expect(form.getByText("Discarded instructions", { exact: true })).toHaveCount(0);
+    await form.getByRole("button", { name: "Hide task 1 details", exact: true }).click();
     await back.click();
     await back.click();
     await expect(title).toHaveValue("Refined parser workflow");
@@ -227,7 +246,7 @@ test("workflow: native engine prompt creation, provider selection, pause/resume,
     }
     await next.click();
     await next.click();
-    await expect(form.getByLabel("Task name", { exact: true })).toHaveCount(2);
+    await expect(form.getByRole("button", { name: /^Edit task \d+ name$/ })).toHaveCount(2);
 
     expect(git("worktree", "list", "--porcelain")).not.toContain(
       "branch refs/heads/code60/workflow-",
@@ -400,11 +419,18 @@ test("workflow: native engine prompt creation, provider selection, pause/resume,
     await chooseRepository(page, directory, "project");
     await manual.getByRole("button", { name: "Next", exact: true }).click();
     await manual.getByRole("button", { name: "Write tasks myself", exact: true }).click();
-    await manual.getByLabel("Task name", { exact: true }).fill("Check behavior");
-    await manual
-      .getByLabel("Implementation instructions", { exact: true })
-      .fill("Inspect the parser behavior");
-    await manual.getByLabel("Verification criteria", { exact: true }).fill("Verify the public API");
+    // The empty first task starts expanded; each part is filled in through its own dialog.
+    for (const [action, title, text] of [
+      ["name", "Name", "Check behavior"],
+      ["instructions", "Implementation instructions", "Inspect the parser behavior"],
+      ["verification criteria", "Verification criteria", "Verify the public API"],
+    ] as const) {
+      await manual.getByRole("button", { name: `Edit task 1 ${action}`, exact: true }).click();
+      const dialog = page.getByRole("dialog", { name: `Task 1: ${title}`, exact: true });
+      await dialog.getByRole("textbox").fill(text);
+      await dialog.getByRole("button", { name: "Save", exact: true }).click();
+      await expect(dialog).toHaveCount(0);
+    }
     await manual.getByRole("button", { name: "Next", exact: true }).click();
     await manual.getByRole("button", { name: "Start workflow", exact: true }).click();
     await expect(
