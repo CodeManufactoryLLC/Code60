@@ -33,7 +33,8 @@
     "test/fixtures/mcp-upstream.mjs",
     "test/fixtures/credential-helper.mjs",
     "scripts/distribution/probe-native.mjs",
-    "test/fixtures/carbon-tables.tsx"
+    "test/fixtures/carbon-tables.tsx",
+    "test/support/windows-waits.ts"
   ],
   "project": [
     "src/**/*.{ts,tsx,cts,mjs,mts}",
