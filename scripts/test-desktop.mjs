@@ -18,7 +18,9 @@ const target = `${process.platform}-${process.arch}`;
 const windows = process.platform === "win32";
 const START_MS = 120_000;
 const STOP_MS = 60_000;
-const INSTALL_MS = 600_000;
+// Installing or removing the package writes tens of thousands of small files, which took about
+// six minutes on the x64 runner and more than ten on the arm64 one.
+const INSTALL_MS = 1_500_000;
 
 /** The executable and resources directory of the unpacked package for this target. */
 async function locate(output) {
