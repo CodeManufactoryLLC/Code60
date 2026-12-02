@@ -22,10 +22,10 @@ async function tree() {
   directories.push(parent);
   const root = join(parent, "win-unpacked");
   for (const [path, body] of [
-    ["Code60.exe", "shell"],
+    ["Code60.exe", "MZ555"],
     ["resources/app.asar", "archive"],
-    ["resources/backend/native/code60-host.exe", "helper"],
-    ["resources/node/bin/node.exe", "node"],
+    ["resources/backend/native/code60-host.exe", "MZ helper"],
+    ["resources/node/bin/node.exe", "MZ node"],
   ]) {
     await mkdir(join(root, path, ".."), { recursive: true });
     await writeFile(join(root, path), body);

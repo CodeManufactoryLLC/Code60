@@ -106,6 +106,15 @@ describe("Windows signing commands", () => {
     expect(run).not.toHaveBeenCalled();
     expect(await signFile(store, file, { run, env: {} })).toBe(true);
     expect(run).toHaveBeenCalledOnce();
+    // A file held for a moment is tried again; a file that cannot be signed still fails.
+    const held = vi.fn(async () => ({ stdout: "" })).mockRejectedValueOnce(new Error("in use"));
+    expect(await signFile(store, file, { run: held, env: {} })).toBe(true);
+    expect(held).toHaveBeenCalledTimes(2);
+    const refused = vi.fn(async () => {
+      throw new Error("refused");
+    });
+    await expect(signFile(store, file, { run: refused, env: {} })).rejects.toThrow("refused");
+    expect(refused).toHaveBeenCalledTimes(3);
     expect(run.mock.calls[0][2].env.CODE60_SIGN_FILE).toBe(file);
   });
 
@@ -136,9 +145,14 @@ describe("signing a package tree", () => {
       "node/bin/node.exe",
       "a/lib.DLL",
       "a/x.js",
+      "a/darwin-arm64/addon.node",
     ]) {
       await mkdir(join(root, path, ".."), { recursive: true });
-      await writeFile(join(root, path), "fixture");
+      // Only a file that starts as a Windows program does is one; the last is a macOS add-on.
+      await writeFile(
+        join(root, path),
+        path.includes("darwin") ? "\xcf\xfa\xed\xfe" : "MZ fixture",
+      );
     }
     return root;
   }

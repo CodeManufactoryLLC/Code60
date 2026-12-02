@@ -13,14 +13,26 @@
 // No secret is ever placed on a command line: PowerShell reads the file to sign, and every
 // setting above, from its environment.
 import { execFile } from "node:child_process";
-import { readdir } from "node:fs/promises";
+import { open, readdir } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import { promisify } from "node:util";
 
 const execute = promisify(execFile);
 const SIGN_BUDGET_MS = 300_000;
+const SIGN_ATTEMPTS = 3;
 /** Program files Windows checks a signature on. */
 const SIGNABLE = /\.(?:exe|dll|node)$/i;
+
+/** Whether a file is a Windows program: add-ons built for other systems share the extension. */
+async function windowsProgram(path) {
+  const file = await open(path, "r");
+  try {
+    const { bytesRead, buffer } = await file.read(Buffer.alloc(2), 0, 2, 0);
+    return bytesRead === 2 && buffer.toString("latin1") === "MZ";
+  } finally {
+    await file.close();
+  }
+}
 
 const required = (env, name) => {
   const value = env[name];
@@ -127,13 +139,21 @@ export function signCommand(signer, file, env = process.env) {
 export async function signFile(signer, file, { env = process.env, run = execute } = {}) {
   const command = signCommand(signer, file, env);
   if (!command) return false;
-  await run(command.file, command.args, {
-    env: command.env,
-    timeout: SIGN_BUDGET_MS,
-    windowsHide: true,
-    maxBuffer: 2 * 1024 ** 2,
-  });
-  return true;
+  // A scanner can hold a file for a moment after it is written. Signing again is harmless: it
+  // replaces the signature, and the command ends by checking the result.
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await run(command.file, command.args, {
+        env: command.env,
+        timeout: SIGN_BUDGET_MS,
+        windowsHide: true,
+        maxBuffer: 2 * 1024 ** 2,
+      });
+      return true;
+    } catch (error) {
+      if (attempt >= SIGN_ATTEMPTS) throw error;
+    }
+  }
 }
 
 /** What Windows says about a file's signature: its status and, when valid, its publisher. */
@@ -153,7 +173,7 @@ export async function signatureOf(file, { env = process.env, run = execute } = {
   return { status, publisher: status === "Valid" && publisher ? publisher : null };
 }
 
-/** Every program file under `root`, in a stable order. */
+/** Every Windows program file under `root`, in a stable order. */
 export async function signableFiles(root) {
   const files = [];
   async function walk(directory) {
@@ -162,7 +182,8 @@ export async function signableFiles(root) {
     )) {
       const path = join(directory, item.name);
       if (item.isDirectory()) await walk(path);
-      else if (item.isFile() && SIGNABLE.test(item.name)) files.push(path);
+      else if (item.isFile() && SIGNABLE.test(item.name) && (await windowsProgram(path)))
+        files.push(path);
     }
   }
   await walk(root);
