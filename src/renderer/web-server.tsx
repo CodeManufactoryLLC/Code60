@@ -150,17 +150,6 @@ export function WebServerPage({ api, visible }: { api: ApplicationClient; visibl
           <p>Manage access from the controlling localhost browser.</p>
         )}
       </section>
-      <section className="web-server-help" aria-label="Help">
-        <h2>Help</h2>
-        <p>
-          Open the LAN address on another device and enter the pairing code. Use Take control to
-          operate Code60 from that browser.
-        </p>
-        <p>
-          Use a trusted network. HTTP traffic is not encrypted. File choosers show files on the
-          computer running Code60.
-        </p>
-      </section>
     </main>
   );
 }

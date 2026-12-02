@@ -721,9 +721,6 @@ button.settings-group-reset {
   font-family: monospace;
   user-select: all;
 }
-.web-server-help {
-  margin-top: 24px;
-}
 .container-preview-page {
   box-sizing: border-box;
   max-width: 808px;
@@ -756,9 +753,6 @@ button.settings-group-reset {
 }
 .container-preview-url {
   overflow-wrap: anywhere;
-}
-.container-preview-help {
-  margin-top: 24px;
 }
 
 .provider-code-login {

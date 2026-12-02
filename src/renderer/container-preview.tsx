@@ -71,18 +71,6 @@ export function ContainerPreviewView({
           </div>
         )}
       </section>
-      <section className="container-preview-help" aria-label="Help">
-        <h2>Help</h2>
-        <p>
-          Each address opens that server in its own browser tab. You can bookmark it or type it
-          directly while the server is running.
-        </p>
-        <p>
-          Previews work like a development server on localhost: no sign-in is needed, so any page
-          open in a browser on this computer can reach them. Do not rely on them being private.
-        </p>
-        <p>Servers must listen on port 1024 or higher. Only open servers that you started.</p>
-      </section>
     </main>
   );
 }

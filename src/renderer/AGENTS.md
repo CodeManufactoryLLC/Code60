@@ -53,8 +53,7 @@ No comparison destination, preference or feature flag is introduced.
 
 Remote Access Beta is a database/provider-independent Settings → Advanced page, also
 reachable from the unconfigured splash. Use PageTitle, one grouped settings surface
-for the switch/status/URL/pairing controls and the requested short Help section about
-trusted-network HTTP and backend file choosers. Only the controlling localhost page
+for the switch/status/URL/pairing controls, with no Help section. Only the controlling localhost page
 may manage access; LAN shows read-only status. Keep codes in visible-page memory,
 clear them on owner/URL/visibility changes and use the shared cryptographic ID and
 clipboard helpers on HTTP origins. Never expose Vite or authentication in links.

@@ -31,8 +31,10 @@ it("lists each port as a plain link that opens in its own tab", () => {
   expect(html).toContain("Refresh");
 });
 
-it("explains that previews are not private", () => {
-  expect(view({ kind: "ready", ports })).toContain("no sign-in is needed");
+it("has no Help section", () => {
+  const html = view({ kind: "ready", ports });
+  expect(html).not.toContain("Help");
+  expect(html).not.toContain("no sign-in is needed");
 });
 
 it("explains the empty, loading, unavailable and error states", () => {
