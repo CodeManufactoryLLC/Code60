@@ -6,29 +6,61 @@ import {
 } from "./credential-protocol.js";
 import { spawnOwnedProcess } from "./process.js";
 
+/** What the credential helper may see on POSIX: enough to reach Keychain or Secret Service. */
+const POSIX_HELPER_ENVIRONMENT = new Set([
+  "PATH",
+  "HOME",
+  "USER",
+  "LOGNAME",
+  "TMPDIR",
+  "LANG",
+  "LC_ALL",
+  "DBUS_SESSION_BUS_ADDRESS",
+  "XDG_RUNTIME_DIR",
+  "XDG_CONFIG_HOME",
+  "XDG_DATA_HOME",
+]);
+/**
+ * What it may see on Windows, where names are case-insensitive: Node does not start without the
+ * system root, and Credential Manager belongs to the user's profile.
+ */
+const WINDOWS_HELPER_ENVIRONMENT = new Set([
+  "PATH",
+  "PATHEXT",
+  "SYSTEMROOT",
+  "WINDIR",
+  "SYSTEMDRIVE",
+  "USERPROFILE",
+  "APPDATA",
+  "LOCALAPPDATA",
+  "TEMP",
+  "TMP",
+  "USERNAME",
+  "USERDOMAIN",
+]);
+
+/** The allowlisted part of `environment` the credential helper is started with. */
+export function credentialHelperEnvironment(
+  environment: Readonly<NodeJS.ProcessEnv>,
+  os: string = process.platform,
+): Record<string, string> {
+  const allowed = (name: string) =>
+    os === "win32"
+      ? WINDOWS_HELPER_ENVIRONMENT.has(name.toUpperCase())
+      : POSIX_HELPER_ENVIRONMENT.has(name);
+  return Object.fromEntries(
+    Object.entries(environment).filter(
+      (entry): entry is [string, string] => allowed(entry[0]) && entry[1] !== undefined,
+    ),
+  );
+}
+
 /** One native operation per isolated process; uncertain writes never become temporary. */
 export function nativeCredentialStore(
   environment: Readonly<NodeJS.ProcessEnv>,
   helper = fileURLToPath(new URL("./credential-helper.js", import.meta.url)),
 ): CredentialStorePort {
-  const env = Object.fromEntries(
-    Object.entries(environment).filter(
-      (entry): entry is [string, string] =>
-        [
-          "PATH",
-          "HOME",
-          "USER",
-          "LOGNAME",
-          "TMPDIR",
-          "LANG",
-          "LC_ALL",
-          "DBUS_SESSION_BUS_ADDRESS",
-          "XDG_RUNTIME_DIR",
-          "XDG_CONFIG_HOME",
-          "XDG_DATA_HOME",
-        ].includes(entry[0]) && entry[1] !== undefined,
-    ),
-  );
+  const env = credentialHelperEnvironment(environment);
   const owned = new Set<Awaited<ReturnType<typeof spawnOwnedProcess>>>();
   const pending = new Set<Promise<Awaited<ReturnType<CredentialStorePort>>>>();
   let closed = false;

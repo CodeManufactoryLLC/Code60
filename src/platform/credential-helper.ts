@@ -2,8 +2,10 @@ import { credentialRequestSchema } from "./credential-protocol.js";
 
 // Native code lives only in this bounded child. Neither arguments nor its environment
 // carry secret material. No OS credential enumeration or alternate store is available.
+// The store is the operating system's own: Keychain on macOS, Secret Service on Linux and
+// Credential Manager on Windows.
 async function main() {
-  if (!["darwin", "linux"].includes(process.platform)) throw new Error();
+  if (!["darwin", "linux", "win32"].includes(process.platform)) throw new Error();
   const chunks: Buffer[] = [];
   let bytes = 0;
   for await (const chunk of process.stdin) {
@@ -33,7 +35,7 @@ void main().catch((error: unknown) => {
   const description = error instanceof Error ? error.message.toLowerCase() : "";
   const status = /locked|unlock prompt|interaction.*not.*allowed|denied/.test(description)
     ? "locked"
-    : /dbus|secret service|secret-service|not available|unavailable|not running|module|cannot find|default keychain could not be found|backend/.test(
+    : /dbus|secret service|secret-service|not available|unavailable|not running|module|cannot find|default keychain could not be found|backend|logon session|os error 1312/.test(
           description,
         )
       ? "unavailable"

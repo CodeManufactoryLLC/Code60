@@ -4,7 +4,7 @@
 // it as a user's system would: by process and by its loopback address.
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
-import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -31,6 +31,11 @@ async function locate(output) {
         executable: join(output, name, "code60"),
         resources: join(output, name, "resources"),
       };
+    if (process.platform === "win32" && name.endsWith("-unpacked"))
+      return {
+        executable: join(output, name, "Code60.exe"),
+        resources: join(output, name, "resources"),
+      };
   }
   throw new Error(`No unpacked desktop package in ${output}; run npm run package:desktop -- --dir`);
 }
@@ -53,11 +58,40 @@ const until = async (description, check, budgetMs) => {
   }
 };
 
+/** The command line the system reports for a process. */
+async function commandLine(pid) {
+  if (process.platform !== "win32")
+    return (await execute("ps", ["-ww", "-o", "command=", "-p", String(pid)])).stdout;
+  const { stdout } = await execute(
+    join(process.env.SystemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
+    [
+      "-NoProfile",
+      "-NonInteractive",
+      "-Command",
+      `(Get-CimInstance Win32_Process -Filter "ProcessId=${Number(pid)}").CommandLine`,
+    ],
+    { windowsHide: true },
+  );
+  return stdout;
+}
+
 const output = resolve(process.argv[2] ?? join(repository, "release", "desktop", target));
 const { executable, resources } = await locate(output);
 const home = await mkdtemp(join(tmpdir(), "code60-desktop-smoke-"));
+// A minimal system search path, and on Windows the profile folders a process expects.
+const systemRoot = process.env.SystemRoot ?? "C:\\Windows";
 const env = {
-  PATH: "/usr/bin:/bin:/usr/sbin:/sbin",
+  ...(process.platform === "win32"
+    ? {
+        SystemRoot: systemRoot,
+        PATH: `${join(systemRoot, "System32")};${systemRoot}`,
+        USERPROFILE: home,
+        APPDATA: join(home, "AppData", "Roaming"),
+        LOCALAPPDATA: join(home, "AppData", "Local"),
+        TEMP: join(home, "Temp"),
+        TMP: join(home, "Temp"),
+      }
+    : { PATH: "/usr/bin:/bin:/usr/sbin:/sbin" }),
   HOME: home,
   XDG_CONFIG_HOME: join(home, "config"),
   XDG_STATE_HOME: join(home, "state"),
@@ -65,6 +99,9 @@ const env = {
   ...(process.env.DISPLAY ? { DISPLAY: process.env.DISPLAY } : {}),
   ...(process.env.XAUTHORITY ? { XAUTHORITY: process.env.XAUTHORITY } : {}),
 };
+if (process.platform === "win32")
+  for (const folder of [env.APPDATA, env.LOCALAPPDATA, env.TEMP])
+    await mkdir(folder, { recursive: true });
 // Chromium's own sandbox needs a privileged helper that an unpacked CI build does not have.
 const args = process.platform === "linux" ? ["--no-sandbox"] : [];
 const app = spawn(executable, args, { env, stdio: ["ignore", "inherit", "inherit"] });
@@ -94,7 +131,7 @@ try {
   assert.notEqual(backendPid, app.pid, "the backend is a separate process");
 
   // The backend runs on the Node.js shipped inside the package, never on Electron or a system Node.
-  const { stdout } = await execute("ps", ["-ww", "-o", "command=", "-p", String(backendPid)]);
+  const stdout = await commandLine(backendPid);
   assert.ok(
     stdout.includes(join(resources, "node", "bin", "node")),
     `the backend runs on the bundled Node.js: ${stdout.trim()}`,
@@ -114,7 +151,9 @@ try {
   const api = await fetch(`${origin}/api/connection`);
   assert.equal(api.status, 200, "the backend API answers");
 
-  // A stop request quits the app, and the backend stops with it.
+  // A stop request quits the app, and the backend stops with it. Windows has no polite signal for a
+  // windowed program, so there the app is ended outright and its helper's Job Object, which
+  // follows the app's process, ends the backend.
   app.kill("SIGTERM");
   await Promise.race([
     exited,
@@ -127,5 +166,9 @@ try {
 } finally {
   if (app.exitCode === null && app.signalCode === null) app.kill("SIGKILL");
   if (backendPid && alive(backendPid)) process.kill(backendPid, "SIGKILL");
-  await rm(home, { recursive: true, force: true });
+  // A process that has just ended can hold a file for a moment on Windows. Cleanup retries, and
+  // never replaces the test's own result with an error of its own.
+  await rm(home, { recursive: true, force: true, maxRetries: 10 }).catch((error) =>
+    console.warn(`Could not remove the smoke-test home ${home}: ${error.message}`),
+  );
 }

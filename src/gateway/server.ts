@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { readdir, readFile, rm } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { dirname, extname, join } from "node:path";
+import { dirname, extname, isAbsolute, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { connectMcpUpstream } from "../agents/index.js";
 import {
@@ -252,8 +252,8 @@ export async function startGateway(options: GatewayOptions = {}) {
     for (const item of entries) {
       if (!item.isFile() || item.name.endsWith(".map")) continue;
       const path = join(item.parentPath, item.name);
-      const relative = path.slice(assetsRoot.replace(/\/$/, "").length).split("\\").join("/");
-      assets.set(relative, path);
+      // The URL path of the asset, whatever separator the operating system's paths use.
+      assets.set(`/${relative(assetsRoot, path).split(sep).join("/")}`, path);
     }
   }
 
@@ -334,7 +334,7 @@ export async function startGateway(options: GatewayOptions = {}) {
     !Array.isArray(activeRoots) ||
     !activeRoots.length ||
     activeRoots.length > 32 ||
-    activeRoots.some((p) => typeof p !== "string" || !p.startsWith("/") || p.includes("\0"))
+    activeRoots.some((p) => typeof p !== "string" || !isAbsolute(p) || p.includes("\0"))
   ) {
     throw new Error("Workspace root configuration is invalid.");
   }

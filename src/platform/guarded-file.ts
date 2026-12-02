@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { type BigIntStats, constants } from "node:fs";
 import * as fs from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { runningAdapter } from "./host.js";
 
 export type GuardedFileIo = Pick<
   typeof fs,
@@ -54,8 +55,12 @@ export function guardedFileRevision(
     ? hash(`${path}:missing`)
     : hash(`${path}:${JSON.stringify(value.identity)}:${hash(value.data)}`);
 }
-const owned = (info: { uid: bigint; mode: bigint }) =>
-  info.uid === BigInt(process.getuid?.() ?? -1) && (info.mode & 0o022n) === 0n;
+/** Belongs to this user, and nobody else can change it (or replace what a directory holds). */
+const owned = (path: string, info: { uid: bigint; mode: bigint }) => {
+  const host = runningAdapter();
+  return host.ownedByCurrentUser(path, info) && !host.othersCanWrite(path, info);
+};
+const privateTo = (path: string, info: { mode: bigint }) => runningAdapter().ownerOnly(path, info);
 const identity = (info: BigIntStats): GuardedIdentity => ({
   device: String(info.dev),
   inode: String(info.ino),
@@ -71,7 +76,12 @@ export async function captureGuardedRoot(
 ): Promise<GuardedRoot> {
   const canonical = await io.realpath(path);
   const info = await io.lstat(path, { bigint: true });
-  if (resolve(path) !== canonical || !info.isDirectory() || info.isSymbolicLink() || !owned(info))
+  if (
+    resolve(path) !== canonical ||
+    !info.isDirectory() ||
+    info.isSymbolicLink() ||
+    !owned(path, info)
+  )
     throw new GuardedFileError("unsafe");
   return { path: canonical, device: String(info.dev), inode: String(info.ino) };
 }
@@ -121,14 +131,18 @@ async function verifyGuardedTarget(
     directory = join(directory, part);
     try {
       const info = await io.lstat(directory, { bigint: true });
-      if (!info.isDirectory() || info.isSymbolicLink() || !owned(info))
+      if (!info.isDirectory() || info.isSymbolicLink() || !owned(directory, info))
         throw new GuardedFileError("unsafe");
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
       if (create) {
-        await io.mkdir(directory, { mode: target.private ? 0o700 : 0o755 });
+        // A private target's directories are private on every host: on Windows only the port
+        // gives a directory the access list its files inherit.
+        if (target.private)
+          await runningAdapter().makePrivateDirectory(directory, { exclusive: true });
+        else await io.mkdir(directory, { mode: 0o755 });
         const info = await io.lstat(directory, { bigint: true });
-        if (!info.isDirectory() || info.isSymbolicLink() || !owned(info))
+        if (!info.isDirectory() || info.isSymbolicLink() || !owned(directory, info))
           throw new GuardedFileError("unsafe");
       }
     }
@@ -144,7 +158,7 @@ export async function readGuardedFile(
   const path = await verifyGuardedTarget(target, false, io);
   let file: fs.FileHandle;
   try {
-    file = await io.open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    file = await runningAdapter().openNoFollow(path, constants.O_RDONLY, { io });
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     try {
@@ -166,8 +180,8 @@ export async function readGuardedFile(
     if (
       !start.isFile() ||
       start.nlink !== 1n ||
-      !owned(start) ||
-      (target.private && (start.mode & 0o077n) !== 0n)
+      !owned(path, start) ||
+      (target.private && !privateTo(path, start))
     )
       throw new GuardedFileError("unsafe");
     if (start.size > BigInt(maximumBytes)) throw new GuardedFileError("too-large");
@@ -185,7 +199,7 @@ export async function readGuardedFile(
       count !== Number(start.size) ||
       entry.isSymbolicLink() ||
       entry.nlink !== 1n ||
-      !owned(entry) ||
+      !owned(path, entry) ||
       JSON.stringify(identity(start)) !== JSON.stringify(identity(end)) ||
       JSON.stringify(identity(end)) !== JSON.stringify(identity(entry))
     )
@@ -204,6 +218,7 @@ export async function readGuardedFile(
 }
 
 function verifyStageStat(
+  path: string,
   stat: BigIntStats,
   target: GuardedTarget,
   expected?: GuardedIdentity,
@@ -212,8 +227,8 @@ function verifyStageStat(
   if (
     !stat.isFile() ||
     stat.nlink !== 1n ||
-    !owned(stat) ||
-    (target.private && (stat.mode & 0o077n) !== 0n) ||
+    !owned(path, stat) ||
+    (target.private && !privateTo(path, stat)) ||
     (expected && JSON.stringify(current) !== JSON.stringify(expected))
   )
     throw new GuardedFileError("changed");
@@ -237,7 +252,7 @@ export async function stageGuardedFile(
     await handle.sync();
     return {
       name,
-      identity: verifyStageStat(await handle.stat({ bigint: true }), target),
+      identity: verifyStageStat(temporary, await handle.stat({ bigint: true }), target),
       digest: hash(data),
     };
   } catch (error) {
@@ -276,7 +291,7 @@ export async function discardGuardedStage(
       !current.isFile() ||
       current.nlink !== 1n ||
       JSON.stringify(identity(current)) !== JSON.stringify(stage.identity) ||
-      !owned(current)
+      !owned(temporary, current)
     )
       throw new GuardedFileError("changed");
     await io.unlink(temporary);
@@ -300,10 +315,10 @@ export async function publishGuardedFile(
   if (stage) {
     if (!/^\.code60-mcp-[a-f0-9-]{36}\.tmp$/.test(stage.name)) throw new GuardedFileError("unsafe");
     const temporary = join(dirname(path), stage.name);
-    // Open directly with O_NOFOLLOW | O_NONBLOCK and verify identity/content on the
+    // Open through the host's no-follow operation and verify identity/content on the
     // opened handle before the final revision/path recheck and rename.
-    const handle = await io
-      .open(temporary, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
+    const handle = await runningAdapter()
+      .openNoFollow(temporary, constants.O_RDONLY, { io })
       .catch((error) => {
         if ((error as NodeJS.ErrnoException).code === "ELOOP")
           throw new GuardedFileError("changed");
@@ -311,7 +326,7 @@ export async function publishGuardedFile(
       });
     try {
       const start = await handle.stat({ bigint: true });
-      verifyStageStat(start, target, stage.identity);
+      verifyStageStat(temporary, start, target, stage.identity);
       if (start.size > BigInt(maximumBytes)) throw new GuardedFileError("changed");
       const data = Buffer.alloc(Number(start.size) + 1);
       let count = 0;
@@ -320,7 +335,7 @@ export async function publishGuardedFile(
         if (!bytesRead) break;
         count += bytesRead;
       }
-      verifyStageStat(await handle.stat({ bigint: true }), target, stage.identity);
+      verifyStageStat(temporary, await handle.stat({ bigint: true }), target, stage.identity);
       if (count !== Number(start.size) || hash(data.subarray(0, count)) !== stage.digest)
         throw new GuardedFileError("changed");
     } finally {
@@ -329,9 +344,9 @@ export async function publishGuardedFile(
     await io.checkpoint?.("rename", path);
     if ((await readGuardedFile(target, maximumBytes, io)).revision !== expectedRevision)
       throw new GuardedFileError("changed");
-    verifyStageStat(await io.lstat(temporary, { bigint: true }), target, stage.identity);
+    verifyStageStat(temporary, await io.lstat(temporary, { bigint: true }), target, stage.identity);
     signal?.throwIfAborted();
-    await io.rename(temporary, path);
+    await runningAdapter().replaceFile(temporary, path, { rename: io.rename });
   } else if (before.data !== null) {
     await io.checkpoint?.("rename", path);
     if ((await readGuardedFile(target, maximumBytes, io)).revision !== expectedRevision)
@@ -363,12 +378,7 @@ export async function syncGuardedDirectory(
   let parent = dirname(path);
   for (;;) {
     try {
-      const handle = await io.open(parent, constants.O_RDONLY | constants.O_NOFOLLOW);
-      try {
-        await handle.sync();
-      } finally {
-        await handle.close();
-      }
+      await runningAdapter().syncDirectory(parent, { open: io.open });
       return;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT" || parent === target.root.path)

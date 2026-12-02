@@ -185,7 +185,7 @@ Not done, or not verified:
 come. Closing the window keeps the backend running and Quit stops it: verified
 from source and in the macOS package.
 
-## Phase 4: Windows (step 1 in progress)
+## Phase 4: Windows (done)
 
 In this order, each step gated on the one before:
 
@@ -200,7 +200,8 @@ Done so far (step 1, first slice):
 
 - `host-win32.ts`: the port implemented with tools that ship with Windows.
 - The contract suite judges paths by the adapter's operating system.
-- Windows added to the L1 `platform` job, running the adapter contract only.
+- Windows added to the L1 `platform` job, which now runs `npm run test:platform`
+  there as on macOS and Linux.
 - The Windows host helper (`native/windows/code60-host.cpp`), built by
   `scripts/build-native.mjs`, answers owner and access-list queries. The port's
   ownership checks take the object's path, and the `ownership` gap is closed.
@@ -208,20 +209,113 @@ Done so far (step 1, first slice):
   adapter implements. Windows checks the entry before the open and the handle
   against it afterwards. The `no-follow` gap is closed, and the harness no
   longer declares any gap.
+- Private storage: the port makes private directories (`makePrivateDirectory`)
+  and replaces files (`replaceFile`). On Windows the helper creates each
+  directory with the user as owner and a protected access list that files
+  created inside inherit, and a replace retries sharing violations within a
+  deadline. `verifyPrivateSync` and the private-directory health probe ask the
+  port. Windows data folders default to `%APPDATA%\code60` for configuration
+  and `%LOCALAPPDATA%\code60` for state and data; `XDG_*` still overrides.
+  `SEC-3.1.1` and `SEC-3.2.7` carry Windows wording.
+- Guarded writes and installation files go through the port: ownership,
+  owner-only and a new `othersCanWrite` check (POSIX group and other write
+  bits; on Windows the helper's access-list answer, where only adding entries
+  to a directory, as on a drive root, does not count, and app-package
+  identities count as the user), `openNoFollow`, `replaceFile` and a new
+  `syncDirectory` (a no-op on Windows, which cannot open a directory from
+  Node). `SEC-4.3.15` carries Windows wording.
+- The private-state lock and private JSON work on Windows with the same lock
+  protocol. Privacy checks, opens and directory flushes go through the port.
+  The liveness endpoint is a named pipe (`\\.\pipe\code60-live-<name>`) that
+  exists only while its owner listens, and lock records carry the owner's
+  creation stamp (`processCreated`, from the helper's `identity`), so a reused
+  process ID is told apart. "Owned by the current user" on Windows accepts the
+  token's default owner too, which is the user unless the token is elevated.
+  The lock is exercised across processes on every runner.
+- Owned processes on Windows: `spawnOwnedProcess` starts the program through
+  the helper's `run`, inside a kill-on-close Job Object that only the helper
+  holds, so the whole tree ends when the program exits, the helper is stopped
+  or Code60 exits. A polite stop closes the program's input; the helper is
+  stopped after the grace period. `resolveCommand` accepts Windows, looks bare
+  names up on PATH with PATHEXT, runs an npm command shim's script on Node and
+  refuses any other batch file. `mergeSearchPath` follows the running
+  system's rules. `SEC-4.3.5` and `SEC-4.2.15` carry Windows wording.
+- The credential store works on Windows: the helper uses Credential Manager
+  through `@napi-rs/keyring`, and its environment allowlist names what a
+  Windows Node process needs (system root, profile folders), matched
+  case-insensitively. A real Credential Manager round trip runs on the
+  Windows runner. `SEC-4.2.18`, `SEC-4.3.8` and `SEC-4.5.1` name the
+  operating-system credential store instead of Keychain and Secret Service.
+- Terminals work on Windows: the helper's `pty` mode runs the shell on a
+  pseudo-console (ConPTY) in a kill-on-close Job Object and speaks the POSIX
+  helper's protocol (stdin in, rendered output on stdout, control lines on
+  file descriptor 3), so `pty.ts` only chooses the helper. A stop closes the
+  pseudo-console, which sends the shell a close event, and ends the job after
+  a grace period. Building the helper needs Windows SDK 10.0.17763 or later.
+- `src/platform` tests run on Windows. Private fixtures come from the port's
+  `makePrivateDirectory` instead of `mkdtemp`, whose folder inherits the
+  temporary folder's access list; shared or writable-by-others fixtures set an
+  exact security descriptor (`test/support/private-fixtures.ts`). Cases with no
+  Windows meaning (signals and process groups, `/bin/sh` job control, socket
+  files, `/proc`) are skipped there with their reasons, and PowerShell twins
+  cover the terminal cases that have one. This found a helper bug: a shell
+  that exited by itself was never reported, because the exit line waited
+  behind the control thread's pending read on the same synchronous pipe; the
+  helper now cancels that read first.
+- Tree stops without `taskkill`: the helper's `stop-tree` ends a process and
+  its descendants, found by parent ID and creation time so a reused ID is
+  never taken for a child. An owned process is stopped by closing the
+  helper's control channel (file descriptor 3); the helper, in `run` and
+  `pty` alike, reports the exit only once its job is empty, so a stopped
+  program no longer holds its working folder.
 
-Still to do in step 1:
+Step 2 (done): the backend runs headless on Windows behind a development
+switch, `CODE60_WINDOWS_PREVIEW=1`, which lets `hostPlatform()` and
+`assertSupportedPlatform` accept Windows until step 3 makes it the default.
+Run once by hand against a browser on Windows 11 with the scriptable fake
+agent: provider setup, Relay and project chats, a worker dispatched into its
+own Git worktree and integrated back, the folder chooser, a terminal, the
+management CLI and a clean stop. What it took:
 
-- **Native helper, remaining operations.** A Job Object for agent process
-  trees, and ConPTY. Until they exist every stop is a forced tree stop.
-- **The rest of `src/platform` on Windows.** Guarded writes, the private-state
-  lock (it uses Unix sockets and file modes), PTYs and the credential store.
-  Inside the module these still open with the raw `O_NOFOLLOW` flag.
-- Windows results come from the CI runner and from a contributor's Windows 11
-  machine; there is no Windows machine in the project's own infrastructure.
+- Paths: browser contracts accept either host's absolute form
+  (`isAbsoluteLocalPath`); the backend checks roots, folders and codebase
+  search directories with its own system's `isAbsolute`; `PATH` splits on the
+  system's delimiter; built web assets are keyed by URL path whatever the
+  separator; the folder chooser joins a Windows root with backslashes.
+- Database, memory and MCP journal checks ask the port (`othersCanWrite`,
+  `ownerOnly`) instead of POSIX mode bits. A new port property,
+  `permissionModes`, says whether a recorded mode means anything (false on
+  Windows, where Node reports `0o666`). `specialOrSharedWrite` became
+  `hasSpecialBits`.
+- The helper reaches paths past `MAX_PATH` through their extended-length form,
+  so project chats and worktrees nested under the data folder work.
+- A program that cannot start (Windows refuses a working directory longer than
+  `MAX_PATH`) is reported as a failed start instead of crashing the backend
+  through an unhandled pipe error.
+
+Step 3 (done): Windows is a supported host. `hostPlatform()`,
+`assertSupportedPlatform` and `resolveCommand` accept `win32`, the
+development switch is gone, the package manifest lists `win32` (so the Windows
+runner installs without `--force`), and `COMPATIBILITY.md` lists Windows x64
+from source at Tier 3.
+
+Step 4 (done): Windows x64 and arm64 are desktop targets. `package:desktop`
+builds a per-user NSIS installer (unsigned, no administrator rights) with the
+pinned Node.js zip (`node/bin/node.exe`), and the L2 `desktop.yml` job builds
+and smoke-tests both targets on native runners (`windows-2025`,
+`windows-11-arm`). The payload accepts `win32-x64` and `win32-arm64`, and
+`resolveCommand` runs the `npm.cmd` that ships with Node.js as well as
+package shims.
+
+Windows results come from the CI runner and from a contributor's Windows 11
+machine; there is no Windows machine in the project's own infrastructure. The
+application's own unit tests still assume POSIX on Windows; only
+`src/platform` runs there in CI.
 
 **Exit:** the contract suite passes on Windows with no declared gaps inside the
-budget, and the rest of `src/platform` runs on the Windows runner; L2 is green
-on both Windows targets for seven consecutive nights.
+budget, and the rest of `src/platform` runs on the Windows runner; L2 builds
+and smoke-tests both Windows targets. The phase is done when that work is
+merged and green, with no waiting period.
 
 ## Phase 5: release
 

@@ -16,6 +16,7 @@ import { createConnection, createServer, type Server, type Socket } from "node:n
 import { dirname, join } from "node:path";
 import { performance } from "node:perf_hooks";
 import { isDeepStrictEqual } from "node:util";
+import { runningAdapter } from "./host.js";
 import {
   atomicReplace,
   createPrivateDirectory,
@@ -33,13 +34,16 @@ export async function verifyPrivatePath(path: string, directory: boolean) {
     (directory ? !info.isDirectory() : !info.isFile() || info.nlink !== 1n)
   )
     throw new Error("Unsafe private storage");
-  if ((info.mode & 0o077n) !== 0n)
+  const host = runningAdapter();
+  // The repair hint names the POSIX command; Windows has none to suggest.
+  const hint = host.os === "win32" ? "" : directory ? " (run chmod 700)" : " (run chmod 600)";
+  if (!host.ownerOnly(path, info))
     throw new Error(
       directory
-        ? "Unsafe private storage permissions: directory must be private to the owner (run chmod 700)."
-        : "Unsafe private storage permissions: file must be private to the owner (run chmod 600).",
+        ? `Unsafe private storage permissions: directory must be private to the owner${hint}.`
+        : `Unsafe private storage permissions: file must be private to the owner${hint}.`,
     );
-  if (info.uid !== BigInt(process.getuid?.() ?? -1))
+  if (!host.ownedByCurrentUser(path, info))
     throw new Error("Unsafe private storage permissions: path must be owned by the current user.");
   return info;
 }
@@ -50,10 +54,7 @@ async function readVerifiedPrivateBytes(
   messages: { limit: string; changed: string; encoding: string },
 ): Promise<{ stat: BigIntStats; text: string }> {
   const before = await verifyPrivatePath(path, false);
-  const file = await open(
-    path,
-    constants.O_RDONLY | constants.O_NONBLOCK | (constants.O_NOFOLLOW ?? 0),
-  );
+  const file = await runningAdapter().openNoFollow(path, constants.O_RDONLY);
   try {
     const start = await file.stat({ bigint: true });
     if (start.dev !== before.dev || start.ino !== before.ino || start.size > BigInt(maximumBytes))
@@ -115,10 +116,11 @@ export async function writePrivateJson(
   };
   await verify();
   const temporary = join(dirname(path), `${randomUUID()}.tmp`);
-  const handle = await open(
+  const host = runningAdapter();
+  const handle = await host.openNoFollow(
     temporary,
-    constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0),
-    0o600,
+    constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL,
+    { mode: 0o600 },
   );
   try {
     let staged: BigIntStats;
@@ -130,8 +132,8 @@ export async function writePrivateJson(
       if (
         !staged.isFile() ||
         staged.nlink !== 1n ||
-        (staged.mode & 0o077n) !== 0n ||
-        staged.uid !== BigInt(process.getuid?.() ?? -1)
+        !host.ownerOnly(temporary, staged) ||
+        !host.ownedByCurrentUser(temporary, staged)
       )
         throw new Error("Unsafe private storage");
     } finally {
@@ -146,14 +148,7 @@ export async function writePrivateJson(
     )
       throw new Error("Private state changed before replacement");
     await atomicReplace(temporary, path);
-    {
-      const dir = await open(dirname(path), constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
-      try {
-        await dir.sync();
-      } finally {
-        await dir.close();
-      }
-    }
+    await host.syncDirectory(dirname(path));
   } finally {
     await unlink(temporary).catch((error) => {
       if (fileCode(error) !== "ENOENT") throw error;
@@ -170,6 +165,9 @@ const MAX_CONFIRMED_DEAD_INSTANCES = 1024;
 const UUID_RE = /^[a-f0-9-]{36}$/;
 const SOCKET_NAME_RE = /^[a-f0-9]{16}\.sock$/;
 const PID_NS_RE = /^pid:\[\d{1,30}\]$/;
+const CREATED_RE = /^[1-9]\d{0,19}$/;
+/** Windows names a liveness endpoint as a pipe; the record keeps the same socket-style name. */
+const PIPE_PREFIX = "\\\\.\\pipe\\code60-live-";
 const START_TICKS_RE = /^\d{1,30}$/;
 
 const PROCESS_INSTANCE = randomUUID();
@@ -182,6 +180,8 @@ export interface LockOwnerRecord {
   bootId?: string;
   startTicks?: string;
   pidNs?: string;
+  /** When the owning process was created (Windows), unique even across a reused process ID. */
+  created?: string;
   socket?: string;
 }
 
@@ -220,6 +220,18 @@ const activeLegacyLockOwners = new Set<string>();
 const confirmedDeadInstances = new Set<string>();
 const liveSockets = new Map<string, LiveSocketEntry>();
 let linuxSelfIdentityPromise: Promise<LinuxSelfIdentity | undefined> | undefined;
+let selfCreatedPromise: Promise<string | null | undefined> | undefined;
+
+/** This process's creation stamp, where the host has one; asked once. */
+function selfCreated(): Promise<string | null | undefined> {
+  selfCreatedPromise ??= runningAdapter()
+    .processCreated(process.pid)
+    .catch(() => undefined);
+  return selfCreatedPromise;
+}
+
+/** Whether liveness endpoints are named pipes rather than socket files in `.live`. */
+const pipeEndpoints = () => runningAdapter().os === "win32";
 
 function recordConfirmedDeadInstance(instance: string): void {
   if (confirmedDeadInstances.size >= MAX_CONFIRMED_DEAD_INSTANCES) {
@@ -336,7 +348,16 @@ export function parseLockOwnerRecord(value: unknown, expectedPid?: number): Lock
   if (!value || typeof value !== "object" || Array.isArray(value))
     throw new Error("Invalid lock owner record");
   const candidate = value as Record<string, unknown>;
-  const allowedKeys = new Set(["v", "pid", "instance", "bootId", "startTicks", "pidNs", "socket"]);
+  const allowedKeys = new Set([
+    "v",
+    "pid",
+    "instance",
+    "bootId",
+    "startTicks",
+    "pidNs",
+    "created",
+    "socket",
+  ]);
   for (const key of Object.keys(candidate)) {
     if (!allowedKeys.has(key)) throw new Error("Invalid lock owner record");
   }
@@ -367,6 +388,11 @@ export function parseLockOwnerRecord(value: unknown, expectedPid?: number): Lock
   )
     throw new Error("Invalid lock owner record");
   if (
+    candidate.created !== undefined &&
+    (typeof candidate.created !== "string" || !CREATED_RE.test(candidate.created))
+  )
+    throw new Error("Invalid lock owner record");
+  if (
     candidate.socket !== undefined &&
     (typeof candidate.socket !== "string" || !SOCKET_NAME_RE.test(candidate.socket))
   )
@@ -378,6 +404,7 @@ export function parseLockOwnerRecord(value: unknown, expectedPid?: number): Lock
     ...(candidate.bootId !== undefined ? { bootId: candidate.bootId } : {}),
     ...(candidate.startTicks !== undefined ? { startTicks: candidate.startTicks } : {}),
     ...(candidate.pidNs !== undefined ? { pidNs: candidate.pidNs } : {}),
+    ...(candidate.created !== undefined ? { created: candidate.created } : {}),
     ...(candidate.socket !== undefined ? { socket: candidate.socket } : {}),
   };
 }
@@ -441,9 +468,52 @@ export async function liveSocketAddress(
   }
 }
 
+/**
+ * Listens on an endpoint that exists only while it is listened on, as a Windows named pipe does,
+ * for this process's lifetime; connecting proves the owner is alive. Exported for tests, which
+ * listen on a socket path instead of a pipe.
+ */
+export async function openLiveEndpoint(
+  name: string,
+  address: string,
+): Promise<LiveSocketState | null> {
+  const peers = new Set<Socket>();
+  const server = createServer((socket) => {
+    peers.add(socket);
+    socket.on("error", () => {});
+    socket.once("close", () => peers.delete(socket));
+    socket.destroy();
+  });
+  try {
+    await new Promise<void>((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(address, () => {
+        server.off("error", reject);
+        resolve();
+      });
+    });
+    server.unref();
+    return { name, path: address, server, peers };
+  } catch (error) {
+    // Close only this server: the address may belong to another listener, which must keep it.
+    await new Promise<void>((resolve) => {
+      try {
+        server.close(() => resolve());
+      } catch {
+        resolve();
+      }
+    });
+    // A pipe name already taken cannot be this process's; without an endpoint, owners stay
+    // unverifiable rather than presumed dead.
+    if (fileCode(error) === "EADDRINUSE" || fileCode(error) === "EACCES") return null;
+    throw error;
+  }
+}
+
 async function openLiveSocket(parentDir: string): Promise<LiveSocketState | null> {
   const liveDir = join(parentDir, ".live");
   const name = `${randomBytes(8).toString("hex")}.sock`;
+  if (pipeEndpoints()) return openLiveEndpoint(name, `${PIPE_PREFIX}${name}`);
   const socketPath = join(liveDir, name);
   if (Buffer.byteLength(socketPath) > MAX_LIVE_SOCKET_PATH_BYTES && process.platform !== "linux")
     return null;
@@ -522,7 +592,8 @@ async function closeLiveSocket(state: LiveSocketState | null): Promise<void> {
       done();
     }
   });
-  await unlink(state.path).catch(() => {});
+  // A named pipe disappears with its listener; only a socket file is left behind.
+  if (!state.path.startsWith(PIPE_PREFIX)) await unlink(state.path).catch(() => {});
 }
 
 export async function acquireLockOwnerLease(
@@ -570,6 +641,7 @@ export async function acquireLockOwnerLease(
   }
 
   const linux = await currentLinuxSelfIdentity();
+  const created = await selfCreated();
   const record: LockOwnerRecord = {
     v: 1,
     pid: process.pid,
@@ -577,6 +649,7 @@ export async function acquireLockOwnerLease(
     ...(linux?.bootId ? { bootId: linux.bootId } : {}),
     ...(linux?.startTicks ? { startTicks: linux.startTicks } : {}),
     ...(linux?.pidNs ? { pidNs: linux.pidNs } : {}),
+    ...(created ? { created } : {}),
     ...(socketName ? { socket: socketName } : {}),
   };
   return {
@@ -612,34 +685,28 @@ async function verifyPrivateSocket(
     throw error;
   }
   if (info.isSymbolicLink() || !info.isSocket()) throw new Error("Unsafe private storage");
-  if ((info.mode & 0o077n) !== 0n || info.uid !== BigInt(process.getuid?.() ?? -1))
+  const host = runningAdapter();
+  if (!host.ownerOnly(socketPath, info) || !host.ownedByCurrentUser(socketPath, info))
     throw new Error("Unsafe private storage permissions");
   return { path: socketPath, liveDir, live };
 }
 
-async function probeLiveSocket(
-  parentDir: string,
-  socketName: string,
+/**
+ * Connects to an address within the probe deadline and reports what the attempt proved. Exported
+ * for tests.
+ */
+export function connectProbe(
+  address: string,
+  onSettled?: () => void,
 ): Promise<"alive" | "dead" | "missing" | "unverifiable"> {
-  const verified = await verifyPrivateSocket(parentDir, socketName);
-  if (!verified) return "missing";
-  let target: LiveSocketAddress | null;
-  try {
-    target = await liveSocketAddress(verified.liveDir, socketName, verified.live);
-  } catch (error) {
-    if (fileCode(error) === "ENOENT") return "missing";
-    throw error;
-  }
-  if (!target) return "unverifiable";
-  const address = target.address;
-  return await new Promise<"alive" | "dead" | "missing" | "unverifiable">((resolve) => {
+  return new Promise((resolve) => {
     let settled = false;
     const finish = (status: "alive" | "dead" | "missing" | "unverifiable") => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
       client.destroy();
-      void target.directory?.close().catch(() => {});
+      onSettled?.();
       resolve(status);
     };
     const client = createConnection(address);
@@ -653,6 +720,25 @@ async function probeLiveSocket(
       else finish("unverifiable");
     });
   });
+}
+
+async function probeLiveSocket(
+  parentDir: string,
+  socketName: string,
+): Promise<"alive" | "dead" | "missing" | "unverifiable"> {
+  // A pipe exists only while its owner listens, so it is either alive or missing.
+  if (pipeEndpoints()) return connectProbe(`${PIPE_PREFIX}${socketName}`);
+  const verified = await verifyPrivateSocket(parentDir, socketName);
+  if (!verified) return "missing";
+  let target: LiveSocketAddress | null;
+  try {
+    target = await liveSocketAddress(verified.liveDir, socketName, verified.live);
+  } catch (error) {
+    if (fileCode(error) === "ENOENT") return "missing";
+    throw error;
+  }
+  if (!target) return "unverifiable";
+  return connectProbe(target.address, () => void target.directory?.close().catch(() => {}));
 }
 
 async function referencedSocketNames(parentDir: string): Promise<Set<string>> {
@@ -750,6 +836,10 @@ export async function isLockOwnerDead(
       recordConfirmedDeadInstance(record.instance);
       return true;
     }
+    if (await createdShowsGone(record, recordedPid)) {
+      recordConfirmedDeadInstance(record.instance);
+      return true;
+    }
     if (record.startTicks && self?.bootId) {
       const liveTicks = await readLinuxProcessStartTicks(recordedPid);
       if (liveTicks === null || (liveTicks !== undefined && liveTicks !== record.startTicks)) {
@@ -785,6 +875,23 @@ async function legacyPidReusedSinceStart(pid: number): Promise<boolean> {
   if (ticks === undefined) return false;
   // Strictly later: a process that started in the same clock tick might predate this one.
   return BigInt(ticks) > BigInt(self.startTicks);
+}
+
+/**
+ * Whether the creation stamp in an owner record proves its process is gone: no process has the
+ * recorded identifier now, or the one that has it was created at another time and so is a
+ * different process. Without a stamp, or when the host cannot tell, it proves nothing. Exported
+ * for tests, which supply `created`.
+ */
+export async function createdShowsGone(
+  record: Pick<LockOwnerRecord, "created">,
+  pid: number,
+  created: (pid: number) => Promise<string | null | undefined> = (id) =>
+    runningAdapter().processCreated(id),
+): Promise<boolean> {
+  if (!record.created) return false;
+  const live = await created(pid).catch(() => undefined);
+  return live === null || (live !== undefined && live !== record.created);
 }
 
 /** Conservative ownership: live or inaccessible owners never authorize takeover. */

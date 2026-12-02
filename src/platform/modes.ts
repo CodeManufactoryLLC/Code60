@@ -26,8 +26,8 @@ const GROUP_AND_OTHER_WRITE_BITS = 0o022;
 /** The bits that let anyone execute. */
 const EXECUTE_BITS = 0o111;
 
-/** Set-user, set-group and sticky bits, plus the bits that let the group or others write. */
-const SPECIAL_OR_SHARED_WRITE_BITS = 0o7022;
+/** Set-user, set-group and sticky bits. */
+const SPECIAL_BITS = 0o7000;
 
 /** The bit that lets the owner write. */
 const OWNER_WRITE_BIT = 0o200;
@@ -58,9 +58,11 @@ export const newFilePermissions = (): number => NEW_FILE_BITS & ~process.umask()
  */
 export const withExecutable = (permissions: number, executable: boolean): number =>
   (permissions & ~EXECUTE_BITS) | (executable ? (permissions & READ_BITS) >> 2 : 0);
-/** Whether a mode has set-user, set-group or sticky bits, or lets the group or others write. */
-export const specialOrSharedWrite = (mode: number | bigint): boolean =>
-  (BigInt(mode) & BigInt(SPECIAL_OR_SHARED_WRITE_BITS)) !== 0n;
+/**
+ * Whether a mode has set-user, set-group or sticky bits. Windows never reports them; judge whether
+ * others may write through the port's `othersCanWrite`.
+ */
+export const hasSpecialBits = (mode: number | bigint): boolean => has(mode, SPECIAL_BITS);
 
 /** Applies a mode to a path. A host without POSIX modes keeps only what it can represent. */
 export const setPathMode = (path: string, mode: number): Promise<void> => chmod(path, mode);

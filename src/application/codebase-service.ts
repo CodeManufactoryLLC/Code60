@@ -2,7 +2,7 @@ import { type ChildProcess, fork } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { realpath, stat } from "node:fs/promises";
-import { basename, join } from "node:path";
+import { basename, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   type BoundCodebaseSearchArgs,
@@ -388,6 +388,8 @@ export class CodebaseIndexService {
     topLevel: string;
     commonDir: string;
   }> {
+    // The contract accepts both POSIX and Windows forms; only this host's own is absolute here.
+    if (!isAbsolute(cwd)) throw new Error("Target repository directory must be absolute");
     const canonical = await realpath(cwd).catch(() => {
       throw new Error("Target repository directory does not exist");
     });

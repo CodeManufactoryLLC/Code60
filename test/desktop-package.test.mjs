@@ -8,24 +8,33 @@ import {
   ELECTRON_FUSES,
   nodeArchive,
 } from "../scripts/package-desktop.mjs";
+import { SCHEMA_VALIDATION_BUDGET_MS } from "./support/budgets.js";
 
 const manifest = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
 const dockerfile = await readFile(new URL("../docker/Dockerfile", import.meta.url), "utf8");
 
 describe("desktop package", () => {
   it("builds exactly the targets that have an adapter and a pinned runtime", () => {
-    expect(DESKTOP_TARGETS).toEqual(["darwin-arm64", "linux-arm64", "linux-x64"]);
+    expect(DESKTOP_TARGETS).toEqual([
+      "darwin-arm64",
+      "linux-arm64",
+      "linux-x64",
+      "win32-arm64",
+      "win32-x64",
+    ]);
     expect(() => nodeArchive("darwin-x64")).toThrow("No desktop package");
-    expect(() => nodeArchive("win32-x64")).toThrow("No desktop package");
+    expect(() => nodeArchive("freebsd-x64")).toThrow("No desktop package");
   });
 
   it("runs the backend on the same pinned Node.js release as the Docker image", () => {
     expect(dockerfile).toContain(`node:${BACKEND_NODE.version}-`);
     for (const target of DESKTOP_TARGETS) {
       const archive = nodeArchive(target);
-      expect(archive.url).toBe(
-        `https://nodejs.org/dist/v${BACKEND_NODE.version}/node-v${BACKEND_NODE.version}-${target}.tar.gz`,
-      );
+      // Node.js names its Windows releases `win` and ships them as zip files.
+      const file = target.startsWith("win32-")
+        ? `node-v${BACKEND_NODE.version}-win-${target.slice("win32-".length)}.zip`
+        : `node-v${BACKEND_NODE.version}-${target}.tar.gz`;
+      expect(archive.url).toBe(`https://nodejs.org/dist/v${BACKEND_NODE.version}/${file}`);
       expect(archive.sha256).toMatch(/^[a-f0-9]{64}$/);
     }
     expect(new Set(Object.values(BACKEND_NODE.sha256)).size).toBe(DESKTOP_TARGETS.length);
@@ -80,9 +89,23 @@ describe("desktop package", () => {
     expect(config.mac.target).toEqual(["dmg", "zip"]);
     expect(config.linux.target).toBeUndefined();
     expect(linux.electronFuses.resetAdHocDarwinSignature).toBe(false);
+    const windows = builderConfiguration({
+      stage: "/stage",
+      output: "/out",
+      version: "1.2.3",
+      os: "win32",
+      formats: ["nsis"],
+      electronVersion: manifest.devDependencies.electron,
+    });
+    expect(windows.win.target).toEqual(["nsis"]);
+    expect(windows.linux.target).toBeUndefined();
+    // A per-user installer that never asks for administrator rights.
+    expect(windows.nsis).toMatchObject({ perMachine: false, allowElevation: false });
   });
 
-  it("passes the packaging tool's own schema for every operating system and format", async () => {
+  it("passes the packaging tool's own schema for every operating system and format", {
+    timeout: SCHEMA_VALIDATION_BUDGET_MS,
+  }, async () => {
     // The tool validates the whole configuration, including the section for the other operating
     // system, so this catches a mistake that would otherwise only appear on that system's runner.
     const require = createRequire(import.meta.url);
@@ -93,6 +116,8 @@ describe("desktop package", () => {
       ["darwin", ["dir"]],
       ["linux", ["AppImage", "deb"]],
       ["linux", ["dir"]],
+      ["win32", ["nsis"]],
+      ["win32", ["dir"]],
     ]) {
       const config = builderConfiguration({
         stage: "/stage",

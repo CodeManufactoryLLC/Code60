@@ -5,10 +5,12 @@ import { linuxHost } from "./host-linux.js";
 import { win32Host } from "./host-win32.js";
 import type { NoFollowOptions } from "./open-no-follow.js";
 
-/** Operating systems Code60 runs on. Windows joins when its adapter passes the whole contract. */
-export type HostOs = "darwin" | "linux";
-/** Operating systems that have an adapter, including one that is not yet a supported host. */
-export type AdapterOs = HostOs | "win32";
+/** Operating systems Code60 runs on, each with its own adapter. */
+export type HostOs = "darwin" | "linux" | "win32";
+/** Operating systems that have an adapter: the same as those Code60 supports. */
+export type AdapterOs = HostOs;
+/** The POSIX hosts, which share most of their adapter. */
+export type PosixOs = Exclude<HostOs, "win32">;
 
 /** The part of a child process the host needs in order to stop it. */
 export interface StoppableProcess {
@@ -65,6 +67,12 @@ export interface HostPlatform {
   ): { path: string; contents: string } | null;
   /** Whether the OS itself can deny access to folders the user owns (macOS privacy controls). */
   readonly guardsUserFolders: boolean;
+  /**
+   * Whether a file's mode bits say who may read or write it, as on POSIX. Windows keeps that in
+   * access lists and reports a fixed mode, so a recorded mode proves nothing there: judge a live
+   * path with `ownerOnly` and `othersCanWrite` instead.
+   */
+  readonly permissionModes: boolean;
 
   /** Whether this process runs with administrative rights that setup must refuse. */
   isSuperuser(): boolean;
@@ -80,12 +88,49 @@ export interface HostPlatform {
    */
   ownerOnly(path: string, entry: { readonly mode: number | bigint }): boolean;
   /**
+   * Whether someone other than the owner and the system's administrators can change the object at
+   * `path`, or replace what a directory holds. POSIX judges the group and other write bits in
+   * `entry`; Windows judges the access list, where letting others add new entries to a directory
+   * (as on a drive root) does not count, much as a POSIX sticky directory.
+   */
+  othersCanWrite(path: string, entry: { readonly mode: number | bigint }): boolean;
+  /**
    * Opens `path` without following a final symbolic link or junction, and without waiting on a
    * FIFO or device. A final link is refused with an `ELOOP` error. `flags` may hold only access
    * flags, `O_APPEND` and `O_CREAT | O_EXCL`; anything that could change a file before the link
    * check ends, such as `O_TRUNC`, is refused. Earlier path components are the caller's to check.
    */
   openNoFollow(path: string, flags: number, options?: NoFollowOptions): Promise<FileHandle>;
+  /**
+   * Creates `path` as a private directory: only this user and the operating system can use it, or
+   * anything later created inside it. POSIX uses mode 0700; Windows names this user as owner and
+   * gives it a protected access list that its contents inherit. Missing parents are created the
+   * same way and an existing directory is left as it is. With `exclusive`, the parent must exist
+   * (`ENOENT`) and `path` must not (`EEXIST`), as a lock directory needs.
+   */
+  makePrivateDirectory(path: string, options?: { exclusive?: boolean }): Promise<void>;
+  /** Synchronous form of {@link HostPlatform.makePrivateDirectory}, without `exclusive`. */
+  makePrivateDirectorySync(path: string): void;
+  /**
+   * Replaces `to` with `from` in one step, never removing `to` first. Windows refuses a replace
+   * while another process has either file open; the adapter retries that within a bounded
+   * deadline and then reports the last error, so a lasting access denial is never masked.
+   * `options.rename` replaces `fs.rename` for callers that inject their file system in tests.
+   */
+  replaceFile(
+    from: string,
+    to: string,
+    options?: { rename?: (from: string, to: string) => Promise<void> },
+  ): Promise<void>;
+  /**
+   * Makes the entries of the directory at `path` durable, after a rename or removal in it. POSIX
+   * opens the directory without following a link and flushes it; Windows cannot open a directory
+   * from Node, and NTFS journals the rename itself, so there it does nothing.
+   */
+  syncDirectory(
+    path: string,
+    options?: { open?: (path: string, flags: number) => Promise<FileHandle> },
+  ): Promise<void>;
 
   /** Whether a process exists. Existence does not establish ownership. */
   processExists(pid: number): boolean;
@@ -100,6 +145,13 @@ export interface HostPlatform {
   /** The command line the OS reports for a process, or undefined when it is gone. */
   commandLine(pid: number): Promise<string | undefined>;
   /**
+   * When a running process was created, as a stamp no other process ever shares, even across
+   * reboots, so a reused process ID never matches it. Null when no such process is running;
+   * undefined when this host cannot tell (POSIX, where Linux proves the same through procfs start
+   * ticks and the boot ID instead).
+   */
+  processCreated(pid: number): Promise<string | null | undefined>;
+  /**
    * Calls `listener` when the user or a supervisor asks this process to stop. With `hangup`, a
    * closed controlling terminal counts too. Returns a function that removes the listener.
    */
@@ -109,23 +161,34 @@ export interface HostPlatform {
 const adapters: Record<HostOs, (arch: string) => HostPlatform> = {
   darwin: darwinHost,
   linux: linuxHost,
+  win32: (arch) => win32Host(arch),
 };
 
 export const isHostOs = (value: string): value is HostOs => Object.hasOwn(adapters, value);
 
 /** The adapter for a named operating system. Throws for one Code60 does not support. */
 export function hostPlatformFor(os: string, arch: string = process.arch): HostPlatform {
-  if (!isHostOs(os)) throw new Error("Code60 supports macOS and Linux only");
+  if (!isHostOs(os)) throw new Error("Code60 supports macOS, Linux and Windows only");
   return adapters[os](arch);
 }
 
 /**
- * The adapter for any operating system that has one, supported or not. Only the contract suite and
- * the in-memory fake use this; application code asks `hostPlatform()`, which refuses a host that
- * is not supported yet.
+ * The adapter for a named operating system, for the contract suite and the in-memory fake.
+ * Every operating system with an adapter is supported, so this is `hostPlatformFor`.
  */
 export function hostAdapterFor(os: string, arch: string = process.arch): HostPlatform {
-  return os === "win32" ? win32Host(arch) : hostPlatformFor(os, arch);
+  return hostPlatformFor(os, arch);
+}
+
+let running: HostPlatform | undefined;
+
+/**
+ * The adapter for the operating system this process runs on, for `src/platform`'s own storage
+ * primitives; it is not exported from the module.
+ */
+export function runningAdapter(): HostPlatform {
+  running ??= hostAdapterFor(process.platform, process.arch);
+  return running;
 }
 
 const resolved = new Map<string, HostPlatform>();

@@ -343,7 +343,7 @@ describe("desktop diagnostic storage", () => {
       ),
     ).toBe(1);
   });
-  it("rejects unsafe private directories, links, and permissions without modifying targets", async () => {
+  it("rejects unsafe private directories, links, and permissions without modifying targets (SEC-3.2.7)", async () => {
     const { root, store, directory } = await fixture();
     await privateDirectory(join(root, "code60"));
     await symlink(root, directory);

@@ -151,5 +151,7 @@ unixTest.each(["timeout", "abort", "success", "failure"])(
 );
 
 test("unsupported hosts never probe a login shell", async () => {
-  await expect(desktopPath({ platform: "win32" })).rejects.toThrow("macOS and Linux only");
+  await expect(desktopPath({ platform: "freebsd" })).rejects.toThrow(
+    "macOS, Linux and Windows only",
+  );
 });

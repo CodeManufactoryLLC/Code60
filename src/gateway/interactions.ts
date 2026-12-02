@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
-import { dirname } from "node:path";
+import { dirname, isAbsolute } from "node:path";
 import type { ConfirmationId, ProjectConfirmContext } from "../bridge/index.js";
 import {
   type ChooserRequest,
@@ -77,7 +77,7 @@ export class Interactions {
 
   rememberFolderParent(projectPath: string) {
     const parent = dirname(projectPath);
-    if (parent && parent.startsWith("/")) this.lastFolderParent = parent;
+    if (parent && isAbsolute(parent)) this.lastFolderParent = parent;
   }
 
   page(): string {

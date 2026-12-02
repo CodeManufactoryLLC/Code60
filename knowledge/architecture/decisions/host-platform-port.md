@@ -50,12 +50,13 @@ Windows has no process groups, no `forkpty`, no file modes and different file-re
 - identity: `os`, `arch`, `target`, a diagnostic name
 - paths: a comparison key for path spellings, the null device
 - shells and tools: default, terminal and script shells, tool directories, the search-path probe, the browser opener
-- ownership: superuser check, file owner check, owner-only check, an open that refuses a final link and never waits on a FIFO
-- processes: existence of a process or an agent's process group, polite and forced stops, command line, stop-request listeners
+- ownership: superuser check, file owner check, owner-only check, an others-can-write check, an open that refuses a final link and never waits on a FIFO
+- storage: private directories, replacing a file, flushing a directory's entries
+- processes: existence of a process or an agent's process group, polite and forced stops, command line, a creation stamp no other process shares, stop-request listeners
 
 File modes are named constants and predicates in `modes.ts`. A host without POSIX modes ignores the constants and protects private data in its adapter.
 
-Guarded file replacement, the private-state lock, pseudo-terminals and the credential store are still POSIX implementations inside `src/platform` that other modules call directly. They become port members when the Windows adapter is written (section 2.7).
+Every OS-specific implementation now has a Windows counterpart inside `src/platform` (section 2.7).
 
 ### 2.2 Three adapters
 
@@ -96,15 +97,17 @@ The `win32` adapter passes the contract suite first. Next the backend runs headl
 
 State of that work:
 
-- `host-win32.ts` implements the port with tools that ship with Windows, and the `platform` CI job runs the contract against it on a Windows runner.
-- `hostPlatform()` still refuses Windows. `hostAdapterFor` returns the adapter for the contract suite and the fake only.
-- Ownership and owner-only checks take the object's path as well as its `lstat` entry. POSIX judges the entry; Windows asks the host helper (`native/windows/code60-host.cpp`) for the object's owner and access list, judging a link as itself. Owner-only there means every entry that grants access names the user or the system account.
-- Opens without following go through `openNoFollow`, not open flags. POSIX adds `O_NOFOLLOW` and `O_NONBLOCK`; Windows refuses a link or junction before the open and checks the handle's identity against the entry afterwards. Every adapter refuses flags that could change a file before that check ends (`O_TRUNC`, `O_CREAT` without `O_EXCL`).
-- The harness declares no gaps.
-- Without a Job Object, a process group is the tree under its root and every stop is forced.
-- Guarded writes, the private-state lock, PTYs and the credential store have no Windows implementation yet.
-
-Windows becomes a supported host when the rest of `src/platform` runs on the Windows runner.
+- `host-win32.ts` implements the port with Windows tools and the host helper (`native/windows/code60-host.cpp`); the `platform` CI job runs the whole module's tests, the contract included, on a Windows runner, which declares no gaps.
+- Windows is a supported host (step 3): `hostPlatform()` accepts it like macOS and Linux.
+- Ownership checks take the path. Windows judges the owner and access list, a link as itself. The current user's objects are owned by the user or the token's default owner (administrators only when elevated, as root on POSIX). Owner-only allows only the user and the system account. `othersCanWrite` ignores rights to add entries (as a sticky directory) and app-package identities.
+- `openNoFollow` checks a Windows link before the open and the handle after; every adapter refuses `O_TRUNC` and non-exclusive creates.
+- `makePrivateDirectory` gives a Windows directory the user as owner and an inherited private access list. `replaceFile` retries sharing violations; `syncDirectory` is a no-op on Windows. Data folders default to `%APPDATA%` and `%LOCALAPPDATA%`.
+- The private-state lock keeps its protocol. On Windows its liveness endpoint is a named pipe and records add the creation stamp from `processCreated`, so a reused process ID is told apart.
+- Owned processes run through the helper inside a kill-on-close Job Object; a polite stop closes their input, then the helper's control channel, and the helper exits once the job is empty. Tree stops use the helper's `stop-tree` (parent ID and creation time), not `taskkill`. `resolveCommand` searches PATH with PATHEXT, runs npm shims' scripts on Node and refuses other batch files.
+- The credential store uses Credential Manager on Windows, with a Windows environment allowlist for its helper.
+- Terminals run on ConPTY through the helper's `pty` mode, with the POSIX helper's protocol. A shell that exits by itself is reported: the helper cancels its pending control read first.
+- Module tests make private fixtures through the port; POSIX-only cases are skipped on Windows with their reasons.
+- Application checks ask the port, not mode bits; `permissionModes` says whether a recorded mode means anything. The helper takes paths past `MAX_PATH`.
 
 ### 2.8 Scope reduction first
 

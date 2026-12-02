@@ -17,6 +17,7 @@ import {
   type GuardedSnapshot,
   type GuardedTarget,
   guardedFileRevision,
+  hostPlatform,
   lockPrivateState,
   ownerWritable,
   PERMISSION_BITS,
@@ -328,8 +329,10 @@ export class McpConfigurationStore {
             const data = bytes(value);
             if (
               (side === "before" && value.revision === "unpublished") ||
-              writableByOthers(value.mode) ||
-              (change.guard.private && sharedWithOthers(value.mode))
+              // A recorded mode proves something only where modes hold permissions.
+              (hostPlatform().permissionModes &&
+                (writableByOthers(value.mode) ||
+                  (change.guard.private && sharedWithOthers(value.mode))))
             )
               throw new McpStorageError("unsafe");
             if (

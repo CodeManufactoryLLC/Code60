@@ -26,7 +26,6 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:platform": "node scripts/build-native.mjs && vitest run src/platform test/host-platform.test.ts",
-    "test:platform:contract": "node scripts/build-native.mjs && vitest run test/host-platform.test.ts",
     "smoke:commuter": "tsx scripts/commuter-smoke.ts",
     "pretest:coverage": "node scripts/build-native.mjs",
     "test:coverage": "vitest run --coverage && node scripts/check-new-coverage.mjs",
@@ -139,7 +138,8 @@
   },
   "os": [
     "darwin",
-    "linux"
+    "linux",
+    "win32"
   ],
   "bin": {
     "code60": "dist/management/main.js"

@@ -44,7 +44,7 @@
     "src/platform/host-posix.test.ts": 1,
     "src/platform/private-state.test.ts": 4,
     "src/platform/process.test.ts": 3,
-    "src/platform/pty.test.ts": 4,
+    "src/platform/pty.test.ts": 2,
     "test/agent-workflow.test.ts": 5,
     "test/alerts.e2e.ts": 4,
     "test/artifact-handoff.test.mjs": 1,

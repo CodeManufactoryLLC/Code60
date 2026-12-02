@@ -1,73 +1,41 @@
 import { type ChildProcess, execFile, execFileSync, spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { type BigIntStats, constants } from "node:fs";
 import * as fs from "node:fs/promises";
 import { chmod, lstat, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { isHostOs } from "../src/platform/host.js";
 import { type Win32System, win32Host } from "../src/platform/host-win32.js";
 import {
   type AdapterOs,
   createFakeHost,
+  createPrivateDirectory,
   hostAdapterFor,
   hostPlatform,
   hostPlatformFor,
+  lockPrivateState,
+  nativeCredentialStore,
   PRIVATE_FILE_MODE,
+  privateDirectory,
+  readPrivateJson,
+  resolveCommand,
   SHARED_FILE_MODE,
+  spawnOwnedProcess,
+  writePrivateFile,
+  writePrivateJson,
 } from "../src/platform/index.js";
 import { win32OpenNoFollow } from "../src/platform/open-no-follow.js";
+import { spawnOwnedPty } from "../src/platform/pty.js";
 import { PROCESS_CONDITION_WAIT_MS } from "./support/budgets.js";
 import { describeHostContract, type OwnershipSample } from "./support/host-contract.js";
+import { waitForCondition } from "./support/poll.js";
+import { currentWindowsUser, secureWindowsFile, windowsTool } from "./support/private-fixtures.js";
 
 const onWindows = process.platform === "win32";
-
-/** A tool that ships with Windows, by its full path so the search path cannot replace it. */
-const windowsTool = (name: string) =>
-  join(process.env.SystemRoot ?? "C:\\Windows", "System32", `${name}.exe`);
-
-/** The security identifier of the account running this suite, from a tool that ships with Windows. */
-function currentWindowsUser(): string {
-  const line = execFileSync(windowsTool("whoami"), ["/user", "/fo", "csv", "/nh"], {
-    encoding: "utf8",
-    windowsHide: true,
-  });
-  const sid = /"(S-\d+(?:-\d+)+)"/.exec(line)?.[1];
-  if (!sid) throw new Error(`Cannot read the current account from: ${line}`);
-  return sid;
-}
-
-/**
- * Replaces a file's owner and whole access list with an exact security descriptor, through
- * PowerShell rather than the host helper, so the contract checks the adapter against objects it
- * did not make. Editing the list is not enough: an elevated runner gives new temporary files
- * explicit entries from its token, including one for the administrators group, which removing
- * inherited entries leaves in place. The path and descriptor travel in the environment, so no
- * shell parses them.
- */
-function secureWindowsFile(path: string, sddl: string): void {
-  execFileSync(
-    join(
-      process.env.SystemRoot ?? "C:\\Windows",
-      "System32",
-      "WindowsPowerShell",
-      "v1.0",
-      "powershell.exe",
-    ),
-    [
-      "-NoProfile",
-      "-NonInteractive",
-      "-Command",
-      "$acl = Get-Acl -LiteralPath $env:CODE60_ACL_PATH; $acl.SetSecurityDescriptorSddlForm($env:CODE60_ACL_SDDL); Set-Acl -LiteralPath $env:CODE60_ACL_PATH -AclObject $acl",
-    ],
-    {
-      env: { ...process.env, CODE60_ACL_PATH: path, CODE60_ACL_SDDL: sddl },
-      stdio: "ignore",
-      windowsHide: true,
-    },
-  );
-}
 
 const sample = async (path: string): Promise<OwnershipSample> => ({
   path,
@@ -113,21 +81,26 @@ describeHostContract(`real ${process.platform} adapter`, () => {
       directories.push(directory);
       const privateFile = join(directory, "private");
       const sharedFile = join(directory, "shared");
+      const writableFile = join(directory, "writable");
       await writeFile(privateFile, "");
       await writeFile(sharedFile, "");
+      await writeFile(writableFile, "");
       if (onWindows) {
         // Owner named explicitly; a protected list (P) inherits nothing. SY is the system account,
-        // WD is everyone; FA grants full access and FR read access.
+        // WD is everyone; FA grants full access, FR read access and FW write access.
         const user = currentWindowsUser();
         secureWindowsFile(privateFile, `O:${user}D:P(A;;FA;;;SY)(A;;FA;;;${user})`);
         secureWindowsFile(sharedFile, `O:${user}D:P(A;;FA;;;${user})(A;;FR;;;WD)`);
+        secureWindowsFile(writableFile, `O:${user}D:P(A;;FA;;;${user})(A;;FRFW;;;WD)`);
       } else {
         await chmod(privateFile, PRIVATE_FILE_MODE);
         await chmod(sharedFile, SHARED_FILE_MODE);
+        await chmod(writableFile, 0o666);
       }
       return {
         privateFile: await sample(privateFile),
         sharedFile: await sample(sharedFile),
+        writableFile: await sample(writableFile),
         // The system directory on Windows and the filesystem root elsewhere belong to the system.
         foreign: await sample(onWindows ? (process.env.SystemRoot ?? "C:\\Windows") : "/"),
       };
@@ -166,8 +139,11 @@ for (const os of ["darwin", "linux", "win32"] as const satisfies readonly Adapte
       ownership: async () => ({
         privateFile: { path: "/fake/private", entry: { uid: 501, mode: 0o100600 } },
         sharedFile: { path: "/fake/shared", entry: { uid: 501, mode: 0o100644 } },
+        writableFile: { path: "/fake/writable", entry: { uid: 501, mode: 0o100666 } },
         foreign: { path: "/", entry: { uid: 0, mode: 0o40755 } },
       }),
+      // The files the fake makes are real, so the machine's own adapter judges them.
+      realFileJudge: hostAdapterFor(process.platform),
       requestTermination: (kind) => host.requestTermination(kind),
       cleanup: async () => {
         expect(host.terminationListeners()).toBe(0);
@@ -178,14 +154,15 @@ for (const os of ["darwin", "linux", "win32"] as const satisfies readonly Adapte
 
 describe("host adapters", () => {
   it("resolves an adapter only for a supported operating system", () => {
-    expect(isHostOs("darwin") && isHostOs("linux")).toBe(true);
-    expect(isHostOs("win32")).toBe(false);
-    expect(() => hostPlatformFor("win32")).toThrow("macOS and Linux only");
-    if (isHostOs(process.platform)) expect(hostPlatform()).toBe(hostPlatform());
-    else expect(() => hostPlatform()).toThrow("macOS and Linux only");
-    // Windows has an adapter for the contract suite but is not a supported host yet.
+    expect(isHostOs("darwin") && isHostOs("linux") && isHostOs("win32")).toBe(true);
+    expect(isHostOs("freebsd")).toBe(false);
+    expect(hostPlatformFor("win32", "x64").target).toBe("win32-x64");
+    expect(() => hostPlatformFor("freebsd")).toThrow("macOS, Linux and Windows only");
+    // Every machine that runs this suite is a supported host.
+    expect(hostPlatform()).toBe(hostPlatform());
+    expect(hostPlatform().os).toBe(process.platform);
     expect(hostAdapterFor("win32", "x64").target).toBe("win32-x64");
-    expect(() => hostAdapterFor("sunos")).toThrow("macOS and Linux only");
+    expect(() => hostAdapterFor("sunos")).toThrow("macOS, Linux and Windows only");
     expect(hostPlatformFor("linux", "arm64").target).toBe("linux-arm64");
   });
 
@@ -300,12 +277,18 @@ describe("the Windows adapter", () => {
       denied?: number[];
       elevated?: boolean;
       inspect?: (path: string) => string;
+      directories?: string[];
+      identity?: (pid: number) => string;
     } = {},
   ) {
     const live = new Set(options.live ?? []);
     const runs: Array<[string, readonly string[]]> = [];
     const queries: Array<[string, readonly string[]]> = [];
     const inspected: string[] = [];
+    const directories = new Set(options.directories ?? []);
+    const made: string[] = [];
+    const identified: number[] = [];
+    const treeStops: number[] = [];
     const listeners = new Map<string, Set<() => void>>();
     let answer: string | undefined;
     const adapter = win32Host("x64", { SystemRoot: "C:\\Windows" }, {
@@ -314,9 +297,27 @@ describe("the Windows adapter", () => {
         if (!options.inspect) throw new Error("unexpected helper call");
         return options.inspect(path);
       },
+      async makePrivateDirectory(path, exclusive) {
+        made.push(`${exclusive ? "exclusive" : "recursive"} ${path}`);
+        directories.add(path);
+      },
+      makePrivateDirectorySync(path) {
+        made.push(`sync ${path}`);
+        directories.add(path);
+      },
+      isDirectory: async (path) => directories.has(path),
+      isDirectorySync: (path) => directories.has(path),
+      stopTree(pid) {
+        treeStops.push(pid);
+        live.delete(pid);
+      },
+      async identity(pid) {
+        identified.push(pid);
+        if (!options.identity) throw new Error("unexpected helper call");
+        return options.identity(pid);
+      },
       run(file, args) {
         runs.push([file, args]);
-        if (file.endsWith("taskkill.exe")) live.delete(Number(args[1]));
         return file.endsWith("net.exe") ? (options.elevated ? 0 : 2) : 0;
       },
       async query(file, args) {
@@ -341,6 +342,9 @@ describe("the Windows adapter", () => {
       runs,
       queries,
       inspected,
+      made,
+      identified,
+      treeStops,
       registered: () =>
         [...listeners]
           .filter(([, set]) => set.size > 0)
@@ -351,28 +355,102 @@ describe("the Windows adapter", () => {
       },
     };
   }
-  const TASKKILL = "C:\\Windows\\System32\\taskkill.exe";
   // What lstat reports on Windows says nothing about ownership; the adapter must not read it.
   const anyEntry = { uid: 0, mode: 0o100666 };
 
   it("asks the host helper about the object itself and answers from its access list", () => {
     const answers: Record<string, string> = {
-      "C:\\Users\\a\\private": '{"owner":"current","ownerOnly":true}\n',
-      "C:\\Users\\a\\shared": '{"owner":"current","ownerOnly":false}\n',
-      "C:\\Windows": '{"owner":"other","ownerOnly":false}\n',
+      "C:\\Users\\a\\private": '{"owner":"current","ownerOnly":true,"othersCanWrite":false}\n',
+      "C:\\Users\\a\\shared": '{"owner":"current","ownerOnly":false,"othersCanWrite":false}\n',
+      "C:\\Users\\a\\open": '{"owner":"current","ownerOnly":false,"othersCanWrite":true}\n',
+      "C:\\Windows": '{"owner":"other","ownerOnly":false,"othersCanWrite":false}\n',
     };
     const { adapter, inspected } = recorded({ inspect: (path) => answers[path] ?? "" });
     expect(adapter.ownedByCurrentUser("C:\\Users\\a\\private", anyEntry)).toBe(true);
     expect(adapter.ownerOnly("C:\\Users\\a\\private", anyEntry)).toBe(true);
     expect(adapter.ownerOnly("C:\\Users\\a\\shared", anyEntry)).toBe(false);
+    // The mode in the entry says others may write; only the access list is believed.
+    expect(adapter.othersCanWrite("C:\\Users\\a\\shared", anyEntry)).toBe(false);
+    expect(adapter.othersCanWrite("C:\\Users\\a\\open", anyEntry)).toBe(true);
     expect(adapter.ownedByCurrentUser("C:\\Windows", anyEntry)).toBe(false);
     // Every question is asked afresh: an earlier answer about a path is never reused.
     expect(inspected).toEqual([
       "C:\\Users\\a\\private",
       "C:\\Users\\a\\private",
       "C:\\Users\\a\\shared",
+      "C:\\Users\\a\\shared",
+      "C:\\Users\\a\\open",
       "C:\\Windows",
     ]);
+  });
+
+  it("stamps processes from the helper and refuses anything but its exact answers", async () => {
+    const answers: Record<number, string> = {
+      800: '{"created":"134406573974185208"}\n',
+      801: "null\n",
+    };
+    const { adapter, identified } = recorded({ identity: (pid) => answers[pid] ?? "" });
+    expect(await adapter.processCreated(800)).toBe("134406573974185208");
+    expect(await adapter.processCreated(801)).toBeNull();
+    // An identifier that cannot name a process never reaches the helper.
+    for (const pid of [0, -1, 1.5, Number.NaN, 2 ** 33])
+      expect(await adapter.processCreated(pid), String(pid)).toBeNull();
+    expect(identified).toEqual([800, 801]);
+    for (const answer of [
+      "",
+      "{}",
+      '{"created":134406573974185208}',
+      '{"created":"0"}',
+      '{"created":"12x"}',
+      '{"created":"1","extra":1}',
+      '"134406573974185208"',
+    ]) {
+      const { adapter: strict } = recorded({ identity: () => answer });
+      await expect(strict.processCreated(800), answer).rejects.toThrow("unreadable answer");
+    }
+  });
+
+  it("replaces through a caller's rename and leaves directory flushing to NTFS", async () => {
+    const { adapter } = recorded();
+    const renames: string[] = [];
+    await adapter.replaceFile("C:\\a\\next", "C:\\a\\record", {
+      rename: async (from, to) => {
+        renames.push(`${from} -> ${to}`);
+      },
+    });
+    expect(renames).toEqual(["C:\\a\\next -> C:\\a\\record"]);
+    // No handle is opened at all: Node cannot open a directory on Windows.
+    let opened = false;
+    await adapter.syncDirectory("C:\\a", {
+      open: async () => {
+        opened = true;
+        throw new Error("unexpected open");
+      },
+    });
+    expect(opened).toBe(false);
+  });
+
+  it("asks the helper for a private directory only when one must be made", async () => {
+    const { adapter, made } = recorded({ directories: ["C:\\state\\code60"] });
+    await adapter.makePrivateDirectory("C:\\state\\code60");
+    adapter.makePrivateDirectorySync("C:\\state\\code60");
+    expect(made).toEqual([]);
+    await adapter.makePrivateDirectory("C:\\state\\code60\\gateway");
+    adapter.makePrivateDirectorySync("C:\\state\\code60\\relay");
+    // A lock directory is always made, so the helper can refuse one that exists.
+    await adapter.makePrivateDirectory("C:\\state\\code60", { exclusive: true });
+    expect(made).toEqual([
+      "recursive C:\\state\\code60\\gateway",
+      "sync C:\\state\\code60\\relay",
+      "exclusive C:\\state\\code60",
+    ]);
+    for (const path of ["relative\\dir", "", "C:\\x\0y"]) {
+      await expect(adapter.makePrivateDirectory(path), JSON.stringify(path)).rejects.toThrow(
+        "absolute path",
+      );
+      expect(() => adapter.makePrivateDirectorySync(path)).toThrow("absolute path");
+    }
+    expect(made).toHaveLength(3);
   });
 
   it("refuses to judge ownership from a relative path or an unreadable answer", () => {
@@ -386,9 +464,11 @@ describe("the Windows adapter", () => {
       "",
       "null",
       '{"owner":"current"}',
-      '{"owner":"someone","ownerOnly":true}',
-      '{"owner":"current","ownerOnly":"yes"}',
-      '{"owner":"current","ownerOnly":true,"extra":1}',
+      '{"owner":"current","ownerOnly":true}',
+      '{"owner":"someone","ownerOnly":true,"othersCanWrite":false}',
+      '{"owner":"current","ownerOnly":"yes","othersCanWrite":false}',
+      '{"owner":"current","ownerOnly":true,"othersCanWrite":0}',
+      '{"owner":"current","ownerOnly":true,"othersCanWrite":false,"extra":1}',
     ]) {
       const { adapter: strict } = recorded({ inspect: () => answer });
       expect(() => strict.ownedByCurrentUser("C:\\file", anyEntry), answer).toThrow(
@@ -413,22 +493,21 @@ describe("the Windows adapter", () => {
     expect(adapter.processGroupExists(700)).toBe(false);
   });
 
-  it("stops a whole process tree with one forced system command, polite or not", () => {
-    const { adapter, live, runs } = recorded({ live: [500, 501] });
+  it("stops a whole process tree through the host helper, polite or not", () => {
+    const { adapter, live, runs, treeStops } = recorded({ live: [500, 501] });
     adapter.stopProcessGroup(500, false);
     expect(adapter.processGroupExists(500)).toBe(false);
     adapter.stopProcessGroup(501, true);
-    expect(runs).toEqual([
-      [TASKKILL, ["/PID", "500", "/T", "/F"]],
-      [TASKKILL, ["/PID", "501", "/T", "/F"]],
-    ]);
+    expect(treeStops).toEqual([500, 501]);
+    // No system program is run for it: the helper walks the tree itself.
+    expect(runs).toEqual([]);
     expect(live.size).toBe(0);
     // Stopping a tree that is already gone is not an error.
     expect(() => adapter.stopProcessGroup(500, true)).not.toThrow();
   });
 
   it("stops a child and its tree, and a child that has no usable identifier directly", () => {
-    const { adapter, runs } = recorded({ live: [800] });
+    const { adapter, treeStops } = recorded({ live: [800] });
     const kills: string[] = [];
     const child = (pid: number | undefined) => ({
       pid,
@@ -443,7 +522,7 @@ describe("the Windows adapter", () => {
     adapter.forceStopTree(child(4));
     expect(kills).toEqual(["800", "800", "undefined", "4"]);
     // Only a real agent root is handed to the tree stop: never a missing or system identifier.
-    expect(runs).toEqual([[TASKKILL, ["/PID", "800", "/T", "/F"]]]);
+    expect(treeStops).toEqual([800]);
   });
 
   it("asks the system for a command line with the identifier as a number only", async () => {
@@ -517,5 +596,350 @@ describe("the in-memory fake", () => {
     expect(await host.commandLine(9)).toBe("node agent");
     expect(await host.commandLine(10)).toBeUndefined();
     expect(createFakeHost().isSuperuser()).toBe(false);
+  });
+});
+
+// Owned processes on the machine running this suite: POSIX process groups, Windows Job Objects.
+describe("owned processes on this machine", () => {
+  const collect = (stream: NodeJS.ReadableStream) => {
+    let text = "";
+    stream.on("data", (chunk) => {
+      text += String(chunk);
+    });
+    return () => text;
+  };
+
+  it("passes every argument through literally and reports the exit code", async () => {
+    const literal = ["a b", 'q"uote', "tail\\", "$(id)", "%PATH%", "x & y", ""];
+    const owned = await spawnOwnedProcess(
+      [
+        process.execPath,
+        "-e",
+        "process.stdout.write(JSON.stringify(process.argv.slice(1))); process.exitCode = 3",
+        ...literal,
+      ],
+      process.cwd(),
+    );
+    const output = collect(owned.stdout);
+    owned.stdin.end();
+    expect(await owned.exited).toMatchObject({ code: 3 });
+    expect(JSON.parse(output())).toEqual(literal);
+  });
+
+  it("stops a program and everything it started (SEC-4.3.5, SEC-4.2.15)", async () => {
+    const host = hostAdapterFor(process.platform);
+    const owned = await spawnOwnedProcess(
+      [
+        process.execPath,
+        "-e",
+        [
+          "const { spawn } = require('node:child_process');",
+          "const tool = spawn(process.execPath, ['-e', 'setInterval(Boolean, 1e3)'], { stdio: 'ignore' });",
+          "process.stdout.write(tool.pid + '\\n');",
+          "setInterval(Boolean, 1e3);",
+        ].join(" "),
+      ],
+      process.cwd(),
+    );
+    const output = collect(owned.stdout);
+    await waitForCondition(
+      "the program to start its tool",
+      () => /^\d+\n/.test(output()),
+      PROCESS_CONDITION_WAIT_MS,
+    );
+    const tool = Number(output().trim());
+    expect(host.processExists(tool)).toBe(true);
+    // It ignores a polite request, so the stop is forced once the grace period is over.
+    await owned.stop(0);
+    expect(owned.hasExited()).toBe(true);
+    await waitForCondition(
+      "the tool to end with its program",
+      () => !host.processExists(tool),
+      PROCESS_CONDITION_WAIT_MS,
+    );
+  });
+
+  it("lets a program end on its own when it is asked to stop", async () => {
+    const owned = await spawnOwnedProcess(
+      [
+        process.execPath,
+        "-e",
+        "process.stdin.resume(); process.stdin.on('end', () => process.exit(0));",
+      ],
+      process.cwd(),
+    );
+    await owned.stop(PROCESS_CONDITION_WAIT_MS);
+    const exit = await owned.exited;
+    // Windows asks by closing the program's input; POSIX asks with SIGTERM.
+    if (onWindows) expect(exit).toEqual({ code: 0, signal: null });
+    else expect(exit.signal === "SIGTERM" || exit.code === 0).toBe(true);
+  });
+
+  it.runIf(onWindows)(
+    "runs an npm command shim's script on Node and refuses other batch files",
+    async () => {
+      const directory = await mkdtemp(join(tmpdir(), "code60-shim-"));
+      try {
+        const script = join(directory, "node_modules", "tool", "cli.js");
+        await fs.mkdir(dirname(script), { recursive: true });
+        await writeFile(script, "process.stdout.write(process.argv.slice(2).join(','));");
+        await writeFile(
+          join(directory, "tool.cmd"),
+          [
+            "@ECHO off",
+            "SETLOCAL",
+            'IF EXIST "%dp0%\\node.exe" (SET "_prog=%dp0%\\node.exe") ELSE (SET "_prog=node")',
+            'endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\node_modules\\tool\\cli.js" %*',
+            "",
+          ].join("\r\n"),
+        );
+        await writeFile(join(directory, "plain.bat"), "@echo %*\r\n");
+        const env = { Path: directory, PATHEXT: ".EXE;.CMD;.BAT" };
+        expect(await resolveCommand(["tool", "a b"], env, "win32")).toEqual({
+          file: process.execPath,
+          args: [script, "a b"],
+        });
+        // The child gets one spelling of the search path, so it sees the same one.
+        const owned = await spawnOwnedProcess(["tool", "x", "y z"], directory, {
+          ...process.env,
+          PATH: directory,
+          PATHEXT: env.PATHEXT,
+        });
+        const output = collect(owned.stdout);
+        owned.stdin.end();
+        expect(await owned.exited).toMatchObject({ code: 0 });
+        expect(output()).toBe("x,y z");
+        await expect(resolveCommand(["plain"], env, "win32")).rejects.toThrow("Refusing to run");
+        await expect(resolveCommand(["missing"], env, "win32")).rejects.toThrow("could not find");
+      } finally {
+        await rm(directory, { recursive: true, force: true });
+      }
+    },
+  );
+});
+
+// A real terminal on the machine running this suite: forkpty on POSIX, ConPTY on Windows.
+describe("terminals on this machine", () => {
+  it("runs the user's shell, carries its output, resizes and stops it", {
+    timeout: 2 * PROCESS_CONDITION_WAIT_MS,
+  }, async () => {
+    // On Windows the account names no shell, so the terminal uses PowerShell, as Code60 does.
+    const { SHELL: _shell, ...withoutShell } = process.env;
+    const env = onWindows ? withoutShell : process.env;
+    const terminal = await spawnOwnedPty({ cwd: process.cwd(), cols: 100, rows: 30, env });
+    let screen = "";
+    terminal.onData((chunk) => {
+      screen += chunk;
+    });
+    try {
+      expect(terminal.pid).toBeGreaterThan(0);
+      // The answer appears only if the shell ran the command; the typed text does not contain it.
+      terminal.write(onWindows ? "Write-Output ('code60-' + (6*7))\r" : "echo code60-$((6*7))\r");
+      await waitForCondition(
+        "the shell to print its answer",
+        () => screen.includes("code60-42"),
+        PROCESS_CONDITION_WAIT_MS,
+      );
+      terminal.resize(120, 40);
+      expect(terminal.hasExited()).toBe(false);
+    } finally {
+      await terminal.stop();
+    }
+    expect(terminal.hasExited()).toBe(true);
+    await terminal.exited;
+  });
+});
+
+// The operating system's own credential store, through the real helper in its owned process. On
+// Windows that is Credential Manager; macOS and Linux runners cover Keychain and Secret Service
+// with their own suites, without risking an unlock prompt here.
+describe("credential store on this machine", () => {
+  const helper = fileURLToPath(
+    new URL("./fixtures/credential-helper-from-source.mjs", import.meta.url),
+  );
+
+  it.runIf(onWindows)(
+    "keeps a secret in Credential Manager and removes it (SEC-4.2.18, SEC-4.3.8, SEC-4.5.1)",
+    async () => {
+      const credential = nativeCredentialStore(process.env, helper);
+      const address = { service: `code60.mcp.${randomUUID()}`, account: "c".repeat(64) };
+      const secret = `synthetic-${randomUUID()}`;
+      try {
+        const stored = await credential({ action: "set", ...address, secret });
+        // A session without a credential store says so rather than keeping the secret elsewhere.
+        if (stored.status === "unavailable") return;
+        expect(stored).toEqual({ status: "available" });
+        expect(await credential({ action: "get", ...address })).toEqual({
+          status: "available",
+          secret,
+        });
+      } finally {
+        expect(await credential({ action: "delete", ...address })).toMatchObject({
+          status: expect.stringMatching(/^(?:available|unavailable)$/),
+        });
+        await credential.close?.();
+      }
+    },
+  );
+});
+
+// The writer lock and private JSON on the machine running this suite. The platform job runs this
+// file on every operating system, so the lock is proven on Windows as well as macOS and Linux.
+describe("private state on this machine", () => {
+  /** The size bound a small settings file is written and read under. */
+  const MAX_SETTINGS_BYTES = 4 * 1024;
+  const holder = fileURLToPath(new URL("./fixtures/hold-private-lock.ts", import.meta.url));
+  const withState = async (body: (base: string) => Promise<void>) => {
+    const base = await mkdtemp(join(tmpdir(), "code60-private-state-"));
+    try {
+      await body(base);
+    } finally {
+      await rm(base, { recursive: true, force: true });
+    }
+  };
+  /** The identifier of a process that has started and ended. */
+  const exitedProcess = async () => {
+    const child = spawn(process.execPath, ["-e", ""], { stdio: "ignore" });
+    await once(child, "exit");
+    return child.pid as number;
+  };
+
+  it("writes and reads private JSON and refuses a change made behind its back", async () => {
+    await withState(async (base) => {
+      const directory = join(base, "state", "settings");
+      await privateDirectory(directory);
+      const path = join(directory, "settings.json");
+      const limit = MAX_SETTINGS_BYTES;
+      await writePrivateJson(path, { theme: "dark" }, undefined, limit);
+      expect(await readPrivateJson(path, limit)).toEqual({ theme: "dark" });
+      await writePrivateJson(path, { theme: "light" }, { theme: "dark" }, limit);
+      expect(await readPrivateJson(path, limit)).toEqual({ theme: "light" });
+      await expect(writePrivateJson(path, {}, { theme: "dark" }, limit)).rejects.toThrow(
+        "changed outside its owner",
+      );
+      await expect(writePrivateJson(path, {}, undefined, limit)).rejects.toThrow("already exists");
+    });
+  });
+
+  it("holds the writer lock against this and another process, and reclaims it from a dead one", async () => {
+    await withState(async (base) => {
+      const root = join(base, "state", "gateway");
+      const release = await lockPrivateState(root);
+      await expect(lockPrivateState(root)).rejects.toThrow("already running");
+      await release();
+      // Another process takes the lock and keeps it while it lives.
+      const other = spawn(process.execPath, ["--import", "tsx", holder, root], {
+        stdio: ["pipe", "pipe", "inherit"],
+      });
+      const exited = once(other, "exit");
+      try {
+        let output = "";
+        other.stdout?.on("data", (chunk) => {
+          output += String(chunk);
+        });
+        await waitForCondition(
+          "the other process to hold the lock",
+          () => output.includes("locked"),
+          PROCESS_CONDITION_WAIT_MS,
+        );
+        await expect(lockPrivateState(root)).rejects.toThrow("already running");
+      } finally {
+        // Ended without releasing, as a crash would leave it.
+        other.kill("SIGKILL");
+        await exited;
+      }
+      const reclaimed = await lockPrivateState(root);
+      await reclaimed();
+    });
+  });
+
+  it("reclaims a lock whose owner recorded only its process ID and has exited", async () => {
+    await withState(async (base) => {
+      const root = join(base, "state", "relay");
+      await privateDirectory(root);
+      const lock = join(root, ".writer");
+      await createPrivateDirectory(lock);
+      await writePrivateFile(join(lock, `owner-${await exitedProcess()}-${randomUUID()}`), "", {
+        mode: PRIVATE_FILE_MODE,
+        flag: "wx",
+      });
+      const release = await lockPrivateState(root);
+      await release();
+    });
+  });
+});
+
+// The helper's tree stop on a real tree: it reaches a grandchild through its parent, and leaves a
+// process that is not in the tree alone.
+describe("tree stops on this machine", () => {
+  it.runIf(onWindows)(
+    "ends a process and its descendants, and nothing else",
+    { timeout: 2 * PROCESS_CONDITION_WAIT_MS },
+    async () => {
+      const host = hostAdapterFor(process.platform);
+      const sentinel = spawn(process.execPath, ["-e", "setInterval(Boolean, 1e3)"], {
+        stdio: "ignore",
+      });
+      const root = spawn(
+        process.execPath,
+        [
+          "-e",
+          `const { spawn } = require("node:child_process");
+           const grandchild = spawn(process.execPath, ["-e", "setInterval(Boolean, 1e3)"], { stdio: "ignore" });
+           console.log(grandchild.pid);
+           setInterval(Boolean, 1e3);`,
+        ],
+        { stdio: ["ignore", "pipe", "inherit"] },
+      );
+      try {
+        let output = "";
+        root.stdout?.on("data", (chunk) => {
+          output += String(chunk);
+        });
+        await waitForCondition(
+          "the root to start its grandchild",
+          () => output.includes("\n"),
+          PROCESS_CONDITION_WAIT_MS,
+        );
+        const grandchild = Number(output.trim());
+        expect(host.processExists(grandchild)).toBe(true);
+        host.stopProcessGroup(root.pid as number, true);
+        await waitForCondition(
+          "the tree to end",
+          () => !host.processExists(root.pid as number) && !host.processExists(grandchild),
+          PROCESS_CONDITION_WAIT_MS,
+        );
+        expect(host.processExists(sentinel.pid as number)).toBe(true);
+      } finally {
+        root.kill();
+        sentinel.kill();
+      }
+    },
+  );
+});
+
+// Project chats and worktrees nest deeply below the data folder, past Windows' classic 260
+// character limit; the helper reaches them through extended-length paths.
+describe("long paths on this machine", () => {
+  it.runIf(onWindows)("makes and judges a private directory deeper than MAX_PATH", async () => {
+    const host = hostAdapterFor(process.platform);
+    const base = await mkdtemp(join(tmpdir(), "code60-long-"));
+    try {
+      const deep = join(base, ...Array.from({ length: 8 }, (_, index) => `${index}`.repeat(40)));
+      expect(deep.length).toBeGreaterThan(300);
+      await host.makePrivateDirectory(deep);
+      const entry = await lstat(deep);
+      expect(entry.isDirectory()).toBe(true);
+      expect(host.ownedByCurrentUser(deep, entry)).toBe(true);
+      expect(host.ownerOnly(deep, entry)).toBe(true);
+      await expect(host.makePrivateDirectory(deep, { exclusive: true })).rejects.toThrow();
+      // Windows cannot start a program in a directory this deep; that is reported as a failed
+      // start, never as an unhandled pipe error that would end this process.
+      await expect(spawnOwnedProcess([process.execPath, "-e", ""], deep)).rejects.toThrow(
+        "could not start",
+      );
+    } finally {
+      await rm(base, { recursive: true, force: true });
+    }
   });
 });

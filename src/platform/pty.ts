@@ -5,8 +5,13 @@ import { basename, isAbsolute } from "node:path";
 import type { Duplex } from "node:stream";
 import { StringDecoder } from "node:string_decoder";
 import { fileURLToPath } from "node:url";
-import { type HostPlatform, hostPlatform } from "./host.js";
-import { assertSupportedPlatform } from "./support.js";
+import { type HostPlatform, isHostOs, runningAdapter } from "./host.js";
+import { windowsHelperPath } from "./win32-helper.js";
+
+/** Refuses an operating system with no PTY helper; Windows has one in the host helper. */
+function assertPtyPlatform(os: string = process.platform): void {
+  if (!isHostOs(os)) throw new Error("Code60 supports macOS, Linux and Windows only");
+}
 
 interface PtyExit {
   code: number | null;
@@ -63,8 +68,17 @@ function executableFile(path: string | undefined | null): path is string {
   }
 }
 
+/**
+ * The program that hosts a terminal, and the arguments it takes before the size and shell: the
+ * POSIX `forkpty` helper, or the Windows host helper's ConPTY mode. Both speak one protocol.
+ */
+function ptyHelper(): { file: string; args: string[] } {
+  assertPtyPlatform();
+  if (process.platform === "win32") return { file: windowsHelperPath(), args: ["pty"] };
+  return { file: posixPtyHelper(), args: [] };
+}
+
 function posixPtyHelper(): string {
-  assertSupportedPlatform();
   const candidates = [
     fileURLToPath(new URL("./code60-pty", import.meta.url)),
     fileURLToPath(new URL("../../dist/platform/code60-pty", import.meta.url)),
@@ -80,7 +94,7 @@ function posixPtyHelper(): string {
 
 export function resolveUserShell(
   env: NodeJS.ProcessEnv = process.env,
-  host: HostPlatform = hostPlatform(),
+  host: HostPlatform = runningAdapter(),
   options: {
     accountShell?: () => string | null;
     isExecutable?: (path: string) => boolean;
@@ -107,8 +121,11 @@ export function resolveUserShell(
 
 function ptyEnvironment(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const next: NodeJS.ProcessEnv = { ...env };
-  // Never trap an interactive user shell with a test/devcontainer /dev/null Git config or disabled prompts.
-  if (next.GIT_CONFIG_GLOBAL === "/dev/null") delete next.GIT_CONFIG_GLOBAL;
+  // Never trap an interactive user shell with a test/devcontainer null-device Git config or
+  // disabled prompts.
+  const nullDevices = ["/dev/null", runningAdapter().nullDevice, "NUL"];
+  if (next.GIT_CONFIG_GLOBAL && nullDevices.includes(next.GIT_CONFIG_GLOBAL))
+    delete next.GIT_CONFIG_GLOBAL;
   if (next.GIT_TERMINAL_PROMPT === "0") delete next.GIT_TERMINAL_PROMPT;
   next.TERM = "xterm-256color";
   next.COLORTERM = "truecolor";
@@ -136,18 +153,19 @@ async function boundedExit(exited: Promise<unknown>): Promise<void> {
 }
 
 export async function spawnOwnedPty(options: SpawnPtyOptions): Promise<OwnedPty> {
-  assertSupportedPlatform();
+  assertPtyPlatform();
   const { cols, rows } = clampDimensions(options.cols, options.rows);
   const env = options.env ?? process.env;
   const shell = resolveUserShell(env);
-  const helper = posixPtyHelper();
+  const helper = ptyHelper();
   const child: ChildProcess = spawn(
-    helper,
-    [String(cols), String(rows), shell.file, ...shell.args],
+    helper.file,
+    [...helper.args, String(cols), String(rows), shell.file, ...shell.args],
     {
       cwd: options.cwd,
       env: ptyEnvironment(env),
       stdio: ["pipe", "pipe", "pipe", "pipe"],
+      windowsHide: true,
     },
   );
   const stdin = child.stdin;
@@ -257,7 +275,7 @@ export async function spawnOwnedPty(options: SpawnPtyOptions): Promise<OwnedPty>
   });
 
   const startup = setTimeout(
-    () => readyReject(new Error("POSIX PTY helper startup exceeded five seconds")),
+    () => readyReject(new Error("PTY helper startup exceeded five seconds")),
     STARTUP_DEADLINE_MS,
   );
 

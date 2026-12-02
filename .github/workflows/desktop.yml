@@ -19,7 +19,8 @@ jobs:
   package:
     name: Package and smoke test / ${{ matrix.target }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
+    # Compressing the Windows installer takes most of its job: about 35 minutes on four cores.
+    timeout-minutes: ${{ matrix.timeout || 40 }}
     strategy:
       fail-fast: false
       matrix:
@@ -27,6 +28,12 @@ jobs:
           - { target: darwin-arm64, os: macos-15 }
           - { target: linux-x64, os: ubuntu-24.04 }
           - { target: linux-arm64, os: ubuntu-24.04-arm }
+          - { target: win32-x64, os: windows-2025, timeout: 90 }
+          - { target: win32-arm64, os: windows-11-arm, timeout: 90 }
+    defaults:
+      run:
+        # One shell on every runner, so the same commands run on Windows.
+        shell: bash
     steps:
       - uses: actions/checkout@v7
         with: { persist-credentials: false }
@@ -51,5 +58,6 @@ jobs:
             release/desktop/${{ matrix.target }}/*.zip
             release/desktop/${{ matrix.target }}/*.AppImage
             release/desktop/${{ matrix.target }}/*.deb
+            release/desktop/${{ matrix.target }}/*.exe
           retention-days: 7
           if-no-files-found: error

@@ -1,6 +1,6 @@
 # Agent Instructions
 
-Code60 is a local Node.js application with a React browser interface and unified backend for orchestrating coding agents in isolated Git worktrees on macOS and Linux.
+Code60 is a local Node.js application with a React browser interface and unified backend for orchestrating coding agents in isolated Git worktrees on macOS, Linux and Windows.
 
 Keep `AGENTS.md` optimized for progressive disclosure, serving as a concise guide that helps agents navigate to canonical project governance, architecture, and reference documentation rather than duplicating full specifications inline.
 

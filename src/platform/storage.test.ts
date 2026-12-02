@@ -1,4 +1,5 @@
-import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { randomBytes } from "node:crypto";
+import { lstat, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -7,9 +8,22 @@ import {
   atomicReplace,
   createPrivateDirectory,
   createPrivateFileSync,
+  hostAdapterFor,
   verifyPrivateSync,
   writePrivateFile,
 } from "./index.js";
+
+/**
+ * A new private directory in the system's temporary folder, by its real path. On Windows a
+ * mkdtemp directory inherits the temporary folder's access list, so nothing made inside it is
+ * owner-only; the port's private directory is 0700 on POSIX, as mkdtemp makes it. Six random
+ * characters, as mkdtemp adds, keep socket paths made inside as short.
+ */
+async function privateTemporaryDirectory(prefix: string, parent: string = tmpdir()) {
+  const path = join(parent, `${prefix}${randomBytes(3).toString("hex")}`);
+  await createPrivateDirectory(path);
+  return realpath(path);
+}
 
 const directories: string[] = [];
 afterEach(async () => {
@@ -38,12 +52,15 @@ describe("exclusive private directories", () => {
     await expect(createPrivateDirectory(join(root, "missing", "lock"))).rejects.toMatchObject({
       code: "ENOENT",
     });
-    expect((await stat(lock)).mode & 0o077).toBe(0);
+    // Windows ignores modes and keeps the directory private by its access list.
+    if (process.platform !== "win32") expect((await stat(lock)).mode & 0o077).toBe(0);
+    expect(hostAdapterFor(process.platform).ownerOnly(lock, await lstat(lock))).toBe(true);
   });
 });
 
 it("preserves the destination when atomic rename fails", async () => {
-  const root = await mkdtemp(join(tmpdir(), "code60-atomic-"));
+  // Private, so the files written inside are owner-only on Windows too.
+  const root = await privateTemporaryDirectory("code60-atomic-");
   directories.push(root);
   const old = join(root, "record");
   const next = join(root, "next");

@@ -1,13 +1,14 @@
 import { execFile, spawnSync } from "node:child_process";
+import { statSync } from "node:fs";
+import { stat } from "node:fs/promises";
 import { win32 } from "node:path";
 import type { HostPlatform, StoppableProcess } from "./host.js";
 import { win32OpenNoFollow } from "./open-no-follow.js";
-import { runWindowsHelper } from "./win32-helper.js";
+import { replaceWithRetry } from "./private-directory.js";
+import { runWindowsHelper, runWindowsHelperAsync } from "./win32-helper.js";
 
 /**
- * Windows adapter for the host platform port (KB-ARCH-009). It is not yet a supported host:
- * `hostPlatform()` still refuses Windows, and this adapter exists so the contract suite can run
- * against it on a Windows runner while the remaining pieces are built.
+ * Windows adapter for the host platform port (KB-ARCH-009).
  *
  * It uses tools that ship with Windows and the Code60 host helper (`native/windows`), always
  * with argument arrays and never through a shell string. Ownership and owner-only checks ask the
@@ -24,6 +25,7 @@ import { runWindowsHelper } from "./win32-helper.js";
 interface ObjectSecurity {
   ownedByCurrentUser: boolean;
   ownerOnly: boolean;
+  othersCanWrite: boolean;
 }
 
 /** Parses `inspect` output, refusing anything but the exact shape the helper prints. */
@@ -34,16 +36,21 @@ function parseObjectSecurity(output: string): ObjectSecurity {
   } catch {
     throw new Error("The Windows host helper returned an unreadable answer");
   }
-  const record = value as { owner?: unknown; ownerOnly?: unknown } | null;
+  const record = value as { owner?: unknown; ownerOnly?: unknown; othersCanWrite?: unknown } | null;
   if (
     record === null ||
     typeof record !== "object" ||
     (record.owner !== "current" && record.owner !== "other") ||
     typeof record.ownerOnly !== "boolean" ||
-    Object.keys(record).length !== 2
+    typeof record.othersCanWrite !== "boolean" ||
+    Object.keys(record).length !== 3
   )
     throw new Error("The Windows host helper returned an unreadable answer");
-  return { ownedByCurrentUser: record.owner === "current", ownerOnly: record.ownerOnly };
+  return {
+    ownedByCurrentUser: record.owner === "current",
+    ownerOnly: record.ownerOnly,
+    othersCanWrite: record.othersCanWrite,
+  };
 }
 
 /** A root that can be the head of an agent's tree: never the system idle or system process, or us. */
@@ -63,10 +70,67 @@ export interface Win32System {
   off(signal: NodeJS.Signals, listener: () => void): void;
   /** Asks the host helper about the owner and access control list of the object at `path`. */
   inspect(path: string): string;
+  /** Has the host helper create a private directory (and, unless `exclusive`, its parents). */
+  makePrivateDirectory(path: string, exclusive: boolean): Promise<void>;
+  makePrivateDirectorySync(path: string): void;
+  /** Whether `path` is a directory now; false when nothing is there. */
+  isDirectory(path: string): Promise<boolean>;
+  isDirectorySync(path: string): boolean;
+  /**
+   * Has the host helper end a process and everything it started, judged by parent and creation
+   * time so a reused process ID is never taken for a child. A process already gone is not an error.
+   */
+  stopTree(pid: number): void;
+  /** Has the host helper report a running process's creation stamp. */
+  identity(pid: number): Promise<string>;
 }
+
+/** Parses `identity` output: a creation stamp, null for no running process, nothing else. */
+function parseIdentity(output: string): string | null {
+  let value: unknown;
+  try {
+    value = JSON.parse(output);
+  } catch {
+    throw new Error("The Windows host helper returned an unreadable answer");
+  }
+  if (value === null) return null;
+  const record = value as { created?: unknown };
+  if (
+    typeof record !== "object" ||
+    typeof record.created !== "string" ||
+    !/^[1-9]\d{0,19}$/.test(record.created) ||
+    Object.keys(record).length !== 1
+  )
+    throw new Error("The Windows host helper returned an unreadable answer");
+  return record.created;
+}
+
+const notThere = (error: unknown) => {
+  const code = (error as NodeJS.ErrnoException).code;
+  if (code === "ENOENT" || code === "ENOTDIR") return false;
+  throw error;
+};
 
 const realSystem: Win32System = {
   inspect: (path) => runWindowsHelper(["inspect", path]),
+  identity: (pid) => runWindowsHelperAsync(["identity", String(pid)]),
+  stopTree: (pid) => {
+    runWindowsHelper(["stop-tree", String(pid)]);
+  },
+  makePrivateDirectory: async (path, exclusive) => {
+    await runWindowsHelperAsync([exclusive ? "mkdir-private-new" : "mkdir-private", path]);
+  },
+  makePrivateDirectorySync: (path) => {
+    runWindowsHelper(["mkdir-private", path]);
+  },
+  isDirectory: (path) => stat(path).then((info) => info.isDirectory(), notThere),
+  isDirectorySync: (path) => {
+    try {
+      return statSync(path).isDirectory();
+    } catch (error) {
+      return notThere(error);
+    }
+  },
   run: (file, args) =>
     spawnSync(file, [...args], { stdio: "ignore", timeout: 10_000, windowsHide: true }).status,
   query: (file, args) =>
@@ -111,20 +175,16 @@ export function win32Host(
   const system32 = win32.join(systemRoot, "System32");
   const cmd = win32.join(system32, "cmd.exe");
   const powershell = win32.join(system32, "WindowsPowerShell", "v1.0", "powershell.exe");
-  const taskkill = win32.join(system32, "taskkill.exe");
   let elevated: boolean | undefined;
 
-  const security = (path: string): ObjectSecurity => {
-    // The helper accepts only local absolute paths; anything else is refused before it runs.
+  // The helper accepts only local absolute paths; anything else is refused before it runs.
+  const absolute = (path: string, what: string) => {
     if (typeof path !== "string" || !win32.isAbsolute(path) || path.includes("\0"))
-      throw new Error("Windows ownership checks need an absolute path");
-    return parseObjectSecurity(system.inspect(path));
+      throw new Error(`${what} need an absolute path`);
+    return path;
   };
-
-  /** Stops a process and everything under it. Absence of the process is not an error. */
-  const stopTree = (pid: number) => {
-    system.run(taskkill, ["/PID", String(pid), "/T", "/F"]);
-  };
+  const security = (path: string): ObjectSecurity =>
+    parseObjectSecurity(system.inspect(absolute(path, "Windows ownership checks")));
 
   return {
     os: "win32",
@@ -155,6 +215,8 @@ export function win32Host(
     // Windows registers login items through the shell's own API; there is no file to write.
     autostartEntry: () => null,
     guardsUserFolders: false,
+    // Node reports 0o666, or 0o444 for a read-only file; the access list holds the permissions.
+    permissionModes: false,
     isSuperuser() {
       // `net session` succeeds only in an elevated process.
       elevated ??= system.run(win32.join(system32, "net.exe"), ["session"]) === 0;
@@ -163,19 +225,39 @@ export function win32Host(
     // Asked afresh every time: an answer about a path is only as current as the question.
     ownedByCurrentUser: (path) => security(path).ownedByCurrentUser,
     ownerOnly: (path) => security(path).ownerOnly,
+    othersCanWrite: (path) => security(path).othersCanWrite,
     openNoFollow: win32OpenNoFollow,
+    // An existing directory is left as it is, as `mkdir -p` does, without running the helper.
+    async makePrivateDirectory(path, { exclusive = false } = {}) {
+      absolute(path, "Private directories");
+      if (!exclusive && (await system.isDirectory(path))) return;
+      await system.makePrivateDirectory(path, exclusive);
+    },
+    makePrivateDirectorySync(path) {
+      absolute(path, "Private directories");
+      if (!system.isDirectorySync(path)) system.makePrivateDirectorySync(path);
+    },
+    replaceFile: (from, to, { rename } = {}) =>
+      replaceWithRetry(from, to, rename ? { replace: rename } : {}),
+    // Node cannot open a directory on Windows, and NTFS journals the rename itself.
+    syncDirectory: async () => {},
     processExists: (pid) => Number.isSafeInteger(pid) && pid > 0 && probe(pid),
     processGroupExists: (group) => isAgentRoot(group) && probe(group),
     stopProcessGroup(group) {
       if (!isAgentRoot(group)) throw new Error(`refusing to signal process group ${group}`);
-      stopTree(group);
+      system.stopTree(group);
     },
     forceStop(child: StoppableProcess) {
       child.kill();
     },
     forceStopTree(child: StoppableProcess) {
-      if (child.pid !== undefined && isAgentRoot(child.pid)) stopTree(child.pid);
+      if (child.pid !== undefined && isAgentRoot(child.pid)) system.stopTree(child.pid);
       child.kill();
+    },
+    async processCreated(pid) {
+      // Only a real process ID reaches the helper; anything else names no running process.
+      if (!Number.isSafeInteger(pid) || pid <= 0 || pid > 0xffffffff) return null;
+      return parseIdentity(await system.identity(pid));
     },
     commandLine(pid) {
       if (!Number.isSafeInteger(pid) || pid <= 0) return Promise.resolve(undefined);

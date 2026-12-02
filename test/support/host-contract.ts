@@ -1,5 +1,5 @@
 import { constants } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, posix, win32 } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -60,13 +60,20 @@ export interface HostContractHarness {
   start(): Promise<ContractProcess>;
   /**
    * Objects whose ownership the port must judge correctly: a file only this user can use, a file
-   * this user owns that others can also read, and an object another account owns.
+   * this user owns that others can also read, one others can also write, and an object another
+   * account owns.
    */
   ownership(): Promise<{
     privateFile: OwnershipSample;
     sharedFile: OwnershipSample;
+    writableFile: OwnershipSample;
     foreign: OwnershipSample;
   }>;
+  /**
+   * The adapter that judges ownership of real files on this machine, when it is not `host`
+   * itself: the fake simulates its user, but the files it creates are real.
+   */
+  realFileJudge?: HostPlatform;
   /** Delivers a stop request to this process without ending it. */
   requestTermination(kind: "stop" | "hangup"): void;
   /** Releases everything the harness started. */
@@ -111,6 +118,8 @@ export function describeHostContract(name: string, create: () => HostContractHar
       const { host } = use();
       expect(host.target).toBe(`${host.os}-${host.arch}`);
       expect(host.describe("1.2.3")).toContain("1.2.3");
+      // Only POSIX keeps permissions in the mode; Windows keeps them in access lists.
+      expect(host.permissionModes).toBe(host.os !== "win32");
     });
 
     it("gives absolute shells, tool directories and system paths", () => {
@@ -174,17 +183,20 @@ export function describeHostContract(name: string, create: () => HostContractHar
     it("recognizes the current user's objects and objects only their owner can use", async () => {
       const { host, ownership } = use();
       expect(typeof host.isSuperuser()).toBe("boolean");
-      const { privateFile, sharedFile, foreign } = await ownership();
+      const { privateFile, sharedFile, writableFile, foreign } = await ownership();
+      // Owned by this user, usable by nobody else, changeable by someone else.
       const judge = ({ path, entry }: OwnershipSample) => [
         host.ownedByCurrentUser(path, entry),
         host.ownerOnly(path, entry),
+        host.othersCanWrite(path, entry),
       ];
-      expect(judge(privateFile), privateFile.description).toEqual([true, true]);
-      expect(judge(sharedFile), sharedFile.description).toEqual([true, false]);
+      expect(judge(privateFile), privateFile.description).toEqual([true, true, false]);
+      expect(judge(sharedFile), sharedFile.description).toEqual([true, false, false]);
+      expect(judge(writableFile), writableFile.description).toEqual([true, false, true]);
       expect(host.ownedByCurrentUser(foreign.path, foreign.entry)).toBe(false);
       // Statistics read as big integers are judged the same way.
       const big = { uid: BigInt(privateFile.entry.uid), mode: BigInt(privateFile.entry.mode) };
-      expect(judge({ path: privateFile.path, entry: big })).toEqual([true, true]);
+      expect(judge({ path: privateFile.path, entry: big })).toEqual([true, true, false]);
     });
 
     it("opens files without following a final link", async () => {
@@ -232,6 +244,82 @@ export function describeHostContract(name: string, create: () => HostContractHar
       expect(await readFile(target, "utf8")).toBe("content");
     });
 
+    it("makes private directories whose files only this user can use (SEC-3.1.1)", async () => {
+      const { host, realFileJudge = host } = use();
+      const directory = await temporary();
+      const run = join(directory, "runs", "run-1");
+      const isPrivate = async (path: string) => {
+        const entry = await lstat(path);
+        return [
+          realFileJudge.ownedByCurrentUser(path, entry),
+          realFileJudge.ownerOnly(path, entry),
+        ];
+      };
+      await host.makePrivateDirectory(run);
+      // Missing parents are made private too, and a directory that exists is left as it is.
+      for (const path of [run, join(directory, "runs")])
+        expect(await isPrivate(path), path).toEqual([true, true]);
+      await host.makePrivateDirectory(run);
+      // A file created inside with the private mode is private: on POSIX by that mode, on
+      // Windows by the directory's inherited access list. It counts as this user's even on an
+      // elevated Windows runner, whose token makes the administrators group the owner of new
+      // objects: that is the identity this process creates as, as root is on POSIX.
+      const record = join(run, "record.json");
+      await writeFile(record, "{}", { mode: PRIVATE_FILE_MODE, flag: "wx" });
+      expect(await isPrivate(record)).toEqual([true, true]);
+      const synchronous = join(directory, "sync", "state");
+      host.makePrivateDirectorySync(synchronous);
+      expect(await isPrivate(synchronous)).toEqual([true, true]);
+      // An exclusive create is a lock: it needs the parent and refuses an existing directory.
+      const lock = join(run, ".writer");
+      await host.makePrivateDirectory(lock, { exclusive: true });
+      expect(await isPrivate(lock)).toEqual([true, true]);
+      await expect(host.makePrivateDirectory(lock, { exclusive: true })).rejects.toMatchObject({
+        code: "EEXIST",
+      });
+      await expect(
+        host.makePrivateDirectory(join(directory, "missing", "lock"), { exclusive: true }),
+      ).rejects.toMatchObject({ code: "ENOENT" });
+    });
+
+    it("replaces a file in one step and reports a missing source", async () => {
+      const { host } = use();
+      const directory = await temporary();
+      const target = join(directory, "record.json");
+      const staged = join(directory, "record.json.next");
+      await writeFile(target, "old");
+      await writeFile(staged, "new");
+      await host.replaceFile(staged, target);
+      expect(await readFile(target, "utf8")).toBe("new");
+      await expect(lstat(staged)).rejects.toMatchObject({ code: "ENOENT" });
+      await expect(host.replaceFile(staged, target)).rejects.toMatchObject({ code: "ENOENT" });
+      expect(await readFile(target, "utf8")).toBe("new");
+      // A caller's own rename, injected for its tests, is the one used.
+      const renames: string[] = [];
+      const restaged = join(directory, "record.json.again");
+      await writeFile(restaged, "newer");
+      await host.replaceFile(restaged, target, {
+        rename: async (from, to) => {
+          renames.push(`${from} -> ${to}`);
+          await rename(from, to);
+        },
+      });
+      expect(renames).toEqual([`${restaged} -> ${target}`]);
+      expect(await readFile(target, "utf8")).toBe("newer");
+    });
+
+    it("makes a directory's entries durable after a rename", async () => {
+      const { host } = use();
+      const directory = await temporary();
+      await writeFile(join(directory, "record.json"), "{}");
+      await expect(host.syncDirectory(directory)).resolves.toBeUndefined();
+      // A missing directory is reported, never silently treated as flushed, where the machine can
+      // open directories at all; Windows cannot, and journals the rename instead.
+      const missing = host.syncDirectory(join(directory, "missing"));
+      if (process.platform === "win32") await expect(missing).resolves.toBeUndefined();
+      else await expect(missing).rejects.toMatchObject({ code: "ENOENT" });
+    });
+
     it("reports a started process and its group, then their absence after a polite stop", async () => {
       const { host, start } = use();
       const { pid } = await start();
@@ -262,6 +350,24 @@ export function describeHostContract(name: string, create: () => HostContractHar
       const line = await host.commandLine(pid);
       expect(typeof line).toBe("string");
       expect((line ?? "").length).toBeGreaterThan(0);
+    });
+
+    it("stamps when a running process was created, so a reused identifier never matches", async () => {
+      const { host, start } = use();
+      const { pid, child } = await start();
+      const created = await host.processCreated(pid);
+      if (created === undefined) {
+        // A host without creation stamps says so for every process, never guesses.
+        expect(await host.processCreated(process.pid)).toBeUndefined();
+        return;
+      }
+      expect(typeof created).toBe("string");
+      expect(await host.processCreated(pid)).toBe(created);
+      expect(await host.processCreated(process.pid)).not.toBe(created);
+      host.forceStop(child);
+      await gone(host, pid);
+      expect(await host.processCreated(pid)).toBeNull();
+      for (const id of [0, -1, 1.5]) expect(await host.processCreated(id), String(id)).toBeNull();
     });
 
     it("never treats an unsafe identifier as a process or as an agent's group", () => {

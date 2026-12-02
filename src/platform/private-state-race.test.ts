@@ -1,8 +1,21 @@
-import { mkdir, mkdtemp, readdir, realpath, rm, rmdir, utimes, writeFile } from "node:fs/promises";
+import { randomBytes } from "node:crypto";
+import { mkdir, readdir, realpath, rm, rmdir, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
-import { lockPrivateState, privateDirectory } from "./index.js";
+import { createPrivateDirectory, lockPrivateState, privateDirectory } from "./index.js";
+
+/**
+ * A new private directory in the system's temporary folder, by its real path. On Windows a
+ * mkdtemp directory inherits the temporary folder's access list, so nothing made inside it is
+ * owner-only; the port's private directory is 0700 on POSIX, as mkdtemp makes it. Six random
+ * characters, as mkdtemp adds, keep socket paths made inside as short.
+ */
+async function privateTemporaryDirectory(prefix: string, parent: string = tmpdir()) {
+  const path = join(parent, `${prefix}${randomBytes(3).toString("hex")}`);
+  await createPrivateDirectory(path);
+  return realpath(path);
+}
 
 // Pass-through wrappers only: every call still reaches the real filesystem. They let a test
 // hold one lockPrivateState call between two of its filesystem calls, which is the scheduling
@@ -21,7 +34,8 @@ afterEach(async () => {
 });
 
 async function fixture() {
-  const parent = await realpath(await mkdtemp(join(tmpdir(), "c60-rc-")));
+  // Private, as the lock requires of the directory holding its root, on Windows too.
+  const parent = await privateTemporaryDirectory("c60-rc-");
   roots.push(parent);
   const root = join(parent, "gw");
   await privateDirectory(root);

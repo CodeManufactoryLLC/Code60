@@ -1,7 +1,9 @@
 import { createHash, randomUUID } from "node:crypto";
 import { constants } from "node:fs";
-import { lstat, mkdir, open, rename, unlink } from "node:fs/promises";
+import { lstat, mkdir, unlink } from "node:fs/promises";
 import { dirname, isAbsolute, join, resolve } from "node:path";
+import { runningAdapter } from "./host.js";
+import { PRIVATE_FILE_MODE, SHARED_EXECUTABLE_MODE } from "./modes.js";
 
 export const installationFileCode = (error: unknown) => (error as NodeJS.ErrnoException)?.code;
 export interface FileIdentity {
@@ -11,29 +13,44 @@ export interface FileIdentity {
   size: number;
   hash: string;
 }
-const uid = () => process.getuid?.() ?? -1;
+/** The POSIX sticky bit: others may add entries to the directory but not replace anyone's. */
+const STICKY = 0o1000;
+/** POSIX set-user and set-group bits, which no installation file may carry. */
+const SET_ID = 0o6000;
+const has = (mode: number | bigint, bits: number) => (BigInt(mode) & BigInt(bits)) !== 0n;
+
 export function absoluteInstallationPath(path: string) {
   if (!isAbsolute(path) || /[\0\r\n]/.test(path))
     throw new Error("Installation paths must be safe absolute paths");
   return resolve(path);
 }
+/**
+ * Checks `path` and every directory above it: none may be changeable by someone other than its
+ * owner and the system's administrators, except a sticky directory, where others can only add.
+ * With `create`, a missing `path` is made inside a parent this user owns; with `privateMode` it
+ * must be, or is made, private to this user.
+ */
 export async function installationDirectory(
   path: string,
   create = false,
   privateMode = false,
 ): Promise<void> {
   path = absoluteInstallationPath(path);
-  if (path === "/") return;
+  if (dirname(path) === path) return;
   await installationDirectory(dirname(path), false);
+  const host = runningAdapter();
   let info = await lstat(path).catch((error: unknown) => {
     if (installationFileCode(error) !== "ENOENT") throw error;
     return null;
   });
   if (!info && create) {
     const parent = await lstat(dirname(path));
-    if (parent.uid !== uid())
+    if (!host.ownedByCurrentUser(dirname(path), parent))
       throw new Error("Refusing to write a root-owned or foreign directory");
-    await mkdir(path, { mode: privateMode ? 0o700 : 0o755 }).catch((error: unknown) => {
+    const made = privateMode
+      ? host.makePrivateDirectory(path, { exclusive: true })
+      : mkdir(path, { mode: SHARED_EXECUTABLE_MODE });
+    await made.catch((error: unknown) => {
       if (installationFileCode(error) !== "EEXIST") throw error;
     });
     info = await lstat(path);
@@ -41,10 +58,10 @@ export async function installationDirectory(
   if (
     !info?.isDirectory() ||
     info.isSymbolicLink() ||
-    ((info.mode & 0o022) !== 0 && !(info.mode & 0o1000))
+    (host.othersCanWrite(path, info) && !has(info.mode, STICKY))
   )
     throw new Error("Unsafe installation directory");
-  if (privateMode && (info.uid !== uid() || info.mode & 0o077))
+  if (privateMode && (!host.ownedByCurrentUser(path, info) || !host.ownerOnly(path, info)))
     throw new Error("Unsafe private installation permissions");
 }
 export async function createInstallationParents(path: string, privateMode = false) {
@@ -71,10 +88,8 @@ export async function installationSnapshot(
   privateMode = false,
 ): Promise<{ text: string; identity: FileIdentity } | null> {
   await installationDirectory(dirname(path));
-  const file = await open(
-    path,
-    constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
-  ).catch((error: unknown) => {
+  const host = runningAdapter();
+  const file = await host.openNoFollow(path, constants.O_RDONLY).catch((error: unknown) => {
     if (installationFileCode(error) === "ENOENT") return null;
     if (installationFileCode(error) === "ELOOP") throw new Error("Unsafe installation file link");
     throw error;
@@ -85,10 +100,11 @@ export async function installationSnapshot(
     if (
       !start.isFile() ||
       start.nlink !== 1n ||
-      start.uid !== BigInt(uid()) ||
+      !host.ownedByCurrentUser(path, start) ||
       start.size > BigInt(maximum) ||
-      start.mode & 0o7022n ||
-      (privateMode && start.mode & 0o077n)
+      has(start.mode, SET_ID | STICKY) ||
+      host.othersCanWrite(path, start) ||
+      (privateMode && !host.ownerOnly(path, start))
     )
       throw new Error("Unsafe installation file ownership, size or permissions");
     const bytes = Buffer.alloc(Number(start.size) + 1);
@@ -128,7 +144,7 @@ export async function writeInstallationFile(
   path: string,
   text: string,
   previous: FileIdentity | null,
-  mode = 0o600,
+  mode = PRIVATE_FILE_MODE,
   maximum = 1024 * 1024,
 ) {
   if (
@@ -139,7 +155,8 @@ export async function writeInstallationFile(
   )
     throw new Error("Installation file exceeds its explicit size bound");
   await installationDirectory(dirname(path));
-  if ((await lstat(dirname(path))).uid !== uid())
+  const host = runningAdapter();
+  if (!host.ownedByCurrentUser(dirname(path), await lstat(dirname(path))))
     throw new Error("Refusing to edit a foreign directory");
   const verify = async () => {
     const actual = await installationSnapshot(path, maximum);
@@ -149,10 +166,10 @@ export async function writeInstallationFile(
   await verify();
   const temporary = join(dirname(path), `.code60-${randomUUID()}.tmp`);
   try {
-    const file = await open(
+    const file = await host.openNoFollow(
       temporary,
-      constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW,
-      mode,
+      constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL,
+      { mode },
     );
     try {
       await file.chmod(mode);
@@ -162,7 +179,7 @@ export async function writeInstallationFile(
       await file.close();
     }
     await verify();
-    await rename(temporary, path);
+    await host.replaceFile(temporary, path);
     await syncInstallationDirectory(dirname(path));
   } finally {
     await unlink(temporary).catch((error: unknown) => {
@@ -172,12 +189,7 @@ export async function writeInstallationFile(
   return (await installationSnapshot(path, maximum))?.identity as FileIdentity;
 }
 export async function syncInstallationDirectory(path: string) {
-  const file = await open(path, constants.O_RDONLY);
-  try {
-    await file.sync();
-  } finally {
-    await file.close();
-  }
+  await runningAdapter().syncDirectory(path);
 }
 
 export async function removeOwnedInstallationFile(
@@ -187,7 +199,7 @@ export async function removeOwnedInstallationFile(
   const current = await lstat(path, { bigint: true });
   if (
     !current.isFile() ||
-    current.uid !== BigInt(uid()) ||
+    !runningAdapter().ownedByCurrentUser(path, current) ||
     current.dev !== identity.dev ||
     current.ino !== identity.ino
   )

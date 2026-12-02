@@ -1,6 +1,5 @@
-import { type AdapterOs, type HostPlatform, hostAdapterFor } from "./host.js";
-import { GROUP_AND_OTHER_BITS } from "./modes.js";
-import { posixOpenNoFollow, win32OpenNoFollow } from "./open-no-follow.js";
+import { type AdapterOs, type HostPlatform, hostAdapterFor, runningAdapter } from "./host.js";
+import { GROUP_AND_OTHER_BITS, writableByOthers } from "./modes.js";
 
 export interface FakeHostOptions {
   os?: AdapterOs;
@@ -61,8 +60,14 @@ export function createFakeHost(options: FakeHostOptions = {}): FakeHost {
     // Ownership is judged from the entry, POSIX-style, for every simulated operating system.
     ownedByCurrentUser: (_path, { uid }) => BigInt(uid) === BigInt(user),
     ownerOnly: (_path, { mode }) => (BigInt(mode) & BigInt(GROUP_AND_OTHER_BITS)) === 0n,
-    // Files are real, so they are opened the way the machine running the test opens them.
-    openNoFollow: process.platform === "win32" ? win32OpenNoFollow : posixOpenNoFollow,
+    othersCanWrite: (_path, { mode }) => writableByOthers(mode),
+    // Files are real, so they are opened, created, replaced and flushed the way the machine
+    // running the test does it.
+    openNoFollow: (...args) => runningAdapter().openNoFollow(...args),
+    makePrivateDirectory: (...args) => runningAdapter().makePrivateDirectory(...args),
+    makePrivateDirectorySync: (path) => runningAdapter().makePrivateDirectorySync(path),
+    replaceFile: (...args) => runningAdapter().replaceFile(...args),
+    syncDirectory: (...args) => runningAdapter().syncDirectory(...args),
     processExists: (pid) => Number.isSafeInteger(pid) && pid > 0 && processes.has(pid),
     processGroupExists: (group) => agentGroup(group) && groups.has(group),
     stopProcessGroup(group, force) {
@@ -86,6 +91,7 @@ export function createFakeHost(options: FakeHostOptions = {}): FakeHost {
     },
     commandLine: async (pid) =>
       processes.has(pid) ? (options.commandLines?.[pid] ?? `process ${pid}`) : undefined,
+    processCreated: async (pid) => (processes.has(pid) ? `created-${pid}` : null),
     onTerminationRequest(listener, { hangup = false } = {}) {
       const entry = { listener, hangup };
       listeners.add(entry);

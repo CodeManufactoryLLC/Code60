@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { resolveCommand } from "../dist/platform/index.js";
 import { sha256 } from "./distribution/acquire.mjs";
 import { writeArchive } from "./distribution/archive.mjs";
 import { runCommand } from "./distribution/command.mjs";
@@ -33,23 +34,46 @@ export async function packagePayload(root, { signal } = {}) {
     await mkdir(application);
     const home = join(temporary, "home");
     await mkdir(home);
+    // An empty user configuration, so no setting of the builder's own leaks into the payload.
+    const userConfig = join(home, "empty-user-npmrc");
+    await writeFile(userConfig, "");
     const env = {
       PATH: process.env.PATH,
+      // Windows needs its system folder to run npm's Node and resolve its command shim.
+      ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}),
+      ...(process.env.PATHEXT ? { PATHEXT: process.env.PATHEXT } : {}),
       HOME: home,
+      USERPROFILE: home,
       TMPDIR: temporary,
-      NPM_CONFIG_USERCONFIG: "/dev/null",
+      TEMP: temporary,
+      TMP: temporary,
+      NPM_CONFIG_USERCONFIG: userConfig,
       NPM_CONFIG_GLOBALCONFIG: join(home, "empty-global-npmrc"),
-      NPM_CONFIG_CACHE: join(home, "npm-cache"),
+      // The builder's own npm cache when there is one (npm run names it). It is content-addressed
+      // and every package is checked against the lockfile's integrity hashes, so reusing it changes
+      // only how long the install takes, never what is installed.
+      NPM_CONFIG_CACHE: process.env.npm_config_cache || join(home, "npm-cache"),
       NPM_CONFIG_REGISTRY: "https://registry.npmjs.org/",
     };
     for (const name of ["package.json", "package-lock.json"])
       await cp(join(root, name), join(application, name));
-    await execute("npm", ["ci", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund"], {
+    // npm is a command shim on Windows; resolveCommand runs its script on Node, without a shell.
+    const npm = async (args) => resolveCommand(["npm", ...args], env);
+    const install = await npm(["ci", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund"]);
+    const INSTALL_BUDGET_MS = 20 * 60_000;
+    await execute(install.file, install.args, {
       cwd: application,
       signal,
       env,
-      timeout: 180_000,
+      // A full production install; Windows, which scans every new file, needs the most time.
+      timeout: INSTALL_BUDGET_MS,
       maxBuffer: 8 * 1024 ** 2,
+    }).catch((error) => {
+      if (error.killed && !signal?.aborted)
+        throw new Error(
+          `The payload's npm ci did not finish within ${INSTALL_BUDGET_MS / 60_000} minutes`,
+        );
+      throw error;
     });
     for (const name of ["dist", "models", "mcp.default.json", "LICENSE", "NOTICE", "TRADEMARKS.md"])
       await cp(join(root, name), join(application, name), { recursive: true });
@@ -60,7 +84,8 @@ export async function packagePayload(root, { signal } = {}) {
       join(application, "node_modules"),
       join(application, "dist/licenses/dependencies"),
     );
-    const { stdout } = await execute("npm", ["ls", "--omit=dev", "--all", "--json"], {
+    const list = await npm(["ls", "--omit=dev", "--all", "--json"]);
+    const { stdout } = await execute(list.file, list.args, {
       cwd: application,
       signal,
       env,

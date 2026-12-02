@@ -1,6 +1,6 @@
 # Code60 Architecture
 
-Code60 is a local Node.js 24 backend and React 19 / IBM Carbon browser application for orchestrating coding agents in isolated Git worktrees on macOS (`darwin-arm64`) and Linux (`linux-x64`). An Electron desktop shell (`src/shell`) wraps that backend as a window, tray and supervisor on macOS and Linux; it is built and smoke-tested but not yet released. There is no preload bridge and no external workflow-engine daemon.
+Code60 is a local Node.js 24 backend and React 19 / IBM Carbon browser application for orchestrating coding agents in isolated Git worktrees on macOS (`darwin-arm64`), Linux (`linux-x64`) and Windows (`win32-x64`, from source). An Electron desktop shell (`src/shell`) wraps that backend as a window, tray and supervisor on macOS and Linux; it is built and smoke-tested but not yet released. There is no preload bridge and no external workflow-engine daemon.
 
 ## Accepted Direction: Electron Desktop Apps
 
@@ -11,7 +11,7 @@ Code60 is being converted to Electron desktop apps for macOS, Windows and Linux.
 - [`KB-ARCH-010`](knowledge/architecture/decisions/cross-platform-ci.md): pull requests stay gated on Linux; other operating systems run a small contract layer.
 - [`KB-ARCH-011`](knowledge/architecture/decisions/desktop-distribution.md): five desktop targets; the Docker image, CLI installer and login services are retired.
 
-The platform port and the shell for macOS and Linux are implemented; the Windows adapter, signing, updates and the retirement of the Docker image are not. The C4 model and the module table describe the code as it is, and each is amended in the pull request that changes the code it describes (`CON-3.1.2`).
+The platform port is implemented for macOS, Linux and Windows, and the shell for macOS and Linux; Windows packages, signing, updates and the retirement of the Docker image are not. The C4 model and the module table describe the code as it is, and each is amended in the pull request that changes the code it describes (`CON-3.1.2`).
 
 ## C4 Architecture & Progressive Navigation
 
@@ -43,7 +43,7 @@ All 13 modules under `src/` are enforced statically by [test/boundaries.test.ts]
 | `git` | `platform` | Worktrees (`code60/*`), diffs, disposable-index snapshots, repo setup |
 | `contracts` | *(none)* | Browser-safe Zod v4 schemas, capabilities catalog, prompt catalog, navigation |
 | `shell` | `platform` | Electron desktop shell: window confined to the backend origin, tray, login item, and supervisor that runs the backend on the packaged Node.js; no application logic |
-| `platform` | *(none)* | Host platform port (`HostPlatform`) with macOS and Linux adapters and an in-memory fake; process groups, guarded writes, keyring helper, PTYs, payload archives |
+| `platform` | *(none)* | Host platform port (`HostPlatform`) with macOS, Linux and Windows adapters and an in-memory fake; process groups, guarded writes, keyring helper, PTYs, payload archives |
 
 ## Viewing & Validating the C4 Model
 

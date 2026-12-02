@@ -59,7 +59,9 @@ it("discovers executable absolute/PATH overrides on POSIX and rechecks newly ins
   expect(await executableExists("kiro-cli", { PATH: dir }, "linux")).toBe(false);
 });
 it("rejects discovery on unsupported platforms", async () => {
-  await expect(executableExists("node", {}, "win32")).rejects.toThrow("macOS and Linux only");
+  await expect(executableExists("node", {}, "freebsd")).rejects.toThrow(
+    "macOS, Linux and Windows only",
+  );
 });
 it("detects the bundled Code60 Agent without a PATH lookup, but not custom overrides", async () => {
   const command = PROVIDERS.find((p) => p.id === "code60")?.command ?? ["missing"];

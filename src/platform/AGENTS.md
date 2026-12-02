@@ -12,10 +12,9 @@ through `index.ts`. Bridge, renderer and contracts must never import this module
   Add an operating-system difference as a port member, implement it in every adapter and the
   fake, and add a case to `test/support/host-contract.ts`. Never branch on `process.platform`
   in another module; `npm run check:platform-seam` fails it.
-- `host-win32.ts` is the Windows adapter. Windows is not a supported host: `hostPlatform()`
-  refuses it, and `hostAdapterFor` exists for the contract suite and the fake only. Where Windows
-  has no equivalent yet the adapter fails closed, and a contract case checks that it does; never
-  return a permissive answer.
+- `host-win32.ts` is the Windows adapter, and Windows is a supported host. Where Windows has no
+  equivalent the adapter fails closed, and a contract case checks that it does; never return a
+  permissive answer. `permissionModes` is false there: judge a recorded mode only where it is true.
 - Open files outside this module through `hostPlatform().openNoFollow`, never with an open flag:
   Windows has no flag that refuses a final link.
 - `win32-helper.ts` runs the Windows host helper (`native/windows/code60-host.cpp`), a standalone
@@ -25,9 +24,28 @@ through `index.ts`. Bridge, renderer and contracts must never import this module
   `scripts/build-native.mjs` builds it, or the POSIX PTY helper, into `dist/platform`.
 - `modes.ts` names every file mode and mode test. Other modules use these names, never an octal
   literal. A host without POSIX modes will ignore them and protect private data in its adapter.
-- Guarded writes, the private-state lock, PTYs and the credential store are still POSIX
-  implementations called directly. They move behind port members when the Windows adapter is
-  written; until then keep their operating-system branches inside this module.
+- Private storage is private by its directory. Make directories through `storage.ts` (which
+  calls the port's `makePrivateDirectory`), never with `mkdir` and a mode: on Windows only the
+  helper gives a directory the access list its files inherit. Replace files through
+  `atomicReplace` (the port's `replaceFile`), which rides out Windows sharing violations.
+- `runningAdapter()` (`host.ts`) is the adapter for the machine this process runs on, Windows
+  included. Only this module uses it, for its own storage primitives; never export it.
+- Judge "safe from other users" through the port, never with mode bits: `ownedByCurrentUser`,
+  `ownerOnly` and `othersCanWrite` take the path, so Windows can answer from the access list.
+  POSIX-only ideas with no Windows meaning (the sticky bit, set-id bits) may still be tested on
+  the mode, because Windows never reports them.
+- The private-state lock's liveness endpoint is a socket file in `.live` on POSIX and a named pipe
+  (`\\.\pipe\code60-live-<name>`) on Windows; a Windows owner record also carries its process's
+  creation stamp. The lock protocol is the same on both, so `WriterLock.tla` still models it.
+- On Windows `spawnOwnedProcess` runs the program through the helper's `run`, in a kill-on-close
+  Job Object only the helper holds; stopping the helper ends the tree. Never run a `.cmd` or
+  `.bat` file: `resolveCommand` runs an npm shim's script on Node and refuses the rest, because
+  `cmd.exe` cannot be quoted safely.
+- The credential helper reaches Keychain, Secret Service or Windows Credential Manager. Give it
+  only `credentialHelperEnvironment` (names matched case-insensitively on Windows), never the
+  backend's whole environment.
+- Terminals: `pty.ts` runs the POSIX `code60-pty` helper or the Windows host helper's `pty`
+  mode (ConPTY). Both speak one protocol; change them together.
 - Payload archive, descriptor and acquisition implementations are shared source
   ES modules, consumed by the host packaging tools that build the Docker image.
   Keep them Node-only and validate them with the archive attack tests.
@@ -39,7 +57,7 @@ through `index.ts`. Bridge, renderer and contracts must never import this module
   check only; it does not establish ownership.
 
 - Never use blanket `shell: true` or unverified PID kills.
-- Reject unsupported hosts before process launch; macOS and Linux are the only supported operating systems.
+- Reject unsupported hosts before process launch; macOS, Linux and Windows are the only supported operating systems.
 - Enforce finite startup/cleanup deadlines.
 - Preserve POSIX process groups and grace periods.
 - Retry failed cleanup verification without resending termination signals to

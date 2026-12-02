@@ -39,16 +39,26 @@ export const BACKEND_NODE = Object.freeze({
     "darwin-arm64": "6a9724d9b50a5f22b4816cded441b5a8d9ddae546191a5e5b7efa5a5e2ee26d5",
     "linux-arm64": "b7e7991d5407815adfa74a2a9cd4db683552c8ce32ff4a295c22e972849c3f5d",
     "linux-x64": "28ea0a438de9a13bd7891fd758eee6c7819ee8af5442dfd8d45bd65e56d4228c",
+    "win32-arm64": "3a5c209a5bc59e65b3bc0fa13ed5e166a26bd3d55332847f498b76b037408d61",
+    "win32-x64": "f9683a19877e12a9b167305c8db71040d812876359de21f0d2e97c3f321f80c3",
   }),
 });
 
-/** Desktop targets this script can package; Windows joins with its adapter. */
+/** Desktop targets this script can package: every target with an adapter and a pinned runtime. */
 export const DESKTOP_TARGETS = Object.freeze(Object.keys(BACKEND_NODE.sha256));
 
+/**
+ * The official Node.js archive for a target. Windows releases are zip files named `win`, with
+ * `node.exe` at their top level; the others are tarballs with `bin/node`.
+ */
 export function nodeArchive(target) {
   const sha256 = BACKEND_NODE.sha256[target];
   if (!sha256) throw new Error(`No desktop package is built for ${target}`);
-  const name = `node-v${BACKEND_NODE.version}-${target}.tar.gz`;
+  const [os, arch] = target.split("-");
+  const name =
+    os === "win32"
+      ? `node-v${BACKEND_NODE.version}-win-${arch}.zip`
+      : `node-v${BACKEND_NODE.version}-${target}.tar.gz`;
   return { name, sha256, url: `https://nodejs.org/dist/v${BACKEND_NODE.version}/${name}` };
 }
 
@@ -136,10 +146,30 @@ export function builderConfiguration({ stage, output, version, os, formats, elec
       executableName: "code60",
       ...(os === "linux" ? { target: formats } : {}),
     },
+    // Unsigned build: with no certificate configured the packaging tool signs nothing. Release
+    // signing belongs to the release phase.
+    win: {
+      ...(os === "win32" ? { target: formats } : {}),
+    },
+    // A per-user installer: no administrator rights, installed under the user's own profile.
+    nsis: {
+      oneClick: false,
+      perMachine: false,
+      allowElevation: false,
+      allowToChangeInstallationDirectory: false,
+    },
   };
 }
 
-const defaultFormats = (os) => (os === "darwin" ? ["dmg", "zip"] : ["AppImage", "deb"]);
+const defaultFormats = (os) =>
+  os === "darwin" ? ["dmg", "zip"] : os === "win32" ? ["nsis"] : ["AppImage", "deb"];
+
+/**
+ * The archive tool. On Windows it is the bsdtar that ships with the system, which reads zip
+ * archives and drive-letter paths; a GNU tar earlier on the search path would read neither.
+ */
+const tarTool = () =>
+  process.env.SystemRoot ? join(process.env.SystemRoot, "System32", "tar.exe") : "tar";
 
 async function sha256(path) {
   const hash = createHash("sha256");
@@ -169,21 +199,27 @@ async function stageNode(target, destination, signal) {
     await rename(partial, file);
   }
   await mkdir(destination, { recursive: true });
-  // Only the runtime itself ships: no npm, no headers, no documentation.
-  const prefix = archive.name.replace(/\.tar\.gz$/, "");
+  // Only the runtime itself ships: no npm, no headers, no documentation. Every target keeps it at
+  // `node/bin/<executable>`, where the shell looks for it.
+  const prefix = archive.name.replace(/\.(?:tar\.gz|zip)$/, "");
+  const windows = archive.name.endsWith(".zip");
   await execute(
-    "tar",
+    tarTool(),
     [
-      "-xzf",
+      "-xf",
       file,
       "-C",
       destination,
       "--strip-components=1",
-      `${prefix}/bin/node`,
+      windows ? `${prefix}/node.exe` : `${prefix}/bin/node`,
       `${prefix}/LICENSE`,
     ],
     { signal, timeout: 120_000 },
   );
+  if (windows) {
+    await mkdir(join(destination, "bin"));
+    await rename(join(destination, "node.exe"), join(destination, "bin", "node.exe"));
+  }
 }
 
 /** Bundles the shell and everything it imports into one file; Electron itself stays external. */
@@ -293,10 +329,12 @@ export async function packageDesktop(options, { signal } = {}) {
     // The stage is the whole project: the repository's own dependencies must never be collected.
     projectDir: stage,
     // Exactly this operating system, this architecture and these formats; nothing is inferred.
-    targets: (os === "darwin" ? Platform.MAC : Platform.LINUX).createTarget(
-      formats,
-      Arch[process.arch],
-    ),
+    targets: (os === "darwin"
+      ? Platform.MAC
+      : os === "win32"
+        ? Platform.WINDOWS
+        : Platform.LINUX
+    ).createTarget(formats, Arch[process.arch]),
     publish: "never",
     config: builderConfiguration({
       stage,

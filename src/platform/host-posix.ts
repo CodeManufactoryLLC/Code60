@@ -1,7 +1,13 @@
 import { execFile } from "node:child_process";
-import type { HostOs, HostPlatform, StoppableProcess } from "./host.js";
-import { GROUP_AND_OTHER_BITS } from "./modes.js";
+import { rename } from "node:fs/promises";
+import type { HostPlatform, PosixOs, StoppableProcess } from "./host.js";
+import { GROUP_AND_OTHER_BITS, writableByOthers } from "./modes.js";
 import { posixOpenNoFollow } from "./open-no-follow.js";
+import {
+  posixMakePrivateDirectory,
+  posixMakePrivateDirectorySync,
+  posixSyncDirectory,
+} from "./private-directory.js";
 
 /** What differs between the POSIX operating systems; everything else is shared below. */
 export type PosixHostSpec = Pick<
@@ -15,7 +21,7 @@ export type PosixHostSpec = Pick<
   | "openCommand"
   | "autostartEntry"
   | "guardsUserFolders"
-> & { os: HostOs };
+> & { os: PosixOs };
 
 /** An agent's process group: never init's (1), the caller's own, or a non-integer value. */
 function isAgentGroup(group: number): boolean {
@@ -41,6 +47,7 @@ export function posixHost(spec: PosixHostSpec, arch: string): HostPlatform {
     arch,
     target: `${spec.os}-${arch}`,
     nullDevice: "/dev/null",
+    permissionModes: true,
     scriptShell: "/bin/sh",
     noopExecutable: "/usr/bin/true",
     searchPathProbe: (marker) =>
@@ -51,7 +58,12 @@ export function posixHost(spec: PosixHostSpec, arch: string): HostPlatform {
       return user !== undefined && BigInt(uid) === BigInt(user);
     },
     ownerOnly: (_path, { mode }) => (BigInt(mode) & BigInt(GROUP_AND_OTHER_BITS)) === 0n,
+    othersCanWrite: (_path, { mode }) => writableByOthers(mode),
     openNoFollow: posixOpenNoFollow,
+    makePrivateDirectory: posixMakePrivateDirectory,
+    makePrivateDirectorySync: posixMakePrivateDirectorySync,
+    replaceFile: (from, to, { rename: replace = rename } = {}) => replace(from, to),
+    syncDirectory: posixSyncDirectory,
     processExists: (pid) => Number.isSafeInteger(pid) && pid > 0 && probe(pid),
     processGroupExists: (group) => isAgentGroup(group) && probe(-group),
     stopProcessGroup(group, force) {
@@ -78,6 +90,8 @@ export function posixHost(spec: PosixHostSpec, arch: string): HostPlatform {
       }
       child.kill("SIGKILL");
     },
+    // Start ticks count from boot, so Linux pairs them with the boot ID in its lock records.
+    processCreated: async () => undefined,
     commandLine(pid) {
       return new Promise((resolve) => {
         execFile(
