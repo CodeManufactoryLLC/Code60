@@ -10,7 +10,8 @@ let child;
 if (mode === "b")
   child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
 await writeFile(
-  join(process.env.HOME, "observed.json"),
+  // The helper's environment names the private directory as HOME, or USERPROFILE on Windows.
+  join(process.env.HOME ?? process.env.USERPROFILE, "observed.json"),
   JSON.stringify({
     pid: process.pid,
     child: child?.pid,

@@ -530,7 +530,9 @@ describe("orchestration contract", () => {
     await h.agent.request("session/close", { sessionId: created.sessionId });
   });
 
-  it("exits cleanly on SIGTERM", async () => {
+  it("exits cleanly on SIGTERM", async ({ skip }) => {
+    // POSIX-only: Windows has no SIGTERM to deliver; killing a child there ends it at once.
+    skip(process.platform === "win32");
     const child = spawn(
       process.execPath,
       ["--import", "tsx", join(import.meta.dirname, "..", "..", "src", "commuter", "index.ts")],

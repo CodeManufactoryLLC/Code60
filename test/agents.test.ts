@@ -200,7 +200,8 @@ describe("agent processes", () => {
 
   afterEach(async () => {
     await Promise.all(sessions.splice(0).map((s) => s.stop(0)));
-    await rm(dir, { recursive: true, force: true });
+    // Windows refuses to remove a directory until the last stopped process has let go of it.
+    await rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   });
 
   async function start(env: Record<string, string> = {}): Promise<AgentSession> {
@@ -311,7 +312,12 @@ describe("agent processes", () => {
         command: ["code60-no-such-agent"],
         cwd: dir,
       }),
-    ).rejects.toThrow(/could not start 'code60-no-such-agent'/);
+      // Windows resolves the command on the search path before starting it, and says so.
+    ).rejects.toThrow(
+      process.platform === "win32"
+        ? /could not find 'code60-no-such-agent' on PATH/
+        : /could not start 'code60-no-such-agent'/,
+    );
   });
 
   it("kills the whole process group, including a grandchild that ignores SIGTERM", async () => {

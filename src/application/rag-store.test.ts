@@ -103,7 +103,12 @@ describe("private RAG generations", () => {
         "b".repeat(64),
       ).manifest(),
     ).toBeNull();
-    expect((await stat(store.path(id))).mode & 0o777).toBe(0o600);
+    // Windows keeps access in lists, not mode bits: there the host port judges the same privacy.
+    if (process.platform === "win32")
+      expect(platform.hostPlatform().ownerOnly(store.path(id), await stat(store.path(id)))).toBe(
+        true,
+      );
+    else expect((await stat(store.path(id))).mode & 0o777).toBe(0o600);
   });
   it("keeps the previous generation after aborted publication and write failure", async () => {
     const old = randomUUID(),

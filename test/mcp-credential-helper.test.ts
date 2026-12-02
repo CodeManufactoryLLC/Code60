@@ -13,7 +13,9 @@ const address = (mode = "a") => ({
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), "code60-credential-pipe-"));
   credential = nativeCredentialStore(
-    { ...process.env, HOME: root, CODE60_PRIVATE_SENTINEL: "must-not-inherit" },
+    // The helper is started with an allowlisted environment, which on Windows names the
+    // user's directory as USERPROFILE and carries no HOME.
+    { ...process.env, HOME: root, USERPROFILE: root, CODE60_PRIVATE_SENTINEL: "must-not-inherit" },
     resolve("test/fixtures/credential-helper.mjs"),
   );
 });

@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import {
   chmod,
@@ -16,7 +17,33 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { McpConnectorDocument, McpTargetAddress } from "../bridge/index.js";
 import { decodeMcpText, encodeMcpText } from "../bridge/index.js";
+import { hostPlatform } from "../platform/index.js";
 import { McpManagement } from "./mcp-management.js";
+
+/** A tool that ships with Windows, by its full path so the search path cannot replace it. */
+const windowsTool = (name: string) =>
+  `${process.env.SystemRoot ?? "C:\\Windows"}\\System32\\${name}.exe`;
+
+const onWindows = process.platform === "win32";
+/**
+ * `chmod` on POSIX. Windows has no mode bits, so there the same intent goes into the access list:
+ * an entry for everyone when the mode lets others read or write, and none when it does not.
+ */
+async function setMode(path: string, mode: number) {
+  if (!onWindows) return chmod(path, mode);
+  const change =
+    mode & 0o077 ? ["/grant", `*S-1-1-0:${mode & 0o022 ? "M" : "R"}`] : ["/remove", "*S-1-1-0"];
+  execFileSync(windowsTool("icacls"), [path, ...change], { stdio: "ignore", windowsHide: true });
+}
+/**
+ * Asserts a path's POSIX mode. On Windows a mode proves nothing, so there a private mode is
+ * checked as what it means, access for the owner alone, which the host port judges.
+ */
+async function expectMode(path: string, mode: number) {
+  const entry = await stat(path);
+  if (!onWindows) expect(entry.mode & 0o777).toBe(mode);
+  else if ((mode & 0o077) === 0) expect(hostPlatform().ownerOnly(path, entry)).toBe(true);
+}
 
 let root: string;
 let projects: { projectId: string; databaseEpoch: number; root: string }[];
@@ -77,7 +104,7 @@ describe("human MCP management", () => {
     expect(await readFile(join(root, "config/code60/mcp.json"), "utf8")).toBe(
       `${JSON.stringify(doc, null, 2)}\n`,
     );
-    expect((await stat(join(root, "config/code60/mcp.json"))).mode & 0o777).toBe(0o600);
+    await expectMode(join(root, "config/code60/mcp.json"), 0o600);
     expect((await service.read(user)).rows[0]).toMatchObject({
       enabled: false,
       eligibility: "disabled",
@@ -103,7 +130,7 @@ describe("human MCP management", () => {
     expect((await service.targets()).targets).toHaveLength(1);
     projects = [{ root: join(root, "project"), projectId: randomUUID(), databaseEpoch: 2 }];
     expect((await service.targets()).targets[1]?.address.targetId).not.toBe(first.targetId);
-    expect((await stat(join(root, "original/.code60/mcp.json"))).mode & 0o777).toBe(0o644);
+    await expectMode(join(root, "original/.code60/mcp.json"), 0o644);
   });
   it("preserves disabled/unapproved shadowing and keeps malformed inheritance explicit", async () => {
     const service = create();
@@ -184,7 +211,7 @@ describe("human MCP management", () => {
       databaseEpoch: 1,
     });
     expect((await service.targets()).targets).toHaveLength(2);
-    await chmod(join(root, "project"), 0o777);
+    await setMode(join(root, "project"), 0o777);
     expect((await service.targets()).unavailableProjects).toBe(2);
     expect((await service.read(user)).document).toEqual(doc);
     await service.close();
