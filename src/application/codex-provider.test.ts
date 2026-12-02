@@ -11,16 +11,30 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
-import { afterEach, expect, it, vi } from "vitest";
-import type { OwnedProcess } from "../platform/index.js";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { hostPlatform, type OwnedProcess } from "../platform/index.js";
 import {
   createCodexProvider,
   MANAGED_CODEX_VERSION,
   managedCodexDirectory,
 } from "./codex-provider.js";
 
+const onWindows = hostPlatform().os === "win32";
+/**
+ * The cases that complete an installation are POSIX-only. They check npm's POSIX prefix layout
+ * (bin/codex linked into lib/node_modules), which npm does not produce on Windows, where Code60
+ * cannot manage a Codex installation yet.
+ */
+const posixOnly = it.runIf(!onWindows);
+
 const homes: string[] = [];
+let unelevated: { mockRestore(): void } | undefined;
+beforeEach(() => {
+  // Windows CI runs elevated, which installation refuses; these cases cover what follows.
+  if (onWindows) unelevated = vi.spyOn(hostPlatform(), "isSuperuser").mockReturnValue(false);
+});
 afterEach(async () => {
+  unelevated?.mockRestore();
   for (const home of homes.splice(0)) await rm(home, { recursive: true, force: true });
 });
 async function fixture(fail = false) {
@@ -57,22 +71,25 @@ async function fixture(fail = false) {
   });
   return { HOME, env, spawn, children, provider: createCodexProvider(env, { spawn }) };
 }
-it("installs only the pinned package privately, activates atomically and reuses it", async () => {
-  const f = await fixture();
-  await f.provider.install(new AbortController().signal);
-  const command = f.spawn.mock.calls[0]?.[0];
-  expect(command).toContain(`@openai/codex@${MANAGED_CODEX_VERSION}`);
-  expect(command).toContain("--ignore-scripts");
-  expect(command).toContain("https://registry.npmjs.org");
-  expect((await f.provider.environment()).PATH?.split(":")[0]).toBe(
-    join(managedCodexDirectory(f.env), "bin"),
-  );
-  await f.provider.install(new AbortController().signal);
-  expect(f.spawn).toHaveBeenCalledOnce();
-  expect(f.children[0]?.stop).toHaveBeenCalled();
-  expect(f.env.PATH).toBe("/usr/bin:/bin");
-});
-it("installs under a configured XDG_DATA_HOME, like databases and releases", async () => {
+posixOnly(
+  "installs only the pinned package privately, activates atomically and reuses it",
+  async () => {
+    const f = await fixture();
+    await f.provider.install(new AbortController().signal);
+    const command = f.spawn.mock.calls[0]?.[0];
+    expect(command).toContain(`@openai/codex@${MANAGED_CODEX_VERSION}`);
+    expect(command).toContain("--ignore-scripts");
+    expect(command).toContain("https://registry.npmjs.org");
+    expect((await f.provider.environment()).PATH?.split(":")[0]).toBe(
+      join(managedCodexDirectory(f.env), "bin"),
+    );
+    await f.provider.install(new AbortController().signal);
+    expect(f.spawn).toHaveBeenCalledOnce();
+    expect(f.children[0]?.stop).toHaveBeenCalled();
+    expect(f.env.PATH).toBe("/usr/bin:/bin");
+  },
+);
+posixOnly("installs under a configured XDG_DATA_HOME, like databases and releases", async () => {
   const f = await fixture();
   const env = { ...f.env, XDG_DATA_HOME: join(f.HOME, "custom data") };
   const provider = createCodexProvider(env, { spawn: f.spawn });
@@ -85,7 +102,7 @@ it("installs under a configured XDG_DATA_HOME, like databases and releases", asy
   );
   await expect(lstat(join(f.HOME, ".local"))).rejects.toMatchObject({ code: "ENOENT" });
 });
-it("preserves existing installations and removes only failed staging data", async () => {
+posixOnly("preserves existing installations and removes only failed staging data", async () => {
   const f = await fixture(true);
   await expect(f.provider.install(new AbortController().signal)).rejects.toMatchObject({
     reason: "install",
@@ -99,7 +116,13 @@ it("preserves existing installations and removes only failed staging data", asyn
 it("rejects redirected managed storage and missing CLIs", async () => {
   const f = await fixture();
   await mkdir(join(f.HOME, "elsewhere"));
-  await symlink(join(f.HOME, "elsewhere"), join(f.HOME, ".local"));
+  // The first directory below the home that leads to the data: Windows keeps it in AppData,
+  // and a junction is the link any Windows account may create.
+  await symlink(
+    join(f.HOME, "elsewhere"),
+    join(f.HOME, onWindows ? "AppData" : ".local"),
+    "junction",
+  );
   await expect(f.provider.install(new AbortController().signal)).rejects.toThrow();
   expect(f.spawn).not.toHaveBeenCalled();
   const empty = await fixture();
@@ -146,36 +169,39 @@ it.each(["cancel", "timeout"])(
     expect(await readFile(join(old, "codex"), "utf8")).toBe("existing executable");
   },
 );
-it("selects the same executable for standard ACP start and restore without altering custom launches", async () => {
-  const f = await fixture();
-  await f.provider.install(new AbortController().signal);
-  const { codexProviderAgents } = await import("./codex-provider.js");
-  const { PROVIDERS } = await import("./provider-catalog.js");
-  const command = PROVIDERS.find((provider) => provider.id === "codex")?.command;
-  if (!command) throw new Error("Missing standard command");
-  const start = vi.fn(
-    async (_spec: { command: readonly string[]; env?: Readonly<Record<string, string>> }) => {
+posixOnly(
+  "selects the same executable for standard ACP start and restore without altering custom launches",
+  async () => {
+    const f = await fixture();
+    await f.provider.install(new AbortController().signal);
+    const { codexProviderAgents } = await import("./codex-provider.js");
+    const { PROVIDERS } = await import("./provider-catalog.js");
+    const command = PROVIDERS.find((provider) => provider.id === "codex")?.command;
+    if (!command) throw new Error("Missing standard command");
+    const start = vi.fn(
+      async (_spec: { command: readonly string[]; env?: Readonly<Record<string, string>> }) => {
+        throw new Error("fixture");
+      },
+    );
+    const restore = vi.fn(async (...args: unknown[]) => {
+      void args;
       throw new Error("fixture");
-    },
-  );
-  const restore = vi.fn(async (...args: unknown[]) => {
-    void args;
-    throw new Error("fixture");
-  });
-  const agents = codexProviderAgents({ start, restore }, f.env);
-  const spec = { name: "codex", command, cwd: f.HOME };
-  await expect(agents.start(spec)).rejects.toThrow("fixture");
-  expect(start.mock.calls[0]?.[0].env?.CODEX_PATH).toBe(
-    join(managedCodexDirectory(f.env), "bin/codex"),
-  );
-  await expect(agents.restore?.(spec, "session")).rejects.toThrow("fixture");
-  expect(restore.mock.calls[0]?.[0]).toMatchObject({
-    env: { CODEX_PATH: join(managedCodexDirectory(f.env), "bin/codex") },
-  });
-  const custom = { ...spec, command: ["/custom/codex"] as const };
-  await expect(agents.start(custom)).rejects.toThrow("fixture");
-  expect(start.mock.calls.at(-1)?.[0]).toBe(custom);
-  const configured = codexProviderAgents({ start }, { ...f.env, CODEX_PATH: "/custom/codex" });
-  await expect(configured.start(spec)).rejects.toThrow("fixture");
-  expect(start.mock.calls.at(-1)?.[0]).toBe(spec);
-});
+    });
+    const agents = codexProviderAgents({ start, restore }, f.env);
+    const spec = { name: "codex", command, cwd: f.HOME };
+    await expect(agents.start(spec)).rejects.toThrow("fixture");
+    expect(start.mock.calls[0]?.[0].env?.CODEX_PATH).toBe(
+      join(managedCodexDirectory(f.env), "bin/codex"),
+    );
+    await expect(agents.restore?.(spec, "session")).rejects.toThrow("fixture");
+    expect(restore.mock.calls[0]?.[0]).toMatchObject({
+      env: { CODEX_PATH: join(managedCodexDirectory(f.env), "bin/codex") },
+    });
+    const custom = { ...spec, command: ["/custom/codex"] as const };
+    await expect(agents.start(custom)).rejects.toThrow("fixture");
+    expect(start.mock.calls.at(-1)?.[0]).toBe(custom);
+    const configured = codexProviderAgents({ start }, { ...f.env, CODEX_PATH: "/custom/codex" });
+    await expect(configured.start(spec)).rejects.toThrow("fixture");
+    expect(start.mock.calls.at(-1)?.[0]).toBe(spec);
+  },
+);

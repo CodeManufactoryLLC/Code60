@@ -7,6 +7,11 @@ import { afterEach, describe, expect, it } from "vitest";
 import { installKey, needsInstall, STAMP, treeKey } from "../scripts/ensure-dependencies.mjs";
 
 const run = promisify(execFile);
+// npm is a command script on Windows, which only a shell can start; the arguments are fixed.
+const npm = (args, options) =>
+  process.platform === "win32"
+    ? run(["npm", ...args].join(" "), { ...options, shell: true })
+    : run("npm", args, options);
 const NPM_TEST_TIMEOUT_MS = 90_000;
 const roots = [];
 afterEach(async () => {
@@ -49,7 +54,7 @@ async function project() {
     await readFile(new URL("../scripts/ensure-dependencies.mjs", import.meta.url), "utf8"),
   );
   await writeFile(join(root, "package.json"), JSON.stringify(manifest()));
-  await run("npm", ["install", "--ignore-scripts"], { cwd: root, env });
+  await npm(["install", "--ignore-scripts"], { cwd: root, env });
   await rm(join(root, "node_modules"), { recursive: true, force: true });
   const command = (args = [], extraEnv = {}) =>
     run(process.execPath, [join(root, "scripts", "ensure-dependencies.mjs"), ...args], {
@@ -149,7 +154,7 @@ describe("ensure-dependencies command (real npm, offline)", () => {
       const p = await project();
       await p.command();
       expect(await p.load("code60-fixture-dev")).toBe("fixture-dev loaded");
-      await run("npm", ["prune", "--omit=dev"], { cwd: p.root, env: p.env });
+      await npm(["prune", "--omit=dev"], { cwd: p.root, env: p.env });
       expect(await p.load("code60-fixture-dev")).toBeNull();
       expect((await p.command()).stdout).toContain("Installing dependencies");
       expect(await p.load("code60-fixture-dev")).toBe("fixture-dev loaded");
