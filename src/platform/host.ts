@@ -5,10 +5,12 @@ import { linuxHost } from "./host-linux.js";
 import { win32Host } from "./host-win32.js";
 import type { NoFollowOptions } from "./open-no-follow.js";
 
-/** Operating systems Code60 runs on. Windows joins when its adapter passes the whole contract. */
-export type HostOs = "darwin" | "linux";
-/** Operating systems that have an adapter, including one that is not yet a supported host. */
-export type AdapterOs = HostOs | "win32";
+/** Operating systems Code60 runs on, each with its own adapter. */
+export type HostOs = "darwin" | "linux" | "win32";
+/** Operating systems that have an adapter: the same as those Code60 supports. */
+export type AdapterOs = HostOs;
+/** The POSIX hosts, which share most of their adapter. */
+export type PosixOs = Exclude<HostOs, "win32">;
 
 /** The part of a child process the host needs in order to stop it. */
 export interface StoppableProcess {
@@ -159,43 +161,35 @@ export interface HostPlatform {
 const adapters: Record<HostOs, (arch: string) => HostPlatform> = {
   darwin: darwinHost,
   linux: linuxHost,
+  win32: (arch) => win32Host(arch),
 };
 
 export const isHostOs = (value: string): value is HostOs => Object.hasOwn(adapters, value);
 
 /** The adapter for a named operating system. Throws for one Code60 does not support. */
 export function hostPlatformFor(os: string, arch: string = process.arch): HostPlatform {
-  if (!isHostOs(os)) throw new Error("Code60 supports macOS and Linux only");
+  if (!isHostOs(os)) throw new Error("Code60 supports macOS, Linux and Windows only");
   return adapters[os](arch);
 }
 
 /**
- * The adapter for any operating system that has one, supported or not. Only the contract suite and
- * the in-memory fake use this; application code asks `hostPlatform()`, which refuses a host that
- * is not supported yet.
+ * The adapter for a named operating system, for the contract suite and the in-memory fake.
+ * Every operating system with an adapter is supported, so this is `hostPlatformFor`.
  */
 export function hostAdapterFor(os: string, arch: string = process.arch): HostPlatform {
-  return os === "win32" ? win32Host(arch) : hostPlatformFor(os, arch);
+  return hostPlatformFor(os, arch);
 }
 
 let running: HostPlatform | undefined;
 
 /**
- * The adapter for the operating system this process runs on, even one that is not supported yet.
- * Only `src/platform` uses it, for its own storage primitives, so they work wherever the contract
- * suite runs; it is not exported from the module.
+ * The adapter for the operating system this process runs on, for `src/platform`'s own storage
+ * primitives; it is not exported from the module.
  */
 export function runningAdapter(): HostPlatform {
   running ??= hostAdapterFor(process.platform, process.arch);
   return running;
 }
-
-/**
- * Whether Code60 may run on Windows before Windows is a supported host: a development switch for
- * running the backend there while the rest of the application is made to work (phase 4, step 2).
- */
-export const windowsPreview = (env: Readonly<NodeJS.ProcessEnv> = process.env) =>
-  env.CODE60_WINDOWS_PREVIEW === "1";
 
 const resolved = new Map<string, HostPlatform>();
 
@@ -204,10 +198,7 @@ export function hostPlatform(): HostPlatform {
   const key = `${process.platform}-${process.arch}`;
   let host = resolved.get(key);
   if (!host) {
-    host =
-      process.platform === "win32" && windowsPreview()
-        ? win32Host(process.arch)
-        : hostPlatformFor(process.platform, process.arch);
+    host = hostPlatformFor(process.platform, process.arch);
     resolved.set(key, host);
   }
   return host;

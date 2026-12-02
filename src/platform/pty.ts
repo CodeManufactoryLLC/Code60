@@ -10,7 +10,7 @@ import { windowsHelperPath } from "./win32-helper.js";
 
 /** Refuses an operating system with no PTY helper; Windows has one in the host helper. */
 function assertPtyPlatform(os: string = process.platform): void {
-  if (!isHostOs(os) && os !== "win32") throw new Error("Code60 supports macOS and Linux only");
+  if (!isHostOs(os)) throw new Error("Code60 supports macOS, Linux and Windows only");
 }
 
 interface PtyExit {

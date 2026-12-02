@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { rename } from "node:fs/promises";
-import type { HostOs, HostPlatform, StoppableProcess } from "./host.js";
+import type { HostPlatform, PosixOs, StoppableProcess } from "./host.js";
 import { GROUP_AND_OTHER_BITS, writableByOthers } from "./modes.js";
 import { posixOpenNoFollow } from "./open-no-follow.js";
 import {
@@ -21,7 +21,7 @@ export type PosixHostSpec = Pick<
   | "openCommand"
   | "autostartEntry"
   | "guardsUserFolders"
-> & { os: HostOs };
+> & { os: PosixOs };
 
 /** An agent's process group: never init's (1), the caller's own, or a non-integer value. */
 function isAgentGroup(group: number): boolean {

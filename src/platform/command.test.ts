@@ -21,10 +21,12 @@ it("passes executable and arguments literally without a shell", async () => {
 it.each(["freebsd", "sunos"] as const)(
   "rejects %s before launching a process",
   async (platform) => {
-    await expect(resolveCommand(["node"], {}, platform)).rejects.toThrow("macOS and Linux only");
+    await expect(resolveCommand(["node"], {}, platform)).rejects.toThrow(
+      "macOS, Linux and Windows only",
+    );
     vi.stubGlobal("process", { ...process, platform });
     await expect(spawnOwnedProcess(["node"], process.cwd())).rejects.toThrow(
-      "macOS and Linux only",
+      "macOS, Linux and Windows only",
     );
   },
 );

@@ -98,7 +98,7 @@ The `win32` adapter passes the contract suite first. Next the backend runs headl
 State of that work:
 
 - `host-win32.ts` implements the port with Windows tools and the host helper (`native/windows/code60-host.cpp`); the `platform` CI job runs the whole module's tests, the contract included, on a Windows runner, which declares no gaps.
-- `hostPlatform()` still refuses Windows. `hostAdapterFor` serves the contract suite and the fake; `runningAdapter()`, internal to `src/platform`, serves the module's own storage.
+- Windows is a supported host (step 3): `hostPlatform()` accepts it like macOS and Linux.
 - Ownership checks take the path. Windows judges the owner and access list, a link as itself. The current user's objects are owned by the user or the token's default owner (administrators only when elevated, as root on POSIX). Owner-only allows only the user and the system account. `othersCanWrite` ignores rights to add entries (as a sticky directory) and app-package identities.
 - `openNoFollow` checks a Windows link before the open and the handle after; every adapter refuses `O_TRUNC` and non-exclusive creates.
 - `makePrivateDirectory` gives a Windows directory the user as owner and an inherited private access list. `replaceFile` retries sharing violations; `syncDirectory` is a no-op on Windows. Data folders default to `%APPDATA%` and `%LOCALAPPDATA%`.
@@ -106,11 +106,8 @@ State of that work:
 - Owned processes run through the helper inside a kill-on-close Job Object; a polite stop closes their input, then the helper's control channel, and the helper exits once the job is empty. Tree stops use the helper's `stop-tree` (parent ID and creation time), not `taskkill`. `resolveCommand` searches PATH with PATHEXT, runs npm shims' scripts on Node and refuses other batch files.
 - The credential store uses Credential Manager on Windows, with a Windows environment allowlist for its helper.
 - Terminals run on ConPTY through the helper's `pty` mode, with the POSIX helper's protocol. A shell that exits by itself is reported: the helper cancels its pending control read first.
-- Module tests make private fixtures through the port and shared ones with exact access lists; POSIX-only cases (signals, `/bin/sh`, socket files, `/proc`) are skipped on Windows, each with its reason.
-
-- The backend runs headless on Windows behind `CODE60_WINDOWS_PREVIEW=1` (step 2). Application checks ask the port, not mode bits; `permissionModes` says whether a recorded mode means anything. The helper takes paths past `MAX_PATH`.
-
-Windows becomes a supported host when step 3 accepts it without the switch.
+- Module tests make private fixtures through the port; POSIX-only cases are skipped on Windows with their reasons.
+- Application checks ask the port, not mode bits; `permissionModes` says whether a recorded mode means anything. The helper takes paths past `MAX_PATH`.
 
 ### 2.8 Scope reduction first
 

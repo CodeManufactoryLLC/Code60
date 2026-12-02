@@ -12,10 +12,9 @@ through `index.ts`. Bridge, renderer and contracts must never import this module
   Add an operating-system difference as a port member, implement it in every adapter and the
   fake, and add a case to `test/support/host-contract.ts`. Never branch on `process.platform`
   in another module; `npm run check:platform-seam` fails it.
-- `host-win32.ts` is the Windows adapter. Windows is not a supported host: `hostPlatform()`
-  refuses it, and `hostAdapterFor` exists for the contract suite and the fake only. Where Windows
-  has no equivalent yet the adapter fails closed, and a contract case checks that it does; never
-  return a permissive answer.
+- `host-win32.ts` is the Windows adapter, and Windows is a supported host. Where Windows has no
+  equivalent the adapter fails closed, and a contract case checks that it does; never return a
+  permissive answer. `permissionModes` is false there: judge a recorded mode only where it is true.
 - Open files outside this module through `hostPlatform().openNoFollow`, never with an open flag:
   Windows has no flag that refuses a final link.
 - `win32-helper.ts` runs the Windows host helper (`native/windows/code60-host.cpp`), a standalone
@@ -58,7 +57,7 @@ through `index.ts`. Bridge, renderer and contracts must never import this module
   check only; it does not establish ownership.
 
 - Never use blanket `shell: true` or unverified PID kills.
-- Reject unsupported hosts before process launch; macOS and Linux are the only supported operating systems.
+- Reject unsupported hosts before process launch; macOS, Linux and Windows are the only supported operating systems.
 - Enforce finite startup/cleanup deadlines.
 - Preserve POSIX process groups and grace periods.
 - Retry failed cleanup verification without resending termination signals to

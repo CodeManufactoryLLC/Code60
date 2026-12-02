@@ -2,7 +2,7 @@
 
 This page lists the protocols, coding-agent providers, platforms and tools Code60 works with, and how strongly each claim is backed. It describes Code60 `1.0.0-alpha.3`.
 
-Last verified: 2026-12-01.
+Last verified: 2026-12-02.
 
 ## Support tiers
 
@@ -61,7 +61,8 @@ Pins live in [`provider-artifacts.ts`](src/application/provider-artifacts.ts) (r
 | Linux x64 or macOS on Apple Silicon (arm64), from source | Contributor use only: Node `>=24.22.0 <25`, npm and Git; `npm run dev`, or `npm run build` then `npm start`. There is no installer, updater or background service | 3 | |
 | Docker on Apple Silicon | Runs the `linux/amd64` image under emulation | 3 | |
 | Windows Subsystem for Linux 2 (x64) | Behaves as Linux x64 | 3 | |
-| Windows (native), macOS on Intel, Linux arm64 | | X | Windows is refused at startup ([`support.ts`](src/platform/support.ts)). macOS on Intel and Linux arm64 are not payload targets ([`payload-descriptor.mjs`](src/platform/payload-descriptor.mjs)), so nothing is built or released for them, and running from source there is untested. |
+| Windows 10 or 11 x64 (native), from source | Contributor use only, as above. Needs Microsoft C++ Build Tools and a Windows SDK (10.0.17763 or later) to build the host helper (`native/windows/code60-host.cpp`) | 3 | The platform module's tests run on a Windows runner in CI ([`ci.yml`](.github/workflows/ci.yml), `platform` job); the backend and browser UI were checked by hand. The application's own tests do not run on Windows yet. |
+| Windows on arm64, macOS on Intel, Linux arm64 | | X | Not payload targets ([`payload-descriptor.mjs`](src/platform/payload-descriptor.mjs)), so nothing is built or released for them, and running from source there is untested. |
 | Alpine or other musl-based Linux | | X | The bundled ONNX embedding runtime needs glibc. |
 | Running the backend as root | | X | Provider setup requires a non-root backend user. |
 
@@ -72,7 +73,7 @@ Code60 is being converted to Electron desktop apps ([`KB-ARCH-011`](knowledge/ar
 | Planned target | Package | Supported today |
 |---|---|---|
 | macOS arm64 | dmg and zip | From source only, see above |
-| Windows x64 | Per-user installer | No |
+| Windows x64 | Per-user installer | From source only, see above |
 | Windows arm64 | Per-user installer | No |
 | Linux x64 | AppImage and deb | Docker image, see above |
 | Linux arm64 | AppImage and deb | No |

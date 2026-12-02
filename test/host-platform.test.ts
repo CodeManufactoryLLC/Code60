@@ -154,14 +154,15 @@ for (const os of ["darwin", "linux", "win32"] as const satisfies readonly Adapte
 
 describe("host adapters", () => {
   it("resolves an adapter only for a supported operating system", () => {
-    expect(isHostOs("darwin") && isHostOs("linux")).toBe(true);
-    expect(isHostOs("win32")).toBe(false);
-    expect(() => hostPlatformFor("win32")).toThrow("macOS and Linux only");
-    if (isHostOs(process.platform)) expect(hostPlatform()).toBe(hostPlatform());
-    else expect(() => hostPlatform()).toThrow("macOS and Linux only");
-    // Windows has an adapter for the contract suite but is not a supported host yet.
+    expect(isHostOs("darwin") && isHostOs("linux") && isHostOs("win32")).toBe(true);
+    expect(isHostOs("freebsd")).toBe(false);
+    expect(hostPlatformFor("win32", "x64").target).toBe("win32-x64");
+    expect(() => hostPlatformFor("freebsd")).toThrow("macOS, Linux and Windows only");
+    // Every machine that runs this suite is a supported host.
+    expect(hostPlatform()).toBe(hostPlatform());
+    expect(hostPlatform().os).toBe(process.platform);
     expect(hostAdapterFor("win32", "x64").target).toBe("win32-x64");
-    expect(() => hostAdapterFor("sunos")).toThrow("macOS and Linux only");
+    expect(() => hostAdapterFor("sunos")).toThrow("macOS, Linux and Windows only");
     expect(hostPlatformFor("linux", "arm64").target).toBe("linux-arm64");
   });
 

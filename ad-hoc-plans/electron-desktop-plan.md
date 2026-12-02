@@ -185,7 +185,7 @@ Not done, or not verified:
 come. Closing the window keeps the backend running and Quit stops it: verified
 from source and in the macOS package.
 
-## Phase 4: Windows (step 2 done)
+## Phase 4: Windows (step 3 done)
 
 In this order, each step gated on the one before:
 
@@ -292,6 +292,12 @@ management CLI and a clean stop. What it took:
 - A program that cannot start (Windows refuses a working directory longer than
   `MAX_PATH`) is reported as a failed start instead of crashing the backend
   through an unhandled pipe error.
+
+Step 3 (done): Windows is a supported host. `hostPlatform()`,
+`assertSupportedPlatform` and `resolveCommand` accept `win32`, the
+development switch is gone, the package manifest lists `win32` (so the Windows
+runner installs without `--force`), and `COMPATIBILITY.md` lists Windows x64
+from source at Tier 3.
 
 Windows results come from the CI runner and from a contributor's Windows 11
 machine; there is no Windows machine in the project's own infrastructure. The

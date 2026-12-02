@@ -96,7 +96,7 @@ export async function resolveCommand(
   env: NodeJS.ProcessEnv = process.env,
   os: string = process.platform,
 ): Promise<ExecutableCommand> {
-  if (!isHostOs(os) && os !== "win32") throw new Error("Code60 supports macOS and Linux only");
+  if (!isHostOs(os)) throw new Error("Code60 supports macOS, Linux and Windows only");
   const [file, ...args] = command;
   if (os !== "win32") return { file, args };
   const bare = !file.includes("\\") && !file.includes("/");

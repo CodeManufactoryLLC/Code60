@@ -137,7 +137,8 @@
   },
   "os": [
     "darwin",
-    "linux"
+    "linux",
+    "win32"
   ],
   "bin": {
     "code60": "dist/management/main.js"

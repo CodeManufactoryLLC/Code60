@@ -65,8 +65,8 @@ describe("POSIX host process operations", () => {
 
   it("rejects unsupported platforms before probing or signaling", () => {
     const kill = vi.fn();
-    platform("win32", kill);
-    expect(() => hostPlatform()).toThrow("macOS and Linux only");
+    platform("freebsd", kill);
+    expect(() => hostPlatform()).toThrow("macOS, Linux and Windows only");
     expect(kill).not.toHaveBeenCalled();
   });
 });
