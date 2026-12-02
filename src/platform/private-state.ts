@@ -468,9 +468,15 @@ export async function liveSocketAddress(
   }
 }
 
-/** Listens on a named pipe for this process's lifetime; connecting proves the owner is alive. */
-async function openLivePipe(name: string): Promise<LiveSocketState | null> {
-  const address = `${PIPE_PREFIX}${name}`;
+/**
+ * Listens on an endpoint that exists only while it is listened on, as a Windows named pipe does,
+ * for this process's lifetime; connecting proves the owner is alive. Exported for tests, which
+ * listen on a socket path instead of a pipe.
+ */
+export async function openLiveEndpoint(
+  name: string,
+  address: string,
+): Promise<LiveSocketState | null> {
   const peers = new Set<Socket>();
   const server = createServer((socket) => {
     peers.add(socket);
@@ -489,7 +495,14 @@ async function openLivePipe(name: string): Promise<LiveSocketState | null> {
     server.unref();
     return { name, path: address, server, peers };
   } catch (error) {
-    await closeLiveSocket({ name, path: address, server, peers });
+    // Close only this server: the address may belong to another listener, which must keep it.
+    await new Promise<void>((resolve) => {
+      try {
+        server.close(() => resolve());
+      } catch {
+        resolve();
+      }
+    });
     // A pipe name already taken cannot be this process's; without an endpoint, owners stay
     // unverifiable rather than presumed dead.
     if (fileCode(error) === "EADDRINUSE" || fileCode(error) === "EACCES") return null;
@@ -500,7 +513,7 @@ async function openLivePipe(name: string): Promise<LiveSocketState | null> {
 async function openLiveSocket(parentDir: string): Promise<LiveSocketState | null> {
   const liveDir = join(parentDir, ".live");
   const name = `${randomBytes(8).toString("hex")}.sock`;
-  if (pipeEndpoints()) return openLivePipe(name);
+  if (pipeEndpoints()) return openLiveEndpoint(name, `${PIPE_PREFIX}${name}`);
   const socketPath = join(liveDir, name);
   if (Buffer.byteLength(socketPath) > MAX_LIVE_SOCKET_PATH_BYTES && process.platform !== "linux")
     return null;
@@ -678,8 +691,11 @@ async function verifyPrivateSocket(
   return { path: socketPath, liveDir, live };
 }
 
-/** Connects to an address within the probe deadline and reports what the attempt proved. */
-function connectProbe(
+/**
+ * Connects to an address within the probe deadline and reports what the attempt proved. Exported
+ * for tests.
+ */
+export function connectProbe(
   address: string,
   onSettled?: () => void,
 ): Promise<"alive" | "dead" | "missing" | "unverifiable"> {
@@ -820,14 +836,9 @@ export async function isLockOwnerDead(
       recordConfirmedDeadInstance(record.instance);
       return true;
     }
-    if (record.created) {
-      const live = await runningAdapter()
-        .processCreated(recordedPid)
-        .catch(() => undefined);
-      if (live === null || (live !== undefined && live !== record.created)) {
-        recordConfirmedDeadInstance(record.instance);
-        return true;
-      }
+    if (await createdShowsGone(record, recordedPid)) {
+      recordConfirmedDeadInstance(record.instance);
+      return true;
     }
     if (record.startTicks && self?.bootId) {
       const liveTicks = await readLinuxProcessStartTicks(recordedPid);
@@ -864,6 +875,23 @@ async function legacyPidReusedSinceStart(pid: number): Promise<boolean> {
   if (ticks === undefined) return false;
   // Strictly later: a process that started in the same clock tick might predate this one.
   return BigInt(ticks) > BigInt(self.startTicks);
+}
+
+/**
+ * Whether the creation stamp in an owner record proves its process is gone: no process has the
+ * recorded identifier now, or the one that has it was created at another time and so is a
+ * different process. Without a stamp, or when the host cannot tell, it proves nothing. Exported
+ * for tests, which supply `created`.
+ */
+export async function createdShowsGone(
+  record: Pick<LockOwnerRecord, "created">,
+  pid: number,
+  created: (pid: number) => Promise<string | null | undefined> = (id) =>
+    runningAdapter().processCreated(id),
+): Promise<boolean> {
+  if (!record.created) return false;
+  const live = await created(pid).catch(() => undefined);
+  return live === null || (live !== undefined && live !== record.created);
 }
 
 /** Conservative ownership: live or inaccessible owners never authorize takeover. */

@@ -19,7 +19,13 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { lockPrivateState, privateDirectory, readPrivateJson, writePrivateJson } from "./index.js";
-import { liveSocketAddress } from "./private-state.js";
+import {
+  connectProbe,
+  createdShowsGone,
+  liveSocketAddress,
+  openLiveEndpoint,
+  parseLockOwnerRecord,
+} from "./private-state.js";
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -440,3 +446,46 @@ it.runIf(process.platform === "linux")(
     await target?.directory?.close();
   },
 );
+
+it("listens on an endpoint that exists only while listened on, as a Windows pipe does", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "c60-endpoint-"));
+  roots.push(directory);
+  // A Windows named pipe, or a socket file elsewhere, which also disappears with its listener.
+  const address =
+    process.platform === "win32"
+      ? `\\\\.\\pipe\\code60-test-${randomBytes(8).toString("hex")}`
+      : join(directory, "e.sock");
+  const endpoint = await openLiveEndpoint("e.sock", address);
+  expect(endpoint?.name).toBe("e.sock");
+  expect(await connectProbe(address)).toBe("alive");
+  // An address someone else listens on is not taken over, and they keep it.
+  expect(await openLiveEndpoint("e.sock", address)).toBeNull();
+  expect(await connectProbe(address)).toBe("alive");
+  await new Promise<void>((resolve) => endpoint?.server.close(() => resolve()));
+  expect(await connectProbe(address)).toBe("missing");
+  // A socket address that cannot exist is an error, not a quiet absence of liveness.
+  if (process.platform !== "win32")
+    await expect(
+      openLiveEndpoint("e.sock", join(directory, "missing", "e.sock")),
+    ).rejects.toThrow();
+});
+
+it("treats an owner as gone only when its creation stamp proves it", async () => {
+  const stamped = { created: "134406576533643195" };
+  expect(await createdShowsGone({}, 4321, async () => null)).toBe(false);
+  expect(await createdShowsGone(stamped, 4321, async () => null)).toBe(true);
+  expect(await createdShowsGone(stamped, 4321, async () => "134406576533643196")).toBe(true);
+  expect(await createdShowsGone(stamped, 4321, async () => stamped.created)).toBe(false);
+  expect(await createdShowsGone(stamped, 4321, async () => undefined)).toBe(false);
+  expect(
+    await createdShowsGone(stamped, 4321, async () => {
+      throw new Error("helper unavailable");
+    }),
+  ).toBe(false);
+  const record = { v: 1, pid: 4321, instance: randomUUID(), ...stamped };
+  expect(parseLockOwnerRecord(record, 4321)).toEqual(record);
+  for (const created of ["0", "12x", 12, ""])
+    expect(() => parseLockOwnerRecord({ ...record, created }, 4321), String(created)).toThrow(
+      "Invalid lock owner record",
+    );
+});
