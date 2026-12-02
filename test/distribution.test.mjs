@@ -471,7 +471,9 @@ it("round-trips empty, small, and large archive entries at custom compression le
   const out = join(root, "out");
   await extractArchive(archive, out, join(root, "fast.tar"));
   expect((await stat(join(out, "empty.txt"))).size).toBe(0);
-  expect((await stat(join(out, "nested/small.sh"))).mode & 0o111).toBeTruthy();
+  // Windows files carry no executable bit.
+  if (process.platform !== "win32")
+    expect((await stat(join(out, "nested/small.sh"))).mode & 0o111).toBeTruthy();
   expect(await readFile(join(out, "large.bin"))).toEqual(large);
   expect(await readFile(join(out, "run.sh"), "utf8")).toBe("#!/bin/sh\necho ok\n");
 });

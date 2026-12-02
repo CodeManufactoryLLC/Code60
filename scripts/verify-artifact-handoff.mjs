@@ -14,6 +14,11 @@ const sameFile = (a, b) =>
   ["dev", "ino", "size", "ctimeNs", "mtimeNs", "nlink"].every((key) => a[key] === b[key]);
 async function checkedFile(path, maximum, signal, consume) {
   signal?.throwIfAborted();
+  // Windows has no O_NOFOLLOW, so refuse a link by name; the identity check below catches a swap.
+  if (constants.O_NOFOLLOW === undefined && (await lstat(path)).isSymbolicLink())
+    throw Object.assign(Error(`ELOOP: too many symbolic links encountered, open '${path}'`), {
+      code: "ELOOP",
+    });
   const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     const start = await file.stat({ bigint: true });
