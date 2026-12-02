@@ -1321,7 +1321,7 @@
     .cds--side-nav__submenu[aria-expanded='false'] + ul { display: none; }
     .cds--side-nav__submenu[aria-expanded='true'] + ul { max-block-size: none; }
     .product-nav-destinations { list-style: none; }
-    .product-nav-destinations .page-tab .cds--btn { padding-inline-start: 2rem; }
+    .product-nav-destinations .page-tab .cds--btn { padding-inline-start: 4.25rem; }
     .page-tab-label { text-box: normal; }
     .cds--side-nav__items { padding: 0; }
     .page-tabs {display:block;}
@@ -1329,6 +1329,7 @@
     .page-tab-label { @include type.type-style('body-compact-01');text-transform:none; font-family:inherit;}
     .navigation-icon {display:none;}
     .page-tab-icon {flex:0 0 auto; inline-size:1rem; block-size:1rem; margin-inline-end:.75rem;}
+    .cds--side-nav__submenu > .cds--side-nav__icon:first-child {flex:0 0 auto; inline-size:1rem; min-inline-size:1rem; block-size:1rem; margin:0 .875rem 0 0;}
     .cds--side-nav__submenu .page-tab-icon {margin-inline-end:0;}
     :is([role=tab][aria-selected=true], [aria-current=page], [aria-current=true]) {background:var(--cds-layer-selected-01);border-inline-start:3px solid var(--cds-border-interactive);color:var(--cds-text-primary);}
   }
