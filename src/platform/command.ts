@@ -1,4 +1,4 @@
-import { readFile, stat } from "node:fs/promises";
+import { open, stat } from "node:fs/promises";
 import { dirname, join, win32 } from "node:path";
 import { isHostOs } from "./host.js";
 
@@ -58,10 +58,26 @@ async function searchWindowsPath(name: string, env: NodeJS.ProcessEnv): Promise<
  * around `node <script>`, so its script runs on this process's Node directly. Any other batch
  * file is refused.
  */
+/** A shim's text, read through one handle and never past the size bound. */
+async function readShim(path: string): Promise<string> {
+  const file = await open(path, "r");
+  try {
+    const bytes = Buffer.alloc(MAX_SHIM_BYTES + 1);
+    let length = 0;
+    while (length < bytes.length) {
+      const { bytesRead } = await file.read(bytes, length, bytes.length - length, length);
+      if (!bytesRead) break;
+      length += bytesRead;
+    }
+    if (length > MAX_SHIM_BYTES) throw new Error(`Refusing to run the batch file ${path}`);
+    return bytes.subarray(0, length).toString("utf8");
+  } finally {
+    await file.close();
+  }
+}
+
 async function unwrapBatchFile(path: string, args: string[]): Promise<ExecutableCommand> {
-  const info = await stat(path);
-  if (info.size > MAX_SHIM_BYTES) throw new Error(`Refusing to run the batch file ${path}`);
-  const target = NPM_SHIM_TARGET.exec(await readFile(path, "utf8"))?.[1];
+  const target = NPM_SHIM_TARGET.exec(await readShim(path))?.[1];
   if (!target || target.split(/[\\/]/).includes(".."))
     throw new Error(`Refusing to run the batch file ${path}; only npm command shims are run`);
   const script = join(dirname(path), ...target.split("\\"));

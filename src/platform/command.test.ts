@@ -56,6 +56,11 @@ it("resolves Windows names by PATH and PATHEXT and runs npm shims' scripts on No
     await writeFile(join(directory, "escape.cmd"), '"%_prog%"  "%dp0%\\..\\evil.js" %*\r\n');
     await writeFile(join(directory, "missing.cmd"), '"%_prog%"  "%dp0%\\gone.js" %*\r\n');
     await writeFile(join(directory, "plain.bat"), "@echo %*\r\n");
+    // A real shim is a few hundred bytes; one past the bound is never read whole.
+    await writeFile(
+      join(directory, "huge.cmd"),
+      `${"REM padding\r\n".repeat(2_000)}"%_prog%"  "%dp0%\\node_modules\\tool\\cli.js" %*\r\n`,
+    );
     await writeFile(join(directory, "agent.exe"), "");
     const env = { PATH: `relative;${directory}`, PATHEXT: ".exe;.cmd;.bat;bogus" };
     expect(await resolveCommand(["agent", "x"], env, "win32")).toEqual({
@@ -72,7 +77,7 @@ it("resolves Windows names by PATH and PATHEXT and runs npm shims' scripts on No
       args: [],
     });
     expect(await resolveCommand(["agent.exe"], env, "win32")).toMatchObject({ args: [] });
-    for (const name of ["plain", "escape"])
+    for (const name of ["plain", "escape", "huge"])
       await expect(resolveCommand([name], env, "win32"), name).rejects.toThrow("Refusing to run");
     await expect(resolveCommand(["missing"], env, "win32")).rejects.toThrow("missing script");
   } finally {
