@@ -74,6 +74,8 @@ it("generates isolated amd64 mounts and keeps root initialization away from the 
     vite: 44001,
   });
   const service = compose.services.code60;
+  // The checkout is mounted at its host path, so these are host paths: unchanged on POSIX.
+  const inCheckout = (path) => join("/source with spaces", path);
   expect(service.platform).toBe("linux/amd64");
   expect(service.user).toBe("1001:1002");
   expect(service.volumes.filter((mount) => mount.type === "bind")).toEqual([
@@ -84,12 +86,12 @@ it("generates isolated amd64 mounts and keeps root initialization away from the 
     service.volumes.filter((mount) => mount.type === "volume").map((mount) => mount.target),
   ).toEqual([
     "/home/node",
-    "/source with spaces/node_modules",
-    "/source with spaces/dist",
+    inCheckout("node_modules"),
+    inCheckout("dist"),
     "/home/node/.npm",
     "/home/node/.cache/ms-playwright",
-    "/source with spaces/models",
-    "/source with spaces/test-results/dev",
+    inCheckout("models"),
+    inCheckout("test-results/dev"),
   ]);
   expect(compose.services["cache-init"].volumes.every((mount) => mount.type === "volume")).toBe(
     true,

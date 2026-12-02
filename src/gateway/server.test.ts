@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { encodeMcpText } from "../contracts/index.js";
-import { readPrivateJson } from "../platform/index.js";
+import { hostPlatform, readPrivateJson } from "../platform/index.js";
 import { pairingControl } from "./pairing.js";
 import { managementRequest, startGateway } from "./server.js";
 
@@ -1240,7 +1240,10 @@ it("hot-reloads workspace roots over /management/roots with 0600 settings withou
     const settingsPath = join(directory, "state/code60/gateway/settings.json");
     const settingsFile = await open(settingsPath, "r");
     try {
-      expect((await settingsFile.stat()).mode & 0o777).toBe(0o600);
+      // Windows keeps access in lists, not mode bits: there the host port judges the privacy.
+      const settingsStat = await settingsFile.stat();
+      if (hostPlatform().permissionModes) expect(settingsStat.mode & 0o777).toBe(0o600);
+      else expect(hostPlatform().ownerOnly(settingsPath, settingsStat)).toBe(true);
       expect(JSON.parse(await settingsFile.readFile("utf8"))).toEqual({
         roots: [directory, extraRoot],
       });

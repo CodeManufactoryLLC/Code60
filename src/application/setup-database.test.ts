@@ -10,12 +10,19 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, expect, it } from "vitest";
+import { hostPlatform } from "../platform/index.js";
 import { filePreferences } from "./preferences.js";
 import { openProjectDatabase } from "./projects.js";
 import { inspectSetupDatabase, prepareSetupDatabase, setupDatabasePath } from "./setup-database.js";
+
+const onWindows = process.platform === "win32";
+/** Where the default database lives under a home folder: XDG data on POSIX, local app data on Windows. */
+const DEFAULT_DATABASE = onWindows
+  ? "AppData/Local/code60/databases/default.sqlite"
+  : ".local/share/code60/databases/default.sqlite";
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -33,7 +40,9 @@ it("creates an owned default once, remembers it and leaves healthy data unchange
   await writeFile(f.file, JSON.stringify({ updateCheck: false }), { mode: 0o600 });
   expect(await prepareSetupDatabase(f.env, f.prefs)).toBe(f.path);
   expect((await readFile(f.path)).subarray(0, 16).toString()).toBe("SQLite format 3\0");
-  expect((await lstat(f.path)).mode & 0o777).toBe(0o600);
+  // Windows keeps access in lists, not mode bits: there the host port judges the same privacy.
+  if (onWindows) expect(hostPlatform().ownerOnly(f.path, await lstat(f.path))).toBe(true);
+  else expect((await lstat(f.path)).mode & 0o777).toBe(0o600);
   expect(JSON.parse(await readFile(f.file, "utf8"))).toEqual({
     updateCheck: false,
     database: f.path,
@@ -43,7 +52,7 @@ it("creates an owned default once, remembers it and leaves healthy data unchange
   await prepareSetupDatabase(f.env, f.prefs, f.path);
   expect((await lstat(f.path)).mtimeMs).toBe(before.mtimeMs);
   expect((await lstat(f.file)).mtimeMs).toBe(preferences.mtimeMs);
-  expect((await readdir(join(f.home, ".local/share/code60/databases"))).sort()).toEqual([
+  expect((await readdir(dirname(join(f.home, DEFAULT_DATABASE)))).sort()).toEqual([
     ".code60_workspace",
     "default.sqlite",
   ]);
@@ -58,7 +67,7 @@ it("uses absolute XDG data and adopts a validated interrupted default", async ()
   expect(await readFile(path)).toEqual(before);
   // A relative XDG_DATA_HOME is ignored (XDG Base Directory rule), never resolved against cwd.
   expect(setupDatabasePath({ ...f.env, XDG_DATA_HOME: "relative" })).toBe(
-    join(f.home, ".local/share/code60/databases/default.sqlite"),
+    join(f.home, DEFAULT_DATABASE),
   );
 });
 it.each(["{", "[]", "null", '{"database":null}', '{"database":"relative"}'])(

@@ -54,7 +54,8 @@ it("discovers executable absolute/PATH overrides on POSIX and rechecks newly ins
     expect(await executableExists("./agy", { PATH: dir }, platform)).toBe(false);
   }
   await chmod(file, 0o600);
-  expect(await executableExists(file, {}, "linux")).toBe(false);
+  // Windows has no execute permission to take away: any file that exists can be run.
+  if (process.platform !== "win32") expect(await executableExists(file, {}, "linux")).toBe(false);
   await mkdir(join(dir, "kiro-cli"));
   expect(await executableExists("kiro-cli", { PATH: dir }, "linux")).toBe(false);
 });
