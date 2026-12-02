@@ -1,4 +1,4 @@
-import { join } from "node:path";
+import { posix } from "node:path";
 import { xdgHome } from "./code60-paths.js";
 import type { HostPlatform } from "./host.js";
 import { posixHost } from "./host-posix.js";
@@ -26,7 +26,8 @@ export function linuxHost(arch: string): HostPlatform {
       toolDirectories: () => ["/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"],
       openCommand: (url) => ({ file: "xdg-open", args: [url] }),
       autostartEntry: (env, command) => ({
-        path: join(xdgHome(env, "XDG_CONFIG_HOME"), "autostart", "code60.desktop"),
+        // Linux paths, whichever system this adapter is described on.
+        path: posix.join(xdgHome(env, "XDG_CONFIG_HOME", posix), "autostart", "code60.desktop"),
         contents: [
           "[Desktop Entry]",
           "Type=Application",
