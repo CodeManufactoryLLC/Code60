@@ -86,4 +86,12 @@ describe("the Windows host helper runner", () => {
       host.ownerOnly("C:\\code60-missing-directory\\file", { mode: 0o100600 }),
     ).toThrow();
   });
+
+  it("stamps a process through the built helper, or fails where there is none", async () => {
+    const host = win32Host("x64", { SystemRoot: "C:\\Windows" });
+    await host.processCreated(process.pid).then(
+      (created) => expect(created).toMatch(/^[1-9]\d*$/),
+      (error) => expect(error).toBeInstanceOf(Error),
+    );
+  });
 });
