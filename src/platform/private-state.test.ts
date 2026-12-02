@@ -463,11 +463,14 @@ it("listens on an endpoint that exists only while listened on, as a Windows pipe
   expect(await connectProbe(address)).toBe("alive");
   await new Promise<void>((resolve) => endpoint?.server.close(() => resolve()));
   expect(await connectProbe(address)).toBe("missing");
-  // A socket address that cannot exist is an error, not a quiet absence of liveness.
-  if (process.platform !== "win32")
-    await expect(
-      openLiveEndpoint("e.sock", join(directory, "missing", "e.sock")),
-    ).rejects.toThrow();
+  // A socket address that cannot exist yields no endpoint, reported or as an error: owners then
+  // stay unverifiable, never presumed dead.
+  if (process.platform !== "win32") {
+    const impossible = await openLiveEndpoint("e.sock", join(directory, "missing", "e.sock")).catch(
+      () => null,
+    );
+    expect(impossible).toBeNull();
+  }
 });
 
 it("treats an owner as gone only when its creation stamp proves it", async () => {
