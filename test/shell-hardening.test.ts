@@ -50,9 +50,34 @@ describe("desktop shell entry point", () => {
 
   it("keeps running when the window closes and stops the backend before exiting on Quit", () => {
     expect(main).toContain('app.on("window-all-closed", () => {})');
-    expect(main).toContain("void supervisor.stop().finally(() => app.exit(0))");
+    expect(main).toContain(
+      "void supervisor.stop().finally(() => (installOnQuit ? installUpdate() : app.exit(0)))",
+    );
     expect(main).toContain("requestSingleInstanceLock");
     // A second launch with --quit stops the running Code60 the same way as its Quit action.
-    expect(main).toContain("quitRequested(argv) ? app.quit() : showWindow()");
+    expect(main).toContain("if (quitRequested(argv)) app.quit();");
+  });
+
+  it("updates only on request, from the source built into the package (SEC-4.4.2, SEC-4.4.4)", () => {
+    for (const setting of [
+      "autoUpdater.autoDownload = false",
+      "autoUpdater.autoInstallOnAppQuit = false",
+      "autoUpdater.allowDowngrade = false",
+      "autoUpdater.allowPrerelease = prerelease(app.getVersion())",
+      "autoUpdater.logger = null",
+      "autoUpdater.setFeedURL(updatePolicy.feed)",
+    ])
+      expect(main).toContain(setting);
+    // The policy comes from inside the application archive and from nowhere else.
+    expect(main).toContain('join(app.getAppPath(), "update-policy.json")');
+    expect(main).not.toMatch(/env\.[A-Z_]*(?:UPDATE|FEED)/);
+    // One check and one download, both behind the Updater's ports; nothing timed or automatic.
+    expect(main.match(/autoUpdater\.checkForUpdates\(/g)).toHaveLength(1);
+    expect(main.match(/autoUpdater\.downloadUpdate\(/g)).toHaveLength(1);
+    expect(main.match(/autoUpdater\.quitAndInstall\(/g)).toHaveLength(1);
+    expect(main).not.toMatch(/checkForUpdatesAndNotify|setInterval/);
+    expect(main.match(/updater\.request\(/g)).toHaveLength(3);
+    expect(main).toContain('else if (action === "update") await updater.request("ask")');
+    expect(main).toContain('else if (updateRequested(argv)) void updater.request("given")');
   });
 });

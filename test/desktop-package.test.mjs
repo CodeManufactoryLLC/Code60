@@ -7,6 +7,9 @@ import {
   DESKTOP_TARGETS,
   ELECTRON_FUSES,
   nodeArchive,
+  parsePackageDesktopArgs,
+  RELEASE_FEED,
+  updatePolicy,
 } from "../scripts/package-desktop.mjs";
 import { SCHEMA_VALIDATION_BUDGET_MS } from "./support/budgets.js";
 
@@ -14,6 +17,18 @@ const manifest = JSON.parse(await readFile(new URL("../package.json", import.met
 const dockerfile = await readFile(new URL("../docker/Dockerfile", import.meta.url), "utf8");
 
 describe("desktop package", () => {
+  it("writes release metadata under one name, whatever the version", () => {
+    const configuration = builderConfiguration({
+      stage: "/stage",
+      output: "/out",
+      version: "1.0.0-alpha.3",
+      os: "linux",
+      formats: ["AppImage"],
+      electronVersion: "1.0.0",
+    });
+    expect(configuration.detectUpdateChannel).toBe(false);
+  });
+
   it("builds exactly the targets that have an adapter and a pinned runtime", () => {
     expect(DESKTOP_TARGETS).toEqual([
       "darwin-arm64",
@@ -51,6 +66,53 @@ describe("desktop package", () => {
     });
   });
 
+  it("builds every package to trust the release feed and, unsigned, nothing else (SEC-4.4)", () => {
+    expect(RELEASE_FEED).toEqual({
+      provider: "github",
+      owner: "CodeManufactoryLLC",
+      repo: "Code60",
+    });
+    expect(updatePolicy()).toEqual({
+      feed: RELEASE_FEED,
+      publisherName: null,
+      metadataKey: null,
+      releaseSigned: false,
+    });
+    expect(parsePackageDesktopArgs([], "/repo")).not.toHaveProperty("policy");
+    // The update test names a feed on this computer and the key that signs its metadata.
+    const test = parsePackageDesktopArgs(
+      [
+        "--update-feed",
+        "http://127.0.0.1:4010",
+        "--update-key",
+        "a2V5",
+        "--package-version",
+        "0.0.1",
+        "--formats",
+        "AppImage",
+      ],
+      "/repo",
+    );
+    expect(test).toMatchObject({
+      policy: {
+        feed: { provider: "generic", url: "http://127.0.0.1:4010" },
+        metadataKey: "a2V5",
+        publisherName: null,
+      },
+      version: "0.0.1",
+      formats: ["AppImage"],
+    });
+    for (const feed of [
+      "https://example.com/feed",
+      "http://localhost:4010",
+      "http://127.0.0.1",
+      "http://127.0.0.1:4010/?x=1",
+      "http://127.0.0.1:4010@example.com/",
+    ])
+      expect(() => updatePolicy({ feed }), feed).toThrow("127.0.0.1");
+    expect(() => parsePackageDesktopArgs(["--update-feed"], "/repo")).toThrow("requires a value");
+  });
+
   it("packages only the bundled shell, with the backend and Node.js beside it", () => {
     const config = builderConfiguration({
       stage: "/stage",
@@ -60,9 +122,11 @@ describe("desktop package", () => {
       formats: ["dmg", "zip"],
       electronVersion: manifest.devDependencies.electron,
     });
-    expect(config.files).toEqual(["main.js", "package.json"]);
+    // The update policy travels inside the application archive, whose integrity is checked.
+    expect(config.files).toEqual(["main.js", "package.json", "update-policy.json"]);
     expect(config.asar).toBe(true);
-    expect(config.publish).toBeNull();
+    // Naming the feed makes the tool write release metadata; it never uploads anything.
+    expect(config.publish).toEqual([RELEASE_FEED]);
     // No native rebuild for Electron: the backend runs on the bundled Node.js. The `tar` override
     // in package.json relies on this, because node-gyp (reached only through a rebuild) streams
     // into tar.extract(), which tar 8 no longer returns as a Node stream.
