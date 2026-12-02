@@ -111,6 +111,9 @@ jobs:
             release/desktop/${{ matrix.target }}/tree.json
           retention-days: 7
           compression-level: 1
+          # The tree holds files whose names start with a dot, such as npm's record of what it
+          # installed; without them the release job finds the tree incomplete and refuses it.
+          include-hidden-files: true
           if-no-files-found: error
       - uses: actions/upload-artifact@v7.0.2
         if: inputs.journey != 'update'
