@@ -233,6 +233,8 @@
     .sidebar .sidebar-card-header .page-tab-label { font-weight: 600; }
     .sidebar :is(.sidebar-card-chevron, .sidebar-card-action, .sidebar-card-stop) { border: 0; border-radius: 0; box-shadow: none; background: transparent; }
     .navigation-list { list-style: none; margin: 0; padding: 0; max-inline-size: 60rem; inline-size: 100%; }
+    // On Assistants the header (and its New Assistant button) ends where the list ends.
+    .page-panel:has(.custom-agents-page) .content-page-header-slot { max-inline-size: 60rem; }
     .navigation-list-row { display: flex; align-items: center; border-block-end: 1px solid var(--cds-border-subtle-01); min-inline-size: 0; }
     .navigation-list-row > .navigation-destination { flex: 1; max-inline-size: none; justify-content: flex-start; gap: 1rem; text-align: start; min-inline-size: 0; }
     .navigation-destination > .carbon-icon:last-child { margin-inline-start: auto; }

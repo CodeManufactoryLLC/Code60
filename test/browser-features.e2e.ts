@@ -2459,6 +2459,14 @@ test("browser: top-level Chat button opens Relay with Carbon Chat History beside
     expect(
       (await viewSwitcher.boundingBox())?.width ?? Number.POSITIVE_INFINITY,
     ).toBeLessThanOrEqual(384);
+    // New Assistant ends no further right than the 60rem (960px) content area.
+    const newAssistant = await page.getByRole("button", { name: "New Assistant" }).boundingBox();
+    const switcherBox = await viewSwitcher.boundingBox();
+    expect(
+      newAssistant && switcherBox
+        ? newAssistant.x + newAssistant.width - switcherBox.x
+        : Number.NaN,
+    ).toBeLessThanOrEqual(960);
     for (const assistantName of ["Zebra Helper", "Alpha Helper"]) {
       await page.getByRole("button", { name: "New Assistant", exact: true }).click();
       const editor = page.getByRole("dialog", { name: "New Assistant", exact: true });
