@@ -70,7 +70,7 @@ macOS packages carry an ad-hoc signature only, so Apple Silicon will run them. G
 
 ## Smoke test
 
-`npm run test:desktop` launches the unpacked package against an isolated home and asserts observable state: a backend process separate from the app, running on the bundled Node.js from the packaged backend tree; the interface and its API answering on loopback; and both the app and the backend gone after a stop request. Starting the app again with `--quit` asks the running Code60 to quit as its Quit action does, stopping the backend first; installers and scripts use it instead of ending the process.
+`npm run test:desktop` launches the unpacked package against an isolated home and asserts observable state: a backend process separate from the app, running on the bundled Node.js from the packaged backend tree; the interface and its API answering on loopback; and both the app and the backend gone after a quit request (a second launch with `--quit`, on every operating system). On Windows CI it then runs the installer silently (`/S`) into a private folder, repeats the launch and quit on the installed app, uninstalls silently, and checks that the program is gone and the data under the profile is kept; locally that part runs only with `--install`, because it writes the per-user uninstall entry.
 
 Because the debugger fuses are off, the test drives the package by process and address, not through a browser automation channel. On Linux it needs a display (`xvfb-run`) and passes `--no-sandbox`, because an unpacked build has no privileged sandbox helper. Windows has no polite signal for a windowed program, so there the test ends the app outright and checks that the backend's Job Object took the backend with it.
 
