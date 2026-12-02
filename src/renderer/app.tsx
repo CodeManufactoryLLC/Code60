@@ -441,11 +441,6 @@ export function App({
             relayListening={relayListening}
             showRelayDot={preferences.showRelayDot}
             onShowRelayDotChange={preferences.setShowRelayDot}
-            tokenVision={preferences.tokenVision}
-            onTokenVisionChange={preferences.setTokenVision}
-            tokenVisionColors={preferences.tokenVisionColors}
-            onTokenVisionColorChange={preferences.setTokenVisionColor}
-            themeColor={preferences.accentColor}
             autoApproval={snapshot?.orchestration.allowAll ?? true}
             onAutoApprovalChange={
               snapshot ? (value) => api.setOrchestrationAutoApproval(value) : undefined

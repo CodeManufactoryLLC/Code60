@@ -42,6 +42,7 @@ describe("page tabs", () => {
         "mission-control",
         "clone-code60",
         "container-preview",
+        "token-vision",
       ],
       active: "chat",
     });

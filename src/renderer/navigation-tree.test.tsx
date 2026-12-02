@@ -86,6 +86,7 @@ describe("navigation tree", () => {
       "experiments",
       "mission-control",
       "web-server",
+      "token-vision",
     ]);
     expect(staticChildren("experiments", null).map(({ id }) => id)).toEqual([
       "episodic-memory",

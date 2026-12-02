@@ -18,7 +18,7 @@ import {
 } from "react";
 import type { OrchestrationChat } from "../bridge/index.js";
 import { AlertBellButton, AlertPopover, type HeaderAlertsProps } from "./alert-bell.js";
-import type { Theme, TokenVisionColors } from "./appearance.js";
+import type { Theme } from "./appearance.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { Checkbox } from "./carbon/choices.js";
 import { Select as CarbonSelect } from "./carbon/fields.js";
@@ -66,11 +66,6 @@ export function PageTabBar({
   onShowRelayDotChange,
   autoApproval = true,
   onAutoApprovalChange,
-  tokenVision = false,
-  onTokenVisionChange,
-  tokenVisionColors = { light: null, dark: null },
-  onTokenVisionColorChange,
-  themeColor = "#43b3ae",
   alerts,
   commands,
   workspace,
@@ -96,11 +91,6 @@ export function PageTabBar({
   onShowRelayDotChange(show: boolean): void;
   autoApproval?: boolean;
   onAutoApprovalChange?: ((enabled: boolean) => Promise<void>) | undefined;
-  tokenVision?: boolean;
-  onTokenVisionChange?(enabled: boolean): void;
-  tokenVisionColors?: TokenVisionColors;
-  onTokenVisionColorChange?(mode: "light" | "dark", color: string | null): void;
-  themeColor?: string;
   alerts?: HeaderAlertsProps | undefined;
   commands?(): void;
   workspace?(close: () => void): import("react").ReactNode;
@@ -205,47 +195,6 @@ export function PageTabBar({
               }
             }}
           />
-          <Checkbox
-            className="auto-approve-toggle token-vision-toggle"
-            labelText="TokenVision"
-            title="Show AI-generated text in Oxanium, tinted with the theme color"
-            checked={tokenVision}
-            disabled={!onTokenVisionChange}
-            onChange={(_event, { checked }) => onTokenVisionChange?.(checked)}
-          />
-          {tokenVision && onTokenVisionColorChange && (
-            <span className="token-vision-color">
-              {(["light", "dark"] as const).map((mode) => {
-                const color = tokenVisionColors[mode];
-                const label = `TokenVision text color in ${mode} mode`;
-                return (
-                  <label key={mode} className="token-vision-swatch" title={label}>
-                    <span>{mode === "light" ? "Light" : "Dark"}</span>
-                    <input
-                      type="color"
-                      aria-label={label}
-                      value={color ?? themeColor}
-                      onChange={(event) => onTokenVisionColorChange(mode, event.target.value)}
-                    />
-                    {color && (
-                      <button
-                        type="button"
-                        className="token-vision-reset"
-                        aria-label={`Reset ${mode} mode color to the theme color`}
-                        title="Use a shade of the theme color"
-                        onClick={(event) => {
-                          event.preventDefault();
-                          onTokenVisionColorChange(mode, null);
-                        }}
-                      >
-                        ×
-                      </button>
-                    )}
-                  </label>
-                );
-              })}
-            </span>
-          )}
           {autoApprovalError && (
             <span className="header-inline-error" role="alert">
               Could not save auto-approve. Try again.
@@ -434,7 +383,7 @@ const sidebarGroups = {
   System: ["tables", "health-check", "heartbeat", "system-manager", "usage"],
   Settings: ["about", "appearance", "polling-settings", "table-defaults", "text", "updates"],
   "Contributor Tools": ["clone-code60", "episodic-memory", "rag"],
-  Experiments: ["container-preview", "mission-control", "web-server"],
+  Experiments: ["container-preview", "mission-control", "web-server", "token-vision"],
 } as const satisfies Record<string, readonly (PageId | SettingsSectionId)[]>;
 
 type NavigationGroup = keyof typeof sidebarGroups;

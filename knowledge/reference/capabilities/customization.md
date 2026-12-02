@@ -133,3 +133,17 @@ Schema version: 1
 - Pages: `apps`, `advanced`, `experiments`, `settings`
 - Settings sections: `appearance`, `table-defaults`, `text`, `polling-settings`, `about`
 - Tools: none
+
+## TokenVision
+
+- ID: `token-vision`
+- Status: shipped
+- Purpose: Show AI-generated text (assistant messages, thoughts, plans, workflow text and memories) in the Oxanium font, in a color you choose for light and dark mode.
+- Access: Experiments → TokenVision
+- Prerequisite: none
+- Agent access: human-only
+- Confirmation: Turn on the switch, then pick a color for light mode and one for dark mode. Reset returns a mode to the theme-color shade.
+- Limits: Off by default. Local to this browser or app window and saved there; nothing is sent to the backend. Oxanium is bundled with the app. With no color chosen for a color scheme, the text uses a shade of the current theme color. Changes only how text is displayed; agents cannot read or change it.
+- Pages: `token-vision`
+- Settings sections: none
+- Tools: none

@@ -1052,17 +1052,6 @@
         margin-inline:0;
       }
     }
-    .token-vision-color {
-      display:inline-flex; align-items:center; gap:.75rem; margin-inline-start:.5rem;
-      .token-vision-swatch {display:inline-flex; align-items:center; gap:.25rem; color:var(--cds-text-secondary); @include type.type-style('label-01');}
-      input[type="color"] {
-        inline-size:1.5rem; block-size:1.5rem; padding:0; border:1px solid var(--cds-border-strong); background:transparent; cursor:pointer;
-      }
-      .token-vision-reset {
-        background:transparent; border:0; padding:0 .25rem; color:var(--cds-link-primary); cursor:pointer;
-        @include type.type-style('body-compact-01');
-      }
-    }
     .auto-approve-toggle {
       flex:0 0 auto;
       margin:0;

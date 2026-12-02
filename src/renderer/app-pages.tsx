@@ -51,6 +51,7 @@ import { SettingsHomePage } from "./settings-home-page.js";
 import { SettingsPage } from "./settings-page.js";
 import { SystemManagerPage } from "./system-manager.js";
 import { updateTabs } from "./tabs.js";
+import { TokenVisionPage } from "./token-vision-page.js";
 import { UpdatesSection } from "./updates.js";
 import { UsagePage } from "./usage-page.js";
 import { VectorSearchPage } from "./vector-search-page.js";
@@ -142,6 +143,10 @@ export function AppPages(props: AppPagesProps) {
     setAccentColor,
     signals,
     setSignals,
+    tokenVision,
+    setTokenVision,
+    tokenVisionColors,
+    setTokenVisionColor,
     charts,
     setCharts,
     chartTickMs,
@@ -592,6 +597,15 @@ export function AppPages(props: AppPagesProps) {
       </>
     ),
     "clone-code60": <CloneCode60Page api={api} visible={tabs.active === "clone-code60"} />,
+    "token-vision": (
+      <TokenVisionPage
+        enabled={tokenVision}
+        colors={tokenVisionColors}
+        themeColor={accentColor}
+        onEnabledChange={setTokenVision}
+        onColorChange={setTokenVisionColor}
+      />
+    ),
     "web-server": <WebServerPage api={api} visible={tabs.active === "web-server"} />,
     "container-preview": (
       <ContainerPreviewPage api={api} visible={tabs.active === "container-preview"} />

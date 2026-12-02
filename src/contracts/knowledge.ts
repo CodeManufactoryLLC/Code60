@@ -449,6 +449,16 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
     "Click the address beside a listening port to open it in a new tab, or bookmark it. Only open servers that you or your agents started.",
   ),
   feature(
+    "token-vision",
+    "TokenVision",
+    "Show AI-generated text (assistant messages, thoughts, plans, workflow text and memories) in the Oxanium font, in a color you choose for light and dark mode.",
+    "Experiments → TokenVision",
+    "none",
+    "human-only",
+    "Off by default. Local to this browser or app window and saved there; nothing is sent to the backend. Oxanium is bundled with the app. With no color chosen for a color scheme, the text uses a shade of the current theme color. Changes only how text is displayed; agents cannot read or change it.",
+    "Turn on the switch, then pick a color for light mode and one for dark mode. Reset returns a mode to the theme-color shade.",
+  ),
+  feature(
     "mission-control",
     "Mission Control",
     "Inspect live periodic line-graph telemetry for cumulative estimated token spend, host CPU utilization, disk space used, running agents, working agents, and live ACP/turn event counts (tool calls, thoughts, ACP payloads, turns started, turns ended) in the upper half alongside a newest-first live event stream in the lower half, with a left-hand Chat History sidebar that opens conversations in a docked narrow sidebar chat.",
@@ -719,6 +729,7 @@ export const PAGE_CAPABILITIES = {
   "web-server": "web-server",
   "container-preview": "container-preview",
   "mission-control": "mission-control",
+  "token-vision": "token-vision",
   experiments: "settings",
   workflows: "workflows",
   "system-manager": "system-manager",
@@ -875,6 +886,7 @@ export const CAPABILITY_CATEGORIES: readonly CapabilityCategory[] = [
       "memory",
       "continuity",
       "settings",
+      "token-vision",
     ],
   },
   {
