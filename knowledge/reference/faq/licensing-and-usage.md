@@ -46,7 +46,7 @@ Code60 does not bill for tokens, and actual usage depends on the active **Agent 
 
 - **Upfront cost versus net savings:** Running an orchestrator alongside workers in Code60's Two-Layer Architecture adds upfront tokens for instructions, tools, and updates. On complex, long-trajectory tasks, narrow worker contexts, plan review, and independent verification can reduce drift and rework. That higher reliability may reduce net token usage across the full task.
 - **Parallel runs and workflows:** Running multiple workers in parallel increases immediate token usage. **Workflows** also spend tokens on independent verification, repair passes, and fresh-session retries.
-- **Optional helper features:** Active **Memory** extraction, **Search** overviews, **Create with prompt** drafting, and automatic context handoffs send relevant context to the active provider. Turning **Memory** off stops memory extraction and recall.
+- **Optional helper features:** Active **Memory** extraction, **Search** overviews, **New workflow** Describe-step drafting, and automatic context handoffs send relevant context to the active provider. Turning **Memory** off stops memory extraction and recall.
 - **Cost control and visibility:** The composer footer displays live context fill whenever the provider sends it. **System → Usage** and `code60 usage` display per-provider totals, heavy sessions, and turn details. The **Model** picker sets separate defaults for orchestrators and workers.
 
 ### How does Code60 monitor token usage?

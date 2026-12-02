@@ -135,55 +135,56 @@ test("workflow: native engine prompt creation, provider selection, pause/resume,
 
     await headerAction("New workflow");
     const form = workflows.getByRole("region", { name: "New workflow", exact: true });
+    const next = form.getByRole("button", { name: "Next", exact: true });
+    const back = form.getByRole("button", { name: "Back", exact: true });
+    const title = form.getByLabel("Workflow title (optional)", { exact: true });
+    const describe = form.getByRole("textbox", { name: "Describe the workflow", exact: true });
+
+    // Page 1: Setup. Repository and provider are required; the title is optional.
+    await expect(form.getByRole("heading", { name: "Setup", exact: true })).toBeVisible();
     await expect(form.getByLabel("Provider", { exact: true })).toHaveValue("claude");
+    await expect(next).toBeDisabled();
     await form.getByRole("button", { name: "Choose repository", exact: true }).click();
     await chooseRepository(page, directory, "project");
-    await form.getByRole("button", { name: "Create with prompt", exact: true }).click();
+    await next.click();
 
-    const chat = page.getByRole("dialog", { name: "Create with prompt", exact: true });
-    const workflowInput = chat.getByRole("textbox", { name: "Describe the workflow" });
-    await expect(workflowInput).toBeFocused();
-    await workflowInput.fill("ask a question");
-    await chat.getByRole("button", { name: "Send", exact: true }).click();
-    await expect(chat).toContainText("Which parser should be repaired?");
-    await chat
-      .getByRole("textbox", { name: "Describe the workflow", exact: true })
-      .fill("Fix fractional duration parsing and update documentation");
-    await chat.getByRole("button", { name: "Send", exact: true }).click();
-    await expect(chat).toContainText("Prepared workflow draft");
-    await chat
-      .getByRole("textbox", { name: "Describe the workflow", exact: true })
-      .fill("refine the workflow with negative values");
-    await chat.getByRole("button", { name: "Send", exact: true }).click();
-    await expect(chat.getByText("Prepared workflow draft", { exact: true })).toHaveCount(2);
-    await chat.getByRole("button", { name: "Close chat", exact: true }).click();
-    await expect(form.getByLabel("Workflow name", { exact: true })).toHaveValue(
-      "Refined parser workflow",
-    );
+    // Page 2: Describe. The provider drafts tasks from the conversation.
+    await expect(describe).toBeFocused();
+    await expect(next).toBeDisabled();
+    await describe.fill("ask a question");
+    await form.getByRole("button", { name: "Send", exact: true }).click();
+    await expect(form).toContainText("Which parser should be repaired?");
+    await describe.fill("Fix fractional duration parsing and update documentation");
+    await form.getByRole("button", { name: "Send", exact: true }).click();
+    await expect(form).toContainText("Prepared workflow draft");
+    await describe.fill("refine the workflow with negative values");
+    await form.getByRole("button", { name: "Send", exact: true }).click();
+    await expect(form.getByText("Prepared workflow draft", { exact: true })).toHaveCount(2);
+
+    // Page 3: the drafted tasks are editable.
+    await next.click();
+    await expect(form.getByRole("heading", { name: "Review tasks", exact: true })).toBeFocused();
     await expect(form.getByLabel("Task name", { exact: true })).toHaveCount(2);
-    await form.getByLabel("Workflow name", { exact: true }).fill("Reviewed duration workflow");
+    await back.click();
+    await back.click();
+    await expect(title).toHaveValue("Refined parser workflow");
+    await title.fill("Reviewed duration workflow");
+    await next.click();
 
-    await form.getByRole("button", { name: "Create with prompt", exact: true }).click();
-    await chat
-      .getByRole("textbox", { name: "Describe the workflow", exact: true })
-      .fill("invalid draft");
-    await chat.getByRole("button", { name: "Send", exact: true }).click();
-    await expect(chat.getByRole("alert")).toBeVisible();
-    await chat.getByRole("button", { name: "Close chat", exact: true }).click();
-    await expect(form.getByLabel("Workflow name", { exact: true })).toHaveValue(
-      "Reviewed duration workflow",
-    );
+    // A failed draft keeps the operator's title and tasks.
+    await describe.fill("invalid draft");
+    await form.getByRole("button", { name: "Send", exact: true }).click();
+    await expect(form.getByRole("alert")).toBeVisible();
+    await back.click();
+    await expect(title).toHaveValue("Reviewed duration workflow");
+    await next.click();
 
-    await form.getByRole("button", { name: "Create with prompt", exact: true }).click();
-    await chat
-      .getByRole("textbox", { name: "Describe the workflow", exact: true })
-      .fill("wait for cancellation");
-    await chat.getByRole("button", { name: "Send", exact: true }).click();
-    await chat.getByRole("button", { name: "Stop", exact: true }).click();
-    await chat.getByRole("button", { name: "Close chat", exact: true }).click();
+    await describe.fill("wait for cancellation");
+    await form.getByRole("button", { name: "Send", exact: true }).click();
+    await form.getByRole("button", { name: "Stop", exact: true }).click();
 
     // Delay delivery of a real successful provider response until the operator
-    // has closed the prompt dialog and edited the form.
+    // has left the Describe page and edited the form.
     const gate = () => {
       let resolve!: () => void;
       const promise = new Promise<void>((done) => {
@@ -204,39 +205,52 @@ test("workflow: native engine prompt creation, provider selection, pause/resume,
       delivered.resolve();
     });
     try {
-      await form.getByRole("button", { name: "Create with prompt", exact: true }).click();
-      await chat
-        .getByRole("textbox", { name: "Describe the workflow" })
-        .fill("refine the workflow with negative values");
-      await chat.getByRole("button", { name: "Send", exact: true }).click();
+      await describe.fill("refine the workflow with negative values");
+      await form.getByRole("button", { name: "Send", exact: true }).click();
       await received.promise;
-      await chat.getByRole("button", { name: "Close chat", exact: true }).click();
-      await form
-        .getByLabel("Workflow name", { exact: true })
-        .fill("Reviewed duration workflow after draft");
+      await back.click();
+      await title.fill("Reviewed duration workflow after draft");
       release.resolve();
       await delivered.promise;
-      await expect(form.getByLabel("Workflow name", { exact: true })).toHaveValue(
-        "Reviewed duration workflow after draft",
-      );
-      await form.getByLabel("Workflow name", { exact: true }).fill("Reviewed duration workflow");
+      await expect(title).toHaveValue("Reviewed duration workflow after draft");
+      await title.fill("Reviewed duration workflow");
     } finally {
       release.resolve();
       await page.unroute("**/api/operation");
     }
+    await next.click();
+    await next.click();
+    await expect(form.getByLabel("Task name", { exact: true })).toHaveCount(2);
 
     expect(git("worktree", "list", "--porcelain")).not.toContain(
       "branch refs/heads/code60/workflow-",
     );
-    await form.getByRole("button", { name: "Review workflow", exact: true }).click();
+    // Page 4: review the approved facts, optionally change advanced settings, then start.
+    await next.click();
     await expect(
       form.getByText("Dedicated worktree; continues while the browser is closed", {
         exact: true,
       }),
     ).toBeVisible();
+    await expect(form.getByText("Reviewed duration workflow", { exact: true })).toBeVisible();
     expect(git("worktree", "list", "--porcelain")).not.toContain(
       "branch refs/heads/code60/workflow-",
     );
+    await form.getByRole("button", { name: "Advanced settings", exact: true }).click();
+    const advanced = page.getByRole("dialog", { name: "Advanced settings", exact: true });
+    await expect(advanced.getByLabel("Repairs per worker", { exact: true })).toHaveValue("2");
+    await expect(
+      advanced.getByLabel("Automatically approve harness permissions", { exact: true }),
+    ).toBeChecked();
+    await expect(advanced.getByLabel("Agent turn timeout (minutes)", { exact: true })).toHaveValue(
+      "0",
+    );
+    await advanced.getByLabel("Agent turn timeout (minutes)", { exact: true }).fill("30");
+    await advanced.getByRole("button", { name: "Done", exact: true }).click();
+    await expect(advanced).toHaveCount(0);
+    // Changing a setting withdraws the earlier approval; Start reviews again first.
+    await expect(form.getByText("30 minutes", { exact: true })).toBeVisible();
+    await expect(form.getByText("No limit", { exact: true })).toBeVisible();
 
     await form.getByRole("button", { name: "Start workflow", exact: true }).click();
     await expect(workflows.getByText("Implementing", { exact: true })).toBeVisible();
@@ -244,6 +258,7 @@ test("workflow: native engine prompt creation, provider selection, pause/resume,
     const registryPath = join(directory, "state/code60/workflows/registry.json");
     const saved = JSON.parse(await readFile(registryPath, "utf8"));
     const firstWorktree: string = saved.entries[0].worktree;
+    expect(saved.entries[0].definition).toMatchObject({ turnTimeoutMinutes: 30 });
     expect(await readFile(join(firstWorktree, "source.txt"), "utf8")).toBe("saved unstaged\n");
     expect(await readFile(join(firstWorktree, "untracked.txt"), "utf8")).toBe("untracked saved\n");
     await expect
@@ -373,15 +388,17 @@ test("workflow: native engine prompt creation, provider selection, pause/resume,
     await workflows.getByRole("tab", { name: "Definitions", exact: true }).click();
     await headerAction("New workflow");
     const manual = workflows.getByRole("region", { name: "New workflow", exact: true });
-    await manual.getByLabel("Workflow name", { exact: true }).fill("Manual workflow");
+    await manual.getByLabel("Workflow title (optional)", { exact: true }).fill("Manual workflow");
     await manual.getByRole("button", { name: "Choose repository", exact: true }).click();
     await chooseRepository(page, directory, "project");
+    await manual.getByRole("button", { name: "Next", exact: true }).click();
+    await manual.getByRole("button", { name: "Write tasks myself", exact: true }).click();
     await manual.getByLabel("Task name", { exact: true }).fill("Check behavior");
     await manual
       .getByLabel("Implementation instructions", { exact: true })
       .fill("Inspect the parser behavior");
     await manual.getByLabel("Verification criteria", { exact: true }).fill("Verify the public API");
-    await manual.getByRole("button", { name: "Review workflow", exact: true }).click();
+    await manual.getByRole("button", { name: "Next", exact: true }).click();
     await manual.getByRole("button", { name: "Start workflow", exact: true }).click();
     await expect(
       workflows.getByRole("img", { name: "100% complete, 1 of 1 tasks accepted" }),

@@ -34,14 +34,14 @@ Code60 sends the user's request, role instructions, relevant session continuity,
 - **Prompts and attachments:** Code60 sends the human message plus any `$` command or **Tactic** in a project chat. It also includes up to eight code references a user adds from **Files** or **Changes**.
 - **Role instructions:** Project orchestrators receive the **Operating Contract**, **Relay** receives its own application instructions, and **Custom Assistants** receive their custom instructions. Workers receive only the standalone task prompt and follow-ups from their orchestrator.
 - **Continuity, history, and recall:** **Relay** sends up to 64,000 characters of recent history once after a restart. Context handoffs send a continuity checkpoint, and active **Memory** adds relevant long-term recall.
-- **Updates, plans, and helpers:** Orchestrators receive automatic worker-update summaries and plans the user accepts. **Search** overviews send matching project excerpts, and **Create with prompt** sends form fields, the root `README`, and `package.json` scripts.
+- **Updates, plans, and helpers:** Orchestrators receive automatic worker-update summaries and plans the user accepts. **Search** overviews send matching project excerpts, and the **New workflow** Describe step sends form fields, the root `README`, and `package.json` scripts.
 - **Exclusions:** Code60 never sends provider passwords, MCP secrets, diagnostic logs, or composer drafts automatically. Once active in a repository, an agent can still read files under its operating-system permissions.
 
 ### When does Code60 send context to an agent?
 
 Code60 sends context only during explicit user actions, active orchestration updates, **Scheduled Jobs**, or optional background helpers. Startup, page navigation, opening projects, viewing history, and provider checks send no prompts.
 
-- **User actions:** Sending a chat message, accepting or resuming a plan, starting a **Workflow**, drafting in **Create with prompt**, or running **Search**.
+- **User actions:** Sending a chat message, accepting or resuming a plan, starting a **Workflow**, drafting in the **New workflow** Describe step, or running **Search**.
 - **Active orchestration and handoffs:** When a worker finishes or fails, Code60 delivers an automatic worker update to its orchestrator. Between turns at 70% capacity, Code60 runs a no-tool helper to build a continuity checkpoint before opening a fresh ACP session.
 - **Scheduled Jobs:** **Code60 Gateway** sends a job's prompt for one headless turn when an active schedule reaches its next run time. Clicking **Run** manually also starts one headless turn.
 - **Optional Memory extraction:** Only while **Memory** stays on, a no-tool helper periodically summarizes recent turns into long-term memories. Turning **Memory** off stops this capture.

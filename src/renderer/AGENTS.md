@@ -1225,7 +1225,7 @@ work. This adds no preference, agent-write field, IPC endpoint or dependency.
 
 ## Native workflows
 
-Workflows uses the existing Apps navigation and modal primitives. Create with prompt fills editable fields but never starts work. Preserve form revisions, transient chat, last-known state on errors, provider selection and explicit cancel semantics. Pause polling affects observation only.
+New workflow is a four-step wizard (Setup, Describe, Tasks, Start) with a Carbon ProgressIndicator; step rules live in `workflow-wizard.ts`. Setup requires a repository and verified provider; the title is optional. Describe drafts tasks inline with the native chat, or Write tasks myself skips it; leaving the step cancels drafting. Tasks must be complete before Next requests review. Start shows the reviewed facts, Advanced settings (repairs, retries, agent turn timeout, workflow time limit, automatic approvals) in a modal, and Start workflow, which re-reviews after any setting change. Drafting fills editable fields but never starts work. Preserve form revisions, transient chat, last-known state on errors, provider selection and explicit cancel semantics. Pause polling affects observation only.
 
 The workflow player uses the shared content header, owner-bound controls, bounded newest-first events and an event-derived clock.
 

@@ -629,6 +629,8 @@ export class DesktopWorkflows {
         repairs: record.definition.repairs,
         retries: record.definition.retries,
         autoApprove: record.definition.autoApprove,
+        turnTimeoutMinutes: record.definition.turnTimeoutMinutes ?? 0,
+        workflowTimeoutMinutes: record.definition.workflowTimeoutMinutes ?? 0,
       });
       this.snapshot(record, result);
       await this.save();

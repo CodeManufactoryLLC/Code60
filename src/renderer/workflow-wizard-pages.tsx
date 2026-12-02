@@ -1,0 +1,363 @@
+import { ProgressIndicator, ProgressStep } from "@carbon/react";
+import type { ApplicationClient, WorkflowDraft, WorkflowProviderOption } from "../bridge/index.js";
+import { Button as AppButton } from "./carbon/button.js";
+import { Checkbox as CarbonCheckbox } from "./carbon/choices.js";
+import { Select as CarbonSelect, TextInput as CarbonTextInput } from "./carbon/fields.js";
+import { ChatComposer } from "./chat-composer.js";
+import type { TimelineItem } from "./chat-timeline.js";
+import { ChatTranscript } from "./chat-transcript.js";
+import { Icon } from "./icons.js";
+import { Modal } from "./modal.js";
+import {
+  type WorkflowWizardActions,
+  type WorkflowWizardStep,
+  workflowDisplayName,
+  workflowTimeLimitLabel,
+  workflowWizardSteps,
+} from "./workflow-wizard.js";
+
+export type WorkflowDraftMessage = { id: string; role: "user" | "assistant"; text: string };
+
+export function WorkflowWizardProgress({ step }: { step: WorkflowWizardStep }) {
+  return (
+    <ProgressIndicator
+      className="workflow-wizard-progress"
+      currentIndex={step}
+      spaceEqually
+      aria-label="New workflow steps"
+    >
+      {workflowWizardSteps.map((entry) => (
+        <ProgressStep key={entry.label} label={entry.label} />
+      ))}
+    </ProgressIndicator>
+  );
+}
+
+/** Page 1: repository and provider (required) and an optional title. */
+export function WorkflowSetupPage({
+  formId,
+  repositoryLabel,
+  providers,
+  selectedProvider,
+  title,
+  actions,
+  onProvider,
+}: {
+  formId: string;
+  repositoryLabel: string | undefined;
+  providers: readonly WorkflowProviderOption[];
+  selectedProvider: string;
+  title: string;
+  actions: WorkflowWizardActions;
+  onProvider(): void;
+}) {
+  const ready = providers.some((provider) => provider.ready);
+  return (
+    <>
+      <div className="workflow-actions">
+        <AppButton
+          type="button"
+          variant="quiet"
+          className="workflow-repository-link"
+          onClick={actions.chooseRepository}
+        >
+          <Icon name="source-control" />
+          Choose repository
+        </AppButton>
+        <span>{repositoryLabel ?? "No repository selected"}</span>
+      </div>
+      <div className="workflow-actions">
+        <CarbonSelect
+          id={`${formId}-provider`}
+          labelText="Provider"
+          value={selectedProvider}
+          disabled={!ready}
+          onChange={actions.setProvider}
+        >
+          {!ready && <option value="">No verified provider</option>}
+          {providers.map((provider) => (
+            <option key={provider.id} value={provider.id} disabled={!provider.ready}>
+              {provider.ready ? provider.name : `${provider.name} (connect in Providers)`}
+            </option>
+          ))}
+        </CarbonSelect>
+        {!ready && (
+          <AppButton type="button" onClick={onProvider}>
+            Connect a provider
+          </AppButton>
+        )}
+      </div>
+      <div>
+        <CarbonTextInput
+          labelText={<>Workflow title (optional)</>}
+          value={title}
+          maxLength={160}
+          onChange={actions.setTitle}
+        />
+      </div>
+    </>
+  );
+}
+
+/** Page 2: describe the workflow to the provider, which drafts editable tasks. */
+export function WorkflowDescribePage({
+  active,
+  providerReady,
+  messages,
+  generating,
+  prompt,
+  openLink,
+  onPrompt,
+  onSend,
+  onStop,
+  onProvider,
+}: {
+  active: boolean;
+  providerReady: boolean;
+  messages: readonly WorkflowDraftMessage[];
+  generating: boolean;
+  prompt: string;
+  openLink: ApplicationClient["openWebLink"];
+  onPrompt(text: string): void;
+  onSend(text: string): Promise<boolean>;
+  onStop(): void;
+  onProvider(): void;
+}) {
+  if (!providerReady)
+    return (
+      <div className="workflow-actions">
+        <span>No verified provider</span>
+        <AppButton type="button" onClick={onProvider}>
+          Connect a provider
+        </AppButton>
+      </div>
+    );
+  const items: TimelineItem[] = messages.map((message, index) =>
+    message.role === "user"
+      ? {
+          kind: "prompt",
+          id: message.id,
+          block: { key: message.id, type: "prompt", text: message.text },
+        }
+      : {
+          kind: "reply",
+          id: message.id,
+          index,
+          at: undefined,
+          block: { key: message.id, type: "message", text: message.text },
+        },
+  );
+  if (generating)
+    items.push({
+      kind: "status",
+      id: "status",
+      status: {
+        state: "planning",
+        label: "Drafting",
+        active: true,
+        detail: "Host activity: Drafting",
+      },
+    });
+  return (
+    <div className="workflow-draft-chat chat-surface" data-compact>
+      <ChatTranscript
+        scrollKey="workflow-draft"
+        active={active}
+        plain
+        label="Workflow draft conversation"
+        openLink={openLink}
+        items={items}
+        follow={messages.length}
+      />
+      <ChatComposer
+        active={active}
+        label="Describe the workflow"
+        draft={prompt}
+        onEdit={onPrompt}
+        onSend={onSend}
+        canSend={!generating}
+        disabled={false}
+        focus
+        limit={16_000}
+        stop={generating ? onStop : undefined}
+      />
+    </div>
+  );
+}
+
+/** Page 4: the facts the operator is about to approve. */
+export function WorkflowStartSummary({
+  formId,
+  draft,
+  repositoryLabel,
+  providerLabel,
+}: {
+  formId: string;
+  draft: WorkflowDraft;
+  repositoryLabel: string | undefined;
+  providerLabel: string;
+}) {
+  return (
+    <section aria-label="Workflow approval" className="workflow-review">
+      <dl>
+        <dt>Workflow</dt>
+        <dd>{workflowDisplayName(draft)}</dd>
+        <dt>Repository</dt>
+        <dd>{repositoryLabel}</dd>
+        <dt>Baseline</dt>
+        <dd>Current saved files</dd>
+        <dt>Execution</dt>
+        <dd>Dedicated worktree; continues while the browser is closed</dd>
+        <dt>Provider</dt>
+        <dd>{providerLabel}</dd>
+        <dt>Automatic permission approvals</dt>
+        <dd>{draft.autoApprove ? "Enabled" : "Disabled"}</dd>
+        <dt>Repairs / retries</dt>
+        <dd>
+          {draft.repairs} / {draft.retries}
+        </dd>
+        <dt>Agent turn timeout</dt>
+        <dd>{workflowTimeLimitLabel(draft.turnTimeoutMinutes)}</dd>
+        <dt>Workflow time limit</dt>
+        <dd>{workflowTimeLimitLabel(draft.workflowTimeoutMinutes)}</dd>
+      </dl>
+      <ol className="workflow-review-tasks">
+        {draft.tasks.map((task, index) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: Reviewed task indices are immutable and task names may repeat.
+          <li key={`${formId}-review-${index}`}>{task.name}</li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
+/** Cancel on the left; Back and the page's forward actions on the right. */
+export function WorkflowWizardNav({
+  step,
+  busy,
+  blocked,
+  actions,
+  onClose,
+}: {
+  step: WorkflowWizardStep;
+  busy: boolean;
+  blocked: boolean;
+  actions: WorkflowWizardActions;
+  onClose(): void;
+}) {
+  return (
+    <div className="workflow-wizard-nav">
+      <AppButton type="button" variant="quiet" disabled={busy} onClick={onClose}>
+        Cancel
+      </AppButton>
+      <span className="workflow-wizard-spacer" />
+      {step > 0 && (
+        <AppButton type="button" variant="secondary" disabled={busy} onClick={actions.back}>
+          Back
+        </AppButton>
+      )}
+      {step === 1 && (
+        <AppButton type="button" disabled={busy} onClick={actions.writeTasks}>
+          Write tasks myself
+        </AppButton>
+      )}
+      {step < 3 && (
+        <AppButton
+          type="button"
+          variant="primary"
+          disabled={busy || blocked}
+          onClick={step === 2 ? actions.review : actions.next}
+        >
+          {busy && step === 2 ? "Reviewing…" : "Next"}
+        </AppButton>
+      )}
+      {step === 3 && (
+        <>
+          <AppButton type="button" disabled={busy} onClick={actions.openAdvanced}>
+            Advanced settings
+          </AppButton>
+          <AppButton type="button" variant="primary" disabled={busy} onClick={actions.start}>
+            {busy ? "Starting…" : "Start workflow"}
+          </AppButton>
+        </>
+      )}
+    </div>
+  );
+}
+
+/** Advanced settings: repair and retry allowances, time limits and automatic approvals. */
+export function WorkflowAdvancedSettings({
+  draft,
+  actions,
+}: {
+  draft: WorkflowDraft;
+  actions: WorkflowWizardActions;
+}) {
+  return (
+    <Modal
+      title="Advanced settings"
+      busy={false}
+      closeLabel="Close advanced settings"
+      onClose={actions.closeAdvanced}
+      footer={
+        <AppButton type="button" variant="primary" onClick={actions.closeAdvanced}>
+          Done
+        </AppButton>
+      }
+    >
+      <div className="workflow-actions">
+        <div>
+          <CarbonTextInput
+            labelText={<>Repairs per worker</>}
+            type="number"
+            min={0}
+            max={30}
+            value={draft.repairs}
+            onChange={actions.setRepairs}
+          />
+        </div>
+        <div>
+          <CarbonTextInput
+            labelText={<>Fresh-session retries</>}
+            type="number"
+            min={0}
+            max={30}
+            value={draft.retries}
+            onChange={actions.setRetries}
+          />
+        </div>
+      </div>
+      <div className="workflow-actions">
+        <div>
+          <CarbonTextInput
+            labelText={<>Agent turn timeout (minutes)</>}
+            helperText="0 for no limit"
+            type="number"
+            min={0}
+            max={1_440}
+            value={draft.turnTimeoutMinutes ?? 0}
+            onChange={actions.setTurnTimeout}
+          />
+        </div>
+        <div>
+          <CarbonTextInput
+            labelText={<>Workflow time limit (minutes)</>}
+            helperText="0 for no limit"
+            type="number"
+            min={0}
+            max={10_080}
+            value={draft.workflowTimeoutMinutes ?? 0}
+            onChange={actions.setWorkflowTimeout}
+          />
+        </div>
+      </div>
+      <div className="workflow-check">
+        <CarbonCheckbox
+          labelText={<>Automatically approve harness permissions</>}
+          checked={draft.autoApprove}
+          onChange={actions.setAutoApprove}
+        />
+      </div>
+    </Modal>
+  );
+}
