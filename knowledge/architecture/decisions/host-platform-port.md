@@ -31,7 +31,7 @@ tags:
 
 # ADR: Host Platform Port and OS Adapters
 
-Status: active, accepted 2026-12-01. Not yet implemented; see `KB-ARCH-008`.
+Status: active, accepted 2026-12-01. Implemented for macOS, Linux and Windows; see section 2.7.
 
 ## 1. Context and motivation
 

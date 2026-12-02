@@ -62,7 +62,8 @@ Pins live in [`provider-artifacts.ts`](src/application/provider-artifacts.ts) (r
 | Docker on Apple Silicon | Runs the `linux/amd64` image under emulation | 3 | |
 | Windows Subsystem for Linux 2 (x64) | Behaves as Linux x64 | 3 | |
 | Windows 10 or 11 x64 (native), from source | Contributor use only, as above. Needs Microsoft C++ Build Tools and a Windows SDK (10.0.17763 or later) to build the host helper (`native/windows/code60-host.cpp`) | 3 | The platform module's tests run on a Windows runner in CI ([`ci.yml`](.github/workflows/ci.yml), `platform` job); the backend and browser UI were checked by hand. The application's own tests do not run on Windows yet. Managed provider installs are pinned for Windows x64 and arm64 for Claude Code, GitHub Copilot CLI, Factory Droid and OpenCode; Antigravity and Kiro are not installed by Code60 on Windows and say so in setup. |
-| Windows on arm64, macOS on Intel, Linux arm64 | | X | Not payload targets ([`payload-descriptor.mjs`](src/platform/payload-descriptor.mjs)), so nothing is built or released for them, and running from source there is untested. |
+| Windows on arm64, Linux arm64 | | X | Unsigned desktop packages are built and smoke-tested for them ([`desktop.yml`](.github/workflows/desktop.yml)), but nothing is released and running from source there is untested. |
+| macOS on Intel | | X | Not a payload target ([`payload-descriptor.mjs`](src/platform/payload-descriptor.mjs)), so nothing is built or released for it. |
 | Alpine or other musl-based Linux | | X | The bundled ONNX embedding runtime needs glibc. |
 | Running the backend as root | | X | Provider setup requires a non-root backend user. |
 
