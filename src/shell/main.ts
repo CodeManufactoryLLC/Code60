@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -117,67 +118,93 @@ async function feedText(name: string): Promise<Uint8Array> {
   if (body.byteLength > UPDATE_METADATA_BYTES) throw new Error("Release metadata is too large.");
   return body;
 }
-const updater = new Updater({
-  support: updateSupport({
-    packaged: app.isPackaged,
-    os: hostPlatform().os,
-    appImage: Boolean(env.APPIMAGE),
+let updater: Updater | undefined;
+let updaterReady: Promise<Updater> | undefined;
+/** The one way an update starts. `consent` says whether the user is still to be asked. */
+async function requestUpdate(consent: "ask" | "given"): Promise<void> {
+  // Built on first use: on Windows it first asks who signed this program, which takes a moment.
+  updaterReady ??= createUpdater().catch((error: unknown) => {
+    // Never silent: a request that cannot even be set up says so, and the next one tries again.
+    console.warn(`Update error: ${error instanceof Error ? error.message : "unknown"}`);
+    updaterReady = undefined;
+    throw error;
+  });
+  updater = await updaterReady;
+  // A request from the command line shows no dialog, so a build that cannot update says why here.
+  if (updater.state.kind === "unsupported")
+    console.info(`Update: unsupported. ${updater.state.reason}`);
+  await updater.request(consent);
+}
+const createUpdater = async () =>
+  new Updater({
+    support: updateSupport({
+      packaged: app.isPackaged,
+      os: hostPlatform().os,
+      appImage: Boolean(env.APPIMAGE),
+      // An update must be signed by whoever signed this program (SEC-4.4.5).
+      publisher: app.isPackaged
+        ? await hostPlatform()
+            .codePublisher(process.execPath)
+            .catch(() => null)
+        : null,
+      policy: updatePolicy,
+    }),
     policy: updatePolicy,
-  }),
-  policy: updatePolicy,
-  currentVersion: app.getVersion(),
-  onChange: (state) => {
-    // One line per step, for a request made from the command line, which shows no dialog.
-    console.info(`Update: ${state.kind}${"reason" in state ? `. ${state.reason}` : ""}`);
-    refreshTray();
-  },
-  ports: {
-    check: async () => {
-      const result = await autoUpdater.checkForUpdates();
-      if (!result?.isUpdateAvailable) return null;
-      return {
-        version: result.updateInfo.version,
-        files: result.updateInfo.files.map((file) => ({
-          name: basename(new URL(file.url, "https://feed.invalid/").pathname),
-          sha512: file.sha512,
-        })),
-      };
+    currentVersion: app.getVersion(),
+    onChange: (state) => {
+      // One line per step, for a request made from the command line, which shows no dialog.
+      console.info(`Update: ${state.kind}${"reason" in state ? `. ${state.reason}` : ""}`);
+      refreshTray();
     },
-    manifest: async () => {
-      const host = hostPlatform();
-      const name = manifestName(host.os, host.arch);
-      const [body, signature] = await Promise.all([feedText(name), feedText(`${name}.sig`)]);
-      return { body, signature: Buffer.from(signature).toString("utf8") };
+    ports: {
+      check: async () => {
+        const result = await autoUpdater.checkForUpdates();
+        if (!result?.isUpdateAvailable) return null;
+        return {
+          version: result.updateInfo.version,
+          files: result.updateInfo.files.map((file) => ({
+            name: basename(new URL(file.url, "https://feed.invalid/").pathname),
+            sha512: file.sha512,
+          })),
+        };
+      },
+      manifest: async () => {
+        const host = hostPlatform();
+        const name = manifestName(host.os, host.arch);
+        const [body, signature] = await Promise.all([feedText(name), feedText(`${name}.sig`)]);
+        return { body, signature: Buffer.from(signature).toString("utf8") };
+      },
+      download: () => autoUpdater.downloadUpdate(),
+      publisher: (file) => hostPlatform().codePublisher(file),
+      discard: async (files) => {
+        await Promise.all(files.map((file) => rm(file, { force: true })));
+      },
+      // Quit first, so the backend stops the way it always does; the package is applied after.
+      install: () => {
+        installOnQuit = true;
+        app.quit();
+      },
+      confirm: async (step, version) => {
+        const answer = await dialog.showMessageBox({
+          type: "question",
+          buttons: [step === "download" ? "Download" : "Restart and install", "Not now"],
+          cancelId: 1,
+          message:
+            step === "download"
+              ? `Download Code60 ${version}?`
+              : `Restart Code60 to install version ${version}?`,
+          detail:
+            step === "download"
+              ? "The update is verified before it can be installed."
+              : "Running agents are stopped, as when you quit Code60.",
+        });
+        return answer.response === 0;
+      },
+      tell: async (message, detail) => {
+        await dialog.showMessageBox({ type: "info", message, detail });
+      },
     },
-    download: async () => {
-      await autoUpdater.downloadUpdate();
-    },
-    // Quit first, so the backend stops the way it always does; the package is applied after.
-    install: () => {
-      installOnQuit = true;
-      app.quit();
-    },
-    confirm: async (step, version) => {
-      const answer = await dialog.showMessageBox({
-        type: "question",
-        buttons: [step === "download" ? "Download" : "Restart and install", "Not now"],
-        cancelId: 1,
-        message:
-          step === "download"
-            ? `Download Code60 ${version}?`
-            : `Restart Code60 to install version ${version}?`,
-        detail:
-          step === "download"
-            ? "The update is verified before it can be installed."
-            : "Running agents are stopped, as when you quit Code60.",
-      });
-      return answer.response === 0;
-    },
-    tell: async (message, detail) => {
-      await dialog.showMessageBox({ type: "info", message, detail });
-    },
-  },
-});
+  });
 if (updatePolicy) {
   // Nothing is fetched or installed unless the Updater asks for it.
   autoUpdater.autoDownload = false;
@@ -278,7 +305,7 @@ function present(state: BackendState): void {
 async function act(action: TrayAction): Promise<void> {
   if (action === "open") showWindow();
   else if (action === "quit") app.quit();
-  else if (action === "update") await updater.request("ask");
+  else if (action === "update") await requestUpdate("ask");
   else if (action === "restart-backend") await supervisor.retry().catch(() => {});
   else if (action === "start-at-login") {
     await setStartAtLogin(autostart, !startAtLogin);
@@ -317,7 +344,7 @@ function menuTemplate(): MenuItemConstructorOptions[] {
     backend: supervisor.state,
     startAtLogin,
     requirePairing,
-    update: updateMenuLabel(updater.state),
+    update: updateMenuLabel(updater?.state ?? { kind: "idle" }),
   }).map((item) => {
     if (item.kind === "separator") return { type: "separator" };
     if (item.kind === "label") return { label: item.label, enabled: false };
@@ -349,7 +376,7 @@ function refreshTray(): void {
 // update itself, and is the user's consent to do so (SEC-4.4.4).
 const handOver = (argv: readonly string[]) => {
   if (quitRequested(argv)) app.quit();
-  else if (updateRequested(argv)) void updater.request("given");
+  else if (updateRequested(argv)) requestUpdate("given").catch(() => {});
   else showWindow();
 };
 if (!app.requestSingleInstanceLock() || quitRequested(process.argv)) app.quit();
@@ -387,6 +414,6 @@ else {
     startAtLogin = await startsAtLogin(autostart).catch(() => null);
     showWindow();
     await supervisor.start().catch(() => {});
-    if (updateRequested(process.argv)) void updater.request("given");
+    if (updateRequested(process.argv)) requestUpdate("given").catch(() => {});
   });
 }

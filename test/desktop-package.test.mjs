@@ -74,7 +74,6 @@ describe("desktop package", () => {
     });
     expect(updatePolicy()).toEqual({
       feed: RELEASE_FEED,
-      publisherName: null,
       metadataKey: null,
       releaseSigned: false,
     });
@@ -97,7 +96,6 @@ describe("desktop package", () => {
       policy: {
         feed: { provider: "generic", url: "http://127.0.0.1:4010" },
         metadataKey: "a2V5",
-        publisherName: null,
       },
       version: "0.0.1",
       formats: ["AppImage"],

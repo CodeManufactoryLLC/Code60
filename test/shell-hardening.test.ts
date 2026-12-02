@@ -76,8 +76,13 @@ describe("desktop shell entry point", () => {
     expect(main.match(/autoUpdater\.downloadUpdate\(/g)).toHaveLength(1);
     expect(main.match(/autoUpdater\.quitAndInstall\(/g)).toHaveLength(1);
     expect(main).not.toMatch(/checkForUpdatesAndNotify|setInterval/);
-    expect(main.match(/updater\.request\(/g)).toHaveLength(3);
-    expect(main).toContain('else if (action === "update") await updater.request("ask")');
-    expect(main).toContain('else if (updateRequested(argv)) void updater.request("given")');
+    // Every update starts in requestUpdate: the menu entry, and the switch on either launch.
+    expect(main.match(/updater\.request\(/g)).toHaveLength(1);
+    expect(main.match(/requestUpdate\("(?:ask|given)"\)/g)).toHaveLength(3);
+    // Windows: the update must be signed by whoever signed the running program (SEC-4.4.5).
+    expect(main).toContain(".codePublisher(process.execPath)");
+    expect(main).toContain("publisher: (file) => hostPlatform().codePublisher(file)");
+    expect(main).toContain('else if (action === "update") await requestUpdate("ask")');
+    expect(main).toContain('else if (updateRequested(argv)) requestUpdate("given").catch');
   });
 });

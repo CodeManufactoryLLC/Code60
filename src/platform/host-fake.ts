@@ -12,6 +12,8 @@ export interface FakeHostOptions {
   groups?: Iterable<number>;
   /** Command lines reported for existing processes. */
   commandLines?: Record<number, string>;
+  /** Files with a trusted code signature, and the publisher each one names. */
+  publishers?: Record<string, string>;
   /** Groups that ignore a polite stop request and only end when forced. */
   stubbornGroups?: Iterable<number>;
 }
@@ -57,6 +59,7 @@ export function createFakeHost(options: FakeHostOptions = {}): FakeHost {
     groups,
     stops,
     isSuperuser: () => user === 0,
+    codePublisher: async (path) => options.publishers?.[path] ?? null,
     // Ownership is judged from the entry, POSIX-style, for every simulated operating system.
     ownedByCurrentUser: (_path, { uid }) => BigInt(uid) === BigInt(user),
     ownerOnly: (_path, { mode }) => (BigInt(mode) & BigInt(GROUP_AND_OTHER_BITS)) === 0n,

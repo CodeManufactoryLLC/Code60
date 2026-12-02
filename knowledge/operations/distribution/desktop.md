@@ -84,6 +84,13 @@ The app can update itself from GitHub Releases, under the rules of `SEC-4.4`. Th
 - A package is verified before it runs: by Authenticode publisher on Windows, by code signature on macOS, and on Linux by a SHA-512 listed in `update-<os>-<arch>.json`, whose Ed25519 signature (`.sig`, written by `scripts/update-manifest.mjs`) must verify against the key in the package.
 - A build with nothing to verify against does not update itself and says so. That is every build today: the packages are unsigned, and no release key exists yet. `deb` installs are updated by installing a newer package.
 
+Windows signing is built and tested with throwaway certificates. No release identity exists yet.
+
+- `scripts/sign-windows.mjs` signs with the signer named by `CODE60_SIGN_MODE` (`none`, `store`, `pfx` or `trusted-signing`). Every setting is read from the environment, never from a command line.
+- An installed Windows build updates only to a package whose valid signature names the same publisher as the running program.
+- In L2 on Windows x64 (nightly and on dispatch), the update test makes two certificates for the run. An installed earlier release refuses an unsigned installer and one from the other publisher, then installs its own publisher's.
+- `release-desktop.yml` is the release dry run. Given an accepted L2 run, it verifies the handed-over tree, signs it, builds the installer around it, checks every signature, and publishes nothing.
+
 `npm run test:desktop:update` (Linux) builds an earlier and a current AppImage that trust a feed on `127.0.0.1` and a key made for the run. It checks that the earlier one refuses metadata signed by another key without downloading, refuses a package that differs from the signed checksum, and installs the genuine one and starts it. `desktop.yml` runs it for both Linux targets.
 
 ## Known limits
