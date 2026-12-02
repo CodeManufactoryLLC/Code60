@@ -228,7 +228,7 @@ export function WorkflowsPage({
           ) : undefined
         }
         primaryAction={
-          !creating && !selected && view === 0 && !!list?.entries.length
+          !creating && !selected && view === 0 && list?.entries.length
             ? {
                 id: "workflows-new",
                 label: "New workflow",
@@ -294,11 +294,11 @@ export function WorkflowsPage({
                       {list && !list.entries.length && (
                         <section className="workflow-empty">
                           <h2>{index ? "No workflow executions yet" : "No saved workflows"}</h2>
-                          <p>
-                            {index
-                              ? "Review the status and results here after a workflow starts."
-                              : "Create a workflow to define the tasks and checks for a repository."}
-                          </p>
+                          {index === 0 && (
+                            <p>
+                              Create a workflow to define the tasks and checks for a repository.
+                            </p>
+                          )}
                           {index === 0 && newWorkflow}
                           {index === 1 && (
                             <AppButton onClick={() => setView(0)}>Open definitions</AppButton>

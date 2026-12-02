@@ -205,10 +205,7 @@
 .workflow-wizard-progress .cds--progress-step-button {
   align-items: flex-start;
 }
-.workflow-wizard-heading {
-  margin: 24px 0 8px;
-}
-.workflow-wizard-heading:focus {
+.workflow-wizard:focus {
   outline: none;
 }
 .workflow-wizard-hint {

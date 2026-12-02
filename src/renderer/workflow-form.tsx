@@ -17,7 +17,6 @@ import {
   type WorkflowWizardStep,
   workflowWizardActions,
   workflowWizardBlocker,
-  workflowWizardSteps,
 } from "./workflow-wizard.js";
 import {
   WorkflowAdvancedSettings,
@@ -56,7 +55,6 @@ export function WorkflowForm({
   const alive = useRef(true);
   const generation = useRef<string | null>(null);
   const titleOwned = useRef(!!initialDefinition?.name.trim());
-  const heading = useRef<HTMLHeadingElement>(null);
   const root = useRef<HTMLElement>(null);
   const shown = useRef(false);
   const [step, setStep] = useState<WorkflowWizardStep>(0);
@@ -101,11 +99,11 @@ export function WorkflowForm({
       void api.workflow({ action: "cancelDraft", formId }).catch(() => {});
     }
   }, [active, providerReady, api, formId]);
-  // Each page change moves focus to its heading, except the Describe page,
+  // Each page change moves focus to the wizard, except the Describe page,
   // whose prompt takes focus so the operator can start typing at once. The
   // wizard owns this move because the clicked Next button still holds focus.
   useEffect(() => {
-    if (shown.current) focusWorkflowWizardPage(root.current, heading.current, step, providerReady);
+    if (shown.current) focusWorkflowWizardPage(root.current, step, providerReady);
     shown.current = true;
   }, [step, providerReady]);
   const change = (next: WorkflowDraft) => {
@@ -217,11 +215,13 @@ export function WorkflowForm({
   const repositoryLabel = review?.repository ?? repository?.label;
 
   return (
-    <section ref={root} className="workflow-form workflow-wizard" aria-label="New workflow">
+    <section
+      ref={root}
+      tabIndex={-1}
+      className="workflow-form workflow-wizard"
+      aria-label="New workflow"
+    >
       <WorkflowWizardProgress step={step} />
-      <h2 ref={heading} tabIndex={-1} className="workflow-wizard-heading">
-        {workflowWizardSteps[step].heading}
-      </h2>
       <fieldset disabled={busy}>
         {step === 0 && (
           <WorkflowSetupPage
@@ -263,7 +263,7 @@ export function WorkflowForm({
       <WorkflowWizardNav
         step={step}
         busy={busy}
-        blocked={!!blocker}
+        blocked={blocker !== null}
         actions={actions}
         onClose={onClose}
       />

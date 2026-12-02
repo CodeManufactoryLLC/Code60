@@ -53,7 +53,8 @@ describe("workflow wizard model", () => {
   });
 
   it("continues past Describe only once tasks have content", () => {
-    expect(workflowWizardBlocker(1, ready)).toMatch(/Describe the workflow/);
+    // Blocked, with nothing to say about it.
+    expect(workflowWizardBlocker(1, ready)).toBe("");
     expect(workflowWizardBlocker(1, { ...ready, tasks: [task("Parse", "", "")] })).toBeNull();
     expect(workflowHasTaskContent([blank, task("", "", "verify")])).toBe(true);
   });
@@ -311,17 +312,18 @@ describe("workflow wizard actions", () => {
     expect(calls.slice(-2)).toEqual(["advanced:true", "advanced:false"]);
   });
 
-  it("focuses the prompt on Describe and the heading elsewhere", () => {
+  it("focuses the prompt on Describe and the wizard elsewhere", () => {
     const focused: string[] = [];
     const prompt = { focus: () => focused.push("prompt") };
-    const heading = { focus: () => focused.push("heading") };
-    const root = { querySelector: () => prompt } as unknown as ParentNode;
-    focusWorkflowWizardPage(root, heading, 1, true);
-    focusWorkflowWizardPage(root, heading, 1, false);
-    focusWorkflowWizardPage(root, heading, 2, true);
-    focusWorkflowWizardPage(null, heading, 1, true);
-    focusWorkflowWizardPage(null, null, 0, true);
-    expect(focused).toEqual(["prompt", "heading", "heading", "heading"]);
+    const root = {
+      querySelector: () => prompt,
+      focus: () => focused.push("wizard"),
+    } as unknown as ParentNode & { focus(): void };
+    focusWorkflowWizardPage(root, 1, true);
+    focusWorkflowWizardPage(root, 1, false);
+    focusWorkflowWizardPage(root, 2, true);
+    focusWorkflowWizardPage(null, 1, true);
+    expect(focused).toEqual(["prompt", "wizard", "wizard"]);
   });
 });
 

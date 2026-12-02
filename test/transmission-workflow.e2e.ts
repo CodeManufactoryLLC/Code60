@@ -141,7 +141,7 @@ test("workflow: native engine prompt creation, provider selection, pause/resume,
     const describe = form.getByRole("textbox", { name: "Describe the workflow", exact: true });
 
     // Page 1: Setup. Repository and provider are required; the title is optional.
-    await expect(form.getByRole("heading", { name: "Setup", exact: true })).toBeVisible();
+    await expect(form.getByRole("heading")).toHaveCount(0);
     await expect(form.getByLabel("Provider", { exact: true })).toHaveValue("claude");
     await expect(next).toBeDisabled();
     await form.getByRole("button", { name: "Choose repository", exact: true }).click();
@@ -170,7 +170,7 @@ test("workflow: native engine prompt creation, provider selection, pause/resume,
 
     // Page 3: the drafted tasks are editable.
     await next.click();
-    await expect(form.getByRole("heading", { name: "Review tasks", exact: true })).toBeFocused();
+    await expect(form).toBeFocused();
     // Tasks read as summaries; each part is edited in its own dialog.
     await expect(form.getByRole("button", { name: /^Edit task \d+ name$/ })).toHaveCount(2);
     await expect(form.getByRole("textbox")).toHaveCount(0);

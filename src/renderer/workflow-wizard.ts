@@ -10,10 +10,10 @@ type Task = WorkflowDraft["tasks"][number];
 
 /** The New workflow wizard pages, in order. */
 export const workflowWizardSteps = [
-  { label: "Setup", heading: "Setup" },
-  { label: "Describe", heading: "Describe the workflow" },
-  { label: "Tasks", heading: "Review tasks" },
-  { label: "Start", heading: "Start workflow" },
+  { label: "Setup" },
+  { label: "Describe" },
+  { label: "Tasks" },
+  { label: "Start" },
 ] as const;
 
 export type WorkflowWizardStep = 0 | 1 | 2 | 3;
@@ -34,7 +34,7 @@ export const workflowTaskComplete = (task: Task) =>
 export const workflowHasTaskContent = (tasks: readonly Task[]) =>
   tasks.some((task) => filled(task.name) || filled(task.instructions) || filled(task.verify));
 
-/** Why the current page cannot continue, or null when Next is available. */
+/** Why the current page cannot continue (an empty string when nothing needs saying), or null when Next is available. */
 export function workflowWizardBlocker(
   step: WorkflowWizardStep,
   state: WorkflowWizardState,
@@ -45,9 +45,7 @@ export function workflowWizardBlocker(
       if (!state.providerSelected) return "Connect a provider to continue.";
       return null;
     case 1:
-      return workflowHasTaskContent(state.tasks)
-        ? null
-        : "Describe the workflow, or write the tasks yourself.";
+      return workflowHasTaskContent(state.tasks) ? null : "";
     case 2:
       if (!state.tasks.length) return "Add at least one task.";
       return state.tasks.every(workflowTaskComplete)
@@ -93,10 +91,9 @@ export function workflowTimeLimitLabel(minutes: number | undefined) {
     .join(" ");
 }
 
-/** Move focus for a newly shown page: the Describe prompt when it is available, else the heading. */
+/** Move focus for a newly shown page: the Describe prompt when it is available, else the wizard itself. */
 export function focusWorkflowWizardPage(
-  root: Pick<ParentNode, "querySelector"> | null,
-  heading: { focus(): void } | null,
+  root: (Pick<ParentNode, "querySelector"> & { focus(): void }) | null,
   step: WorkflowWizardStep,
   providerReady: boolean,
 ) {
@@ -104,7 +101,7 @@ export function focusWorkflowWizardPage(
     step === 1 && providerReady
       ? root?.querySelector<HTMLTextAreaElement>(".chat-composer-input")
       : null;
-  (prompt ?? heading)?.focus();
+  (prompt ?? root)?.focus();
 }
 
 type Ref<T> = { current: T };
