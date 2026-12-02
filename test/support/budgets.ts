@@ -9,3 +9,5 @@
 export const UNIT_CONDITION_WAIT_MS = 4_000;
 /** Condition waits that depend on a real child process starting or stopping. */
 export const PROCESS_CONDITION_WAIT_MS = 20_000;
+/** Tests that load and validate a large tool's configuration schema several times over. */
+export const SCHEMA_VALIDATION_BUDGET_MS = 20_000;

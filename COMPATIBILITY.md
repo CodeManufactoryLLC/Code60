@@ -68,7 +68,7 @@ Pins live in [`provider-artifacts.ts`](src/application/provider-artifacts.ts) (r
 
 ### Planned desktop targets
 
-Code60 is being converted to Electron desktop apps ([`KB-ARCH-011`](knowledge/architecture/decisions/desktop-distribution.md)). The targets below are planned. Unsigned packages for macOS arm64, Linux x64 and Linux arm64 are built by [`desktop.yml`](.github/workflows/desktop.yml) with Electron `45.5.0` and a bundled Node `24.22.0` ([desktop packages](knowledge/operations/distribution/desktop.md)); none is released, so none has a support tier. macOS on Intel is not planned; the table above remains the statement of what is supported today. Each target joins that table, at the tier its CI evidence backs, in the pull request that adds the evidence.
+Code60 is being converted to Electron desktop apps ([`KB-ARCH-011`](knowledge/architecture/decisions/desktop-distribution.md)). The targets below are planned. Unsigned packages for macOS arm64, Linux x64 and arm64, and Windows x64 and arm64 are built by [`desktop.yml`](.github/workflows/desktop.yml) with Electron `45.5.0` and a bundled Node `24.22.0` ([desktop packages](knowledge/operations/distribution/desktop.md)); none is released, so none has a support tier. macOS on Intel is not planned; the table above remains the statement of what is supported today. Each target joins that table, at the tier its CI evidence backs, in the pull request that adds the evidence.
 
 | Planned target | Package | Supported today |
 |---|---|---|

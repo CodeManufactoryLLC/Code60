@@ -1,7 +1,7 @@
 {
   "$schema": "./schema.json",
   "schemaVersion": 1,
-  "generatedAt": "2026-12-01",
+  "generatedAt": "2026-12-02",
   "limits": {
     "maxLines": 150,
     "maxBytes": 10240,
@@ -797,11 +797,11 @@
       "domain": "operations",
       "kind": "reference",
       "status": "active",
-      "summary": "Build, run and smoke-test the unsigned Electron desktop package for macOS arm64, Linux x64 and Linux arm64.",
-      "updated": "2026-12-01",
+      "summary": "Build, run and smoke-test the unsigned Electron desktop package for macOS arm64, Linux x64 and arm64, and Windows x64 and arm64.",
+      "updated": "2026-12-02",
       "path": "knowledge/operations/distribution/desktop.md",
-      "lines": 84,
-      "bytes": 4127,
+      "lines": 83,
+      "bytes": 4594,
       "code_refs": [
         "scripts/package-desktop.mjs",
         "scripts/test-desktop.mjs",

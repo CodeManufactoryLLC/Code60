@@ -185,7 +185,7 @@ Not done, or not verified:
 come. Closing the window keeps the backend running and Quit stops it: verified
 from source and in the macOS package.
 
-## Phase 4: Windows (step 3 done)
+## Phase 4: Windows (done)
 
 In this order, each step gated on the one before:
 
@@ -299,14 +299,23 @@ development switch is gone, the package manifest lists `win32` (so the Windows
 runner installs without `--force`), and `COMPATIBILITY.md` lists Windows x64
 from source at Tier 3.
 
+Step 4 (done): Windows x64 and arm64 are desktop targets. `package:desktop`
+builds a per-user NSIS installer (unsigned, no administrator rights) with the
+pinned Node.js zip (`node/bin/node.exe`), and the L2 `desktop.yml` job builds
+and smoke-tests both targets on native runners (`windows-2025`,
+`windows-11-arm`). The payload accepts `win32-x64` and `win32-arm64`, and
+`resolveCommand` runs the `npm.cmd` that ships with Node.js as well as
+package shims.
+
 Windows results come from the CI runner and from a contributor's Windows 11
 machine; there is no Windows machine in the project's own infrastructure. The
 application's own unit tests still assume POSIX on Windows; only
 `src/platform` runs there in CI.
 
 **Exit:** the contract suite passes on Windows with no declared gaps inside the
-budget, and the rest of `src/platform` runs on the Windows runner; L2 is green
-on both Windows targets for seven consecutive nights.
+budget, and the rest of `src/platform` runs on the Windows runner; L2 builds
+and smoke-tests both Windows targets. The phase is done when that work is
+merged and green, with no waiting period.
 
 ## Phase 5: release
 

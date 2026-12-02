@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { resolveCommand } from "../dist/platform/index.js";
 import { sha256 } from "./distribution/acquire.mjs";
 import { writeArchive } from "./distribution/archive.mjs";
 import { runCommand } from "./distribution/command.mjs";
@@ -33,22 +34,35 @@ export async function packagePayload(root, { signal } = {}) {
     await mkdir(application);
     const home = join(temporary, "home");
     await mkdir(home);
+    // An empty user configuration, so no setting of the builder's own leaks into the payload.
+    const userConfig = join(home, "empty-user-npmrc");
+    await writeFile(userConfig, "");
     const env = {
       PATH: process.env.PATH,
+      // Windows needs its system folder to run npm's Node and resolve its command shim.
+      ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}),
+      ...(process.env.PATHEXT ? { PATHEXT: process.env.PATHEXT } : {}),
       HOME: home,
+      USERPROFILE: home,
       TMPDIR: temporary,
-      NPM_CONFIG_USERCONFIG: "/dev/null",
+      TEMP: temporary,
+      TMP: temporary,
+      NPM_CONFIG_USERCONFIG: userConfig,
       NPM_CONFIG_GLOBALCONFIG: join(home, "empty-global-npmrc"),
       NPM_CONFIG_CACHE: join(home, "npm-cache"),
       NPM_CONFIG_REGISTRY: "https://registry.npmjs.org/",
     };
     for (const name of ["package.json", "package-lock.json"])
       await cp(join(root, name), join(application, name));
-    await execute("npm", ["ci", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund"], {
+    // npm is a command shim on Windows; resolveCommand runs its script on Node, without a shell.
+    const npm = async (args) => resolveCommand(["npm", ...args], env);
+    const install = await npm(["ci", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund"]);
+    await execute(install.file, install.args, {
       cwd: application,
       signal,
       env,
-      timeout: 180_000,
+      // A full production install; Windows, which scans every new file, needs the most time.
+      timeout: 600_000,
       maxBuffer: 8 * 1024 ** 2,
     });
     for (const name of ["dist", "models", "mcp.default.json", "LICENSE", "NOTICE", "TRADEMARKS.md"])
@@ -60,7 +74,8 @@ export async function packagePayload(root, { signal } = {}) {
       join(application, "node_modules"),
       join(application, "dist/licenses/dependencies"),
     );
-    const { stdout } = await execute("npm", ["ls", "--omit=dev", "--all", "--json"], {
+    const list = await npm(["ls", "--omit=dev", "--all", "--json"]);
+    const { stdout } = await execute(list.file, list.args, {
       cwd: application,
       signal,
       env,

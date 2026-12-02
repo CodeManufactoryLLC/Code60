@@ -4,8 +4,8 @@ title: Desktop Packages
 domain: operations
 kind: reference
 status: active
-summary: Build, run and smoke-test the unsigned Electron desktop package for macOS arm64, Linux x64 and Linux arm64.
-updated: 2026-12-01
+summary: Build, run and smoke-test the unsigned Electron desktop package for macOS arm64, Linux x64 and arm64, and Windows x64 and arm64.
+updated: 2026-12-02
 code_refs:
   - scripts/package-desktop.mjs
   - scripts/test-desktop.mjs
@@ -41,13 +41,13 @@ This builds, then starts Electron on the checkout. The backend runs on the Node.
 
 ## Build a package
 
-A package is built on the operating system and architecture it is for. There is no cross-building.
+A package is built on the operating system and architecture it is for. There is no cross-building. On Windows, building also needs Microsoft C++ Build Tools and a Windows SDK for the host helper; run the commands in Git Bash or another shell with `tar` available.
 
 ```sh
 ONNXRUNTIME_NODE_INSTALL=skip npm ci
 npm run prepare:models
 npm run package:payload
-npm run package:desktop            # dmg and zip on macOS; AppImage and deb on Linux
+npm run package:desktop            # dmg and zip on macOS; AppImage and deb on Linux; installer on Windows
 npm run package:desktop -- --dir   # unpacked app only, for a quick local check
 npm run test:desktop
 ```
@@ -60,24 +60,23 @@ npm run test:desktop
 | --- | --- |
 | `app.asar` | The bundled shell and its manifest. Nothing else. |
 | `backend/` | The payload tree: compiled backend, interface bundle, production dependencies, embedding model. |
-| `node/bin/node` | Node.js 24.22.0, the same release the Docker image uses. |
+| `node/bin/node` | Node.js 24.22.0, the same release the Docker image uses (`node.exe` on Windows). |
 | `icon.png` | The tray and window icon. |
 
 Hardening fuses are applied to every package (`SEC-1.6.6`): the app cannot be run as Node.js, ignores `NODE_OPTIONS`, refuses debugger arguments, and loads code only from the integrity-checked archive. Cookie encryption is left off on purpose: the interface keeps its session in page storage (`SEC-1.1.4`), and turning it on makes macOS ask for keychain access.
 
-macOS packages carry an ad-hoc signature only, so Apple Silicon will run them. Gatekeeper still treats them as unidentified until release signing exists.
+macOS packages carry an ad-hoc signature only, so Apple Silicon will run them. Gatekeeper still treats them as unidentified until release signing exists. Windows packages are a per-user NSIS installer that never asks for administrator rights; they are unsigned, so SmartScreen warns before running them.
 
 ## Smoke test
 
 `npm run test:desktop` launches the unpacked package against an isolated home and asserts observable state: a backend process separate from the app, running on the bundled Node.js from the packaged backend tree; the interface and its API answering on loopback; and both the app and the backend gone after a stop request.
 
-Because the debugger fuses are off, the test drives the package by process and address, not through a browser automation channel. On Linux it needs a display (`xvfb-run`) and passes `--no-sandbox`, because an unpacked build has no privileged sandbox helper.
+Because the debugger fuses are off, the test drives the package by process and address, not through a browser automation channel. On Linux it needs a display (`xvfb-run`) and passes `--no-sandbox`, because an unpacked build has no privileged sandbox helper. Windows has no polite signal for a windowed program, so there the test ends the app outright and checks that the backend's Job Object took the backend with it.
 
-`.github/workflows/desktop.yml` runs build and smoke test for all three targets on native runners, on pushes to `main` and nightly. It is not a required check (`KB-ARCH-010`, layer L2).
+`.github/workflows/desktop.yml` runs build and smoke test for all five targets on native runners, on pushes to `main` and nightly. It is not a required check (`KB-ARCH-010`, layer L2).
 
 ## Known limits
 
-- No Windows package: the Windows adapter is not written (`KB-ARCH-009`).
 - The package is large (about 1.7 GB unpacked on macOS arm64) because the payload carries every production dependency, including interface libraries already compiled into the bundle.
 - Linux packages are built on the CI runner's distribution, so the native PTY helper requires that distribution's C library version or newer.
 - There is no native folder picker and no update mechanism yet.

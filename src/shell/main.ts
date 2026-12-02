@@ -29,6 +29,8 @@ const runtime = resolveBackendRuntime({
   resourcesPath: process.resourcesPath,
   sourceRoot: join(dirname(fileURLToPath(import.meta.url)), "..", ".."),
   env,
+  // Windows runs a program only by its full file name.
+  nodeExecutable: hostPlatform().os === "win32" ? "node.exe" : "node",
 });
 const manage = (action: string, options?: { body?: unknown; timeoutMs?: number }) =>
   requestBackendManagement(env, BACKEND_PROTOCOL_VERSION, action, options);
