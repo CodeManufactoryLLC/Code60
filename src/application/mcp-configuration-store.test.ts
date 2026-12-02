@@ -4,10 +4,13 @@ import * as fs from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { windowsTool } from "../../test/support/private-fixtures.js";
 import { MCP_TEXT_LIMITS } from "../bridge/index.js";
 import { type GuardedFileIo, hostPlatform } from "../platform/index.js";
 import { McpConfigurationStore, McpStorageError } from "./index.js";
+
+/** A tool that ships with Windows, by its full path so the search path cannot replace it. */
+const windowsTool = (name: string) =>
+  `${process.env.SystemRoot ?? "C:\\Windows"}\\System32\\${name}.exe`;
 
 const onWindows = process.platform === "win32";
 /**

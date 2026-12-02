@@ -4,9 +4,12 @@ import { chmod, mkdir, mkdtemp, readFile, rm, symlink, utimes, writeFile } from 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
-import { windowsTool } from "../../test/support/private-fixtures.js";
 import { parsePlanAction, planCreateSchema, planUpdateSchema } from "../bridge/index.js";
 import { PlanStore } from "./plans.js";
+
+/** A tool that ships with Windows, by its full path so the search path cannot replace it. */
+const windowsTool = (name: string) =>
+  `${process.env.SystemRoot ?? "C:\\Windows"}\\System32\\${name}.exe`;
 
 const onWindows = process.platform === "win32";
 /**
