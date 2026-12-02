@@ -226,10 +226,9 @@ it("pins every provider for each supported host or says why it cannot be install
 });
 it("refuses to install a provider with no build for the host and reports the reason", async () => {
   const download = vi.fn(syntheticProviderDownload);
-  const runtime = createProviderRuntime(
-    { HOME: tmpdir(), PATH: "" },
-    { download, target: "win32-x64" },
-  );
+  const HOME = await realpath(await mkdtemp(join(tmpdir(), "code60-provider-runtime-")));
+  homes.push(HOME);
+  const runtime = createProviderRuntime({ HOME, PATH: "" }, { download, target: "win32-x64" });
   const reason = providerUnavailableReason("kiro", "win32-x64");
   expect(runtime.policies.kiro).toMatchObject({ supported: false, unavailable: reason });
   expect(runtime.policies.copilot).toMatchObject({ supported: true });
