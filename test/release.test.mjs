@@ -65,7 +65,7 @@ it("verifies npm release identities, checksums and exact contents", async () => 
 it("ships a Node 24 management executable and an Electron shell entry, with Electron as build tooling only", async () => {
   const manifest = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
   expect(manifest.bin).toEqual({ code60: "dist/management/main.js" });
-  expect(manifest.os).toEqual(["darwin", "linux"]);
+  expect(manifest.os).toEqual(["darwin", "linux", "win32"]);
   // Electron starts the desktop shell from this entry; the backend never runs on Electron's Node.
   expect(manifest.main).toBe("dist/shell/main.js");
   expect(manifest.engines.node).toBe(">=24 <25");
