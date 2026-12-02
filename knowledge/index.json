@@ -489,7 +489,7 @@
       "updated": "2026-12-01",
       "path": "knowledge/architecture/decisions/cross-platform-ci.md",
       "lines": 108,
-      "bytes": 5503,
+      "bytes": 5696,
       "code_refs": [
         ".github/workflows/ci.yml",
         ".github/workflows/release.yml",
