@@ -19,6 +19,14 @@ const MAX_SHIM_BYTES = 16 * 1024;
  * every argument on. Both the current and the older cmd-shim layouts end this way.
  */
 const NPM_SHIM_TARGET = /"%_prog%"\s+"%dp0%\\([^"%]+\.[cm]?js)"\s+%\*\s*$/im;
+/**
+ * The `npm.cmd` and `npx.cmd` that ship with Node.js itself, which set the script beside them and
+ * end by running it: `"%NODE_EXE%" "%NPM_CLI_JS%" %*`. Only the bundled npm's own scripts are
+ * accepted. (They prefer an npm installed into the global prefix when there is one; this runs the
+ * bundled one, which is what a fresh Node.js installation has.)
+ */
+const NODE_NPM_SHIM =
+  /^SET "(NP[MX])_CLI_JS=%~dp0\\(node_modules\\npm\\bin\\np[mx]-cli\.js)"\s*$[\s\S]*^"%NODE_EXE%"\s+"%\1_CLI_JS%"\s+%\*\s*$/im;
 
 /**
  * An environment variable by its Windows name, which is case-insensitive. When an object holds
@@ -77,7 +85,8 @@ async function readShim(path: string): Promise<string> {
 }
 
 async function unwrapBatchFile(path: string, args: string[]): Promise<ExecutableCommand> {
-  const target = NPM_SHIM_TARGET.exec(await readShim(path))?.[1];
+  const text = await readShim(path);
+  const target = NPM_SHIM_TARGET.exec(text)?.[1] ?? NODE_NPM_SHIM.exec(text)?.[2];
   if (!target || target.split(/[\\/]/).includes(".."))
     throw new Error(`Refusing to run the batch file ${path}; only npm command shims are run`);
   const script = join(dirname(path), ...target.split("\\"));

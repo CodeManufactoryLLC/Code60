@@ -1,6 +1,6 @@
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, posix, win32 } from "node:path";
+import { dirname, join, posix, win32 } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, expect, it, vi } from "vitest";
 import { mergeSearchPath, resolveCommand, spawnOwnedProcess } from "./index.js";
@@ -58,6 +58,26 @@ it("resolves Windows names by PATH and PATHEXT and runs npm shims' scripts on No
     await writeFile(join(directory, "escape.cmd"), '"%_prog%"  "%dp0%\\..\\evil.js" %*\r\n');
     await writeFile(join(directory, "missing.cmd"), '"%_prog%"  "%dp0%\\gone.js" %*\r\n');
     await writeFile(join(directory, "plain.bat"), "@echo %*\r\n");
+    // Node.js's own npm.cmd: it names its script beside itself, then runs it.
+    const npmCli = join(directory, "node_modules", "npm", "bin", "npm-cli.js");
+    await mkdir(dirname(npmCli), { recursive: true });
+    await writeFile(npmCli, "");
+    await writeFile(
+      join(directory, "npm.cmd"),
+      [
+        ":: Created by npm, please don't edit manually.",
+        "@ECHO OFF",
+        'SET "NODE_EXE=%~dp0\\node.exe"',
+        'SET "NPM_CLI_JS=%~dp0\\node_modules\\npm\\bin\\npm-cli.js"',
+        '"%NODE_EXE%" "%NPM_CLI_JS%" %*',
+        "",
+      ].join("\r\n"),
+    );
+    // The same layout naming anything but the bundled npm is refused.
+    await writeFile(
+      join(directory, "other.cmd"),
+      'SET "NPM_CLI_JS=%~dp0\\evil.js"\r\n"%NODE_EXE%" "%NPM_CLI_JS%" %*\r\n',
+    );
     // A real shim is a few hundred bytes; one past the bound is never read whole.
     await writeFile(
       join(directory, "huge.cmd"),
@@ -79,7 +99,11 @@ it("resolves Windows names by PATH and PATHEXT and runs npm shims' scripts on No
       args: [],
     });
     expect(await resolveCommand(["agent.exe"], env, "win32")).toMatchObject({ args: [] });
-    for (const name of ["plain", "escape", "huge"])
+    expect(await resolveCommand(["npm", "ci"], env, "win32")).toEqual({
+      file: process.execPath,
+      args: [npmCli, "ci"],
+    });
+    for (const name of ["plain", "escape", "huge", "other"])
       await expect(resolveCommand([name], env, "win32"), name).rejects.toThrow("Refusing to run");
     await expect(resolveCommand(["missing"], env, "win32")).rejects.toThrow("missing script");
   } finally {
