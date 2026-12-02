@@ -190,7 +190,9 @@ if (updatePolicy) {
   autoUpdater.logger = null;
   autoUpdater.setFeedURL(updatePolicy.feed);
   // Failures are reported by the Updater as fixed messages; this only keeps them from being thrown.
-  autoUpdater.on("error", () => {});
+  autoUpdater.on("error", (error) => {
+    console.warn(`Update error: ${error.message.split("\n", 1)[0]}`);
+  });
 }
 
 /** Applies the downloaded package once the backend has stopped, then lets the new version start. */
