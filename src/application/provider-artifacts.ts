@@ -1,10 +1,16 @@
 // Fixed release artifacts. Never supplied or selected by browser callers.
 import { ACP_ADAPTER_PINS } from "../bridge/index.js";
 import type { ProviderArtifact } from "./provider-archive.js";
+
+interface ManagedProviderArchive extends ProviderArtifact {
+  /** The executable inside this archive, when it differs from the release's `binary`. */
+  binary?: string;
+}
 export interface ManagedProviderRelease {
   version: string;
   binary: string;
-  archives: Record<string, ProviderArtifact>;
+  /** Keyed by host target (`<os>-<arch>`, as `hostPlatform().target` reports it). */
+  archives: Record<string, ManagedProviderArchive>;
   adapter?: ProviderArtifact;
 }
 export const PROVIDER_RELEASES: Record<string, ManagedProviderRelease> = {
@@ -37,6 +43,18 @@ export const PROVIDER_RELEASES: Record<string, ManagedProviderRelease> = {
         url: "https://registry.npmjs.org/@anthropic-ai/claude-code-darwin-arm64/-/claude-code-darwin-arm64-2.1.331.tgz",
         integrity:
           "sha512-SVQmG05M7G/Lrbr3qUXDQXaV6+jEHudR9rSdsGjM0/zBjbZJh/mC812DwT3rHCA8rGlPC+HLfTwbvqmNQWNJZw==",
+      },
+      "win32-x64": {
+        url: "https://registry.npmjs.org/@anthropic-ai/claude-code-win32-x64/-/claude-code-win32-x64-2.1.331.tgz",
+        integrity:
+          "sha512-bCT94qVLXKzQTofnw8UuAYU95C7rt6oS38Nr1cZfNc/eX+iZhG1oEvAwgmc9nsPf2QhP2Z93uT6bu3cY5Cw7Bw==",
+        binary: "package/claude.exe",
+      },
+      "win32-arm64": {
+        url: "https://registry.npmjs.org/@anthropic-ai/claude-code-win32-arm64/-/claude-code-win32-arm64-2.1.331.tgz",
+        integrity:
+          "sha512-rhk1ZSjovZftD9dQr02X/FiMNh/xHzMSYZMQ1d4xfwCC0Isa4OlUaLjaU83AAFvmaALpg7usjEYYho3PFy0zLg==",
+        binary: "package/claude.exe",
       },
     },
     adapter: {

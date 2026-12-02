@@ -43,8 +43,14 @@ const isFile = (path: string) =>
     () => false,
   );
 
-/** The program a bare Windows name means: the first PATH directory and PATHEXT match. */
-async function searchWindowsPath(name: string, env: NodeJS.ProcessEnv): Promise<string | null> {
+/**
+ * The program a bare Windows name means: the first PATH directory and PATHEXT match. Discovery
+ * uses it too, so `claude` finds `claude.exe` the way running it would.
+ */
+export async function searchWindowsPath(
+  name: string,
+  env: NodeJS.ProcessEnv,
+): Promise<string | null> {
   const extensions = (windowsVariable(env, "PATHEXT") ?? "")
     .split(";")
     .map((extension) => extension.trim())
