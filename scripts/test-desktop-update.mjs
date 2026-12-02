@@ -335,7 +335,9 @@ try {
 } catch (error) {
   // What the app said, for whoever reads the failed run.
   const said = await readFile(appLog, "utf8").catch(() => "");
-  console.error(said.split("\n").slice(-60).join("\n"));
+  // An AppImage run by extraction lists every file it unpacks; that is not what the app said.
+  const lines = said.split("\n").filter((line) => !line.startsWith("/tmp/appimage_extracted_"));
+  console.error(lines.slice(-80).join("\n"));
   throw error;
 } finally {
   for (const child of launched)
