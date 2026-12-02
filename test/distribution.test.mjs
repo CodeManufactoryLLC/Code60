@@ -12,7 +12,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, sep } from "node:path";
 import { Readable } from "node:stream";
 import { gzipSync } from "node:zlib";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -26,10 +26,13 @@ import {
   platform,
 } from "../scripts/distribution/descriptor.mjs";
 import {
+  importedPackages,
   inventory,
   inventoryDirectories,
   nativeAllowed,
   pruneNative,
+  pruneToRuntime,
+  runtimePackages,
 } from "../scripts/distribution/policy.mjs";
 
 const directories = [];
@@ -259,6 +262,110 @@ describe("distribution identities", () => {
     expect(nativeAllowed("sharp/lib/index.js", "linux", "x64")).toBe(true);
   });
 });
+describe("runtime-only dependencies", () => {
+  async function staged() {
+    const root = await temp();
+    const files = {
+      "dist/gateway/main.js": [
+        'import { z } from "zod";',
+        'import "node:fs";',
+        'import path from "path";',
+        'await import("@scope/server/sub.js");',
+        "throw new Error('read from \"unsafe or invalid record\"');",
+      ].join("\n"),
+      "dist/renderer/assets/index.js": 'import "interface-kit";',
+      "dist/shell/main.js": 'import { app } from "electron";',
+      "node_modules/zod/package.json": "{}",
+      "node_modules/zod/index.js": "",
+      "node_modules/zod/index.d.ts": "",
+      "node_modules/zod/index.js.map": "",
+      "node_modules/zod/LICENSE": "",
+      "node_modules/@scope/server/package.json": JSON.stringify({
+        dependencies: { helper: "1" },
+        optionalDependencies: { "not-installed": "1" },
+        peerDependencies: { peer: "1" },
+      }),
+      "node_modules/@scope/server/node_modules/helper/package.json": "{}",
+      "node_modules/@scope/server/node_modules/unused/package.json": "{}",
+      "node_modules/helper/package.json": "{}",
+      "node_modules/peer/package.json": "{}",
+      "node_modules/peer/types.d.mts": "",
+      "node_modules/interface-kit/package.json": "{}",
+      "node_modules/interface-kit/icons/a.js": "",
+      "node_modules/@fonts/plex/package.json": "{}",
+      "node_modules/.bin/tool": "",
+      "node_modules/.package-lock.json": "{}",
+    };
+    for (const [path, content] of Object.entries(files)) {
+      await mkdir(dirname(join(root, path)), { recursive: true });
+      await writeFile(join(root, path), content);
+    }
+    return root;
+  }
+  const listed = async (root) =>
+    (await readdir(join(root, "node_modules"), { recursive: true }))
+      .map((path) => path.split(sep).join("/"))
+      .sort();
+
+  it("reads package names from imports and ignores Node's own modules and prose", () => {
+    expect([
+      ...importedPackages(
+        [
+          'import a from "@scope/name/deep.js";',
+          "export * from 'plain';",
+          'require("req"); require.resolve("res/x"); import("dyn"); import "side";',
+          'import fs from "node:fs"; import p from "path"; import r from "./relative.js";',
+          "const text = 'from \"two words\"';",
+        ].join("\n"),
+      ),
+    ]).toEqual(["@scope/name", "plain", "req", "res", "dyn", "side"]);
+  });
+
+  it("keeps what the backend imports and what those packages depend on", async () => {
+    const root = await staged();
+    const kept = [...(await runtimePackages(root))]
+      .map((path) =>
+        path
+          .slice(root.length + 1)
+          .split(sep)
+          .join("/"),
+      )
+      .sort();
+    expect(kept).toEqual([
+      "node_modules/@scope/server",
+      "node_modules/@scope/server/node_modules/helper",
+      "node_modules/peer",
+      "node_modules/zod",
+    ]);
+  });
+
+  it("removes interface-only packages, command shims, declarations and source maps", async () => {
+    const root = await staged();
+    expect(await pruneToRuntime(root)).toEqual({ kept: 4, packages: 4, files: 3 });
+    expect(await listed(root)).toEqual([
+      ".package-lock.json",
+      "@scope",
+      "@scope/server",
+      "@scope/server/node_modules",
+      "@scope/server/node_modules/helper",
+      "@scope/server/node_modules/helper/package.json",
+      "@scope/server/package.json",
+      "peer",
+      "peer/package.json",
+      "zod",
+      "zod/LICENSE",
+      "zod/index.js",
+      "zod/package.json",
+    ]);
+  });
+
+  it("refuses to prune when the backend's imports cannot be found", async () => {
+    const root = await staged();
+    await writeFile(join(root, "dist/gateway/main.js"), "export {};");
+    await expect(pruneToRuntime(root)).rejects.toThrow("refusing to prune");
+    expect(await listed(root)).toContain("interface-kit/package.json");
+  });
+});
 it("verifies and extracts a self-contained payload into owned staging in a path with spaces", async () => {
   const f = await fixture();
   const result = await acquirePayload(f.expected, {
@@ -471,7 +578,9 @@ it("round-trips empty, small, and large archive entries at custom compression le
   const out = join(root, "out");
   await extractArchive(archive, out, join(root, "fast.tar"));
   expect((await stat(join(out, "empty.txt"))).size).toBe(0);
-  expect((await stat(join(out, "nested/small.sh"))).mode & 0o111).toBeTruthy();
+  // Windows files carry no executable bit.
+  if (process.platform !== "win32")
+    expect((await stat(join(out, "nested/small.sh"))).mode & 0o111).toBeTruthy();
   expect(await readFile(join(out, "large.bin"))).toEqual(large);
   expect(await readFile(join(out, "run.sh"), "utf8")).toBe("#!/bin/sh\necho ok\n");
 });

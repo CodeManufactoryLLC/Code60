@@ -1,8 +1,8 @@
 # Code60
 
-Code60 runs coding agents in isolated Git worktrees, with a browser interface and a local Node backend. It is distributed as a Linux x64 Docker image and needs a supported coding-agent provider. Contributors can also run it from source on macOS Apple Silicon and Linux x64 with Node 24, npm and Git.
+Code60 runs coding agents in isolated Git worktrees, with a browser interface and a local Node backend. It is distributed as a Linux x64 Docker image and needs a supported coding-agent provider. Contributors can also run it from source on macOS Apple Silicon, Linux x64 and Windows 10 or 11 with Node 24, npm and Git.
 
-Code60 is being converted to desktop apps for macOS, Windows and Linux; see [ARCHITECTURE.md](ARCHITECTURE.md). Until those ship, there is no installer, updater or background service.
+Code60 is being converted to desktop apps for macOS, Windows and Linux; see [ARCHITECTURE.md](ARCHITECTURE.md). Unsigned build candidates are built for every target, but none is released yet, so there is no signed installer, updater or background service. On Windows, see [Code60 on Windows](knowledge/operations/distribution/windows.md) to install the unsigned per-user installer or run from source.
 
 Closing the browser keeps approved agents and scheduled jobs running. Stop all in Chat stops interactive work; Stop Code60 Backend stops interactive and scheduled work together. Scheduled jobs run only while Code60 is running, and your computer must be awake.
 
@@ -132,7 +132,7 @@ to prepare the container and open the printed browser URL without VS Code.
 Ctrl+C stops it and cleans up its containers/images, retaining caches and each
 worktree's private provider home. Provider tools and file-based logins persist
 across container recreation; see the guide for installation and sign-in.
-Development from source does not require Docker.
+Development from source does not require Docker. On Windows, run the same commands in PowerShell with plain `npm ci`; building the host helper needs Microsoft C++ Build Tools and a Windows SDK ([Code60 on Windows](knowledge/operations/distribution/windows.md)).
 
 ```sh
 npm run check

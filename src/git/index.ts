@@ -1,7 +1,7 @@
 import { lstat, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, normalize } from "node:path";
-import { samePath } from "../platform/index.js";
+import { type HostPlatform, hostPlatform, samePath } from "../platform/index.js";
 import { type CodebaseGitOps, codebaseGit } from "./codebase.js";
 import { GitError, runGit, runGitBytes, runSetupGit } from "./exec.js";
 import { coordinateMetadata } from "./metadata.js";
@@ -231,6 +231,16 @@ export function parseNameStatus(output: string, untracked: ReadonlySet<string>):
   return files;
 }
 
+/**
+ * Repository configuration Code60 writes before creating a worktree, so an agent's own `git`
+ * commands inside it behave like Code60's. On Windows that is `core.longpaths`, in the shared
+ * local configuration (never `extensions.worktreeConfig`); line endings stay with the
+ * repository's `.gitattributes`.
+ */
+export function worktreeConfigCommands(host: HostPlatform = hostPlatform()): string[][] {
+  return host.os === "win32" ? [["config", "--local", "core.longpaths", "true"]] : [];
+}
+
 export function createGit(): Git {
   return {
     setup: gitSetup,
@@ -365,9 +375,10 @@ export function createGit(): Git {
       await coordinateMetadata(
         repoDir,
         async () => {
-          const args = ["worktree", "add", "--quiet", "-b", branch, path, base];
-          if (signal) await runSetupGit(args, repoDir, signal);
-          else await runGit(args, repoDir);
+          const run = (args: readonly string[]) =>
+            signal ? runSetupGit(args, repoDir, signal) : runGit(args, repoDir);
+          for (const config of worktreeConfigCommands()) await run(config);
+          await run(["worktree", "add", "--quiet", "-b", branch, path, base]);
         },
         signal,
       );

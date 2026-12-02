@@ -338,7 +338,13 @@ export async function startGateway(options: GatewayOptions = {}) {
   ) {
     throw new Error("Workspace root configuration is invalid.");
   }
-  const release = await lockPrivateState(root);
+  // A backend that cannot take ownership leaves nothing open: the stores above already hold
+  // files, and an open file cannot be removed on Windows.
+  const release = await lockPrivateState(root).catch(async (error) => {
+    usage.close();
+    await Promise.allSettled([logs.close(), alerts.close()]);
+    throw error;
+  });
   let readOpenProjectPaths: () => readonly string[] = () => [];
   let readAutoApproveEnabled: () => boolean = () => true;
   const interactions = new Interactions(
@@ -1025,6 +1031,8 @@ export async function startGateway(options: GatewayOptions = {}) {
           } else if (path === "/management/status")
             respond(response, {
               pid: process.pid,
+              // The desktop shell owns the helper that runs the backend on Windows, not the backend.
+              parentPid: process.ppid,
               appVersion: CODE60_VERSION,
               version: GATEWAY_VERSION,
               requirePairing,

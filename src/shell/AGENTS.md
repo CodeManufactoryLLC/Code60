@@ -19,3 +19,8 @@ the unchanged backend. It is the only module that may import `electron`, and it 
 - Starting at login is opt-in. Linux writes an XDG autostart entry through the host platform port;
   macOS uses its own login-item service.
 - Operating-system differences belong in `src/platform`, behind the host platform port.
+- Updates (`SEC-4.4`): every decision is in `updater.ts`; `main.ts` only supplies its ports and
+  is the one file that may import `electron-updater`. Nothing checks, downloads or installs
+  unless the user asks. The feed, publisher and metadata key come from `update-policy.json`
+  inside the application archive (`scripts/package-desktop.mjs`), never from a setting.
+  `npm run test:desktop:update` takes an earlier AppImage through refused and genuine updates.

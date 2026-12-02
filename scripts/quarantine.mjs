@@ -22,9 +22,19 @@ export function quarantineMode(env = process.env) {
   return mode;
 }
 
-/** Quarantined repository-relative files. Quarantine is per file, not per test. */
-export function quarantinedFiles(entries) {
-  return entries.map((entry) => entry.file);
+/** The name quarantine entries use for the operating system this process runs on. */
+export function quarantinePlatform(platform = process.platform) {
+  return platform === "win32" ? "windows" : platform === "darwin" ? "macos" : "linux";
+}
+
+/**
+ * Quarantined repository-relative files. Quarantine is per file, not per test. An entry that
+ * names a platform is quarantined only there and still gates everywhere else.
+ */
+export function quarantinedFiles(entries, platform = quarantinePlatform()) {
+  return entries
+    .filter((entry) => entry.platform === undefined || entry.platform === platform)
+    .map((entry) => entry.file);
 }
 
 /** Keep or drop `items` (anything mapped to a repository-relative path) for the mode. */

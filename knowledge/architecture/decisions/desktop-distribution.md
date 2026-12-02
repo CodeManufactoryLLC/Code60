@@ -64,6 +64,8 @@ A target is listed as Tier 1 in [COMPATIBILITY.md](../../../COMPATIBILITY.md) on
 
 The shell updates the app from GitHub Releases using Electron's updater. Packages are verified by platform signature on macOS and Windows and by signed release metadata on Linux. `SEC-4.4` is rewritten for this mechanism, with tests, in the same pull request that introduces it (`CON-4.1.3`). deb installs are updated by reinstalling; only AppImage self-updates on Linux.
 
+Status 2026-12-02: the mechanism, the rewritten `SEC-4.4` and the Linux update journey in L2 exist (`KB-OPS-014`). Signed release metadata is one `update-<os>-<arch>.json` per target with an Ed25519 signature. Until release identities exist, every package is built without one and therefore does not update itself.
+
 ### 2.4 Retired: Docker image
 
 - Removed: `docker/`, `publish-docker.yml`, the `docker` CI job, `test:docker` and the gateway's container mode.
@@ -88,7 +90,7 @@ The shell updates the app from GitHub Releases using Electron's updater. Package
 | `@napi-rs/keyring` 2.1.2 | prebuilt for all five |
 | `onnxruntime-node` 1.30.0 | prebuilt for all five (none for macOS x64, which is why that target is excluded) |
 | native helpers | compiled per target; five binaries |
-| provider pins | only `linux-x64` and `darwin-arm64` are pinned |
+| provider pins | `linux-x64` and `darwin-arm64`; Claude Code also `win32-x64` and `win32-arm64` (2026-12-02) |
 
 One consequence is decided here:
 

@@ -2,10 +2,17 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough, Writable } from "node:stream";
+import { pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MCP_PROTOCOL_VERSION } from "../bridge/index.js";
-import type { OwnedProcess, spawnOwnedProcess } from "../platform/index.js";
+import { hostPlatform, type OwnedProcess, type spawnOwnedProcess } from "../platform/index.js";
 import { browserArguments, startBrowserClient } from "./browser-client.js";
+
+const onWindows = process.platform === "win32";
+/** The conversation root as a URI: Windows resolves `/private/chat` onto the current drive. */
+const CHAT_ROOT_URI = onWindows ? pathToFileURL("/private/chat").href : "file:///private/chat";
+/** npm's script shell: `/bin/sh` on POSIX, the system command interpreter on Windows. */
+const SCRIPT_SHELL = onWindows ? hostPlatform().scriptShell : "/bin/sh";
 
 type Message = { id: number; method: string; params?: Record<string, unknown> };
 let state: string;
@@ -86,7 +93,7 @@ describe("owned Playwright MCP connection", () => {
     f.stdout.write('{"jsonrpc":"2.0","id":501,"method":"roots/list"}\n');
     await vi.waitFor(() =>
       expect(f.requests.find((request) => request.id === 501)).toMatchObject({
-        result: { roots: [{ uri: "file:///private/chat", name: "Code60 conversation" }] },
+        result: { roots: [{ uri: CHAT_ROOT_URI, name: "Code60 conversation" }] },
       }),
     );
     expect(f.spawn.mock.calls[0]?.[1]).not.toBe("/private/chat");
@@ -197,7 +204,7 @@ describe("owned Playwright MCP connection", () => {
       expect.stringContaining("code60-browser-runtime-"),
       expect.objectContaining({
         PATH: "/bin",
-        NPM_CONFIG_SCRIPT_SHELL: "/bin/sh",
+        NPM_CONFIG_SCRIPT_SHELL: SCRIPT_SHELL,
         NPM_CONFIG_REGISTRY: "https://registry.npmjs.org",
       }),
     );

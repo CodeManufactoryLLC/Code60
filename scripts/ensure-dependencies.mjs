@@ -70,7 +70,12 @@ export async function ensureDependencies(root, force = false) {
 
 function install(root) {
   return new Promise((resolveInstall, reject) => {
-    const child = spawn("npm", ["ci"], { cwd: root, stdio: "inherit" });
+    const options = { cwd: root, stdio: "inherit" };
+    // npm is a command script on Windows, which only a shell can start; the command is fixed.
+    const child =
+      process.platform === "win32"
+        ? spawn("npm ci", { ...options, shell: true })
+        : spawn("npm", ["ci"], options);
     child.on("error", reject);
     child.on("exit", (code, signal) =>
       code === 0 ? resolveInstall() : reject(new Error(`npm ci failed (${signal ?? code})`)),
