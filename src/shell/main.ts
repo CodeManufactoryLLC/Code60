@@ -123,8 +123,16 @@ let updaterReady: Promise<Updater> | undefined;
 /** The one way an update starts. `consent` says whether the user is still to be asked. */
 async function requestUpdate(consent: "ask" | "given"): Promise<void> {
   // Built on first use: on Windows it first asks who signed this program, which takes a moment.
-  updaterReady ??= createUpdater();
+  updaterReady ??= createUpdater().catch((error: unknown) => {
+    // Never silent: a request that cannot even be set up says so, and the next one tries again.
+    console.warn(`Update error: ${error instanceof Error ? error.message : "unknown"}`);
+    updaterReady = undefined;
+    throw error;
+  });
   updater = await updaterReady;
+  // A request from the command line shows no dialog, so a build that cannot update says why here.
+  if (updater.state.kind === "unsupported")
+    console.info(`Update: unsupported. ${updater.state.reason}`);
   await updater.request(consent);
 }
 const createUpdater = async () =>
@@ -365,7 +373,7 @@ function refreshTray(): void {
 // update itself, and is the user's consent to do so (SEC-4.4.4).
 const handOver = (argv: readonly string[]) => {
   if (quitRequested(argv)) app.quit();
-  else if (updateRequested(argv)) void requestUpdate("given");
+  else if (updateRequested(argv)) requestUpdate("given").catch(() => {});
   else showWindow();
 };
 if (!app.requestSingleInstanceLock() || quitRequested(process.argv)) app.quit();
@@ -403,6 +411,6 @@ else {
     startAtLogin = await startsAtLogin(autostart).catch(() => null);
     showWindow();
     await supervisor.start().catch(() => {});
-    if (updateRequested(process.argv)) void requestUpdate("given");
+    if (updateRequested(process.argv)) requestUpdate("given").catch(() => {});
   });
 }
