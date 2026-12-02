@@ -655,9 +655,20 @@
     .tab-choice span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .transcript-content { box-sizing: border-box; min-width: 0; max-width: 100%; border-radius: 0; border: 0; color: var(--cds-text-primary); }
     /* TokenVision: AI-generated text in Oxanium, in a shade of the theme color that suits the light or dark layer. */
-    &[data-token-vision="on"] .transcript-content[data-variant="agent"] {
-      font-family: "Oxanium", var(--font);
-      color: color-mix(in srgb, var(--cds-link-primary) 85%, var(--cds-text-primary));
+    &[data-token-vision="on"] {
+      :is(
+        .transcript-content[data-variant="agent"],
+        .chat-step-prose,
+        .plan-title, .plan-description, .plan-section-list li, .plan-task-text,
+        .workflow-task-title, .workflow-task-section-text, .workflow-task-commands,
+        .workflow-task-list strong, .workflow-live-log pre, .workflow-task-modal p,
+        .workflow-modal-body pre, .workflow-modal-body p,
+        .memory-recall-text, .memory-statements li, .memory-source-text, .memory-condition,
+        .memory-edit textarea
+      ) {
+        font-family: "Oxanium", var(--font);
+        color: color-mix(in srgb, var(--cds-link-primary) 85%, var(--cds-text-primary));
+      }
     }
     .transcript-content[data-variant="human"] {
       background: var(--cds-chat-bubble-user, var(--cds-layer-accent-01));
