@@ -3,8 +3,20 @@ import * as fs from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { hostPlatform } from "../platform/index.js";
 import { McpConfigurationStore } from "./mcp-configuration-store.js";
 import { McpManagement } from "./mcp-management.js";
+
+const onWindows = process.platform === "win32";
+/**
+ * Asserts a path's POSIX mode. On Windows a mode proves nothing, so there a private mode is
+ * checked as what it means, access for the owner alone, which the host port judges.
+ */
+async function expectMode(path: string, mode: number) {
+  const entry = await fs.stat(path);
+  if (!onWindows) expect(entry.mode & 0o777).toBe(mode);
+  else if ((mode & 0o077) === 0) expect(hostPlatform().ownerOnly(path, entry)).toBe(true);
+}
 
 const original =
   '{"version":1,"servers":{"docs":{"label":"PRIVATE_LABEL","enabled":false,"type":"stdio","command":"PRIVATE_COMMAND","env":{"TOKEN":{"credentialRef":"PRIVATE_REF"}}}}}\n';
@@ -104,8 +116,8 @@ describe("reviewed MCP recovery (supporting filesystem integration)", () => {
       );
       if (direction === "rollback")
         await expect(fs.stat(join(root, "project/.code60/mcp.json"))).rejects.toThrow();
-      else expect((await fs.stat(join(root, "project/.code60/mcp.json"))).mode & 0o777).toBe(0o644);
-      expect((await fs.stat(join(root, "config/mcp.json"))).mode & 0o777).toBe(0o600);
+      else await expectMode(join(root, "project/.code60/mcp.json"), 0o644);
+      await expectMode(join(root, "config/mcp.json"), 0o600);
       expect(await store.listPendingRecovery()).toEqual([]);
     },
   );

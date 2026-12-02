@@ -124,7 +124,11 @@ describe("git", () => {
   });
 
   it("lists externally created detached worktrees and skips missing paths", async () => {
-    const detached = join(dir, "detached\nworktree");
+    // A line break in the name proves the NUL-delimited listing; Windows allows none in a name.
+    const detached = join(
+      dir,
+      process.platform === "win32" ? "detached worktree" : "detached\nworktree",
+    );
     const missing = join(dir, "missing");
     git(repo, "worktree", "add", "--detach", detached, "HEAD");
     git(repo, "worktree", "add", "--detach", missing, "HEAD");

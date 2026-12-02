@@ -1,8 +1,19 @@
+import { execFileSync } from "node:child_process";
 import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { windowsTool } from "../../test/support/private-fixtures.js";
 import { AutomationStore } from "./store.js";
+
+/** Lets other accounts read a file: by mode on POSIX, by an access-list entry on Windows. */
+async function shareFile(path: string) {
+  if (process.platform !== "win32") return chmod(path, 0o644);
+  execFileSync(windowsTool("icacls"), [path, "/grant", "*S-1-1-0:R"], {
+    stdio: "ignore",
+    windowsHide: true,
+  });
+}
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -31,7 +42,7 @@ describe("automation store", () => {
     await expect(store.save({ ...store.state, revision: 1 })).rejects.toThrow();
     await store.close();
     await expect(AutomationStore.open(root)).rejects.toThrow();
-    await chmod(join(root, "state.json"), 0o644);
+    await shareFile(join(root, "state.json"));
     await expect(AutomationStore.open(root)).rejects.toThrow("permissions");
   });
 });

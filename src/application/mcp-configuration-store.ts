@@ -593,7 +593,8 @@ export class McpConfigurationStore {
       snapshot.identity.device === stage.identity.device &&
       snapshot.identity.inode === stage.identity.inode &&
       snapshot.identity.mtime === stage.identity.mtime &&
-      snapshot.mode === expected.mode &&
+      // A requested mode is only what the file reports where modes hold permissions.
+      (!hostPlatform().permissionModes || snapshot.mode === expected.mode) &&
       hash(snapshot.data) === hash(bytes(expected) as Uint8Array)
     );
   }

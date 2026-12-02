@@ -41,9 +41,25 @@ import {
   openWorkspace,
 } from "../src/core/index.js";
 import type { Git, TaskGit } from "../src/git/index.js";
-import { privateDirectory } from "../src/platform/index.js";
+import { hostPlatform, privateDirectory } from "../src/platform/index.js";
 import { FakeAgents, FakeGit, FakeProcesses } from "./fakes.js";
 import { verifiedAgents } from "./fixtures/verified-agents.js";
+
+/**
+ * Budget for the journeys below that persist private records. On POSIX it is Vitest's own
+ * default, stated so the suites can name it. On Windows every private write runs the host helper
+ * to check ownership and access, so the journeys get the whole Windows budget (vitest.config.ts).
+ */
+const JOURNEY_BUDGET_MS = process.platform === "win32" ? 60_000 : 5000;
+/**
+ * A directory only its owner can use: mode 0700 on POSIX. Windows keeps access in lists, not mode
+ * bits, so there the host port judges the same privacy.
+ */
+async function expectPrivateDirectory(path: string) {
+  const entry = await fs.stat(path);
+  if (hostPlatform().permissionModes) expect(entry.mode & 0o777).toBe(0o700);
+  else expect(hostPlatform().ownerOnly(path, entry)).toBe(true);
+}
 
 let connectorStarts: Parameters<McpRuntimePorts["connect"]>[0][];
 let directory: string;
@@ -359,7 +375,7 @@ it("saves main-owned confirmed model defaults by role, applies only to new sessi
 // These journeys persist multiple chats, run records and private RAG files;
 // each durable write launches native owner/ACL verification on Windows.
 describe("database-wide RAG discovery", {
-  timeout: 5000,
+  timeout: JOURNEY_BUDGET_MS,
 }, () => {
   const identity = () => ({
     databaseKey: controller.rag.snapshot().databaseKey ?? "",
@@ -510,7 +526,7 @@ async function configureMcp(version = "first") {
 
 // Windows CI completed sibling native-backed save/reopen journeys in up to 8.7 s.
 describe("retained project runtimes", {
-  timeout: 5000,
+  timeout: JOURNEY_BUDGET_MS,
 }, () => {
   it("restores open projects and stopped chats on Relay without starting project providers", async () => {
     await prepareRelay();
@@ -569,7 +585,7 @@ describe("retained project runtimes", {
     } finally {
       readHistory.mockRestore();
     }
-  }, 5000); // Multiple native-backed chat saves/reopens exceeded 5 s in CI.
+  }); // Multiple native-backed chat saves/reopens exceeded 5 s in CI: see the suite budget.
 
   it("persists confirmed closes, preserves cancelled closes, and isolates database replacement", async () => {
     await prepareRelay();
@@ -2789,6 +2805,9 @@ describe("desktop orchestration", () => {
 
   it("stops connection probes on shutdown", async () => {
     await setProvider("claude");
+    // The chat starts its own agent in the background; let it finish, so that the gate below
+    // holds only the probe. Where private storage is slow that start would otherwise arrive late.
+    await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
     agents.startGate = new Promise(() => {});
     const test = controller.testOrchestrationProvider();
     await vi.waitFor(() => expect(controller.snapshot().orchestration.connection).toBe("testing"));
@@ -3625,7 +3644,7 @@ function withoutAwareness(prompt: string | undefined): string {
 
 // Windows CI took 2.1-2.3 s per two-send sibling journey; some cases send eight times.
 describe("app-wide orchestration chat", {
-  timeout: 5000,
+  timeout: JOURNEY_BUDGET_MS,
 }, () => {
   it("applies and clears trusted tactics per chat without dispatch and composes only on Send", async () => {
     await setProvider("claude");
@@ -4651,7 +4670,7 @@ describe("app-wide orchestration chat", {
     const secondId = second.run?.id as string;
     expect(secondId).not.toBe(firstId);
     expect(second.directory).not.toBe(first.directory);
-    expect((await fs.stat(second.directory as string)).mode & 0o777).toBe(0o700);
+    await expectPrivateDirectory(second.directory as string);
     expect(await fs.readFile(join(first.directory as string, "notes.txt"), "utf8")).toBe(
       "first chat",
     );
@@ -4863,7 +4882,7 @@ describe("app-wide orchestration chat", {
     await fs.rm(folder);
     await controller.orchestrationChatAction({ type: "restart", id: null });
     await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
-    expect((await fs.stat(folder)).mode & 0o777).toBe(0o700);
+    await expectPrivateDirectory(folder);
   });
 });
 
@@ -4971,7 +4990,7 @@ it("refuses Git setup while project workers are still owned", async () => {
 // Worker dispatch and Undo persist real private checkpoint/chat/run records,
 // each requiring native ACL checks and atomic replacement on Windows.
 describe("orchestrated workers over ACP", {
-  timeout: 5000,
+  timeout: JOURNEY_BUDGET_MS,
 }, () => {
   it("keeps correction and failure updates with the original tactic after a newer human task and capacity rejection", async () => {
     await fs.mkdir(join(directory, "config", "code60"), { recursive: true });
@@ -6809,6 +6828,9 @@ describe.skipIf(!sqliteAvailable())("registered-project Search navigation", () =
       await fs.writeFile(join(root, "README.md"), `needle file from project ${index}`);
       databases.get(database)?.entries.set(await realOf(root), "2026-01-01");
     }
+    // Relay starts its own agent in the background; the cases below count agent starts, so let
+    // that one finish first.
+    await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
     return {
       database,
       roots,

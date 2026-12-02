@@ -1,6 +1,7 @@
 import { stat } from "node:fs/promises";
 import { expect, it, vi } from "vitest";
 import { probeAgent } from "../src/application/agent-connection.js";
+import { hostPlatform } from "../src/platform/index.js";
 import { FakeAgents } from "./fakes.js";
 
 it("creates a private database-independent directory, sends no prompts and stops before deletion", async () => {
@@ -8,7 +9,10 @@ it("creates a private database-independent directory, sends no prompts and stops
   const start = agents.start.bind(agents);
   agents.start = async (spec, signal) => {
     expect(spec.cwd).toContain("code60-agent-probe-");
-    expect((await stat(spec.cwd)).mode & 0o777).toBe(0o700);
+    const directory = await stat(spec.cwd);
+    // Windows keeps who may use a directory in its access list, not in its mode.
+    if (hostPlatform().permissionModes) expect(directory.mode & 0o777).toBe(0o700);
+    else expect(hostPlatform().ownerOnly(spec.cwd, directory)).toBe(true);
     const session = await start(spec, signal);
     const stop = session.stop.bind(session);
     session.stop = async (grace) => {

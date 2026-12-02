@@ -1,10 +1,24 @@
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { chmod, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { windowsTool } from "../../test/support/private-fixtures.js";
 import { privateDirectory, verifyPrivatePath, writePrivateFile } from "../platform/index.js";
 import { ProjectSessionStore } from "./project-session.js";
+
+const onWindows = process.platform === "win32";
+/**
+ * `chmod` on POSIX. Windows has no mode bits, so there the same intent goes into the access list:
+ * an entry for everyone when the mode lets others read or write, and none when it does not.
+ */
+async function setMode(path: string, mode: number) {
+  if (!onWindows) return chmod(path, mode);
+  const change =
+    mode & 0o077 ? ["/grant", `*S-1-1-0:${mode & 0o022 ? "M" : "R"}`] : ["/remove", "*S-1-1-0"];
+  execFileSync(windowsTool("icacls"), [path, ...change], { stdio: "ignore", windowsHide: true });
+}
 
 let directory: string;
 let database: string;
@@ -105,10 +119,10 @@ describe("open-project sessions", () => {
     await expect(store.save([])).rejects.toThrow();
     await rm(file, { recursive: true });
     await store.save([]);
-    await chmod(file, 0o644);
+    await setMode(file, 0o644);
     await expect(store.load()).rejects.toThrow();
     await expect(store.save([])).rejects.toThrow();
-    await chmod(file, 0o600);
+    await setMode(file, 0o600);
     await rm(root, { recursive: true });
     await symlink(directory, root);
     await expect(store.load()).rejects.toThrow();

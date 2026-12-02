@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { constants as fsConstants } from "node:fs";
 import { access, lstat, mkdir, opendir, realpath } from "node:fs/promises";
-import { basename, dirname, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type {
   Choice,
   ChoiceRestriction,
@@ -72,11 +72,10 @@ const filename = (name: string) => {
   return name;
 };
 
+/** Whether `path` is `root` or below it. A path on another Windows drive is never below it. */
 const contained = (root: string, path: string) => {
   const child = relative(root, path);
-  return (
-    child === "" || (child !== ".." && !child.startsWith(`..${sep}`) && !child.startsWith(sep))
-  );
+  return child === "" || (child !== ".." && !child.startsWith(`..${sep}`) && !isAbsolute(child));
 };
 
 const quoteShellArg = (value: string) =>

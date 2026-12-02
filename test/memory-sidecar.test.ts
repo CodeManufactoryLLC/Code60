@@ -3,6 +3,7 @@ import { EventEmitter } from "node:events";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryService } from "../src/application/memory-service.js";
 import { DEFAULT_MEMORY_SETTINGS } from "../src/bridge/index.js";
+import { hostPlatform } from "../src/platform/index.js";
 import { FakeAgents, FakeClock, FakeGit, FakeProcesses } from "./fakes.js";
 
 vi.mock("node:child_process", async (original) => ({
@@ -124,7 +125,9 @@ describe("memory sidecar lifecycle", () => {
     await vi.advanceTimersByTimeAsync(1000);
     expect(await retiring).toBe(true);
     expect(first.disconnect).toHaveBeenCalledOnce();
-    expect(first.kill).toHaveBeenCalledWith("SIGKILL");
+    // Windows has no signals: its forced stop ends the process without naming one.
+    if (hostPlatform().os === "win32") expect(first.kill).toHaveBeenCalledExactlyOnceWith();
+    else expect(first.kill).toHaveBeenCalledWith("SIGKILL");
 
     const next = await service.snapshot();
     expect(next.count).toBe(0);

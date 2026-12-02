@@ -1,17 +1,22 @@
 import { spawn } from "node:child_process";
-import { chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join, sep } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { PROCESS_CONDITION_WAIT_MS, UNIT_CONDITION_WAIT_MS } from "./budgets.js";
 import {
   createHermeticEnvironment,
   findHostTool,
   type HermeticEnvironment,
+  hermeticSystemDirectories,
 } from "./hermetic-env.js";
 import { waitForCondition } from "./poll.js";
 import { childProcesses, expectNoLeakedChildren, leakedChildren } from "./process-leaks.js";
 import { syntheticSecret } from "./synthetic-secrets.js";
+
+const onWindows = process.platform === "win32";
+// POSIX names its system directories here; Windows has them wherever the system is installed.
+const systemDirectories = onWindows ? hermeticSystemDirectories() : ["/usr/bin", "/bin"];
 
 const cleanups: Array<() => Promise<void>> = [];
 afterEach(async () => {
@@ -35,17 +40,23 @@ describe("hermetic environment", () => {
       "XDG_CACHE_HOME",
       "TMPDIR",
     ])
-      expect(env[name]?.startsWith(`${home}/`)).toBe(true);
-    const entries = env.PATH?.split(":") ?? [];
-    expect(entries.slice(-2)).toEqual(["/usr/bin", "/bin"]);
-    for (const entry of (process.env.PATH ?? "").split(":"))
-      if (!["/usr/bin", "/bin"].includes(entry)) expect(entries).not.toContain(entry);
+      expect(env[name]?.startsWith(`${home}${sep}`)).toBe(true);
+    const entries = env.PATH?.split(delimiter) ?? [];
+    expect(entries.slice(-2)).toEqual(systemDirectories);
+    for (const entry of (process.env.PATH ?? "").split(delimiter))
+      if (!systemDirectories.includes(entry)) expect(entries).not.toContain(entry);
   });
 
   it("links only the requested tools and removes everything on cleanup", async () => {
     const hermetic = await createHermeticEnvironment({ tools: ["node"] });
-    const toolBin = hermetic.env.PATH?.split(":")[1] ?? "";
-    expect(await realpath(join(toolBin, "node"))).toBe(await realpath(process.execPath));
+    const toolBin = hermetic.env.PATH?.split(delimiter)[1] ?? "";
+    if (onWindows) {
+      // A Windows program keeps its extension, and is a hard link where the account may not
+      // create symbolic links: the same file, without resolving to the same path.
+      const linked = await stat(join(toolBin, "node.exe"), { bigint: true });
+      expect(linked.ino).toBe((await stat(process.execPath, { bigint: true })).ino);
+      await expect(readFile(join(toolBin, "npm.cmd"))).rejects.toThrow();
+    } else expect(await realpath(join(toolBin, "node"))).toBe(await realpath(process.execPath));
     await expect(readFile(join(toolBin, "npm"))).rejects.toThrow();
     await hermetic.cleanup();
     await expect(realpath(hermetic.home)).rejects.toThrow();
@@ -64,13 +75,16 @@ describe("hermetic environment", () => {
       join(root, name),
     ) as [string, string, string];
     for (const directory of [directoryShadow, fileShadow, usable]) await mkdir(directory);
-    await mkdir(join(directoryShadow, "tool"));
+    // Windows runs a file for its extension, not its mode: there the shadows are a directory
+    // with a command's name and a file without an executable extension.
+    const command = onWindows ? "tool.cmd" : "tool";
+    await mkdir(join(directoryShadow, command));
     await writeFile(join(fileShadow, "tool"), "#!/bin/sh\n");
     await chmod(join(fileShadow, "tool"), 0o644);
-    await writeFile(join(usable, "tool"), "#!/bin/sh\n");
-    await chmod(join(usable, "tool"), 0o755);
-    expect(await findHostTool("tool", [directoryShadow, fileShadow, usable].join(":"))).toBe(
-      join(usable, "tool"),
+    await writeFile(join(usable, command), "#!/bin/sh\n");
+    await chmod(join(usable, command), 0o755);
+    expect(await findHostTool("tool", [directoryShadow, fileShadow, usable].join(delimiter))).toBe(
+      join(usable, command),
     );
   });
 });
@@ -110,7 +124,10 @@ describe("waitForCondition", () => {
 describe("child process leak checks", () => {
   it("reports a child left running and passes once it is gone", async () => {
     const before = await childProcesses();
-    const child = spawn("sleep", ["30"], { stdio: "ignore" });
+    // Windows has no sleep command; an idle Node process stands in for it there.
+    const child = onWindows
+      ? spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" })
+      : spawn("sleep", ["30"], { stdio: "ignore" });
     const pid = child.pid ?? 0;
     cleanups.push(async () => void child.kill());
     await waitForCondition(

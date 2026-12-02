@@ -2,7 +2,7 @@ import { lstat, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
-import { lockPrivateState, privateDirectory } from "../platform/index.js";
+import { hostPlatform, lockPrivateState, privateDirectory } from "../platform/index.js";
 import { rootsControl } from "./roots.js";
 import { gatewayRoot } from "./server.js";
 
@@ -43,8 +43,10 @@ it("lists default HOME without writing, then adds and removes roots with 0600 se
   const added = await rootsControl(env, { action: "add", path: extra });
   expect(added.roots).toEqual([directory, extra]);
   expect(added.live).toBe(false);
+  // Windows keeps access in lists, not mode bits: there the host port judges the same privacy.
   const settingsStat = await lstat(join(root, "settings.json"));
-  expect(settingsStat.mode & 0o777).toBe(0o600);
+  if (hostPlatform().permissionModes) expect(settingsStat.mode & 0o777).toBe(0o600);
+  else expect(hostPlatform().ownerOnly(join(root, "settings.json"), settingsStat)).toBe(true);
   expect(JSON.parse(await readFile(join(root, "settings.json"), "utf8"))).toEqual({
     requirePairing: true,
     webServerEnabled: true,

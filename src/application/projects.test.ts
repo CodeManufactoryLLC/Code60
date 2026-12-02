@@ -4,12 +4,18 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { COMMAND_LIMIT, DEFAULT_OPERATING_CONTRACT_CLAUSES } from "../bridge/index.js";
-import { privateDirectory } from "../platform/index.js";
+import { hostPlatform, privateDirectory } from "../platform/index.js";
 import { filePreferences } from "./preferences.js";
 import { openProjectDatabase, SCHEMA, sqliteAvailable } from "./projects.js";
 
+/**
+ * Asserts a private POSIX mode. On Windows a mode proves nothing, so there the host port judges
+ * what the mode means: access for the owner alone.
+ */
 async function expectPrivate(path: string, mode: number): Promise<void> {
-  expect((await stat(path)).mode & 0o777).toBe(mode);
+  const entry = await stat(path);
+  if (process.platform === "win32") expect(hostPlatform().ownerOnly(path, entry)).toBe(true);
+  else expect(entry.mode & 0o777).toBe(mode);
 }
 
 let root: string;

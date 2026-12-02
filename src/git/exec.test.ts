@@ -31,7 +31,9 @@ describe("Git subprocess cancellation", () => {
       },
     );
     abort.abort(new Error("cancelled"));
-    expect(child.kill).toHaveBeenCalledWith("SIGKILL");
+    // The host port stops a child at once: SIGKILL on POSIX, and on Windows, which has no
+    // signals, a plain kill, which ends the process the same way.
+    expect(child.kill).toHaveBeenCalledWith(...(process.platform === "win32" ? [] : ["SIGKILL"]));
     await Promise.resolve();
     expect(settled).toBe(false);
     child.complete?.(new Error("killed"), "partial diff", "");

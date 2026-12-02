@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { open, readdir } from "node:fs/promises";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 
 const runTemporary =
   /(?:^|\/)[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}\.tmp$/;
@@ -10,7 +10,9 @@ export async function assertProviderStateSecretFree(
   root: string,
   options: { live?: boolean; beforeOpen?(entry: string): Promise<void> } = {},
 ) {
-  for (const entry of await readdir(root, { recursive: true })) {
+  for (const listed of await readdir(root, { recursive: true })) {
+    // Entries are named with "/" on every system, as the patterns above and callers expect.
+    const entry = listed.replaceAll(sep, "/");
     await options.beforeOpen?.(entry);
     const file = await open(join(root, entry), "r").catch((error: NodeJS.ErrnoException) => {
       // Unix domain liveness sockets cannot be opened as regular files (ENXIO on Linux / EOPNOTSUPP on macOS).
