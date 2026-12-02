@@ -26,12 +26,16 @@ import {
   platform,
 } from "../scripts/distribution/descriptor.mjs";
 import {
+  backendImports,
+  checkoutNotices,
   importedPackages,
   inventory,
   inventoryDirectories,
+  lockedRuntimePackages,
   nativeAllowed,
   pruneNative,
   pruneToRuntime,
+  runtimeInstall,
   runtimePackages,
 } from "../scripts/distribution/policy.mjs";
 
@@ -364,6 +368,118 @@ describe("runtime-only dependencies", () => {
     await writeFile(join(root, "dist/gateway/main.js"), "export {};");
     await expect(pruneToRuntime(root)).rejects.toThrow("refusing to prune");
     expect(await listed(root)).toContain("interface-kit/package.json");
+  });
+
+  // The same tree as `staged`, as a lockfile describes it, with a development tool beside it.
+  const locked = () => ({
+    name: "app",
+    version: "1.0.0",
+    lockfileVersion: 3,
+    packages: {
+      "": { name: "app", version: "1.0.0" },
+      "node_modules/zod": { version: "4.0.0", integrity: "sha512-zod" },
+      "node_modules/@scope/server": {
+        version: "2.0.0",
+        integrity: "sha512-server",
+        dependencies: { helper: "1.0.0" },
+        peerDependencies: { peer: "*" },
+        optionalDependencies: { "native-other": "1.0.0" },
+      },
+      "node_modules/@scope/server/node_modules/helper": { version: "1.0.0" },
+      "node_modules/helper": { version: "9.0.0" },
+      "node_modules/peer": { version: "1.0.0", peer: true },
+      "node_modules/native-other": { version: "1.0.0", optional: true, os: ["aix"] },
+      "node_modules/interface-kit": { version: "3.0.0", dependencies: { "kit-icons": "1.0.0" } },
+      "node_modules/kit-icons": { version: "1.0.0" },
+      "node_modules/build-tool": { version: "5.0.0", dev: true },
+    },
+  });
+
+  it("finds in the lockfile what the installed tree would keep, before anything is installed", async () => {
+    const root = await staged();
+    const imports = await backendImports(join(root, "dist"));
+    expect([...imports].sort()).toEqual(["@scope/server", "zod"]);
+    expect([...lockedRuntimePackages(locked(), imports)].sort()).toEqual([
+      "node_modules/@scope/server",
+      // The copy nested in the package that asks wins over the one at the top, as in Node.
+      "node_modules/@scope/server/node_modules/helper",
+      "node_modules/native-other",
+      "node_modules/peer",
+      "node_modules/zod",
+    ]);
+    // A development tool is never a runtime package, even when the backend names it.
+    expect([...lockedRuntimePackages(locked(), ["build-tool", "absent"])]).toEqual([]);
+  });
+
+  it("writes an install of the runtime packages alone, each as the lockfile pins it", () => {
+    const lock = locked();
+    const manifest = {
+      name: "app",
+      version: "1.0.0",
+      type: "module",
+      scripts: { build: "tsc" },
+      dependencies: { zod: "^4.0.0", "@scope/server": "2.0.0", "interface-kit": "3.0.0" },
+      devDependencies: { "build-tool": "5.0.0" },
+      overrides: { helper: "1.0.0" },
+    };
+    const kept = lockedRuntimePackages(lock, ["zod", "@scope/server"]);
+    const slim = runtimeInstall(manifest, lock, kept);
+    expect(slim.manifest).toEqual({
+      name: "app",
+      version: "1.0.0",
+      type: "module",
+      dependencies: { zod: "^4.0.0", "@scope/server": "2.0.0" },
+      // The lockfile was resolved under the overrides, so npm must read it under them too.
+      overrides: { helper: "1.0.0" },
+    });
+    expect(Object.keys(slim.lock.packages).sort()).toEqual(["", ...kept].sort());
+    expect(slim.lock.packages[""]).toEqual({
+      name: "app",
+      version: "1.0.0",
+      dependencies: { zod: "^4.0.0", "@scope/server": "2.0.0" },
+    });
+    for (const key of kept) expect(slim.lock.packages[key]).toBe(lock.packages[key]);
+    expect(slim.lock.lockfileVersion).toBe(3);
+  });
+
+  it("reads the interface packages' notices from the checkout, held to the locked versions", async () => {
+    const root = await staged();
+    const modules = join(root, "node_modules");
+    const lock = locked();
+    const kept = lockedRuntimePackages(lock, ["zod", "@scope/server"]);
+    for (const [path, content] of Object.entries({
+      "interface-kit/package.json": '{"name":"interface-kit","version":"3.0.0"}',
+      "interface-kit/LICENSE": "kit licence",
+      "interface-kit/node_modules/inner/LICENSE": "another package's licence",
+      "kit-icons/package.json": '{"name":"kit-icons","version":"1.0.0"}',
+      "kit-icons/NOTICE.md": "icons notice",
+      "kit-icons/lib/index.js": "",
+      "helper/package.json": '{"name":"helper","version":"9.0.0"}',
+      "build-tool/package.json": '{"name":"build-tool","version":"5.0.0"}',
+      "build-tool/LICENSE": "never shipped",
+    })) {
+      await mkdir(dirname(join(modules, path)), { recursive: true });
+      await writeFile(join(modules, path), content);
+    }
+    const output = join(root, "notices");
+    // interface-kit, kit-icons and the unused top-level helper; never a development tool.
+    expect(await checkoutNotices(modules, lock, kept, output)).toBe(3);
+    expect(
+      (await readdir(output, { recursive: true })).map((path) => path.split(sep).join("/")).sort(),
+    ).toEqual(["interface-kit", "interface-kit/LICENSE", "kit-icons", "kit-icons/NOTICE.md"]);
+
+    // A checkout that holds another version, or lacks a package, stops the build.
+    await writeFile(
+      join(modules, "kit-icons/package.json"),
+      '{"name":"kit-icons","version":"1.0.1"}',
+    );
+    await expect(checkoutNotices(modules, lock, kept, output)).rejects.toThrow(
+      "node_modules/kit-icons is 1.0.1 in this checkout, but the lockfile pins 1.0.0",
+    );
+    await rm(join(modules, "kit-icons"), { recursive: true });
+    await expect(checkoutNotices(modules, lock, kept, output)).rejects.toThrow(
+      "node_modules/kit-icons is not installed in this checkout",
+    );
   });
 });
 it("verifies and extracts a self-contained payload into owned staging in a path with spaces", async () => {

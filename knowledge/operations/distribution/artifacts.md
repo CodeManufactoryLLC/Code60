@@ -44,7 +44,7 @@ npm run devcontainer -- down
 
 The payload smoke test uses isolated state and a foreground backend. Required CPU and image libraries are verified with an image decode and an offline 768-dimensional embedding. Linux requires `glibc` and `libgomp1`; Alpine/musl and Linux `arm64` are unsupported.
 
-The builder installs a fresh locked production tree with scripts disabled, without copying host dependencies. Build-time npm access is permitted; extraction and runtime acceptance perform no npm resolution, lifecycle scripts, or compilation. Payloads include compiled assets, models, production notices, provenance, and a full directory inventory.
+The builder installs a fresh tree with scripts disabled, holding only the locked packages the backend loads, each as the lockfile pins it; no dependency code is copied from the host. The interface's libraries are compiled into `dist/renderer` and are not installed again: only their licence notices are read from the checkout's install, and only from a package whose version is the one the lockfile pins. The shipped dependency list is read from the lockfile. Build-time npm access is permitted; extraction and runtime acceptance perform no npm resolution, lifecycle scripts, or compilation. Payloads include compiled assets, models, production notices, provenance, and a full directory inventory.
 
 The build produces `release/payloads/linux-x64.json` and a versioned `.tar.gz`.
 

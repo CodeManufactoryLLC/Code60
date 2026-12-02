@@ -714,7 +714,7 @@
       "updated": "2026-12-01",
       "path": "knowledge/operations/distribution/artifacts.md",
       "lines": 62,
-      "bytes": 3664,
+      "bytes": 4014,
       "code_refs": [
         "scripts/package-payload.mjs",
         "scripts/test-payload.mjs",
