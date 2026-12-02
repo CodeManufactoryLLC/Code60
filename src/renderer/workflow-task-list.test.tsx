@@ -10,7 +10,6 @@ import {
   type WorkflowTaskDraft,
   type WorkflowTaskEdit,
   workflowTaskChecks,
-  workflowTaskChecksLabel,
   workflowTaskEditTitle,
   workflowTaskListActions,
   workflowTaskNeeds,
@@ -64,10 +63,7 @@ describe("workflow task list model", () => {
     );
   });
 
-  it("labels and parses check commands", () => {
-    expect(workflowTaskChecksLabel(task("A"))).toBe("");
-    expect(workflowTaskChecksLabel(task("A", { checks: ["npm test"] }))).toBe("1 check command");
-    expect(workflowTaskChecksLabel(task("A", { checks: ["a", "b"] }))).toBe("2 check commands");
+  it("parses check commands", () => {
     expect(workflowTaskChecks(" npm test \n\n  \nnpm run lint\n")).toEqual([
       "npm test",
       "npm run lint",
@@ -102,18 +98,6 @@ describe("workflow task list actions", () => {
     expect(state.open.size).toBe(0);
     actions().row(5).toggle();
     expect(state.open.size).toBe(0);
-  });
-
-  it("moves a task with its key and ignores moves past either end", () => {
-    const { state, actions } = harness([task("A"), task("B"), task("C")]);
-    actions().row(0).moveDown();
-    expect(state.tasks.map((entry) => entry.name)).toEqual(["B", "A", "C"]);
-    expect(state.keys.current).toEqual(["k1", "k0", "k2"]);
-    actions().row(2).moveUp();
-    expect(state.tasks.map((entry) => entry.name)).toEqual(["B", "C", "A"]);
-    actions().row(0).moveUp();
-    actions().row(2).moveDown();
-    expect(state.tasks.map((entry) => entry.name)).toEqual(["B", "C", "A"]);
   });
 
   it("removes a task, its key and its open state", () => {
@@ -223,14 +207,14 @@ describe("workflow task editor", () => {
     ]);
     expect(html).toContain("Expand all");
     expect(html).toMatch(/workflow-task-title">Repair parser</);
-    expect(html).toMatch(/workflow-task-summary">Do it</);
-    expect(html).toMatch(/workflow-task-verify">.*Check it/);
-    expect(html).toContain("1 check command");
+    // Collapsed rows show only the title, never any of the task's text.
+    expect(html).not.toContain("Do it");
+    expect(html).not.toContain("Check it");
+    expect(html).not.toContain("npm test");
+    expect(html).not.toContain("workflow-task-body");
+    expect(html).not.toContain("Move task");
     expect(html).toContain('aria-label="Edit task 2 name"');
     expect(html).toContain('aria-label="Show task 1 details"');
-    expect(html).toMatch(/aria-label="Move task 1 up"[^>]*disabled/);
-    expect(html).toMatch(/aria-label="Move task 2 down"[^>]*disabled/);
-    expect(html).not.toMatch(/aria-label="Move task 1 down"[^>]*disabled/);
     expect(html).not.toMatch(/<(input|textarea)/);
     expect(html).not.toContain("workflow-task-needs");
   });
@@ -260,15 +244,7 @@ describe("workflow task editor", () => {
       .row(0);
     const html = (value: WorkflowTaskDraft) =>
       renderToStaticMarkup(
-        <WorkflowTaskRow
-          panelId="panel"
-          task={value}
-          number={1}
-          last
-          open
-          disabled={false}
-          row={row}
-        />,
+        <WorkflowTaskRow panelId="panel" task={value} number={1} open disabled={false} row={row} />,
       );
     const full = html(task("A", { checks: ["npm test", "npm run lint"] }));
     expect(full).toContain('aria-label="Hide task 1 details"');

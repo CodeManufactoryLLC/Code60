@@ -23,12 +23,6 @@ export function workflowTaskNeeds(task: WorkflowTaskDraft): string | null {
   return `Needs ${missing.length ? `${missing.join(", ")} and ${last}` : last}`;
 }
 
-/** "1 check command", "2 check commands", or "" when a task has none. */
-export function workflowTaskChecksLabel(task: WorkflowTaskDraft) {
-  const count = task.checks?.length ?? 0;
-  return count ? `${count} check ${count === 1 ? "command" : "commands"}` : "";
-}
-
 /** Check commands as stored: one per non-blank line. */
 export const workflowTaskChecks = (text: string) =>
   text
@@ -103,17 +97,6 @@ export type WorkflowTaskEditorActions = WorkflowTaskListActions["editor"];
 /** Every operator action in the task list, as plain functions over the host's current state. */
 export function workflowTaskListActions(host: WorkflowTaskListHost) {
   const { tasks, keys, editing } = host;
-  const swap = (index: number, other: number) => {
-    const next = [...tasks];
-    const a = next[index];
-    const b = next[other];
-    const keyA = keys.current[index];
-    const keyB = keys.current[other];
-    if (!a || !b || !keyA || !keyB) return;
-    [next[index], next[other]] = [b, a];
-    [keys.current[index], keys.current[other]] = [keyB, keyA];
-    host.onChange(next);
-  };
   const edit = (index: number, field: WorkflowTaskField) => () => {
     const task = tasks[index];
     if (!task) return;
@@ -153,8 +136,6 @@ export function workflowTaskListActions(host: WorkflowTaskListHost) {
       editInstructions: edit(index, "instructions"),
       editVerify: edit(index, "verify"),
       editChecks: edit(index, "checks"),
-      moveUp: () => swap(index, index - 1),
-      moveDown: () => swap(index, index + 1),
       remove: () => {
         const [key] = keys.current.splice(index, 1);
         if (key && host.open.has(key))

@@ -10,7 +10,6 @@ import {
   type WorkflowTaskEdit,
   type WorkflowTaskEditorActions,
   type WorkflowTaskRowActions,
-  workflowTaskChecksLabel,
   workflowTaskEditTitle,
   workflowTaskFields,
   workflowTaskListActions,
@@ -78,7 +77,6 @@ export function WorkflowTaskEditor({
               panelId={`${id}-task-${key}`}
               task={task}
               number={index + 1}
-              last={index === tasks.length - 1}
               open={open.has(key)}
               disabled={disabled}
               row={actions.row(index)}
@@ -105,7 +103,6 @@ export function WorkflowTaskRow({
   panelId,
   task,
   number,
-  last,
   open,
   disabled,
   row,
@@ -113,13 +110,11 @@ export function WorkflowTaskRow({
   panelId: string;
   task: WorkflowTaskDraft;
   number: number;
-  last: boolean;
   open: boolean;
   disabled: boolean;
   row: WorkflowTaskRowActions;
 }) {
   const needs = workflowTaskNeeds(task);
-  const checksLabel = workflowTaskChecksLabel(task);
   const instructions = task.instructions.trim();
   const verify = task.verify.trim();
   return (
@@ -142,14 +137,6 @@ export function WorkflowTaskRow({
               {needs}
             </span>
           )}
-          {!open && instructions && <span className="workflow-task-summary">{instructions}</span>}
-          {!open && verify && (
-            <span className="workflow-task-verify">
-              <Icon name="checkmark--outline" aria-hidden="true" />
-              <span>{verify}</span>
-            </span>
-          )}
-          {!open && checksLabel && <span className="workflow-task-meta">{checksLabel}</span>}
         </button>
         <span className="workflow-task-tools">
           <AppButton
@@ -161,26 +148,6 @@ export function WorkflowTaskRow({
             onClick={row.editName}
           >
             <Icon name="edit" />
-          </AppButton>
-          <AppButton
-            type="button"
-            className="icon-button"
-            aria-label={`Move task ${number} up`}
-            title="Move up"
-            disabled={disabled || number === 1}
-            onClick={row.moveUp}
-          >
-            <Icon name="arrow--up" />
-          </AppButton>
-          <AppButton
-            type="button"
-            className="icon-button"
-            aria-label={`Move task ${number} down`}
-            title="Move down"
-            disabled={disabled || last}
-            onClick={row.moveDown}
-          >
-            <Icon name="arrow--down" />
           </AppButton>
           <AppButton
             type="button"

@@ -121,48 +121,19 @@
 .workflow-task-toggle:hover .workflow-task-title {
   text-decoration: underline;
 }
-.workflow-task-summary,
-.workflow-task-verify,
-.workflow-task-meta,
-.workflow-task-needs {
-  color: var(--cds-text-secondary);
-  overflow-wrap: anywhere;
-}
-.workflow-task-summary,
-.workflow-task-verify > span {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
-  white-space: pre-line;
-}
-.workflow-task-verify > span {
-  -webkit-line-clamp: 1;
-}
-.workflow-task-verify,
 .workflow-task-needs {
   display: flex;
   align-items: flex-start;
   gap: 6px;
+  color: var(--cds-text-primary);
+  overflow-wrap: anywhere;
 }
-.workflow-task-verify svg,
 .workflow-task-needs svg {
   flex: none;
   inline-size: 16px;
   block-size: 16px;
   margin-block-start: 2px;
-}
-.workflow-task-verify svg {
-  fill: var(--cds-support-success);
-}
-.workflow-task-needs {
-  color: var(--cds-text-primary);
-}
-.workflow-task-needs svg {
   fill: var(--cds-support-warning);
-}
-.workflow-task-meta {
-  font-size: 0.75rem;
 }
 .workflow-task-tools {
   display: flex;
