@@ -90,7 +90,7 @@ Yes, for local status and settings only. The `code60` CLI cannot submit prompts 
 
 Not a released one. Code60 runs Code60 Gateway (a local Node.js 24 backend) with a React browser interface.
 
-An Electron desktop app is built for macOS, Windows and Linux as unsigned build candidates, but none is released, signed or able to update itself yet. Closing or refreshing the browser keeps active agents, **Scheduled Jobs**, and **Workflows** running in the background.
+An Electron desktop app is built for macOS, Windows and Linux as unsigned build candidates. None is released, signed or able to update itself yet. Closing or refreshing the browser keeps active agents, **Scheduled Jobs**, and **Workflows** running in the background.
 
 Desktop apps for macOS, Windows, and Linux are the planned way to install Code60. See [desktop packages](../../operations/distribution/desktop.md).
 
