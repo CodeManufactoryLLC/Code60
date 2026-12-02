@@ -428,6 +428,10 @@ int run(int argc, wchar_t** argv) {
 constexpr short kMinCols = 2, kMaxCols = 500, kMinRows = 1, kMaxRows = 200;
 constexpr DWORD kPoliteStopMs = 1500;
 constexpr DWORD kOutputDrainMs = 2000;
+// How long the control thread's pending read is given to end before the exit line is written,
+// and how often its cancellation is repeated meanwhile.
+constexpr DWORD kControlCancelMs = 2000;
+constexpr DWORD kControlCancelStepMs = 10;
 
 COORD terminalSize(long cols, long rows) {
   return {static_cast<short>(std::clamp<long>(cols, kMinCols, kMaxCols)),
@@ -526,6 +530,18 @@ DWORD WINAPI readControl(void* raw) {
   }
   SetEvent(terminal.stop);
   return 0;
+}
+
+// Ends the control thread's pending read. File descriptor 3 is one synchronous pipe handle, and
+// Windows runs synchronous I/O on a handle one operation at a time, so the exit line cannot be
+// written while that thread still waits to read: a shell that exits by itself would never be
+// reported. The read may not have started when it is first cancelled, so cancelling repeats
+// until the thread ends, for a bounded time.
+void endControlReader(HANDLE thread) {
+  for (DWORD waited = 0; waited < kControlCancelMs; waited += kControlCancelStepMs) {
+    CancelSynchronousIo(thread);
+    if (WaitForSingleObject(thread, kControlCancelStepMs) == WAIT_OBJECT_0) return;
+  }
 }
 
 void controlLine(HANDLE control, const std::string& line) {
@@ -652,9 +668,10 @@ int pty(int argc, wchar_t** argv) {
   LeaveCriticalSection(&terminal.resize);
   WaitForSingleObject(outputThread.value, kOutputDrainMs);
   FlushFileBuffers(GetStdHandle(STD_OUTPUT_HANDLE));
+  endControlReader(controlThread.value);
   controlLine(terminal.control,
               "{\"stopped\":true,\"exit\":" + std::to_string(code) + ",\"signal\":null}\n");
-  // The input and control threads may still be blocked reading; leaving ends them with us.
+  // The input thread may still be blocked reading; leaving ends it with us.
   ExitProcess(0);
 }
 
