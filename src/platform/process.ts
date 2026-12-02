@@ -47,6 +47,15 @@ async function boundedExit(exited: Promise<unknown>): Promise<void> {
   }
 }
 
+/**
+ * Keeps a failed start from crashing this process. When a program cannot start (on Windows, for
+ * one, when its working directory is longer than MAX_PATH) Node still creates its pipes, and
+ * reading the unconnected ones fails; the start error is reported through the child instead.
+ */
+function quietPipes(child: { stdio: readonly unknown[] }) {
+  for (const pipe of child.stdio) (pipe as NodeJS.EventEmitter | null)?.on?.("error", () => {});
+}
+
 function streams(child: ChildProcessWithoutNullStreams) {
   child.stdin.on("error", () => {}); // ACP reports transport failure separately.
   child.on("error", () => {});
@@ -66,6 +75,7 @@ async function posixProcess(
     windowsHide: true,
     stdio: ["pipe", "pipe", "pipe"],
   });
+  quietPipes(child);
   let info: ProcessExit | undefined;
   const exited = new Promise<ProcessExit>((resolve) => {
     child.once("exit", (code, signal) => {
@@ -141,8 +151,9 @@ export async function helperOwnedProcess(
     windowsHide: true,
     stdio: ["pipe", "pipe", "pipe", "pipe"],
   }) as ChildProcessWithoutNullStreams;
+  quietPipes(child);
+  // A helper that has exited has closed its end of the control channel.
   const control = child.stdio[3] as Writable;
-  control.on("error", () => {}); // A helper that has exited has closed its end.
   let info: ProcessExit | undefined;
   const exited = new Promise<ProcessExit>((resolve) => {
     child.once("exit", (code, signal) => {

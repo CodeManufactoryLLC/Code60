@@ -916,3 +916,29 @@ describe("tree stops on this machine", () => {
     },
   );
 });
+
+// Project chats and worktrees nest deeply below the data folder, past Windows' classic 260
+// character limit; the helper reaches them through extended-length paths.
+describe("long paths on this machine", () => {
+  it.runIf(onWindows)("makes and judges a private directory deeper than MAX_PATH", async () => {
+    const host = hostAdapterFor(process.platform);
+    const base = await mkdtemp(join(tmpdir(), "code60-long-"));
+    try {
+      const deep = join(base, ...Array.from({ length: 8 }, (_, index) => `${index}`.repeat(40)));
+      expect(deep.length).toBeGreaterThan(300);
+      await host.makePrivateDirectory(deep);
+      const entry = await lstat(deep);
+      expect(entry.isDirectory()).toBe(true);
+      expect(host.ownedByCurrentUser(deep, entry)).toBe(true);
+      expect(host.ownerOnly(deep, entry)).toBe(true);
+      await expect(host.makePrivateDirectory(deep, { exclusive: true })).rejects.toThrow();
+      // Windows cannot start a program in a directory this deep; that is reported as a failed
+      // start, never as an unhandled pipe error that would end this process.
+      await expect(spawnOwnedProcess([process.execPath, "-e", ""], deep)).rejects.toThrow(
+        "could not start",
+      );
+    } finally {
+      await rm(base, { recursive: true, force: true });
+    }
+  });
+});

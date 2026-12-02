@@ -105,16 +105,26 @@ std::vector<BYTE> defaultOwner() {
 
 // A local absolute path on a drive. UNC and device paths, alternate data streams and paths at
 // or above MAX_PATH are refused rather than interpreted.
+// The longest path Windows accepts in its extended-length form, in UTF-16 code units.
+constexpr size_t kMaxPathLength = 32000;
+
 std::wstring localPath(const std::wstring& path) {
-  if (path.size() < 3 || path.size() > 247 || path.find(L'\0') != std::wstring::npos ||
+  if (path.size() < 3 || path.size() > kMaxPathLength || path.find(L'\0') != std::wstring::npos ||
       path[1] != L':' || (path[2] != L'\\' && path[2] != L'/') ||
       path.find(L':', 2) != std::wstring::npos)
-    throw std::runtime_error("Unsupported Windows path (use a local absolute path below 248 characters)");
-  wchar_t result[MAX_PATH];
-  const DWORD length = GetFullPathNameW(path.c_str(), MAX_PATH, result, nullptr);
-  if (!length || length >= MAX_PATH) fail("Unsupported Windows path");
+    throw std::runtime_error("Unsupported Windows path (use a local absolute path)");
+  const DWORD needed = GetFullPathNameW(path.c_str(), 0, nullptr, nullptr);
+  if (!needed || needed > kMaxPathLength) fail("Unsupported Windows path");
+  std::wstring result(needed, L'\0');
+  const DWORD length = GetFullPathNameW(path.c_str(), needed, result.data(), nullptr);
+  if (!length || length >= needed) fail("Unsupported Windows path");
+  result.resize(length);
   return result;
 }
+
+// The extended-length form of a full local path (`\\?\C:\...`), which every file API accepts
+// beyond MAX_PATH. `localPath` has already normalized it, as this form is used verbatim.
+std::wstring extended(const std::wstring& path) { return L"\\\\?\\" + path; }
 
 struct Security {
   bool ownedByCurrent = false;
@@ -212,7 +222,7 @@ Security securityOf(HANDLE object) {
 // Opens the object at `path` itself (OPEN_REPARSE_POINT), so a link is never followed to a
 // target someone else chose.
 HANDLE openObject(const std::wstring& path) {
-  return CreateFileW(path.c_str(), READ_CONTROL,
+  return CreateFileW(extended(path).c_str(), READ_CONTROL,
                      FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
                      OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS,
                      nullptr);
@@ -260,7 +270,7 @@ std::wstring parentOf(const std::wstring& path) {
 }
 
 bool isDirectory(const std::wstring& path) {
-  const DWORD attributes = GetFileAttributesW(path.c_str());
+  const DWORD attributes = GetFileAttributesW(extended(path).c_str());
   return attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY);
 }
 
@@ -289,7 +299,8 @@ void makeDirectory(const std::wstring& path, bool exclusive, const PrivateDescri
     if (parent == path) throw std::runtime_error("Cannot create a volume root");
     makeDirectory(parent, false, security);
   }
-  if (!CreateDirectoryW(path.c_str(), const_cast<SECURITY_ATTRIBUTES*>(&security.attributes))) {
+  if (!CreateDirectoryW(extended(path).c_str(),
+                        const_cast<SECURITY_ATTRIBUTES*>(&security.attributes))) {
     const DWORD error = GetLastError();
     // Another process made it first: an ordinary create accepts the directory as it is.
     if (!exclusive && error == ERROR_ALREADY_EXISTS && isDirectory(path)) return;
