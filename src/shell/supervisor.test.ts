@@ -10,7 +10,13 @@ const ORIGIN = "http://127.0.0.1:6060";
 
 /** An in-memory backend world: processes that start, answer after a delay, exit and stop. */
 function world(
-  options: { readyAfterMs?: number; alreadyRunning?: number; exitOnStart?: boolean } = {},
+  options: {
+    readyAfterMs?: number;
+    alreadyRunning?: number;
+    exitOnStart?: boolean;
+    /** The owned process is a helper that runs the backend as its child, as on Windows. */
+    viaHelper?: boolean;
+  } = {},
 ) {
   let now = 0;
   let nextPid = 100;
@@ -51,7 +57,10 @@ function world(
       if (child && !child.hasExited() && now - child.startedAt >= (options.readyAfterMs ?? 0))
         answering = child.pid;
       if (answering === null) throw Object.assign(new Error("no backend"), { code: "ENOENT" });
-      return answering;
+      const owned = children.some((child) => child.pid === answering);
+      return owned && options.viaHelper
+        ? { pid: answering + 1_000, parentPid: answering }
+        : { pid: answering, parentPid: 1 };
     },
     origin: async () => ORIGIN,
     async shutdown() {
@@ -80,6 +89,14 @@ describe("BackendSupervisor", () => {
     // A second start while ready does not start a second backend.
     expect(await supervisor.start()).toBe(ORIGIN);
     expect(w.children).toHaveLength(1);
+  });
+
+  it("recognizes its backend when a helper runs it as the owned process's child", async () => {
+    const w = world({ readyAfterMs: 300, viaHelper: true });
+    const supervisor = new BackendSupervisor(w.ports, { startupMs: 1_000 });
+    expect(await supervisor.start()).toBe(ORIGIN);
+    expect(supervisor.state).toEqual({ kind: "ready", origin: ORIGIN, owned: true });
+    expect(w.log).toEqual(["spawn:100"]);
   });
 
   it("shares one start between concurrent callers", async () => {
