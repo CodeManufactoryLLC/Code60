@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createFakeHost } from "../platform/index.js";
 import { type AutostartPorts, setStartAtLogin, startsAtLogin } from "./autostart.js";
-import { statusPage, trayMenu } from "./menu.js";
+import { statusPage, TITLE_BAR_OVERLAY, trayMenu } from "./menu.js";
 import { navigationDecision, permissionGranted } from "./navigation.js";
 import {
   backendEnvironment,
@@ -207,6 +207,15 @@ describe("tray menu", () => {
     expect(html).toContain("Could not start");
     expect(html).not.toContain("<script>");
     expect(html).toContain("&#60;script&#62;");
+  });
+
+  it("gives the status page a draggable strip under the window controls", () => {
+    const page = statusPage("Starting Code60…", "The local backend is starting.");
+    const html = decodeURIComponent(page.slice(page.indexOf(",") + 1));
+    expect(html).toContain("<header></header>");
+    expect(html).toContain(`height:${TITLE_BAR_OVERLAY.height}px`);
+    expect(html).toContain(`background:${TITLE_BAR_OVERLAY.color}`);
+    expect(html).toContain("app-region:drag");
   });
 });
 

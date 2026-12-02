@@ -73,6 +73,7 @@
     "test:payload": "node scripts/test-payload.mjs",
     "test:docker": "node scripts/test-docker.mjs",
     "test:desktop": "node scripts/test-desktop.mjs",
+    "test:desktop:update": "node scripts/test-desktop-update.mjs",
     "verify:artifact": "node scripts/verify-artifact-handoff.mjs"
   },
   "dependencies": {
@@ -120,6 +121,7 @@
     "builder-util": "26.16.0",
     "electron": "45.5.0",
     "electron-builder": "26.18.0",
+    "electron-updater": "6.8.11",
     "knip": "6.49.0",
     "sass": "1.108.2",
     "tsx": "4.23.15",

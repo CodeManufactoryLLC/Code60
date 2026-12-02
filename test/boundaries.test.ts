@@ -75,6 +75,9 @@ function findViolations(files: readonly SourceFile[]): string[] {
       if (spec === "electron" || spec === "electron-updater") {
         if (from !== "shell")
           violations.push(`${where}: only the desktop shell may import Electron`);
+        // SEC-4.4.2: the update library is reached from one file, behind the ports of updater.ts.
+        else if (spec === "electron-updater" && !/[\\/]shell[\\/]main\.ts$/.test(file.path))
+          violations.push(`${where}: only the shell entry point may import the update library`);
         continue;
       }
       if (!spec.startsWith(".")) {
@@ -153,6 +156,21 @@ describe("module boundaries", () => {
     expect(findViolations([f('import { readFile } from "node:fs";')])).not.toEqual([]);
     expect(findViolations([f('import type { Config } from "../core/index.js";')])).not.toEqual([]);
     expect(findViolations([f('import { app } from "electron";')])).not.toEqual([]);
+  });
+
+  it("lets only the shell entry point import the update library (SEC-4.4.2)", () => {
+    const f = (module: string, text: string) => ({ path: join(SRC, module, "x.ts"), text });
+    const entry = {
+      path: join(SRC, "shell", "main.ts"),
+      text: 'import u from "electron-updater";',
+    };
+    expect(findViolations([entry])).toEqual([]);
+    expect(findViolations([f("shell", 'import u from "electron-updater";')])).toEqual([
+      'shell/x.ts imports "electron-updater": only the shell entry point may import the update library',
+    ]);
+    expect(findViolations([f("gateway", 'import u from "electron-updater";')])).toEqual([
+      'gateway/x.ts imports "electron-updater": only the desktop shell may import Electron',
+    ]);
   });
 
   it("lets only the desktop shell import Electron, and the shell only the platform module", () => {

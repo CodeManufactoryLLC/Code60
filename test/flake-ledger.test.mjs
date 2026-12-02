@@ -9,6 +9,7 @@ import {
   buildReport,
   collect,
   detectFlakes,
+  jobOs,
   parsePlaywrightJson,
   parseVitestResults,
   percentile,
@@ -228,6 +229,15 @@ describe("collecting a ledger", () => {
       outcome: "flaky",
     });
     expect(() => collect(root, { commit: "short" })).toThrow("40-character commit");
+  });
+
+  it("reads the operating system from the name of the job that produced a record", () => {
+    expect(jobOs("flake-hunt-platform-windows-2025")).toBe("windows");
+    expect(jobOs("flake-hunt-platform-macos-15")).toBe("macos");
+    expect(jobOs("reports-native-test")).toBe("macos");
+    expect(jobOs("flake-hunt-platform-ubuntu-24.04")).toBe("linux");
+    expect(jobOs("flake-hunt-shuffle-3")).toBe("linux");
+    expect(jobOs("")).toBe("linux");
   });
 
   it("round-trips through a ledger file and filters by age", async () => {

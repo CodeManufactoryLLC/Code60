@@ -355,6 +355,23 @@ describe("flake hunt and report workflows", () => {
     );
   });
 
+  it("repeats the platform contract suite on all three operating systems, retry-free", () => {
+    const platform = hunt.jobs.platform;
+    expect(platform.strategy).toEqual({
+      "fail-fast": false,
+      matrix: { os: ["ubuntu-24.04", "macos-15", "windows-2025"] },
+    });
+    const command = platform.steps.map((step) => step.run ?? "").join("\n");
+    expect(command).toContain("npm run test:platform --");
+    expect(command).toContain("--sequence.shuffle");
+    expect(command).toContain("--retry=0");
+    // Like L1 itself, no Electron and no packaging.
+    expect(command).not.toMatch(/package:|electron/i);
+    expect(hunt.jobs.report.needs).toEqual(["shuffle", "stress", "platform"]);
+    // The report takes each record's operating system from the job that produced it.
+    expect(JSON.stringify(hunt.jobs.report)).not.toContain('os:\\"linux\\"');
+  });
+
   it("reports weekly with read-only access and never as a required check", () => {
     expect(report.on.schedule).toHaveLength(1);
     expect(report.permissions).toEqual({ contents: "read", actions: "read" });
@@ -395,5 +412,26 @@ describe("burn-in of changed tests", () => {
     const checkout = job.steps.find((step) => step.uses?.startsWith("actions/checkout@"));
     expect(checkout.with["fetch-depth"]).toBe(0);
     expect(job.steps.some((step) => step.run === "node scripts/burn-in.mjs")).toBe(true);
+  });
+});
+
+describe("nightly Windows tests", () => {
+  const workflow = parse(
+    readFileSync(new URL("../.github/workflows/windows-tests.yml", import.meta.url), "utf8"),
+  );
+
+  it("runs the whole suite on Windows every night, read-only and never on a pull request", () => {
+    expect(Object.keys(workflow.on).sort()).toEqual(["schedule", "workflow_dispatch"]);
+    expect(workflow.on.schedule).toHaveLength(1);
+    expect(workflow.permissions).toEqual({ contents: "read" });
+    expect(JSON.stringify(workflow)).not.toContain("secrets.");
+    expect(Object.keys(workflow.jobs)).toEqual(["test"]);
+    const job = workflow.jobs.test;
+    expect(job["runs-on"]).toBe("windows-2025");
+    // A failure must show: this job is the evidence for the Windows support tier.
+    expect(job).not.toHaveProperty("continue-on-error");
+    const command = job.steps.map((step) => step.run ?? "").join("\n");
+    expect(command).toContain("npm test -- --retry=0");
+    expect(command).not.toMatch(/CODE60_QUARANTINE|--exclude|--bail/);
   });
 });
