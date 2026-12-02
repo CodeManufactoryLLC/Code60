@@ -3,6 +3,7 @@ import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { hostPlatform } from "../platform/index.js";
 import { CredentialFailure } from "./mcp-credentials.js";
 import { McpRuntime, type McpRuntimePorts, type McpRuntimeSnapshot } from "./mcp-runtime.js";
 
@@ -96,7 +97,15 @@ describe("MCP runtime ownership and policy", () => {
       cwd: "/actual/worker-worktree",
       definition: { command: "project-command" },
     });
-    expect((await stat(join(directory, "runtime/trust.json"))).mode & 0o777).toBe(0o600);
+    // Windows keeps access in lists, not mode bits: there the host port judges the same privacy.
+    if (process.platform === "win32")
+      expect(
+        hostPlatform().ownerOnly(
+          join(directory, "runtime/trust.json"),
+          await stat(join(directory, "runtime/trust.json")),
+        ),
+      ).toBe(true);
+    else expect((await stat(join(directory, "runtime/trust.json"))).mode & 0o777).toBe(0o600);
     expect(await readFile(join(directory, "runtime/trust.json"), "utf8")).not.toContain(
       "project-command",
     );

@@ -147,7 +147,10 @@ it("reports a disappeared project as unavailable rather than missing Git", async
 
 it("defaults initial branch to main when init.defaultBranch is unset and supports custom branch and commit options", async () => {
   const prevGlobal = process.env.GIT_CONFIG_GLOBAL;
+  const prevNoSystem = process.env.GIT_CONFIG_NOSYSTEM;
   process.env.GIT_CONFIG_GLOBAL = "/dev/null";
+  // Git for Windows installs a system configuration that names a default branch itself.
+  if (process.platform === "win32") process.env.GIT_CONFIG_NOSYSTEM = "1";
   try {
     const preview = await gitSetup.preview(root);
     expect(preview.defaultBranch).toBe("main");
@@ -171,6 +174,8 @@ it("defaults initial branch to main when init.defaultBranch is unset and support
   } finally {
     if (prevGlobal === undefined) delete process.env.GIT_CONFIG_GLOBAL;
     else process.env.GIT_CONFIG_GLOBAL = prevGlobal;
+    if (prevNoSystem === undefined) delete process.env.GIT_CONFIG_NOSYSTEM;
+    else process.env.GIT_CONFIG_NOSYSTEM = prevNoSystem;
   }
 });
 

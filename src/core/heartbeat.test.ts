@@ -304,9 +304,12 @@ describe("core heartbeat engine", () => {
   it("cleans stale code60-index-* temp dirs and private .tmp files without touching symlinks or fresh items", async () => {
     const nowMs = Date.parse("2026-11-27T12:00:00.000Z");
     const removedPaths: string[] = [];
+    // Spelled with the running system's separator, as the cleanup joins the names it removes.
+    const tempDir = join("/tmp");
+    const stateDir = join("/state", "heartbeat");
     const fsOps: TempCleanupFs = {
       async readdir(dir) {
-        if (dir === "/tmp")
+        if (dir === tempDir)
           return ["code60-index-old", "code60-index-new", "code60-index-link", "other"];
         return ["abc.tmp", "fresh.tmp", ".writer.tmp", "state.json"];
       },
@@ -314,7 +317,7 @@ describe("core heartbeat engine", () => {
         const old =
           path.includes("old") || path.endsWith("abc.tmp") || path.endsWith(".writer.tmp");
         const isLink = path.includes("link");
-        const isDir = path.startsWith("/tmp/code60-index-");
+        const isDir = path.startsWith(join(tempDir, "code60-index-"));
         return {
           isDirectory: () => isDir && !isLink,
           isFile: () => !isDir && !isLink,
@@ -327,15 +330,9 @@ describe("core heartbeat engine", () => {
       },
     };
 
-    const result = await cleanStaleTempArtifacts(
-      "/tmp",
-      ["/state/heartbeat"],
-      nowMs,
-      "maintain",
-      fsOps,
-    );
+    const result = await cleanStaleTempArtifacts(tempDir, [stateDir], nowMs, "maintain", fsOps);
     expect(result.cleanedCount).toBe(2);
-    expect(removedPaths).toEqual(["/tmp/code60-index-old", "/state/heartbeat/abc.tmp"]);
+    expect(removedPaths).toEqual([join(tempDir, "code60-index-old"), join(stateDir, "abc.tmp")]);
   });
 
   it("tracks exact initiation, termination, duration, per-action timeout, and cancellation in runHeartbeatSweep", async () => {

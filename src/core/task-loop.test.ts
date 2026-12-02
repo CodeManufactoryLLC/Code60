@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createGit } from "../git/index.js";
+import { hostPlatform } from "../platform/index.js";
 import { TaskLoop } from "./task-loop.js";
 
 // Each case runs real Git and, on Windows, a native helper process per private write.
@@ -372,9 +373,11 @@ it("preserves private file modes, renames, deletions and binary contents through
   await loop.execute(task, proposal.id, "apply");
   await expect(fs.access(join(project, "file.txt"))).rejects.toThrow();
   expect(await fs.readFile(join(project, "image.bin"))).toEqual(Buffer.from([0, 128, 255]));
-  expect((await fs.stat(join(project, "renamed.txt"))).mode & 0o777).toBe(0o600);
+  // Windows files have no mode bits to carry over; the rest of the round trip is the same there.
+  const modes = hostPlatform().permissionModes;
+  if (modes) expect((await fs.stat(join(project, "renamed.txt"))).mode & 0o777).toBe(0o600);
   await loop.execute(task, proposal.id, "undo");
-  expect((await fs.stat(join(project, "file.txt"))).mode & 0o777).toBe(0o600);
+  if (modes) expect((await fs.stat(join(project, "file.txt"))).mode & 0o777).toBe(0o600);
   await expect(fs.access(join(project, "renamed.txt"))).rejects.toThrow();
 });
 
@@ -458,8 +461,16 @@ it("rejects a project file replaced after its handle opens", async () => {
   });
   const proposal = await capture([w]);
   expect(proposal.changes).toEqual([]);
+  // POSIX opens the file and the loop's own recheck finds the swap. On Windows the host port
+  // makes that check while opening, and refuses the file in its own words.
   expect(proposal.conflicts).toEqual([
-    { path: "file.txt", reason: "Project file changed while opening" },
+    {
+      path: "file.txt",
+      reason:
+        hostPlatform().os === "win32"
+          ? expect.stringMatching(/^ELOOP: refusing to open a link: /)
+          : "Project file changed while opening",
+    },
   ]);
   expect(await fs.readFile(target, "utf8")).toBe("replacement\n");
   expect(await fs.readFile(original, "utf8")).toContain("first\n");

@@ -9,6 +9,9 @@ import { DEFAULT_CONTAINER_PORT, parseContainerConfig, runContainerCommand } fro
 import { pairingControl } from "./pairing.js";
 import { managementRequest, startGateway } from "./server.js";
 
+/** `/tmp` on POSIX keeps socket paths under the state root short; Windows has no `/tmp`. */
+const SHORT_TEMPORARY_ROOT = process.platform === "win32" ? tmpdir() : "/tmp";
+
 const owned: { directory: string; gateway?: Awaited<ReturnType<typeof startGateway>> }[] = [];
 
 afterEach(async () => {
@@ -396,7 +399,7 @@ describe("runContainerCommand", () => {
     expect(err.join("")).not.toContain("secret123456");
 
     // Real SIGHUP shutdown releases gateway ownership so a replacement gateway starts cleanly.
-    const sighupDir = await realpath(await mkdtemp("/tmp/c60-hup-"));
+    const sighupDir = await realpath(await mkdtemp(join(SHORT_TEMPORARY_ROOT, "c60-hup-")));
     owned.push({ directory: sighupDir });
     const sighupAssets = join(sighupDir, "assets");
     await mkdir(sighupAssets);
@@ -412,7 +415,9 @@ describe("runContainerCommand", () => {
       CODE60_PORT: String(sighupPort),
       CODE60_BIND: "127.0.0.1",
       CODE60_ORIGIN: `http://127.0.0.1:${sighupPort}`,
-      CODE60_WORKSPACE_ROOTS: sighupDir,
+      // The container lists its roots as colon-separated POSIX paths, which no Windows path is.
+      // Without the list the only root is the home directory: the same folder.
+      ...(process.platform === "win32" ? {} : { CODE60_WORKSPACE_ROOTS: sighupDir }),
     };
     const sighupHandlers = new Map<string, () => void>();
     const sighupOut: string[] = [];

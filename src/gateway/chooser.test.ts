@@ -10,10 +10,11 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { classifyRestrictedDirectory, HostChooser } from "./chooser.js";
 
+const onWindows = process.platform === "win32";
 const directories: string[] = [];
 afterEach(async () => {
   for (const path of directories.splice(0)) {
@@ -330,46 +331,59 @@ it("repository chooser keeps the restricted-folder acknowledgement", async () =>
   );
 });
 
-it("classifies EACCES/EPERM errors into structured macOS TCC vs POSIX diagnostics", async () => {
-  if (process.getuid?.() === 0) return;
-  const fakeHome = await realpath(await mkdtemp(join(tmpdir(), "code60-chooser-perm-")));
-  directories.push(fakeHome);
-  const docs = join(fakeHome, "Documents");
-  const locked = join(fakeHome, "private-dir");
-  await mkdir(docs);
-  await mkdir(locked);
-  await chmod(docs, 0o000);
-  await chmod(locked, 0o000);
-  try {
-    const macChooser = new HostChooser([fakeHome], "folder", {
-      env: { HOME: fakeHome },
-      platform: "darwin",
-      execPath: "/opt/homebrew/bin/node",
-    });
-    const top = await macChooser.list();
-    const docsEntry = top.entries.find((e) => e.name === "Documents");
-    const lockedEntry = top.entries.find((e) => e.name === "private-dir");
-    expect(docsEntry?.access).toBe("denied");
-    expect(lockedEntry?.access).toBe("denied");
-
-    const docsResult = await macChooser.list(docsEntry?.id);
-    expect(docsResult.diagnostic).toMatchObject({
-      category: "macos-tcc",
-      runtimePath: "/opt/homebrew/bin/node",
-      folderLabel: "Documents",
-    });
-
-    const lockedResult = await macChooser.list(lockedEntry?.id);
-    expect(lockedResult.diagnostic).toMatchObject({
-      category: "posix-permission",
-      runtimePath: "/opt/homebrew/bin/node",
-      folderLabel: "private-dir",
-    });
-  } finally {
-    await chmod(docs, 0o700).catch(() => {});
-    await chmod(locked, 0o700).catch(() => {});
-  }
+it.runIf(onWindows)("does not treat a folder on another drive as Code60's own state", async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "code60-chooser-drive-")));
+  directories.push(root);
+  // `path.relative` between two drives is the absolute target, which is not "inside" the first.
+  const otherDrive = root.toUpperCase().startsWith("Q:") ? "R:" : "Q:";
+  const home = join(`${otherDrive}${sep}`, "nonexistent-home");
+  expect(await classifyRestrictedDirectory(root, { HOME: home })).toEqual({ level: "none" });
 });
+
+// A mode of 000 denies the owner on POSIX only; Windows ignores it, so nothing is denied there.
+it.runIf(!onWindows)(
+  "classifies EACCES/EPERM errors into structured macOS TCC vs POSIX diagnostics",
+  async () => {
+    if (process.getuid?.() === 0) return;
+    const fakeHome = await realpath(await mkdtemp(join(tmpdir(), "code60-chooser-perm-")));
+    directories.push(fakeHome);
+    const docs = join(fakeHome, "Documents");
+    const locked = join(fakeHome, "private-dir");
+    await mkdir(docs);
+    await mkdir(locked);
+    await chmod(docs, 0o000);
+    await chmod(locked, 0o000);
+    try {
+      const macChooser = new HostChooser([fakeHome], "folder", {
+        env: { HOME: fakeHome },
+        platform: "darwin",
+        execPath: "/opt/homebrew/bin/node",
+      });
+      const top = await macChooser.list();
+      const docsEntry = top.entries.find((e) => e.name === "Documents");
+      const lockedEntry = top.entries.find((e) => e.name === "private-dir");
+      expect(docsEntry?.access).toBe("denied");
+      expect(lockedEntry?.access).toBe("denied");
+
+      const docsResult = await macChooser.list(docsEntry?.id);
+      expect(docsResult.diagnostic).toMatchObject({
+        category: "macos-tcc",
+        runtimePath: "/opt/homebrew/bin/node",
+        folderLabel: "Documents",
+      });
+
+      const lockedResult = await macChooser.list(lockedEntry?.id);
+      expect(lockedResult.diagnostic).toMatchObject({
+        category: "posix-permission",
+        runtimePath: "/opt/homebrew/bin/node",
+        folderLabel: "private-dir",
+      });
+    } finally {
+      await chmod(docs, 0o700).catch(() => {});
+      await chmod(locked, 0o700).catch(() => {});
+    }
+  },
+);
 
 it("prunes stale page IDs during deep browsing (>25 directories) without hitting the 4096 UUID cap", async () => {
   const root = await realpath(await mkdtemp(join(tmpdir(), "code60-chooser-deep-")));

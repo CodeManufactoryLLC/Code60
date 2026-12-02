@@ -44,8 +44,10 @@ describe("scoped file browsing", () => {
     await writeFile(join(root, "secret"), "secret");
     await symlink(join(root, "secret"), join(root, "link"));
     await symlink(root, join(root, "dir-link"));
-    execFileSync("mkfifo", [join(root, "fifo")]);
-    for (const path of ["link", "dir-link/secret", "fifo"]) {
+    // Windows has no FIFOs to create in a folder, so the special-file case is POSIX-only.
+    const special = process.platform === "win32" ? [] : ["fifo"];
+    if (special.length) execFileSync("mkfifo", [join(root, "fifo")]);
+    for (const path of ["link", "dir-link/secret", ...special]) {
       const result = await readFiles(context(path), () => true);
       expect(result.preview?.text).toBeNull();
       expect(result.preview?.error).toMatch(/links|regular files/);

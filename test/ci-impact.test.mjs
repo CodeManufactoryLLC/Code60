@@ -115,6 +115,9 @@ it("unions different owners and defaults missing or empty changes to full", () =
 
 it("reads both sides of renames, deletions and the correct event range", () => {
   const cwd = mkdtempSync(join(tmpdir(), "ci-impact-"));
+  // A name Git would quote without -z. Windows forbids a newline in a file name, so it gets a
+  // non-ASCII name there, which Git quotes too.
+  const renamed = process.platform === "win32" ? "newé name" : "new\nname";
   const git = (...args) =>
     execFileSync(
       "git",
@@ -139,7 +142,7 @@ it("reads both sides of renames, deletions and the correct event range", () => {
     git("commit", "-m", "base");
     const common = git("rev-parse", "HEAD");
     git("switch", "-c", "feature");
-    renameSync(join(cwd, "old"), join(cwd, "new\nname"));
+    renameSync(join(cwd, "old"), join(cwd, renamed));
     git("rm", "gone");
     git("add", ".");
     git("commit", "-m", "feature");
@@ -149,7 +152,7 @@ it("reads both sides of renames, deletions and the correct event range", () => {
     git("add", ".");
     git("commit", "-m", "advance");
     const base = git("rev-parse", "HEAD");
-    const expected = ["gone", "new\nname", "old"];
+    const expected = ["gone", renamed, "old"];
     expect(
       changedPaths({ pull_request: { base: { sha: base }, head: { sha: head } } }, cwd),
     ).toEqual(expected);
