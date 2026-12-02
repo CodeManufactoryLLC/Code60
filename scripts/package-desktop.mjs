@@ -96,6 +96,9 @@ export function builderConfiguration({ stage, output, version, os, formats, elec
     extraResources: [
       { from: join(stage, "node"), to: "node" },
       { from: join(repository, "packaging", "icon.png"), to: "icon.png" },
+      ...(os === "win32"
+        ? [{ from: join(repository, "packaging", "icon.ico"), to: "icon.ico" }]
+        : []),
     ],
     // The backend tree is copied here, before signing, because the packaging tool drops every
     // node_modules directory from extraResources.
@@ -149,6 +152,7 @@ export function builderConfiguration({ stage, output, version, os, formats, elec
     // Unsigned build: with no certificate configured the packaging tool signs nothing. Release
     // signing belongs to the release phase.
     win: {
+      icon: join(repository, "packaging", "icon.ico"),
       ...(os === "win32" ? { target: formats } : {}),
     },
     // A per-user installer: no administrator rights, installed under the user's own profile.

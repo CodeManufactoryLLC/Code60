@@ -98,6 +98,13 @@ describe("desktop package", () => {
       electronVersion: manifest.devDependencies.electron,
     });
     expect(windows.win.target).toEqual(["nsis"]);
+    // Windows gets its own multi-size icon, for the installer, the program and the running app.
+    expect(windows.win.icon).toMatch(/icon\.ico$/);
+    expect(windows.extraResources.map((entry) => entry.to)).toEqual([
+      "node",
+      "icon.png",
+      "icon.ico",
+    ]);
     expect(windows.linux.target).toBeUndefined();
     // A per-user installer that never asks for administrator rights.
     expect(windows.nsis).toMatchObject({ perMachine: false, allowElevation: false });

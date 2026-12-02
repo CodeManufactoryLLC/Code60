@@ -17,20 +17,23 @@ import { type AutostartPorts, setStartAtLogin, startsAtLogin } from "./autostart
 import { statusPage, TITLE_BAR_OVERLAY, type TrayAction, trayMenu } from "./menu.js";
 import { navigationDecision, permissionGranted } from "./navigation.js";
 import { BACKEND_PROTOCOL_VERSION } from "./protocol.js";
-import { backendEnvironment, resolveBackendRuntime } from "./runtime.js";
+import { backendEnvironment, quitRequested, resolveBackendRuntime } from "./runtime.js";
 import { type BackendState, BackendSupervisor } from "./supervisor.js";
 
 // Electron glue only. Every decision lives in the modules imported above, which have unit tests;
 // this file is exercised by the packaged smoke test (KB-ARCH-010, layer L2).
 
 const env = process.env;
+const windows = hostPlatform().os === "win32";
 const runtime = resolveBackendRuntime({
   packaged: app.isPackaged,
   resourcesPath: process.resourcesPath,
   sourceRoot: join(dirname(fileURLToPath(import.meta.url)), "..", ".."),
   env,
   // Windows runs a program only by its full file name.
-  nodeExecutable: hostPlatform().os === "win32" ? "node.exe" : "node",
+  nodeExecutable: windows ? "node.exe" : "node",
+  // Windows picks the size it needs for the tray, the taskbar and the window from one icon file.
+  iconFile: windows ? "icon.ico" : "icon.png",
 });
 const manage = (action: string, options?: { body?: unknown; timeoutMs?: number }) =>
   requestBackendManagement(env, BACKEND_PROTOCOL_VERSION, action, options);
@@ -212,9 +215,11 @@ function refreshTray(): void {
   );
 }
 
-if (!app.requestSingleInstanceLock()) app.quit();
+// A launch that finds Code60 running hands over its command line and ends. `--quit` asks the
+// running one to quit; with nothing running there is nothing to stop.
+if (!app.requestSingleInstanceLock() || quitRequested(process.argv)) app.quit();
 else {
-  app.on("second-instance", showWindow);
+  app.on("second-instance", (_event, argv) => (quitRequested(argv) ? app.quit() : showWindow()));
   app.on("activate", showWindow);
   // The tray keeps Code60 alive with no window, so closing every window must not quit it.
   app.on("window-all-closed", () => {});
@@ -236,7 +241,8 @@ else {
       permissionGranted(appOrigin(), origin, permission),
     );
     try {
-      const image = nativeImage.createFromPath(runtime.icon).resize({ width: 18, height: 18 });
+      const icon = nativeImage.createFromPath(runtime.icon);
+      const image = windows ? icon : icon.resize({ width: 18, height: 18 });
       tray = new Tray(image);
       tray.setToolTip("Code60");
       tray.on("click", showWindow);
