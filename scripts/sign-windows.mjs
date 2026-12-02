@@ -111,7 +111,11 @@ export function signCommand(signer, file, env = process.env) {
       `$ErrorActionPreference = 'Stop'; ${SCRIPTS[signer.kind].join("; ")}`,
     ],
     env: {
-      ...env,
+      // A module path inherited from another PowerShell edition stops this one loading its own
+      // security module, so each PowerShell works out its own.
+      ...Object.fromEntries(
+        Object.entries(env).filter(([name]) => name.toLowerCase() !== "psmodulepath"),
+      ),
       CODE60_SIGN_FILE: file,
       ...(signer.thumbprint ? { CODE60_SIGN_THUMBPRINT: signer.thumbprint } : {}),
       ...(signer.timestampUrl ? { CODE60_SIGN_TIMESTAMP_URL: signer.timestampUrl } : {}),
@@ -143,7 +147,7 @@ export async function signatureOf(file, { env = process.env, run = execute } = {
       "-Command",
       "$s = Get-AuthenticodeSignature -LiteralPath $env:CODE60_SIGN_FILE; \"$($s.Status)\"; if ($s.SignerCertificate) { $s.SignerCertificate.GetNameInfo('SimpleName', $false) }",
     ],
-    { env: { ...env, CODE60_SIGN_FILE: file }, timeout: SIGN_BUDGET_MS, windowsHide: true },
+    { env: command.env, timeout: SIGN_BUDGET_MS, windowsHide: true },
   );
   const [status = "", publisher = ""] = stdout.split(/\r?\n/).map((line) => line.trim());
   return { status, publisher: status === "Valid" && publisher ? publisher : null };

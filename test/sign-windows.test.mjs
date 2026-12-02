@@ -73,7 +73,11 @@ describe("Windows signing commands", () => {
 
   it("passes the file and every setting through the environment, never the command line", () => {
     const secret = "pfx-password-example";
-    const env = { SystemRoot: "C:\\Windows", CODE60_SIGN_PFX_PASSWORD: secret };
+    const env = {
+      SystemRoot: "C:\\Windows",
+      CODE60_SIGN_PFX_PASSWORD: secret,
+      PSModulePath: "C:\\Program Files\\PowerShell\\7\\Modules",
+    };
     for (const signer of [
       store,
       { kind: "pfx", file: join(tmpdir(), "c.pfx"), timestampUrl: "http://t.example.com" },
@@ -86,6 +90,8 @@ describe("Windows signing commands", () => {
       expect(line).not.toContain(secret);
       expect(line).not.toContain(THUMBPRINT.toUpperCase());
       expect(command.env.CODE60_SIGN_FILE).toBe(file);
+      // Another PowerShell edition's module path is not passed on.
+      expect(command.env).not.toHaveProperty("PSModulePath");
       // Signing is followed by a check that Windows accepts the signature.
       expect(line).toContain("if ($s.Status -ne 'Valid') { throw");
     }

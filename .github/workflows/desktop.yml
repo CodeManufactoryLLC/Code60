@@ -54,6 +54,29 @@ jobs:
       - name: Update from an earlier release
         if: runner.os == 'Linux'
         run: xvfb-run --auto-servernum node scripts/test-desktop-update.mjs
+      # SEC-4.4 on Windows: an installed earlier release refuses an unsigned installer and one
+      # signed by another publisher, then installs the one its own publisher signed. The two
+      # code-signing certificates are made here, trusted on this runner only, cannot be exported,
+      # and are gone with the runner. Not on every push: it builds and installs two more packages.
+      - name: Update from an earlier release, signed with test certificates
+        if: matrix.target == 'win32-x64' && github.event_name != 'push'
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $made = foreach ($name in 'Code60 Test Publisher', 'Code60 Other Test Publisher') {
+            $certificate = New-SelfSignedCertificate -Type CodeSigningCert -Subject "CN=$name" `
+              -CertStoreLocation Cert:\CurrentUser\My -KeyExportPolicy NonExportable `
+              -NotAfter (Get-Date).AddDays(2)
+            $file = Join-Path $env:RUNNER_TEMP "$($certificate.Thumbprint).cer"
+            Export-Certificate -Cert $certificate -FilePath $file | Out-Null
+            Import-Certificate -FilePath $file -CertStoreLocation Cert:\LocalMachine\Root | Out-Null
+            $certificate.Thumbprint
+          }
+          $env:CODE60_SIGN_MODE = 'store'
+          $env:CODE60_SIGN_THUMBPRINT = $made[0]
+          $env:CODE60_TEST_OTHER_THUMBPRINT = $made[1]
+          node scripts/test-desktop-update.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: desktop-${{ matrix.target }}
