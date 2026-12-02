@@ -336,8 +336,10 @@ try {
   // What the app said, for whoever reads the failed run.
   const said = await readFile(appLog, "utf8").catch(() => "");
   // An AppImage run by extraction lists every file it unpacks; that is not what the app said.
-  const lines = said.split("\n").filter((line) => !line.startsWith("/tmp/appimage_extracted_"));
-  console.error(lines.slice(-80).join("\n"));
+  const lines = said.split("\n").filter((line) => !line.includes("/tmp/appimage_extracted_"));
+  console.error(lines.slice(-40).join("\n"));
+  const steps = [...new Set(said.match(/Update[ a-z]*: [^\n/]{0,300}/g) ?? [])];
+  console.error(`Update steps the app reported:\n${steps.join("\n")}`);
   throw error;
 } finally {
   for (const child of launched)

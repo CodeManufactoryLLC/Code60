@@ -17,6 +17,18 @@ const manifest = JSON.parse(await readFile(new URL("../package.json", import.met
 const dockerfile = await readFile(new URL("../docker/Dockerfile", import.meta.url), "utf8");
 
 describe("desktop package", () => {
+  it("writes release metadata under one name, whatever the version", () => {
+    const configuration = builderConfiguration({
+      stage: "/stage",
+      output: "/out",
+      version: "1.0.0-alpha.3",
+      os: "linux",
+      formats: ["AppImage"],
+      electronVersion: "1.0.0",
+    });
+    expect(configuration.detectUpdateChannel).toBe(false);
+  });
+
   it("builds exactly the targets that have an adapter and a pinned runtime", () => {
     expect(DESKTOP_TARGETS).toEqual([
       "darwin-arm64",

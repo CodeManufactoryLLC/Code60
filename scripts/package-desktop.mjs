@@ -129,6 +129,9 @@ export function builderConfiguration({
     // Names the feed so the packaging tool writes the release metadata the updater reads. Nothing
     // is uploaded: every build is run with publishing off.
     publish: [policy.feed],
+    // One metadata name for every version. Left on, a prerelease such as 1.0.0-alpha.3 would
+    // write alpha.yml, which an app asking the feed for the latest release never reads.
+    detectUpdateChannel: false,
     extraResources: [
       { from: join(stage, "node"), to: "node" },
       { from: join(repository, "packaging", "icon.png"), to: "icon.png" },
