@@ -292,6 +292,9 @@ export async function packageDesktop(options, { signal } = {}) {
       electronVersion: manifest.devDependencies.electron,
     }),
   });
+  // A build that reports nothing built is a failure, not an empty success.
+  if (!directoryOnly && artifacts.length === 0)
+    throw new Error(`No ${formats.join(" or ")} was produced for ${target}`);
   console.log(
     `Desktop package built in ${output}${artifacts.length ? `:\n${artifacts.join("\n")}` : ""}`,
   );
@@ -299,7 +302,16 @@ export async function packageDesktop(options, { signal } = {}) {
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  // The packaging tool can abandon its work after an internal error without rejecting, which lets
+  // the process end with a success code. Finishing is therefore recorded explicitly.
+  let finished = false;
+  process.once("beforeExit", () => {
+    if (finished || process.exitCode) return;
+    console.error("Desktop packaging stopped before it finished.");
+    process.exitCode = 1;
+  });
   await runCommand(async (signal) => {
     await packageDesktop(parsePackageDesktopArgs(process.argv.slice(2)), { signal });
   });
+  finished = true;
 }
