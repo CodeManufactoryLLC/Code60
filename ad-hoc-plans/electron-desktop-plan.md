@@ -319,6 +319,36 @@ merged and green, with no waiting period.
 
 ## Phase 5: release
 
+Windows' share, after the phase 4 handoff of 2026-12-02. Items marked "open
+pull request" are written and await review:
+
+- Shell: the backend is recognised behind the Windows host helper; a second
+  launch with `--quit` stops the app and its backend cleanly; Windows icon; the
+  header stands in for the title bar (open pull requests).
+- L2 takes the Windows installer through install, launch, quit and uninstall and
+  checks that data is kept (open pull request).
+- Git: Code60 turns on `core.longpaths` for its own calls and for repositories it
+  creates worktrees in; line endings stay with each repository's
+  `.gitattributes` (open pull request).
+- Providers: Claude Code, GitHub Copilot CLI, Factory Droid and OpenCode are
+  pinned for Windows x64 and arm64; Antigravity and Kiro say they are not
+  installed on Windows; the Codex install understands npm's Windows layout
+  (open pull requests). Linux arm64 pins are still to do.
+- The nightly flake hunt repeats the L1 suite on all three operating systems
+  (open pull request).
+- Application tests on Windows: in progress. The suite needs a private temporary
+  folder and a longer per-test budget there, then a nightly job; remaining
+  failures are symbolic links, shell fixtures and signals.
+- Not started: payload size and build time; the updater with its `SEC-4.4`
+  rewrite; Authenticode signing built and tested with a throwaway certificate
+  (signing step, certificate per CI run, publisher check in the updater, L3 dry
+  run that signs what L2 accepted and stops before publishing).
+- Waits for the signing identity: obtain it, switch L3 and the updater's
+  publisher name to it, publish the first signed release, then promote the
+  Windows rows in `COMPATIBILITY.md`.
+
+Still to do for every target:
+
 - Obtain signing identities; add signing and notarization to L3.
 - Add the updater and its `SEC-4.4` tests; L2 gains an update-from-previous step.
 - Pin every catalog provider for all five targets, or mark it unavailable there.
@@ -335,14 +365,16 @@ each updates from the previous build.
 
 These are not yet verified and can change the plan:
 
-- **Hosted runners.** Whether native runners for Windows arm64 and
-  Linux arm64 are available on the project's GitHub plan. Without one, that
-  target cannot reach Tier 1.
-- **Provider coverage.** Which of the six pinned catalog providers publish builds
-  for Windows and Linux arm64. Only `linux-x64` and `darwin-arm64` are
-  pinned today.
+- **Hosted runners.** Closed: `windows-11-arm` and `ubuntu-24.04-arm` run the
+  L2 jobs for Windows arm64 and Linux arm64.
+- **Provider coverage.** Windows is answered (see phase 5). Which providers
+  publish Linux arm64 builds is still open.
 - **Linux tray.** Stock GNOME has no tray; the background fallback needs a design.
 - **Signing cost and lead time.** Apple Developer ID and a Windows signing
   identity must be in hand before phase 5.
-- **Git on Windows.** Git stays a prerequisite; long-path and line-ending
-  settings for worktrees need a decision in phase 4.
+- **Git on Windows.** Decided: Code60 sets `core.longpaths` and leaves line
+  endings alone; recorded in `src/git/AGENTS.md`.
+- **Speed of private storage on Windows.** Each privacy check runs the host
+  helper, so storage operations cost 100 to 400 ms. Tests take seconds instead
+  of milliseconds and quitting the app takes about 20 seconds. Needs a design
+  (for example one long-lived helper).

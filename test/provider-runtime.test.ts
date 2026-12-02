@@ -12,8 +12,14 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import {
+  PROVIDER_RELEASES,
+  providerUnavailableReason,
+} from "../src/application/provider-artifacts.js";
+import {
   createProviderRuntime,
   managedProviderDirectory,
+  managedProviderIdentity,
+  managedProviderLayout,
   providerAgents,
 } from "../src/application/provider-runtime.js";
 import { loginMethods } from "../src/application/provider-setup-policy.js";
@@ -23,14 +29,6 @@ import {
   type SetupProviderId,
 } from "../src/bridge/index.js";
 import { syntheticProviderDownload } from "./fixtures/provider-artifacts.js";
-
-const onWindows = process.platform === "win32";
-/**
- * Managed provider installation is POSIX-only so far: no provider release is pinned for Windows,
- * and the installed layout (linked bin entries, script tools run by their first line) is a POSIX
- * one. The Windows case below holds the refusal that Windows gets instead.
- */
-const posixOnly = it.runIf(!onWindows);
 
 const homes: string[] = [];
 afterEach(async () => {
@@ -55,6 +53,8 @@ async function fixture() {
   const runtime = createProviderRuntime(env, { download });
   return { HOME, env, runtime, download };
 }
+// These install through POSIX fixtures: shell-script tools, symbolic links and an unprivileged account.
+const posixOnly = it.runIf(process.platform !== "win32");
 posixOnly.each([
   "antigravity",
   "claude",
@@ -174,24 +174,6 @@ posixOnly(
     ).rejects.toMatchObject({ reason: "unsupported" });
   },
 );
-it.runIf(onWindows)(
-  "refuses to install where no provider release is pinned for the host",
-  async () => {
-    const HOME = await realpath(await mkdtemp(join(tmpdir(), "code60-provider-runtime-")));
-    homes.push(HOME);
-    const download = vi.fn(syntheticProviderDownload);
-    const runtime = createProviderRuntime({ HOME, PATH: "" }, { download });
-    for (const policy of Object.values(runtime.policies)) {
-      await expect(policy.install(new AbortController().signal)).rejects.toMatchObject({
-        reason: "install",
-      });
-      await policy.cleanup();
-    }
-    expect(Object.keys(runtime.policies)).toContain("claude");
-    expect(download).not.toHaveBeenCalled();
-    expect(await readdir(HOME)).toEqual([]);
-  },
-);
 posixOnly(
   "retains uncertain resources after failed cleanup and retries only its own staging",
   async () => {
@@ -230,3 +212,68 @@ posixOnly(
     expect(stop).toHaveBeenCalledTimes(2);
   },
 );
+it("lays out installed providers without symbolic links on Windows", () => {
+  const windows = managedProviderLayout("win32", "claude");
+  expect(windows.link).toBe("hard");
+  expect(windows.executable).toBe(join("bin", "claude.exe"));
+  expect(windows.required).toEqual([
+    join("bin", "claude.exe"),
+    join("adapter", "node_modules", "@agentclientprotocol", "claude-agent-acp", "dist", "index.js"),
+  ]);
+  for (const os of ["linux", "darwin"]) {
+    const posix = managedProviderLayout(os, "claude");
+    expect(posix.link).toBe("symbolic");
+    expect(posix.required).toEqual([join("bin", "claude"), join("bin", "claude-agent-acp")]);
+  }
+  expect(managedProviderLayout("win32", "copilot").required).toEqual([join("bin", "copilot.exe")]);
+});
+it("pins a Windows executable for every Windows provider archive", () => {
+  for (const [id, release] of Object.entries(PROVIDER_RELEASES))
+    for (const [target, archive] of Object.entries(release.archives))
+      if (target.startsWith("win32-"))
+        expect(archive.binary ?? release.binary, `${id} ${target}`).toMatch(/\.exe$/);
+  expect(Object.keys(PROVIDER_RELEASES.claude?.archives ?? {})).toEqual(
+    expect.arrayContaining(["win32-x64", "win32-arm64"]),
+  );
+});
+it("pins every provider for each supported host or says why it cannot be installed there", () => {
+  for (const [id, release] of Object.entries(PROVIDER_RELEASES))
+    for (const target of ["linux-x64", "darwin-arm64", "win32-x64", "win32-arm64"]) {
+      const reason = providerUnavailableReason(id, target);
+      if (release.archives[target]) expect(reason, `${id} ${target}`).toBeNull();
+      else expect(reason, `${id} ${target}`).toMatch(/^Code60 does not install .+\.$/);
+    }
+  expect(providerUnavailableReason("kiro", "win32-x64")).toContain("Kiro on Windows");
+  expect(providerUnavailableReason("copilot", "win32-arm64")).toBeNull();
+  expect(providerUnavailableReason("unknown", "win32-x64")).toBeNull();
+});
+it("refuses to install a provider with no build for the host and reports the reason", async () => {
+  const download = vi.fn(syntheticProviderDownload);
+  const HOME = await realpath(await mkdtemp(join(tmpdir(), "code60-provider-runtime-")));
+  homes.push(HOME);
+  const runtime = createProviderRuntime({ HOME, PATH: "" }, { download, target: "win32-x64" });
+  const reason = providerUnavailableReason("kiro", "win32-x64");
+  expect(runtime.policies.kiro).toMatchObject({ supported: false, unavailable: reason });
+  expect(runtime.policies.copilot).toMatchObject({ supported: true });
+  expect(runtime.policies.copilot).not.toHaveProperty("unavailable");
+  await expect(runtime.policies.kiro?.install(new AbortController().signal)).rejects.toMatchObject({
+    reason: "install",
+    message: reason,
+  });
+  expect(download).not.toHaveBeenCalled();
+});
+it("keeps an install valid when only another host's artifacts change", () => {
+  const release = PROVIDER_RELEASES.claude;
+  if (!release) throw new Error("claude is pinned");
+  const identity = managedProviderIdentity(release, "linux-x64");
+  const { "win32-x64": _windows, ...others } = release.archives;
+  expect(managedProviderIdentity({ ...release, archives: others }, "linux-x64")).toBe(identity);
+  const moved = { ...release.archives["linux-x64"], url: "https://registry.npmjs.org/other.tgz" };
+  expect(
+    managedProviderIdentity(
+      { ...release, archives: { ...release.archives, "linux-x64": moved as never } },
+      "linux-x64",
+    ),
+  ).not.toBe(identity);
+  expect(managedProviderIdentity(release, "win32-x64")).not.toBe(identity);
+});
