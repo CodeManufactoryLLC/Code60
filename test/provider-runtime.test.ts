@@ -11,7 +11,10 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
-import { PROVIDER_RELEASES } from "../src/application/provider-artifacts.js";
+import {
+  PROVIDER_RELEASES,
+  providerUnavailableReason,
+} from "../src/application/provider-artifacts.js";
 import {
   createProviderRuntime,
   managedProviderDirectory,
@@ -209,6 +212,32 @@ it("pins a Windows executable for every Windows provider archive", () => {
   expect(Object.keys(PROVIDER_RELEASES.claude?.archives ?? {})).toEqual(
     expect.arrayContaining(["win32-x64", "win32-arm64"]),
   );
+});
+it("pins every provider for each supported host or says why it cannot be installed there", () => {
+  for (const [id, release] of Object.entries(PROVIDER_RELEASES))
+    for (const target of ["linux-x64", "darwin-arm64", "win32-x64", "win32-arm64"]) {
+      const reason = providerUnavailableReason(id, target);
+      if (release.archives[target]) expect(reason, `${id} ${target}`).toBeNull();
+      else expect(reason, `${id} ${target}`).toMatch(/^Code60 does not install .+\.$/);
+    }
+  expect(providerUnavailableReason("kiro", "win32-x64")).toContain("Kiro on Windows");
+  expect(providerUnavailableReason("copilot", "win32-arm64")).toBeNull();
+  expect(providerUnavailableReason("unknown", "win32-x64")).toBeNull();
+});
+it("refuses to install a provider with no build for the host and reports the reason", async () => {
+  const download = vi.fn(syntheticProviderDownload);
+  const HOME = await realpath(await mkdtemp(join(tmpdir(), "code60-provider-runtime-")));
+  homes.push(HOME);
+  const runtime = createProviderRuntime({ HOME, PATH: "" }, { download, target: "win32-x64" });
+  const reason = providerUnavailableReason("kiro", "win32-x64");
+  expect(runtime.policies.kiro).toMatchObject({ supported: false, unavailable: reason });
+  expect(runtime.policies.copilot).toMatchObject({ supported: true });
+  expect(runtime.policies.copilot).not.toHaveProperty("unavailable");
+  await expect(runtime.policies.kiro?.install(new AbortController().signal)).rejects.toMatchObject({
+    reason: "install",
+    message: reason,
+  });
+  expect(download).not.toHaveBeenCalled();
 });
 it("keeps an install valid when only another host's artifacts change", () => {
   const release = PROVIDER_RELEASES.claude;
