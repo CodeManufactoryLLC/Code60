@@ -833,7 +833,7 @@
       "updated": "2026-12-02",
       "path": "knowledge/operations/distribution/windows.md",
       "lines": 92,
-      "bytes": 5058,
+      "bytes": 5141,
       "code_refs": [
         "scripts/package-desktop.mjs",
         "scripts/test-desktop.mjs",

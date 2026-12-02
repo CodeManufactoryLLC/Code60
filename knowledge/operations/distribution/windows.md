@@ -61,7 +61,7 @@ These folders are private to your Windows account. Code60 refuses to use them if
 
 ## 5. Update
 
-There is no updater yet. To update, quit Code60, download a newer installer as in section 2 and run it. It replaces the program and keeps your data.
+An unsigned build cannot verify an update, so it does not update itself (`KB-OPS-014`). Until a signed release exists, quit Code60, download a newer installer as in section 2 and run it. It replaces the program and keeps your data.
 
 ## 6. Uninstall
 
