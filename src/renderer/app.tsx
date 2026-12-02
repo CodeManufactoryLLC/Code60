@@ -443,7 +443,7 @@ export function App({
             onShowRelayDotChange={preferences.setShowRelayDot}
             tokenVision={preferences.tokenVision}
             onTokenVisionChange={preferences.setTokenVision}
-            tokenVisionColor={preferences.tokenVisionColor}
+            tokenVisionColors={preferences.tokenVisionColors}
             onTokenVisionColorChange={preferences.setTokenVisionColor}
             themeColor={preferences.accentColor}
             autoApproval={snapshot?.orchestration.allowAll ?? true}

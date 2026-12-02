@@ -129,7 +129,7 @@ describe("database connection navigation", () => {
     expect(html).toContain(">Workspace</button>");
   });
   it("shows the TokenVision color picker only while the toggle is on", () => {
-    const render = (tokenVision: boolean, color: string | null) =>
+    const render = (tokenVision: boolean, colors: { light: string | null; dark: string | null }) =>
       renderToStaticMarkup(
         <PageTabBar
           showRelayDot={false}
@@ -138,7 +138,7 @@ describe("database connection navigation", () => {
           onThemeChange={() => {}}
           tokenVision={tokenVision}
           onTokenVisionChange={() => {}}
-          tokenVisionColor={color}
+          tokenVisionColors={colors}
           onTokenVisionColorChange={() => {}}
           themeColor="#43b3ae"
           tabs={{ ...initialTabs, active: "home" }}
@@ -151,14 +151,16 @@ describe("database connection navigation", () => {
           chats={[]}
         />,
       );
-    expect(render(false, null)).not.toContain("TokenVision text color");
-    const on = render(true, null);
-    expect(on).toContain('aria-label="TokenVision text color"');
-    expect(on).toContain('value="#43b3ae"');
+    const none = { light: null, dark: null };
+    expect(render(false, none)).not.toContain("TokenVision text color");
+    const on = render(true, none);
+    expect(on).toContain('aria-label="TokenVision text color in light mode"');
+    expect(on).toContain('aria-label="TokenVision text color in dark mode"');
     expect(on).not.toContain("token-vision-reset");
-    const custom = render(true, "#ff8800");
+    const custom = render(true, { light: "#ff8800", dark: null });
     expect(custom).toContain('value="#ff8800"');
-    expect(custom).toContain("token-vision-reset");
+    expect(custom.match(/token-vision-reset/g)).toHaveLength(1);
+    expect(custom).toContain("Reset light mode color");
   });
   it("renders the header Alerts bell with its unread count dot when alerts are supplied", () => {
     const html = renderToStaticMarkup(

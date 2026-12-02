@@ -7,6 +7,7 @@ import {
   parseAccentColor,
   parseSidebarAppearance,
   parseTheme,
+  parseTokenVisionColors,
   sidebarAppearanceProperties,
 } from "./appearance.js";
 
@@ -82,5 +83,20 @@ describe("resolved appearance lifecycle", () => {
     off();
     observeColorScheme("dark", root, system)();
     expect(root.dataset).toEqual({ theme: "dark", colorScheme: "dark" });
+  });
+});
+
+describe("TokenVision colors", () => {
+  it("keeps a valid color per color scheme and drops anything else", () => {
+    expect(parseTokenVisionColors('{"light":"#FF8800","dark":"#00AAFF"}')).toEqual({
+      light: "#ff8800",
+      dark: "#00aaff",
+    });
+    expect(parseTokenVisionColors('{"light":"red","dark":5}')).toEqual({
+      light: null,
+      dark: null,
+    });
+    for (const raw of [null, "", "nope", "[]", "3"])
+      expect(parseTokenVisionColors(raw)).toEqual({ light: null, dark: null });
   });
 });

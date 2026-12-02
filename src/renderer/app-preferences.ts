@@ -4,7 +4,9 @@ import {
   observeColorScheme,
   parseAccentColor,
   parseTheme,
+  parseTokenVisionColors,
   type Theme,
+  type TokenVisionColors,
 } from "./appearance.js";
 import {
   parseFitColumns,
@@ -70,20 +72,20 @@ export function useAppPreferences() {
     document.documentElement.dataset.tokenVision = tokenVision ? "on" : "off";
     localStorage.setItem("code60.tokenVision", tokenVision ? "on" : "off");
   }, [tokenVision]);
-  const [tokenVisionColor, setTokenVisionColor] = useState<string | null>(() => {
-    const stored = localStorage.getItem("code60.tokenVisionColor");
-    return stored && /^#[0-9a-f]{6}$/i.test(stored) ? stored.toLowerCase() : null;
-  });
+  const [tokenVisionColors, setTokenVisionColors] = useState<TokenVisionColors>(() =>
+    parseTokenVisionColors(localStorage.getItem("code60.tokenVisionColors")),
+  );
   useLayoutEffect(() => {
     const root = document.documentElement.style;
-    if (tokenVisionColor) {
-      root.setProperty("--token-vision-color", tokenVisionColor);
-      localStorage.setItem("code60.tokenVisionColor", tokenVisionColor);
-    } else {
-      root.removeProperty("--token-vision-color");
-      localStorage.removeItem("code60.tokenVisionColor");
+    for (const mode of ["light", "dark"] as const) {
+      const color = tokenVisionColors[mode];
+      if (color) root.setProperty(`--token-vision-${mode}`, color);
+      else root.removeProperty(`--token-vision-${mode}`);
     }
-  }, [tokenVisionColor]);
+    localStorage.setItem("code60.tokenVisionColors", JSON.stringify(tokenVisionColors));
+  }, [tokenVisionColors]);
+  const setTokenVisionColor = (mode: "light" | "dark", color: string | null) =>
+    setTokenVisionColors((current) => ({ ...current, [mode]: color }));
   const [signals, setSignals] = useState(() => localStorage.getItem("code60.signals") === "on");
   const [charts, setCharts] = useState(() => localStorage.getItem("code60.gridCharts") !== "off");
   const [lines, setLines] = useState<TableLines>(() =>
@@ -146,7 +148,7 @@ export function useAppPreferences() {
     setShowRelayDot,
     tokenVision,
     setTokenVision,
-    tokenVisionColor,
+    tokenVisionColors,
     setTokenVisionColor,
     signals,
     setSignals,

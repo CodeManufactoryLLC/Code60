@@ -18,7 +18,7 @@ import {
 } from "react";
 import type { OrchestrationChat } from "../bridge/index.js";
 import { AlertBellButton, AlertPopover, type HeaderAlertsProps } from "./alert-bell.js";
-import type { Theme } from "./appearance.js";
+import type { Theme, TokenVisionColors } from "./appearance.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { Checkbox } from "./carbon/choices.js";
 import { Select as CarbonSelect } from "./carbon/fields.js";
@@ -68,7 +68,7 @@ export function PageTabBar({
   onAutoApprovalChange,
   tokenVision = false,
   onTokenVisionChange,
-  tokenVisionColor = null,
+  tokenVisionColors = { light: null, dark: null },
   onTokenVisionColorChange,
   themeColor = "#43b3ae",
   alerts,
@@ -98,8 +98,8 @@ export function PageTabBar({
   onAutoApprovalChange?: ((enabled: boolean) => Promise<void>) | undefined;
   tokenVision?: boolean;
   onTokenVisionChange?(enabled: boolean): void;
-  tokenVisionColor?: string | null;
-  onTokenVisionColorChange?(color: string | null): void;
+  tokenVisionColors?: TokenVisionColors;
+  onTokenVisionColorChange?(mode: "light" | "dark", color: string | null): void;
   themeColor?: string;
   alerts?: HeaderAlertsProps | undefined;
   commands?(): void;
@@ -215,23 +215,35 @@ export function PageTabBar({
           />
           {tokenVision && onTokenVisionColorChange && (
             <span className="token-vision-color">
-              <input
-                type="color"
-                aria-label="TokenVision text color"
-                title="TokenVision text color"
-                value={tokenVisionColor ?? themeColor}
-                onChange={(event) => onTokenVisionColorChange(event.target.value)}
-              />
-              {tokenVisionColor && (
-                <button
-                  type="button"
-                  className="token-vision-reset"
-                  title="Use a shade of the theme color"
-                  onClick={() => onTokenVisionColorChange(null)}
-                >
-                  Reset
-                </button>
-              )}
+              {(["light", "dark"] as const).map((mode) => {
+                const color = tokenVisionColors[mode];
+                const label = `TokenVision text color in ${mode} mode`;
+                return (
+                  <label key={mode} className="token-vision-swatch" title={label}>
+                    <span>{mode === "light" ? "Light" : "Dark"}</span>
+                    <input
+                      type="color"
+                      aria-label={label}
+                      value={color ?? themeColor}
+                      onChange={(event) => onTokenVisionColorChange(mode, event.target.value)}
+                    />
+                    {color && (
+                      <button
+                        type="button"
+                        className="token-vision-reset"
+                        aria-label={`Reset ${mode} mode color to the theme color`}
+                        title="Use a shade of the theme color"
+                        onClick={(event) => {
+                          event.preventDefault();
+                          onTokenVisionColorChange(mode, null);
+                        }}
+                      >
+                        ×
+                      </button>
+                    )}
+                  </label>
+                );
+              })}
             </span>
           )}
           {autoApprovalError && (
