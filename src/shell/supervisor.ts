@@ -10,7 +10,7 @@ export interface BackendProcess {
  * The backend that answers management requests. `parentPid` is its parent's process identifier:
  * on Windows the owned process is the host helper, which runs the backend as its own child.
  */
-export interface RunningBackend {
+interface RunningBackend {
   readonly pid: number;
   readonly parentPid: number | null;
 }
