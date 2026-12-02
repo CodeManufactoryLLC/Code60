@@ -155,7 +155,7 @@ export const openProjectDatabase: OpenProjectDatabase = (path, create) => {
     if (!info.isFile()) throw new Error(`Not a database file: ${path}`);
     if (info.nlink !== 1)
       throw new Error(`Unsafe database file: ${path} (hard-linked files are not allowed)`);
-    if (!hostPlatform().ownedByCurrentUser(info.uid))
+    if (!hostPlatform().ownedByCurrentUser(path, info))
       throw new Error(`Unsafe database file: ${path} (must be owned by the current user)`);
     if (specialOrSharedWrite(info.mode))
       throw new Error(

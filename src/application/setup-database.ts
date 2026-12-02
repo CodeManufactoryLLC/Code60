@@ -29,7 +29,7 @@ export async function inspectSetupDatabase(path: string) {
   if (
     !before.isFile() ||
     before.nlink !== 1n ||
-    !hostPlatform().ownedByCurrentUser(before.uid) ||
+    !hostPlatform().ownedByCurrentUser(path, before) ||
     specialOrSharedWrite(before.mode)
   )
     throw Error("Unsafe database file; existing data preserved");

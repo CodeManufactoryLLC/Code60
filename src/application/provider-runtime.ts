@@ -156,7 +156,7 @@ export function createProviderRuntime(
       if (
         !info.isDirectory() ||
         info.isSymbolicLink() ||
-        !hostPlatform().ownedByCurrentUser(info.uid)
+        !hostPlatform().ownedByCurrentUser(parent, info)
       )
         throw new ProviderSetupError("install");
     }

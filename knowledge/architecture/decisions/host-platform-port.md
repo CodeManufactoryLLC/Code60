@@ -13,6 +13,8 @@ code_refs:
   - src/platform/process.ts
   - src/platform/private-state.ts
   - native/posix/code60-pty.c
+  - native/windows/code60-host.cpp
+  - scripts/build-native.mjs
   - scripts/check-test-hygiene.mjs
 related:
   - KB-ARCH-003
@@ -96,7 +98,8 @@ State of that work:
 
 - `host-win32.ts` implements the port with tools that ship with Windows, and the `platform` CI job runs the contract against it on a Windows runner.
 - `hostPlatform()` still refuses Windows. `hostAdapterFor` returns the adapter for the contract suite and the fake only.
-- The harness declares two gaps, and the contract checks that each fails closed: file ownership and owner-only checks (they throw until a native ACL helper exists), and no-follow opens (the flags are empty).
+- Ownership and owner-only checks take the object's path as well as its `lstat` entry. POSIX judges the entry; Windows asks the host helper (`native/windows/code60-host.cpp`) for the object's owner and access list, judging a link as itself. Owner-only there means every entry that grants access names the user or the system account.
+- The harness declares one gap, and the contract checks that it fails closed: no-follow opens (the flags are empty).
 - Without a Job Object, a process group is the tree under its root and every stop is forced.
 - Guarded writes, the private-state lock, PTYs and the credential store have no Windows implementation yet.
 

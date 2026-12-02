@@ -202,18 +202,21 @@ Done so far (step 1, first slice):
 - The contract suite judges paths by the adapter's operating system and takes a
   list of declared gaps, each checked for failing closed.
 - Windows added to the L1 `platform` job, running the adapter contract only.
+- The Windows host helper (`native/windows/code60-host.cpp`), built by
+  `scripts/build-native.mjs`, answers owner and access-list queries. The port's
+  ownership checks take the object's path, and the `ownership` gap is closed.
 
 Still to do in step 1:
 
-- **Native helper.** Owner and ACL queries, a Job Object for agent process
-  trees, and ConPTY. Until it exists, ownership checks throw, there is no
-  no-follow open, and every stop is a forced tree stop.
+- **Native helper, remaining operations.** A Job Object for agent process
+  trees, and ConPTY. Until they exist there is no no-follow open, and every
+  stop is a forced tree stop.
 - **The rest of `src/platform` on Windows.** Guarded writes, the private-state
   lock (it uses Unix sockets and file modes), PTYs and the credential store.
 - **The port's open flags.** A flag cannot refuse a final link on Windows; the
   port needs an open operation the adapter implements.
-- No Windows machine is available for local work, so every Windows result comes
-  from the CI runner.
+- Windows results come from the CI runner and from a contributor's Windows 11
+  machine; there is no Windows machine in the project's own infrastructure.
 
 **Exit:** the contract suite passes on Windows with no declared gaps inside the
 budget; L2 is green on both Windows targets for seven consecutive nights.

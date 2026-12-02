@@ -26,7 +26,7 @@ export async function verifyRelayStorage(path: string, directory: boolean): Prom
     (directory ? !info.isDirectory() : !info.isFile() || info.nlink !== 1n)
   )
     throw new Error("Unsafe Relay storage");
-  if (!hostPlatform().ownerOnly(info.mode) || !hostPlatform().ownedByCurrentUser(info.uid))
+  if (!hostPlatform().ownerOnly(path, info) || !hostPlatform().ownedByCurrentUser(path, info))
     throw new Error("Unsafe Relay permissions");
   return info;
 }
@@ -49,8 +49,8 @@ export async function relayFile(path: string, writable = false) {
       current.ino !== entry.ino ||
       !current.isFile() ||
       current.nlink !== 1n ||
-      !hostPlatform().ownerOnly(current.mode) ||
-      !hostPlatform().ownedByCurrentUser(current.uid)
+      !hostPlatform().ownerOnly(path, current) ||
+      !hostPlatform().ownedByCurrentUser(path, current)
     )
       throw new RelayPersistenceError("open", "identity", undefined, [
         ...new Set([

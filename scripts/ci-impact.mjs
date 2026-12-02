@@ -22,7 +22,7 @@ function forPath(path) {
   // ratchet and the contract suite itself.
   if (
     /^(?:src\/(?:platform|shell)|native)\//.test(path) ||
-    /^scripts\/(?:build-pty-helper|check-platform-seam)\.mjs$/.test(path) ||
+    /^scripts\/(?:build-native|check-platform-seam)\.mjs$/.test(path) ||
     /^test\/(?:support\/host-contract\.ts|host-platform\.test\.ts|platform-seam(?:-baseline\.json|\.test\.mjs))$/.test(
       path,
     )

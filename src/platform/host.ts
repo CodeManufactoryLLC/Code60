@@ -66,10 +66,17 @@ export interface HostPlatform {
 
   /** Whether this process runs with administrative rights that setup must refuse. */
   isSuperuser(): boolean;
-  /** Whether a file owner reported by `stat` is the user running this process. */
-  ownedByCurrentUser(owner: number | bigint): boolean;
-  /** Whether a `stat` mode grants nothing to anyone but the owner. */
-  ownerOnly(mode: number | bigint): boolean;
+  /**
+   * Whether the object at `path` belongs to the user running this process. `entry` is what
+   * `lstat(path)` reported; POSIX judges its owner, and Windows asks for the object's owner
+   * itself, because `stat` reports none there. Either way a link is judged as itself.
+   */
+  ownedByCurrentUser(path: string, entry: { readonly uid: number | bigint }): boolean;
+  /**
+   * Whether nobody but the owner (and the operating system) can use the object at `path`. POSIX
+   * judges the mode in `entry`; Windows judges the object's access control list.
+   */
+  ownerOnly(path: string, entry: { readonly mode: number | bigint }): boolean;
   /** `open` flag that refuses to follow a final symbolic link. */
   readonly noFollow: number;
   /** `open` flag that returns at once instead of waiting on a FIFO or device. */

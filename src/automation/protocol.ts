@@ -87,7 +87,7 @@ export async function listenService(
       return null;
     });
     if (existing) {
-      if (!existing.isSocket() || !hostPlatform().ownedByCurrentUser(existing.uid))
+      if (!existing.isSocket() || !hostPlatform().ownedByCurrentUser(address, existing))
         throw new Error("Unsafe scheduler endpoint");
       await unlink(address); // Caller must already hold exclusive service ownership.
     }

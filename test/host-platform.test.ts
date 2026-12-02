@@ -1,11 +1,11 @@
-import { type ChildProcess, execFile, spawn } from "node:child_process";
+import { type ChildProcess, execFile, execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, lstat, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { isHostOs } from "../src/platform/host.js";
-import { win32Host } from "../src/platform/host-win32.js";
+import { type Win32System, win32Host } from "../src/platform/host-win32.js";
 import {
   type AdapterOs,
   createFakeHost,
@@ -13,18 +13,83 @@ import {
   hostPlatform,
   hostPlatformFor,
   PRIVATE_FILE_MODE,
+  SHARED_FILE_MODE,
 } from "../src/platform/index.js";
 import { PROCESS_CONDITION_WAIT_MS } from "./support/budgets.js";
-import { type ContractGap, describeHostContract } from "./support/host-contract.js";
+import {
+  type ContractGap,
+  describeHostContract,
+  type OwnershipSample,
+} from "./support/host-contract.js";
 
 const onWindows = process.platform === "win32";
-// What the Windows adapter cannot do until its native helper exists (KB-ARCH-009).
-const WINDOWS_GAPS: readonly ContractGap[] = ["ownership", "no-follow"];
+// What the Windows adapter cannot do until the port has an open operation (KB-ARCH-009).
+const WINDOWS_GAPS: readonly ContractGap[] = ["no-follow"];
+
+/** A tool that ships with Windows, by its full path so the search path cannot replace it. */
+const windowsTool = (name: string) =>
+  join(process.env.SystemRoot ?? "C:\\Windows", "System32", `${name}.exe`);
+
+/** The security identifier of the account running this suite, from a tool that ships with Windows. */
+function currentWindowsUser(): string {
+  const line = execFileSync(windowsTool("whoami"), ["/user", "/fo", "csv", "/nh"], {
+    encoding: "utf8",
+    windowsHide: true,
+  });
+  const sid = /"(S-\d+(?:-\d+)+)"/.exec(line)?.[1];
+  if (!sid) throw new Error(`Cannot read the current account from: ${line}`);
+  return sid;
+}
+
+/**
+ * Replaces a file's owner and whole access list with an exact security descriptor, through
+ * PowerShell rather than the host helper, so the contract checks the adapter against objects it
+ * did not make. Editing the list is not enough: an elevated runner gives new temporary files
+ * explicit entries from its token, including one for the administrators group, which removing
+ * inherited entries leaves in place. The path and descriptor travel in the environment, so no
+ * shell parses them.
+ */
+function secureWindowsFile(path: string, sddl: string): void {
+  execFileSync(
+    join(
+      process.env.SystemRoot ?? "C:\\Windows",
+      "System32",
+      "WindowsPowerShell",
+      "v1.0",
+      "powershell.exe",
+    ),
+    [
+      "-NoProfile",
+      "-NonInteractive",
+      "-Command",
+      "$acl = Get-Acl -LiteralPath $env:CODE60_ACL_PATH; $acl.SetSecurityDescriptorSddlForm($env:CODE60_ACL_SDDL); Set-Acl -LiteralPath $env:CODE60_ACL_PATH -AclObject $acl",
+    ],
+    {
+      env: { ...process.env, CODE60_ACL_PATH: path, CODE60_ACL_SDDL: sddl },
+      stdio: "ignore",
+      windowsHide: true,
+    },
+  );
+}
+
+const sample = async (path: string): Promise<OwnershipSample> => ({
+  path,
+  entry: await lstat(path),
+  ...(onWindows
+    ? {
+        description: execFileSync(windowsTool("icacls"), [path], {
+          encoding: "utf8",
+          windowsHide: true,
+        }),
+      }
+    : {}),
+});
 
 // The real adapter for the operating system this suite runs on. The L1 CI layer runs this file on
 // every supported operating system, so each real adapter is held to the contract on its own host.
 describeHostContract(`real ${process.platform} adapter`, () => {
   const children: ChildProcess[] = [];
+  const directories: string[] = [];
   const stopSignals = ["SIGINT", "SIGTERM"] as const;
   return {
     host: hostAdapterFor(process.platform),
@@ -47,16 +112,29 @@ describeHostContract(`real ${process.platform} adapter`, () => {
       await once(child, "spawn");
       return { pid: child.pid as number, child };
     },
-    async owners() {
+    async ownership() {
       const directory = await mkdtemp(join(tmpdir(), "code60-host-owner-"));
-      try {
-        const file = join(directory, "owned");
-        await writeFile(file, "", { mode: PRIVATE_FILE_MODE });
-        const { uid } = await stat(file);
-        return { current: uid, other: uid + 1 };
-      } finally {
-        await rm(directory, { recursive: true, force: true });
+      directories.push(directory);
+      const privateFile = join(directory, "private");
+      const sharedFile = join(directory, "shared");
+      await writeFile(privateFile, "");
+      await writeFile(sharedFile, "");
+      if (onWindows) {
+        // Owner named explicitly; a protected list (P) inherits nothing. SY is the system account,
+        // WD is everyone; FA grants full access and FR read access.
+        const user = currentWindowsUser();
+        secureWindowsFile(privateFile, `O:${user}D:P(A;;FA;;;SY)(A;;FA;;;${user})`);
+        secureWindowsFile(sharedFile, `O:${user}D:P(A;;FA;;;${user})(A;;FR;;;WD)`);
+      } else {
+        await chmod(privateFile, PRIVATE_FILE_MODE);
+        await chmod(sharedFile, SHARED_FILE_MODE);
       }
+      return {
+        privateFile: await sample(privateFile),
+        sharedFile: await sample(sharedFile),
+        // The system directory on Windows and the filesystem root elsewhere belong to the system.
+        foreign: await sample(onWindows ? (process.env.SystemRoot ?? "C:\\Windows") : "/"),
+      };
     },
     requestTermination(kind) {
       // Emitting on the process object runs the registered listeners without a real signal.
@@ -70,6 +148,8 @@ describeHostContract(`real ${process.platform} adapter`, () => {
           await once(child, "exit");
         }
       }
+      for (const directory of directories.splice(0))
+        await rm(directory, { recursive: true, force: true });
     },
   };
 });
@@ -88,7 +168,12 @@ for (const os of ["darwin", "linux", "win32"] as const satisfies readonly Adapte
         host.groups.add(pid);
         return { pid, child: { pid, kill: () => true } };
       },
-      owners: async () => ({ current: 501, other: 502 }),
+      // The fake judges entries POSIX-style for every operating system it simulates.
+      ownership: async () => ({
+        privateFile: { path: "/fake/private", entry: { uid: 501, mode: 0o100600 } },
+        sharedFile: { path: "/fake/shared", entry: { uid: 501, mode: 0o100644 } },
+        foreign: { path: "/", entry: { uid: 0, mode: 0o40755 } },
+      }),
       requestTermination: (kind) => host.requestTermination(kind),
       cleanup: async () => {
         expect(host.terminationListeners()).toBe(0);
@@ -164,9 +249,7 @@ describe("the Windows adapter", () => {
     });
   });
 
-  it("fails closed where Windows needs a native helper", () => {
-    expect(() => host.ownedByCurrentUser(0)).toThrow("native ACL helper");
-    expect(() => host.ownerOnly(0o100600)).toThrow("native ACL helper");
+  it("fails closed where Windows has no equivalent yet", () => {
     expect([host.noFollow, host.nonBlocking]).toEqual([0, 0]);
     expect(host.autostartEntry({}, ["C:\\Code60\\Code60.exe"])).toBeNull();
   });
@@ -179,43 +262,53 @@ describe("the Windows adapter", () => {
   });
 
   /** A stand-in for the adapter's system calls that records them and simulates live processes. */
-  function recorded(options: { live?: number[]; denied?: number[]; elevated?: boolean } = {}) {
+  function recorded(
+    options: {
+      live?: number[];
+      denied?: number[];
+      elevated?: boolean;
+      inspect?: (path: string) => string;
+    } = {},
+  ) {
     const live = new Set(options.live ?? []);
     const runs: Array<[string, readonly string[]]> = [];
     const queries: Array<[string, readonly string[]]> = [];
+    const inspected: string[] = [];
     const listeners = new Map<string, Set<() => void>>();
     let answer: string | undefined;
-    const adapter = win32Host(
-      "x64",
-      { SystemRoot: "C:\\Windows" },
-      {
-        run(file, args) {
-          runs.push([file, args]);
-          if (file.endsWith("taskkill.exe")) live.delete(Number(args[1]));
-          return file.endsWith("net.exe") ? (options.elevated ? 0 : 2) : 0;
-        },
-        async query(file, args) {
-          queries.push([file, args]);
-          return answer;
-        },
-        kill(pid) {
-          if (options.denied?.includes(pid)) throw Object.assign(new Error(), { code: "EPERM" });
-          if (!live.has(pid)) throw Object.assign(new Error(), { code: "ESRCH" });
-        },
-        on(signal, listener) {
-          if (!listeners.has(signal)) listeners.set(signal, new Set());
-          listeners.get(signal)?.add(listener);
-        },
-        off(signal, listener) {
-          listeners.get(signal)?.delete(listener);
-        },
+    const adapter = win32Host("x64", { SystemRoot: "C:\\Windows" }, {
+      inspect(path) {
+        inspected.push(path);
+        if (!options.inspect) throw new Error("unexpected helper call");
+        return options.inspect(path);
       },
-    );
+      run(file, args) {
+        runs.push([file, args]);
+        if (file.endsWith("taskkill.exe")) live.delete(Number(args[1]));
+        return file.endsWith("net.exe") ? (options.elevated ? 0 : 2) : 0;
+      },
+      async query(file, args) {
+        queries.push([file, args]);
+        return answer;
+      },
+      kill(pid) {
+        if (options.denied?.includes(pid)) throw Object.assign(new Error(), { code: "EPERM" });
+        if (!live.has(pid)) throw Object.assign(new Error(), { code: "ESRCH" });
+      },
+      on(signal, listener) {
+        if (!listeners.has(signal)) listeners.set(signal, new Set());
+        listeners.get(signal)?.add(listener);
+      },
+      off(signal, listener) {
+        listeners.get(signal)?.delete(listener);
+      },
+    } satisfies Win32System);
     return {
       adapter,
       live,
       runs,
       queries,
+      inspected,
       registered: () =>
         [...listeners]
           .filter(([, set]) => set.size > 0)
@@ -227,6 +320,57 @@ describe("the Windows adapter", () => {
     };
   }
   const TASKKILL = "C:\\Windows\\System32\\taskkill.exe";
+  // What lstat reports on Windows says nothing about ownership; the adapter must not read it.
+  const anyEntry = { uid: 0, mode: 0o100666 };
+
+  it("asks the host helper about the object itself and answers from its access list", () => {
+    const answers: Record<string, string> = {
+      "C:\\Users\\a\\private": '{"owner":"current","ownerOnly":true}\n',
+      "C:\\Users\\a\\shared": '{"owner":"current","ownerOnly":false}\n',
+      "C:\\Windows": '{"owner":"other","ownerOnly":false}\n',
+    };
+    const { adapter, inspected } = recorded({ inspect: (path) => answers[path] ?? "" });
+    expect(adapter.ownedByCurrentUser("C:\\Users\\a\\private", anyEntry)).toBe(true);
+    expect(adapter.ownerOnly("C:\\Users\\a\\private", anyEntry)).toBe(true);
+    expect(adapter.ownerOnly("C:\\Users\\a\\shared", anyEntry)).toBe(false);
+    expect(adapter.ownedByCurrentUser("C:\\Windows", anyEntry)).toBe(false);
+    // Every question is asked afresh: an earlier answer about a path is never reused.
+    expect(inspected).toEqual([
+      "C:\\Users\\a\\private",
+      "C:\\Users\\a\\private",
+      "C:\\Users\\a\\shared",
+      "C:\\Windows",
+    ]);
+  });
+
+  it("refuses to judge ownership from a relative path or an unreadable answer", () => {
+    const { adapter, inspected } = recorded({ inspect: () => "" });
+    for (const path of ["relative\\file", "", "C:\\x\0y"])
+      expect(() => adapter.ownerOnly(path, anyEntry), JSON.stringify(path)).toThrow(
+        "absolute path",
+      );
+    expect(inspected).toEqual([]);
+    for (const answer of [
+      "",
+      "null",
+      '{"owner":"current"}',
+      '{"owner":"someone","ownerOnly":true}',
+      '{"owner":"current","ownerOnly":"yes"}',
+      '{"owner":"current","ownerOnly":true,"extra":1}',
+    ]) {
+      const { adapter: strict } = recorded({ inspect: () => answer });
+      expect(() => strict.ownedByCurrentUser("C:\\file", anyEntry), answer).toThrow(
+        "unreadable answer",
+      );
+    }
+    // A helper failure, such as a missing object, reaches the caller instead of a guess.
+    const missing = recorded({
+      inspect: () => {
+        throw Object.assign(new Error("Cannot open object (Windows error 2)"), { code: "ENOENT" });
+      },
+    });
+    expect(() => missing.adapter.ownerOnly("C:\\gone", anyEntry)).toThrow("Windows error 2");
+  });
 
   it("tells a live process from a missing one, and treats access denied as live", () => {
     const { adapter } = recorded({ live: [500], denied: [600] });

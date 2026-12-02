@@ -13,9 +13,14 @@ through `index.ts`. Bridge, renderer and contracts must never import this module
   in another module; `npm run check:platform-seam` fails it.
 - `host-win32.ts` is the Windows adapter. Windows is not a supported host: `hostPlatform()`
   refuses it, and `hostAdapterFor` exists for the contract suite and the fake only. Where Windows
-  needs a native helper the adapter fails closed (ownership checks throw) and the contract
-  harness in `test/host-platform.test.ts` declares the gap. Close a gap by implementing it and
-  deleting its declaration; never by returning a permissive answer.
+  has no equivalent yet the adapter fails closed and the contract harness in
+  `test/host-platform.test.ts` declares the gap. Close a gap by implementing it and deleting its
+  declaration; never by returning a permissive answer.
+- `win32-helper.ts` runs the Windows host helper (`native/windows/code60-host.cpp`), a standalone
+  executable for what Node cannot ask Windows, such as an object's owner and access list. Each
+  call is one short-lived process with an argument array. Add an operation to the helper only
+  in the change that uses it, and keep its answers small and strictly parsed.
+  `scripts/build-native.mjs` builds it, or the POSIX PTY helper, into `dist/platform`.
 - `modes.ts` names every file mode and mode test. Other modules use these names, never an octal
   literal. A host without POSIX modes will ignore them and protect private data in its adapter.
 - Guarded writes, the private-state lock, PTYs and the credential store are still POSIX

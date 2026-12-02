@@ -18,10 +18,16 @@ interface ContractProcess {
  * means deleting the declaration, not editing an assertion.
  */
 export type ContractGap =
-  /** No way to ask who owns a file or whether only the owner can use it. */
-  | "ownership"
   /** No `open` flag that refuses a final symbolic link. */
-  | "no-follow";
+  "no-follow";
+
+/** A file system object as a caller would hand it to the port: its path and its `lstat`. */
+export interface OwnershipSample {
+  path: string;
+  entry: { uid: number | bigint; mode: number | bigint };
+  /** How the operating system itself lists the object's access, shown when a judgment is wrong. */
+  description?: string;
+}
 
 /** What a harness supplies so one set of cases can run against a real adapter or the fake. */
 export interface HostContractHarness {
@@ -32,8 +38,15 @@ export interface HostContractHarness {
   run?(file: string, args: readonly string[]): Promise<number | null>;
   /** Starts a long-running process that leads its own process group. */
   start(): Promise<ContractProcess>;
-  /** The owner `stat` would report for a file this process creates, and a different owner. */
-  owners(): Promise<{ current: number | bigint; other: number | bigint }>;
+  /**
+   * Objects whose ownership the port must judge correctly: a file only this user can use, a file
+   * this user owns that others can also read, and an object another account owns.
+   */
+  ownership(): Promise<{
+    privateFile: OwnershipSample;
+    sharedFile: OwnershipSample;
+    foreign: OwnershipSample;
+  }>;
   /** Delivers a stop request to this process without ending it. */
   requestTermination(kind: "stop" | "hangup"): void;
   /** Releases everything the harness started. */
@@ -138,23 +151,20 @@ export function describeHostContract(name: string, create: () => HostContractHar
       expect(host.pathKey(host.pathKey(path))).toBe(host.pathKey(path));
     });
 
-    it("recognizes the current user's files and owner-only modes", async () => {
-      const { host, owners, gaps = [] } = use();
+    it("recognizes the current user's objects and objects only their owner can use", async () => {
+      const { host, ownership } = use();
       expect(typeof host.isSuperuser()).toBe("boolean");
-      if (gaps.includes("ownership")) {
-        // Without a way to ask, the adapter must refuse to answer, never guess "safe".
-        expect(() => host.ownedByCurrentUser(0)).toThrow();
-        expect(() => host.ownerOnly(0o100600)).toThrow();
-        return;
-      }
-      const { current, other } = await owners();
-      expect(host.ownedByCurrentUser(current)).toBe(true);
-      expect(host.ownedByCurrentUser(other)).toBe(false);
-      const privateFile = 0o100600;
-      const sharedFile = 0o100644;
-      expect(host.ownerOnly(privateFile)).toBe(true);
-      expect(host.ownerOnly(BigInt(privateFile))).toBe(true);
-      expect(host.ownerOnly(sharedFile)).toBe(false);
+      const { privateFile, sharedFile, foreign } = await ownership();
+      const judge = ({ path, entry }: OwnershipSample) => [
+        host.ownedByCurrentUser(path, entry),
+        host.ownerOnly(path, entry),
+      ];
+      expect(judge(privateFile), privateFile.description).toEqual([true, true]);
+      expect(judge(sharedFile), sharedFile.description).toEqual([true, false]);
+      expect(host.ownedByCurrentUser(foreign.path, foreign.entry)).toBe(false);
+      // Statistics read as big integers are judged the same way.
+      const big = { uid: BigInt(privateFile.entry.uid), mode: BigInt(privateFile.entry.mode) };
+      expect(judge({ path: privateFile.path, entry: big })).toEqual([true, true]);
     });
 
     it("refuses to read through a final symbolic link", async () => {

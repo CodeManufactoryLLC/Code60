@@ -205,7 +205,7 @@ export class DesktopLogStore {
       (!directory && stat.nlink !== 1)
     )
       throw new Error("Unsafe diagnostic storage");
-    if (!hostPlatform().ownerOnly(stat.mode) || !hostPlatform().ownedByCurrentUser(stat.uid))
+    if (!hostPlatform().ownerOnly(path, stat) || !hostPlatform().ownedByCurrentUser(path, stat))
       throw new Error("Unsafe diagnostic permissions");
     return stat;
   }
@@ -240,8 +240,8 @@ export class DesktopLogStore {
         stat.dev !== checked.dev ||
         stat.ino !== entry.ino ||
         stat.dev !== entry.dev ||
-        !hostPlatform().ownerOnly(stat.mode) ||
-        !hostPlatform().ownedByCurrentUser(stat.uid)
+        !hostPlatform().ownerOnly(path, stat) ||
+        !hostPlatform().ownedByCurrentUser(path, stat)
       )
         throw new Error("Diagnostic file changed");
       return handle;

@@ -31,7 +31,7 @@ describe("scanning production sources for operating-system constructs", () => {
   it("ignores port calls, ordinary numbers, comments and passing an owner to the port", () => {
     for (const source of [
       "hostPlatform().forceStop(child);",
-      "if (!hostPlatform().ownedByCurrentUser(info.uid)) throw new Error();",
+      "if (!hostPlatform().ownedByCurrentUser(path, info)) throw new Error();",
       "await mkdir(path, { mode: PRIVATE_DIRECTORY_MODE });",
       "const limit = 600; const port = 6060;",
       '// process.platform === "win32" and "SIGTERM" are discussed here\n/* 0o600 */',
