@@ -5,7 +5,7 @@ export {
   type XdgBaseDirectory,
   xdgHome,
 } from "./code60-paths.js";
-export { resolveCommand } from "./command.js";
+export { resolveCommand, searchWindowsPath } from "./command.js";
 export {
   type CpuTickTotals,
   computeCpuUtilizationPercent,

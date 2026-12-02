@@ -522,7 +522,7 @@
       "updated": "2026-12-01",
       "path": "knowledge/architecture/decisions/desktop-distribution.md",
       "lines": 121,
-      "bytes": 6239,
+      "bytes": 6284,
       "code_refs": [
         "COMPATIBILITY.md",
         "docker",
@@ -1038,7 +1038,7 @@
       "updated": "2026-12-01",
       "path": "knowledge/reference/faq/workspaces-and-storage.md",
       "lines": 81,
-      "bytes": 6525,
+      "bytes": 6575,
       "code_refs": [
         "src/git/tasks.ts",
         "src/application/health-check.ts",

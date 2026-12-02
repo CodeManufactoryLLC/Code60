@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { constants } from "node:fs";
 import {
   access,
+  link,
   lstat,
   mkdtemp,
   readFile,
@@ -12,7 +13,7 @@ import {
   symlink,
   writeFile,
 } from "node:fs/promises";
-import { delimiter, isAbsolute, join } from "node:path";
+import { basename, delimiter, isAbsolute, join, relative } from "node:path";
 import type { SetupProviderId } from "../bridge/index.js";
 import type { CoreDeps } from "../core/index.js";
 import {
@@ -29,7 +30,7 @@ import {
 import { code60ProviderAgents, type OpenRouterKeyStore } from "./code60-provider.js";
 import { codexProviderAgents } from "./codex-provider.js";
 import { downloadProviderArtifact, extractProviderArchive } from "./provider-archive.js";
-import { PROVIDER_RELEASES } from "./provider-artifacts.js";
+import { type ManagedProviderRelease, PROVIDER_RELEASES } from "./provider-artifacts.js";
 import { commandIdentity, PROVIDERS } from "./provider-catalog.js";
 import { loginProviderCli, type ProviderSpawn } from "./provider-cli-login.js";
 import { loginDroid, loginOpenCode } from "./provider-protocol-login.js";
@@ -61,6 +62,55 @@ const overrideKeys: Record<string, readonly string[]> = {
 };
 export const managedProviderDirectory = (env: NodeJS.ProcessEnv, id: string) =>
   join(code60Paths(env).providers, id, PROVIDER_RELEASES[id]?.version ?? "unknown");
+const ADAPTER_ENTRY = join(
+  "adapter",
+  "node_modules",
+  "@agentclientprotocol",
+  "claude-agent-acp",
+  "dist",
+  "index.js",
+);
+/**
+ * Where an installed provider's files sit inside its directory on a host operating system.
+ * POSIX hosts link `bin/<name>` to the extracted binary with a relative symbolic link. Windows
+ * needs a privilege to create symbolic links, so there `bin/<name>.exe` is a hard link to it, and
+ * the Claude adapter's entry point is checked where npm installed it.
+ */
+export function managedProviderLayout(os: string, id: string) {
+  const windows = os === "win32";
+  const executable = join("bin", `${executableNames[id] ?? id}${windows ? ".exe" : ""}`);
+  return {
+    executable,
+    link: windows ? ("hard" as const) : ("symbolic" as const),
+    /** Regular files that must resolve inside the provider's directory. */
+    required:
+      id === "claude"
+        ? [executable, windows ? ADAPTER_ENTRY : join("bin", "claude-agent-acp")]
+        : [executable],
+  };
+}
+/**
+ * What an install is valid for: the pinned version and this host's own artifacts, so pinning an
+ * artifact for another host never invalidates an existing install.
+ */
+export function managedProviderIdentity(release: ManagedProviderRelease, target: string): string {
+  const archive = release.archives[target];
+  return createHash("sha256")
+    .update(
+      JSON.stringify({
+        version: release.version,
+        binary: archive?.binary ?? release.binary,
+        archive: archive && { url: archive.url, integrity: archive.integrity },
+        adapter: release.adapter ?? null,
+      }),
+    )
+    .digest("hex");
+}
+/** Whether `path` lies strictly inside `parent`, on any host's path syntax. */
+const inside = (parent: string, path: string) => {
+  const rest = relative(parent, path);
+  return rest !== "" && !rest.startsWith("..") && !isAbsolute(rest);
+};
 export function createProviderRuntime(
   env: NodeJS.ProcessEnv,
   options: {
@@ -96,19 +146,17 @@ export function createProviderRuntime(
     try {
       await verifyPrivatePath(directory, true);
       const receipt = JSON.parse(await readFile(join(directory, "release.json"), "utf8"));
+      const releaseInfo = PROVIDER_RELEASES[id];
       if (
-        receipt.identity !==
-        createHash("sha256").update(JSON.stringify(PROVIDER_RELEASES[id])).digest("hex")
+        !releaseInfo ||
+        receipt.identity !== managedProviderIdentity(releaseInfo, hostPlatform().target)
       )
         return false;
-      for (const name of [executableNames[id], ...(id === "claude" ? ["claude-agent-acp"] : [])]) {
-        const file = join(directory, "bin", name as string);
+      const root = await realpath(directory);
+      for (const name of managedProviderLayout(hostPlatform().os, id).required) {
+        const file = join(directory, name);
         const resolved = await realpath(file);
-        if (
-          !resolved.startsWith(`${await realpath(directory)}/`) ||
-          !(await stat(resolved)).isFile()
-        )
-          return false;
+        if (!inside(root, resolved) || !(await stat(resolved)).isFile()) return false;
         await access(file, constants.X_OK);
       }
       return true;
@@ -125,7 +173,7 @@ export function createProviderRuntime(
   const executable = async (id: string) => {
     const current = await environment(id);
     for (const parent of (current.PATH ?? "").split(delimiter).filter((path) => isAbsolute(path))) {
-      const file = join(parent, executableNames[id] as string);
+      const file = join(parent, basename(managedProviderLayout(hostPlatform().os, id).executable));
       try {
         if ((await stat(file)).isFile()) {
           await access(file, constants.X_OK);
@@ -180,10 +228,11 @@ export function createProviderRuntime(
       await extractProviderArchive(archive, join(stage, "payload"), combined);
       await rm(archive);
       await privateDirectory(join(stage, "bin"));
-      await symlink(
-        `../payload/${releaseInfo.binary}`,
-        join(stage, "bin", executableNames[id] as string),
-      );
+      const layout = managedProviderLayout(hostPlatform().os, id);
+      const binary = artifact.binary ?? releaseInfo.binary;
+      if (layout.link === "hard")
+        await link(join(stage, "payload", ...binary.split("/")), join(stage, layout.executable));
+      else await symlink(`../payload/${binary}`, join(stage, layout.executable));
       if (releaseInfo.adapter) {
         const adapter = join(stage, "adapter.tgz");
         await (options.download ?? downloadProviderArtifact)(
@@ -218,23 +267,25 @@ export function createProviderRuntime(
         child.stderr.resume();
         await waitExit(child, combined);
         await release(child);
-        await symlink(
-          "../adapter/node_modules/@agentclientprotocol/claude-agent-acp/dist/index.js",
-          join(stage, "bin/claude-agent-acp"),
-        );
+        if (layout.link === "symbolic")
+          await symlink(
+            "../adapter/node_modules/@agentclientprotocol/claude-agent-acp/dist/index.js",
+            join(stage, "bin/claude-agent-acp"),
+          );
         await rm(adapter);
       }
       await writeFile(
         join(stage, "release.json"),
         JSON.stringify({
-          identity: createHash("sha256").update(JSON.stringify(releaseInfo)).digest("hex"),
+          identity: managedProviderIdentity(releaseInfo, hostPlatform().target),
         }),
         { mode: PRIVATE_FILE_MODE },
       );
-      for (const name of [executableNames[id], ...(id === "claude" ? ["claude-agent-acp"] : [])]) {
-        const path = join(stage, "bin", name as string);
+      const root = await realpath(stage);
+      for (const name of layout.required) {
+        const path = join(stage, name);
         const resolved = await realpath(path);
-        if (!resolved.startsWith(`${await realpath(stage)}/`) || !(await stat(resolved)).isFile())
+        if (!inside(root, resolved) || !(await stat(resolved)).isFile())
           throw new ProviderSetupError("install");
         await access(path, constants.X_OK);
       }
@@ -357,13 +408,7 @@ export function providerAgents(
       ...spec,
       command:
         id === "claude"
-          ? ([
-              process.execPath,
-              join(
-                directory,
-                "adapter/node_modules/@agentclientprotocol/claude-agent-acp/dist/index.js",
-              ),
-            ] as const)
+          ? ([process.execPath, join(directory, ADAPTER_ENTRY)] as const)
           : ([current.file, ...spec.command.slice(1)] as [string, ...string[]]),
       env: {
         ...current.env,

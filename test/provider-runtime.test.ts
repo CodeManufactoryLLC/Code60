@@ -11,9 +11,12 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
+import { PROVIDER_RELEASES } from "../src/application/provider-artifacts.js";
 import {
   createProviderRuntime,
   managedProviderDirectory,
+  managedProviderIdentity,
+  managedProviderLayout,
   providerAgents,
 } from "../src/application/provider-runtime.js";
 import { loginMethods } from "../src/application/provider-setup-policy.js";
@@ -182,4 +185,43 @@ it("retains uncertain resources after failed cleanup and retries only its own st
   await runtime.policies.claude?.cleanup();
   expect(await readdir(parent)).toEqual([]);
   expect(stop).toHaveBeenCalledTimes(2);
+});
+it("lays out installed providers without symbolic links on Windows", () => {
+  const windows = managedProviderLayout("win32", "claude");
+  expect(windows.link).toBe("hard");
+  expect(windows.executable).toBe(join("bin", "claude.exe"));
+  expect(windows.required).toEqual([
+    join("bin", "claude.exe"),
+    join("adapter", "node_modules", "@agentclientprotocol", "claude-agent-acp", "dist", "index.js"),
+  ]);
+  for (const os of ["linux", "darwin"]) {
+    const posix = managedProviderLayout(os, "claude");
+    expect(posix.link).toBe("symbolic");
+    expect(posix.required).toEqual([join("bin", "claude"), join("bin", "claude-agent-acp")]);
+  }
+  expect(managedProviderLayout("win32", "copilot").required).toEqual([join("bin", "copilot.exe")]);
+});
+it("pins a Windows executable for every Windows provider archive", () => {
+  for (const [id, release] of Object.entries(PROVIDER_RELEASES))
+    for (const [target, archive] of Object.entries(release.archives))
+      if (target.startsWith("win32-"))
+        expect(archive.binary ?? release.binary, `${id} ${target}`).toMatch(/\.exe$/);
+  expect(Object.keys(PROVIDER_RELEASES.claude?.archives ?? {})).toEqual(
+    expect.arrayContaining(["win32-x64", "win32-arm64"]),
+  );
+});
+it("keeps an install valid when only another host's artifacts change", () => {
+  const release = PROVIDER_RELEASES.claude;
+  if (!release) throw new Error("claude is pinned");
+  const identity = managedProviderIdentity(release, "linux-x64");
+  const { "win32-x64": _windows, ...others } = release.archives;
+  expect(managedProviderIdentity({ ...release, archives: others }, "linux-x64")).toBe(identity);
+  const moved = { ...release.archives["linux-x64"], url: "https://registry.npmjs.org/other.tgz" };
+  expect(
+    managedProviderIdentity(
+      { ...release, archives: { ...release.archives, "linux-x64": moved as never } },
+      "linux-x64",
+    ),
+  ).not.toBe(identity);
+  expect(managedProviderIdentity(release, "win32-x64")).not.toBe(identity);
 });
