@@ -488,8 +488,8 @@
       "summary": "Pull requests stay gated on Linux; macOS and Windows runners execute only a small platform contract layer, with packaged smoke tests nightly.",
       "updated": "2026-12-01",
       "path": "knowledge/architecture/decisions/cross-platform-ci.md",
-      "lines": 108,
-      "bytes": 5696,
+      "lines": 110,
+      "bytes": 6204,
       "code_refs": [
         ".github/workflows/ci.yml",
         ".github/workflows/release.yml",
@@ -800,8 +800,8 @@
       "summary": "Build, run and smoke-test the unsigned Electron desktop package for macOS arm64, Linux x64 and arm64, and Windows x64 and arm64.",
       "updated": "2026-12-02",
       "path": "knowledge/operations/distribution/desktop.md",
-      "lines": 103,
-      "bytes": 7449,
+      "lines": 110,
+      "bytes": 8298,
       "code_refs": [
         "scripts/package-desktop.mjs",
         "scripts/test-desktop.mjs",

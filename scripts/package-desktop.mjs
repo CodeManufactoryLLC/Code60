@@ -28,6 +28,7 @@ import { promisify } from "node:util";
 import { acquirePayload } from "./distribution/acquire.mjs";
 import { runCommand } from "./distribution/command.mjs";
 import { platform } from "./distribution/descriptor.mjs";
+import { signerFromEnvironment, signFile, signTree } from "./sign-windows.mjs";
 
 const execute = promisify(execFile);
 const repository = fileURLToPath(new URL("..", import.meta.url));
@@ -87,16 +88,16 @@ export const RELEASE_FEED = Object.freeze({
 
 /**
  * What a package trusts when it updates itself (SEC-4.4.5); the shell reads it from inside the
- * application archive. An unsigned build has no publisher, no metadata key and no release
- * signature, so it never updates itself. A feed other than the release feed is accepted only on
- * this computer's loopback address, which is how the update test serves one.
+ * application archive. An unsigned build has no metadata key and no release signature, so it
+ * never updates itself; on Windows the shell asks instead who signed the running program. A feed
+ * other than the release feed is accepted only on this computer's loopback address, which is how
+ * the update test serves one.
  */
-export function updatePolicy({ feed, publisherName, metadataKey, releaseSigned } = {}) {
+export function updatePolicy({ feed, metadataKey, releaseSigned } = {}) {
   if (feed !== undefined && !/^http:\/\/127\.0\.0\.1:\d{1,5}(?:\/[\w./-]*)?$/.test(feed))
     throw new Error("A test update feed must be an http://127.0.0.1 address");
   return {
     feed: feed === undefined ? { ...RELEASE_FEED } : { provider: "generic", url: feed },
-    publisherName: publisherName || null,
     metadataKey: metadataKey || null,
     releaseSigned: releaseSigned === true,
   };
@@ -111,6 +112,7 @@ export function builderConfiguration({
   formats,
   electronVersion,
   policy = updatePolicy(),
+  signer = { kind: "none" },
 }) {
   return {
     // Named explicitly: the staged project has no dependencies to read the version from.
@@ -153,6 +155,9 @@ export function builderConfiguration({
         recursive: true,
         verbatimSymlinks: true,
       });
+      // Windows: the programs beside the shell (the host helper, native add-ons) are signed here,
+      // before the installer is built around them. Files their own publisher signed are left.
+      if (os === "win32") await signTree(signer, resources);
     },
     afterSign: async (context) => {
       if (os !== "darwin") return;
@@ -186,11 +191,19 @@ export function builderConfiguration({
       executableName: "code60",
       ...(os === "linux" ? { target: formats } : {}),
     },
-    // Unsigned build: with no certificate configured the packaging tool signs nothing. Release
-    // signing belongs to the release phase.
+    // With no signer configured the packaging tool signs nothing. With one, it hands every file
+    // it would sign (the app, the uninstaller, the installer) to scripts/sign-windows.mjs.
     win: {
       icon: join(repository, "packaging", "icon.ico"),
       ...(os === "win32" ? { target: formats } : {}),
+      ...(signer.kind === "none"
+        ? {}
+        : {
+            signtoolOptions: {
+              sign: (configuration) => signFile(signer, configuration.path),
+              signingHashAlgorithms: ["sha256"],
+            },
+          }),
     },
     // A per-user installer: no administrator rights, installed under the user's own profile.
     nsis: {
@@ -263,6 +276,24 @@ async function stageNode(target, destination, signal) {
   }
 }
 
+/** The manifest of the packaged shell: what the packaging tool names the application from. */
+export const shellManifest = (version) =>
+  `${JSON.stringify(
+    {
+      name: "code60",
+      productName: "Code60",
+      version,
+      description: "Desktop application for orchestrating coding agents",
+      author: "Code Manufactory LLC",
+      license: "Apache-2.0",
+      homepage: "https://github.com/CodeManufactoryLLC/code60",
+      type: "module",
+      main: "main.js",
+    },
+    null,
+    2,
+  )}\n`;
+
 /** Bundles the shell and everything it imports into one file; Electron itself stays external. */
 async function stageShell(stage, version, policy) {
   const { build } = await import("vite");
@@ -284,24 +315,7 @@ async function stageShell(stage, version, policy) {
     },
     ssr: { noExternal: true },
   });
-  await writeFile(
-    join(app, "package.json"),
-    `${JSON.stringify(
-      {
-        name: "code60",
-        productName: "Code60",
-        version,
-        description: "Desktop application for orchestrating coding agents",
-        author: "Code Manufactory LLC",
-        license: "Apache-2.0",
-        homepage: "https://github.com/CodeManufactoryLLC/code60",
-        type: "module",
-        main: "main.js",
-      },
-      null,
-      2,
-    )}\n`,
-  );
+  await writeFile(join(app, "package.json"), shellManifest(version));
   await writeFile(join(app, "update-policy.json"), `${JSON.stringify(policy, null, 2)}\n`);
 }
 
@@ -377,6 +391,8 @@ export async function packageDesktop(options, { signal } = {}) {
   if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/.test(version))
     throw new Error(`Not a package version: ${version}`);
   const policy = options.policy ?? updatePolicy();
+  // Signing is configured by the environment and applies to Windows packages only.
+  const signer = os === "win32" ? (options.signer ?? signerFromEnvironment()) : { kind: "none" };
   await stageNode(target, join(stage, "node"), signal);
   await stageShell(stage, version, policy);
   const manifest = JSON.parse(await readFile(join(repository, "package.json"), "utf8"));
@@ -406,6 +422,7 @@ export async function packageDesktop(options, { signal } = {}) {
       formats,
       electronVersion: manifest.devDependencies.electron,
       policy,
+      signer,
     }),
   });
   // A build that reports nothing built is a failure, not an empty success.

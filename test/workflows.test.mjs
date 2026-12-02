@@ -380,6 +380,53 @@ describe("flake hunt and report workflows", () => {
   });
 });
 
+describe("desktop release dry run", () => {
+  const workflow = (name) =>
+    parse(readFileSync(new URL(`../.github/workflows/${name}.yml`, import.meta.url), "utf8"));
+  const runs = (job) => job.steps.map((step) => step.run ?? "").join("\n");
+
+  it("hands the tested Windows tree to the release job, recorded before the tests", () => {
+    const steps = workflow("desktop").jobs.package.steps;
+    const index = (text) => steps.findIndex((step) => (step.run ?? "").includes(text));
+    expect(index("desktop-tree.mjs write")).toBeGreaterThan(index("npm run package:desktop"));
+    expect(index("desktop-tree.mjs write")).toBeLessThan(index("scripts/test-desktop.mjs"));
+    expect(index("desktop-tree.mjs verify")).toBeGreaterThan(index("scripts/test-desktop.mjs"));
+    const upload = steps.find((step) => step.with?.name === "desktop-tree-${{ matrix.target }}");
+    expect(upload.if).toBe("runner.os == 'Windows'");
+    expect(upload.with.path).toContain("tree.json");
+  });
+
+  it("signs only what an accepted run built, and neither builds nor publishes", () => {
+    const release = workflow("release-desktop");
+    expect(Object.keys(release.on)).toEqual(["workflow_dispatch"]);
+    expect(release.permissions).toEqual({ contents: "read", actions: "read" });
+    const job = release.jobs.sign;
+    expect(job.permissions).toBeUndefined();
+    const text = JSON.stringify(release);
+    for (const forbidden of [
+      "secrets.",
+      "package:payload",
+      "package:desktop",
+      "npm run build",
+      "upload-artifact",
+      "gh release",
+      "npm publish",
+    ])
+      expect(text, forbidden).not.toContain(forbidden);
+    // The commit comes from the accepted run, which must be a Desktop packages run that passed.
+    const accepted = job.steps.find((step) => step.id === "accepted");
+    expect(accepted.run).toContain('"$path" != ".github/workflows/desktop.yml"');
+    expect(accepted.run).toContain('"$conclusion" != "success"');
+    const checkout = job.steps.find((step) => step.uses?.startsWith("actions/checkout@"));
+    expect(checkout.with.ref).toBe("${{ steps.accepted.outputs.sha }}");
+    const download = job.steps.find((step) => step.uses?.startsWith("actions/download-artifact@"));
+    expect(download.with["run-id"]).toBe("${{ inputs.run }}");
+    expect(runs(job)).toContain('--commit "${{ steps.accepted.outputs.sha }}"');
+    // The certificate made for the run cannot leave it.
+    expect(runs(job)).toContain("-KeyExportPolicy NonExportable");
+  });
+});
+
 describe("workflow expressions GitHub rejects", () => {
   it("never uses hashFiles in a job-level condition, which makes the whole workflow invalid", async () => {
     const { readdir } = await import("node:fs/promises");

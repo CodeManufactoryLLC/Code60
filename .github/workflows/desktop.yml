@@ -28,7 +28,7 @@ jobs:
           - { target: darwin-arm64, os: macos-15 }
           - { target: linux-x64, os: ubuntu-24.04 }
           - { target: linux-arm64, os: ubuntu-24.04-arm }
-          - { target: win32-x64, os: windows-2025, timeout: 45 }
+          - { target: win32-x64, os: windows-2025, timeout: 75 }
           - { target: win32-arm64, os: windows-11-arm, timeout: 65 }
     defaults:
       run:
@@ -43,6 +43,13 @@ jobs:
       - run: npm run prepare:models
       - run: npm run package:payload
       - run: npm run package:desktop
+      # The release job signs this tree, not the installer: programs inside a finished installer
+      # cannot be signed. Every file is recorded before the tests and checked again after them.
+      - name: Record the Windows package tree
+        if: runner.os == 'Windows'
+        run: |
+          output="release/desktop/${{ matrix.target }}"
+          node scripts/desktop-tree.mjs write "$output"/win*-unpacked "$output/tree.json"
       - name: Smoke test the packaged app
         run: |
           if [ "$RUNNER_OS" = "Linux" ]; then
@@ -54,6 +61,44 @@ jobs:
       - name: Update from an earlier release
         if: runner.os == 'Linux'
         run: xvfb-run --auto-servernum node scripts/test-desktop-update.mjs
+      # SEC-4.4 on Windows: an installed earlier release refuses an unsigned installer and one
+      # signed by another publisher, then installs the one its own publisher signed. The two
+      # code-signing certificates are made here, trusted on this runner only, cannot be exported,
+      # and are gone with the runner. Not on every push: it builds and installs two more packages.
+      - name: Update from an earlier release, signed with test certificates
+        if: matrix.target == 'win32-x64' && github.event_name != 'push'
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $made = foreach ($name in 'Code60 Test Publisher', 'Code60 Other Test Publisher') {
+            $certificate = New-SelfSignedCertificate -Type CodeSigningCert -Subject "CN=$name" `
+              -CertStoreLocation Cert:\CurrentUser\My -KeyExportPolicy NonExportable `
+              -NotAfter (Get-Date).AddDays(2)
+            $file = Join-Path $env:RUNNER_TEMP "$($certificate.Thumbprint).cer"
+            Export-Certificate -Cert $certificate -FilePath $file | Out-Null
+            Import-Certificate -FilePath $file -CertStoreLocation Cert:\LocalMachine\Root | Out-Null
+            $certificate.Thumbprint
+          }
+          $env:CODE60_SIGN_MODE = 'store'
+          $env:CODE60_SIGN_THUMBPRINT = $made[0]
+          $env:CODE60_TEST_OTHER_THUMBPRINT = $made[1]
+          node scripts/test-desktop-update.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Check the tested Windows package tree is unchanged
+        if: runner.os == 'Windows'
+        run: |
+          output="release/desktop/${{ matrix.target }}"
+          node scripts/desktop-tree.mjs verify "$output"/win*-unpacked "$output/tree.json" --target "${{ matrix.target }}"
+      - uses: actions/upload-artifact@v7.0.2
+        if: runner.os == 'Windows'
+        with:
+          name: desktop-tree-${{ matrix.target }}
+          path: |
+            release/desktop/${{ matrix.target }}/win*-unpacked
+            release/desktop/${{ matrix.target }}/tree.json
+          retention-days: 7
+          compression-level: 1
+          if-no-files-found: error
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: desktop-${{ matrix.target }}

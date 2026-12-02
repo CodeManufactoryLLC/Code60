@@ -53,6 +53,7 @@ export function posixHost(spec: PosixHostSpec, arch: string): HostPlatform {
     searchPathProbe: (marker) =>
       `/usr/bin/printf '%s\\n' '${marker}_BEGIN'; /usr/bin/printenv PATH; /usr/bin/printf '%s\\n' '${marker}_END'`,
     isSuperuser: () => currentUser() === 0,
+    codePublisher: async () => null,
     ownedByCurrentUser(_path, { uid }) {
       const user = currentUser();
       return user !== undefined && BigInt(uid) === BigInt(user);
