@@ -4,8 +4,9 @@ import { mkdir, mkdtemp, open, readFile, realpath, rm, symlink, writeFile } from
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createFakeHost, hostPlatform } from "../platform/index.js";
 import * as gitExec from "./exec.js";
-import { createGit, parseNameStatus, parseWorktrees } from "./index.js";
+import { createGit, parseNameStatus, parseWorktrees, worktreeConfigCommands } from "./index.js";
 
 function git(cwd: string, ...args: string[]): string {
   return execFileSync("git", args, { cwd, encoding: "utf8" });
@@ -56,6 +57,36 @@ describe("git", () => {
     await expect(g.resolveCommit(repo, "nope")).rejects.toThrow(/unknown revision 'nope'/);
     await expect(g.resolveCommit(repo, "--all")).rejects.toThrow(/invalid revision/);
   });
+
+  it("configures long paths for new worktrees on Windows only", () => {
+    expect(worktreeConfigCommands(createFakeHost({ os: "win32" }))).toEqual([
+      ["config", "--local", "core.longpaths", "true"],
+    ]);
+    expect(worktreeConfigCommands(createFakeHost({ os: "linux" }))).toEqual([]);
+    expect(worktreeConfigCommands(createFakeHost({ os: "darwin" }))).toEqual([]);
+  });
+
+  it.runIf(hostPlatform().os === "win32")(
+    "checks out a tracked file whose full path exceeds 260 characters",
+    async () => {
+      const segments = ["a", "b", "c", "d"].map((letter) => letter.repeat(60));
+      const relative = join(...segments, "long-path-file.txt");
+      await mkdir(join(repo, ...segments), { recursive: true });
+      // No newline, so the check holds whatever the machine's line-ending settings are.
+      await writeFile(join(repo, relative), "deep");
+      git(repo, "-c", "core.longpaths=true", "add", ".");
+      git(repo, "-c", "core.longpaths=true", "commit", "-q", "-m", "deep");
+      const base = await g.resolveCommit(repo, "HEAD");
+      const wt = join(dir, "wt");
+      expect(join(wt, relative).length).toBeGreaterThan(260);
+
+      await g.addWorktree({ repoDir: repo, path: wt, branch: "code60/long", base });
+
+      expect(await readFile(join(wt, relative), "utf8")).toBe("deep");
+      expect(git(wt, "config", "core.longpaths").trim()).toBe("true");
+      expect(git(wt, "status", "--porcelain")).toBe("");
+    },
+  );
 
   it("lists worktrees and measures regular files without Git metadata or symlinks", async () => {
     const base = await g.resolveCommit(repo, "HEAD");
