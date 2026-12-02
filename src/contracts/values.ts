@@ -11,7 +11,26 @@ z.config({ jitless: true });
  * operating system, so it accepts both; the backend checks a path under its own system's rules.
  */
 export const isAbsoluteLocalPath = (value: string): boolean =>
-  value.startsWith("/") || /^[A-Za-z]:[\\/]/.test(value);
+  value.startsWith("/") || isWindowsDrivePath(value);
+
+/**
+ * A Windows path from a drive root (`C:\Users\a`). No other colon may follow the drive's: that
+ * would name an alternate data stream, not a folder.
+ */
+export const isWindowsDrivePath = (value: string): boolean => /^[A-Za-z]:[\\/][^:]*$/.test(value);
+
+/** Names Windows reserves for devices, with or without an extension. */
+const WINDOWS_DEVICE_NAME = /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i;
+
+/**
+ * Whether one path segment is a name Windows can give a file or folder: no reserved device name,
+ * none of `<>:"/\|?*` or a control character, and no trailing dot or space.
+ */
+export const isWindowsFileName = (name: string): boolean =>
+  name !== "" &&
+  !WINDOWS_DEVICE_NAME.test(name) &&
+  !/[<>:"/\\|?*\u0000-\u001f]/.test(name) &&
+  !/[. ]$/.test(name);
 
 export const TOOL_KINDS = [
   "read",

@@ -77,7 +77,12 @@ export * from "./terminal.js";
 export * from "./usage.js";
 export * from "./web-links.js";
 
-import { isAbsoluteLocalPath, modeChangeSchema } from "../contracts/index.js";
+import {
+  isAbsoluteLocalPath,
+  isWindowsDrivePath,
+  isWindowsFileName,
+  modeChangeSchema,
+} from "../contracts/index.js";
 import type { AgentSetupSnapshot, SetupAttempt, SetupBegin, SetupIdentity } from "./agent-setup.js";
 
 export * from "./agent-setup.js";
@@ -1105,6 +1110,15 @@ const fileContextSchema = z
   .refine(
     (context) => (context.projectId === undefined) === (context.databaseEpoch === undefined),
     "Project identity and database epoch are required together",
+  )
+  .refine(
+    // Under a Windows root, every name must be one Windows can give a file or folder.
+    (context) =>
+      !isWindowsDrivePath(context.root) ||
+      [...context.directories, context.preview ?? ""]
+        .flatMap((path) => (path === "" ? [] : path.split("/")))
+        .every(isWindowsFileName),
+    "Expected names Windows allows",
   );
 export const parseFileContext = (value: unknown) => parseValue(fileContextSchema.nullable(), value);
 
