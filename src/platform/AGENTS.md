@@ -11,6 +11,11 @@ through `index.ts`. Bridge, renderer and contracts must never import this module
   Add an operating-system difference as a port member, implement it in every adapter and the
   fake, and add a case to `test/support/host-contract.ts`. Never branch on `process.platform`
   in another module; `npm run check:platform-seam` fails it.
+- `host-win32.ts` is the Windows adapter. Windows is not a supported host: `hostPlatform()`
+  refuses it, and `hostAdapterFor` exists for the contract suite and the fake only. Where Windows
+  needs a native helper the adapter fails closed (ownership checks throw) and the contract
+  harness in `test/host-platform.test.ts` declares the gap. Close a gap by implementing it and
+  deleting its declaration; never by returning a permissive answer.
 - `modes.ts` names every file mode and mode test. Other modules use these names, never an octal
   literal. A host without POSIX modes will ignore them and protect private data in its adapter.
 - Guarded writes, the private-state lock, PTYs and the credential store are still POSIX

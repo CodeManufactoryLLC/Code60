@@ -136,13 +136,19 @@ describe("Docker-only validation", () => {
     expect(platform["runs-on"]).toBe("${{ matrix.os }}");
     expect(platform.strategy).toEqual({
       "fail-fast": false,
-      matrix: { os: ["ubuntu-24.04", "macos-15"] },
+      matrix: { os: ["ubuntu-24.04", "macos-15", "windows-2025"] },
     });
+    expect(platform.defaults).toEqual({ run: { shell: "bash" } });
     expect(platform["timeout-minutes"]).toBe(10);
     expect(platform.if).toBe("contains(fromJSON(needs.impact.outputs.jobs), 'platform')");
-    expect(platform.steps.map((step) => step.run).filter(Boolean)).toEqual([
-      "ONNXRUNTIME_NODE_INSTALL=skip npm ci",
-      "npm run test:platform",
+    expect(
+      platform.steps.filter((step) => step.run).map((step) => [step.if ?? null, step.run]),
+    ).toEqual([
+      [null, "ONNXRUNTIME_NODE_INSTALL=skip npm ci"],
+      // Supported hosts run the whole platform module; Windows runs the adapter contract only
+      // until the rest of the module has Windows implementations.
+      ["runner.os != 'Windows'", "npm run test:platform"],
+      ["runner.os == 'Windows'", "npm run test:platform:contract"],
     ]);
     expect(release.jobs).not.toHaveProperty("platform");
     // Droid reviews were removed: the Factory subscription lapsed and the checks only failed.

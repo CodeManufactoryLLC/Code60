@@ -92,6 +92,16 @@ The baseline holds four signal names in two files and nothing else. Both files a
 
 The `win32` adapter passes the contract suite first. Next the backend runs headless on Windows with an ordinary browser. Only then is a Windows package built. A failure on a real machine then points at the adapter, not at the shell or the installer.
 
+State of that work:
+
+- `host-win32.ts` implements the port with tools that ship with Windows, and the `platform` CI job runs the contract against it on a Windows runner.
+- `hostPlatform()` still refuses Windows. `hostAdapterFor` returns the adapter for the contract suite and the fake only.
+- The harness declares two gaps, and the contract checks that each fails closed: file ownership and owner-only checks (they throw until a native ACL helper exists), and no-follow opens (the flags are empty).
+- Without a Job Object, a process group is the tree under its root and every stop is forced.
+- Guarded writes, the private-state lock, PTYs and the credential store have no Windows implementation yet.
+
+Windows becomes a supported host when the harness declares no gaps and the rest of `src/platform` runs on the Windows runner.
+
 ### 2.8 Scope reduction first
 
 The CLI installer, payload pipeline and service registration are removed before the port is defined (`KB-ARCH-011`). The port therefore never includes installation ownership locks, removal receipts or `launchd`/`systemd` control.

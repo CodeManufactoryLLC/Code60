@@ -44,8 +44,10 @@ export {
   type VolumeProbeResult,
 } from "./health-probes.js";
 export {
+  type AdapterOs,
   type HostOs,
   type HostPlatform,
+  hostAdapterFor,
   hostPlatform,
   hostPlatformFor,
   type StoppableProcess,

@@ -1,6 +1,6 @@
 import { mkdtemp, open, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { isAbsolute, join } from "node:path";
+import { join, posix, win32 } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { HostPlatform, StoppableProcess } from "../../src/platform/index.js";
 import { PROCESS_CONDITION_WAIT_MS } from "./budgets.js";
@@ -12,9 +12,24 @@ interface ContractProcess {
   child: StoppableProcess;
 }
 
+/**
+ * Behavior an adapter cannot provide yet. A harness that declares a gap is checked for failing
+ * closed (or for the documented weaker behavior) instead, so the gap is visible and removing it
+ * means deleting the declaration, not editing an assertion.
+ */
+export type ContractGap =
+  /** No way to ask who owns a file or whether only the owner can use it. */
+  | "ownership"
+  /** No `open` flag that refuses a final symbolic link. */
+  | "no-follow";
+
 /** What a harness supplies so one set of cases can run against a real adapter or the fake. */
 export interface HostContractHarness {
   host: HostPlatform;
+  /** Contract behavior this adapter does not provide yet, on the system the suite runs on. */
+  gaps?: readonly ContractGap[];
+  /** Runs a real program and resolves with its exit code. Only real adapters supply this. */
+  run?(file: string, args: readonly string[]): Promise<number | null>;
   /** Starts a long-running process that leads its own process group. */
   start(): Promise<ContractProcess>;
   /** The owner `stat` would report for a file this process creates, and a different owner. */
@@ -44,6 +59,10 @@ export function describeHostContract(name: string, create: () => HostContractHar
       harness = create();
       return harness;
     };
+    /** Paths are judged by the rules of the adapter's operating system, not the test machine's. */
+    const flavor = (host: HostPlatform) => (host.os === "win32" ? win32 : posix);
+    const home = (host: HostPlatform) =>
+      host.os === "win32" ? "C:\\Users\\someone" : "/home/someone";
     const temporary = async () => {
       const directory = await mkdtemp(join(tmpdir(), "code60-host-contract-"));
       directories.push(directory);
@@ -69,10 +88,10 @@ export function describeHostContract(name: string, create: () => HostContractHar
         host.nullDevice,
         host.noopExecutable,
         ...host.terminalShells,
-        ...host.toolDirectories("/home/someone"),
+        ...host.toolDirectories(home(host)),
       ];
       expect(host.terminalShells.length).toBeGreaterThan(0);
-      for (const path of paths) expect(isAbsolute(path), path).toBe(true);
+      for (const path of paths) expect(flavor(host).isAbsolute(path), path).toBe(true);
       expect(Array.isArray(host.terminalShellArgs("sh"))).toBe(true);
     });
 
@@ -95,15 +114,21 @@ export function describeHostContract(name: string, create: () => HostContractHar
     it("describes a login-item file completely, or names none", () => {
       const { host } = use();
       const command = ["/opt/Code60/code60", "--with space", "100%"] as const;
-      const entry = host.autostartEntry({ HOME: "/home/someone" }, command);
+      const entry = host.autostartEntry({ HOME: home(host) }, command);
       if (entry === null) return;
-      expect(isAbsolute(entry.path)).toBe(true);
-      expect(entry.path.startsWith("/home/someone/")).toBe(true);
+      expect(flavor(host).isAbsolute(entry.path)).toBe(true);
+      expect(entry.path.startsWith(`${home(host)}${flavor(host).sep}`)).toBe(true);
       for (const argument of ["/opt/Code60/code60", "--with space"])
         expect(entry.contents).toContain(argument);
       // A percent sign would be read as a field code unless it is doubled.
       expect(entry.contents).toContain("100%%");
-      expect(() => host.autostartEntry({ HOME: "/home/someone" }, ["/bin/x\nExec=evil"])).toThrow();
+      expect(() => host.autostartEntry({ HOME: home(host) }, ["/bin/x\nExec=evil"])).toThrow();
+    });
+
+    it("names a do-nothing program that really succeeds when handed a URL", async () => {
+      const { host, run } = use();
+      if (!run) return;
+      expect(await run(host.noopExecutable, ["http://127.0.0.1:6060/"])).toBe(0);
     });
 
     it("compares path spellings stably", () => {
@@ -114,7 +139,14 @@ export function describeHostContract(name: string, create: () => HostContractHar
     });
 
     it("recognizes the current user's files and owner-only modes", async () => {
-      const { host, owners } = use();
+      const { host, owners, gaps = [] } = use();
+      expect(typeof host.isSuperuser()).toBe("boolean");
+      if (gaps.includes("ownership")) {
+        // Without a way to ask, the adapter must refuse to answer, never guess "safe".
+        expect(() => host.ownedByCurrentUser(0)).toThrow();
+        expect(() => host.ownerOnly(0o100600)).toThrow();
+        return;
+      }
       const { current, other } = await owners();
       expect(host.ownedByCurrentUser(current)).toBe(true);
       expect(host.ownedByCurrentUser(other)).toBe(false);
@@ -123,22 +155,26 @@ export function describeHostContract(name: string, create: () => HostContractHar
       expect(host.ownerOnly(privateFile)).toBe(true);
       expect(host.ownerOnly(BigInt(privateFile))).toBe(true);
       expect(host.ownerOnly(sharedFile)).toBe(false);
-      expect(typeof host.isSuperuser()).toBe("boolean");
     });
 
     it("refuses to read through a final symbolic link", async () => {
-      const { host } = use();
+      const { host, gaps = [] } = use();
       const directory = await temporary();
       const target = join(directory, "target.txt");
       const link = join(directory, "link.txt");
       await writeFile(target, "content");
-      await symlink(target, link);
       const direct = await open(target, host.readNoFollow);
       try {
         expect(await direct.readFile("utf8")).toBe("content");
       } finally {
         await direct.close();
       }
+      if (gaps.includes("no-follow")) {
+        // The flags must at least be harmless: empty, so an ordinary read still works.
+        expect([host.noFollow, host.nonBlocking]).toEqual([0, 0]);
+        return;
+      }
+      await symlink(target, link);
       await expect(open(link, host.readNoFollow)).rejects.toThrow();
       expect(host.readNoFollow & host.noFollow).toBe(host.noFollow);
       expect(host.readNoFollow & host.nonBlocking).toBe(host.nonBlocking);

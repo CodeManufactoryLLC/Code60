@@ -185,7 +185,7 @@ Not done, or not verified:
 come. Closing the window keeps the backend running and Quit stops it: verified
 from source and in the macOS package.
 
-## Phase 4: Windows
+## Phase 4: Windows (step 1 in progress)
 
 In this order, each step gated on the one before:
 
@@ -196,8 +196,27 @@ In this order, each step gated on the one before:
 3. Accept `win32` in `assertSupportedPlatform`.
 4. Package for Windows x64 and arm64 and add both to L2.
 
-**Exit:** the contract suite passes on Windows inside the budget; L2 is green on
-both Windows targets for seven consecutive nights.
+Done so far (step 1, first slice):
+
+- `host-win32.ts`: the port implemented with tools that ship with Windows.
+- The contract suite judges paths by the adapter's operating system and takes a
+  list of declared gaps, each checked for failing closed.
+- Windows added to the L1 `platform` job, running the adapter contract only.
+
+Still to do in step 1:
+
+- **Native helper.** Owner and ACL queries, a Job Object for agent process
+  trees, and ConPTY. Until it exists, ownership checks throw, there is no
+  no-follow open, and every stop is a forced tree stop.
+- **The rest of `src/platform` on Windows.** Guarded writes, the private-state
+  lock (it uses Unix sockets and file modes), PTYs and the credential store.
+- **The port's open flags.** A flag cannot refuse a final link on Windows; the
+  port needs an open operation the adapter implements.
+- No Windows machine is available for local work, so every Windows result comes
+  from the CI runner.
+
+**Exit:** the contract suite passes on Windows with no declared gaps inside the
+budget; L2 is green on both Windows targets for seven consecutive nights.
 
 ## Phase 5: release
 

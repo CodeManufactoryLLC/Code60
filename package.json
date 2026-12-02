@@ -26,6 +26,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:platform": "node scripts/build-pty-helper.mjs && vitest run src/platform test/host-platform.test.ts",
+    "test:platform:contract": "vitest run test/host-platform.test.ts",
     "smoke:commuter": "tsx scripts/commuter-smoke.ts",
     "pretest:coverage": "node scripts/build-pty-helper.mjs",
     "test:coverage": "vitest run --coverage && node scripts/check-new-coverage.mjs",
