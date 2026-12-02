@@ -543,3 +543,112 @@ it("stops publishing after dispose and publishes again after the next load", asy
   expect(views.length).toBeGreaterThan(count);
   expect(views.at(-1)).toMatchObject({ overview: { state: "ready" }, refreshing: false });
 });
+
+it("polls the open project quietly: no progress, new data replaces old", async () => {
+  const { model, calls, views, last, world } = backend();
+  await model.load({ selectedProjectId: WIDGETS });
+  const before = views.length;
+  calls.length = 0;
+  world.overviews.push(ready("acme", "Widgets", { checkedAt: 9, issues: [] }));
+  await model.poll();
+  expect(calls).toEqual(["repositories", { overview: WIDGETS, epoch: 3 }]);
+  expect(last()).toMatchObject({ selected: "acme/widgets", overview: { checkedAt: 9 } });
+  // Never flagged as reading, so the page does not flicker on each tick.
+  expect(views.slice(before).every((view) => !view.refreshing)).toBe(true);
+});
+
+it("polls through the sidebar project when the backend cannot list", async () => {
+  const { model, calls, last, world } = backend({ listing: false });
+  await model.load({ selectedProjectId: WIDGETS });
+  calls.length = 0;
+  world.overviews.push(ready("acme", "selected", { checkedAt: 7 }));
+  await model.poll();
+  expect(calls).toEqual(["overview"]);
+  expect(last().overview).toMatchObject({ checkedAt: 7 });
+});
+
+it("does not poll before a load, while busy, without a readable connection, or when hidden", async () => {
+  const idle = backend();
+  await idle.model.poll();
+  expect(idle.calls).toEqual([]);
+
+  const missing = backend({ status: "missing" });
+  await missing.model.load({ selectedProjectId: WIDGETS });
+  missing.calls.length = 0;
+  await missing.model.poll();
+  expect(missing.calls).toEqual([]);
+
+  const busy = backend();
+  const slow = gate(ready("acme", "Widgets"));
+  busy.world.overviews.push(slow.reply);
+  const loading = busy.model.load({ selectedProjectId: WIDGETS });
+  await settle();
+  busy.calls.length = 0;
+  await busy.model.poll();
+  expect(busy.calls).toEqual([]);
+  slow.release();
+  await loading;
+
+  busy.model.dispose();
+  busy.calls.length = 0;
+  await busy.model.poll();
+  expect(busy.calls).toEqual([]);
+});
+
+it("keeps what is on screen when a poll fails, and tries again on the next one", async () => {
+  const { model, last, fail, world } = backend();
+  await model.load({ selectedProjectId: WIDGETS });
+  fail.overview.push("GitHub is unreachable");
+  await model.poll();
+  expect(last()).toMatchObject({ error: "", overview: { state: "ready" } });
+  fail.list = "no listing";
+  await model.poll();
+  expect(last()).toMatchObject({ error: "", listError: "", overview: { state: "ready" } });
+  fail.list = "";
+  world.overviews.push(ready("acme", "Widgets", { checkedAt: 11 }));
+  await model.poll();
+  expect(last().overview).toMatchObject({ checkedAt: 11 });
+});
+
+it("clears an earlier repository error once a poll reads successfully", async () => {
+  const { model, last, fail } = backend();
+  // The first failure triggers one fresh listing, which fails too.
+  fail.overview.push("down", "down");
+  await model.load({ selectedProjectId: WIDGETS });
+  expect(last().error).toBe("down");
+  await model.poll();
+  expect(last()).toMatchObject({ error: "", overview: { state: "ready" } });
+});
+
+it("reads the page from the top when a project opens, closes or changes its remote", async () => {
+  const { model, views, last, world } = backend();
+  await model.load({ selectedProjectId: WIDGETS });
+  // The database was replaced: the listing carries a new epoch.
+  world.repositories = { ...twoRepositories(), databaseEpoch: 4 };
+  const before = views.length;
+  await model.poll();
+  expect(views.slice(before).some((view) => view.refreshing)).toBe(true);
+  expect(last()).toMatchObject({ refreshing: false, repositories: { databaseEpoch: 4 } });
+  // The shown repository's last project closed.
+  world.repositories = {
+    ...world.repositories,
+    repositories: world.repositories.repositories.filter(
+      (entry) => entry.repository.name !== "Widgets",
+    ),
+  };
+  await model.poll();
+  expect(last().selected).toBe("acme/api");
+});
+
+it("drops a poll that a newer action has superseded", async () => {
+  const { model, last, world } = backend();
+  await model.load({ selectedProjectId: WIDGETS });
+  const slow = gate(ready("acme", "Widgets", { checkedAt: 1 }));
+  world.overviews.push(slow.reply);
+  const polling = model.poll();
+  await settle();
+  await model.select("acme/api");
+  slow.release();
+  await polling;
+  expect(last()).toMatchObject({ selected: "acme/api", overview: { repository: { name: "api" } } });
+});

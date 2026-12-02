@@ -252,6 +252,7 @@ export function AppPages(props: AppPagesProps) {
         active={!splash && tabs.active === "github"}
         contextKey={projectsKey}
         selectedProjectId={snapshot?.projectInstanceId ?? null}
+        pollingPaused={snapshot?.polling.paused ?? false}
       />
     ),
     tables: parentHome("tables"),

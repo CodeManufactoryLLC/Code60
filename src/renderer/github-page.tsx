@@ -40,6 +40,7 @@ import {
   githubCanRead,
   githubHasToken,
   githubNeedsMemory,
+  githubPollIntervalMs,
   githubProblemText,
   githubReadOnly,
   githubRepositoryKey,
@@ -49,6 +50,7 @@ import {
 import { Modal } from "./modal.js";
 import { PageTitle } from "./page-title.js";
 import { RefreshAction } from "./refresh-action.js";
+import { observeServiceStatusPolling } from "./service-status-polling.js";
 
 /** Which dialog is open; both act on the stored token. */
 export type GithubDialog = "replace" | "disconnect" | null;
@@ -764,6 +766,7 @@ export function GithubPage({
   active = true,
   contextKey = "",
   selectedProjectId = null,
+  pollingPaused = false,
 }: {
   api: ApplicationClient;
   active?: boolean;
@@ -771,6 +774,8 @@ export function GithubPage({
   contextKey?: string;
   /** The sidebar's project: the default repository. */
   selectedProjectId?: string | null;
+  /** The application's polling switch: when paused, the page reads only on load and Refresh. */
+  pollingPaused?: boolean;
 }) {
   const [view, setView] = useState(initialGithubView);
   const [dialog, setDialog] = useState<GithubDialog>(null);
@@ -781,6 +786,11 @@ export function GithubPage({
     void model.load({ selectedProjectId });
     return model.dispose;
   }, [model, active, contextKey, selectedProjectId]);
+  // While the page is showing and the tab is visible, quietly read the open project again.
+  useEffect(() => {
+    if (!active || pollingPaused) return;
+    return observeServiceStatusPolling(model.poll, () => githubPollIntervalMs);
+  }, [model, active, pollingPaused]);
   return (
     <GithubContent
       view={view}
