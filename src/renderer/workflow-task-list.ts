@@ -96,7 +96,7 @@ export interface WorkflowTaskListHost {
   newKey(): string;
 }
 
-export type WorkflowTaskListActions = ReturnType<typeof workflowTaskListActions>;
+type WorkflowTaskListActions = ReturnType<typeof workflowTaskListActions>;
 export type WorkflowTaskRowActions = ReturnType<WorkflowTaskListActions["row"]>;
 export type WorkflowTaskEditorActions = WorkflowTaskListActions["editor"];
 
