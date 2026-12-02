@@ -68,6 +68,9 @@ export function PageTabBar({
   onAutoApprovalChange,
   tokenVision = false,
   onTokenVisionChange,
+  tokenVisionColor = null,
+  onTokenVisionColorChange,
+  themeColor = "#43b3ae",
   alerts,
   commands,
   workspace,
@@ -95,6 +98,9 @@ export function PageTabBar({
   onAutoApprovalChange?: ((enabled: boolean) => Promise<void>) | undefined;
   tokenVision?: boolean;
   onTokenVisionChange?(enabled: boolean): void;
+  tokenVisionColor?: string | null;
+  onTokenVisionColorChange?(color: string | null): void;
+  themeColor?: string;
   alerts?: HeaderAlertsProps | undefined;
   commands?(): void;
   workspace?(close: () => void): import("react").ReactNode;
@@ -207,6 +213,27 @@ export function PageTabBar({
             disabled={!onTokenVisionChange}
             onChange={(_event, { checked }) => onTokenVisionChange?.(checked)}
           />
+          {tokenVision && onTokenVisionColorChange && (
+            <span className="token-vision-color">
+              <input
+                type="color"
+                aria-label="TokenVision text color"
+                title="TokenVision text color"
+                value={tokenVisionColor ?? themeColor}
+                onChange={(event) => onTokenVisionColorChange(event.target.value)}
+              />
+              {tokenVisionColor && (
+                <button
+                  type="button"
+                  className="token-vision-reset"
+                  title="Use a shade of the theme color"
+                  onClick={() => onTokenVisionColorChange(null)}
+                >
+                  Reset
+                </button>
+              )}
+            </span>
+          )}
           {autoApprovalError && (
             <span className="header-inline-error" role="alert">
               Could not save auto-approve. Try again.

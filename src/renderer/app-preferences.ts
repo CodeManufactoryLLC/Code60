@@ -70,6 +70,20 @@ export function useAppPreferences() {
     document.documentElement.dataset.tokenVision = tokenVision ? "on" : "off";
     localStorage.setItem("code60.tokenVision", tokenVision ? "on" : "off");
   }, [tokenVision]);
+  const [tokenVisionColor, setTokenVisionColor] = useState<string | null>(() => {
+    const stored = localStorage.getItem("code60.tokenVisionColor");
+    return stored && /^#[0-9a-f]{6}$/i.test(stored) ? stored.toLowerCase() : null;
+  });
+  useLayoutEffect(() => {
+    const root = document.documentElement.style;
+    if (tokenVisionColor) {
+      root.setProperty("--token-vision-color", tokenVisionColor);
+      localStorage.setItem("code60.tokenVisionColor", tokenVisionColor);
+    } else {
+      root.removeProperty("--token-vision-color");
+      localStorage.removeItem("code60.tokenVisionColor");
+    }
+  }, [tokenVisionColor]);
   const [signals, setSignals] = useState(() => localStorage.getItem("code60.signals") === "on");
   const [charts, setCharts] = useState(() => localStorage.getItem("code60.gridCharts") !== "off");
   const [lines, setLines] = useState<TableLines>(() =>
@@ -132,6 +146,8 @@ export function useAppPreferences() {
     setShowRelayDot,
     tokenVision,
     setTokenVision,
+    tokenVisionColor,
+    setTokenVisionColor,
     signals,
     setSignals,
     charts,

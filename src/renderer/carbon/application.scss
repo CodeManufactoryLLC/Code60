@@ -668,7 +668,10 @@
         .memory-edit textarea
       ) {
         font-family: "Oxanium", var(--font);
-        color: color-mix(in srgb, var(--cds-link-primary) 85%, var(--cds-text-primary));
+        color: var(
+          --token-vision-color,
+          color-mix(in srgb, var(--cds-link-primary) 85%, var(--cds-text-primary))
+        );
       }
     }
     .transcript-content[data-variant="human"] {
@@ -1042,6 +1045,16 @@
         inset-inline-start:50%;
         transform:translateX(-50%);
         margin-inline:0;
+      }
+    }
+    .token-vision-color {
+      display:inline-flex; align-items:center; gap:.25rem; margin-inline-start:.5rem;
+      input[type="color"] {
+        inline-size:1.5rem; block-size:1.5rem; padding:0; border:1px solid var(--cds-border-strong); background:transparent; cursor:pointer;
+      }
+      .token-vision-reset {
+        background:transparent; border:0; padding:0 .25rem; color:var(--cds-link-primary); cursor:pointer;
+        @include type.type-style('body-compact-01');
       }
     }
     .auto-approve-toggle {

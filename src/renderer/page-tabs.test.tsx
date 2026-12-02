@@ -128,6 +128,38 @@ describe("database connection navigation", () => {
     expect(html).toContain('aria-label="Commands"');
     expect(html).toContain(">Workspace</button>");
   });
+  it("shows the TokenVision color picker only while the toggle is on", () => {
+    const render = (tokenVision: boolean, color: string | null) =>
+      renderToStaticMarkup(
+        <PageTabBar
+          showRelayDot={false}
+          onShowRelayDotChange={() => {}}
+          theme="system"
+          onThemeChange={() => {}}
+          tokenVision={tokenVision}
+          onTokenVisionChange={() => {}}
+          tokenVisionColor={color}
+          onTokenVisionColorChange={() => {}}
+          themeColor="#43b3ae"
+          tabs={{ ...initialTabs, active: "home" }}
+          settingsSection={null}
+          database={null}
+          onSelect={() => {}}
+          onOpenChat={() => {}}
+          onSettingsSectionSelect={() => {}}
+          navigation={{ busy: false }}
+          chats={[]}
+        />,
+      );
+    expect(render(false, null)).not.toContain("TokenVision text color");
+    const on = render(true, null);
+    expect(on).toContain('aria-label="TokenVision text color"');
+    expect(on).toContain('value="#43b3ae"');
+    expect(on).not.toContain("token-vision-reset");
+    const custom = render(true, "#ff8800");
+    expect(custom).toContain('value="#ff8800"');
+    expect(custom).toContain("token-vision-reset");
+  });
   it("renders the header Alerts bell with its unread count dot when alerts are supplied", () => {
     const html = renderToStaticMarkup(
       <PageTabBar
