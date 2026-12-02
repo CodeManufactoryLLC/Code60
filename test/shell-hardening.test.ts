@@ -83,6 +83,6 @@ describe("desktop shell entry point", () => {
     expect(main).toContain(".codePublisher(process.execPath)");
     expect(main).toContain("publisher: (file) => hostPlatform().codePublisher(file)");
     expect(main).toContain('else if (action === "update") await requestUpdate("ask")');
-    expect(main).toContain('else if (updateRequested(argv)) void requestUpdate("given")');
+    expect(main).toContain('else if (updateRequested(argv)) requestUpdate("given").catch');
   });
 });
