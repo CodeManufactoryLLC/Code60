@@ -239,12 +239,18 @@ Done so far (step 1, first slice):
   names up on PATH with PATHEXT, runs an npm command shim's script on Node and
   refuses any other batch file. `mergeSearchPath` follows the running
   system's rules. `SEC-4.3.5` and `SEC-4.2.15` carry Windows wording.
+- The credential store works on Windows: the helper uses Credential Manager
+  through `@napi-rs/keyring`, and its environment allowlist names what a
+  Windows Node process needs (system root, profile folders), matched
+  case-insensitively. A real Credential Manager round trip runs on the
+  Windows runner. `SEC-4.2.18`, `SEC-4.3.8` and `SEC-4.5.1` name the
+  operating-system credential store instead of Keychain and Secret Service.
 
 Still to do in step 1:
 
 - **Native helper, remaining operations.** ConPTY (needs Windows SDK
   10.0.22621 or later to build).
-- **The rest of `src/platform` on Windows.** PTYs and the credential store.
+- **The rest of `src/platform` on Windows.** PTYs.
 - **Port-level group stops.** `stopProcessGroup` on Windows still stops a
   tree with `taskkill /T /F`; owned processes no longer depend on it.
 - **`src/platform` tests on Windows.** Only the contract runs on the Windows

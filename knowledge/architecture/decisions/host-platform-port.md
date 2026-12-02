@@ -56,7 +56,7 @@ Windows has no process groups, no `forkpty`, no file modes and different file-re
 
 File modes are named constants and predicates in `modes.ts`. A host without POSIX modes ignores the constants and protects private data in its adapter.
 
-Pseudo-terminals and the credential store are still POSIX implementations inside `src/platform` that other modules call directly. They become port members when the Windows adapter is written (section 2.7).
+Pseudo-terminals are still a POSIX implementation inside `src/platform` that other modules call directly. They become port members when the Windows adapter is written (section 2.7).
 
 ### 2.2 Three adapters
 
@@ -104,7 +104,8 @@ State of that work:
 - `makePrivateDirectory` gives a Windows directory the user as owner and an inherited private access list. `replaceFile` retries sharing violations; `syncDirectory` is a no-op on Windows. Data folders default to `%APPDATA%` and `%LOCALAPPDATA%`.
 - The private-state lock keeps its protocol. On Windows its liveness endpoint is a named pipe and records add the creation stamp from `processCreated`, so a reused process ID is told apart.
 - Owned processes run through the helper inside a kill-on-close Job Object; a polite stop closes their input. `resolveCommand` searches PATH with PATHEXT, runs npm shims' scripts on Node and refuses other batch files.
-- PTYs and the credential store have no Windows implementation yet.
+- The credential store uses Credential Manager on Windows, with a Windows environment allowlist for its helper.
+- PTYs have no Windows implementation yet.
 
 Windows becomes a supported host when the rest of `src/platform` runs on the Windows runner.
 

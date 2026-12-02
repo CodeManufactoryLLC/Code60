@@ -18,6 +18,7 @@ import {
   hostPlatform,
   hostPlatformFor,
   lockPrivateState,
+  nativeCredentialStore,
   PRIVATE_FILE_MODE,
   privateDirectory,
   readPrivateJson,
@@ -752,6 +753,39 @@ describe("owned processes on this machine", () => {
         await expect(resolveCommand(["missing"], env, "win32")).rejects.toThrow("could not find");
       } finally {
         await rm(directory, { recursive: true, force: true });
+      }
+    },
+  );
+});
+
+// The operating system's own credential store, through the real helper in its owned process. On
+// Windows that is Credential Manager; macOS and Linux runners cover Keychain and Secret Service
+// with their own suites, without risking an unlock prompt here.
+describe("credential store on this machine", () => {
+  const helper = fileURLToPath(
+    new URL("./fixtures/credential-helper-from-source.mjs", import.meta.url),
+  );
+
+  it.runIf(onWindows)(
+    "keeps a secret in Credential Manager and removes it (SEC-4.2.18, SEC-4.3.8, SEC-4.5.1)",
+    async () => {
+      const credential = nativeCredentialStore(process.env, helper);
+      const address = { service: `code60.mcp.${randomUUID()}`, account: "c".repeat(64) };
+      const secret = `synthetic-${randomUUID()}`;
+      try {
+        const stored = await credential({ action: "set", ...address, secret });
+        // A session without a credential store says so rather than keeping the secret elsewhere.
+        if (stored.status === "unavailable") return;
+        expect(stored).toEqual({ status: "available" });
+        expect(await credential({ action: "get", ...address })).toEqual({
+          status: "available",
+          secret,
+        });
+      } finally {
+        expect(await credential({ action: "delete", ...address })).toMatchObject({
+          status: expect.stringMatching(/^(?:available|unavailable)$/),
+        });
+        await credential.close?.();
       }
     },
   );

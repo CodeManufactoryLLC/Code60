@@ -42,7 +42,10 @@ through `index.ts`. Bridge, renderer and contracts must never import this module
   Job Object only the helper holds; stopping the helper ends the tree. Never run a `.cmd` or
   `.bat` file: `resolveCommand` runs an npm shim's script on Node and refuses the rest, because
   `cmd.exe` cannot be quoted safely.
-- PTYs and the credential store are still POSIX implementations called directly. They move behind
+- The credential helper reaches Keychain, Secret Service or Windows Credential Manager. Give it
+  only `credentialHelperEnvironment` (names matched case-insensitively on Windows), never the
+  backend's whole environment.
+- PTYs are still a POSIX implementation called directly. They move behind
   port members when the Windows adapter is written; until then keep their operating-system
   branches inside this module.
 - Payload archive, descriptor and acquisition implementations are shared source
