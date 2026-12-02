@@ -7,6 +7,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createHash, generateKeyPairSync } from "node:crypto";
+import { openSync } from "node:fs";
 import { chmod, copyFile, mkdir, readdir, readFile, rm } from "node:fs/promises";
 import { createServer } from "node:http";
 import { basename, join, resolve } from "node:path";
@@ -96,6 +97,7 @@ const build = async (name, version) => {
 
 const run = await isolatedHome({ xdg: true });
 const launched = [];
+const appLog = join(run.home, "app.log");
 let backendPid;
 try {
   const earlier = await appImage(await build("earlier", earlierVersion(current)));
@@ -131,9 +133,22 @@ try {
 
   // A CI runner has no privileged sandbox helper and may have no FUSE; the app the updater
   // starts afterwards inherits the same settings.
-  const env = { ...run.env, APPIMAGE_EXTRACT_AND_RUN: "1", ELECTRON_DISABLE_SANDBOX: "1" };
+  // An AppImage run by extraction is not always told its own path, which is what it replaces
+  // when it updates, so the test names it as the mounted runtime would.
+  const env = {
+    ...run.env,
+    APPIMAGE: installed,
+    APPIMAGE_EXTRACT_AND_RUN: "1",
+    ELECTRON_DISABLE_SANDBOX: "1",
+  };
+  const output = openSync(appLog, "a");
   const start = (file, args = []) => {
-    const child = spawn(file, ["--no-sandbox", ...args], { env, stdio: "ignore" });
+    const child = spawn(file, ["--no-sandbox", ...args], {
+      env,
+      stdio: ["ignore", output, output],
+    });
+    // A launch can fail while the package is being replaced; the next one is tried.
+    child.on("error", () => {});
     launched.push(child);
     return child;
   };
@@ -152,7 +167,10 @@ try {
         if (await seen()) return;
         await new Promise((done) => setTimeout(done, 200));
       }
-      if (Date.now() >= deadline) throw new Error(`Timed out waiting for ${description}`);
+      if (Date.now() >= deadline) {
+        const seenRequests = requests.map((entry) => `${entry.mode}:${entry.name}`).join(" ");
+        throw new Error(`Timed out waiting for ${description}; the feed served: ${seenRequests}`);
+      }
     }
   };
   const untouched = async (phase) => {
@@ -207,6 +225,11 @@ try {
   console.log(
     `Desktop update journey passed for ${target}: ${earlierVersion(current)} to ${current}.`,
   );
+} catch (error) {
+  // What the app said, for whoever reads the failed run.
+  const said = await readFile(appLog, "utf8").catch(() => "");
+  console.error(said.split("\n").slice(-60).join("\n"));
+  throw error;
 } finally {
   for (const child of launched)
     if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
