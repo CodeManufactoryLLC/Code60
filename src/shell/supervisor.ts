@@ -6,12 +6,21 @@ export interface BackendProcess {
   stop(graceMs?: number): Promise<void>;
 }
 
+/**
+ * The backend that answers management requests. `parentPid` is its parent's process identifier:
+ * on Windows the owned process is the host helper, which runs the backend as its own child.
+ */
+interface RunningBackend {
+  readonly pid: number;
+  readonly parentPid: number | null;
+}
+
 /** What the supervisor needs from the outside world; tests supply in-memory versions. */
 export interface SupervisorPorts {
   /** Starts the backend on the bundled Node.js as an owned process. */
   spawn(): Promise<BackendProcess>;
-  /** The process identifier of the backend that currently answers management requests, or null. */
-  runningBackend(): Promise<number | null>;
+  /** The backend that currently answers management requests, or null. */
+  runningBackend(): Promise<RunningBackend | null>;
   /** The address the window loads. */
   origin(): Promise<string>;
   /** Asks the backend to finish its work and stop accepting requests. */
@@ -105,7 +114,9 @@ export class BackendSupervisor {
       for (;;) {
         if (child.hasExited()) throw new Error("The Code60 backend stopped while starting.");
         // Only our own child counts: another backend answering here would own the state instead.
-        if ((await this.ports.runningBackend().catch(() => null)) === child.pid) break;
+        // The owned process is the backend itself, or on Windows the helper that runs it.
+        const running = await this.ports.runningBackend().catch(() => null);
+        if (running && (running.pid === child.pid || running.parentPid === child.pid)) break;
         if (this.ports.now() >= deadline)
           throw new Error("The Code60 backend did not become ready in time.");
         await this.ports.wait(this.#options.pollMs);

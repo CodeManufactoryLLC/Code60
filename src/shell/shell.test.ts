@@ -6,7 +6,12 @@ import { createFakeHost } from "../platform/index.js";
 import { type AutostartPorts, setStartAtLogin, startsAtLogin } from "./autostart.js";
 import { statusPage, TITLE_BAR_OVERLAY, trayMenu } from "./menu.js";
 import { navigationDecision, permissionGranted } from "./navigation.js";
-import { backendEnvironment, resolveBackendRuntime } from "./runtime.js";
+import {
+  backendEnvironment,
+  QUIT_SWITCH,
+  quitRequested,
+  resolveBackendRuntime,
+} from "./runtime.js";
 
 const ORIGIN = "http://127.0.0.1:6060";
 
@@ -95,6 +100,30 @@ describe("backend runtime", () => {
       { CODE60_SHELL_NODE: "/bin/node\u0000x" },
     ])
       expect(() => resolveBackendRuntime({ ...inputs, env })).toThrow("CODE60_SHELL_NODE");
+  });
+
+  it("names the operating system's own executable and icon files when told them", () => {
+    const runtime = resolveBackendRuntime({
+      packaged: true,
+      resourcesPath: "resources",
+      sourceRoot: "ignored",
+      env: {},
+      nodeExecutable: "node.exe",
+      iconFile: "icon.ico",
+    });
+    expect(runtime.node).toBe(join("resources", "node", "bin", "node.exe"));
+    expect(runtime.icon).toBe(join("resources", "icon.ico"));
+  });
+
+  it("recognises a request to quit only among a command line's arguments", () => {
+    expect(QUIT_SWITCH).toBe("--quit");
+    expect(quitRequested(["Code60.exe", "--quit"])).toBe(true);
+    // A second launch's command line reaches the running instance with switches Chromium adds.
+    expect(quitRequested(["Code60.exe", "--allow-file-access-from-files", "--quit"])).toBe(true);
+    expect(quitRequested(["Code60.exe"])).toBe(false);
+    expect(quitRequested(["--quit"])).toBe(false);
+    expect(quitRequested(["Code60.exe", "--quit=1", "quit", "--quitting"])).toBe(false);
+    expect(quitRequested([])).toBe(false);
   });
 
   it("keeps Electron's own variables out of the backend's environment", () => {
@@ -232,23 +261,33 @@ describe("starting at login", () => {
     expect(await readFile(file, "utf8")).toContain("something-else");
   });
 
-  it("uses the operating system's own login item where there is no file", async () => {
-    let enabled = false;
-    const ports: AutostartPorts = {
-      host: createFakeHost({ os: "darwin" }),
-      env: { HOME: "/Users/someone" },
-      command: ["/Applications/Code60.app/Contents/MacOS/Code60"],
-      native: {
-        get: () => enabled,
-        set: (next) => {
-          enabled = next;
+  it.each([
+    ["darwin", { HOME: "/Users/someone" }, "/Applications/Code60.app/Contents/MacOS/Code60"],
+    [
+      "win32",
+      { USERPROFILE: "C:\\Users\\someone", APPDATA: "C:\\Users\\someone\\AppData\\Roaming" },
+      "C:\\Users\\someone\\AppData\\Local\\Programs\\Code60\\Code60.exe",
+    ],
+  ] as const)(
+    "uses the operating system's own login item where there is no file: %s",
+    async (os, env, program) => {
+      let enabled = false;
+      const ports: AutostartPorts = {
+        host: createFakeHost({ os }),
+        env,
+        command: [program],
+        native: {
+          get: () => enabled,
+          set: (next) => {
+            enabled = next;
+          },
         },
-      },
-    };
-    expect(await startsAtLogin(ports)).toBe(false);
-    await setStartAtLogin(ports, true);
-    expect(await startsAtLogin(ports)).toBe(true);
-    await setStartAtLogin(ports, false);
-    expect(enabled).toBe(false);
-  });
+      };
+      expect(await startsAtLogin(ports)).toBe(false);
+      await setStartAtLogin(ports, true);
+      expect(await startsAtLogin(ports)).toBe(true);
+      await setStartAtLogin(ports, false);
+      expect(enabled).toBe(false);
+    },
+  );
 });
