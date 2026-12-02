@@ -129,6 +129,13 @@ describe("database connection navigation", () => {
     expect(html).toContain('aria-label="Commands"');
     expect(html).toContain(">Workspace</button>");
   });
+  it("puts a Carbon icon left of each primary page and each group heading", () => {
+    const html = navigation(null);
+    // Four primary pages plus eight group headings.
+    expect(html.match(/page-tab-icon/g)).toHaveLength(12);
+    const [primary = ""] = html.split('id="nav-group-');
+    expect(primary.match(/page-tab-icon/g)).toHaveLength(4);
+  });
   it("renders the header Alerts bell with its unread count dot when alerts are supplied", () => {
     const html = renderToStaticMarkup(
       <PageTabBar
