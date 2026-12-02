@@ -443,6 +443,51 @@ describe("desktop release dry run", () => {
     }
   });
 
+  it("builds every target unless a run started by hand narrows it", () => {
+    const desktop = workflow("desktop");
+    const targets = ["darwin-arm64", "linux-x64", "linux-arm64", "win32-x64", "win32-arm64"];
+    const { target, journey } = desktop.on.workflow_dispatch.inputs;
+    expect(target).toMatchObject({ type: "choice", default: "all", options: ["all", ...targets] });
+    expect(journey).toMatchObject({ type: "choice", default: "all", options: ["all", "update"] });
+    // Pushes and nightly runs carry no inputs: an empty target means all five.
+    const job = desktop.jobs.package;
+    expect(job.strategy.matrix.target).toBe(
+      `\${{ fromJSON((inputs.target || 'all') == 'all' && '${JSON.stringify(targets)}' || format('["{0}"]', inputs.target)) }}`,
+    );
+    // Every target has a runner of its own system and architecture.
+    const runners = JSON.parse(
+      /fromJSON\('(\{[^']+\})'\)\[matrix\.target\]/.exec(job["runs-on"])[1],
+    );
+    expect(runners).toEqual({
+      "darwin-arm64": "macos-15",
+      "linux-x64": "ubuntu-24.04",
+      "linux-arm64": "ubuntu-24.04-arm",
+      "win32-x64": "windows-2025",
+      "win32-arm64": "windows-11-arm",
+    });
+    // The update journey alone skips packaging, the install journey and every upload, so such a
+    // run hands nothing to a release. The update steps themselves never depend on the choice.
+    const narrowed = (step) => (step.if ?? "").includes("inputs.journey != 'update'");
+    const named = (text) =>
+      job.steps.filter((step) =>
+        `${step.name ?? ""} ${step.run ?? ""} ${step.uses ?? ""}`.includes(text),
+      );
+    for (const text of [
+      "npm run package:desktop",
+      "desktop-tree.mjs write",
+      "Smoke test the packaged app",
+      "desktop-tree.mjs verify",
+      "actions/upload-artifact",
+    ]) {
+      expect(named(text).length, text).toBeGreaterThan(0);
+      for (const step of named(text)) expect(narrowed(step), text).toBe(true);
+    }
+    for (const text of ["npm run package:payload", "test-desktop-update.mjs"]) {
+      expect(named(text).length, text).toBeGreaterThan(0);
+      for (const step of named(text)) expect(narrowed(step), text).toBe(false);
+    }
+  });
+
   it("signs only what an accepted run built, and neither builds nor publishes", () => {
     const release = workflow("release-desktop");
     expect(Object.keys(release.on)).toEqual(["workflow_dispatch"]);
