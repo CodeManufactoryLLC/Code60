@@ -9,12 +9,19 @@ import { fileURLToPath } from "node:url";
  * builds it into `dist/platform`. Each call is one short-lived process with an argument array,
  * never a shell string.
  */
-export function windowsHelperPath(): string {
+export function windowsHelperPath(
+  resourcesPath: string | undefined = (process as { resourcesPath?: string }).resourcesPath,
+): string {
   const here = dirname(fileURLToPath(import.meta.url));
   // Next to the compiled module in dist/platform, or in dist/platform when running from source.
+  // The packaged desktop shell is bundled into its archive, where no program can run from; there
+  // the helper is the one in the backend tree beside it.
   for (const candidate of [
     join(here, "code60-host.exe"),
     join(here, "..", "..", "dist", "platform", "code60-host.exe"),
+    ...(resourcesPath
+      ? [join(resourcesPath, "backend", "dist", "platform", "code60-host.exe")]
+      : []),
   ])
     if (existsSync(candidate)) return candidate;
   throw new Error(

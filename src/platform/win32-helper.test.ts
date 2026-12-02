@@ -1,9 +1,10 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { win32Host } from "./host-win32.js";
-import { runWindowsHelper, runWindowsHelperAsync } from "./win32-helper.js";
+import { runWindowsHelper, runWindowsHelperAsync, windowsHelperPath } from "./win32-helper.js";
 
 /** Node stands in for the helper: it prints and exits the way the helper does. */
 const fakeHelper = (script: string) => runWindowsHelper(["-e", script], process.execPath);
@@ -11,6 +12,20 @@ const failWith = (message: string) =>
   `process.stderr.write(${JSON.stringify(`Code60 Windows helper: ${message}\n`)}); process.exit(1)`;
 
 describe("the Windows host helper runner", () => {
+  it("finds the helper in a packaged app's backend tree when none was built beside the module", async () => {
+    const resources = await mkdtemp(join(tmpdir(), "code60-resources-"));
+    try {
+      const packaged = join(resources, "backend", "dist", "platform", "code60-host.exe");
+      await mkdir(join(packaged, ".."), { recursive: true });
+      await writeFile(packaged, "");
+      // A checkout that has built the helper finds its own first.
+      const built = join(import.meta.dirname, "..", "..", "dist", "platform", "code60-host.exe");
+      expect(windowsHelperPath(resources)).toBe(existsSync(built) ? built : packaged);
+    } finally {
+      await rm(resources, { recursive: true, force: true });
+    }
+  });
+
   it("returns what the helper printed", () => {
     expect(fakeHelper(`process.stdout.write('{"owner":"current","ownerOnly":true}\\n')`)).toBe(
       '{"owner":"current","ownerOnly":true}\n',
