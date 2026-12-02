@@ -74,7 +74,7 @@ export function code60DataChain(
   env: Env,
   ...components: string[]
 ): { anchor: string; components: string[] } {
-  const configured = configuredXdgHome(env, "XDG_DATA_HOME");
+  const configured = configuredXdgHome(env, "XDG_DATA_HOME", paths);
   return configured
     ? { anchor: configured, components: ["code60", ...components] }
     : {
