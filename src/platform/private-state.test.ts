@@ -471,21 +471,23 @@ it("listens on an endpoint that exists only while listened on, as a Windows pipe
 });
 
 it("treats an owner as gone only when its creation stamp proves it", async () => {
+  /** A recorded owner process identifier; nothing here runs as it. */
+  const pid = 4321;
   const stamped = { created: "134406576533643195" };
-  expect(await createdShowsGone({}, 4321, async () => null)).toBe(false);
-  expect(await createdShowsGone(stamped, 4321, async () => null)).toBe(true);
-  expect(await createdShowsGone(stamped, 4321, async () => "134406576533643196")).toBe(true);
-  expect(await createdShowsGone(stamped, 4321, async () => stamped.created)).toBe(false);
-  expect(await createdShowsGone(stamped, 4321, async () => undefined)).toBe(false);
+  expect(await createdShowsGone({}, pid, async () => null)).toBe(false);
+  expect(await createdShowsGone(stamped, pid, async () => null)).toBe(true);
+  expect(await createdShowsGone(stamped, pid, async () => "134406576533643196")).toBe(true);
+  expect(await createdShowsGone(stamped, pid, async () => stamped.created)).toBe(false);
+  expect(await createdShowsGone(stamped, pid, async () => undefined)).toBe(false);
   expect(
-    await createdShowsGone(stamped, 4321, async () => {
+    await createdShowsGone(stamped, pid, async () => {
       throw new Error("helper unavailable");
     }),
   ).toBe(false);
-  const record = { v: 1, pid: 4321, instance: randomUUID(), ...stamped };
-  expect(parseLockOwnerRecord(record, 4321)).toEqual(record);
+  const record = { v: 1, pid, instance: randomUUID(), ...stamped };
+  expect(parseLockOwnerRecord(record, pid)).toEqual(record);
   for (const created of ["0", "12x", 12, ""])
-    expect(() => parseLockOwnerRecord({ ...record, created }, 4321), String(created)).toThrow(
+    expect(() => parseLockOwnerRecord({ ...record, created }, pid), String(created)).toThrow(
       "Invalid lock owner record",
     );
 });
