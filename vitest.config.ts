@@ -25,6 +25,8 @@ export default defineConfig({
       : {}),
     // Windows needs a temporary folder that is private to the user; see the file for why.
     globalSetup: ["./test/support/global-setup.ts"],
+    // Conditions take longer to come true on Windows; see the file for why.
+    ...(windows ? { setupFiles: ["./test/support/windows-waits.ts"] } : {}),
     // CI keeps machine-readable results beside the console output so flakes can be counted.
     // A test that passes only on its single retry is reported as flaky, never as a clean pass.
     retry: process.env.CI ? 1 : 0,

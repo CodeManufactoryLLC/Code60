@@ -397,3 +397,24 @@ describe("burn-in of changed tests", () => {
     expect(job.steps.some((step) => step.run === "node scripts/burn-in.mjs")).toBe(true);
   });
 });
+
+describe("nightly Windows tests", () => {
+  const workflow = parse(
+    readFileSync(new URL("../.github/workflows/windows-tests.yml", import.meta.url), "utf8"),
+  );
+
+  it("runs the whole suite on Windows every night, read-only and never on a pull request", () => {
+    expect(Object.keys(workflow.on).sort()).toEqual(["schedule", "workflow_dispatch"]);
+    expect(workflow.on.schedule).toHaveLength(1);
+    expect(workflow.permissions).toEqual({ contents: "read" });
+    expect(JSON.stringify(workflow)).not.toContain("secrets.");
+    expect(Object.keys(workflow.jobs)).toEqual(["test"]);
+    const job = workflow.jobs.test;
+    expect(job["runs-on"]).toBe("windows-2025");
+    // A failure must show: this job is the evidence for the Windows support tier.
+    expect(job).not.toHaveProperty("continue-on-error");
+    const command = job.steps.map((step) => step.run ?? "").join("\n");
+    expect(command).toContain("npm test -- --retry=0");
+    expect(command).not.toMatch(/CODE60_QUARANTINE|--exclude|--bail/);
+  });
+});
