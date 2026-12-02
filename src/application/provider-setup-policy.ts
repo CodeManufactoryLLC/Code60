@@ -15,18 +15,23 @@ export type ProviderFailure =
   | "keychain"
   | "cleanup";
 export class ProviderSetupError extends Error {
-  constructor(readonly reason: ProviderFailure) {
+  constructor(
+    readonly reason: ProviderFailure,
+    /** A fixed, user-facing explanation that replaces the reason's standard text. */
+    detail?: string,
+  ) {
     super(
-      {
-        missing: "The provider executable is missing. Install the compatible copy for Code60.",
-        unsupported: "This version cannot sign in from Code60. Install the compatible copy.",
-        install: "Provider installation failed. Check your connection and retry.",
-        login: "Provider sign-in did not complete. Check account access and retry.",
-        timeout: "Provider setup timed out. Retry to continue.",
-        keychain:
-          "The system keychain is unavailable and the key was not kept. Retry and keep it in memory, or set OPENROUTER_API_KEY for the backend.",
-        cleanup: "Provider setup could not finish cleanup. Retry after its owned resources stop.",
-      }[reason],
+      detail ??
+        {
+          missing: "The provider executable is missing. Install the compatible copy for Code60.",
+          unsupported: "This version cannot sign in from Code60. Install the compatible copy.",
+          install: "Provider installation failed. Check your connection and retry.",
+          login: "Provider sign-in did not complete. Check account access and retry.",
+          timeout: "Provider setup timed out. Retry to continue.",
+          keychain:
+            "The system keychain is unavailable and the key was not kept. Retry and keep it in memory, or set OPENROUTER_API_KEY for the backend.",
+          cleanup: "Provider setup could not finish cleanup. Retry after its owned resources stop.",
+        }[reason],
     );
   }
 }
@@ -38,6 +43,8 @@ export interface ProviderLoginContext {
 }
 export interface ProviderSetupPolicy {
   supported?: boolean;
+  /** Why Code60 cannot install this provider on this host; shown in place of the setup actions. */
+  unavailable?: string;
   install(signal: AbortSignal): Promise<void>;
   login(context: ProviderLoginContext): Promise<void>;
   cleanup(): Promise<void>;

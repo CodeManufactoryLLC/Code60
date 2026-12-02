@@ -30,7 +30,11 @@ import {
 import { code60ProviderAgents, type OpenRouterKeyStore } from "./code60-provider.js";
 import { codexProviderAgents } from "./codex-provider.js";
 import { downloadProviderArtifact, extractProviderArchive } from "./provider-archive.js";
-import { type ManagedProviderRelease, PROVIDER_RELEASES } from "./provider-artifacts.js";
+import {
+  type ManagedProviderRelease,
+  PROVIDER_RELEASES,
+  providerUnavailableReason,
+} from "./provider-artifacts.js";
 import { commandIdentity, PROVIDERS } from "./provider-catalog.js";
 import { loginProviderCli, type ProviderSpawn } from "./provider-cli-login.js";
 import { loginDroid, loginOpenCode } from "./provider-protocol-login.js";
@@ -119,8 +123,11 @@ export function createProviderRuntime(
     download?: typeof downloadProviderArtifact | undefined;
     installMs?: number;
     loginMs?: number;
+    /** The host target whose artifacts are installed; this host's own unless a test names one. */
+    target?: string;
   } = {},
 ) {
+  const target = options.target ?? hostPlatform().target;
   const children = new Set<OwnedProcess>();
   const staging = new Set<string>();
   const spawn: ProviderSpawn = async (...args) => {
@@ -147,10 +154,7 @@ export function createProviderRuntime(
       await verifyPrivatePath(directory, true);
       const receipt = JSON.parse(await readFile(join(directory, "release.json"), "utf8"));
       const releaseInfo = PROVIDER_RELEASES[id];
-      if (
-        !releaseInfo ||
-        receipt.identity !== managedProviderIdentity(releaseInfo, hostPlatform().target)
-      )
+      if (!releaseInfo || receipt.identity !== managedProviderIdentity(releaseInfo, target))
         return false;
       const root = await realpath(directory);
       for (const name of managedProviderLayout(hostPlatform().os, id).required) {
@@ -187,7 +191,9 @@ export function createProviderRuntime(
     await cleanup();
     signal.throwIfAborted();
     const releaseInfo = PROVIDER_RELEASES[id];
-    const artifact = releaseInfo?.archives[hostPlatform().target];
+    const artifact = releaseInfo?.archives[target];
+    const unavailable = providerUnavailableReason(id, target);
+    if (unavailable) throw new ProviderSetupError("install", unavailable);
     if (hostPlatform().isSuperuser() || !releaseInfo || !artifact)
       throw new ProviderSetupError("install");
     if (await valid(id)) return;
@@ -277,7 +283,7 @@ export function createProviderRuntime(
       await writeFile(
         join(stage, "release.json"),
         JSON.stringify({
-          identity: managedProviderIdentity(releaseInfo, hostPlatform().target),
+          identity: managedProviderIdentity(releaseInfo, target),
         }),
         { mode: PRIVATE_FILE_MODE },
       );
@@ -308,8 +314,10 @@ export function createProviderRuntime(
   };
   const policies: Partial<Record<SetupProviderId, ProviderSetupPolicy>> = {};
   for (const id of Object.keys(PROVIDER_RELEASES) as SetupProviderId[]) {
+    const unavailable = providerUnavailableReason(id, target);
     policies[id] = {
-      supported: !(overrideKeys[id] ?? []).some((key) => !!env[key]),
+      supported: !unavailable && !(overrideKeys[id] ?? []).some((key) => !!env[key]),
+      ...(unavailable ? { unavailable } : {}),
       install: (signal) => install(id, signal),
       cleanup,
       login: async (context) => {

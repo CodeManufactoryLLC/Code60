@@ -471,3 +471,27 @@ it("offers the compatible copy when an installed CLI cannot open ACP, without ec
   expect(f.deps.codex?.install).not.toHaveBeenCalled();
   expect(f.deps.save).not.toHaveBeenCalled();
 });
+it("shows why a provider cannot be installed on this host instead of offering an install", async () => {
+  const f = fixture();
+  const reason = "Code60 does not install Factory Droid on Windows.";
+  f.deps.providers = {
+    droid: {
+      supported: false,
+      unavailable: reason,
+      install: vi.fn(async () => {}),
+      login: vi.fn(async () => {}),
+      cleanup: vi.fn(async () => {}),
+    },
+  };
+  f.deps.detect = vi.fn(async () => {
+    throw new ProviderMissingError("Factory Droid");
+  });
+  f.setup.begin({ mode: "primary" });
+  await f.attempt("droid");
+  const session = f.setup.snapshot().session;
+  expect(session).toMatchObject({ phase: "failed", error: reason });
+  expect(session?.setupAction).toBeUndefined();
+  expect(() =>
+    f.setup.startProvider({ ...f.identity(), provider: "droid", method: "default" }, "page", true),
+  ).toThrow("unavailable");
+});

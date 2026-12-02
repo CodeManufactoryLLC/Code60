@@ -283,7 +283,10 @@ export class AgentSetup {
     delete session.codexAction;
     delete session.failureReason;
     if (!supported) {
-      session.error = diagnosticMessage(error);
+      // A provider Code60 cannot install on this host says so instead of offering an install.
+      session.error =
+        (session.candidate && this.policy(session.candidate)?.unavailable) ||
+        diagnosticMessage(error);
       return;
     }
     const name =
