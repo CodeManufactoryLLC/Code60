@@ -35,11 +35,7 @@ jobs:
       - run: ONNXRUNTIME_NODE_INSTALL=skip npm ci
       - run: npm run prepare:models
       - run: npm run package:payload
-      # Signing walks every file of the backend tree; the macOS runner's default limit on open
-      # files is too low for that and the packaging tool then stops without an error code.
-      - run: |
-          ulimit -n 16384
-          npm run package:desktop
+      - run: npm run package:desktop
       - name: Smoke test the packaged app
         run: |
           if [ "$RUNNER_OS" = "Linux" ]; then

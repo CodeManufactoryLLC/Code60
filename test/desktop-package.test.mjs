@@ -58,8 +58,10 @@ describe("desktop package", () => {
     expect(config.electronVersion).toBe(manifest.devDependencies.electron);
     expect(config.extraResources.map((entry) => entry.to)).toEqual(["node", "icon.png"]);
     expect(typeof config.afterPack).toBe("function");
-    // Unsigned builds carry an ad-hoc signature only; real signing belongs to the release phase.
-    expect(config.mac).toMatchObject({ identity: "-", hardenedRuntime: false, notarize: false });
+    // The packaging tool's own signing is skipped; the ad-hoc signature is applied with codesign
+    // in afterSign, because the tool's signing library exhausts file handles on the backend tree.
+    expect(config.mac).toMatchObject({ identity: null, hardenedRuntime: false, notarize: false });
+    expect(typeof config.afterSign).toBe("function");
     expect(config.electronFuses.resetAdHocDarwinSignature).toBe(true);
     const linux = builderConfiguration({
       stage: "/stage",

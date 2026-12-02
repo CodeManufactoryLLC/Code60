@@ -104,15 +104,30 @@ export function builderConfiguration({ stage, output, version, os, formats, elec
         verbatimSymlinks: true,
       });
     },
+    afterSign: async (context) => {
+      if (os !== "darwin") return;
+      const app = join(context.appOutDir, `${context.packager.appInfo.productFilename}.app`);
+      await execute("codesign", ["--force", "--deep", "--sign", "-", app], {
+        timeout: 20 * 60_000,
+        maxBuffer: 8 * 1024 ** 2,
+      });
+      await execute("codesign", ["--verify", "--deep", "--strict", app], {
+        timeout: 20 * 60_000,
+        maxBuffer: 8 * 1024 ** 2,
+      });
+    },
     electronFuses: { ...ELECTRON_FUSES, resetAdHocDarwinSignature: os === "darwin" },
     // Formats are named only for the operating system being built: the packaging tool validates
     // both sections, and each rejects the other's formats.
     mac: {
       category: "public.app-category.developer-tools",
       ...(os === "darwin" ? { target: formats } : {}),
-      // Unsigned build: an ad-hoc signature only, so Apple Silicon will run it. Release signing and
-      // notarization belong to the release phase and replace these three settings.
-      identity: "-",
+      // Unsigned build. The packaging tool's own signing step is skipped: its signing library
+      // opens every file in the app at once, and the backend tree has about 100,000 files, so it
+      // runs out of file handles and then stops without an error. The ad-hoc signature that Apple
+      // Silicon requires is applied in afterSign below with codesign, which has no such limit.
+      // Release signing and notarization belong to the release phase and replace this.
+      identity: null,
       hardenedRuntime: false,
       notarize: false,
     },
