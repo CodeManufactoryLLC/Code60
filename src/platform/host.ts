@@ -80,6 +80,13 @@ export interface HostPlatform {
    */
   ownerOnly(path: string, entry: { readonly mode: number | bigint }): boolean;
   /**
+   * Whether someone other than the owner and the system's administrators can change the object at
+   * `path`, or replace what a directory holds. POSIX judges the group and other write bits in
+   * `entry`; Windows judges the access list, where letting others add new entries to a directory
+   * (as on a drive root) does not count, much as a POSIX sticky directory.
+   */
+  othersCanWrite(path: string, entry: { readonly mode: number | bigint }): boolean;
+  /**
    * Opens `path` without following a final symbolic link or junction, and without waiting on a
    * FIFO or device. A final link is refused with an `ELOOP` error. `flags` may hold only access
    * flags, `O_APPEND` and `O_CREAT | O_EXCL`; anything that could change a file before the link
@@ -100,8 +107,22 @@ export interface HostPlatform {
    * Replaces `to` with `from` in one step, never removing `to` first. Windows refuses a replace
    * while another process has either file open; the adapter retries that within a bounded
    * deadline and then reports the last error, so a lasting access denial is never masked.
+   * `options.rename` replaces `fs.rename` for callers that inject their file system in tests.
    */
-  replaceFile(from: string, to: string): Promise<void>;
+  replaceFile(
+    from: string,
+    to: string,
+    options?: { rename?: (from: string, to: string) => Promise<void> },
+  ): Promise<void>;
+  /**
+   * Makes the entries of the directory at `path` durable, after a rename or removal in it. POSIX
+   * opens the directory without following a link and flushes it; Windows cannot open a directory
+   * from Node, and NTFS journals the rename itself, so there it does nothing.
+   */
+  syncDirectory(
+    path: string,
+    options?: { open?: (path: string, flags: number) => Promise<FileHandle> },
+  ): Promise<void>;
 
   /** Whether a process exists. Existence does not establish ownership. */
   processExists(pid: number): boolean;

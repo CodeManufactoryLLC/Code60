@@ -113,21 +113,26 @@ describeHostContract(`real ${process.platform} adapter`, () => {
       directories.push(directory);
       const privateFile = join(directory, "private");
       const sharedFile = join(directory, "shared");
+      const writableFile = join(directory, "writable");
       await writeFile(privateFile, "");
       await writeFile(sharedFile, "");
+      await writeFile(writableFile, "");
       if (onWindows) {
         // Owner named explicitly; a protected list (P) inherits nothing. SY is the system account,
-        // WD is everyone; FA grants full access and FR read access.
+        // WD is everyone; FA grants full access, FR read access and FW write access.
         const user = currentWindowsUser();
         secureWindowsFile(privateFile, `O:${user}D:P(A;;FA;;;SY)(A;;FA;;;${user})`);
         secureWindowsFile(sharedFile, `O:${user}D:P(A;;FA;;;${user})(A;;FR;;;WD)`);
+        secureWindowsFile(writableFile, `O:${user}D:P(A;;FA;;;${user})(A;;FRFW;;;WD)`);
       } else {
         await chmod(privateFile, PRIVATE_FILE_MODE);
         await chmod(sharedFile, SHARED_FILE_MODE);
+        await chmod(writableFile, 0o666);
       }
       return {
         privateFile: await sample(privateFile),
         sharedFile: await sample(sharedFile),
+        writableFile: await sample(writableFile),
         // The system directory on Windows and the filesystem root elsewhere belong to the system.
         foreign: await sample(onWindows ? (process.env.SystemRoot ?? "C:\\Windows") : "/"),
       };
@@ -166,6 +171,7 @@ for (const os of ["darwin", "linux", "win32"] as const satisfies readonly Adapte
       ownership: async () => ({
         privateFile: { path: "/fake/private", entry: { uid: 501, mode: 0o100600 } },
         sharedFile: { path: "/fake/shared", entry: { uid: 501, mode: 0o100644 } },
+        writableFile: { path: "/fake/writable", entry: { uid: 501, mode: 0o100666 } },
         foreign: { path: "/", entry: { uid: 0, mode: 0o40755 } },
       }),
       // The files the fake makes are real, so the machine's own adapter judges them.
@@ -373,22 +379,48 @@ describe("the Windows adapter", () => {
 
   it("asks the host helper about the object itself and answers from its access list", () => {
     const answers: Record<string, string> = {
-      "C:\\Users\\a\\private": '{"owner":"current","ownerOnly":true}\n',
-      "C:\\Users\\a\\shared": '{"owner":"current","ownerOnly":false}\n',
-      "C:\\Windows": '{"owner":"other","ownerOnly":false}\n',
+      "C:\\Users\\a\\private": '{"owner":"current","ownerOnly":true,"othersCanWrite":false}\n',
+      "C:\\Users\\a\\shared": '{"owner":"current","ownerOnly":false,"othersCanWrite":false}\n',
+      "C:\\Users\\a\\open": '{"owner":"current","ownerOnly":false,"othersCanWrite":true}\n',
+      "C:\\Windows": '{"owner":"other","ownerOnly":false,"othersCanWrite":false}\n',
     };
     const { adapter, inspected } = recorded({ inspect: (path) => answers[path] ?? "" });
     expect(adapter.ownedByCurrentUser("C:\\Users\\a\\private", anyEntry)).toBe(true);
     expect(adapter.ownerOnly("C:\\Users\\a\\private", anyEntry)).toBe(true);
     expect(adapter.ownerOnly("C:\\Users\\a\\shared", anyEntry)).toBe(false);
+    // The mode in the entry says others may write; only the access list is believed.
+    expect(adapter.othersCanWrite("C:\\Users\\a\\shared", anyEntry)).toBe(false);
+    expect(adapter.othersCanWrite("C:\\Users\\a\\open", anyEntry)).toBe(true);
     expect(adapter.ownedByCurrentUser("C:\\Windows", anyEntry)).toBe(false);
     // Every question is asked afresh: an earlier answer about a path is never reused.
     expect(inspected).toEqual([
       "C:\\Users\\a\\private",
       "C:\\Users\\a\\private",
       "C:\\Users\\a\\shared",
+      "C:\\Users\\a\\shared",
+      "C:\\Users\\a\\open",
       "C:\\Windows",
     ]);
+  });
+
+  it("replaces through a caller's rename and leaves directory flushing to NTFS", async () => {
+    const { adapter } = recorded();
+    const renames: string[] = [];
+    await adapter.replaceFile("C:\\a\\next", "C:\\a\\record", {
+      rename: async (from, to) => {
+        renames.push(`${from} -> ${to}`);
+      },
+    });
+    expect(renames).toEqual(["C:\\a\\next -> C:\\a\\record"]);
+    // No handle is opened at all: Node cannot open a directory on Windows.
+    let opened = false;
+    await adapter.syncDirectory("C:\\a", {
+      open: async () => {
+        opened = true;
+        throw new Error("unexpected open");
+      },
+    });
+    expect(opened).toBe(false);
   });
 
   it("asks the helper for a private directory only when one must be made", async () => {
@@ -425,9 +457,11 @@ describe("the Windows adapter", () => {
       "",
       "null",
       '{"owner":"current"}',
-      '{"owner":"someone","ownerOnly":true}',
-      '{"owner":"current","ownerOnly":"yes"}',
-      '{"owner":"current","ownerOnly":true,"extra":1}',
+      '{"owner":"current","ownerOnly":true}',
+      '{"owner":"someone","ownerOnly":true,"othersCanWrite":false}',
+      '{"owner":"current","ownerOnly":"yes","othersCanWrite":false}',
+      '{"owner":"current","ownerOnly":true,"othersCanWrite":0}',
+      '{"owner":"current","ownerOnly":true,"othersCanWrite":false,"extra":1}',
     ]) {
       const { adapter: strict } = recorded({ inspect: () => answer });
       expect(() => strict.ownedByCurrentUser("C:\\file", anyEntry), answer).toThrow(

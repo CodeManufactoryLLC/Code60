@@ -1,5 +1,5 @@
-import { mkdirSync } from "node:fs";
-import { mkdir, rename } from "node:fs/promises";
+import { constants, mkdirSync } from "node:fs";
+import { type FileHandle, mkdir, open, rename } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import { PRIVATE_DIRECTORY_MODE } from "./modes.js";
 
@@ -13,6 +13,19 @@ export async function posixMakePrivateDirectory(
 
 export function posixMakePrivateDirectorySync(path: string): void {
   mkdirSync(path, { recursive: true, mode: PRIVATE_DIRECTORY_MODE });
+}
+
+/** POSIX: flushes a directory's entries through a handle that refuses a final link. */
+export async function posixSyncDirectory(
+  path: string,
+  { open: openFile = open }: { open?: (path: string, flags: number) => Promise<FileHandle> } = {},
+): Promise<void> {
+  const handle = await openFile(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+  try {
+    await handle.sync();
+  } finally {
+    await handle.close();
+  }
 }
 
 /** Errors Windows reports while another process has the source or destination open. */

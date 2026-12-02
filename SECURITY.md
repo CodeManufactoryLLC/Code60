@@ -227,7 +227,7 @@ Scope: MCP tools run with the local user's permissions and are not sandboxed. SH
 - `SEC-4.3.12` OPTIONAL MCP troubleshooting reports MUST contain only counts, fixed codes, and states, and MUST NOT contain definitions, identifiers, paths, endpoints, references, or raw errors.
 - `SEC-4.3.13` MCP cleanup verification MUST retry only retained revoked handles and MUST NOT perform process-name searches or lock deletion.
 - `SEC-4.3.14` Authentication and credential-write replay fingerprints containing secret inputs MUST remain in backend memory only and MUST NOT be persisted as password verifiers.
-- `SEC-4.3.15` Guarded file staging MUST validate pathnames, open with `O_NOFOLLOW`, perform full native identity and content checks on that same handle, re-check target revision and stage identity before rename, and verify after publication.
+- `SEC-4.3.15` Guarded file staging MUST validate pathnames, open through the host's no-follow operation (`O_NOFOLLOW` on POSIX; a link check before and an identity check after the open on Windows), perform full native identity and content checks on that same handle, re-check target revision and stage identity before rename, and verify after publication.
 - `SEC-4.3.16` Guarded writes MUST fail without modifying the destination if the staged path is replaced by a regular file, symlink, or hard link between `lstat` and `open`.
 - `SEC-4.3.17` Uncertain guarded-write publication MUST retain recovery evidence.
 

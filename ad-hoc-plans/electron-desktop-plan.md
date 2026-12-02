@@ -216,15 +216,28 @@ Done so far (step 1, first slice):
   port. Windows data folders default to `%APPDATA%\code60` for configuration
   and `%LOCALAPPDATA%\code60` for state and data; `XDG_*` still overrides.
   `SEC-3.1.1` and `SEC-3.2.7` carry Windows wording.
+- Guarded writes and installation files go through the port: ownership,
+  owner-only and a new `othersCanWrite` check (POSIX group and other write
+  bits; on Windows the helper's access-list answer, where only adding entries
+  to a directory, as on a drive root, does not count, and app-package
+  identities count as the user), `openNoFollow`, `replaceFile` and a new
+  `syncDirectory` (a no-op on Windows, which cannot open a directory from
+  Node). `SEC-4.3.15` carries Windows wording.
 
 Still to do in step 1:
 
 - **Native helper, remaining operations.** A Job Object for agent process
   trees, and ConPTY. Until they exist every stop is a forced tree stop.
-- **The rest of `src/platform` on Windows.** Guarded writes and installation
-  files (with `SEC-4.3.15`), the private-state lock and private JSON (Unix
-  sockets, file modes, procfs), PTYs and the credential store. Inside the
-  module these still open with the raw `O_NOFOLLOW` flag.
+- **The rest of `src/platform` on Windows.** The private-state lock and private
+  JSON (Unix sockets, file modes, procfs, raw `O_NOFOLLOW`), PTYs and the
+  credential store.
+- **`src/platform` tests on Windows.** Only the contract runs on the Windows
+  runner. The module's own tests (guarded files, storage, private state) still
+  assume POSIX modes and temporary folders; they need Windows fixtures before
+  the runner can run `npm run test:platform`.
+- **Application code with POSIX mode checks.** `projects.ts` and
+  `setup-database.ts` still reject a database by `specialOrSharedWrite(mode)`,
+  which is always true on Windows. Step 2 moves them to `othersCanWrite`.
 - **Elevated runs.** A file the Node process creates is owned by the token's
   default owner, which is the administrators group when elevated. Code60
   refuses elevated setup, but the Windows runner is elevated, so checks of a

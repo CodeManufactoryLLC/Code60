@@ -1,9 +1,13 @@
 import { execFile } from "node:child_process";
 import { rename } from "node:fs/promises";
 import type { HostOs, HostPlatform, StoppableProcess } from "./host.js";
-import { GROUP_AND_OTHER_BITS } from "./modes.js";
+import { GROUP_AND_OTHER_BITS, writableByOthers } from "./modes.js";
 import { posixOpenNoFollow } from "./open-no-follow.js";
-import { posixMakePrivateDirectory, posixMakePrivateDirectorySync } from "./private-directory.js";
+import {
+  posixMakePrivateDirectory,
+  posixMakePrivateDirectorySync,
+  posixSyncDirectory,
+} from "./private-directory.js";
 
 /** What differs between the POSIX operating systems; everything else is shared below. */
 export type PosixHostSpec = Pick<
@@ -53,10 +57,12 @@ export function posixHost(spec: PosixHostSpec, arch: string): HostPlatform {
       return user !== undefined && BigInt(uid) === BigInt(user);
     },
     ownerOnly: (_path, { mode }) => (BigInt(mode) & BigInt(GROUP_AND_OTHER_BITS)) === 0n,
+    othersCanWrite: (_path, { mode }) => writableByOthers(mode),
     openNoFollow: posixOpenNoFollow,
     makePrivateDirectory: posixMakePrivateDirectory,
     makePrivateDirectorySync: posixMakePrivateDirectorySync,
-    replaceFile: (from, to) => rename(from, to),
+    replaceFile: (from, to, { rename: replace = rename } = {}) => replace(from, to),
+    syncDirectory: posixSyncDirectory,
     processExists: (pid) => Number.isSafeInteger(pid) && pid > 0 && probe(pid),
     processGroupExists: (group) => isAgentGroup(group) && probe(-group),
     stopProcessGroup(group, force) {

@@ -50,12 +50,13 @@ Windows has no process groups, no `forkpty`, no file modes and different file-re
 - identity: `os`, `arch`, `target`, a diagnostic name
 - paths: a comparison key for path spellings, the null device
 - shells and tools: default, terminal and script shells, tool directories, the search-path probe, the browser opener
-- ownership: superuser check, file owner check, owner-only check, an open that refuses a final link and never waits on a FIFO
+- ownership: superuser check, file owner check, owner-only check, an others-can-write check, an open that refuses a final link and never waits on a FIFO
+- storage: private directories, replacing a file, flushing a directory's entries
 - processes: existence of a process or an agent's process group, polite and forced stops, command line, stop-request listeners
 
 File modes are named constants and predicates in `modes.ts`. A host without POSIX modes ignores the constants and protects private data in its adapter.
 
-Guarded file replacement, the private-state lock, pseudo-terminals and the credential store are still POSIX implementations inside `src/platform` that other modules call directly. They become port members when the Windows adapter is written (section 2.7).
+The private-state lock, pseudo-terminals and the credential store are still POSIX implementations inside `src/platform` that other modules call directly. They become port members when the Windows adapter is written (section 2.7).
 
 ### 2.2 Three adapters
 
@@ -102,9 +103,11 @@ State of that work:
 - Opens without following go through `openNoFollow`, not open flags. POSIX adds `O_NOFOLLOW` and `O_NONBLOCK`; Windows refuses a link or junction before the open and checks the handle's identity against the entry afterwards. Every adapter refuses flags that could change a file before that check ends (`O_TRUNC`, `O_CREAT` without `O_EXCL`).
 - Private directories come from `makePrivateDirectory`: mode `0700` on POSIX; on Windows the helper names the user as owner and sets a protected access list for the user and the system account, which files created inside inherit. `replaceFile` retries Windows sharing violations within a deadline and then reports the last error unchanged.
 - Windows data folders default to `%APPDATA%` (configuration) and `%LOCALAPPDATA%` (state and data), under `code60`; an `XDG_*` variable still overrides.
+- `othersCanWrite` asks whether someone besides the owner and the administrators can change an object or replace a directory's entries: the group and other write bits on POSIX; on Windows any applicable allow entry with change rights for another identity. Letting others only add entries to a directory, as a drive root does, does not count, like a POSIX sticky directory, and app-package identities (`S-1-15-*`) count as the user.
+- Guarded configuration files and installation files use the port for ownership, privacy, others-can-write, no-follow opens, replacement and `syncDirectory`, which flushes on POSIX and does nothing on Windows, where Node cannot open a directory and NTFS journals the rename.
 - The harness declares no gaps.
 - Without a Job Object, a process group is the tree under its root and every stop is forced.
-- Guarded writes, installation files, the private-state lock and private JSON, PTYs and the credential store have no Windows implementation yet.
+- The private-state lock and private JSON, PTYs and the credential store have no Windows implementation yet.
 
 Windows becomes a supported host when the rest of `src/platform` runs on the Windows runner.
 

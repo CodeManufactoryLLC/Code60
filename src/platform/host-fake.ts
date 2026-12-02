@@ -1,5 +1,5 @@
 import { type AdapterOs, type HostPlatform, hostAdapterFor, runningAdapter } from "./host.js";
-import { GROUP_AND_OTHER_BITS } from "./modes.js";
+import { GROUP_AND_OTHER_BITS, writableByOthers } from "./modes.js";
 
 export interface FakeHostOptions {
   os?: AdapterOs;
@@ -60,12 +60,14 @@ export function createFakeHost(options: FakeHostOptions = {}): FakeHost {
     // Ownership is judged from the entry, POSIX-style, for every simulated operating system.
     ownedByCurrentUser: (_path, { uid }) => BigInt(uid) === BigInt(user),
     ownerOnly: (_path, { mode }) => (BigInt(mode) & BigInt(GROUP_AND_OTHER_BITS)) === 0n,
-    // Files are real, so they are opened, created and replaced the way the machine running the
-    // test does it.
+    othersCanWrite: (_path, { mode }) => writableByOthers(mode),
+    // Files are real, so they are opened, created, replaced and flushed the way the machine
+    // running the test does it.
     openNoFollow: (...args) => runningAdapter().openNoFollow(...args),
     makePrivateDirectory: (...args) => runningAdapter().makePrivateDirectory(...args),
     makePrivateDirectorySync: (path) => runningAdapter().makePrivateDirectorySync(path),
-    replaceFile: (from, to) => runningAdapter().replaceFile(from, to),
+    replaceFile: (...args) => runningAdapter().replaceFile(...args),
+    syncDirectory: (...args) => runningAdapter().syncDirectory(...args),
     processExists: (pid) => Number.isSafeInteger(pid) && pid > 0 && processes.has(pid),
     processGroupExists: (group) => agentGroup(group) && groups.has(group),
     stopProcessGroup(group, force) {

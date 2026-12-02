@@ -78,7 +78,7 @@ describe("guarded configuration files", () => {
   });
 
   it.each(["regular", "symlink", "hardlink"] as const)(
-    "refuses a %s stage replacement between lstat and open without publishing it",
+    "refuses a %s stage replacement between lstat and open without publishing it (SEC-4.3.15)",
     async (kind) => {
       const path = join(root, "mcp.json");
       await fs.writeFile(path, "original", { mode: 0o600 });

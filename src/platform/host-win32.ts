@@ -27,6 +27,7 @@ import { runWindowsHelper, runWindowsHelperAsync } from "./win32-helper.js";
 interface ObjectSecurity {
   ownedByCurrentUser: boolean;
   ownerOnly: boolean;
+  othersCanWrite: boolean;
 }
 
 /** Parses `inspect` output, refusing anything but the exact shape the helper prints. */
@@ -37,16 +38,21 @@ function parseObjectSecurity(output: string): ObjectSecurity {
   } catch {
     throw new Error("The Windows host helper returned an unreadable answer");
   }
-  const record = value as { owner?: unknown; ownerOnly?: unknown } | null;
+  const record = value as { owner?: unknown; ownerOnly?: unknown; othersCanWrite?: unknown } | null;
   if (
     record === null ||
     typeof record !== "object" ||
     (record.owner !== "current" && record.owner !== "other") ||
     typeof record.ownerOnly !== "boolean" ||
-    Object.keys(record).length !== 2
+    typeof record.othersCanWrite !== "boolean" ||
+    Object.keys(record).length !== 3
   )
     throw new Error("The Windows host helper returned an unreadable answer");
-  return { ownedByCurrentUser: record.owner === "current", ownerOnly: record.ownerOnly };
+  return {
+    ownedByCurrentUser: record.owner === "current",
+    ownerOnly: record.ownerOnly,
+    othersCanWrite: record.othersCanWrite,
+  };
 }
 
 /** A root that can be the head of an agent's tree: never the system idle or system process, or us. */
@@ -194,6 +200,7 @@ export function win32Host(
     // Asked afresh every time: an answer about a path is only as current as the question.
     ownedByCurrentUser: (path) => security(path).ownedByCurrentUser,
     ownerOnly: (path) => security(path).ownerOnly,
+    othersCanWrite: (path) => security(path).othersCanWrite,
     openNoFollow: win32OpenNoFollow,
     // An existing directory is left as it is, as `mkdir -p` does, without running the helper.
     async makePrivateDirectory(path, { exclusive = false } = {}) {
@@ -205,7 +212,10 @@ export function win32Host(
       absolute(path, "Private directories");
       if (!system.isDirectorySync(path)) system.makePrivateDirectorySync(path);
     },
-    replaceFile: (from, to) => replaceWithRetry(from, to),
+    replaceFile: (from, to, { rename } = {}) =>
+      replaceWithRetry(from, to, rename ? { replace: rename } : {}),
+    // Node cannot open a directory on Windows, and NTFS journals the rename itself.
+    syncDirectory: async () => {},
     processExists: (pid) => Number.isSafeInteger(pid) && pid > 0 && probe(pid),
     processGroupExists: (group) => isAgentRoot(group) && probe(group),
     stopProcessGroup(group) {

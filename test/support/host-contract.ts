@@ -1,5 +1,5 @@
 import { constants } from "node:fs";
-import { lstat, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, posix, win32 } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -60,11 +60,13 @@ export interface HostContractHarness {
   start(): Promise<ContractProcess>;
   /**
    * Objects whose ownership the port must judge correctly: a file only this user can use, a file
-   * this user owns that others can also read, and an object another account owns.
+   * this user owns that others can also read, one others can also write, and an object another
+   * account owns.
    */
   ownership(): Promise<{
     privateFile: OwnershipSample;
     sharedFile: OwnershipSample;
+    writableFile: OwnershipSample;
     foreign: OwnershipSample;
   }>;
   /**
@@ -179,17 +181,20 @@ export function describeHostContract(name: string, create: () => HostContractHar
     it("recognizes the current user's objects and objects only their owner can use", async () => {
       const { host, ownership } = use();
       expect(typeof host.isSuperuser()).toBe("boolean");
-      const { privateFile, sharedFile, foreign } = await ownership();
+      const { privateFile, sharedFile, writableFile, foreign } = await ownership();
+      // Owned by this user, usable by nobody else, changeable by someone else.
       const judge = ({ path, entry }: OwnershipSample) => [
         host.ownedByCurrentUser(path, entry),
         host.ownerOnly(path, entry),
+        host.othersCanWrite(path, entry),
       ];
-      expect(judge(privateFile), privateFile.description).toEqual([true, true]);
-      expect(judge(sharedFile), sharedFile.description).toEqual([true, false]);
+      expect(judge(privateFile), privateFile.description).toEqual([true, true, false]);
+      expect(judge(sharedFile), sharedFile.description).toEqual([true, false, false]);
+      expect(judge(writableFile), writableFile.description).toEqual([true, false, true]);
       expect(host.ownedByCurrentUser(foreign.path, foreign.entry)).toBe(false);
       // Statistics read as big integers are judged the same way.
       const big = { uid: BigInt(privateFile.entry.uid), mode: BigInt(privateFile.entry.mode) };
-      expect(judge({ path: privateFile.path, entry: big })).toEqual([true, true]);
+      expect(judge({ path: privateFile.path, entry: big })).toEqual([true, true, false]);
     });
 
     it("opens files without following a final link", async () => {
@@ -287,6 +292,29 @@ export function describeHostContract(name: string, create: () => HostContractHar
       await expect(lstat(staged)).rejects.toMatchObject({ code: "ENOENT" });
       await expect(host.replaceFile(staged, target)).rejects.toMatchObject({ code: "ENOENT" });
       expect(await readFile(target, "utf8")).toBe("new");
+      // A caller's own rename, injected for its tests, is the one used.
+      const renames: string[] = [];
+      await writeFile(staged, "newer");
+      await host.replaceFile(staged, target, {
+        rename: async (from, to) => {
+          renames.push(`${from} -> ${to}`);
+          await rename(from, to);
+        },
+      });
+      expect(renames).toEqual([`${staged} -> ${target}`]);
+      expect(await readFile(target, "utf8")).toBe("newer");
+    });
+
+    it("makes a directory's entries durable after a rename", async () => {
+      const { host } = use();
+      const directory = await temporary();
+      await writeFile(join(directory, "record.json"), "{}");
+      await expect(host.syncDirectory(directory)).resolves.toBeUndefined();
+      // A missing directory is reported, never silently treated as flushed, where the machine can
+      // open directories at all; Windows cannot, and journals the rename instead.
+      const missing = host.syncDirectory(join(directory, "missing"));
+      if (process.platform === "win32") await expect(missing).resolves.toBeUndefined();
+      else await expect(missing).rejects.toMatchObject({ code: "ENOENT" });
     });
 
     it("reports a started process and its group, then their absence after a polite stop", async () => {

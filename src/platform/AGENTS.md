@@ -31,9 +31,13 @@ through `index.ts`. Bridge, renderer and contracts must never import this module
   `atomicReplace` (the port's `replaceFile`), which rides out Windows sharing violations.
 - `runningAdapter()` (`host.ts`) is the adapter for the machine this process runs on, Windows
   included. Only this module uses it, for its own storage primitives; never export it.
-- Guarded writes, installation files, the private-state lock, PTYs and the credential store are
-  still POSIX implementations called directly. They move behind port members when the Windows
-  adapter is written; until then keep their operating-system branches inside this module.
+- Judge "safe from other users" through the port, never with mode bits: `ownedByCurrentUser`,
+  `ownerOnly` and `othersCanWrite` take the path, so Windows can answer from the access list.
+  POSIX-only ideas with no Windows meaning (the sticky bit, set-id bits) may still be tested on
+  the mode, because Windows never reports them.
+- The private-state lock, PTYs and the credential store are still POSIX implementations called
+  directly. They move behind port members when the Windows adapter is written; until then keep
+  their operating-system branches inside this module.
 - Payload archive, descriptor and acquisition implementations are shared source
   ES modules, consumed by the host packaging tools that build the Docker image.
   Keep them Node-only and validate them with the archive attack tests.

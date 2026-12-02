@@ -2,9 +2,10 @@
 // cannot reach on Windows, as a standalone executable with no Node or Electron ABI coupling.
 //
 // Usage: code60-host <operation> [arguments...]
-//   inspect <path>            Prints {"owner":"current"|"other","ownerOnly":true|false} for the
-//                             object at <path> itself. A symbolic link, junction or other reparse
-//                             point is judged as itself, never as its target.
+//   inspect <path>            Prints {"owner":"current"|"other","ownerOnly":bool,
+//                             "othersCanWrite":bool} for the object at <path> itself. A symbolic
+//                             link, junction or other reparse point is judged as itself, never as
+//                             its target.
 //   mkdir-private <path>      Creates <path> and any missing parents as private directories: this
 //                             user as owner and a protected list granting only this user and the
 //                             system account, inherited by everything created inside. An existing
@@ -83,10 +84,29 @@ std::wstring localPath(const std::wstring& path) {
 struct Security {
   bool ownedByCurrent = false;
   bool ownerOnly = false;
+  bool othersCanWrite = false;
 };
 
-// Owner and owner-only status of an open object.
+// Rights that let someone change an object or what a directory holds. Adding a new entry to a
+// directory is not among them: like a POSIX sticky directory, a drive root lets every user make
+// folders but not replace anyone else's. For a file, writing its contents counts too.
+constexpr ACCESS_MASK kChangeRights =
+    DELETE | WRITE_DAC | WRITE_OWNER | FILE_DELETE_CHILD | GENERIC_ALL;
+constexpr ACCESS_MASK kFileWriteRights = FILE_WRITE_DATA | FILE_APPEND_DATA | GENERIC_WRITE;
+
+// An app package or capability identity (S-1-15-...). Only sandboxed apps running as this same
+// user can use what it grants, so for others-can-write it counts as the user, not someone else.
+bool isAppPackage(PSID sid) {
+  const SID_IDENTIFIER_AUTHORITY appPackage = SECURITY_APP_PACKAGE_AUTHORITY;
+  const PSID_IDENTIFIER_AUTHORITY authority = GetSidIdentifierAuthority(sid);
+  return authority != nullptr && memcmp(authority, &appPackage, sizeof(appPackage)) == 0;
+}
+
+// Owner, owner-only and others-can-write status of an open object.
 Security securityOf(HANDLE object) {
+  BY_HANDLE_FILE_INFORMATION info{};
+  if (!GetFileInformationByHandle(object, &info)) fail("Cannot inspect object");
+  const bool directory = (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
   PSID owner = nullptr;
   PACL acl = nullptr;
   PSECURITY_DESCRIPTOR descriptor = nullptr;
@@ -103,26 +123,46 @@ Security securityOf(HANDLE object) {
   DWORD systemSize = sizeof(system);
   if (!CreateWellKnownSid(WinLocalSystemSid, nullptr, system, &systemSize))
     fail("Cannot name the system account");
+  BYTE administrators[SECURITY_MAX_SID_SIZE];
+  DWORD administratorsSize = sizeof(administrators);
+  if (!CreateWellKnownSid(WinBuiltinAdministratorsSid, nullptr, administrators,
+                          &administratorsSize))
+    fail("Cannot name the administrators group");
 
   Security result;
   result.ownedByCurrent = owner != nullptr && EqualSid(owner, current);
-  // A missing DACL grants everyone everything. Otherwise every entry that grants anything,
-  // including one that only passes to children, must name this user or the operating system.
-  // Deny entries only take access away. Any other entry type is not understood, so it fails
-  // the check rather than being ignored.
-  result.ownerOnly = acl != nullptr;
-  for (DWORD i = 0; result.ownerOnly && i < acl->AceCount; ++i) {
+  // A missing DACL grants everyone everything.
+  if (acl == nullptr) {
+    result.othersCanWrite = true;
+    return result;
+  }
+  // Owner-only: every entry that grants anything, including one that only passes to children,
+  // names this user or the operating system.
+  // Others can write: an entry that applies to this object grants change rights to someone other
+  // than this user, the operating system or the administrators group, which, like root on POSIX,
+  // can change anything anyway.
+  // Deny entries only take access away. Any other entry type is not understood, so it fails both
+  // checks rather than being ignored.
+  result.ownerOnly = true;
+  const ACCESS_MASK change = kChangeRights | (directory ? 0 : kFileWriteRights);
+  for (DWORD i = 0; i < acl->AceCount; ++i) {
     void* raw = nullptr;
     if (!GetAce(acl, i, &raw)) fail("Cannot read object ACL");
     const auto header = static_cast<const ACE_HEADER*>(raw);
     if (header->AceType == ACCESS_DENIED_ACE_TYPE) continue;
     if (header->AceType != ACCESS_ALLOWED_ACE_TYPE) {
       result.ownerOnly = false;
-      break;
+      result.othersCanWrite = true;
+      continue;
     }
     const auto ace = static_cast<ACCESS_ALLOWED_ACE*>(raw);
     const PSID sid = &ace->SidStart;
-    if (!EqualSid(sid, current) && !EqualSid(sid, system)) result.ownerOnly = false;
+    const bool isUser = EqualSid(sid, current) != FALSE;
+    const bool operatingSystem = EqualSid(sid, system) != FALSE;
+    if (!isUser && !operatingSystem) result.ownerOnly = false;
+    if (!(header->AceFlags & INHERIT_ONLY_ACE) && !isUser && !operatingSystem &&
+        !EqualSid(sid, administrators) && !isAppPackage(sid) && (ace->Mask & change))
+      result.othersCanWrite = true;
   }
   return result;
 }
@@ -143,7 +183,8 @@ void inspect(const std::wstring& input) {
   const Security security = securityOf(object.value);
   write(GetStdHandle(STD_OUTPUT_HANDLE),
         std::string("{\"owner\":\"") + (security.ownedByCurrent ? "current" : "other") +
-            "\",\"ownerOnly\":" + (security.ownerOnly ? "true" : "false") + "}\n");
+            "\",\"ownerOnly\":" + (security.ownerOnly ? "true" : "false") +
+            ",\"othersCanWrite\":" + (security.othersCanWrite ? "true" : "false") + "}\n");
 }
 
 // The security a new private directory gets: this user as owner, named explicitly because an
