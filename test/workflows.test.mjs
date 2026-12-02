@@ -144,7 +144,9 @@ describe("Docker-only validation", () => {
     expect(
       platform.steps.filter((step) => step.run).map((step) => [step.if ?? null, step.run]),
     ).toEqual([
-      [null, "ONNXRUNTIME_NODE_INSTALL=skip npm ci"],
+      ["runner.os != 'Windows'", "ONNXRUNTIME_NODE_INSTALL=skip npm ci"],
+      // Windows is not in the manifest's list of supported hosts, so its install is forced there.
+      ["runner.os == 'Windows'", "ONNXRUNTIME_NODE_INSTALL=skip npm ci --force"],
       // Supported hosts run the whole platform module; Windows runs the adapter contract only
       // until the rest of the module has Windows implementations.
       ["runner.os != 'Windows'", "npm run test:platform"],

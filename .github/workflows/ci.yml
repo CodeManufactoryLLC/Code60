@@ -172,7 +172,12 @@ jobs:
         with: { persist-credentials: false }
       - uses: actions/setup-node@v7
         with: { node-version: "24", cache: npm, package-manager-cache: false }
-      - run: ONNXRUNTIME_NODE_INSTALL=skip npm ci
+      - if: runner.os != 'Windows'
+        run: ONNXRUNTIME_NODE_INSTALL=skip npm ci
+      # The package manifest lists only supported hosts, so npm refuses to install on Windows.
+      # The override applies to this runner alone; the manifest stays the statement of support.
+      - if: runner.os == 'Windows'
+        run: ONNXRUNTIME_NODE_INSTALL=skip npm ci --force
       - if: runner.os != 'Windows'
         run: npm run test:platform
       - if: runner.os == 'Windows'
