@@ -658,6 +658,7 @@
     &[data-token-vision="on"] {
       :is(
         .transcript-content[data-variant="agent"],
+        .event.message .chat-markdown, .event.message pre,
         .chat-step-prose,
         .plan-title, .plan-description, .plan-section-list li, .plan-task-text,
         .workflow-task-title, .workflow-task-section-text, .workflow-task-commands,
