@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { ApplicationClient, CloneCode60Status } from "../bridge/index.js";
 import { Button as AppButton } from "./carbon/button.js";
+import { errorMessage } from "./error-message.js";
 import { Icon } from "./icons.js";
 import { pageDefinitions } from "./navigation.js";
 import { PageTitle } from "./page-title.js";
@@ -51,7 +52,7 @@ export function CloneCode60Page({ api, visible }: { api: ApplicationClient; visi
     try {
       setStatus(await api.cloneCode60({ action: "clone" }));
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Code60 could not be cloned.");
+      setError(errorMessage(cause, "Code60 could not be cloned."));
     } finally {
       setBusy(false);
     }

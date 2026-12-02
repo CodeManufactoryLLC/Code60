@@ -10,6 +10,7 @@ import {
 import { Select as CarbonSelect } from "./carbon/fields.js";
 import { DataTable, type TableOptions } from "./data-table.js";
 import { formatDateTime } from "./date-format.js";
+import { errorMessage } from "./error-message.js";
 import { MemoriesModel } from "./memories-model.js";
 import { MemoryInspector } from "./memory.js";
 import { Modal } from "./modal.js";
@@ -112,8 +113,7 @@ export function MemoriesPage({
       if (accepted) setDetail(undefined);
       model.refresh();
     } catch (cause) {
-      if (request.current === token)
-        setError(cause instanceof Error ? cause.message : "Memory action failed.");
+      if (request.current === token) setError(errorMessage(cause, "Memory action failed."));
     } finally {
       inFlight.current = false;
       setBusy(false);

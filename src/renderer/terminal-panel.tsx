@@ -6,6 +6,7 @@ import {
   abbreviateTerminalPath,
   type TerminalTarget,
 } from "../bridge/index.js";
+import { errorMessage } from "./error-message.js";
 import { Icon } from "./icons.js";
 
 function readTerminalTheme(): ITheme {
@@ -326,7 +327,7 @@ export function TerminalPanel({
         if (disposed) return;
         setPhase({
           state: "error",
-          message: cause instanceof Error ? cause.message : String(cause),
+          message: errorMessage(cause),
         });
       });
 

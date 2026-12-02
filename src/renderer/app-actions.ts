@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { errorMessage } from "./error-message.js";
 
 /** App-level busy/error reporting. Callers supply an owner guard for scoped work. */
 export function useAppActions(fail: (message: string) => void) {
@@ -25,8 +26,7 @@ export function useAppActions(fail: (message: string) => void) {
         await operation();
         return alive.current && current();
       } catch (cause) {
-        if (alive.current && current())
-          fail(cause instanceof Error ? cause.message : String(cause));
+        if (alive.current && current()) fail(errorMessage(cause));
         return false;
       } finally {
         setBusy(false);

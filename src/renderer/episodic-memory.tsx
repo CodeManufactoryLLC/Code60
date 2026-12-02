@@ -9,6 +9,7 @@ import { randomId } from "./browser-platform.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { TextInput as CarbonTextInput } from "./carbon/fields.js";
 import { Textarea as CarbonTextArea } from "./carbon/textarea.js";
+import { errorMessage } from "./error-message.js";
 import { pageDefinitions } from "./navigation.js";
 import { PageTitle } from "./page-title.js";
 import { TranscriptNotice, type Transcripts } from "./transcripts.js";
@@ -134,7 +135,7 @@ export function EpisodicMemoryPage({
       }
     } catch (cause) {
       if (alive.current && request.current === requestId) {
-        const message = cause instanceof Error ? cause.message : "Extraction failed";
+        const message = errorMessage(cause, "Extraction failed");
         if (message.includes("Extraction cancelled")) setStatus("Extraction cancelled.");
         else {
           setError(message);
@@ -155,7 +156,7 @@ export function EpisodicMemoryPage({
     try {
       await api.cancelMemoryExtraction(id);
     } catch (cause) {
-      if (alive.current) setError(cause instanceof Error ? cause.message : "Cancellation failed");
+      if (alive.current) setError(errorMessage(cause, "Cancellation failed"));
     }
   }
   return (

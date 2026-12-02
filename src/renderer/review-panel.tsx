@@ -4,6 +4,7 @@ import { randomId } from "./browser-platform.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { TextInput as CarbonTextInput } from "./carbon/fields.js";
 import { attachToChat, MAX_CHAT_ATTACHMENTS } from "./chat-draft.js";
+import { errorMessage } from "./error-message.js";
 import { useReviewFile } from "./review-content.js";
 
 const MonacoDiff = lazy(() => import("./monaco-diff.js"));
@@ -207,7 +208,7 @@ export function ReviewPanelLoader({
           if (current) setReview(review);
         },
         (cause: unknown) => {
-          if (current) setError(cause instanceof Error ? cause.message : String(cause));
+          if (current) setError(errorMessage(cause));
         },
       );
     return () => {

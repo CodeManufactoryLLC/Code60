@@ -22,6 +22,7 @@ import { Button as AppButton } from "./carbon/button.js";
 import { Checkbox as CarbonCheckbox } from "./carbon/choices.js";
 import { Select as CarbonSelect } from "./carbon/fields.js";
 import { formatDateTime } from "./date-format.js";
+import { errorMessage } from "./error-message.js";
 import { FileBrowserState } from "./file-browser-state.js";
 import { sameFileContext } from "./file-navigation.js";
 import { Icon } from "./icons.js";
@@ -33,7 +34,7 @@ import { pathLabel } from "./path-label.js";
 const MonacoPreview = lazy(() => import("./monaco-preview.js"));
 const rootId = "/";
 const emptyDirectories: FileDirectory[] = [];
-const message = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause));
+const message = errorMessage;
 
 export function useFiles(
   api: ApplicationClient,

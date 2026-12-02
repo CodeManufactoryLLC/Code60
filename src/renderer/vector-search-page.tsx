@@ -30,6 +30,7 @@ import type {
 } from "../bridge/index.js";
 import { formatDateTime } from "./date-format.js";
 import { EntityMetadataCard } from "./entity-metadata-card.js";
+import { errorMessage } from "./error-message.js";
 import { PageTitle } from "./page-title.js";
 import { RefreshAction } from "./refresh-action.js";
 import { useDocumentVisible } from "./use-document-visible.js";
@@ -159,7 +160,7 @@ export function VectorSearchPage({
       setError(null);
     } catch (cause) {
       if (seq !== overviewSeq.current) return;
-      setError(cause instanceof Error ? cause.message : "Could not load vector index status.");
+      setError(errorMessage(cause, "Could not load vector index status."));
     } finally {
       if (seq === overviewSeq.current) setLoading(false);
     }
@@ -203,7 +204,7 @@ export function VectorSearchPage({
         await loadOverview();
       }
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not index repository.");
+      setError(errorMessage(cause, "Could not index repository."));
     } finally {
       setAdding(false);
     }
@@ -217,7 +218,7 @@ export function VectorSearchPage({
       if (result.started) onNotify?.(`Re-indexing ${repo.name}.`);
       await loadOverview();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : `Could not re-index ${repo.name}.`);
+      setError(errorMessage(cause, `Could not re-index ${repo.name}.`));
     } finally {
       setBusyKeys((current) => {
         const next = { ...current };
@@ -242,7 +243,7 @@ export function VectorSearchPage({
         await loadOverview();
       }
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : `Could not remove index for ${repo.name}.`);
+      setError(errorMessage(cause, `Could not remove index for ${repo.name}.`));
     } finally {
       setBusyKeys((current) => {
         const next = { ...current };
@@ -273,7 +274,7 @@ export function VectorSearchPage({
       setSearchResult(result);
     } catch (cause) {
       if (seq !== searchSeq.current) return;
-      setSearchError(cause instanceof Error ? cause.message : "Vector search query failed.");
+      setSearchError(errorMessage(cause, "Vector search query failed."));
       setSearchResult(null);
     } finally {
       if (seq === searchSeq.current) setSearching(false);

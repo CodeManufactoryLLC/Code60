@@ -34,6 +34,7 @@ import {
 import { Button as AppButton } from "./carbon/button.js";
 import { ChatHistoryPanel } from "./chat-history-panel.js";
 import { conversationId } from "./chats.js";
+import { errorMessage } from "./error-message.js";
 import { Icon } from "./icons.js";
 import {
   CHART_CURVE_STYLES,
@@ -365,9 +366,7 @@ export function MissionControlPage({
         setError(null);
       } catch (cause) {
         if (seq !== requestSeq.current) return;
-        setError(
-          cause instanceof Error ? cause.message : "Could not load Mission Control telemetry.",
-        );
+        setError(errorMessage(cause, "Could not load Mission Control telemetry."));
       } finally {
         if (seq === requestSeq.current) {
           inFlight.current = false;
@@ -439,7 +438,7 @@ export function MissionControlPage({
       })
       .catch((cause) => {
         if (owner !== heartbeatGenerationRef.current) return;
-        setHeartbeatError(cause instanceof Error ? cause.message : "Could not load Heartbeat.");
+        setHeartbeatError(errorMessage(cause, "Could not load Heartbeat."));
       })
       .finally(() => {
         if (owner === heartbeatGenerationRef.current) setHeartbeatLoading(false);
@@ -467,7 +466,7 @@ export function MissionControlPage({
       setHeartbeatSnapshot(next);
     } catch (cause) {
       if (owner !== heartbeatGenerationRef.current) return;
-      setHeartbeatError(cause instanceof Error ? cause.message : "Heartbeat run failed.");
+      setHeartbeatError(errorMessage(cause, "Heartbeat run failed."));
     } finally {
       if (owner === heartbeatGenerationRef.current) setHeartbeatTriggering(false);
     }

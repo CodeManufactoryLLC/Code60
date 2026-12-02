@@ -10,6 +10,7 @@ import { AnchoredMenu } from "./anchored-menu.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { TextInput as CarbonTextInput } from "./carbon/fields.js";
 import { Textarea as CarbonTextArea } from "./carbon/textarea.js";
+import { errorMessage } from "./error-message.js";
 import { Icon } from "./icons.js";
 import { Modal } from "./modal.js";
 import { NavigationCards } from "./navigation-cards.js";
@@ -49,7 +50,7 @@ export function CustomAgentsPage({
       const result = await api.customAgent(request);
       if (alive.current && request.type === "read" && result.agent) setEditor(result.agent);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Custom assistant action failed.");
+      setError(errorMessage(cause, "Custom assistant action failed."));
     } finally {
       setBusy(false);
     }
@@ -224,7 +225,7 @@ export function AgentEditor({
                 : { type: "edit", id: agent.id, revision: agent.revision, name, instructions },
             )
             .then(onClose, (cause: unknown) => {
-              setError(cause instanceof Error ? cause.message : "Could not save assistant.");
+              setError(errorMessage(cause, "Could not save assistant."));
               setBusy(false);
             });
         }}

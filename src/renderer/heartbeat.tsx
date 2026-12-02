@@ -64,6 +64,7 @@ import {
 } from "../bridge/index.js";
 import { formatDateTime } from "./date-format.js";
 import { EntityMetadataCard } from "./entity-metadata-card.js";
+import { errorMessage } from "./error-message.js";
 import type { ToastTone } from "./overlays.js";
 import { PageTitle } from "./page-title.js";
 import { RefreshAction } from "./refresh-action.js";
@@ -221,7 +222,7 @@ export function HeartbeatPage({
       setError("");
     } catch (cause) {
       if (owner !== generation.current) return;
-      setError(cause instanceof Error ? cause.message : "Could not load Heartbeat status.");
+      setError(errorMessage(cause, "Could not load Heartbeat status."));
     } finally {
       if (owner === generation.current) setLoading(false);
     }
@@ -257,7 +258,7 @@ export function HeartbeatPage({
         );
       } catch (cause) {
         if (owner !== generation.current) return;
-        setError(cause instanceof Error ? cause.message : "Heartbeat run failed.");
+        setError(errorMessage(cause, "Heartbeat run failed."));
       } finally {
         if (owner === generation.current) setBusy(false);
       }
@@ -273,7 +274,7 @@ export function HeartbeatPage({
       setSnapshot(next);
       onNotify?.("Heartbeat cancelled.", "info");
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not cancel Heartbeat.");
+      setError(errorMessage(cause, "Could not cancel Heartbeat."));
     }
   }, [api, onNotify]);
 
@@ -288,7 +289,7 @@ export function HeartbeatPage({
         setSnapshot(next);
         onNotify?.("Heartbeat policy saved.", "info");
       } catch (cause) {
-        setError(cause instanceof Error ? cause.message : "Could not save Heartbeat policy.");
+        setError(errorMessage(cause, "Could not save Heartbeat policy."));
       }
     },
     [api, snapshot?.policy, onNotify],

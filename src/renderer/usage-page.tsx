@@ -38,6 +38,7 @@ import {
   type UsageTurnRecord,
 } from "../bridge/index.js";
 import { formatDateTime } from "./date-format.js";
+import { errorMessage } from "./error-message.js";
 import { PageTitle } from "./page-title.js";
 import { RefreshAction } from "./refresh-action.js";
 import { useDocumentVisible } from "./use-document-visible.js";
@@ -246,7 +247,7 @@ export function UsagePage({
       setLastCheckedAt(Date.now());
     } catch (cause) {
       if (seq !== requestSeq.current) return;
-      setError(cause instanceof Error ? cause.message : "Could not load usage report.");
+      setError(errorMessage(cause, "Could not load usage report."));
     } finally {
       if (seq === requestSeq.current) setLoading(false);
     }
@@ -277,7 +278,7 @@ export function UsagePage({
       triggerDownload(result.filename, result.mimeType, result.content);
       onNotify?.(`Exported ${result.filename}`);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not export usage report.");
+      setError(errorMessage(cause, "Could not export usage report."));
     } finally {
       setExporting(null);
     }
@@ -296,7 +297,7 @@ export function UsagePage({
         await loadData();
       }
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not clear usage history.");
+      setError(errorMessage(cause, "Could not clear usage history."));
     } finally {
       setClearing(false);
     }

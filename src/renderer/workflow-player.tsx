@@ -11,6 +11,7 @@ import { Select as CarbonSelect } from "./carbon/fields.js";
 import { Textarea as CarbonTextArea } from "./carbon/textarea.js";
 import { formatDateTime } from "./date-format.js";
 import { EntityMetadataCard } from "./entity-metadata-card.js";
+import { errorMessage } from "./error-message.js";
 import { Modal } from "./modal.js";
 import {
   type emptyWorkflowClock,
@@ -322,7 +323,7 @@ function AcceptedDiff({
       revision.current = page.revision;
       setOffset(page.nextOffset);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Diff unavailable");
+      setError(errorMessage(cause, "Diff unavailable"));
     } finally {
       setBusy(false);
     }

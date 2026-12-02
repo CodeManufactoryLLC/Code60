@@ -4,6 +4,7 @@ import type { ApplicationClient, Plan, PlanAction, PlanSummary } from "../bridge
 import { Button as AppButton } from "./carbon/button.js";
 import { Checkbox as CarbonCheckbox } from "./carbon/choices.js";
 import { durationText } from "./chat-presentation.js";
+import { errorMessage } from "./error-message.js";
 import { useTicker } from "./ticker.js";
 
 const states: Record<Plan["state"], string> = {
@@ -92,7 +93,7 @@ export function PlanPanel({
     try {
       await api.planAction({ type, chatId: plan.chatId, planId: plan.id, revision: plan.revision });
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+      setError(errorMessage(cause));
     } finally {
       setPending(false);
     }
@@ -255,7 +256,7 @@ export function PlanPanelLoader({
         if (active) setPlan(value);
       })
       .catch((cause: unknown) => {
-        if (active) setError(cause instanceof Error ? cause.message : String(cause));
+        if (active) setError(errorMessage(cause));
       });
     return () => {
       active = false;

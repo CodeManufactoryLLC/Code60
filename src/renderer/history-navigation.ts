@@ -1,5 +1,6 @@
 import type { DesktopRun, OrchestrationChatAction, Snapshot } from "../bridge/index.js";
 import { conversationId } from "./chats.js";
+import { errorMessage } from "./error-message.js";
 import { pageAvailable } from "./navigation.js";
 import type { NavigationActions, NavigationIntent } from "./navigation-actions.js";
 import {
@@ -110,7 +111,7 @@ export function historyNavigation(recorder: NavigationRecorder, dependencies: Hi
         try {
           await restore(entry);
         } catch (cause) {
-          if (isCurrent()) setError(cause instanceof Error ? cause.message : String(cause));
+          if (isCurrent()) setError(errorMessage(cause));
           throw cause;
         }
       },

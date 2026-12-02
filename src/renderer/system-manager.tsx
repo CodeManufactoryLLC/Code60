@@ -9,6 +9,7 @@ import {
 } from "../bridge/index.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { formatDateTime } from "./date-format.js";
+import { errorMessage } from "./error-message.js";
 import { Icon } from "./icons.js";
 import { Modal } from "./modal.js";
 import { PageTitle } from "./page-title.js";
@@ -167,9 +168,7 @@ export function SystemManagerPage({
         setTerminalsError("");
       } catch (cause) {
         if (disposed || document.hidden) return;
-        setTerminalsError(
-          cause instanceof Error ? cause.message : "Could not load active terminal sessions.",
-        );
+        setTerminalsError(errorMessage(cause, "Could not load active terminal sessions."));
       }
     };
     const onVisibility = () => {
@@ -207,7 +206,7 @@ export function SystemManagerPage({
       pending.current = false;
       await refresh.current();
       if (owner === generation.current)
-        setActionError(cause instanceof Error ? cause.message : "Backend Service action failed.");
+        setActionError(errorMessage(cause, "Backend Service action failed."));
     } finally {
       pending.current = false;
       setProgress("");
@@ -221,9 +220,7 @@ export function SystemManagerPage({
       await api.closeTerminal({ id });
       await refreshTerminals.current();
     } catch (cause) {
-      setTerminalsError(
-        cause instanceof Error ? cause.message : "Could not stop terminal session.",
-      );
+      setTerminalsError(errorMessage(cause, "Could not stop terminal session."));
     } finally {
       setClosingId(null);
     }

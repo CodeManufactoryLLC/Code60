@@ -22,6 +22,7 @@ import type {
 } from "../bridge/index.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { formatDateTime } from "./date-format.js";
+import { errorMessage } from "./error-message.js";
 import { PageTitle } from "./page-title.js";
 import { RefreshAction } from "./refresh-action.js";
 import { observeServiceStatusPolling } from "./service-status-polling.js";
@@ -132,7 +133,7 @@ export function WorkflowsPage({
         delay.current = 2000;
       } catch (cause) {
         if (owns()) {
-          setError(cause instanceof Error ? cause.message : "Workflow refresh failed");
+          setError(errorMessage(cause, "Workflow refresh failed"));
           delay.current = Math.min(60000, delay.current * 2);
         }
       }
@@ -172,7 +173,7 @@ export function WorkflowsPage({
       return owner.current === epoch;
     } catch (cause) {
       if (owner.current === epoch) {
-        setActionError(cause instanceof Error ? cause.message : "Workflow action failed");
+        setActionError(errorMessage(cause, "Workflow action failed"));
         await refresh.current();
       }
       return false;

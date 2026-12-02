@@ -10,6 +10,7 @@ import type {
 import { mcpFailureGuidance } from "../bridge/index.js";
 import { randomId } from "./browser-platform.js";
 import { Button } from "./carbon/button.js";
+import { errorMessage } from "./error-message.js";
 import { Modal } from "./modal.js";
 
 export interface McpRuntimeActions {
@@ -252,7 +253,7 @@ export function McpRuntimePanel({
         });
     } catch (cause) {
       setError(
-        `MCP_RUNTIME: ${cause instanceof Error ? cause.message : "Connection changed; reload status."} Review the captured session and reload status before another decision. Other tools remain available.`,
+        `MCP_RUNTIME: ${errorMessage(cause, "Connection changed; reload status.")} Review the captured session and reload status before another decision. Other tools remain available.`,
       );
     }
   };

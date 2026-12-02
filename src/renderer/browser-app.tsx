@@ -25,6 +25,7 @@ import { Button as AppButton } from "./carbon/button.js";
 import { Checkbox as CarbonCheckbox } from "./carbon/choices.js";
 import { TextInput as CarbonTextInput } from "./carbon/fields.js";
 import { ConnectionStateContext } from "./connection-state.js";
+import { errorMessage } from "./error-message.js";
 import { FolderFacts, GIT_NONE, GIT_READY } from "./folder-facts.js";
 import { Modal } from "./modal.js";
 
@@ -63,7 +64,7 @@ function BrowserInteraction({
       await browserRequest("/api/interaction", session, value);
       onDone();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "The decision could not be completed.");
+      setError(errorMessage(cause, "The decision could not be completed."));
     } finally {
       setBusy(false);
     }
@@ -218,7 +219,7 @@ export function BrowserApp() {
       establish(next);
       setReady(true);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not connect to Code60.");
+      setError(errorMessage(cause, "Could not connect to Code60."));
     } finally {
       setBusy(false);
     }
@@ -296,7 +297,7 @@ export function BrowserApp() {
       setCode("");
       setCodeTouched(false);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Pairing failed.");
+      setError(errorMessage(cause, "Pairing failed."));
     } finally {
       setBusy(false);
     }
@@ -307,7 +308,7 @@ export function BrowserApp() {
     try {
       establish(await browserRequest<BrowserSession>("/api/control", session, {}));
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Control could not be transferred.");
+      setError(errorMessage(cause, "Control could not be transferred."));
     } finally {
       setBusy(false);
     }
@@ -441,7 +442,7 @@ export function BrowserApp() {
                   type="button"
                   onClick={() =>
                     void operationRequest(session, "backend-stop").catch((cause) =>
-                      setError(String(cause)),
+                      setError(errorMessage(cause)),
                     )
                   }
                 >

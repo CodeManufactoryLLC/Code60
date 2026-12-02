@@ -11,7 +11,7 @@ import {
   editCommand,
   emptyCommand,
 } from "./commands-model.js";
-
+import { errorMessage } from "./error-message.js";
 import { ControlDescription } from "./overlays.js";
 import { PageTitle } from "./page-title.js";
 import { useScopeLifetime } from "./scope-lifetime.js";
@@ -83,7 +83,7 @@ export function CommandsPage({
           : (snapshot.commands.find((entry) => entry.name === fields.name)?.id ?? "new"),
       );
     } catch (cause) {
-      if (current()) setError(cause instanceof Error ? cause.message : String(cause));
+      if (current()) setError(errorMessage(cause));
     } finally {
       pending.current = false;
       if (current()) setBusy(false);

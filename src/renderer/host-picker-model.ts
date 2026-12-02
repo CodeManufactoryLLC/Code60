@@ -1,4 +1,5 @@
 import type { Choice, Choices, Interaction } from "../bridge/index.js";
+import { errorMessage } from "./error-message.js";
 
 /** State and rules for the host folder tree. The component only renders and wires events. */
 
@@ -233,8 +234,7 @@ export function pickerView(state: PickerState, picker: PickerKind, busy: boolean
   };
 }
 
-const message = (cause: unknown, fallback: string) =>
-  cause instanceof Error && cause.message ? cause.message : fallback;
+const message = errorMessage;
 
 /** An external store for one open chooser (see `useSyncExternalStore`). */
 export class PickerModel {

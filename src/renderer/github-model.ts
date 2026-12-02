@@ -8,6 +8,7 @@ import type {
   GithubRepository,
   GithubRepositoryTarget,
 } from "../bridge/index.js";
+import { errorMessage } from "./error-message.js";
 
 export interface GithubView {
   /** Nothing yet, a failed status request, or the backend's answer. */
@@ -128,8 +129,7 @@ export function createGithubModel(api: Api, publish: (view: GithubView) => void)
     view = { ...view, ...next };
     if (live) publish(view);
   };
-  const message = (cause: unknown, fallback: string) =>
-    (cause instanceof Error && cause.message) || fallback;
+  const message = errorMessage;
 
   /** The identity the backend reads one repository by: an open project, never a path or name. */
   const identity = (

@@ -8,12 +8,13 @@ import type {
 } from "../bridge/index.js";
 import { randomId } from "./browser-platform.js";
 import { Button as AppButton } from "./carbon/button.js";
+import { errorMessage } from "./error-message.js";
 import { pathLabel } from "./path-label.js";
 import { type ReviewPreview, type ReviewScope, reviewRequest } from "./review-actions.js";
 import { statusSpec } from "./session-presentation.js";
 
 type Entry = { summary: ReviewSummary; entry?: RelayReviewEntry | undefined };
-const explain = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause));
+const explain = errorMessage;
 
 export function revisionCards(entries: readonly Entry[]) {
   return [...new Map(entries.map((item) => [item.summary.id, item])).values()]

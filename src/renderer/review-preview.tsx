@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useState } from "react";
 import type { ApplicationClient, Review, TaskView } from "../bridge/index.js";
 import { randomId } from "./browser-platform.js";
 import { Button as AppButton } from "./carbon/button.js";
+import { errorMessage } from "./error-message.js";
 import { type ReviewPreview, reviewRequest } from "./review-actions.js";
 import { ReviewPanel } from "./review-panel.js";
 
@@ -77,8 +78,7 @@ function PinnedReviewPreview({ api, preview }: { api: ApplicationClient; preview
           });
       },
       (cause: unknown) => {
-        if (current)
-          setResult({ key, error: cause instanceof Error ? cause.message : String(cause) });
+        if (current) setResult({ key, error: errorMessage(cause) });
       },
     );
     return () => {

@@ -9,6 +9,7 @@ import { randomId } from "./browser-platform.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { TextInput as CarbonTextInput } from "./carbon/fields.js";
 import { formatDateTime } from "./date-format.js";
+import { errorMessage } from "./error-message.js";
 import { pageDefinitions } from "./navigation.js";
 import { SettingsCard, SettingsHeader } from "./settings-layout.js";
 
@@ -79,7 +80,7 @@ export function RagPage({
       }
     } catch (cause) {
       if (alive.current && current.current === requestId)
-        setError(cause instanceof Error ? cause.message : "RAG operation failed");
+        setError(errorMessage(cause, "RAG operation failed"));
     } finally {
       if (alive.current && current.current === requestId) {
         current.current = undefined;

@@ -10,6 +10,7 @@ import {
   workflowDraftReplySchema,
 } from "../bridge/index.js";
 import { randomId } from "./browser-platform.js";
+import { errorMessage } from "./error-message.js";
 import { emptyWorkflowTask, WorkflowTaskEditor } from "./workflow-task-editor.js";
 import {
   focusWorkflowWizardPage,
@@ -121,8 +122,7 @@ export function WorkflowForm({
     try {
       await operation();
     } catch (cause) {
-      if (alive.current)
-        setError(cause instanceof Error ? cause.message : "Workflow action failed");
+      if (alive.current) setError(errorMessage(cause, "Workflow action failed"));
     } finally {
       if (alive.current) setBusy(false);
     }
@@ -163,7 +163,7 @@ export function WorkflowForm({
       if (alive.current && generation.current === requestId) {
         setMessages(messages);
         setPrompt((current) => current || text);
-        setError(cause instanceof Error ? cause.message : "Could not create workflow draft");
+        setError(errorMessage(cause, "Could not create workflow draft"));
       }
       return false;
     } finally {

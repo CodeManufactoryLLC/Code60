@@ -17,6 +17,7 @@ import type {
   AutomationUiRequest,
 } from "../bridge/index.js";
 import { automationDate, automationWeekdays } from "./automation-date.js";
+import { errorMessage } from "./error-message.js";
 
 function cadence(schedule: AutomationEditor["draft"]["trigger"]["schedule"]) {
   if (schedule.type === "interval")
@@ -46,8 +47,7 @@ function JobDetails({ api, job }: { api: ApplicationClient; job: AutomationSumma
         if (current) setDetails(value as AutomationEditor);
       })
       .catch((cause: unknown) => {
-        if (current)
-          setError(cause instanceof Error ? cause.message : "Could not read job details.");
+        if (current) setError(errorMessage(cause, "Could not read job details."));
       });
     return () => {
       current = false;

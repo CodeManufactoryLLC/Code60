@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useState } from "react";
 import type { ApplicationClient, ProjectRequestIdentity, ReviewContent } from "../bridge/index.js";
 import { randomId } from "./browser-platform.js";
 import { Button as AppButton } from "./carbon/button.js";
+import { errorMessage } from "./error-message.js";
 import type { PreviewViewState } from "./monaco-preview.js";
 
 const MonacoPreview = lazy(() => import("./monaco-preview.js"));
@@ -60,8 +61,7 @@ export function useReviewFile(
         if (current) setResult({ key, content });
       },
       (cause: unknown) => {
-        if (current)
-          setResult({ key, error: cause instanceof Error ? cause.message : String(cause) });
+        if (current) setResult({ key, error: errorMessage(cause) });
       },
     );
     return () => {

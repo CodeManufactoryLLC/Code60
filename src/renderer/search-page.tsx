@@ -10,6 +10,7 @@ import { randomId } from "./browser-platform.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { Select as CarbonSelect } from "./carbon/fields.js";
 import { formatDateTime } from "./date-format.js";
+import { errorMessage } from "./error-message.js";
 import { Icon } from "./icons.js";
 import { Modal } from "./modal.js";
 import { PageTitle } from "./page-title.js";
@@ -161,7 +162,7 @@ export function SearchPage({
       if (active.current === searchId && summaryActive.current === id)
         setOverview({
           status: "error",
-          error: error instanceof Error ? error.message : String(error),
+          error: errorMessage(error),
         });
     } finally {
       if (summaryActive.current === id) summaryActive.current = undefined;
@@ -195,7 +196,7 @@ export function SearchPage({
           results: null,
           nextCursor: null,
           warnings: [],
-          error: error instanceof Error ? error.message : String(error),
+          error: errorMessage(error),
         });
       }
     }
@@ -222,8 +223,7 @@ export function SearchPage({
         };
       });
     } catch (error) {
-      if (active.current === id)
-        setSourceError(error instanceof Error ? error.message : String(error));
+      if (active.current === id) setSourceError(errorMessage(error));
     } finally {
       if (active.current === id) setPageLoading(false);
     }
@@ -243,8 +243,7 @@ export function SearchPage({
       if (target.archived) setPreview(source);
       else onOpen(target);
     } catch (error) {
-      if (active.current === id)
-        setSourceError(error instanceof Error ? error.message : String(error));
+      if (active.current === id) setSourceError(errorMessage(error));
     } finally {
       if (active.current === id) setOpening(false);
     }

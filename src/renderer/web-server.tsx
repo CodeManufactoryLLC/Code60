@@ -3,6 +3,7 @@ import type { ApplicationClient, WebServerCode, WebServerStatus } from "../bridg
 import { copyText } from "./browser-platform.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { Switch as CarbonSwitch } from "./carbon/switch.js";
+import { errorMessage } from "./error-message.js";
 import { pageDefinitions } from "./navigation.js";
 import { PageTitle } from "./page-title.js";
 
@@ -74,7 +75,7 @@ export function WebServerPage({ api, visible }: { api: ApplicationClient; visibl
     try {
       await perform();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Remote Access Beta could not be changed.");
+      setError(errorMessage(cause, "Remote Access Beta could not be changed."));
     } finally {
       inFlight.current = false;
       setBusy(false);

@@ -11,6 +11,7 @@ import { Button as AppButton } from "./carbon/button.js";
 import { Checkbox as CarbonCheckbox } from "./carbon/choices.js";
 import { TextInput as CarbonTextInput } from "./carbon/fields.js";
 import { ChatNotice } from "./chat-notice.js";
+import { errorMessage } from "./error-message.js";
 import { Modal } from "./modal.js";
 
 export function GitReadinessNotice({
@@ -116,7 +117,7 @@ export function GitSetupDialog({
           setEmail(session.author.email || "code60@local");
         },
         (cause: unknown) => {
-          if (current) setError(cause instanceof Error ? cause.message : String(cause));
+          if (current) setError(errorMessage(cause));
         },
       )
       .finally(() => {
@@ -149,7 +150,7 @@ export function GitSetupDialog({
                 text: null,
                 size: null,
                 modifiedAt: null,
-                error: cause instanceof Error ? cause.message : String(cause),
+                error: errorMessage(cause),
               });
           },
         );
@@ -205,14 +206,14 @@ export function GitSetupDialog({
         );
       }
     } catch (cause) {
-      if (mounted.current) setError(cause instanceof Error ? cause.message : String(cause));
+      if (mounted.current) setError(errorMessage(cause));
     } finally {
       if (mounted.current) setBusy(false);
     }
   }
   async function cancel() {
     await api.cancelGitSetup({ project, projectId, databaseEpoch }).catch((cause) => {
-      if (mounted.current) setError(String(cause));
+      if (mounted.current) setError(errorMessage(cause));
     });
     if (mounted.current) setBusy(false);
   }

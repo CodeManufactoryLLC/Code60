@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import type { ApplicationClient, RelayReviewEntry, Snapshot } from "../bridge/index.js";
 import { Button as AppButton } from "./carbon/button.js";
+import { errorMessage } from "./error-message.js";
 import { ReviewFlow } from "./review-flow.js";
 
-const message = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause));
+const message = errorMessage;
 
 /** One bounded page, bounded current links and one requested review, independent of navigation. */
 export function RelayChanges({

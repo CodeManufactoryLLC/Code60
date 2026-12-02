@@ -21,6 +21,7 @@ import { builtinRelayId, conversationId } from "./chats.js";
 import { bindDatabaseWrites } from "./database-api.js";
 import { DatabaseNotice } from "./database-notice.js";
 import { useDesktopSnapshot } from "./desktop-snapshot.js";
+import { errorMessage } from "./error-message.js";
 import { useHistoryNavigation } from "./history-navigation.js";
 import { useKnowledgeNavigation } from "./knowledge-report.js";
 import { pageAvailable } from "./navigation.js";
@@ -335,7 +336,7 @@ export function App({
     switch (target.kind) {
       case "relay":
         void openRelay().catch((cause: unknown) =>
-          notify(cause instanceof Error ? cause.message : "Unable to open Relay.", "error"),
+          notify(errorMessage(cause, "Unable to open Relay."), "error"),
         );
         return;
       case "workflow":

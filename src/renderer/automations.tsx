@@ -28,6 +28,7 @@ import { AutomationHistory } from "./automation-history.js";
 import { AutomationJob } from "./automation-job.js";
 import { AutomationModal } from "./automation-modal.js";
 import { AutomationTranscriptModal } from "./automation-transcript.js";
+import { errorMessage } from "./error-message.js";
 import { PageTitle } from "./page-title.js";
 import { RefreshAction } from "./refresh-action.js";
 import { useDocumentVisible } from "./use-document-visible.js";
@@ -222,7 +223,7 @@ export function AutomationsPage({
       }
     } catch (cause) {
       if (owner === pageGeneration.current)
-        setActionError(cause instanceof Error ? cause.message : "Could not open job.");
+        setActionError(errorMessage(cause, "Could not open job."));
     } finally {
       pending.current = false;
       setBusy(false);

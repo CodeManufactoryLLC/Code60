@@ -21,6 +21,7 @@ import { ChatTranscript } from "./chat-transcript.js";
 import type { OpenChat } from "./chats.js";
 import { CommandMessage, invokedCommand } from "./command-composer.js";
 import { useConversationRevisions } from "./conversation-revisions.js";
+import { errorMessage } from "./error-message.js";
 import { useOrchestratorActions } from "./orchestrator-actions.js";
 import { usePendingPrompt } from "./pending-prompt.js";
 import { RelayInputFocus } from "./relay-pulse.js";
@@ -284,7 +285,7 @@ export function ChatPage({
         revision: draftPlan.revision,
       });
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+      setError(errorMessage(cause));
     } finally {
       setPlanAccepting(false);
     }
