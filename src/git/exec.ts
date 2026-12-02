@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { hostPlatform, spawnOwnedProcess } from "../platform/index.js";
+import { type HostPlatform, hostPlatform, spawnOwnedProcess } from "../platform/index.js";
 
 const DEFAULT_GIT_TIMEOUT_MS = 60_000;
 const MAX_BUFFER = 256 * 1024 * 1024;
@@ -14,6 +14,15 @@ export class GitError extends Error {
     super(message);
     this.name = "GitError";
   }
+}
+
+/**
+ * The full argument list for one of Code60's own `git` invocations. On Windows it enables
+ * `core.longpaths` for that command, so checkouts deeper than MAX_PATH (260 characters) work
+ * without changing the user's global configuration.
+ */
+export function ownGitArgs(args: readonly string[], host: HostPlatform = hostPlatform()): string[] {
+  return host.os === "win32" ? ["-c", "core.longpaths=true", ...args] : [...args];
 }
 
 export interface GitExecOptions {
@@ -73,7 +82,7 @@ function execGit(
     // Settle only from the normal completion callback, after Git releases its index.
     const child = execFile(
       "git",
-      [...args],
+      ownGitArgs(args),
       {
         cwd,
         env,
@@ -111,7 +120,7 @@ export async function runSetupGit(
   signal?: AbortSignal,
 ): Promise<string> {
   signal?.throwIfAborted();
-  const child = await spawnOwnedProcess(["git", ...args], cwd);
+  const child = await spawnOwnedProcess(["git", ...ownGitArgs(args)], cwd);
   let failure: unknown;
   let stdout = "";
   let stderr = "";
