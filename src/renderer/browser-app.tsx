@@ -385,10 +385,6 @@ export function BrowserApp() {
           </form>
         ) : session ? (
           <>
-            <p>
-              Code60 is controlled by another browser window. Taking control keeps approved work
-              running and dismisses its pending dialogs.
-            </p>
             <AppButton
               variant="primary"
               type="button"
