@@ -22,6 +22,20 @@ export interface RuntimeInputs {
   env: Readonly<NodeJS.ProcessEnv>;
   /** File name of the Node.js executable on this operating system. */
   nodeExecutable?: string;
+  /** File name of the application icon on this operating system. */
+  iconFile?: string;
+}
+
+/** Asks the Code60 that is already running to quit: `Code60 --quit`. */
+export const QUIT_SWITCH = "--quit";
+
+/**
+ * Whether a command line asks Code60 to quit. A second launch hands its command line to the
+ * running instance, so installers, uninstallers and scripts can stop Code60 and its backend
+ * cleanly without a window, a signal or a forced kill. The first entry is the program itself.
+ */
+export function quitRequested(argv: readonly string[]): boolean {
+  return argv.slice(1).includes(QUIT_SWITCH);
 }
 
 /**
@@ -31,13 +45,14 @@ export interface RuntimeInputs {
  */
 export function resolveBackendRuntime(inputs: RuntimeInputs): BackendRuntime {
   const executable = inputs.nodeExecutable ?? "node";
+  const icon = inputs.iconFile ?? "icon.png";
   if (inputs.packaged) {
     const backend = join(inputs.resourcesPath, "backend");
     return {
       node: join(inputs.resourcesPath, "node", "bin", executable),
       entry: join(backend, "dist", "gateway", "main.js"),
       cwd: backend,
-      icon: join(inputs.resourcesPath, "icon.png"),
+      icon: join(inputs.resourcesPath, icon),
     };
   }
   const node = inputs.env.CODE60_SHELL_NODE;
@@ -47,7 +62,7 @@ export function resolveBackendRuntime(inputs: RuntimeInputs): BackendRuntime {
     node,
     entry: join(inputs.sourceRoot, "dist", "gateway", "main.js"),
     cwd: inputs.sourceRoot,
-    icon: join(inputs.sourceRoot, "packaging", "icon.png"),
+    icon: join(inputs.sourceRoot, "packaging", icon),
   };
 }
 

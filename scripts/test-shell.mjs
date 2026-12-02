@@ -1,7 +1,9 @@
 // Smoke test of the desktop shell from a source checkout (no packaging): launches the real
 // Electron shell against an isolated home, and checks that it supervises a backend, confines the
-// window to it, keeps running when the window closes, and stops the backend on Quit.
+// window to it, keeps running when the window closes, and stops the backend when a second launch asks it to quit.
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -88,7 +90,12 @@ try {
 
   // Quit stops the backend together with the shell.
   const exited = new Promise((resolve) => application.process().once("exit", resolve));
-  await application.evaluate(({ app }) => app.quit()).catch(() => {});
+  // A second launch with --quit asks the running app to quit, as an installer or a script would.
+  const electron = createRequire(import.meta.url)("electron");
+  const sandbox = process.platform === "linux" ? ["--no-sandbox"] : [];
+  const request = spawn(electron, [root, ...sandbox, "--quit"], { env, stdio: "ignore" });
+  const [code] = await once(request, "exit");
+  assert.equal(code, 0, "the quit request itself ends cleanly");
   await exited;
   await until("the backend to stop", () => !alive(backendPid), 30_000);
   console.log("Desktop shell smoke test passed.");

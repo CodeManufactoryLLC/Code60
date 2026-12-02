@@ -62,6 +62,7 @@ npm run test:desktop
 | `backend/` | The payload tree: compiled backend, interface bundle, production dependencies, embedding model. |
 | `node/bin/node` | Node.js 24.22.0, the same release the Docker image uses (`node.exe` on Windows). |
 | `icon.png` | The tray and window icon. |
+| `icon.ico` | Windows only: the same icon at the sizes the tray, taskbar and installer ask for (`scripts/generate-icon.mjs`). |
 
 Hardening fuses are applied to every package (`SEC-1.6.6`): the app cannot be run as Node.js, ignores `NODE_OPTIONS`, refuses debugger arguments, and loads code only from the integrity-checked archive. Cookie encryption is left off on purpose: the interface keeps its session in page storage (`SEC-1.1.4`), and turning it on makes macOS ask for keychain access.
 
@@ -69,7 +70,7 @@ macOS packages carry an ad-hoc signature only, so Apple Silicon will run them. G
 
 ## Smoke test
 
-`npm run test:desktop` launches the unpacked package against an isolated home and asserts observable state: a backend process separate from the app, running on the bundled Node.js from the packaged backend tree; the interface and its API answering on loopback; and both the app and the backend gone after a stop request.
+`npm run test:desktop` launches the unpacked package against an isolated home and asserts observable state: a backend process separate from the app, running on the bundled Node.js from the packaged backend tree; the interface and its API answering on loopback; and both the app and the backend gone after a stop request. Starting the app again with `--quit` asks the running Code60 to quit as its Quit action does, stopping the backend first; installers and scripts use it instead of ending the process.
 
 Because the debugger fuses are off, the test drives the package by process and address, not through a browser automation channel. On Linux it needs a display (`xvfb-run`) and passes `--no-sandbox`, because an unpacked build has no privileged sandbox helper. Windows has no polite signal for a windowed program, so there the test ends the app outright and checks that the backend's Job Object took the backend with it.
 

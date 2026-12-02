@@ -52,5 +52,7 @@ describe("desktop shell entry point", () => {
     expect(main).toContain('app.on("window-all-closed", () => {})');
     expect(main).toContain("void supervisor.stop().finally(() => app.exit(0))");
     expect(main).toContain("requestSingleInstanceLock");
+    // A second launch with --quit stops the running Code60 the same way as its Quit action.
+    expect(main).toContain("quitRequested(argv) ? app.quit() : showWindow()");
   });
 });
