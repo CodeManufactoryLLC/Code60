@@ -13,6 +13,7 @@
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
 import { createHash, generateKeyPairSync } from "node:crypto";
+import { openSync } from "node:fs";
 import { chmod, copyFile, mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { basename, join, resolve } from "node:path";
@@ -137,6 +138,7 @@ const build = async (name, version) => {
 
 const run = await isolatedHome({ xdg: !windows });
 const launched = [];
+const appLog = join(run.home, "app.log");
 let backendPid;
 let uninstall = async () => {};
 try {
@@ -212,6 +214,10 @@ try {
   const env = windows
     ? run.env
     : { ...run.env, APPIMAGE_EXTRACT_AND_RUN: "1", ELECTRON_DISABLE_SANDBOX: "1" };
+  // An AppImage run by extraction is not always told its own path, which is what it replaces
+  // when it updates, so the test names it as the mounted runtime would.
+  const named = () => (windows ? env : { ...env, APPIMAGE: installed });
+  const output = openSync(appLog, "a");
   if (windows) {
     const directory = join(run.home, "Code60");
     await execute(earlier, ["/S", `/D=${directory}`], {
@@ -248,8 +254,8 @@ try {
 
   const start = (file, args = []) => {
     const child = spawn(file, [...(windows ? [] : ["--no-sandbox"]), ...args], {
-      env,
-      stdio: "ignore",
+      env: named(),
+      stdio: ["ignore", output, output],
     });
     // A launch can fail while the installer is replacing the program; the next one is tried.
     child.on("error", () => {});
@@ -325,6 +331,11 @@ try {
   console.log(
     `Desktop update journey passed for ${target}: ${earlierVersion(current)} to ${current}, after refusing ${phases.join(" and ")}.`,
   );
+} catch (error) {
+  // What the app said, for whoever reads the failed run.
+  const said = await readFile(appLog, "utf8").catch(() => "");
+  console.error(said.split("\n").slice(-60).join("\n"));
+  throw error;
 } finally {
   for (const child of launched)
     if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");

@@ -143,7 +143,11 @@ const createUpdater = async () =>
     }),
     policy: updatePolicy,
     currentVersion: app.getVersion(),
-    onChange: () => refreshTray(),
+    onChange: (state) => {
+      // One line per step, for a request made from the command line, which shows no dialog.
+      console.info(`Update: ${state.kind}${"reason" in state ? `. ${state.reason}` : ""}`);
+      refreshTray();
+    },
     ports: {
       check: async () => {
         const result = await autoUpdater.checkForUpdates();

@@ -88,6 +88,15 @@ The app can update itself from GitHub Releases, under the rules of `SEC-4.4`. Th
 
 ## Known limits
 
-- The package is large (about 1.7 GB unpacked on macOS arm64) because the payload carries every production dependency, including interface libraries already compiled into the bundle.
+- Size and build time, measured on the CI runners on 2026-12-02. The payload ships only the packages the backend loads (`pruneToRuntime` in `scripts/distribution/policy.mjs`): the interface's libraries are already compiled into `dist/renderer`, and type declarations and source maps are dropped. On Windows x64 that took `node_modules` from about 96,000 files, for every production dependency, to the 240 packages the backend loads.
+
+  | Target | Packages before | Packages after | L2 job before | L2 job after |
+  | --- | --- | --- | --- | --- |
+  | Windows x64 (installer) | 587 MB | 326 MB | 38 min | 24 min |
+  | macOS arm64 (dmg and zip) | 1,253 MB | 708 MB | 36 min | 8 min |
+  | Linux x64 (AppImage and deb) | 627 MB | 363 MB | 6 min | 3 min |
+  | Linux arm64 (AppImage and deb) | 620 MB | 357 MB | 6 min | 3 min |
+
+  What is left is mostly Electron itself, the bundled Node.js, the embedding model (162 MB) and the ONNX runtimes. On Windows, building the payload (12 minutes, most of it `npm ci`) and the silent install and uninstall (6 minutes) are the largest parts of the job.
 - Linux packages are built on the CI runner's distribution, so the native PTY helper requires that distribution's C library version or newer.
 - There is no native folder picker. Updates are built but switched off in practice until packages are signed (see Updates).
