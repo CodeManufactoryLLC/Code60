@@ -56,6 +56,14 @@ function secureWindowsFile(path: string, owner: string, grants: readonly string[
 const sample = async (path: string): Promise<OwnershipSample> => ({
   path,
   entry: await lstat(path),
+  ...(onWindows
+    ? {
+        description: execFileSync(windowsTool("icacls"), [path], {
+          encoding: "utf8",
+          windowsHide: true,
+        }),
+      }
+    : {}),
 });
 
 // The real adapter for the operating system this suite runs on. The L1 CI layer runs this file on

@@ -25,6 +25,8 @@ export type ContractGap =
 export interface OwnershipSample {
   path: string;
   entry: { uid: number | bigint; mode: number | bigint };
+  /** How the operating system itself lists the object's access, shown when a judgment is wrong. */
+  description?: string;
 }
 
 /** What a harness supplies so one set of cases can run against a real adapter or the fake. */
@@ -157,8 +159,8 @@ export function describeHostContract(name: string, create: () => HostContractHar
         host.ownedByCurrentUser(path, entry),
         host.ownerOnly(path, entry),
       ];
-      expect(judge(privateFile)).toEqual([true, true]);
-      expect(judge(sharedFile)).toEqual([true, false]);
+      expect(judge(privateFile), privateFile.description).toEqual([true, true]);
+      expect(judge(sharedFile), sharedFile.description).toEqual([true, false]);
       expect(host.ownedByCurrentUser(foreign.path, foreign.entry)).toBe(false);
       // Statistics read as big integers are judged the same way.
       const big = { uid: BigInt(privateFile.entry.uid), mode: BigInt(privateFile.entry.mode) };
