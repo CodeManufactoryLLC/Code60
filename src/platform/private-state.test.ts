@@ -19,8 +19,8 @@ import { createConnection, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, expect, it } from "vitest";
-import { DIRECTORY_LINK, privateTemporaryDirectory } from "../../test/support/private-fixtures.js";
 import {
+  createPrivateDirectory,
   hostAdapterFor,
   lockPrivateState,
   privateDirectory,
@@ -34,6 +34,21 @@ import {
   openLiveEndpoint,
   parseLockOwnerRecord,
 } from "./private-state.js";
+
+/**
+ * A new private directory in the system's temporary folder, by its real path. On Windows a
+ * mkdtemp directory inherits the temporary folder's access list, so nothing made inside it is
+ * owner-only; the port's private directory is 0700 on POSIX, as mkdtemp makes it. Six random
+ * characters, as mkdtemp adds, keep socket paths made inside as short.
+ */
+async function privateTemporaryDirectory(prefix: string, parent: string = tmpdir()) {
+  const path = join(parent, `${prefix}${randomBytes(3).toString("hex")}`);
+  await createPrivateDirectory(path);
+  return realpath(path);
+}
+
+/** A link to a directory without privileges: a junction on Windows, a symbolic link elsewhere. */
+const DIRECTORY_LINK = process.platform === "win32" ? "junction" : "dir";
 
 const onWindows = process.platform === "win32";
 /** The address a Windows liveness endpoint listens on, for the name its owner record keeps. */

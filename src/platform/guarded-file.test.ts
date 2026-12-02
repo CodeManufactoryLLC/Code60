@@ -1,20 +1,68 @@
+import { execFileSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import * as fs from "node:fs/promises";
+import { realpath } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
-  DIRECTORY_LINK,
-  privateTemporaryDirectory,
-  windowsWritableByOthers,
-} from "../../test/support/private-fixtures.js";
-import {
   bindGuardedTarget,
   captureGuardedRoot,
+  createPrivateDirectory,
   discardGuardedStage,
   type GuardedFileIo,
   publishGuardedFile,
   readGuardedFile,
   stageGuardedFile,
 } from "./index.js";
+
+/**
+ * A new private directory in the system's temporary folder, by its real path. On Windows a
+ * mkdtemp directory inherits the temporary folder's access list, so nothing made inside it is
+ * owner-only; the port's private directory is 0700 on POSIX, as mkdtemp makes it. Six random
+ * characters, as mkdtemp adds, keep socket paths made inside as short.
+ */
+async function privateTemporaryDirectory(prefix: string, parent: string = tmpdir()) {
+  const path = join(parent, `${prefix}${randomBytes(3).toString("hex")}`);
+  await createPrivateDirectory(path);
+  return realpath(path);
+}
+
+/** A link to a directory without privileges: a junction on Windows, a symbolic link elsewhere. */
+const DIRECTORY_LINK = process.platform === "win32" ? "junction" : "dir";
+
+/**
+ * Gives `path` an exact Windows access list: the current user with full control and the Everyone
+ * group with `everyone` (SDDL rights), set through PowerShell so the code under test never made
+ * it. Editing the existing list is not enough on an elevated runner, which adds its own entries.
+ */
+function windowsAccessForEveryone(path: string, everyone: string): void {
+  const system32 = join(process.env.SystemRoot ?? "C:\\Windows", "System32");
+  const line = execFileSync(join(system32, "whoami.exe"), ["/user", "/fo", "csv", "/nh"], {
+    encoding: "utf8",
+    windowsHide: true,
+  });
+  const user = /"(S-\d+(?:-\d+)+)"/.exec(line)?.[1];
+  if (!user) throw new Error(`Cannot read the current account from: ${line}`);
+  execFileSync(
+    join(system32, "WindowsPowerShell", "v1.0", "powershell.exe"),
+    [
+      "-NoProfile",
+      "-NonInteractive",
+      "-Command",
+      "$acl = Get-Acl -LiteralPath $env:CODE60_ACL_PATH; $acl.SetSecurityDescriptorSddlForm($env:CODE60_ACL_SDDL); Set-Acl -LiteralPath $env:CODE60_ACL_PATH -AclObject $acl",
+    ],
+    {
+      env: {
+        ...process.env,
+        CODE60_ACL_PATH: path,
+        CODE60_ACL_SDDL: `O:${user}D:P(A;;FA;;;${user})(A;;${everyone};;;WD)`,
+      },
+      stdio: "ignore",
+      windowsHide: true,
+    },
+  );
+}
 
 describe("guarded configuration files", () => {
   let root: string;
@@ -163,7 +211,12 @@ describe("guarded configuration files", () => {
     await fs.mkdir(join(root, "writable"), { mode: 0o777 });
     await fs.chmod(join(root, "writable"), 0o777);
     // Windows ignores the mode; the same directory as an access list.
-    if (process.platform === "win32") windowsWritableByOthers(join(root, "writable"));
+    if (process.platform === "win32")
+      if (process.platform === "win32")
+        // Read, write and delete-child (FILE_GENERIC_READ | FILE_GENERIC_WRITE | FILE_DELETE_CHILD):
+        // the helper reads adding entries as a sticky directory allows, so a directory is writable by
+        // others, as mode 0777 makes it, only when they may also remove what it holds.
+        windowsAccessForEveryone(join(root, "writable"), "0x1201df");
     await expect(bindGuardedTarget(join(root, "writable"), false)).rejects.toMatchObject({
       code: "unsafe",
     });
