@@ -2,11 +2,12 @@ import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { PROCESS_CONDITION_WAIT_MS } from "../../test/support/budgets.js";
 import { hostPlatformFor } from "./host.js";
 import { clampDimensions, resolveUserShell, spawnOwnedPty } from "./pty.js";
 
 const onWindows = process.platform === "win32";
+/** How long a Windows terminal case may take: starting PowerShell on a ConPTY is slow. */
+const WINDOWS_TERMINAL_BUDGET_MS = 40_000;
 /**
  * The cases below that drive `/bin/sh` (scripts, job control, SIGHUP) are POSIX-only: on Windows
  * the terminal runs PowerShell on a ConPTY, and the Windows cases here say the same in its words.
@@ -213,7 +214,7 @@ describe("platform PTY", () => {
 
   it.runIf(onWindows)(
     "runs PowerShell on a ConPTY in cwd, handles input/resize/exit",
-    { timeout: 2 * PROCESS_CONDITION_WAIT_MS },
+    { timeout: WINDOWS_TERMINAL_BUDGET_MS },
     async () => {
       const dir = await realpath(await mkdtemp(join(tmpdir(), "code60-pty-test-")));
       dirs.push(dir);
@@ -245,7 +246,7 @@ describe("platform PTY", () => {
 
   it.runIf(onWindows)(
     "clears a NUL GIT_CONFIG_GLOBAL and disabled GIT_TERMINAL_PROMPT in PowerShell",
-    { timeout: 2 * PROCESS_CONDITION_WAIT_MS },
+    { timeout: WINDOWS_TERMINAL_BUDGET_MS },
     async () => {
       const dir = await realpath(await mkdtemp(join(tmpdir(), "code60-pty-env-")));
       dirs.push(dir);
