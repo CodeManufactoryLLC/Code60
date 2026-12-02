@@ -40,7 +40,7 @@ test("development: Fast Refresh preserves the backend and backend edits restart 
     for (const path of [
       "src",
       "native",
-      "scripts/build-pty-helper.mjs",
+      "scripts/build-native.mjs",
       "scripts/dev.mjs",
       "scripts/dev-backend.mjs",
       "scripts/dev-ports.mjs",

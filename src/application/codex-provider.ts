@@ -149,7 +149,7 @@ export function createCodexProvider(
       if (
         !info.isDirectory() ||
         info.isSymbolicLink() ||
-        !hostPlatform().ownedByCurrentUser(info.uid)
+        !hostPlatform().ownedByCurrentUser(path, info)
       )
         throw new CodexSetupError("install");
     }

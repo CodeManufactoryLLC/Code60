@@ -58,8 +58,9 @@ export function createFakeHost(options: FakeHostOptions = {}): FakeHost {
     groups,
     stops,
     isSuperuser: () => user === 0,
-    ownedByCurrentUser: (owner) => BigInt(owner) === BigInt(user),
-    ownerOnly: (mode) => (BigInt(mode) & BigInt(GROUP_AND_OTHER_BITS)) === 0n,
+    // Ownership is judged from the entry, POSIX-style, for every simulated operating system.
+    ownedByCurrentUser: (_path, { uid }) => BigInt(uid) === BigInt(user),
+    ownerOnly: (_path, { mode }) => (BigInt(mode) & BigInt(GROUP_AND_OTHER_BITS)) === 0n,
     // The flags of the machine running the test; a system without them contributes nothing.
     noFollow: constants.O_NOFOLLOW ?? 0,
     nonBlocking: constants.O_NONBLOCK ?? 0,

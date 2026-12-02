@@ -49,8 +49,8 @@ export function createLanPublisher(
       const entry = await lstat(path);
       if (
         !entry.isSocket() ||
-        !hostPlatform().ownedByCurrentUser(entry.uid) ||
-        !hostPlatform().ownerOnly(entry.mode)
+        !hostPlatform().ownedByCurrentUser(path, entry) ||
+        !hostPlatform().ownerOnly(path, entry)
       )
         throw new Error("Unsafe LAN control socket.");
       const channel = createConnection(path);

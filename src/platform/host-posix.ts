@@ -46,11 +46,11 @@ export function posixHost(spec: PosixHostSpec, arch: string): HostPlatform {
     searchPathProbe: (marker) =>
       `/usr/bin/printf '%s\\n' '${marker}_BEGIN'; /usr/bin/printenv PATH; /usr/bin/printf '%s\\n' '${marker}_END'`,
     isSuperuser: () => currentUser() === 0,
-    ownedByCurrentUser(owner) {
+    ownedByCurrentUser(_path, { uid }) {
       const user = currentUser();
-      return user !== undefined && BigInt(owner) === BigInt(user);
+      return user !== undefined && BigInt(uid) === BigInt(user);
     },
-    ownerOnly: (mode) => (BigInt(mode) & BigInt(GROUP_AND_OTHER_BITS)) === 0n,
+    ownerOnly: (_path, { mode }) => (BigInt(mode) & BigInt(GROUP_AND_OTHER_BITS)) === 0n,
     noFollow: constants.O_NOFOLLOW,
     nonBlocking: constants.O_NONBLOCK,
     readNoFollow: constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW,
