@@ -224,10 +224,15 @@ describe("distribution identities", () => {
   it("rejects unsupported architectures, Node versions and musl", () => {
     expect(platform(host)).toBe("linux-x64");
     expect(platform({ ...host, arch: "arm64" })).toBe("linux-arm64");
+    // Windows has payload targets; it needs no C library check.
+    const windows = { ...host, platform: "win32", report: { getReport: () => ({ header: {} }) } };
+    expect(platform(windows)).toBe("win32-x64");
+    expect(platform({ ...windows, arch: "arm64" })).toBe("win32-arm64");
     for (const patch of [
       { arch: "riscv64" },
       { platform: "darwin", arch: "x64" },
-      { platform: "win32" },
+      { platform: "win32", arch: "ia32" },
+      { platform: "freebsd" },
       { versions: { node: "24.21.0" } },
       { versions: { node: "25.0.0" } },
       { report: { getReport: () => ({ header: {} }) } },
