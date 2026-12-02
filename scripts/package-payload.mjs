@@ -10,11 +10,15 @@ import { writeArchive } from "./distribution/archive.mjs";
 import { runCommand } from "./distribution/command.mjs";
 import { descriptor, limits, nodeRange, platform } from "./distribution/descriptor.mjs";
 import {
+  backendImports,
+  checkoutNotices,
   inventory,
   inventoryDirectories,
+  lockedRuntimePackages,
   notices,
   pruneNative,
   pruneToRuntime,
+  runtimeInstall,
 } from "./distribution/policy.mjs";
 
 const execute = promisify(execFile);
@@ -76,8 +80,21 @@ export async function packagePayload(root, { signal } = {}) {
       NPM_CONFIG_CACHE: process.env.npm_config_cache || join(home, "npm-cache"),
       NPM_CONFIG_REGISTRY: "https://registry.npmjs.org/",
     };
-    for (const name of ["package.json", "package-lock.json"])
-      await cp(join(root, name), join(application, name));
+    // Only what the backend loads is installed. The interface's libraries are already compiled
+    // into dist/renderer; installing them as well wrote three files in four only to delete them,
+    // which on Windows was most of this build.
+    const loaded = lockedRuntimePackages(lock, await backendImports(join(root, "dist")));
+    if (loaded.size === 0)
+      throw new Error("The backend imports no locked package; refusing to build");
+    const slim = runtimeInstall(manifest, lock, loaded);
+    await writeFile(
+      join(application, "package.json"),
+      `${JSON.stringify(slim.manifest, null, 2)}\n`,
+    );
+    await writeFile(
+      join(application, "package-lock.json"),
+      `${JSON.stringify(slim.lock, null, 2)}\n`,
+    );
     // npm is a command shim on Windows; resolveCommand runs its script on Node, without a shell.
     const npm = async (args) => resolveCommand(["npm", ...args], env);
     const install = await npm(["ci", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund"]);
@@ -98,6 +115,9 @@ export async function packagePayload(root, { signal } = {}) {
         );
       throw error;
     });
+    // The payload carries the project's own manifest and lockfile, as it always has.
+    for (const name of ["package.json", "package-lock.json"])
+      await cp(join(root, name), join(application, name));
     await timed("copy the application and models", async () => {
       for (const name of [
         "dist",
@@ -109,15 +129,20 @@ export async function packagePayload(root, { signal } = {}) {
       ])
         await cp(join(root, name), join(application, name), { recursive: true });
     });
-    // Fresh target dependencies are the notice source, never the host's tree.
+    // Notices come from the packages just installed, and for the interface's libraries from the
+    // checkout's install, each held to the version the lockfile pins.
     await rm(join(application, "dist/licenses/dependencies"), { recursive: true, force: true });
     await timed("remove other platforms' native files", () =>
       pruneNative(join(application, "node_modules"), process.platform, process.arch),
     );
-    await timed("collect licence notices", () =>
-      notices(join(application, "node_modules"), join(application, "dist/licenses/dependencies")),
-    );
-    const list = await npm(["ls", "--omit=dev", "--all", "--json"]);
+    await timed("collect licence notices", async () => {
+      const output = join(application, "dist/licenses/dependencies");
+      await notices(join(application, "node_modules"), output);
+      const read = await checkoutNotices(join(root, "node_modules"), lock, loaded, output);
+      console.log(`Read the notices of ${read} interface packages from the checkout`);
+    });
+    // The whole production tree, as the lockfile pins it: more than is installed here.
+    const list = await npm(["ls", "--omit=dev", "--all", "--json", "--package-lock-only"]);
     const { stdout } = await timed("list production dependencies", () =>
       execute(list.file, list.args, {
         cwd: application,
@@ -133,8 +158,8 @@ export async function packagePayload(root, { signal } = {}) {
       join(application, "production-dependencies.json"),
       `${JSON.stringify(dependencies, null, 2)}\n`,
     );
-    // The dependency list above records the whole install; what ships is what the backend loads.
-    // The probe below then runs against exactly the tree that ships.
+    // The install already holds only what the backend loads; this removes what is left that it
+    // never reads. The probe below then runs against exactly the tree that ships.
     const pruned = await timed("remove what the backend does not load", () =>
       pruneToRuntime(application),
     );
