@@ -9,7 +9,13 @@ import { sha256 } from "./distribution/acquire.mjs";
 import { writeArchive } from "./distribution/archive.mjs";
 import { runCommand } from "./distribution/command.mjs";
 import { descriptor, limits, nodeRange, platform } from "./distribution/descriptor.mjs";
-import { inventory, inventoryDirectories, notices, pruneNative } from "./distribution/policy.mjs";
+import {
+  inventory,
+  inventoryDirectories,
+  notices,
+  pruneNative,
+  pruneToRuntime,
+} from "./distribution/policy.mjs";
 
 const execute = promisify(execFile);
 export async function packagePayload(root, { signal } = {}) {
@@ -97,6 +103,12 @@ export async function packagePayload(root, { signal } = {}) {
     await writeFile(
       join(application, "production-dependencies.json"),
       `${JSON.stringify(dependencies, null, 2)}\n`,
+    );
+    // The dependency list above records the whole install; what ships is what the backend loads.
+    // The probe below then runs against exactly the tree that ships.
+    const pruned = await pruneToRuntime(application);
+    console.log(
+      `Kept ${pruned.kept} runtime packages; removed ${pruned.packages} packages and ${pruned.files} build-only files`,
     );
     await execute(
       process.execPath,
