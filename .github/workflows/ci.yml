@@ -150,8 +150,10 @@ jobs:
       - uses: ./.github/actions/docker-image-acceptance
         with: { evidence-name: docker-acceptance-evidence, retention-days: 7 }
   platform:
-    # L1 of KB-ARCH-010: the host adapter contract on every supported operating system. No Electron
-    # and no packaging. The timeout is the layer's budget, so growth fails the job.
+    # L1 of KB-ARCH-010: the host adapter contract on every operating system that has an adapter.
+    # No Electron and no packaging. The timeout is the layer's budget, so growth fails the job.
+    # Windows is not a supported host yet: there the job runs the adapter contract only, because
+    # the rest of the platform module is still POSIX.
     needs: impact
     if: contains(fromJSON(needs.impact.outputs.jobs), 'platform')
     name: Platform contract / ${{ matrix.os }}
@@ -160,14 +162,26 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15]
+        os: [ubuntu-24.04, macos-15, windows-2025]
+    defaults:
+      run:
+        # One shell on every runner, so the same commands run on Windows.
+        shell: bash
     steps:
       - uses: actions/checkout@v7
         with: { persist-credentials: false }
       - uses: actions/setup-node@v7
         with: { node-version: "24", cache: npm, package-manager-cache: false }
-      - run: ONNXRUNTIME_NODE_INSTALL=skip npm ci
-      - run: npm run test:platform
+      - if: runner.os != 'Windows'
+        run: ONNXRUNTIME_NODE_INSTALL=skip npm ci
+      # The package manifest lists only supported hosts, so npm refuses to install on Windows.
+      # The override applies to this runner alone; the manifest stays the statement of support.
+      - if: runner.os == 'Windows'
+        run: ONNXRUNTIME_NODE_INSTALL=skip npm ci --force
+      - if: runner.os != 'Windows'
+        run: npm run test:platform
+      - if: runner.os == 'Windows'
+        run: npm run test:platform:contract
   tla:
     needs: impact
     if: contains(fromJSON(needs.impact.outputs.jobs), 'tla')

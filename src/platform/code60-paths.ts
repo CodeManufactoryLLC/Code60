@@ -1,4 +1,4 @@
-import { isAbsolute, join, resolve } from "node:path";
+import paths, { join, type PlatformPath } from "node:path";
 import { userHome } from "./environment.js";
 
 type Env = Readonly<Record<string, string | undefined>>;
@@ -11,17 +11,22 @@ const XDG_DEFAULTS = {
 export type XdgBaseDirectory = keyof typeof XDG_DEFAULTS;
 
 /** An explicitly configured base directory, or null when unset, empty, relative or unsafe. */
-function configuredXdgHome(env: Env, name: XdgBaseDirectory): string | null {
+function configuredXdgHome(env: Env, name: XdgBaseDirectory, flavor: PlatformPath): string | null {
   const value = env[name];
-  return value && isAbsolute(value) && !/[\0\r\n]/.test(value) ? resolve(value) : null;
+  return value && flavor.isAbsolute(value) && !/[\0\r\n]/.test(value)
+    ? flavor.resolve(value)
+    : null;
 }
 
 /**
  * Resolves an XDG base directory. Per the XDG Base Directory specification, an unset, empty or
  * relative value is ignored in favour of the default under the user's home.
+ *
+ * `flavor` is the path rules to apply. It defaults to those of the running system; an adapter for
+ * one operating system passes its own, so it describes that system's paths wherever it is run.
  */
-export function xdgHome(env: Env, name: XdgBaseDirectory): string {
-  return configuredXdgHome(env, name) ?? join(userHome(env), ...XDG_DEFAULTS[name]);
+export function xdgHome(env: Env, name: XdgBaseDirectory, flavor: PlatformPath = paths): string {
+  return configuredXdgHome(env, name, flavor) ?? flavor.join(userHome(env), ...XDG_DEFAULTS[name]);
 }
 
 /** Every per-user Code60 location. Derive new locations here rather than joining base paths. */
@@ -69,7 +74,7 @@ export function code60DataChain(
   env: Env,
   ...components: string[]
 ): { anchor: string; components: string[] } {
-  const configured = configuredXdgHome(env, "XDG_DATA_HOME");
+  const configured = configuredXdgHome(env, "XDG_DATA_HOME", paths);
   return configured
     ? { anchor: configured, components: ["code60", ...components] }
     : {

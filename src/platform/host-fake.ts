@@ -1,9 +1,9 @@
 import { constants } from "node:fs";
-import { type HostOs, type HostPlatform, hostPlatformFor } from "./host.js";
+import { type AdapterOs, type HostPlatform, hostAdapterFor } from "./host.js";
 import { GROUP_AND_OTHER_BITS } from "./modes.js";
 
 export interface FakeHostOptions {
-  os?: HostOs;
+  os?: AdapterOs;
   arch?: string;
   /** The user this fake process runs as; 0 is the superuser. */
   user?: number;
@@ -44,7 +44,7 @@ export interface FakeHost extends HostPlatform {
  * (signals, process tables, the current user) is simulated and recorded.
  */
 export function createFakeHost(options: FakeHostOptions = {}): FakeHost {
-  const real = hostPlatformFor(options.os ?? "linux", options.arch ?? "x64");
+  const real = hostAdapterFor(options.os ?? "linux", options.arch ?? "x64");
   const user = options.user ?? 501;
   const processes = new Set(options.processes ?? []);
   const groups = new Set(options.groups ?? []);
@@ -60,9 +60,10 @@ export function createFakeHost(options: FakeHostOptions = {}): FakeHost {
     isSuperuser: () => user === 0,
     ownedByCurrentUser: (owner) => BigInt(owner) === BigInt(user),
     ownerOnly: (mode) => (BigInt(mode) & BigInt(GROUP_AND_OTHER_BITS)) === 0n,
-    noFollow: constants.O_NOFOLLOW,
-    nonBlocking: constants.O_NONBLOCK,
-    readNoFollow: constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW,
+    // The flags of the machine running the test; a system without them contributes nothing.
+    noFollow: constants.O_NOFOLLOW ?? 0,
+    nonBlocking: constants.O_NONBLOCK ?? 0,
+    readNoFollow: constants.O_RDONLY | (constants.O_NONBLOCK ?? 0) | (constants.O_NOFOLLOW ?? 0),
     processExists: (pid) => Number.isSafeInteger(pid) && pid > 0 && processes.has(pid),
     processGroupExists: (group) => agentGroup(group) && groups.has(group),
     stopProcessGroup(group, force) {
