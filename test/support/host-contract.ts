@@ -294,14 +294,15 @@ export function describeHostContract(name: string, create: () => HostContractHar
       expect(await readFile(target, "utf8")).toBe("new");
       // A caller's own rename, injected for its tests, is the one used.
       const renames: string[] = [];
-      await writeFile(staged, "newer");
-      await host.replaceFile(staged, target, {
+      const restaged = join(directory, "record.json.again");
+      await writeFile(restaged, "newer");
+      await host.replaceFile(restaged, target, {
         rename: async (from, to) => {
           renames.push(`${from} -> ${to}`);
           await rename(from, to);
         },
       });
-      expect(renames).toEqual([`${staged} -> ${target}`]);
+      expect(renames).toEqual([`${restaged} -> ${target}`]);
       expect(await readFile(target, "utf8")).toBe("newer");
     });
 
