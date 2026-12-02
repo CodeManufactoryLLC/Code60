@@ -76,8 +76,27 @@ Because the debugger fuses are off, the test drives the package by process and a
 
 `.github/workflows/desktop.yml` runs build and smoke test for all five targets on native runners, on pushes to `main` and nightly. It is not a required check (`KB-ARCH-010`, layer L2).
 
+## Updates
+
+The app can update itself from GitHub Releases, under the rules of `SEC-4.4`. The decisions are in `src/shell/updater.ts`; packaging writes `update-policy.json` into the application archive with the feed, the Windows publisher and the Linux metadata key the package trusts.
+
+- Nothing is checked, downloaded or installed unless the user chooses **Check for updates…** in the Code60 menu, or runs `Code60 --update`. From the menu, the download and the restart are each confirmed.
+- A package is verified before it runs: by Authenticode publisher on Windows, by code signature on macOS, and on Linux by a SHA-512 listed in `update-<os>-<arch>.json`, whose Ed25519 signature (`.sig`, written by `scripts/update-manifest.mjs`) must verify against the key in the package.
+- A build with nothing to verify against does not update itself and says so. That is every build today: the packages are unsigned, and no release key exists yet. `deb` installs are updated by installing a newer package.
+
+`npm run test:desktop:update` (Linux) builds an earlier and a current AppImage that trust a feed on `127.0.0.1` and a key made for the run. It checks that the earlier one refuses metadata signed by another key without downloading, refuses a package that differs from the signed checksum, and installs the genuine one and starts it. `desktop.yml` runs it for both Linux targets.
+
 ## Known limits
 
-- The package is large (about 1.7 GB unpacked on macOS arm64) because the payload carries every production dependency, including interface libraries already compiled into the bundle.
+- Size and build time, measured on the CI runners on 2026-12-02. The payload ships only the packages the backend loads (`pruneToRuntime` in `scripts/distribution/policy.mjs`): the interface's libraries are already compiled into `dist/renderer`, and type declarations and source maps are dropped. On Windows x64 that took `node_modules` from about 96,000 files, for every production dependency, to the 240 packages the backend loads.
+
+  | Target | Packages before | Packages after | L2 job before | L2 job after |
+  | --- | --- | --- | --- | --- |
+  | Windows x64 (installer) | 587 MB | 326 MB | 38 min | 24 min |
+  | macOS arm64 (dmg and zip) | 1,253 MB | 708 MB | 36 min | 8 min |
+  | Linux x64 (AppImage and deb) | 627 MB | 363 MB | 6 min | 3 min |
+  | Linux arm64 (AppImage and deb) | 620 MB | 357 MB | 6 min | 3 min |
+
+  What is left is mostly Electron itself, the bundled Node.js, the embedding model (162 MB) and the ONNX runtimes. On Windows, building the payload (12 minutes, most of it `npm ci`) and the silent install and uninstall (6 minutes) are the largest parts of the job.
 - Linux packages are built on the CI runner's distribution, so the native PTY helper requires that distribution's C library version or newer.
-- There is no native folder picker and no update mechanism yet.
+- There is no native folder picker. Updates are built but switched off in practice until packages are signed (see Updates).
