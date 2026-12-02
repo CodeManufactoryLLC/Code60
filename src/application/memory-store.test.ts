@@ -1,15 +1,30 @@
+import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { chmod, mkdir, mkdtemp, rename, rm, stat, symlink } from "node:fs/promises";
+import { chmod, lstat, mkdir, mkdtemp, rename, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { windowsTool } from "../../test/support/private-fixtures.js";
 import {
   DEFAULT_MEMORY_SETTINGS,
   type MemoryGeneration,
   type MemorySource,
 } from "../bridge/index.js";
+import { hostPlatform } from "../platform/index.js";
 import { MemoryStore } from "./memory-store.js";
 import { sqliteAvailable } from "./projects.js";
+
+const onWindows = process.platform === "win32";
+/**
+ * `chmod` on POSIX. Windows has no mode bits, so there the same intent goes into the access list:
+ * an entry for everyone when the mode lets others read or write, and none when it does not.
+ */
+async function setMode(path: string, mode: number) {
+  if (!onWindows) return chmod(path, mode);
+  const change =
+    mode & 0o077 ? ["/grant", `*S-1-1-0:${mode & 0o022 ? "M" : "R"}`] : ["/remove", "*S-1-1-0"];
+  execFileSync(windowsTool("icacls"), [path, ...change], { stdio: "ignore", windowsHide: true });
+}
 
 // Node 22.12 has SQLite but lacks the FTS5 tables required by these memory fixtures.
 function sqliteFtsAvailable(): boolean {
@@ -224,7 +239,10 @@ describe.skipIf(!sqliteFtsAvailable())("private application memory", () => {
     expect(store.settings().enabled).toBe(false);
     expect(store.register("chat", "Chat", null).id).toBe(c.id);
     expect(store.browse({}).records).toHaveLength(4);
-    expect((await stat(join(dir, "memory", "memory.sqlite"))).mode & 0o077).toBe(0);
+    // Windows keeps access in lists, not mode bits: there the host port judges the same privacy.
+    const file = join(dir, "memory", "memory.sqlite");
+    if (onWindows) expect(hostPlatform().ownerOnly(file, await lstat(file))).toBe(true);
+    else expect((await lstat(file)).mode & 0o077).toBe(0);
   });
   it("shares only durable project identity and human-promoted global memories", async () => {
     const a = join(dir, "a"),
@@ -526,8 +544,8 @@ describe.skipIf(!sqliteFtsAvailable())("private application memory", () => {
     await mkdir(linked, { mode: 0o700 });
     await symlink(join(dir, "memory", "memory.sqlite"), join(linked, "memory.sqlite"));
     expect(() => new MemoryStore(linked)).toThrow();
-    await chmod(join(dir, "memory", "memory.sqlite"), 0o644);
+    await setMode(join(dir, "memory", "memory.sqlite"), 0o644);
     expect(() => new MemoryStore(join(dir, "memory"))).toThrow("permissions");
-    await chmod(join(dir, "memory", "memory.sqlite"), 0o600);
+    await setMode(join(dir, "memory", "memory.sqlite"), 0o600);
   });
 });

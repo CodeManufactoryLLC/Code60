@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import {
   appendFile,
@@ -16,10 +17,32 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { createPrivateDirectory, createPrivateFileSync } from "../platform/index.js";
+import { windowsTool } from "../../test/support/private-fixtures.js";
+import { createPrivateDirectory, createPrivateFileSync, hostPlatform } from "../platform/index.js";
 import { relayHistoryWindow } from "./relay-history.js";
 import * as storage from "./relay-storage.js";
 import { type RelaySourceCursor, RelayStore } from "./relay-store.js";
+
+const onWindows = process.platform === "win32";
+/**
+ * `chmod` on POSIX. Windows has no mode bits, so there the same intent goes into the access list:
+ * an entry for everyone when the mode lets others read or write, and none when it does not.
+ */
+async function setMode(path: string, mode: number) {
+  if (!onWindows) return chmod(path, mode);
+  const change =
+    mode & 0o077 ? ["/grant", `*S-1-1-0:${mode & 0o022 ? "M" : "R"}`] : ["/remove", "*S-1-1-0"];
+  execFileSync(windowsTool("icacls"), [path, ...change], { stdio: "ignore", windowsHide: true });
+}
+/**
+ * Asserts a path's POSIX mode. On Windows a mode proves nothing, so there a private mode is
+ * checked as what it means, access for the owner alone, which the host port judges.
+ */
+async function expectMode(path: string, mode: number) {
+  const entry = await stat(path);
+  if (!onWindows) expect(entry.mode & 0o777).toBe(mode);
+  else if ((mode & 0o077) === 0) expect(hostPlatform().ownerOnly(path, entry)).toBe(true);
+}
 
 let directory: string;
 let stores: RelayStore[];
@@ -166,8 +189,8 @@ it("retains one identity and workspace across generations and excludes competing
   expect(second.workspace).toBe(first.workspace);
   expect((await second.history()).messages[0]?.text).toBe("Keep this source\n");
   expect(await stat(join(second.workspace, ".git")).catch(() => null)).toBeNull();
-  expect((await stat(second.workspace)).mode & 0o777).toBe(0o700);
-  expect((await stat(join(second.root, "state.json"))).mode & 0o777).toBe(0o600);
+  await expectMode(second.workspace, 0o700);
+  await expectMode(join(second.root, "state.json"), 0o600);
 });
 it("reads a bounded tail of a long-lived journal and preserves oversized Unicode source", async () => {
   const store = await open();
@@ -208,9 +231,9 @@ it("does not silently recreate missing workspaces or malformed metadata", async 
 it("refuses unsafe permissions and symbolic links", async () => {
   const store = await open();
   await store.close();
-  await chmod(store.workspace, 0o755);
+  await setMode(store.workspace, 0o755);
   await expect(open()).rejects.toThrow("permissions");
-  await chmod(store.workspace, 0o700);
+  await setMode(store.workspace, 0o700);
   const state = join(store.root, "state.json");
   const original = await readFile(state);
   await rm(state);

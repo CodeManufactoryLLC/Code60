@@ -1,8 +1,19 @@
+import { execFileSync } from "node:child_process";
 import { chmod, mkdtemp, readFile, rm, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
+import { windowsTool } from "../../test/support/private-fixtures.js";
 import { CustomAgentStore } from "./custom-agent-store.js";
+
+/** Lets other accounts read a file: by mode on POSIX, by an access-list entry on Windows. */
+async function shareFile(path: string) {
+  if (process.platform !== "win32") return chmod(path, 0o644);
+  execFileSync(windowsTool("icacls"), [path, "/grant", "*S-1-1-0:R"], {
+    stdio: "ignore",
+    windowsHide: true,
+  });
+}
 
 // The 64-definition case performs durable private writes, with native owner/ACL
 // verification and atomic replacement for every definition and catalog update.
@@ -80,7 +91,7 @@ it("rejects unsafe permissions and outside edits without overwriting them", asyn
   await writeFile(path, '{"outside":true}');
   await expect(store.save({ name: "A", instructions: "x" })).rejects.toThrow("changed");
   expect(await readFile(path, "utf8")).toBe('{"outside":true}');
-  await chmod(path, 0o644);
+  await shareFile(path);
   await expect(store.save({ name: "A", instructions: "x" })).rejects.toThrow("permissions");
 });
 

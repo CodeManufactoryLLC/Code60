@@ -52,6 +52,8 @@ async function fixture(options?: { failStart?: boolean }) {
   const repo = join(root, "repo");
   await mkdir(repo);
   git(repo, "init", "-q");
+  // Git for Windows converts line endings by default; this fixture asserts exact bytes.
+  git(repo, "config", "core.autocrlf", "false");
   await writeFile(join(repo, "file.txt"), "original\n");
   git(repo, "add", ".");
   git(

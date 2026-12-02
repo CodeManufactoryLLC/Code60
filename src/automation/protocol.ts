@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { lstat, unlink } from "node:fs/promises";
 import { createConnection, createServer, type Socket } from "node:net";
 import { join } from "node:path";
@@ -20,7 +20,17 @@ import {
 } from "../platform/index.js";
 import { AutomationError } from "./errors.js";
 
-export const serviceAddress = (root: string) => join(root, "service.sock");
+/** Whether the service listens on a named pipe: Windows cannot listen on a socket file. */
+const pipeEndpoint = () => hostPlatform().os === "win32";
+/**
+ * Where the service listens: a socket file inside its private root, or on Windows a named pipe
+ * that one root always names the same way. Requests carry the token from the private root either
+ * way, so reaching the endpoint alone grants nothing.
+ */
+export const serviceAddress = (root: string) =>
+  pipeEndpoint()
+    ? `\\\\.\\pipe\\code60-scheduler-${createHash("sha256").update(hostPlatform().pathKey(root)).digest("hex").slice(0, 32)}`
+    : join(root, "service.sock");
 const endpointPath = (root: string) => join(root, "connection.json");
 async function connectionMetadata(root: string) {
   const raw = (await readPrivateJson(endpointPath(root), 4096).catch((error) => {
@@ -79,7 +89,8 @@ export async function listenService(
 ) {
   await verifyPrivatePath(root, true);
   const address = serviceAddress(root);
-  {
+  // A pipe exists only while it is listened on, so there is no file to check, remove or protect.
+  if (!pipeEndpoint()) {
     if (Buffer.byteLength(address) > 100)
       throw new Error("Scheduler state path is too long for a local socket");
     const existing = await lstat(address).catch((error) => {
@@ -188,7 +199,7 @@ export async function listenService(
     for (const socket of sockets) socket.destroy();
   });
   try {
-    await setPathMode(address, PRIVATE_FILE_MODE);
+    if (!pipeEndpoint()) await setPathMode(address, PRIVATE_FILE_MODE);
     const previous = await readPrivateJson(endpointPath(root), 4096).catch((error) => {
       if (fileCode(error) !== "ENOENT") throw error;
       return undefined;
