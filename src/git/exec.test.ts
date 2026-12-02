@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { runGit } from "./exec.js";
+import { createFakeHost } from "../platform/index.js";
+import { ownGitArgs, runGit } from "./exec.js";
 
 const child = vi.hoisted(() => ({
   kill: vi.fn(),
@@ -53,5 +54,24 @@ describe("Git subprocess cancellation", () => {
       "already cancelled",
     );
     expect(execFile).not.toHaveBeenCalled();
+  });
+});
+
+describe("Git arguments", () => {
+  it("enables long paths for Code60's own Git commands on Windows only", () => {
+    expect(ownGitArgs(["status"], createFakeHost({ os: "win32" }))).toEqual([
+      "-c",
+      "core.longpaths=true",
+      "status",
+    ]);
+    expect(ownGitArgs(["status"], createFakeHost({ os: "linux" }))).toEqual(["status"]);
+    expect(ownGitArgs(["status"], createFakeHost({ os: "darwin" }))).toEqual(["status"]);
+  });
+  it("passes the host's arguments to git and names the subcommand in errors", async () => {
+    const { execFile } = await import("node:child_process");
+    const pending = runGit(["diff"], "/repo");
+    expect(vi.mocked(execFile).mock.calls[0]?.[1]).toEqual(ownGitArgs(["diff"]));
+    child.complete?.(new Error("exit 1"), "", "fatal: bad\n");
+    await expect(pending).rejects.toThrow("git diff failed: fatal: bad");
   });
 });
