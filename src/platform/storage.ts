@@ -1,17 +1,23 @@
-import { lstatSync, mkdirSync, writeFileSync } from "node:fs";
-import { appendFile, mkdir, rename, writeFile } from "node:fs/promises";
+import { lstatSync, writeFileSync } from "node:fs";
+import { appendFile, rename, writeFile } from "node:fs/promises";
+import { runningAdapter } from "./host.js";
+
+// Private storage is private by its directory. A directory made here lets only this user (and the
+// operating system) in, and files created inside it inherit that: POSIX through the 0700 mode of
+// the directory and the 0600 mode each file asks for, Windows through the directory's protected,
+// inheritable access list.
 
 export async function privateDirectory(path: string): Promise<void> {
-  await mkdir(path, { recursive: true, mode: 0o700 });
+  await runningAdapter().makePrivateDirectory(path);
 }
 
 /** Create exclusively; never replace an existing directory. */
 export async function createPrivateDirectory(path: string): Promise<void> {
-  await mkdir(path, { mode: 0o700 });
+  await runningAdapter().makePrivateDirectory(path, { exclusive: true });
 }
 
 export function privateDirectorySync(path: string): void {
-  mkdirSync(path, { recursive: true, mode: 0o700 });
+  runningAdapter().makePrivateDirectorySync(path);
 }
 
 export function createPrivateFileSync(path: string): void {
@@ -20,12 +26,13 @@ export function createPrivateFileSync(path: string): void {
 
 export function verifyPrivateSync(path: string): void {
   const info = lstatSync(path);
+  const host = runningAdapter();
   if (
     !info.isFile() ||
     info.isSymbolicLink() ||
     info.nlink !== 1 ||
-    (info.mode & 0o077) !== 0 ||
-    info.uid !== process.getuid?.()
+    !host.ownerOnly(path, info) ||
+    !host.ownedByCurrentUser(path, info)
   )
     throw new Error("Unsafe private storage permissions");
 }
@@ -54,7 +61,8 @@ export async function renameFile(from: string, to: string): Promise<void> {
 export async function atomicReplace(
   from: string,
   to: string,
-  replace: (from: string, to: string, timeoutMs?: number) => Promise<void> = renameFile,
+  replace: (from: string, to: string, timeoutMs?: number) => Promise<void> = (source, target) =>
+    runningAdapter().replaceFile(source, target),
 ): Promise<void> {
   await replace(from, to);
 }

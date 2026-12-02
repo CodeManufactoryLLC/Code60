@@ -1,6 +1,9 @@
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { win32Host } from "./host-win32.js";
-import { runWindowsHelper } from "./win32-helper.js";
+import { runWindowsHelper, runWindowsHelperAsync } from "./win32-helper.js";
 
 /** Node stands in for the helper: it prints and exits the way the helper does. */
 const fakeHelper = (script: string) => runWindowsHelper(["-e", script], process.execPath);
@@ -21,6 +24,8 @@ describe("the Windows host helper runner", () => {
       ["5", "EACCES"],
       ["32", "EBUSY"],
       ["33", "EBUSY"],
+      ["80", "EEXIST"],
+      ["183", "EEXIST"],
     ] as const)
       expect(() => fakeHelper(failWith(`Cannot open object (Windows error ${number})`))).toThrow(
         expect.objectContaining({
@@ -38,6 +43,39 @@ describe("the Windows host helper runner", () => {
     expect(unmapped).toBeInstanceOf(Error);
     expect((unmapped as NodeJS.ErrnoException).code).toBeUndefined();
     expect((unmapped as Error).message).toBe("Code60 Windows helper: Invalid operation");
+  });
+
+  it("runs the helper without blocking, with the same answers and errors", async () => {
+    await expect(
+      runWindowsHelperAsync(["-e", "process.stdout.write('made')"], process.execPath),
+    ).resolves.toBe("made");
+    await expect(
+      runWindowsHelperAsync(
+        ["-e", failWith("Cannot create private directory (Windows error 183)")],
+        process.execPath,
+      ),
+    ).rejects.toMatchObject({ code: "EEXIST" });
+  });
+
+  it("fails closed when making a private directory goes wrong", async () => {
+    // The parent is a regular file, so no directory can be made below it on any system. Where
+    // the built helper is missing the call fails before it runs; where it exists, Windows refuses.
+    const root = await mkdtemp(join(tmpdir(), "code60-helper-"));
+    try {
+      const file = join(root, "file");
+      await writeFile(file, "");
+      const host = win32Host("x64", { SystemRoot: "C:\\Windows" });
+      await expect(host.makePrivateDirectory(join(file, "below"))).rejects.toThrow();
+      await expect(
+        host.makePrivateDirectory(join(file, "below"), { exclusive: true }),
+      ).rejects.toThrow();
+      expect(() => host.makePrivateDirectorySync(join(file, "below"))).toThrow();
+      // A directory that exists is left as it is without asking the helper at all.
+      await expect(host.makePrivateDirectory(root)).resolves.toBeUndefined();
+      expect(() => host.makePrivateDirectorySync(root)).not.toThrow();
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   });
 
   it("fails closed when asking about ownership goes wrong", () => {

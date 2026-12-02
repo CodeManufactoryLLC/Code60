@@ -25,9 +25,15 @@ through `index.ts`. Bridge, renderer and contracts must never import this module
   `scripts/build-native.mjs` builds it, or the POSIX PTY helper, into `dist/platform`.
 - `modes.ts` names every file mode and mode test. Other modules use these names, never an octal
   literal. A host without POSIX modes will ignore them and protect private data in its adapter.
-- Guarded writes, the private-state lock, PTYs and the credential store are still POSIX
-  implementations called directly. They move behind port members when the Windows adapter is
-  written; until then keep their operating-system branches inside this module.
+- Private storage is private by its directory. Make directories through `storage.ts` (which
+  calls the port's `makePrivateDirectory`), never with `mkdir` and a mode: on Windows only the
+  helper gives a directory the access list its files inherit. Replace files through
+  `atomicReplace` (the port's `replaceFile`), which rides out Windows sharing violations.
+- `runningAdapter()` (`host.ts`) is the adapter for the machine this process runs on, Windows
+  included. Only this module uses it, for its own storage primitives; never export it.
+- Guarded writes, installation files, the private-state lock, PTYs and the credential store are
+  still POSIX implementations called directly. They move behind port members when the Windows
+  adapter is written; until then keep their operating-system branches inside this module.
 - Payload archive, descriptor and acquisition implementations are shared source
   ES modules, consumed by the host packaging tools that build the Docker image.
   Keep them Node-only and validate them with the archive attack tests.

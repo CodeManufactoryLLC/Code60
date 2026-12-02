@@ -97,12 +97,14 @@ The `win32` adapter passes the contract suite first. Next the backend runs headl
 State of that work:
 
 - `host-win32.ts` implements the port with tools that ship with Windows, and the `platform` CI job runs the contract against it on a Windows runner.
-- `hostPlatform()` still refuses Windows. `hostAdapterFor` returns the adapter for the contract suite and the fake only.
+- `hostPlatform()` still refuses Windows. `hostAdapterFor` returns the adapter for the contract suite and the fake only, and `runningAdapter()`, internal to `src/platform`, lets the module's own storage primitives use it.
 - Ownership and owner-only checks take the object's path as well as its `lstat` entry. POSIX judges the entry; Windows asks the host helper (`native/windows/code60-host.cpp`) for the object's owner and access list, judging a link as itself. Owner-only there means every entry that grants access names the user or the system account.
 - Opens without following go through `openNoFollow`, not open flags. POSIX adds `O_NOFOLLOW` and `O_NONBLOCK`; Windows refuses a link or junction before the open and checks the handle's identity against the entry afterwards. Every adapter refuses flags that could change a file before that check ends (`O_TRUNC`, `O_CREAT` without `O_EXCL`).
+- Private directories come from `makePrivateDirectory`: mode `0700` on POSIX; on Windows the helper names the user as owner and sets a protected access list for the user and the system account, which files created inside inherit. `replaceFile` retries Windows sharing violations within a deadline and then reports the last error unchanged.
+- Windows data folders default to `%APPDATA%` (configuration) and `%LOCALAPPDATA%` (state and data), under `code60`; an `XDG_*` variable still overrides.
 - The harness declares no gaps.
 - Without a Job Object, a process group is the tree under its root and every stop is forced.
-- Guarded writes, the private-state lock, PTYs and the credential store have no Windows implementation yet.
+- Guarded writes, installation files, the private-state lock and private JSON, PTYs and the credential store have no Windows implementation yet.
 
 Windows becomes a supported host when the rest of `src/platform` runs on the Windows runner.
 

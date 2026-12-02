@@ -208,14 +208,27 @@ Done so far (step 1, first slice):
   adapter implements. Windows checks the entry before the open and the handle
   against it afterwards. The `no-follow` gap is closed, and the harness no
   longer declares any gap.
+- Private storage: the port makes private directories (`makePrivateDirectory`)
+  and replaces files (`replaceFile`). On Windows the helper creates each
+  directory with the user as owner and a protected access list that files
+  created inside inherit, and a replace retries sharing violations within a
+  deadline. `verifyPrivateSync` and the private-directory health probe ask the
+  port. Windows data folders default to `%APPDATA%\code60` for configuration
+  and `%LOCALAPPDATA%\code60` for state and data; `XDG_*` still overrides.
+  `SEC-3.1.1` and `SEC-3.2.7` carry Windows wording.
 
 Still to do in step 1:
 
 - **Native helper, remaining operations.** A Job Object for agent process
   trees, and ConPTY. Until they exist every stop is a forced tree stop.
-- **The rest of `src/platform` on Windows.** Guarded writes, the private-state
-  lock (it uses Unix sockets and file modes), PTYs and the credential store.
-  Inside the module these still open with the raw `O_NOFOLLOW` flag.
+- **The rest of `src/platform` on Windows.** Guarded writes and installation
+  files (with `SEC-4.3.15`), the private-state lock and private JSON (Unix
+  sockets, file modes, procfs), PTYs and the credential store. Inside the
+  module these still open with the raw `O_NOFOLLOW` flag.
+- **Elevated runs.** A file the Node process creates is owned by the token's
+  default owner, which is the administrators group when elevated. Code60
+  refuses elevated setup, but the Windows runner is elevated, so checks of a
+  new file's owner need the owner set explicitly there.
 - Windows results come from the CI runner and from a contributor's Windows 11
   machine; there is no Windows machine in the project's own infrastructure.
 

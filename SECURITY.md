@@ -143,10 +143,12 @@ Code60 stores run records and transcripts as unencrypted local `run.json` and `e
 | Run type | Record directory |
 | --- | --- |
 | Project runs in a Git repository | `<git-common-dir>/code60/runs/<run-id>/` |
-| Runs outside a Git repository | `$XDG_STATE_HOME/code60/dirs/<key>/runs/<run-id>/` (default state home: `~/.local/state`) |
+| Runs outside a Git repository | `$XDG_STATE_HOME/code60/dirs/<key>/runs/<run-id>/` (default state home: `~/.local/state`; on Windows `%LOCALAPPDATA%`) |
 | Orchestration chats | `.code60_workspace/<chat-folder>/.code60/runs/<run-id>/` beside the connected SQLite database |
 
-- `SEC-3.1.1` On macOS and Linux, newly created run directories MUST use mode `0700` and record files MUST use mode `0600`.
+Windows has no permission modes, so a private directory there carries its own access list and the files created in it inherit that list. Rationale: inheritance keeps every file private without a second step per write, and naming the user as owner keeps an elevated token from making the administrators group the owner.
+
+- `SEC-3.1.1` Newly created run directories MUST be private to the user: on macOS and Linux they MUST use mode `0700` and record files MUST use mode `0600`; on Windows they MUST name the user as owner and carry a protected access list granting only the user and the system account, which record files inherit.
 - `SEC-3.1.2` Transcripts are private records and MUST NOT be automatically scrubbed, rewritten, or expired.
 - `SEC-3.1.3` Operational errors and stderr MUST receive best-effort credential redaction before clipping, covering common credential assignments, authorization headers, URL user information, known token formats, and private-key blocks (this is not a general secret detector, PII anonymizer, or guarantee against disclosure).
 - `SEC-3.1.4` Stored stderr MUST retain at most a 64 KiB scrubbed tail, and oversized lines MUST be omitted.
@@ -157,7 +159,7 @@ Code60 stores run records and transcripts as unencrypted local `run.json` and `e
 
 ### 3.2 Application diagnostic logs
 
-**Apps → Data Viewer → Logs** stores local operational history as unencrypted JSONL files under `$XDG_STATE_HOME/code60/logs` (default `~/.local/state/code60/logs`), separate from the Events table and `events.jsonl` transcripts. Diagnostic capture can lose data after a crash, storage failure, or queue overflow; it is not an audit or recovery authority, and failure/drop counts describe the current launch only.
+**Apps → Data Viewer → Logs** stores local operational history as unencrypted JSONL files under `$XDG_STATE_HOME/code60/logs` (default `~/.local/state/code60/logs`; on Windows `%LOCALAPPDATA%\code60\logs`), separate from the Events table and `events.jsonl` transcripts. Diagnostic capture can lose data after a crash, storage failure, or queue overflow; it is not an audit or recovery authority, and failure/drop counts describe the current launch only.
 
 - `SEC-3.2.1` Diagnostic logs MUST enforce a seven-day, 20 MiB total retention cap (including active files); reads and writes MUST prune retained data and queries MUST hide expired records.
 - `SEC-3.2.2` Clearing diagnostic logs MUST require explicit confirmation and MUST delete diagnostic logs only.
@@ -165,7 +167,7 @@ Code60 stores run records and transcripts as unencrypted local `run.json` and `e
 - `SEC-3.2.4` Diagnostic records MUST use only fixed messages and allowlisted identifiers, event names, severity, outcomes, durations, and error categories/codes (project IDs are hashes, not a guarantee of anonymity).
 - `SEC-3.2.5` Diagnostic records MUST NOT contain prompts, transcripts, raw ACP/tool payloads, environment values, command arguments, absolute paths, or arbitrary exception text.
 - `SEC-3.2.6` Free-form diagnostic text MUST NOT be accepted without explicit policy approval; any future approved diagnostic text MUST receive credential redaction before bounded UTF-8 truncation.
-- `SEC-3.2.7` Diagnostic storage MUST enforce private POSIX mode and ownership checks and MUST reject unsafe storage paths or links.
+- `SEC-3.2.7` Diagnostic storage MUST enforce owner-only access and current-user ownership through the host platform port (POSIX modes; Windows access lists) and MUST reject unsafe storage paths or links.
 - `SEC-3.2.8` Concurrent diagnostic log rotation and quota enforcement MUST be protected by cross-process locking.
 - `SEC-3.2.9` Diagnostic queues, records, queries, and shutdown flushing MUST be bounded; persistence failures and dropped records MUST be surfaced visibly, and malformed or truncated records MUST be skipped with a partial-history notice.
 - `SEC-3.2.10` Only narrow, validated gateway query, detail, and clear operations MUST be allowed to access diagnostic logs.

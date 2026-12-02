@@ -168,6 +168,8 @@ for (const os of ["darwin", "linux", "win32"] as const satisfies readonly Adapte
         sharedFile: { path: "/fake/shared", entry: { uid: 501, mode: 0o100644 } },
         foreign: { path: "/", entry: { uid: 0, mode: 0o40755 } },
       }),
+      // The files the fake makes are real, so the machine's own adapter judges them.
+      realFileJudge: hostAdapterFor(process.platform),
       requestTermination: (kind) => host.requestTermination(kind),
       cleanup: async () => {
         expect(host.terminationListeners()).toBe(0);
@@ -300,12 +302,15 @@ describe("the Windows adapter", () => {
       denied?: number[];
       elevated?: boolean;
       inspect?: (path: string) => string;
+      directories?: string[];
     } = {},
   ) {
     const live = new Set(options.live ?? []);
     const runs: Array<[string, readonly string[]]> = [];
     const queries: Array<[string, readonly string[]]> = [];
     const inspected: string[] = [];
+    const directories = new Set(options.directories ?? []);
+    const made: string[] = [];
     const listeners = new Map<string, Set<() => void>>();
     let answer: string | undefined;
     const adapter = win32Host("x64", { SystemRoot: "C:\\Windows" }, {
@@ -314,6 +319,16 @@ describe("the Windows adapter", () => {
         if (!options.inspect) throw new Error("unexpected helper call");
         return options.inspect(path);
       },
+      async makePrivateDirectory(path, exclusive) {
+        made.push(`${exclusive ? "exclusive" : "recursive"} ${path}`);
+        directories.add(path);
+      },
+      makePrivateDirectorySync(path) {
+        made.push(`sync ${path}`);
+        directories.add(path);
+      },
+      isDirectory: async (path) => directories.has(path),
+      isDirectorySync: (path) => directories.has(path),
       run(file, args) {
         runs.push([file, args]);
         if (file.endsWith("taskkill.exe")) live.delete(Number(args[1]));
@@ -341,6 +356,7 @@ describe("the Windows adapter", () => {
       runs,
       queries,
       inspected,
+      made,
       registered: () =>
         [...listeners]
           .filter(([, set]) => set.size > 0)
@@ -373,6 +389,29 @@ describe("the Windows adapter", () => {
       "C:\\Users\\a\\shared",
       "C:\\Windows",
     ]);
+  });
+
+  it("asks the helper for a private directory only when one must be made", async () => {
+    const { adapter, made } = recorded({ directories: ["C:\\state\\code60"] });
+    await adapter.makePrivateDirectory("C:\\state\\code60");
+    adapter.makePrivateDirectorySync("C:\\state\\code60");
+    expect(made).toEqual([]);
+    await adapter.makePrivateDirectory("C:\\state\\code60\\gateway");
+    adapter.makePrivateDirectorySync("C:\\state\\code60\\relay");
+    // A lock directory is always made, so the helper can refuse one that exists.
+    await adapter.makePrivateDirectory("C:\\state\\code60", { exclusive: true });
+    expect(made).toEqual([
+      "recursive C:\\state\\code60\\gateway",
+      "sync C:\\state\\code60\\relay",
+      "exclusive C:\\state\\code60",
+    ]);
+    for (const path of ["relative\\dir", "", "C:\\x\0y"]) {
+      await expect(adapter.makePrivateDirectory(path), JSON.stringify(path)).rejects.toThrow(
+        "absolute path",
+      );
+      expect(() => adapter.makePrivateDirectorySync(path)).toThrow("absolute path");
+    }
+    expect(made).toHaveLength(3);
   });
 
   it("refuses to judge ownership from a relative path or an unreadable answer", () => {

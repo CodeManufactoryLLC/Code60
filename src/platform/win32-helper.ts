@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -32,9 +32,23 @@ function helperError(message: string): Error {
         ? "EACCES"
         : number === "32" || number === "33"
           ? "EBUSY"
-          : undefined;
+          : number === "80" || number === "183"
+            ? "EEXIST"
+            : undefined;
   return Object.assign(new Error(message), code ? { code } : {});
 }
+
+const failure = (error: unknown, stderr: string | undefined) =>
+  helperError(
+    stderr?.trim() || (error instanceof Error ? error.message : "Windows helper operation failed"),
+  );
+
+const options = {
+  encoding: "utf8",
+  maxBuffer: 64 * 1024,
+  timeout: 7_000,
+  windowsHide: true,
+} as const;
 
 /**
  * Runs one helper operation to completion and returns what it printed. `helper` replaces the
@@ -43,16 +57,27 @@ function helperError(message: string): Error {
 export function runWindowsHelper(args: readonly string[], helper?: string): string {
   try {
     return execFileSync(helper ?? windowsHelperPath(), [...args], {
-      encoding: "utf8",
-      maxBuffer: 64 * 1024,
+      ...options,
       stdio: ["ignore", "pipe", "pipe"],
-      timeout: 7_000,
-      windowsHide: true,
     });
   } catch (error) {
-    const stderr = (error as { stderr?: Buffer | string }).stderr?.toString().trim();
-    throw helperError(
-      stderr || (error instanceof Error ? error.message : "Windows helper operation failed"),
-    );
+    throw failure(error, (error as { stderr?: Buffer | string }).stderr?.toString());
   }
+}
+
+/** {@link runWindowsHelper} without blocking the event loop while the helper runs. */
+export function runWindowsHelperAsync(args: readonly string[], helper?: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    let file: string;
+    try {
+      file = helper ?? windowsHelperPath();
+    } catch (error) {
+      reject(failure(error, undefined));
+      return;
+    }
+    execFile(file, [...args], options, (error, stdout, stderr) => {
+      if (error) reject(failure(error, stderr));
+      else resolve(stdout);
+    });
+  });
 }

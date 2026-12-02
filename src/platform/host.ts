@@ -86,6 +86,22 @@ export interface HostPlatform {
    * check ends, such as `O_TRUNC`, is refused. Earlier path components are the caller's to check.
    */
   openNoFollow(path: string, flags: number, options?: NoFollowOptions): Promise<FileHandle>;
+  /**
+   * Creates `path` as a private directory: only this user and the operating system can use it, or
+   * anything later created inside it. POSIX uses mode 0700; Windows names this user as owner and
+   * gives it a protected access list that its contents inherit. Missing parents are created the
+   * same way and an existing directory is left as it is. With `exclusive`, the parent must exist
+   * (`ENOENT`) and `path` must not (`EEXIST`), as a lock directory needs.
+   */
+  makePrivateDirectory(path: string, options?: { exclusive?: boolean }): Promise<void>;
+  /** Synchronous form of {@link HostPlatform.makePrivateDirectory}, without `exclusive`. */
+  makePrivateDirectorySync(path: string): void;
+  /**
+   * Replaces `to` with `from` in one step, never removing `to` first. Windows refuses a replace
+   * while another process has either file open; the adapter retries that within a bounded
+   * deadline and then reports the last error, so a lasting access denial is never masked.
+   */
+  replaceFile(from: string, to: string): Promise<void>;
 
   /** Whether a process exists. Existence does not establish ownership. */
   processExists(pid: number): boolean;
@@ -126,6 +142,18 @@ export function hostPlatformFor(os: string, arch: string = process.arch): HostPl
  */
 export function hostAdapterFor(os: string, arch: string = process.arch): HostPlatform {
   return os === "win32" ? win32Host(arch) : hostPlatformFor(os, arch);
+}
+
+let running: HostPlatform | undefined;
+
+/**
+ * The adapter for the operating system this process runs on, even one that is not supported yet.
+ * Only `src/platform` uses it, for its own storage primitives, so they work wherever the contract
+ * suite runs; it is not exported from the module.
+ */
+export function runningAdapter(): HostPlatform {
+  running ??= hostAdapterFor(process.platform, process.arch);
+  return running;
 }
 
 const resolved = new Map<string, HostPlatform>();

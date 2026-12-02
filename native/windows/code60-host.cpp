@@ -2,9 +2,15 @@
 // cannot reach on Windows, as a standalone executable with no Node or Electron ABI coupling.
 //
 // Usage: code60-host <operation> [arguments...]
-//   inspect <path>  Prints {"owner":"current"|"other","ownerOnly":true|false} for the object at
-//                   <path> itself. A symbolic link, junction or other reparse point is judged as
-//                   itself, never as its target.
+//   inspect <path>            Prints {"owner":"current"|"other","ownerOnly":true|false} for the
+//                             object at <path> itself. A symbolic link, junction or other reparse
+//                             point is judged as itself, never as its target.
+//   mkdir-private <path>      Creates <path> and any missing parents as private directories: this
+//                             user as owner and a protected list granting only this user and the
+//                             system account, inherited by everything created inside. An existing
+//                             directory is left as it is.
+//   mkdir-private-new <path>  Creates exactly <path> the same way; fails if it exists (error 183)
+//                             or its parent does not (error 3).
 //
 // Output goes to stdout. On failure the helper prints one line to stderr,
 // "Code60 Windows helper: <message> (Windows error <n>)", and exits with status 1.
@@ -74,20 +80,18 @@ std::wstring localPath(const std::wstring& path) {
   return result;
 }
 
-// Owner and owner-only status of one object. The handle is opened on the object itself
-// (OPEN_REPARSE_POINT), so a link is never followed to a target someone else chose.
-void inspect(const std::wstring& input) {
-  const std::wstring path = localPath(input);
-  Handle object(CreateFileW(path.c_str(), READ_CONTROL,
-                            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
-                            OPEN_EXISTING,
-                            FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS, nullptr));
-  if (object.value == INVALID_HANDLE_VALUE) fail("Cannot open object");
+struct Security {
+  bool ownedByCurrent = false;
+  bool ownerOnly = false;
+};
+
+// Owner and owner-only status of an open object.
+Security securityOf(HANDLE object) {
   PSID owner = nullptr;
   PACL acl = nullptr;
   PSECURITY_DESCRIPTOR descriptor = nullptr;
   const DWORD error =
-      GetSecurityInfo(object.value, SE_FILE_OBJECT,
+      GetSecurityInfo(object, SE_FILE_OBJECT,
                       OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION, &owner, nullptr,
                       &acl, nullptr, &descriptor);
   if (error != ERROR_SUCCESS) fail("Cannot read object security", error);
@@ -100,28 +104,115 @@ void inspect(const std::wstring& input) {
   if (!CreateWellKnownSid(WinLocalSystemSid, nullptr, system, &systemSize))
     fail("Cannot name the system account");
 
-  const bool ownedByCurrent = owner != nullptr && EqualSid(owner, current);
+  Security result;
+  result.ownedByCurrent = owner != nullptr && EqualSid(owner, current);
   // A missing DACL grants everyone everything. Otherwise every entry that grants anything,
   // including one that only passes to children, must name this user or the operating system.
   // Deny entries only take access away. Any other entry type is not understood, so it fails
   // the check rather than being ignored.
-  bool ownerOnly = acl != nullptr;
-  for (DWORD i = 0; ownerOnly && i < acl->AceCount; ++i) {
+  result.ownerOnly = acl != nullptr;
+  for (DWORD i = 0; result.ownerOnly && i < acl->AceCount; ++i) {
     void* raw = nullptr;
     if (!GetAce(acl, i, &raw)) fail("Cannot read object ACL");
     const auto header = static_cast<const ACE_HEADER*>(raw);
     if (header->AceType == ACCESS_DENIED_ACE_TYPE) continue;
     if (header->AceType != ACCESS_ALLOWED_ACE_TYPE) {
-      ownerOnly = false;
+      result.ownerOnly = false;
       break;
     }
     const auto ace = static_cast<ACCESS_ALLOWED_ACE*>(raw);
     const PSID sid = &ace->SidStart;
-    if (!EqualSid(sid, current) && !EqualSid(sid, system)) ownerOnly = false;
+    if (!EqualSid(sid, current) && !EqualSid(sid, system)) result.ownerOnly = false;
   }
+  return result;
+}
+
+// Opens the object at `path` itself (OPEN_REPARSE_POINT), so a link is never followed to a
+// target someone else chose.
+HANDLE openObject(const std::wstring& path) {
+  return CreateFileW(path.c_str(), READ_CONTROL,
+                     FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                     OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS,
+                     nullptr);
+}
+
+void inspect(const std::wstring& input) {
+  const std::wstring path = localPath(input);
+  Handle object(openObject(path));
+  if (object.value == INVALID_HANDLE_VALUE) fail("Cannot open object");
+  const Security security = securityOf(object.value);
   write(GetStdHandle(STD_OUTPUT_HANDLE),
-        std::string("{\"owner\":\"") + (ownedByCurrent ? "current" : "other") +
-            "\",\"ownerOnly\":" + (ownerOnly ? "true" : "false") + "}\n");
+        std::string("{\"owner\":\"") + (security.ownedByCurrent ? "current" : "other") +
+            "\",\"ownerOnly\":" + (security.ownerOnly ? "true" : "false") + "}\n");
+}
+
+// The security a new private directory gets: this user as owner, named explicitly because an
+// elevated token's default owner is the administrators group, and a protected access list that
+// grants full access to this user and the system account, inherited by everything created in it.
+struct PrivateDescriptor {
+  PSECURITY_DESCRIPTOR descriptor = nullptr;
+  SECURITY_ATTRIBUTES attributes{sizeof(SECURITY_ATTRIBUTES), nullptr, FALSE};
+  PrivateDescriptor() {
+    const auto user = currentUser();
+    LPWSTR sid = nullptr;
+    if (!ConvertSidToStringSidW(reinterpret_cast<const TOKEN_USER*>(user.data())->User.Sid, &sid))
+      fail("Cannot name the user");
+    const std::wstring owner(sid);
+    LocalFree(sid);
+    const std::wstring sddl = L"O:" + owner + L"D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;" + owner + L")";
+    if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl.c_str(), SDDL_REVISION_1,
+                                                              &descriptor, nullptr))
+      fail("Cannot describe a private directory");
+    attributes.lpSecurityDescriptor = descriptor;
+  }
+  ~PrivateDescriptor() { LocalFree(descriptor); }
+  PrivateDescriptor(const PrivateDescriptor&) = delete;
+  PrivateDescriptor& operator=(const PrivateDescriptor&) = delete;
+};
+
+std::wstring parentOf(const std::wstring& path) {
+  const size_t separator = path.find_last_of(L'\\');
+  return separator == std::wstring::npos || separator < 2 ? path
+                                                          : path.substr(0, separator == 2 ? 3 : separator);
+}
+
+bool isDirectory(const std::wstring& path) {
+  const DWORD attributes = GetFileAttributesW(path.c_str());
+  return attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY);
+}
+
+// Confirms that what now exists at `path` is the private directory just made: a real directory,
+// not a link, owned by this user and usable by nobody else.
+void verifyCreated(const std::wstring& path) {
+  Handle object(openObject(path));
+  if (object.value == INVALID_HANDLE_VALUE) fail("Cannot open the new directory");
+  BY_HANDLE_FILE_INFORMATION info{};
+  if (!GetFileInformationByHandle(object.value, &info)) fail("Cannot inspect the new directory");
+  if (!(info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) ||
+      (info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT))
+    throw std::runtime_error("The new private directory was replaced");
+  const Security security = securityOf(object.value);
+  if (!security.ownedByCurrent || !security.ownerOnly)
+    throw std::runtime_error("The new private directory is not private");
+}
+
+// Creates `path` as a private directory. Like `mkdir -p`, missing parents are created too, each
+// private, and an existing directory is left as it is. With `exclusive`, the parent must exist
+// and so must not `path` (Windows error 183), as a lock directory needs.
+void makeDirectory(const std::wstring& path, bool exclusive, const PrivateDescriptor& security) {
+  if (!exclusive) {
+    if (isDirectory(path)) return;
+    const std::wstring parent = parentOf(path);
+    if (parent == path) throw std::runtime_error("Cannot create a volume root");
+    makeDirectory(parent, false, security);
+  }
+  if (!CreateDirectoryW(path.c_str(), const_cast<SECURITY_ATTRIBUTES*>(&security.attributes))) {
+    const DWORD error = GetLastError();
+    // Another process made it first: an ordinary create accepts the directory as it is.
+    if (!exclusive && error == ERROR_ALREADY_EXISTS && isDirectory(path)) return;
+    fail("Cannot create private directory", error);
+  }
+  verifyCreated(path);
 }
 
 }  // namespace
@@ -130,10 +221,14 @@ int wmain(int argc, wchar_t** argv) {
   try {
     if (argc < 2) throw std::runtime_error("Missing operation");
     const std::wstring operation(argv[1]);
-    if (operation == L"inspect" && argc == 3)
+    if (operation == L"inspect" && argc == 3) {
       inspect(argv[2]);
-    else
+    } else if ((operation == L"mkdir-private" || operation == L"mkdir-private-new") && argc == 3) {
+      const PrivateDescriptor security;
+      makeDirectory(localPath(argv[2]), operation == L"mkdir-private-new", security);
+    } else {
       throw std::runtime_error("Invalid operation");
+    }
     return 0;
   } catch (const std::exception& error) {
     std::fprintf(stderr, "Code60 Windows helper: %s\n", error.what());

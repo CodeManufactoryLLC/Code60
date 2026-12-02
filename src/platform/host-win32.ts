@@ -1,8 +1,11 @@
 import { execFile, spawnSync } from "node:child_process";
+import { statSync } from "node:fs";
+import { stat } from "node:fs/promises";
 import { win32 } from "node:path";
 import type { HostPlatform, StoppableProcess } from "./host.js";
 import { win32OpenNoFollow } from "./open-no-follow.js";
-import { runWindowsHelper } from "./win32-helper.js";
+import { replaceWithRetry } from "./private-directory.js";
+import { runWindowsHelper, runWindowsHelperAsync } from "./win32-helper.js";
 
 /**
  * Windows adapter for the host platform port (KB-ARCH-009). It is not yet a supported host:
@@ -63,10 +66,36 @@ export interface Win32System {
   off(signal: NodeJS.Signals, listener: () => void): void;
   /** Asks the host helper about the owner and access control list of the object at `path`. */
   inspect(path: string): string;
+  /** Has the host helper create a private directory (and, unless `exclusive`, its parents). */
+  makePrivateDirectory(path: string, exclusive: boolean): Promise<void>;
+  makePrivateDirectorySync(path: string): void;
+  /** Whether `path` is a directory now; false when nothing is there. */
+  isDirectory(path: string): Promise<boolean>;
+  isDirectorySync(path: string): boolean;
 }
+
+const notThere = (error: unknown) => {
+  const code = (error as NodeJS.ErrnoException).code;
+  if (code === "ENOENT" || code === "ENOTDIR") return false;
+  throw error;
+};
 
 const realSystem: Win32System = {
   inspect: (path) => runWindowsHelper(["inspect", path]),
+  makePrivateDirectory: async (path, exclusive) => {
+    await runWindowsHelperAsync([exclusive ? "mkdir-private-new" : "mkdir-private", path]);
+  },
+  makePrivateDirectorySync: (path) => {
+    runWindowsHelper(["mkdir-private", path]);
+  },
+  isDirectory: (path) => stat(path).then((info) => info.isDirectory(), notThere),
+  isDirectorySync: (path) => {
+    try {
+      return statSync(path).isDirectory();
+    } catch (error) {
+      return notThere(error);
+    }
+  },
   run: (file, args) =>
     spawnSync(file, [...args], { stdio: "ignore", timeout: 10_000, windowsHide: true }).status,
   query: (file, args) =>
@@ -114,12 +143,14 @@ export function win32Host(
   const taskkill = win32.join(system32, "taskkill.exe");
   let elevated: boolean | undefined;
 
-  const security = (path: string): ObjectSecurity => {
-    // The helper accepts only local absolute paths; anything else is refused before it runs.
+  // The helper accepts only local absolute paths; anything else is refused before it runs.
+  const absolute = (path: string, what: string) => {
     if (typeof path !== "string" || !win32.isAbsolute(path) || path.includes("\0"))
-      throw new Error("Windows ownership checks need an absolute path");
-    return parseObjectSecurity(system.inspect(path));
+      throw new Error(`${what} need an absolute path`);
+    return path;
   };
+  const security = (path: string): ObjectSecurity =>
+    parseObjectSecurity(system.inspect(absolute(path, "Windows ownership checks")));
 
   /** Stops a process and everything under it. Absence of the process is not an error. */
   const stopTree = (pid: number) => {
@@ -164,6 +195,17 @@ export function win32Host(
     ownedByCurrentUser: (path) => security(path).ownedByCurrentUser,
     ownerOnly: (path) => security(path).ownerOnly,
     openNoFollow: win32OpenNoFollow,
+    // An existing directory is left as it is, as `mkdir -p` does, without running the helper.
+    async makePrivateDirectory(path, { exclusive = false } = {}) {
+      absolute(path, "Private directories");
+      if (!exclusive && (await system.isDirectory(path))) return;
+      await system.makePrivateDirectory(path, exclusive);
+    },
+    makePrivateDirectorySync(path) {
+      absolute(path, "Private directories");
+      if (!system.isDirectorySync(path)) system.makePrivateDirectorySync(path);
+    },
+    replaceFile: (from, to) => replaceWithRetry(from, to),
     processExists: (pid) => Number.isSafeInteger(pid) && pid > 0 && probe(pid),
     processGroupExists: (group) => isAgentRoot(group) && probe(group),
     stopProcessGroup(group) {

@@ -1,5 +1,5 @@
 import { constants } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, posix, win32 } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -67,6 +67,11 @@ export interface HostContractHarness {
     sharedFile: OwnershipSample;
     foreign: OwnershipSample;
   }>;
+  /**
+   * The adapter that judges ownership of real files on this machine, when it is not `host`
+   * itself: the fake simulates its user, but the files it creates are real.
+   */
+  realFileJudge?: HostPlatform;
   /** Delivers a stop request to this process without ending it. */
   requestTermination(kind: "stop" | "hangup"): void;
   /** Releases everything the harness started. */
@@ -230,6 +235,58 @@ export function describeHostContract(name: string, create: () => HostContractHar
       ])
         await expect(host.openNoFollow(target, flags), String(flags)).rejects.toThrow(TypeError);
       expect(await readFile(target, "utf8")).toBe("content");
+    });
+
+    it("makes private directories whose files only this user can use (SEC-3.1.1)", async () => {
+      const { host, realFileJudge = host } = use();
+      const directory = await temporary();
+      const run = join(directory, "runs", "run-1");
+      const isPrivate = async (path: string) => {
+        const entry = await lstat(path);
+        return [
+          realFileJudge.ownedByCurrentUser(path, entry),
+          realFileJudge.ownerOnly(path, entry),
+        ];
+      };
+      await host.makePrivateDirectory(run);
+      // Missing parents are made private too, and a directory that exists is left as it is.
+      for (const path of [run, join(directory, "runs")])
+        expect(await isPrivate(path), path).toEqual([true, true]);
+      await host.makePrivateDirectory(run);
+      // A file created inside with the private mode is private: on POSIX by that mode, on
+      // Windows by the directory's inherited access list. Its owner is the creating token's
+      // default, which on an elevated runner is the administrators group, so only access is
+      // checked here.
+      const record = join(run, "record.json");
+      await writeFile(record, "{}", { mode: PRIVATE_FILE_MODE, flag: "wx" });
+      expect(realFileJudge.ownerOnly(record, await lstat(record))).toBe(true);
+      const synchronous = join(directory, "sync", "state");
+      host.makePrivateDirectorySync(synchronous);
+      expect(await isPrivate(synchronous)).toEqual([true, true]);
+      // An exclusive create is a lock: it needs the parent and refuses an existing directory.
+      const lock = join(run, ".writer");
+      await host.makePrivateDirectory(lock, { exclusive: true });
+      expect(await isPrivate(lock)).toEqual([true, true]);
+      await expect(host.makePrivateDirectory(lock, { exclusive: true })).rejects.toMatchObject({
+        code: "EEXIST",
+      });
+      await expect(
+        host.makePrivateDirectory(join(directory, "missing", "lock"), { exclusive: true }),
+      ).rejects.toMatchObject({ code: "ENOENT" });
+    });
+
+    it("replaces a file in one step and reports a missing source", async () => {
+      const { host } = use();
+      const directory = await temporary();
+      const target = join(directory, "record.json");
+      const staged = join(directory, "record.json.next");
+      await writeFile(target, "old");
+      await writeFile(staged, "new");
+      await host.replaceFile(staged, target);
+      expect(await readFile(target, "utf8")).toBe("new");
+      await expect(lstat(staged)).rejects.toMatchObject({ code: "ENOENT" });
+      await expect(host.replaceFile(staged, target)).rejects.toMatchObject({ code: "ENOENT" });
+      expect(await readFile(target, "utf8")).toBe("new");
     });
 
     it("reports a started process and its group, then their absence after a polite stop", async () => {
