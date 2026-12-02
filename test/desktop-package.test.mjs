@@ -63,6 +63,9 @@ describe("desktop package", () => {
     expect(config.files).toEqual(["main.js", "package.json"]);
     expect(config.asar).toBe(true);
     expect(config.publish).toBeNull();
+    // No native rebuild for Electron: the backend runs on the bundled Node.js. The `tar` override
+    // in package.json relies on this, because node-gyp (reached only through a rebuild) streams
+    // into tar.extract(), which tar 8 no longer returns as a Node stream.
     expect(config.npmRebuild).toBe(false);
     expect(config.electronVersion).toBe(manifest.devDependencies.electron);
     expect(config.extraResources.map((entry) => entry.to)).toEqual(["node", "icon.png"]);
