@@ -1,7 +1,7 @@
 import { execFile, spawnSync } from "node:child_process";
-import { constants } from "node:fs";
 import { win32 } from "node:path";
 import type { HostPlatform, StoppableProcess } from "./host.js";
+import { win32OpenNoFollow } from "./open-no-follow.js";
 import { runWindowsHelper } from "./win32-helper.js";
 
 /**
@@ -12,9 +12,9 @@ import { runWindowsHelper } from "./win32-helper.js";
  * It uses tools that ship with Windows and the Code60 host helper (`native/windows`), always
  * with argument arrays and never through a shell string. Ownership and owner-only checks ask the
  * helper for the object's owner and access control list, because Node reports neither on Windows.
- * What Windows cannot express yet fails closed here instead of pretending:
- * - There is no flag that refuses a final symbolic link, so the no-follow flags are empty and
- *   callers get no protection from them yet.
+ * There is no open flag that refuses a final link, so an open without following checks the entry
+ * before opening and the handle against it afterwards. What Windows cannot express yet fails
+ * closed here instead of pretending:
  * - There are no process groups and no polite stop for a console process. A group is the process
  *   tree under its root, and every stop is a forced tree stop. A Job Object would also catch
  *   descendants that outlive their root; that needs the helper too.
@@ -163,9 +163,7 @@ export function win32Host(
     // Asked afresh every time: an answer about a path is only as current as the question.
     ownedByCurrentUser: (path) => security(path).ownedByCurrentUser,
     ownerOnly: (path) => security(path).ownerOnly,
-    noFollow: 0,
-    nonBlocking: 0,
-    readNoFollow: constants.O_RDONLY,
+    openNoFollow: win32OpenNoFollow,
     processExists: (pid) => Number.isSafeInteger(pid) && pid > 0 && probe(pid),
     processGroupExists: (group) => isAgentRoot(group) && probe(group),
     stopProcessGroup(group) {

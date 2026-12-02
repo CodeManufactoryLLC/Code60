@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { lstat, open, readdir, rm } from "node:fs/promises";
+import { constants } from "node:fs";
+import { lstat, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { parseValue, type SavedChat, savedChatSchema } from "../bridge/index.js";
 import {
@@ -31,7 +32,7 @@ async function regular(path: string) {
 /** Validate and read through the same handle, including files that grow while being read. */
 async function readText(path: string, limit = MAX_BYTES): Promise<string> {
   await regular(path);
-  const file = await open(path, hostPlatform().readNoFollow);
+  const file = await hostPlatform().openNoFollow(path, constants.O_RDONLY);
   try {
     const info = await file.stat();
     const entry = await lstat(path);

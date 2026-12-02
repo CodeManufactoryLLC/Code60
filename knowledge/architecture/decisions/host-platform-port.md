@@ -50,7 +50,7 @@ Windows has no process groups, no `forkpty`, no file modes and different file-re
 - identity: `os`, `arch`, `target`, a diagnostic name
 - paths: a comparison key for path spellings, the null device
 - shells and tools: default, terminal and script shells, tool directories, the search-path probe, the browser opener
-- ownership: superuser check, file owner check, owner-only mode check, no-follow and non-blocking open flags
+- ownership: superuser check, file owner check, owner-only check, an open that refuses a final link and never waits on a FIFO
 - processes: existence of a process or an agent's process group, polite and forced stops, command line, stop-request listeners
 
 File modes are named constants and predicates in `modes.ts`. A host without POSIX modes ignores the constants and protects private data in its adapter.
@@ -99,11 +99,12 @@ State of that work:
 - `host-win32.ts` implements the port with tools that ship with Windows, and the `platform` CI job runs the contract against it on a Windows runner.
 - `hostPlatform()` still refuses Windows. `hostAdapterFor` returns the adapter for the contract suite and the fake only.
 - Ownership and owner-only checks take the object's path as well as its `lstat` entry. POSIX judges the entry; Windows asks the host helper (`native/windows/code60-host.cpp`) for the object's owner and access list, judging a link as itself. Owner-only there means every entry that grants access names the user or the system account.
-- The harness declares one gap, and the contract checks that it fails closed: no-follow opens (the flags are empty).
+- Opens without following go through `openNoFollow`, not open flags. POSIX adds `O_NOFOLLOW` and `O_NONBLOCK`; Windows refuses a link or junction before the open and checks the handle's identity against the entry afterwards. Every adapter refuses flags that could change a file before that check ends (`O_TRUNC`, `O_CREAT` without `O_EXCL`).
+- The harness declares no gaps.
 - Without a Job Object, a process group is the tree under its root and every stop is forced.
 - Guarded writes, the private-state lock, PTYs and the credential store have no Windows implementation yet.
 
-Windows becomes a supported host when the harness declares no gaps and the rest of `src/platform` runs on the Windows runner.
+Windows becomes a supported host when the rest of `src/platform` runs on the Windows runner.
 
 ### 2.8 Scope reduction first
 

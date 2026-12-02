@@ -1,7 +1,9 @@
+import type { FileHandle } from "node:fs/promises";
 import type { ExecutableCommand } from "./command.js";
 import { darwinHost } from "./host-darwin.js";
 import { linuxHost } from "./host-linux.js";
 import { win32Host } from "./host-win32.js";
+import type { NoFollowOptions } from "./open-no-follow.js";
 
 /** Operating systems Code60 runs on. Windows joins when its adapter passes the whole contract. */
 export type HostOs = "darwin" | "linux";
@@ -77,12 +79,13 @@ export interface HostPlatform {
    * judges the mode in `entry`; Windows judges the object's access control list.
    */
   ownerOnly(path: string, entry: { readonly mode: number | bigint }): boolean;
-  /** `open` flag that refuses to follow a final symbolic link. */
-  readonly noFollow: number;
-  /** `open` flag that returns at once instead of waiting on a FIFO or device. */
-  readonly nonBlocking: number;
-  /** `open` flags for a read that neither follows a final link nor blocks on a FIFO. */
-  readonly readNoFollow: number;
+  /**
+   * Opens `path` without following a final symbolic link or junction, and without waiting on a
+   * FIFO or device. A final link is refused with an `ELOOP` error. `flags` may hold only access
+   * flags, `O_APPEND` and `O_CREAT | O_EXCL`; anything that could change a file before the link
+   * check ends, such as `O_TRUNC`, is refused. Earlier path components are the caller's to check.
+   */
+  openNoFollow(path: string, flags: number, options?: NoFollowOptions): Promise<FileHandle>;
 
   /** Whether a process exists. Existence does not establish ownership. */
   processExists(pid: number): boolean;

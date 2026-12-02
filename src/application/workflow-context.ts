@@ -1,4 +1,5 @@
-import { lstat, open, realpath } from "node:fs/promises";
+import { constants } from "node:fs";
+import { lstat, realpath } from "node:fs/promises";
 import { join } from "node:path";
 import { hostPlatform } from "../platform/index.js";
 
@@ -11,13 +12,13 @@ export async function workflowDirectoryIdentity(path: string): Promise<string> {
 }
 async function excerpt(root: string, name: string): Promise<string | null> {
   const path = join(root, name);
-  const file = await open(path, hostPlatform().readNoFollow).catch(
-    (error: NodeJS.ErrnoException) => {
+  const file = await hostPlatform()
+    .openNoFollow(path, constants.O_RDONLY)
+    .catch((error: NodeJS.ErrnoException) => {
       if (error.code === "ENOENT") return null;
       if (error.code === "ELOOP") throw new Error("Unsafe repository context file");
       throw error;
-    },
-  );
+    });
   if (!file) return null;
   try {
     const start = await file.stat({ bigint: true });

@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
-import { constants } from "node:fs";
 import type { HostOs, HostPlatform, StoppableProcess } from "./host.js";
 import { GROUP_AND_OTHER_BITS } from "./modes.js";
+import { posixOpenNoFollow } from "./open-no-follow.js";
 
 /** What differs between the POSIX operating systems; everything else is shared below. */
 export type PosixHostSpec = Pick<
@@ -51,9 +51,7 @@ export function posixHost(spec: PosixHostSpec, arch: string): HostPlatform {
       return user !== undefined && BigInt(uid) === BigInt(user);
     },
     ownerOnly: (_path, { mode }) => (BigInt(mode) & BigInt(GROUP_AND_OTHER_BITS)) === 0n,
-    noFollow: constants.O_NOFOLLOW,
-    nonBlocking: constants.O_NONBLOCK,
-    readNoFollow: constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW,
+    openNoFollow: posixOpenNoFollow,
     processExists: (pid) => Number.isSafeInteger(pid) && pid > 0 && probe(pid),
     processGroupExists: (group) => isAgentGroup(group) && probe(-group),
     stopProcessGroup(group, force) {

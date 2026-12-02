@@ -73,8 +73,6 @@ const sameEntry = (a: TaskEntry | undefined, b: TaskEntry | undefined) =>
 const explain = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause));
 const dead = (pid: number) => !hostPlatform().processExists(pid);
 
-const readFlags = hostPlatform().readNoFollow;
-
 async function readExact(file: fs.FileHandle, size: number): Promise<Buffer> {
   const buffer = Buffer.alloc(size + 1);
   let length = 0;
@@ -141,7 +139,7 @@ export class TaskLoop {
     private excludedPaths: string[] = [],
   ) {}
   private async read<T>(path: string, schema: z.ZodType<T>): Promise<T> {
-    const handle = await this.io.open(path, readFlags);
+    const handle = await hostPlatform().openNoFollow(path, fs.constants.O_RDONLY, { io: this.io });
     try {
       const info = await handle.stat({ bigint: true });
       if (!info.isFile() || info.size > 192n * 1024n * 1024n)
@@ -315,7 +313,7 @@ export class TaskLoop {
     const target = await this.safePath(path);
     let handle: fs.FileHandle;
     try {
-      handle = await this.io.open(target, readFlags);
+      handle = await hostPlatform().openNoFollow(target, fs.constants.O_RDONLY, { io: this.io });
     } catch (cause) {
       if ((cause as NodeJS.ErrnoException).code !== "ENOENT") throw cause;
       // Opening can return ENOENT when opening a dangling link. Check that

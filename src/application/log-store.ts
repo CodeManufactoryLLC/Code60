@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { constants, type Stats } from "node:fs";
-import { lstat, open, readdir, rmdir, unlink } from "node:fs/promises";
+import { lstat, readdir, rmdir, unlink } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import {
   LOG_EVENTS,
@@ -223,12 +223,11 @@ export class DesktopLogStore {
   }
   private async safeFile(path: string, access: "read" | "append" | "rewrite" = "read") {
     const checked = await this.verify(path, false);
-    const handle = await open(
+    const handle = await hostPlatform().openNoFollow(
       path,
-      (access === "read"
+      access === "read"
         ? constants.O_RDONLY
-        : constants.O_RDWR | (access === "append" ? constants.O_APPEND : 0)) |
-        hostPlatform().noFollow,
+        : constants.O_RDWR | (access === "append" ? constants.O_APPEND : 0),
     );
     try {
       const stat = await handle.stat();

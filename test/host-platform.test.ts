@@ -1,5 +1,7 @@
 import { type ChildProcess, execFile, execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
+import { type BigIntStats, constants } from "node:fs";
+import * as fs from "node:fs/promises";
 import { chmod, lstat, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -15,16 +17,11 @@ import {
   PRIVATE_FILE_MODE,
   SHARED_FILE_MODE,
 } from "../src/platform/index.js";
+import { win32OpenNoFollow } from "../src/platform/open-no-follow.js";
 import { PROCESS_CONDITION_WAIT_MS } from "./support/budgets.js";
-import {
-  type ContractGap,
-  describeHostContract,
-  type OwnershipSample,
-} from "./support/host-contract.js";
+import { describeHostContract, type OwnershipSample } from "./support/host-contract.js";
 
 const onWindows = process.platform === "win32";
-// What the Windows adapter cannot do until the port has an open operation (KB-ARCH-009).
-const WINDOWS_GAPS: readonly ContractGap[] = ["no-follow"];
 
 /** A tool that ships with Windows, by its full path so the search path cannot replace it. */
 const windowsTool = (name: string) =>
@@ -66,7 +63,6 @@ describeHostContract(`real ${process.platform} adapter`, () => {
   const stopSignals = ["SIGINT", "SIGTERM"] as const;
   return {
     host: hostAdapterFor(process.platform),
-    ...(onWindows ? { gaps: WINDOWS_GAPS } : {}),
     run: (file, args) =>
       new Promise((resolve) => {
         execFile(
@@ -133,8 +129,6 @@ for (const os of ["darwin", "linux", "win32"] as const satisfies readonly Adapte
     let next = 4000;
     return {
       host,
-      // The fake's open flags are those of the machine running the suite.
-      ...(onWindows ? { gaps: ["no-follow"] as const } : {}),
       async start() {
         const pid = next++;
         host.processes.add(pid);
@@ -222,9 +216,47 @@ describe("the Windows adapter", () => {
     });
   });
 
-  it("fails closed where Windows has no equivalent yet", () => {
-    expect([host.noFollow, host.nonBlocking]).toEqual([0, 0]);
+  it("names no login-item file, because Windows registers login items through an API", () => {
     expect(host.autostartEntry({}, ["C:\\Code60\\Code60.exe"])).toBeNull();
+  });
+
+  // The Windows open is plain Node, so these run on every machine with real files.
+  it("refuses an entry that is a link before opening it", async () => {
+    const opened: string[] = [];
+    const io = {
+      open: async (path: string, flags: number) => {
+        opened.push(path);
+        return fs.open(path, flags);
+      },
+      lstat: async () => ({ isSymbolicLink: () => true }) as unknown as BigIntStats,
+    };
+    await expect(
+      win32OpenNoFollow("C:\\anything", constants.O_RDONLY, { io }),
+    ).rejects.toMatchObject({ code: "ELOOP" });
+    expect(opened).toEqual([]);
+  });
+
+  it("refuses a handle whose entry was replaced after it opened", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "code60-open-swap-"));
+    try {
+      const target = join(directory, "file.txt");
+      await writeFile(target, "original");
+      const io = {
+        ...fs,
+        open: async (path: string, flags: number) => {
+          const handle = await fs.open(path, flags);
+          // Another process moves the file away and puts a different one in its place.
+          await fs.rename(target, join(directory, "moved.txt"));
+          await fs.writeFile(target, "replacement");
+          return handle;
+        },
+      };
+      await expect(win32OpenNoFollow(target, constants.O_RDONLY, { io })).rejects.toMatchObject({
+        code: "ELOOP",
+      });
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
   });
 
   it("never treats a system process or itself as an agent's process tree", () => {

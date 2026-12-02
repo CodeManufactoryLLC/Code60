@@ -1,6 +1,6 @@
-import { constants } from "node:fs";
 import { type AdapterOs, type HostPlatform, hostAdapterFor } from "./host.js";
 import { GROUP_AND_OTHER_BITS } from "./modes.js";
+import { posixOpenNoFollow, win32OpenNoFollow } from "./open-no-follow.js";
 
 export interface FakeHostOptions {
   os?: AdapterOs;
@@ -61,10 +61,8 @@ export function createFakeHost(options: FakeHostOptions = {}): FakeHost {
     // Ownership is judged from the entry, POSIX-style, for every simulated operating system.
     ownedByCurrentUser: (_path, { uid }) => BigInt(uid) === BigInt(user),
     ownerOnly: (_path, { mode }) => (BigInt(mode) & BigInt(GROUP_AND_OTHER_BITS)) === 0n,
-    // The flags of the machine running the test; a system without them contributes nothing.
-    noFollow: constants.O_NOFOLLOW ?? 0,
-    nonBlocking: constants.O_NONBLOCK ?? 0,
-    readNoFollow: constants.O_RDONLY | (constants.O_NONBLOCK ?? 0) | (constants.O_NOFOLLOW ?? 0),
+    // Files are real, so they are opened the way the machine running the test opens them.
+    openNoFollow: process.platform === "win32" ? win32OpenNoFollow : posixOpenNoFollow,
     processExists: (pid) => Number.isSafeInteger(pid) && pid > 0 && processes.has(pid),
     processGroupExists: (group) => agentGroup(group) && groups.has(group),
     stopProcessGroup(group, force) {
