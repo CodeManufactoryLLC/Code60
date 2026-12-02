@@ -29,7 +29,8 @@ const WINDOWS_DEVICE_NAME = /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(
 export const isWindowsFileName = (name: string): boolean =>
   name !== "" &&
   !WINDOWS_DEVICE_NAME.test(name) &&
-  !/[<>:"/\\|?*\u0000-\u001f]/.test(name) &&
+  !/[<>:"/\\|?*]/.test(name) &&
+  [...name].every((character) => character.charCodeAt(0) >= 32) &&
   !/[. ]$/.test(name);
 
 export const TOOL_KINDS = [
