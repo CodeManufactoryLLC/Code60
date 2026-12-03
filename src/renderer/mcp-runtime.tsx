@@ -225,7 +225,9 @@ export function McpRuntimePanel({
   const cancelActiveTest = () => {
     if (testDialog?.phase !== "running" || !testDialog.requestId) return;
     userCancelled.current = true;
-    void api.mcpRuntime({ action: "cancel-test", requestId: testDialog.requestId });
+    void api
+      .mcpRuntime({ action: "cancel-test", requestId: testDialog.requestId })
+      .catch(() => setError("Could not cancel the connection test."));
   };
   const preview = async (
     request: McpRuntimeRequest,

@@ -1,4 +1,5 @@
 import type { WorkflowRecord } from "../bridge/index.js";
+import { ErrorNotice } from "./error-notice.js";
 
 type WorkflowStageStatus = "accepted" | "active" | "paused" | "failed" | "cancelled" | "pending";
 
@@ -161,9 +162,12 @@ function WorkflowRow({ record }: { record: WorkflowRecord }) {
 export function MissionControlWorkflows({
   entries,
   loading,
+  error = "",
 }: {
   entries: readonly WorkflowRecord[];
   loading: boolean;
+  /** Set only when the first read failed, so there is no list to show. */
+  error?: string;
 }) {
   const { inProgress, history } = partitionMissionControlWorkflows(entries);
 
@@ -174,7 +178,9 @@ export function MissionControlWorkflows({
       </div>
 
       <div className="mission-control-workflows-body">
-        {entries.length === 0 ? (
+        {error && entries.length === 0 ? (
+          <ErrorNotice message={error} />
+        ) : entries.length === 0 ? (
           <div className="mission-control-workflows-empty">
             {loading ? "Loading workflows…" : "No workflows yet"}
           </div>

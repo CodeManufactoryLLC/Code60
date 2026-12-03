@@ -74,7 +74,6 @@ export function AppPages(props: AppPagesProps) {
     navigationRuns,
     splash,
     busy,
-    error,
     fileBrowser,
     transcripts,
     orchestratorConfigured,
@@ -448,7 +447,6 @@ export function AppPages(props: AppPagesProps) {
     ),
     configurations: (
       <>
-        {error && <ErrorNotice message={error} />}
         {database && snapshot ? (
           <main className="sessions" aria-label="Configurations" data-heading-lines={lines.heading}>
             <ConfigurationsTable
@@ -483,7 +481,6 @@ export function AppPages(props: AppPagesProps) {
     ),
     prompts: (
       <>
-        {error && <ErrorNotice message={error} />}
         {database && snapshot ? (
           <PromptEditorPage
             key={databaseKey}
@@ -689,14 +686,6 @@ export function AppPages(props: AppPagesProps) {
     ),
     sessions: (
       <>
-        {error && (
-          <div className="error-banner" role="alert">
-            <span>{error}</span>
-            <AppButton type="button" aria-label="Dismiss error" onClick={() => setError("")}>
-              Dismiss
-            </AppButton>
-          </div>
-        )}
         {snapshot?.databaseError && (
           <div className="warning-banner" role="status">
             {snapshot.databaseError}

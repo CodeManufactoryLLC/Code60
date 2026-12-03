@@ -97,8 +97,13 @@ export function useProjectConnection({
         await api.orchestrationChatAction({ type: "new", projectId });
         if (current()) accept(await api.snapshot());
       } catch {
-        /* Keep the opened project active even if creating its first chat fails. */
+        // Keep the opened project active even if creating its first chat fails, and say so.
         if (current()) accept(latest);
+        notify(
+          `Opened ${pathLabel(latest.directory)}, but could not start its first chat. Use New Session on the project home.`,
+          "error",
+        );
+        return;
       }
     } else {
       accept(latest);

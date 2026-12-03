@@ -160,7 +160,11 @@ describe("useProjectConnection", () => {
     expect(failing.accept).toHaveBeenCalledWith(
       expect.objectContaining({ directory: "/work/api" }),
     );
-    expect(failing.notify).toHaveBeenCalledWith("Opened api.");
+    expect(failing.notify).toHaveBeenCalledWith(
+      "Opened api, but could not start its first chat. Use New Session on the project home.",
+      "error",
+    );
+    expect(failing.notify).not.toHaveBeenCalledWith("Opened api.");
 
     const existing = connection({
       latest: [

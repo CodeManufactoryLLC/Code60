@@ -89,6 +89,7 @@ export function AutomationForm({
   const [repository, setRepository] = useState(editor.repositoryLabel);
   const [preview, setPreview] = useState<string[]>([]);
   const [savedWorkflows, setSavedWorkflows] = useState<WorkflowRecord[]>([]);
+  const [savedWorkflowsError, setSavedWorkflowsError] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const alive = useRef(true);
@@ -117,6 +118,7 @@ export function AutomationForm({
   useEffect(() => {
     if (!active || draft.action.type !== "workflow") return;
     let current = true;
+    setSavedWorkflowsError("");
     void api
       .workflow({ action: "list" })
       .then((result) => {
@@ -124,7 +126,9 @@ export function AutomationForm({
         const list = result as WorkflowList | null;
         setSavedWorkflows(list?.entries ?? []);
       })
-      .catch(() => {});
+      .catch(() => {
+        if (current) setSavedWorkflowsError("Could not load saved workflows to copy tasks from.");
+      });
     return () => {
       current = false;
     };
@@ -405,6 +409,7 @@ export function AutomationForm({
           ) : (
             <>
               <FormGroup legendText="Workflow execution">
+                {savedWorkflowsError && <ErrorNotice message={savedWorkflowsError} />}
                 {savedWorkflows.length > 0 && (
                   <Select
                     id={`${promptId}-import-workflow`}

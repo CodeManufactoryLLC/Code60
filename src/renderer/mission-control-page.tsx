@@ -191,6 +191,7 @@ export function MissionControlPage({
   const [error, setError] = useState<string | null>(null);
   const [workflows, setWorkflows] = useState<WorkflowRecord[]>([]);
   const [workflowsLoading, setWorkflowsLoading] = useState(false);
+  const [workflowsError, setWorkflowsError] = useState("");
   const [heartbeatSnapshot, setHeartbeatSnapshot] = useState<HeartbeatSnapshot | null>(null);
   const [heartbeatLoading, setHeartbeatLoading] = useState(false);
   const [heartbeatTriggering, setHeartbeatTriggering] = useState(false);
@@ -389,9 +390,13 @@ export function MissionControlPage({
         const listing = (await api.workflow({ action: "list" })) as WorkflowList;
         if (seq !== workflowRequestSeq.current) return;
         workflowsLoadedRef.current = true;
+        setWorkflowsError("");
         setWorkflows(listing.entries ?? []);
       } catch {
-        // Keep the last verified workflow list on transient refresh errors.
+        // Keep the last verified workflow list on transient refresh errors; say so only when
+        // there is no list to keep.
+        if (seq === workflowRequestSeq.current && !workflowsLoadedRef.current)
+          setWorkflowsError("Could not load workflows.");
       } finally {
         if (seq === workflowRequestSeq.current) {
           workflowInFlight.current = false;
@@ -1182,7 +1187,11 @@ export function MissionControlPage({
                   )}
                 </div>
 
-                <MissionControlWorkflows entries={workflows} loading={workflowsLoading} />
+                <MissionControlWorkflows
+                  entries={workflows}
+                  loading={workflowsLoading}
+                  error={workflowsError}
+                />
               </div>
 
               <div className="mission-control-bottom-row">
