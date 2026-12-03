@@ -27,7 +27,7 @@ tags:
 
 # Desktop Packages
 
-Code60's desktop app is an Electron shell around the same backend the Docker image runs (`KB-ARCH-008`). Packages are unsigned build candidates. Nothing here signs with a real identity, notarizes, or publishes, and no package has been released.
+Code60's desktop app is an Electron shell around the same backend the Docker image runs (`KB-ARCH-008`). Packages are unsigned. Nothing here signs with a real identity, notarizes, or publishes; the packages from an accepted `desktop.yml` run are attached to a GitHub pre-release by hand, as unsigned previews.
 
 ## Run the shell from source
 

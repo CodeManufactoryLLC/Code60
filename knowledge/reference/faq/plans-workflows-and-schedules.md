@@ -5,7 +5,7 @@ domain: reference
 kind: reference
 status: active
 summary: Frequently asked questions on Code60 Plans versus Workflows, provider planning modes, and Scheduled Jobs execution and recovery.
-updated: 2026-12-01
+updated: 2026-12-02
 code_refs:
   - src/core/workflow-engine.ts
   - src/application/plans.ts
@@ -22,7 +22,7 @@ tags:
 
 # FAQ: Plans, Workflows, and Scheduled Jobs
 
-> **Applies to:** Code60 `v1.0.0-alpha.3` · **Last update:** `2026-12-01`
+> **Applies to:** Code60 `v1.0.0-alpha.4` · **Last update:** `2026-12-02`
 > Open **Settings → About** or run `code60 status` to check the local Code60 version.
 
 ## Plans and Workflows
