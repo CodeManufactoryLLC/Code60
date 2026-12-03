@@ -44,7 +44,7 @@ describe("workflow failure", () => {
   it("shows a failed workflow's reason as an error, with Open Providers for sign-in", () => {
     const html = render("failed", signInRequiredMessage("claude"), () => {});
     expect(html).toContain("cds--actionable-notification--error");
-    expect(html).toContain("Workflow failed.");
+    expect(html).toContain("Could not finish the workflow.");
     expect(html).toContain(">Open Providers<");
   });
 
@@ -56,6 +56,6 @@ describe("workflow failure", () => {
   it("keeps a reason on a workflow that did not fail as status text", () => {
     const html = render("paused", "Paused by you.");
     expect(html).toContain('<p role="status">Paused by you.</p>');
-    expect(html).not.toContain("Workflow failed.");
+    expect(html).not.toContain("Could not finish the workflow.");
   });
 });

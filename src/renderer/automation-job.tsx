@@ -57,7 +57,7 @@ function JobDetails({ api, job }: { api: ApplicationClient; job: AutomationSumma
   if (error)
     return (
       <ErrorNotice
-        title="Job details unavailable"
+        title="Could not load job details."
         message={error}
         action={{ label: "Retry details", onClick: () => retry((value) => value + 1) }}
       />

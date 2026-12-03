@@ -298,7 +298,7 @@ export function BrowserApp() {
       setCode("");
       setCodeTouched(false);
     } catch (cause) {
-      setError(errorMessage(cause, "Pairing failed."));
+      setError(errorMessage(cause, "Could not pair this browser."));
     } finally {
       setBusy(false);
     }

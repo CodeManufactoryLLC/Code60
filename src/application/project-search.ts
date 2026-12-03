@@ -58,7 +58,10 @@ export class ProjectSearch {
         const path = join(root, "results.sqlite");
         await writeFile(path, "", { flag: "wx", mode: PRIVATE_FILE_MODE });
         const sqlite = process.getBuiltinModule("node:sqlite");
-        if (!sqlite) throw new Error("Search requires built-in SQLite support");
+        if (!sqlite)
+          throw new Error(
+            "Could not search: this version of Node.js has no built-in database support. Install Node.js 24 or later.",
+          );
         db = new sqlite.DatabaseSync(path);
         db.exec(
           "PRAGMA journal_mode=MEMORY; CREATE TABLE sources (id TEXT PRIMARY KEY, matched INTEGER NOT NULL, score INTEGER NOT NULL, context INTEGER NOT NULL, at REAL NOT NULL, source TEXT NOT NULL); CREATE INDEX ranked ON sources(matched,score DESC,at DESC,id)",

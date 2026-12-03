@@ -1,6 +1,7 @@
 import { type ReactNode, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   type ApplicationClient,
+  asSentence,
   type Command,
   type DesktopRun,
   isSignInRequired,
@@ -146,7 +147,9 @@ export function ChatPage({
   const failed = run && ["failed", "timed_out", "interrupted"].includes(run.status);
   // The run's own failure and a failed action in this chat are separate notices, so a failed
   // save never hides why the session stopped.
-  const failure = chatFailureReason(run?.status, chat?.error || (failed ? run.reason : undefined));
+  const failure = asSentence(
+    chatFailureReason(run?.status, chat?.error || (failed ? run.reason : undefined)) ?? "",
+  );
   const draftPlan = !relay ? chat?.plans?.find((plan) => plan.state === "draft") : undefined;
   const undoing = chat?.checkpoint?.phase === "undoing";
   const live = liveStatus({

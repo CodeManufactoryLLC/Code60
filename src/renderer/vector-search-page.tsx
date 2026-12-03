@@ -275,7 +275,7 @@ export function VectorSearchPage({
       setSearchResult(result);
     } catch (cause) {
       if (seq !== searchSeq.current) return;
-      setSearchError(errorMessage(cause, "Vector search query failed."));
+      setSearchError(errorMessage(cause, "Could not search the codebase."));
       setSearchResult(null);
     } finally {
       if (seq === searchSeq.current) setSearching(false);
@@ -328,9 +328,7 @@ export function VectorSearchPage({
                 </div>
               </div>
 
-              {error && (
-                <ErrorNotice className="vector-search-banner" title="Index error" message={error} />
-              )}
+              {error && <ErrorNotice className="vector-search-banner" message={error} />}
 
               {repositories.length === 0 ? (
                 <p className="vector-search-empty">
@@ -560,7 +558,7 @@ export function VectorSearchPage({
               {searchError && (
                 <ErrorNotice
                   className="vector-search-banner"
-                  title="Search failed"
+                  title="Could not search the codebase."
                   message={searchError}
                 />
               )}

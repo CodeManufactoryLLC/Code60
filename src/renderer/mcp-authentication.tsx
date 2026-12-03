@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type {
-  ApplicationClient,
-  McpAuthenticationRequest,
-  McpAuthenticationResponse,
-  McpConnectorDefinition,
-  McpManagementRead,
+import {
+  type ApplicationClient,
+  asSentence,
+  type McpAuthenticationRequest,
+  type McpAuthenticationResponse,
+  type McpConnectorDefinition,
+  type McpManagementRead,
 } from "../bridge/index.js";
 import { randomId } from "./browser-platform.js";
 import { Button } from "./carbon/button.js";
@@ -159,8 +160,8 @@ export function McpAuthenticationPanel({
       if (owner === epoch.current)
         setError(
           cause instanceof Error
-            ? `MCP_AUTHENTICATION: ${cause.message} Other tools remain available.`
-            : "MCP_AUTHENTICATION: Authentication failed or is uncertain. Review before trying again; no temporary fallback was used. Other tools remain available.",
+            ? `Could not sign in to the server. ${asSentence(cause.message)} Other tools still work. Reference: MCP_AUTHENTICATION.`
+            : "Could not confirm the sign-in. Review it before trying again; no temporary fallback was used. Other tools still work. Reference: MCP_AUTHENTICATION.",
         );
     } finally {
       if (owner === epoch.current) setBusy(false);

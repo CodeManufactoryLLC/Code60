@@ -2,6 +2,7 @@ import { DirectionStraightRight, Pause, Play, Stop } from "@carbon/icons-react";
 import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import {
   type ApplicationClient,
+  asSentence,
   isSignInRequired,
   type WorkflowEvent,
   type WorkflowRecord,
@@ -326,7 +327,7 @@ function AcceptedDiff({
       revision.current = page.revision;
       setOffset(page.nextOffset);
     } catch (cause) {
-      setError(errorMessage(cause, "Diff unavailable"));
+      setError(errorMessage(cause, "Could not load the accepted diff."));
     } finally {
       setBusy(false);
     }
@@ -532,8 +533,8 @@ export function WorkflowPlayer({
       {snapshot?.reason &&
         (status === "failed" ? (
           <ErrorNotice
-            title="Workflow failed."
-            message={snapshot.reason}
+            title="Could not finish the workflow."
+            message={asSentence(snapshot.reason)}
             action={
               isSignInRequired(snapshot.reason) && openPage
                 ? { label: "Open Providers", onClick: () => openPage("providers") }

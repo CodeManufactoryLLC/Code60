@@ -472,7 +472,7 @@ export function MissionControlPage({
       setHeartbeatSnapshot(next);
     } catch (cause) {
       if (owner !== heartbeatGenerationRef.current) return;
-      setHeartbeatError(errorMessage(cause, "Heartbeat run failed."));
+      setHeartbeatError(errorMessage(cause, "Could not run Heartbeat."));
     } finally {
       if (owner === heartbeatGenerationRef.current) setHeartbeatTriggering(false);
     }
@@ -608,7 +608,7 @@ export function MissionControlPage({
     >
       {error && (
         <div className="mission-control-notice">
-          <ErrorNotice title="Telemetry error" message={error} />
+          <ErrorNotice message={error} />
         </div>
       )}
 
@@ -616,8 +616,8 @@ export function MissionControlPage({
         <div className="mission-control-notice">
           <InlineNotification
             kind="warning"
-            title="Usage store unavailable"
-            subtitle="Historical token estimates could not be read. Live CPU and running-agent sampling continues."
+            title="Could not read usage history."
+            subtitle="Live CPU and running-agent sampling continues."
             lowContrast
             hideCloseButton
           />

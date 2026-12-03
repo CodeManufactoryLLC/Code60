@@ -114,7 +114,7 @@ export function MemoriesPage({
       if (accepted) setDetail(undefined);
       model.refresh();
     } catch (cause) {
-      if (request.current === token) setError(errorMessage(cause, "Memory action failed."));
+      if (request.current === token) setError(errorMessage(cause, "Could not update the memory."));
     } finally {
       inFlight.current = false;
       setBusy(false);

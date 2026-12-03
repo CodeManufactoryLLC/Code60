@@ -207,7 +207,7 @@ export function SystemManagerPage({
       pending.current = false;
       await refresh.current();
       if (owner === generation.current)
-        setActionError(errorMessage(cause, "Backend Service action failed."));
+        setActionError(errorMessage(cause, "Could not complete the Backend Service action."));
     } finally {
       pending.current = false;
       setProgress("");

@@ -263,7 +263,7 @@ export function McpServersPage({
   return (
     <section className="mcp-servers-page">
       {error && !editor && !remove && !move && (
-        <ErrorNotice title="Server configuration unavailable" message={error} />
+        <ErrorNotice title="Could not load the server configuration." message={error} />
       )}
       {targets?.unavailableProjects ? (
         <p role="status">
@@ -320,7 +320,7 @@ export function McpServersPage({
             : read
               ? "No server definitions to display."
               : error
-                ? "Server list unavailable."
+                ? "Could not load the server list."
                 : "Loading servers…"
         }
         renderCell={(row, key) =>

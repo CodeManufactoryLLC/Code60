@@ -123,7 +123,7 @@ export function WorkflowForm({
     try {
       await operation();
     } catch (cause) {
-      if (alive.current) setError(errorMessage(cause, "Workflow action failed"));
+      if (alive.current) setError(errorMessage(cause, "Could not complete the workflow action."));
     } finally {
       if (alive.current) setBusy(false);
     }

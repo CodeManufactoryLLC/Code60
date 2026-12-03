@@ -151,7 +151,7 @@ function WorkflowRow({ record }: { record: WorkflowRecord }) {
             key={stage.index}
             className="mission-control-workflow-stage"
             data-stage-status={stage.status}
-            title={`${stage.name} — ${STAGE_STATUS_LABELS[stage.status]}`}
+            title={`${stage.name}: ${STAGE_STATUS_LABELS[stage.status]}`}
           />
         ))}
       </div>

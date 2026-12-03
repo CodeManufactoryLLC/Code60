@@ -523,7 +523,7 @@ export function AutomationForm({
             </>
           )}
         </fieldset>
-        {error && <ErrorNotice title="Could not save job" message={error} />}
+        {error && <ErrorNotice title="Could not save the job." message={error} />}
         {busy && <InlineLoading description="Saving scheduled job…" />}
         <div className="carbon-job-actions">
           <Button type="button" kind="secondary" disabled={busy} onClick={onClose}>

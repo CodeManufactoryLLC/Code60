@@ -4,8 +4,8 @@ title: UI and UX Standards
 domain: governance
 kind: normative
 status: active
-summary: Normative RFC 2119 standards governing Code60's browser interface layout, interaction behavior, onboarding, chat experience, and accessibility.
-updated: 2026-11-30
+summary: Normative RFC 2119 standards governing Code60's browser interface layout, interaction behavior, onboarding, chat experience, error messages, and accessibility.
+updated: 2026-12-02
 rule_prefix: UX
 code_refs:
   - src/renderer/app.tsx
@@ -27,16 +27,9 @@ tags:
 
 # UI and UX Standards
 
-This policy governs Code60's browser user interface, layout density, interaction ergonomics, onboarding flows, and visual hierarchy. Backend trust boundaries remain governed by [SECURITY.md](../../SECURITY.md), and automated verification rules remain governed by [Testing and Verification Standards](testing-standards.md).
+This policy governs Code60's browser interface. [SECURITY.md](../../SECURITY.md) governs trust boundaries and [Testing and Verification Standards](testing-standards.md) governs verification.
 
 > The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "SHOULD NOT", "RECOMMENDED", "MAY", and "OPTIONAL" in this document are to be interpreted as described in [RFC 2119](https://www.rfc-editor.org/rfc/rfc2119), as mandated by [CONSTITUTION.md](../../CONSTITUTION.md). Each normative stipulation appears on its own line with a unique identifier (`UX-<section>.<subsection>.<number>`).
-
-## Contents
-
-1. [Layout, navigation, and visual hierarchy](#1-layout-navigation-and-visual-hierarchy)
-2. [Chat and conversation experience](#2-chat-and-conversation-experience)
-3. [Onboarding, dialogs, and feedback](#3-onboarding-dialogs-and-feedback)
-4. [Controls, accessibility, and theming](#4-controls-accessibility-and-theming)
 
 ## 1. Layout, navigation, and visual hierarchy
 
@@ -94,6 +87,12 @@ This policy governs Code60's browser user interface, layout density, interaction
 - `UX-3.2.5` "Refresh" buttons SHOULD be accompanied by a time indicator showing when the check last ran, formatted as "Last checked: <time>" using a concise relative or local time (for example, "Last checked: 10s ago", "Last checked: Yesterday", or "Last checked: 8:00 PM").
 - `UX-3.2.6` Explanatory text MUST NOT be shown by default unless it is placed behind a tooltip (or toggletip) or is part of dedicated tutorial or documentation content.
 - `UX-3.2.7` Action labels SHOULD NOT repeat the object of the action when it is implicitly obvious from surrounding context (for example, use "Delete" instead of "Delete Contact" on a "Contacts" page), unless omitting the object would make the target ambiguous to the user.
+
+### 3.3 Error messages
+
+- `UX-3.3.1` An error message MUST read "Could not <verb> <object>." in sentence case with a closing period, and SHOULD add one next step when one exists.
+- `UX-3.3.2` Error messages MUST NOT show file paths or implementation names, or start with an internal code.
+- `UX-3.3.3` An error's action MUST repeat what failed or open where the fix is, and an error that names a page SHOULD link to it.
 
 ## 4. Controls, accessibility, and theming
 

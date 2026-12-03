@@ -113,5 +113,5 @@ it("reports each failed index request with its own message", async () => {
     target: { value: "token budget" },
   });
   (withProp("onSubmit") as { onSubmit(event: unknown): void }).onSubmit({ preventDefault() {} });
-  await shows("Vector search query failed.");
+  await shows("Could not search the codebase.");
 });

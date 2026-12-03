@@ -12,7 +12,7 @@ describe("publicErrorMessage", () => {
       "Connect to a database first.",
     );
     expect(publicErrorMessage(new Error("Bad token=ghp_abcdefghijklmnopqrstuvwxyz0123"))).toBe(
-      "Bad token=[REDACTED]",
+      "Bad token=[REDACTED].",
     );
     class StoreError extends Error {}
     expect(publicErrorMessage(new StoreError("Plan limit reached."))).toBe("Plan limit reached.");

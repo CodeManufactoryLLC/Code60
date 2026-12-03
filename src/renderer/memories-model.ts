@@ -88,7 +88,7 @@ export class MemoriesModel {
             this.api.browseMemories(this.query),
           ]);
           if (metadata.status === "rejected" || page.status === "rejected")
-            throw new Error("Memory read failed");
+            throw new Error("Could not read memories.");
           if (this.active && generation === this.generation)
             this.update({ metadata: metadata.value, page: page.value, error: "" });
         } catch {

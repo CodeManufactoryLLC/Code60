@@ -10,6 +10,7 @@ import {
   parseWebLink,
 } from "../bridge/index.js";
 import { randomId } from "./browser-platform.js";
+import { genericErrorMessage } from "./error-message.js";
 
 declare global {
   interface Window {
@@ -68,11 +69,7 @@ export async function browserRequest<T>(
   const unreadable = Symbol("unreadable");
   const result = await response.json().catch(() => unreadable);
   if (!response.ok)
-    throw new Error(
-      typeof result?.error === "string"
-        ? result.error
-        : "Code60 could not complete this action. Try again.",
-    );
+    throw new Error(typeof result?.error === "string" ? result.error : genericErrorMessage);
   // A body that is not JSON comes from something other than the backend, such as a proxy page.
   if (result === unreadable) throw new Error(backendConnectionMessage);
   return result as T;

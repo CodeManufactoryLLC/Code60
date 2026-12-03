@@ -1,5 +1,10 @@
 import { type ReactNode, useEffect, useId, useMemo, useState } from "react";
-import { type ApplicationClient, type DesktopRun, isSignInRequired } from "../bridge/index.js";
+import {
+  type ApplicationClient,
+  asSentence,
+  type DesktopRun,
+  isSignInRequired,
+} from "../bridge/index.js";
 import type { RunEvent } from "../core/index.js";
 import { Button } from "./carbon/button.js";
 import { ChatComposer } from "./chat-composer.js";
@@ -93,7 +98,7 @@ export function WorkerChat({
   // Each failure keeps its own notice and its own way out, so a failed action never hides why
   // the subagent stopped.
   const failure = ["failed", "timed_out", "interrupted"].includes(status)
-    ? chatFailureReason(status, run.record.reason)
+    ? asSentence(chatFailureReason(status, run.record.reason) ?? "")
     : "";
   const actionError = error || draftState.storageError;
   const target = request?.id === id ? request : undefined;

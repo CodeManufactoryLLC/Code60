@@ -68,8 +68,7 @@ export function historyNavigation(recorder: NavigationRecorder, dependencies: Hi
       : entry.section
         ? { kind: "settings", id: entry.section }
         : { kind: "page", id: entry.page };
-    if (!(await navigation.open(target)))
-      throw new Error("Unable to restore navigation destination.");
+    if (!(await navigation.open(target))) throw new Error("Could not reopen that page.");
   };
   const expectTarget = (target: NavigationIntent): [Settle, Current] | undefined => {
     // Restores already own the recorder's pending traversal; do not turn them into visits.

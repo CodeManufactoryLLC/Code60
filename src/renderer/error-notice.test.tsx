@@ -6,7 +6,7 @@ import { ErrorNotice } from "./error-notice.js";
 describe("errorMessage", () => {
   it("uses the failure's own message without an Error prefix", () => {
     expect(errorMessage(new Error("Could not save job."))).toBe("Could not save job.");
-    expect(errorMessage("Plain text")).toBe("Plain text");
+    expect(errorMessage("Plain text")).toBe("Plain text.");
   });
 
   it("falls back when the failure says nothing", () => {

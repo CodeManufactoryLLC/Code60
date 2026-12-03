@@ -138,10 +138,10 @@ it("replaces an unacknowledged destination and waits for the latest conversation
 
 it("does not hide the current conversation after a failed open", async () => {
   const { customAgent, render } = fixture();
-  customAgent.mockRejectedValueOnce(new Error("Unavailable"));
+  customAgent.mockRejectedValueOnce(new Error("Unavailable."));
   expect(await render().open({ kind: "custom-agent", id: "missing" })).toBe(false);
   expect(render().conversationPending).toBe(false);
-  expect(render().error).toBe("Unavailable");
+  expect(render().error).toBe("Unavailable.");
 });
 
 it("reports a non-blocking selection as busy until its request settles", async () => {

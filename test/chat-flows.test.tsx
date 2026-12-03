@@ -135,12 +135,12 @@ describe("orchestrator chat flows", () => {
   it("removes the echo and reads the failure as a notice when a send is refused", async () => {
     const page = setup();
     const sent = page.render().composer.onSend("Second");
-    page.fail(new Error("Send unavailable"));
+    page.fail(new Error("Send unavailable."));
     expect(await sent).toBe(false);
     page.render();
     const { items } = page.render().transcript;
     expect(kinds(items)).toEqual(["prompt", "notice"]);
-    expect(items.at(-1)).toMatchObject({ notice: { tone: "error", text: "Send unavailable" } });
+    expect(items.at(-1)).toMatchObject({ notice: { tone: "error", text: "Send unavailable." } });
     // Empty text, and anything sent while another request is in flight, is ignored.
     expect(await page.render().composer.onSend("   ")).toBe(false);
   });
@@ -274,12 +274,12 @@ describe("worker chat flows", () => {
     const sending = worker.render().transcript;
     expect(kinds(sending.items)).toEqual(["prompt", "echo", "status"]);
     expect(sending.items.at(-1)).toMatchObject({ status: { label: "Sending" } });
-    worker.fail(new Error("Worker unavailable"));
+    worker.fail(new Error("Worker unavailable."));
     expect(await sent).toBe(false);
     worker.render();
     const { items } = worker.render().transcript;
     expect(kinds(items)).toEqual(["prompt", "notice"]);
-    expect(items.at(-1)).toMatchObject({ notice: { text: "Worker unavailable" } });
+    expect(items.at(-1)).toMatchObject({ notice: { text: "Worker unavailable." } });
     expect(await worker.render().composer.onSend("  ")).toBe(false);
   });
 

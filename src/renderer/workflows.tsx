@@ -134,7 +134,7 @@ export function WorkflowsPage({
         delay.current = 2000;
       } catch (cause) {
         if (owns()) {
-          setError(errorMessage(cause, "Workflow refresh failed"));
+          setError(errorMessage(cause, "Could not refresh workflows."));
           delay.current = Math.min(60000, delay.current * 2);
         }
       }
@@ -174,7 +174,7 @@ export function WorkflowsPage({
       return owner.current === epoch;
     } catch (cause) {
       if (owner.current === epoch) {
-        setActionError(errorMessage(cause, "Workflow action failed"));
+        setActionError(errorMessage(cause, "Could not complete the workflow action."));
         await refresh.current();
       }
       return false;
@@ -245,7 +245,7 @@ export function WorkflowsPage({
       <div className="workflow-content">
         {error && (
           <ErrorNotice
-            title="Refresh failed. The last verified state is retained."
+            title="Could not refresh. The last verified state is kept."
             message={error}
           />
         )}

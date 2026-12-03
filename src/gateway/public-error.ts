@@ -1,11 +1,12 @@
+import { asSentence } from "../contracts/index.js";
 import { diagnosticMessage } from "../platform/index.js";
 
 /** Shown for a request the gateway could not read, such as a page built for another version. */
 export const unreadableRequestMessage =
-  "Code60 could not read this request. Reload the page and try again.";
+  "Could not read this request. Reload the page and try again.";
 
 /** Shown for an unexpected failure whose own text is not meant for people. */
-export const unexpectedFailureMessage = "Code60 could not complete this action. Try again.";
+export const unexpectedFailureMessage = "Could not complete this action. Try again.";
 
 /** JavaScript's own error types: they mean a defect or a malformed request, never a reason. */
 const builtInErrors: readonly (abstract new (...args: never[]) => Error)[] = [
@@ -38,5 +39,5 @@ export function publicErrorMessage(error: unknown): string {
   if (error instanceof SyntaxError) return unreadableRequestMessage;
   if (builtInErrors.some((type) => error.constructor === type)) return unexpectedFailureMessage;
   if (isSystemError(error)) return unexpectedFailureMessage;
-  return diagnosticMessage(error) || unexpectedFailureMessage;
+  return asSentence(diagnosticMessage(error)) || unexpectedFailureMessage;
 }

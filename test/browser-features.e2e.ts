@@ -793,7 +793,7 @@ test("browser: Carbon scheduled jobs edit, run, evidence, cancellation and brows
     await (await menu(first.page, "Edit job")).click();
     await edit.getByLabel("Local base branch").fill("missing-fixture-branch");
     await edit.getByRole("button", { name: "Save changes" }).click();
-    await expect(edit.getByText("Could not save job", { exact: true })).toBeVisible();
+    await expect(edit.getByText("Could not save the job.", { exact: true })).toBeVisible();
     await expect(edit.getByLabel("Local base branch")).toHaveValue("missing-fixture-branch");
     await expect(edit.getByLabel("Saved prompt")).toHaveValue(savedPrompt(gate));
     await edit.getByLabel("Local base branch").fill("main");

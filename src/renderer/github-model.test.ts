@@ -375,11 +375,11 @@ it("lists again once when the project it read has gone stale, then reports the f
   expect(last()).toMatchObject({ overview: { state: "ready" }, error: "", refreshing: false });
 
   // A second failure in a row is shown, not retried forever.
-  fail.overview.push("still closed", "still closed");
+  fail.overview.push("still closed.", "still closed.");
   const again = calls.length;
   await model.refresh();
   expect(calls.slice(again)).toHaveLength(4);
-  expect(last()).toMatchObject({ overview: null, error: "still closed", refreshing: false });
+  expect(last()).toMatchObject({ overview: null, error: "Still closed.", refreshing: false });
 
   // A remote that changed since the listing is also listed again, once.
   world.overviews.push(
@@ -416,11 +416,11 @@ it("reads the selected project when nothing is listed, or the backend cannot lis
 
 it("shows why the open projects could not be listed, and lists again on Refresh", async () => {
   const { model, calls, fail, last } = backend();
-  fail.list = "listing failed";
+  fail.list = "listing failed.";
   await model.load({ selectedProjectId: WIDGETS });
   expect(calls).toEqual([{ action: "status" }, "repositories"]);
   expect(last()).toMatchObject({
-    listError: "listing failed",
+    listError: "Listing failed.",
     repositories: null,
     overview: null,
     refreshing: false,
@@ -473,12 +473,12 @@ it("sends memory consent only when the backend reported no usable keychain", asy
 it("keeps the connection and reports the backend's message when a change fails", async () => {
   const { model, fail, last } = backend();
   await model.load({ selectedProjectId: WIDGETS });
-  fail.connection = "GitHub rejected the token";
+  fail.connection = "GitHub rejected the token.";
   expect(await model.connect("replacement")).toBe(false);
   expect(last()).toMatchObject({
     connection: { status: "connected" },
     overview: { state: "ready" },
-    changeError: "GitHub rejected the token",
+    changeError: "GitHub rejected the token.",
     pending: false,
   });
   // The next change clears the message; the page is still live.
@@ -613,9 +613,9 @@ it("keeps what is on screen when a poll fails, and tries again on the next one",
 it("clears an earlier repository error once a poll reads successfully", async () => {
   const { model, last, fail } = backend();
   // The first failure triggers one fresh listing, which fails too.
-  fail.overview.push("down", "down");
+  fail.overview.push("down.", "down.");
   await model.load({ selectedProjectId: WIDGETS });
-  expect(last().error).toBe("down");
+  expect(last().error).toBe("down.");
   await model.poll();
   expect(last()).toMatchObject({ error: "", overview: { state: "ready" } });
 });

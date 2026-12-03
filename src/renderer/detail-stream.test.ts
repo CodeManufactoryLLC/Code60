@@ -353,8 +353,8 @@ describe("owner-scoped detail stream", () => {
 
   it("clears a failed subscribeDetails attempt so disposal does not unsubscribe a missing stream", async () => {
     const s = source();
-    s.connected.reject(new Error("Gateway disconnected"));
-    await vi.waitFor(() => expect(s.fail).toHaveBeenCalledWith("Gateway disconnected"));
+    s.connected.reject(new Error("Gateway disconnected."));
+    await vi.waitFor(() => expect(s.fail).toHaveBeenCalledWith("Gateway disconnected."));
     expect(s.read).not.toHaveBeenCalled();
     s.stop();
     await Promise.resolve();

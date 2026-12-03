@@ -249,10 +249,10 @@ describe("snapshot startup lifecycle", () => {
     const fail = vi.fn();
     const stop = store.start(sourceApi.api, fail);
     sourceApi.push(frame(2));
-    sourceApi.initial.reject(new Error("Unavailable"));
+    sourceApi.initial.reject(new Error("Unavailable."));
     await sourceApi.initial.promise.catch(() => {});
     await Promise.resolve();
-    expect(fail).toHaveBeenCalledExactlyOnceWith("Unavailable");
+    expect(fail).toHaveBeenCalledExactlyOnceWith("Unavailable.");
     expect(sourceApi.off).toHaveBeenCalledTimes(1);
     sourceApi.push(frame(3));
     expect(store.snapshot()).toBeUndefined();

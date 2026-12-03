@@ -111,14 +111,14 @@ describe("useProjectConnection", () => {
     expect(ok.setError).toHaveBeenCalledWith("");
 
     const failing = connection();
-    failing.api.connectDatabase.mockRejectedValueOnce(new Error("Locked"));
+    failing.api.connectDatabase.mockRejectedValueOnce(new Error("Locked."));
     failing.actions.connectDatabase("open");
     await failing.done();
-    expect(failing.notify).toHaveBeenCalledWith("Locked", "error");
-    failing.api.connectDatabase.mockRejectedValueOnce("plain");
+    expect(failing.notify).toHaveBeenCalledWith("Locked.", "error");
+    failing.api.connectDatabase.mockRejectedValueOnce("plain.");
     failing.actions.connectDatabase("open");
     await failing.done();
-    expect(failing.notify).toHaveBeenCalledWith("plain", "error");
+    expect(failing.notify).toHaveBeenCalledWith("plain.", "error");
   });
 
   it("needs a database before opening projects or changing recent projects", () => {

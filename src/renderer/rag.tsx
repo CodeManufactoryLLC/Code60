@@ -81,7 +81,7 @@ export function RagPage({
       }
     } catch (cause) {
       if (alive.current && current.current === requestId)
-        setError(errorMessage(cause, "RAG operation failed"));
+        setError(errorMessage(cause, "Could not complete the retrieval test."));
     } finally {
       if (alive.current && current.current === requestId) {
         current.current = undefined;

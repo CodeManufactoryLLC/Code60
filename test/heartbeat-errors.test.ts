@@ -82,7 +82,7 @@ it("reports each failed Heartbeat request with its own message and recovers on R
   await shows("Could not cancel Heartbeat.");
 
   title().primaryAction.run();
-  await shows("Heartbeat run failed.");
+  await shows("Could not run Heartbeat.");
 
   const toggle = elements(render()).find((node) => typeof node.props.onToggle === "function");
   const onToggle = toggle?.props.onToggle as ((enabled: boolean) => void) | undefined;

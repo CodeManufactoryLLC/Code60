@@ -434,7 +434,7 @@ export function McpWorkspace({
           <Tab disabled={busy}>User</Tab>
           <Tab disabled={busy}>Project</Tab>
         </TabList>
-        {error && !jsonOpen && <ErrorNotice title="Configuration error" message={error} />}
+        {error && !jsonOpen && <ErrorNotice message={error} />}
         {(ownerLost || (!saved && error)) && !jsonOpen && (
           <Button
             variant="quiet"
@@ -527,7 +527,7 @@ export function McpWorkspace({
               </Button>
               <span role="status">{jsonDirty ? "Unsaved changes" : "Saved"}</span>
             </div>
-            {error && <ErrorNotice title="Configuration error" message={error} />}
+            {error && <ErrorNotice message={error} />}
             {jsonStale && (
               <InlineNotification
                 role="alert"

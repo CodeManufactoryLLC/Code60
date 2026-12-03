@@ -69,13 +69,13 @@ export function McpTroubleshooting({
         setNotice(
           result.completed
             ? "Owned cleanup verified. No connections were started and no work was replayed."
-            : "MCP_CLEANUP: Owned cleanup remains unresolved. Retain the backend and evidence; review the recovery runbook before trying again. Other tools remain available.",
+            : "Could not verify cleanup. Keep the backend running and the evidence in place, and review the recovery runbook before trying again. Other tools still work. Reference: MCP_CLEANUP.",
         );
       }
     } catch {
       if (token === epoch.current)
         setNotice(
-          "MCP_TROUBLESHOOTING_UNAVAILABLE: This configuration owner or backend is unavailable. Preserve your draft and evidence, then reload. Other application features remain usable.",
+          "Could not reach this configuration's owner or the backend. Keep your draft and evidence, then reload. The rest of Code60 still works. Reference: MCP_TROUBLESHOOTING_UNAVAILABLE.",
         );
     } finally {
       if (token === epoch.current) setBusy(false);

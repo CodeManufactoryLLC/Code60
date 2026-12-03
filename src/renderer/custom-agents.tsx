@@ -51,7 +51,7 @@ export function CustomAgentsPage({
       const result = await api.customAgent(request);
       if (alive.current && request.type === "read" && result.agent) setEditor(result.agent);
     } catch (cause) {
-      setError(errorMessage(cause, "Custom assistant action failed."));
+      setError(errorMessage(cause, "Could not complete the custom assistant action."));
     } finally {
       setBusy(false);
     }

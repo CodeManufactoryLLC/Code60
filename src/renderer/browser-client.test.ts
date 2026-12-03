@@ -56,7 +56,7 @@ describe("browserRequest failures", () => {
     );
     reply("<html>proxy</html>", 502);
     await expect(browserRequest("/api/operation", null, {})).rejects.toThrow(
-      "Code60 could not complete this action. Try again.",
+      "Could not complete this action. Try again.",
     );
     reply("<html>proxy</html>", 200);
     await expect(browserRequest("/api/operation", null, {})).rejects.toThrow(

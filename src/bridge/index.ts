@@ -121,6 +121,7 @@ import {
 } from "../contracts/index.js";
 
 export {
+  asSentence,
   isSignInRequired,
   type ProjectSearchIdentity,
   type ProjectSearchOpened,

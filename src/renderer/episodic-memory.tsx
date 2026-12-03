@@ -136,7 +136,7 @@ export function EpisodicMemoryPage({
       }
     } catch (cause) {
       if (alive.current && request.current === requestId) {
-        const message = errorMessage(cause, "Extraction failed");
+        const message = errorMessage(cause, "Could not extract memories.");
         if (message.includes("Extraction cancelled")) setStatus("Extraction cancelled.");
         else {
           setError(message);
@@ -157,7 +157,7 @@ export function EpisodicMemoryPage({
     try {
       await api.cancelMemoryExtraction(id);
     } catch (cause) {
-      if (alive.current) setError(errorMessage(cause, "Cancellation failed"));
+      if (alive.current) setError(errorMessage(cause, "Could not cancel memory extraction."));
     }
   }
   return (

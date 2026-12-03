@@ -263,9 +263,9 @@ describe("PickerModel", () => {
     expect(atRoots.getState().nodes.map((node) => node.entry.id)).toEqual(["root"]);
     expect(atRoots.getState().expanded.size).toBe(0);
 
-    const failing = new PickerModel("folder", fakeServer({ roots: new Error("offline") }).request);
+    const failing = new PickerModel("folder", fakeServer({ roots: new Error("offline.") }).request);
     await failing.start();
-    expect(failing.getState()).toMatchObject({ loading: false, failure: "offline" });
+    expect(failing.getState()).toMatchObject({ loading: false, failure: "offline." });
     const unnamed = new PickerModel("folder", fakeServer({ roots: new Error("") }).request);
     await unnamed.start();
     expect(unnamed.getState().failure).toBe("Could not list folders.");
@@ -289,7 +289,7 @@ describe("PickerModel", () => {
     const pages = basePages();
     pages.web = listing([dir("w1", "w1")], { truncated: true, nextOffset: 200 });
     pages["web@200"] = listing([dir("w2", "w2")]);
-    pages.notes = new Error("denied");
+    pages.notes = new Error("denied.");
     const { request, calls } = fakeServer(pages);
     const model = new PickerModel("folder", request);
     await model.start();
@@ -307,7 +307,7 @@ describe("PickerModel", () => {
     expect(calls.length).toBe(before);
     expect(model.getState().expanded.has("web")).toBe(true);
     model.toggle("notes", true);
-    await vi.waitFor(() => expect(model.getState().failure).toBe("denied"));
+    await vi.waitFor(() => expect(model.getState().failure).toBe("denied."));
     expect(model.getState().expanded.has("notes")).toBe(false);
   });
 
@@ -389,7 +389,7 @@ describe("PickerModel", () => {
 
   it("reports a folder that could not be created and keeps the name", async () => {
     const pages = basePages();
-    pages["code+taken"] = new Error("Already exists");
+    pages["code+taken"] = new Error("Already exists.");
     const model = new PickerModel("folder", fakeServer(pages).request);
     await model.start();
     model.select("code", false);
@@ -397,7 +397,7 @@ describe("PickerModel", () => {
     model.setFolderName("taken");
     await model.createFolder(false);
     expect(model.getState()).toMatchObject({
-      failure: "Already exists",
+      failure: "Already exists.",
       folderName: "taken",
       working: false,
     });

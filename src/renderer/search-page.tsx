@@ -335,7 +335,7 @@ export function SearchPage({
         )}
         {submitted?.error && (
           <ErrorNotice
-            title="Search unavailable."
+            title="Could not search."
             message={submitted.error}
             action={{ label: "Retry search", onClick: () => void submit() }}
           />

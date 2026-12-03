@@ -185,7 +185,10 @@ export function TerminalPanel({
       !api.closeTerminal ||
       !api.onTerminalEvent
     ) {
-      setPhase({ state: "error", message: "Terminal bridge is unavailable." });
+      setPhase({
+        state: "error",
+        message: "Could not open the terminal. Reload the page and try again.",
+      });
       return;
     }
 

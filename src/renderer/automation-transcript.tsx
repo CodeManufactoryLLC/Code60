@@ -103,7 +103,7 @@ export function AutomationTranscriptModal({
       )}
       {error && (
         <ErrorNotice
-          title="Transcript unavailable"
+          title="Could not load the transcript."
           message={error}
           action={{ label: "Retry transcript", onClick: () => refreshLatest.current() }}
         />

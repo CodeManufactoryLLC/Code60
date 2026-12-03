@@ -210,7 +210,8 @@ it.each([false, true])(
     await view.settle();
     const alert = find(
       view.tree(),
-      (node) => node.type === ErrorNotice && node.props.title === "Job action failed",
+      (node) =>
+        node.type === ErrorNotice && node.props.title === "Could not complete the job action.",
     );
     expect(alert?.props.message).toBe(hidden ? undefined : "Synthetic run rejection");
     if (!hidden) {
@@ -313,7 +314,9 @@ it("keeps saved history visible and reports scheduler failure when Refresh fails
   view.render();
   await view.settle();
   const notice = find(view.tree(), (node) => node.type === ErrorNotice);
-  expect(`${notice?.props.title} ${notice?.props.message}`).toContain("Scheduler unavailable");
+  expect(`${notice?.props.title} ${notice?.props.message}`).toContain(
+    "Could not reach the scheduler.",
+  );
   expect(view.history()).toEqual([{ id: "all" }]);
 });
 

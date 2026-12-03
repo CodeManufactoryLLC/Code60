@@ -403,13 +403,13 @@ export function UsagePage({
         />
       </header>
 
-      {error && <ErrorNotice title="Usage monitoring error" message={error} />}
+      {error && <ErrorNotice message={error} />}
 
       {report?.status.unavailable && (
         <InlineNotification
           kind="warning"
-          title="Usage store unavailable"
-          subtitle="Local usage persistence could not be opened. Execution continues normally."
+          title="Could not open usage history."
+          subtitle="Agents keep running normally."
           lowContrast
           hideCloseButton
         />

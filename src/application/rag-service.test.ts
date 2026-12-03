@@ -154,7 +154,9 @@ describe("RAG lifecycle", () => {
     });
     const rejection = expect(pending).rejects.toThrow("cancelled");
     await vi.waitFor(() => expect(started).toBe(true));
-    await expect(service.rebuild(identity(), empty)).rejects.toThrow("current RAG operation");
+    await expect(service.rebuild(identity(), empty)).rejects.toThrow(
+      "current retrieval index update",
+    );
     await service.cancel(randomUUID());
     expect(service.snapshot().operation?.requestId).toBe(request.requestId);
     await service.cancel(request.requestId);

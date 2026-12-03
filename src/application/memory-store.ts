@@ -60,7 +60,10 @@ export class MemoryStore {
     const sqlite = process.getBuiltinModule("node:sqlite") as
       | typeof import("node:sqlite")
       | undefined;
-    if (!sqlite) throw new Error("This runtime has no built-in SQLite support");
+    if (!sqlite)
+      throw new Error(
+        "Could not open memory storage: this version of Node.js has no built-in database support. Install Node.js 24 or later.",
+      );
     this.db = new sqlite.DatabaseSync(file);
     const after = lstatSync(file);
     if (after.dev !== info.dev || after.ino !== info.ino) {

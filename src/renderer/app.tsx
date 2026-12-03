@@ -324,7 +324,7 @@ export function App({
     const id = builtinRelayId(snapshot?.chats ?? []);
     if (!id) throw new Error("Relay is unavailable. Try again shortly.");
     if (!(await navigation.open({ kind: "conversation", id })))
-      throw new Error("Unable to open Relay. Try again shortly.");
+      throw new Error("Could not open Relay. Try again shortly.");
   };
   const openWorkflow = (workflowId: string) => {
     setRequestedWorkflow({ id: workflowId, nonce: Date.now() });
@@ -340,7 +340,7 @@ export function App({
     switch (target.kind) {
       case "relay":
         void openRelay().catch((cause: unknown) =>
-          notify(errorMessage(cause, "Unable to open Relay."), "error"),
+          notify(errorMessage(cause, "Could not open Relay."), "error"),
         );
         return;
       case "workflow":

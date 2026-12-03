@@ -262,7 +262,7 @@ describe("MCP runtime ownership and policy", () => {
     expect(() => runtime.preview(targetId, generation, "reconnect", ["fixture"])).toThrow("idle");
     idle = true;
     expect(() => runtime.preview(targetId, generation, "reconnect", ["fixture"])).toThrow(
-      "load/resume",
+      "must be able to reload it",
     );
     supported = true;
     expect(runtime.preview(targetId, generation, "reconnect", ["fixture"]).connectors).toHaveLength(

@@ -181,7 +181,7 @@ export function createNavigationActions(
           return run(
             async (current) => {
               if ((await context.selectWorker(target.id, undefined, current)) === false)
-                throw new Error("Unable to open conversation");
+                throw new Error("Could not open the conversation.");
             },
             () => {
               reveal(target);

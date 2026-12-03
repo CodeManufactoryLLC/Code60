@@ -259,7 +259,7 @@ export function HeartbeatPage({
         );
       } catch (cause) {
         if (owner !== generation.current) return;
-        setError(errorMessage(cause, "Heartbeat run failed."));
+        setError(errorMessage(cause, "Could not run Heartbeat."));
       } finally {
         if (owner === generation.current) setBusy(false);
       }
@@ -429,7 +429,6 @@ export function HeartbeatPage({
 
       {error && (
         <ErrorNotice
-          title="Heartbeat error"
           message={error}
           action={{ label: "Reload", onClick: () => void loadSnapshot() }}
           className="heartbeat-notification"

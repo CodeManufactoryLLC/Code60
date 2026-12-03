@@ -322,10 +322,12 @@ export function AutomationsPage({
           />
           {(actionError || error) && (
             <section aria-label="Scheduler feedback">
-              {actionError && <ErrorNotice title="Job action failed" message={actionError} />}
+              {actionError && (
+                <ErrorNotice title="Could not complete the job action." message={actionError} />
+              )}
               {error && (
                 <ErrorNotice
-                  title="Scheduler unavailable"
+                  title="Could not reach the scheduler."
                   message={error}
                   action={{ label: "Retry", onClick: () => void refreshLatest.current() }}
                 />
