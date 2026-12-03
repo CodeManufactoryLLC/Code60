@@ -60,6 +60,8 @@ async function fixture(fail = false) {
   return { HOME, env, spawn, children, provider: createCodexProvider(env, { spawn }) };
 }
 // These install through POSIX fixtures: a shell-script npm, symbolic links and an unprivileged account.
+// A Windows runner is an elevated account, which the install refuses before it does anything, so
+// no install is tested there.
 const posixOnly = it.runIf(process.platform !== "win32");
 posixOnly(
   "installs only the pinned package privately, activates atomically and reuses it",
@@ -92,7 +94,7 @@ posixOnly("installs under a configured XDG_DATA_HOME, like databases and release
   );
   await expect(lstat(join(f.HOME, ".local"))).rejects.toMatchObject({ code: "ENOENT" });
 });
-it("preserves existing installations and removes only failed staging data", async () => {
+posixOnly("preserves existing installations and removes only failed staging data", async () => {
   const f = await fixture(true);
   await expect(f.provider.install(new AbortController().signal)).rejects.toMatchObject({
     reason: "install",
@@ -114,7 +116,7 @@ posixOnly("rejects redirected managed storage and missing CLIs", async () => {
     reason: "missing",
   });
 });
-it.each(["cancel", "timeout"])(
+posixOnly.each(["cancel", "timeout"])(
   "bounds %s even when npm never exits and preserves the old CLI",
   async (mode) => {
     const f = await fixture();
@@ -232,7 +234,7 @@ it("judges containment in each system's path syntax", () => {
   expect(containedIn(linux, "/home/me/codex", "/home/me")).toBe(false);
   expect(containedIn(linux, "/home/me/codex", "/home/me/codex")).toBe(false);
 });
-it("refuses a staged executable that resolves outside the installation", async () => {
+posixOnly("refuses a staged executable that resolves outside the installation", async () => {
   const f = await fixture();
   const outside = join(f.HOME, "outside");
   await writeFile(outside, "#!/bin/sh\n", { mode: 0o700 });
