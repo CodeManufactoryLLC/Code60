@@ -65,6 +65,7 @@
     "test:shell": "npm run build && node scripts/test-shell.mjs",
     "test:mcp:native": "node scripts/test-mcp-native.mjs",
     "test:memory:performance": "npm run build && node scripts/benchmark-memory.mjs",
+    "test:navigation:performance": "npm run build && playwright test test/navigation-performance.e2e.ts",
     "test:browser": "npm run build && playwright test",
     "test:mcp:credentials": "node scripts/test-mcp-credentials-native.mjs",
     "package:payload": "npm run build && node scripts/prepare-package.mjs && node scripts/package-payload.mjs",

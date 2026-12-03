@@ -1,0 +1,44 @@
+{
+  "home": {
+    "transcriptReads": 0,
+    "responseKiB": 0,
+    "hiddenRenders": 8397,
+    "commits": 6
+  },
+  "search": {
+    "transcriptReads": 0,
+    "responseKiB": 11,
+    "hiddenRenders": 14565,
+    "commits": 9
+  },
+  "search-again": {
+    "transcriptReads": 0,
+    "responseKiB": 0,
+    "hiddenRenders": 2943,
+    "commits": 2
+  },
+  "assistants": {
+    "transcriptReads": 24,
+    "responseKiB": 4156,
+    "hiddenRenders": 279478,
+    "commits": 145
+  },
+  "usage": {
+    "transcriptReads": 0,
+    "responseKiB": 1,
+    "hiddenRenders": 12210,
+    "commits": 7
+  },
+  "chat": {
+    "transcriptReads": 0,
+    "responseKiB": 4,
+    "hiddenRenders": 27587,
+    "commits": 13
+  },
+  "home-return": {
+    "transcriptReads": 0,
+    "responseKiB": 0,
+    "hiddenRenders": 12015,
+    "commits": 5
+  }
+}

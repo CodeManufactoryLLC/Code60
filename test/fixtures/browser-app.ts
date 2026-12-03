@@ -97,12 +97,20 @@ export async function browserApp(
     refreshPath: async (signal) => signal.throwIfAborted(),
   });
   const contexts = new Set<Awaited<ReturnType<Browser["newContext"]>>>();
-  async function open(options: { hasTouch?: boolean } = {}) {
+  async function open(
+    options: {
+      hasTouch?: boolean;
+      /** Runs before the first page loads, for example to add an init script. */
+      prepare?: (context: Awaited<ReturnType<Browser["newContext"]>>) => Promise<void>;
+    } = {},
+  ) {
+    const { prepare, ...contextOptions } = options;
     const context = await browser.newContext({
       viewport: { width: 1600, height: 1000 },
-      ...options,
+      ...contextOptions,
     });
     contexts.add(context);
+    await prepare?.(context);
     const page = await context.newPage();
     await page.goto(gateway.origin);
     if (gateway.requirePairing) {
