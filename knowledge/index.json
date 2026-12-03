@@ -604,6 +604,36 @@
       ]
     },
     {
+      "id": "KB-ARCH-012",
+      "title": "ADR: One Shared Empty Folder for Background Helper Calls",
+      "domain": "architecture",
+      "kind": "adr",
+      "status": "active",
+      "summary": "Background helper calls run in one empty private temporary folder per application run, so a provider's system prompt stays identical between calls and its prompt cache can match.",
+      "updated": "2026-12-03",
+      "path": "knowledge/architecture/decisions/helper-directory.md",
+      "lines": 96,
+      "bytes": 5894,
+      "code_refs": [
+        "src/application/helper-directory.ts",
+        "src/application/helper-directory.test.ts",
+        "src/application/controller.ts",
+        "src/application/memory-service.ts",
+        "src/commuter/shared-skills.ts",
+        "test/desktop.test.ts"
+      ],
+      "related": [
+        "KB-REF-007",
+        "KB-REF-013"
+      ],
+      "tags": [
+        "adr",
+        "helpers",
+        "prompt-caching",
+        "usage"
+      ]
+    },
+    {
       "id": "KB-OPS-001",
       "title": "Backend and Scheduled Jobs Recovery",
       "domain": "operations",

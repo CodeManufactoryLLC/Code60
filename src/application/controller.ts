@@ -1,6 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { lstat, mkdtemp, realpath, rm, stat } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { lstat, realpath, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type {
@@ -186,7 +185,6 @@ import {
   code60Paths,
   diagnosticMessage,
   guardedFetch,
-  privateDirectory,
   samePath,
   setEnvironmentPath,
 } from "../platform/index.js";
@@ -220,6 +218,7 @@ import { desktopPath } from "./environment.js";
 import { readFiles } from "./files.js";
 import { GitSetup } from "./git-setup.js";
 import { type GithubEnvironmentToken, GithubService } from "./github.js";
+import { HelperDirectory } from "./helper-directory.js";
 import { HostHealth } from "./host-health.js";
 import { HostHeartbeat } from "./host-heartbeat.js";
 import { HostProjectTasks } from "./host-project-tasks.js";
@@ -529,6 +528,7 @@ export class ApplicationHost {
   private projectSessionPaths: string[] = [];
   private projectSessionWarnings: string[] = [];
   readonly rag: RagService;
+  private readonly helpers = new HelperDirectory();
   readonly memory: MemoryService;
   readonly modelDefaults: ModelDefaults;
   private providerMutation = false;
@@ -2201,6 +2201,7 @@ export class ApplicationHost {
         return command ? { name, command } : null;
       },
       storage.memory === true,
+      this.helpers,
     );
     if (storage.memory === true)
       void this.memory.loadSettings().catch(() => {
@@ -2933,27 +2934,21 @@ export class ApplicationHost {
     const agent = provider ? this.config?.agents[provider] : undefined;
     if (!provider || !agent) throw new Error("Connect a verified primary provider first");
     const identity = JSON.stringify(agent.command);
-    const temporary = await mkdtemp(join(tmpdir(), "code60-workflow-draft-"));
-    try {
-      const cwd = join(temporary, "private");
-      await privateDirectory(cwd);
-      const { draftWorkflow } = await import("../core/index.js");
-      const result = await draftWorkflow(
-        this.deps.agents,
-        { name: provider, command: agent.command, cwd },
-        input,
-        signal,
-      );
-      this.requireEnabled(provider);
-      if (
-        this.agentSetup.record?.primary !== provider ||
-        JSON.stringify(this.config?.agents[provider]?.command) !== identity
-      )
-        throw new Error("Drafting provider changed. Generate the draft again.");
-      return result;
-    } finally {
-      await rm(temporary, { recursive: true, force: true });
-    }
+    const cwd = await this.helpers.use();
+    const { draftWorkflow } = await import("../core/index.js");
+    const result = await draftWorkflow(
+      this.deps.agents,
+      { name: provider, command: agent.command, cwd },
+      input,
+      signal,
+    );
+    this.requireEnabled(provider);
+    if (
+      this.agentSetup.record?.primary !== provider ||
+      JSON.stringify(this.config?.agents[provider]?.command) !== identity
+    )
+      throw new Error("Drafting provider changed. Generate the draft again.");
+    return result;
   }
 
   async summarizeSearch(value: SearchSummaryRequest): Promise<SearchSummaryResult> {
@@ -2985,30 +2980,24 @@ export class ApplicationHost {
       });
       const abort = new AbortController();
       const operation = async (): Promise<SearchSummaryResult> => {
-        const temporary = await mkdtemp(join(tmpdir(), "code60-search-"));
-        try {
-          const cwd = join(temporary, "private");
-          await privateDirectory(cwd);
-          abort.signal.throwIfAborted();
-          const text = await summarizeSearch(
-            this.deps.agents,
-            { name: provider, command: agent.command, cwd },
-            evidence.query,
-            evidence.sources,
-            abort.signal,
-            undefined,
-            this.activePrompts()["utility.search-overview"],
-          );
-          abort.signal.throwIfAborted();
-          if (this.database !== database) throw new Error("The database changed. Search again.");
-          this.projectSearch.evidence({
-            requestId: request.searchId,
-            databaseEpoch: request.databaseEpoch,
-          });
-          return { requestId: request.requestId, text, sources: evidence.sources };
-        } finally {
-          await rm(temporary, { recursive: true, force: true });
-        }
+        const cwd = await this.helpers.use();
+        abort.signal.throwIfAborted();
+        const text = await summarizeSearch(
+          this.deps.agents,
+          { name: provider, command: agent.command, cwd },
+          evidence.query,
+          evidence.sources,
+          abort.signal,
+          undefined,
+          this.activePrompts()["utility.search-overview"],
+        );
+        abort.signal.throwIfAborted();
+        if (this.database !== database) throw new Error("The database changed. Search again.");
+        this.projectSearch.evidence({
+          requestId: request.searchId,
+          databaseEpoch: request.databaseEpoch,
+        });
+        return { requestId: request.requestId, text, sources: evidence.sources };
       };
       const task = {
         requestId: request.requestId,
@@ -3083,27 +3072,20 @@ export class ApplicationHost {
           events.push(...saved.slice(0, run.count));
         }
         abort.signal.throwIfAborted();
-        const temporary = await mkdtemp(join(tmpdir(), "code60-memory-"));
-        const cwd = join(temporary, "private");
-        await privateDirectory(cwd);
-        try {
-          const statements = await extractEpisodicMemory(
-            this.deps.agents,
-            {
-              name: provider,
-              command: agent.command,
-              cwd,
-            },
-            events,
-            request.prompt,
-            abort.signal,
-          );
-          if (this.workspace !== workspace)
-            throw new Error("The project changed during extraction");
-          return { statements, eventCount: events.length };
-        } finally {
-          await rm(temporary, { recursive: true, force: true });
-        }
+        const cwd = await this.helpers.use();
+        const statements = await extractEpisodicMemory(
+          this.deps.agents,
+          {
+            name: provider,
+            command: agent.command,
+            cwd,
+          },
+          events,
+          request.prompt,
+          abort.signal,
+        );
+        if (this.workspace !== workspace) throw new Error("The project changed during extraction");
+        return { statements, eventCount: events.length };
       };
       const done = operation()
         .catch((error: unknown) => {
@@ -4464,25 +4446,19 @@ export class ApplicationHost {
     session.titleAttempted = true;
     const abort = new AbortController();
     const done = (async () => {
-      const temporary = await mkdtemp(join(tmpdir(), "code60-title-"));
-      try {
-        const cwd = join(temporary, "private");
-        await privateDirectory(cwd);
-        const title = await generateChatTitle(
-          this.deps.agents,
-          { name: provider, command: agent.command, cwd },
-          first.text,
-          reply,
-          abort.signal,
-          this.activePrompts()["utility.chat-title"],
-        );
-        if (!abort.signal.aborted && !session.revoked && !session.title) {
-          session.title = title;
-          this.persistChatSoon(session);
-          this.changed();
-        }
-      } finally {
-        await rm(temporary, { recursive: true, force: true });
+      const cwd = await this.helpers.use();
+      const title = await generateChatTitle(
+        this.deps.agents,
+        { name: provider, command: agent.command, cwd },
+        first.text,
+        reply,
+        abort.signal,
+        this.activePrompts()["utility.chat-title"],
+      );
+      if (!abort.signal.aborted && !session.revoked && !session.title) {
+        session.title = title;
+        this.persistChatSoon(session);
+        this.changed();
       }
     })()
       // A title failure must never fail the conversation.
@@ -7382,6 +7358,7 @@ export class ApplicationHost {
       this.closeMcp(),
       this.memory.close(),
       this.codebase.close(),
+      this.helpers.remove(),
       this.clearSearch(),
       this.cancelRag(),
       this.shutdownAgents(force),

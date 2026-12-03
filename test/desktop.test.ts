@@ -4771,7 +4771,10 @@ describe("app-wide orchestration chat", {
       else if (action === "stop all") await controller.stopAll();
       else await controller.shutdown();
       expect(agents.sessions[1]?.stops).toEqual([1_000]);
-      await expect(fs.stat(helperDirectory)).rejects.toMatchObject({ code: "ENOENT" });
+      // Helpers share one folder for the life of the controller; only shutdown removes it.
+      if (action === "shutdown")
+        await expect(fs.stat(helperDirectory)).rejects.toMatchObject({ code: "ENOENT" });
+      else expect(await fs.readdir(helperDirectory)).toEqual([]);
     },
   );
 
@@ -6867,9 +6870,9 @@ describe("episodic memory controller", () => {
         .map((line) => JSON.parse(line)),
     ).toHaveLength(2);
     const spec = agents.specs.at(-1);
-    expect(spec?.cwd).toContain("code60-memory-");
+    expect(spec?.cwd).toContain("code60-helper-");
     expect(spec?.mcpServers).toBeUndefined();
-    await expect(fs.stat(spec?.cwd ?? "")).rejects.toThrow();
+    expect(await fs.readdir(spec?.cwd ?? "")).toEqual([]);
   });
 
   it("rejects stale projects, foreign sessions, and unavailable event counts", async () => {
@@ -6912,7 +6915,9 @@ describe("episodic memory controller", () => {
       else await controller.shutdown();
       await rejected;
       expect(agents.sessions.at(-1)?.stops).toContain(1000);
-      await expect(fs.stat(agents.specs.at(-1)?.cwd ?? "")).rejects.toThrow();
+      const helperDirectory = agents.specs.at(-1)?.cwd ?? "";
+      if (action === "shutdown") await expect(fs.stat(helperDirectory)).rejects.toThrow();
+      else expect(await fs.readdir(helperDirectory)).toEqual([]);
     },
   );
 });
@@ -7162,7 +7167,7 @@ describe.skipIf(!sqliteAvailable())("database-scoped search overview helpers", (
     return { requestId: randomUUID(), searchId, databaseEpoch };
   }
 
-  it("uses captured evidence in a disposable directory without records or worktrees", async () => {
+  it("uses captured evidence in the shared empty helper directory without records or worktrees", async () => {
     await configureMcp();
     const input = await summaryRequest();
     const initial = controller.snapshot();
@@ -7185,7 +7190,7 @@ describe.skipIf(!sqliteAvailable())("database-scoped search overview helpers", (
     expect(spec?.name).toBe("claude");
     expect(spec?.mcpServers).toBeUndefined();
     expect(spec?.cwd).not.toBe(directory);
-    await expect(fs.stat(spec?.cwd as string)).rejects.toThrow();
+    expect(await fs.readdir(spec?.cwd as string)).toEqual([]);
     expect(agents.sessions.at(-1)?.stops).toEqual([1000]);
     expect(controller.snapshot().runs).toEqual(initial.runs);
     expect(controller.snapshot().chats).toEqual(initial.chats);
@@ -7234,7 +7239,8 @@ describe.skipIf(!sqliteAvailable())("database-scoped search overview helpers", (
       "Replacement. [1]",
     );
     await rejected;
-    await expect(fs.stat(oldDirectory)).rejects.toThrow();
+    expect(agents.specs.at(-1)?.cwd).toBe(oldDirectory);
+    expect(await fs.readdir(oldDirectory)).toEqual([]);
     await controller.cancelSearchSummary(input.requestId);
   });
 
@@ -7256,7 +7262,8 @@ describe.skipIf(!sqliteAvailable())("database-scoped search overview helpers", (
       else await controller.shutdown(true);
       await rejected;
       expect(worker?.stops).toEqual([1000]);
-      await expect(fs.stat(cwd)).rejects.toThrow();
+      if (mode === "shutdown") await expect(fs.stat(cwd)).rejects.toThrow();
+      else expect(await fs.readdir(cwd)).toEqual([]);
     },
   );
 
