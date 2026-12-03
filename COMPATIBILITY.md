@@ -1,6 +1,6 @@
 # Compatibility Matrix
 
-This page lists the protocols, coding-agent providers, platforms and tools Code60 works with, and how strongly each claim is backed. It describes Code60 `1.0.0-alpha.4`.
+This page lists the protocols, coding-agent providers, platforms and tools Code60 works with, and how strongly each claim is backed. It describes Code60 `1.0.0-alpha.5`.
 
 Last verified: 2026-12-02.
 
