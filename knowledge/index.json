@@ -308,7 +308,7 @@
       "updated": "2026-12-03",
       "path": "knowledge/architecture/c4/containers.md",
       "lines": 54,
-      "bytes": 4430,
+      "bytes": 4445,
       "code_refs": [
         "architecture/structurizr/model/containers.dsl",
         "src/gateway/main.ts",
@@ -954,8 +954,8 @@
       "summary": "Generated capability specs for Relay, Assistants, Custom Assistants, Projects, Workers, auto-approval, and activity display.",
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/orchestration.md",
-      "lines": 122,
-      "bytes": 8247,
+      "lines": 136,
+      "bytes": 9408,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
@@ -1159,13 +1159,14 @@
       "summary": "Frequently asked questions on repository setup, Git worktree lifecycle, local storage locations, and disk usage.",
       "updated": "2026-12-03",
       "path": "knowledge/reference/faq/workspaces-and-storage.md",
-      "lines": 82,
-      "bytes": 6703,
+      "lines": 91,
+      "bytes": 7456,
       "code_refs": [
         "src/git/tasks.ts",
         "src/application/health-check.ts",
         "src/application/log-store.ts",
-        "src/contracts/usage.ts"
+        "src/contracts/usage.ts",
+        "src/application/host-project-tasks.ts"
       ],
       "related": [
         "KB-REF-009",

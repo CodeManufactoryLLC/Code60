@@ -5,13 +5,17 @@ import {
   COMMAND_LIMIT,
   type Command,
   commandSchema,
+  PROJECT_TASK_LIMIT,
   PROMPT_IDS,
   type ProjectEntry,
+  type ProjectTask,
+  type ProjectTaskStatus,
   type PromptId,
   type PromptTemplate,
   type PromptTemplates,
   parseRunSettings,
   parseValue,
+  projectTaskSchema,
   type RunConfiguration,
   validatePromptTemplate,
 } from "../bridge/index.js";
@@ -51,13 +55,34 @@ export interface ProjectDatabase {
   command(name: string): Command | undefined;
   saveCommand(command: Command): void;
   deleteCommand(id: string): void;
+  /** Tasks of one project path, in board order. Tasks have no link to recent-project history. */
+  projectTasks(project: string): ProjectTask[];
+  createProjectTask(project: string, task: NewProjectTask, at: string): void;
+  /** Throws when the task is missing or its revision is stale. */
+  updateProjectTask(project: string, task: ProjectTaskEdit, at: string): void;
+  deleteProjectTask(project: string, id: string): boolean;
   close(): void;
+}
+
+interface NewProjectTask {
+  id: string;
+  name: string;
+  description: string;
+  status: ProjectTaskStatus;
+}
+/** Omitted fields keep their saved values; a status change appends to the end of that column. */
+interface ProjectTaskEdit {
+  id: string;
+  revision: number;
+  status: ProjectTaskStatus;
+  name?: string;
+  description?: string;
 }
 
 export type OpenProjectDatabase = (path: string, create: boolean) => ProjectDatabase;
 
 const APP = "code60";
-export const SCHEMA = 6;
+export const SCHEMA = 7;
 const COMMAND_TABLE =
   "CREATE TABLE code60_commands (" +
   "id TEXT PRIMARY KEY, name TEXT NOT NULL COLLATE NOCASE UNIQUE, title TEXT NOT NULL, " +
@@ -69,6 +94,12 @@ const CONFIG_TABLE =
 const PROMPT_TABLE =
   "CREATE TABLE code60_prompt_templates (" +
   "id TEXT PRIMARY KEY, template TEXT NOT NULL, updated_at TEXT NOT NULL)";
+const PROJECT_TASK_TABLE =
+  "CREATE TABLE IF NOT EXISTS code60_project_tasks (" +
+  "id TEXT PRIMARY KEY, project_path TEXT NOT NULL, name TEXT NOT NULL, description TEXT NOT NULL, " +
+  "status TEXT NOT NULL CHECK (status IN ('backlog', 'ready', 'in-progress', 'done')), " +
+  "position INTEGER NOT NULL, revision INTEGER NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);" +
+  "CREATE INDEX IF NOT EXISTS code60_project_tasks_order ON code60_project_tasks (project_path, status, position)";
 const HISTORY_LIMIT = 200;
 const message = diagnosticMessage;
 
@@ -104,6 +135,7 @@ function prepare(db: DatabaseSync, path: string): void {
       db.exec(CONFIG_TABLE);
       db.exec(PROMPT_TABLE);
       db.exec(COMMAND_TABLE);
+      db.exec(PROJECT_TASK_TABLE);
       const insert = db.prepare("INSERT INTO code60_meta (key, value) VALUES (?, ?)");
       insert.run("app", APP);
       insert.run("schema", String(SCHEMA));
@@ -125,7 +157,7 @@ function prepare(db: DatabaseSync, path: string): void {
     throw new Error(`${path} is not a Code60 database`);
   const schema = Number(meta.get("schema"));
   if (schema > SCHEMA) throw new Error(`${path} was created by a newer version of Code60`);
-  if (schema === 1 || schema === 2 || schema === 3 || schema === 4 || schema === 5) {
+  if (Number.isInteger(schema) && schema >= 1 && schema < SCHEMA) {
     db.exec("BEGIN");
     try {
       if (schema === 1) db.exec(CONFIG_TABLE);
@@ -136,6 +168,7 @@ function prepare(db: DatabaseSync, path: string): void {
         db.prepare(
           "DELETE FROM code60_prompt_templates WHERE id IN ('operatingContract', 'handoffSummary', 'handoffTurn', 'workerUpdates')",
         ).run();
+      if (schema < 7) db.exec(PROJECT_TASK_TABLE);
       db.prepare("UPDATE code60_meta SET value = ? WHERE key = 'schema'").run(String(SCHEMA));
       db.exec("COMMIT");
     } catch (error) {
@@ -194,6 +227,26 @@ export const openProjectDatabase: OpenProjectDatabase = (path, create) => {
   );
   const remove = database.prepare("DELETE FROM code60_projects WHERE path = ?");
   const clear = database.prepare("DELETE FROM code60_projects");
+  const taskColumns =
+    "id, name, description, status, position, revision, created_at AS createdAt, updated_at AS updatedAt";
+  const nextPosition = (project: string, status: ProjectTaskStatus): number =>
+    Number(
+      database
+        .prepare(
+          "SELECT COALESCE(MAX(position), -1) + 1 AS next FROM code60_project_tasks WHERE project_path = ? AND status = ?",
+        )
+        .get(project, status)?.next,
+    );
+  const transaction = (write: () => void): void => {
+    database.exec("BEGIN IMMEDIATE");
+    try {
+      write();
+      database.exec("COMMIT");
+    } catch (error) {
+      database.exec("ROLLBACK");
+      throw error;
+    }
+  };
   const commandColumns =
     "id, name, title, description, prompt, created_at AS createdAt, updated_at AS updatedAt";
   return {
@@ -251,6 +304,89 @@ export const openProjectDatabase: OpenProjectDatabase = (path, create) => {
     deleteCommand: (id) => {
       database.prepare("DELETE FROM code60_commands WHERE id = ?").run(id);
     },
+    projectTasks: (project) =>
+      database
+        .prepare(
+          `SELECT ${taskColumns} FROM code60_project_tasks WHERE project_path = ? ORDER BY position, created_at, id`,
+        )
+        .all(project)
+        .map((row) => parseValue(projectTaskSchema, row)),
+    createProjectTask: (project, task, at) => {
+      const entry = parseValue(projectTaskSchema, {
+        ...task,
+        position: 0,
+        revision: 1,
+        createdAt: at,
+        updatedAt: at,
+      });
+      transaction(() => {
+        const count = Number(
+          database
+            .prepare("SELECT COUNT(*) AS count FROM code60_project_tasks WHERE project_path = ?")
+            .get(project)?.count,
+        );
+        if (count >= PROJECT_TASK_LIMIT)
+          throw new Error(`You can save at most ${PROJECT_TASK_LIMIT} tasks in a project`);
+        database
+          .prepare(
+            "INSERT INTO code60_project_tasks (id, project_path, name, description, status, position, revision, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)",
+          )
+          .run(
+            entry.id,
+            project,
+            entry.name,
+            entry.description,
+            entry.status,
+            nextPosition(project, entry.status),
+            at,
+            at,
+          );
+      });
+    },
+    updateProjectTask: (project, edit, at) => {
+      transaction(() => {
+        const row = database
+          .prepare(
+            `SELECT ${taskColumns} FROM code60_project_tasks WHERE id = ? AND project_path = ?`,
+          )
+          .get(edit.id, project);
+        if (!row) throw new Error("This task no longer exists");
+        const saved = parseValue(projectTaskSchema, row);
+        if (saved.revision !== edit.revision)
+          throw new Error("This task changed. Reload and try again.");
+        const next = parseValue(projectTaskSchema, {
+          ...saved,
+          name: edit.name ?? saved.name,
+          description: edit.description ?? saved.description,
+          status: edit.status,
+          position:
+            edit.status === saved.status ? saved.position : nextPosition(project, edit.status),
+          revision: saved.revision + 1,
+          updatedAt: at,
+        });
+        database
+          .prepare(
+            "UPDATE code60_project_tasks SET name = ?, description = ?, status = ?, position = ?, revision = ?, updated_at = ? WHERE id = ? AND project_path = ? AND revision = ?",
+          )
+          .run(
+            next.name,
+            next.description,
+            next.status,
+            next.position,
+            next.revision,
+            at,
+            edit.id,
+            project,
+            edit.revision,
+          );
+      });
+    },
+    deleteProjectTask: (project, id) =>
+      Number(
+        database
+          .prepare("DELETE FROM code60_project_tasks WHERE id = ? AND project_path = ?")
+          .run(id, project).changes,
+      ) > 0,
     all: () =>
       database
         .prepare("SELECT path, opened_at FROM code60_projects ORDER BY path")

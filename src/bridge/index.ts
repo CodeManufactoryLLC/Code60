@@ -68,6 +68,7 @@ export * from "./mission-control.js";
 export * from "./model-defaults.js";
 export * from "./plans.js";
 export type { ProjectRequestIdentity } from "./project-identity.js";
+export * from "./project-tasks.js";
 export * from "./projects.js";
 export * from "./relay.js";
 export * from "./relay-files.js";
@@ -184,11 +185,18 @@ export {
   OPERATING_CONTRACT_CLAUSE_IDS,
   OPERATING_CONTRACT_CLAUSES,
   operatingContractClausePromptId,
+  PROJECT_TASK_DESCRIPTION_MAX,
+  PROJECT_TASK_LIMIT,
+  PROJECT_TASK_NAME_MAX,
+  PROJECT_TASK_STATUS_LABELS,
+  PROJECT_TASK_STATUSES,
   PROMPT_CATALOG,
   PROMPT_DOMAINS,
   PROMPT_FIELDS,
   PROMPT_IDS,
   PROMPT_TEMPLATE_LIMIT,
+  type ProjectTask,
+  type ProjectTaskStatus,
   type PromptDomain,
   type PromptFields,
   type PromptId,
@@ -198,6 +206,8 @@ export {
   parseActivityReport,
   parseValue,
   pinnedAdapterCommand,
+  projectTaskFieldsSchema,
+  projectTaskSchema,
   RELAY_OPERATING_ADDENDUM,
   type ReadOnlyPromptCatalogEntry,
   renderEpisodicMemoryPrompt,
@@ -395,6 +405,8 @@ export interface Snapshot {
   projects: ProjectEntry[];
   configurations: RunConfiguration[];
   commands: Command[];
+  /** Bumped after every project task write so open views can reload their list. */
+  projectTasksRevision?: number;
   directory: string | null;
   agents: string[];
   defaultAgent: string;
@@ -696,6 +708,21 @@ export interface ApplicationClient {
   saveCommand(request: SaveCommand, databaseEpoch?: number): Promise<void>;
   /** Asks for native confirmation; false when declined. */
   deleteCommand(request: DeleteCommand, databaseEpoch?: number): Promise<boolean>;
+  /** Tasks of one open project, in board order. */
+  projectTasks(
+    request: import("./project-tasks.js").ProjectTaskIdentity,
+  ): Promise<import("../contracts/index.js").ProjectTask[]>;
+  /** Creates a task (no id) or edits one (id and current revision); returns the project's tasks. */
+  saveProjectTask(
+    request: import("./project-tasks.js").SaveProjectTask,
+  ): Promise<import("../contracts/index.js").ProjectTask[]>;
+  moveProjectTask(
+    request: import("./project-tasks.js").MoveProjectTask,
+  ): Promise<import("../contracts/index.js").ProjectTask[]>;
+  /** Asks for confirmation; null when declined. */
+  deleteProjectTask(
+    request: import("./project-tasks.js").DeleteProjectTask,
+  ): Promise<import("../contracts/index.js").ProjectTask[] | null>;
   deleteConfiguration(id: string, databaseEpoch?: number): Promise<boolean>;
   /** Saves an edited template in the connected database. */
   savePromptTemplate(request: SavePromptTemplate, databaseEpoch?: number): Promise<void>;

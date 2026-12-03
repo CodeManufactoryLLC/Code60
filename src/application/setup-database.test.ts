@@ -90,7 +90,7 @@ it("preserves a valid custom selection and refuses missing selections without fa
   await expect(prepareSetupDatabase(f.env, f.prefs)).rejects.toThrow();
   await expect(lstat(f.path)).rejects.toMatchObject({ code: "ENOENT" });
 });
-it.each(["empty", "unrelated", "corrupt", "newer", "symlink", "hardlink"])(
+it.each(["empty", "unrelated", "corrupt", "newer", "missing-tasks", "symlink", "hardlink"])(
   "never modifies an unsafe existing selection: %s",
   async (mode) => {
     const f = await fixture();
@@ -102,9 +102,13 @@ it.each(["empty", "unrelated", "corrupt", "newer", "symlink", "hardlink"])(
       db.close();
     }
     if (mode === "corrupt") await writeFile(path, "not a database");
-    if (mode === "newer" || mode === "symlink" || mode === "hardlink") {
+    if (mode === "newer" || mode === "missing-tasks" || mode === "symlink" || mode === "hardlink") {
       openProjectDatabase(path, true).close();
-      if (mode === "newer") {
+      if (mode === "missing-tasks") {
+        const db = new DatabaseSync(path);
+        db.exec("DROP TABLE code60_project_tasks");
+        db.close();
+      } else if (mode === "newer") {
         const db = new DatabaseSync(path);
         db.exec("UPDATE code60_meta SET value='999' WHERE key='schema'");
         db.close();

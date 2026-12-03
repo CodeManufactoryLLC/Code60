@@ -30,6 +30,7 @@ import {
   type Plan,
   type PollSettingsPatch,
   type ProjectRequestIdentity,
+  type ProjectTask,
   type PromptTemplates,
   type RunConfiguration,
 } from "../src/bridge/index.js";
@@ -100,14 +101,23 @@ const databases = new Map<
     configurations: RunConfiguration[];
     prompts: Partial<PromptTemplates>;
     commands: Command[];
+    tasks: ProjectTask[];
     failWrites: boolean;
   }
 >();
+const taskPaths = new WeakMap<ProjectTask, string>();
 const openDatabase = vi.fn((path: string, create: boolean): ProjectDatabase => {
   let data = databases.get(path);
   if (data === undefined) {
     if (!create) throw new Error(`Database not found: ${path}`);
-    data = { entries: new Map(), configurations: [], prompts: {}, commands: [], failWrites: false };
+    data = {
+      entries: new Map(),
+      configurations: [],
+      prompts: {},
+      commands: [],
+      tasks: [],
+      failWrites: false,
+    };
     databases.set(path, data);
   }
   const shared = data;
@@ -154,6 +164,42 @@ const openDatabase = vi.fn((path: string, create: boolean): ProjectDatabase => {
     },
     deleteCommand: (id) => {
       shared.commands = shared.commands.filter((item) => item.id !== id);
+    },
+    projectTasks: (project) =>
+      structuredClone(shared.tasks.filter((entry) => taskPaths.get(entry) === project)),
+    createProjectTask: (project, entry, at) => {
+      if (shared.failWrites) throw new Error("disk is full");
+      const created = {
+        ...entry,
+        position: shared.tasks.length,
+        revision: 1,
+        createdAt: at,
+        updatedAt: at,
+      };
+      taskPaths.set(created, project);
+      shared.tasks.push(created);
+    },
+    updateProjectTask: (project, edit, at) => {
+      const saved = shared.tasks.find(
+        (entry) => entry.id === edit.id && taskPaths.get(entry) === project,
+      );
+      if (!saved) throw new Error("This task no longer exists");
+      if (saved.revision !== edit.revision)
+        throw new Error("This task changed. Reload and try again.");
+      Object.assign(saved, {
+        name: edit.name ?? saved.name,
+        description: edit.description ?? saved.description,
+        status: edit.status,
+        revision: saved.revision + 1,
+        updatedAt: at,
+      });
+    },
+    deleteProjectTask: (project, id) => {
+      const before = shared.tasks.length;
+      shared.tasks = shared.tasks.filter(
+        (entry) => entry.id !== id || taskPaths.get(entry) !== project,
+      );
+      return shared.tasks.length < before;
     },
     saveConfiguration: (entry) => {
       if (shared.failWrites) throw new Error("disk is full");
@@ -1625,6 +1671,93 @@ describe("retained project runtimes", {
     expect(controller.snapshot().projects).toEqual([]);
     expect(controller.snapshot().chat.conversationId).toBe(relayId);
     expect(agents.sessions[0]?.prompts).toEqual([]);
+  });
+
+  it("keeps project tasks per open project, fenced by identity and kept after removal", async () => {
+    await prepareRelay();
+    const epoch = controller.snapshot().databaseEpoch as number;
+    // Relay mode requires the paired project identity on every task request.
+    await expect(
+      controller.projectTasks.save({ name: "No project", status: "backlog" }),
+    ).rejects.toThrow("needs the current database epoch");
+    const a = await project("tasks-a");
+    const b = await project("tasks-b");
+    const identity = { projectId: a.id, databaseEpoch: epoch };
+    const before = controller.snapshot().projectTasksRevision as number;
+    const [created] = await controller.projectTasks.save({
+      ...identity,
+      name: "Write docs",
+      status: "backlog",
+    });
+    if (!created) throw new Error("Task was not created");
+    expect(created).toMatchObject({ name: "Write docs", description: "", revision: 1 });
+    expect(controller.snapshot().projectTasksRevision).toBe(before + 1);
+    expect(controller.projectTasks.list({ projectId: b.id, databaseEpoch: epoch })).toEqual([]);
+    const [edited] = await controller.projectTasks.save({
+      ...identity,
+      id: created.id,
+      revision: 1,
+      name: "Write the docs",
+      description: "Readme",
+      status: "ready",
+    });
+    expect(edited).toMatchObject({ name: "Write the docs", status: "ready", revision: 2 });
+    const [moved] = await controller.projectTasks.move({
+      ...identity,
+      id: created.id,
+      status: "done",
+      revision: 2,
+    });
+    expect(moved).toMatchObject({ status: "done", revision: 3 });
+    await expect(
+      controller.projectTasks.move({ ...identity, id: created.id, status: "ready", revision: 2 }),
+    ).rejects.toThrow("This task changed");
+    await expect(
+      controller.projectTasks.save({ ...identity, id: created.id, name: "x", status: "ready" }),
+    ).rejects.toThrow("Edits need the task revision");
+    await expect(
+      controller.projectTasks.save({ projectId: a.id, name: "Unpaired", status: "ready" }),
+    ).rejects.toThrow();
+    expect(() =>
+      controller.projectTasks.list({ projectId: a.id, databaseEpoch: epoch + 1 }),
+    ).toThrow(/instance changed/);
+    confirm.mockResolvedValueOnce(false);
+    expect(await controller.projectTasks.delete({ ...identity, id: created.id })).toBeNull();
+    expect(confirm).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.stringContaining('Delete "Write the docs"? This cannot be undone.'),
+    );
+    await controller.removeProject(a.path, epoch);
+    expect(controller.projectTasks.list(identity)).toHaveLength(1);
+    expect(await controller.projectTasks.delete({ ...identity, id: created.id })).toEqual([]);
+    await expect(controller.projectTasks.delete({ ...identity, id: created.id })).rejects.toThrow(
+      "This task no longer exists",
+    );
+    await controller.projectAction({ type: "close", projectId: b.id });
+    expect(() => controller.projectTasks.list({ projectId: b.id, databaseEpoch: epoch })).toThrow(
+      "no longer open",
+    );
+    // A closed project stays reachable by path while it is a recent project of this database.
+    const recent = { projectPath: b.path, databaseEpoch: epoch };
+    expect(controller.snapshot().projects.map((entry) => entry.path)).toContain(b.path);
+    const [later] = await controller.projectTasks.save({
+      ...recent,
+      name: "Later",
+      status: "ready",
+    });
+    expect(later).toMatchObject({ name: "Later", status: "ready" });
+    expect(controller.projectTasks.list(recent)).toEqual([later]);
+    expect(() =>
+      controller.projectTasks.list({
+        projectPath: join(b.path, "elsewhere"),
+        databaseEpoch: epoch,
+      }),
+    ).toThrow("no longer in your recent projects");
+    expect(() => controller.projectTasks.list({ ...recent, databaseEpoch: epoch + 1 })).toThrow(
+      /instance changed/,
+    );
+    await controller.removeProject(b.path, epoch);
+    expect(() => controller.projectTasks.list(recent)).toThrow("no longer in your recent projects");
   });
 
   it("fences database writes after replacement without changing Relay or either saved database", async () => {
