@@ -10,6 +10,12 @@ const release = parse(
 const protection = JSON.parse(
   await readFile(new URL("../.github/rulesets/protected-branches.json", import.meta.url), "utf8"),
 );
+const nextReleaseProtection = JSON.parse(
+  await readFile(
+    new URL("../.github/rulesets/next-release-branches.json", import.meta.url),
+    "utf8",
+  ),
+);
 const action = async (name) =>
   parse(await readFile(new URL(`../.github/actions/${name}/action.yml`, import.meta.url), "utf8"));
 const payloadAction = await action("linux-payload");
@@ -83,6 +89,40 @@ describe("branch protection policy", () => {
       "docker",
       "platform",
       "tla",
+    ]);
+  });
+});
+
+// Long-lived next/** branches hold the next minor or major release so hotfixes on main stay
+// unblocked (KB-OPS-016). They need CI and pull requests but no queue, and must accept merge
+// commits from main so repeated syncs do not replay the same conflicts.
+describe("next release branch protection policy", () => {
+  it("protects only next/** branches, without bypasses", () => {
+    expect(nextReleaseProtection.target).toBe("branch");
+    expect(nextReleaseProtection.enforcement).toBe("active");
+    expect(nextReleaseProtection.bypass_actors).toEqual([]);
+    expect(nextReleaseProtection.conditions).toEqual({
+      ref_name: { include: ["refs/heads/next/**"], exclude: [] },
+    });
+  });
+
+  it("requires PRs and CI, blocks force pushes, and allows sync merge commits", () => {
+    expect(nextReleaseProtection.rules.map((rule) => rule.type).sort()).toEqual([
+      "non_fast_forward",
+      "pull_request",
+      "required_status_checks",
+    ]);
+    const pullRequest = nextReleaseProtection.rules.find((rule) => rule.type === "pull_request");
+    expect(pullRequest.parameters).toMatchObject({
+      required_approving_review_count: 0,
+      required_review_thread_resolution: true,
+      allowed_merge_methods: ["merge", "squash"],
+    });
+    const checks = nextReleaseProtection.rules.find(
+      (rule) => rule.type === "required_status_checks",
+    );
+    expect(checks.parameters.required_status_checks).toEqual([
+      { context: ci.jobs.passed.name, integration_id: 15368 },
     ]);
   });
 });
@@ -430,6 +470,8 @@ describe("desktop release dry run", () => {
 
   it("builds every target unless a run started by hand narrows it", () => {
     const desktop = workflow("desktop");
+    // L2 also covers next/** release branches before they land on main (KB-OPS-016).
+    expect(desktop.on.push).toEqual({ branches: ["main", "next/**"] });
     const targets = ["darwin-arm64", "linux-x64", "linux-arm64", "win32-x64", "win32-arm64"];
     const { target, journey } = desktop.on.workflow_dispatch.inputs;
     expect(target).toMatchObject({ type: "choice", default: "all", options: ["all", ...targets] });
@@ -494,6 +536,8 @@ describe("desktop release dry run", () => {
     const accepted = job.steps.find((step) => step.id === "accepted");
     expect(accepted.run).toContain('"$path" != ".github/workflows/desktop.yml"');
     expect(accepted.run).toContain('"$conclusion" != "success"');
+    // next/** branches also run Desktop packages, but only a run on main can be released.
+    expect(accepted.run).toContain('[ "$branch" = "main" ]');
     const checkout = job.steps.find((step) => step.uses?.startsWith("actions/checkout@"));
     expect(checkout.with.ref).toBe("${{ steps.accepted.outputs.sha }}");
     const download = job.steps.find((step) => step.uses?.startsWith("actions/download-artifact@"));

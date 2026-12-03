@@ -1,10 +1,11 @@
 name: Desktop packages
 # Layer L2 of KB-ARCH-010. Not a required check: it builds the unsigned desktop package for every
 # supported target on a native runner, launches it, and smoke-tests it. A failure here blocks a
-# release, not a pull request.
+# release, not a pull request. It also runs on pushes to next/** release branches (KB-OPS-016), so
+# the next minor or major release is packaged and smoke-tested before it lands on main.
 on:
   push:
-    branches: [main]
+    branches: [main, "next/**"]
   schedule:
     - cron: "41 5 * * *"
   # A run started by hand can be narrowed, for work on one target or on the update journey alone.

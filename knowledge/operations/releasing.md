@@ -17,6 +17,8 @@ code_refs:
 related:
   - KB-OPS-007
   - KB-OPS-012
+  - KB-OPS-016
+  - KB-GOV-004
 tags:
   - release
   - distribution
@@ -30,7 +32,7 @@ Code60 ships as a `linux/amd64` Docker image built from the verified `linux-x64`
 
 ## Prepare a release
 
-1. Create a release-preparation branch from `main`.
+1. Create a release-preparation branch from `main`. For a minor or major release, first land its `next/<major>.<minor>` branch on `main` ([Branching Strategy](branching.md#ship-a-next-release-branch)).
 2. Bump the version (see [Versions and hotfixes](#versions-and-hotfixes)) and commit `package.json` and `package-lock.json` together.
 3. Audit the [FAQ](../reference/faq/INDEX.md) against all user-visible changes since the previous release (supported platforms, built-in providers, CLI commands, limits, disk-space measurements, and beta notes) using the `refreshingly-simple-english` skill, and update `Applies to:` and `Last update:` metadata to match `package.json`.
 4. Run `npm run check`, `npm run prepare:models`, and `npm run test:browser`.
@@ -48,7 +50,7 @@ A hotfix is an ordinary release with the next version, never a replacement:
 
 - **Number:** the next pre-release while in alpha (`v1.0.0-alpha.5` after `alpha.4`), or a patch bump once stable (`v1.0.1` after `v1.0.0`).
 - **Path:** merge the fix to `main`, then follow every step on this page. The release scripts refuse a commit that is not on `main` and never replace a published release (`scripts/release/common.mjs`), so there are no hotfix or maintenance branches.
-- **Contents:** a hotfix ships everything merged to `main` since the last release. Check that nothing unready has landed before tagging.
+- **Contents:** a hotfix ships everything merged to `main` since the last release. Work for the next minor or major release stays on its `next/<major>.<minor>` branch until that release ([Branching Strategy](branching.md)), so `main` is releasable at any time; still check that nothing unready has landed before tagging.
 - **Docker tags:** a pre-release publishes its exact version and `latest`; a stable release publishes `X.Y.Z`, `X.Y`, `X` and `latest` (`scripts/release/docker-tags.mjs`).
 
 ## Tag and dispatch release validation

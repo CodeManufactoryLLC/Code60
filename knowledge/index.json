@@ -220,6 +220,59 @@
       ]
     },
     {
+      "id": "KB-GOV-004",
+      "title": "Branching and Release Line Standards",
+      "domain": "governance",
+      "kind": "normative",
+      "status": "active",
+      "summary": "Normative rules for the main release line, long-lived next/X.Y branches for the next minor or major release, task branch targets, syncing, landing, and hotfixes.",
+      "updated": "2026-12-03",
+      "path": "knowledge/governance/branching-standards.md",
+      "lines": 76,
+      "bytes": 4132,
+      "rule_prefix": "BRANCH",
+      "code_refs": [
+        ".github/rulesets/protected-branches.json",
+        ".github/rulesets/next-release-branches.json",
+        ".github/workflows/desktop.yml",
+        ".github/workflows/release-desktop.yml",
+        "scripts/release/common.mjs",
+        "test/workflows.test.mjs"
+      ],
+      "related": [
+        "KB-OPS-016",
+        "KB-OPS-013",
+        "KB-ARCH-010"
+      ],
+      "tags": [
+        "git",
+        "branching",
+        "release",
+        "hotfix",
+        "governance"
+      ],
+      "ruleIds": [
+        "BRANCH-1.1.1",
+        "BRANCH-1.1.2",
+        "BRANCH-1.1.3",
+        "BRANCH-1.2.1",
+        "BRANCH-1.2.2",
+        "BRANCH-1.2.3",
+        "BRANCH-2.1.1",
+        "BRANCH-2.1.2",
+        "BRANCH-2.1.3",
+        "BRANCH-2.2.1",
+        "BRANCH-2.2.2",
+        "BRANCH-2.2.3",
+        "BRANCH-2.3.1",
+        "BRANCH-2.3.2",
+        "BRANCH-2.3.3",
+        "BRANCH-3.1.1",
+        "BRANCH-3.1.2",
+        "BRANCH-3.1.3"
+      ]
+    },
+    {
       "id": "KB-ARCH-001",
       "title": "C4 Level 1: System Context",
       "domain": "architecture",
@@ -491,11 +544,13 @@
       "summary": "Pull requests stay gated on Linux; macOS and Windows runners execute only a small platform contract layer, with packaged smoke tests nightly.",
       "updated": "2026-12-03",
       "path": "knowledge/architecture/decisions/cross-platform-ci.md",
-      "lines": 111,
-      "bytes": 6505,
+      "lines": 115,
+      "bytes": 6835,
       "code_refs": [
         ".github/workflows/ci.yml",
         ".github/workflows/release.yml",
+        ".github/workflows/desktop.yml",
+        ".github/workflows/release-desktop.yml",
         ".github/workflows/flake-hunt.yml",
         "scripts/ci-impact.mjs",
         "scripts/flake-ledger.mjs",
@@ -506,7 +561,8 @@
         "KB-ARCH-008",
         "KB-ARCH-009",
         "KB-ARCH-011",
-        "KB-GOV-002"
+        "KB-GOV-002",
+        "KB-OPS-016"
       ],
       "tags": [
         "adr",
@@ -774,8 +830,8 @@
       "summary": "Release preparation checklist, version and hotfix conventions, tag-and-dispatch validation workflow, Linux image acceptance gates, and Docker Hub publishing.",
       "updated": "2026-12-03",
       "path": "knowledge/operations/releasing.md",
-      "lines": 78,
-      "bytes": 5449,
+      "lines": 80,
+      "bytes": 5813,
       "code_refs": [
         ".github/workflows/release.yml",
         "scripts/release/common.mjs",
@@ -787,7 +843,9 @@
       ],
       "related": [
         "KB-OPS-007",
-        "KB-OPS-012"
+        "KB-OPS-012",
+        "KB-OPS-016",
+        "KB-GOV-004"
       ],
       "tags": [
         "release",
@@ -856,6 +914,35 @@
         "windows",
         "desktop",
         "runbook"
+      ]
+    },
+    {
+      "id": "KB-OPS-016",
+      "title": "Branching Strategy",
+      "domain": "operations",
+      "kind": "runbook",
+      "status": "active",
+      "summary": "Branch types, which changes go to main versus a long-lived next/X.Y release branch, how to sync and land a release branch, and why hotfixes on main are never blocked by the next release.",
+      "updated": "2026-12-03",
+      "path": "knowledge/operations/branching.md",
+      "lines": 106,
+      "bytes": 5859,
+      "code_refs": [
+        ".github/rulesets/protected-branches.json",
+        ".github/rulesets/next-release-branches.json",
+        ".github/workflows/ci.yml",
+        "scripts/release/common.mjs"
+      ],
+      "related": [
+        "KB-GOV-004",
+        "KB-OPS-013",
+        "KB-ARCH-010"
+      ],
+      "tags": [
+        "git",
+        "branching",
+        "release",
+        "hotfix"
       ]
     },
     {
