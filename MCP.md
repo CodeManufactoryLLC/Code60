@@ -1,6 +1,6 @@
 # MCP configuration
 
-Use **Apps → MCP Servers** to manage User or open-project definitions. The dedicated
+Use **Integrations → MCP Servers** to manage User or open-project definitions. The dedicated
 files are `$XDG_CONFIG_HOME/code60/mcp.json` (default `~/.config/code60/mcp.json`)
 and `<canonical-project>/.code60/mcp.json`. Missing files mean empty defaults.
 `config.json.mcpServers` is no longer supported; no migration or fallback is provided.
@@ -232,7 +232,7 @@ retains its documents on disk but never restores execution authority or resumes 
 
 ## Guided configuration management
 
-Open **Apps → MCP Servers**. Choose User, or an open project, then Add server.
+Open **Integrations → MCP Servers**. Choose User, or an open project, then Add server.
 Start blank, choose the optional pinned Playwright/Context7 template, or paste one
 version-one server definition and review its fields. Choose a stable lowercase
 server ID and an editable label. New definitions are saved disabled. Edit preserves
@@ -262,7 +262,7 @@ JSON editor, backup restore, reset and reviewed transaction recovery are describ
 
 ## JSON editing, backups and reset
 
-In Apps → MCP Servers, choose **Servers** for immediate guided saves or **JSON**
+In Integrations → MCP Servers, choose **Servers** for immediate guided saves or **JSON**
 for the dedicated file. JSON Save preserves valid text exactly; **Format JSON**
 explicitly produces two-space indentation and a final newline. Invalid syntax,
 duplicate keys and schema issues disable Save, including its keyboard shortcut.
@@ -349,7 +349,7 @@ Never enumerate unrelated credentials or lock a shared service for a test.
 
 ## Troubleshooting and interrupted configuration writes
 
-Use **Configuration recovery** in Apps → MCP Servers to inspect pending writes.
+Use **Configuration recovery** in Integrations → MCP Servers to inspect pending writes.
 Reopen all affected projects, review publication order and exact before/after
 states, then explicitly confirm **Complete transaction** or **Roll back transaction**.
 Moves complete destination first; combined resets publish User first; rollback

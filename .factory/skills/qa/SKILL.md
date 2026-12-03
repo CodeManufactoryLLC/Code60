@@ -64,12 +64,14 @@ Use the existing harness, not a new QA plugin or a live agent.
   **not** run the browser E2E suite.
 - Build and exercise the production path with `npm run test:browser`. Use
   `npm run test:browser -- --grep "browser: first use"` for the golden path.
-  Headless Chromium can run on the host; Electron and native-window tests have
-  been removed. CI uses this same suite on Linux Node 24; manual native validation
-  also runs it on macOS Apple Silicon.
+  Headless Chromium can run on the host. CI uses this same suite on Linux Node 24;
+  manual native validation also runs it on macOS Apple Silicon. The desktop shell
+  has its own checks: `npm run test:shell` and, on a built package,
+  `npm run test:desktop` (see `knowledge/operations/distribution/desktop.md`).
 - Start only isolated foreground gateways. Never install a per-user service,
   activate Git hooks or call a live provider without separate authorization.
-  Code60 has no installer, updater, uninstaller or login service to test.
+  The CLI has no installer, updater, uninstaller or service commands; desktop
+  install, update and uninstall journeys run only in `desktop.yml`.
 - Missing-provider journeys must use a clean environment and controlled PATH.
   Production path recovery adds common host tool directories even with a temporary
   HOME; use the trusted Node composition port to retain fixture paths while keeping

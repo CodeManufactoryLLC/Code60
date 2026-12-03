@@ -5,7 +5,7 @@ domain: architecture
 kind: adr
 status: active
 summary: Pull requests stay gated on Linux; macOS and Windows runners execute only a small platform contract layer, with packaged smoke tests nightly.
-updated: 2026-12-01
+updated: 2026-12-03
 code_refs:
   - .github/workflows/ci.yml
   - .github/workflows/release.yml
@@ -28,7 +28,7 @@ tags:
 
 # ADR: Layered Cross-Platform CI
 
-Status: active, accepted 2026-12-01. Not yet implemented; see `KB-ARCH-008`.
+Status: active, accepted 2026-12-01. Implemented: L1 is the `platform` job in `ci.yml` and L2 is `desktop.yml`; see `KB-ARCH-008`.
 
 ## 1. Context and motivation
 

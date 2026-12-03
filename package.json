@@ -2,7 +2,7 @@
   "name": "code60",
   "version": "1.0.0-alpha.4",
   "private": true,
-  "description": "Local browser application for orchestrating coding agents on macOS and Linux",
+  "description": "Local browser application for orchestrating coding agents on macOS, Linux and Windows",
   "license": "Apache-2.0",
   "type": "module",
   "main": "dist/shell/main.js",

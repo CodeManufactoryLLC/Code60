@@ -5,7 +5,7 @@ domain: operations
 kind: runbook
 status: active
 summary: Install, start, stop, update and uninstall Code60 on Windows 10 or 11 from the unsigned per-user installer or from source, and where its data lives.
-updated: 2026-12-02
+updated: 2026-12-03
 code_refs:
   - scripts/package-desktop.mjs
   - scripts/test-desktop.mjs
@@ -25,7 +25,7 @@ tags:
 
 # Code60 on Windows
 
-Code60 runs on Windows 10 and 11, x64 and arm64. Nothing has been released for Windows yet: there is no signed installer and no automatic update. Today there are two ways to run it, both for people willing to use a build candidate: the unsigned installer that CI builds, or a source checkout. Support tiers are in [COMPATIBILITY.md](../../../COMPATIBILITY.md).
+Code60 runs on Windows 10 and 11, x64 and arm64. Nothing has been released for Windows yet: there is no signed installer and no automatic update. Today there are two ways to run it, both for people willing to use a preview: the unsigned installer attached to each GitHub pre-release, or a source checkout. Support tiers are in [COMPATIBILITY.md](../../../COMPATIBILITY.md).
 
 ## 1. What you need
 
@@ -35,9 +35,9 @@ Code60 runs on Windows 10 and 11, x64 and arm64. Nothing has been released for W
 
 ## 2. Install from the unsigned installer
 
-1. Open the latest successful run of the [desktop workflow](../../../.github/workflows/desktop.yml) on `main` in GitHub Actions and download the artifact `desktop-win32-x64` (or `desktop-win32-arm64`). You must be signed in to GitHub. Artifacts are kept for seven days.
-2. Unzip it and run `Code60-<version>-win-<arch>.exe`.
-3. **SmartScreen warning.** The installer is not signed, so Windows shows "Windows protected your PC". Choose **More info**, then **Run anyway**. Do this only for a file you downloaded yourself from this repository's workflow run; a signed release will remove the warning.
+1. Open the latest pre-release on the repository's [Releases page](https://github.com/CodeManufactoryLLC/code60/releases) and download `Code60-<version>-win-x64.exe` (or `-win-arm64.exe`).
+2. Run the downloaded installer.
+3. **SmartScreen warning.** The installer is not signed, so Windows shows "Windows protected your PC". Choose **More info**, then **Run anyway**. Do this only for a file you downloaded yourself from this repository's Releases page; a signed release will remove the warning.
 4. The installer needs no administrator rights. It installs for your account only, under `%LOCALAPPDATA%\Programs`, and adds a Start menu entry.
 
 Start Code60 from the Start menu. It shows a window and a tray icon, and runs its own backend on a bundled Node.js; you do not need Node.js installed.
@@ -61,7 +61,7 @@ These folders are private to your Windows account. Code60 refuses to use them if
 
 ## 5. Update
 
-There is no updater yet. To update, quit Code60, download a newer installer as in section 2 and run it. It replaces the program and keeps your data.
+The app does not update itself yet. To update, quit Code60, download a newer installer as in section 2 and run it. It replaces the program and keeps your data.
 
 ## 6. Uninstall
 
