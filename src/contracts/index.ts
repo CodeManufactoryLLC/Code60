@@ -38,6 +38,7 @@ export * from "./mcp-connectors.js";
 export * from "./mcp-tools.js";
 export * from "./product.js";
 export * from "./project-search.js";
+export * from "./project-tasks.js";
 export * from "./prompt-catalog.js";
 export * from "./prompts.js";
 export * from "./provider-login.js";

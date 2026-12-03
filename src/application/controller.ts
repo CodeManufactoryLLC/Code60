@@ -84,6 +84,7 @@ import {
   type PlanRead,
   type ProjectAction,
   type ProjectRequestIdentity,
+  type ProjectTaskIdentity,
   parseActivityContextArgs,
   parseDeleteCommand,
   parseDetailIdentity,
@@ -221,6 +222,7 @@ import { GitSetup } from "./git-setup.js";
 import { type GithubEnvironmentToken, GithubService } from "./github.js";
 import { HostHealth } from "./host-health.js";
 import { HostHeartbeat } from "./host-heartbeat.js";
+import { HostProjectTasks } from "./host-project-tasks.js";
 import { INFERENCE_VERSIONS } from "./inference-versions.js";
 import {
   type Customization,
@@ -535,6 +537,8 @@ export class ApplicationHost {
   readonly health: HostHealth;
   /** Host inspection and bounded self-healing for the Heartbeat service. */
   readonly heartbeat: HostHeartbeat;
+  /** Human-only per-project tasks in the connected database. */
+  readonly projectTasks: HostProjectTasks;
   private readonly diffReads = new DiffReads();
   private get workspace(): Workspace | undefined {
     return this.projectState.workspace;
@@ -1470,6 +1474,33 @@ export class ApplicationHost {
     });
   }
 
+  /** Resolves the canonical path of the open or recent project a task request addresses. */
+  private taskProject(identity: ProjectTaskIdentity): string {
+    if (identity.projectPath !== undefined) {
+      // Recent projects are addressed by path; only paths this database already knows are valid.
+      this.assertDatabaseRequest(identity.databaseEpoch);
+      const path = identity.projectPath;
+      const known =
+        this.requireDatabase()
+          .all()
+          .some((entry) => entry.path === path) ||
+        this.projectHost.all().some((owner) => owner.key && owner.state.workspace?.dir === path);
+      if (!known) throw new Error("This project is no longer in your recent projects");
+      return path;
+    }
+    if (this.relay && (!identity.projectId || identity.databaseEpoch === undefined))
+      throw new Error("This request needs the current project identity");
+    const owner = identity.projectId
+      ? this.projectHost.byId(identity.projectId)
+      : this.projectHost.current;
+    this.projectHost.assertCurrent(owner);
+    if (identity.databaseEpoch !== undefined && identity.databaseEpoch !== owner.epoch)
+      throw new Error("This project or database instance is no longer open");
+    const path = owner.key ? owner.state.workspace?.dir : undefined;
+    if (!path) throw new Error("Open a project to manage its tasks");
+    return path;
+  }
+
   async taskAction(value: TaskAction): Promise<TaskView> {
     const request = parseTaskAction(value);
     return this.projectRequest(request, () => this.projectTaskAction(request));
@@ -2272,6 +2303,17 @@ export class ApplicationHost {
           await probeProviderForHealth(id, command, signal);
         },
       },
+    });
+    this.projectTasks = new HostProjectTasks({
+      project: (identity) => this.taskProject(identity),
+      assertDatabase: (epoch) => {
+        this.assertDatabaseRequest(epoch);
+      },
+      write: (epoch, operation) => this.databaseWrite(epoch, operation),
+      database: () => this.requireDatabase(),
+      confirm: (id, message) => this.dialogs.confirm(id, message),
+      now: () => this.deps.clock.now().toISOString(),
+      changed: () => this.changed(),
     });
     this.heartbeat = new HostHeartbeat({
       summary: () => this.snapshot(false, true),
@@ -5104,6 +5146,7 @@ export class ApplicationHost {
       projects: [...this.projects],
       configurations: structuredClone(this.configurations),
       commands: this.database ? structuredClone(this.commands) : [],
+      ...(this.database ? { projectTasksRevision: this.projectTasks.revision } : {}),
       agents: this.agentSetup.complete ? this.agentSetup.enabled : [],
       defaultAgent: this.agentSetup.record?.primary ?? "",
       maxParallel: this.config?.maxParallel ?? 4,

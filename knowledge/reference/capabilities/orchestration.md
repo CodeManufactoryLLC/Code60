@@ -78,6 +78,20 @@ Schema version: 1
 - Settings sections: none
 - Tools: none
 
+## Project Tasks
+
+- ID: `project-tasks`
+- Status: shipped
+- Purpose: Track tasks for each open or recent project with a name, description and status (Backlog, Ready, In-Progress or Done) in a kanban board or a list.
+- Access: Sidebar → Projects; New task; task card or row → More actions → Edit, Move to <status> or Delete; drag a card to another column
+- Prerequisite: database
+- Agent access: human-only
+- Confirmation: Deleting a task requires browser confirmation.
+- Limits: Stored in the connected database and keyed by project path, so tasks remain when a project is closed or removed from recent projects. Up to 500 tasks per project, 200-character single-line names and 10,000-character descriptions. Shows the active project's tasks. When there is more than one project, a picker lists open projects, then recent projects that are not open; a recent project's tasks can be edited without opening it, and a project removed from recent projects is hidden until it is opened again. The Kanban or List choice is remembered in this browser. Stale edits are refused. No agent or MCP access.
+- Pages: `projects`
+- Settings sections: none
+- Tools: none
+
 ## Workers
 
 - ID: `workers`

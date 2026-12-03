@@ -73,6 +73,7 @@ describe("navigation registry", () => {
       "providers",
       "apps",
       "search",
+      "projects",
     ]);
     expect(pageGroup("automations")).toBe("apps");
     expect(pageDefinitions.automations.label).toBe("Scheduled Jobs");

@@ -374,6 +374,14 @@ describe("browser capability catalog", () => {
     }
   });
 
+  it("keeps project tasks human-only behind a connected database", () => {
+    expect(PAGE_CAPABILITIES.projects).toBe("project-tasks");
+    expect(APPLICATION_CAPABILITIES.find((entry) => entry.id === "project-tasks")).toMatchObject({
+      prerequisite: "database",
+      agentAccess: "human-only",
+    });
+  });
+
   it("classifies every page, settings section and agent-visible tool without dangling references", () => {
     expect(Object.keys(PAGE_CAPABILITIES).sort()).toEqual(pages.map((page) => page.id).sort());
     expect(Object.keys(SETTINGS_CAPABILITIES).sort()).toEqual(

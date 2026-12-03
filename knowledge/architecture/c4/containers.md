@@ -45,7 +45,7 @@ Structurizr view: `code60-containers` ([containers.dsl](../../../architecture/st
 
 | Store | Primary paths | Format & retention |
 | --- | --- | --- |
-| **Project DB & Sidecar** | User `.sqlite` or `$XDG_DATA_HOME/code60/databases/default.sqlite` + `.code60_workspace/` | SQLite `SCHEMA = 6` (projects, configs, prompts, commands) + JSON chats, plans, reviews, checkpoints, RAG index. |
+| **Project DB & Sidecar** | User `.sqlite` or `$XDG_DATA_HOME/code60/databases/default.sqlite` + `.code60_workspace/` | SQLite `SCHEMA = 7` (projects, configs, prompts, commands, project tasks) + JSON chats, plans, reviews, checkpoints, RAG index. |
 | **Memory Database** | `$XDG_STATE_HOME/code60/memory/memory.sqlite` | SQLite `user_version = 2` (FTS5 + 768-dim vector blobs). |
 | **Operational Stores** | `$XDG_STATE_HOME/code60/{workflows/workflows.sqlite,usage/usage.sqlite,automations/state.json,relay/state.json,debugger/state.json,custom-agents/}` | SQLite (`usage.sqlite` 90d / 500k turns; `workflows.sqlite` 1,000 / 16 MiB) and private CAS JSON. |
 | **Run Records & Logs** | `<gitCommonDir>/code60/runs/<id>/` (or `$XDG_STATE_HOME/code60/dirs/<key>/runs/`) & `$XDG_STATE_HOME/code60/logs/` | Private `0700`/`0600` `run.json` + `events.jsonl` (unexpired) and typed diagnostic JSONL (7d / 20 MiB cap, `SEC-3.2.1`). |

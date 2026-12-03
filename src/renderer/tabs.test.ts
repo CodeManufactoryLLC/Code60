@@ -44,6 +44,7 @@ describe("page tabs", () => {
         "container-preview",
         "token-vision",
         "debugger",
+        "projects",
       ],
       active: "chat",
     });
