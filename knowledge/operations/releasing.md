@@ -4,10 +4,12 @@ title: Releasing Code60
 domain: operations
 kind: runbook
 status: active
-summary: Release preparation checklist, tag-and-dispatch validation workflow, Linux image acceptance gates, and Docker Hub publishing.
-updated: 2026-11-29
+summary: Release preparation checklist, version and hotfix conventions, tag-and-dispatch validation workflow, Linux image acceptance gates, and Docker Hub publishing.
+updated: 2026-12-03
 code_refs:
   - .github/workflows/release.yml
+  - scripts/release/common.mjs
+  - scripts/release/docker-tags.mjs
   - .github/actions/linux-payload/action.yml
   - .github/actions/docker-image-acceptance/action.yml
   - .github/workflows/publish-docker.yml
@@ -29,15 +31,29 @@ Code60 ships as a `linux/amd64` Docker image built from the verified `linux-x64`
 ## Prepare a release
 
 1. Create a release-preparation branch from `main`.
-2. Run `npm version <major|minor|patch> --no-git-tag-version` (or prerelease bump) and commit `package.json` and `package-lock.json` together.
+2. Bump the version (see [Versions and hotfixes](#versions-and-hotfixes)) and commit `package.json` and `package-lock.json` together.
 3. Audit the [FAQ](../reference/faq/INDEX.md) against all user-visible changes since the previous release (supported platforms, built-in providers, CLI commands, limits, disk-space measurements, and beta notes) using the `refreshingly-simple-english` skill, and update `Applies to:` and `Last update:` metadata to match `package.json`.
 4. Run `npm run check`, `npm run prepare:models`, and `npm run test:browser`.
 5. Build the `linux-x64` payload in the dev container and run `npm run test:docker -- release/payloads/linux-x64.json` on a host with a Linux Docker engine (see [Docker Hub distribution](distribution/docker.md)).
 6. Merge the release PR only after CI passes. The protected `main` branch must never be bypassed.
 
+## Versions and hotfixes
+
+Versions follow semantic versioning. Pre-releases use the `alpha` label while Code60 is in alpha (`v1.0.0-alpha.N`).
+
+- **Next pre-release:** `npm version prerelease --preid alpha --no-git-tag-version`.
+- **Stable release:** `npm version <major|minor|patch> --no-git-tag-version`.
+
+A hotfix is an ordinary release with the next version, never a replacement:
+
+- **Number:** the next pre-release while in alpha (`v1.0.0-alpha.5` after `alpha.4`), or a patch bump once stable (`v1.0.1` after `v1.0.0`).
+- **Path:** merge the fix to `main`, then follow every step on this page. The release scripts refuse a commit that is not on `main` and never replace a published release (`scripts/release/common.mjs`), so there are no hotfix or maintenance branches.
+- **Contents:** a hotfix ships everything merged to `main` since the last release. Check that nothing unready has landed before tagging.
+- **Docker tags:** a pre-release publishes its exact version and `latest`; a stable release publishes `X.Y.Z`, `X.Y`, `X` and `latest` (`scripts/release/docker-tags.mjs`).
+
 ## Tag and dispatch release validation
 
-Tag the merged release commit on `main` with its exact package version (`vX.Y.Z` or `vX.Y.Z-beta.N`) and push the tag only as an explicitly authorized release action. Manually dispatch `.github/workflows/release.yml` from `main` with that tag:
+Tag the merged release commit on `main` with its exact package version (`vX.Y.Z` or `vX.Y.Z-alpha.N`) and push the tag only as an explicitly authorized release action. Manually dispatch `.github/workflows/release.yml` from `main` with that tag:
 
 - **`preflight`:** Verifies tag and manifest agreement on `main` (`scripts/release/preflight.mjs`).
 - **`validate`:** Runs `npm run check` and the browser tests.
