@@ -4745,13 +4745,7 @@ export class ApplicationHost {
       );
       for (const listed of state.history) {
         const live = liveRuns.get(listed.record.id);
-        const worker = state.conversations.workers.get(listed.record.id);
-        const owned =
-          worker && worker.directory === workspace.dir
-            ? state.conversations.sessions.find(
-                (session) => worker.generation === session.chatGeneration,
-              )
-            : undefined;
+        const owned = state.conversations.workerOwner(listed.record.id, workspace.dir);
         sessions.push({
           id: listed.record.id,
           projectId: owner.id,
@@ -4895,10 +4889,7 @@ export class ApplicationHost {
     allEvents: boolean,
     summary = false,
   ): OrchestrationChat {
-    const owned = [...this.conversations.workers].filter(
-      ([, worker]) =>
-        worker.generation === session.chatGeneration && worker.directory === this.workspace?.dir,
-    );
+    const owned = [...this.conversations.dispatchedWorkers(session, this.workspace?.dir)];
     return {
       rewindRevision: session.checkpoints?.revision ?? 0,
       ...(session.checkpoints?.undoTarget
@@ -4930,7 +4921,7 @@ export class ApplicationHost {
       plans: session.plans?.list() ?? [],
       workers: owned.map(([id]) => id),
       workerLabels: Object.fromEntries(
-        owned.flatMap(([id, worker]) => (worker.label ? [[id, worker.label]] : [])),
+        owned.flatMap(([id, label]) => (label ? [[id, label]] : [])),
       ),
       run: session.run ?? null,
       directory: session.chatDirectory,
