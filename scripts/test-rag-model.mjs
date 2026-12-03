@@ -177,7 +177,7 @@ if (process.argv.includes("--model")) {
     unavailable.select(join(directory, "database.sqlite"));
     await assert.rejects(
       unavailable.rebuild(identity(), async () => []),
-      /bundled model assets/,
+      /bundled model files/,
     );
     let cancelled = false;
     const dispose = service.subscribe((status) => {
