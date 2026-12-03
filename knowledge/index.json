@@ -604,6 +604,39 @@
       ]
     },
     {
+      "id": "KB-ARCH-012",
+      "title": "ADR: Two-Way Slack Chat Channel",
+      "domain": "architecture",
+      "kind": "adr",
+      "status": "draft",
+      "summary": "Code60 adds a two-way Slack channel over outbound Socket Mode that gives one linked Slack user full control, approvals included, in a direct message.",
+      "updated": "2026-12-03",
+      "path": "knowledge/architecture/decisions/slack-chat-channel.md",
+      "lines": 115,
+      "bytes": 6323,
+      "code_refs": [
+        "SECURITY.md",
+        "COMPATIBILITY.md",
+        "src/gateway",
+        "src/application/alerts.ts",
+        "test/boundaries.test.ts",
+        "ad-hoc-plans/slack-chat-plan.md"
+      ],
+      "related": [
+        "KB-ARCH-002",
+        "KB-ARCH-003",
+        "KB-ARCH-008",
+        "KB-ARCH-009"
+      ],
+      "tags": [
+        "adr",
+        "slack",
+        "chat",
+        "integration",
+        "security"
+      ]
+    },
+    {
       "id": "KB-OPS-001",
       "title": "Backend and Scheduled Jobs Recovery",
       "domain": "operations",
