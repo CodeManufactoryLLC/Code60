@@ -489,10 +489,10 @@
       "kind": "adr",
       "status": "active",
       "summary": "Pull requests stay gated on Linux; macOS and Windows runners execute only a small platform contract layer, with packaged smoke tests nightly.",
-      "updated": "2026-12-01",
+      "updated": "2026-12-03",
       "path": "knowledge/architecture/decisions/cross-platform-ci.md",
-      "lines": 110,
-      "bytes": 6204,
+      "lines": 111,
+      "bytes": 6451,
       "code_refs": [
         ".github/workflows/ci.yml",
         ".github/workflows/release.yml",

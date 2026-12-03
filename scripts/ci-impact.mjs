@@ -91,8 +91,11 @@ export function selectedJobs(plan) {
 
 export function changedPaths(event, cwd) {
   const pr = event.pull_request;
-  const base = pr ? pr.base.sha : event.before;
-  const head = pr ? pr.head.sha : event.after;
+  // A merge queue entry is tested as its base plus every entry ahead of it plus its own pull
+  // request, so its changes are everything between the base it was built on and its head.
+  const group = event.merge_group;
+  const base = pr ? pr.base.sha : group ? group.base_sha : event.before;
+  const head = pr ? pr.head.sha : group ? group.head_sha : event.after;
   if (
     ![base, head].every(
       (sha) => typeof sha === "string" && /^[0-9a-f]{40}$/.test(sha) && !/^0+$/.test(sha),
