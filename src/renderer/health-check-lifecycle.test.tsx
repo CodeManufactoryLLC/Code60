@@ -306,10 +306,13 @@ describe("HealthCheckPage lifecycle", () => {
       clientVersion: "0.4.1",
     });
     const html = renderToStaticMarkup(element);
-    expect(html).toContain("Cannot reach Code60 backend server.");
     expect(html).toContain("Disconnected from the Code60 backend server.");
     expect(html).toContain("Could not reach the Code60 backend.");
     expect(html).toContain(">Retry<");
+    // One report of the lost connection: the notice. The summary keeps its metrics.
+    expect(html).not.toContain("Cannot reach Code60 backend server.");
+    expect(html.match(/Could not reach the Code60 backend\./g)).toHaveLength(1);
+    expect(html).toContain('aria-label="Health status breakdown"');
   });
 
   it("does not call a failed check a lost connection while the backend still answers", () => {
