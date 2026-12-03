@@ -394,6 +394,8 @@ describe("desktop release dry run", () => {
     const upload = steps.find((step) => step.with?.name === "desktop-tree-${{ matrix.target }}");
     expect(upload.if).toBe("runner.os == 'Windows' && inputs.journey != 'update'");
     expect(upload.with.path).toContain("tree.json");
+    // Files whose names start with a dot are part of the tree the release job verifies.
+    expect(upload.with["include-hidden-files"]).toBe(true);
   });
 
   it("builds every target unless a run started by hand narrows it", () => {
