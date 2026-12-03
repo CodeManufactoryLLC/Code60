@@ -100,6 +100,7 @@ describe("gateway mission-control-snapshot RPC", () => {
         "disk-space",
         "running-agents",
         "working-agents",
+        "open-debug-cases",
         "event-tool-calls",
         "event-thoughts",
         "event-acp-payloads",
@@ -115,6 +116,8 @@ describe("gateway mission-control-snapshot RPC", () => {
       expect(runningAgents?.latest).toBe(0);
       const workingAgents = defaultSnapshot.series.find((s) => s.id === "working-agents");
       expect(workingAgents?.latest).toBe(0);
+      const openCases = defaultSnapshot.series.find((s) => s.id === "open-debug-cases");
+      expect(openCases?.latest).toBe(0);
 
       // Short 1s-resolution windows (30s, 1m, 2m) plus 5m and 24h windows
       const thirtySec = (await (await call({ window: "30s" })).json()) as MissionControlSnapshot;

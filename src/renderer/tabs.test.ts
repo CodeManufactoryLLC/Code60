@@ -43,6 +43,7 @@ describe("page tabs", () => {
         "clone-code60",
         "container-preview",
         "token-vision",
+        "debugger",
       ],
       active: "chat",
     });

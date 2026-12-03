@@ -59,6 +59,7 @@ describe("navigation registry", () => {
       "system-manager",
       "health-check",
       "heartbeat",
+      "debugger",
       "workflows",
       "usage",
       "mcp-servers",

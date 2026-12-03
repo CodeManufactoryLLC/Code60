@@ -206,6 +206,8 @@ export function createBrowserClient(
     onAlertsChanged: (listener) => events.on("alerts-changed", listener),
     heartbeat: (request) => call("heartbeat", request),
     onHeartbeatChanged: (listener) => events.on("heartbeat-changed", listener),
+    debugger: (request) => call("debugger", request),
+    onDebuggerChanged: (listener) => events.on("debugger-changed", listener),
     usageReport: (query) => call("usage-report", query ?? {}),
     usageTurns: (query) => call("usage-turns", query ?? {}),
     usageExport: (request) => call("usage-export", request),

@@ -46,6 +46,7 @@ import {
 import { parseAlertRequest } from "./alerts.js";
 import { parseCloneCode60Request } from "./clone-code60.js";
 import { parseDatabaseWrite } from "./database.js";
+import { parseDebugRequest } from "./debugger.js";
 import { parseDetailIdentity, parseDetailRequest } from "./details.js";
 import {
   parseGitProject,
@@ -191,6 +192,7 @@ export const OPERATIONS = {
   "usage-clear": op(parseUsageClearRequest).returns<{ cleared: boolean; deleted: number }>(),
   "health-check": op(parseHealthCheckRequest).returns<Bridge.HealthSnapshot>(),
   heartbeat: op(parseHeartbeatRequest).returns<Bridge.HeartbeatSnapshot>(),
+  debugger: op(parseDebugRequest).returns<Bridge.DebugSnapshot>(),
 
   // MCP management
   "mcp-recovery": op(mcp(mcpRecoveryRequestSchema)).returns<Bridge.McpRecoveryResponse>(),

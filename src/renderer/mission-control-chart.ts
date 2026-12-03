@@ -92,6 +92,7 @@ const SERIES_STYLE: Record<MissionControlMetricId, { color: string; dashArray?: 
   "disk-space": { color: "var(--mc-series-disk, #ee5396)" },
   "running-agents": { color: "var(--mc-series-agents, #8a3ffc)" },
   "working-agents": { color: "var(--mc-series-working, #198038)" },
+  "open-debug-cases": { color: "var(--mc-series-debug, #da1e28)" },
   "event-tool-calls": { color: "var(--mc-series-tool-calls, #ff832b)" },
   "event-thoughts": { color: "var(--mc-series-thoughts, #1192e8)" },
   "event-acp-payloads": { color: "var(--mc-series-acp-payloads, #9f1853)" },
@@ -103,6 +104,7 @@ const COUNT_LABELS: Partial<Record<MissionControlMetricId, { singular: string; p
   {
     "running-agents": { singular: "agent", plural: "agents" },
     "working-agents": { singular: "agent", plural: "agents" },
+    "open-debug-cases": { singular: "open case", plural: "open cases" },
     "event-tool-calls": { singular: "tool call", plural: "tool calls" },
     "event-thoughts": { singular: "thought", plural: "thoughts" },
     "event-acp-payloads": { singular: "payload", plural: "payloads" },

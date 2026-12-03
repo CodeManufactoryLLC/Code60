@@ -79,6 +79,7 @@ export function code60Paths(env: Env) {
     gateway: join(state, "gateway"),
     automations: join(state, "automations"),
     heartbeat: join(state, "heartbeat"),
+    debugger: join(state, "debugger"),
     relay: join(state, "relay"),
     workflows: join(state, "workflows"),
     usage: join(state, "usage"),

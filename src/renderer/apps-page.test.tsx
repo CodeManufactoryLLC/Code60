@@ -19,6 +19,7 @@ describe("Apps home", () => {
       "Codebase Index",
       "Commands",
       "Data Viewer",
+      "Debugger",
       "GitHub",
       "Health Check",
       "Maintenance",

@@ -17,7 +17,9 @@ import { ContainerPreviewPage } from "./container-preview.js";
 import { ContentHeaderSlot } from "./content-page-header.js";
 import { CustomAgentsPage } from "./custom-agents.js";
 import { DatabaseActions } from "./database-actions.js";
+import { DebuggerPage } from "./debugger.js";
 import { EpisodicMemoryPage } from "./episodic-memory.js";
+import { errorMessage } from "./error-message.js";
 import { EventsPage } from "./events.js";
 import { GithubPage } from "./github-page.js";
 import { HealthCheckPage } from "./health-check.js";
@@ -160,6 +162,8 @@ export function AppPages(props: AppPagesProps) {
     />
   );
   const [searchTarget, setSearchTarget] = useState<ProjectSearchOpened | null>(null);
+  // The case a Debug action asked the Debugger to show.
+  const [debugFocus, setDebugFocus] = useState<string | undefined>();
   useEffect(() => {
     if (!searchTarget) return;
     if (snapshot?.databaseEpoch !== searchTarget.databaseEpoch) {
@@ -283,6 +287,23 @@ export function AppPages(props: AppPagesProps) {
       <HealthCheckPage
         api={api}
         active={!splash && tabs.active === "health-check"}
+        onDebug={(checkId, targetId) => {
+          void (async () => {
+            try {
+              const next = await api.debugger?.({
+                action: "open",
+                checkId,
+                ...(targetId ? { targetId } : {}),
+              });
+              setDebugFocus(next?.focusCaseId);
+              if (!next?.focusCaseId)
+                notify("This check passes now, so there is nothing to debug.", "info");
+              void navigation.open({ kind: "page", id: "debugger" });
+            } catch (cause) {
+              notify(errorMessage(cause, "Could not open the Debugger."), "error");
+            }
+          })();
+        }}
         {...(snapshot?.versions?.code60 ? { clientVersion: snapshot.versions.code60 } : {})}
         onNotify={notify}
         onAskChat={(prompt) => {
@@ -327,6 +348,22 @@ export function AppPages(props: AppPagesProps) {
             }
             void navigation.open({ kind: "page", id: link.id as RenderedPageId });
           }
+        }}
+      />
+    ),
+    debugger: (
+      <DebuggerPage
+        api={api}
+        active={!splash && tabs.active === "debugger"}
+        focusCaseId={debugFocus}
+        onNotify={notify}
+        onNavigate={(link) => {
+          if (link.kind === "relay")
+            void props.openRelay().catch(() => void navigation.open({ kind: "page", id: "chat" }));
+          else if (link.kind === "settings" && isSettingsSection(link.id))
+            void navigation.open({ kind: "settings", id: link.id });
+          else if (link.kind === "page")
+            void navigation.open({ kind: "page", id: link.id as RenderedPageId });
         }}
       />
     ),

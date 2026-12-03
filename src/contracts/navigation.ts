@@ -163,6 +163,15 @@ export const pages = [
     icon: "app-heartbeat",
   },
   {
+    id: "debugger",
+    initialOrder: 36,
+    label: "Debugger",
+    group: "apps",
+    order: 2,
+    database: false,
+    icon: "app-debugger",
+  },
+  {
     id: "usage",
     initialOrder: 30,
     label: "Usage",

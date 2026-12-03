@@ -19,6 +19,7 @@ import {
   collectWorkflowFailureAlert,
   collectWorkflowLiveAlerts,
   collectWorkspaceAlerts,
+  DebuggerService,
   DesktopAutomations,
   DesktopLogStore,
   DesktopWorkflows,
@@ -601,6 +602,14 @@ export async function startGateway(options: GatewayOptions = {}) {
     },
   });
   application.knowledge.setHeartbeatStatus(() => heartbeat.redactedStatus());
+  const debuggerService = new DebuggerService({
+    env,
+    runHealthCheck: (scope) => healthCheck.handle({ action: "run", scope }),
+    inspectHeartbeat: () => heartbeat.handle({ action: "run", mode: "inspect" }),
+    runHeartbeatActions: (actionIds) => heartbeat.runActions(actionIds),
+    heartbeatPolicy: () => heartbeat.snapshot().policy,
+    updateHeartbeatPolicy: (policy) => heartbeat.handle({ action: "updatePolicy", policy }),
+  });
   const missionControl = new MissionControlService({
     readDiskUsedPercent: () => readDiskUsedPercent(stateHome(env)),
     runningAgents: () =>
@@ -611,6 +620,7 @@ export async function startGateway(options: GatewayOptions = {}) {
       application.workingAgentCount() +
       workflows.runningAgentCount() +
       (scheduler?.scheduler.activePromptExecutionCount() ?? 0),
+    openDebugCases: () => debuggerService.snapshot().metrics.open,
     usageTokens: (windowStartMs, windowEndMs, bucketMs, bucketCount) =>
       usage.cumulativeTokenSeries(windowStartMs, windowEndMs, bucketMs, bucketCount),
   });
@@ -683,6 +693,7 @@ export async function startGateway(options: GatewayOptions = {}) {
       missionControl,
       env,
       runDeltas,
+      debuggerService,
     ),
     ...serverOperations,
   });
@@ -784,8 +795,13 @@ export async function startGateway(options: GatewayOptions = {}) {
     healthCheck.subscribe((snapshot) => {
       void alerts.syncSource(ALERT_PREFIXES.health, collectHealthAlerts(snapshot)).catch(() => {});
       emit("health-changed", snapshot);
+      void debuggerService.observeHealth(snapshot).catch(() => {});
     }),
-    heartbeat.subscribe((snapshot) => emit("heartbeat-changed", snapshot)),
+    heartbeat.subscribe((snapshot) => {
+      emit("heartbeat-changed", snapshot);
+      void debuggerService.observeHeartbeat(snapshot).catch(() => {});
+    }),
+    debuggerService.subscribe((snapshot) => emit("debugger-changed", snapshot)),
   ];
   const detach = async (session: string) => {
     const owner = owners.get(session);
@@ -1358,6 +1374,7 @@ export async function startGateway(options: GatewayOptions = {}) {
       for (const dispose of disposers) dispose();
       await cloneCode60.close();
       await heartbeat.stop();
+      await debuggerService.stop();
       missionControl.stop();
       healthCheck.dispose();
       automations.reset();
@@ -1447,6 +1464,7 @@ export async function startGateway(options: GatewayOptions = {}) {
     await application.restore({ prepareDefaultDatabase: true });
     resolveAppReady();
     await workflows.reconcileOnStartup().catch(() => {});
+    await debuggerService.start();
     await heartbeat.start();
     missionControl.start();
     await webServer.start(options.container ? false : (settings?.webServerEnabled ?? false));
@@ -1465,6 +1483,7 @@ export async function startGateway(options: GatewayOptions = {}) {
     for (const dispose of disposers) dispose();
     await cloneCode60.close().catch(() => {});
     await heartbeat.stop().catch(() => {});
+    await debuggerService.stop().catch(() => {});
     missionControl.stop();
     healthCheck.dispose();
     resolveAppReady();

@@ -1,4 +1,4 @@
-import { Chat, Close, Copy, Launch, Renew } from "@carbon/icons-react";
+import { Chat, Close, Copy, Debug, Launch, Renew } from "@carbon/icons-react";
 import {
   ActionableNotification,
   Button,
@@ -606,6 +606,7 @@ export function HealthCheckPage({
   clientVersion,
   onNavigate,
   onAskChat,
+  onDebug,
   onNotify,
 }: {
   api: Pick<ApplicationClient, "healthCheck" | "onHealthChanged">;
@@ -613,6 +614,8 @@ export function HealthCheckPage({
   clientVersion?: string;
   onNavigate?: (link: HealthDeepLink, prompt?: string) => void;
   onAskChat?: (prompt: string) => void;
+  /** Opens the Debugger on this check's case. */
+  onDebug?: (checkId: HealthCheckId, targetId?: string) => void;
   onNotify?: (text: string, tone?: ToastTone) => void;
 }) {
   const [snapshot, setSnapshot] = useState<HealthSnapshot>();
@@ -1232,6 +1235,19 @@ export function HealthCheckPage({
                                     >
                                       {actionLabel}
                                     </Button>
+                                  )}
+                                  {onDebug && isHealthCheckIssue(check.status) && (
+                                    <IconButton
+                                      kind="ghost"
+                                      size="sm"
+                                      align="left"
+                                      enterDelayMs={400}
+                                      label="Debug"
+                                      aria-label={`Debug ${check.title}`}
+                                      onClick={() => onDebug(check.id)}
+                                    >
+                                      <Debug />
+                                    </IconButton>
                                   )}
                                   {onAskChat && isHealthCheckIssue(check.status) && (
                                     <IconButton

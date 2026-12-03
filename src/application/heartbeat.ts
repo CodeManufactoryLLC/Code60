@@ -9,6 +9,7 @@ import {
   HEARTBEAT_STATE_MAX_BYTES,
   type HealthCheckItem,
   type HealthSnapshot,
+  type HeartbeatActionId,
   type HeartbeatFinding,
   type HeartbeatFindingCode,
   type HeartbeatPersistedState,
@@ -16,6 +17,7 @@ import {
   type HeartbeatRequest,
   type HeartbeatRunRecord,
   type HeartbeatSnapshot,
+  type HeartbeatTrigger,
   heartbeatPersistedStateSchema,
   heartbeatPolicySchema,
   type LogSink,
@@ -447,9 +449,18 @@ export class HeartbeatService {
     }
   }
 
+  /**
+   * Runs only the named actions in maintain mode, for a Debugger repair. Policy still applies, so
+   * an action whose automatic behavior is switched off reports itself skipped.
+   */
+  runActions(actionIds: readonly HeartbeatActionId[]): Promise<HeartbeatSnapshot> {
+    return this.triggerRun("debugger", "maintain", actionIds);
+  }
+
   async triggerRun(
-    trigger: "schedule" | "manual",
+    trigger: HeartbeatTrigger,
     mode: HeartbeatMode,
+    only?: readonly HeartbeatActionId[],
   ): Promise<HeartbeatSnapshot> {
     await this.loadState();
     if (this.activeFlight) {
@@ -461,7 +472,9 @@ export class HeartbeatService {
     const runId = randomUUID();
     const sequence = this.state.sequence + 1;
     const policy = { ...this.state.policy };
-    const runners = this.buildRunners(mode, policy, runId);
+    const runners = this.buildRunners(mode, policy, runId).filter(
+      (runner) => !only || only.includes(runner.definition.id),
+    );
 
     let flight!: Promise<HeartbeatSnapshot>;
     flight = (async () => {
