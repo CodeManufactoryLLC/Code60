@@ -1,7 +1,7 @@
 {
   "$schema": "./schema.json",
   "schemaVersion": 1,
-  "generatedAt": "2026-12-02",
+  "generatedAt": "2026-12-03",
   "limits": {
     "maxLines": 150,
     "maxBytes": 10240,
@@ -771,13 +771,15 @@
       "domain": "operations",
       "kind": "runbook",
       "status": "active",
-      "summary": "Release preparation checklist, tag-and-dispatch validation workflow, Linux image acceptance gates, and Docker Hub publishing.",
-      "updated": "2026-11-29",
+      "summary": "Release preparation checklist, version and hotfix conventions, tag-and-dispatch validation workflow, Linux image acceptance gates, and Docker Hub publishing.",
+      "updated": "2026-12-03",
       "path": "knowledge/operations/releasing.md",
-      "lines": 62,
-      "bytes": 4272,
+      "lines": 78,
+      "bytes": 5449,
       "code_refs": [
         ".github/workflows/release.yml",
+        "scripts/release/common.mjs",
+        "scripts/release/docker-tags.mjs",
         ".github/actions/linux-payload/action.yml",
         ".github/actions/docker-image-acceptance/action.yml",
         ".github/workflows/publish-docker.yml",
