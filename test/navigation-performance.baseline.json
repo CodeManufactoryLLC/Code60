@@ -1,0 +1,37 @@
+{
+  "home": {
+    "transcriptReads": 0,
+    "responseKiB": 0,
+    "hiddenRenders": 8397
+  },
+  "search": {
+    "transcriptReads": 0,
+    "responseKiB": 11,
+    "hiddenRenders": 14565
+  },
+  "search-again": {
+    "transcriptReads": 0,
+    "responseKiB": 0,
+    "hiddenRenders": 2943
+  },
+  "assistants": {
+    "transcriptReads": 24,
+    "responseKiB": 4156,
+    "hiddenRenders": 279478
+  },
+  "usage": {
+    "transcriptReads": 0,
+    "responseKiB": 1,
+    "hiddenRenders": 12210
+  },
+  "chat": {
+    "transcriptReads": 0,
+    "responseKiB": 4,
+    "hiddenRenders": 27587
+  },
+  "home-return": {
+    "transcriptReads": 0,
+    "responseKiB": 0,
+    "hiddenRenders": 12015
+  }
+}

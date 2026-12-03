@@ -1,0 +1,426 @@
+import { execFileSync } from "node:child_process";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import { expect, type Page, test } from "@playwright/test";
+import { expandNavigation } from "./fixtures/browser-actions.js";
+import { browserApp, createDatabase, onboard, openProject } from "./fixtures/browser-app.js";
+import { commitFixture } from "./fixtures/git-repository.js";
+import { NAVIGATION_JOURNEY_BUDGET_MS, NAVIGATION_SETTLE_BUDGET_MS } from "./support/budgets.js";
+
+/**
+ * Navigation performance ratchet.
+ *
+ * A project with a large saved history is opened in the real gateway and renderer, then a fixed
+ * sidebar journey is measured step by step. The assertions use counts that do not depend on
+ * machine speed: saved transcripts read, bytes received and React components rendered inside
+ * pages that stay hidden. Timings are reported for diagnosis only.
+ *
+ * Every metric is compared with test/navigation-performance.baseline.json. A step that gets worse
+ * fails. A step that gets much better also fails until the baseline is lowered, so an improvement
+ * cannot be lost again later. To record new values, run this test with
+ * CODE60_UPDATE_NAVIGATION_BASELINE=1 and commit the updated file.
+ */
+
+const SEEDED_RUNS = 24;
+const MESSAGES_PER_RUN = 160;
+const MESSAGE_TEXT = "Seeded transcript line for navigation performance. ".repeat(20);
+/** React commits and requests must both be quiet this long before a step counts as settled. */
+const QUIET_MS = 1_500;
+const BASELINE = resolve("test/navigation-performance.baseline.json");
+
+interface StepMetrics {
+  /** `events` reads of saved run transcripts started by the step. */
+  transcriptReads: number;
+  /** Response bytes from every application operation the step started, in KiB. */
+  responseKiB: number;
+  /** React components rendered inside pages that were hidden both before and after the step. */
+  hiddenRenders: number;
+}
+interface StepReport extends StepMetrics {
+  step: string;
+  operations: Record<string, number>;
+  renders: Record<string, number>;
+  commits: number;
+  /** Diagnostic only: click handler time from the Event Timing API. */
+  clickProcessingMs: number | null;
+  /** Diagnostic only: from the click until the destination panel stopped being hidden. */
+  panelVisibleMs: number | null;
+}
+type Baseline = Record<string, StepMetrics>;
+
+/** Sidebar destinations in journey order. `again` re-clicks the page that is already open. */
+const journey = [
+  { step: "home", tab: "Home", panel: "panel-home" },
+  { step: "search", tab: "Search", panel: "panel-search" },
+  { step: "search-again", tab: "Search", panel: "panel-search" },
+  { step: "assistants", tab: "Assistants", panel: "panel-custom-agents" },
+  { step: "usage", tab: "Usage", panel: "panel-usage", group: "System" },
+  { step: "chat", tab: "Chat", panel: "panel-chat" },
+  { step: "home-return", tab: "Home", panel: "panel-home" },
+] as const;
+
+/**
+ * Installed before the renderer loads. A React DevTools hook observes every commit, including in
+ * production builds, and a fetch wrapper attributes requests to application operations.
+ */
+function installProbe(quietMs: number) {
+  type Fiber = {
+    tag: number;
+    flags: number;
+    child: Fiber | null;
+    sibling: Fiber | null;
+    alternate: Fiber | null;
+    stateNode: unknown;
+  };
+  const components = new Set([0, 1, 11, 14, 15]);
+  const PERFORMED_WORK = 1;
+  const HOST_COMPONENT = 5;
+  const probe = {
+    recording: false,
+    inflight: 0,
+    lastActivity: performance.now(),
+    commits: 0,
+    renders: {} as Record<string, number>,
+    operations: [] as { operation: string; action?: string; bytes: number }[],
+    clickStart: null as number | null,
+    clickProcessing: null as number | null,
+    panelVisible: null as number | null,
+    target: "",
+    before: "",
+    quietMs,
+    begin(target: string) {
+      probe.recording = true;
+      probe.commits = 0;
+      probe.renders = {};
+      probe.operations = [];
+      probe.clickStart = null;
+      probe.clickProcessing = null;
+      probe.panelVisible = null;
+      probe.target = target;
+      probe.before =
+        document.querySelector<HTMLElement>(".page-panel:not([hidden])")?.id ?? "unknown";
+    },
+    settled() {
+      return probe.inflight === 0 && performance.now() - probe.lastActivity >= probe.quietMs;
+    },
+    end() {
+      probe.recording = false;
+      return {
+        before: probe.before,
+        commits: probe.commits,
+        renders: probe.renders,
+        operations: probe.operations,
+        clickProcessing: probe.clickProcessing,
+        panelVisible:
+          probe.clickStart !== null && probe.panelVisible !== null
+            ? probe.panelVisible - probe.clickStart
+            : null,
+      };
+    },
+  };
+  const count = (root: { current: Fiber }) => {
+    const stack: [Fiber | null, string | null][] = [[root.current.child, null]];
+    while (stack.length > 0) {
+      const [fiber, panel] = stack.pop() as [Fiber | null, string | null];
+      if (!fiber) continue;
+      if (fiber.sibling) stack.push([fiber.sibling, panel]);
+      const node = fiber.stateNode as { id?: unknown } | null;
+      const here =
+        fiber.tag === HOST_COMPONENT && typeof node?.id === "string" && node.id.startsWith("panel-")
+          ? node.id
+          : panel;
+      const previous = fiber.alternate;
+      if (
+        components.has(fiber.tag) &&
+        (previous === null || (fiber.flags & PERFORMED_WORK) === PERFORMED_WORK)
+      ) {
+        const key = here ?? "shell";
+        probe.renders[key] = (probe.renders[key] ?? 0) + 1;
+      }
+      // A child list shared with the previous tree was reused without rendering.
+      if (fiber.child && !(previous && previous.child === fiber.child))
+        stack.push([fiber.child, here]);
+    }
+  };
+  const renderers = new Map<number, unknown>();
+  Object.defineProperty(window, "__REACT_DEVTOOLS_GLOBAL_HOOK__", {
+    configurable: true,
+    value: {
+      renderers,
+      supportsFiber: true,
+      isDisabled: false,
+      checkDCE() {},
+      inject(renderer: unknown) {
+        renderers.set(renderers.size + 1, renderer);
+        return renderers.size;
+      },
+      onScheduleFiberRoot() {},
+      onCommitFiberUnmount() {},
+      onPostCommitFiberRoot() {},
+      onCommitFiberRoot(_id: number, root: { current: Fiber }) {
+        probe.lastActivity = performance.now();
+        if (!probe.recording) return;
+        probe.commits++;
+        count(root);
+      },
+    },
+  });
+  const fetch = window.fetch.bind(window);
+  window.fetch = async (input, init) => {
+    probe.inflight++;
+    probe.lastActivity = performance.now();
+    let operation = "other";
+    let action: string | undefined;
+    try {
+      const body = JSON.parse(String(init?.body)) as {
+        operation?: string;
+        value?: { type?: unknown };
+      };
+      operation = body.operation ?? "other";
+      if (operation === "action" && typeof body.value?.type === "string") action = body.value.type;
+    } catch {
+      // Requests without a JSON body are counted as "other".
+    }
+    const recording = probe.recording;
+    try {
+      const response = await fetch(input, init);
+      const bytes = recording ? (await response.clone().text()).length : 0;
+      if (recording) probe.operations.push({ operation, ...(action ? { action } : {}), bytes });
+      return response;
+    } finally {
+      probe.inflight--;
+      probe.lastActivity = performance.now();
+    }
+  };
+  new PerformanceObserver((list) => {
+    for (const entry of list.getEntries() as PerformanceEventTiming[]) {
+      const tab = (entry.target as Element | null)?.closest?.('[role="tab"]');
+      if (!probe.recording || entry.name !== "click" || tab?.id !== probe.target) continue;
+      probe.clickStart = entry.startTime;
+      probe.clickProcessing = entry.processingEnd - entry.processingStart;
+    }
+  }).observe({ type: "event", durationThreshold: 16 } as PerformanceObserverInit);
+  new MutationObserver((records) => {
+    for (const record of records) {
+      const panel = record.target as HTMLElement;
+      if (probe.recording && probe.panelVisible === null && !panel.hidden)
+        if (panel.classList.contains("page-panel")) probe.panelVisible = performance.now();
+    }
+  }).observe(document, { subtree: true, attributes: true, attributeFilter: ["hidden"] });
+  Object.defineProperty(window, "__navigationPerformance", { value: probe });
+}
+
+type Probe = {
+  begin(target: string): void;
+  settled(): boolean;
+  end(): {
+    before: string;
+    commits: number;
+    renders: Record<string, number>;
+    operations: { operation: string; action?: string; bytes: number }[];
+    clickProcessing: number | null;
+    panelVisible: number | null;
+  };
+};
+// Evaluated in the page, so each call names the probe itself.
+const settled = (page: Page) =>
+  page.evaluate(() =>
+    (window as unknown as { __navigationPerformance: Probe }).__navigationPerformance.settled(),
+  );
+const begin = (page: Page, target: string) =>
+  page.evaluate(
+    (id) =>
+      (window as unknown as { __navigationPerformance: Probe }).__navigationPerformance.begin(id),
+    target,
+  );
+const end = (page: Page) =>
+  page.evaluate(() =>
+    (window as unknown as { __navigationPerformance: Probe }).__navigationPerformance.end(),
+  );
+
+/** Writes finished runs with long transcripts straight into the project's record store. */
+async function seedHistory(repository: string) {
+  const runs = join(repository, ".git", "code60", "runs");
+  for (let index = 0; index < SEEDED_RUNS; index++) {
+    const id = `seed-${String(index).padStart(3, "0")}`;
+    const started = new Date(Date.UTC(2026, 0, 1, 0, index)).toISOString();
+    const ended = new Date(Date.UTC(2026, 0, 1, 0, index, 30)).toISOString();
+    const directory = join(runs, id);
+    await mkdir(directory, { recursive: true });
+    await writeFile(
+      join(directory, "run.json"),
+      `${JSON.stringify(
+        {
+          id,
+          agent: "claude",
+          status: "finished",
+          firstPrompt: `Seeded task ${index}`,
+          turns: 1,
+          base: null,
+          branch: null,
+          worktree: repository,
+          ownerPid: 999_999,
+          startedAt: started,
+          endedAt: ended,
+          format: 1,
+        },
+        null,
+        2,
+      )}\n`,
+    );
+    const events = [
+      { type: "prompt", turn: 1, text: `Seeded task ${index}` },
+      ...Array.from({ length: MESSAGES_PER_RUN }, (_, line) => ({
+        type: "message",
+        text: `${line}: ${MESSAGE_TEXT}`,
+      })),
+      { type: "turnEnd", turn: 1, stopReason: "end_turn", outcome: "finished" },
+      { type: "status", status: "finished" },
+    ];
+    await writeFile(
+      join(directory, "events.jsonl"),
+      events.map((event) => `${JSON.stringify({ runId: id, at: ended, ...event })}\n`).join(""),
+    );
+  }
+}
+
+function metrics(report: ReturnType<Probe["end"]>, after: string): StepMetrics {
+  const hidden = Object.entries(report.renders)
+    .filter(([panel]) => panel !== "shell" && panel !== report.before && panel !== after)
+    .reduce((total, [, renders]) => total + renders, 0);
+  return {
+    transcriptReads: report.operations.filter((item) => item.action === "events").length,
+    responseKiB: Math.round(
+      report.operations.reduce((total, item) => total + item.bytes, 0) / 1024,
+    ),
+    hiddenRenders: hidden,
+  };
+}
+
+/**
+ * Worse than the baseline fails. Much better also fails, so the ratchet only moves down. Byte and
+ * render counts allow a little slack for background polling that lands inside a step.
+ */
+function compare(step: string, actual: StepMetrics, expected: StepMetrics | undefined) {
+  if (!expected) return [`${step}: no baseline recorded`];
+  const failures: string[] = [];
+  const limits: [keyof StepMetrics, number, number][] = [
+    ["transcriptReads", 0, 0],
+    ["responseKiB", 0.15, 64],
+    ["hiddenRenders", 0.15, 40],
+  ];
+  for (const [metric, ratio, absolute] of limits) {
+    const slack = Math.max(absolute, Math.ceil(expected[metric] * ratio));
+    if (actual[metric] > expected[metric] + slack)
+      failures.push(`${step}: ${metric} rose to ${actual[metric]} (baseline ${expected[metric]})`);
+    else if (actual[metric] < expected[metric] - 2 * slack)
+      failures.push(
+        `${step}: ${metric} fell to ${actual[metric]} (baseline ${expected[metric]}); lower the baseline with CODE60_UPDATE_NAVIGATION_BASELINE=1`,
+      );
+  }
+  return failures;
+}
+
+// Seeding, onboarding and seven settled steps outlast the default 60 s test budget.
+test.describe.configure({ timeout: NAVIGATION_JOURNEY_BUDGET_MS });
+
+test("browser: sidebar navigation stays within its performance baseline", async ({
+  browser,
+}, testInfo) => {
+  const fixture = await browserApp(browser);
+  const repository = join(fixture.directory, "heavy");
+  await mkdir(repository);
+  execFileSync("git", ["init", "-q", "-b", "main"], { cwd: repository });
+  await writeFile(join(repository, "README.md"), "navigation performance fixture\n");
+  execFileSync("git", ["add", "."], { cwd: repository });
+  commitFixture(repository);
+  await seedHistory(repository);
+  try {
+    const { page } = await fixture.open({
+      prepare: async (context) => {
+        await context.addInitScript(installProbe, QUIET_MS);
+      },
+    });
+    await onboard(page);
+    await createDatabase(page, fixture.directory);
+    await expect
+      .poll(async () => (await page.evaluate(() => window.code60.snapshot())).database)
+      .toBe(join(fixture.directory, "projects.sqlite"));
+    await openProject(page, fixture.directory, "heavy");
+    await expect
+      .poll(
+        async () =>
+          (await page.evaluate(() => window.code60.snapshot())).runs.filter((run) =>
+            run.record.id.startsWith("seed-"),
+          ).length,
+        { timeout: NAVIGATION_SETTLE_BUDGET_MS },
+      )
+      .toBe(SEEDED_RUNS);
+    const quiet = () => settled(page);
+    await expect.poll(quiet, { timeout: NAVIGATION_SETTLE_BUDGET_MS }).toBe(true);
+
+    const navigation = page.getByRole("navigation", { name: "Product navigation" });
+    const reports: StepReport[] = [];
+    for (const destination of journey) {
+      if ("group" in destination) {
+        await expandNavigation(page, destination.group);
+        await expect.poll(quiet, { timeout: NAVIGATION_SETTLE_BUDGET_MS }).toBe(true);
+      }
+      const tab = navigation.getByRole("tab", { name: destination.tab, exact: true });
+      await begin(page, (await tab.getAttribute("id")) ?? "");
+      await tab.click();
+      await expect(page.locator(`#${destination.panel}`)).toBeVisible();
+      await expect.poll(quiet, { timeout: NAVIGATION_SETTLE_BUDGET_MS }).toBe(true);
+      const raw = await end(page);
+      const operations: Record<string, number> = {};
+      for (const item of raw.operations) {
+        const key = item.action ? `action:${item.action}` : item.operation;
+        operations[key] = (operations[key] ?? 0) + 1;
+      }
+      reports.push({
+        step: destination.step,
+        ...metrics(raw, destination.panel),
+        operations,
+        renders: raw.renders,
+        commits: raw.commits,
+        clickProcessingMs: raw.clickProcessing === null ? null : Math.round(raw.clickProcessing),
+        panelVisibleMs: raw.panelVisible === null ? null : Math.round(raw.panelVisible),
+      });
+    }
+
+    const report = JSON.stringify(reports, null, 2);
+    await testInfo.attach("navigation-performance.json", {
+      body: report,
+      contentType: "application/json",
+    });
+    console.table(
+      reports.map(({ step, transcriptReads, responseKiB, hiddenRenders, commits, ...timing }) => ({
+        step,
+        transcriptReads,
+        responseKiB,
+        hiddenRenders,
+        commits,
+        clickProcessingMs: timing.clickProcessingMs,
+        panelVisibleMs: timing.panelVisibleMs,
+      })),
+    );
+
+    const measured: Baseline = Object.fromEntries(
+      reports.map(({ step, transcriptReads, responseKiB, hiddenRenders }) => [
+        step,
+        { transcriptReads, responseKiB, hiddenRenders },
+      ]),
+    );
+    if (process.env.CODE60_UPDATE_NAVIGATION_BASELINE === "1") {
+      await writeFile(BASELINE, `${JSON.stringify(measured, null, 2)}\n`);
+      return;
+    }
+    const baseline = JSON.parse(await readFile(BASELINE, "utf8")) as Baseline;
+    const failures = reports.flatMap((item) =>
+      compare(item.step, measured[item.step] as StepMetrics, baseline[item.step]),
+    );
+    expect(failures, report).toEqual([]);
+  } finally {
+    await fixture.close();
+  }
+});
