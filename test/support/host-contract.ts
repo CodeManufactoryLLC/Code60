@@ -74,6 +74,11 @@ export interface HostContractHarness {
    * itself: the fake simulates its user, but the files it creates are real.
    */
   realFileJudge?: HostPlatform;
+  /**
+   * Lets every account read the real file at `path`. Only real adapters supply this: the fake
+   * judges whatever entry it is handed.
+   */
+  share?(path: string): Promise<void>;
   /** Delivers a stop request to this process without ending it. */
   requestTermination(kind: "stop" | "hangup"): void;
   /** Releases everything the harness started. */
@@ -203,6 +208,20 @@ export function describeHostContract(name: string, create: () => HostContractHar
       // Statistics read as big integers are judged the same way.
       const big = { uid: BigInt(privateFile.entry.uid), mode: BigInt(privateFile.entry.mode) };
       expect(judge({ path: privateFile.path, entry: big })).toEqual([true, true, false]);
+    });
+
+    it("judges an object as it is now, however often it was asked about before", async () => {
+      const { host, ownership, share } = use();
+      if (!share) return;
+      const { path } = (await ownership()).privateFile;
+      // Asked twice, so an adapter that keeps answers has one to give.
+      for (let asked = 0; asked < 2; asked++)
+        expect(host.ownerOnly(path, await lstat(path))).toBe(true);
+      expect(host.ownerOnly(path, await lstat(path, { bigint: true }))).toBe(true);
+      await share(path);
+      expect(host.ownerOnly(path, await lstat(path))).toBe(false);
+      expect(host.ownerOnly(path, await lstat(path, { bigint: true }))).toBe(false);
+      expect(host.ownedByCurrentUser(path, await lstat(path))).toBe(true);
     });
 
     it("opens files without following a final link", async () => {

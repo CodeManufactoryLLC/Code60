@@ -12,6 +12,17 @@ export type AdapterOs = HostOs;
 /** The POSIX hosts, which share most of their adapter. */
 export type PosixOs = Exclude<HostOs, "win32">;
 
+/**
+ * What `lstat` reported about which object an entry describes and when it last changed. Node
+ * fills these in for every entry; an entry without them is judged without them.
+ */
+export interface EntryIdentity {
+  readonly dev?: number | bigint;
+  readonly ino?: number | bigint;
+  readonly ctimeNs?: bigint;
+  readonly ctimeMs?: number | bigint;
+}
+
 /** The part of a child process the host needs in order to stop it. */
 export interface StoppableProcess {
   readonly pid?: number | undefined;
@@ -87,20 +98,29 @@ export interface HostPlatform {
    * Whether the object at `path` belongs to the user running this process. `entry` is what
    * `lstat(path)` reported; POSIX judges its owner, and Windows asks for the object's owner
    * itself, because `stat` reports none there. Either way a link is judged as itself.
+   *
+   * This and the two judgments below are about the object `entry` describes, as it was when
+   * `entry` was read. POSIX reads them out of `entry`. Windows asks the system once per object and
+   * change: it gives the same answer again only while the object at `path` is still the one
+   * `entry` describes and has not changed since, which the system's change time shows for every
+   * change of owner or access list. An entry without identity or change time is asked about anew.
    */
-  ownedByCurrentUser(path: string, entry: { readonly uid: number | bigint }): boolean;
+  ownedByCurrentUser(
+    path: string,
+    entry: { readonly uid: number | bigint } & EntryIdentity,
+  ): boolean;
   /**
    * Whether nobody but the owner (and the operating system) can use the object at `path`. POSIX
    * judges the mode in `entry`; Windows judges the object's access control list.
    */
-  ownerOnly(path: string, entry: { readonly mode: number | bigint }): boolean;
+  ownerOnly(path: string, entry: { readonly mode: number | bigint } & EntryIdentity): boolean;
   /**
    * Whether someone other than the owner and the system's administrators can change the object at
    * `path`, or replace what a directory holds. POSIX judges the group and other write bits in
    * `entry`; Windows judges the access list, where letting others add new entries to a directory
    * (as on a drive root) does not count, much as a POSIX sticky directory.
    */
-  othersCanWrite(path: string, entry: { readonly mode: number | bigint }): boolean;
+  othersCanWrite(path: string, entry: { readonly mode: number | bigint } & EntryIdentity): boolean;
   /**
    * Opens `path` without following a final symbolic link or junction, and without waiting on a
    * FIFO or device. A final link is refused with an `ELOOP` error. `flags` may hold only access

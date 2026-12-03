@@ -105,6 +105,15 @@ describeHostContract(`real ${process.platform} adapter`, () => {
         foreign: await sample(onWindows ? (process.env.SystemRoot ?? "C:\\Windows") : "/"),
       };
     },
+    async share(path) {
+      // Adds read access for everyone (S-1-1-0) to the list, or the read bits to the mode.
+      if (onWindows)
+        execFileSync(windowsTool("icacls"), [path, "/grant", "*S-1-1-0:R"], {
+          stdio: "ignore",
+          windowsHide: true,
+        });
+      else await chmod(path, SHARED_FILE_MODE);
+    },
     requestTermination(kind) {
       // Emitting on the process object runs the registered listeners without a real signal.
       for (const signal of kind === "hangup" ? (["SIGHUP"] as const) : stopSignals.slice(0, 1))
@@ -277,6 +286,8 @@ describe("the Windows adapter", () => {
       denied?: number[];
       elevated?: boolean;
       inspect?: (path: string) => string;
+      /** What `lstat` reports for a path after the helper looked at it; nothing unless given. */
+      entries?: Record<string, { dev: number; ino: number; ctimeMs: number }>;
       directories?: string[];
       identity?: (pid: number) => string;
     } = {},
@@ -298,6 +309,7 @@ describe("the Windows adapter", () => {
         if (!options.inspect) throw new Error("unexpected helper call");
         return options.inspect(path);
       },
+      entry: (path) => options.entries?.[path],
       async makePrivateDirectory(path, exclusive) {
         made.push(`${exclusive ? "exclusive" : "recursive"} ${path}`);
         directories.add(path);
@@ -376,7 +388,7 @@ describe("the Windows adapter", () => {
     expect(adapter.othersCanWrite("C:\\Users\\a\\shared", anyEntry)).toBe(false);
     expect(adapter.othersCanWrite("C:\\Users\\a\\open", anyEntry)).toBe(true);
     expect(adapter.ownedByCurrentUser("C:\\Windows", anyEntry)).toBe(false);
-    // Every question is asked afresh: an earlier answer about a path is never reused.
+    // An entry that does not say which object it describes is asked about every time.
     expect(inspected).toEqual([
       "C:\\Users\\a\\private",
       "C:\\Users\\a\\private",
@@ -385,6 +397,96 @@ describe("the Windows adapter", () => {
       "C:\\Users\\a\\open",
       "C:\\Windows",
     ]);
+  });
+
+  it("keeps an answer only for the same object, unchanged, and never one it cannot tie to it", () => {
+    const file = "C:\\Users\\a\\state.json";
+    const safe = '{"owner":"current","ownerOnly":true,"othersCanWrite":false}';
+    const open = '{"owner":"current","ownerOnly":false,"othersCanWrite":true}';
+    const first = { uid: 0, mode: 0o100666, dev: 7, ino: 40, ctimeMs: 1000.25 };
+    const entries: Record<string, { dev: number; ino: number; ctimeMs: number }> = {
+      [file]: first,
+    };
+    let answer = safe;
+    const { adapter, inspected } = recorded({ inspect: () => answer, entries });
+    // One inspection answers all three questions about an object.
+    expect(adapter.ownerOnly(file, first)).toBe(true);
+    expect(adapter.ownedByCurrentUser(file, first)).toBe(true);
+    expect(adapter.othersCanWrite(file, first)).toBe(false);
+    expect(inspected).toHaveLength(1);
+    // A change of owner or access list moves the change time: the object is asked about again.
+    answer = open;
+    const changed = { ...first, ctimeMs: 1000.5 };
+    entries[file] = changed;
+    expect(adapter.ownerOnly(file, changed)).toBe(false);
+    expect(adapter.othersCanWrite(file, changed)).toBe(true);
+    expect(inspected).toHaveLength(2);
+    // So is a different object at the same path, and the same object on another volume.
+    for (const replaced of [
+      { ...changed, ino: 41 },
+      { ...changed, dev: 8 },
+    ]) {
+      entries[file] = replaced;
+      expect(adapter.ownerOnly(file, replaced)).toBe(false);
+    }
+    expect(inspected).toHaveLength(4);
+    // An earlier entry is never answered from what a later one learned.
+    answer = safe;
+    entries[file] = first;
+    expect(adapter.ownerOnly(file, first)).toBe(true);
+    expect(inspected).toHaveLength(5);
+
+    // The object changed while the helper looked: the answer is used once and not kept.
+    const moving = recorded({ inspect: () => safe, entries: { [file]: changed } });
+    expect(moving.adapter.ownerOnly(file, first)).toBe(true);
+    expect(moving.adapter.ownerOnly(file, first)).toBe(true);
+    expect(moving.inspected).toHaveLength(2);
+    // The same when the object is gone afterwards.
+    const gone = recorded({ inspect: () => safe });
+    expect(gone.adapter.ownerOnly(file, first)).toBe(true);
+    expect(gone.adapter.ownerOnly(file, first)).toBe(true);
+    expect(gone.inspected).toHaveLength(2);
+
+    // A failure is never kept: the next question reaches the helper again.
+    let fail = true;
+    const failing = recorded({
+      inspect: () => {
+        if (fail) throw Object.assign(new Error("Cannot open object (Windows error 5)"), {});
+        return safe;
+      },
+      entries,
+    });
+    expect(() => failing.adapter.ownerOnly(file, first)).toThrow("Windows error 5");
+    fail = false;
+    expect(failing.adapter.ownerOnly(file, first)).toBe(true);
+    expect(failing.inspected).toHaveLength(2);
+
+    // Entries read as big integers are told apart the same way.
+    const big = { uid: 0n, mode: 0o100666n, dev: 7n, ino: 2n ** 60n, ctimeNs: 5n };
+    const bigEntries = { [file]: big } as unknown as typeof entries;
+    const wide = recorded({ inspect: () => safe, entries: bigEntries });
+    expect(wide.adapter.ownerOnly(file, big)).toBe(true);
+    expect(wide.adapter.ownedByCurrentUser(file, big)).toBe(true);
+    expect(wide.adapter.ownerOnly(file, { ...big, ctimeNs: 6n })).toBe(true);
+    expect(wide.inspected).toHaveLength(2);
+  });
+
+  it("keeps a bounded number of answers, dropping the oldest", () => {
+    const safe = '{"owner":"current","ownerOnly":true,"othersCanWrite":false}';
+    const entry = { uid: 0, mode: 0o100666, dev: 1, ino: 1, ctimeMs: 1 };
+    const path = (index: number) => `C:\\logs\\${index}.jsonl`;
+    const entries = Object.fromEntries(
+      Array.from({ length: 2049 }, (_, index) => [path(index), entry]),
+    );
+    const { adapter, inspected } = recorded({ inspect: () => safe, entries });
+    for (let index = 0; index < 2049; index++) adapter.ownerOnly(path(index), entry);
+    expect(inspected).toHaveLength(2049);
+    // The newest answers are still held; the very first made way for the last.
+    adapter.ownerOnly(path(2048), entry);
+    adapter.ownerOnly(path(1), entry);
+    expect(inspected).toHaveLength(2049);
+    adapter.ownerOnly(path(0), entry);
+    expect(inspected).toHaveLength(2050);
   });
 
   it("stamps processes from the helper and refuses anything but its exact answers", async () => {
