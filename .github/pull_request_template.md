@@ -46,4 +46,5 @@ Testing done or Relevant context section rather than implying it was tested. -->
 - [ ] Capability-affecting changes update `src/contracts/knowledge.ts` and the semantic files under `knowledge/reference/capabilities/` (`npm run generate:capabilities`), or the description explains why no knowledge change is needed.
 - [ ] Changes to protocol versions, provider or adapter pins, bundled MCP servers, the Node.js range, the Docker base image, or supported platforms update `COMPATIBILITY.md` (`CON-7.1.3`), or the description explains why no matrix change is needed.
 - [ ] Changes follow `ARCHITECTURE.md`, `architecture/structurizr/` (`npm run c4:check`), and the applicable `AGENTS.md` instructions.
-- [ ] Auto-merge is enabled once the PR is ready (`gh pr merge --auto --squash`), so it merges when `CI passed` is green.
+- [ ] The PR targets `main` for fixes, or the `next/<major>.<minor>` branch for work that waits for the next minor or major release (`BRANCH-1.2.1`).
+- [ ] Auto-merge is enabled once the PR is ready, so it merges when `CI passed` is green: `gh pr merge --auto --squash`, except a PR that merges `main` into a `next/` branch, which uses `gh pr merge --auto --merge` (`BRANCH-2.2.2`).

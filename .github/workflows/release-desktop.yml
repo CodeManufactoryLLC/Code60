@@ -41,12 +41,14 @@ jobs:
           ACCEPTED_RUN: ${{ inputs.run }}
         run: |
           [[ "$ACCEPTED_RUN" =~ ^[0-9]+$ ]] || { echo "Not a run id."; exit 1; }
-          read -r path conclusion sha < <(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$ACCEPTED_RUN" \
-            --jq '[.path, .conclusion, .head_sha] | join(" ")')
+          read -r path conclusion branch sha < <(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$ACCEPTED_RUN" \
+            --jq '[.path, .conclusion, .head_branch, .head_sha] | join(" ")')
           if [ "$path" != ".github/workflows/desktop.yml" ] || [ "$conclusion" != "success" ]; then
             echo "Run $ACCEPTED_RUN is not a Desktop packages run that passed."
             exit 1
           fi
+          # Releases come only from main (BRANCH-3.1.1); next/** branches also run Desktop packages.
+          [ "$branch" = "main" ] || { echo "Run $ACCEPTED_RUN did not build main."; exit 1; }
           [[ "$sha" =~ ^[a-f0-9]{40}$ ]] || { echo "The run names no commit."; exit 1; }
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v7

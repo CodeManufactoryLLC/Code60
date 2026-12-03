@@ -9,6 +9,8 @@ updated: 2026-12-03
 code_refs:
   - .github/workflows/ci.yml
   - .github/workflows/release.yml
+  - .github/workflows/desktop.yml
+  - .github/workflows/release-desktop.yml
   - .github/workflows/flake-hunt.yml
   - scripts/ci-impact.mjs
   - scripts/flake-ledger.mjs
@@ -19,6 +21,7 @@ related:
   - KB-ARCH-009
   - KB-ARCH-011
   - KB-GOV-002
+  - KB-OPS-016
 tags:
   - adr
   - ci
@@ -46,7 +49,7 @@ Adding three operating systems and five targets must not bring that cost back.
 | --- | --- | --- | --- | --- |
 | L0 | Linux | every pull request | `check`, browser journeys, burn-in | merge |
 | L1 | macOS, Windows, Linux | pull requests that touch platform paths | helper compile, adapter contract suite | merge |
-| L2 | all five targets | merge to `main`, nightly | unsigned package, launch, smoke journeys, update | release |
+| L2 | all five targets | merge to `main` or a `next/` branch, nightly | unsigned package, launch, smoke journeys, update | release |
 | L3 | all five targets | release tag | sign, notarize, publish | publication |
 
 ### 2.2 L0: the default gate
@@ -66,6 +69,7 @@ L0 is today's pipeline. Most changes touch only cross-platform code and are full
 - L2 builds the real package for each of the five targets and runs it on a native runner for that target.
 - It launches the app, waits for gateway health, and runs a short fixed set of journeys (5 to 10) through the shell, followed by an update from the previous build.
 - L2 does not block pull requests. A failure opens an issue, and a release cannot be cut from a commit whose L2 run is red.
+- L2 also runs on every merge into a `next/<major>.<minor>` release branch (`KB-OPS-016`), so the next minor or major release is packaged and smoke-tested before it lands on `main`. L3 accepts only an L2 run on `main`.
 - L2 is the evidence that `CON-7.1.4` requires for a Tier 1 platform row.
 
 ### 2.5 L3: release

@@ -1,8 +1,15 @@
 # Protected branches
 
-`protected-branches.json` is the GitHub repository ruleset for the default
-branch, `main`, and `dev` (if created). Feature branches remain unrestricted.
-The active policy:
+Two GitHub repository rulesets live here. The
+[branching strategy](../../knowledge/operations/branching.md) explains when
+each branch type is used.
+
+- `protected-branches.json` covers the default branch, `main`, and `dev` (if
+  created).
+- `next-release-branches.json` covers long-lived `next/**` branches for the
+  next minor or major release (see [Next release branches](#next-release-branches)).
+
+Short-lived task branches remain unrestricted. The `main` policy:
 
 - Requires a pull request but no approving review, so a sole maintainer can
   merge their own PR. GitHub never lets authors approve their own PRs; raise
@@ -65,11 +72,28 @@ already building, so use it only when `main` is broken or a release is blocked,
 not to save time on routine work. A hotfix release then follows
 [the release runbook](../../knowledge/operations/releasing.md).
 
+## Next release branches
+
+`next-release-branches.json` protects long-lived `next/**` branches (for
+example `next/1.1`), which hold work for the next minor or major release, so
+`main` stays releasable for hotfixes. The policy:
+
+- Requires a pull request (no approving review) and resolved discussions.
+- Requires **CI passed** from GitHub Actions, but not an up-to-date branch, and
+  has no merge queue: `main`'s queue validates the combined result when the
+  release lands.
+- Allows only merge commits and squash merges. Task pull requests squash; pull
+  requests that merge `main` into the release branch use a merge commit so the
+  next sync does not replay the same conflicts.
+- Blocks force pushes but allows deletion, so a branch can be removed once it
+  has shipped from `main`.
+- Has no bypass actors.
+
 ## Apply or update
 
 Committing this JSON does **not** configure GitHub. A repository administrator
 must apply it with an authenticated GitHub CLI. Run these commands from the
-repository root after reviewing the policy. They create the named ruleset only
+repository root after reviewing the policy. They create each named ruleset only
 when absent, otherwise update it in place. Inspect other rulesets before making
 changes; this procedure leaves them untouched.
 
@@ -77,15 +101,19 @@ changes; this procedure leaves them untouched.
 repo=CodeManufactoryLLC/code60
 gh api "repos/$repo" --jq '.permissions.admin'
 gh api "repos/$repo/rulesets"
+apply() {
+  id=$(gh api "repos/$repo/rulesets" --paginate \
+    --jq ".[] | select(.name == \"$1\") | .id") || return 1
+  if [ -z "$id" ]; then
+    gh api --method POST "repos/$repo/rulesets" --input "$2"
+  else
+    gh api --method PUT "repos/$repo/rulesets/$id" --input "$2"
+  fi
+}
+apply "Reviewed and validated branches" .github/rulesets/protected-branches.json
+apply "Next release branches" .github/rulesets/next-release-branches.json
 ruleset_id=$(gh api "repos/$repo/rulesets" --paginate \
-  --jq '.[] | select(.name == "Reviewed and validated branches") | .id') || exit 1
-if [ -z "$ruleset_id" ]; then
-  gh api --method POST "repos/$repo/rulesets" \
-    --input .github/rulesets/protected-branches.json
-else
-  gh api --method PUT "repos/$repo/rulesets/$ruleset_id" \
-    --input .github/rulesets/protected-branches.json
-fi
+  --jq '.[] | select(.name == "Reviewed and validated branches") | .id')
 ```
 
 Use a separate branch and reviewed PR for policy changes. Apply the approved

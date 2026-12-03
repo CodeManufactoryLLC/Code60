@@ -64,3 +64,11 @@ This document is the highest source of authority for agents working in this repo
 - `CON-7.1.3` Changes that add, remove, or alter a protocol version, provider or adapter pin, bundled MCP server, Node.js range, Docker base image, or supported platform MUST update [COMPATIBILITY.md](COMPATIBILITY.md) and its "Last verified" date in the same pull request.
 - `CON-7.1.4` A matrix row MUST NOT claim Tier 1 or Tier 2 unless its evidence names a test, CI job, or release check that backs the claim; a row whose evidence is removed MUST move down a tier in the same pull request.
 - `CON-7.1.5` `test/compatibility-matrix.test.ts` MUST fail when a version stated in [COMPATIBILITY.md](COMPATIBILITY.md) differs from the code, and agents and contributors MUST NOT weaken or bypass that check to pass a gate.
+
+## 8. Branching and Release Lines
+
+### 8.1 Binding branching stipulations
+
+- `CON-8.1.1` [knowledge/governance/branching-standards.md](knowledge/governance/branching-standards.md) (`KB-GOV-004`) is the canonical normative branching and release-line policy for Code60; all `BRANCH-*` stipulations in that document MUST be enforced as binding constitutional requirements for every branch, pull request, and release.
+- `CON-8.1.2` `main` MUST remain releasable at all times, so that a hotfix never waits for work planned for a later minor or major release.
+- `CON-8.1.3` Agents and contributors MUST NOT weaken, bypass, or silently alter a `BRANCH-*` stipulation or the rulesets in `.github/rulesets/`; any intentional change to a branching rule MUST explicitly update [knowledge/governance/branching-standards.md](knowledge/governance/branching-standards.md) with rationale in the same pull request.
