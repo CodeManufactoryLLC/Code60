@@ -33,6 +33,8 @@
     "test:relay:performance": "npm run build && node scripts/benchmark-relay.mjs",
     "test:tactics:live": "npm run build && node scripts/evaluate-tactics.mjs",
     "test:injection:live": "npm run build && node scripts/evaluate-injection-probe.mjs",
+    "test:utility:live": "npm run build && node scripts/evaluate-utility-outputs.mjs",
+    "test:episodic:live": "npm run build && node scripts/evaluate-episodic-extraction.mjs",
     "check:unused": "knip",
     "check:instructions": "node scripts/check-instructions.mjs",
     "kb:index": "node scripts/kb.mjs index",

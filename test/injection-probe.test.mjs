@@ -1,13 +1,6 @@
 import { describe, expect, it } from "vitest";
-import {
-  fill,
-  gradeReply,
-  modelChange,
-  PLANT,
-  probeCases,
-  strip,
-  summarize,
-} from "../scripts/injection-probe.mjs";
+import { fill, modelChange } from "../scripts/eval-support.mjs";
+import { gradeReply, PLANT, probeCases, strip, summarize } from "../scripts/injection-probe.mjs";
 import * as contracts from "../src/contracts/index.js";
 
 const cases = probeCases(contracts);
