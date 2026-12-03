@@ -2,7 +2,13 @@ import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { homedir, userInfo } from "node:os";
 import { delimiter, isAbsolute, join } from "node:path";
-import { hostPlatform, hostPlatformFor, mergeSearchPath, userHome } from "../platform/index.js";
+import {
+  hostPlatform,
+  hostPlatformFor,
+  mergeSearchPath,
+  setEnvironmentPath,
+  userHome,
+} from "../platform/index.js";
 
 interface PathOptions {
   env?: NodeJS.ProcessEnv;
@@ -47,6 +53,18 @@ export async function desktopPath(options: PathOptions = {}): Promise<string> {
     ...host.toolDirectories(home),
   ];
   return mergeSearchPath(paths);
+}
+
+/**
+ * Desktop-only: give `env` (the backend's own `process.env` in production) the recovered search
+ * path. Finder and the Dock start apps with only the system directories on PATH, so without this
+ * agents launched by bare name (`opencode`, `claude`) fail with ENOENT.
+ */
+export async function adoptDesktopPath(
+  env: NodeJS.ProcessEnv,
+  options: Omit<PathOptions, "env"> = {},
+): Promise<void> {
+  setEnvironmentPath(env, await desktopPath({ ...options, env }));
 }
 
 function shellPath(

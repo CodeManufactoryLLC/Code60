@@ -158,6 +158,15 @@ it("reads both sides of renames, deletions and the correct event range", () => {
     ).toEqual(expected);
     expect(changedPaths({ before: common, after: head }, cwd)).toEqual(expected);
     expect(changedPaths({ before: base, after: head }, cwd)).toContain("only-on-base");
+    // A merge queue entry diffs its queue branch against the base it was built on, so it routes
+    // by what it adds to main instead of falling back to every suite.
+    expect(changedPaths({ merge_group: { base_sha: common, head_sha: head } }, cwd)).toEqual(
+      expected,
+    );
+    expect(
+      changedPaths({ merge_group: { base_sha: "0".repeat(40), head_sha: head } }, cwd),
+    ).toBeNull();
+    expect(changedPaths({ merge_group: {} }, cwd)).toBeNull();
     expect(changedPaths({ before: "0".repeat(40), after: head }, cwd)).toBeNull();
     expect(changedPaths({ before: "f".repeat(40), after: head }, cwd)).toBeNull();
   } finally {

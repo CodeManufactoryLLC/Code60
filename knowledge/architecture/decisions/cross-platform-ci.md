@@ -56,6 +56,7 @@ L0 is today's pipeline. Most changes touch only cross-platform code and are full
 ### 2.3 L1: the platform contract layer
 
 - L1 runs only when a change touches `src/platform`, `native/`, `src/shell`, packaging scripts or the workflows themselves. `scripts/ci-impact.mjs` already routes suites by path and gains this one.
+- Merge queue runs route the same way. A queue entry is tested as its base on `main` plus the entries ahead of it plus its own pull request, so `scripts/ci-impact.mjs` routes it by every path changed between the group's `base_sha` and `head_sha`.
 - L1 runs one job per OS, on that OS's primary architecture. It does not run once per target. Today that is `ubuntu-24.04` and `macos-15`; Windows joins with its adapter.
 - L1 contains no Electron and no packaging: it compiles the native helper and runs the adapter contract suite on plain Node.
 - L1 has a budget of 10 minutes per job. Exceeding the budget fails the job, so growth is noticed when it happens.

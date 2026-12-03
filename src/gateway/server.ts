@@ -69,6 +69,7 @@ import {
   type BackendConnection,
   code60Paths,
   currentProcessLockOwner,
+  environmentValue,
   fileCode,
   hostPlatform,
   isLockOwnerDead,
@@ -81,6 +82,7 @@ import {
   readDiskUsedPercent,
   registerPrivateListener,
   requestBackendManagement,
+  setEnvironmentPath,
   userHome,
   verifyPrivatePath,
   writePrivateJson,
@@ -237,6 +239,19 @@ export async function startGateway(options: GatewayOptions = {}) {
   // it nowhere but api.github.com (SEC-4.5.1, SEC-4.5.3).
   const githubEnvironmentToken = takeGithubEnvironmentToken(sourceEnvironment);
   const env = await prepareCodexEnvironment(sourceEnvironment);
+  // `env` is a copy of the host environment. After the host refreshes its PATH, rebuild this copy's
+  // PATH from it too, so provider detection and agent launches search the same directories.
+  const hostRefreshPath = options.refreshPath;
+  const refreshPath = hostRefreshPath
+    ? async (signal: AbortSignal) => {
+        await hostRefreshPath(signal);
+        const refreshed = environmentValue(
+          await prepareCodexEnvironment(sourceEnvironment),
+          "PATH",
+        );
+        if (refreshed !== undefined) setEnvironmentPath(env, refreshed);
+      }
+    : undefined;
   const lanPublisher =
     options.lanPublisher ??
     (env.CODE60_DEV_LAN_SOCKET ? createLanPublisher(env.CODE60_DEV_LAN_SOCKET) : undefined);
@@ -388,7 +403,7 @@ export async function startGateway(options: GatewayOptions = {}) {
 
       ...(options.providerDownload ? { providerDownload: options.providerDownload } : {}),
       ...(options.providerFetch ? { providerFetch: options.providerFetch } : {}),
-      ...(options.refreshPath ? { refreshPath: options.refreshPath } : {}),
+      ...(refreshPath ? { refreshPath } : {}),
       relay: true,
       memory: true,
       openDatabase: openProjectDatabase,
