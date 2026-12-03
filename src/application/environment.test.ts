@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { delimiter, join, normalize } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { hostPlatform } from "../platform/index.js";
-import { desktopPath } from "./environment.js";
+import { adoptDesktopPath, desktopPath } from "./environment.js";
 
 let home: string;
 beforeEach(async () => {
@@ -175,4 +175,17 @@ test("unsupported hosts never probe a login shell", async () => {
   await expect(desktopPath({ platform: "freebsd" })).rejects.toThrow(
     "macOS, Linux and Windows only",
   );
+});
+
+unixTest("adopting the desktop PATH replaces only PATH in the given environment", async () => {
+  const executable = await shell(`export PATH='/from shell:/usr/bin'\neval "$2"`);
+  const env = { HOME: home, SHELL: executable, PATH: inherited, KEEP: "original" };
+  await adoptDesktopPath(env);
+  expect(env).toEqual({
+    HOME: home,
+    SHELL: executable,
+    PATH: await desktopPath({ env: { ...env, PATH: inherited } }),
+    KEEP: "original",
+  });
+  expect(env.PATH.split(delimiter)[0]).toBe("/from shell");
 });
