@@ -29,7 +29,10 @@ if (command === "find") {
     `/actions/workflows/desktop.yml/runs?head_sha=${sha}&branch=main&per_page=100`,
   );
   const run = acceptedDesktopRun(runs, sha);
-  await appendFile(process.env.GITHUB_OUTPUT, `run=${run.id}\n`);
+  // The id comes from the API; only a plain number may reach GITHUB_OUTPUT, so a crafted value
+  // cannot add lines that set other step outputs.
+  if (!Number.isSafeInteger(run.id) || run.id <= 0) throw new Error("The run has no valid id");
+  await appendFile(process.env.GITHUB_OUTPUT, `run=${Number(run.id)}\n`);
   console.log(`Accepted Desktop packages run ${run.id} (${run.html_url}) for ${tag} at ${sha}.`);
 } else if (command === "attach") {
   await attach();
@@ -100,8 +103,9 @@ async function attach() {
     if (asset?.state !== "uploaded" || asset.size !== file.size)
       throw new Error(`${file.name} is missing or incomplete on the release`);
   }
+  // The summary holds only validated inputs and checksums of local files, nothing the API returned.
   await appendFile(
     process.env.GITHUB_STEP_SUMMARY,
-    `Attached ${assets.length} desktop packages from [Desktop packages run ${run}](https://github.com/${repository}/actions/runs/${run}) to the draft [${tag}](${fresh.html_url}).\n\n${checksumTable(assets)}\n\nWrite the changes since the previous release, then publish the draft.\n`,
+    `Attached ${assets.length} desktop packages from [Desktop packages run ${run}](https://github.com/${repository}/actions/runs/${run}) to the draft release for ${tag} ([releases](https://github.com/${repository}/releases)).\n\n${checksumTable(assets)}\n\nWrite the changes since the previous release, then publish the draft.\n`,
   );
 }
