@@ -66,7 +66,10 @@ describe("branch protection policy", () => {
     });
     // Every PR must emit the required check, including documentation-only PRs.
     expect(ci.on.pull_request).toBeNull();
-    expect(ci.on.push).toEqual({ branches: ["main"] });
+    // The queue already tested the tree main receives, so main reruns only for a lockfile change
+    // (which also saves the npm cache other runs restore from main) and once a night for drift.
+    expect(ci.on.push).toEqual({ branches: ["main"], paths: ["package-lock.json"] });
+    expect(ci.on.schedule).toHaveLength(1);
     // A merge queue builds a temporary merge-group commit and needs the same aggregate check there.
     expect(ci.on).toHaveProperty("merge_group", null);
     expect(ci.on).toHaveProperty("workflow_dispatch", null);
@@ -259,8 +262,21 @@ describe("Docker-only validation", () => {
             step.uses?.startsWith("actions/setup-node") && step.with["node-version"] === "24",
         ),
       ).toBe(true);
-    expect(position(ci.jobs.browser, "npm run test:browser")).toBeGreaterThanOrEqual(0);
+    // The journeys are sharded so they no longer set the length of every run; npm appends the
+    // shard to the script's last command, which is playwright test.
+    expect(ci.jobs.browser.strategy).toEqual({ "fail-fast": false, matrix: { shard: [1, 2, 3] } });
+    expect(
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression
+      position(ci.jobs.browser, "npm run test:browser -- --shard=${{ matrix.shard }}/3"),
+    ).toBeGreaterThanOrEqual(0);
     expect(packageJson.scripts["test:browser"]).toBe("npm run build && playwright test");
+    // Every shard keeps its own results, under names the weekly flake report still collects.
+    const artifacts = ci.jobs.browser.steps
+      .filter((step) => step.uses?.startsWith("actions/upload-artifact@"))
+      .map((step) => step.with.name);
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression
+    for (const name of artifacts) expect(name).toContain("${{ matrix.shard }}");
+    expect(artifacts.filter((name) => name.startsWith("reports-"))).toHaveLength(1);
     expect(ci.jobs.docker.needs).toEqual(["impact", "payload"]);
     // The lock model needs no install: its runner uses Node built-ins and the runner's Java.
     expect(ci.jobs.tla.steps.map((step) => step.run).filter(Boolean)).toEqual([
@@ -311,6 +327,20 @@ describe("test result reporting and the CI passed gate", () => {
       (step) => step.if === "failure()" && step.uses?.startsWith("actions/upload-artifact@"),
     );
     expect(failure.with.path).toContain("!test-results/reports/");
+  });
+
+  it("judges each merge queue entry on its own commit and retries registry stalls", () => {
+    expect(ci.env.CODE60_COVERAGE_BASE).toBe(
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression
+      "${{ github.event_name == 'merge_group' && 'HEAD^' || '' }}",
+    );
+    // The burn-in falls back to the same base when it has no pull request base of its own.
+    expect(ci.jobs["burn-in"].steps.at(-1).env.CODE60_BURN_IN_BASE).toBe(
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression
+      "${{ github.event.pull_request.base.sha }}",
+    );
+    expect(ci.env.npm_config_fetch_retries).toBe("5");
+    expect(Number(ci.env.npm_config_fetch_retry_maxtimeout)).toBeGreaterThanOrEqual(60_000);
   });
 
   it("excludes quarantined tests from required runs and runs them in a non-required job", () => {

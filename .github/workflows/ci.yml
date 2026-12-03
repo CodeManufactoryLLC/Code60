@@ -1,7 +1,14 @@
 name: CI
 on:
+  # Every change reaches main through the merge queue, which has already run this workflow on the
+  # exact tree main receives. A push to main runs it again only when the lockfile changes: that run
+  # saves the npm cache that pull request and queue runs restore from main. The nightly run on main
+  # catches drift that no change introduced, such as a new runner image or registry outage.
   push:
     branches: [main]
+    paths: [package-lock.json]
+  schedule:
+    - cron: "11 3 * * *"
   pull_request: null
   merge_group: null
   workflow_dispatch: null
@@ -11,6 +18,15 @@ env:
   IBM_TELEMETRY_DISABLED: "true"
   # Required runs skip quarantined test files; the quarantine job below runs only those.
   CODE60_QUARANTINE: exclude
+  # A merge queue entry is a single commit on top of the entry ahead of it, so its own changes are
+  # HEAD^..HEAD. The new-code coverage gate and the burn-in judge only those lines; against main
+  # they would charge each entry for every entry ahead of it. Elsewhere the scripts find the base.
+  CODE60_COVERAGE_BASE: ${{ github.event_name == 'merge_group' && 'HEAD^' || '' }}
+  # One registry stall in any job's install fails the run, and in the queue it ejects the pull
+  # request and rebuilds every entry behind it. npm retries timeouts and resets; give it room.
+  npm_config_fetch_retries: "5"
+  npm_config_fetch_retry_mintimeout: "15000"
+  npm_config_fetch_retry_maxtimeout: "120000"
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
@@ -84,9 +100,15 @@ jobs:
   browser:
     needs: impact
     if: contains(fromJSON(needs.impact.outputs.jobs), 'browser')
-    name: Linux browser journeys
+    name: Linux browser journeys (${{ matrix.shard }} of 3)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    # The journeys run one worker at a time, so they are the longest job in both pull request and
+    # queue runs. Three shards bring them in line with the unit checks; Playwright splits by file.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@v7
         with: { persist-credentials: false }
@@ -95,21 +117,21 @@ jobs:
       - run: ONNXRUNTIME_NODE_INSTALL=skip npm ci
       - run: npx --no-install playwright install --with-deps chromium
       - run: npm run prepare:models
-      - run: npm run test:browser
+      - run: npm run test:browser -- --shard=${{ matrix.shard }}/3
       - name: Summarize flaky and failed tests
         if: always()
         run: node scripts/flake-ledger.mjs summarize
       - uses: actions/upload-artifact@v7.0.2
         if: always()
         with:
-          name: reports-linux-browser
+          name: reports-linux-browser-${{ matrix.shard }}
           path: test-results/reports/
           retention-days: 7
           if-no-files-found: warn
       - uses: actions/upload-artifact@v7.0.2
         if: failure()
         with:
-          name: browser-failure
+          name: browser-failure-${{ matrix.shard }}
           # The test reports have their own artifact; keep traces and other diagnostics here.
           path: |
             test-results/
