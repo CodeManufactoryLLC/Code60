@@ -58,7 +58,7 @@
     "test/devcontainer-session.test.mjs": 1,
     "test/development.e2e.ts": 3,
     "test/e2e.test.ts": 2,
-    "test/git-hooks.test.mjs": 3,
+    "test/git-hooks.test.mjs": 1,
     "test/git-metadata.test.ts": 2,
     "test/health-check.e2e.ts": 2,
     "test/heartbeat.e2e.ts": 6,
