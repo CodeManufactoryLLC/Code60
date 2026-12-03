@@ -9,8 +9,6 @@ import {
   HistoryShell,
   HistoryToolbar,
 } from "@carbon/ai-chat-components/es/react/history/index.js";
-import Archive16 from "@carbon/icons/es/archive/16.js";
-import Edit16 from "@carbon/icons/es/edit/16.js";
 import { useMemo, useState } from "react";
 import type { OpenProject } from "../bridge/index.js";
 import { Button as AppButton } from "./carbon/button.js";
@@ -95,13 +93,11 @@ export default function CarbonChatHistory({
       ? [
           {
             text: "Rename",
-            icon: Edit16,
             disabled: navigation.pending,
             onClick: () => {},
           },
           {
             text: "Archive",
-            icon: Archive16,
             delete: true,
             disabled: navigation.pending,
             onClick: () => {},
