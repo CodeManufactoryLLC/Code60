@@ -1000,13 +1000,7 @@ export function HealthCheckPage({
           </div>
         </div>
 
-        {disconnected ? (
-          <p className="health-summary-disconnected" role="status">
-            Cannot reach Code60 backend server.
-          </p>
-        ) : (
-          <SummaryMetricStrip metrics={summaryMetrics} />
-        )}
+        <SummaryMetricStrip metrics={summaryMetrics} />
 
         <div className="health-report-bar">
           <div className="health-report-controls">

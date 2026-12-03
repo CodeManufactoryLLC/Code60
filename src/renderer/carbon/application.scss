@@ -1196,6 +1196,8 @@
     background: transparent;
     color: inherit;
     text-align: start;
+    // Buttons default to nowrap app-wide; an alert's title and detail must wrap in the panel.
+    white-space: normal;
     cursor: pointer;
     font: inherit;
     &:focus-visible {

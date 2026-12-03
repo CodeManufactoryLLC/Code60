@@ -70,6 +70,8 @@ it("builds Carbon themes and control foundations without global reset/fonts or e
   ]) {
     expect(css).toMatch(new RegExp(`${selector}\\s*\\{[^}]*scrollbar-gutter:\\s*stable;`));
   }
+  // Buttons are nowrap app-wide; an alert's long detail must still wrap within the Alerts panel.
+  expect(css).toMatch(/\.carbon-app \.alert-item-link\s*\{[^}]*white-space:\s*normal;/);
   expect(css).toMatch(
     /\.carbon-app \.product-navigation #navigation-sidebar-content\s*\{[^}]*scrollbar-width:\s*none;[^}]*padding-inline-end:\s*0;/,
   );
