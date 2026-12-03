@@ -46,7 +46,11 @@ interface StepReport extends StepMetrics {
   /** Diagnostic only: from the click until the destination panel stopped being hidden. */
   panelVisibleMs: number | null;
 }
-type Baseline = Record<string, StepMetrics>;
+/**
+ * Commit counts are recorded but not compared: backend responses that land inside a step may be
+ * batched into one React commit or split across two, depending on timing.
+ */
+type Baseline = Record<string, StepMetrics & { commits: number }>;
 
 /** Sidebar destinations in journey order. `again` re-clicks the page that is already open. */
 const journey = [
@@ -299,15 +303,18 @@ function metrics(report: ReturnType<Probe["end"]>, after: string): StepMetrics {
 
 /**
  * Worse than the baseline fails. Much better also fails, so the ratchet only moves down. Byte and
- * render counts allow a little slack for background polling that lands inside a step.
+ * render counts allow a little slack for background polling that lands inside a step. Render
+ * counts also allow two extra commits of the step's average size, because the same responses can
+ * arrive in one commit or several.
  */
-function compare(step: string, actual: StepMetrics, expected: StepMetrics | undefined) {
+function compare(step: string, actual: StepMetrics, expected: Baseline[string] | undefined) {
   if (!expected) return [`${step}: no baseline recorded`];
   const failures: string[] = [];
+  const perCommit = Math.ceil(expected.hiddenRenders / Math.max(1, expected.commits));
   const limits: [keyof StepMetrics, number, number][] = [
     ["transcriptReads", 0, 0],
     ["responseKiB", 0.15, 64],
-    ["hiddenRenders", 0.15, 40],
+    ["hiddenRenders", 0.15, Math.max(40, 2 * perCommit)],
   ];
   for (const [metric, ratio, absolute] of limits) {
     const slack = Math.max(absolute, Math.ceil(expected[metric] * ratio));
@@ -406,9 +413,9 @@ test("browser: sidebar navigation stays within its performance baseline", async 
     );
 
     const measured: Baseline = Object.fromEntries(
-      reports.map(({ step, transcriptReads, responseKiB, hiddenRenders }) => [
+      reports.map(({ step, transcriptReads, responseKiB, hiddenRenders, commits }) => [
         step,
-        { transcriptReads, responseKiB, hiddenRenders },
+        { transcriptReads, responseKiB, hiddenRenders, commits },
       ]),
     );
     if (process.env.CODE60_UPDATE_NAVIGATION_BASELINE === "1") {
