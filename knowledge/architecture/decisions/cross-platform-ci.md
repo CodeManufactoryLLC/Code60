@@ -28,7 +28,7 @@ tags:
 
 # ADR: Layered Cross-Platform CI
 
-Status: active, accepted 2026-12-01. Not yet implemented; see `KB-ARCH-008`.
+Status: active, accepted 2026-12-01. Implemented: L1 is the `platform` job in `ci.yml` and L2 is `desktop.yml`; see `KB-ARCH-008`.
 
 ## 1. Context and motivation
 

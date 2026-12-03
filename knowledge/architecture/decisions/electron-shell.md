@@ -5,7 +5,7 @@ domain: architecture
 kind: adr
 status: active
 summary: Code60 ships as an Electron desktop app whose shell only hosts a window, tray and updater around the unchanged Node gateway and browser SPA.
-updated: 2026-12-01
+updated: 2026-12-03
 code_refs:
   - src/gateway
   - src/renderer
@@ -28,7 +28,7 @@ tags:
 
 # ADR: Electron Shell Around the Node Backend
 
-Status: active, accepted 2026-12-01. Implemented for macOS and Linux as unsigned packages ([desktop packages](../../operations/distribution/desktop.md)); not released. Differences from this decision as first written are listed in section 2.7.
+Status: active, accepted 2026-12-01. Implemented for macOS, Linux and Windows as unsigned packages, attached to GitHub pre-releases as previews ([desktop packages](../../operations/distribution/desktop.md)); not released as signed builds. Differences from this decision as first written are listed in section 2.7.
 
 ## 1. Context and motivation
 

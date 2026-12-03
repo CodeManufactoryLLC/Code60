@@ -1,6 +1,6 @@
 # Code60 Architecture
 
-Code60 is a local Node.js 24 backend and React 19 / IBM Carbon browser application for orchestrating coding agents in isolated Git worktrees on macOS (`darwin-arm64`), Linux (`linux-x64`) and Windows (`win32-x64`, from source). An Electron desktop shell (`src/shell`) wraps that backend as a window, tray and supervisor on macOS and Linux; it is built and smoke-tested but not yet released. There is no preload bridge and no external workflow-engine daemon.
+Code60 is a local Node.js 24 backend and React 19 / IBM Carbon browser application for orchestrating coding agents in isolated Git worktrees on macOS (`darwin-arm64`), Linux (`linux-x64`) and Windows (`win32-x64`, from source). An Electron desktop shell (`src/shell`) wraps that backend as a window, tray and supervisor on macOS, Linux and Windows; it is built and smoke-tested, and unsigned previews are attached to GitHub pre-releases. There is no preload bridge and no external workflow-engine daemon.
 
 ## Accepted Direction: Electron Desktop Apps
 
@@ -11,7 +11,7 @@ Code60 is being converted to Electron desktop apps for macOS, Windows and Linux.
 - [`KB-ARCH-010`](knowledge/architecture/decisions/cross-platform-ci.md): pull requests stay gated on Linux; other operating systems run a small contract layer.
 - [`KB-ARCH-011`](knowledge/architecture/decisions/desktop-distribution.md): five desktop targets; the Docker image, CLI installer and login services are retired.
 
-The platform port is implemented for macOS, Linux and Windows, and the shell for macOS and Linux; Windows packages, signing, updates and the retirement of the Docker image are not. The C4 model and the module table describe the code as it is, and each is amended in the pull request that changes the code it describes (`CON-3.1.2`).
+The platform port and the shell are implemented for macOS, Linux and Windows, with unsigned packages for all five targets and an update mechanism that stays off until packages are signed; release signing and the retirement of the Docker image are not done. The C4 model and the module table describe the code as it is, and each is amended in the pull request that changes the code it describes (`CON-3.1.2`).
 
 ## C4 Architecture & Progressive Navigation
 
@@ -22,7 +22,7 @@ Code60's canonical architecture is modeled in modular Structurizr DSL at [archit
 - **Level 3 — Backend Components & Module Boundaries (`code60-gateway-components`):** [components-backend.md](knowledge/architecture/c4/components-backend.md) (`KB-ARCH-003`)
 - **Level 3 — Browser SPA Components (`code60-renderer-components`):** [components-renderer.md](knowledge/architecture/c4/components-renderer.md) (`KB-ARCH-004`)
 - **Dynamic Views — Core Runtime Flows:** [runtime-flows.md](knowledge/architecture/c4/runtime-flows.md) (`KB-ARCH-005`)
-- **Deployment Views — Native Host & Docker:** [deployment.md](knowledge/architecture/c4/deployment.md) (`KB-ARCH-006`)
+- **Deployment Views — Source Host, Docker & Desktop:** [deployment.md](knowledge/architecture/c4/deployment.md) (`KB-ARCH-006`)
 - **Structurizr Tooling & Local Viewer Guide:** [structurizr-guide.md](knowledge/architecture/structurizr-guide.md) (`KB-ARCH-007`)
 
 ## Module Boundaries (`src/`)

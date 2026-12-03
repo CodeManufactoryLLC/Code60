@@ -2,7 +2,7 @@
 
 Code60 runs coding agents in isolated Git worktrees, with a browser interface and a local Node backend. It is distributed as a Linux x64 Docker image and needs a supported coding-agent provider. Contributors can also run it from source on macOS Apple Silicon, Linux x64 and Windows 10 or 11 with Node 24, npm and Git.
 
-Code60 is being converted to desktop apps for macOS, Windows and Linux; see [ARCHITECTURE.md](ARCHITECTURE.md). Unsigned build candidates are built for every target, but none is released yet, so there is no signed installer, updater or background service. On Windows, see [Code60 on Windows](knowledge/operations/distribution/windows.md) to install the unsigned per-user installer or run from source.
+Code60 is being converted to desktop apps for macOS, Windows and Linux; see [ARCHITECTURE.md](ARCHITECTURE.md). Unsigned previews for every target are attached to each [GitHub pre-release](https://github.com/CodeManufactoryLLC/code60/releases). They are not signed yet, so your operating system warns before opening them, and they do not update themselves. On Windows, see [Code60 on Windows](knowledge/operations/distribution/windows.md) to install the unsigned per-user installer or run from source.
 
 Closing the browser keeps approved agents and scheduled jobs running. Stop all in Chat stops interactive work; Stop Code60 Backend stops interactive and scheduled work together. Scheduled jobs run only while Code60 is running, and your computer must be awake.
 
@@ -51,7 +51,7 @@ Installations use fixed, integrity-verified releases in private versioned backen
 
 Codex installation uses non-root npm with lifecycle scripts disabled and the official registry, pinned to `@openai/codex@0.171.0`. Code60 activates its private copy under `~/.local/share/code60/providers/codex/0.171.0` and prefers it for the standard Codex connector without changing configuration or replacing an existing CLI. Codex stores credentials in its normal backend-user home. Closing/cancelling setup, reloading, taking control in another tab or stopping the backend cancels the owned installation/login process; it does not log out an account or remove issued credentials. Retry requests a new attempt. Unsupported CLIs offer the compatible installation; custom launch commands retain manual setup. Account switching, logout and API-key entry are outside this setup flow.
 
-After verification Code60 returns to your last available destination for that database and browser. If it is gone, Code60 opens Relay. Select the **relay animation** checkbox beside the Back and Forward buttons to show Relay activity above **Chat**. This setting starts off and is saved in your browser. Focus it or hover over it to read its state. An exclamation mark means Relay needs attention, and a brief checkmark marks a completed turn. Use **Workspace** in the header for database selection and theme. In the sidebar, **Chat** opens Relay and Custom Assistants, **Develop** opens Projects and Workflows, and **Automate** opens Scheduled Jobs. Use the **Code60** header link to open Home for Search and the Apps index.
+After verification Code60 returns to your last available destination for that database and browser. If it is gone, Code60 opens Relay. Select the **relay animation** checkbox beside the Back and Forward buttons to show Relay activity above **Chat**. This setting starts off and is saved in your browser. Focus it or hover over it to read its state. An exclamation mark means Relay needs attention, and a brief checkmark marks a completed turn. Use **Workspace** in the header for database selection and theme. The sidebar starts with **Home**, **Search**, **Chat** (Relay and project chats) and **Assistants**, followed by groups such as **Automations** (Scheduled Jobs and Workflows), **Integrations** (GitHub, MCP Servers and Providers), **Knowledge**, **Prompts**, **System** and **Settings**. Home also links to the Apps index.
 
 Create or select a database and open a project through the host-side chooser. Project workers require Git with an initial commit. Relay can explicitly target a direct folder. Accept the displayed plan to dispatch work, inspect the automatically integrated changes, and use message Undo to restore covered files and return the request unsent. Undo does not reverse external website effects.
 
@@ -112,7 +112,7 @@ docker pull mjholliday/code60:latest
 docker stop code60 && docker rm code60
 ```
 
-Then start the new container with the same volume. There is no Electron shell, bundled Node runtime, DMG, DEB or AppImage installer yet. The `code60` command handles local status and settings only; it cannot submit prompts or run agents.
+Then start the new container with the same volume. The desktop previews do not update themselves yet: install a newer package over the old one, and your data is kept. The `code60` command handles local status and settings only; it cannot submit prompts or run agents.
 
 ## Development
 
@@ -148,7 +148,7 @@ See [FAQ](knowledge/reference/faq/INDEX.md), [architecture](ARCHITECTURE.md), [c
 
 ### Workflows
 
-Apps → Workflows creates ordered coding workflows manually or with **Create with
+**Automations → Workflows** creates ordered coding workflows manually or with **Create with
 prompt**, runs them natively inside Code60 Gateway with any verified ACP provider
 in dedicated saved-file worktrees, and shows implementation, verification, repair
 and decision status. Work continues after closing the browser while the backend
@@ -156,7 +156,7 @@ stays running. See [Scheduled Jobs and Workflows](knowledge/reference/capabiliti
 prerequisites, approval defaults, pause/resume behavior and recovery details.
 
 
-MCP servers can be configured under **Apps → MCP Servers** with guided forms or
+MCP servers can be configured under **Integrations → MCP Servers** with guided forms or
 validated JSON, scoped to User or an open project. The page includes activation,
 project approval, connection tests, secure credentials/OAuth, backup/reset, reviewed
 transaction recovery and safe troubleshooting reports. Configuration validity,
@@ -169,14 +169,13 @@ Relay, project chats, custom assistants and interactive workers share one chat w
 
 In a project chat, type `/` or `$` to browse commands. Select a suggestion and add arguments, or type the full `$name` directly. Use the adjacent Files and Changes panels to attach code. Workflows → Create with prompt uses the same composer to draft editable fields.
 
-### Scheduled Jobs Carbon trial
+### Scheduled Jobs
 
-Apps → Scheduled Jobs opens on Schedules. Scan schedule status, next run and live run status. Expand a row to read the saved prompt and settings. Use Run or Stop directly, or open the row menu to edit, pause, enable, inspect history or delete the job. New scheduled job opens a dedicated form.
+**Automations → Scheduled Jobs** opens on Schedules. Scan schedule status, next run and live run status. Expand a row to read the saved prompt and settings. Use Run or Stop directly, or open the row menu to edit, pause, enable, inspect history or delete the job. New scheduled job opens a dedicated form.
 
 Execution history shows all schedules by default. View history on a job applies an explicit filter. Search the loaded page, sort its columns, or select an execution for Transcript and Changes. Older and Latest page through retained records. The Code60 header offers Commands and Workspace, including connection and appearance controls.
 
-### Application-wide Carbon migration
+### Appearance
 
-Code60 uses upstream Carbon controls and White/G100 themes across its browser UI. Under **Settings → Appearance**, use **Accent color** to change the default verdigris. The browser remembers your choice across themes. Home, Apps, Settings and project/provider homes
-use destination rows with direct creation buttons. Backend operations, retained
-conversations and saved appearance records are preserved.
+Code60 uses upstream IBM Carbon controls and White/G100 themes across its browser UI. Under **Settings → Appearance**, use **Accent color** to change the default verdigris. The browser remembers your choice across themes. Home, Apps, Settings and project/provider homes
+use destination rows with direct creation buttons.

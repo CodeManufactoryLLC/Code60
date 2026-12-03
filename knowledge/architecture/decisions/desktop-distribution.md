@@ -5,7 +5,7 @@ domain: architecture
 kind: adr
 status: active
 summary: Code60 distributes signed Electron packages for five OS and architecture targets and retires the Docker image, CLI installer and login services.
-updated: 2026-12-01
+updated: 2026-12-03
 code_refs:
   - COMPATIBILITY.md
   - docker
@@ -27,7 +27,7 @@ tags:
 
 # ADR: Desktop Distribution Targets and Retired Channels
 
-Status: active, accepted 2026-12-01. Not yet implemented; see `KB-ARCH-008`.
+Status: active, accepted 2026-12-01. Partly implemented: unsigned packages are built for all five targets and the CLI installer and login services are removed; signing and the Docker retirement are not done. See `KB-ARCH-008`.
 
 ## 1. Context and motivation
 
@@ -90,7 +90,7 @@ Status 2026-12-02: the mechanism, the rewritten `SEC-4.4` and the Linux update j
 | `@napi-rs/keyring` 2.1.2 | prebuilt for all five |
 | `onnxruntime-node` 1.30.0 | prebuilt for all five (none for macOS x64, which is why that target is excluded) |
 | native helpers | compiled per target; five binaries |
-| provider pins | `linux-x64` and `darwin-arm64`; Claude Code also `win32-x64` and `win32-arm64` (2026-12-02) |
+| provider pins | `linux-x64` and `darwin-arm64`; Claude Code, Copilot, Droid and OpenCode also `win32-x64` and `win32-arm64`; Antigravity and Kiro marked unavailable on Windows (2026-12-03) |
 
 One consequence is decided here:
 

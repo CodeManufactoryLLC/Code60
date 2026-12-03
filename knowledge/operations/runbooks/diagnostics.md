@@ -22,7 +22,7 @@ tags:
 
 ## 1. Symptoms
 
-**Apps → Data Viewer → Logs** shows unavailable/read errors, dropped records, or persistence failures. Diagnostic logs are optional; missing records do not prove agent failure or success, and **Pause viewing** does not pause capture.
+**System → Data Viewer → Logs** shows unavailable/read errors, dropped records, or persistence failures. Diagnostic logs are optional; missing records do not prove agent failure or success, and **Pause viewing** does not pause capture.
 
 ## 2. Read-only diagnosis
 

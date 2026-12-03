@@ -28,7 +28,7 @@ Relay cannot connect or reconnect because private storage fails validation, **Sy
 ## 2. Read-only diagnosis
 
 1. Record Code60 version, platform, and fixed error category.
-2. Check [low-disk.md](low-disk.md) and **Apps → Data Viewer → Logs** ([diagnostics.md](diagnostics.md)).
+2. Check [low-disk.md](low-disk.md) and **System → Data Viewer → Logs** ([diagnostics.md](diagnostics.md)).
 3. Relay private state lives under `$XDG_STATE_HOME/code60/relay` (default `~/.local/state/code60/relay`), with state metadata outside its `workspace/` directory.
 4. Inspect storage metadata and whether a backend is running (`code60 status`) only. Never copy prompts, transcripts, tokens, or journal contents into diagnostics.
 
