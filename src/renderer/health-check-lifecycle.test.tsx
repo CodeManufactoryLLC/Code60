@@ -216,8 +216,12 @@ describe("HealthCheckPage lifecycle", () => {
       active: true,
       clientVersion: "0.4.0",
       onNavigate: vi.fn(),
+      onDebug: vi.fn(),
     });
     const html = renderToStaticMarkup(element);
+    // Failing rows offer the Debugger; healthy rows do not.
+    expect(html).toContain('aria-label="Debug Machine disk space"');
+    expect(html).not.toContain('aria-label="Debug Backend server connection"');
     expect(html).toContain('role="progressbar"');
     expect(html).toContain('data-segment="healthy"');
     expect(html).toContain('data-segment="warning"');

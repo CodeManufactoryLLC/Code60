@@ -69,6 +69,16 @@ export {
 } from "./commands.js";
 export { DEFAULT_CONFIG, loadConfig, parseConfig } from "./config.js";
 export {
+  applyDebugObservations,
+  closeDebugCase,
+  type DebugObservations,
+  debugMetrics,
+  healthObservations,
+  healthRowSignature,
+  heartbeatObservations,
+  recordDebugRepair,
+} from "./debugger.js";
+export {
   auditAndPruneWorktrees,
   boundHeartbeatFindings,
   checkAndCleanOrphans,

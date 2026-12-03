@@ -33,6 +33,7 @@ export interface MissionControlSample {
   diskUsedPercent: number | null;
   runningAgents: number;
   workingAgents: number;
+  openDebugCases: number;
   events: MissionControlEventCounts;
 }
 
@@ -46,6 +47,8 @@ export interface MissionControlPorts {
   readDiskUsedPercent?: () => number | null;
   runningAgents: () => number;
   workingAgents?: () => number;
+  /** Open Universal Debugger cases. */
+  openDebugCases?: () => number;
   usageTokens: (
     windowStartMs: number,
     windowEndMs: number,
@@ -236,6 +239,7 @@ export class MissionControlService {
       this.readDiskCached(this.startedAtMs),
       this.safeAgentCount(this.ports.runningAgents),
       this.safeAgentCount(this.ports.workingAgents),
+      this.safeAgentCount(this.ports.openDebugCases),
       this.drainEventDelta(),
     );
     this.timer = setInterval(() => {
@@ -264,12 +268,14 @@ export class MissionControlService {
     const diskUsedPercent = this.readDiskCached(atMs);
     const runningAgents = this.safeAgentCount(this.ports.runningAgents);
     const workingAgents = this.safeAgentCount(this.ports.workingAgents);
+    const openDebugCases = this.safeAgentCount(this.ports.openDebugCases);
     return this.appendSample(
       atMs,
       cpuPercent,
       diskUsedPercent,
       runningAgents,
       workingAgents,
+      openDebugCases,
       this.drainEventDelta(),
     );
   }
@@ -299,6 +305,7 @@ export class MissionControlService {
     const diskCount = new Int32Array(bucketCount);
     const agentMax = new Int32Array(bucketCount).fill(-1);
     const workingMax = new Int32Array(bucketCount).fill(-1);
+    const debugMax = new Int32Array(bucketCount).fill(-1);
     const eventSampled = new Uint8Array(bucketCount);
     const toolCallSum = new Float64Array(bucketCount);
     const thoughtSum = new Float64Array(bucketCount);
@@ -325,6 +332,9 @@ export class MissionControlService {
       }
       if (entry.workingAgents > (workingMax[idx] ?? -1)) {
         workingMax[idx] = entry.workingAgents;
+      }
+      if (entry.openDebugCases > (debugMax[idx] ?? -1)) {
+        debugMax[idx] = entry.openDebugCases;
       }
       eventSampled[idx] = 1;
       toolCallSum[idx] = (toolCallSum[idx] ?? 0) + entry.events.toolCalls;
@@ -370,6 +380,10 @@ export class MissionControlService {
       const peak = workingMax[idx] ?? -1;
       return peak >= 0 ? peak : null;
     });
+    const debugValues: (number | null)[] = Array.from({ length: bucketCount }, (_, idx) => {
+      const peak = debugMax[idx] ?? -1;
+      return peak >= 0 ? peak : null;
+    });
     const mapEvents = (sums: Float64Array): (number | null)[] =>
       Array.from({ length: bucketCount }, (_, idx) =>
         eventSampled[idx] ? (sums[idx] ?? 0) : null,
@@ -407,14 +421,16 @@ export class MissionControlService {
         () => true,
         false,
       );
-      this.fillTimerJitterGaps(
-        workingValues,
-        windowStartMs,
-        windowEndMs,
-        bucketMs,
-        () => true,
-        false,
-      );
+      for (const peakSeries of [workingValues, debugValues]) {
+        this.fillTimerJitterGaps(
+          peakSeries,
+          windowStartMs,
+          windowEndMs,
+          bucketMs,
+          () => true,
+          false,
+        );
+      }
       for (const eventSeries of [
         toolCallValues,
         thoughtValues,
@@ -432,6 +448,7 @@ export class MissionControlService {
       "disk-space": diskValues,
       "running-agents": agentValues,
       "working-agents": workingValues,
+      "open-debug-cases": debugValues,
       "event-tool-calls": toolCallValues,
       "event-thoughts": thoughtValues,
       "event-acp-payloads": acpPayloadValues,
@@ -566,6 +583,7 @@ export class MissionControlService {
     diskUsedPercent: number | null,
     runningAgents: number,
     workingAgents: number,
+    openDebugCases: number,
     events: MissionControlEventCounts,
   ): MissionControlSample {
     const sample: MissionControlSample = {
@@ -574,6 +592,7 @@ export class MissionControlService {
       diskUsedPercent,
       runningAgents: Math.max(0, Math.floor(runningAgents)),
       workingAgents: Math.max(0, Math.floor(workingAgents)),
+      openDebugCases: Math.max(0, Math.floor(openDebugCases)),
       events,
     };
     this.samples.push(sample);

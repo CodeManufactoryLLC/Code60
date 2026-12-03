@@ -69,7 +69,7 @@ describe("database connection navigation", () => {
       ["github", "mcp-servers", "providers"],
       ["vector-search", "memory"],
       ["commands", "prompts"],
-      ["tables", "health-check", "heartbeat", "system-manager", "usage"],
+      ["tables", "debugger", "health-check", "heartbeat", "system-manager", "usage"],
       ["about", "appearance", "polling-settings", "table-defaults", "text", "updates"],
       ["clone-code60", "episodic-memory", "rag"],
       ["container-preview", "mission-control", "web-server", "token-vision"],

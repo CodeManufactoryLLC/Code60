@@ -57,6 +57,7 @@ describe("navigation tree", () => {
       "vector-search",
       "commands",
       "tables",
+      "debugger",
       "github",
       "health-check",
       "heartbeat",

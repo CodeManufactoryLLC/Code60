@@ -48,6 +48,8 @@ function handlers() {
       owner("heartbeat"),
       owner("missionControl"),
       {},
+      undefined,
+      owner("debugger"),
     ] as unknown as Parameters<typeof applicationOperations>),
   );
   return {

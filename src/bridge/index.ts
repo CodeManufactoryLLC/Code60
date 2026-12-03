@@ -58,6 +58,7 @@ export type { ChatReference, ChatUndoResult } from "./chat-context.js";
 export { chatReferenceSchema } from "./chat-context.js";
 export * from "./custom-agents.js";
 export * from "./database.js";
+export * from "./debugger.js";
 export * from "./details.js";
 export * from "./github.js";
 export * from "./health-check.js";
@@ -537,6 +538,12 @@ export interface ApplicationClient {
   ): Promise<import("./heartbeat.js").HeartbeatSnapshot>;
   onHeartbeatChanged?(
     listener: (snapshot: import("./heartbeat.js").HeartbeatSnapshot) => void,
+  ): () => void;
+  debugger?(
+    request: import("./debugger.js").DebugRequest,
+  ): Promise<import("./debugger.js").DebugSnapshot>;
+  onDebuggerChanged?(
+    listener: (snapshot: import("./debugger.js").DebugSnapshot) => void,
   ): () => void;
   usageReport?(
     query?: import("./usage.js").UsageReportQuery,

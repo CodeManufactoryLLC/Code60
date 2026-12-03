@@ -4,7 +4,7 @@ title: "Capabilities: Runtime Lifecycle and Monitoring"
 domain: reference
 kind: reference
 status: active
-summary: Generated capability specs for browser/backend lifecycle, Updates, Services, Health Check, Usage, and Alerts.
+summary: Generated capability specs for browser/backend lifecycle, Updates, Services, Health Check, Debugger, Usage, and Alerts.
 updated: 2026-11-30
 code_refs:
   - src/contracts/knowledge.ts
@@ -76,6 +76,20 @@ Schema version: 1
 - Confirmation: Read-only diagnostics; active probes run only when explicitly requested by the user.
 - Limits: No database is required. Passive local checks run on page open; active provider authentication probes, embedding checksum verification and optional registry release checks run only on explicit human request with per-check cancellation and never repair services or mutate state. Copy health report omits hostname, IP addresses, proxy hosts and filesystem paths by default unless explicitly opted in. Relay and awareness cannot run health probes or read host-identifying details.
 - Pages: `health-check`
+- Settings sections: none
+- Tools: none
+
+## Debugger
+
+- ID: `debugger`
+- Status: shipped
+- Purpose: See every open problem Code60's checks have found as one case per problem, what will happen next (Code60 handles it, or it needs a person), and how recent problems were resolved: fixed automatically by Maintenance, cleared on recheck, or closed by a person. Diagnose everything runs the passive Health Check probes; Check again re-runs the probe behind one case; the Debug action on a failing Health Check row opens its case. Repair now runs the one Maintenance action that owns a fix and checks again; Automatic repairs switches let Code60 try once by itself.
+- Access: System → Debugger (also Apps → Debugger)
+- Prerequisite: none
+- Agent access: human-only
+- Confirmation: Repairs never lose work and never replay uncertain work; closing a case only records that a person resolved it.
+- Limits: No database is required. Stores at most 100 open and 100 resolved cases in $XDG_STATE_HOME/code60/debugger/state.json (up to 512 KiB). Cases come only from Health Check and Maintenance findings. Repairs are grade A only: each runs one Maintenance action (run reconciliation, stuck run recovery, Relay and sidecar recovery, low disk guard, stale temp cleanup or clean worktree removal) under the Maintenance policy, at most 3 times per case per hour, one at a time, and every attempt is recorded. Code60 repairs a new Health Check case by itself once; the four Automatic repairs switches are the Maintenance policy switches. Diagnose everything never calls a provider; Check again on a Maintenance case runs a Maintenance dry run. Agents have no Debugger tools yet.
+- Pages: `debugger`
 - Settings sections: none
 - Tools: none
 

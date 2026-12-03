@@ -70,6 +70,7 @@ A base installation typically uses about **400 MB to 1 GB**, depending on platfo
 | Private provider installs | Varies by provider | Lives under `~/.local/share/code60/providers/`, or `%LOCALAPPDATA%\code60\providers\` on Windows. |
 | Git worktrees | Varies by repository | **Heartbeat** prunes empty `code60/*` worktrees after 24 hours while keeping every worktree with edits. |
 | Heartbeat history | Up to 512 KiB | Keeps the latest 50 sweeps in `$XDG_STATE_HOME/code60/heartbeat/state.json`. |
+| Debugger cases | Up to 512 KiB | Keeps up to 100 open and 100 recent cases in `$XDG_STATE_HOME/code60/debugger/state.json`. |
 | Conversation transcripts | No automatic limit | Local `events.jsonl` and **Relay** journals never expire automatically. |
 | Request checkpoints | Up to 256 MiB per chat | Keeps up to 100 prior requests per chat. |
 | Workflow history | Up to 16 MiB | Keeps up to 1,000 workflow records. |

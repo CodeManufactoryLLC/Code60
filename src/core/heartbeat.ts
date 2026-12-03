@@ -13,6 +13,7 @@ import {
   type HeartbeatFinding,
   type HeartbeatPolicy,
   type HeartbeatRunRecord,
+  type HeartbeatTrigger,
   type LogSink,
   rollupHeartbeatRunStatus,
 } from "../contracts/index.js";
@@ -588,7 +589,7 @@ function raceAbort<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
 export async function runHeartbeatSweep(options: {
   id: string;
   sequence: number;
-  trigger: "schedule" | "manual";
+  trigger: HeartbeatTrigger;
   mode: HeartbeatMode;
   policy: HeartbeatPolicy;
   runners: readonly HeartbeatActionRunner[];

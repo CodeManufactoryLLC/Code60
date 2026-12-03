@@ -4,10 +4,11 @@ title: "FAQ: Accessibility, Architecture, and Support"
 domain: reference
 kind: reference
 status: active
-summary: Frequently asked questions on accessibility support, programming languages, bug reports, security disclosures, and feature requests.
+summary: Frequently asked questions on accessibility support, programming languages, troubleshooting with the Debugger, bug reports, security disclosures, and feature requests.
 updated: 2026-12-03
 code_refs:
   - src/renderer/app.tsx
+  - src/renderer/debugger.tsx
   - package.json
 related:
   - KB-ARCH-001
@@ -45,6 +46,17 @@ Code60 uses **TypeScript** for both Code60 Gateway (its local Node.js 24 backend
 - **Tooling and packaging:** Build, validation, and distribution scripts use JavaScript modules (`.mjs`) running on Node.js 24.
 
 ## Support and Feedback
+
+### What should I do when something in Code60 stops working?
+
+Open **System → Debugger** first. It lists each problem that Code60's checks find, the next step for each one, and how recent problems ended.
+
+- **Repairs by Code60:** For some problems, Code60 runs one Maintenance action and then checks again. It tries once by itself, and **Repair now** lets a person try up to three times an hour.
+- **Automatic repairs:** Four switches on the Debugger page turn each kind of repair on or off. The **Maintenance** page shows the same switches.
+- **Problems that need a person:** The case details give the next step and, where one exists, an operations runbook. **Close case** records that a person solved the problem.
+- **Health Check rows:** The **Debug** action on a failing row opens the matching Debugger case.
+
+If the problem continues, report a bug as the next answer describes.
 
 ### How do I report a bug?
 

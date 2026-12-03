@@ -3,6 +3,7 @@ import { join } from "node:path";
 import type {
   AlertService,
   ApplicationHost,
+  DebuggerService,
   DesktopAutomations,
   DesktopLogStore,
   DesktopWorkflows,
@@ -59,6 +60,7 @@ export function applicationOperations(
   missionControl?: MissionControlService,
   env: Readonly<NodeJS.ProcessEnv> = process.env,
   runDeltas?: RunDeltaStreams,
+  debuggerService?: DebuggerService,
 ): ApplicationOperationHandlers {
   const confirmProjectOpen = async (directory: string): Promise<boolean> => {
     const canonical = await realpath(directory).catch(() => directory);
@@ -132,6 +134,10 @@ export function applicationOperations(
     heartbeat: (request) => {
       if (!heartbeat) throw new Error("Heartbeat service is unavailable.");
       return heartbeat.handle(request);
+    },
+    debugger: (request) => {
+      if (!debuggerService) throw new Error("Could not reach the Debugger. Reload the page.");
+      return debuggerService.handle(request);
     },
 
     "mcp-recovery": (request) => controller.mcpOperations.recovery(request),

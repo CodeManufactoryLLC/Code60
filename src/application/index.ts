@@ -19,6 +19,7 @@ export { CloneCode60Service } from "./clone-code60.js";
 export { openRouterKeyStore, takeEnvironmentKey } from "./code60-provider.js";
 export { prepareCodexEnvironment } from "./codex-provider.js";
 export { ApplicationHost } from "./controller.js";
+export { DebuggerService } from "./debugger.js";
 export { adoptDesktopPath } from "./environment.js";
 export { takeGithubEnvironmentToken } from "./github.js";
 export { HealthCheckService } from "./health-check.js";

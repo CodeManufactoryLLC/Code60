@@ -72,6 +72,7 @@ describe("code60Paths", () => {
       "gateway",
       "automations",
       "heartbeat",
+      "debugger",
       "relay",
       "workflows",
       "usage",

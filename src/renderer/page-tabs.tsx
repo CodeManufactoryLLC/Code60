@@ -380,7 +380,7 @@ const sidebarGroups = {
   Integrations: ["github", "mcp-servers", "providers"],
   Knowledge: ["vector-search", "memory"],
   Prompts: ["commands", "prompts"],
-  System: ["tables", "health-check", "heartbeat", "system-manager", "usage"],
+  System: ["tables", "debugger", "health-check", "heartbeat", "system-manager", "usage"],
   Settings: ["about", "appearance", "polling-settings", "table-defaults", "text", "updates"],
   "Contributor Tools": ["clone-code60", "episodic-memory", "rag"],
   Experiments: ["container-preview", "mission-control", "web-server", "token-vision"],
