@@ -5,7 +5,7 @@ domain: reference
 kind: reference
 status: active
 summary: Frequently asked questions on what Code60 is, supported platforms, system and software requirements, Docker, CLI, and app format.
-updated: 2026-12-01
+updated: 2026-12-02
 code_refs:
   - src/management/cli.ts
   - src/gateway/server.ts
@@ -21,7 +21,7 @@ tags:
 
 # FAQ: Overview, Requirements, and Setup
 
-> **Applies to:** Code60 `v1.0.0-alpha.3` · **Last update:** `2026-12-01`
+> **Applies to:** Code60 `v1.0.0-alpha.4` · **Last update:** `2026-12-02`
 > Open **Settings → About** or run `code60 status` to check the local Code60 version.
 
 ## Overview
@@ -36,7 +36,7 @@ Code60 connects to those providers through Agent Client Protocol (ACP) and coord
 
 ### Which platforms does Code60 support?
 
-Code60 is distributed as a Linux `x64` Docker image. Contributors can also run it from source on **macOS Apple Silicon** (`arm64`) and **Linux `x64`**.
+Code60 is distributed as a Linux `x64` Docker image, with unsigned desktop previews for macOS, Windows and Linux attached to each GitHub pre-release. Contributors can also run it from source on **macOS Apple Silicon** (`arm64`) and **Linux `x64`**.
 
 - **macOS:** Requires Apple Silicon (`arm64`).
 - **Linux:** Requires `x64` with `glibc` and `libgomp1`. Alpine (`musl`) and Linux `arm64` remain outside current support.
@@ -45,7 +45,7 @@ Code60 is distributed as a Linux `x64` Docker image. Contributors can also run i
 
 ### Does Code60 support Windows?
 
-Yes, as a build candidate. Code60 runs on **Windows 10 and 11** (`x64` and `arm64`), from source or from an unsigned per-user installer built by CI. Nothing is released for Windows yet, so there is no signed installer or automatic update.
+Yes, as a preview. Code60 runs on **Windows 10 and 11** (`x64` and `arm64`), from source or from the unsigned per-user installer attached to each GitHub pre-release. There is no signed installer yet, so Windows warns before running it and the app does not update itself.
 
 See [Code60 on Windows](../../operations/distribution/windows.md) for installing, updating and uninstalling, and for the SmartScreen warning that unsigned builds show.
 
@@ -70,7 +70,7 @@ For now, yes, unless you run it from source. The released form of Code60 is a Li
 
 The earlier command-line installer was removed. Contributors can run Code60 from a source checkout on macOS Apple Silicon, Linux x64 and Windows without Docker (`npm run dev`).
 
-Desktop apps for macOS, Windows, and Linux are planned to replace the Docker image. See [Does Code60 have a native desktop app?](#does-code60-have-a-native-desktop-app)
+Desktop apps for macOS, Windows, and Linux, published today as unsigned previews, are planned to replace the Docker image. See [Does Code60 have a native desktop app?](#does-code60-have-a-native-desktop-app)
 
 - **Linux development container:** Contributors run `npm run devcontainer -- start` for the optional [Linux development container](../../../.devcontainer/README.md).
 - **Clone Code60:** In the Docker image, open **Contributor Tools → Clone Code60** and confirm. Code60 clones its public repository into your first writable workspace root, such as `/workspaces/code60`. It never overwrites an existing folder.
@@ -88,9 +88,13 @@ Yes, for local status and settings only. The `code60` CLI cannot submit prompts 
 
 ### Does Code60 have a native desktop app?
 
-Not a released one. Code60 runs Code60 Gateway (a local Node.js 24 backend) with a React browser interface.
+Yes, as unsigned previews. Code60 runs Code60 Gateway (a local Node.js 24 backend) with a React browser interface, and the Electron desktop app wraps both.
 
-An Electron desktop app is built for macOS, Windows and Linux as unsigned build candidates. None is released, signed or able to update itself yet. Closing or refreshing the browser keeps active agents, **Scheduled Jobs**, and **Workflows** running in the background.
+Each GitHub pre-release attaches the app for macOS Apple Silicon, Windows (`x64` and `arm64`) and Linux (`x64` and `arm64` AppImage).
+
+- **Unsigned:** The operating system warns before opening a package.
+- **Updates:** The app does not update itself yet. To update, install a newer package over the old one. Your data is kept.
+- **Background work:** Closing or refreshing the browser keeps active agents, **Scheduled Jobs**, and **Workflows** running in the background.
 
 Desktop apps for macOS, Windows, and Linux are the planned way to install Code60. See [desktop packages](../../operations/distribution/desktop.md).
 
