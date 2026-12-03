@@ -196,7 +196,8 @@ export function HeartbeatPage({
   const [snapshot, setSnapshot] = useState<HeartbeatSnapshot | null>(null);
   const [lastCheckedAt, setLastCheckedAt] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  // Each failure keeps the action that failed, so Retry repeats it rather than reloading.
+  const [failure, setFailure] = useState<{ message: string; retry?: () => void } | null>(null);
   const [busy, setBusy] = useState(false);
   const [areaFilter, setAreaFilter] = useState<HeartbeatArea | "all">("all");
   const [behaviorFilter, setBehaviorFilter] = useState<HeartbeatBehavior | "all">("all");
@@ -210,7 +211,7 @@ export function HeartbeatPage({
 
   const loadSnapshot = useCallback(async () => {
     if (!api.heartbeat) {
-      setError("Heartbeat service is unavailable in this session.");
+      setFailure({ message: "Could not reach Heartbeat in this session. Reload the page." });
       setLoading(false);
       return;
     }
@@ -220,10 +221,13 @@ export function HeartbeatPage({
       if (owner !== generation.current) return;
       setSnapshot(next);
       setLastCheckedAt(Date.now());
-      setError("");
+      setFailure(null);
     } catch (cause) {
       if (owner !== generation.current) return;
-      setError(errorMessage(cause, "Could not load Heartbeat status."));
+      setFailure({
+        message: errorMessage(cause, "Could not load Heartbeat status."),
+        retry: () => void loadSnapshot(),
+      });
     } finally {
       if (owner === generation.current) setLoading(false);
     }
@@ -247,7 +251,7 @@ export function HeartbeatPage({
     async (mode: "maintain" | "inspect") => {
       if (!api.heartbeat || busy) return;
       setBusy(true);
-      setError("");
+      setFailure(null);
       const owner = generation.current;
       try {
         const next = await api.heartbeat({ action: "run", mode });
@@ -259,7 +263,10 @@ export function HeartbeatPage({
         );
       } catch (cause) {
         if (owner !== generation.current) return;
-        setError(errorMessage(cause, "Could not run Heartbeat."));
+        setFailure({
+          message: errorMessage(cause, "Could not run Heartbeat."),
+          retry: () => void triggerRun(mode),
+        });
       } finally {
         if (owner === generation.current) setBusy(false);
       }
@@ -269,13 +276,16 @@ export function HeartbeatPage({
 
   const handleCancel = useCallback(async () => {
     if (!api.heartbeat) return;
-    setError("");
+    setFailure(null);
     try {
       const next = await api.heartbeat({ action: "cancel" });
       setSnapshot(next);
       onNotify?.("Heartbeat cancelled.", "info");
     } catch (cause) {
-      setError(errorMessage(cause, "Could not cancel Heartbeat."));
+      setFailure({
+        message: errorMessage(cause, "Could not cancel Heartbeat."),
+        retry: () => void handleCancel(),
+      });
     }
   }, [api, onNotify]);
 
@@ -284,13 +294,16 @@ export function HeartbeatPage({
       if (!api.heartbeat) return;
       const current = snapshot?.policy ?? DEFAULT_HEARTBEAT_POLICY;
       const nextPolicy: HeartbeatPolicy = { ...current, ...patch };
-      setError("");
+      setFailure(null);
       try {
         const next = await api.heartbeat({ action: "updatePolicy", policy: nextPolicy });
         setSnapshot(next);
         onNotify?.("Heartbeat policy saved.", "info");
       } catch (cause) {
-        setError(errorMessage(cause, "Could not save Heartbeat policy."));
+        setFailure({
+          message: errorMessage(cause, "Could not save Heartbeat policy."),
+          retry: () => void updatePolicy(patch),
+        });
       }
     },
     [api, snapshot?.policy, onNotify],
@@ -427,10 +440,10 @@ export function HeartbeatPage({
         />
       </header>
 
-      {error && (
+      {failure && (
         <ErrorNotice
-          message={error}
-          action={{ label: "Reload", onClick: () => void loadSnapshot() }}
+          message={failure.message}
+          action={failure.retry ? { label: "Retry", onClick: failure.retry } : undefined}
           className="heartbeat-notification"
         />
       )}

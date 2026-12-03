@@ -2924,8 +2924,7 @@ export class ApplicationHost {
       provider && this.config && Object.hasOwn(this.config.agents, provider)
         ? this.config.agents[provider]
         : undefined;
-    if (!provider || !agent)
-      throw new Error("Select an available orchestration provider in Settings");
+    if (!provider || !agent) throw new Error("Connect a provider on the Providers page first");
     const evidence = this.projectSearch.evidence({
       requestId: request.searchId,
       databaseEpoch: request.databaseEpoch,
@@ -3026,8 +3025,7 @@ export class ApplicationHost {
         provider && Object.hasOwn(this.config?.agents ?? {}, provider)
           ? this.config?.agents[provider]
           : undefined;
-      if (!provider || !agent)
-        throw new Error("Select an available orchestration provider in Settings");
+      if (!provider || !agent) throw new Error("Connect a provider on the Providers page first");
       const known = new Set(this.history.map((run) => run.record.id));
       if (request.runs.some((run) => !known.has(run.id)))
         throw new Error("A session is no longer in the open project");

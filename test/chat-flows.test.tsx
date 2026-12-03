@@ -1,5 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ApplicationClient, DesktopRun, OrchestrationChat } from "../src/bridge/index.js";
+import {
+  type ApplicationClient,
+  type DesktopRun,
+  type OrchestrationChat,
+  signInRequiredMessage,
+} from "../src/bridge/index.js";
 import type { RunEvent, RunStatus, RunView } from "../src/core/index.js";
 
 const runtime = vi.hoisted(() => ({
@@ -18,6 +23,7 @@ import { ChatComposer, type ChatComposerProps } from "../src/renderer/chat-compo
 import { ChatPage } from "../src/renderer/chat-page.js";
 import type { SessionNotice, TimelineItem } from "../src/renderer/chat-timeline.js";
 import { ChatTranscript, type ChatTranscriptProps } from "../src/renderer/chat-transcript.js";
+import { OpenPageContext } from "../src/renderer/open-page.js";
 import { WorkerChat } from "../src/renderer/worker-chat.js";
 import { elements } from "./support/hook-harness.js";
 
@@ -57,6 +63,25 @@ const click = (node: unknown) => {
   return control.props.onClick();
 };
 const notice = (id: string): SessionNotice => ({ id, tone: "error", text: "" });
+const signInFailure: SessionNotice = {
+  id: "failure",
+  tone: "error",
+  text: signInRequiredMessage("claude"),
+};
+/** Run `body` with the app shell's page opener in context, as the app root provides it. */
+async function withOpenPage(body: (openPage: (page: string) => void) => unknown) {
+  const context = OpenPageContext as unknown as { _currentValue: unknown };
+  const previous = context._currentValue;
+  const openPage = vi.fn();
+  context._currentValue = openPage;
+  try {
+    await body(openPage);
+  } finally {
+    context._currentValue = previous;
+  }
+}
+const button = (node: unknown, label: string) =>
+  elements(node).find((element) => element.props.children === label);
 
 beforeEach(() => {
   vi.stubGlobal("document", {
@@ -227,6 +252,17 @@ describe("orchestrator chat flows", () => {
       answer: "allow",
     });
   });
+
+  it("leads a sign-in failure to the Providers page", () =>
+    withOpenPage((openPage) => {
+      const page = setup();
+      const actions = page.render().transcript.noticeActions?.(signInFailure);
+      click(button(actions, "Open Providers"));
+      expect(openPage).toHaveBeenCalledWith("providers");
+      expect(
+        button(page.render().transcript.noticeActions?.(notice("failure")), "Open Providers"),
+      ).toBeUndefined();
+    }));
 });
 
 describe("worker chat flows", () => {
@@ -305,4 +341,12 @@ describe("worker chat flows", () => {
     expect(transcript.noticeContent?.(notice("failure"))).toBeUndefined();
     transcript.onShowEarlier?.();
   });
+
+  it("leads a sign-in failure to the Providers page", () =>
+    withOpenPage((openPage) => {
+      const worker = setup("failed");
+      click(worker.render().transcript.noticeActions?.(signInFailure));
+      expect(openPage).toHaveBeenCalledWith("providers");
+      expect(worker.render().transcript.noticeActions?.(notice("failure"))).toBeNull();
+    }));
 });

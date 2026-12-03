@@ -45,4 +45,20 @@ describe("ErrorNotice", () => {
     expect(html).toContain("The scheduler is not running.");
     expect(html).toContain("<span>detail</span>");
   });
+
+  it("links to the page where the fix is, beside the retry", () => {
+    const html = renderToStaticMarkup(
+      <ErrorNotice
+        message="Could not reach the scheduler."
+        action={{ label: "Retry", onClick: () => {} }}
+        link={{ label: "Open Services", onClick: () => {} }}
+      />,
+    );
+    expect(html).toContain(">Retry<");
+    expect(html).toContain("error-notice-link");
+    expect(html).toContain(">Open Services<");
+    expect(renderToStaticMarkup(<ErrorNotice message="Plain." />)).not.toContain(
+      "error-notice-link",
+    );
+  });
 });

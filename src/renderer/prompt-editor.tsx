@@ -58,6 +58,11 @@ function initialExpandedDomains(): Record<PromptDomain, boolean> {
   };
 }
 
+/** Whether an operating-contract clause is the visible cause of a template error. */
+function clauseHasError(value: string) {
+  return value.trim().length === 0 || value.includes("{{") || value.includes("}}");
+}
+
 export function PromptEditorPage({
   prompts,
   busy,
@@ -420,7 +425,7 @@ export function PromptEditorPage({
                       {preview.text}
                     </CodeSnippet>
                   ) : (
-                    <ErrorNotice title="Template error" message={preview.error} />
+                    <ErrorNotice title="Could not render the template." message={preview.error} />
                   )}
                 </section>
               ) : (
@@ -452,11 +457,7 @@ export function PromptEditorPage({
                     <div className="prompt-editor-clauses">
                       {OPERATING_CONTRACT_CLAUSE_IDS.map((key) => {
                         const clauseValue = text[key];
-                        const clauseInvalid =
-                          !preview.ok &&
-                          (clauseValue.trim().length === 0 ||
-                            clauseValue.includes("{{") ||
-                            clauseValue.includes("}}"));
+                        const clauseInvalid = !preview.ok && clauseHasError(clauseValue);
                         return (
                           <TextArea
                             key={key}
@@ -478,9 +479,14 @@ export function PromptEditorPage({
                           />
                         );
                       })}
-                      {!preview.ok && (
-                        <ErrorNotice title="Template error" message={preview.error} />
-                      )}
+                      {/* A clause that shows the error under its own field needs no second copy. */}
+                      {!preview.ok &&
+                        !OPERATING_CONTRACT_CLAUSE_IDS.some((key) => clauseHasError(text[key])) && (
+                          <ErrorNotice
+                            title="Could not render the template."
+                            message={preview.error}
+                          />
+                        )}
                     </div>
                   ) : (
                     <TextArea

@@ -1,4 +1,4 @@
-import { ActionableNotification, InlineNotification } from "@carbon/react";
+import { ActionableNotification, Button, InlineNotification } from "@carbon/react";
 import type { ReactNode } from "react";
 
 export interface ErrorNoticeAction {
@@ -15,6 +15,7 @@ export function ErrorNotice({
   title,
   message,
   action,
+  link,
   className,
   children,
 }: {
@@ -22,6 +23,8 @@ export function ErrorNotice({
   title?: string | null | undefined;
   message?: string | null | undefined;
   action?: ErrorNoticeAction | undefined;
+  /** Opens the page where the fix is, such as Services or Providers, beside any retry. */
+  link?: ErrorNoticeAction | undefined;
   className?: string | undefined;
   /** Extra detail below the message, such as a list of failures. */
   children?: ReactNode;
@@ -31,6 +34,16 @@ export function ErrorNotice({
     ...(message ? { subtitle: message } : {}),
   };
   const classes = ["error-notice", className].filter(Boolean).join(" ");
+  const detail = (
+    <>
+      {children}
+      {link && (
+        <Button kind="ghost" size="sm" className="error-notice-link" onClick={link.onClick}>
+          {link.label}
+        </Button>
+      )}
+    </>
+  );
   if (action)
     return (
       <ActionableNotification
@@ -44,7 +57,7 @@ export function ErrorNotice({
         onActionButtonClick={action.onClick}
         {...text}
       >
-        {children}
+        {detail}
       </ActionableNotification>
     );
   return (
@@ -56,7 +69,7 @@ export function ErrorNotice({
       hideCloseButton
       {...text}
     >
-      {children}
+      {detail}
     </InlineNotification>
   );
 }

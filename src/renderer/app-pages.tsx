@@ -18,7 +18,6 @@ import { ContentHeaderSlot } from "./content-page-header.js";
 import { CustomAgentsPage } from "./custom-agents.js";
 import { DatabaseActions } from "./database-actions.js";
 import { EpisodicMemoryPage } from "./episodic-memory.js";
-import { ErrorNotice } from "./error-notice.js";
 import { EventsPage } from "./events.js";
 import { GithubPage } from "./github-page.js";
 import { HealthCheckPage } from "./health-check.js";

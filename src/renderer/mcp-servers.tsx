@@ -262,9 +262,7 @@ export function McpServersPage({
   };
   return (
     <section className="mcp-servers-page">
-      {error && !editor && !remove && !move && (
-        <ErrorNotice title="Could not load the server configuration." message={error} />
-      )}
+      {error && !editor && !remove && !move && <ErrorNotice message={error} />}
       {targets?.unavailableProjects ? (
         <p role="status">
           Some project configurations are unavailable because their storage identity or permissions

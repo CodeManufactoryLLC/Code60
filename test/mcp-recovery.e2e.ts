@@ -485,9 +485,7 @@ test("MCP troubleshooting: uncertain HTTP cleanup stays revoked until explicit v
         .click();
     };
     await verify();
-    await expect(page.locator("#panel-mcp-servers")).toContainText(
-      "Could not verify cleanup",
-    );
+    await expect(page.locator("#panel-mcp-servers")).toContainText("Could not verify cleanup");
     expect(deletes).toBe(2);
     allowCleanup = true;
     await verify();

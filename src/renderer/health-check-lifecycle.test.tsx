@@ -2,6 +2,8 @@ import type { EffectCallback } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { HealthSnapshot } from "../bridge/index.js";
+import { backendConnectionMessage } from "./browser-client.js";
+import { ErrorNotice } from "./error-notice.js";
 import { HealthCheckPage } from "./health-check.js";
 
 const hooks = vi.hoisted(() => ({
@@ -306,6 +308,69 @@ describe("HealthCheckPage lifecycle", () => {
     const html = renderToStaticMarkup(element);
     expect(html).toContain("Cannot reach Code60 backend server.");
     expect(html).toContain("Disconnected from the Code60 backend server.");
-    expect(html).toContain("Retry connection");
+    expect(html).toContain("Could not reach the Code60 backend.");
+    expect(html).toContain(">Retry<");
   });
+
+  it("does not call a failed check a lost connection while the backend still answers", () => {
+    hooks.states = [
+      sampleSnapshot,
+      "Could not read the provider list.",
+      false,
+      false,
+      "",
+      true,
+      null,
+      0,
+      "",
+      "all",
+      "all",
+      [],
+    ];
+    const html = renderToStaticMarkup(
+      HealthCheckPage({
+        api: { healthCheck: async () => sampleSnapshot, onHealthChanged: () => () => {} },
+        active: true,
+        clientVersion: "0.4.1",
+      }),
+    );
+    expect(html).toContain("Could not complete the health check.");
+    expect(html).toContain("Could not read the provider list.");
+    expect(html).not.toContain("Could not reach the Code60 backend.");
+  });
+
+  it.each([
+    ["Could not read the provider list.", false],
+    [backendConnectionMessage, true],
+  ])(
+    "tells a failed check (%s) from a lost connection and retries the failed request",
+    async (message, lost) => {
+      hooks.states = [undefined, "", false, false, "", true, null, 0, "", "all", "all", []];
+      const healthCheck = vi.fn(async () => {
+        throw new Error(message);
+      });
+      const api = { healthCheck, onHealthChanged: () => () => {} };
+      HealthCheckPage({ api, active: true, clientVersion: "0.4.1" });
+      for (const effect of hooks.effects) effect();
+      await vi.waitFor(() => expect(hooks.setters[1]).toHaveBeenCalledWith(message));
+      expect(hooks.setters[2]).toHaveBeenLastCalledWith(lost);
+
+      hooks.index = 0;
+      hooks.effects = [];
+      const tree = HealthCheckPage({ api, active: true, clientVersion: "0.4.1" });
+      const notice = (function find(node: unknown): { props: Record<string, unknown> } | undefined {
+        if (Array.isArray(node)) return node.map(find).find(Boolean);
+        if (!node || typeof node !== "object" || !("props" in node)) return undefined;
+        const element = node as { type: unknown; props: Record<string, unknown> };
+        return element.type === ErrorNotice ? element : find(element.props.children);
+      })(tree);
+      if (!notice) throw new Error("No error notice");
+      expect(notice.props.title).toBe(
+        lost ? "Could not reach the Code60 backend." : "Could not complete the health check.",
+      );
+      (notice.props.action as { onClick(): void }).onClick();
+      await vi.waitFor(() => expect(healthCheck).toHaveBeenCalledTimes(2));
+      expect(healthCheck).toHaveBeenLastCalledWith({ action: "snapshot" });
+    },
+  );
 });

@@ -80,6 +80,8 @@ vi.mock("react", async (original) => ({
   useCallback: (value: unknown, dependencies: DependencyList) => memo(() => value, dependencies),
   useLayoutEffect: effect,
   useEffect: effect,
+  // Rendered outside the app shell: no page opener.
+  useContext: (context: { _currentValue: unknown }) => context._currentValue,
 }));
 vi.mock("./data-table.js", () => ({ DataTable: () => null }));
 type Element = ReactElement<Record<string, unknown>>;

@@ -14,6 +14,7 @@ import { errorMessage } from "./error-message.js";
 import { ErrorNotice } from "./error-notice.js";
 import { Icon } from "./icons.js";
 import { Modal } from "./modal.js";
+import { useOpenPage } from "./open-page.js";
 import { PageTitle } from "./page-title.js";
 import { highlights, type SearchKind, searchExcerpt, summaryParts } from "./search.js";
 
@@ -57,6 +58,8 @@ type Overview =
   | { status: "complete"; text: string; sources: ProjectSearchSource[] }
   | { status: "error"; error: string };
 
+const noProviderOverview = "Connect a provider on the Providers page to get an overview.";
+
 export function SearchPage({
   api,
   provider,
@@ -82,6 +85,7 @@ export function SearchPage({
   onProjects(): void;
   onOpen(result: ProjectSearchOpened): void;
 }) {
+  const openPage = useOpenPage();
   const [query, setQuery] = useState("");
   const [kind, setKind] = useState<SearchCriteria["kind"]>("all");
   const [sort, setSort] = useState<SearchCriteria["sort"]>("relevance");
@@ -147,7 +151,7 @@ export function SearchPage({
     if (!providerRef.current) {
       setOverview({
         status: "error",
-        error: "Select an available orchestration provider in Settings for an overview.",
+        error: noProviderOverview,
       });
       return;
     }
@@ -392,7 +396,14 @@ export function SearchPage({
                     )}
                   </div>
                 ) : overview?.status === "error" ? (
-                  <ErrorNotice message={overview.error} />
+                  <ErrorNotice
+                    message={overview.error}
+                    link={
+                      overview.error === noProviderOverview && openPage
+                        ? { label: "Open Providers", onClick: () => openPage("providers") }
+                        : undefined
+                    }
+                  />
                 ) : (
                   <p role="status">Overview unavailable.</p>
                 )}

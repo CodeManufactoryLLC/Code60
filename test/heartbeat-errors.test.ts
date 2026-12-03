@@ -50,7 +50,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("reports each failed Heartbeat request with its own message and recovers on Reload", async () => {
+it("reports each failed Heartbeat request with its own message and retries that request", async () => {
   let loads = 0;
   const heartbeat = vi.fn(async (request: HeartbeatRequest) => {
     if (request.action === "snapshot" && loads++ > 0) return running;
@@ -80,12 +80,40 @@ it("reports each failed Heartbeat request with its own message and recovers on R
     .actions.find((action) => action.id === "heartbeat-cancel")
     ?.run();
   await shows("Could not cancel Heartbeat.");
+  const cancels = () =>
+    heartbeat.mock.calls.filter(([request]) => request.action === "cancel").length;
+  notice()?.action.onClick();
+  await vi.waitFor(() => expect(cancels()).toBe(2));
 
   title().primaryAction.run();
   await shows("Could not run Heartbeat.");
+  // Retry repeats the run that failed, not a reload of the page's data.
+  const runs = () => heartbeat.mock.calls.filter(([request]) => request.action === "run").length;
+  expect(runs()).toBe(1);
+  notice()?.action.onClick();
+  await vi.waitFor(() => expect(runs()).toBe(2));
 
   const toggle = elements(render()).find((node) => typeof node.props.onToggle === "function");
   const onToggle = toggle?.props.onToggle as ((enabled: boolean) => void) | undefined;
   onToggle?.(false);
   await shows("Could not save Heartbeat policy.");
+  const saves = () =>
+    heartbeat.mock.calls.filter(([request]) => request.action === "updatePolicy").length;
+  notice()?.action.onClick();
+  await vi.waitFor(() => expect(saves()).toBe(2));
+});
+
+it("says Heartbeat is out of reach, with no retry, when this session has no Heartbeat", async () => {
+  const render = () =>
+    harness().render(() =>
+      HeartbeatPage({ api: { onHeartbeatChanged: () => () => {} } as never, active: true }),
+    );
+  render();
+  await vi.waitFor(() => {
+    const found = elements(render()).find((node) => node.type === ErrorNotice);
+    expect(found?.props).toMatchObject({
+      message: "Could not reach Heartbeat in this session. Reload the page.",
+      action: undefined,
+    });
+  });
 });

@@ -30,6 +30,7 @@ import { AutomationModal } from "./automation-modal.js";
 import { AutomationTranscriptModal } from "./automation-transcript.js";
 import { errorMessage } from "./error-message.js";
 import { ErrorNotice } from "./error-notice.js";
+import { useOpenPage } from "./open-page.js";
 import { PageTitle } from "./page-title.js";
 import { RefreshAction } from "./refresh-action.js";
 import { useDocumentVisible } from "./use-document-visible.js";
@@ -67,6 +68,7 @@ export function AutomationsPage({
   onOpenWorkflow?(workflowId: string): void;
 }) {
   const visible = useDocumentVisible() && active;
+  const openPage = useOpenPage();
   const [automations, setAutomations] = useState<AutomationSummary[]>([]);
   const [history, setHistory] = useState<AutomationHistoryEntry[]>([]);
   const [selected, setSelected] = useState<string>();
@@ -146,7 +148,7 @@ export function AutomationsPage({
     } catch {
       if (owner === generation.current) {
         setError(
-          "Scheduler unavailable. Open System → Services to check the Scheduling Service, then refresh. Existing schedules and evidence are kept.",
+          "Existing schedules and evidence are kept. Check the Scheduling Service on the Services page, then retry.",
         );
       }
     } finally {
@@ -330,6 +332,11 @@ export function AutomationsPage({
                   title="Could not reach the scheduler."
                   message={error}
                   action={{ label: "Retry", onClick: () => void refreshLatest.current() }}
+                  link={
+                    openPage
+                      ? { label: "Open Services", onClick: () => openPage("system-manager") }
+                      : undefined
+                  }
                 />
               )}
             </section>

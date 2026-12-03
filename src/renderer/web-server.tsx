@@ -14,6 +14,8 @@ export function WebServerPage({ api, visible }: { api: ApplicationClient; visibl
   const [now, setNow] = useState(Date.now());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  // The status poll keeps trying on its own, so its failure clears once a read succeeds.
+  const [statusError, setStatusError] = useState("");
   const generation = useRef(0);
   const revision = useRef(0);
   const inFlight = useRef(false);
@@ -42,10 +44,11 @@ export function WebServerPage({ api, visible }: { api: ApplicationClient; visibl
           return;
         }
         applyStatus(next);
+        setStatusError("");
         setNow(Date.now());
       } catch {
         if (generation.current === current)
-          setError("Could not read Remote Access Beta status. Retry.");
+          setStatusError("Could not read Remote Access Beta status. Code60 keeps trying.");
       }
       if (generation.current === current) timer = setTimeout(() => void poll(), 1_000);
     };
@@ -76,7 +79,7 @@ export function WebServerPage({ api, visible }: { api: ApplicationClient; visibl
     try {
       await perform();
     } catch (cause) {
-      setError(errorMessage(cause, "Remote Access Beta could not be changed."));
+      setError(errorMessage(cause, "Could not change Remote Access Beta."));
     } finally {
       inFlight.current = false;
       setBusy(false);
@@ -120,7 +123,9 @@ export function WebServerPage({ api, visible }: { api: ApplicationClient; visibl
             {status.url}
           </a>
         )}
-        {(error || status?.error) && <ErrorNotice message={error || status?.error} />}
+        {(error || statusError || status?.error) && (
+          <ErrorNotice message={error || statusError || status?.error} />
+        )}
         {status?.canManage && status.state === "unavailable" && (
           <AppButton type="button" disabled={busy} onClick={() => void change(true)}>
             Retry
