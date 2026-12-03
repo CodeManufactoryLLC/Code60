@@ -77,6 +77,13 @@ export interface HostPlatform {
   /** Whether this process runs with administrative rights that setup must refuse. */
   isSuperuser(): boolean;
   /**
+   * The publisher named by the code signature of the file at `path`, when that signature is
+   * intact and the system trusts it; otherwise null. Only Windows answers: there a program's
+   * publisher is how an update is recognized as coming from whoever published the running one
+   * (SEC-4.4.5). macOS checks an update's signature itself, and Linux packages carry none.
+   */
+  codePublisher(path: string): Promise<string | null>;
+  /**
    * Whether the object at `path` belongs to the user running this process. `entry` is what
    * `lstat(path)` reported; POSIX judges its owner, and Windows asks for the object's owner
    * itself, because `stat` reports none there. Either way a link is judged as itself.

@@ -28,6 +28,9 @@ interface ObjectSecurity {
   othersCanWrite: boolean;
 }
 
+/** How long Windows may take to check one file's code signature. */
+const SIGNATURE_CHECK_MS = 120_000;
+
 /** Parses `inspect` output, refusing anything but the exact shape the helper prints. */
 function parseObjectSecurity(output: string): ObjectSecurity {
   let value: unknown;
@@ -62,8 +65,11 @@ function isAgentRoot(pid: number): boolean {
 export interface Win32System {
   /** Runs a system program to completion and returns its exit code, or null if it did not run. */
   run(file: string, args: readonly string[]): number | null;
-  /** Runs a system program and resolves with its output, or undefined when it fails. */
-  query(file: string, args: readonly string[]): Promise<string | undefined>;
+  /**
+   * Runs a system program and resolves with its output, or undefined when it fails or takes
+   * longer than `timeoutMs` (15 seconds unless given).
+   */
+  query(file: string, args: readonly string[], timeoutMs?: number): Promise<string | undefined>;
   /** `process.kill`: with signal 0 it only tests for existence. */
   kill(pid: number, signal: number): void;
   on(signal: NodeJS.Signals, listener: () => void): void;
@@ -133,12 +139,12 @@ const realSystem: Win32System = {
   },
   run: (file, args) =>
     spawnSync(file, [...args], { stdio: "ignore", timeout: 10_000, windowsHide: true }).status,
-  query: (file, args) =>
+  query: (file, args, timeoutMs = 15_000) =>
     new Promise((resolve) => {
       execFile(
         file,
         [...args],
-        { timeout: 15_000, encoding: "utf8", windowsHide: true },
+        { timeout: timeoutMs, encoding: "utf8", windowsHide: true },
         (error, stdout) => resolve(error === null ? stdout : undefined),
       );
     }),
@@ -221,6 +227,27 @@ export function win32Host(
       // `net session` succeeds only in an elevated process.
       elevated ??= system.run(win32.join(system32, "net.exe"), ["session"]) === 0;
       return elevated;
+    },
+    codePublisher(path) {
+      // The path travels inside a single-quoted PowerShell string, where only a quote is special.
+      const literal = absolute(path, "Code signature checks").replaceAll("'", "''");
+      // Windows hashes the whole file, and a first PowerShell start is slow: a large program on
+      // a busy machine takes well over the usual budget, and a late answer would read as unsigned.
+      return system
+        .query(
+          powershell,
+          [
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            `$s = Get-AuthenticodeSignature -LiteralPath '${literal}'; if ($s.Status -eq 'Valid') { $s.SignerCertificate.GetNameInfo('SimpleName', $false) }`,
+          ],
+          SIGNATURE_CHECK_MS,
+        )
+        .then((output) => {
+          const name = output?.trim() ?? "";
+          return name.length > 0 && name.length <= 256 && !/[\r\n]/.test(name) ? name : null;
+        });
     },
     // Asked afresh every time: an answer about a path is only as current as the question.
     ownedByCurrentUser: (path) => security(path).ownedByCurrentUser,

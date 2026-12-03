@@ -71,6 +71,8 @@ L0 is today's pipeline. Most changes touch only cross-platform code and are full
 
 L3 signs, notarizes and publishes the exact artifacts that L2 accepted. `scripts/verify-artifact-handoff.mjs` already checks that kind of handoff. L3 rebuilds nothing.
 
+Amended 2026-12-02 for Windows: programs inside a finished installer cannot be signed. L2 therefore also hands over the unpacked tree it tested, with a manifest of every file (`scripts/desktop-tree.mjs`). L3 checks the tree against that manifest and the accepted run's commit, signs it, and wraps it in a new installer by assembly only (`scripts/release-desktop.mjs`). The released installer holds the tested files plus signatures. `release-desktop.yml` runs this as a dry run that stops before publishing.
+
 ### 2.6 Build once, package per target
 
 The JavaScript payload (`dist` and the renderer bundle) is platform-independent. One Linux job builds it. Target jobs download it and add only Electron, the bundled Node runtime, prebuilt dependencies and native helpers. Helper binaries are cached by source hash.

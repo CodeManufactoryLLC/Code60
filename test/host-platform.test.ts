@@ -284,6 +284,7 @@ describe("the Windows adapter", () => {
     const live = new Set(options.live ?? []);
     const runs: Array<[string, readonly string[]]> = [];
     const queries: Array<[string, readonly string[]]> = [];
+    const budgets: Array<number | undefined> = [];
     const inspected: string[] = [];
     const directories = new Set(options.directories ?? []);
     const made: string[] = [];
@@ -320,8 +321,9 @@ describe("the Windows adapter", () => {
         runs.push([file, args]);
         return file.endsWith("net.exe") ? (options.elevated ? 0 : 2) : 0;
       },
-      async query(file, args) {
+      async query(file, args, timeoutMs) {
         queries.push([file, args]);
+        budgets.push(timeoutMs);
         return answer;
       },
       kill(pid) {
@@ -341,6 +343,7 @@ describe("the Windows adapter", () => {
       live,
       runs,
       queries,
+      budgets,
       inspected,
       made,
       identified,
@@ -523,6 +526,33 @@ describe("the Windows adapter", () => {
     expect(kills).toEqual(["800", "800", "undefined", "4"]);
     // Only a real agent root is handed to the tree stop: never a missing or system identifier.
     expect(treeStops).toEqual([800]);
+  });
+
+  it("names a file's publisher only when the system reports a valid signature", async () => {
+    const { adapter, queries, budgets, answerWith } = recorded();
+    answerWith("  Example Publisher LLC \r\n");
+    expect(await adapter.codePublisher("C:\\Apps\\it's here\\Setup.exe")).toBe(
+      "Example Publisher LLC",
+    );
+    expect(queries.at(-1)?.[1].at(-1)).toBe(
+      "$s = Get-AuthenticodeSignature -LiteralPath 'C:\\Apps\\it''s here\\Setup.exe'; if ($s.Status -eq 'Valid') { $s.SignerCertificate.GetNameInfo('SimpleName', $false) }",
+    );
+    // Hashing a large program takes far longer than the usual budget for a system query.
+    expect(budgets.at(-1)).toBe(120_000);
+    // Unsigned, untrusted or altered files print nothing; a failed query has no output at all.
+    for (const answer of ["", "   \r\n", undefined, "two\r\nlines", "x".repeat(300)]) {
+      answerWith(answer);
+      expect(await adapter.codePublisher("C:\\Apps\\Setup.exe")).toBeNull();
+    }
+    // A path that is not a local absolute path never reaches the system.
+    const asked = queries.length;
+    for (const path of ["Setup.exe", "..\\Setup.exe", "C:\\Apps\\Set\0up.exe"])
+      expect(() => adapter.codePublisher(path)).toThrow("absolute path");
+    expect(queries).toHaveLength(asked);
+    expect(await createFakeHost().codePublisher("/opt/app")).toBeNull();
+    expect(
+      await createFakeHost({ publishers: { "/opt/app": "Example" } }).codePublisher("/opt/app"),
+    ).toBe("Example");
   });
 
   it("asks the system for a command line with the identifier as a number only", async () => {
