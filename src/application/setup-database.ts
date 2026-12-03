@@ -52,6 +52,7 @@ export async function inspectSetupDatabase(path: string) {
       "code60_commands",
       "code60_run_configurations",
       "code60_prompt_templates",
+      "code60_project_tasks",
     ])
       if (table === "code60_projects" || schema === SCHEMA)
         db.prepare(`SELECT * FROM ${table} LIMIT 0`).all();

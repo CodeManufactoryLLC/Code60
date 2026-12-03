@@ -42,17 +42,16 @@ function navigation(
 }
 
 describe("database connection navigation", () => {
-  it("shows Home, Search, Chat and Assistants above the eight navigation groups in order", () => {
+  it("shows Home, Projects, Search, Chat and Assistants above the eight navigation groups in order", () => {
     const html = navigation(null);
     const [primary = "", ...groups] = html.split('id="nav-group-');
     const items = (markup: string) =>
       [...markup.matchAll(/data-sidebar-item="([^"]+)"/g)].map((match) => match[1]);
-    expect(items(primary)).toEqual(["home", "search", "chat", "custom-agents"]);
-    for (const id of ["home", "search", "chat", "custom-agents"])
+    expect(items(primary)).toEqual(["home", "projects", "search", "chat", "custom-agents"]);
+    for (const id of ["home", "projects", "search", "chat", "custom-agents"])
       expect(html).toContain(`id="tab-${id}"`);
     for (const retired of ["Chat", "Develop", "Customize", "Personalize", "Manage"])
       expect(html).not.toContain(`id="nav-group-${retired}"`);
-    expect(html).not.toContain('data-sidebar-item="projects"');
 
     expect(groups.map((group) => group.split('"')[0])).toEqual([
       "Automations",
@@ -131,10 +130,10 @@ describe("database connection navigation", () => {
   });
   it("puts a Carbon icon left of each primary page and each group heading", () => {
     const html = navigation(null);
-    // Four primary pages plus eight group headings.
-    expect(html.match(/page-tab-icon/g)).toHaveLength(12);
+    // Five primary pages plus eight group headings.
+    expect(html.match(/page-tab-icon/g)).toHaveLength(13);
     const [primary = ""] = html.split('id="nav-group-');
-    expect(primary.match(/page-tab-icon/g)).toHaveLength(4);
+    expect(primary.match(/page-tab-icon/g)).toHaveLength(5);
   });
   it("renders the header Alerts bell with its unread count dot when alerts are supplied", () => {
     const html = renderToStaticMarkup(

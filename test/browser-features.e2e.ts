@@ -482,7 +482,13 @@ test("browser: Carbon application navigation, appearance controls and retained d
     await expect(page.locator("#panel-automations")).toBeFocused();
     await expectPageAlignment("#jobs-page-heading", "#panel-automations .cds--tabs");
     const primary = nav.getByRole("tablist", { name: "Primary", exact: true });
-    await expect(primary.getByRole("tab")).toHaveText(["Home", "Search", "Chat", "Assistants"]);
+    await expect(primary.getByRole("tab")).toHaveText([
+      "Home",
+      "Projects",
+      "Search",
+      "Chat",
+      "Assistants",
+    ]);
     await expandNavigation(page, "Knowledge");
     const knowledgeNav = nav.getByRole("tablist", { name: "Knowledge", exact: true });
     await expect(knowledgeNav.getByRole("tab")).toHaveText(["Codebase Index", "Memory"]);
@@ -2412,9 +2418,11 @@ test("browser: top-level Chat button opens Relay with Carbon Chat History beside
     await start(page, fixture.directory);
 
     const sidebar = page.locator("#navigation-sidebar");
-    // Left nav has top-level Home, Search, Chat and Assistants rows, no Develop or Chat sections, no Projects node.
+    // Left nav has top-level Home, Projects (the task page), Search, Chat and Assistants rows,
+    // no Develop or Chat sections, and no projects tree node.
     await expect(sidebar.locator(".product-nav-primary [role=tab]")).toHaveText([
       "Home",
+      "Projects",
       "Search",
       "Chat",
       "Assistants",
@@ -2440,7 +2448,11 @@ test("browser: top-level Chat button opens Relay with Carbon Chat History beside
     expect(versionPlacement).toEqual({ centered: true, atBottom: true });
     await expect(sidebar.locator("#nav-group-Develop")).toHaveCount(0);
     await expect(sidebar.locator("#nav-group-Chat")).toHaveCount(0);
-    await expect(sidebar.locator('[data-sidebar-item="projects"]')).toHaveCount(0);
+    // The only projects row is the top-level Projects task page.
+    await expect(sidebar.locator('[data-sidebar-item="projects"]')).toHaveCount(1);
+    await expect(
+      sidebar.locator('.product-nav-primary [data-sidebar-item="projects"]'),
+    ).toHaveCount(1);
 
     // Workflows lives under Automations.
     await expandNavigation(page, "Automations");

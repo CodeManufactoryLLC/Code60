@@ -11,6 +11,7 @@ code_refs:
   - src/application/health-check.ts
   - src/application/log-store.ts
   - src/contracts/usage.ts
+  - src/application/host-project-tasks.ts
 related:
   - KB-REF-009
   - KB-OPS-002
@@ -44,6 +45,14 @@ Only empty `code60/*` worktrees or worktrees with a discard mark past the **Hear
 - **Heartbeat clean-worktree pruning:** Under **System → Maintenance**, Heartbeat removes inactive `code60/*` worktrees with zero diff against their base branch after 24 hours by default. It skips active runs, live processes, workflows, checkpoints, and every worktree with edits, while keeping `run.json` and `events.jsonl`.
 - **Manual removal:** For an inactive run, open its actions menu (for example, in **Apps → Data Viewer**) and choose **Delete worktree**. Code60 blocks removal while the run or its agent process remains active.
 - **Confirmation and history:** Before removing a worktree and its run branch manually, Code60 shows a confirmation dialog. That dialog lists the worktree path, branch, and every file with edits that removal erases. After removal, the session record stays visible as inactive.
+
+### Where do the tasks on the Projects page live?
+
+Each task belongs to one project folder. Code60 saves tasks in the connected database, not in your repository, so adding a task never changes repository files.
+
+- **Which projects you can use:** The **Projects** page shows tasks for open projects and for recent projects that are not open. You do not need to open a recent project to edit its tasks.
+- **Closing or removing a project:** Tasks stay when you close a project or remove it from recent projects. A removed project's tasks come back when you open that folder again.
+- **Who can change tasks:** Only people using Code60 can change tasks. Agents, workers, and MCP clients cannot read or change them.
 
 ## Data and Storage
 

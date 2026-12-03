@@ -345,6 +345,15 @@ export const pages = [
     icon: "app-table",
   },
   {
+    id: "projects",
+    initialOrder: 37,
+    label: "Projects",
+    group: "primary",
+    order: 3,
+    database: true,
+    icon: "app-folder",
+  },
+  {
     id: "search",
     initialOrder: 7,
     label: "Search",

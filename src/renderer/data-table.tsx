@@ -63,6 +63,7 @@ const tableTitles: Record<TableId, string> = {
   configurations: "Configurations",
   worktrees: "Worktrees",
   polling: "Polling",
+  projects: "Projects",
 };
 export function TableHeading({
   tableId,

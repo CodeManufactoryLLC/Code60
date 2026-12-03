@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import {
   type OperationContext,
@@ -89,12 +90,17 @@ describe("application operation handlers", () => {
     await all["terminal-write"]?.({ id: "t", data: "x" }, context);
     await all["memory-detail"]?.({ id: "m1" }, context);
     await all["configuration-delete"]?.({ request: "c1", databaseEpoch: 4 }, context);
+    const task = { projectId: randomUUID(), databaseEpoch: 4 };
+    await all["project-tasks-list"]?.(task, context);
+    await all["project-task-delete"]?.({ ...task, id: task.projectId }, context);
     expect(calls).toEqual(
       expect.arrayContaining([
         { path: "controller.mcpOperations.read", args: [target] },
         { path: "controller.terminals.write", args: [{ id: "t", data: "x" }] },
         { path: "controller.memory.detail", args: ["m1"] },
         { path: "controller.deleteConfiguration", args: ["c1", 4] },
+        { path: "controller.projectTasks.list", args: [task] },
+        { path: "controller.projectTasks.delete", args: [{ ...task, id: task.projectId }] },
       ]),
     );
   });
