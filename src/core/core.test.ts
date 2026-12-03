@@ -198,6 +198,40 @@ describe("record store", () => {
     expect(JSON.parse(await readFile(join(runDir, "run.json"), "utf8")).id).toBe("r1");
   });
 
+  it("saves a record while a reader has its run.json open", async () => {
+    // Windows refuses a rename onto an open file, and the store's own listing opens run.json
+    // while a run is saving. The reader here lets go only after the store's rename was refused.
+    let reader: fs.FileHandle | undefined;
+    const release = async () => {
+      await reader?.close();
+      reader = undefined;
+    };
+    const store = createRecordStore(
+      {
+        ...(fs as unknown as RecordFs),
+        rename: async (from, to) => {
+          try {
+            await fs.rename(from, to);
+          } catch (error) {
+            await release();
+            throw error;
+          }
+        },
+      },
+      runsDir(dir),
+    );
+    const r = record("r1", "2026-01-01T00:00:00.000Z");
+    await store.save(r);
+    reader = await fs.open(join(runsDir(dir), "r1", "run.json"), "r");
+    try {
+      await store.save({ ...r, status: "idle" });
+    } finally {
+      await release();
+    }
+    expect((await store.read("r1")).status).toBe("idle");
+    expect(await readdir(join(runsDir(dir), "r1"))).toEqual(["run.json"]);
+  });
+
   it("coordinates independent stores through a real filesystem directory alias", async () => {
     const alias = join(dir, "alias");
     await fs.symlink(dir, alias, "junction");
