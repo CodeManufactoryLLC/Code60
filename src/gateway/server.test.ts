@@ -2,7 +2,7 @@ import { once } from "node:events";
 import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { createServer, request as httpRequest } from "node:http";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { encodeMcpText } from "../contracts/index.js";
 import { hostPlatform, readPrivateJson } from "../platform/index.js";
@@ -193,6 +193,35 @@ it("uses the trusted host path boundary before provider detection", async () => 
   expect(refreshPath).toHaveBeenCalledOnce();
   expect(gateway.application.snapshot().agentSetup?.session?.phase).toBe("failed");
 });
+// The fixture command is a POSIX script; Windows finds commands by extension instead.
+it.runIf(hostPlatform().os !== "win32")(
+  "detects providers on the PATH the host refreshed, not the PATH the backend started with",
+  async () => {
+    let refreshed = "";
+    let hostEnv: NodeJS.ProcessEnv = {};
+    const refreshPath = vi.fn(async (signal: AbortSignal) => {
+      signal.throwIfAborted();
+      hostEnv.PATH = [refreshed, hostEnv.PATH].join(delimiter);
+    });
+    const { directory, gateway, env } = await fixture(undefined, false, undefined, refreshPath);
+    hostEnv = env;
+    refreshed = join(directory, "late-bin");
+    await mkdir(refreshed);
+    await writeFile(join(refreshed, "late-copilot"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+    await mkdir(join(directory, "config/code60"), { recursive: true });
+    await writeFile(
+      join(directory, "config/code60/config.json"),
+      JSON.stringify({ agents: { copilot: { command: ["late-copilot"] } } }),
+    );
+    await gateway.application.beginAgentSetup({ mode: "primary" });
+    const session = gateway.application.snapshot().agentSetup?.session;
+    if (!session) throw Error("Missing provider setup session");
+    await gateway.application.attemptAgentSetup({ provider: "copilot", sessionId: session.id });
+    expect(refreshPath).toHaveBeenCalledOnce();
+    // The script fails its handshake, but only after detection found it on the refreshed PATH.
+    expect(gateway.application.snapshot().agentSetup?.session?.error).not.toMatch(/not found/);
+  },
+);
 it("restricts explicit ports to valid development asset sessions", async () => {
   await expect(startGateway({ developmentPort: 43160 })).rejects.toThrow(
     "requires development assets",
