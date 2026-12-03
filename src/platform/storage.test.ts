@@ -1,8 +1,9 @@
 import { randomBytes } from "node:crypto";
-import { lstat, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
+import { lstat, mkdtemp, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { runningAdapter } from "./host.js";
 import {
   appendPrivateFile,
   atomicReplace,
@@ -77,4 +78,30 @@ it("preserves the destination when atomic rename fails", async () => {
   await appendPrivateFile(old, " saved", { mode: 0o600 });
   expect(await readFile(old, "utf8")).toBe("next saved");
   expect(() => verifyPrivateSync(old)).not.toThrow();
+});
+
+it("replaces through the host with a caller's own rename, as it does without one", async () => {
+  // The host's replace is what rides out a Windows refusal while a file is open. A caller that
+  // injects its file system must get that too, with its rename as the one the host calls.
+  const replaceFile = vi.spyOn(runningAdapter(), "replaceFile");
+  try {
+    const root = await privateTemporaryDirectory("code60-atomic-");
+    directories.push(root);
+    const old = join(root, "record");
+    const next = join(root, "next");
+    await writePrivateFile(old, "old", { mode: 0o600, flag: "wx" });
+    await writePrivateFile(next, "next", { mode: 0o600, flag: "wx" });
+    const renames: string[] = [];
+    await atomicReplace(next, old, async (from, to) => {
+      renames.push(`${from} -> ${to}`);
+      await rename(from, to);
+    });
+    expect(renames).toEqual([`${next} -> ${old}`]);
+    expect(replaceFile).toHaveBeenCalledExactlyOnceWith(next, old, {
+      rename: expect.any(Function),
+    });
+    expect(await readFile(old, "utf8")).toBe("next");
+  } finally {
+    replaceFile.mockRestore();
+  }
 });

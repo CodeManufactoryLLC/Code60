@@ -57,12 +57,20 @@ export async function renameFile(from: string, to: string): Promise<void> {
   await rename(from, to);
 }
 
-/** Replace atomically; never delete the destination before renaming. */
+/**
+ * Replace atomically; never delete the destination before renaming. A caller that injects its
+ * file system passes its own rename, and the host still does the replacing with it: on Windows
+ * a rename is refused while anything has either file open, this process's own reads included,
+ * and only the host waits that out.
+ */
 export async function atomicReplace(
   from: string,
   to: string,
-  replace: (from: string, to: string, timeoutMs?: number) => Promise<void> = (source, target) =>
-    runningAdapter().replaceFile(source, target),
+  replace?: (from: string, to: string, timeoutMs?: number) => Promise<void>,
 ): Promise<void> {
-  await replace(from, to);
+  await runningAdapter().replaceFile(
+    from,
+    to,
+    replace ? { rename: (source, target) => replace(source, target) } : {},
+  );
 }
