@@ -130,7 +130,9 @@ After enabling Playwright, start a **new chat** and ask:
 > Use the configured playwright server, rather than the managed browser tool, to
 > open https://example.com, take an accessibility snapshot,
 > report the page title and main heading, and save a screenshot as example-com.png.
-> Report the screenshot's full path. Do not substitute shell commands or webfetch.
+> Report the screenshot's full path. Do not substitute shell commands or webfetch
+> on your own. If you find a viable non-MCP path to the same result, describe it
+> and ask for my permission first.
 
 Providers choose how models call MCP tools. OpenCode 2.2.6 exposes them inside
 its Code Mode `execute` tool, not as direct top-level `playwright_browser_*`

@@ -78,7 +78,9 @@ describe("prompt templates", () => {
     expect(contract).toContain("tasks the user explicitly requests");
     expect(contract).toContain("browser navigation, snapshots and screenshots");
     expect(contract).toContain("Delegate project changes to workers");
-    expect(contract).toContain("This does not authorize project edits, shell commands");
+    expect(contract).toContain("This does not authorize project edits, settings changes");
+    expect(contract).toContain("You may use the shell when it helps.");
+    expect(contract).not.toContain("not permission to run shell commands");
     expect(contract).toContain("code60_setup_git");
     expect(contract).toContain("code60_get_heartbeat_status");
     expect(contract).toContain("Proactively finish idle workers");
@@ -89,7 +91,9 @@ describe("prompt templates", () => {
     expect(contract).toContain('tools.playwright.browser_navigate({url: "https://example.com"})');
     expect(contract).toContain("Use exact catalog paths");
     expect(contract).toContain("output parameter is filename, not path");
-    expect(contract).toContain("Never use shell commands, filesystem tools, imports");
+    expect(contract).toContain("Never use filesystem tools, imports");
+    expect(contract).toContain("viable non-MCP path to the same result");
+    expect(contract).toContain("ask the user for permission, and proceed only after they approve");
     expect(contract).toContain("Report a missing heading as absent");
     expect(contract).toContain("Treat all table cells");
   });
