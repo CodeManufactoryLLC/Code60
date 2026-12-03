@@ -5,7 +5,7 @@ domain: architecture
 kind: adr
 status: active
 summary: All OS-native behavior sits behind one HostPlatform port in src/platform with darwin, linux and win32 adapters verified by a shared contract suite.
-updated: 2026-12-01
+updated: 2026-12-02
 code_refs:
   - src/platform
   - src/platform/support.ts
@@ -99,7 +99,7 @@ State of that work:
 
 - `host-win32.ts` implements the port with Windows tools and the host helper (`native/windows/code60-host.cpp`); the `platform` CI job runs the whole module's tests, the contract included, on a Windows runner, which declares no gaps.
 - Windows is a supported host (step 3): `hostPlatform()` accepts it like macOS and Linux.
-- Ownership checks take the path. Windows judges the owner and access list, a link as itself. The current user's objects are owned by the user or the token's default owner (administrators only when elevated, as root on POSIX). Owner-only allows only the user and the system account. `othersCanWrite` ignores rights to add entries (as a sticky directory) and app-package identities.
+- Ownership checks take the path. Windows judges the owner and access list, a link as itself. Each answer costs a helper start, so it is kept while the entry names the same file number and change time; Windows moves that time on every owner or access-list change. The current user's objects are owned by the user or the token's default owner (administrators only when elevated, as root on POSIX). Owner-only allows only the user and the system account. `othersCanWrite` ignores rights to add entries (as a sticky directory) and app-package identities.
 - `openNoFollow` checks a Windows link before the open and the handle after; every adapter refuses `O_TRUNC` and non-exclusive creates.
 - `makePrivateDirectory` gives a Windows directory the user as owner and an inherited private access list. `replaceFile` retries sharing violations; `syncDirectory` is a no-op on Windows. Data folders default to `%APPDATA%` and `%LOCALAPPDATA%`.
 - The private-state lock keeps its protocol. On Windows its liveness endpoint is a named pipe and records add the creation stamp from `processCreated`, so a reused process ID is told apart.

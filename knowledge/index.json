@@ -450,10 +450,10 @@
       "kind": "adr",
       "status": "active",
       "summary": "All OS-native behavior sits behind one HostPlatform port in src/platform with darwin, linux and win32 adapters verified by a shared contract suite.",
-      "updated": "2026-12-01",
+      "updated": "2026-12-02",
       "path": "knowledge/architecture/decisions/host-platform-port.md",
       "lines": 139,
-      "bytes": 9610,
+      "bytes": 9780,
       "code_refs": [
         "src/platform",
         "src/platform/support.ts",

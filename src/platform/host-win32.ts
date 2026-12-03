@@ -1,8 +1,8 @@
 import { execFile, spawnSync } from "node:child_process";
-import { statSync } from "node:fs";
+import { lstatSync, statSync } from "node:fs";
 import { stat } from "node:fs/promises";
 import { win32 } from "node:path";
-import type { HostPlatform, StoppableProcess } from "./host.js";
+import type { EntryIdentity, HostPlatform, StoppableProcess } from "./host.js";
 import { win32OpenNoFollow } from "./open-no-follow.js";
 import { replaceWithRetry } from "./private-directory.js";
 import { runWindowsHelper, runWindowsHelperAsync } from "./win32-helper.js";
@@ -13,6 +13,7 @@ import { runWindowsHelper, runWindowsHelperAsync } from "./win32-helper.js";
  * It uses tools that ship with Windows and the Code60 host helper (`native/windows`), always
  * with argument arrays and never through a shell string. Ownership and owner-only checks ask the
  * helper for the object's owner and access control list, because Node reports neither on Windows.
+ * Each question starts the helper, so an answer is kept for as long as the object is unchanged.
  * There is no open flag that refuses a final link, so an open without following checks the entry
  * before opening and the handle against it afterwards. What Windows cannot express yet fails
  * closed here instead of pretending:
@@ -26,6 +27,24 @@ interface ObjectSecurity {
   ownedByCurrentUser: boolean;
   ownerOnly: boolean;
   othersCanWrite: boolean;
+}
+
+/**
+ * How many ownership answers are kept. A long-running backend judges files with new names all
+ * the time, such as log segments, so the oldest answers make way for new ones.
+ */
+const KEPT_ANSWERS = 2048;
+
+/**
+ * Names the object an entry describes and its last change: volume, file number and change time.
+ * Windows moves the change time whenever the owner or the access list changes, and a replaced
+ * object has another file number. Undefined when the entry lacks any of them.
+ */
+function entryStamp(entry: EntryIdentity | undefined): string | undefined {
+  const changed = entry?.ctimeNs ?? entry?.ctimeMs;
+  if (entry?.dev === undefined || entry.ino === undefined || changed === undefined)
+    return undefined;
+  return `${entry.dev}:${entry.ino}:${changed}`;
 }
 
 /** How long Windows may take to check one file's code signature. */
@@ -76,6 +95,11 @@ export interface Win32System {
   off(signal: NodeJS.Signals, listener: () => void): void;
   /** Asks the host helper about the owner and access control list of the object at `path`. */
   inspect(path: string): string;
+  /**
+   * What `lstat` reports about the object at `path` now, with big integers when `bigint` is set
+   * so it compares with an entry read the same way; undefined when nothing is there.
+   */
+  entry(path: string, bigint: boolean): EntryIdentity | undefined;
   /** Has the host helper create a private directory (and, unless `exclusive`, its parents). */
   makePrivateDirectory(path: string, exclusive: boolean): Promise<void>;
   makePrivateDirectorySync(path: string): void;
@@ -119,6 +143,7 @@ const notThere = (error: unknown) => {
 
 const realSystem: Win32System = {
   inspect: (path) => runWindowsHelper(["inspect", path]),
+  entry: (path, bigint) => lstatSync(path, { bigint, throwIfNoEntry: false }),
   identity: (pid) => runWindowsHelperAsync(["identity", String(pid)]),
   stopTree: (pid) => {
     runWindowsHelper(["stop-tree", String(pid)]);
@@ -189,8 +214,27 @@ export function win32Host(
       throw new Error(`${what} need an absolute path`);
     return path;
   };
-  const security = (path: string): ObjectSecurity =>
-    parseObjectSecurity(system.inspect(absolute(path, "Windows ownership checks")));
+  const kept = new Map<string, { stamp: string; answer: ObjectSecurity }>();
+  /**
+   * Judges the object `entry` describes. An earlier answer stands only for the same object,
+   * unchanged. A new answer is kept only when the object at `path` is, after the helper has
+   * looked at it, still the one `entry` describes: otherwise the helper may have judged another
+   * object, and that answer is used once and not kept. A failure is never kept.
+   */
+  const security = (path: string, entry?: EntryIdentity): ObjectSecurity => {
+    absolute(path, "Windows ownership checks");
+    const stamp = entryStamp(entry);
+    const earlier = stamp === undefined ? undefined : kept.get(path);
+    if (earlier !== undefined && earlier.stamp === stamp) return earlier.answer;
+    const answer = parseObjectSecurity(system.inspect(path));
+    if (stamp === undefined) return answer;
+    kept.delete(path);
+    if (entryStamp(system.entry(path, typeof entry?.ino === "bigint")) === stamp) {
+      if (kept.size >= KEPT_ANSWERS) kept.delete(kept.keys().next().value as string);
+      kept.set(path, { stamp, answer });
+    }
+    return answer;
+  };
 
   return {
     os: "win32",
@@ -249,10 +293,10 @@ export function win32Host(
           return name.length > 0 && name.length <= 256 && !/[\r\n]/.test(name) ? name : null;
         });
     },
-    // Asked afresh every time: an answer about a path is only as current as the question.
-    ownedByCurrentUser: (path) => security(path).ownedByCurrentUser,
-    ownerOnly: (path) => security(path).ownerOnly,
-    othersCanWrite: (path) => security(path).othersCanWrite,
+    // One inspection answers all three, and stands until the object is replaced or changed.
+    ownedByCurrentUser: (path, entry) => security(path, entry).ownedByCurrentUser,
+    ownerOnly: (path, entry) => security(path, entry).ownerOnly,
+    othersCanWrite: (path, entry) => security(path, entry).othersCanWrite,
     openNoFollow: win32OpenNoFollow,
     // An existing directory is left as it is, as `mkdir -p` does, without running the helper.
     async makePrivateDirectory(path, { exclusive = false } = {}) {
