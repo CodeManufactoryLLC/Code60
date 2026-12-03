@@ -120,7 +120,7 @@ export const DEBUG_HEALTH_PLAYBOOKS: Readonly<Record<HealthCheckId, HealthPlaybo
   "memory-health": { subject: "memory", remedy: "guided" },
   "embeddings-rag": { subject: "index", remedy: "guided" },
   "mcp-servers": { subject: "mcp", remedy: "guided", runbook: "KB-OPS-006" },
-  "disk-space": { subject: "storage", remedy: "automatic", runbook: "KB-OPS-002" },
+  "disk-space": { subject: "storage", remedy: "guided", runbook: "KB-OPS-002" },
   "code60-quotas": { subject: "storage", remedy: "guided", runbook: "KB-OPS-002" },
   "diagnostic-logs": { subject: "storage", remedy: "guided", runbook: "KB-OPS-003" },
 };
@@ -246,9 +246,12 @@ export const DEBUG_REPAIRS: Readonly<Record<DebugRepairId, DebugRepairDefinition
   },
 };
 
+/**
+ * Health Check rows with a repair. Low disk space has none: the low disk guard pauses new
+ * scheduled work but frees no space, so a person follows the runbook instead.
+ */
 const HEALTH_REPAIRS: Partial<Record<HealthCheckId, DebugRepairId>> = {
   "relay-health": "heal-relay-and-sidecars",
-  "disk-space": "guard-low-disk",
 };
 
 const HEARTBEAT_REPAIRS: Partial<Record<HeartbeatActionId, DebugRepairId>> = {

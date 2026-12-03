@@ -561,7 +561,9 @@ end in CI, including an unattended workflow that must finish its independent tas
    setting is four autonomy switches (runs, sidecars, disk, worktrees) that read and
    write the existing Heartbeat policy flags, so the Heartbeat page and the Debugger
    always agree. Code60 repairs a new Health Check case once by itself; after that,
-   Repair now is a person's, within 3 attempts per case per hour. Each attempt is
+   Repair now is a person's, within 3 attempts per case per hour. A low disk Health Check
+   row has no repair: the disk pressure guard pauses new scheduled work but frees no
+   space, so that case stays with a person and runbook KB-OPS-002. Each attempt is
    kept on its case (outcome resolved, unresolved, refused or failed), and a case that
    clears after a repair counts as fixed automatically. Mission Control plots open
    Debugger cases. *Phase 2b, planned:* archive instead of delete, Undo snapshots and

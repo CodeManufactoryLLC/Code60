@@ -191,9 +191,10 @@ describe("health observations", () => {
         check({ id: "disk-space", title: "Disk space", status: "warning", summary: "Low." }),
       ]),
     ).failing;
+    // The low disk guard pauses work but frees no space, so a person clears this one.
     expect(disk).toMatchObject({
       subject: { kind: "storage" },
-      remedy: "automatic",
+      remedy: "guided",
       runbook: "KB-OPS-002",
     });
   });
@@ -486,18 +487,18 @@ describe("closing and measuring", () => {
 });
 
 describe("repairs", () => {
-  const diskCase = (overrides: Partial<DebugCase> = {}): DebugCase => ({
+  const relayCase = (overrides: Partial<DebugCase> = {}): DebugCase => ({
     id: "00000000-0000-4000-8000-000000000001",
-    signature: healthRowSignature("disk-space"),
-    subject: { kind: "storage" },
-    title: "Disk space",
+    signature: healthRowSignature("relay-health"),
+    subject: { kind: "relay" },
+    title: "Relay",
     trigger: "detector",
     state: "open",
     remedy: "automatic",
     symptoms: [
       {
         source: "health-check",
-        checkId: "disk-space",
+        checkId: "relay-health",
         status: "warning",
         summary: "Low.",
         observedAt: T0.toISOString(),
@@ -511,12 +512,12 @@ describe("repairs", () => {
     minutes: number,
     outcome: DebugRepairAttempt["outcome"],
   ): DebugRepairAttempt => ({
-    repairId: "guard-low-disk",
+    repairId: "heal-relay-and-sidecars",
     trigger: "person",
     startedAt: at(minutes).toISOString(),
     endedAt: at(minutes + 1).toISOString(),
     outcome,
-    summary: "Guard low disk: done.",
+    summary: "Recover Relay and sidecars: done.",
   });
   const allOn = debugAutonomy({ ...DEFAULT_HEARTBEAT_POLICY });
 
@@ -537,17 +538,18 @@ describe("repairs", () => {
   });
 
   it("finds the repair for a case's latest symptom", () => {
-    expect(debugRepairFor(diskCase())).toBe("guard-low-disk");
-    const relay = diskCase({
+    expect(debugRepairFor(relayCase())).toBe("heal-relay-and-sidecars");
+    // A low disk Health Check has no repair: the guard frees no space.
+    const disk = relayCase({
       symptoms: [
         {
-          ...(diskCase().symptoms[0] as DebugCase["symptoms"][number]),
-          checkId: "relay-health",
+          ...(relayCase().symptoms[0] as DebugCase["symptoms"][number]),
+          checkId: "disk-space",
         } as DebugCase["symptoms"][number],
       ],
     });
-    expect(debugRepairFor(relay)).toBe("heal-relay-and-sidecars");
-    const stuck = diskCase({
+    expect(debugRepairFor(disk)).toBeUndefined();
+    const stuck = relayCase({
       symptoms: [
         {
           source: "heartbeat",
@@ -564,10 +566,10 @@ describe("repairs", () => {
   });
 
   it("explains why a repair cannot run: none exists, resolved, switched off, or out of budget", () => {
-    const provider = diskCase({
+    const provider = relayCase({
       symptoms: [
         {
-          ...(diskCase().symptoms[0] as DebugCase["symptoms"][number]),
+          ...(relayCase().symptoms[0] as DebugCase["symptoms"][number]),
           checkId: "providers-authenticated",
         } as DebugCase["symptoms"][number],
       ],
@@ -576,16 +578,16 @@ describe("repairs", () => {
       available: false,
       reason: "Code60 has no repair for this problem.",
     });
-    expect(debugRepairAvailability(diskCase({ state: "resolved" }), allOn, T0)).toMatchObject({
+    expect(debugRepairAvailability(relayCase({ state: "resolved" }), allOn, T0)).toMatchObject({
       available: false,
       reason: "This case is already resolved.",
     });
-    expect(debugRepairAvailability(diskCase(), { ...allOn, disk: false }, T0)).toEqual({
+    expect(debugRepairAvailability(relayCase(), { ...allOn, sidecars: false }, T0)).toEqual({
       available: false,
-      repairId: "guard-low-disk",
-      reason: "Turn on Guard low disk to let Code60 repair this.",
+      repairId: "heal-relay-and-sidecars",
+      reason: "Turn on Restart sidecars to let Code60 repair this.",
     });
-    const tried = diskCase({
+    const tried = relayCase({
       attempts: [attempt(2, "unresolved"), attempt(1, "unresolved"), attempt(0, "failed")],
     });
     expect(debugRepairAvailability(tried, allOn, at(30))).toMatchObject({
@@ -596,13 +598,13 @@ describe("repairs", () => {
     // Attempts older than the budget window no longer count, and no policy means no switch to check.
     expect(debugRepairAvailability(tried, null, at(61))).toEqual({
       available: true,
-      repairId: "guard-low-disk",
+      repairId: "heal-relay-and-sidecars",
     });
   });
 
   it("records attempts newest first, credits a repair with the fix, and ignores a case that is gone", () => {
-    const state: DebugPersistedState = { ...empty(), cases: [diskCase()] };
-    const unresolved = recordDebugRepair(state, diskCase().id, attempt(1, "unresolved"));
+    const state: DebugPersistedState = { ...empty(), cases: [relayCase()] };
+    const unresolved = recordDebugRepair(state, relayCase().id, attempt(1, "unresolved"));
     expect(unresolved.revision).toBe(1);
     expect(unresolved.cases[0]).toMatchObject({ state: "open", updatedAt: at(2).toISOString() });
 
@@ -617,7 +619,7 @@ describe("repairs", () => {
         },
       ],
     };
-    const fixed = recordDebugRepair(cleared, diskCase().id, attempt(3, "resolved"));
+    const fixed = recordDebugRepair(cleared, relayCase().id, attempt(3, "resolved"));
     expect(fixed.cases[0]?.resolution).toBe("automatic");
     expect(fixed.cases[0]?.attempts?.map((item) => item.outcome)).toEqual([
       "resolved",
@@ -628,7 +630,7 @@ describe("repairs", () => {
 
     let many = state;
     for (let index = 0; index < DEBUG_LIMITS.attempts + 2; index++) {
-      many = recordDebugRepair(many, diskCase().id, attempt(index, "unresolved"));
+      many = recordDebugRepair(many, relayCase().id, attempt(index, "unresolved"));
     }
     expect(many.cases[0]?.attempts).toHaveLength(DEBUG_LIMITS.attempts);
     expect(

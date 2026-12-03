@@ -75,17 +75,17 @@ const snapshot: DebugSnapshot = {
   repairing: [],
 };
 
-const diskCase: DebugCase = {
+const relayCase: DebugCase = {
   ...openCase,
   id: "00000000-0000-4000-8000-000000000003",
-  subject: { kind: "storage" },
-  title: "Machine disk space",
+  subject: { kind: "relay" },
+  title: "Relay connection",
   remedy: "automatic",
-  runbook: "KB-OPS-002",
+  runbook: "KB-OPS-004",
   symptoms: [
     {
       source: "health-check",
-      checkId: "disk-space",
+      checkId: "relay-health",
       status: "warning",
       summary: "Low.",
       observedAt: "2026-12-03T10:00:00.000Z",
@@ -219,15 +219,15 @@ describe("DebuggerView", () => {
 
   it("offers Repair now with what it runs, shows attempts, and explains when it cannot run", () => {
     const tried = {
-      ...diskCase,
+      ...relayCase,
       attempts: [
         {
-          repairId: "guard-low-disk" as const,
+          repairId: "heal-relay-and-sidecars" as const,
           trigger: "automatic" as const,
           startedAt: "2026-12-03T10:01:00.000Z",
           endedAt: "2026-12-03T10:02:00.000Z",
           outcome: "unresolved" as const,
-          summary: "Guard low disk: the problem is still there.",
+          summary: "Recover Relay and sidecars: the problem is still there.",
         },
       ],
     };
@@ -235,18 +235,22 @@ describe("DebuggerView", () => {
       snapshot: { ...snapshot, open: [tried], autonomy: allOn },
       focusCaseId: tried.id,
     });
-    expect(ready).toContain('aria-label="Repair now: Machine disk space"');
-    expect(ready).toContain("Repair: Guard low disk. Repair now runs it and checks again.");
-    expect(ready).toContain("Did not fix it. Guard low disk: the problem is still there.");
+    expect(ready).toContain('aria-label="Repair now: Relay connection"');
+    expect(ready).toContain(
+      "Repair: Recover Relay and sidecars. Repair now runs it and checks again.",
+    );
+    expect(ready).toContain(
+      "Did not fix it. Recover Relay and sidecars: the problem is still there.",
+    );
     expect(ready).toContain("Automatic repairs");
     expect(ready).toContain("Remove clean worktrees");
 
     const off = view({
-      snapshot: { ...snapshot, open: [tried], autonomy: { ...allOn, disk: false } },
+      snapshot: { ...snapshot, open: [tried], autonomy: { ...allOn, sidecars: false } },
       focusCaseId: tried.id,
     });
-    expect(off).toContain("Turn on Guard low disk to let Code60 repair this.");
-    expect(off).toMatch(/aria-label="Repair now: Machine disk space"[^>]*disabled=""/);
+    expect(off).toContain("Turn on Restart sidecars to let Code60 repair this.");
+    expect(off).toMatch(/aria-label="Repair now: Relay connection"[^>]*disabled=""/);
     // With its repair switched off, the case needs a person.
     expect(off).toContain(">Needs a person</span>");
 

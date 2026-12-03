@@ -159,7 +159,7 @@ describe("DebuggerService", () => {
     expect(result.diagnosing).toBe(false);
     expect(result.lastDiagnosedAt).not.toBeNull();
     expect(result.open).toHaveLength(1);
-    expect(result.open[0]).toMatchObject({ title: "Disk space", remedy: "automatic" });
+    expect(result.open[0]).toMatchObject({ title: "Disk space", remedy: "guided" });
     expect(result.metrics.open).toBe(1);
     expect(seen.some((snapshot) => snapshot.diagnosing)).toBe(true);
     await first.service.stop();
@@ -309,14 +309,16 @@ describe("DebuggerService", () => {
   });
 });
 
-const DISK_LOW = () => health([check({ id: "disk-space", status: "warning", summary: "Low." })]);
-const DISK_OK = () => health([check({ id: "disk-space", status: "healthy", summary: "Fine." })]);
+const RELAY_DOWN = () =>
+  health([check({ id: "relay-health", title: "Relay", status: "warning", summary: "Stalled." })]);
+const RELAY_OK = () =>
+  health([check({ id: "relay-health", title: "Relay", status: "healthy", summary: "Connected." })]);
 
-/** A Debugger wired to a fake Maintenance that runs one action and may fix the disk. */
+/** A Debugger wired to a fake Maintenance that runs one action and may fix the Relay. */
 function repairHarness(env: NodeJS.ProcessEnv, policyOverrides: Partial<HeartbeatPolicy> = {}) {
   let clock = T0;
   let policy: HeartbeatPolicy = { ...DEFAULT_HEARTBEAT_POLICY, ...policyOverrides };
-  let current = DISK_LOW();
+  let current = RELAY_DOWN();
   let fixes = false;
   let status: HeartbeatActionRecord["status"] = "remediated";
   let failure: Error | undefined;
@@ -334,23 +336,23 @@ function repairHarness(env: NodeJS.ProcessEnv, policyOverrides: Partial<Heartbea
     runHeartbeatActions: async (actionIds) => {
       ran.push([...actionIds]);
       if (failure) throw failure;
-      if (fixes) current = DISK_OK();
+      if (fixes) current = RELAY_OK();
       runs++;
-      const actionId = actionIds[0] ?? "disk-pressure-guard";
+      const actionId = actionIds[0] ?? "runtime-self-heal";
       const run: HeartbeatRunRecord = {
         ...sweep(`44444444-4444-4444-8444-${String(runs).padStart(12, "0")}`, false),
         trigger: "debugger",
         actions: [
           {
             actionId,
-            title: "Disk pressure guard",
-            area: "disk",
+            title: "Sidecar and Relay recovery",
+            area: "sidecars",
             behavior: "auto_fix",
             status,
             startedAt: new Date(T0).toISOString(),
             endedAt: new Date(T0).toISOString(),
             durationMs: 5,
-            summary: status === "skipped" ? "Disabled by Heartbeat policy." : "Checked free space.",
+            summary: status === "skipped" ? "Disabled by Heartbeat policy." : "Checked the Relay.",
             remediatedCount: 0,
             findings: [],
           },
@@ -392,19 +394,19 @@ describe("DebuggerService repairs", () => {
     await service.start();
     const seen: DebugSnapshot[] = [];
     service.subscribe((snapshot) => seen.push(snapshot));
-    await service.observeHealth(DISK_LOW());
+    await service.observeHealth(RELAY_DOWN());
     await vi.waitFor(() => expect(service.snapshot().history).toHaveLength(1));
     await settled(service);
 
-    expect(ran).toEqual([["disk-pressure-guard"]]);
+    expect(ran).toEqual([["runtime-self-heal"]]);
     const [fixed] = service.snapshot().history;
     expect(fixed).toMatchObject({ resolution: "automatic", state: "resolved" });
     expect(fixed?.attempts).toEqual([
       expect.objectContaining({
-        repairId: "guard-low-disk",
+        repairId: "heal-relay-and-sidecars",
         trigger: "automatic",
         outcome: "resolved",
-        summary: "Guard low disk: the problem cleared.",
+        summary: "Recover Relay and sidecars: the problem cleared.",
       }),
     ]);
     expect(service.snapshot().metrics).toMatchObject({ fixedAutomatically: 1, autonomousRate: 1 });
@@ -417,11 +419,11 @@ describe("DebuggerService repairs", () => {
     const env = await privateEnv();
     const { service, ran } = repairHarness(env);
     await service.start();
-    await service.observeHealth(DISK_LOW());
+    await service.observeHealth(RELAY_DOWN());
     await vi.waitFor(() => expect(service.snapshot().open[0]?.attempts).toHaveLength(1));
     await settled(service);
     // A case Code60 already tried is not tried again automatically.
-    await service.observeHealth(DISK_LOW());
+    await service.observeHealth(RELAY_DOWN());
     await settled(service);
     expect(ran).toHaveLength(1);
 
@@ -444,23 +446,27 @@ describe("DebuggerService repairs", () => {
 
   it("respects the autonomy switch, writes it to Heartbeat, and records refused and failed repairs", async () => {
     const env = await privateEnv();
-    const harnessed = repairHarness(env, { lowDiskGuard: false });
+    const harnessed = repairHarness(env, { autoHealSidecars: false });
     const { service, ran, policies } = harnessed;
     await service.start();
-    await service.observeHealth(DISK_LOW());
+    await service.observeHealth(RELAY_DOWN());
     await settled(service);
     expect(ran).toHaveLength(0);
-    expect(service.snapshot().autonomy?.disk).toBe(false);
+    expect(service.snapshot().autonomy?.sidecars).toBe(false);
     const caseId = service.snapshot().open[0]?.id ?? "";
     await expect(service.handle({ action: "repair", caseId })).rejects.toThrow(
-      "Turn on Guard low disk to let Code60 repair this.",
+      "Turn on Restart sidecars to let Code60 repair this.",
     );
 
     // Switching the domain on writes the Heartbeat policy and starts the waiting repair.
     harnessed.setStatus("skipped");
-    const switched = await service.handle({ action: "autonomy", domain: "disk", enabled: true });
-    expect(switched.autonomy?.disk).toBe(true);
-    expect(policies.at(-1)).toMatchObject({ lowDiskGuard: true });
+    const switched = await service.handle({
+      action: "autonomy",
+      domain: "sidecars",
+      enabled: true,
+    });
+    expect(switched.autonomy?.sidecars).toBe(true);
+    expect(policies.at(-1)).toMatchObject({ autoHealSidecars: true });
     await vi.waitFor(() => expect(service.snapshot().open[0]?.attempts).toHaveLength(1));
     await settled(service);
     expect(service.snapshot().open[0]?.attempts?.[0]).toMatchObject({
@@ -472,7 +478,7 @@ describe("DebuggerService repairs", () => {
     const failed = await service.handle({ action: "repair", caseId });
     expect(failed.open[0]?.attempts?.[0]).toMatchObject({
       outcome: "failed",
-      summary: "Guard low disk failed: Maintenance is busy.",
+      summary: "Recover Relay and sidecars failed: Maintenance is busy.",
     });
   });
 
@@ -499,7 +505,7 @@ describe("DebuggerService repairs", () => {
     const env = await privateEnv();
     const { service } = harness(env);
     await service.start();
-    await service.observeHealth(DISK_LOW());
+    await service.observeHealth(RELAY_DOWN());
     expect(service.snapshot().autonomy).toBeNull();
     const caseId = service.snapshot().open[0]?.id ?? "";
     await expect(service.handle({ action: "repair", caseId })).rejects.toThrow(
