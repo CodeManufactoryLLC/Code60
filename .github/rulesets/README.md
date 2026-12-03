@@ -33,6 +33,38 @@ merge-queue commits. Merge-queue events carry no pull request payload, so
 `scripts/ci-impact.mjs` falls back to the full validation matrix there (safe, but
 slower than a PR run).
 
+Each queue entry is one commit on top of the entry ahead of it, so in the queue
+the new-code coverage gate and the burn-in compare against `HEAD^` and judge
+only that entry's own lines (`CODE60_COVERAGE_BASE` in `ci.yml`). Against `main`
+they would charge every entry for the entries ahead of it.
+
+The queue has already tested the exact tree that lands on `main`, so a push to
+`main` runs `ci.yml` again only when `package-lock.json` changes. That run also
+saves the npm cache that PR and queue runs restore from `main`. A nightly run
+validates `main` in full, for drift no change introduced.
+
+## Urgent fixes
+
+No one can bypass the queue, so a fix for a broken `main` waits behind every
+entry already building (up to five at once, about 11 minutes each). To put it
+first, open the PR as usual, wait for **CI passed** on it, then jump the queue:
+
+```sh
+pr=123  # the fix's pull request number
+gh api graphql -f id="$(gh pr view "$pr" --json id --jq .id)" -f query='
+  mutation($id: ID!) {
+    enqueuePullRequest(input: {pullRequestId: $id, jump: true}) {
+      mergeQueueEntry { position }
+    }
+  }'
+```
+
+The merge queue page offers the same action. Jumping needs repository admin, or
+a role that grants **Jump to the front of the queue**. It restarts every entry
+already building, so use it only when `main` is broken or a release is blocked,
+not to save time on routine work. A hotfix release then follows
+[the release runbook](../../knowledge/operations/releasing.md).
+
 ## Apply or update
 
 Committing this JSON does **not** configure GitHub. A repository administrator

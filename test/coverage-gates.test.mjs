@@ -291,6 +291,33 @@ describe("new-code coverage gate, real git and the command", () => {
       await repo.cleanup();
     }
   });
+
+  it("judges a merge queue entry on its own commit, not on the entries ahead of it", async () => {
+    const repo = await repository();
+    try {
+      await commitBase(repo, {
+        "src/a.ts": "export const a = 1;\n",
+        "src/b.ts": "export const b = 1;\n",
+      });
+      // The entry ahead of this one adds untested lines; this entry adds tested ones on top.
+      await writeFile(join(repo.directory, "src", "a.ts"), `export const a = 1;\n${lines(24)}`);
+      await repo.git("commit", "-qam", "entry ahead");
+      await writeFile(
+        join(repo.directory, "src", "b.ts"),
+        `export const b = 1;\n${lines(24, "w")}`,
+      );
+      await repo.git("commit", "-qam", "this entry");
+      await repo.lcov(lcovFor("src/a.ts", allHits(25, 0)) + lcovFor("src/b.ts", allHits(25)));
+      // HEAD~2 is main as the queue found it, before either entry.
+      const againstMain = await repo.execute("--base", "HEAD~2");
+      expect(againstMain.code).toBe(1);
+      expect(againstMain.stdout).toContain("src/a.ts:2");
+      // ci.yml sets CODE60_COVERAGE_BASE to HEAD^ for merge_group runs.
+      expect((await repo.execute("--base", "HEAD^")).code).toBe(0);
+    } finally {
+      await repo.cleanup();
+    }
+  });
 });
 
 describe("history for the base comparison", () => {
