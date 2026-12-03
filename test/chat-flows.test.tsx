@@ -162,7 +162,11 @@ describe("orchestrator chat flows", () => {
     harness().unmount();
 
     const failed = setup({ error: "Session crashed" }, "failed");
-    click(failed.render().transcript.noticeActions?.(notice("failure")));
+    click(
+      elements(failed.render().transcript.noticeActions?.(notice("failure"))).find(
+        (node) => node.props.children === "Retry connection",
+      ),
+    );
     expect(failed.action).toHaveBeenCalledWith({ type: "restart", id: "chat" });
     expect(failed.render().transcript.noticeActions?.(notice("other"))).toBeNull();
     harness().unmount();
@@ -295,7 +299,7 @@ describe("worker chat flows", () => {
       id: "permission",
       answer: "deny",
     });
-    click(transcript.noticeActions?.(notice("failure")));
+    click(transcript.noticeActions?.(notice("history-error")));
     expect(worker.onRetry).toHaveBeenCalledOnce();
     expect(transcript.noticeActions?.(notice("direct"))).toBeNull();
     expect(transcript.noticeContent?.(notice("failure"))).toBeUndefined();

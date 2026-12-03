@@ -6,6 +6,7 @@ export {
   collectHealthAlerts,
   collectSchedulerExecutionAlerts,
   collectSchedulerLiveAlerts,
+  collectSignInAlerts,
   collectWorkflowFailureAlert,
   collectWorkflowLiveAlerts,
   collectWorkspaceAlerts,

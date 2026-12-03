@@ -1,10 +1,11 @@
 import { DirectionStraightRight, Pause, Play, Stop } from "@carbon/icons-react";
 import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import type {
-  ApplicationClient,
-  WorkflowEvent,
-  WorkflowRecord,
-  WorkflowRequest,
+import {
+  type ApplicationClient,
+  isSignInRequired,
+  type WorkflowEvent,
+  type WorkflowRecord,
+  type WorkflowRequest,
 } from "../bridge/index.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { Select as CarbonSelect } from "./carbon/fields.js";
@@ -14,6 +15,7 @@ import { EntityMetadataCard } from "./entity-metadata-card.js";
 import { errorMessage } from "./error-message.js";
 import { ErrorNotice } from "./error-notice.js";
 import { Modal } from "./modal.js";
+import { useOpenPage } from "./open-page.js";
 import {
   type emptyWorkflowClock,
   workflowActivityRows,
@@ -368,6 +370,7 @@ export function WorkflowPlayer({
   busy: string;
   act(request: WorkflowRequest): Promise<boolean>;
 }) {
+  const openPage = useOpenPage();
   const [modal, setModal] = useState<WorkflowModal | null>(null);
   const [message, setMessage] = useState("");
   const [reply, setReply] = useState({ questionId: "", text: "" });
@@ -526,7 +529,20 @@ export function WorkflowPlayer({
           </AppButton>
         </form>
       )}
-      {snapshot?.reason && <p role="status">{snapshot.reason}</p>}
+      {snapshot?.reason &&
+        (status === "failed" ? (
+          <ErrorNotice
+            title="Workflow failed."
+            message={snapshot.reason}
+            action={
+              isSignInRequired(snapshot.reason) && openPage
+                ? { label: "Open Providers", onClick: () => openPage("providers") }
+                : undefined
+            }
+          />
+        ) : (
+          <p role="status">{snapshot.reason}</p>
+        ))}
       {!!snapshot?.attempts.length && (
         <details>
           <summary>Repair and retry feedback</summary>

@@ -16,6 +16,7 @@ import {
   type MissionControlEventSink,
   type ModeChange,
   type SessionState,
+  signInRequiredMessage,
   supportsModeChange,
   type UsageAttribution,
   type UsageSink,
@@ -249,7 +250,7 @@ function isAuthError(error: unknown): boolean {
 }
 
 function authMessage(agentName: string): string {
-  return `agent '${agentName}' requires authentication; log in through ${agentName}'s own CLI, then try again`;
+  return signInRequiredMessage(agentName);
 }
 
 const CANCELLED = { outcome: { outcome: "cancelled" as const } };

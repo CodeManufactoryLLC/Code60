@@ -88,4 +88,5 @@ export type {
 } from "./mcp-runtime.js";
 export { mcpRuntimeRequestSchema } from "./mcp-runtime.js";
 export * from "./mcp-troubleshooting.js";
+export * from "./sign-in.js";
 export * from "./workflows.js";

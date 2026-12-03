@@ -1,10 +1,11 @@
 import { type ReactNode, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
-import type {
-  ApplicationClient,
-  Command,
-  DesktopRun,
-  OrchestrationChat,
-  ReviewSummary,
+import {
+  type ApplicationClient,
+  type Command,
+  type DesktopRun,
+  isSignInRequired,
+  type OrchestrationChat,
+  type ReviewSummary,
 } from "../bridge/index.js";
 import type { RunEvent } from "../core/index.js";
 import { Button } from "./carbon/button.js";
@@ -22,6 +23,7 @@ import type { OpenChat } from "./chats.js";
 import { CommandMessage, invokedCommand } from "./command-composer.js";
 import { useConversationRevisions } from "./conversation-revisions.js";
 import { errorMessage } from "./error-message.js";
+import { useOpenPage } from "./open-page.js";
 import { useOrchestratorActions } from "./orchestrator-actions.js";
 import { usePendingPrompt } from "./pending-prompt.js";
 import { RelayInputFocus } from "./relay-pulse.js";
@@ -78,6 +80,7 @@ export function ChatPage({
   request?: OpenChat | undefined;
 }) {
   const reportRelayFocus = useContext(RelayInputFocus);
+  const openPage = useOpenPage();
   const id = useId();
   const run = chat?.run;
   const relay = chat?.kind === "relay";
@@ -141,8 +144,9 @@ export function ChatPage({
     (event) => event.type === "prompt" && event.origin !== "automatic",
   );
   const failed = run && ["failed", "timed_out", "interrupted"].includes(run.status);
-  const failure =
-    error || chatFailureReason(run?.status, chat?.error || (failed ? run.reason : undefined));
+  // The run's own failure and a failed action in this chat are separate notices, so a failed
+  // save never hides why the session stopped.
+  const failure = chatFailureReason(run?.status, chat?.error || (failed ? run.reason : undefined));
   const draftPlan = !relay ? chat?.plans?.find((plan) => plan.state === "draft") : undefined;
   const undoing = chat?.checkpoint?.phase === "undoing";
   const live = liveStatus({
@@ -155,6 +159,7 @@ export function ChatPage({
   const notices: SessionNotice[] = [
     ...(notice ? [{ id: "project", tone: "warning" as const, text: "" }] : []),
     ...(failure ? [{ id: "failure", tone: "error" as const, text: failure }] : []),
+    ...(error ? [{ id: "action-error", tone: "error" as const, text: error }] : []),
     ...(relay && chat?.historySaving === "unavailable"
       ? [
           {
@@ -478,17 +483,26 @@ export function ChatPage({
           }
           noticeContent={(item) => (item.id === "project" ? notice : undefined)}
           noticeActions={(item) =>
-            item.id === "failure" && available && (!run || ended) ? (
-              <Button
-                type="button"
-                className="small"
-                disabled={busy}
-                onClick={() =>
-                  void action({ type: "restart", id: run?.id ?? chat?.conversationId ?? null })
-                }
-              >
-                Retry connection
-              </Button>
+            item.id === "failure" ? (
+              <>
+                {isSignInRequired(item.text) && openPage && (
+                  <Button type="button" className="small" onClick={() => openPage("providers")}>
+                    Open Providers
+                  </Button>
+                )}
+                {available && (!run || ended) && (
+                  <Button
+                    type="button"
+                    className="small"
+                    disabled={busy}
+                    onClick={() =>
+                      void action({ type: "restart", id: run?.id ?? chat?.conversationId ?? null })
+                    }
+                  >
+                    Retry connection
+                  </Button>
+                )}
+              </>
             ) : item.id === "undo" ? (
               <Button
                 type="button"

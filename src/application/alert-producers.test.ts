@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import type { HealthSnapshot, Snapshot, WorkflowSnapshot } from "../bridge/index.js";
+import {
+  type DesktopRun,
+  type HealthSnapshot,
+  type OrchestrationChat,
+  type Snapshot,
+  signInRequiredMessage,
+  type WorkflowSnapshot,
+} from "../bridge/index.js";
 import {
   collectApprovalAlerts,
   collectDraftPlanAlerts,
@@ -7,6 +14,7 @@ import {
   collectHealthAlerts,
   collectSchedulerExecutionAlerts,
   collectSchedulerLiveAlerts,
+  collectSignInAlerts,
   collectWorkflowFailureAlert,
   collectWorkflowLiveAlerts,
   collectWorkspaceAlerts,
@@ -304,6 +312,13 @@ describe("alert producers", () => {
       title: "Workflow failed: Release",
       detail: "Verifier rejected build",
     });
+    expect(
+      collectWorkflowFailureAlert(wfId, "Release", {
+        ...needsInput,
+        status: "failed",
+        reason: signInRequiredMessage("claude"),
+      }),
+    ).toMatchObject({ title: "Workflow needs sign-in: Release", target: { kind: "workflow" } });
 
     expect(collectSchedulerLiveAlerts("Storage locked")).toHaveLength(1);
     expect(
@@ -353,5 +368,43 @@ describe("alert producers", () => {
       source: "health",
       target: { kind: "page", id: "health-check" },
     });
+  });
+
+  it("raises one sign-in alert per provider that leads to Providers", () => {
+    const signIn = signInRequiredMessage("claude");
+    const chat = (
+      id: string,
+      run: Partial<OrchestrationChat["run"]> | null,
+      error: string | null,
+    ) =>
+      ({
+        kind: "project",
+        conversationId: id,
+        run: run ? { id, pending: [], ...run } : null,
+        error,
+      }) as unknown as OrchestrationChat;
+    const worker = (status: string, reason: string | null) =>
+      ({ record: { id: `w-${status}`, status, reason } }) as unknown as DesktopRun;
+    const snapshot = baseSnapshot({
+      chats: [
+        chat("a", { status: "failed", reason: signIn }, null),
+        chat("b", null, signInRequiredMessage("codex")),
+        chat("c", { status: "running", reason: signIn }, null),
+        chat("d", { status: "failed", reason: "exit 1" }, null),
+      ],
+      runs: [worker("failed", signIn), worker("completed", signIn)],
+    });
+    expect(collectSignInAlerts(snapshot)).toEqual([
+      {
+        dedupeKey: "live:sign-in:Claude",
+        source: "provider",
+        severity: "error",
+        title: "Sign-in needed: Claude",
+        detail: signIn,
+        target: { kind: "page", id: "providers" },
+      },
+      expect.objectContaining({ title: "Sign-in needed: Codex" }),
+    ]);
+    expect(collectSignInAlerts(baseSnapshot())).toEqual([]);
   });
 });

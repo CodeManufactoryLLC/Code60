@@ -15,6 +15,7 @@ import {
   collectHealthAlerts,
   collectSchedulerExecutionAlerts,
   collectSchedulerLiveAlerts,
+  collectSignInAlerts,
   collectWorkflowFailureAlert,
   collectWorkflowLiveAlerts,
   collectWorkspaceAlerts,
@@ -685,6 +686,7 @@ export async function startGateway(options: GatewayOptions = {}) {
           await alerts.syncSource(ALERT_PREFIXES.approval, collectApprovalAlerts(current));
           await alerts.syncSource(ALERT_PREFIXES.planDraft, collectDraftPlanAlerts(current));
           await alerts.syncSource(ALERT_PREFIXES.workspace, collectWorkspaceAlerts(current));
+          await alerts.syncSource(ALERT_PREFIXES.signIn, collectSignInAlerts(current));
           for (const failed of collectFailedPlanAlerts(current)) {
             await alerts.publish(failed);
           }

@@ -25,10 +25,11 @@ import { useDesktopSnapshot } from "./desktop-snapshot.js";
 import { errorMessage } from "./error-message.js";
 import { useHistoryNavigation } from "./history-navigation.js";
 import { useKnowledgeNavigation } from "./knowledge-report.js";
-import { pageAvailable } from "./navigation.js";
+import { pageAvailable, type RenderedPageId } from "./navigation.js";
 import { useNavigationActions } from "./navigation-actions.js";
 import { focusNavigation } from "./navigation-focus.js";
 import { isNavigationHome, sidebarPageElementId } from "./navigation-tree.js";
+import { OpenPageContext } from "./open-page.js";
 import { CommandPalette, type ToastMessage, Toasts, type ToastTone, Tooltips } from "./overlays.js";
 import { PageTabBar } from "./page-tabs.js";
 import { usePressFeedback } from "./press-feedback.js";
@@ -329,6 +330,10 @@ export function App({
     setRequestedWorkflow({ id: workflowId, nonce: Date.now() });
     void navigation.open({ kind: "page", id: "workflows" });
   };
+  const openPage = (page: RenderedPageId) => {
+    if (pageAvailable(page, database)) void navigation.open({ kind: "page", id: page });
+    else notify("Connect to a database first.", "error");
+  };
   const openAlert = (alert: AlertRecord) => {
     if (!alert.read) void alerts.markRead(alert.id);
     const target = alert.target;
@@ -550,5 +555,9 @@ export function App({
       />
     </div>
   );
-  return <RelayInputFocus.Provider value={setRelayListening}>{content}</RelayInputFocus.Provider>;
+  return (
+    <OpenPageContext.Provider value={openPage}>
+      <RelayInputFocus.Provider value={setRelayListening}>{content}</RelayInputFocus.Provider>
+    </OpenPageContext.Provider>
+  );
 }
