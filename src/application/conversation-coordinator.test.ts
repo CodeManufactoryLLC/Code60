@@ -194,6 +194,57 @@ describe("conversation coordination", () => {
     h.coordinator.stop();
   });
 
+  it("keeps workers from an earlier launch under the chat whose saved tasks dispatched them", () => {
+    const coordinator = new ConversationCoordinator({
+      directory: () => "/project",
+      view: () => undefined,
+      closing: () => false,
+      changed: vi.fn(),
+      formatUpdates: JSON.stringify,
+      deliver: vi.fn(() => Promise.resolve(true)),
+    });
+    const task = (id: string, workers: { runId: string; turn: number; label?: string }[]) => ({
+      id,
+      title: "Request",
+      turn: 1,
+      project: "/project",
+      tactic: null,
+      planIds: [],
+      workers,
+    });
+    // A restart rebuilds sessions from saved chats; the in-memory worker registry starts empty.
+    const restored = coordinator.create();
+    restored.tasks = [
+      task("00000000-0000-4000-8000-000000000001", [
+        { runId: "old-a", turn: 1, label: "Researcher" },
+        { runId: "old-b", turn: 1 },
+      ]),
+      task("00000000-0000-4000-8000-000000000002", [{ runId: "old-a", turn: 2 }]),
+    ];
+    const other = coordinator.create();
+    expect(coordinator.workers.size).toBe(0);
+    expect([...coordinator.dispatchedWorkers(restored, "/project")]).toEqual([
+      ["old-a", "Researcher"],
+      ["old-b", undefined],
+    ]);
+    expect(coordinator.dispatchedWorkers(other, "/project").size).toBe(0);
+    expect(coordinator.workerOwner("old-b", "/project")).toBe(restored);
+    expect(coordinator.workerOwner("unknown", "/project")).toBeUndefined();
+    // Saved ownership is for presentation only; control still needs a live registration.
+    expect(() => coordinator.ownedWorker("old-a", restored)).toThrow("No worker");
+
+    coordinator.register("new", restored, "/project", "codex", "Reviewer");
+    coordinator.register("elsewhere", restored, "/other", "codex");
+    expect([...coordinator.dispatchedWorkers(restored, "/project")]).toEqual([
+      ["old-a", "Researcher"],
+      ["old-b", undefined],
+      ["new", "Reviewer"],
+    ]);
+    expect(coordinator.workerOwner("new", "/project")).toBe(restored);
+    expect(coordinator.workerOwner("elsewhere", "/project")).toBeUndefined();
+    coordinator.stop();
+  });
+
   it("rejects missing project scope and sends without an available orchestration run", () => {
     const h = harness();
     h.project("");

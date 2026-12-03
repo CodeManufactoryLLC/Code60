@@ -293,6 +293,39 @@ export class ConversationCoordinator {
     session.inbox = [];
     session.dispatches.clear();
   }
+  /**
+   * Workers this chat dispatched, in dispatch order, with their role labels. A live registration
+   * wins; otherwise the chat's saved tasks keep ownership of workers dispatched in an earlier
+   * launch, so they stay nested under it after a restart. This is for presentation only: control
+   * still requires a live registration through `ownedWorker`.
+   */
+  dispatchedWorkers(
+    session: ChatSession,
+    directory: string | undefined,
+  ): Map<string, string | undefined> {
+    const result = new Map<string, string | undefined>();
+    for (const task of session.tasks)
+      for (const entry of task.workers)
+        if (!this.registry.has(entry.runId))
+          result.set(entry.runId, entry.label ?? result.get(entry.runId));
+    for (const [id, worker] of this.registry)
+      if (worker.generation === session.chatGeneration && worker.directory === directory)
+        result.set(id, worker.label);
+    return result;
+  }
+
+  /** The chat that dispatched a worker, by the same rules as `dispatchedWorkers`. */
+  workerOwner(id: string, directory: string | undefined): ChatSession | undefined {
+    const worker = this.registry.get(id);
+    if (worker)
+      return worker.directory === directory
+        ? this.sessions.find((session) => session.chatGeneration === worker.generation)
+        : undefined;
+    return this.sessions.find((session) =>
+      session.tasks.some((task) => task.workers.some((entry) => entry.runId === id)),
+    );
+  }
+
   forgetWorkers(session: ChatSession): void {
     for (const [id, worker] of this.registry)
       if (worker.generation === session.chatGeneration) this.registry.delete(id);
