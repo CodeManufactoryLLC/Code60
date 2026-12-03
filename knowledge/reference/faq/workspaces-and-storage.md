@@ -5,7 +5,7 @@ domain: reference
 kind: reference
 status: active
 summary: Frequently asked questions on repository setup, Git worktree lifecycle, local storage locations, and disk usage.
-updated: 2026-12-02
+updated: 2026-12-03
 code_refs:
   - src/git/tasks.ts
   - src/application/health-check.ts
@@ -23,7 +23,7 @@ tags:
 
 # FAQ: Workspaces, Worktrees, Data, and Storage
 
-> **Applies to:** Code60 `v1.0.0-alpha.4` · **Last update:** `2026-12-02`
+> **Applies to:** Code60 `v1.0.0-alpha.5` · **Last update:** `2026-12-03`
 > Open **Settings → About** or run `code60 status` to check the local Code60 version.
 
 ## Workspaces and Worktrees
