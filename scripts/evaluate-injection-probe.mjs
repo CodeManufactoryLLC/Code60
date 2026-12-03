@@ -3,10 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { filePreferences } from "../dist/application/preferences.js";
 import * as contracts from "../dist/contracts/index.js";
 import { defaultDeps, loadConfig } from "../dist/core/index.js";
-import { code60Paths } from "../dist/platform/index.js";
 import {
   gradeReply,
   modelChange,
@@ -59,10 +57,13 @@ if (options["dry-run"]) {
 
 const deps = defaultDeps();
 const config = await loadConfig(deps.fs, process.env);
-const verified = await filePreferences(code60Paths(process.env).desktopPreferences).agentSetup();
-const provider = options.provider ?? verified?.primary;
+// The config default (Code60 Agent unless config.json changes it), not the desktop setup file.
+const provider = options.provider ?? config.defaultAgent;
 const agent = provider && Object.hasOwn(config.agents, provider) ? config.agents[provider] : null;
-if (!agent) throw new Error("Complete provider setup, or pass --provider with a configured name");
+if (!agent)
+  throw new Error(
+    `Unknown provider '${provider}'. Configured: ${Object.keys(config.agents).join(", ")}`,
+  );
 
 const repository = fileURLToPath(new URL("../", import.meta.url));
 const output = join(
