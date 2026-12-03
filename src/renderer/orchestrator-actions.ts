@@ -4,6 +4,7 @@ import type {
   ChatUndoResult,
   OrchestrationChatAction,
 } from "../bridge/index.js";
+import { errorMessage } from "./error-message.js";
 import { ScopeLifetime } from "./scope-lifetime.js";
 
 interface State {
@@ -52,7 +53,7 @@ export class OrchestratorActions extends ScopeLifetime {
       if (current() && result) receive?.(result);
       return current();
     } catch (cause) {
-      if (current()) this.setError(cause instanceof Error ? cause.message : String(cause));
+      if (current()) this.setError(errorMessage(cause));
       return false;
     } finally {
       if (current()) this.publish({ ...this.state, pending: null });

@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useState } from "react";
 import type { ApplicationClient, OpenRouterKeyState } from "../bridge/index.js";
 import { Button } from "./carbon/button.js";
 import { TextInput } from "./carbon/fields.js";
+import { ErrorNotice } from "./error-notice.js";
 import {
   createKeyRowModel,
   type EditableKeyStatus,
@@ -95,7 +96,7 @@ export function KeyEntryForm({
           Remove
         </Button>
       )}
-      {error && <p role="alert">{error}</p>}
+      {error && <ErrorNotice message={error} />}
     </form>
   );
 }

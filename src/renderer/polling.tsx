@@ -12,6 +12,8 @@ import { Button as AppButton } from "./carbon/button.js";
 import { TextInput as CarbonTextInput } from "./carbon/fields.js";
 import { DataTable, type TableOptions } from "./data-table.js";
 import { formatDateTime } from "./date-format.js";
+import { errorMessage } from "./error-message.js";
+import { ErrorNotice } from "./error-notice.js";
 import { Icon } from "./icons.js";
 import { MessageAge } from "./message-controls.js";
 import { Modal } from "./modal.js";
@@ -68,7 +70,7 @@ export function PollingWidget({
     try {
       await operation();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+      setError(errorMessage(cause));
     } finally {
       setBusy(false);
     }
@@ -128,11 +130,7 @@ export function PollingWidget({
               </AppButton>
             </div>
           </div>
-          {error && (
-            <p className="error-banner" role="alert">
-              {error}
-            </p>
-          )}
+          {error && <ErrorNotice message={error} />}
         </Modal>
       )}
     </section>
@@ -216,7 +214,7 @@ export function PollingControls({
     try {
       await operation();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+      setError(errorMessage(cause));
     } finally {
       setBusy(false);
     }
@@ -278,11 +276,7 @@ export function PollingControls({
           <p>Restore every polling source interval to its default schedule?</p>
         </Modal>
       )}
-      {error && (
-        <p className="error-banner" role="alert">
-          {error}
-        </p>
-      )}
+      {error && <ErrorNotice message={error} />}
       {polling.sources.map((source) => (
         <fieldset key={source.key} className="settings-group">
           <legend className="settings-group-title">{labels[source.key]}</legend>

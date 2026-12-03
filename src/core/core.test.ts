@@ -245,7 +245,7 @@ describe("record store", () => {
     const store = createRecordStore(fs as unknown as RecordFs, runsDir(dir));
     await store.save(record("missing", "2026-01-01T00:00:00Z"));
     await expect(store.readEvents("missing")).rejects.toThrow(
-      "Could not read events.jsonl for run 'missing'",
+      "Could not read the history of run 'missing'.",
     );
   });
 
@@ -390,7 +390,7 @@ describe("record store", () => {
     ]) {
       await fs.writeFile(path, `${JSON.stringify(events[0])}\n${JSON.stringify(invalid)}\n`);
       await expect(store.readEvents("r1")).rejects.toThrow(
-        "Invalid events.jsonl for run 'r1' at event 2",
+        "Could not read the history of run 'r1': event 2 is damaged.",
       );
     }
     await fs.writeFile(

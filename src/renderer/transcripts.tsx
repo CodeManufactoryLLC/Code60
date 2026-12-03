@@ -84,7 +84,7 @@ export class TranscriptCache extends ScopeLifetime {
       .action({ type: "events", id })
       .then((result) => {
         if (!current()) return;
-        if (!Array.isArray(result)) throw new Error("Saved transcript is unavailable.");
+        if (!Array.isArray(result)) throw new Error("Could not load the saved transcript.");
         this.publish({ ...this.state, events: { ...this.state.events, [id]: result } });
       })
       .catch(() => {

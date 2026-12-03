@@ -73,9 +73,9 @@ describe("shared navigation actions", () => {
 
   it("reports failures, releases in-flight guards, and resets Settings to its home", async () => {
     const { actions, context, status } = fixture();
-    vi.mocked(context.api.projectAction).mockRejectedValueOnce(new Error("Stop failed"));
+    vi.mocked(context.api.projectAction).mockRejectedValueOnce(new Error("Stop failed."));
     expect(await actions.projectAction({ type: "stop-folder", projectId: "a" })).toBe(false);
-    expect(status).toHaveBeenCalledWith(true, "Stop failed", false, true);
+    expect(status).toHaveBeenCalledWith(true, "Stop failed.", false, true);
     expect(await actions.projectAction({ type: "stop-folder", projectId: "a" })).toBe(true);
     await actions.open({ kind: "page", id: "settings" });
     expect(context.onSection).toHaveBeenLastCalledWith(null);
@@ -125,9 +125,9 @@ describe("shared navigation actions", () => {
     expect(status).toHaveBeenCalledWith(true, "", false, true);
     expect(context.onPage).toHaveBeenCalledWith("chat");
     reveal.mockClear();
-    vi.mocked(context.api.orchestrationChatAction).mockRejectedValueOnce(new Error("Unavailable"));
+    vi.mocked(context.api.orchestrationChatAction).mockRejectedValueOnce(new Error("Unavailable."));
     expect(await actions.chatAction({ type: "select", id: "relay" })).toBe(false);
-    expect(status).toHaveBeenCalledWith(true, "Unavailable", false, false);
+    expect(status).toHaveBeenCalledWith(true, "Unavailable.", false, false);
     expect(reveal).not.toHaveBeenCalled();
   });
 
@@ -207,7 +207,7 @@ describe("shared navigation actions", () => {
       );
       if (change === "failure")
         vi.mocked(context.api.orchestrationChatAction).mockRejectedValueOnce(
-          new Error("Archive failed"),
+          new Error("Archive failed."),
         );
       const pending = actions.chatAction({ type: "archive", id: "chat" });
       if (change === "page") await actions.open({ kind: "page", id: "apps" });
@@ -216,7 +216,7 @@ describe("shared navigation actions", () => {
       expect(await pending).toBe(false);
       expect(context.onArchived).not.toHaveBeenCalled();
       if (change === "failure")
-        expect(status).toHaveBeenCalledWith(true, "Archive failed", false, true);
+        expect(status).toHaveBeenCalledWith(true, "Archive failed.", false, true);
     },
   );
 });

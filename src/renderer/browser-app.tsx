@@ -25,6 +25,8 @@ import { Button as AppButton } from "./carbon/button.js";
 import { Checkbox as CarbonCheckbox } from "./carbon/choices.js";
 import { TextInput as CarbonTextInput } from "./carbon/fields.js";
 import { ConnectionStateContext } from "./connection-state.js";
+import { errorMessage } from "./error-message.js";
+import { ErrorNotice } from "./error-notice.js";
 import { FolderFacts, GIT_NONE, GIT_READY } from "./folder-facts.js";
 import { Modal } from "./modal.js";
 
@@ -63,7 +65,7 @@ function BrowserInteraction({
       await browserRequest("/api/interaction", session, value);
       onDone();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "The decision could not be completed.");
+      setError(errorMessage(cause, "The decision could not be completed."));
     } finally {
       setBusy(false);
     }
@@ -167,7 +169,7 @@ function BrowserInteraction({
       ) : (
         <p>{interaction.detail}</p>
       )}
-      {error && <p role="alert">{error}</p>}
+      {error && <ErrorNotice message={error} />}
     </Modal>
   );
 }
@@ -218,7 +220,7 @@ export function BrowserApp() {
       establish(next);
       setReady(true);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not connect to Code60.");
+      setError(errorMessage(cause, "Could not connect to Code60."));
     } finally {
       setBusy(false);
     }
@@ -296,7 +298,7 @@ export function BrowserApp() {
       setCode("");
       setCodeTouched(false);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Pairing failed.");
+      setError(errorMessage(cause, "Could not pair this browser."));
     } finally {
       setBusy(false);
     }
@@ -307,7 +309,7 @@ export function BrowserApp() {
     try {
       establish(await browserRequest<BrowserSession>("/api/control", session, {}));
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Control could not be transferred.");
+      setError(errorMessage(cause, "Control could not be transferred."));
     } finally {
       setBusy(false);
     }
@@ -315,17 +317,19 @@ export function BrowserApp() {
   if (!ready)
     return (
       <main className="browser-pairing">
-        <h1>{error ? "Backend unavailable" : "Connecting to Code60"}</h1>
-        {error && <p role="alert">{error}</p>}
+        <h1>{error ? "Code60" : "Connecting to Code60"}</h1>
+        {/* One notice says what failed, how to fix it and offers the retry. */}
         {error && (
-          <p>
-            Start Code60, check it with <code>code60 status</code>, then retry.
-          </p>
-        )}
-        {error && (
-          <AppButton type="button" disabled={busy} onClick={() => void bootstrap()}>
-            Retry connection
-          </AppButton>
+          <ErrorNotice
+            message={error}
+            action={
+              busy ? undefined : { label: "Retry connection", onClick: () => void bootstrap() }
+            }
+          >
+            <p>
+              Start Code60, check it with <code>code60 status</code>, then retry.
+            </p>
+          </ErrorNotice>
         )}
       </main>
     );
@@ -385,10 +389,6 @@ export function BrowserApp() {
           </form>
         ) : session ? (
           <>
-            <p>
-              Code60 is controlled by another browser window. Taking control keeps approved work
-              running and dismisses its pending dialogs.
-            </p>
             <AppButton
               variant="primary"
               type="button"
@@ -412,7 +412,7 @@ export function BrowserApp() {
             Connect to Code60
           </AppButton>
         )}
-        {error && <p role="alert">{error}</p>}
+        {error && <ErrorNotice message={error} />}
       </main>
     );
   return (
@@ -445,13 +445,13 @@ export function BrowserApp() {
                   type="button"
                   onClick={() =>
                     void operationRequest(session, "backend-stop").catch((cause) =>
-                      setError(String(cause)),
+                      setError(errorMessage(cause)),
                     )
                   }
                 >
                   Stop Code60 Backend
                 </AppButton>
-                {error && <span role="alert">{error}</span>}
+                {error && <ErrorNotice message={error} />}
               </div>
             }
           />

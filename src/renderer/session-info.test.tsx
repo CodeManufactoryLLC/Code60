@@ -138,7 +138,7 @@ describe("session information", () => {
       onSwitchProvider: () => {},
     });
     expect(one).toContain('aria-label="Current provider: Claude"');
-    expect(one).toContain("Connect another provider in Settings to switch");
+    expect(one).toContain("Connect another provider on the Providers page to switch");
     expect(one).toContain("composer-harness-trigger");
     expect(one).toMatch(/aria-label="Current provider: Claude"[^>]*aria-disabled="true"/);
 

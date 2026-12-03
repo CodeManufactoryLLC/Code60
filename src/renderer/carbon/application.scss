@@ -124,6 +124,7 @@
     @include meta.load-css('@carbon/react/scss/components/structured-list');
     @include meta.load-css('@carbon/react/scss/components/inline-loading');
     @include meta.load-css('@carbon/react/scss/components/progress-bar');
+    @include meta.load-css('@carbon/react/scss/components/progress-indicator');
     @include meta.load-css('@carbon/react/scss/components/modal');
     @include meta.load-css('@carbon/react/scss/components/dialog');
     @include meta.load-css('@carbon/react/scss/components/ui-shell');
@@ -143,6 +144,8 @@
       outline: none;
       overflow: hidden;
     }
+    // The Assistants view switcher stays compact on wide pages (about 4 inches).
+    .custom-agents-view-switcher .cds--content-switcher { max-inline-size: 4in; }
     .cds--content-switcher:has(.cds--content-switcher-btn:disabled) {
       border-color: var(--cds-border-disabled);
     }
@@ -230,6 +233,8 @@
     .sidebar .sidebar-card-header .page-tab-label { font-weight: 600; }
     .sidebar :is(.sidebar-card-chevron, .sidebar-card-action, .sidebar-card-stop) { border: 0; border-radius: 0; box-shadow: none; background: transparent; }
     .navigation-list { list-style: none; margin: 0; padding: 0; max-inline-size: 60rem; inline-size: 100%; }
+    // On Assistants the header (and its New Assistant button) ends where the list ends.
+    .page-panel:has(.custom-agents-page) .content-page-header-slot { max-inline-size: 60rem; }
     .navigation-list-row { display: flex; align-items: center; border-block-end: 1px solid var(--cds-border-subtle-01); min-inline-size: 0; }
     .navigation-list-row > .navigation-destination { flex: 1; max-inline-size: none; justify-content: flex-start; gap: 1rem; text-align: start; min-inline-size: 0; }
     .navigation-destination > .carbon-icon:last-child { margin-inline-start: auto; }
@@ -263,6 +268,19 @@
     // wrong folder. Anchor it to the top so only content below the list moves.
     .code60-modal .cds--modal-container.host-picker {
       margin-block: space.$spacing-07 auto;
+    }
+    // A workflow task field editor: one text area that fills the dialog.
+    .code60-modal .workflow-task-dialog-full {
+      block-size: calc(100dvh - #{space.$spacing-07});
+      &[open] { display: flex; flex-direction: column; }
+      .cds--dialog-container { display: flex; flex: 1 1 auto; flex-direction: column; min-block-size: 0; }
+      .cds--modal-container-body { display: flex; flex: 1 1 auto; flex-direction: column; min-block-size: 0; }
+      .cds--modal-content.cds--modal-content { display: flex; flex: 1 1 0; flex-direction: column; gap: space.$spacing-03; margin-block-end: 0; padding-block-end: space.$spacing-05; mask-image: none; }
+      .workflow-task-dialog-help { flex: none; margin: 0; color: var(--cds-text-secondary); }
+      .cds--form-item { display: flex; flex: 1 1 0; flex-direction: column; min-block-size: 0; }
+      .cds--text-area__wrapper { display: flex; flex: 1 1 0; min-block-size: 0; }
+      textarea { flex: 1 1 0; block-size: auto; min-block-size: 8rem; resize: none; line-height: 1.5; }
+      .workflow-task-checks textarea { font-family: var(--mono); }
     }
     // Native Dialog loads after ComposedModal and otherwise gives every size the medium width.
     .code60-modal .cds--modal-container--sm {
@@ -586,10 +604,6 @@
       justify-content: space-between;
       gap: space.$spacing-02;
     }
-    .chat-history-projects-heading {
-      @include type.type-style('heading-compact-01');
-      color: var(--cds-text-secondary);
-    }
     .chat-history-projects-empty {
       margin: 0;
       @include type.type-style('helper-text-01');
@@ -637,9 +651,35 @@
 @layer carbon-app {
   .carbon-app {
     .tab-selector { min-width: 0; width: 100%; }
+    .error-notice { margin-block: space.$spacing-03; }
     .tab-choice { display: flex; align-items: center; gap: 0.5rem; min-width: 0; }
     .tab-choice span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .transcript-content { box-sizing: border-box; min-width: 0; max-width: 100%; border-radius: 0; border: 0; color: var(--cds-text-primary); }
+    /* TokenVision: AI-generated text in Oxanium, in a shade of the theme color that suits the light or dark layer. */
+    &[data-token-vision="on"] {
+      :is(
+        .transcript-content[data-variant="agent"],
+        .event.message .chat-markdown, .event.message pre,
+        .chat-step-prose,
+        .plan-title, .plan-description, .plan-section-list li, .plan-task-text,
+        .workflow-task-title, .workflow-task-section-text, .workflow-task-commands,
+        .workflow-task-list strong, .workflow-live-log pre, .workflow-task-modal p,
+        .workflow-modal-body pre, .workflow-modal-body p,
+        .memory-recall-text, .memory-statements li, .memory-source-text, .memory-condition,
+        .memory-edit textarea
+      ) {
+        font-family: "Oxanium", var(--font);
+        color: var(--token-vision-color);
+      }
+    }
+    /* Each color scheme has its own chosen color; unset means a shade of the theme color. */
+    &[data-token-vision="on"] {
+      --token-vision-auto: color-mix(in srgb, var(--cds-link-primary) 85%, var(--cds-text-primary));
+      --token-vision-color: var(--token-vision-light, var(--token-vision-auto));
+    }
+    &[data-token-vision="on"][data-color-scheme="dark"] {
+      --token-vision-color: var(--token-vision-dark, var(--token-vision-auto));
+    }
     .transcript-content[data-variant="human"] {
       background: var(--cds-chat-bubble-user, var(--cds-layer-accent-01));
       border: 1px solid var(--cds-border-subtle-01);
@@ -855,6 +895,36 @@
     .workflows-page {padding:0 0 space.$spacing-07;}
     .workflow-content {max-width:72rem;}
     .workflow-form,.workflow-player {max-width:46rem;}
+    // Choose repository reads as a link: flush with the fields, no fill, underline on hover.
+    .workflow-repository-link.cds--btn--ghost,
+    .workflow-task-add.cds--btn--ghost {
+      gap: space.$spacing-03;
+      padding-inline: 0;
+      color: var(--cds-link-primary);
+      .carbon-icon { fill: currentColor; }
+      &:hover { background: transparent; color: var(--cds-link-primary-hover); text-decoration: underline; }
+      &:active { background: transparent; }
+    }
+    // The selected repository: its icon and path, then an inline "(change)" link.
+    .workflow-repository-selected {
+      display: inline-flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: space.$spacing-03;
+      min-block-size: 3rem;
+      .carbon-icon { flex: none; }
+    }
+    .workflow-repository-name { overflow-wrap: anywhere; }
+    .workflow-repository-change.cds--btn--ghost {
+      display: inline;
+      min-block-size: 0;
+      block-size: auto;
+      padding: 0;
+      font: inherit;
+      color: var(--cds-link-primary);
+      &:hover { background: transparent; color: var(--cds-link-primary-hover); text-decoration: underline; }
+      &:active { background: transparent; }
+    }
     .product-page-grid[data-chat-active],
     .product-page-grid[data-mission-control-active] {
       max-inline-size: none;
@@ -1252,13 +1322,16 @@
     .cds--side-nav__submenu[aria-expanded='false'] + ul { display: none; }
     .cds--side-nav__submenu[aria-expanded='true'] + ul { max-block-size: none; }
     .product-nav-destinations { list-style: none; }
-    .product-nav-destinations .page-tab .cds--btn { padding-inline-start: 2rem; }
+    .product-nav-destinations .page-tab .cds--btn { padding-inline-start: 3.875rem; }
     .page-tab-label { text-box: normal; }
     .cds--side-nav__items { padding: 0; }
     .page-tabs {display:block;}
     .page-tab .cds--btn {max-inline-size:none;min-inline-size:0; border:0; min-height:2rem;height:auto;padding-block:.375rem;color:var(--cds-text-secondary);justify-content:flex-start; padding-inline:1rem;width:100%;text-align:start;}
     .page-tab-label { @include type.type-style('body-compact-01');text-transform:none; font-family:inherit;}
     .navigation-icon {display:none;}
+    .page-tab-icon {flex:0 0 auto; inline-size:1rem; block-size:1rem; margin-inline-end:.375rem;}
+    .cds--side-nav__submenu > .cds--side-nav__icon:first-child {flex:0 0 auto; inline-size:1rem; min-inline-size:1rem; block-size:1rem; margin:0 .5rem 0 0;}
+    .cds--side-nav__submenu .page-tab-icon {margin-inline-end:0;}
     :is([role=tab][aria-selected=true], [aria-current=page], [aria-current=true]) {background:var(--cds-layer-selected-01);border-inline-start:3px solid var(--cds-border-interactive);color:var(--cds-text-primary);}
   }
   .product-workspace-actions {display:grid;gap:1.5rem;}

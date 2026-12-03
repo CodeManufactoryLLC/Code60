@@ -22,6 +22,8 @@ import type {
 } from "../bridge/index.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { formatDateTime } from "./date-format.js";
+import { errorMessage } from "./error-message.js";
+import { ErrorNotice } from "./error-notice.js";
 import { PageTitle } from "./page-title.js";
 import { RefreshAction } from "./refresh-action.js";
 import { observeServiceStatusPolling } from "./service-status-polling.js";
@@ -132,7 +134,7 @@ export function WorkflowsPage({
         delay.current = 2000;
       } catch (cause) {
         if (owns()) {
-          setError(cause instanceof Error ? cause.message : "Workflow refresh failed");
+          setError(errorMessage(cause, "Could not refresh workflows."));
           delay.current = Math.min(60000, delay.current * 2);
         }
       }
@@ -172,7 +174,7 @@ export function WorkflowsPage({
       return owner.current === epoch;
     } catch (cause) {
       if (owner.current === epoch) {
-        setActionError(cause instanceof Error ? cause.message : "Workflow action failed");
+        setActionError(errorMessage(cause, "Could not complete the workflow action."));
         await refresh.current();
       }
       return false;
@@ -228,7 +230,7 @@ export function WorkflowsPage({
           ) : undefined
         }
         primaryAction={
-          !creating && !selected && view === 0 && !!list?.entries.length
+          !creating && !selected && view === 0 && list?.entries.length
             ? {
                 id: "workflows-new",
                 label: "New workflow",
@@ -241,8 +243,13 @@ export function WorkflowsPage({
         {creating ? "New workflow" : record ? record.name : "Workflows"}
       </PageTitle>
       <div className="workflow-content">
-        {error && <p role="alert">Refresh failed. The last verified state is retained. {error}</p>}
-        {actionError && !record && <p role="alert">{actionError}</p>}
+        {error && (
+          <ErrorNotice
+            title="Could not refresh. The last verified state is kept."
+            message={error}
+          />
+        )}
+        {actionError && !record && <ErrorNotice message={actionError} />}
         {creating ? (
           <WorkflowForm
             initialDefinition={template?.definition}
@@ -294,11 +301,11 @@ export function WorkflowsPage({
                       {list && !list.entries.length && (
                         <section className="workflow-empty">
                           <h2>{index ? "No workflow executions yet" : "No saved workflows"}</h2>
-                          <p>
-                            {index
-                              ? "Review the status and results here after a workflow starts."
-                              : "Create a workflow to define the tasks and checks for a repository."}
-                          </p>
+                          {index === 0 && (
+                            <p>
+                              Create a workflow to define the tasks and checks for a repository.
+                            </p>
+                          )}
                           {index === 0 && newWorkflow}
                           {index === 1 && (
                             <AppButton onClick={() => setView(0)}>Open definitions</AppButton>

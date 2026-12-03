@@ -793,7 +793,7 @@ test("browser: Carbon scheduled jobs edit, run, evidence, cancellation and brows
     await (await menu(first.page, "Edit job")).click();
     await edit.getByLabel("Local base branch").fill("missing-fixture-branch");
     await edit.getByRole("button", { name: "Save changes" }).click();
-    await expect(edit.getByText("Could not save job", { exact: true })).toBeVisible();
+    await expect(edit.getByText("Could not save the job.", { exact: true })).toBeVisible();
     await expect(edit.getByLabel("Local base branch")).toHaveValue("missing-fixture-branch");
     await expect(edit.getByLabel("Saved prompt")).toHaveValue(savedPrompt(gate));
     await edit.getByLabel("Local base branch").fill("main");
@@ -2237,13 +2237,17 @@ test("browser: scheduled workflow branches from baseBranch, runs with autoApprov
     await chooser.getByRole("button", { name: "Choose repository", exact: true }).click();
     await expect(chooser).toHaveCount(0);
     await expect(form.getByLabel("Automatically approve harness permissions")).toBeChecked();
-    await form.getByLabel("Task name", { exact: true }).fill("Build check");
-    await form
-      .getByLabel("Implementation instructions", { exact: true })
-      .fill("Update README with verification note");
-    await form
-      .getByLabel("Verification criteria", { exact: true })
-      .fill("README exists and looks valid");
+    for (const [action, title, text] of [
+      ["name", "Name", "Build check"],
+      ["instructions", "Implementation instructions", "Update README with verification note"],
+      ["verification criteria", "Verification criteria", "README exists and looks valid"],
+    ] as const) {
+      await form.getByRole("button", { name: `Edit task 1 ${action}`, exact: true }).click();
+      const dialog = view.page.getByRole("dialog", { name: `Task 1: ${title}`, exact: true });
+      await dialog.getByRole("textbox").fill(text);
+      await dialog.getByRole("button", { name: "Save", exact: true }).click();
+      await expect(dialog).toHaveCount(0);
+    }
     await form.getByRole("button", { name: "Create job", exact: true }).click();
     await expect(form).toHaveCount(0);
 
@@ -2442,6 +2446,12 @@ test("browser: top-level Chat button opens Relay with Carbon Chat History beside
     await expandNavigation(page, "Automations");
     await expect(sidebar.locator("#nav-group-Automations #tab-workflows")).toBeVisible();
 
+    // The chat history footer offers only Add Project, with no "Projects" word beside it.
+    const projectsBar = page.getByRole("region", { name: "Projects", exact: true });
+    await expect(
+      projectsBar.getByRole("button", { name: "Add Project", exact: true }),
+    ).toBeVisible();
+    await expect(projectsBar.getByText("Projects", { exact: true })).toHaveCount(0);
     // Assistants is a top-level row without nested conversation children.
     await expect(sidebar.locator("#nav-group-Customize")).toHaveCount(0);
     await expect(sidebar.locator(".product-nav-primary #tab-custom-agents")).toBeVisible();
@@ -2449,6 +2459,20 @@ test("browser: top-level Chat button opens Relay with Carbon Chat History beside
 
     // Create two Custom Assistants out of alphabetical order to verify flat alpha-sorted listing.
     await sidebar.locator("#tab-custom-agents").click();
+    // The Active/Archived selector stays within about 4 inches (384 CSS pixels) on a wide page.
+    const viewSwitcher = page.getByRole("tablist", { name: "Custom Assistants view" });
+    await expect(viewSwitcher).toBeVisible();
+    expect(
+      (await viewSwitcher.boundingBox())?.width ?? Number.POSITIVE_INFINITY,
+    ).toBeLessThanOrEqual(384);
+    // New Assistant ends no further right than the 60rem (960px) content area.
+    const newAssistant = await page.getByRole("button", { name: "New Assistant" }).boundingBox();
+    const switcherBox = await viewSwitcher.boundingBox();
+    expect(
+      newAssistant && switcherBox
+        ? newAssistant.x + newAssistant.width - switcherBox.x
+        : Number.NaN,
+    ).toBeLessThanOrEqual(960);
     for (const assistantName of ["Zebra Helper", "Alpha Helper"]) {
       await page.getByRole("button", { name: "New Assistant", exact: true }).click();
       const editor = page.getByRole("dialog", { name: "New Assistant", exact: true });

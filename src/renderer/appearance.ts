@@ -40,6 +40,24 @@ export function accentProperties(color: string): Record<string, string> {
   };
 }
 
+export interface TokenVisionColors {
+  light: string | null;
+  dark: string | null;
+}
+
+/** The saved TokenVision text color for each color scheme; null means the theme-color shade. */
+export function parseTokenVisionColors(raw: string | null): TokenVisionColors {
+  try {
+    const value: unknown = JSON.parse(raw ?? "null");
+    const record = value && typeof value === "object" ? (value as Record<string, unknown>) : {};
+    const color = (entry: unknown) =>
+      typeof entry === "string" && /^#[0-9a-f]{6}$/i.test(entry) ? entry.toLowerCase() : null;
+    return { light: color(record.light), dark: color(record.dark) };
+  } catch {
+    return { light: null, dark: null };
+  }
+}
+
 export interface SidebarAppearance {
   opacity: number;
   blur: number;

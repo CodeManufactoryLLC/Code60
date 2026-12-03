@@ -1,4 +1,5 @@
 /** One bounded subscribe-before-read protocol for app and owner-scoped streams. */
+import { errorMessage } from "./error-message.js";
 export function startSnapshotStream<Frame, State>(options: {
   subscribe(listener: (frame: Frame) => void): () => void;
   read(): Promise<Frame>;
@@ -27,7 +28,7 @@ export function startSnapshotStream<Frame, State>(options: {
     buffered.length = 0;
     off();
     offResynchronize?.();
-    options.fail(cause instanceof Error ? cause.message : String(cause));
+    options.fail(errorMessage(cause));
   };
   const read = async () => {
     for (let attempt = 0; attempt < 3; attempt++) {

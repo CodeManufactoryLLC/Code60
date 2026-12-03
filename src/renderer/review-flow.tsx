@@ -3,6 +3,8 @@ import type { ApplicationClient, Review, TaskView } from "../bridge/index.js";
 import { randomId } from "./browser-platform.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { Select as CarbonSelect } from "./carbon/fields.js";
+import { errorMessage } from "./error-message.js";
+import { ErrorNotice } from "./error-notice.js";
 import { type ReviewScope, reviewRequest } from "./review-actions.js";
 import { ReviewPanel } from "./review-panel.js";
 import { reviewSession } from "./review-session.js";
@@ -37,7 +39,7 @@ function SavedChanges({ api, scope, active, hint }: Parameters<typeof ReviewFlow
         setError("");
       }
     })().catch((cause: unknown) => {
-      if (current) setError(cause instanceof Error ? cause.message : String(cause));
+      if (current) setError(errorMessage(cause));
     });
     return () => {
       current = false;
@@ -47,12 +49,10 @@ function SavedChanges({ api, scope, active, hint }: Parameters<typeof ReviewFlow
   return (
     <section className="relay-review" aria-label="Saved changes">
       {error && (
-        <p role="alert">
-          {error}
-          <AppButton type="button" onClick={() => retry((value) => value + 1)}>
-            Retry changes
-          </AppButton>
-        </p>
+        <ErrorNotice
+          message={error}
+          action={{ label: "Retry changes", onClick: () => retry((value) => value + 1) }}
+        />
       )}
       {!loaded && !error && <p role="status">Loading changes…</p>}
       {loaded && (
@@ -91,8 +91,7 @@ function SavedChanges({ api, scope, active, hint }: Parameters<typeof ReviewFlow
                       )
                       .then(
                         () => retry((value) => value + 1),
-                        (cause: unknown) =>
-                          setError(cause instanceof Error ? cause.message : String(cause)),
+                        (cause: unknown) => setError(errorMessage(cause)),
                       )
                       .finally(() => setBusy(false));
                   }}

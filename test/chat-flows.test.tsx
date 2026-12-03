@@ -1,5 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ApplicationClient, DesktopRun, OrchestrationChat } from "../src/bridge/index.js";
+import {
+  type ApplicationClient,
+  type DesktopRun,
+  type OrchestrationChat,
+  signInRequiredMessage,
+} from "../src/bridge/index.js";
 import type { RunEvent, RunStatus, RunView } from "../src/core/index.js";
 
 const runtime = vi.hoisted(() => ({
@@ -18,6 +23,7 @@ import { ChatComposer, type ChatComposerProps } from "../src/renderer/chat-compo
 import { ChatPage } from "../src/renderer/chat-page.js";
 import type { SessionNotice, TimelineItem } from "../src/renderer/chat-timeline.js";
 import { ChatTranscript, type ChatTranscriptProps } from "../src/renderer/chat-transcript.js";
+import { OpenPageContext } from "../src/renderer/open-page.js";
 import { WorkerChat } from "../src/renderer/worker-chat.js";
 import { elements } from "./support/hook-harness.js";
 
@@ -57,6 +63,25 @@ const click = (node: unknown) => {
   return control.props.onClick();
 };
 const notice = (id: string): SessionNotice => ({ id, tone: "error", text: "" });
+const signInFailure: SessionNotice = {
+  id: "failure",
+  tone: "error",
+  text: signInRequiredMessage("claude"),
+};
+/** Run `body` with the app shell's page opener in context, as the app root provides it. */
+async function withOpenPage(body: (openPage: (page: string) => void) => unknown) {
+  const context = OpenPageContext as unknown as { _currentValue: unknown };
+  const previous = context._currentValue;
+  const openPage = vi.fn();
+  context._currentValue = openPage;
+  try {
+    await body(openPage);
+  } finally {
+    context._currentValue = previous;
+  }
+}
+const button = (node: unknown, label: string) =>
+  elements(node).find((element) => element.props.children === label);
 
 beforeEach(() => {
   vi.stubGlobal("document", {
@@ -135,12 +160,12 @@ describe("orchestrator chat flows", () => {
   it("removes the echo and reads the failure as a notice when a send is refused", async () => {
     const page = setup();
     const sent = page.render().composer.onSend("Second");
-    page.fail(new Error("Send unavailable"));
+    page.fail(new Error("Send unavailable."));
     expect(await sent).toBe(false);
     page.render();
     const { items } = page.render().transcript;
     expect(kinds(items)).toEqual(["prompt", "notice"]);
-    expect(items.at(-1)).toMatchObject({ notice: { tone: "error", text: "Send unavailable" } });
+    expect(items.at(-1)).toMatchObject({ notice: { tone: "error", text: "Send unavailable." } });
     // Empty text, and anything sent while another request is in flight, is ignored.
     expect(await page.render().composer.onSend("   ")).toBe(false);
   });
@@ -162,7 +187,11 @@ describe("orchestrator chat flows", () => {
     harness().unmount();
 
     const failed = setup({ error: "Session crashed" }, "failed");
-    click(failed.render().transcript.noticeActions?.(notice("failure")));
+    click(
+      elements(failed.render().transcript.noticeActions?.(notice("failure"))).find(
+        (node) => node.props.children === "Retry connection",
+      ),
+    );
     expect(failed.action).toHaveBeenCalledWith({ type: "restart", id: "chat" });
     expect(failed.render().transcript.noticeActions?.(notice("other"))).toBeNull();
     harness().unmount();
@@ -223,6 +252,17 @@ describe("orchestrator chat flows", () => {
       answer: "allow",
     });
   });
+
+  it("leads a sign-in failure to the Providers page", () =>
+    withOpenPage((openPage) => {
+      const page = setup();
+      const actions = page.render().transcript.noticeActions?.(signInFailure);
+      click(button(actions, "Open Providers"));
+      expect(openPage).toHaveBeenCalledWith("providers");
+      expect(
+        button(page.render().transcript.noticeActions?.(notice("failure")), "Open Providers"),
+      ).toBeUndefined();
+    }));
 });
 
 describe("worker chat flows", () => {
@@ -270,12 +310,12 @@ describe("worker chat flows", () => {
     const sending = worker.render().transcript;
     expect(kinds(sending.items)).toEqual(["prompt", "echo", "status"]);
     expect(sending.items.at(-1)).toMatchObject({ status: { label: "Sending" } });
-    worker.fail(new Error("Worker unavailable"));
+    worker.fail(new Error("Worker unavailable."));
     expect(await sent).toBe(false);
     worker.render();
     const { items } = worker.render().transcript;
     expect(kinds(items)).toEqual(["prompt", "notice"]);
-    expect(items.at(-1)).toMatchObject({ notice: { text: "Worker unavailable" } });
+    expect(items.at(-1)).toMatchObject({ notice: { text: "Worker unavailable." } });
     expect(await worker.render().composer.onSend("  ")).toBe(false);
   });
 
@@ -295,10 +335,18 @@ describe("worker chat flows", () => {
       id: "permission",
       answer: "deny",
     });
-    click(transcript.noticeActions?.(notice("failure")));
+    click(transcript.noticeActions?.(notice("history-error")));
     expect(worker.onRetry).toHaveBeenCalledOnce();
     expect(transcript.noticeActions?.(notice("direct"))).toBeNull();
     expect(transcript.noticeContent?.(notice("failure"))).toBeUndefined();
     transcript.onShowEarlier?.();
   });
+
+  it("leads a sign-in failure to the Providers page", () =>
+    withOpenPage((openPage) => {
+      const worker = setup("failed");
+      click(worker.render().transcript.noticeActions?.(signInFailure));
+      expect(openPage).toHaveBeenCalledWith("providers");
+      expect(worker.render().transcript.noticeActions?.(notice("failure"))).toBeNull();
+    }));
 });

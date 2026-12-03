@@ -72,7 +72,7 @@ describe("database connection navigation", () => {
       ["tables", "health-check", "heartbeat", "system-manager", "usage"],
       ["about", "appearance", "polling-settings", "table-defaults", "text", "updates"],
       ["clone-code60", "episodic-memory", "rag"],
-      ["container-preview", "mission-control", "web-server"],
+      ["container-preview", "mission-control", "web-server", "token-vision"],
     ]);
     // Destinations inside a group are alphanumeric by their visible label (UX-1.2.3).
     for (const group of groups) {
@@ -101,6 +101,7 @@ describe("database connection navigation", () => {
       "Retrieval Tests",
       "Mission Control",
       "Remote Access (Beta)",
+      "TokenVision",
     ])
       expect(html).toContain(`>${label}<`);
     for (const retired of ["Custom Assistants", "Vector Search", "Heartbeat", "Polling"])
@@ -124,8 +125,16 @@ describe("database connection navigation", () => {
     expect(html).toContain('aria-controls="navigation-sidebar"');
     expect(html).toContain('class="product-header-center"');
     expect(html).toContain(">auto-approve<");
+    expect(html).not.toContain("token-vision-toggle");
     expect(html).toContain('aria-label="Commands"');
     expect(html).toContain(">Workspace</button>");
+  });
+  it("puts a Carbon icon left of each primary page and each group heading", () => {
+    const html = navigation(null);
+    // Four primary pages plus eight group headings.
+    expect(html.match(/page-tab-icon/g)).toHaveLength(12);
+    const [primary = ""] = html.split('id="nav-group-');
+    expect(primary.match(/page-tab-icon/g)).toHaveLength(4);
   });
   it("renders the header Alerts bell with its unread count dot when alerts are supplied", () => {
     const html = renderToStaticMarkup(

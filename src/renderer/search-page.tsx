@@ -10,8 +10,11 @@ import { randomId } from "./browser-platform.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { Select as CarbonSelect } from "./carbon/fields.js";
 import { formatDateTime } from "./date-format.js";
+import { errorMessage } from "./error-message.js";
+import { ErrorNotice } from "./error-notice.js";
 import { Icon } from "./icons.js";
 import { Modal } from "./modal.js";
+import { useOpenPage } from "./open-page.js";
 import { PageTitle } from "./page-title.js";
 import { highlights, type SearchKind, searchExcerpt, summaryParts } from "./search.js";
 
@@ -55,6 +58,8 @@ type Overview =
   | { status: "complete"; text: string; sources: ProjectSearchSource[] }
   | { status: "error"; error: string };
 
+const noProviderOverview = "Connect a provider on the Providers page to get an overview.";
+
 export function SearchPage({
   api,
   provider,
@@ -80,6 +85,7 @@ export function SearchPage({
   onProjects(): void;
   onOpen(result: ProjectSearchOpened): void;
 }) {
+  const openPage = useOpenPage();
   const [query, setQuery] = useState("");
   const [kind, setKind] = useState<SearchCriteria["kind"]>("all");
   const [sort, setSort] = useState<SearchCriteria["sort"]>("relevance");
@@ -145,7 +151,7 @@ export function SearchPage({
     if (!providerRef.current) {
       setOverview({
         status: "error",
-        error: "Select an available orchestration provider in Settings for an overview.",
+        error: noProviderOverview,
       });
       return;
     }
@@ -161,7 +167,7 @@ export function SearchPage({
       if (active.current === searchId && summaryActive.current === id)
         setOverview({
           status: "error",
-          error: error instanceof Error ? error.message : String(error),
+          error: errorMessage(error),
         });
     } finally {
       if (summaryActive.current === id) summaryActive.current = undefined;
@@ -195,7 +201,7 @@ export function SearchPage({
           results: null,
           nextCursor: null,
           warnings: [],
-          error: error instanceof Error ? error.message : String(error),
+          error: errorMessage(error),
         });
       }
     }
@@ -222,8 +228,7 @@ export function SearchPage({
         };
       });
     } catch (error) {
-      if (active.current === id)
-        setSourceError(error instanceof Error ? error.message : String(error));
+      if (active.current === id) setSourceError(errorMessage(error));
     } finally {
       if (active.current === id) setPageLoading(false);
     }
@@ -243,8 +248,7 @@ export function SearchPage({
       if (target.archived) setPreview(source);
       else onOpen(target);
     } catch (error) {
-      if (active.current === id)
-        setSourceError(error instanceof Error ? error.message : String(error));
+      if (active.current === id) setSourceError(errorMessage(error));
     } finally {
       if (active.current === id) setOpening(false);
     }
@@ -334,17 +338,18 @@ export function SearchPage({
           </section>
         )}
         {submitted?.error && (
-          <section>
-            <p role="alert">Search unavailable. {submitted.error}</p>
-            <AppButton onClick={() => void submit()}>Retry search</AppButton>
-          </section>
+          <ErrorNotice
+            title="Could not search."
+            message={submitted.error}
+            action={{ label: "Retry search", onClick: () => void submit() }}
+          />
         )}
         {loading && (
           <InlineLoading
             description={submitted?.results === null ? "Searching…" : "Generating overview…"}
           />
         )}
-        {sourceError && <p role="alert">{sourceError}</p>}
+        {sourceError && <ErrorNotice message={sourceError} />}
         {!!submitted?.warnings.length && (
           <details className="search-warnings">
             <summary>Some sources could not be searched</summary>
@@ -391,7 +396,14 @@ export function SearchPage({
                     )}
                   </div>
                 ) : overview?.status === "error" ? (
-                  <p role="alert">{overview.error}</p>
+                  <ErrorNotice
+                    message={overview.error}
+                    link={
+                      overview.error === noProviderOverview && openPage
+                        ? { label: "Open Providers", onClick: () => openPage("providers") }
+                        : undefined
+                    }
+                  />
                 ) : (
                   <p role="status">Overview unavailable.</p>
                 )}

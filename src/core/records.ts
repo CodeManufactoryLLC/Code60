@@ -217,7 +217,7 @@ export function createRecordStore(fs: RecordFs, dir: string): RecordStore {
       // Share the writer queue so a live read cannot observe a partial JSONL append.
       await enqueue(id, async () => {
         const text = await fs.readFile(join(runDir(id), "events.jsonl"), "utf8").catch(() => {
-          throw new Error(`Could not read events.jsonl for run '${id}'`);
+          throw new Error(`Could not read the history of run '${id}'.`);
         });
         const events: RunEvent[] = [];
         for (const [index, line] of text
@@ -235,7 +235,9 @@ export function createRecordStore(fs: RecordFs, dir: string): RecordStore {
             if (event.runId !== id) throw new Error("Mismatched run ID");
             events.push(event);
           } catch {
-            throw new Error(`Invalid events.jsonl for run '${id}' at event ${index + 1}`);
+            throw new Error(
+              `Could not read the history of run '${id}': event ${index + 1} is damaged.`,
+            );
           }
         }
         result = events;

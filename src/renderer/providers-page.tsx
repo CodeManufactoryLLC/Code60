@@ -1,6 +1,7 @@
 import type { ApplicationClient, ModelDefaultAction, Snapshot } from "../bridge/index.js";
 import { AgentLogo } from "./agent-logo.js";
 import { Button } from "./carbon/button.js";
+import { ErrorNotice } from "./error-notice.js";
 import { OpenRouterKeyRow } from "./openrouter-key.js";
 import { PageTitle } from "./page-title.js";
 import type { ProviderManagement } from "./provider-management.js";
@@ -34,7 +35,7 @@ export function ProvidersPage({
         />
       </div>
       <div className="home-content">
-        {management.error && <p role="alert">{management.error}</p>}
+        {management.error && <ErrorNotice message={management.error} />}
         {setup?.enabled.length === 0 && (
           <p>No providers are connected. Choose Add Provider to connect one.</p>
         )}

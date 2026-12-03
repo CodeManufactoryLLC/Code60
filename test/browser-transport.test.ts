@@ -1,7 +1,11 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { isOperationName, operationNames, SERVER_OPERATIONS } from "../src/bridge/index.js";
 import { applicationOperations } from "../src/gateway/operations.js";
-import { createBrowserClient, operationRequest } from "../src/renderer/browser-client.js";
+import {
+  backendConnectionMessage,
+  createBrowserClient,
+  operationRequest,
+} from "../src/renderer/browser-client.js";
 
 // Contract tests replace native preload wiring checks: exercise the actual browser
 // adapter against the gateway's fixed operation surface without starting runtimes.
@@ -111,7 +115,7 @@ it("does not retry a consequential operation when its transport result is uncert
     fixture.fail();
     await expect(
       fixture.client.api.start({ agents: ["fixture"], allow: [], allowAll: false }),
-    ).rejects.toThrow("connection lost after dispatch");
+    ).rejects.toThrow(backendConnectionMessage);
     await vi.advanceTimersByTimeAsync(30_000);
     expect(fixture.writes.filter((request) => request.operation === "start")).toHaveLength(1);
   } finally {

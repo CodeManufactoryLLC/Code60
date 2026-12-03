@@ -8,6 +8,7 @@ import type {
   GithubRepository,
   GithubRepositoryTarget,
 } from "../bridge/index.js";
+import { errorMessage } from "./error-message.js";
 
 export interface GithubView {
   /** Nothing yet, a failed status request, or the backend's answer. */
@@ -28,6 +29,9 @@ export interface GithubView {
   /** Why the last connect or disconnect failed. */
   changeError: string;
 }
+/** How often the page reads the open project's repository again while it is showing. */
+export const githubPollIntervalMs = 60_000;
+
 export const initialGithubView: GithubView = {
   connection: "loading",
   repositories: null,
@@ -125,8 +129,7 @@ export function createGithubModel(api: Api, publish: (view: GithubView) => void)
     view = { ...view, ...next };
     if (live) publish(view);
   };
-  const message = (cause: unknown, fallback: string) =>
-    (cause instanceof Error && cause.message) || fallback;
+  const message = errorMessage;
 
   /** The identity the backend reads one repository by: an open project, never a path or name. */
   const identity = (
@@ -192,6 +195,7 @@ export function createGithubModel(api: Api, publish: (view: GithubView) => void)
     token: number,
     repositories: GithubRepositories | null,
     retry: boolean,
+    background = false,
   ): Promise<void> => {
     if (!api.githubOverview) return set({ refreshing: false });
     const target = repositories
@@ -210,6 +214,8 @@ export function createGithubModel(api: Api, publish: (view: GithubView) => void)
       result = await (request ? api.githubOverview(request) : api.githubOverview());
     } catch (cause) {
       if (token !== sequence) return;
+      // A background read that fails leaves what is on show; the next one tries again.
+      if (background) return;
       // The project closed or the database changed since the listing: list again, once.
       if (retry && request) return again();
       return set({
@@ -294,6 +300,39 @@ export function createGithubModel(api: Api, publish: (view: GithubView) => void)
       const token = ++sequence;
       if (githubCanRead(view.connection)) return read(token);
       if (await status(token)) await read(token);
+    },
+    /**
+     * Quietly read the open project's repository again, for a timer. It never shows progress,
+     * keeps what is on screen when the read fails, and does nothing while another read or a
+     * connection change is under way. Any action on the page supersedes it.
+     */
+    poll: async () => {
+      if (!live || !loaded || view.refreshing || view.pending || !githubCanRead(view.connection))
+        return;
+      if (!api.githubOverview) return;
+      const token = ++sequence;
+      let repositories: GithubRepositories | null = null;
+      if (api.githubRepositories) {
+        try {
+          repositories = await api.githubRepositories();
+        } catch {
+          return;
+        }
+        if (token !== sequence) return;
+        const target = resolveGithubRepository(repositories, {
+          chosen,
+          selectedProjectId: sidebar,
+        });
+        const selected = target ? githubRepositoryKey(target.repository) : null;
+        // A project opened, closed or lost its remote: read the page again from the top.
+        if (
+          selected !== view.selected ||
+          repositories.databaseEpoch !== view.repositories?.databaseEpoch
+        )
+          return read(token);
+        set({ repositories });
+      }
+      await overview(token, repositories, false, true);
     },
     /** Show another open repository; the pick is kept while the sidebar stays where it is. */
     select: async (key: string) => {

@@ -14,6 +14,8 @@ import { AgentLogo } from "./agent-logo.js";
 import { copyText } from "./browser-platform.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { Select, TextInput } from "./carbon/fields.js";
+import { errorMessage } from "./error-message.js";
+import { ErrorNotice } from "./error-notice.js";
 import { Icon } from "./icons.js";
 import { Modal } from "./modal.js";
 
@@ -104,7 +106,7 @@ export function AgentSetupWizard({
       await api.finishAgentSetup({ sessionId: session.id });
       setConnected(session.candidate);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+      setError(errorMessage(cause));
     } finally {
       saveInFlight.current = false;
       setSaving(false);
@@ -119,7 +121,7 @@ export function AgentSetupWizard({
     // Only our own begin request consumes this dialog's one-time startup guard.
     if (session || started.current || closing.current || connected || saving) return;
     started.current = true;
-    void api.beginAgentSetup({ mode }).catch((cause: unknown) => setError(String(cause)));
+    void api.beginAgentSetup({ mode }).catch((cause: unknown) => setError(errorMessage(cause)));
   }, [api, mode, session, connected, saving]);
   useEffect(() => {
     if (session?.phase !== "success" || autoSaveSession.current === session.id) return;
@@ -188,7 +190,7 @@ export function AgentSetupWizard({
     try {
       await action();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+      setError(errorMessage(cause));
     }
   }
   async function close() {
@@ -214,7 +216,7 @@ export function AgentSetupWizard({
       await api.attemptAgentSetup({ sessionId: session.id, provider });
     } catch (cause) {
       setPending(null);
-      setError(cause instanceof Error ? cause.message : String(cause));
+      setError(errorMessage(cause));
     } finally {
       attemptInFlight.current = false;
     }
@@ -670,7 +672,7 @@ export function AgentSetupWizard({
                 {setupPrompt ? (
                   <p className="agent-setup-prompt">{session.error}</p>
                 ) : (
-                  session.error && <p role="alert">{session.error}</p>
+                  session.error && <ErrorNotice message={session.error} />
                 )}
                 {canStartLogin && (candidate.loginMethods?.length ?? 0) > 1 && (
                   <Select
@@ -716,7 +718,7 @@ export function AgentSetupWizard({
             )}
           </div>
         )}
-        {error && <p role="alert">{error}</p>}
+        {error && <ErrorNotice message={error} />}
       </div>
     </Modal>
   );

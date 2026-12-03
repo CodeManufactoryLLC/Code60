@@ -15,6 +15,7 @@ import {
   collectHealthAlerts,
   collectSchedulerExecutionAlerts,
   collectSchedulerLiveAlerts,
+  collectSignInAlerts,
   collectWorkflowFailureAlert,
   collectWorkflowLiveAlerts,
   collectWorkspaceAlerts,
@@ -68,7 +69,6 @@ import {
   type BackendConnection,
   code60Paths,
   currentProcessLockOwner,
-  diagnosticMessage,
   fileCode,
   hostPlatform,
   isLockOwnerDead,
@@ -93,6 +93,7 @@ import { openOAuthCallback } from "./oauth-callback.js";
 import { OperationReceipts } from "./operation-receipts.js";
 import { applicationOperations, bindOperations } from "./operations.js";
 import { ContainerPreview, type PreviewListener } from "./preview.js";
+import { publicErrorMessage } from "./public-error.js";
 import { computeNextRoots, inspectWorkspaceRoots } from "./roots.js";
 import { RunDeltaStreams } from "./run-deltas.js";
 import { Sessions, sameSecret } from "./sessions.js";
@@ -685,6 +686,7 @@ export async function startGateway(options: GatewayOptions = {}) {
           await alerts.syncSource(ALERT_PREFIXES.approval, collectApprovalAlerts(current));
           await alerts.syncSource(ALERT_PREFIXES.planDraft, collectDraftPlanAlerts(current));
           await alerts.syncSource(ALERT_PREFIXES.workspace, collectWorkspaceAlerts(current));
+          await alerts.syncSource(ALERT_PREFIXES.signIn, collectSignInAlerts(current));
           for (const failed of collectFailedPlanAlerts(current)) {
             await alerts.publish(failed);
           }
@@ -1299,7 +1301,7 @@ export async function startGateway(options: GatewayOptions = {}) {
         });
         response.end(await readFile(file));
       })().catch((error: unknown) => {
-        if (!response.headersSent) respond(response, { error: diagnosticMessage(error) }, 400);
+        if (!response.headersSent) respond(response, { error: publicErrorMessage(error) }, 400);
         else response.destroy();
       });
     };

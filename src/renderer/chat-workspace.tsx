@@ -11,6 +11,7 @@ import {
   isSelectedConversation,
   workerLabel,
 } from "./chats.js";
+import { errorMessage } from "./error-message.js";
 import { showsProjectFiles } from "./file-navigation.js";
 import { FilePanel } from "./file-panel.js";
 import { GitReadinessNotice, GitSetupDialog } from "./git-setup.js";
@@ -22,7 +23,7 @@ import { projectChatIdentity } from "./session-panel.js";
 import { selectedTerminalSource } from "./terminal-source.js";
 import { WorkerChat } from "./worker-chat.js";
 
-const message = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause));
+const message = errorMessage;
 type ChatWorkspaceProps = Pick<
   AppPagesProps,
   | "api"

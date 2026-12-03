@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { errorMessage } from "./error-message.js";
 import { pageAvailable, pageDefinitions } from "./navigation.js";
 import { NavigationHomePage } from "./navigation-home-page.js";
 
@@ -28,7 +29,7 @@ export function HomePage({
     try {
       await onOpenRelay();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+      setError(errorMessage(cause));
     } finally {
       inFlight.current = false;
       setPending(false);

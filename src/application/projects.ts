@@ -82,7 +82,10 @@ export function sqliteAvailable(): boolean {
 
 function sqlite(): typeof import("node:sqlite") {
   // Loaded lazily: Node.js 22.12 exposes node:sqlite only behind a flag, while Electron's Node.js has it.
-  if (!sqliteAvailable()) throw new Error("This runtime has no built-in SQLite support");
+  if (!sqliteAvailable())
+    throw new Error(
+      "Could not open the database: this version of Node.js has no built-in database support. Install Node.js 24 or later.",
+    );
   return process.getBuiltinModule("node:sqlite") as typeof import("node:sqlite");
 }
 

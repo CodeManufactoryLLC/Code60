@@ -1,6 +1,7 @@
 import { useLayoutEffect, useMemo, useRef } from "react";
 import type { DatabaseMode } from "../bridge/index.js";
 import type { AppPagesProps } from "./app-page-props.js";
+import { errorMessage } from "./error-message.js";
 import { pathLabel } from "./path-label.js";
 import { ScopeLifetime } from "./scope-lifetime.js";
 
@@ -41,7 +42,7 @@ export function useProjectConnection({
     try {
       return await operation();
     } catch (cause) {
-      notify(cause instanceof Error ? cause.message : String(cause), "error");
+      notify(errorMessage(cause), "error");
       throw cause;
     }
   };
@@ -96,8 +97,13 @@ export function useProjectConnection({
         await api.orchestrationChatAction({ type: "new", projectId });
         if (current()) accept(await api.snapshot());
       } catch {
-        /* Keep the opened project active even if creating its first chat fails. */
+        // Keep the opened project active even if creating its first chat fails, and say so.
         if (current()) accept(latest);
+        notify(
+          `Opened ${pathLabel(latest.directory)}, but could not start its first chat. Use New Session on the project home.`,
+          "error",
+        );
+        return;
       }
     } else {
       accept(latest);

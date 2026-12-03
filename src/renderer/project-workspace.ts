@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { AppPagesProps } from "./app-page-props.js";
 import { useDesktopVisibility } from "./desktop-visibility.js";
+import { errorMessage } from "./error-message.js";
 import { prepareFileNavigation, showsProjectFiles } from "./file-navigation.js";
 import type { FileTabAction } from "./file-tabs.js";
 import { useFiles } from "./files.js";
@@ -11,7 +12,7 @@ import { sessionPanelId } from "./session-panel.js";
 import { updateTabs } from "./tabs.js";
 import { useTranscripts } from "./transcripts.js";
 
-const message = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause));
+const message = errorMessage;
 type WorkspaceProps = Pick<
   AppPagesProps,
   "api" | "state" | "tabs" | "splash" | "setTabs" | "setError" | "notify"

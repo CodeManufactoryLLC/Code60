@@ -10,6 +10,7 @@ import {
   parseWebLink,
 } from "../bridge/index.js";
 import { randomId } from "./browser-platform.js";
+import { genericErrorMessage } from "./error-message.js";
 
 declare global {
   interface Window {
@@ -29,6 +30,15 @@ export function saveBrowserSession(session: BrowserSession | null) {
   if (session) sessionStorage.setItem(sessionKey, JSON.stringify(session));
   else sessionStorage.removeItem(sessionKey);
 }
+/** Shown when the backend cannot be reached; the header's connection status covers it. */
+export const backendConnectionMessage =
+  "Code60 lost its connection to the backend. The action may not have finished; check it before trying again.";
+const stoppingMessage = "Backend is stopping.";
+
+/** Whether a reported failure is only the lost connection, which needs no separate error. */
+export const isConnectionLoss = (message: string) =>
+  message === backendConnectionMessage || message === stoppingMessage;
+
 export async function browserRequest<T>(
   path: string,
   session: BrowserSession | null,
@@ -51,10 +61,17 @@ export async function browserRequest<T>(
         : {}),
     },
     ...(value === undefined ? {} : { body: JSON.stringify(value) }),
+  }).catch(() => {
+    // fetch rejects only when the backend cannot be reached; its own text ("Failed to fetch",
+    // "Load failed") differs by browser and says nothing useful.
+    throw new Error(backendConnectionMessage);
   });
-  const result = await response.json();
+  const unreadable = Symbol("unreadable");
+  const result = await response.json().catch(() => unreadable);
   if (!response.ok)
-    throw new Error(typeof result?.error === "string" ? result.error : "Code60 request failed.");
+    throw new Error(typeof result?.error === "string" ? result.error : genericErrorMessage);
+  // A body that is not JSON comes from something other than the backend, such as a proxy page.
+  if (result === unreadable) throw new Error(backendConnectionMessage);
   return result as T;
 }
 /** Arguments after the operation name: omittable when the operation accepts no value. */

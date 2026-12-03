@@ -34,12 +34,14 @@ import { Button } from "./carbon/button.js";
 import { Select, TextInput } from "./carbon/fields.js";
 import { formatDateTime } from "./date-format.js";
 import { EntityMetadataCard } from "./entity-metadata-card.js";
+import { ErrorNotice } from "./error-notice.js";
 import {
   createGithubModel,
   type GithubView,
   githubCanRead,
   githubHasToken,
   githubNeedsMemory,
+  githubPollIntervalMs,
   githubProblemText,
   githubReadOnly,
   githubRepositoryKey,
@@ -49,6 +51,7 @@ import {
 import { Modal } from "./modal.js";
 import { PageTitle } from "./page-title.js";
 import { RefreshAction } from "./refresh-action.js";
+import { observeServiceStatusPolling } from "./service-status-polling.js";
 
 /** Which dialog is open; both act on the stored token. */
 export type GithubDialog = "replace" | "disconnect" | null;
@@ -467,27 +470,11 @@ const Alert = ({
   onAction?(): void;
 }) => (
   <div className="github-alert">
-    {action && onAction ? (
-      <ActionableNotification
-        kind="error"
-        inline
-        lowContrast
-        hideCloseButton
-        title={title}
-        {...(subtitle ? { subtitle } : {})}
-        actionButtonLabel={action}
-        onActionButtonClick={onAction}
-      />
-    ) : (
-      <InlineNotification
-        role="alert"
-        kind="error"
-        lowContrast
-        hideCloseButton
-        title={title}
-        {...(subtitle ? { subtitle } : {})}
-      />
-    )}
+    <ErrorNotice
+      title={title}
+      message={subtitle}
+      action={action && onAction ? { label: action, onClick: onAction } : undefined}
+    />
   </div>
 );
 
@@ -764,6 +751,7 @@ export function GithubPage({
   active = true,
   contextKey = "",
   selectedProjectId = null,
+  pollingPaused = false,
 }: {
   api: ApplicationClient;
   active?: boolean;
@@ -771,6 +759,8 @@ export function GithubPage({
   contextKey?: string;
   /** The sidebar's project: the default repository. */
   selectedProjectId?: string | null;
+  /** The application's polling switch: when paused, the page reads only on load and Refresh. */
+  pollingPaused?: boolean;
 }) {
   const [view, setView] = useState(initialGithubView);
   const [dialog, setDialog] = useState<GithubDialog>(null);
@@ -781,6 +771,11 @@ export function GithubPage({
     void model.load({ selectedProjectId });
     return model.dispose;
   }, [model, active, contextKey, selectedProjectId]);
+  // While the page is showing and the tab is visible, quietly read the open project again.
+  useEffect(() => {
+    if (!active || pollingPaused) return;
+    return observeServiceStatusPolling(model.poll, () => githubPollIntervalMs);
+  }, [model, active, pollingPaused]);
   return (
     <GithubContent
       view={view}

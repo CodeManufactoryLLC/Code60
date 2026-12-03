@@ -111,14 +111,14 @@ describe("useProjectConnection", () => {
     expect(ok.setError).toHaveBeenCalledWith("");
 
     const failing = connection();
-    failing.api.connectDatabase.mockRejectedValueOnce(new Error("Locked"));
+    failing.api.connectDatabase.mockRejectedValueOnce(new Error("Locked."));
     failing.actions.connectDatabase("open");
     await failing.done();
-    expect(failing.notify).toHaveBeenCalledWith("Locked", "error");
-    failing.api.connectDatabase.mockRejectedValueOnce("plain");
+    expect(failing.notify).toHaveBeenCalledWith("Locked.", "error");
+    failing.api.connectDatabase.mockRejectedValueOnce("plain.");
     failing.actions.connectDatabase("open");
     await failing.done();
-    expect(failing.notify).toHaveBeenCalledWith("plain", "error");
+    expect(failing.notify).toHaveBeenCalledWith("plain.", "error");
   });
 
   it("needs a database before opening projects or changing recent projects", () => {
@@ -160,7 +160,11 @@ describe("useProjectConnection", () => {
     expect(failing.accept).toHaveBeenCalledWith(
       expect.objectContaining({ directory: "/work/api" }),
     );
-    expect(failing.notify).toHaveBeenCalledWith("Opened api.");
+    expect(failing.notify).toHaveBeenCalledWith(
+      "Opened api, but could not start its first chat. Use New Session on the project home.",
+      "error",
+    );
+    expect(failing.notify).not.toHaveBeenCalledWith("Opened api.");
 
     const existing = connection({
       latest: [

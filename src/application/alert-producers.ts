@@ -7,7 +7,7 @@ import type {
   Snapshot,
   WorkflowSnapshot,
 } from "../bridge/index.js";
-import { pages, settingsSections } from "../bridge/index.js";
+import { isSignInRequired, pages, settingsSections } from "../bridge/index.js";
 import type { AlertInput } from "./alerts.js";
 
 const PAGE_ID_SET = new Set<string>(pages.map((page) => page.id));
@@ -19,6 +19,7 @@ export const ALERT_PREFIXES = {
   workspace: "live:workspace:",
   automation: "live:automation:",
   health: "live:health:",
+  signIn: "live:sign-in:",
   workflowPrefix: (recordId: string) => `live:workflow:${recordId}:`,
 } as const;
 
@@ -180,6 +181,41 @@ export function collectWorkspaceAlerts(snapshot: Snapshot): AlertInput[] {
   return alerts;
 }
 
+const FAILED_STATUSES = new Set(["failed", "timed_out", "interrupted"]);
+
+/**
+ * One alert per provider that a chat, subagent or worker could not use because it needs sign-in.
+ * It leads to Providers and clears itself once no session reports the failure.
+ */
+export function collectSignInAlerts(snapshot: Snapshot): AlertInput[] {
+  const reasons = [
+    ...snapshot.chats.map(
+      (chat) =>
+        chat.error ??
+        (chat.run && FAILED_STATUSES.has(chat.run.status) ? chat.run.reason : undefined),
+    ),
+    ...collectRunsFromSnapshot(snapshot).map((run) =>
+      FAILED_STATUSES.has(run.view?.status ?? run.record.status)
+        ? (run.view?.reason ?? run.record.reason)
+        : undefined,
+    ),
+  ];
+  const byProvider = new Map<string, string>();
+  for (const reason of reasons) {
+    if (!reason || !isSignInRequired(reason)) continue;
+    const provider = reason.slice(0, reason.indexOf(" is not signed in.")).trim() || "Provider";
+    if (!byProvider.has(provider)) byProvider.set(provider, reason);
+  }
+  return [...byProvider].map(([provider, reason]) => ({
+    dedupeKey: `${ALERT_PREFIXES.signIn}${provider}`.slice(0, 200),
+    source: "provider",
+    severity: "error",
+    title: `Sign-in needed: ${provider}`.slice(0, 160),
+    detail: reason.slice(0, 240),
+    target: { kind: "page", id: "providers" },
+  }));
+}
+
 export function collectWorkflowLiveAlerts(
   recordId: string,
   name: string,
@@ -209,7 +245,9 @@ export function collectWorkflowFailureAlert(
     dedupeKey: `event:workflow-failed:${recordId}:${snapshot.runId}`,
     source: "workflow",
     severity: "error",
-    title: `Workflow failed: ${name}`,
+    title: isSignInRequired(snapshot.reason)
+      ? `Workflow needs sign-in: ${name}`
+      : `Workflow failed: ${name}`,
     ...(snapshot.reason ? { detail: snapshot.reason } : {}),
     target: { kind: "workflow", id: recordId },
   };

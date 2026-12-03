@@ -10,6 +10,8 @@ import { AnchoredMenu } from "./anchored-menu.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { TextInput as CarbonTextInput } from "./carbon/fields.js";
 import { Textarea as CarbonTextArea } from "./carbon/textarea.js";
+import { errorMessage } from "./error-message.js";
+import { ErrorNotice } from "./error-notice.js";
 import { Icon } from "./icons.js";
 import { Modal } from "./modal.js";
 import { NavigationCards } from "./navigation-cards.js";
@@ -49,7 +51,7 @@ export function CustomAgentsPage({
       const result = await api.customAgent(request);
       if (alive.current && request.type === "read" && result.agent) setEditor(result.agent);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Custom assistant action failed.");
+      setError(errorMessage(cause, "Could not complete the custom assistant action."));
     } finally {
       setBusy(false);
     }
@@ -91,11 +93,7 @@ export function CustomAgentsPage({
           <Switch name="archived" text="Archived" />
         </ContentSwitcher>
       </div>
-      {(error || storageError) && (
-        <p role="alert" className="error-banner">
-          {error || storageError}
-        </p>
-      )}
+      {(error || storageError) && <ErrorNotice message={error || storageError} />}
       <NavigationCards
         cards={visible.map((a) => ({
           ...a,
@@ -224,7 +222,7 @@ export function AgentEditor({
                 : { type: "edit", id: agent.id, revision: agent.revision, name, instructions },
             )
             .then(onClose, (cause: unknown) => {
-              setError(cause instanceof Error ? cause.message : "Could not save assistant.");
+              setError(errorMessage(cause, "Could not save assistant."));
               setBusy(false);
             });
         }}
@@ -248,7 +246,7 @@ export function AgentEditor({
           disabled={busy}
           onChange={(e) => setInstructions(e.target.value)}
         />
-        {error && <p role="alert">{error}</p>}
+        {error && <ErrorNotice message={error} />}
       </form>
     </Modal>
   );

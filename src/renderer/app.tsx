@@ -15,26 +15,22 @@ import { appCommands } from "./app-commands.js";
 import { AppDialogs } from "./app-dialogs.js";
 import { AppFooter } from "./app-footer.js";
 import { AppMenus } from "./app-menus.js";
+import { useErrorToast, withNotification } from "./app-notifications.js";
 import { AppPages } from "./app-pages.js";
 import type { useAppPreferences } from "./app-preferences.js";
 import { builtinRelayId, conversationId } from "./chats.js";
 import { bindDatabaseWrites } from "./database-api.js";
 import { DatabaseNotice } from "./database-notice.js";
 import { useDesktopSnapshot } from "./desktop-snapshot.js";
+import { errorMessage } from "./error-message.js";
 import { useHistoryNavigation } from "./history-navigation.js";
 import { useKnowledgeNavigation } from "./knowledge-report.js";
-import { pageAvailable } from "./navigation.js";
+import { pageAvailable, type RenderedPageId } from "./navigation.js";
 import { useNavigationActions } from "./navigation-actions.js";
 import { focusNavigation } from "./navigation-focus.js";
 import { isNavigationHome, sidebarPageElementId } from "./navigation-tree.js";
-import {
-  CommandPalette,
-  maxToasts,
-  type ToastMessage,
-  Toasts,
-  type ToastTone,
-  Tooltips,
-} from "./overlays.js";
+import { OpenPageContext } from "./open-page.js";
+import { CommandPalette, type ToastMessage, Toasts, type ToastTone, Tooltips } from "./overlays.js";
 import { PageTabBar } from "./page-tabs.js";
 import { usePressFeedback } from "./press-feedback.js";
 import { useProjectConnection } from "./project-connection.js";
@@ -93,10 +89,9 @@ export function App({
   const [notifications, setNotifications] = useState<ToastMessage[]>([]);
   const notificationId = useRef(0);
   const notify = (text: string, tone: ToastTone = "success", action?: ToastMessage["action"]) =>
-    setNotifications((current) => [
-      ...current.slice(-(maxToasts - 1)),
-      { id: ++notificationId.current, text, tone, action },
-    ]);
+    setNotifications((current) =>
+      withNotification(current, { id: ++notificationId.current, text, tone, action }),
+    );
   const dismissNotification = useCallback(
     (id: number) => setNotifications((current) => current.filter((item) => item.id !== id)),
     [],
@@ -149,6 +144,12 @@ export function App({
     navigationPending: projectNavigationPending.current,
     onChatNavigation: (request) => history.expectChat(request),
   });
+  // App-wide failures are reported where the user is: an error toast, unless the start screen or
+  // a project dialog is showing, which display the error themselves.
+  const appDialogOpen = Boolean(
+    project.setup || project.configurationEditor || project.confirmation,
+  );
+  useErrorToast(error, setError, splash || appDialogOpen, notify);
   const {
     scope,
     selected,
@@ -323,11 +324,15 @@ export function App({
     const id = builtinRelayId(snapshot?.chats ?? []);
     if (!id) throw new Error("Relay is unavailable. Try again shortly.");
     if (!(await navigation.open({ kind: "conversation", id })))
-      throw new Error("Unable to open Relay. Try again shortly.");
+      throw new Error("Could not open Relay. Try again shortly.");
   };
   const openWorkflow = (workflowId: string) => {
     setRequestedWorkflow({ id: workflowId, nonce: Date.now() });
     void navigation.open({ kind: "page", id: "workflows" });
+  };
+  const openPage = (page: RenderedPageId) => {
+    if (pageAvailable(page, database)) void navigation.open({ kind: "page", id: page });
+    else notify("Connect to a database first.", "error");
   };
   const openAlert = (alert: AlertRecord) => {
     if (!alert.read) void alerts.markRead(alert.id);
@@ -335,7 +340,7 @@ export function App({
     switch (target.kind) {
       case "relay":
         void openRelay().catch((cause: unknown) =>
-          notify(cause instanceof Error ? cause.message : "Unable to open Relay.", "error"),
+          notify(errorMessage(cause, "Could not open Relay."), "error"),
         );
         return;
       case "workflow":
@@ -550,5 +555,9 @@ export function App({
       />
     </div>
   );
-  return <RelayInputFocus.Provider value={setRelayListening}>{content}</RelayInputFocus.Provider>;
+  return (
+    <OpenPageContext.Provider value={openPage}>
+      <RelayInputFocus.Provider value={setRelayListening}>{content}</RelayInputFocus.Provider>
+    </OpenPageContext.Provider>
+  );
 }

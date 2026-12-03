@@ -920,7 +920,7 @@ export class McpRuntime {
       throw new Error("MCP session changed; reload runtime status");
     if (action === "reconnect" && (!session.controls.idle() || !session.controls.canRestore()))
       throw new Error(
-        "MCP_PROVIDER: Reconnect requires an idle session with load/resume support. Otherwise start a new session. Other available tools remain usable.",
+        "Could not reconnect: the session must be idle and its provider must be able to reload it. Start a new session instead. Other tools still work. Reference: MCP_PROVIDER.",
       );
     return {
       session,

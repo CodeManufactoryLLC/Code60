@@ -643,7 +643,7 @@ describe("advertised sign-in state", () => {
         openSession(agent.stream, { cwd: "/tmp", agentName: "claude" }),
       ).rejects.toMatchObject({
         authRequired: true,
-        message: expect.stringContaining("requires authentication"),
+        message: expect.stringContaining("is not signed in"),
       });
       expect(agent.seen).toEqual(["initialize", "auth/status"]);
     } finally {

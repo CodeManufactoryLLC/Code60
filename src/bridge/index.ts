@@ -121,6 +121,8 @@ import {
 } from "../contracts/index.js";
 
 export {
+  asSentence,
+  isSignInRequired,
   type ProjectSearchIdentity,
   type ProjectSearchOpened,
   type ProjectSearchPage,
@@ -131,6 +133,7 @@ export {
   parseProjectSearchPage,
   parseProjectSearchQuery,
   type SearchProject,
+  signInRequiredMessage,
 } from "../contracts/index.js";
 
 import type { GitWorktree, ListedRun, RunEvent, RunView } from "../core/index.js";

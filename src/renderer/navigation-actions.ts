@@ -8,6 +8,7 @@ import type {
   ProjectAction,
 } from "../bridge/index.js";
 import { conversationId } from "./chats.js";
+import { errorMessage } from "./error-message.js";
 import type { PageId, SettingsSectionId } from "./navigation.js";
 import type { Current, Settle } from "./navigation-history.js";
 import type { NavigationTarget } from "./navigation-tree.js";
@@ -78,13 +79,7 @@ export function createNavigationActions(
       succeeded = true;
       return true;
     } catch (cause) {
-      if (current())
-        status(
-          true,
-          cause instanceof Error ? cause.message : String(cause),
-          projectPending,
-          blocking,
-        );
+      if (current()) status(true, errorMessage(cause), projectPending, blocking);
       return false;
     } finally {
       expectation?.[0](succeeded);
@@ -186,7 +181,7 @@ export function createNavigationActions(
           return run(
             async (current) => {
               if ((await context.selectWorker(target.id, undefined, current)) === false)
-                throw new Error("Unable to open conversation");
+                throw new Error("Could not open the conversation.");
             },
             () => {
               reveal(target);

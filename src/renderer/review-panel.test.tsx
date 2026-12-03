@@ -168,7 +168,8 @@ it("reports saved capture failures without mutation or capture retry controls", 
     ],
   });
   expect(html).toContain("Capture failed");
-  expect(html).toContain("Diff unavailable: Worktree missing");
+  expect(html).toContain("Diff unavailable.");
+  expect(html).toContain("Worktree missing");
   expect(html).not.toContain("<button");
   expect(html).not.toContain("No changes");
 });

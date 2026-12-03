@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 import type { Action, ApplicationClient } from "../bridge/index.js";
+import { errorMessage } from "./error-message.js";
 import { ScopeLifetime } from "./scope-lifetime.js";
 
 interface State {
@@ -40,8 +41,7 @@ export class WorkerActions extends ScopeLifetime {
       await this.api.action(action);
       return current();
     } catch (cause) {
-      if (current())
-        this.publish({ busy: true, error: cause instanceof Error ? cause.message : String(cause) });
+      if (current()) this.publish({ busy: true, error: errorMessage(cause) });
       return false;
     } finally {
       if (current()) this.publish({ ...this.state, busy: false });

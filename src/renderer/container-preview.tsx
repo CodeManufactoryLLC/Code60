@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ApplicationClient, PreviewPortEntry } from "../bridge/index.js";
 import { Button as AppButton } from "./carbon/button.js";
+import { ErrorNotice } from "./error-notice.js";
 import { pageDefinitions } from "./navigation.js";
 import { PageTitle } from "./page-title.js";
 
@@ -38,7 +39,7 @@ export function ContainerPreviewView({
             loopback address.
           </p>
         )}
-        {state.kind === "error" && <p role="alert">{state.message}</p>}
+        {state.kind === "error" && <ErrorNotice message={state.message} />}
         {state.kind === "ready" && state.ports.length === 0 && (
           <p role="status">
             No web servers are listening in the container. Start one (for example a development
@@ -70,18 +71,6 @@ export function ContainerPreviewView({
             </AppButton>
           </div>
         )}
-      </section>
-      <section className="container-preview-help" aria-label="Help">
-        <h2>Help</h2>
-        <p>
-          Each address opens that server in its own browser tab. You can bookmark it or type it
-          directly while the server is running.
-        </p>
-        <p>
-          Previews work like a development server on localhost: no sign-in is needed, so any page
-          open in a browser on this computer can reach them. Do not rely on them being private.
-        </p>
-        <p>Servers must listen on port 1024 or higher. Only open servers that you started.</p>
       </section>
     </main>
   );

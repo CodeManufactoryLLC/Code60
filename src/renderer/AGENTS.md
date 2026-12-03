@@ -53,8 +53,7 @@ No comparison destination, preference or feature flag is introduced.
 
 Remote Access Beta is a database/provider-independent Settings → Advanced page, also
 reachable from the unconfigured splash. Use PageTitle, one grouped settings surface
-for the switch/status/URL/pairing controls and the requested short Help section about
-trusted-network HTTP and backend file choosers. Only the controlling localhost page
+for the switch/status/URL/pairing controls, with no Help section. Only the controlling localhost page
 may manage access; LAN shows read-only status. Keep codes in visible-page memory,
 clear them on owner/URL/visibility changes and use the shared cryptographic ID and
 clipboard helpers on HTTP origins. Never expose Vite or authentication in links.
@@ -1225,7 +1224,9 @@ work. This adds no preference, agent-write field, IPC endpoint or dependency.
 
 ## Native workflows
 
-Workflows uses the existing Apps navigation and modal primitives. Create with prompt fills editable fields but never starts work. Preserve form revisions, transient chat, last-known state on errors, provider selection and explicit cancel semantics. Pause polling affects observation only.
+New workflow is a four-step wizard (Setup, Describe, Tasks, Start) with a Carbon ProgressIndicator and no per-page headings or explanatory blurbs (the progress steps name the page; the Describe page may leave Next disabled without a hint); step rules live in `workflow-wizard.ts`. A page change focuses the Describe prompt, else the wizard section itself. Setup requires a repository and verified provider; the title is optional. Describe drafts tasks inline with the native chat, or Write tasks myself skips it; leaving the step cancels drafting. Tasks must be complete before Next requests review. Start shows the reviewed facts, Advanced settings (repairs, retries, agent turn timeout, workflow time limit, automatic approvals) in a modal, and Start workflow, which re-reviews after any setting change. Drafting fills editable fields but never starts work. Preserve form revisions, transient chat, last-known state on errors, provider selection and explicit cancel semantics. Pause polling affects observation only.
+
+The task list shared by the Tasks step and Scheduled Jobs (`workflow-task-editor.tsx`, actions in `workflow-task-list.ts`) shows each task as a read-only numbered row that shows only its title until expanded, then its full text (tasks stay in the order they were added; there is no reordering); tasks missing a required field start expanded and say what they need. Task text is never editable in the row. Each part has its own Edit icon and its own dialog: the name in a small dialog, and instructions, verification criteria and check commands each in a full-height dialog holding one text area. A dialog works on a copy, applied only by Save (Command or Control with Enter; Enter for a name); Cancel or closing discards it. Add task names a new task in a dialog and appends it, expanded, on save. Keep edit, remove and show details as labelled `icon-button` actions.
 
 The workflow player uses the shared content header, owner-bound controls, bounded newest-first events and an event-derived clock.
 

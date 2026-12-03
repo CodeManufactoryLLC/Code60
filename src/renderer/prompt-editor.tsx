@@ -23,6 +23,7 @@ import {
   type PromptTemplateState,
 } from "../bridge/index.js";
 import { EntityMetadataCard } from "./entity-metadata-card.js";
+import { ErrorNotice } from "./error-notice.js";
 import { Icon } from "./icons.js";
 import { ControlDescription } from "./overlays.js";
 import { PageTitle } from "./page-title.js";
@@ -55,6 +56,11 @@ function initialExpandedDomains(): Record<PromptDomain, boolean> {
     utility: true,
     worker: true,
   };
+}
+
+/** Whether an operating-contract clause is the visible cause of a template error. */
+function clauseHasError(value: string) {
+  return value.trim().length === 0 || value.includes("{{") || value.includes("}}");
 }
 
 export function PromptEditorPage({
@@ -419,13 +425,7 @@ export function PromptEditorPage({
                       {preview.text}
                     </CodeSnippet>
                   ) : (
-                    <InlineNotification
-                      kind="error"
-                      lowContrast
-                      hideCloseButton
-                      title="Template error"
-                      subtitle={preview.error}
-                    />
+                    <ErrorNotice title="Could not render the template." message={preview.error} />
                   )}
                 </section>
               ) : (
@@ -457,11 +457,7 @@ export function PromptEditorPage({
                     <div className="prompt-editor-clauses">
                       {OPERATING_CONTRACT_CLAUSE_IDS.map((key) => {
                         const clauseValue = text[key];
-                        const clauseInvalid =
-                          !preview.ok &&
-                          (clauseValue.trim().length === 0 ||
-                            clauseValue.includes("{{") ||
-                            clauseValue.includes("}}"));
+                        const clauseInvalid = !preview.ok && clauseHasError(clauseValue);
                         return (
                           <TextArea
                             key={key}
@@ -483,15 +479,14 @@ export function PromptEditorPage({
                           />
                         );
                       })}
-                      {!preview.ok && (
-                        <InlineNotification
-                          kind="error"
-                          lowContrast
-                          hideCloseButton
-                          title="Template error"
-                          subtitle={preview.error}
-                        />
-                      )}
+                      {/* A clause that shows the error under its own field needs no second copy. */}
+                      {!preview.ok &&
+                        !OPERATING_CONTRACT_CLAUSE_IDS.some((key) => clauseHasError(text[key])) && (
+                          <ErrorNotice
+                            title="Could not render the template."
+                            message={preview.error}
+                          />
+                        )}
                     </div>
                   ) : (
                     <TextArea

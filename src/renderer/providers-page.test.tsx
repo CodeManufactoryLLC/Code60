@@ -66,7 +66,7 @@ it("keeps Add Provider present and disabled when all providers are added and sha
   );
   expect(html).toMatch(/<button[^>]*disabled=""/);
   expect(html).toContain('title="All supported providers are connected"');
-  expect(html).toContain('role="alert">Save failed. Retry.');
+  expect(html).toMatch(/role="alert"[\s\S]*Save failed. Retry./);
 });
 
 it("derives primary and work restrictions consistently for every management surface", () => {

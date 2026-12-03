@@ -22,7 +22,7 @@ import type { Theme } from "./appearance.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { Checkbox } from "./carbon/choices.js";
 import { Select as CarbonSelect } from "./carbon/fields.js";
-import { Icon } from "./icons.js";
+import { Icon, type IconName } from "./icons.js";
 import { Modal } from "./modal.js";
 import {
   isSettingsSection,
@@ -383,13 +383,29 @@ const sidebarGroups = {
   System: ["tables", "health-check", "heartbeat", "system-manager", "usage"],
   Settings: ["about", "appearance", "polling-settings", "table-defaults", "text", "updates"],
   "Contributor Tools": ["clone-code60", "episodic-memory", "rag"],
-  Experiments: ["container-preview", "mission-control", "web-server"],
+  Experiments: ["container-preview", "mission-control", "web-server", "token-vision"],
 } as const satisfies Record<string, readonly (PageId | SettingsSectionId)[]>;
 
 type NavigationGroup = keyof typeof sidebarGroups;
 type GroupItem = (typeof sidebarGroups)[NavigationGroup][number];
 type SidebarItem = (typeof primaryItems)[number] | GroupItem;
 const groupNames = Object.keys(sidebarGroups) as NavigationGroup[];
+
+/** The IBM Carbon icon left of each top-level row: the four primary pages and the group headings. */
+const topLevelIcons = {
+  home: "home",
+  search: "search",
+  chat: "chat",
+  "custom-agents": "ai-agent",
+  Automations: "flow",
+  Integrations: "plug",
+  Knowledge: "book",
+  Prompts: "prompt-template",
+  System: "chip",
+  Settings: "settings",
+  "Contributor Tools": "development",
+  Experiments: "chemistry",
+} as const satisfies Record<(typeof primaryItems)[number] | NavigationGroup, IconName>;
 
 function NavigationSection({
   title,
@@ -414,6 +430,7 @@ function NavigationSection({
       ref={button}
       defaultExpanded={Boolean(destination)}
       isActive={Boolean(destination)}
+      renderIcon={() => <Icon className="carbon-icon page-tab-icon" name={topLevelIcons[title]} />}
       tabIndex={0}
       onKeyDown={(event) => {
         if (event.key === "Escape" && !event.defaultPrevented) button.current?.focus();
@@ -522,6 +539,12 @@ function PageTabList({
           onKeyDown={(event: KeyboardEvent<HTMLButtonElement>) => navigate(event, item)}
         >
           {icon && item !== "chat" && <NavigationIcon name={icon} />}
+          {item in topLevelIcons && (
+            <Icon
+              className="carbon-icon page-tab-icon"
+              name={topLevelIcons[item as keyof typeof topLevelIcons]}
+            />
+          )}
           <span className="page-tab-label">{label}</span>
         </AppButton>
       </div>

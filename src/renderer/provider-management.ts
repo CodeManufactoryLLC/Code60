@@ -6,6 +6,7 @@ import type {
   ProviderAction,
   Snapshot,
 } from "../bridge/index.js";
+import { errorMessage } from "./error-message.js";
 
 export function providerActionReasons(
   setup: AgentSetupSnapshot | undefined,
@@ -57,9 +58,7 @@ export function useProviderManagement(api: ApplicationClient, snapshot: Snapshot
     try {
       await operation();
     } catch (cause) {
-      setError(
-        cause instanceof Error ? cause.message : "The provider change could not be saved. Retry.",
-      );
+      setError(errorMessage(cause, "The provider change could not be saved. Retry."));
     } finally {
       inFlight.current = false;
       setPending(false);

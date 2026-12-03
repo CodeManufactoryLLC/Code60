@@ -254,6 +254,15 @@ export const pages = [
     icon: "app-mission-control",
   },
   {
+    id: "token-vision",
+    label: "TokenVision",
+    group: "advanced",
+    order: 5,
+    initialOrder: 35,
+    database: false,
+    icon: "flask",
+  },
+  {
     id: "contributor-tools",
     initialOrder: 1,
     label: "Contributor Tools",

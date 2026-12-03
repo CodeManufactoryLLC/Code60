@@ -8,6 +8,7 @@ import type {
 } from "../bridge/index.js";
 import { randomId } from "./browser-platform.js";
 import { Button } from "./carbon/button.js";
+import { ErrorNotice } from "./error-notice.js";
 import { Modal } from "./modal.js";
 
 export interface McpRecoveryActions {
@@ -83,7 +84,7 @@ export function McpRecoveryPanel({
       if (value.result) {
         setNotice(
           value.result.status === "recovery-required"
-            ? "MCP_RECOVERY_REQUIRED: Recovery remains uncertain. Evidence is retained. Review again before another decision."
+            ? "Could not confirm the recovery. The evidence is kept; review again before another decision. Reference: MCP_RECOVERY_REQUIRED."
             : "Recovery verified. Existing sessions and credentials are unchanged.",
         );
         setReview(undefined);
@@ -95,7 +96,7 @@ export function McpRecoveryPanel({
     } catch {
       if (token !== epoch.current || capturedOwner.current !== owner) return;
       setNotice(
-        "MCP_RECOVERY_BLOCKED: Evidence, configuration or project ownership changed or is unavailable. No recovery is claimed. Reopen affected projects and review again. Other available tools remain usable.",
+        "Could not recover: the evidence, configuration or project ownership changed or is unavailable. Reopen the affected projects and review again. Other tools still work. Reference: MCP_RECOVERY_BLOCKED.",
       );
       if (request.action === "recover") {
         setRetry(request);
@@ -225,11 +226,7 @@ export function McpRecoveryPanel({
                 </div>
               ))}
               {!review.allowed && (
-                <p role="alert">
-                  MCP_RECOVERY_CONFLICT: A newer edit differs from both recorded states. Recovery is
-                  blocked. Preserve the evidence and use the recovery runbook; no force or lock
-                  deletion is offered.
-                </p>
+                <ErrorNotice message="Could not recover: a newer edit differs from both recorded states. Keep the evidence and follow the recovery runbook; no force or lock deletion is offered. Reference: MCP_RECOVERY_CONFLICT." />
               )}
               {review.targets.some((t) => t.target.scope === "user") && (
                 <p>

@@ -1,5 +1,10 @@
 import { type ReactNode, useEffect, useId, useMemo, useState } from "react";
-import type { ApplicationClient, DesktopRun } from "../bridge/index.js";
+import {
+  type ApplicationClient,
+  asSentence,
+  type DesktopRun,
+  isSignInRequired,
+} from "../bridge/index.js";
 import type { RunEvent } from "../core/index.js";
 import { Button } from "./carbon/button.js";
 import { ChatComposer } from "./chat-composer.js";
@@ -13,6 +18,7 @@ import {
 import { chatHistory, chatTail, type SessionNotice } from "./chat-timeline.js";
 import { ChatTranscript } from "./chat-transcript.js";
 import type { OpenChat } from "./chats.js";
+import { useOpenPage } from "./open-page.js";
 import { usePendingPrompt } from "./pending-prompt.js";
 import { continueBlocker } from "./recovery.js";
 import { SessionInfo } from "./session-info.js";
@@ -64,6 +70,7 @@ export function WorkerChat({
   const draftState = useChatDraft(draftKey);
   const { draft } = draftState;
   const { error, busy, act } = useWorkerActions(api, id);
+  const openPage = useOpenPage();
   const [visible, setVisible] = useState(300);
   const [follow, setFollow] = useState(0);
   // What this view asked for, so the status names it instead of guessing from "busy".
@@ -88,13 +95,12 @@ export function WorkerChat({
   const blocks = useMemo(() => transcript(events), [events]);
   const presentation = run.view ? sessionStatus(run.view) : statusSpec[status];
   const runPending = run.view?.pending ?? [];
-  const failure =
-    error ||
-    draftState.storageError ||
-    historyError ||
-    (["failed", "timed_out", "interrupted"].includes(status)
-      ? chatFailureReason(status, run.record.reason)
-      : "");
+  // Each failure keeps its own notice and its own way out, so a failed action never hides why
+  // the subagent stopped.
+  const failure = ["failed", "timed_out", "interrupted"].includes(status)
+    ? asSentence(chatFailureReason(status, run.record.reason) ?? "")
+    : "";
+  const actionError = error || draftState.storageError;
   const target = request?.id === id ? request : undefined;
 
   const blockCount = blocks.length;
@@ -130,6 +136,8 @@ export function WorkerChat({
   const notices: SessionNotice[] = [
     ...(notice ? [{ id: "project", tone: "warning" as const, text: "" }] : []),
     ...(failure ? [{ id: "failure", tone: "error" as const, text: failure }] : []),
+    ...(historyError ? [{ id: "history-error", tone: "error" as const, text: historyError }] : []),
+    ...(actionError ? [{ id: "action-error", tone: "error" as const, text: actionError }] : []),
     ...(run.record.branch === null
       ? [
           {
@@ -246,9 +254,13 @@ export function WorkerChat({
           }
           noticeContent={(item) => (item.id === "project" ? notice : undefined)}
           noticeActions={(item) =>
-            item.id === "failure" && historyError ? (
+            item.id === "history-error" ? (
               <Button type="button" className="small" onClick={onRetry}>
                 Retry reads
+              </Button>
+            ) : item.id === "failure" && isSignInRequired(item.text) && openPage ? (
+              <Button type="button" className="small" onClick={() => openPage("providers")}>
+                Open Providers
               </Button>
             ) : null
           }

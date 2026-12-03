@@ -6,6 +6,7 @@ import type {
   ApplicationClient,
 } from "../bridge/index.js";
 import { formatDateTime } from "./date-format.js";
+import { errorMessage } from "./error-message.js";
 
 export interface AlertsState {
   items: readonly AlertRecord[];
@@ -78,7 +79,7 @@ export function useAlerts(api: ApplicationClient, enabled: boolean): AlertsState
       })
       .catch((cause: unknown) => {
         if (active && mounted.current) {
-          setError(cause instanceof Error ? cause.message : "Could not load alerts.");
+          setError(errorMessage(cause, "Could not load alerts."));
         }
       });
     return () => {
@@ -96,7 +97,7 @@ export function useAlerts(api: ApplicationClient, enabled: boolean): AlertsState
         accept(next);
       } catch (cause: unknown) {
         if (mounted.current) {
-          setError(cause instanceof Error ? cause.message : "Could not update alerts.");
+          setError(errorMessage(cause, "Could not update alerts."));
         }
       }
     },

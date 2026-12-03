@@ -2,6 +2,8 @@ import { lazy, Suspense, useEffect, useState } from "react";
 import type { ApplicationClient, Review, TaskView } from "../bridge/index.js";
 import { randomId } from "./browser-platform.js";
 import { Button as AppButton } from "./carbon/button.js";
+import { errorMessage } from "./error-message.js";
+import { ErrorNotice } from "./error-notice.js";
 import { type ReviewPreview, reviewRequest } from "./review-actions.js";
 import { ReviewPanel } from "./review-panel.js";
 
@@ -77,8 +79,7 @@ function PinnedReviewPreview({ api, preview }: { api: ApplicationClient; preview
           });
       },
       (cause: unknown) => {
-        if (current)
-          setResult({ key, error: cause instanceof Error ? cause.message : String(cause) });
+        if (current) setResult({ key, error: errorMessage(cause) });
       },
     );
     return () => {
@@ -89,12 +90,10 @@ function PinnedReviewPreview({ api, preview }: { api: ApplicationClient; preview
   const value = result?.key === key ? result : undefined;
   if (value?.error)
     return (
-      <div role="alert">
-        {value.error}
-        <AppButton type="button" onClick={() => retry((count) => count + 1)}>
-          Retry preview
-        </AppButton>
-      </div>
+      <ErrorNotice
+        message={value.error}
+        action={{ label: "Retry preview", onClick: () => retry((count) => count + 1) }}
+      />
     );
   if (value?.review)
     return (

@@ -28,6 +28,9 @@ import { AutomationHistory } from "./automation-history.js";
 import { AutomationJob } from "./automation-job.js";
 import { AutomationModal } from "./automation-modal.js";
 import { AutomationTranscriptModal } from "./automation-transcript.js";
+import { errorMessage } from "./error-message.js";
+import { ErrorNotice } from "./error-notice.js";
+import { useOpenPage } from "./open-page.js";
 import { PageTitle } from "./page-title.js";
 import { RefreshAction } from "./refresh-action.js";
 import { useDocumentVisible } from "./use-document-visible.js";
@@ -65,6 +68,7 @@ export function AutomationsPage({
   onOpenWorkflow?(workflowId: string): void;
 }) {
   const visible = useDocumentVisible() && active;
+  const openPage = useOpenPage();
   const [automations, setAutomations] = useState<AutomationSummary[]>([]);
   const [history, setHistory] = useState<AutomationHistoryEntry[]>([]);
   const [selected, setSelected] = useState<string>();
@@ -144,7 +148,7 @@ export function AutomationsPage({
     } catch {
       if (owner === generation.current) {
         setError(
-          "Scheduler unavailable. Open System → Services to check the Scheduling Service, then refresh. Existing schedules and evidence are kept.",
+          "Existing schedules and evidence are kept. Check the Scheduling Service on the Services page, then retry.",
         );
       }
     } finally {
@@ -222,7 +226,7 @@ export function AutomationsPage({
       }
     } catch (cause) {
       if (owner === pageGeneration.current)
-        setActionError(cause instanceof Error ? cause.message : "Could not open job.");
+        setActionError(errorMessage(cause, "Could not open job."));
     } finally {
       pending.current = false;
       setBusy(false);
@@ -320,16 +324,20 @@ export function AutomationsPage({
           />
           {(actionError || error) && (
             <section aria-label="Scheduler feedback">
-              <InlineNotification
-                kind="error"
-                title={error ? "Scheduler unavailable" : "Job action failed"}
-                subtitle={actionError || error}
-                hideCloseButton
-              />
+              {actionError && (
+                <ErrorNotice title="Could not complete the job action." message={actionError} />
+              )}
               {error && (
-                <Button kind="ghost" onClick={() => void refreshLatest.current()}>
-                  Retry
-                </Button>
+                <ErrorNotice
+                  title="Could not reach the scheduler."
+                  message={error}
+                  action={{ label: "Retry", onClick: () => void refreshLatest.current() }}
+                  link={
+                    openPage
+                      ? { label: "Open Services", onClick: () => openPage("system-manager") }
+                      : undefined
+                  }
+                />
               )}
             </section>
           )}

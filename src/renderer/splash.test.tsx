@@ -151,7 +151,7 @@ describe("splash entry", () => {
 
   it("retains errors and allows Start while runs are active", () => {
     const html = render({ active: true }, true, "Connection unavailable");
-    expect(html).toContain('role="alert">Connection unavailable</p>');
+    expect(html).toMatch(/role="alert"[\s\S]*Connection unavailable/);
     expect(html).not.toContain("Finish or stop all runs before switching projects.");
     expect(html.match(/<button[^>]*class="splash-enter[^"]*"[^>]*>/)?.[0]).not.toContain(
       "disabled",

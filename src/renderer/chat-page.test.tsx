@@ -1,15 +1,17 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import type {
-  ApplicationClient,
-  DesktopRun,
-  OrchestrationChat,
-  ReviewSummary,
+import {
+  type ApplicationClient,
+  type DesktopRun,
+  type OrchestrationChat,
+  type ReviewSummary,
+  signInRequiredMessage,
 } from "../bridge/index.js";
 import type { RunEvent, RunStatus, RunView } from "../core/index.js";
 import { ChatPage } from "./chat-page.js";
 
 import { MessageCopy } from "./message-controls.js";
+import { OpenPageContext } from "./open-page.js";
 
 const run = (id: string, status: RunStatus): RunView => ({
   id,
@@ -34,6 +36,8 @@ const plan = (title: string) => ({
 });
 const worker = (id: string, status: RunStatus): DesktopRun =>
   ({ record: { id }, view: run(id, status) }) as DesktopRun;
+/** The app shell's page opener, when a test renders inside it. */
+const shell: { openPage?: ((page: string) => void) | undefined } = {};
 function render(
   status: RunStatus,
   workers: string[],
@@ -47,45 +51,49 @@ function render(
   selectionPending = false,
 ) {
   return renderToStaticMarkup(
-    <ChatPage
-      api={{} as ApplicationClient}
-      chat={
-        {
-          run: { ...run("orchestrator", status), turns, ...runChanges },
-          activity: {
-            state:
-              status === "waiting"
-                ? "waiting_for_approval"
-                : status === "running"
-                  ? "working"
-                  : runs.some(
-                        (worker) =>
-                          workers.includes(worker.record.id) &&
-                          ["queued", "running", "waiting"].includes(worker.view?.status ?? "idle"),
-                      )
-                    ? "waiting_for_workers"
-                    : "idle",
-            label: "",
-            source: "host",
-            declaration: null,
-            otherOperations: 0,
-            workerCount: workers.length,
-            active: status === "running",
-            urgent: status === "waiting",
-          },
-          workers,
-          updates: { paused: true, pending: 1 },
-          ...chatChanges,
-        } as OrchestrationChat
-      }
-      events={events}
-      database={database}
-      active={!selectionPending}
-      selectionPending={selectionPending}
-      runs={runs}
-      reviews={reviews}
-      notice={<p role="status">Project readiness</p>}
-    />,
+    <OpenPageContext.Provider value={shell.openPage}>
+      <ChatPage
+        api={{} as ApplicationClient}
+        chat={
+          {
+            run: { ...run("orchestrator", status), turns, ...runChanges },
+            activity: {
+              state:
+                status === "waiting"
+                  ? "waiting_for_approval"
+                  : status === "running"
+                    ? "working"
+                    : runs.some(
+                          (worker) =>
+                            workers.includes(worker.record.id) &&
+                            ["queued", "running", "waiting"].includes(
+                              worker.view?.status ?? "idle",
+                            ),
+                        )
+                      ? "waiting_for_workers"
+                      : "idle",
+              label: "",
+              source: "host",
+              declaration: null,
+              otherOperations: 0,
+              workerCount: workers.length,
+              active: status === "running",
+              urgent: status === "waiting",
+            },
+            workers,
+            updates: { paused: true, pending: 1 },
+            ...chatChanges,
+          } as OrchestrationChat
+        }
+        events={events}
+        database={database}
+        active={!selectionPending}
+        selectionPending={selectionPending}
+        runs={runs}
+        reviews={reviews}
+        notice={<p role="status">Project readiness</p>}
+      />
+    </OpenPageContext.Provider>,
   );
 }
 
@@ -539,6 +547,23 @@ describe("orchestration chat contract", () => {
     const failed = render("failed", [], [], [], [], "/db", 1, {}, { error: "Session crashed" });
     expect(failed).toContain("Session crashed");
     expect(failed).toContain(">Retry connection</button>");
+  });
+
+  it("offers Open Providers beside Retry connection when the provider needs sign-in", () => {
+    const signIn = signInRequiredMessage("claude");
+    const plain = render("failed", [], [], [], [], "/db", 1, {}, { error: signIn });
+    // Outside the app shell there is no page to open, so only the retry shows.
+    expect(plain).not.toContain("Open Providers");
+    const opened: string[] = [];
+    shell.openPage = (page) => opened.push(page);
+    const html = render("failed", [], [], [], [], "/db", 1, {}, { error: signIn });
+    shell.openPage = undefined;
+    expect(html).toContain(signIn);
+    expect(html).toContain(">Open Providers</button>");
+    expect(html).toContain(">Retry connection</button>");
+    expect(html.indexOf("Open Providers")).toBeLessThan(html.indexOf("Retry connection"));
+    const ordinary = render("failed", [], [], [], [], "/db", 1, {}, { error: "Session crashed" });
+    expect(ordinary).not.toContain("Open Providers");
   });
 
   it("offers Accept plan and Undo recovery as notices with their actions", () => {

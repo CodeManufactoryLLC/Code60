@@ -10,6 +10,7 @@ import { randomId } from "./browser-platform.js";
 import { Button } from "./carbon/button.js";
 import { Select, TextInput } from "./carbon/fields.js";
 import { Textarea } from "./carbon/textarea.js";
+import { ErrorNotice } from "./error-notice.js";
 import { ModalActions } from "./modal.js";
 
 type Binding = {
@@ -474,8 +475,10 @@ export function McpForm({
             )}
           </>
         )}
-        {error && <p role="alert">{error}</p>}
-        {stale && <p role="alert">This configuration or project changed. Reset before saving.</p>}
+        {error && <ErrorNotice message={error} />}
+        {stale && (
+          <ErrorNotice message="This configuration or project changed. Reset before saving." />
+        )}
         <div className="dialog-actions">
           <Button variant="quiet" type="button" onClick={onReload}>
             Reset

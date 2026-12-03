@@ -174,7 +174,7 @@ describe("shared record-store coordination", () => {
       throw new Error("Fixture read failure");
     });
     const reading = b.readEvents("r1");
-    const rejected = expect(reading).rejects.toThrow("Could not read events.jsonl");
+    const rejected = expect(reading).rejects.toThrow("Could not read the history");
     await entered.promise;
     const writesBefore = fs.appendFile.mock.calls.length;
     const writing = Promise.all(

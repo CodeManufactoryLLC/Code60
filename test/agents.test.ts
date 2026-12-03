@@ -186,7 +186,7 @@ describe("ACP client (in process)", () => {
   it("reports an authentication requirement clearly", async () => {
     await expect(
       openSession(createFakeAgent({ authRequired: true }), { cwd: "/tmp", agentName: "claude" }),
-    ).rejects.toThrow("log in through claude's own CLI");
+    ).rejects.toThrow("Claude is not signed in.");
   });
 });
 
@@ -280,7 +280,7 @@ describe("agent processes", () => {
   });
 
   it("reports the auth error from a real process", async () => {
-    await expect(start({ FAKE_AGENT_AUTH: "1" })).rejects.toThrow(/log in through fake's own CLI/);
+    await expect(start({ FAKE_AGENT_AUTH: "1" })).rejects.toThrow(/Fake is not signed in/);
   });
 
   it.each(["http", "sse"] as const)(
