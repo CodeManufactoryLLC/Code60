@@ -1,6 +1,22 @@
 import type { AgentSpec, Agents } from "../agents/index.js";
 import { CHAT_TITLE_GUARDRAIL, DEFAULT_PROMPT_TEMPLATES } from "../contracts/index.js";
 
+const TITLE_LIMIT = 19;
+
+/**
+ * Fits a title to the sidebar limit. A longer title is cut after its last whole word, so it never
+ * ends mid-word; a single word longer than the limit is cut at the limit.
+ */
+function shortenChatTitle(title: string): string {
+  const characters = [...title];
+  if (characters.length <= TITLE_LIMIT) return title.trimEnd();
+  const head = characters.slice(0, TITLE_LIMIT).join("");
+  if (/\s/u.test(characters[TITLE_LIMIT] ?? "")) return head.trimEnd();
+  const lastGap = head.search(/\s+\S*$/u);
+  // Drop the cut word, then any joining punctuation left hanging before it.
+  return lastGap > 0 ? head.slice(0, lastGap).replace(/[\s&,:;/+-]+$/u, "") || head : head;
+}
+
 /** A presentation-only turn, isolated from the conversation and denied tool permissions. */
 export async function generateChatTitle(
   agents: Agents,
@@ -53,7 +69,7 @@ export async function generateChatTitle(
         .trim()
         .replace(/^["']|["']$/g, "")
         .trim();
-      const shortened = [...title].slice(0, 19).join("").trimEnd();
+      const shortened = shortenChatTitle(title);
       if (
         reason !== "end_turn" ||
         !shortened ||

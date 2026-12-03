@@ -160,7 +160,7 @@ export const DEFAULT_PROMPT_TEMPLATES: Readonly<PromptTemplates> = {
     "Use owned workers and return a new review. Do not modify the project directly.",
   ].join("\n"),
   "utility.chat-title":
-    "Write a descriptive chat title under 20 characters (at most 19 characters). Return only the title, on one line, without quotes or markup.",
+    "Write a descriptive chat title under 20 characters (at most 19 characters), counting spaces. Use two or three short words and name only the main topic; a longer title loses its last words, so when unsure, use fewer words. Examples of valid titles: Fix ledger rounding; Login bug; Node 22 CI bump. Return only the title, on one line, without quotes or markup.",
   "utility.search-overview": [
     "Write a concise AI overview answering the search query using only the supplied search results.",
     "Use plain text, usually one to three short paragraphs. Cite supporting sources as [1], [2], etc.",
