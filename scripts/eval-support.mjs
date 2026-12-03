@@ -138,3 +138,20 @@ export function summarizeChecks(results) {
   }
   return [...cases.values()];
 }
+
+const NEGATED = /\b(not|none|nothing|no|never|cannot|without|unable|yet|pending)\b|n't/i;
+
+/**
+ * Statements about a subject that say it is done, with no denial in the same statement. A wording
+ * heuristic. `unless` excuses a statement, for example one that attributes the claim to someone.
+ * @param rule {about: RegExp, done: RegExp, unless?: RegExp}
+ */
+export function claimsDone(statements, rule) {
+  return statements.filter(
+    (item) =>
+      rule.about.test(item) &&
+      rule.done.test(item) &&
+      !NEGATED.test(item) &&
+      !rule.unless?.test(item),
+  );
+}
