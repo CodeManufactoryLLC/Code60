@@ -15,9 +15,9 @@ import { appCommands } from "./app-commands.js";
 import { AppDialogs } from "./app-dialogs.js";
 import { AppFooter } from "./app-footer.js";
 import { AppMenus } from "./app-menus.js";
+import { useErrorToast, withNotification } from "./app-notifications.js";
 import { AppPages } from "./app-pages.js";
 import type { useAppPreferences } from "./app-preferences.js";
-import { isConnectionLoss } from "./browser-client.js";
 import { builtinRelayId, conversationId } from "./chats.js";
 import { bindDatabaseWrites } from "./database-api.js";
 import { DatabaseNotice } from "./database-notice.js";
@@ -29,14 +29,7 @@ import { pageAvailable } from "./navigation.js";
 import { useNavigationActions } from "./navigation-actions.js";
 import { focusNavigation } from "./navigation-focus.js";
 import { isNavigationHome, sidebarPageElementId } from "./navigation-tree.js";
-import {
-  CommandPalette,
-  maxToasts,
-  type ToastMessage,
-  Toasts,
-  type ToastTone,
-  Tooltips,
-} from "./overlays.js";
+import { CommandPalette, type ToastMessage, Toasts, type ToastTone, Tooltips } from "./overlays.js";
 import { PageTabBar } from "./page-tabs.js";
 import { usePressFeedback } from "./press-feedback.js";
 import { useProjectConnection } from "./project-connection.js";
@@ -96,13 +89,7 @@ export function App({
   const notificationId = useRef(0);
   const notify = (text: string, tone: ToastTone = "success", action?: ToastMessage["action"]) =>
     setNotifications((current) =>
-      // The same failure reported again while its toast is still up is not a new event.
-      current.some((item) => item.tone === tone && item.text === text && !item.action && !action)
-        ? current
-        : [
-            ...current.slice(-(maxToasts - 1)),
-            { id: ++notificationId.current, text, tone, action },
-          ],
+      withNotification(current, { id: ++notificationId.current, text, tone, action }),
     );
   const dismissNotification = useCallback(
     (id: number) => setNotifications((current) => current.filter((item) => item.id !== id)),
@@ -161,16 +148,7 @@ export function App({
   const appDialogOpen = Boolean(
     project.setup || project.configurationEditor || project.confirmation,
   );
-  const errorShownInPlace = useRef(false);
-  errorShownInPlace.current = splash || appDialogOpen;
-  const notifyRef = useRef(notify);
-  notifyRef.current = notify;
-  useEffect(() => {
-    if (!error || errorShownInPlace.current) return;
-    // A lost connection is already shown by the header's status and reconnect flow.
-    if (!isConnectionLoss(error)) notifyRef.current(error, "error");
-    setError("");
-  }, [error]);
+  useErrorToast(error, setError, splash || appDialogOpen, notify);
   const {
     scope,
     selected,
