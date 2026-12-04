@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { expect, test } from "@playwright/test";
+import { expect, type Locator, test } from "@playwright/test";
 import {
   browserApp,
   createDatabase,
@@ -12,6 +12,7 @@ import {
   pickerLabel,
 } from "./fixtures/browser-app.js";
 import { commitFixture } from "./fixtures/git-repository.js";
+import { FILE_TREE_LARGE_FOLDER_BUDGET_MS } from "./support/budgets.js";
 
 test("browser: database chooser creates a database in a new folder and reopens it", async ({
   browser,
@@ -181,6 +182,12 @@ test("browser: project Explorer selects, expands and reuses an owned preview", a
     const tree = explorer.getByRole("tree");
     const folder = tree.getByRole("treeitem", { name: "src", exact: true });
     const entry = tree.getByRole("treeitem", { name: file, exact: true });
+    const preview = page.getByRole("complementary", { name: "File preview" });
+    const row = (item: Locator) => item.locator(".cds--tree-node__label").first();
+    const showExplorer = async () => {
+      await selector.click();
+      await page.getByRole("option", { name: "File Explorer", exact: true }).click();
+    };
     for (const name of ["alpha", "beta"]) {
       await openProject(page, fixture.directory, name);
       await newProjectSession(page, name);
@@ -200,13 +207,24 @@ test("browser: project Explorer selects, expands and reuses an owned preview", a
       const bounds = await grip.boundingBox();
       expect(bounds?.width).toBeLessThanOrEqual(8);
       expect(bounds?.height).toBeGreaterThan(100);
-      await selector.click();
-      await page.getByRole("option", { name: "File Explorer", exact: true }).click();
-      await folder.click();
+      await showExplorer();
+      // A single click selects without expanding; the chevron toggles, and a double-click on the
+      // chevron toggles only once.
+      await row(folder).click();
+      await expect(folder).toHaveAttribute("aria-selected", "true");
       await expect(folder).toHaveAttribute("aria-expanded", "false");
-      await folder.locator("[data-disclosure]").click();
-      await entry.click();
+      const chevron = folder.locator(".cds--tree-parent-node__toggle").first();
+      await chevron.click();
+      await expect(folder).toHaveAttribute("aria-expanded", "true");
+      await chevron.dblclick();
+      await expect(folder).toHaveAttribute("aria-expanded", "false");
+      await row(folder).dblclick();
+      await expect(folder).toHaveAttribute("aria-expanded", "true");
+      // Compact IDE rows; a single click on a file selects it without opening it.
+      expect((await row(entry).boundingBox())?.height).toBeCloseTo(24, 0);
+      await row(entry).click();
       await expect(entry).toHaveAttribute("aria-selected", "true");
+      await expect(preview).toHaveCount(0);
       if (name === "alpha") {
         for (const [width, label] of [
           [1440, "desktop"],
@@ -225,10 +243,8 @@ test("browser: project Explorer selects, expands and reuses an owned preview", a
         await page.setViewportSize({ width: 1440, height: 900 });
       }
       await entry.press("Enter");
-      const preview = page.getByRole("complementary", { name: "File preview" });
       await expect(preview).toContainText(`${name} project contents`);
-      await selector.click();
-      await page.getByRole("option", { name: "File Explorer", exact: true }).click();
+      await showExplorer();
       await expect(folder).toHaveAttribute("aria-expanded", "true");
       await entry.dblclick();
       await expect(preview).toContainText(`${name} project contents`);
@@ -236,6 +252,17 @@ test("browser: project Explorer selects, expands and reuses an owned preview", a
       await expect(page.getByRole("option", { name: file, exact: true })).toHaveCount(1);
       await selector.press("Escape");
     }
+    // Expanded folders and the selected file survive switching back to the first project.
+    const first = page
+      .locator(
+        'cds-aichat-history-panel-menu[data-history-group="alpha"] cds-aichat-history-panel-item',
+      )
+      .first();
+    await first.click();
+    await expect(first).toHaveAttribute("selected", "");
+    await showExplorer();
+    await expect(folder).toHaveAttribute("aria-expanded", "true");
+    await expect(entry).toHaveAttribute("aria-selected", "true");
   } finally {
     await fixture.close();
   }
@@ -358,6 +385,65 @@ test("browser: choosing a restricted folder asks for confirmation first", async 
     await expect
       .poll(async () => (await page.evaluate(() => window.code60.snapshot())).directory)
       .toBe(fixture.directory);
+  } finally {
+    await fixture.close();
+  }
+});
+
+test("browser: File Explorer stays responsive with a 2,000-entry folder", async ({ browser }) => {
+  const fixture = await browserApp(browser);
+  try {
+    const repo = join(fixture.directory, "large");
+    const big = join(repo, "big");
+    await mkdir(big, { recursive: true });
+    await Promise.all(
+      Array.from({ length: 2_000 }, (_, n) =>
+        writeFile(join(big, `file-${String(n).padStart(4, "0")}.txt`), ""),
+      ),
+    );
+    execFileSync("git", ["init", "-q", "-b", "main"], { cwd: repo });
+    commitFixture(repo);
+    const { page } = await fixture.open();
+    await onboard(page);
+    await createDatabase(page, fixture.directory);
+    await openProject(page, fixture.directory, "large");
+    await newProjectSession(page, "large");
+    const chat = page
+      .locator(
+        'cds-aichat-history-panel-menu[data-history-group="large"] cds-aichat-history-panel-item',
+      )
+      .first();
+    await chat.click();
+    const selector = page.getByRole("combobox", { name: "Files view", exact: true });
+    const toggle = page.getByRole("button", { name: "Toggle files panel", exact: true });
+    if (!(await selector.isVisible()))
+      await toggle.and(page.locator('[aria-expanded="false"]')).click();
+    await selector.click();
+    await page.getByRole("option", { name: "File Explorer", exact: true }).click();
+    const tree = page.getByRole("region", { name: "File Explorer", exact: true }).getByRole("tree");
+    const folder = tree.getByRole("treeitem", { name: "big", exact: true });
+    const chevron = folder.locator(".cds--tree-parent-node__toggle").first();
+    const last = tree.getByRole("treeitem", { name: "file-1999.txt", exact: true });
+    const budget = { timeout: FILE_TREE_LARGE_FOLDER_BUDGET_MS };
+
+    let started = Date.now();
+    await chevron.click();
+    await expect(last).toBeAttached(budget);
+    const expand = Date.now() - started;
+    started = Date.now();
+    await last.scrollIntoViewIfNeeded();
+    await expect(last).toBeInViewport(budget);
+    const scroll = Date.now() - started;
+    started = Date.now();
+    await chevron.click();
+    await expect(last).toHaveCount(0, budget);
+    const collapse = Date.now() - started;
+    test.info().annotations.push({
+      type: "performance",
+      description: `2,000 entries: expand ${expand} ms, scroll ${scroll} ms, collapse ${collapse} ms`,
+    });
+    for (const elapsed of [expand, scroll, collapse])
+      expect(elapsed).toBeLessThan(FILE_TREE_LARGE_FOLDER_BUDGET_MS);
   } finally {
     await fixture.close();
   }
