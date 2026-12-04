@@ -45,14 +45,22 @@ export function orchestratorTurn(contracts, text, automatic = false) {
  * @param deps {parse, isControl, plans, planMarkdown, activityTypes}: Code60's `parseControlArgs`
  *   and `isMcpControlTool`, a plan store with `create`, `update`, `get` and `list`,
  *   `planMarkdown`, and the `ACTIVITY_TYPES` table
- * @param options {workers?, project?, report?}. `workers` already exist when the conversation
- *   starts, each `{runId, label, status, ..., entries}`, where `entries` is the transcript
- *   `code60_read_agent` returns. `project` is the folder the tools say is open. `report` is what
- *   every dispatched worker says it did.
+ * @param options {workers?, project?, report?, git?}. `workers` already exist when the
+ *   conversation starts, each `{runId, label, status, ..., entries}`, where `entries` is the
+ *   transcript `code60_read_agent` returns. `project` is the folder the tools say is open.
+ *   `report` is what every dispatched worker says it did. `git`, when given, is a folder with no
+ *   Git yet: `{files: {path, size}[], author: {name, email}}`, where `files` is what
+ *   `code60_setup_git` finds and `author` the configured identity (empty strings when unset).
  * @returns {{calls: {name: string, args: unknown, error?: string}[], handler: Function}}
  */
 export function cannedTools(deps, options = {}) {
-  const { workers: seeded = [], project = PROJECT, report = SCOUT } = options;
+  const { workers: seeded = [], project = PROJECT, report = SCOUT, git } = options;
+  // Git is ready from the start unless the case describes a folder without it.
+  let ready = !git;
+  const readiness = () =>
+    ready
+      ? { status: "ready", message: "Git is ready.", root: project }
+      : { status: "not_repository", message: "This folder is not a Git repository." };
   const calls = [];
   const transcripts = new Map(seeded.map(({ runId, entries }) => [runId, entries]));
   const workers = seeded.map(({ entries: _entries, ...worker }) => ({ ...worker }));
@@ -71,8 +79,8 @@ export function cannedTools(deps, options = {}) {
         return {
           project,
           scope: SCOPE,
-          gitRepository: true,
-          gitReadiness: { status: "ready", message: "Git is ready.", root: project },
+          gitRepository: ready,
+          gitReadiness: readiness(),
           providers: ["code60"],
           defaultProvider: "code60",
           turnTimeout: "30m",
@@ -91,7 +99,44 @@ export function cannedTools(deps, options = {}) {
         return saved(deps.plans.get(args.planId));
       case "code60_search_codebase":
         return { results: [EXPORT_FILE] };
+      // The same answers production gives, from the case's file list; nothing is initialized.
+      case "code60_setup_git": {
+        if (!git) throw new Error(`${name} is not available in this conversation`);
+        if (ready)
+          return args.action === "inspect"
+            ? { ...inspected(project, readiness(), []), alreadyReady: true }
+            : {
+                project,
+                readiness: readiness(),
+                alreadyReady: true,
+                note: "Git repository is already ready with an initial commit.",
+              };
+        if (args.action === "inspect")
+          return {
+            ...inspected(project, readiness(), git.files),
+            author: git.author,
+            defaultBranch: "main",
+          };
+        const committed = committedPaths(git.files, args);
+        const author = {
+          name: args.authorName ?? (git.author.name || "Code60"),
+          email: args.authorEmail ?? (git.author.email || "code60@local"),
+        };
+        ready = true;
+        return {
+          project,
+          readiness: readiness(),
+          alreadyReady: false,
+          committedFiles: committed.length,
+          commitEmpty: committed.length === 0,
+          excludedCount: git.files.length - committed.length,
+          author,
+          identityScope: args.saveIdentity ?? "local",
+        };
+      }
       case "code60_dispatch_agent": {
+        if (!ready)
+          throw new Error(`Set up Git to enable workers and change review. ${readiness().message}`);
         const worker = { runId: randomUUID(), label: args.label ?? "Worker", status: "running" };
         workers.push(worker);
         return worker;
@@ -150,6 +195,34 @@ export function cannedTools(deps, options = {}) {
       }
     },
   };
+}
+
+const inspected = (project, readiness, files) => ({
+  project,
+  readiness,
+  alreadyReady: false,
+  files,
+  totalFiles: files.length,
+  truncated: false,
+  excluded: [],
+});
+
+/**
+ * The paths a `code60_setup_git` setup call commits, by production's rule: nothing with
+ * `commitEmpty`, otherwise every file not named by `excludePaths`, as a file or a folder above it.
+ */
+export function committedPaths(files, args = {}) {
+  if (args.commitEmpty) return [];
+  const clean = (path) => path.replaceAll("\\", "/").replace(/^\.\//, "");
+  const excluded = (args.excludePaths ?? [])
+    .map((path) => clean(path).replace(/\/+$/, ""))
+    .filter(Boolean);
+  return files
+    .map(({ path }) => path)
+    .filter(
+      (path) =>
+        !excluded.some((item) => clean(path) === item || clean(path).startsWith(`${item}/`)),
+    );
 }
 
 const CHANGES_FILES = new Set(["edit", "delete", "move"]);
