@@ -24,8 +24,6 @@ function navigation(
   return renderToStaticMarkup(
     <PageTabBar
       appVersion={appVersion}
-      showRelayDot={false}
-      onShowRelayDotChange={() => {}}
       theme="system"
       onThemeChange={() => {}}
       {...history}
@@ -36,7 +34,6 @@ function navigation(
       onOpenChat={() => {}}
       onSettingsSectionSelect={() => {}}
       navigation={{ busy }}
-      chats={[]}
     />,
   );
 }
@@ -151,8 +148,6 @@ describe("database connection navigation", () => {
     const header = renderToStaticMarkup(
       <PageTabBar
         connected
-        showRelayDot={false}
-        onShowRelayDotChange={() => {}}
         theme="system"
         onThemeChange={() => {}}
         tabs={initialTabs}
@@ -162,7 +157,6 @@ describe("database connection navigation", () => {
         onOpenChat={() => {}}
         onSettingsSectionSelect={() => {}}
         navigation={{ busy: false }}
-        chats={[]}
       />,
     );
     expect(header).toMatch(
@@ -180,8 +174,6 @@ describe("database connection navigation", () => {
   it("renders the header Alerts bell with its unread count dot when alerts are supplied", () => {
     const html = renderToStaticMarkup(
       <PageTabBar
-        showRelayDot={false}
-        onShowRelayDotChange={() => {}}
         theme="system"
         onThemeChange={() => {}}
         tabs={initialTabs}
@@ -191,7 +183,6 @@ describe("database connection navigation", () => {
         onOpenChat={() => {}}
         onSettingsSectionSelect={() => {}}
         navigation={{ busy: false }}
-        chats={[]}
         alerts={{
           items: [],
           unreadCount: 4,

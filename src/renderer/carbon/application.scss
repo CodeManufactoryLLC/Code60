@@ -1113,7 +1113,6 @@
     .sidebar-history {position:static; translate:none; display:flex; justify-content:start; gap:0;}
     .sidebar-history button, .product-utilities button {color:var(--cds-text-primary);background:transparent;}
     .sidebar-history button:disabled {opacity:.4;}
-    .relay-dot-toggle {flex:0 0 auto; margin:0 .5rem; align-self:center;}
     .product-header-center {
       display:flex;
       align-items:center;
@@ -1490,15 +1489,12 @@
       .cds--header__action--menu {inline-size:2.25rem;}
       .cds--header__name {padding-inline:.25rem;}
       .sidebar-history button {inline-size:1.5rem;min-inline-size:1.5rem;padding:0;}
-      .relay-dot-toggle {margin-inline:.125rem;}
-      .relay-dot-toggle .cds--checkbox-label {padding-inline-start:1.125rem;inline-size:1.125rem;}
       .product-utilities button {padding-inline:.25rem;}
       .product-utilities .commands-label {display:none;}
       .product-utilities .commands-icon {display:block;width:1rem;height:1rem;}
     }
   }
   @media(max-width:42rem) {
-    .carbon-app .product-header .relay-dot-toggle {margin-inline:.25rem;}
     .product-header .product-utilities button {min-width:0;padding-inline:.5rem;}
     .app[data-product-screen] .chat-history-rail {
       flex: 0 0 auto;

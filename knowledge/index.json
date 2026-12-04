@@ -988,7 +988,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/orchestration.md",
       "lines": 136,
-      "bytes": 9410,
+      "bytes": 9151,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"

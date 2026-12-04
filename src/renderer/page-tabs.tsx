@@ -17,11 +17,9 @@ import {
   useRef,
   useState,
 } from "react";
-import type { OrchestrationChat } from "../bridge/index.js";
 import { AlertBellButton, AlertPopover, type HeaderAlertsProps } from "./alert-bell.js";
 import type { Theme } from "./appearance.js";
 import { Button as AppButton } from "./carbon/button.js";
-import { Checkbox } from "./carbon/choices.js";
 import { Select as CarbonSelect } from "./carbon/fields.js";
 import { Icon, type IconName } from "./icons.js";
 import { Modal } from "./modal.js";
@@ -35,7 +33,6 @@ import {
 import type { NavigationActions } from "./navigation-actions.js";
 import { NavigationIcon } from "./navigation-icons.js";
 import { sidebarPageElementId } from "./navigation-tree.js";
-import { RelayPulse } from "./relay-pulse.js";
 import type { PageId, PageTabs, SettingsSectionId } from "./tabs.js";
 
 interface WindowControlsOverlay extends EventTarget {
@@ -77,9 +74,6 @@ export function BackendStatus({ connected }: { connected: boolean }) {
 
 export function PageTabBar({
   appVersion,
-  relayListening = false,
-  showRelayDot,
-  onShowRelayDotChange,
   alerts,
   commands,
   workspace,
@@ -92,7 +86,6 @@ export function PageTabBar({
   onOpenChat,
   onSettingsSectionSelect,
   navigation,
-  chats,
   database,
   canGoBack = false,
   canGoForward = false,
@@ -100,9 +93,6 @@ export function PageTabBar({
   onForward = () => {},
 }: {
   appVersion?: string | undefined;
-  relayListening?: boolean;
-  showRelayDot: boolean;
-  onShowRelayDotChange(show: boolean): void;
   alerts?: HeaderAlertsProps | undefined;
   commands?(): void;
   workspace?(close: () => void): import("react").ReactNode;
@@ -119,7 +109,6 @@ export function PageTabBar({
   onOpenChat(): void;
   onSettingsSectionSelect(id: SettingsSectionId | null): void;
   navigation: Pick<NavigationActions, "busy">;
-  chats: readonly OrchestrationChat[];
   database: string | null;
 }) {
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -176,14 +165,6 @@ export function PageTabBar({
           canGoForward={canGoForward}
           onBack={onBack}
           onForward={onForward}
-        />
-        <Checkbox
-          className="relay-dot-toggle"
-          labelText="relay animation"
-          hideLabel
-          title="relay animation"
-          checked={showRelayDot}
-          onChange={(_event, { checked }) => onShowRelayDotChange(checked)}
         />
         {connected !== undefined && (
           <div className="product-header-center">
@@ -242,13 +223,6 @@ export function PageTabBar({
         }}
       >
         <div id="navigation-sidebar-content">
-          {showRelayDot && (
-            <RelayPulse
-              chat={chats.find((chat) => chat.kind === "relay" && !chat.customAgentId)}
-              connected={!!connected}
-              listening={relayListening}
-            />
-          )}
           <PageTabList
             tabs={tabs}
             settingsSection={settingsSection}
