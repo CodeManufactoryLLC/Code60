@@ -10,7 +10,7 @@ import { isNavigationHome } from "./navigation-tree.js";
 import { useProjectScope } from "./project-scope.js";
 import { sessionPanelId } from "./session-panel.js";
 import { updateTabs } from "./tabs.js";
-import { useTranscripts } from "./transcripts.js";
+import { transcriptReads, useTranscripts } from "./transcripts.js";
 
 const message = errorMessage;
 type WorkspaceProps = Pick<
@@ -213,11 +213,13 @@ export function useProjectWorkspace({
     filePanel.files,
   );
   const relayIds = new Set(snapshot?.runs.filter((run) => run.relay).map((run) => run.record.id));
+  const transcriptScope = transcriptReads(tabs.active);
+  const transcriptsActive = readsActive && transcriptScope !== "none";
   const projectTranscripts = useTranscripts(
     api,
     scope.viewKey,
-    !!directory && readsActive && tabs.active !== "search",
-    tabs.active === "chat"
+    !!directory && transcriptsActive,
+    transcriptScope === "selected"
       ? snapshot?.runs.filter((run) => !run.relay && run.record.id === workerId)
       : snapshot?.runs.filter((run) => !run.relay),
     snapshot?.liveIds.filter((id) => !relayIds.has(id)),
@@ -227,9 +229,9 @@ export function useProjectWorkspace({
   const relayTranscripts = useTranscripts(
     api,
     "relay-workers",
-    readsActive && tabs.active !== "search",
+    transcriptsActive,
     snapshot?.runs.filter(
-      (run) => run.relay && (tabs.active !== "chat" || run.record.id === workerId),
+      (run) => run.relay && (transcriptScope !== "selected" || run.record.id === workerId),
     ),
     snapshot?.liveIds.filter((id) => relayIds.has(id)),
     Object.fromEntries(Object.entries(state?.events ?? {}).filter(([id]) => relayIds.has(id))),

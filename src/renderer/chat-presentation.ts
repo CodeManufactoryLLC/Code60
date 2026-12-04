@@ -75,6 +75,29 @@ export function newestMessage(events: readonly RunEvent[]): number | null | unde
   return invalid ? null : newest;
 }
 
+/**
+ * Newest agent text across a project's runs. Pages that do not show transcripts do not read
+ * them, so a run whose saved transcript is not loaded counts its end time instead: a finished
+ * run ends just after its last reply.
+ */
+export function newestProjectMessage(
+  runs: readonly { record: { id: string; endedAt?: string | undefined } }[],
+  events: Readonly<Record<string, readonly RunEvent[]>>,
+): number | null | undefined {
+  let newest: number | undefined;
+  for (const { record } of runs) {
+    const loaded = events[record.id];
+    const at = loaded
+      ? newestMessage(loaded)
+      : record.endedAt === undefined
+        ? undefined
+        : Date.parse(record.endedAt);
+    if (at === null || (at !== undefined && !Number.isFinite(at))) return null;
+    if (at !== undefined) newest = Math.max(newest ?? -Infinity, at);
+  }
+  return newest;
+}
+
 export interface TurnTiming {
   key: string;
   turn: number;

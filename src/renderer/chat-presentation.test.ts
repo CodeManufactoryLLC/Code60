@@ -8,6 +8,7 @@ import {
   isLiveMessage,
   messageAgeText,
   newestMessage,
+  newestProjectMessage,
   sessionStatus,
   timingText,
   turnTimings,
@@ -256,4 +257,27 @@ describe("plain-source Copy", () => {
     await copyMessage(" source ", write);
     expect(write).toHaveBeenCalledWith(" source ");
   });
+});
+
+it("finds the newest project message without reading unloaded transcripts", () => {
+  const message = (seconds: number) =>
+    ({ runId: "a", at: at(seconds), type: "message", text: "reply" }) as RunEvent;
+  const run = (id: string, endedAt?: string) => ({
+    record: { id, ...(endedAt === undefined ? {} : { endedAt }) },
+  });
+  // Loaded transcripts win over the run's end time; unloaded runs count their end time.
+  expect(newestProjectMessage([run("a", at(50)), run("b", at(30))], { a: [message(10)] })).toBe(
+    30_000,
+  );
+  expect(newestProjectMessage([run("a", at(5)), run("b", at(30))], { a: [message(40)] })).toBe(
+    40_000,
+  );
+  // A run without messages or an end time, such as a live run that has not replied, adds nothing.
+  expect(newestProjectMessage([run("a"), run("b")], { a: [] })).toBeUndefined();
+  expect(newestProjectMessage([], {})).toBeUndefined();
+  // Any unreadable time makes the answer unavailable rather than wrong.
+  expect(newestProjectMessage([run("a", "invalid")], {})).toBeNull();
+  expect(
+    newestProjectMessage([run("a"), run("b", at(1))], { a: [{ ...message(1), at: "invalid" }] }),
+  ).toBeNull();
 });
