@@ -1,0 +1,62 @@
+name: Attach desktop packages
+# Layer L3 of KB-ARCH-010 until the signing identities exist: it attaches the unsigned packages
+# that an accepted Desktop packages run (L2) built and tested to the draft GitHub release for a
+# tag. It rebuilds nothing and never changes a published release (scripts/release/common.mjs).
+# The files move between GitHub's own services, so a release never waits on a local upload.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing version tag merged into main (for example v1.0.0-alpha.7)
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: attach-desktop-${{ inputs.tag }}
+  cancel-in-progress: false
+env:
+  IBM_TELEMETRY_DISABLED: "true"
+jobs:
+  attach:
+    # Releases come only from main (BRANCH-3.1.1).
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - id: validate
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: node scripts/release/preflight.mjs
+      - id: accepted
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
+          RELEASE_SHA: ${{ steps.validate.outputs.sha }}
+        run: node scripts/release/attach-desktop.mjs find
+      - name: Download the accepted packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DESKTOP_RUN: ${{ steps.accepted.outputs.run }}
+        run: |
+          gh run download "$DESKTOP_RUN" --repo "$GITHUB_REPOSITORY" --dir release/desktop-assets \
+            -n desktop-win32-x64 -n desktop-win32-arm64 -n desktop-darwin-arm64 \
+            -n desktop-linux-x64 -n desktop-linux-arm64
+      - name: Attach them to the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
+          RELEASE_SHA: ${{ steps.validate.outputs.sha }}
+          DESKTOP_RUN: ${{ steps.accepted.outputs.run }}
+        run: node scripts/release/attach-desktop.mjs attach

@@ -860,11 +860,11 @@
       "domain": "operations",
       "kind": "runbook",
       "status": "active",
-      "summary": "Release preparation checklist, version and hotfix conventions, tag-and-dispatch validation workflow, Linux image acceptance gates, and Docker Hub publishing.",
+      "summary": "Release checklist, version and hotfix conventions, tag-and-dispatch validation, Linux image gates, Docker Hub publishing, and attaching desktop packages to releases.",
       "updated": "2026-12-03",
       "path": "knowledge/operations/releasing.md",
-      "lines": 80,
-      "bytes": 5813,
+      "lines": 91,
+      "bytes": 7108,
       "code_refs": [
         ".github/workflows/release.yml",
         "scripts/release/common.mjs",
@@ -872,6 +872,9 @@
         ".github/actions/linux-payload/action.yml",
         ".github/actions/docker-image-acceptance/action.yml",
         ".github/workflows/publish-docker.yml",
+        ".github/workflows/attach-desktop.yml",
+        "scripts/release/attach-desktop.mjs",
+        "scripts/release/desktop-assets.mjs",
         "scripts/verify-artifact-handoff.mjs"
       ],
       "related": [
