@@ -478,3 +478,14 @@ describe("event sequence numbers and cursor reads (KB-ARCH-013)", () => {
     expect(await position).toBe(1);
   });
 });
+
+describe("saved permission asks (KB-ARCH-013)", () => {
+  it("round-trips waiting asks and still reads records saved before they existed", async () => {
+    const store = createRecordStore(memoryFs(), root);
+    await store.save(record("old"));
+    const asks = [{ id: "r1#4", toolCallId: "t1", title: "Edit file", kind: "edit" as const }];
+    await store.save({ ...record("r1"), status: "waiting", pendingAsks: asks });
+    expect(await store.read("old")).not.toHaveProperty("pendingAsks");
+    expect((await store.read("r1")).pendingAsks).toEqual(asks);
+  });
+});

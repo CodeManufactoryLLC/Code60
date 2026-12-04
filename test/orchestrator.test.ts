@@ -767,7 +767,7 @@ describe("permissions", () => {
   });
 
   it("cancelling a waiting turn withdraws its permission request", async () => {
-    const { orch, agents, status } = await setup({
+    const { orch, agents, status, store } = await setup({
       mode: "interactive",
       script: (_t, s) => {
         void s.requestPermission({ toolCallId: "x", title: "t", kind: "execute" });
@@ -777,10 +777,16 @@ describe("permissions", () => {
     orch.start();
     await flush();
     expect(status("r1")).toBe("waiting");
+    const [held] = orch.runs()[0]?.pending ?? [];
+    // Saved so a restart can tell that the request was withdrawn, never to replay an answer.
+    expect(store.records.get("r1")?.pendingAsks).toEqual([
+      { id: held?.id, toolCallId: "x", title: "t", kind: "execute" },
+    ]);
     orch.cancelTurn("r1");
     await flush();
     expect(orch.runs()[0]?.pending).toEqual([]);
     expect(status("r1")).toBe("idle");
+    expect(store.records.get("r1")).not.toHaveProperty("pendingAsks");
     const next = agents.sessions[0]?.requestPermission({
       toolCallId: "next",
       title: "Inspect",
@@ -919,6 +925,41 @@ describe("leftover commands", () => {
     await listRuns(damaged);
     expect(damaged.store.records.get("r1")?.status).toBe("interrupted");
     expect(damaged.store.events.at(-1)).not.toHaveProperty("seq");
+  });
+
+  it("notes the permission requests that a stopped process withdrew, before the interruption", async () => {
+    const ask = (n: number) => ({
+      id: `r1#${n}`,
+      toolCallId: `t${n}`,
+      title: `Edit file ${n}`,
+      kind: "edit" as const,
+    });
+    for (const asks of [[ask(1)], [ask(1), ask(2)]]) {
+      const d = await deps(base({ status: "waiting", pendingAsks: asks }));
+      await listRuns(d);
+      expect(d.store.records.get("r1")).not.toHaveProperty("pendingAsks");
+      expect(d.store.events.map(({ at: _at, ...event }) => event)).toEqual([
+        {
+          runId: "r1",
+          seq: 1,
+          type: "note",
+          text:
+            asks.length === 1
+              ? "A permission request was withdrawn when Code60 stopped. The agent's tool calls were not allowed."
+              : "2 permission requests were withdrawn when Code60 stopped. The agent's tool calls were not allowed.",
+          detail: asks.map((a) => `edit: ${a.title}`).join("\n"),
+        },
+        {
+          runId: "r1",
+          seq: 2,
+          type: "status",
+          status: "interrupted",
+          reason: "the owning process (PID 7) is gone",
+        },
+      ]);
+      // No permission decision is recorded: nobody answered.
+      expect(d.store.events.some((event) => event.type === "permission")).toBe(false);
+    }
   });
 
   it("never marks a final run interrupted", async () => {

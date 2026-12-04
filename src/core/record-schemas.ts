@@ -18,6 +18,9 @@ const nativeIdentitySchema = z.object({
 
 // Stored records may contain additional metadata from a newer writer. Validate the known
 // fields and discard unknown ones; IPC and configuration objects instead reject extra fields.
+/** A run record keeps at most this many waiting permission requests; later ones are left off. */
+export const MAX_SAVED_ASKS = 64;
+
 export const runRecordSchema = z
   .object({
     id: runIdSchema,
@@ -47,6 +50,21 @@ export const runRecordSchema = z
     discardedAt: z.string().optional(),
     /** Set for workers owned by the application-level Relay rather than a project chat. */
     owner: z.literal("relay").optional(),
+    /**
+     * Permission requests waiting for a person when the record was saved. Only a restart reads it,
+     * to note that they were withdrawn; the answers themselves are never saved or replayed.
+     */
+    pendingAsks: z
+      .array(
+        z.object({
+          id: z.string(),
+          toolCallId: z.string(),
+          title: z.string(),
+          kind: toolKindSchema,
+        }),
+      )
+      .max(MAX_SAVED_ASKS)
+      .optional(),
   })
   .refine(
     (record) => (record.base === null) === (record.branch === null),

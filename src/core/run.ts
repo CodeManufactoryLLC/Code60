@@ -32,20 +32,23 @@ import {
   bindPermissions,
   closeSession,
   createEventStream,
+  createPermissionGate,
   type EventDelivery,
   type EventStream,
   formatDuration,
   openSession,
+  type PendingAsk,
+  type PermissionGate,
   type SessionResourceFactory,
   sessionResourceAgents,
 } from "./kernel/index.js";
 import { type Processes, recordedAgentAlive } from "./processes.js";
+import { MAX_SAVED_ASKS } from "./record-schemas.js";
 import type { RecordStore } from "./records.js";
 import { buildHandoffPrompt, HANDOFF_PROMPT_LIMIT } from "./recovery.js";
 import type {
   FinalRunStatus,
   Mode,
-  PendingPermission,
   PermissionRule,
   RecoveryResult,
   RunEvent,
@@ -128,11 +131,6 @@ interface Outcome {
   reason?: string;
 }
 
-interface Pending {
-  view: PendingPermission;
-  resolve(answer: PermissionAnswer): void;
-}
-
 function outcomeOf(reason: StopReason): Outcome {
   switch (reason) {
     case "end_turn":
@@ -147,9 +145,6 @@ function outcomeOf(reason: StopReason): Outcome {
 function message(error: unknown): string {
   return diagnosticMessage(error);
 }
-
-// A restored run keeps its run ID. Keep pending request IDs unique across its live instances.
-let permissionSequence = 0;
 
 /** One agent session, in its own worktree or directly in a directory, driven through the run lifecycle. */
 export class Run {
@@ -179,7 +174,7 @@ export class Run {
   private cancelCause: CancelCause | undefined;
   private lastOutcome: Outcome | undefined;
   private waitingFromIdle = false;
-  private readonly pending = new Map<string, Pending>();
+  private readonly permissions: PermissionGate;
   private shutdownRequested = false;
   private forced = false;
   private ending = false;
@@ -214,6 +209,17 @@ export class Run {
       settings.mode === "interactive" ? deps.memory?.(record, settings.repoDir) : undefined;
     this.finished = new Promise((resolve) => {
       this.resolveFinished = resolve;
+    });
+    this.permissions = createPermissionGate({
+      idPrefix: record.id,
+      policies: [
+        (request) =>
+          settings.allowPermission?.(request) ? "allow" : settings.decide(request.kind),
+      ],
+      canAsk: settings.mode !== "headless",
+      accepting: () => this.cancelCause === undefined && !this.ending,
+      record: (request, answer, by) => this.emitPermission(request, answer, by),
+      notify: (pending, change) => this.asksChanged(pending, change),
     });
     this.events = createEventStream<RunEvent>({
       append: (event) => deps.store.appendEvent(event),
@@ -330,7 +336,9 @@ export class Run {
       ...(this.lastOutcome ? { lastOutcome: this.lastOutcome.status } : {}),
       ...(r.sessionState === undefined ? {} : { sessionState: r.sessionState }),
       modeChanging: this.modeChanging || this.switching,
-      pending: [...this.pending.values()].map((p) => p.view),
+      pending: this.permissions
+        .pending()
+        .map(({ id, request }) => ({ id, runId: r.id, ...request })),
       stopping: this.ending && !this.isFinal(),
       ...(this.turnActive && this.cancelCause !== undefined ? { cancelling: true } : {}),
     };
@@ -721,7 +729,7 @@ export class Run {
     if (this.cancelCause !== undefined) return true;
     this.cancelCause = cause;
     this.log("cancel.requested", cause === "timeout" ? "timed_out" : "cancelled");
-    this.withdrawPending();
+    this.permissions.withdrawAll();
     // Before dispatch there is no agent turn to cancel; abort preparation or handoff startup.
     if (preparing !== undefined || session === undefined) {
       preparing?.abort();
@@ -742,13 +750,7 @@ export class Run {
   }
 
   answerPermission(id: string, answer: PermissionAnswer): boolean {
-    const entry = this.pending.get(id);
-    if (entry === undefined) return false;
-    this.pending.delete(id);
-    this.emitPermission(entry.view, answer, "user");
-    this.permissionSettled();
-    entry.resolve(answer);
-    return true;
+    return this.permissions.answer(id, answer);
   }
 
   /** Cancels any turn and ends the run. With `force`, skips the grace periods. */
@@ -977,7 +979,7 @@ export class Run {
       )
         this.emit(update);
     });
-    bindPermissions(session, (request, signal) => this.decidePermission(request, signal));
+    bindPermissions(session, this.permissions.handle);
     void session.exited.then(() => {
       if (this.session !== session) return;
       this.sessionExited = true;
@@ -1054,7 +1056,7 @@ export class Run {
     clock.clearTimeout(this.turnTimer);
     clock.clearTimeout(this.graceTimer);
     this.turnActive = false;
-    this.withdrawPending();
+    this.permissions.withdrawAll();
     this.settleDispatch(false);
     await statusSaved;
     this.emit({ type: "note", text: note, detail: text });
@@ -1215,7 +1217,7 @@ export class Run {
     clock.clearTimeout(this.turnTimer);
     clock.clearTimeout(this.graceTimer);
     this.turnActive = false;
-    this.withdrawPending();
+    this.permissions.withdrawAll();
     await statusSaved;
 
     const cause = this.cancelCause;
@@ -1275,48 +1277,30 @@ export class Run {
     }
   }
 
-  private decidePermission(
-    request: PermissionRequest,
-    signal: AbortSignal,
-  ): Promise<PermissionAnswer> {
-    const rule = this.settings.allowPermission?.(request)
-      ? "allow"
-      : this.settings.decide(request.kind);
-    if (rule !== "ask" || this.settings.mode === "headless") {
-      const answer: PermissionAnswer = rule === "allow" ? "allow" : "deny";
-      this.emitPermission(request, answer, "policy");
-      return Promise.resolve(answer);
-    }
-    if (signal.aborted || this.cancelCause !== undefined || this.ending) {
-      return Promise.resolve("deny");
-    }
-    const id = `${this.id}#${++permissionSequence}`;
-    return new Promise((resolve) => {
-      if (!this.pending.size) this.waitingFromIdle = this.status === "idle";
-      this.pending.set(id, { view: { id, runId: this.id, ...request }, resolve });
-      signal.addEventListener(
-        "abort",
-        () => {
-          if (!this.pending.delete(id)) return;
-          resolve("deny");
-          this.permissionSettled();
-        },
-        { once: true },
-      );
+  /** Keeps the run's status and saved asks in step with the gate's held asks. */
+  private asksChanged(
+    pending: readonly PendingAsk[],
+    change: "added" | "settled" | "withdrawn",
+  ): void {
+    const saved = pending.slice(0, MAX_SAVED_ASKS).map(({ id, request }) => ({
+      id,
+      toolCallId: request.toolCallId,
+      title: request.title,
+      kind: request.kind,
+    }));
+    if (saved.length) this.record.pendingAsks = saved;
+    else delete this.record.pendingAsks;
+    if (change === "added") {
+      if (pending.length === 1) this.waitingFromIdle = this.status === "idle";
       void this.setStatus("waiting");
-    });
-  }
-
-  private permissionSettled(): void {
-    if (!this.pending.size && this.status === "waiting" && !this.ending)
+      return;
+    }
+    if (change === "settled" && !pending.length && this.status === "waiting" && !this.ending) {
       void this.setStatus(this.waitingFromIdle ? "idle" : "running");
-    else this.deps.onChange();
-  }
-
-  private withdrawPending(): void {
-    const entries = [...this.pending.values()];
-    this.pending.clear();
-    for (const entry of entries) entry.resolve("deny");
+      return;
+    }
+    void this.save();
+    if (change === "settled") this.deps.onChange();
   }
 
   private emitPermission(
@@ -1347,7 +1331,7 @@ export class Run {
     const { clock } = this.deps;
     clock.clearTimeout(this.turnTimer);
     clock.clearTimeout(this.graceTimer);
-    this.withdrawPending();
+    this.permissions.withdrawAll();
     this.deps.onChange();
     const session = this.session;
     if (session !== undefined) {
@@ -1382,7 +1366,7 @@ export class Run {
     if (reason !== undefined) reason = diagnosticText(reason);
     if (status === "idle") {
       this.cancelCause = undefined;
-      if (this.pending.size) {
+      if (this.permissions.pending().length) {
         this.waitingFromIdle = true;
         status = "waiting";
       }

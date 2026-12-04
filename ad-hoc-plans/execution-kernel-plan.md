@@ -102,11 +102,19 @@ its own pull request or short series, and each must pass `npm run check:pr`.
 ## Phase 3: permission gate (K3)
 
 - Move `decide`, `allowPermission` and `orchestrationAutoApproval` into one policy
-  chain.
+  chain. PR 3b added `createPermissionGate` with the chain: the strictest verdict
+  wins, a failing check denies, and headless runs deny asks. `Run` passes its
+  existing `allowPermission` and `decide` (which already applies
+  `orchestrationAutoApproval`) as the base policy, so callers did not change.
+  Restricting policies join the chain when a later phase needs one.
 - Move pending asks from `Run` into K3; save them in the run record; add the
   `notify(ask)` port. `controller.ts` and `relay-service.ts` answer through K3 only.
+  PR 3b did this: `Run` keeps only its `waiting` and `idle` status logic in
+  `notify`, saves up to 64 asks as `pendingAsks`, and marking a run interrupted
+  clears them and adds a note that they were withdrawn. Saved asks are never
+  answered or replayed.
 - Enforce `SEC-2.2.1` and `SEC-2.2.2` in K3 alone, and add a test that no other code
-  answers ACP permission requests.
+  answers ACP permission requests. PR 3a did this.
 
 ## Phase 4: active time and deadlines
 

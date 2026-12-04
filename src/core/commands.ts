@@ -20,6 +20,11 @@ export interface ListedRun {
 }
 
 /** Marks active runs whose owning process is gone as `interrupted`. Returns how many changed. */
+function withdrawnText(count: number): string {
+  const what = count === 1 ? "A permission request was" : `${count} permission requests were`;
+  return `${what} withdrawn when Code60 stopped. The agent's tool calls were not allowed.`;
+}
+
 export async function markInterrupted(
   deps: Pick<CommandDeps, "store" | "clock" | "processes">,
   records: RunRecord[],
@@ -30,16 +35,31 @@ export async function markInterrupted(
     const ownerAlive = deps.processes.isAlive(record.ownerPid);
     if (ownerAlive) continue;
     const reason = `the owning process (PID ${record.ownerPid}) is gone`;
+    const asks = record.pendingAsks ?? [];
     record.status = "interrupted";
     record.reason = reason;
+    delete record.pendingAsks;
     const at = deps.clock.now().toISOString();
     await deps.store.save(record);
-    // A damaged ledger must not block marking the run; the event then goes unnumbered.
+    // A damaged ledger must not block marking the run; its events then go unnumbered.
     const lastSeq = await deps.store.lastSeq(record.id).catch(() => undefined);
+    let seq = lastSeq;
+    const numbered = () => (seq === undefined ? {} : { seq: ++seq });
+    // Asks die with the process that held them; nobody's answer was recorded (SEC-2.1.6).
+    if (asks.length) {
+      await deps.store.appendEvent({
+        runId: record.id,
+        at,
+        ...numbered(),
+        type: "note",
+        text: withdrawnText(asks.length),
+        detail: asks.map((ask) => `${ask.kind}: ${ask.title}`).join("\n"),
+      });
+    }
     await deps.store.appendEvent({
       runId: record.id,
       at,
-      ...(lastSeq === undefined ? {} : { seq: lastSeq + 1 }),
+      ...numbered(),
       type: "status",
       status: "interrupted",
       reason,

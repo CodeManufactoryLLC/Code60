@@ -1,7 +1,15 @@
 export { type Clock, sleep, systemClock } from "./clock.js";
 export { createEventStream, type EventDelivery, type EventStream } from "./events.js";
 export { oneShot } from "./one-shot.js";
-export { answerFor, bindPermissions, denyAll } from "./permissions.js";
+export {
+  answerFor,
+  bindPermissions,
+  createPermissionGate,
+  denyAll,
+  type PendingAsk,
+  type PermissionCheck,
+  type PermissionGate,
+} from "./permissions.js";
 export {
   type SessionResourceControls,
   type SessionResourceFactory,
