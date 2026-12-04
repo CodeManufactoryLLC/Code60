@@ -134,6 +134,8 @@ Scope: Code60 answers permission requests reported by an agent through ACP. This
 - `SEC-2.2.5` Saving a role default MUST derive confirmed selections in the backend and MUST NOT trust renderer-supplied values.
 - `SEC-2.2.6` Saved model and reasoning defaults MUST NOT alter approval policy or grant new worker authority.
 
+`SEC-2.2.1` and `SEC-2.2.2` are enforced in one place each. A permission answer is only allow or deny (`PermissionAnswer` in `src/agents/types.ts`), so no code can name an always option. The ACP client (`src/agents/acp-client.ts`) turns that answer into the matching once-only option or cancels. Outside `src/agents` and `src/commuter`, only the execution kernel's permission module (`src/core/kernel/permissions.ts`, `KB-ARCH-013`) answers requests; `test/permission-boundary.test.ts` checks this.
+
 ## 3. Local data, transcripts, and diagnostic logs
 
 ### 3.1 Run records and transcripts

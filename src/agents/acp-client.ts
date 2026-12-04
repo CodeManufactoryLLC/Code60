@@ -457,12 +457,9 @@ async function connectSession(
           ).then(resolve, reject);
         });
         if (answer === undefined || controller.signal.aborted) return CANCELLED;
-        const option =
-          typeof answer === "object"
-            ? params.options.find((o) => o.optionId === answer.optionId)
-            : params.options.find(
-                (o) => o.kind === (answer === "allow" ? "allow_once" : "reject_once"),
-              );
+        const option = params.options.find(
+          (o) => o.kind === (answer === "allow" ? "allow_once" : "reject_once"),
+        );
         if (option === undefined) return CANCELLED;
         return { outcome: { outcome: "selected" as const, optionId: option.optionId } };
       } finally {

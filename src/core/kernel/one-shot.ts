@@ -1,5 +1,6 @@
 import type { AgentSpec, Agents, StopReason } from "../../agents/index.js";
 import type { UsageHelperKind } from "../../contracts/index.js";
+import { bindPermissions, denyAll } from "./permissions.js";
 import { collectOutput, type OutputCollector, promptTurn, type TurnOptions } from "./turns.js";
 
 /** Time the agent gets to exit after its one turn before it is killed. */
@@ -39,7 +40,7 @@ export async function oneShot(
   let output: OutputCollector | undefined;
   try {
     signal.throwIfAborted();
-    session.onPermission(async () => "deny");
+    bindPermissions(session, denyAll);
     output = collectOutput(session, options.outputLimit, options.onOverflow);
     const stopReason = await promptTurn(session, prompt, signal, options);
     signal.throwIfAborted();

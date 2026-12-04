@@ -197,7 +197,7 @@ describe("scheduled workflows integration", () => {
           options: [{ optionId: "allow_once", name: "Allow once", kind: "allow_once" }],
         })
         .then((answer) => {
-          expect(answer).toEqual({ optionId: "allow_once" });
+          expect(answer).toBe("allow");
           session.update({
             type: "message",
             text: JSON.stringify({ kind: "result", summary: "Done after approval" }),

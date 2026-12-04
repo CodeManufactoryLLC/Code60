@@ -54,7 +54,11 @@ export interface PermissionRequest {
   options?: readonly PermissionOption[];
 }
 
-export type PermissionAnswer = "allow" | "deny" | { optionId: string };
+/**
+ * Allow or deny once. No answer can name a specific option, so an always option is never
+ * selectable (SEC-2.2.1); the ACP client picks the once-only option or cancels (SEC-2.2.2).
+ */
+export type PermissionAnswer = "allow" | "deny";
 
 /** Answers one permission request. `signal` aborts when the agent or a cancel withdraws it. */
 export type PermissionHandler = (

@@ -24,6 +24,7 @@ import {
 import type { WorkflowEvent, WorkflowSnapshot } from "../contracts/index.js";
 import { PRIVATE_DIRECTORY_MODE, PRIVATE_FILE_MODE } from "../platform/index.js";
 import { isBuiltinCodebaseSearchPermission } from "./codebase-chunker.js";
+import { answerFor, bindPermissions } from "./kernel/index.js";
 import { type SessionResourceFactory, sessionResourceAgents } from "./session-resources.js";
 import {
   resolveWorkflowRepository,
@@ -877,7 +878,8 @@ export class WorkflowEngine {
       }
     });
 
-    session.onPermission(
+    bindPermissions(
+      session,
       async (request: PermissionRequest, signal: AbortSignal): Promise<PermissionAnswer> => {
         if (r.status !== "running" || this.closing || !isOwned() || signal.aborted) {
           return "deny";
@@ -888,8 +890,7 @@ export class WorkflowEngine {
         const rejectOnce = options.find((o) => o.kind === "reject_once");
         if (options.length > 0 && !allowOnce) {
           // Allowing is impossible without an allow_once option, so nobody is asked.
-          // The ACP client answers "allow" as cancelled when no allow_once option
-          // exists (SEC-2.2.2), as it does for every other run.
+          // The ACP client cancels "allow" when no allow_once option exists (SEC-2.2.2).
           this.event(r, "permission", {
             session: session.sessionId,
             selected: "cancelled",
@@ -902,7 +903,7 @@ export class WorkflowEngine {
             session: session.sessionId,
             selected: allowOnce?.optionId ?? "allow",
           });
-          return allowOnce ? { optionId: allowOnce.optionId } : "allow";
+          return "allow";
         }
         const question: Question = {
           id: randomUUID(),
@@ -944,10 +945,8 @@ export class WorkflowEngine {
           });
         });
         if (!selected) return "deny";
-        if (allowOnce) {
-          if (selected === allowOnce.optionId) return { optionId: allowOnce.optionId };
-          return rejectOnce ? { optionId: rejectOnce.optionId } : "deny";
-        }
+        // Options were offered only when allow_once exists; otherwise the free-text answer counts.
+        if (allowOnce) return answerFor(request, selected);
         return selected === "allow" ? "allow" : "deny";
       },
     );
