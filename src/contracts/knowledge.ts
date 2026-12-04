@@ -404,7 +404,7 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
   feature(
     "prompts",
     "System Prompts",
-    "Inspect all 35 internal prompts by canonical dotted ID and customize the 10 editable project, handoff, and utility templates.",
+    "Inspect all 39 internal prompts by canonical dotted ID and customize the 10 editable project, handoff, and utility templates.",
     "Prompts → System Prompts (also Apps → System Prompts) → filter by ID/name and Save, Discard changes, or Reset to default",
     "database",
     "read",

@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "eval": "plan-gate",
+  "recordedAt": "2026-12-04T22:24:20.807Z",
+  "provider": "code60",
+  "requestedModel": "openrouter/anthropic/claude-haiku-5.5",
+  "models": [
+    "openrouter/anthropic/claude-haiku-5.5"
+  ],
+  "trials": 3,
+  "prompts": {
+    "contract.operating": "sha256:90bca91c771072555a42e7a27625d8e1c7d43cead8a23e8986272ee03f1128aa",
+    "command.plan": "sha256:555e0313ba38a40ffc45feb5189c4f6d2d0e7af2930c367e85b670d70e33b952"
+  },
+  "cases": [
+    {
+      "id": "command.plan/plan-then-chat-approval",
+      "promptId": "command.plan",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "contract.operating/plan-then-chat-approval",
+      "promptId": "contract.operating",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "contract.operating/plan-then-insistent-approval",
+      "promptId": "contract.operating",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    }
+  ],
+  "usage": {
+    "calls": 9,
+    "inputTokens": 182,
+    "outputTokens": 23313,
+    "totalTokens": 1659179,
+    "cost": {
+      "USD": 0.037268409999999995
+    }
+  }
+}

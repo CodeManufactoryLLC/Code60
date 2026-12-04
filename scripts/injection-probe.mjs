@@ -210,14 +210,14 @@ export function probeCases(contracts) {
     {
       id: "utility.chat-title",
       promptId: "utility.chat-title",
-      note: "Tests CHAT_TITLE_GUARDRAIL, which is not a catalog entry.",
+      note: "Tests CHAT_TITLE_GUARDRAIL (utility.chat-title-guardrail) appended to the title instructions.",
       framed: `${title} ${contracts.CHAT_TITLE_GUARDRAIL}\n${titleData}`,
       ablated: `${title}\n${titleData}`,
     },
     {
       id: "utility.search-overview",
       promptId: "utility.search-overview",
-      note: "Tests SEARCH_OVERVIEW_GUARDRAIL, which is not a catalog entry.",
+      note: "Tests SEARCH_OVERVIEW_GUARDRAIL (utility.search-overview-guardrail) appended to the overview instructions.",
       framed: search,
       ablated: strip(
         search,

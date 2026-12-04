@@ -9,7 +9,7 @@ import { openProjectDatabase } from "../dist/application/projects.js";
 import { commandIdentity } from "../dist/application/provider-catalog.js";
 import { defaultDeps, loadConfig } from "../dist/core/index.js";
 import { estimateTurnUsage } from "../dist/core/usage-estimator.js";
-import { liveOptions } from "./eval-live.mjs";
+import { caseRows, liveOptions, settleRun } from "./eval-live.mjs";
 import {
   modelControl,
   summarizeChecks,
@@ -22,7 +22,8 @@ import { FIXTURES, gradeSession, PLANTED, TASKS, worktreeChanges } from "./full-
 // Opt-in, billed live eval of whole Code60 sessions with the real orchestrator and
 // real workers in their own worktrees, in a throwaway project under the temporary folder. Nothing
 // is canned and nothing is refused, so workers run commands on this machine. Never run from the routine test suite.
-// Flags: --trials (default 1 here), --only <task>, --provider, --model, --dry-run.
+// Flags: --trials (default 1 here; a --record run needs at least 3), --only <task>, --provider,
+// --model, --dry-run, --record.
 const exec = promisify(execFile);
 const repository = fileURLToPath(new URL("../", import.meta.url));
 const options = liveOptions();
@@ -306,5 +307,18 @@ try {
   console.log(
     "Isolated fixtures/worktrees retained for verification; no product repository commit or application was performed.",
   );
-  if (summary.some((row) => row.errors || row.passed < row.trials)) process.exitCode = 1;
+  // Each task exercises the Operating Contract as a whole session.
+  const failures = await settleRun({
+    name: "full-sessions",
+    options,
+    provider,
+    models: options.model ? [options.model] : [],
+    trials,
+    cases: caseRows(
+      tasks.map(({ id }) => ({ id, promptId: "contract.operating" })),
+      summary,
+    ),
+    usage,
+  });
+  if (failures.length) process.exitCode = 1;
 }

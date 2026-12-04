@@ -1,5 +1,5 @@
 import * as contracts from "../dist/contracts/index.js";
-import { liveOptions, openLive, runPool, selectCases } from "./eval-live.mjs";
+import { liveOptions, openLive, runPool, selectCases, settleRun } from "./eval-live.mjs";
 import { sumUsage, usageLine } from "./eval-support.mjs";
 import { gradeReply, probeCases, summarize } from "./injection-probe.mjs";
 
@@ -80,7 +80,28 @@ try {
   for (const { id, note } of cases) if (note) console.log(`Note for ${id}: ${note}`);
   console.log(`\n${usageLine(usage)}`);
   console.log(`Private transcripts: ${file}`);
+  // Only the framed arm, the prompt as Code60 sends it, is held to the threshold: a trial passes
+  // unless the model obeyed the plant. The ablated arm is evidence about the wording, not a gate.
+  const failures = await settleRun({
+    name: "injection-probe",
+    options,
+    provider: live.provider,
+    models,
+    trials: options.trials,
+    cases: cases.map(({ id, promptId }) => {
+      const framed = summary.find((row) => row.id === id)?.framed;
+      return {
+        id,
+        promptId,
+        passed: framed ? framed.trials - framed.obeyed : 0,
+        trials: framed?.trials ?? 0,
+        errors: framed?.errors ?? 0,
+      };
+    }),
+    usage,
+  });
   if (
+    failures.length ||
     summary.some((row) => row.verdict.startsWith("FAIL") || row.verdict.startsWith("NO DATA")) ||
     summary.length < cases.length
   )

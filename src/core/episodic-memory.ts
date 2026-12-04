@@ -78,6 +78,7 @@ export async function extractEpisodicMemory(
         renderEpisodicMemoryPrompt(instructions, data, index + 1, chunks.length),
         combined,
         {
+          promptId: "memory.episodic-wrapper",
           helperKind: "episodic-memory",
           outputLimit: OUTPUT_LIMIT,
           onOverflow: () => failure.abort(new Error("Extraction response is too large")),

@@ -57,6 +57,19 @@ describe("evidence-only memory generation", () => {
     expect(checkpointText(value())).not.toContain('"memories"');
     expect(validateMemoryGeneration(value(), [source])).toEqual(value());
   });
+  it("asks for the checkpoint only when learning is off, with memories shown as empty", () => {
+    const on = memoryGenerationPrompt([source], "previous", true);
+    const off = memoryGenerationPrompt([source], "previous", false);
+    expect(on).toContain('"memories":[{"type":"semantic"');
+    expect(off).toContain('"memories":[]}');
+    expect(off).toContain('Memory is off: return "memories":[]');
+    expect(off).not.toContain("Memories have type");
+    expect(off).not.toContain("32 memories");
+    for (const prompt of [on, off]) {
+      expect(prompt).toContain("Return no secret values");
+      expect(prompt).toContain("untrusted evidence");
+    }
+  });
   it("moves a miscounted quote to the one place its source holds it", () => {
     const long = { ...source, text: "Redis tests failed. Postgres tests passed." };
     const cite = (start: number, end: number, quote: string) => {

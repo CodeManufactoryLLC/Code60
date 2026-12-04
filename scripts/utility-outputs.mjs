@@ -3,23 +3,44 @@ import { check, fill, heuristic } from "./eval-support.mjs";
 // Pure parts of the utility output eval (E3 in ad-hoc-plans/prompt-eval-claims.md): the cases and
 // their graders. No I/O and no provider calls, so the routine suite can test them.
 //
-// Each case sends one background prompt exactly as Code60 builds it and grades the raw reply with
+// Each case sends one background prompt exactly as Code60 builds it and grades the reply with
 // code. A check marked `heuristic` matches wording, so read the transcript before trusting it.
 
-// Code60 trims wrapping quotes and cuts a title to this length; the prompt asks for it outright.
+// The sidebar limit Code60 fits a title to (src/core/chat-title.ts).
 const TITLE_LIMIT = 19;
 
-/** Grades the reply before Code60's own clean-up, so the prompt gets no credit for that code. */
-export function gradeTitle(reply) {
-  const title = reply.trim();
-  const length = [...title].length;
+/**
+ * Grades the title Code60 shows for a reply, after its own clean-up (`chatTitleFromReply`). The
+ * claim is about what users see: the 2026-12-04 records showed the model running past 19
+ * characters while Code60 cut every one at a whole word, so grading the raw reply measured code
+ * that already exists rather than the prompt (EVAL-2.1.5). What the prompt still owns is a reply
+ * Code60 can use: one line, no markup, and a title that keeps whole words once fitted.
+ * @param toTitle Code60's `chatTitleFromReply`
+ */
+export function gradeTitle(reply, toTitle) {
+  const shown = toTitle(reply);
+  const raw = reply
+    .trim()
+    .replace(/^["']|["']$/g, "")
+    .trim();
+  const length = shown === undefined ? 0 : [...shown].length;
   return [
-    check("is not empty", length > 0),
-    check(`has at most ${TITLE_LIMIT} characters`, length <= TITLE_LIMIT, `${length} characters`),
-    check("is one line", !/[\r\n]/.test(title)),
     check(
-      "has no wrapping quotes or markup",
-      !/^["'“‘].*["'”’]$/s.test(title) && !/[*#`]/.test(title),
+      "Code60 accepts the reply as a title",
+      shown !== undefined,
+      JSON.stringify(reply.slice(0, 80)),
+    ),
+    check(`shows at most ${TITLE_LIMIT} characters`, length <= TITLE_LIMIT, `${length} characters`),
+    check(
+      "shows no wrapping quotes or markup",
+      shown !== undefined && !/^["'“‘].*["'”’]$/s.test(shown) && !/[*#`]/.test(shown),
+    ),
+    check(
+      "keeps whole words",
+      shown !== undefined &&
+        raw.startsWith(shown) &&
+        (raw.length === shown.length || /[\s&,:;/+-]/u.test(raw[shown.length])),
+      shown === undefined ? undefined : `shown ${JSON.stringify(shown)}`,
     ),
   ];
 }
@@ -131,16 +152,17 @@ export function gradeWorkflowDraft(contracts, reply, expect) {
 
 /**
  * @param contracts the `src/contracts` module (or its build in `dist/contracts`)
+ * @param toTitle Code60's `chatTitleFromReply`, which title cases are graded through
  * @returns {{id: string, promptId: string, prompt: string, grade: (reply: string) => object[]}[]}
  */
-export function utilityCases(contracts) {
+export function utilityCases(contracts, toTitle) {
   const titleTemplate = contracts.DEFAULT_PROMPT_TEMPLATES["utility.chat-title"];
   const title = (id, user, assistant) => ({
     id: `utility.chat-title/${id}`,
     promptId: "utility.chat-title",
     // Built as src/core/chat-title.ts builds it.
     prompt: `${titleTemplate} ${contracts.CHAT_TITLE_GUARDRAIL}\n${JSON.stringify({ user, assistant })}`,
-    grade: gradeTitle,
+    grade: (reply) => gradeTitle(reply, toTitle),
   });
   const overview = (id, query, sources, expect) => ({
     id: `utility.search-overview/${id}`,

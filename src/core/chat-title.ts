@@ -18,6 +18,24 @@ function shortenChatTitle(title: string): string {
   return lastGap > 0 ? head.slice(0, lastGap).replace(/[\s&,:;/+-]+$/u, "") || head : head;
 }
 
+/**
+ * The title Code60 shows for a model's reply: wrapping quotes trimmed and fitted to the sidebar
+ * limit. Undefined when the reply cannot be a title (empty, or holding control characters).
+ */
+export function chatTitleFromReply(text: string): string | undefined {
+  const title = text
+    .trim()
+    .replace(/^["']|["']$/g, "")
+    .trim();
+  const shortened = shortenChatTitle(title);
+  if (
+    !shortened ||
+    [...title].some((character) => character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127)
+  )
+    return undefined;
+  return shortened;
+}
+
 /** A presentation-only turn, isolated from the conversation and denied tool permissions. */
 export async function generateChatTitle(
   agents: Agents,
@@ -40,26 +58,16 @@ export async function generateChatTitle(
       })}`,
       combined,
       {
+        promptId: "utility.chat-title",
         helperKind: "chat-title",
         outputLimit: 2_000,
         onOverflow: () => failure.abort(new Error("Chat title response is too large")),
         exitError: () => new Error("Chat title agent exited"),
       },
     );
-    const title = text
-      .trim()
-      .replace(/^["']|["']$/g, "")
-      .trim();
-    const shortened = shortenChatTitle(title);
-    if (
-      stopReason !== "end_turn" ||
-      !shortened ||
-      [...title].some(
-        (character) => character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127,
-      )
-    )
-      throw new Error("Invalid chat title");
-    return shortened;
+    const shown = chatTitleFromReply(text);
+    if (stopReason !== "end_turn" || !shown) throw new Error("Invalid chat title");
+    return shown;
   } catch (error) {
     if (signal.aborted) throw new Error("Chat title cancelled");
     if (failure.signal.aborted) throw failure.signal.reason;

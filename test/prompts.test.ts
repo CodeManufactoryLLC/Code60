@@ -17,20 +17,23 @@ import {
   promptTemplatesSchema,
   READONLY_PROMPT_IDS,
   RELAY_PLAN_ACCEPTED_TEMPLATE,
+  renderCustomAssistantInstructions,
   renderPrompt,
   renderRelayAcceptedPlanPrompt,
+  renderRelayFeedbackPrefix,
+  renderWorkflowTurn,
   validatePromptTemplate,
 } from "../src/contracts/index.js";
 
 describe("prompt catalog and canonical IDs", () => {
   it("gives every internal prompt and contract clause a unique, user-readable dotted ID", () => {
     expect(PROMPT_IDS).toHaveLength(10);
-    expect(READONLY_PROMPT_IDS).toHaveLength(25);
-    expect(INTERNAL_PROMPT_IDS).toHaveLength(35);
-    expect(PROMPT_CATALOG).toHaveLength(35);
+    expect(READONLY_PROMPT_IDS).toHaveLength(29);
+    expect(INTERNAL_PROMPT_IDS).toHaveLength(39);
+    expect(PROMPT_CATALOG).toHaveLength(39);
 
     const unique = new Set<string>(INTERNAL_PROMPT_IDS);
-    expect(unique.size).toBe(35);
+    expect(unique.size).toBe(39);
 
     for (const id of INTERNAL_PROMPT_IDS) {
       expect(id).toMatch(PROMPT_ID_PATTERN);
@@ -63,6 +66,46 @@ describe("prompt catalog and canonical IDs", () => {
         expect(entry.builtInText.trim().length).toBeGreaterThan(0);
       }
     }
+  });
+});
+
+describe("workflow turns", () => {
+  it("sends exactly the text the catalog shows for each workflow role", () => {
+    const data = JSON.stringify({ task: { name: "t" } });
+    for (const role of ["worker", "verifier"] as const) {
+      const entry = findPromptCatalogEntry(`workflow.${role}`);
+      if (entry?.editable !== false) throw new Error(`workflow.${role} must be read-only`);
+      const shown = entry.builtInText
+        .split("\n\nRepair feedback")[0]
+        ?.replace("{{dataJson}}", data);
+      expect(renderWorkflowTurn(role, data)).toBe(shown);
+    }
+    expect(findPromptCatalogEntry("workflow.verifier")?.description).toContain("repair");
+  });
+});
+
+describe("Relay prompt wrappers", () => {
+  it("renders contract.custom-assistant: the name substituted and special instructions appended", () => {
+    expect(
+      renderCustomAssistantInstructions(
+        "You are Relay, the orchestrator. Be brief.",
+        "Ada",
+        "Use metric.",
+      ),
+    ).toBe("You are Ada, the orchestrator. Be brief.\n\n--- Special instructions ---\nUse metric.");
+    // A name is inserted literally, never read as a replacement pattern.
+    expect(renderCustomAssistantInstructions("You are Relay, x", "$& $1", "i")).toContain(
+      "You are $& $1, x",
+    );
+  });
+
+  it("renders review.feedback-prefix.relay exactly as the catalog shows it", () => {
+    const entry = findPromptCatalogEntry("review.feedback-prefix.relay");
+    if (entry?.editable !== false)
+      throw new Error("review.feedback-prefix.relay must be read-only");
+    expect(renderRelayFeedbackPrefix("task-1", "Fix line 3.")).toBe(
+      entry.builtInText.replace("{{taskId}}", "task-1").replace("{{feedbackText}}", "Fix line 3."),
+    );
   });
 });
 

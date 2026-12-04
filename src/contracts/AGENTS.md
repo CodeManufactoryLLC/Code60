@@ -34,6 +34,9 @@
   defining `code60_search_codebase` and `code60_codebase_index_status` for role-scoped
   `"bound"` (no `cwd`) and `"relay"` (explicit `cwd`) callers, rejecting path traversal
   and unbounded query limits.
+- Every prompt Code60 sends to a model is a `PROMPT_CATALOG` entry whose text is the text sent,
+  with coverage in `prompt-evals.ts` (`KB-GOV-005`). A new entry does not compile until it is covered;
+  changing a covered prompt needs fresh eval records (`npm run evals:status`).
 - The self-knowledge catalog in `knowledge.ts` must classify every page, settings
   section and MCP tool. Update descriptors with any capability-affecting change,
   then run `npm run generate:capabilities`; never hand-edit files under `knowledge/reference/capabilities/`.

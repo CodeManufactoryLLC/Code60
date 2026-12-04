@@ -40,7 +40,7 @@ Schema version: 1
 
 - ID: `prompts`
 - Status: shipped
-- Purpose: Inspect all 35 internal prompts by canonical dotted ID and customize the 10 editable project, handoff, and utility templates.
+- Purpose: Inspect all 39 internal prompts by canonical dotted ID and customize the 10 editable project, handoff, and utility templates.
 - Access: Prompts → System Prompts (also Apps → System Prompts) → filter by ID/name and Save, Discard changes, or Reset to default
 - Prerequisite: database
 - Agent access: read
