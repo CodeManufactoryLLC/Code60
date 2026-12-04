@@ -2578,6 +2578,25 @@ test("browser: top-level Chat button opens Relay with Carbon Chat History beside
     const projectChatItem = projectMenu.locator("cds-aichat-history-panel-item").first();
     await expect(projectChatItem).toHaveAttribute("name", /Chat 1/);
     await expect(projectChatItem).toHaveAttribute("selected", "");
+    // The chat's own provider mark paints before its label, inside the row.
+    await expect(projectChatItem).toHaveAttribute("data-agent", /\S/);
+    const providerMark = await projectChatItem.evaluate((item) => {
+      const name = item.shadowRoot?.querySelector('[part="name"]');
+      if (!name) return null;
+      const mark = getComputedStyle(name, "::before");
+      const box = name.getBoundingClientRect();
+      const range = document.createRange();
+      range.selectNodeContents(name);
+      const text = range.getBoundingClientRect();
+      return {
+        image: mark.backgroundImage,
+        width: Number.parseFloat(mark.width),
+        textStart: text.left - box.left,
+      };
+    });
+    expect(providerMark?.image).toMatch(/^url\(/);
+    expect(providerMark?.width).toBe(16);
+    expect(providerMark?.textStart).toBeGreaterThanOrEqual(16);
 
     // Collapse the project folder, then click Relay and Chat; the folder must stay collapsed.
     await projectMenu.locator('button[part="expando"]').click();
@@ -2612,11 +2631,26 @@ test("browser: top-level Chat button opens Relay with Carbon Chat History beside
       exact: true,
     });
     await expect(promptInput).toBeEditable();
-    await promptInput.fill(JSON.stringify([{ message: "Hello from assistant" }]));
+    const replyGate = join(fixture.directory, "history-working-gate");
+    await promptInput.fill(
+      JSON.stringify([{ waitForFile: replyGate }, { message: "Hello from assistant" }]),
+    );
     await promptInput.press("Enter");
+    // While Chat 1 takes its turn, its history row spins a ring around the provider mark.
+    const workingRow = page.locator("cds-aichat-history-shell [data-working]");
+    await expect(workingRow).toHaveCount(1);
+    const ring = await workingRow.evaluate((item) => {
+      const name = item.shadowRoot?.querySelector('[part="name"]');
+      if (!name) return null;
+      const after = getComputedStyle(name, "::after");
+      return { animation: after.animationName, width: Number.parseFloat(after.width) };
+    });
+    expect(ring).toEqual({ animation: "chat-history-working", width: 20 });
+    await writeFile(replyGate, "release");
     await expect(chatMain.getByRole("article", { name: "Assistant" })).toHaveText(
       /Hello from assistant/,
     );
+    await expect(workingRow).toHaveCount(0);
     // Messages carry no repeated speaker heading: the user's bubble sits at the trailing
     // edge and the reply starts at the leading edge of the same reading column.
     await expect(chatMain.locator(".chat-row").first()).toHaveAttribute("data-kind", "prompt");

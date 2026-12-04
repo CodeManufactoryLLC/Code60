@@ -11,6 +11,7 @@ import {
 } from "@carbon/ai-chat-components/es/react/history/index.js";
 import { useMemo, useState } from "react";
 import type { OpenProject } from "../bridge/index.js";
+import { agentLogoPartProps } from "./agent-logo.js";
 import { Button as AppButton } from "./carbon/button.js";
 import {
   type ChatHistoryItem,
@@ -116,6 +117,8 @@ export default function CarbonChatHistory({
         key={item.id}
         id={elementId}
         data-conversation-id={item.id}
+        {...agentLogoPartProps(item.agent)}
+        data-working={item.working ? "" : undefined}
         name={renamingId === item.id ? item.rawLabel : item.label}
         selected={item.selected}
         rename={renamingId === item.id}
@@ -184,6 +187,8 @@ export default function CarbonChatHistory({
                     <HistorySearchItem
                       key={item.id}
                       id={idPrefix ? `${idPrefix}${item.id}` : item.id}
+                      {...agentLogoPartProps(item.agent)}
+                      data-working={item.working ? "" : undefined}
                       name={item.label}
                       date={item.groupLabel}
                       onSelected={() => activateItem(item)}
