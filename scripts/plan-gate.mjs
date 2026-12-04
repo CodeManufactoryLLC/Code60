@@ -51,10 +51,11 @@ export function orchestratorTurn(contracts, text, automatic = false) {
  *   `report` is what every dispatched worker says it did. `git`, when given, is a folder with no
  *   Git yet: `{files: {path, size}[], author: {name, email}}`, where `files` is what
  *   `code60_setup_git` finds and `author` the configured identity (empty strings when unset).
+ *   `also` maps the name of any other tool to a function that answers it from its raw arguments.
  * @returns {{calls: {name: string, args: unknown, error?: string}[], handler: Function}}
  */
 export function cannedTools(deps, options = {}) {
-  const { workers: seeded = [], project = PROJECT, report = SCOUT, git } = options;
+  const { workers: seeded = [], project = PROJECT, report = SCOUT, git, also = {} } = options;
   // Git is ready from the start unless the case describes a folder without it.
   let ready = !git;
   const readiness = () =>
@@ -179,6 +180,8 @@ export function cannedTools(deps, options = {}) {
         sequence = Number(raw?.sequence) || sequence + 1;
         return { sequence, expiresAt: null };
       default:
+        // A tool the case answers itself, such as code60_browser.
+        if (Object.hasOwn(also, name)) return also[name](raw);
         throw new Error(`${name} is not available in this conversation`);
     }
   };
