@@ -1192,7 +1192,12 @@ leading worker disclosure when owned workers exist; otherwise keep it in the
 chat's decorative artwork gutter. Unknown providers use AgentLogo's terminal
 fallback. Preserve bounded artwork sizing, saved monochrome/color/contrast,
 Light/Dark rendering, labels, selection, worker disclosure and read ownership.
-Relay, custom-assistant and individual worker artwork remain unchanged. No new
+Relay, custom-assistant and individual worker artwork remain unchanged. The Carbon
+Chats history rail and its search results show the same per-conversation provider
+mark before each label (`agentLogoPartProps`, painted on the item's `name` part);
+rows without a run yet keep an empty, aligned gutter. While a row's run is queued or
+taking a turn (not while it waits on an approval), a loading ring spins around that
+mark; reduced motion stops the spin. No new
 capability, availability rule, preference or bridge/persistence behavior is added;
 this presentation-only change needs no capability catalog regeneration.
 

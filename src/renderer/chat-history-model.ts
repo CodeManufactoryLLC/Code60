@@ -23,6 +23,10 @@ export interface ChatHistoryItem {
   canManage: boolean;
   projectId?: string | undefined;
   projectPath?: string | undefined;
+  /** Provider that runs this conversation, from its own run snapshot; absent before one starts. */
+  agent?: string | undefined;
+  /** The run is starting or taking a turn; a run waiting on an approval is not working. */
+  working: boolean;
   unread: number;
   approvals: number;
 }
@@ -85,6 +89,7 @@ export function buildChatHistorySections({
     const chat = chatById.get(entry.id);
     const worker = runById.get(entry.id);
     const view = chat?.run ?? worker?.view;
+    const status = view?.status ?? worker?.record.status;
     const approvals = view?.pending.length ?? 0;
     const unread = entry.role === "worker" ? 0 : (unreadById[entry.id] ?? 0);
     const selected = chatOpen && entry.id === selectedId;
@@ -102,6 +107,8 @@ export function buildChatHistorySections({
       canManage,
       projectId: project?.id ?? chat?.projectId,
       projectPath: project?.path,
+      agent: chat?.run?.agent ?? worker?.record.agent ?? worker?.view?.agent,
+      working: status === "running" || status === "queued",
       unread,
       approvals,
     };
@@ -153,6 +160,7 @@ export function buildChatHistorySections({
           selected: false,
           disabled: pending,
           canManage: false,
+          working: false,
           unread: 0,
           approvals: 0,
         });
@@ -189,6 +197,7 @@ export function buildChatHistorySections({
           canManage: false,
           projectId: project.id,
           projectPath: project.path,
+          working: false,
           unread: 0,
           approvals: 0,
         });

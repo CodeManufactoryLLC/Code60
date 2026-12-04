@@ -590,6 +590,60 @@
       flex-direction: column;
       gap: space.$spacing-04;
     }
+    // Provider mark before each chat label. Carbon's history items render their label in
+    // shadow DOM with no icon slot, so the mark paints on the `name` part from a custom
+    // property set per item (agentLogoPartProps). Every label keeps the gutter so rows
+    // without a provider yet (New Session, unstarted assistants) stay aligned.
+    .carbon-chat-history-shell :is(cds-aichat-history-panel-item, cds-aichat-history-search-item) {
+      &::part(name) {
+        position: relative;
+        padding-inline-start: space.$spacing-06;
+      }
+      &[data-agent]::part(name)::before {
+        content: '';
+        position: absolute;
+        inset-inline-start: 0.125rem;
+        inset-block-start: 50%;
+        inline-size: 1rem;
+        block-size: 1rem;
+        transform: translateY(-50%);
+        background: var(--chat-history-agent-logo) center / contain no-repeat;
+        filter: var(--icon-base-filter, none);
+      }
+      // A chat whose run is starting or taking a turn spins a ring around its mark.
+      &[data-working]::part(name)::after {
+        content: '';
+        position: absolute;
+        inset-inline-start: 0;
+        inset-block-start: calc(50% - 0.625rem);
+        inline-size: 1.25rem;
+        block-size: 1.25rem;
+        box-sizing: border-box;
+        border: 2px solid transparent;
+        border-block-start-color: var(--cds-interactive);
+        border-inline-end-color: var(--cds-interactive);
+        border-radius: 50%;
+        animation: chat-history-working 800ms linear infinite;
+        @media (prefers-reduced-motion: reduce) { animation: none; }
+        @media (forced-colors: active) {
+          forced-color-adjust: none;
+          border-block-start-color: Highlight;
+          border-inline-end-color: Highlight;
+        }
+      }
+      &::part(date) { padding-inline-start: space.$spacing-06; }
+      // Same per-provider contrast treatment as `.agent-logo-*` in settings.css.
+      &[data-agent='droid'] { --icon-base-filter: invert(1); }
+    }
+    @keyframes chat-history-working {
+      to { transform: rotate(360deg); }
+    }
+    &[data-color-scheme='dark'] .carbon-chat-history-shell {
+      [data-agent='codex'], [data-agent='copilot'], [data-agent='opencode'], [data-agent='terminal'] {
+        --icon-base-filter: invert(1);
+      }
+      [data-agent='droid'] { --icon-base-filter: brightness(1); }
+    }
     .chat-history-projects-bar {
       margin-block-start: space.$spacing-03;
       padding: space.$spacing-03 space.$spacing-04;

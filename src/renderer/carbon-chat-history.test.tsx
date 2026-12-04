@@ -118,6 +118,68 @@ describe("chat history model", () => {
     ]);
   });
 
+  it("carries each conversation's own provider for its history logo", () => {
+    const sections = buildChatHistorySections({
+      chats,
+      runs,
+      openProjects: [projectA, projectB],
+      customAgents,
+      selectedId: undefined,
+      chatOpen: false,
+      database: "/db.sqlite",
+      pending: false,
+    });
+
+    expect(
+      sections.flatMap((section) => section.items.map((item) => [item.id, item.agent])),
+    ).toEqual([
+      // Relay has no run snapshot yet, so it has no provider mark.
+      ["relay-1", undefined],
+      ["relay-worker", "claude"],
+      ["custom-agent:agent-2", undefined],
+      ["custom-run-1", "claude"],
+      ["chat-1", "claude"],
+      ["worker-1", "codex"],
+      ["new-session:proj-b", undefined],
+    ]);
+  });
+
+  it("marks conversations whose run is starting or taking a turn as working", () => {
+    const withStatus = (status: string) =>
+      chats.map((chat) =>
+        chat.projectId === "proj-a" && chat.run ? { ...chat, run: { ...chat.run, status } } : chat,
+      ) as OrchestrationChat[];
+    const working = (status: string) =>
+      Object.fromEntries(
+        buildChatHistorySections({
+          chats: withStatus(status),
+          runs,
+          openProjects: [projectA, projectB],
+          customAgents,
+          selectedId: undefined,
+          chatOpen: false,
+          database: "/db.sqlite",
+          pending: false,
+        }).flatMap((section) => section.items.map((item) => [item.id, item.working])),
+      );
+
+    // Idle chats are not working; live workers report from their run record.
+    expect(working("idle")).toEqual({
+      "relay-1": false,
+      "relay-worker": true,
+      "custom-agent:agent-2": false,
+      "custom-run-1": false,
+      "chat-1": false,
+      "worker-1": true,
+      "new-session:proj-b": false,
+    });
+    expect(working("running")["chat-1"]).toBe(true);
+    expect(working("queued")["chat-1"]).toBe(true);
+    // Waiting on an approval is shown by the "waiting" count, not the spinner.
+    expect(working("waiting")["chat-1"]).toBe(false);
+    expect(working("finished")["chat-1"]).toBe(false);
+  });
+
   it("filters across Relay, Custom Assistants, project chats, project names, and workers", () => {
     const sections = buildChatHistorySections({
       chats,
