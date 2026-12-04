@@ -111,13 +111,13 @@ Schema version: 1
 - ID: `orchestration-permissions`
 - Status: shipped
 - Purpose: Choose whether to review each permission request from Relay, Custom Assistants, project chats and their workers.
-- Access: Workspace header → auto-approve
+- Access: Settings → Auto-Approve
 - Prerequisite: none
 - Agent access: human-only
 - Confirmation: When off, choose Allow once or Deny in the requesting conversation. The Workspace approval count opens a waiting conversation, including archived project chats with a pending request.
 - Limits: Defaults on. Changes apply to new ACP requests in live and future sessions. Pending requests still need an answer. Manual runs and scheduled automations have separate policies.
 - Pages: none
-- Settings sections: none
+- Settings sections: `auto-approve`
 - Tools: none
 
 ## Activity display

@@ -991,8 +991,9 @@
       padding: 0;
     }
     .chat-history-rail {
-      flex: 0 0 16rem;
-      inline-size: 16rem;
+      position: relative;
+      flex: 0 0 var(--chat-history-width, 16rem);
+      inline-size: var(--chat-history-width, 16rem);
       block-size: 100%;
       min-block-size: 0;
       min-inline-size: 0;
@@ -1023,6 +1024,24 @@
       }
       .chat-history-error {
         margin: space.$spacing-03;
+      }
+      // The trailing edge is a window splitter: drag it, or focus it and use the arrow keys.
+      .chat-history-resize {
+        position: absolute;
+        inset-block: 0;
+        inset-inline-end: -3px;
+        z-index: 2;
+        inline-size: 6px;
+        cursor: col-resize;
+        touch-action: none;
+        &:is(:hover, :focus-visible) {
+          background: var(--cds-border-interactive);
+          outline: 0;
+        }
+      }
+      &[data-resizing] {
+        user-select: none;
+        .chat-history-resize { background: var(--cds-border-interactive); }
       }
     }
     .chat-conversations {
@@ -1107,25 +1126,18 @@
         margin-inline:0;
       }
     }
-    .auto-approve-toggle {
-      flex:0 0 auto;
-      margin:0;
-      align-self:center;
-      .cds--checkbox-label {
-        @include type.type-style('body-compact-01');
-        color:var(--cds-text-primary);
-        white-space:nowrap;
-        min-block-size:auto;
-        padding-block:0;
-      }
-    }
-    .header-inline-error {
-      @include type.type-style('label-01');
-      color:var(--cds-support-error);
+    // Fixed signal colors: the header stays dark in both themes, so these hold their contrast.
+    .backend-status {
+      display:inline-flex;
+      align-items:center;
+      justify-content:center;
+      inline-size:2rem;
+      block-size:2rem;
+      color:var(--cds-support-success);
+      &[data-connected='false'] { color:var(--cds-support-error); }
     }
     .product-utilities {display:flex;align-items:center;margin-inline-start:auto;}
     .product-utilities .commands-icon {display:none;}
-    .product-utilities > span { @include type.type-style('label-01'); margin-inline:1rem;}
     .product-utilities .alert-bell-trigger {
       position: relative;
       inline-size: 2.5rem;
@@ -1471,14 +1483,6 @@
   @media(max-width:32rem) {
     .carbon-app .product-header {
       .product-header-center {margin-inline:0;}
-      .auto-approve-toggle .cds--checkbox-label {padding-inline-start:1.25rem;}
-      .auto-approve-toggle .cds--checkbox-label-text {
-        position:absolute;
-        inline-size:1px;
-        block-size:1px;
-        overflow:hidden;
-        clip-path:inset(50%);
-      }
     }
   }
   @media(max-width:26rem) {
@@ -1487,8 +1491,7 @@
       .cds--header__name {padding-inline:.25rem;}
       .sidebar-history button {inline-size:1.5rem;min-inline-size:1.5rem;padding:0;}
       .relay-dot-toggle {margin-inline:.125rem;}
-      .relay-dot-toggle .cds--checkbox-label,
-      .auto-approve-toggle .cds--checkbox-label {padding-inline-start:1.125rem;inline-size:1.125rem;}
+      .relay-dot-toggle .cds--checkbox-label {padding-inline-start:1.125rem;inline-size:1.125rem;}
       .product-utilities button {padding-inline:.25rem;}
       .product-utilities .commands-label {display:none;}
       .product-utilities .commands-icon {display:block;width:1rem;height:1rem;}
@@ -1496,7 +1499,6 @@
   }
   @media(max-width:42rem) {
     .carbon-app .product-header .relay-dot-toggle {margin-inline:.25rem;}
-    .product-header .product-utilities > span {position:absolute;clip-path:inset(50%);}
     .product-header .product-utilities button {min-width:0;padding-inline:.5rem;}
     .app[data-product-screen] .chat-history-rail {
       flex: 0 0 auto;
@@ -1505,6 +1507,7 @@
       max-block-size: 40dvh;
       border-inline-end: 0;
       border-block-end: 1px solid var(--cds-border-subtle-01);
+      .chat-history-resize { display: none; }
     }
     .app[data-product-screen] .chat-workspace-body[data-file-panel-open=true] {
       .chat-conversations { flex:0 0 auto; min-block-size: calc(2rem + 2 * space.$spacing-03); }
@@ -1932,5 +1935,18 @@
       ) {
       border-inline-start-color: var(--cds-border-interactive);
     }
+  }
+}
+
+// Carbon tooltips (IconButton, icon-only buttons) default to inverse colors. Match the app's own
+// tooltip instead: light in light mode, dark in dark mode, with a border and shadow for lift.
+@layer carbon-app {
+  :root.carbon-app .cds--popover--high-contrast .cds--popover {
+    --cds-popover-background-color: var(--tooltip-background);
+    --cds-popover-text-color: var(--tooltip-text);
+  }
+  :root.carbon-app .cds--popover--high-contrast .cds--popover-content {
+    border: 1px solid var(--tooltip-border);
+    box-shadow: var(--tooltip-shadow);
   }
 }

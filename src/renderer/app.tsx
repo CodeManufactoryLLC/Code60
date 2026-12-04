@@ -446,10 +446,6 @@ export function App({
             relayListening={relayListening}
             showRelayDot={preferences.showRelayDot}
             onShowRelayDotChange={preferences.setShowRelayDot}
-            autoApproval={snapshot?.orchestration.allowAll ?? true}
-            onAutoApprovalChange={
-              snapshot ? (value) => api.setOrchestrationAutoApproval(value) : undefined
-            }
             alerts={{
               items: alerts.items,
               unreadCount: alerts.unreadCount,

@@ -98,6 +98,28 @@ async function app(page: Page, name: string) {
   await openFromHome(page, "Apps");
   await page.getByRole("button", { name: `Open ${name}`, exact: true }).click();
 }
+/**
+ * Turns auto-approve off on Settings → Auto-Approve, so permission requests wait for an answer,
+ * then returns to Chat.
+ */
+async function turnOffAutoApprove(page: Page) {
+  await expandNavigation(page, "Settings");
+  await page
+    .getByRole("tablist", { name: "Settings", exact: true })
+    .getByRole("tab", { name: "Auto-Approve", exact: true })
+    .click();
+  const approval = page.getByRole("switch", {
+    name: "Auto-approve permission requests",
+    exact: true,
+  });
+  await expect(approval).toBeEnabled();
+  if (await approval.isChecked()) {
+    await approval.focus();
+    await page.keyboard.press("Space");
+  }
+  await expect(approval).not.toBeChecked();
+  await openChat(page);
+}
 
 test("browser: approved conversation continues with no browser and reattaches without resubmitting", async ({
   browser,
@@ -647,6 +669,7 @@ test("browser: Carbon application navigation, appearance controls and retained d
         "Settings",
         [
           ["About", "settings-about"],
+          ["Auto-Approve", "settings-auto-approve"],
           ["Auto-Refresh", "settings-polling-settings"],
           ["Table Defaults", "settings-table-defaults"],
           ["Updates", "settings-updates"],
@@ -1061,13 +1084,10 @@ test("browser: pending agent permission survives refresh and cancellation preven
   try {
     const { page } = await fixture.open();
     await start(page, fixture.directory);
+    await turnOffAutoApprove(page);
     await page.getByRole("button", { name: "Relay", exact: true }).click();
     const chat = page.locator(".orchestration-chat-page:visible");
     const composer = chat.getByRole("textbox", { name: "Message to orchestrator", exact: true });
-    const approval = page.getByRole("checkbox", { name: "auto-approve", exact: true });
-    await expect(approval).toBeEnabled();
-    if (await approval.isChecked()) await page.locator(".auto-approve-toggle label").click();
-    await expect(approval).not.toBeChecked();
     await composer.fill(
       JSON.stringify([
         { permission: { id: "browser-deny", title: "Run fixture command", kind: "execute" } },
@@ -1974,12 +1994,9 @@ test("browser: the worker prompt line owns its permission decision and follow-up
   try {
     const { page } = await fixture.open();
     await start(page, fixture.directory);
+    await turnOffAutoApprove(page);
     await page.getByRole("button", { name: "Relay", exact: true }).click();
     const relay = page.locator(".orchestration-chat-page:visible");
-    const approval = page.getByRole("checkbox", { name: "auto-approve", exact: true });
-    await expect(approval).toBeEnabled();
-    if (await approval.isChecked()) await page.locator(".auto-approve-toggle label").click();
-    await expect(approval).not.toBeChecked();
     const target = join(fixture.directory, "worker-target");
     await mkdir(target);
     const request =
@@ -2184,12 +2201,6 @@ test("browser: removes focus highlight borders across Carbon controls, shadow ch
       const modelButton = chat.getByRole("button", { name: "Model", exact: true });
       await modelButton.focus();
       await expectNoFocusBorder(`${scheme} chat Model button`);
-      const approvalCheckbox = page.getByRole("checkbox", {
-        name: "auto-approve",
-        exact: true,
-      });
-      await approvalCheckbox.focus();
-      await expectNoFocusBorder(`${scheme} header auto-approve checkbox`);
       const filesToggle = page.getByRole("button", { name: "Toggle files panel", exact: true });
       await filesToggle.focus();
       await expectNoFocusBorder(`${scheme} Toggle files panel button`);
@@ -2506,11 +2517,10 @@ test("browser: top-level Chat button opens Relay with Carbon Chat History beside
     await expect(page.locator("#panel-chat")).toBeVisible();
     await expect(page.getByRole("heading", { level: 1, name: "Relay", exact: true })).toBeVisible();
 
-    // Header has centered auto-approve checkbox, no "Code60 auto-approval" footer toggle,
-    // and the provider logo sits to the left of Model inside the chat box.
-    const autoApprove = page.getByRole("checkbox", { name: "auto-approve", exact: true });
-    await expect(autoApprove).toBeVisible();
-    await expect(autoApprove).toBeChecked();
+    // The header centers the backend status glyph (auto-approve lives in Settings now), and the
+    // provider logo sits to the left of Model inside the chat box.
+    await expect(page.locator(".product-header-center .backend-status")).toBeVisible();
+    await expect(page.getByRole("checkbox", { name: "auto-approve", exact: true })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Code60 auto-approval" })).toHaveCount(0);
     const composerLayout = await page.evaluate(() => {
       const header = document.querySelector(".product-header")?.getBoundingClientRect();

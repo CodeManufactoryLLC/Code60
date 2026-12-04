@@ -1,3 +1,4 @@
+import { CheckmarkFilled, Misuse } from "@carbon/icons-react";
 import {
   Button,
   Header,
@@ -59,13 +60,26 @@ function useWindowControlsOverlay(): boolean {
   return visible;
 }
 
+/**
+ * The backend connection as one glyph at the top center of the header: a green check while
+ * connected, a red cross while reconnecting. The words appear on hover and reach screen readers.
+ */
+export function BackendStatus({ connected }: { connected: boolean }) {
+  const label = connected ? "Backend connected" : "Reconnecting to backend…";
+  const Glyph = connected ? CheckmarkFilled : Misuse;
+  return (
+    <span role="status" className="backend-status" data-connected={connected} data-tooltip={label}>
+      <Glyph size={20} aria-hidden="true" focusable="false" />
+      <span className="sr-only">{label}</span>
+    </span>
+  );
+}
+
 export function PageTabBar({
   appVersion,
   relayListening = false,
   showRelayDot,
   onShowRelayDotChange,
-  autoApproval = true,
-  onAutoApprovalChange,
   alerts,
   commands,
   workspace,
@@ -89,8 +103,6 @@ export function PageTabBar({
   relayListening?: boolean;
   showRelayDot: boolean;
   onShowRelayDotChange(show: boolean): void;
-  autoApproval?: boolean;
-  onAutoApprovalChange?: ((enabled: boolean) => Promise<void>) | undefined;
   alerts?: HeaderAlertsProps | undefined;
   commands?(): void;
   workspace?(close: () => void): import("react").ReactNode;
@@ -115,8 +127,6 @@ export function PageTabBar({
   const [alertsOpen, setAlertsOpen] = useState(false);
   const alertTriggerRef = useRef<HTMLButtonElement>(null);
   const alertPanelId = "header-alerts-panel";
-  const [autoApprovalSaving, setAutoApprovalSaving] = useState(false);
-  const [autoApprovalError, setAutoApprovalError] = useState(false);
   const closeNavigation = () => setMobileOpen(false);
   const titleBar = useWindowControlsOverlay();
   useEffect(() => {
@@ -175,38 +185,12 @@ export function PageTabBar({
           checked={showRelayDot}
           onChange={(_event, { checked }) => onShowRelayDotChange(checked)}
         />
-        <div className="product-header-center">
-          <Checkbox
-            className="auto-approve-toggle"
-            labelText="auto-approve"
-            title="Auto-approve permission requests across all orchestration chats and their workers"
-            checked={autoApproval}
-            disabled={autoApprovalSaving || !onAutoApprovalChange}
-            onChange={async (_event, { checked }) => {
-              if (!onAutoApprovalChange) return;
-              setAutoApprovalSaving(true);
-              setAutoApprovalError(false);
-              try {
-                await onAutoApprovalChange(checked);
-              } catch {
-                setAutoApprovalError(true);
-              } finally {
-                setAutoApprovalSaving(false);
-              }
-            }}
-          />
-          {autoApprovalError && (
-            <span className="header-inline-error" role="alert">
-              Could not save auto-approve. Try again.
-            </span>
-          )}
-        </div>
+        {connected !== undefined && (
+          <div className="product-header-center">
+            <BackendStatus connected={connected} />
+          </div>
+        )}
         <div className="product-utilities">
-          {connected !== undefined && (
-            <span role="status">
-              {connected ? "Backend connected" : "Reconnecting to backend…"}
-            </span>
-          )}
           <Button
             size="md"
             kind="ghost"
@@ -382,7 +366,15 @@ const sidebarGroups = {
   Knowledge: ["vector-search", "memory"],
   Prompts: ["commands", "prompts"],
   System: ["tables", "debugger", "health-check", "heartbeat", "system-manager", "usage"],
-  Settings: ["about", "appearance", "polling-settings", "table-defaults", "text", "updates"],
+  Settings: [
+    "about",
+    "appearance",
+    "auto-approve",
+    "polling-settings",
+    "table-defaults",
+    "text",
+    "updates",
+  ],
   "Contributor Tools": ["clone-code60", "episodic-memory", "rag"],
   Experiments: ["container-preview", "mission-control", "web-server", "token-vision"],
 } as const satisfies Record<string, readonly (PageId | SettingsSectionId)[]>;
