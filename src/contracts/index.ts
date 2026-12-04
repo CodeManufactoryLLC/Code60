@@ -44,7 +44,6 @@ export * from "./prompts.js";
 export * from "./provider-login.js";
 export * from "./search-summary.js";
 export * from "./session-state.js";
-export * from "./tactics.js";
 
 const promptTemplateSchema = (id: PromptId) =>
   z.string().superRefine((template, ctx) => {

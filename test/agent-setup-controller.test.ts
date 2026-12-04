@@ -482,6 +482,7 @@ it("drafts a workflow with the verified primary without database or project auth
   const spec = agents.specs.at(-1);
   expect(spec?.name).toBe("claude");
   expect(spec?.mcpServers).toEqual([]);
-  expect(spec?.cwd).toContain("code60-workflow-draft-");
-  if (spec) await expect(fs.stat(spec.cwd)).rejects.toMatchObject({ code: "ENOENT" });
+  // Helpers share one empty private folder, so a provider's prompt cache can match across calls.
+  expect(spec?.cwd).toContain("code60-helper-");
+  if (spec) expect(await fs.readdir(spec.cwd)).toEqual([]);
 });

@@ -58,6 +58,12 @@ describe("chat titles", () => {
     [`"  ${"x".repeat(20)}  "`, "x".repeat(19)],
     [`${"x".repeat(18)} extra`, "x".repeat(18)],
     [`${"x".repeat(18)}😀extra`, `${"x".repeat(18)}😀`],
+    ["Withdrawal Off-By-One Fix", "Withdrawal"],
+    ["JSON.parse Single Quotes", "JSON.parse Single"],
+    ["Migración MySQL a Postgres", "Migración MySQL a"],
+    ["Nightly build & CI work", "Nightly build & CI"],
+    ["Update README docs & CI", "Update README docs"],
+    ["Fix ledger rounding now", "Fix ledger rounding"],
   ])("cuts off generated title %j to %j", async (text, expected) => {
     const agents = new FakeAgents((_, session) => {
       session.update({ type: "message", text: text.slice(0, 10) });

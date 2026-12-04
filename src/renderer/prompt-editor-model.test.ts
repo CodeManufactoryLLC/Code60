@@ -22,7 +22,7 @@ describe("prompt editor model", () => {
     expect(insertField("", 4, 9, "message")).toEqual({ text: "{{message}}", cursor: 11 });
   });
 
-  it("merges the 44-item catalog with live editable state and filters by ID, name, and mode", () => {
+  it("merges the 35-item catalog with live editable state and filters by ID, name, and mode", () => {
     const items = buildPromptCatalogItems([
       {
         id: "plan.accepted.project",
@@ -33,9 +33,9 @@ describe("prompt editor model", () => {
         fallbackSource: "built-in",
       },
     ]);
-    expect(items).toHaveLength(44);
+    expect(items).toHaveLength(35);
     expect(filterPromptCatalog(items, "", "editable")).toHaveLength(10);
-    expect(filterPromptCatalog(items, "", "readonly")).toHaveLength(34);
+    expect(filterPromptCatalog(items, "", "readonly")).toHaveLength(25);
     const plan = items.find((entry) => entry.id === "plan.accepted.project");
     expect(plan?.editable && plan.source).toBe("database");
     expect(plan?.editable && plan.template).toBe("Custom plan {{planId}}");
@@ -43,7 +43,7 @@ describe("prompt editor model", () => {
     const relayHits = filterPromptCatalog(items, "relay", "all");
     expect(relayHits.some((entry) => entry.id === "contract.relay-addendum")).toBe(true);
     expect(relayHits.every((entry) => !entry.editable)).toBe(true);
-    expect(filterPromptCatalog(items, "tactic.plan-first", "readonly")).toHaveLength(1);
+    expect(filterPromptCatalog(items, "command.plan", "readonly")).toHaveLength(1);
   });
 
   it("previews editable templates with sample values and safety wrappers, and explains invalid ones", () => {

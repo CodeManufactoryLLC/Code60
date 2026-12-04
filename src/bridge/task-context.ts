@@ -1,22 +1,17 @@
 import { z } from "zod";
-import { runIdSchema, tacticIdSchema } from "../contracts/index.js";
+import { runIdSchema } from "../contracts/index.js";
 
-export { findTactic, TACTICS, tacticPrompt } from "../contracts/index.js";
+// Chats saved while Code60 had tactics carry a tactic on the chat and on each task. Both are read
+// and ignored, so those chats still open; nothing writes them any more.
+const legacy = z.unknown().optional();
 
 export const taskContextSchema = z.strictObject({
   id: z.string().uuid(),
   title: z.string().max(100_000),
   turn: z.number().int().nonnegative(),
   project: z.string().max(32_768).nullable(),
-  tactic: z
-    .strictObject({
-      id: tacticIdSchema,
-      version: z.number().int().positive(),
-      title: z.string().max(120),
-      prompt: z.string().min(1).max(32_000),
-    })
-    .nullable(),
-  cleared: z.boolean().optional(),
+  tactic: legacy,
+  cleared: legacy,
   deliveries: z.array(z.number().int().positive()).max(10_000).optional(),
   reviewId: z.string().uuid().optional(),
   planIds: z.array(z.string().uuid()).max(100),
@@ -42,7 +37,7 @@ export const savedChatSchema = z.strictObject({
   title: z.string().max(120).optional(),
   archived: z.boolean(),
   selectedAt: z.number().nonnegative(),
-  tactic: tacticIdSchema.nullable().optional(),
+  tactic: legacy,
   tasks: z.array(taskContextSchema).max(1_000),
   taskId: z.string().uuid().optional(),
   /** Workers this chat dispatched and later gave up. Presentation only; absent in older records. */

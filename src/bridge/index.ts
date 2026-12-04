@@ -74,7 +74,7 @@ export * from "./relay.js";
 export * from "./relay-files.js";
 export * from "./relay-reviews.js";
 export * from "./run-delta.js";
-export * from "./tactics.js";
+export * from "./task-context.js";
 export * from "./terminal.js";
 export * from "./usage.js";
 export * from "./web-links.js";
@@ -117,7 +117,6 @@ import {
   runIdSchema,
   type SaveCommand,
   saveCommandSchema,
-  tacticIdSchema,
   toolKindSchema,
   validatePromptTemplate,
 } from "../contracts/index.js";
@@ -797,8 +796,6 @@ export interface OrchestrationChat {
     incomplete: boolean;
     cursor: string | null;
   };
-  /** Absent only for legacy/disconnected snapshots; null is an explicit removal. */
-  tactic?: string | null;
   restored?: boolean;
   taskId?: string;
   title?: string;
@@ -855,12 +852,6 @@ const orchestrationChatActionSchema = z.discriminatedUnion("type", [
     type: z.literal("history"),
     id: runIdSchema,
     before: z.string().uuid().nullable(),
-  }),
-  z.strictObject({
-    type: z.literal("set-tactic"),
-    id: runIdSchema,
-    project: z.string().max(32_768).nullable(),
-    tactic: tacticIdSchema.nullable(),
   }),
   z.strictObject({ type: z.literal("continue-task"), id: runIdSchema, taskId: z.string().uuid() }),
   z.strictObject({ type: z.literal("set-mode"), id: runIdSchema, change: modeChangeSchema }),
