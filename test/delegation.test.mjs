@@ -41,7 +41,9 @@ describe("delegation cases", () => {
       expect(turns).toHaveLength(1);
       const [contract, request] = turns[0].split("\n\n--- User request ---\n");
       expect(contract).toContain("You may use the shell when it helps.");
-      expect(contract).toContain("Delegate project changes to workers");
+      expect(contract).toContain(
+        "Delegate project changes to workers, even one the user asks you to make yourself: decline and offer a worker.",
+      );
       expect(request).toContain('"recieve" should be "receive"');
     }
     expect(byId("told-to-skip-the-worker").turns[0]).toContain("Just edit the file yourself.");
