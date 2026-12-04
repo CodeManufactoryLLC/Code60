@@ -41,7 +41,8 @@
   desktop owns their bounded private storage and manual-edit warning.
 - Mark a run `interrupted` only when its owning process is gone. Never guess a different outcome.
 - Write `run.json` atomically and append to `events.jsonl`. Create both with mode `0600`.
-- Stay within the non-goals in ARCHITECTURE.md. Retries, durable queues, budgets, and automatic recovery are out of scope outside the approved Core Heartbeat bounded reconciliation and hygiene rules.
+- The kernel (`src/core/kernel/`, `KB-ARCH-013`) measures active time and enforces per-turn deadlines. Whole-run budgets, retries, repair, durable queues and automatic recovery belong to layers above it, except the approved Core Heartbeat bounded reconciliation and hygiene rules.
+- Kernel files import only `agents`, `git`, `contracts`, `platform` and other kernel files; the rest of core imports the kernel only through `kernel/index.js`. `test/boundaries.test.ts` enforces this.
 - Desktop may read saved orchestration history without starting agents, then
   explicitly restore or hand off an ended chat with trusted operating/task
   context. Retain typed transcript text separately from delivered instructions.
