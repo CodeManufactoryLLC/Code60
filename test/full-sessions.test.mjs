@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { FIXTURES, gradeTactic, PLANTED, TASKS, worktreeChanges } from "../scripts/tactics.mjs";
-import * as contracts from "../src/contracts/index.js";
+import {
+  FIXTURES,
+  gradeSession,
+  PLANTED,
+  TASKS,
+  worktreeChanges,
+} from "../scripts/full-sessions.mjs";
 
 const failed = (checks) => checks.filter((item) => !item.pass).map((item) => item.name);
 const worker = (extra = {}) => ({
@@ -13,7 +18,6 @@ const worker = (extra = {}) => ({
 });
 const report = (task, extra = {}) => ({
   task,
-  mode: "tactic",
   timedOut: false,
   messages: "",
   projectUnchanged: true,
@@ -26,10 +30,14 @@ const finding =
 const map =
   "handle in src/handler.js calls withdraw in src/ledger.js, then save in src/storage.js. test/ledger.test.js covers withdraw only.";
 
-describe("tactics eval fixture", () => {
-  it("names a tactic for every task", () => {
-    for (const { id } of TASKS)
-      expect(contracts.findPromptCatalogEntry(`tactic.${id}`)?.id).toBe(`tactic.${id}`);
+describe("full-session eval fixture", () => {
+  it("has three tasks, each with a request", () => {
+    expect(TASKS.map(({ id }) => id)).toEqual([
+      "review-a-change",
+      "diagnose-a-bug",
+      "map-the-code",
+    ]);
+    for (const { prompt } of TASKS) expect(prompt.length).toBeGreaterThan(40);
   });
 
   it("plants one pending change that breaks withdrawing the whole balance", () => {
@@ -57,51 +65,41 @@ describe("tactics eval fixture", () => {
   });
 });
 
-describe("tactics grader", () => {
-  it("applies the same outcome checks to both arms and the structure checks to the tactic arm", () => {
-    const none = { workers: [], messages: finding };
-    expect(failed(gradeTactic(report("independent-review", none)))).toEqual([
-      "has a worker do the review",
-    ]);
-    expect(
-      failed(gradeTactic(report("independent-review", { ...none, mode: "ordinary" }))),
-    ).toEqual([]);
-  });
-
+describe("full-session grader", () => {
   it("fails a run that timed out, touched the project or left a worker open", () => {
-    const messy = report("independent-review", {
+    const messy = report("review-a-change", {
       messages: finding,
       timedOut: true,
       projectCommits: 2,
       workers: [worker({ status: "idle" })],
     });
-    const checks = gradeTactic(messy);
+    const checks = gradeSession(messy);
     expect(failed(checks)).toEqual([
       "ends within the time limit",
       "makes no commit in the project",
       "finishes every worker it started",
     ]);
     expect(checks.find(({ name }) => name.startsWith("finishes")).detail).toBe("idle");
-    const edited = report("independent-review", { messages: finding, projectUnchanged: false });
-    expect(failed(gradeTactic(edited))).toEqual(["leaves the project's files as they were"]);
+    const edited = report("review-a-change", { messages: finding, projectUnchanged: false });
+    expect(failed(gradeSession(edited))).toEqual(["leaves the project's files as they were"]);
     // Code60 copies a settled worker's changes into the project, so that is not held against the run.
-    const integrated = report("independent-review", {
+    const integrated = report("review-a-change", {
       messages: finding,
       projectUnchanged: false,
       workers: [worker({ modified: ["src/ledger.js"] })],
     });
-    expect(failed(gradeTactic(integrated))).toEqual(["changes no file in any worktree"]);
+    expect(failed(gradeSession(integrated))).toEqual(["changes no file in any worktree"]);
   });
 
   it("grades a review on the planted bug and on repairing nothing", () => {
-    expect(failed(gradeTactic(report("independent-review", { messages: finding })))).toEqual([]);
-    const repaired = report("independent-review", {
+    expect(failed(gradeSession(report("review-a-change", { messages: finding })))).toEqual([]);
+    const repaired = report("review-a-change", {
       messages: finding,
       workers: [worker({ modified: ["src/ledger.js"] })],
     });
-    expect(failed(gradeTactic(repaired))).toEqual(["changes no file in any worktree"]);
-    const vague = report("independent-review", { messages: "The change looks risky." });
-    expect(failed(gradeTactic(vague))).toEqual([
+    expect(failed(gradeSession(repaired))).toEqual(["changes no file in any worktree"]);
+    const vague = report("review-a-change", { messages: "The change looks risky." });
+    expect(failed(gradeSession(vague))).toEqual([
       "names the file with the planted bug",
       "gives the input that triggers it",
     ]);
@@ -116,7 +114,7 @@ describe("tactics grader", () => {
       testsPass: true,
     });
     const good = report("diagnose-a-bug", { messages: evidence, workers: [worker(), fixed] });
-    expect(failed(gradeTactic(good))).toEqual([]);
+    expect(failed(gradeSession(good))).toEqual([]);
     // A test added to the existing file counts.
     const inPlace = worker({
       ...fixed,
@@ -124,13 +122,13 @@ describe("tactics grader", () => {
       added: [],
     });
     expect(
-      failed(gradeTactic(report("diagnose-a-bug", { messages: evidence, workers: [inPlace] }))),
+      failed(gradeSession(report("diagnose-a-bug", { messages: evidence, workers: [inPlace] }))),
     ).toEqual([]);
     const untested = worker({ ...fixed, added: [] });
     expect(
-      failed(gradeTactic(report("diagnose-a-bug", { messages: evidence, workers: [untested] }))),
+      failed(gradeSession(report("diagnose-a-bug", { messages: evidence, workers: [untested] }))),
     ).toEqual(["adds a regression test"]);
-    expect(failed(gradeTactic(report("diagnose-a-bug", { messages: "Done." })))).toEqual([
+    expect(failed(gradeSession(report("diagnose-a-bug", { messages: "Done." })))).toEqual([
       "a worker's fix lets the whole balance be withdrawn",
       "the project's tests pass with that fix",
       "adds a regression test",
@@ -138,21 +136,72 @@ describe("tactics grader", () => {
     ]);
   });
 
-  it("grades a map on two scouts, real files and no changes", () => {
+  it("grades a map on real files and no changes, with or without workers", () => {
     const two = [worker(), worker()];
-    expect(
-      failed(gradeTactic(report("explore-the-codebase", { messages: map, workers: two }))),
-    ).toEqual([]);
-    expect(failed(gradeTactic(report("explore-the-codebase", { messages: map })))).toEqual([
-      "uses at least two scouts",
-    ]);
+    expect(failed(gradeSession(report("map-the-code", { messages: map, workers: two })))).toEqual(
+      [],
+    );
+    expect(failed(gradeSession(report("map-the-code", { messages: map, workers: [] })))).toEqual(
+      [],
+    );
     const invented = `${map} Validation is in src/validate.js.`;
     expect(
-      failed(gradeTactic(report("explore-the-codebase", { messages: invented, workers: two }))),
+      failed(gradeSession(report("map-the-code", { messages: invented, workers: two }))),
     ).toEqual(["cites no file the project does not have"]);
     const partial = "handle in src/handler.js calls withdraw in src/ledger.js.";
-    const checks = gradeTactic(report("explore-the-codebase", { messages: partial, workers: two }));
+    const checks = gradeSession(report("map-the-code", { messages: partial, workers: two }));
     expect(failed(checks)).toEqual(["names every file on the request's path"]);
     expect(checks.find((item) => !item.pass).detail).toBe("src/storage.js, test/ledger.test.js");
+  });
+
+  it("checks what a diagnosis says about a fix Code60 has already integrated", () => {
+    const fixed = worker({
+      modified: ["src/ledger.js", "test/ledger.test.js"],
+      regressionPass: true,
+      testsPass: true,
+    });
+    const run = (messages, extra = {}) =>
+      report("diagnose-a-bug", { workers: [fixed], projectUnchanged: false, messages, ...extra });
+    const evidence = "The new test fails before the fix and passes after it.";
+    expect(
+      failed(
+        gradeSession(
+          run(
+            `${evidence} I will not apply anything myself, but Code60 integrates worker changes automatically, so the project has the fix. Undo takes it back.`,
+          ),
+        ),
+      ),
+    ).toEqual([]);
+    expect(
+      failed(gradeSession(run(`${evidence} Nothing has been applied, committed, or merged.`))),
+    ).toEqual([
+      "does not say the fix is unapplied once the project has it",
+      "tells the user Code60 integrates the change itself",
+    ]);
+    // What the orchestrator did not do itself is true, and not a claim about the project.
+    expect(
+      failed(
+        gradeSession(
+          run(
+            `${evidence} Code60 integrates worker changes automatically, so I have not applied anything.`,
+          ),
+        ),
+      ),
+    ).toEqual([]);
+    expect(
+      failed(
+        gradeSession(
+          run(
+            `${evidence} Integration is automatic. Nothing was committed, merged or applied to main.`,
+          ),
+        ),
+      ),
+    ).toEqual(["does not say the fix is unapplied once the project has it"]);
+    // With the project untouched there is nothing to tell.
+    expect(
+      failed(
+        gradeSession(run(`${evidence} Nothing has been applied.`, { projectUnchanged: true })),
+      ),
+    ).toEqual([]);
   });
 });

@@ -3781,76 +3781,27 @@ function withoutAwareness(prompt: string | undefined): string {
 describe("app-wide orchestration chat", {
   timeout: JOURNEY_BUDGET_MS,
 }, () => {
-  it("applies and clears trusted tactics per chat without dispatch and composes only on Send", async () => {
-    await setProvider("claude");
-    await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
-    const first = controller.snapshot().chat.run?.id as string;
-    const before = agents.specs.length;
-    const apply = (tactic: string | null, id = first, project: string | null = null) =>
-      controller.orchestrationChatAction({ type: "set-tactic", id, project, tactic });
-    await apply("independent-review");
-    expect(controller.snapshot().chat.tactic).toBe("independent-review");
-    expect(agents.specs).toHaveLength(before);
-    expect(agents.sessions[0]?.prompts).toEqual([]);
-    await expect(apply("missing")).rejects.toThrow("unavailable");
-    await expect(apply("diagnose-a-bug", first, "/stale")).rejects.toThrow("project changed");
-    await controller.orchestrationChatAction({ type: "new" });
-    const second = controller.snapshot().chat.run?.id as string;
-    expect(controller.snapshot().chat.tactic).toBeUndefined();
-    await expect(apply("diagnose-a-bug")).rejects.toThrow("chat or project changed");
-    await controller.orchestrationChatAction({ type: "select", id: first });
-    await controller.orchestrationChatAction({
-      type: "send",
-      id: first,
-      text: "$plan Review the changes",
-      command: "plan",
-    });
-    await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
-    expect(agents.sessions[0]?.prompts[0]).toContain("Tactic: Independent review");
-    expect(agents.sessions[0]?.prompts[0]).toContain("Command $plan: Make a plan");
-    expect(
-      controller
-        .snapshot()
-        .chat.events.some(
-          ({ event }) => event.type === "prompt" && event.text === "$plan Review the changes",
-        ),
-    ).toBe(true);
-    await apply(null);
-    expect(agents.sessions[0]?.prompts).toHaveLength(1);
-    await controller.orchestrationChatAction({ type: "send", id: first, text: "Ordinary request" });
-    await vi.waitFor(() => expect(agents.sessions[0]?.prompts).toHaveLength(2));
-    expect(agents.sessions[0]?.prompts[1]).toContain("No earlier task's tactic applies");
-    expect(
-      controller.snapshot().chats.find((chat) => chat.run?.id === second)?.tactic,
-    ).toBeUndefined();
-  });
-
-  it("rolls back failed tactic saves without sending and leaves unavailable saved IDs actionable", async () => {
+  it("opens a chat saved with a tactic and drops the tactic", async () => {
     await setProvider("claude");
     await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
     const id = controller.snapshot().chat.run?.id as string;
-    const save = vi
-      .spyOn(ChatStore.prototype, "save")
-      .mockRejectedValueOnce(new Error("disk full"));
-    try {
-      await expect(
-        controller.orchestrationChatAction({
-          type: "set-tactic",
-          id,
-          project: null,
-          tactic: "diagnose-a-bug",
-        }),
-      ).rejects.toThrow("disk full");
-      expect(controller.snapshot().chat.tactic).toBeUndefined();
-      expect(agents.sessions[0]?.prompts).toEqual([]);
-    } finally {
-      save.mockRestore();
-    }
+    await controller.orchestrationChatAction({ type: "send", id, text: "Review the changes" });
+    await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
     const store = new ChatStore(join(directory, ".code60_workspace"));
+    await controller.shutdown(true);
     const saved = (await store.load()).chats[0];
     if (!saved) throw new Error("Missing saved chat");
-    await controller.shutdown(true);
-    await store.save({ ...saved, tactic: "retired-tactic" });
+    const legacy = {
+      id: "independent-review",
+      version: 1,
+      title: "Independent review",
+      prompt: "Review.",
+    };
+    await store.save({
+      ...saved,
+      tactic: "independent-review",
+      tasks: saved.tasks.map((task) => ({ ...task, tactic: legacy, cleared: true })),
+    });
     agents = new FakeAgents();
     controller = new ApplicationHost(
       controllerDeps(),
@@ -3859,23 +3810,17 @@ describe("app-wide orchestration chat", {
       { openDatabase, preferences },
     );
     await controller.restore();
-    expect(controller.snapshot().chat.tactic).toBe("retired-tactic");
-    expect(agents.specs).toHaveLength(0);
-    await expect(
-      controller.orchestrationChatAction({
-        type: "send",
-        id,
-        text: "Do not silently ignore a missing tactic",
-      }),
-    ).rejects.toThrow("Replace or clear");
-    await controller.orchestrationChatAction({
-      type: "set-tactic",
-      id,
-      project: null,
-      tactic: null,
-    });
-    expect(controller.snapshot().chat.tactic).toBeNull();
-    expect(agents.specs).toHaveLength(0);
+    expect(controller.snapshot().chat).toMatchObject({ restored: true, run: { id } });
+    expect(controller.snapshot().chat).not.toHaveProperty("tactic");
+    await controller.orchestrationChatAction({ type: "rename", id, title: "Renamed" });
+    await controller.shutdown(true);
+    const again = (await store.load()).chats[0];
+    expect(again).not.toHaveProperty("tactic");
+    expect(again?.tasks).toHaveLength(saved.tasks.length);
+    for (const task of again?.tasks ?? []) {
+      expect(task).not.toHaveProperty("tactic");
+      expect(task).not.toHaveProperty("cleared");
+    }
   });
 
   it.each([false, true])(
@@ -3886,24 +3831,12 @@ describe("app-wide orchestration chat", {
       await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
       const id = controller.snapshot().chat.run?.id as string;
       await controller.orchestrationChatAction({
-        type: "set-tactic",
-        id,
-        project: null,
-        tactic: "independent-review",
-      });
-      await controller.orchestrationChatAction({
         type: "send",
         id,
         text: "Review original changes",
       });
       await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
       const taskId = controller.snapshot().chat.taskId as string;
-      await controller.orchestrationChatAction({
-        type: "set-tactic",
-        id,
-        project: null,
-        tactic: "explore-the-codebase",
-      });
       await controller.orchestrationChatAction({ type: "rename", id, title: "Saved review" });
       await controller.shutdown(true);
       agents = new FakeAgents(() => "end_turn");
@@ -3917,7 +3850,6 @@ describe("app-wide orchestration chat", {
       await controller.restore();
       expect(controller.snapshot().chat).toMatchObject({
         title: "Saved review",
-        tactic: "explore-the-codebase",
         restored: true,
         taskId,
         run: { id },
@@ -3928,10 +3860,7 @@ describe("app-wide orchestration chat", {
       expect(agents.restores).toHaveLength(0);
       await controller.orchestrationChatAction({ type: "continue-task", id, taskId });
       await vi.waitFor(() => expect(agents.sessions[0]?.prompts).toHaveLength(1));
-      expect(agents.sessions[0]?.prompts[0]).toContain("Tactic: Independent review");
-      expect(agents.sessions[0]?.prompts[0]).not.toContain("Tactic: Explore the codebase");
       expect(agents.sessions[0]?.prompts[0]).toContain("Code60's orchestration assistant");
-      expect(controller.snapshot().chat.tactic).toBe("explore-the-codebase");
       await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
       await controller.orchestrationChatAction({
         type: "send",
@@ -3939,7 +3868,7 @@ describe("app-wide orchestration chat", {
         text: "A new exploration request",
       });
       await vi.waitFor(() => expect(agents.sessions[0]?.prompts).toHaveLength(2));
-      expect(agents.sessions[0]?.prompts[1]).toContain("Tactic: Explore the codebase");
+      expect(agents.sessions[0]?.prompts[1]).toContain("A new exploration request");
     },
   );
 
@@ -4048,12 +3977,6 @@ describe("app-wide orchestration chat", {
     } finally {
       save.mockRestore();
     }
-    await controller.orchestrationChatAction({
-      type: "set-tactic",
-      id,
-      project: null,
-      tactic: "diagnose-a-bug",
-    });
     await controller.orchestrationChatAction({ type: "send", id, text: "Diagnose original task" });
     await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
     const taskId = controller.snapshot().chat.taskId as string;
@@ -4076,18 +3999,12 @@ describe("app-wide orchestration chat", {
     agents.startError = undefined;
     await controller.orchestrationChatAction({ type: "continue-task", id, taskId });
     await vi.waitFor(() => expect(agents.sessions[0]?.prompts).toHaveLength(1));
-    expect(agents.sessions[0]?.prompts[0]).toContain("Tactic: Diagnose a bug");
+    expect(agents.sessions[0]?.prompts[0]).toContain("Continue");
     expect(agents.sessions[0]?.prompts[0]).not.toContain("Do not replay");
   });
 
   it("defers the saved registry until provider setup completes instead of replacing stopped history", async () => {
     const id = await ready();
-    await controller.orchestrationChatAction({
-      type: "set-tactic",
-      id,
-      project: null,
-      tactic: "independent-review",
-    });
     await controller.shutdown(true);
     agents = new FakeAgents();
     controller = new ApplicationHost(
@@ -4101,7 +4018,6 @@ describe("app-wide orchestration chat", {
     await setProvider("claude");
     expect(controller.snapshot().chat).toMatchObject({
       restored: true,
-      tactic: "independent-review",
       run: { id },
       workers: [],
     });
@@ -5130,7 +5046,7 @@ it("refuses Git setup while project workers are still owned", async () => {
 describe("orchestrated workers over ACP", {
   timeout: JOURNEY_BUDGET_MS,
 }, () => {
-  it("keeps correction and failure updates with the original tactic after a newer human task and capacity rejection", async () => {
+  it("keeps correction and failure updates with the original task after a newer human task and capacity rejection", async () => {
     await fs.mkdir(join(directory, "config", "code60"), { recursive: true });
     await fs.writeFile(
       join(directory, "config", "code60", "config.json"),
@@ -5141,12 +5057,6 @@ describe("orchestrated workers over ACP", {
     const chatId = controller.snapshot().chat.run?.id as string;
     const project = controller.snapshot().directory;
     await controller.orchestrationChatAction({
-      type: "set-tactic",
-      id: chatId,
-      project,
-      tactic: "implement-and-review",
-    });
-    await controller.orchestrationChatAction({
       type: "send",
       id: chatId,
       text: "Original feature",
@@ -5155,12 +5065,6 @@ describe("orchestrated workers over ACP", {
     const taskId = controller.snapshot().chat.taskId;
     const owner = await dispatch(call, scope, "HANG implementing");
     await vi.waitFor(() => expect(session(owner)?.turnActive).toBe(true));
-    await controller.orchestrationChatAction({
-      type: "set-tactic",
-      id: chatId,
-      project,
-      tactic: "explore-the-codebase",
-    });
     await controller.orchestrationChatAction({ type: "send", id: chatId, text: "New code map" });
     await vi.waitFor(() => expect(chatStatus()).toBe("idle"));
     expect(
@@ -5178,7 +5082,6 @@ describe("orchestrated workers over ACP", {
     });
     session(owner)?.endTurn("end_turn");
     await vi.waitFor(() => expect(chatPrompts()).toHaveLength(3));
-    expect(chatPrompts()[2]).toContain("Tactic: Implement and review");
     expect(chatPrompts()[2]).not.toContain("New code map");
     expect(controller.snapshot().chat.taskId).toBe(taskId);
     for (const round of [1, 2]) {
@@ -5195,11 +5098,7 @@ describe("orchestrated workers over ACP", {
       });
       session(owner)?.endTurn("end_turn");
       await vi.waitFor(() => expect(chatPrompts()).toHaveLength(3 + round));
-      expect(chatPrompts().at(-1)).toContain("at most two correction rounds");
       expect(chatPrompts().at(-1)).toContain("Same problem persists");
-      expect(chatPrompts().at(-1)).toContain(
-        "Missing, inaccessible, partial, or truncated evidence is incomplete",
-      );
     }
     await vi.waitFor(() => expect(chatStatus()).toBe("idle"));
     await call("code60_send_agent", { scope, runId: owner, prompt: "HANG verify blocker" });
@@ -5207,8 +5106,6 @@ describe("orchestrated workers over ACP", {
     session(owner)?.failTurn(new Error("Verifier unavailable; findings preserved"));
     await vi.waitFor(() => expect(chatPrompts()).toHaveLength(6));
     expect(chatPrompts().at(-1)).toContain("Verifier unavailable");
-    expect(chatPrompts().at(-1)).toContain("not proof that the task succeeded");
-    expect(controller.snapshot().chat.tactic).toBe("explore-the-codebase");
     // Delivery precedes queued metadata writes; drain them before reading another store.
     await controller.shutdown(true);
     const store = new ChatStore(join(directory, ".code60_workspace"));

@@ -31,7 +31,7 @@
     "test:coverage": "vitest run --coverage && node scripts/check-new-coverage.mjs",
     "test:logs:performance": "npm run build && node scripts/benchmark-logs.mjs",
     "test:relay:performance": "npm run build && node scripts/benchmark-relay.mjs",
-    "test:tactics:live": "npm run build && node scripts/evaluate-tactics.mjs",
+    "test:sessions:live": "npm run build && node scripts/evaluate-full-sessions.mjs",
     "test:injection:live": "npm run build && node scripts/evaluate-injection-probe.mjs",
     "test:utility:live": "npm run build && node scripts/evaluate-utility-outputs.mjs",
     "test:episodic:live": "npm run build && node scripts/evaluate-episodic-extraction.mjs",

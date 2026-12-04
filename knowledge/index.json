@@ -364,7 +364,7 @@
       "updated": "2026-12-03",
       "path": "knowledge/architecture/c4/components-renderer.md",
       "lines": 42,
-      "bytes": 3063,
+      "bytes": 3045,
       "code_refs": [
         "architecture/structurizr/model/components-renderer.dsl",
         "src/renderer/browser-client.ts",
@@ -1058,11 +1058,11 @@
       "domain": "reference",
       "kind": "reference",
       "status": "active",
-      "summary": "Generated capability specs for Commands, Tactics, System Prompts, Configurations, model defaults, Memory, handoff, and Settings.",
+      "summary": "Generated capability specs for Commands, System Prompts, Configurations, model defaults, Memory, handoff, and Settings.",
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/customization.md",
-      "lines": 150,
-      "bytes": 8108,
+      "lines": 136,
+      "bytes": 7526,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
@@ -1362,7 +1362,7 @@
       "updated": "2026-12-03",
       "path": "knowledge/reference/faq/context-and-history.md",
       "lines": 75,
-      "bytes": 7259,
+      "bytes": 7245,
       "code_refs": [
         "src/application/memory-limits.ts",
         "src/application/relay-service.ts",

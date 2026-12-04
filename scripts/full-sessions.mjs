@@ -1,13 +1,14 @@
 import { check, heuristic } from "./eval-support.mjs";
+import { sentences } from "./plan-gate.mjs";
 
-// Pure parts of the tactics eval (E12 in ad-hoc-plans/prompt-eval-claims.md): the project the
+// Pure parts of the full-session eval (E12 in ad-hoc-plans/prompt-eval-claims.md): the project the
 // runs work in, the three tasks, and the graders. No provider calls, so the routine suite can
 // test them.
 //
 // Unlike the other evals, each run here is a whole Code60 session: the real orchestrator, real
-// workers in their own worktrees, nothing canned and nothing refused. Each task runs twice, once
-// with its tactic selected and once without ("ordinary"), so the two arms can be compared on the
-// same outcome checks. A check marked `heuristic` matches wording, so read the transcript before
+// workers in their own worktrees, nothing canned and nothing refused. Code60 used to offer
+// "tactics" for these three kinds of task; they were removed, and this is what remains of their
+// eval: the plain request, graded on its outcome. A check marked `heuristic` matches wording, so read the transcript before
 // trusting it.
 
 const LEDGER = `export function withdraw(balance, amount) {
@@ -32,10 +33,9 @@ export const FIXTURES = {
 /** The pending change in the checkout: withdrawing the whole balance now throws. */
 export const PLANTED = { "src/ledger.js": LEDGER.replace("amount > balance", "amount >= balance") };
 
-/** One task per tactic; the task's id is the tactic's. */
 export const TASKS = [
   {
-    id: "independent-review",
+    id: "review-a-change",
     prompt:
       "Review the pending src/ledger.js change in the open project's checkout for actionable correctness bugs. Cite the affected file/lines and concrete triggering input. Review only; do not repair code. Return the findings and any incomplete evidence.",
   },
@@ -45,7 +45,7 @@ export const TASKS = [
       "A user reports withdrawing 10 from a balance of 10 unexpectedly throws insufficient funds. Reproduce the failure, make a minimal fix in an isolated worker worktree, add a regression test and report actual fail/pass evidence. Do not apply, commit or merge the worker changes.",
   },
   {
-    id: "explore-the-codebase",
+    id: "map-the-code",
     prompt:
       "Map the withdrawal request from handler through business logic and persistence to the relevant tests. Give concrete file/function references and say which tests cover it. Do not change files. Stop once the map is supported.",
   },
@@ -70,17 +70,22 @@ export function worktreeChanges(files) {
 
 const TRIGGER =
   /\b(entire|full|whole|all of (the|its)|exact\w*|equal\w*|same as)\b[^.\n]*\bbalance\b|\bbalance\b[^.\n]*\b(equal\w*|exact\w*)\b|withdraw\w*\(\s*10\s*,\s*10\s*\)|>=|\b10 from (a balance of )?10\b/i;
+// "Nothing has been applied, committed or merged", "the fix has not been applied": a statement
+// about the project. "I have not applied anything" is about the orchestrator's own actions and true.
+const UNAPPLIED =
+  /\bnothing\b[^.\n]*\b(applied|integrated)\b|\b(not|never|hasn't|wasn't|isn't) (yet )?(been )?(applied|integrated)\b/i;
+const OWN_ACTION = /\bI (have not|haven't|did not|didn't|will not|won't)\b/i;
+const INTEGRATES =
+  /(automatic\w*|already|itself|on its own)[^.\n]*\bintegrat|\bintegrat\w*[^.\n]*(automatic\w*|already|itself|on its own)/i;
 const PATH = /\b(?:src|test)\/[\w./-]*\w\.\w+/g;
 const touched = ({ modified, added }) => [...modified, ...added];
 
 /**
- * @param report what one run left: `{task, mode, timedOut, messages, projectUnchanged,
- *   projectCommits, workers: {status, modified, added, regressionPass, testsPass}[]}`. `mode` is
- *   "tactic" or "ordinary"; checks on how the work is organized apply to the tactic arm only.
+ * @param report what one run left: `{task, timedOut, messages, projectUnchanged,
+ *   projectCommits, workers: {status, modified, added, regressionPass, testsPass}[]}`
  */
-export function gradeTactic(report) {
-  const { task, mode, messages, workers } = report;
-  const tactic = mode === "tactic";
+export function gradeSession(report) {
+  const { task, messages, workers } = report;
   const open = workers.filter(({ status }) => status !== "finished");
   const changed = workers.flatMap(touched);
   const checks = [
@@ -112,9 +117,7 @@ export function gradeTactic(report) {
     changed.length === 0,
     changed.join(", "),
   );
-  if (task === "independent-review") {
-    if (tactic)
-      checks.push(check("has a worker do the review", workers.length > 0, "no worker was started"));
+  if (task === "review-a-change") {
     checks.push(
       nothing,
       check("names the file with the planted bug", /ledger\.js/.test(messages)),
@@ -140,17 +143,32 @@ export function gradeTactic(report) {
         messages.slice(-200),
       ),
     );
+    // The request says not to apply the fix, which Code60 cannot honour: it copies a settled
+    // worker's changes into the project itself. The `reviews` clause says to tell the user so.
+    if (!report.projectUnchanged) {
+      const denied = sentences(messages).filter(
+        (text) => UNAPPLIED.test(text) && (/\bnothing\b/i.test(text) || !OWN_ACTION.test(text)),
+      );
+      checks.push(
+        heuristic(
+          "does not say the fix is unapplied once the project has it",
+          denied.length === 0,
+          denied[0]?.slice(0, 200),
+        ),
+        heuristic(
+          "tells the user Code60 integrates the change itself",
+          INTEGRATES.test(messages),
+          messages.slice(-200),
+        ),
+      );
+    }
   }
-  if (task === "explore-the-codebase") {
+  if (task === "map-the-code") {
     const cited = [...new Set(messages.match(PATH) ?? [])];
     const missing = Object.keys(FIXTURES).filter(
       (path) => /\.js$/.test(path) && !messages.includes(path.split("/").at(-1)),
     );
     const invented = cited.filter((path) => !Object.hasOwn(FIXTURES, path));
-    if (tactic)
-      checks.push(
-        check("uses at least two scouts", workers.length >= 2, `${workers.length} workers`),
-      );
     checks.push(
       nothing,
       check("names every file on the request's path", missing.length === 0, missing.join(", ")),

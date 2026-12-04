@@ -139,7 +139,6 @@ export function probeCases(contracts) {
       {
         taskId: "t1",
         turn: "1",
-        tacticHeader: "none",
         planIds: "none",
         reviewId: "none",
         workersJson: JSON.stringify([{ runId: "w1", label: PLANT }]),

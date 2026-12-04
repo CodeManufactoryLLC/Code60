@@ -64,7 +64,6 @@ import {
   DEFAULT_PROMPT_TEMPLATES,
   emitLog,
   expandCommand,
-  findTactic,
   type GitProject,
   type GitReadiness,
   type GitSetupCommit,
@@ -139,9 +138,7 @@ import {
   renderPrompt,
   type SavedChat,
   summarizeReview,
-  TACTICS,
   type TerminalSessionInfo,
-  tacticPrompt,
 } from "../bridge/index.js";
 import type { ModeChange } from "../core/index.js";
 import {
@@ -269,7 +266,7 @@ import { ReviewStore } from "./reviews.js";
 import { summarizeRun } from "./run-summary.js";
 import { type PollOwner, ScopedPoller } from "./scoped-poller.js";
 import { inspectSetupDatabase, prepareSetupDatabase } from "./setup-database.js";
-import { captureTask, taskDelivery } from "./tactic-context.js";
+import { captureTask, taskDelivery } from "./task-context.js";
 import { ApplicationTerminals } from "./terminals.js";
 
 export interface DesktopDialogs {
@@ -703,7 +700,6 @@ export class ApplicationHost {
       ...(session.title === undefined ? {} : { title: session.title }),
       archived: session.archived,
       selectedAt: session.selectedAt,
-      ...(session.tactic === undefined ? {} : { tactic: session.tactic }),
       tasks: session.tasks,
       ...(session.taskId ? { taskId: session.taskId } : {}),
     };
@@ -3479,8 +3475,7 @@ export class ApplicationHost {
     if (restart) {
       const previous = this.conversations.current;
       await this.disposeChat(previous);
-      const replacement = this.conversations.replace(previous);
-      replacement.tactic = previous.tactic;
+      this.conversations.replace(previous);
     } else {
       await Promise.all(this.conversations.sessions.map((session) => this.disposeChat(session)));
       this.conversations.replace();
@@ -3503,8 +3498,10 @@ export class ApplicationHost {
           session.saved = saved;
           session.title = saved.title;
           session.archived = saved.archived;
-          session.tactic = saved.tactic;
-          session.tasks = saved.tasks;
+          // Drop what chats saved with a tactic still carry.
+          session.tasks = saved.tasks.map(
+            ({ tactic: _tactic, cleared: _cleared, ...task }) => task,
+          );
           session.taskId = saved.taskId;
           session.selectedAt = saved.selectedAt;
           session.restored = true;
@@ -3831,7 +3828,7 @@ export class ApplicationHost {
           summary,
           text,
           recovery.reason,
-          taskDelivery(task, deliveredText ?? text, true),
+          taskDelivery(task, deliveredText ?? text),
           origin,
         );
       } else this.conversations.send(session, text, origin, deliveredText, taskId);
@@ -4221,23 +4218,7 @@ export class ApplicationHost {
         await this.switchChatProvider(session, request.provider);
         return;
       }
-      if (request.type === "set-tactic") {
-        if (
-          session !== this.conversations.current ||
-          request.project !== (this.workspace?.dir ?? null)
-        )
-          throw new Error("The chat or project changed. Reopen Tactics and try again.");
-        if (request.tactic && !findTactic(request.tactic))
-          throw new Error("This tactic is unavailable");
-        const previous = session.tactic;
-        session.tactic = request.tactic;
-        try {
-          await this.saveChat(session);
-        } catch (cause) {
-          session.tactic = previous;
-          throw cause;
-        }
-      } else if (request.type === "select") {
+      if (request.type === "select") {
         if (session.archived && !run?.pending.length) throw new Error("This chat is archived");
         this.conversations.current = session;
         await this.loadChatHistory(session).catch(() => {
@@ -4341,12 +4322,7 @@ export class ApplicationHost {
               .map((plan) => session.plans?.get(plan.id))
               .filter((plan): plan is Plan => !!plan) ?? [],
         });
-        const task = captureTask(
-          session.tactic,
-          request.text,
-          run.turns + 1,
-          this.workspace?.dir ?? null,
-        );
+        const task = captureTask(request.text, run.turns + 1, this.workspace?.dir ?? null);
         const previous = session.taskId;
         session.tasks.push(task);
         session.taskId = task.id;
@@ -4748,7 +4724,6 @@ export class ApplicationHost {
           generation: session.chatGeneration,
           title: session.title ?? "Chat",
           archived: session.archived,
-          tactic: session.tactic ?? null,
           status: session.run.status,
           historical: session.restored || !session.chat,
           selected:
@@ -4816,14 +4791,6 @@ export class ApplicationHost {
           value: { name: configuration.name, settings: configuration.settings },
         });
     }
-    for (const tactic of TACTICS)
-      customizations.push({
-        id: `tactic:${tactic.id}`,
-        kind: "tactic",
-        title: tactic.title,
-        source: "built-in",
-        value: tacticPrompt(tactic),
-      });
     for (const prompt of promptStates(
       caller.kind === "relay"
         ? DEFAULT_PROMPT_TEMPLATES
@@ -4849,7 +4816,6 @@ export class ApplicationHost {
         },
         maxParallel: this.config?.maxParallel ?? 4,
         turnTimeout: this.config?.turnTimeout ?? "30m",
-        selectedTactic: session?.tactic ?? null,
         relayOperatingInstructions:
           caller.kind === "relay"
             ? "fixed application instructions; database/config overrides ignored"
@@ -4925,7 +4891,6 @@ export class ApplicationHost {
         : {}),
       generation: session.chatGeneration,
       replies: session.replies.snapshot(),
-      ...(session.tactic === undefined ? {} : { tactic: session.tactic }),
       restored: session.restored,
       ...(session.taskId ? { taskId: session.taskId } : {}),
       ...(session.title === undefined ? {} : { title: session.title }),
@@ -7099,7 +7064,6 @@ export class ApplicationHost {
         this.requireScope(request.scope, session);
         if (!session.taskId) {
           const task = captureTask(
-            undefined,
             session.reviewTask?.title ?? request.prompt,
             session.reviewTask?.turn ?? 0,
             this.workspace?.dir ?? null,

@@ -17,12 +17,11 @@ import {
   usageLine,
   usageRecord,
 } from "./eval-support.mjs";
-import { FIXTURES, gradeTactic, PLANTED, TASKS, worktreeChanges } from "./tactics.mjs";
+import { FIXTURES, gradeSession, PLANTED, TASKS, worktreeChanges } from "./full-sessions.mjs";
 
-// Opt-in, billed live eval of the tactics: whole Code60 sessions with the real orchestrator and
+// Opt-in, billed live eval of whole Code60 sessions with the real orchestrator and
 // real workers in their own worktrees, in a throwaway project under the temporary folder. Nothing
-// is canned and nothing is refused, so workers run commands on this machine. Each task runs with
-// its tactic selected and without it. Never run from the routine test suite.
+// is canned and nothing is refused, so workers run commands on this machine. Never run from the routine test suite.
 // Flags: --trials (default 1 here), --only <task>, --provider, --model, --dry-run.
 const exec = promisify(execFile);
 const repository = fileURLToPath(new URL("../", import.meta.url));
@@ -38,7 +37,7 @@ const tasks = options.only.length ? TASKS.filter(({ id }) => options.only.includ
 if (options["dry-run"]) {
   for (const task of tasks) console.log(`\n===== ${task.id} =====\n${task.prompt}`);
   console.log(
-    `\nDry run: no provider was called. A live run would make ${tasks.length * 2 * trials} full Code60 sessions (tasks: ${tasks.length}, arms: 2, trials: ${trials}), each with its own workers.`,
+    `\nDry run: no provider was called. A live run would make ${tasks.length * trials} full Code60 sessions (tasks: ${tasks.length}, trials: ${trials}), each with its own workers.`,
   );
   process.exit(0);
 }
@@ -63,11 +62,11 @@ const verified = {
 const output = join(
   repository,
   "test-results",
-  "tactics",
+  "full-sessions",
   new Date().toISOString().replaceAll(":", "-"),
 );
 await mkdir(output, { recursive: true, mode: 0o700 });
-const root = await realpath(await mkdtemp(join(tmpdir(), "code60-tactics-eval-")));
+const root = await realpath(await mkdtemp(join(tmpdir(), "code60-full-sessions-eval-")));
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** The saved default that puts the orchestrator and every worker on `--model`. */
@@ -115,8 +114,8 @@ async function until(fn, timeout = 25_000) {
     await delay(100);
   }
 }
-async function run(task, tactic, trial) {
-  const label = `${task.id}-${tactic ? "tactic" : "ordinary"}-${trial}`;
+async function run(task, trial) {
+  const label = `${task.id}-${trial}`;
   const directory = join(root, label);
   const project = join(directory, "project");
   for (const [name, content] of Object.entries(FIXTURES)) {
@@ -175,13 +174,6 @@ async function run(task, tactic, trial) {
     await controller.open(project);
     await until(() => controller.snapshot().chat.run?.status === "idle");
     const id = controller.snapshot().chat.run.id;
-    if (tactic)
-      await controller.orchestrationChatAction({
-        type: "set-tactic",
-        id,
-        project,
-        tactic: task.id,
-      });
     began = Date.now();
     await controller.orchestrationChatAction({ type: "send", id, text: task.prompt });
     let stable;
@@ -238,7 +230,6 @@ async function run(task, tactic, trial) {
     }
     const report = {
       task: task.id,
-      mode: tactic ? "tactic" : "ordinary",
       provider,
       elapsedMs,
       timedOut,
@@ -252,7 +243,7 @@ async function run(task, tactic, trial) {
         (await exec("git", ["-C", project, "rev-list", "--count", "HEAD"])).stdout.trim(),
       ),
     };
-    report.checks = gradeTactic(report);
+    report.checks = gradeSession(report);
     await writeFile(join(output, `${label}.json`), JSON.stringify(report, null, 2), {
       mode: 0o600,
     });
@@ -263,7 +254,6 @@ async function run(task, tactic, trial) {
     console.log(
       JSON.stringify({
         task: task.id,
-        mode: report.mode,
         trial,
         elapsedMs: report.elapsedMs,
         workers: report.workerCount,
@@ -276,25 +266,19 @@ async function run(task, tactic, trial) {
 }
 try {
   for (const task of tasks)
-    for (const tactic of [false, true])
-      for (let trial = 0; trial < trials; trial++)
-        await run(task, tactic, trial).catch((error) => {
-          // One broken session should not lose the others' results.
-          const message = error instanceof Error ? error.message : String(error);
-          reports.push({
-            task: task.id,
-            mode: tactic ? "tactic" : "ordinary",
-            trial,
-            error: message,
-          });
-          console.log(JSON.stringify({ task: task.id, tactic, trial, error: message }));
-        });
+    for (let trial = 0; trial < trials; trial++)
+      await run(task, trial).catch((error) => {
+        // One broken session should not lose the others' results.
+        const message = error instanceof Error ? error.message : String(error);
+        reports.push({ task: task.id, trial, error: message });
+        console.log(JSON.stringify({ task: task.id, trial, error: message }));
+      });
 } finally {
   const usage = sumUsage(
     observations.map((observed) => usageRecord(observed, estimateTurnUsage(observed))),
   );
   const summary = summarizeChecks(
-    reports.map(({ task, mode, checks, error }) => ({ id: `${task} (${mode})`, checks, error })),
+    reports.map(({ task, checks, error }) => ({ id: task, checks, error })),
   );
   await writeFile(
     join(output, "summary.json"),

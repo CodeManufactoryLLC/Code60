@@ -393,13 +393,7 @@ keyboard controls, drafts and domain ownership. Never put authentication in link
   chunks as safe text with provenance and cosine scores, not confidence claims.
   Use the shared Settings cards and information-tip pattern.
 
-- Tactics opens only from the orchestrator composer. Use the bundled browser-safe
-  catalog as React/text, never prototype HTML/scripts. Preview does not apply;
-  Apply persists before closing, Remove explicitly clears, and neither sends or
-  changes the draft. Keep search/keyboard/focus behavior accessible, full/shared
-  prompt disclosures readable, and Apply reachable in narrow layouts. Pass only
-  chat/project identity and tactic ID/null through the validated action. Saved
-  chats remain stopped until Send. Omit New session, Continue task and the
+- Saved chats remain stopped until Send. Omit New session, Continue task and the
   saved-chat-stopped warning from Chat. Preserve database connection, Cancel,
   Relay Retry connection, connection errors and current history-saving warnings.
 
@@ -565,7 +559,7 @@ worker artwork disclosure and independent Rename/Archive targets without clippin
   retain system-colored outlines.
 
 - Reserve stable vertical scrollbar gutters on native scrolling surfaces such as
-  textareas, dialogs, menus, settings, files, plans, Tactics
+  textareas, dialogs, menus, settings, files, plans
   and Glide scrollers, so overflow and width-dependent wrapping never shift the
   content sideways. Keep the property beside the overflow declaration, and reset
   it on clipped dialog/page frames. Horizontal tab strips, workflow diagrams and

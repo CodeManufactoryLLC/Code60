@@ -43,7 +43,7 @@ function setup(overrides: Partial<KnowledgeRuntime> = {}) {
         source: "database",
         value: "x".repeat(20_000),
       },
-      { id: "tactic:a", kind: "tactic", title: "A", source: "built-in", value: "tactic" },
+      { id: "prompt:a", kind: "prompt", title: "A", source: "built-in", value: "prompt" },
     ],
     ...overrides,
   };
@@ -698,7 +698,7 @@ describe("DesktopKnowledge", () => {
         project,
       ),
     );
-    expect(second).toMatchObject({ complete: true, entries: [{ id: "tactic:a" }] });
+    expect(second).toMatchObject({ complete: true, entries: [{ id: "prompt:a" }] });
     runtime.customizations = [...runtime.customizations.slice(0, 1)];
     await expect(
       knowledge.call("code60_list_customizations", { limit: 1, cursor: first.nextCursor }, project),

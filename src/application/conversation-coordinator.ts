@@ -14,7 +14,6 @@ import { ConversationReplies } from "./conversation-replies.js";
 import type { WorkerUpdate } from "./mcp-control.js";
 import type { McpGateway } from "./mcp-gateway.js";
 import type { PlanStore } from "./plans.js";
-import { taskDelivery } from "./tactic-context.js";
 
 const message = diagnosticMessage;
 
@@ -45,7 +44,6 @@ export class ChatSession {
   readonly writableReviews = new Set<string>();
   readonly replies = new ConversationReplies();
   reservations = 0;
-  tactic: string | null | undefined;
   tasks: TaskContext[] = [];
   taskId: string | undefined;
   saved: SavedChat | undefined;
@@ -249,18 +247,7 @@ export class ConversationCoordinator {
       };
     let dispatched: Promise<boolean>;
     try {
-      dispatched = this.deps.deliver(
-        session,
-        text,
-        origin,
-        task
-          ? taskDelivery(
-              task,
-              deliveredText ?? text,
-              session.tasks.some((task) => !!task.tactic),
-            )
-          : deliveredText,
-      );
+      dispatched = this.deps.deliver(session, text, origin, deliveredText);
     } catch (cause) {
       session.taskId = previous;
       session.reviewTask = previousReview;
