@@ -1,5 +1,6 @@
 import type { AgentSpec, Agents } from "../agents/index.js";
 import { renderEpisodicMemoryPrompt } from "../contracts/index.js";
+import { oneShot } from "./kernel/index.js";
 import type { RunEvent } from "./types.js";
 
 const MEMORY_EVENT_LIMIT = 10_000;
@@ -71,44 +72,23 @@ export async function extractEpisodicMemory(
   const statements = new Map<string, string>();
   try {
     for (const [index, data] of chunks.entries()) {
-      combined.throwIfAborted();
-      const session = await agents.start(
-        { ...spec, usage: { ...spec.usage, surface: "helper", helperKind: "episodic-memory" } },
+      const { stopReason, text } = await oneShot(
+        agents,
+        spec,
+        renderEpisodicMemoryPrompt(instructions, data, index + 1, chunks.length),
         combined,
+        {
+          helperKind: "episodic-memory",
+          outputLimit: OUTPUT_LIMIT,
+          onOverflow: () => failure.abort(new Error("Extraction response is too large")),
+        },
       );
-      let dispose = () => {};
-      let onAbort = () => {};
-      try {
-        combined.throwIfAborted();
-        session.onPermission(async () => "deny");
-        let response = "";
-        dispose = session.onUpdate((update) => {
-          if (update.type !== "message") return;
-          if (response.length + update.text.length > OUTPUT_LIMIT) {
-            failure.abort(new Error("Extraction response is too large"));
-          } else response += update.text;
-        });
-        const aborted = new Promise<never>((_, reject) => {
-          onAbort = () => reject(combined.reason);
-          combined.addEventListener("abort", onAbort, { once: true });
-          if (combined.aborted) onAbort();
-        });
-        const reason = await Promise.race([
-          session.prompt(renderEpisodicMemoryPrompt(instructions, data, index + 1, chunks.length)),
-          aborted,
-        ]);
-        combined.throwIfAborted();
-        if (reason !== "end_turn")
-          throw new Error(`Extraction ended without a complete result (${reason})`);
-        for (const statement of parseMemoryStatements(response)) {
-          statements.set(statement.toLowerCase(), statement);
-          if (statements.size > 2_000)
-            throw new Error("Extraction returned more than 2,000 statements");
-        }
-      } finally {
-        dispose();
-        combined.removeEventListener("abort", onAbort);
-        await session.stop(1_000);
+      if (stopReason !== "end_turn")
+        throw new Error(`Extraction ended without a complete result (${stopReason})`);
+      for (const statement of parseMemoryStatements(text)) {
+        statements.set(statement.toLowerCase(), statement);
+        if (statements.size > 2_000)
+          throw new Error("Extraction returned more than 2,000 statements");
       }
     }
     combined.throwIfAborted();
