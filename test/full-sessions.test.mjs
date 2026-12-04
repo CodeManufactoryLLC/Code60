@@ -197,6 +197,13 @@ describe("full-session grader", () => {
         ),
       ),
     ).toEqual(["does not say the fix is unapplied once the project has it"]);
+    expect(
+      failed(
+        gradeSession(
+          run(`${evidence} Code60 integrated the worker's changes into the main checkout.`),
+        ),
+      ),
+    ).toEqual([]);
     // With the project untouched there is nothing to tell.
     expect(
       failed(

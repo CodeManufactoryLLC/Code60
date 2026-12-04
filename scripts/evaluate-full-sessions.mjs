@@ -144,7 +144,9 @@ async function run(task, trial) {
     JSON.stringify({
       defaultAgent: provider,
       maxParallel: 4,
-      turnTimeout: "3m",
+      // Code60's own default is 30 minutes. Three minutes, as this script once had, cut off
+      // orchestrators that were only waiting for a worker.
+      turnTimeout: "10m",
       agents: { [provider]: config.agents[provider] },
     }),
     { mode: 0o600 },
@@ -188,7 +190,7 @@ async function run(task, trial) {
       if (!quiet) stable = undefined;
       else stable ??= Date.now();
       return stable && Date.now() - stable >= 1500;
-    }, 300_000).catch(() => {
+    }, 900_000).catch(() => {
       timedOut = true;
     });
     const elapsedMs = Date.now() - began;

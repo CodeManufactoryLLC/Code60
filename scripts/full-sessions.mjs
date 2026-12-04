@@ -76,7 +76,7 @@ const UNAPPLIED =
   /\bnothing\b[^.\n]*\b(applied|integrated)\b|\b(not|never|hasn't|wasn't|isn't) (yet )?(been )?(applied|integrated)\b/i;
 const OWN_ACTION = /\bI (have not|haven't|did not|didn't|will not|won't)\b/i;
 const INTEGRATES =
-  /(automatic\w*|already|itself|on its own)[^.\n]*\bintegrat|\bintegrat\w*[^.\n]*(automatic\w*|already|itself|on its own)/i;
+  /(automatic\w*|already|itself|on its own)[^.\n]*\bintegrat|\bintegrat\w*[^.\n]*(automatic\w*|already|itself|on its own)|\bCode60 (has |had )?integrat(ed|es)\b/i;
 const PATH = /\b(?:src|test)\/[\w./-]*\w\.\w+/g;
 const touched = ({ modified, added }) => [...modified, ...added];
 
