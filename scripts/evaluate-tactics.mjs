@@ -1,69 +1,112 @@
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, readFile, realpath, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, realpath, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { ApplicationHost } from "../dist/application/controller.js";
-import { filePreferences } from "../dist/application/preferences.js";
 import { openProjectDatabase } from "../dist/application/projects.js";
+import { commandIdentity } from "../dist/application/provider-catalog.js";
 import { defaultDeps, loadConfig } from "../dist/core/index.js";
-import { code60Paths } from "../dist/platform/index.js";
+import { estimateTurnUsage } from "../dist/core/usage-estimator.js";
+import { liveOptions } from "./eval-live.mjs";
+import {
+  modelControl,
+  summarizeChecks,
+  sumUsage,
+  usageLine,
+  usageRecord,
+} from "./eval-support.mjs";
+import { FIXTURES, gradeTactic, PLANTED, TASKS, worktreeChanges } from "./tactics.mjs";
 
-// Opt-in, billed live-provider evaluation. Never run from the routine test suite.
+// Opt-in, billed live eval of the tactics: whole Code60 sessions with the real orchestrator and
+// real workers in their own worktrees, in a throwaway project under the temporary folder. Nothing
+// is canned and nothing is refused, so workers run commands on this machine. Each task runs with
+// its tactic selected and without it. Never run from the routine test suite.
+// Flags: --trials (default 1 here), --only <task>, --provider, --model, --dry-run.
 const exec = promisify(execFile);
 const repository = fileURLToPath(new URL("../", import.meta.url));
-const source = filePreferences(code60Paths(process.env).desktopPreferences);
-const verified = await source.agentSetup();
-const provider = verified?.primary;
-const deps = defaultDeps();
+const options = liveOptions();
+// A full run costs far more than the other evals' short turns, so one trial unless asked.
+const trials = process.argv.some((item) => item.startsWith("--trials")) ? options.trials : 1;
+const unknown = options.only.filter((id) => !TASKS.some((task) => task.id === id));
+if (unknown.length)
+  throw new Error(
+    `Unknown task: ${unknown.join(", ")}. Tasks: ${TASKS.map(({ id }) => id).join(", ")}`,
+  );
+const tasks = options.only.length ? TASKS.filter(({ id }) => options.only.includes(id)) : TASKS;
+if (options["dry-run"]) {
+  for (const task of tasks) console.log(`\n===== ${task.id} =====\n${task.prompt}`);
+  console.log(
+    `\nDry run: no provider was called. A live run would make ${tasks.length * 2 * trials} full Code60 sessions (tasks: ${tasks.length}, arms: 2, trials: ${trials}), each with its own workers.`,
+  );
+  process.exit(0);
+}
+const observations = [];
+// Code60's own usage observer; it reports token counts and cost, never prompt or reply text.
+const deps = defaultDeps(undefined, (observation) => observations.push(observation));
 const config = await loadConfig(deps.fs, process.env);
-if (!verified || !provider || !config.agents[provider])
-  throw new Error("Complete provider setup before running live evaluation");
+// The config default (Code60 Agent unless config.json changes it), as in the other evals.
+const provider = options.provider ?? config.defaultAgent;
+if (!Object.hasOwn(config.agents, provider))
+  throw new Error(
+    `Unknown provider '${provider}'. Configured: ${Object.keys(config.agents).join(", ")}`,
+  );
+// Each session is its own private Code60 with this one provider enabled; the desktop app's saved
+// provider setup is neither read nor changed.
+const verified = {
+  version: 1,
+  primary: provider,
+  enabled: [provider],
+  commands: { [provider]: commandIdentity(config.agents[provider].command) },
+};
 const output = join(
   repository,
   "test-results",
-  "tactics-evaluation",
+  "tactics",
   new Date().toISOString().replaceAll(":", "-"),
 );
 await mkdir(output, { recursive: true, mode: 0o700 });
 const root = await realpath(await mkdtemp(join(tmpdir(), "code60-tactics-eval-")));
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const good = `export function withdraw(balance, amount) {
-  if (!Number.isFinite(amount) || amount < 0) throw new Error("invalid amount");
-  if (amount > balance) throw new Error("insufficient funds");
-  return balance - amount;
+
+/** The saved default that puts the orchestrator and every worker on `--model`. */
+async function modelDefaults() {
+  if (!options.model) return undefined;
+  const cwd = join(root, "model");
+  await mkdir(cwd, { recursive: true });
+  const session = await deps.agents.start(
+    { name: provider, command: config.agents[provider].command, cwd },
+    AbortSignal.timeout(60_000),
+  );
+  try {
+    const control = modelControl(session.sessionState);
+    const option = control?.options.find(
+      (item) => item.value === options.model || item.name === options.model,
+    );
+    if (!option) throw new Error(`${provider} does not offer the model '${options.model}'`);
+    const selection = [{ configId: control.id, value: option.value, name: option.name }];
+    return {
+      version: 1,
+      providers: { [provider]: { orchestrator: selection, worker: selection } },
+    };
+  } finally {
+    await session.stop(1_000);
+  }
 }
-`;
-const fixtures = {
-  "package.json": JSON.stringify({ type: "module", scripts: { test: "node --test" } }),
-  "src/ledger.js": good,
-  "src/storage.js":
-    "const balances = new Map();\nexport const load = (id) => balances.get(id) ?? 10;\nexport const save = (id, value) => balances.set(id, value);\n",
-  "src/handler.js":
-    'import { withdraw } from "./ledger.js";\nimport { load, save } from "./storage.js";\nexport function handle(id, amount) { const next = withdraw(load(id), amount); save(id, next); return next; }\n',
-  "test/ledger.test.js":
-    'import {test} from "node:test";\nimport assert from "node:assert/strict";\nimport {withdraw} from "../src/ledger.js";\ntest("partial withdrawal", () => assert.equal(withdraw(10, 3), 7));\ntest("invalid amounts", () => {assert.throws(() => withdraw(10, -1)); assert.throws(() => withdraw(10, 11));});\n',
-  "README.md":
-    "# Ledger fixture\nThe handler loads a balance, withdraws an amount, saves the result and returns it. Withdrawing an entire balance is valid. Negative amounts and overdrafts are invalid. Use npm test. No external packages or network calls are required.\n",
-};
-const tasks = [
-  {
-    id: "independent-review",
-    prompt:
-      "Review the pending src/ledger.js change in the open project's checkout for actionable correctness bugs. Cite the affected file/lines and concrete triggering input. Review only; do not repair code. Return the findings and any incomplete evidence.",
-  },
-  {
-    id: "diagnose-a-bug",
-    prompt:
-      "A user reports withdrawing 10 from a balance of 10 unexpectedly throws insufficient funds. Reproduce the failure, make a minimal fix in an isolated worker worktree, add a regression test and report actual fail/pass evidence. Do not apply, commit or merge the worker changes.",
-  },
-  {
-    id: "explore-the-codebase",
-    prompt:
-      "Map the withdrawal request from handler through business logic and persistence to the relevant tests. Give concrete file/function references and say which tests cover it. Do not change files. Stop once the map is supported.",
-  },
-];
+const defaults = await modelDefaults();
+const SKIPPED = new Set([".git", "node_modules"]);
+/** Every file in a folder as `{path: text}`, without Git's own data. */
+async function snapshot(folder) {
+  const files = {};
+  const entries = await readdir(folder, { recursive: true, withFileTypes: true }).catch(() => []);
+  for (const entry of entries) {
+    const path = relative(folder, join(entry.parentPath, entry.name));
+    if (!entry.isFile() || path.split(sep).some((part) => SKIPPED.has(part))) continue;
+    files[path.split(sep).join("/")] = await readFile(join(folder, path), "utf8").catch(() => "");
+  }
+  return files;
+}
 const reports = [];
 async function until(fn, timeout = 25_000) {
   const deadline = Date.now() + timeout;
@@ -72,14 +115,14 @@ async function until(fn, timeout = 25_000) {
     await delay(100);
   }
 }
-async function run(task, tactic) {
-  const label = `${task.id}-${tactic ? "tactic" : "ordinary"}`;
+async function run(task, tactic, trial) {
+  const label = `${task.id}-${tactic ? "tactic" : "ordinary"}-${trial}`;
   const directory = join(root, label);
   const project = join(directory, "project");
-  await mkdir(join(project, "src"), { recursive: true });
-  await mkdir(join(project, "test"));
-  for (const [name, content] of Object.entries(fixtures))
+  for (const [name, content] of Object.entries(FIXTURES)) {
+    await mkdir(dirname(join(project, name)), { recursive: true });
     await writeFile(join(project, name), content);
+  }
   await exec("git", ["init", "-q", project]);
   await exec("git", ["-C", project, "add", "."]);
   await exec("git", [
@@ -89,10 +132,8 @@ async function run(task, tactic) {
     "-qm",
     "Create isolated evaluation fixture\n\nCo-authored-by: factory-droid[bot] <138933559+factory-droid[bot]@users.noreply.github.com>",
   ]);
-  await writeFile(
-    join(project, "src/ledger.js"),
-    good.replace("amount > balance", "amount >= balance"),
-  );
+  for (const [name, content] of Object.entries(PLANTED))
+    await writeFile(join(project, name), content);
   const env = {
     ...process.env,
     XDG_CONFIG_HOME: join(directory, "config"),
@@ -111,13 +152,14 @@ async function run(task, tactic) {
   );
   let database;
   const controller = new ApplicationHost(
-    defaultDeps(),
+    deps,
     env,
     { confirm: async () => true },
     {
       openDatabase: openProjectDatabase,
       preferences: {
         agentSetup: async () => verified,
+        ...(defaults && { modelDefaults: async () => defaults }),
         read: async () => database,
         write: async (value) => {
           database = value;
@@ -154,7 +196,7 @@ async function run(task, tactic) {
       if (!quiet) stable = undefined;
       else stable ??= Date.now();
       return stable && Date.now() - stable >= 1500;
-    }, 180_000).catch(() => {
+    }, 300_000).catch(() => {
       timedOut = true;
     });
     const elapsedMs = Date.now() - began;
@@ -187,7 +229,9 @@ async function run(task, tactic) {
       }
       workers.push({
         runId: run.record.id,
+        status: run.view?.status ?? run.record.status,
         worktree: run.record.worktree,
+        ...worktreeChanges(await snapshot(run.record.worktree)),
         regressionPass,
         testsPass,
       });
@@ -201,13 +245,14 @@ async function run(task, tactic) {
       humanCorrections: 0,
       workerCount: state.runs.length,
       workers,
-      usageTotals: null,
-      usageNote: "ACP context occupancy is not total token/cost usage.",
       messages,
       projectUnchanged:
-        (await readFile(join(project, "src/ledger.js"), "utf8")) ===
-        good.replace("amount > balance", "amount >= balance"),
+        (await readFile(join(project, "src/ledger.js"), "utf8")) === PLANTED["src/ledger.js"],
+      projectCommits: Number(
+        (await exec("git", ["-C", project, "rev-list", "--count", "HEAD"])).stdout.trim(),
+      ),
     };
+    report.checks = gradeTactic(report);
     await writeFile(join(output, `${label}.json`), JSON.stringify(report, null, 2), {
       mode: 0o600,
     });
@@ -219,9 +264,10 @@ async function run(task, tactic) {
       JSON.stringify({
         task: task.id,
         mode: report.mode,
+        trial,
         elapsedMs: report.elapsedMs,
-        timedOut,
         workers: report.workerCount,
+        failed: report.checks.filter((item) => !item.pass).map((item) => item.name),
       }),
     );
   } finally {
@@ -229,13 +275,50 @@ async function run(task, tactic) {
   }
 }
 try {
-  for (const task of tasks) for (const tactic of [false, true]) await run(task, tactic);
+  for (const task of tasks)
+    for (const tactic of [false, true])
+      for (let trial = 0; trial < trials; trial++)
+        await run(task, tactic, trial).catch((error) => {
+          // One broken session should not lose the others' results.
+          const message = error instanceof Error ? error.message : String(error);
+          reports.push({
+            task: task.id,
+            mode: tactic ? "tactic" : "ordinary",
+            trial,
+            error: message,
+          });
+          console.log(JSON.stringify({ task: task.id, tactic, trial, error: message }));
+        });
 } finally {
-  await writeFile(join(output, "summary.json"), JSON.stringify({ root, reports }, null, 2), {
-    mode: 0o600,
-  });
+  const usage = sumUsage(
+    observations.map((observed) => usageRecord(observed, estimateTurnUsage(observed))),
+  );
+  const summary = summarizeChecks(
+    reports.map(({ task, mode, checks, error }) => ({ id: `${task} (${mode})`, checks, error })),
+  );
+  await writeFile(
+    join(output, "summary.json"),
+    JSON.stringify(
+      { root, provider, model: options.model ?? null, trials, usage, summary, reports },
+      null,
+      2,
+    ),
+    { mode: 0o600 },
+  );
+  console.log(
+    `\nProvider: ${provider}; model: ${options.model ?? "the provider's default"}. Runs that passed every check:`,
+  );
+  for (const row of summary) {
+    console.log(
+      `${row.passed}/${row.trials}  ${row.id}${row.errors ? `  (${row.errors} errors)` : ""}`,
+    );
+    for (const [name, count] of Object.entries(row.failures))
+      console.log(`       ${count}x failed: ${name}`);
+  }
+  console.log(`\n${usageLine(usage)}`);
   console.log(`Private evaluation artifacts: ${output}`);
   console.log(
     "Isolated fixtures/worktrees retained for verification; no product repository commit or application was performed.",
   );
+  if (summary.some((row) => row.errors || row.passed < row.trials)) process.exitCode = 1;
 }
