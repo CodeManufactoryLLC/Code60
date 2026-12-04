@@ -27,11 +27,11 @@ Schema version: 1
 - ID: `page-navigation`
 - Status: shipped
 - Purpose: Open pages through the sidebar, Carbon destination lists or Back and Forward.
-- Access: Left navigation sidebar or Home / Apps / Settings lists; workspace header → Back / Forward
+- Access: Header menu button → navigation sidebar, or Home / Apps / Settings lists; workspace header → Back / Forward
 - Prerequisite: none
 - Agent access: human-only
 - Confirmation: No confirmation; navigation only.
-- Limits: Home, Search, Chat and Assistants are top-level navigation buttons. Chat opens Relay and Carbon's Chat History panel. Automations, Integrations, Knowledge, Prompts, System, Settings, Contributor Tools and Experiments are expandable navigation groups. Opening a destination reveals its group. Skip to main content moves keyboard focus past the navigation to the current page. Conversations keep their own actions in Chat History. Commands and Workspace are in the header. Returning browsers restore a validated view scoped to the active database, with Relay as the fallback. Restoring a view never sends a request or grants approval.
+- Limits: Home, Search, Chat and Assistants are top-level navigation buttons. Chat opens Relay and Carbon's Chat History panel. Automations, Integrations, Knowledge, Prompts, System, Settings, Contributor Tools and Experiments are expandable navigation groups. Opening a destination reveals its group. The navigation opens from the header menu button as an overlay at every window width and closes when a destination is chosen, the page behind it is clicked, or Escape is pressed. Skip to main content moves keyboard focus past the navigation to the current page. Conversations keep their own actions in Chat History. Commands and Workspace are in the header. Returning browsers restore a validated view scoped to the active database, with Relay as the fallback. Restoring a view never sends a request or grants approval.
 - Pages: none
 - Settings sections: none
 - Tools: none

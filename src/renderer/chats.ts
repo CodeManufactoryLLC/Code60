@@ -55,9 +55,11 @@ export function workerLabel(chats: readonly OrchestrationChat[], run: DesktopRun
 }
 
 /**
- * Ownership comes only from the current chat snapshots, never agent names or liveness. Finished
- * workers outside a current orchestrator are hidden unless selected; other unowned runs stay at
- * the root.
+ * Ownership comes only from the current chat snapshots, never agent names or liveness. Three
+ * kinds of worker are hidden whatever their status, unless selected or owned by a visible chat:
+ * those of an archived chat, those a chat retired by a rewind or restart, and Relay workers that
+ * their own conversation no longer lists (an earlier generation). Finished workers outside a
+ * current orchestrator are hidden unless selected; other unowned runs stay at the root.
  */
 export function conversations(
   chats: readonly OrchestrationChat[],
@@ -66,6 +68,17 @@ export function conversations(
 ): Conversation[] {
   const result: Conversation[] = [];
   const owned = new Set<string>();
+  const hidden = new Set(
+    chats.flatMap((chat) => [
+      ...(chat.archived ? (chat.workers ?? []) : []),
+      ...(chat.retiredWorkers ?? []),
+    ]),
+  );
+  const relays = new Set(
+    chats.flatMap((chat) =>
+      chat.kind === "relay" && chat.conversationId ? [chat.conversationId] : [],
+    ),
+  );
   const available = new Map(runs.map((run) => [run.record.id, run]));
   for (const chat of chats) {
     const chatId = conversationId(chat);
@@ -91,7 +104,10 @@ export function conversations(
   for (const run of runs) {
     if (
       owned.has(run.record.id) ||
-      (run.record.id !== selectedId && (run.view?.status ?? run.record.status) === "finished")
+      (run.record.id !== selectedId &&
+        (hidden.has(run.record.id) ||
+          (run.relay && relays.has(run.relay.conversationId)) ||
+          (run.view?.status ?? run.record.status) === "finished"))
     )
       continue;
     result.push({ id: run.record.id, label: workerLabel(chats, run), role: "worker" });

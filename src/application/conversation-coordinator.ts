@@ -46,6 +46,8 @@ export class ChatSession {
   reservations = 0;
   tasks: TaskContext[] = [];
   taskId: string | undefined;
+  /** Workers this chat dispatched and gave up by a rewind or restart. Presentation only. */
+  readonly retiredWorkers = new Set<string>();
   saved: SavedChat | undefined;
   historyRun: RunView | undefined;
   historyLoaded = false;
@@ -133,10 +135,16 @@ export class ConversationCoordinator {
     return session;
   }
 
-  replace(previous?: ChatSession): ChatSession {
+  /** A restarted chat keeps the workers of the chat it replaces as retired, so they stay hidden. */
+  replace(previous?: ChatSession, directory?: string): ChatSession {
     const session = new ChatSession(++this.generation, this.deps.changed);
-    if (previous) this.sessions.splice(this.sessions.indexOf(previous), 1, session);
-    else this.sessions = [session];
+    if (previous) {
+      this.retire(session, [
+        ...previous.retiredWorkers,
+        ...this.dispatchedWorkers(previous, directory).keys(),
+      ]);
+      this.sessions.splice(this.sessions.indexOf(previous), 1, session);
+    } else this.sessions = [session];
     this.current = session;
     return session;
   }
@@ -311,6 +319,15 @@ export class ConversationCoordinator {
     return this.sessions.find((session) =>
       session.tasks.some((task) => task.workers.some((entry) => entry.runId === id)),
     );
+  }
+
+  /**
+   * Record workers this chat no longer owns, skipping any it still does. Call after the chat's
+   * tasks and registrations have been cut back.
+   */
+  retire(session: ChatSession, ids: Iterable<string>, directory?: string): void {
+    const owned = this.dispatchedWorkers(session, directory);
+    for (const id of ids) if (!owned.has(id)) session.retiredWorkers.add(id);
   }
 
   forgetWorkers(session: ChatSession): void {

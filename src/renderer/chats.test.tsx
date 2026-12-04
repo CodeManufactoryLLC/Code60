@@ -48,13 +48,48 @@ describe("conversation hierarchy", () => {
       conversations([a, next], [])[1]?.label,
     );
   });
-  it("uses titles and hides archived chats without hiding their recorded workers", () => {
-    const archived = { ...chat("a", ["one"]), title: "Old work", archived: true };
-    expect(conversations([archived, { ...chat("b"), title: "Fix parser" }], [run("one")])).toEqual([
+  it("uses titles and hides archived chats together with their recorded workers", () => {
+    const archived = { ...chat("a", ["one", "bad"]), title: "Old work", archived: true };
+    const active = { ...chat("b"), title: "Fix parser" };
+    const runs = [run("one"), run("bad", "failed"), run("manual")];
+    expect(conversations([archived, active], runs)).toEqual([
       { id: "b", label: "Fix parser", role: "orchestrator" },
-      { id: "one", label: "fake / one", role: "worker" },
+      { id: "manual", label: "fake / manual", role: "worker" },
     ]);
     expect(archived.run?.id).toBe("a");
+    // A hidden worker that is open stays reachable, and a visible owner still nests it.
+    expect(conversations([archived, active], runs, "bad").map(({ id }) => id)).toEqual([
+      "b",
+      "bad",
+      "manual",
+    ]);
+    expect(conversations([archived, { ...active, workers: ["one"] }], runs)).toContainEqual({
+      id: "one",
+      label: "fake / one",
+      role: "worker",
+      parentId: "b",
+    });
+  });
+  it("hides workers a chat retired by a rewind or restart, and earlier Relay generations", () => {
+    const owner = { ...chat("a", ["kept"]), retiredWorkers: ["rewound", "kept"] };
+    const runs = [run("kept"), run("rewound", "cancelled"), run("manual")];
+    expect(conversations([owner], runs).map(({ id }) => id)).toEqual(["a", "kept", "manual"]);
+    expect(conversations([owner], runs, "rewound").map(({ id }) => id)).toEqual([
+      "a",
+      "kept",
+      "rewound",
+      "manual",
+    ]);
+    const relay = { ...chat("r", ["current"]), kind: "relay" as const, conversationId: "c1" };
+    const relayRun = (id: string, conversationId: string) =>
+      ({ ...run(id), relay: { conversationId } }) as DesktopRun;
+    const relayRuns = [
+      relayRun("current", "c1"),
+      relayRun("earlier", "c1"),
+      relayRun("lost", "c2"),
+    ];
+    expect(conversations([relay], relayRuns).map(({ id }) => id)).toEqual(["r", "current", "lost"]);
+    expect(conversations([relay], relayRuns, "earlier").map(({ id }) => id)).toContain("earlier");
   });
   it("nests only known owned workers and includes unfinished manual and historical runs once", () => {
     expect(
@@ -95,7 +130,7 @@ describe("conversation hierarchy", () => {
       { id: "two", label: "fake / two", role: "worker", parentId: "a" },
     ]);
     const archived = { ...owner, archived: true };
-    expect(conversations([archived], [run("one")])).toEqual([
+    expect(conversations([archived], [run("one")], "one")).toEqual([
       { id: "one", label: "Parser fix", role: "worker" },
     ]);
     expect(workerLabel([owner], run("one"))).toBe("Parser fix");

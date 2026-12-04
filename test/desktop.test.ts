@@ -5309,6 +5309,8 @@ describe("orchestrated workers over ACP", {
     ).toBe("running");
     expect(JSON.stringify(controller.snapshot().chat.events)).not.toContain("DISCARDED_PROJECT_Z9");
     expect(controller.snapshot().chat.workers).toEqual([]);
+    // The rewound worker is reported as retired, so the chat list hides it; unrelated work is not.
+    expect(controller.snapshot().chat.retiredWorkers).toEqual([owned]);
     await controller.orchestrationChatAction({
       type: "send",
       id,
@@ -5323,6 +5325,14 @@ describe("orchestrated workers over ACP", {
     expect(fresh?.prompts).toHaveLength(1);
     expect(fresh?.prompts[0]).toContain("SURVIVING_PROJECT_PREFIX");
     expect(fresh?.prompts[0]).not.toContain("DISCARDED_PROJECT_Z9");
+    // A restarted chat is a new conversation; it keeps the retired worker hidden too.
+    await controller.orchestrationChatAction({
+      type: "restart",
+      id: controller.snapshot().chat.run?.id as string,
+    });
+    await vi.waitFor(() => expect(chatStatus()).toBe("idle"));
+    expect(controller.snapshot().chat.run?.id).not.toBe(id);
+    expect(controller.snapshot().chat.retiredWorkers).toEqual([owned]);
   });
 
   it("creates reusable commands through the chat gateway without executing or overwriting them", async () => {

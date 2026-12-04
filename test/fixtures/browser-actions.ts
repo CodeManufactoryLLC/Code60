@@ -25,6 +25,18 @@ async function chooseRootDirectory(chooser: Locator, directory: string) {
   await pickerLabel(chooser, directory).click();
 }
 
+/**
+ * The product navigation is a hamburger overlay at every width: it starts closed and closes again
+ * after a destination is chosen, so open it before each sidebar interaction.
+ */
+export async function openNavigation(page: Page) {
+  const toggle = page.locator("#navigation-menu-button");
+  if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
+  const nav = page.getByRole("navigation", { name: "Product navigation" });
+  await expect(nav).toBeVisible();
+  return nav;
+}
+
 export async function expandNavigation(
   page: Page,
   group:
@@ -37,9 +49,8 @@ export async function expandNavigation(
     | "Contributor Tools"
     | "Experiments",
 ) {
-  const menu = page
-    .getByRole("navigation", { name: "Product navigation" })
-    .getByRole("button", { name: group, exact: true });
+  const nav = await openNavigation(page);
+  const menu = nav.getByRole("button", { name: group, exact: true });
   if ((await menu.getAttribute("aria-expanded")) === "false") await menu.click();
 }
 
@@ -52,10 +63,8 @@ export async function openMcpServers(page: Page) {
 }
 
 export async function openChat(page: Page) {
-  await page
-    .getByRole("navigation", { name: "Product navigation" })
-    .getByRole("tab", { name: "Chat", exact: true })
-    .click();
+  const nav = await openNavigation(page);
+  await nav.getByRole("tab", { name: "Chat", exact: true }).click();
   await expect(page.locator("cds-aichat-history-shell")).toBeVisible();
 }
 

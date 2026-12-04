@@ -6,6 +6,7 @@ import { expect, type Page, test } from "@playwright/test";
 import {
   expandNavigation,
   openChat,
+  openNavigation,
   openNewChatModal,
   pickerLabel,
 } from "./fixtures/browser-actions.js";
@@ -98,6 +99,28 @@ async function app(page: Page, name: string) {
   await openFromHome(page, "Apps");
   await page.getByRole("button", { name: `Open ${name}`, exact: true }).click();
 }
+/**
+ * Turns auto-approve off on Settings → Auto-Approve, so permission requests wait for an answer,
+ * then returns to Chat.
+ */
+async function turnOffAutoApprove(page: Page) {
+  await expandNavigation(page, "Settings");
+  await page
+    .getByRole("tablist", { name: "Settings", exact: true })
+    .getByRole("tab", { name: "Auto-Approve", exact: true })
+    .click();
+  const approval = page.getByRole("switch", {
+    name: "Auto-approve permission requests",
+    exact: true,
+  });
+  await expect(approval).toBeEnabled();
+  if (await approval.isChecked()) {
+    await approval.focus();
+    await page.keyboard.press("Space");
+  }
+  await expect(approval).not.toBeChecked();
+  await openChat(page);
+}
 
 test("browser: approved conversation continues with no browser and reattaches without resubmitting", async ({
   browser,
@@ -113,74 +136,7 @@ test("browser: approved conversation continues with no browser and reattaches wi
       name: "Message to orchestrator",
       exact: true,
     });
-    const pulse = first.page.locator("#navigation-sidebar .relay-pulse");
-    const toggle = first.page.getByRole("checkbox", { name: "relay animation", exact: true });
-    await expect(toggle).not.toBeChecked();
-    await expect(first.page.locator(".relay-pulse-row")).toHaveCount(0);
-    await toggle.focus();
-    await toggle.press("Space");
-    await expect(toggle).toBeChecked();
-    await pulse.focus();
-    await expect(first.page.locator(".relay-pulse-label")).toHaveText("Relay: Idle");
-    await expect(first.page.locator(".relay-pulse-label")).toBeVisible();
-    for (const width of [320, 375, 1440]) {
-      await first.page.setViewportSize({ width, height: width < 1440 ? 667 : 900 });
-      const forward = await first.page.getByRole("button", { name: "Forward" }).boundingBox();
-      const label = first.page.locator(".relay-dot-toggle label");
-      const workspace = first.page.getByRole("button", { name: "Workspace", exact: true });
-      await expect(workspace).toBeInViewport({ ratio: 1 });
-      await expect(label.getByText("relay animation", { exact: true })).toHaveClass(
-        /cds--visually-hidden/,
-      );
-      await label.hover();
-      await expect(label).toHaveAttribute("title", "relay animation");
-      const bounds = await label.boundingBox();
-      expect(bounds!.x).toBeGreaterThanOrEqual(forward!.x + forward!.width);
-      await label.click();
-      await expect(toggle).not.toBeChecked();
-      await expect(first.page.locator(".relay-pulse-row")).toHaveCount(0);
-      await label.click();
-      await expect(toggle).toBeChecked();
-      if (width < 1440)
-        await first.page.getByRole("button", { name: "Open product navigation" }).click();
-      await pulse.focus();
-      await pulse.click({ trial: true }); // Measure after the mobile drawer finishes opening.
-      const header = first.page.locator("#navigation-sidebar-content");
-      const layout = await header.evaluate((content) => {
-        const top = content.getBoundingClientRect();
-        const dot = content.querySelector(".relay-pulse")?.getBoundingClientRect();
-        const chat = content.querySelector(".product-nav-primary")?.getBoundingClientRect();
-        if (!dot || !chat) throw new Error("Relay and the top-level rows must be present");
-        return [
-          chat.top - top.top,
-          dot.x + dot.width / 2 - (top.x + top.width / 2),
-          dot.y + dot.height / 2 - (top.top + chat.top) / 2,
-        ];
-      });
-      expect(layout[0]).toBe(96);
-      expect(layout[1]).toBeCloseTo(0, 1);
-      expect(layout[2]).toBeCloseTo(0, 1);
-      const scene = header.locator(".relay-pulse-row");
-      const room = scene.locator("svg.relay-pulse-room");
-      await expect(room).toBeVisible();
-      const scale = await room.evaluate((svg: SVGSVGElement) => {
-        const matrix = svg.getScreenCTM();
-        return matrix && [matrix.a, matrix.d];
-      });
-      expect(scale?.[0]).toBeGreaterThan(0);
-      expect(scale?.[0]).toEqual(scale?.[1]);
-      const surfaces = room.locator("path, rect");
-      await expect(surfaces).toHaveCount(5);
-      for (const surface of await surfaces.all()) {
-        await expect(surface).toHaveCSS("stroke", "none");
-        await expect(surface).toHaveCSS("fill", /url\(/);
-      }
-      await scene.screenshot({ path: test.info().outputPath(`relay-room-${width}.png`) });
-      if (width < 1440)
-        await first.page.getByRole("button", { name: "Close product navigation" }).click();
-    }
     await composer.focus();
-    await expect(pulse).toHaveAccessibleName("Relay: Listening");
     await composer.fill(
       JSON.stringify([
         { waitForFile: startReply },
@@ -197,8 +153,6 @@ test("browser: approved conversation continues with no browser and reattaches wi
       chat
         .locator(".chat-row")
         .evaluateAll((rows) => rows.map((row) => row.getAttribute("data-kind")));
-    await expect(pulse).toHaveAccessibleName("Relay: Thinking");
-    await expect(pulse.locator(".relay-orbit")).not.toHaveCSS("animation-name", "none");
     await expect(circle).toBeVisible();
     await expect(circle).not.toHaveCSS("animation-name", "none");
     await expect(status).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
@@ -211,20 +165,11 @@ test("browser: approved conversation continues with no browser and reattaches wi
     await status.hover();
     await expect(circle.locator(".cds--loading__svg")).toHaveCSS("fill", "none");
     await expect(status).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-    await first.page
-      .locator(".relay-pulse-row")
-      .screenshot({ path: test.info().outputPath("relay-room-dark.png") });
     await first.page.screenshot({ path: test.info().outputPath("chat-activity-circle-dark.png") });
     await first.page.emulateMedia({ reducedMotion: "reduce" });
     await expect(circle).toHaveCSS("animation-name", "none");
-    await expect(pulse.locator(".relay-orbit")).toHaveCSS("animation-name", "none");
-    await first.page.emulateMedia({ forcedColors: "active" });
-    await expect(pulse.locator(".relay-pulse-core")).toHaveCSS("background-image", "none");
-    await expect(first.page.locator(".relay-pulse-room")).toBeHidden();
-    await expect(pulse.locator(".relay-orbit")).toBeVisible();
     await first.page.emulateMedia({ forcedColors: "none", reducedMotion: "no-preference" });
     await writeFile(startReply, "release");
-    await expect(pulse).toHaveAccessibleName("Relay: Speaking");
     await expect(chat.getByRole("article", { name: "Assistant" })).toContainText(
       "Before tab closed",
     );
@@ -330,6 +275,7 @@ test("browser: custom assistant, memory settings and manual update information s
   try {
     const { page } = await fixture.open();
     await start(page, fixture.directory);
+    await openNavigation(page);
     await page.getByRole("tab", { name: "Assistants", exact: true }).click();
     await page.getByRole("button", { name: "New Assistant", exact: true }).click();
     const editor = page.getByRole("dialog", { name: "New Assistant", exact: true });
@@ -407,7 +353,9 @@ test("browser: Carbon application navigation, appearance controls and retained d
     await expect(page.locator(".page-panel:not([hidden])")).toHaveCount(1);
     await expect(page.locator("#panel-apps .navigation-list-row").first()).toBeVisible();
     await expect(page.locator("#panel-apps [data-slot='card']")).toHaveCount(0);
-    await expect(page.getByRole("navigation", { name: "Product navigation" })).toBeVisible();
+    // The product navigation is a hamburger overlay at every width and starts closed.
+    await expect(page.getByRole("button", { name: "Open product navigation" })).toBeVisible();
+    await expect(page.getByRole("navigation", { name: "Product navigation" })).toBeHidden();
     await page.screenshot({
       path: test.info().outputPath("carbon-apps-light.png"),
       animations: "disabled",
@@ -463,16 +411,23 @@ test("browser: Carbon application navigation, appearance controls and retained d
     await connect.press("Space");
     await expect(mcp).toBeVisible();
     await mcp.click();
+    // Choosing a destination closes the overlay navigation and returns focus to its menu button.
+    await expect(nav).toBeHidden();
+    await expect(page.locator("#navigation-menu-button")).toBeFocused();
+    await expect(page.locator("#panel-mcp-servers")).toBeVisible();
+    await openNavigation(page);
     // MCP Servers has exactly one sidebar row.
     await expect(nav.getByRole("tab", { name: "MCP Servers" })).toHaveCount(1);
     await expect(mcp).toHaveAttribute("aria-selected", "true");
-    await expect(mcp).toBeFocused();
-    await expect(page.locator("#panel-mcp-servers")).toBeVisible();
     await openFromHome(page, "Apps");
+    await openNavigation(page);
     await group("Automations").press("Enter");
     await expect(nav.getByRole("tab", { name: "Scheduled Jobs" })).toBeVisible();
     await group("Automations").click();
+    await page.locator("#navigation-menu-button").click();
+    await expect(nav).toBeHidden();
     await page.getByRole("button", { name: "Open Scheduled Jobs", exact: true }).click();
+    await openNavigation(page);
     await expect(group("Automations")).toHaveAttribute("aria-expanded", "true");
     await expect(nav.getByRole("tab", { name: "Scheduled Jobs" })).toHaveAttribute(
       "aria-selected",
@@ -481,6 +436,7 @@ test("browser: Carbon application navigation, appearance controls and retained d
     await page.getByRole("link", { name: "Skip to main content" }).press("Enter");
     await expect(page.locator("#panel-automations")).toBeFocused();
     await expectPageAlignment("#jobs-page-heading", "#panel-automations .cds--tabs");
+    await openNavigation(page);
     const primary = nav.getByRole("tablist", { name: "Primary", exact: true });
     await expect(primary.getByRole("tab")).toHaveText([
       "Home",
@@ -545,6 +501,7 @@ test("browser: Carbon application navigation, appearance controls and retained d
     );
     await expect(promptPanel.getByRole("button", { name: "Save", exact: true })).toHaveCount(0);
     await promptFilter.fill("");
+    await expandNavigation(page, "Prompts");
     await promptsNav.getByRole("tab", { name: "Commands", exact: true }).click();
     await expect(
       page.getByRole("heading", { name: "Commands", level: 1, exact: true }),
@@ -602,7 +559,7 @@ test("browser: Carbon application navigation, appearance controls and retained d
     await page.emulateMedia({ forcedColors: "none" });
     await reset.click();
     await expect(picker).toHaveValue("#43b3ae");
-    await expect(page.getByRole("navigation", { name: "Product navigation" })).toBeVisible();
+    await openNavigation(page);
     await page.screenshot({
       path: test.info().outputPath("carbon-appearance-dark.png"),
       animations: "disabled",
@@ -646,6 +603,7 @@ test("browser: Carbon application navigation, appearance controls and retained d
         "Settings",
         [
           ["About", "settings-about"],
+          ["Auto-Approve", "settings-auto-approve"],
           ["Auto-Refresh", "settings-polling-settings"],
           ["Table Defaults", "settings-table-defaults"],
           ["Updates", "settings-updates"],
@@ -654,8 +612,9 @@ test("browser: Carbon application navigation, appearance controls and retained d
       ["System", [["Data Viewer", "tables"]]],
       ["Experiments", [["Remote Access (Beta)", "web-server"]]],
     ] as const) {
-      await expandNavigation(page, groupName);
       for (const [label, panelId] of destinations) {
+        // Each destination closes the overlay navigation, so reopen it for the next one.
+        await expandNavigation(page, groupName);
         await nav.getByRole("tab", { name: label, exact: true }).click();
         await expect(page.locator(`#panel-${panelId}`)).toBeVisible();
         await expect(page.getByRole("heading", { name: label, exact: true })).toBeVisible();
@@ -725,6 +684,7 @@ test("browser: Carbon scheduled jobs edit, run, evidence, cancellation and brows
         return { font: style.font, background: style.backgroundColor, border: style.borderRadius };
       });
     await appsTab.click();
+    await openNavigation(first.page);
     await first.page.mouse.move(1590, 10);
     await expect(appsTab).toHaveCSS("background-color", "rgb(224, 224, 224)");
     const shellBefore = await tabStyles();
@@ -988,6 +948,7 @@ test("browser: Carbon scheduled jobs edit, run, evidence, cancellation and brows
       .getByRole("navigation", { name: "Product navigation" })
       .getByRole("tab", { name: "Services", exact: true })
       .click();
+    await openNavigation(second.page);
     await second.page.mouse.move(1590, 10);
     await expect
       .poll(() =>
@@ -1060,13 +1021,10 @@ test("browser: pending agent permission survives refresh and cancellation preven
   try {
     const { page } = await fixture.open();
     await start(page, fixture.directory);
+    await turnOffAutoApprove(page);
     await page.getByRole("button", { name: "Relay", exact: true }).click();
     const chat = page.locator(".orchestration-chat-page:visible");
     const composer = chat.getByRole("textbox", { name: "Message to orchestrator", exact: true });
-    const approval = page.getByRole("checkbox", { name: "auto-approve", exact: true });
-    await expect(approval).toBeEnabled();
-    if (await approval.isChecked()) await page.locator(".auto-approve-toggle label").click();
-    await expect(approval).not.toBeChecked();
     await composer.fill(
       JSON.stringify([
         { permission: { id: "browser-deny", title: "Run fixture command", kind: "execute" } },
@@ -1074,22 +1032,12 @@ test("browser: pending agent permission survives refresh and cancellation preven
     );
     await composer.press("Enter");
     await expect(chat.getByRole("button", { name: "Deny", exact: true })).toBeVisible();
-    const toggle = page.getByRole("checkbox", { name: "relay animation", exact: true });
-    await page.locator(".relay-dot-toggle label").click();
-    const pulse = page.locator("#navigation-sidebar .relay-pulse");
-    await expect(pulse).toHaveAccessibleName("Relay: Attention");
-    await app(page, "Appearance");
-    await expect(pulse).toHaveAccessibleName("Relay: Attention");
     await page.reload();
     await openChat(page);
     await expect(
       chat.getByRole("region", { name: "Pending approvals", exact: true }),
     ).toContainText("Run fixture command");
-    await expect(toggle).toBeChecked();
-    await expect(pulse).toHaveAccessibleName("Relay: Attention");
     await chat.getByRole("button", { name: "Deny", exact: true }).click();
-    await expect(pulse).toHaveAccessibleName("Relay: Complete");
-    await expect(pulse).toHaveAccessibleName("Relay: Idle");
     await expect(chat).toContainText("permission browser-deny: opt-reject_once");
     await expect(chat.getByRole("button", { name: "Send", exact: true })).toBeDisabled();
     await composer.fill(
@@ -1972,12 +1920,9 @@ test("browser: the worker prompt line owns its permission decision and follow-up
   try {
     const { page } = await fixture.open();
     await start(page, fixture.directory);
+    await turnOffAutoApprove(page);
     await page.getByRole("button", { name: "Relay", exact: true }).click();
     const relay = page.locator(".orchestration-chat-page:visible");
-    const approval = page.getByRole("checkbox", { name: "auto-approve", exact: true });
-    await expect(approval).toBeEnabled();
-    if (await approval.isChecked()) await page.locator(".auto-approve-toggle label").click();
-    await expect(approval).not.toBeChecked();
     const target = join(fixture.directory, "worker-target");
     await mkdir(target);
     const request =
@@ -2107,6 +2052,7 @@ test("browser: removes focus highlight borders across Carbon controls, shadow ch
       const appearanceTab = page.getByRole("tab", { name: "Appearance", exact: true });
       await appearanceTab.click();
       await expectNoFocusBorder(`${scheme} sidebar Appearance tab (click)`);
+      await openNavigation(page);
       await appearanceTab.focus();
       await expectNoFocusBorder(`${scheme} sidebar Appearance tab (focus)`);
 
@@ -2182,12 +2128,6 @@ test("browser: removes focus highlight borders across Carbon controls, shadow ch
       const modelButton = chat.getByRole("button", { name: "Model", exact: true });
       await modelButton.focus();
       await expectNoFocusBorder(`${scheme} chat Model button`);
-      const approvalCheckbox = page.getByRole("checkbox", {
-        name: "auto-approve",
-        exact: true,
-      });
-      await approvalCheckbox.focus();
-      await expectNoFocusBorder(`${scheme} header auto-approve checkbox`);
       const filesToggle = page.getByRole("button", { name: "Toggle files panel", exact: true });
       await filesToggle.focus();
       await expectNoFocusBorder(`${scheme} Toggle files panel button`);
@@ -2402,7 +2342,7 @@ test("browser: redesigned Carbon Commands menu supports search, recovery, keyboa
   }
 });
 
-test("browser: top-level Chat button opens Relay with Carbon Chat History beside left nav, Workflows in Automations, and Assistants as a top-level row", async ({
+test("browser: top-level Chat button opens Relay with Carbon Chat History at the page's left edge, Workflows in Automations, and Assistants as a top-level row", async ({
   browser,
 }) => {
   test.setTimeout(90_000);
@@ -2416,6 +2356,7 @@ test("browser: top-level Chat button opens Relay with Carbon Chat History beside
     await start(page, fixture.directory);
 
     const sidebar = page.locator("#navigation-sidebar");
+    await openNavigation(page);
     // Left nav has top-level Home, Projects (the task page), Search, Chat and Assistants rows,
     // no Develop or Chat sections, and no projects tree node.
     await expect(sidebar.locator(".product-nav-primary [role=tab]")).toHaveText([
@@ -2497,6 +2438,7 @@ test("browser: top-level Chat button opens Relay with Carbon Chat History beside
     }
 
     // Navigate away to Workflows, then click Chat button to open Relay + Carbon Chat History.
+    await openNavigation(page);
     await sidebar.locator("#tab-workflows").click();
     await expect(page.locator("#panel-workflows")).toBeVisible();
 
@@ -2504,11 +2446,10 @@ test("browser: top-level Chat button opens Relay with Carbon Chat History beside
     await expect(page.locator("#panel-chat")).toBeVisible();
     await expect(page.getByRole("heading", { level: 1, name: "Relay", exact: true })).toBeVisible();
 
-    // Header has centered auto-approve checkbox, no "Code60 auto-approval" footer toggle,
-    // and the provider logo sits to the left of Model inside the chat box.
-    const autoApprove = page.getByRole("checkbox", { name: "auto-approve", exact: true });
-    await expect(autoApprove).toBeVisible();
-    await expect(autoApprove).toBeChecked();
+    // The header centers the backend status glyph (auto-approve lives in Settings now), and the
+    // provider logo sits to the left of Model inside the chat box.
+    await expect(page.locator(".product-header-center .backend-status")).toBeVisible();
+    await expect(page.getByRole("checkbox", { name: "auto-approve", exact: true })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Code60 auto-approval" })).toHaveCount(0);
     const composerLayout = await page.evaluate(() => {
       const header = document.querySelector(".product-header")?.getBoundingClientRect();
@@ -2529,20 +2470,21 @@ test("browser: top-level Chat button opens Relay with Carbon Chat History beside
     expect(composerLayout?.centerBalanced).toBe(true);
     expect(composerLayout?.logoLeftOfModel).toBe(true);
 
-    // Verify Carbon's out-of-the-box chat history shell sits directly to the right of the left nav.
+    // The overlay navigation is closed, so Carbon's chat history shell starts at the page's left
+    // edge with the conversation to its right.
+    await expect(sidebar).toBeHidden();
     const layout = await page.evaluate(() => {
-      const nav = document.getElementById("navigation-sidebar")?.getBoundingClientRect();
       const history = document.querySelector("cds-aichat-history-shell")?.getBoundingClientRect();
       const conv = document.querySelector(".chat-conversations")?.getBoundingClientRect();
-      return nav && history && conv
+      return history && conv
         ? {
-            historyRightOfNav: history.left >= nav.right - 2,
+            historyAtPageStart: history.left <= 2,
             convRightOfHistory: conv.left >= history.right - 2,
             historyWidth: history.width,
           }
         : null;
     });
-    expect(layout?.historyRightOfNav).toBe(true);
+    expect(layout?.historyAtPageStart).toBe(true);
     expect(layout?.convRightOfHistory).toBe(true);
     expect(layout?.historyWidth).toBeGreaterThan(200);
 
@@ -2689,6 +2631,7 @@ test("browser: top-level Chat button opens Relay with Carbon Chat History beside
     await expect(page.getByRole("button", { name: "Open chat history", exact: true })).toHaveCount(
       0,
     );
+    await openNavigation(page);
     await page.locator("#tab-chat").click();
     await expect(page.locator("cds-aichat-history-shell")).toBeVisible();
 

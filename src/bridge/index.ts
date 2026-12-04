@@ -807,6 +807,11 @@ export interface OrchestrationChat {
   workers?: string[];
   /** Role names the orchestrator assigned when dispatching, by worker run ID. */
   workerLabels?: Record<string, string>;
+  /**
+   * Workers this conversation dispatched and no longer owns, after rewinding past their task or
+   * restarting. They are listed so the chat list can hide them instead of showing them unowned.
+   */
+  retiredWorkers?: string[];
   run: RunView | null;
   directory: string | null;
   error: string | null;

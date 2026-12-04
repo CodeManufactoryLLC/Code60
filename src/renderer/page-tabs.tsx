@@ -1,3 +1,4 @@
+import { CheckmarkFilled, Misuse } from "@carbon/icons-react";
 import {
   Button,
   Header,
@@ -16,11 +17,9 @@ import {
   useRef,
   useState,
 } from "react";
-import type { OrchestrationChat } from "../bridge/index.js";
 import { AlertBellButton, AlertPopover, type HeaderAlertsProps } from "./alert-bell.js";
 import type { Theme } from "./appearance.js";
 import { Button as AppButton } from "./carbon/button.js";
-import { Checkbox } from "./carbon/choices.js";
 import { Select as CarbonSelect } from "./carbon/fields.js";
 import { Icon, type IconName } from "./icons.js";
 import { Modal } from "./modal.js";
@@ -34,7 +33,6 @@ import {
 import type { NavigationActions } from "./navigation-actions.js";
 import { NavigationIcon } from "./navigation-icons.js";
 import { sidebarPageElementId } from "./navigation-tree.js";
-import { RelayPulse } from "./relay-pulse.js";
 import type { PageId, PageTabs, SettingsSectionId } from "./tabs.js";
 
 interface WindowControlsOverlay extends EventTarget {
@@ -59,13 +57,36 @@ function useWindowControlsOverlay(): boolean {
   return visible;
 }
 
+/**
+ * The backend connection as one glyph at the top center of the header: a green check while
+ * connected, a red cross while reconnecting. The words appear on hover and reach screen readers.
+ */
+const navigationMenuButtonId = "navigation-menu-button";
+
+/**
+ * Whether a SideNav toggle is Escape asking the open overlay navigation to close. Focus leaving
+ * the navigation also toggles it, but `onSideNavBlur` already closes it then; an Escape that a
+ * dialog inside the navigation already handled leaves it open.
+ */
+export function escapeClosesNavigation(event: unknown, open: boolean | undefined): boolean {
+  if (open !== false || typeof event !== "object" || event === null) return false;
+  const { type, defaultPrevented } = event as { type?: unknown; defaultPrevented?: unknown };
+  return type === "keydown" && defaultPrevented !== true;
+}
+
+export function BackendStatus({ connected }: { connected: boolean }) {
+  const label = connected ? "Backend connected" : "Reconnecting to backend…";
+  const Glyph = connected ? CheckmarkFilled : Misuse;
+  return (
+    <span role="status" className="backend-status" data-connected={connected} data-tooltip={label}>
+      <Glyph size={20} aria-hidden="true" focusable="false" />
+      <span className="sr-only">{label}</span>
+    </span>
+  );
+}
+
 export function PageTabBar({
   appVersion,
-  relayListening = false,
-  showRelayDot,
-  onShowRelayDotChange,
-  autoApproval = true,
-  onAutoApprovalChange,
   alerts,
   commands,
   workspace,
@@ -78,7 +99,6 @@ export function PageTabBar({
   onOpenChat,
   onSettingsSectionSelect,
   navigation,
-  chats,
   database,
   canGoBack = false,
   canGoForward = false,
@@ -86,11 +106,6 @@ export function PageTabBar({
   onForward = () => {},
 }: {
   appVersion?: string | undefined;
-  relayListening?: boolean;
-  showRelayDot: boolean;
-  onShowRelayDotChange(show: boolean): void;
-  autoApproval?: boolean;
-  onAutoApprovalChange?: ((enabled: boolean) => Promise<void>) | undefined;
   alerts?: HeaderAlertsProps | undefined;
   commands?(): void;
   workspace?(close: () => void): import("react").ReactNode;
@@ -107,26 +122,20 @@ export function PageTabBar({
   onOpenChat(): void;
   onSettingsSectionSelect(id: SettingsSectionId | null): void;
   navigation: Pick<NavigationActions, "busy">;
-  chats: readonly OrchestrationChat[];
   database: string | null;
 }) {
-  const [mobileOpen, setMobileOpen] = useState(false);
+  const [navigationOpen, setNavigationOpen] = useState(false);
   const [utilities, setUtilities] = useState(false);
   const [alertsOpen, setAlertsOpen] = useState(false);
   const alertTriggerRef = useRef<HTMLButtonElement>(null);
   const alertPanelId = "header-alerts-panel";
-  const [autoApprovalSaving, setAutoApprovalSaving] = useState(false);
-  const [autoApprovalError, setAutoApprovalError] = useState(false);
-  const closeNavigation = () => setMobileOpen(false);
+  const closeNavigation = () => setNavigationOpen(false);
+  // Closing the overlay hides whatever had focus inside it, so hand focus back to its menu button.
+  const dismissNavigation = () => {
+    closeNavigation();
+    document.getElementById(navigationMenuButtonId)?.focus();
+  };
   const titleBar = useWindowControlsOverlay();
-  useEffect(() => {
-    const wide = window.matchMedia("(min-width: 66rem)");
-    const resize = () => {
-      if (wide.matches) setMobileOpen(false);
-    };
-    wide.addEventListener("change", resize);
-    return () => wide.removeEventListener("change", resize);
-  }, []);
   return (
     <>
       <Header
@@ -140,12 +149,15 @@ export function PageTabBar({
             document.getElementById(`panel-${tabs.active}`)?.focus();
           }}
         />
+        {/* The navigation is an overlay at every width, so the menu button is always shown. */}
         <HeaderMenuButton
-          aria-label={mobileOpen ? "Close product navigation" : "Open product navigation"}
-          isActive={mobileOpen}
-          aria-expanded={mobileOpen}
+          aria-label={navigationOpen ? "Close product navigation" : "Open product navigation"}
+          isActive={navigationOpen}
+          isCollapsible
+          aria-expanded={navigationOpen}
           aria-controls="navigation-sidebar"
-          onClick={() => setMobileOpen(!mobileOpen)}
+          id={navigationMenuButtonId}
+          onClick={() => setNavigationOpen(!navigationOpen)}
         />
         {/* In the desktop app the header is the title bar, which carries no product name. */}
         {!titleBar && (
@@ -167,46 +179,12 @@ export function PageTabBar({
           onBack={onBack}
           onForward={onForward}
         />
-        <Checkbox
-          className="relay-dot-toggle"
-          labelText="relay animation"
-          hideLabel
-          title="relay animation"
-          checked={showRelayDot}
-          onChange={(_event, { checked }) => onShowRelayDotChange(checked)}
-        />
-        <div className="product-header-center">
-          <Checkbox
-            className="auto-approve-toggle"
-            labelText="auto-approve"
-            title="Auto-approve permission requests across all orchestration chats and their workers"
-            checked={autoApproval}
-            disabled={autoApprovalSaving || !onAutoApprovalChange}
-            onChange={async (_event, { checked }) => {
-              if (!onAutoApprovalChange) return;
-              setAutoApprovalSaving(true);
-              setAutoApprovalError(false);
-              try {
-                await onAutoApprovalChange(checked);
-              } catch {
-                setAutoApprovalError(true);
-              } finally {
-                setAutoApprovalSaving(false);
-              }
-            }}
-          />
-          {autoApprovalError && (
-            <span className="header-inline-error" role="alert">
-              Could not save auto-approve. Try again.
-            </span>
-          )}
-        </div>
+        {connected !== undefined && (
+          <div className="product-header-center">
+            <BackendStatus connected={connected} />
+          </div>
+        )}
         <div className="product-utilities">
-          {connected !== undefined && (
-            <span role="status">
-              {connected ? "Backend connected" : "Reconnecting to backend…"}
-            </span>
-          )}
           <Button
             size="md"
             kind="ghost"
@@ -250,21 +228,18 @@ export function PageTabBar({
         aria-busy={navigation.busy || undefined}
         className="product-navigation"
         aria-label="Product navigation"
-        expanded={mobileOpen}
+        expanded={navigationOpen}
+        isPersistent={false}
         onOverlayClick={closeNavigation}
         onSideNavBlur={closeNavigation}
+        onToggle={(event: unknown, open?: boolean) => {
+          if (escapeClosesNavigation(event, open)) dismissNavigation();
+        }}
         onClick={(event) => {
-          if ((event.target as HTMLElement).closest('[role="tab"]')) closeNavigation();
+          if ((event.target as HTMLElement).closest('[role="tab"]')) dismissNavigation();
         }}
       >
         <div id="navigation-sidebar-content">
-          {showRelayDot && (
-            <RelayPulse
-              chat={chats.find((chat) => chat.kind === "relay" && !chat.customAgentId)}
-              connected={!!connected}
-              listening={relayListening}
-            />
-          )}
           <PageTabList
             tabs={tabs}
             settingsSection={settingsSection}
@@ -382,7 +357,15 @@ const sidebarGroups = {
   Knowledge: ["vector-search", "memory"],
   Prompts: ["commands", "prompts"],
   System: ["tables", "debugger", "health-check", "heartbeat", "system-manager", "usage"],
-  Settings: ["about", "appearance", "polling-settings", "table-defaults", "text", "updates"],
+  Settings: [
+    "about",
+    "appearance",
+    "auto-approve",
+    "polling-settings",
+    "table-defaults",
+    "text",
+    "updates",
+  ],
   "Contributor Tools": ["clone-code60", "episodic-memory", "rag"],
   Experiments: ["container-preview", "mission-control", "web-server", "token-vision"],
 } as const satisfies Record<string, readonly (PageId | SettingsSectionId)[]>;
@@ -435,7 +418,10 @@ function NavigationSection({
       renderIcon={() => <Icon className="carbon-icon page-tab-icon" name={topLevelIcons[title]} />}
       tabIndex={0}
       onKeyDown={(event) => {
-        if (event.key === "Escape" && !event.defaultPrevented) button.current?.focus();
+        if (event.key !== "Escape" || event.defaultPrevented) return;
+        // An open group takes Escape to close itself; Escape on a closed one closes the navigation.
+        if (button.current?.getAttribute("aria-expanded") === "true") event.stopPropagation();
+        button.current?.focus();
       }}
     >
       <li

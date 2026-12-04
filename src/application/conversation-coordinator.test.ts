@@ -220,6 +220,19 @@ describe("conversation coordination", () => {
     ]);
     expect(coordinator.workerOwner("new", "/project")).toBe(restored);
     expect(coordinator.workerOwner("elsewhere", "/project")).toBeUndefined();
+
+    // A rewind cuts tasks and registrations back; only workers the chat lost are retired.
+    const before = [...coordinator.dispatchedWorkers(restored, "/project").keys()];
+    restored.tasks = restored.tasks.slice(0, 1);
+    coordinator.forgetWorkers(restored);
+    coordinator.retire(restored, before, "/project");
+    expect([...restored.retiredWorkers]).toEqual(["new"]);
+    // A restart replaces the chat; everything the old chat dispatched or retired stays retired.
+    const replacement = coordinator.replace(restored, "/project");
+    expect([...replacement.retiredWorkers]).toEqual(["new", "old-a", "old-b"]);
+    expect(coordinator.dispatchedWorkers(replacement, "/project").size).toBe(0);
+    expect(coordinator.sessions).toContain(replacement);
+    expect(coordinator.sessions).not.toContain(restored);
     coordinator.stop();
   });
 
