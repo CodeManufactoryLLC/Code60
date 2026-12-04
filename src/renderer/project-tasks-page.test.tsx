@@ -1,9 +1,14 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import type { ApplicationClient, ProjectTask, Snapshot } from "../bridge/index.js";
-import { ProjectTaskBoard } from "./project-task-board.js";
+import {
+  type ApplicationClient,
+  PROJECT_TASK_LIMIT,
+  type ProjectTask,
+  type Snapshot,
+} from "../bridge/index.js";
 import { ProjectTaskDialog } from "./project-task-dialog.js";
 import { projectTaskColumns, projectTaskRow } from "./project-task-list.js";
+import { detailsTask, taskDetails } from "./project-tasks-model.js";
 import { ProjectTasksPage } from "./project-tasks-page.js";
 import { defaultTextStyles } from "./typography.js";
 
@@ -92,39 +97,6 @@ describe("Projects page", () => {
   });
 });
 
-describe("Project task board", () => {
-  it("renders four labelled columns with counts, cards and keyboard actions", () => {
-    const html = renderToStaticMarkup(
-      <ProjectTaskBoard
-        tasks={[task(), task({ id: uuid(2), name: "Ship", status: "done", description: "" })]}
-        active
-        busy={false}
-        actions={() => []}
-        onMove={vi.fn()}
-      />,
-    );
-    for (const heading of ["Backlog", "Ready", "In-Progress", "Done"])
-      expect(html).toContain(`${heading} <span class="project-task-count">`);
-    expect(html).toContain("(1)</span>");
-    expect(html).toContain("(0)</span>");
-    expect(html.match(/No tasks/g)).toHaveLength(2);
-    expect(html).toContain('aria-label="More actions for Write docs"');
-    // The name is plain text: editing goes through More actions only.
-    expect(html).toContain('<h3 class="project-task-card-name">Write docs</h3>');
-    expect(html).not.toMatch(/<button[^>]*project-task-card-name/);
-    expect(html).toContain('draggable="true"');
-    expect(html).toContain("second &lt;b&gt;line&lt;/b&gt;");
-    expect(html).not.toContain("cds--tag");
-  });
-
-  it("disables dragging while a write is pending", () => {
-    const html = renderToStaticMarkup(
-      <ProjectTaskBoard tasks={[task()]} active busy actions={() => []} onMove={vi.fn()} />,
-    );
-    expect(html).toContain('draggable="false"');
-  });
-});
-
 describe("Project task dialog and list", () => {
   it("labels the create and edit dialogs", () => {
     const create = renderToStaticMarkup(
@@ -169,6 +141,43 @@ describe("Project task dialog and list", () => {
       status: "In-Progress",
       description: "First line second <b>line</b>",
       updated: "2026-12-02T00:00:00.000Z",
+      order: 2 * (PROJECT_TASK_LIMIT + 1),
     });
+    expect(projectTaskRow(task({ status: "done", position: 9 }), 2).order).toBe(
+      3 * (PROJECT_TASK_LIMIT + 1) + 2,
+    );
+  });
+});
+
+describe("Task details on the Projects page", () => {
+  const a = task({ id: uuid(1), name: "A" });
+  const b = task({ id: uuid(2), name: "B" });
+  const open = (entry: ProjectTask, focus = false) =>
+    ({ type: "open", task: entry, focus }) as const;
+
+  it("opens a clicked task, switches to another one and closes on request", () => {
+    let state = taskDetails(undefined, open(a));
+    expect(state).toEqual({ id: uuid(1), focus: false });
+    state = taskDetails(state, open(b, true));
+    expect(state).toEqual({ id: uuid(2), focus: true });
+    expect(taskDetails(state, { type: "close" })).toBeUndefined();
+  });
+
+  it("follows changes to the shown task and closes when it is deleted or the project changes", () => {
+    const state = taskDetails(undefined, open(a));
+    const moved = { ...a, status: "done" as const, position: 3, name: "A renamed" };
+    expect(taskDetails(state, { type: "tasks", tasks: [moved, b], loaded: true })).toBe(state);
+    expect(detailsTask([moved, b], state?.id)).toMatchObject({ name: "A renamed", status: "done" });
+    expect(taskDetails(state, { type: "tasks", tasks: [b], loaded: true })).toBeUndefined();
+    // While a list is loading the panel stays open.
+    expect(taskDetails(state, { type: "tasks", tasks: [], loaded: false })).toBe(state);
+    expect(taskDetails(state, { type: "project" })).toBeUndefined();
+    expect(taskDetails(undefined, { type: "tasks", tasks: [], loaded: true })).toBeUndefined();
+  });
+
+  it("keeps the board and list in a layout without the panel until a task is opened", () => {
+    const html = page({ openProjects: [project(10, "/code/app", true)] });
+    expect(html).not.toContain("project-task-details");
+    expect(html).not.toContain("project-tasks-body-details");
   });
 });

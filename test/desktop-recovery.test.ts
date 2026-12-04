@@ -93,6 +93,7 @@ async function setup(
     projectTasks: () => [],
     createProjectTask() {},
     updateProjectTask() {},
+    placeProjectTask() {},
     deleteProjectTask: () => false,
     saveConfiguration() {},
     deleteConfiguration() {},

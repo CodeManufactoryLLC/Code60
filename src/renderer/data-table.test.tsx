@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
-import { DataTable, orderedRows } from "./data-table.js";
+import { activatesRow, DataTable, orderedRows } from "./data-table.js";
 import { TablePreview } from "./table-preview.js";
 import { defaultView } from "./table-view.js";
 import { defaultTextStyles } from "./typography.js";
@@ -101,4 +101,49 @@ it("omits selection radios, search, filters and sortable headers when disabled",
   expect(html).toContain(">Enabled<");
   expect(html).toContain(">Source<");
   expect(html).toContain(">Actions<");
+});
+
+const activationTable = (onActivate?: (id: string) => void) =>
+  renderToStaticMarkup(
+    <DataTable
+      tableId="mcp-servers"
+      rows={[
+        { id: "deepwiki", label: "DeepWiki", enabled: "Yes" },
+        { id: "context7", label: "Context7", enabled: "No" },
+      ]}
+      columns={[
+        { key: "label", title: "Label", width: 180 },
+        { key: "enabled", title: "Enabled", width: 90 },
+      ]}
+      initialSort="label"
+      display={(row, key) => row[key]}
+      selected="deepwiki"
+      onSelect={() => {}}
+      onActions={() => {}}
+      {...(onActivate ? { onActivate } : {})}
+      lines={{ horizontal: true, vertical: false, heading: true }}
+      density="medium"
+      fit
+      textStyles={defaultTextStyles}
+    />,
+  );
+it("leaves rows unfocusable and the markup unchanged without onActivate", () => {
+  const html = activationTable();
+  const rows = html.match(/<tr[^>]*data-row-id="[^"]+"[^>]*>/g) ?? [];
+  expect(rows).toHaveLength(2);
+  for (const row of rows) expect(row).not.toContain("tabindex");
+  expect(html).not.toMatch(/<tr[^>]*tabindex/);
+});
+it("makes every body row a keyboard stop when onActivate is given", () => {
+  const rows = activationTable(() => {}).match(/<tr[^>]*data-row-id="[^"]+"[^>]*>/g) ?? [];
+  expect(rows).toHaveLength(2);
+  for (const row of rows) expect(row).toContain('tabindex="0"');
+  // Rows differ from the default markup only by their tabindex.
+  expect(activationTable(() => {}).replaceAll(' tabindex="0"', "")).toBe(activationTable());
+});
+it("activates a row only for Enter on the row itself, not on a control inside it", () => {
+  expect(activatesRow({ key: "Enter", onRow: true, fromControl: false })).toBe(true);
+  expect(activatesRow({ key: " ", onRow: true, fromControl: false })).toBe(false);
+  expect(activatesRow({ key: "Enter", onRow: false, fromControl: false })).toBe(false);
+  expect(activatesRow({ key: "Enter", onRow: true, fromControl: true })).toBe(false);
 });

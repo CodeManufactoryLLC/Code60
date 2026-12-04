@@ -94,19 +94,124 @@ export function tasksByStatus(
   return columns;
 }
 
-/** Shows a move at once; the backend's returned list replaces it, or the old list is restored. */
-export function optimisticMove(
+const clamp = (value: number, max: number) => Math.min(Math.max(0, value), max);
+
+/**
+ * Shows a placement at once, renumbering the affected columns as the backend does; the
+ * backend's returned list replaces it, or the old list is restored.
+ */
+export function optimisticPlace(
   tasks: readonly ProjectTask[],
   id: string,
   status: ProjectTaskStatus,
+  index: number,
 ): ProjectTask[] {
-  const end = Math.max(
-    -1,
-    ...tasks.filter((task) => task.status === status).map((t) => t.position),
-  );
-  return tasks.map((task) =>
-    task.id === id && task.status !== status ? { ...task, status, position: end + 1 } : task,
-  );
+  const moving = tasks.find((task) => task.id === id);
+  if (!moving) return [...tasks];
+  const columns = tasksByStatus(tasks);
+  const source = columns[moving.status].filter((task) => task.id !== id);
+  const target = moving.status === status ? source : columns[status];
+  const placed = target.toSpliced(clamp(index, target.length), 0, { ...moving, status });
+  const next = new Map<string, Pick<ProjectTask, "status" | "position">>();
+  for (const column of moving.status === status ? [placed] : [source, placed])
+    column.forEach((task, position) => {
+      next.set(task.id, { status: task.status, position });
+    });
+  return tasks.map((task) => {
+    const change = next.get(task.id);
+    return change && (change.status !== task.status || change.position !== task.position)
+      ? { ...task, ...change }
+      : task;
+  });
+}
+
+/** The index a task has in its own column, counted without it, as placements use. */
+export const columnIndex = (column: readonly ProjectTask[], task: Pick<ProjectTask, "id">) =>
+  column.findIndex((entry) => entry.id === task.id);
+
+/** True when placing the task there would leave it where it is. */
+export function samePlace(
+  column: readonly ProjectTask[],
+  task: Pick<ProjectTask, "id" | "status">,
+  status: ProjectTaskStatus,
+  index: number,
+): boolean {
+  const current = columnIndex(column, task);
+  return task.status === status && current >= 0 && clamp(index, column.length - 1) === current;
+}
+
+export type ReorderKind = "up" | "down" | "top" | "bottom";
+
+/** The index for a reorder within the task's column, or undefined when it can't apply there. */
+export function reorderTarget(
+  column: readonly ProjectTask[],
+  task: Pick<ProjectTask, "id">,
+  kind: ReorderKind,
+): number | undefined {
+  const index = columnIndex(column, task);
+  const last = column.length - 1;
+  if (index < 0) return undefined;
+  if (kind === "up" || kind === "top")
+    return index > 0 ? (kind === "up" ? index - 1 : 0) : undefined;
+  return index < last ? (kind === "down" ? index + 1 : last) : undefined;
+}
+
+export interface TaskPlace {
+  status: ProjectTaskStatus;
+  index: number;
+}
+
+/**
+ * Alt+Up and Alt+Down reorder a focused card within its column; Alt+Left and Alt+Right move it
+ * to the top of the neighbouring column. Undefined when the key does not apply.
+ */
+export function keyboardPlace(
+  column: readonly ProjectTask[],
+  task: Pick<ProjectTask, "id" | "status">,
+  event: { altKey: boolean; key: string },
+): TaskPlace | undefined {
+  if (!event.altKey) return undefined;
+  if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+    const index = reorderTarget(column, task, event.key === "ArrowUp" ? "up" : "down");
+    return index === undefined ? undefined : { status: task.status, index };
+  }
+  const direction = event.key === "ArrowLeft" ? -1 : event.key === "ArrowRight" ? 1 : undefined;
+  const status = direction && adjacentStatus(task.status, direction);
+  return status ? { status, index: 0 } : undefined;
+}
+
+export interface CardRect {
+  id: string;
+  top: number;
+  height: number;
+}
+
+/**
+ * Where a dragged card lands among a column's cards: before the first card whose middle is
+ * below the pointer. The dragged card itself is not counted, as placements expect.
+ */
+export function dropIndex(cards: readonly CardRect[], pointerY: number, draggedId?: string) {
+  return cards.filter((card) => card.id !== draggedId && card.top + card.height / 2 < pointerY)
+    .length;
+}
+
+/**
+ * Where the drop placeholder goes among the column's rendered cards (the dragged card
+ * included), or undefined when the column is not the target or the card would not move.
+ */
+export function placeholderSlot(
+  column: readonly ProjectTask[],
+  status: ProjectTaskStatus,
+  target: TaskPlace | undefined,
+  dragged: Pick<ProjectTask, "id" | "status"> | undefined,
+): number | undefined {
+  if (target?.status !== status) return undefined;
+  const index = clamp(target.index, column.length);
+  if (!dragged || dragged.status !== status) return index;
+  const current = columnIndex(column, dragged);
+  if (current < 0) return index;
+  if (samePlace(column, dragged, status, index)) return undefined;
+  return index >= current ? index + 1 : index;
 }
 
 export const emptyTaskDraft = (status: ProjectTaskStatus = "backlog"): TaskDraft => ({
@@ -171,49 +276,96 @@ export interface TaskMenuItem {
   id: string;
   label: string;
   danger?: boolean;
-  kind: "edit" | "move" | "delete";
+  disabled?: boolean;
+  kind: "edit" | "place" | "delete";
   status?: ProjectTaskStatus;
+  index?: number;
 }
 
-/** Edit, a Move to item for every other status (the keyboard path for drag and drop), then Delete. */
-export function taskMenuItems(task: ProjectTask): TaskMenuItem[] {
+const REORDER_ITEMS: { kind: ReorderKind; label: string }[] = [
+  { kind: "up", label: "Move up" },
+  { kind: "down", label: "Move down" },
+  { kind: "top", label: "Move to top" },
+  { kind: "bottom", label: "Move to bottom" },
+];
+
+/**
+ * Grouped menu items: [Edit], [Move up, Move down, Move to top, Move to bottom] when the card's
+ * column is given (the board), [Move to <status> for every other status], [Delete]. Reorder
+ * items that can't apply at the card's position are disabled.
+ */
+export function taskMenuItems(
+  task: ProjectTask,
+  column?: readonly ProjectTask[],
+): TaskMenuItem[][] {
+  const reorder = column
+    ? [
+        REORDER_ITEMS.map(({ kind, label }): TaskMenuItem => {
+          const index = reorderTarget(column, task, kind);
+          return {
+            id: `project-task-${kind}-${task.id}`,
+            label,
+            kind: "place",
+            status: task.status,
+            ...(index === undefined ? { disabled: true } : { index }),
+          };
+        }),
+      ]
+    : [];
   return [
-    { id: `project-task-edit-${task.id}`, label: "Edit", kind: "edit" },
-    ...PROJECT_TASK_STATUSES.filter((status) => status !== task.status).map((status) => ({
+    [{ id: `project-task-edit-${task.id}`, label: "Edit", kind: "edit" }],
+    ...reorder,
+    PROJECT_TASK_STATUSES.filter((status) => status !== task.status).map((status) => ({
       id: `project-task-move-${status}-${task.id}`,
       label: `Move to ${PROJECT_TASK_STATUS_LABELS[status]}`,
-      kind: "move" as const,
+      kind: "place" as const,
       status,
+      index: 0,
     })),
-    { id: `project-task-delete-${task.id}`, label: "Delete", danger: true, kind: "delete" },
+    [{ id: `project-task-delete-${task.id}`, label: "Delete", danger: true, kind: "delete" }],
   ];
 }
 
 export interface TaskActionHandlers {
   close(): void;
   edit(task: ProjectTask): void;
-  move(task: ProjectTask, status: ProjectTaskStatus): void;
+  place(task: ProjectTask, status: ProjectTaskStatus, index: number): void;
   remove(task: ProjectTask): void;
 }
 
-/** Menu actions for a card or row; each closes the menu before acting. */
+/** A menu action; `places` marks the ones that move the card, so the board can keep its focus. */
+export interface TaskAction {
+  id: string;
+  label: string;
+  danger?: boolean;
+  disabled: boolean;
+  places?: boolean;
+  run(): void;
+}
+
+/** Grouped menu actions for a card or row; each closes the menu before acting. */
 export function taskActions(
   task: ProjectTask,
   busy: boolean,
   handlers: TaskActionHandlers,
-): { id: string; label: string; danger?: boolean; disabled: boolean; run(): void }[] {
-  return taskMenuItems(task).map((item) => ({
-    id: item.id,
-    label: item.label,
-    ...(item.danger ? { danger: true } : {}),
-    disabled: busy,
-    run: () => {
-      handlers.close();
-      if (item.kind === "edit") handlers.edit(task);
-      else if (item.kind === "delete") handlers.remove(task);
-      else if (item.status) handlers.move(task, item.status);
-    },
-  }));
+  column?: readonly ProjectTask[],
+): TaskAction[][] {
+  return taskMenuItems(task, column).map((group) =>
+    group.map((item) => ({
+      id: item.id,
+      label: item.label,
+      ...(item.danger ? { danger: true } : {}),
+      ...(item.kind === "place" ? { places: true } : {}),
+      disabled: busy || !!item.disabled,
+      run: () => {
+        handlers.close();
+        if (item.kind === "edit") handlers.edit(task);
+        else if (item.kind === "delete") handlers.remove(task);
+        else if (item.status && item.index !== undefined)
+          handlers.place(task, item.status, item.index);
+      },
+    })),
+  );
 }
 
 /** Adjacent column for Alt+Arrow keyboard moves, or undefined at the board's edge. */
@@ -224,30 +376,56 @@ export function adjacentStatus(
   return PROJECT_TASK_STATUSES[PROJECT_TASK_STATUSES.indexOf(status) + direction];
 }
 
-/** Alt+Left or Alt+Right moves a focused card to the neighbouring column. */
-export function keyboardMoveStatus(
-  status: ProjectTaskStatus,
-  event: { altKey: boolean; key: string },
-): ProjectTaskStatus | undefined {
-  if (!event.altKey) return undefined;
-  if (event.key === "ArrowLeft") return adjacentStatus(status, -1);
-  if (event.key === "ArrowRight") return adjacentStatus(status, 1);
-  return undefined;
-}
-
 /** The dragged task named by a drop, ignoring ids that are no longer on the board. */
 export const droppedTask = (tasks: readonly ProjectTask[], id: string): ProjectTask | undefined =>
   id ? tasks.find((task) => task.id === id) : undefined;
 
-/** A column previews the drop only when the dragged card would actually move into it. */
-export const showsDropPlaceholder = (
-  status: ProjectTaskStatus,
-  target: ProjectTaskStatus | undefined,
-  draggedStatus: ProjectTaskStatus | undefined,
-): boolean => target === status && draggedStatus !== status;
+/**
+ * Whether a click on a card opens its details: only a completed click on the card itself, not
+ * one that ends a drag or comes from its More actions button or menu.
+ */
+export const cardClickOpens = (click: {
+  dragged: boolean;
+  inCard: boolean;
+  fromControl: boolean;
+}): boolean => !click.dragged && click.inCard && !click.fromControl;
+
+/** Clicks from these elements belong to a card's own controls, not to the card. */
+export const CARD_CONTROL_SELECTOR = "button, a, input, select, textarea, [role^='menu']";
 
 export const statusOrder = (status: ProjectTaskStatus): number =>
   PROJECT_TASK_STATUSES.indexOf(status);
 
-export const moveAnnouncement = (task: Pick<ProjectTask, "name">, status: ProjectTaskStatus) =>
-  `Moved ${task.name} to ${PROJECT_TASK_STATUS_LABELS[status]}.`;
+/** Live-region text for a successful placement; `index` is zero-based. */
+export const placeAnnouncement = (
+  task: Pick<ProjectTask, "name">,
+  index: number,
+  count: number,
+  status: ProjectTaskStatus,
+) =>
+  `Moved ${task.name} to position ${index + 1} of ${count} in ${PROJECT_TASK_STATUS_LABELS[status]}.`;
+
+/** The task the details panel shows, read live so it follows moves and edits. */
+export const detailsTask = (
+  tasks: readonly ProjectTask[],
+  id: string | undefined,
+): ProjectTask | undefined => (id ? tasks.find((task) => task.id === id) : undefined);
+
+/** The task the details panel shows, and whether the panel takes focus when it opens. */
+export type TaskDetails = { id: string; focus: boolean } | undefined;
+export type TaskDetailsEvent =
+  | { type: "open"; task: Pick<ProjectTask, "id">; focus: boolean }
+  | { type: "close" }
+  | { type: "project" }
+  | { type: "tasks"; tasks: readonly ProjectTask[]; loaded: boolean };
+
+/**
+ * Opening another task switches the panel. Close and a project or database switch close it,
+ * and so does a loaded list without the shown task, such as after a delete.
+ */
+export function taskDetails(state: TaskDetails, event: TaskDetailsEvent): TaskDetails {
+  if (event.type === "open") return { id: event.task.id, focus: event.focus };
+  if (event.type === "tasks")
+    return state && event.loaded && !detailsTask(event.tasks, state.id) ? undefined : state;
+  return undefined;
+}

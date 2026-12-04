@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { Fragment, useEffect, useId, useRef, useState } from "react";
 import {
   PROJECT_TASK_STATUS_LABELS,
   PROJECT_TASK_STATUSES,
@@ -6,50 +6,86 @@ import {
   type ProjectTaskStatus,
 } from "../bridge/index.js";
 import { DropdownMenu } from "./carbon/dropdown-menu.js";
-import type { PageAction } from "./content-page-header.js";
 import {
+  CARD_CONTROL_SELECTOR,
+  type CardRect,
+  cardClickOpens,
+  dropIndex,
   droppedTask,
-  keyboardMoveStatus,
-  showsDropPlaceholder,
+  keyboardPlace,
+  placeholderSlot,
   TASK_DRAG_TYPE,
+  type TaskAction,
+  type TaskPlace,
   tasksByStatus,
 } from "./project-tasks-model.js";
 
+const cardRects = (column: HTMLElement): CardRect[] =>
+  [...column.querySelectorAll<HTMLElement>("[data-task-id]")].map((card) => {
+    const bounds = card.getBoundingClientRect();
+    return { id: card.dataset.taskId ?? "", top: bounds.top, height: bounds.height };
+  });
+
 /**
- * Four status columns. Cards move by drag and drop, Alt+Left or Alt+Right while the card's More
- * actions button has focus, or the More actions menu, which also edits and deletes.
+ * Four status columns. A card opens its details on click or Enter. Cards move to an exact
+ * position by drag and drop, Alt+Arrow keys while the card or its More actions button has
+ * focus, or the More actions menu, which also edits and deletes.
  */
 export function ProjectTaskBoard({
   tasks,
   active,
   busy,
   actions,
-  onMove,
+  onPlace,
+  onOpen,
 }: {
   tasks: readonly ProjectTask[];
   active: boolean;
   busy: boolean;
-  actions(task: ProjectTask): readonly PageAction[];
-  onMove(task: ProjectTask, status: ProjectTaskStatus): void;
+  /** Grouped menu actions for a card, given the cards of its column. */
+  actions(task: ProjectTask, column: readonly ProjectTask[]): readonly (readonly TaskAction[])[];
+  onPlace(task: ProjectTask, status: ProjectTaskStatus, index: number): void;
+  /** `keyboard` is true after Enter, so the panel can take focus. */
+  onOpen(task: ProjectTask, keyboard: boolean): void;
 }) {
   const id = useId();
+  const board = useRef<HTMLDivElement>(null);
   const columns = tasksByStatus(tasks);
   const [dragging, setDragging] = useState<string>();
-  const [target, setTarget] = useState<ProjectTaskStatus>();
+  const [target, setTarget] = useState<TaskPlace>();
   const [dragHeight, setDragHeight] = useState<number>();
-  const draggedStatus = tasks.find((task) => task.id === dragging)?.status;
+  // Set when a press turns into a drag, so the click that may follow does not open details.
+  const dragStarted = useRef(false);
+  // The card a keyboard or menu move should keep focused once the board re-renders.
+  const [focusId, setFocusId] = useState<string>();
+  const dragged = tasks.find((task) => task.id === dragging);
   const clear = () => {
     setDragging(undefined);
     setTarget(undefined);
     setDragHeight(undefined);
   };
+  const place = (task: ProjectTask, status: ProjectTaskStatus, index: number) => {
+    setFocusId(task.id);
+    onPlace(task, status, index);
+  };
+  // biome-ignore lint/correctness/useExhaustiveDependencies: tasks and busy mark each re-render after a move.
+  useEffect(() => {
+    if (!focusId) return;
+    const card = board.current?.querySelector<HTMLElement>(
+      `[data-task-id="${CSS.escape(focusId)}"]`,
+    );
+    card?.focus();
+    // Keep focusing until the save settles, since closing the menu returns focus to its button.
+    if (!busy) setFocusId(undefined);
+  }, [focusId, tasks, busy]);
   return (
-    <div className="project-task-board">
+    <div className="project-task-board" ref={board}>
       {PROJECT_TASK_STATUSES.map((status) => {
         const heading = `${id}-${status}`;
         const entries = columns[status];
+        const slot = placeholderSlot(entries, status, target, dragged);
         // A dotted outline the size of the dragged card shows where it will land.
-        const placeholder = showsDropPlaceholder(status, target, draggedStatus) && (
+        const placeholder = (
           <li
             className="project-task-card-placeholder"
             aria-hidden="true"
@@ -66,65 +102,104 @@ export function ProjectTaskBoard({
               if (!event.dataTransfer.types.includes(TASK_DRAG_TYPE)) return;
               event.preventDefault();
               event.dataTransfer.dropEffect = "move";
-              if (target !== status) setTarget(status);
+              const index = dropIndex(cardRects(event.currentTarget), event.clientY, dragging);
+              if (target?.status !== status || target.index !== index) setTarget({ status, index });
             }}
             onDragLeave={(event) => {
               if (!event.currentTarget.contains(event.relatedTarget as Node | null))
                 setTarget(undefined);
             }}
             onDrop={(event) => {
+              const index = dropIndex(cardRects(event.currentTarget), event.clientY, dragging);
               clear();
               const task = droppedTask(tasks, event.dataTransfer.getData(TASK_DRAG_TYPE));
               if (!task) return;
               event.preventDefault();
-              if (task.status !== status) onMove(task, status);
+              onPlace(task, status, index);
             }}
           >
             <h2 id={heading} className="project-task-column-title">
               {PROJECT_TASK_STATUS_LABELS[status]}{" "}
               <span className="project-task-count">({entries.length})</span>
             </h2>
-            {entries.length || placeholder ? (
+            {entries.length || slot !== undefined ? (
               <ul className="project-task-cards">
-                {entries.map((task) => (
-                  <li
-                    key={task.id}
-                    className={`project-task-card${dragging === task.id ? " project-task-card-dragging" : ""}`}
-                    draggable={!busy}
-                    onDragStart={(event) => {
-                      event.dataTransfer.setData(TASK_DRAG_TYPE, task.id);
-                      event.dataTransfer.effectAllowed = "move";
-                      setDragging(task.id);
-                      setDragHeight(event.currentTarget.getBoundingClientRect().height);
-                    }}
-                    onDragEnd={clear}
-                    onKeyDown={(event) => {
-                      // Alt+Arrow from the card's own controls; ignore keys from the open menu,
-                      // which is rendered outside the card.
-                      if (!busy && event.currentTarget.contains(event.target as Node)) {
-                        const next = keyboardMoveStatus(task.status, event);
-                        if (!next) return;
+                {entries.map((task, index) => (
+                  <Fragment key={task.id}>
+                    {slot === index && placeholder}
+                    <li
+                      className={`project-task-card${dragging === task.id ? " project-task-card-dragging" : ""}`}
+                      data-task-id={task.id}
+                      // biome-ignore lint/a11y/noNoninteractiveTabindex: a card is a focusable item that opens its details and moves with Alt+Arrow keys.
+                      tabIndex={0}
+                      aria-label={`${task.name}, ${PROJECT_TASK_STATUS_LABELS[task.status]}`}
+                      draggable={!busy}
+                      onPointerDown={() => {
+                        dragStarted.current = false;
+                      }}
+                      onDragStart={(event) => {
+                        dragStarted.current = true;
+                        event.dataTransfer.setData(TASK_DRAG_TYPE, task.id);
+                        event.dataTransfer.effectAllowed = "move";
+                        setDragging(task.id);
+                        setDragHeight(event.currentTarget.getBoundingClientRect().height);
+                      }}
+                      onDragEnd={clear}
+                      onClick={(event) => {
+                        const element = event.target instanceof Element ? event.target : null;
+                        const opens = cardClickOpens({
+                          dragged: dragStarted.current,
+                          // Menu items render outside the card but their events bubble here.
+                          inCard: !!element && event.currentTarget.contains(element),
+                          fromControl: !!element?.closest(CARD_CONTROL_SELECTOR),
+                        });
+                        dragStarted.current = false;
+                        if (opens) onOpen(task, false);
+                      }}
+                      onKeyDown={(event) => {
+                        // Keys from the open menu, which is rendered outside the card, are ignored.
+                        if (!event.currentTarget.contains(event.target as Node)) return;
+                        if (event.key === "Enter" && event.target === event.currentTarget) {
+                          event.preventDefault();
+                          onOpen(task, true);
+                          return;
+                        }
+                        if (busy || !event.altKey || !event.key.startsWith("Arrow")) return;
+                        // Alt+Arrow at an edge leaves the card where it is.
                         event.preventDefault();
-                        onMove(task, next);
-                      }
-                    }}
-                  >
-                    <div className="project-task-card-header">
-                      <h3 className="project-task-card-name">{task.name}</h3>
-                      <DropdownMenu
-                        iconOnly
-                        label={`More actions for ${task.name}`}
-                        active={active}
-                        disabled={busy}
-                        items={actions(task)}
-                      />
-                    </div>
-                    {task.description && (
-                      <p className="project-task-card-description">{task.description}</p>
-                    )}
-                  </li>
+                        const next = keyboardPlace(entries, task, event);
+                        if (next) place(task, next.status, next.index);
+                      }}
+                    >
+                      <div className="project-task-card-header">
+                        <h3 className="project-task-card-name">{task.name}</h3>
+                        <DropdownMenu
+                          iconOnly
+                          label={`More actions for ${task.name}`}
+                          active={active}
+                          disabled={busy}
+                          groups={actions(task, entries).map((group) =>
+                            group.map((action) =>
+                              action.places
+                                ? {
+                                    ...action,
+                                    run: () => {
+                                      setFocusId(task.id);
+                                      action.run();
+                                    },
+                                  }
+                                : action,
+                            ),
+                          )}
+                        />
+                      </div>
+                      {task.description && (
+                        <p className="project-task-card-description">{task.description}</p>
+                      )}
+                    </li>
+                  </Fragment>
                 ))}
-                {placeholder}
+                {slot === entries.length && placeholder}
               </ul>
             ) : (
               <p className="project-task-empty">No tasks</p>

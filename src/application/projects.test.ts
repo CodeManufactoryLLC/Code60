@@ -439,7 +439,7 @@ describe.skipIf(!sqliteAvailable())("project tasks", () => {
     check.close();
   });
 
-  it("orders tasks per column, appends moves and refuses stale revisions", () => {
+  it("creates tasks at the top, moves edited status changes to the top and refuses stale revisions", () => {
     const db = openProjectDatabase(join(directory, "tasks.sqlite"), true);
     const a = task("A");
     const b = task("B");
@@ -451,19 +451,19 @@ describe.skipIf(!sqliteAvailable())("project tasks", () => {
     expect(
       tasks.map((entry) => [entry.name, entry.status, entry.position, entry.revision]).sort(),
     ).toEqual([
-      ["A", "backlog", 0, 1],
-      ["B", "backlog", 1, 1],
+      ["A", "backlog", 1, 1],
+      ["B", "backlog", 0, 1],
       ["C", "ready", 0, 1],
     ]);
     db.updateProjectTask("/repo", { id: a.id, revision: 1, status: "ready" }, "2026-01-02");
     tasks = db.projectTasks("/repo");
-    const moved = tasks.find((entry) => entry.id === a.id);
-    expect(moved).toMatchObject({
+    expect(tasks.find((entry) => entry.id === a.id)).toMatchObject({
       status: "ready",
-      position: 1,
+      position: 0,
       revision: 2,
       updatedAt: "2026-01-02",
     });
+    expect(tasks.find((entry) => entry.id === c.id)).toMatchObject({ position: 1, revision: 1 });
     expect(() =>
       db.updateProjectTask("/repo", { id: a.id, revision: 1, status: "done" }, "x"),
     ).toThrow("This task changed. Reload and try again.");
@@ -475,7 +475,7 @@ describe.skipIf(!sqliteAvailable())("project tasks", () => {
     expect(db.projectTasks("/repo").find((entry) => entry.id === a.id)).toMatchObject({
       name: "Renamed",
       description: "Details",
-      position: 1,
+      position: 0,
       revision: 3,
     });
     expect(() =>
@@ -485,6 +485,104 @@ describe.skipIf(!sqliteAvailable())("project tasks", () => {
       db.createProjectTask("/repo", { ...task("Bad"), name: "two\nlines" }, "x"),
     ).toThrow();
     db.close();
+  });
+
+  it("places tasks at exact positions, renumbers columns and bumps only the moved task", () => {
+    const db = openProjectDatabase(join(directory, "place.sqlite"), true);
+    const a = task("A");
+    const b = task("B");
+    const c = task("C");
+    const d = task("D");
+    const r = task("R", "ready");
+    // Created at the top, so the backlog reads A, B, C, D after creating them in reverse.
+    for (const entry of [d, c, b, a, r]) db.createProjectTask("/repo", entry, "2026-01-01");
+    const column = (status: string) =>
+      db
+        .projectTasks("/repo")
+        .filter((entry) => entry.status === status)
+        .sort((left, right) => left.position - right.position);
+    const names = (status: string) => column(status).map((entry) => entry.name);
+    const revision = (id: string) =>
+      db.projectTasks("/repo").find((entry) => entry.id === id)?.revision ?? 0;
+    const place = (id: string, status: "backlog" | "ready" | "done", index: number) =>
+      db.placeProjectTask("/repo", { id, revision: revision(id), status, index }, "2026-01-02");
+    expect(names("backlog")).toEqual(["A", "B", "C", "D"]);
+
+    place(a.id, "backlog", 1);
+    expect(names("backlog")).toEqual(["B", "A", "C", "D"]);
+    place(a.id, "backlog", 0);
+    expect(names("backlog")).toEqual(["A", "B", "C", "D"]);
+    place(b.id, "backlog", 3);
+    expect(names("backlog")).toEqual(["A", "C", "D", "B"]);
+    place(b.id, "backlog", 0);
+    expect(names("backlog")).toEqual(["B", "A", "C", "D"]);
+    expect(column("backlog").map((entry) => entry.position)).toEqual([0, 1, 2, 3]);
+    expect([revision(a.id), revision(b.id), revision(c.id), revision(d.id)]).toEqual([3, 3, 1, 1]);
+
+    place(c.id, "ready", 1);
+    expect(names("backlog")).toEqual(["B", "A", "D"]);
+    expect(names("ready")).toEqual(["R", "C"]);
+    expect(column("backlog").map((entry) => entry.position)).toEqual([0, 1, 2]);
+    expect(column("ready").map((entry) => entry.position)).toEqual([0, 1]);
+    expect(revision(r.id)).toBe(1);
+    expect(db.projectTasks("/repo").find((entry) => entry.id === c.id)).toMatchObject({
+      status: "ready",
+      position: 1,
+      revision: 2,
+      updatedAt: "2026-01-02",
+    });
+
+    // An index past the end of a column lands at its end; an empty column takes it at 0.
+    place(d.id, "ready", PROJECT_TASK_LIMIT);
+    expect(names("ready")).toEqual(["R", "C", "D"]);
+    place(d.id, "done", 7);
+    expect(column("done").map((entry) => [entry.name, entry.position])).toEqual([["D", 0]]);
+
+    expect(() =>
+      db.placeProjectTask("/repo", { id: a.id, revision: 1, status: "done", index: 0 }, "x"),
+    ).toThrow("This task changed. Reload and try again.");
+    expect(() =>
+      db.placeProjectTask(
+        "/repo",
+        { id: randomUUID(), revision: 1, status: "done", index: 0 },
+        "x",
+      ),
+    ).toThrow("This task no longer exists");
+    expect(() =>
+      db.placeProjectTask("/other", { id: a.id, revision: 3, status: "done", index: 0 }, "x"),
+    ).toThrow("This task no longer exists");
+    expect(names("backlog")).toEqual(["B", "A"]);
+    db.close();
+  });
+
+  it("keeps the displayed order of existing tasks with gaps or ties in their positions", () => {
+    const path = join(directory, "legacy.sqlite");
+    const db = openProjectDatabase(path, true);
+    const a = task("A");
+    const b = task("B");
+    const c = task("C");
+    for (const entry of [a, b, c]) db.createProjectTask("/repo", entry, "2026-01-01");
+    db.close();
+    // Before this release, moves appended MAX(position) + 1, leaving gaps and ties.
+    const raw = new (sqlite().DatabaseSync)(path);
+    const set = raw.prepare("UPDATE code60_project_tasks SET position = ? WHERE id = ?");
+    set.run(4, a.id);
+    set.run(9, b.id);
+    set.run(9, c.id);
+    raw.prepare("UPDATE code60_project_tasks SET created_at = '2026-01-02' WHERE id = ?").run(c.id);
+    raw.close();
+    const reopened = openProjectDatabase(path, false);
+    const order = () => reopened.projectTasks("/repo").map((entry) => entry.name);
+    expect(order()).toEqual(["A", "B", "C"]);
+    const saved = reopened.projectTasks("/repo").find((entry) => entry.id === c.id);
+    reopened.placeProjectTask(
+      "/repo",
+      { id: c.id, revision: saved?.revision ?? 0, status: "backlog", index: 1 },
+      "x",
+    );
+    expect(order()).toEqual(["A", "C", "B"]);
+    expect(reopened.projectTasks("/repo").map((entry) => entry.position)).toEqual([0, 1, 2]);
+    reopened.close();
   });
 
   it("scopes tasks to their project and keeps them when recent history is removed", () => {

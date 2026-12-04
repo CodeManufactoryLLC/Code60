@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
 import {
   type DeleteProjectTask,
-  type MoveProjectTask,
+  type PlaceProjectTask,
   type ProjectTask,
   type ProjectTaskIdentity,
   parseDeleteProjectTask,
-  parseMoveProjectTask,
+  parsePlaceProjectTask,
   parseProjectTaskIdentity,
   parseSaveProjectTask,
   type SaveProjectTask,
@@ -63,12 +63,18 @@ export class HostProjectTasks {
     });
   }
 
-  async move(value: MoveProjectTask): Promise<ProjectTask[]> {
-    const request = parseMoveProjectTask(value);
+  /** Moves a task to an exact position, in its own column or another one. */
+  async place(value: PlaceProjectTask): Promise<ProjectTask[]> {
+    const request = parsePlaceProjectTask(value);
     return this.mutate(request, (database, project, at) =>
-      database.updateProjectTask(
+      database.placeProjectTask(
         project,
-        { id: request.id, revision: request.revision, status: request.status },
+        {
+          id: request.id,
+          revision: request.revision,
+          status: request.status,
+          index: request.index,
+        },
         at,
       ),
     );

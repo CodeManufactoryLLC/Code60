@@ -329,10 +329,10 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
     "project-tasks",
     "Project Tasks",
     "Track tasks for each open or recent project with a name, description and status (Backlog, Ready, In-Progress or Done) in a kanban board or a list.",
-    "Sidebar → Projects; New task; task card or row → More actions → Edit, Move to <status> or Delete; drag a card to another column",
+    "Sidebar → Projects; New task; click a task card or row (or press Enter on a card) for its details panel; task card or row → More actions → Edit, Move up, Move down, Move to top, Move to bottom (board only), Move to <status> or Delete; drag a card to a position in any column; Alt+Arrow keys on a focused card",
     "database",
     "human-only",
-    "Stored in the connected database and keyed by project path, so tasks remain when a project is closed or removed from recent projects. Up to 500 tasks per project, 200-character single-line names and 10,000-character descriptions. Shows the active project's tasks. When there is more than one project, a picker lists open projects, then recent projects that are not open; a recent project's tasks can be edited without opening it, and a project removed from recent projects is hidden until it is opened again. The Kanban or List choice is remembered in this browser. Stale edits are refused. No agent or MCP access.",
+    "Stored in the connected database and keyed by project path, so tasks remain when a project is closed or removed from recent projects. Up to 500 tasks per project, 200-character single-line names and 10,000-character descriptions. Shows the active project's tasks. When there is more than one project, a picker lists open projects, then recent projects that are not open; a recent project's tasks can be edited without opening it, and a project removed from recent projects is hidden until it is opened again. The Kanban or List choice is remembered in this browser. Each column's order is saved; new tasks and tasks moved to another column by menu, keyboard or edit go to the top. The List view sorts by column, then by that order. The details panel is read-only, with Edit for the editor. Stale edits are refused. No agent or MCP access.",
     "Deleting a task requires browser confirmation.",
   ),
   feature(

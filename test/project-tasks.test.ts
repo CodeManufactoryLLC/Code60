@@ -5,7 +5,7 @@ import {
   PROJECT_TASK_STATUS_LABELS,
   PROJECT_TASK_STATUSES,
   parseDeleteProjectTask,
-  parseMoveProjectTask,
+  parsePlaceProjectTask,
   parseProjectTaskIdentity,
   parseSaveProjectTask,
   projectTaskFieldsSchema,
@@ -70,13 +70,16 @@ describe("project task contracts", () => {
     expect(() =>
       parseSaveProjectTask({ ...identity, id, revision: 0, name: "Edit", status: "ready" }),
     ).toThrow();
-    expect(parseMoveProjectTask({ ...identity, id, status: "done", revision: 1 })).toEqual({
+    expect(
+      parsePlaceProjectTask({ ...identity, id, status: "done", revision: 1, index: 0 }),
+    ).toEqual({
       ...identity,
       id,
       status: "done",
       revision: 1,
+      index: 0,
     });
-    expect(() => parseMoveProjectTask({ ...identity, id, status: "done" })).toThrow();
+    expect(() => parsePlaceProjectTask({ ...identity, id, status: "done", revision: 1 })).toThrow();
     expect(parseDeleteProjectTask({ ...identity, id })).toEqual({ ...identity, id });
     expect(() => parseDeleteProjectTask({ ...identity, id: "not-a-uuid" })).toThrow();
   });

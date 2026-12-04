@@ -92,7 +92,7 @@ import { parseModelDefaultAction } from "./model-defaults.js";
 import { parsePlanAction, parsePlanRead } from "./plans.js";
 import {
   parseDeleteProjectTask,
-  parseMoveProjectTask,
+  parsePlaceProjectTask,
   parseProjectTaskIdentity,
   parseSaveProjectTask,
 } from "./project-tasks.js";
@@ -351,7 +351,7 @@ export const OPERATIONS = {
   "project-task-save": op(parseSaveProjectTask)
     .returns<Bridge.ProjectTask[]>()
     .accepts<Bridge.SaveProjectTask>(),
-  "project-task-move": op(parseMoveProjectTask).returns<Bridge.ProjectTask[]>(),
+  "project-task-place": op(parsePlaceProjectTask).returns<Bridge.ProjectTask[]>(),
   "project-task-delete": op(parseDeleteProjectTask).returns<Bridge.ProjectTask[] | null>(),
 
   action: op((value) => parseAction(value)).returns<Bridge.ActionResult>(),

@@ -4,6 +4,17 @@ import { Button } from "../carbon/button.js";
 import type { PageAction } from "../content-page-header.js";
 import { Icon } from "../icons.js";
 
+/** ArrowDown and ArrowUp open the menu; with Alt they belong to the surrounding control. */
+export const opensMenu = (event: { key: string; altKey: boolean }): boolean =>
+  (event.key === "ArrowDown" || event.key === "ArrowUp") && !event.altKey;
+
+/** What the anchored menu renders: the groups when given, otherwise the flat items. */
+export const menuContent = (
+  items: readonly PageAction[] | undefined,
+  groups: readonly (readonly PageAction[])[] | undefined,
+): { groups: readonly (readonly PageAction[])[] } | { items: readonly PageAction[] } =>
+  groups ? { groups } : { items: items ?? [] };
+
 /** Upstream dropdown presentation with Code60's native, anchored menu lifecycle. */
 export function DropdownMenu({
   label,
@@ -11,13 +22,16 @@ export function DropdownMenu({
   active,
   disabled,
   items,
+  groups,
   triggerRef,
 }: {
   label: string;
   iconOnly?: boolean;
   active: boolean;
   disabled: boolean;
-  items: readonly PageAction[];
+  items?: readonly PageAction[];
+  /** Separated item groups; used instead of `items` when given. */
+  groups?: readonly (readonly PageAction[])[] | undefined;
   triggerRef?: RefObject<HTMLButtonElement | null> | undefined;
 }) {
   const id = useId();
@@ -46,7 +60,8 @@ export function DropdownMenu({
         disabled={disabled}
         onClick={() => (expanded ? setPosition(undefined) : open())}
         onKeyDown={(event) => {
-          if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+          // Alt+Arrow keys belong to the surrounding control, such as a board card's reordering.
+          if (!opensMenu(event)) return;
           event.preventDefault();
           open(event.key === "ArrowUp");
         }}
@@ -62,7 +77,7 @@ export function DropdownMenu({
           anchor={trigger.current}
           initialFocus={position.last ? "last" : "first"}
           label={label}
-          items={items}
+          {...menuContent(items, groups)}
           onClose={() => setPosition(undefined)}
         />
       )}

@@ -6,15 +6,18 @@ import type {
 } from "../bridge/index.js";
 import { errorMessage } from "./error-message.js";
 import {
-  moveAnnouncement,
-  optimisticMove,
+  columnIndex,
+  optimisticPlace,
+  placeAnnouncement,
+  samePlace,
   type TaskDraft,
   taskSaveRequest,
+  tasksByStatus,
 } from "./project-tasks-model.js";
 
 export type ProjectTasksApi = Pick<
   ApplicationClient,
-  "projectTasks" | "saveProjectTask" | "moveProjectTask" | "deleteProjectTask"
+  "projectTasks" | "saveProjectTask" | "placeProjectTask" | "deleteProjectTask"
 >;
 
 const failureText = (failure: string, cause: unknown) =>
@@ -79,21 +82,47 @@ export class ProjectTasksSession {
     );
   }
 
-  async move(identity: ProjectTaskIdentity, task: ProjectTask, status: ProjectTaskStatus) {
-    if (task.status === status || this.busy) return false;
+  /**
+   * Puts a task at `index` of the `status` column. Resolves false without a request when the
+   * task would stay where it is, while another write is pending, or when the save fails.
+   */
+  async place(
+    identity: ProjectTaskIdentity,
+    task: ProjectTask,
+    status: ProjectTaskStatus,
+    index: number,
+  ): Promise<boolean> {
+    const live = this.tasks.find((entry) => entry.id === task.id) ?? task;
+    if (
+      this.busy ||
+      identityKey(identity) !== this.key ||
+      samePlace(tasksByStatus(this.tasks)[live.status], live, status, index)
+    )
+      return false;
     const previous = this.tasks;
-    this.tasks = optimisticMove(previous, task.id, status);
-    const moved = await this.mutate(
+    this.tasks = optimisticPlace(previous, live.id, status, index);
+    const placed = await this.mutate(
       identity,
       "Could not move task.",
-      () => this.api.moveProjectTask({ ...identity, id: task.id, status, revision: task.revision }),
+      () =>
+        this.api.placeProjectTask({
+          ...identity,
+          id: live.id,
+          status,
+          revision: live.revision,
+          index,
+        }),
       previous,
     );
-    if (moved) {
-      this.announcement = moveAnnouncement(task, status);
-      this.publish();
+    if (placed) {
+      const column = tasksByStatus(this.tasks)[status];
+      const position = columnIndex(column, live);
+      if (position >= 0) {
+        this.announcement = placeAnnouncement(live, position, column.length, status);
+        this.publish();
+      }
     }
-    return moved;
+    return placed;
   }
 
   remove(identity: ProjectTaskIdentity, task: ProjectTask): Promise<boolean> {
