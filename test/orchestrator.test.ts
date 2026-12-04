@@ -65,6 +65,28 @@ async function setup(
   const status = (id: string) => orch.runs().find((r) => r.id === id)?.status;
   return { clock, agents, git, store, processes, orch, status };
 }
+it("isolates failing event, change and warning subscribers from the run and from each other (KB-ARCH-013)", async () => {
+  const { orch, status } = await setup();
+  const events: string[] = [];
+  const warnings: string[] = [];
+  orch.onEvent(() => {
+    throw new Error("event subscriber failed");
+  });
+  orch.onEvent((event) => events.push(event.type));
+  orch.onChange(() => {
+    throw new Error("change subscriber failed");
+  });
+  orch.onWarning(() => {
+    throw new Error("warning subscriber failed");
+  });
+  orch.onWarning((message) => warnings.push(message));
+  orch.start();
+  await orch.done;
+  expect(status("r1")).toBe("finished");
+  expect(events).toContain("turnEnd");
+  expect(warnings).toEqual(["An event subscriber failed."]);
+});
+
 it("stops one owned interactive run without stopping its sibling or pending work", async () => {
   const { orch, agents, status } = await setup({
     mode: "interactive",
