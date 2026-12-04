@@ -15,12 +15,8 @@ export async function testAgentConnection(
   const combined = AbortSignal.any([signal, timeout]);
   try {
     const session = await agents.start(spec, combined);
-    try {
-      combined.throwIfAborted();
-      session.onPermission(async () => "allow");
-    } finally {
-      await session.stop(1_000);
-    }
+    // No permission handler: the probe never prompts, and any request it sees is cancelled.
+    await session.stop(1_000);
     combined.throwIfAborted();
   } catch (error) {
     if (signal.aborted) throw new Error("Connection test cancelled");

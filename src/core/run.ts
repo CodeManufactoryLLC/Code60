@@ -29,6 +29,7 @@ import { diagnosticMessage, diagnosticText } from "../platform/index.js";
 import type { MemoryFactory, MemoryPreparation, RunMemory } from "./agent-memory.js";
 import type { Clock } from "./clock.js";
 import {
+  bindPermissions,
   closeSession,
   createEventStream,
   type EventDelivery,
@@ -976,7 +977,7 @@ export class Run {
       )
         this.emit(update);
     });
-    session.onPermission((request, signal) => this.onPermission(request, signal));
+    bindPermissions(session, (request, signal) => this.decidePermission(request, signal));
     void session.exited.then(() => {
       if (this.session !== session) return;
       this.sessionExited = true;
@@ -1274,7 +1275,10 @@ export class Run {
     }
   }
 
-  private onPermission(request: PermissionRequest, signal: AbortSignal): Promise<PermissionAnswer> {
+  private decidePermission(
+    request: PermissionRequest,
+    signal: AbortSignal,
+  ): Promise<PermissionAnswer> {
     const rule = this.settings.allowPermission?.(request)
       ? "allow"
       : this.settings.decide(request.kind);
