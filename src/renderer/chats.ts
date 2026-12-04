@@ -55,9 +55,10 @@ export function workerLabel(chats: readonly OrchestrationChat[], run: DesktopRun
 }
 
 /**
- * Ownership comes only from the current chat snapshots, never agent names or liveness. Finished
- * workers outside a current orchestrator are hidden unless selected; other unowned runs stay at
- * the root.
+ * Ownership comes only from the current chat snapshots, never agent names or liveness. Workers
+ * of an archived chat are hidden with it, whatever their status, unless selected or also owned by
+ * a visible chat. Finished workers outside a current orchestrator are hidden unless selected;
+ * other unowned runs stay at the root.
  */
 export function conversations(
   chats: readonly OrchestrationChat[],
@@ -66,6 +67,7 @@ export function conversations(
 ): Conversation[] {
   const result: Conversation[] = [];
   const owned = new Set<string>();
+  const archived = new Set(chats.flatMap((chat) => (chat.archived ? (chat.workers ?? []) : [])));
   const available = new Map(runs.map((run) => [run.record.id, run]));
   for (const chat of chats) {
     const chatId = conversationId(chat);
@@ -91,6 +93,7 @@ export function conversations(
   for (const run of runs) {
     if (
       owned.has(run.record.id) ||
+      (run.record.id !== selectedId && archived.has(run.record.id)) ||
       (run.record.id !== selectedId && (run.view?.status ?? run.record.status) === "finished")
     )
       continue;

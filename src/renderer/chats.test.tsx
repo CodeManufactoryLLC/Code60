@@ -48,13 +48,27 @@ describe("conversation hierarchy", () => {
       conversations([a, next], [])[1]?.label,
     );
   });
-  it("uses titles and hides archived chats without hiding their recorded workers", () => {
-    const archived = { ...chat("a", ["one"]), title: "Old work", archived: true };
-    expect(conversations([archived, { ...chat("b"), title: "Fix parser" }], [run("one")])).toEqual([
+  it("uses titles and hides archived chats together with their recorded workers", () => {
+    const archived = { ...chat("a", ["one", "bad"]), title: "Old work", archived: true };
+    const active = { ...chat("b"), title: "Fix parser" };
+    const runs = [run("one"), run("bad", "failed"), run("manual")];
+    expect(conversations([archived, active], runs)).toEqual([
       { id: "b", label: "Fix parser", role: "orchestrator" },
-      { id: "one", label: "fake / one", role: "worker" },
+      { id: "manual", label: "fake / manual", role: "worker" },
     ]);
     expect(archived.run?.id).toBe("a");
+    // A hidden worker that is open stays reachable, and a visible owner still nests it.
+    expect(conversations([archived, active], runs, "bad").map(({ id }) => id)).toEqual([
+      "b",
+      "bad",
+      "manual",
+    ]);
+    expect(conversations([archived, { ...active, workers: ["one"] }], runs)).toContainEqual({
+      id: "one",
+      label: "fake / one",
+      role: "worker",
+      parentId: "b",
+    });
   });
   it("nests only known owned workers and includes unfinished manual and historical runs once", () => {
     expect(
@@ -95,7 +109,7 @@ describe("conversation hierarchy", () => {
       { id: "two", label: "fake / two", role: "worker", parentId: "a" },
     ]);
     const archived = { ...owner, archived: true };
-    expect(conversations([archived], [run("one")])).toEqual([
+    expect(conversations([archived], [run("one")], "one")).toEqual([
       { id: "one", label: "Parser fix", role: "worker" },
     ]);
     expect(workerLabel([owner], run("one"))).toBe("Parser fix");
