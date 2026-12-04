@@ -1,6 +1,7 @@
 import type { AgentSpec, Agents } from "../agents/index.js";
 import type { MemoryGeneration, MemorySource, SessionState } from "../contracts/index.js";
 import { memoryGenerationSchema, parseValue } from "../contracts/index.js";
+import { oneShot } from "./kernel/index.js";
 import type { RunEvent, RunRecord } from "./types.js";
 
 export interface MemoryTurn {
@@ -117,37 +118,15 @@ export async function generateAgentMemory(
   const timeout = new AbortController();
   const timer = setTimeout(() => timeout.abort(new Error("Memory generation timed out")), 120000);
   const combined = AbortSignal.any([signal, timeout.signal]);
-  let session: Awaited<ReturnType<Agents["start"]>> | undefined;
-  let dispose = () => {};
-  let aborted = () => {};
   try {
-    session = await agents.start(
-      { ...spec, usage: { ...spec.usage, surface: "helper", helperKind: "agent-memory" } },
-      combined,
-    );
-    combined.throwIfAborted();
-    session.onPermission(async () => "deny");
-    let text = "";
-    dispose = session.onUpdate((event) => {
-      if (event.type !== "message") return;
-      if (text.length + event.text.length > 64000)
-        timeout.abort(new Error("Memory output exceeds its limit"));
-      else text += event.text;
+    const { stopReason, text } = await oneShot(agents, spec, prompt, combined, {
+      helperKind: "agent-memory",
+      outputLimit: 64000,
+      onOverflow: () => timeout.abort(new Error("Memory output exceeds its limit")),
+      abortError: () => new Error("Memory generation cancelled or timed out"),
+      exitError: () => new Error("Memory generator exited"),
     });
-    const cancellation = new Promise<never>((_, reject) => {
-      aborted = () => reject(new Error("Memory generation cancelled or timed out"));
-      combined.addEventListener("abort", aborted, { once: true });
-      if (combined.aborted) aborted();
-    });
-    const reason = await Promise.race([
-      session.prompt(prompt),
-      cancellation,
-      session.exited.then(() => {
-        throw new Error("Memory generator exited");
-      }),
-    ]);
-    combined.throwIfAborted();
-    if (reason !== "end_turn") throw new Error("Memory generation did not finish");
+    if (stopReason !== "end_turn") throw new Error("Memory generation did not finish");
     try {
       return JSON.parse(text.trim().replace(/^```(?:json)?\s*\n([\s\S]*?)\n```$/, "$1"));
     } catch {
@@ -155,8 +134,5 @@ export async function generateAgentMemory(
     }
   } finally {
     clearTimeout(timer);
-    combined.removeEventListener("abort", aborted);
-    dispose();
-    await session?.stop(1000);
   }
 }

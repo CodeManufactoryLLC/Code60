@@ -49,8 +49,8 @@ its own pull request or short series, and each must pass `npm run check:pr`.
 | 0   | ADR, plan, kernel folder, boundary rule, AGENTS.md fixes         | none       |
 | 1a  | Isolated orchestrator listeners                                  | 0          |
 | 1b  | Event sequence numbers, persisted-before-published, cursor reads | 1a         |
-| 2a  | Kernel sessions and turns, `oneShot`, the five helpers           | 0          |
-| 2b  | `Run` on kernel `openSession` and `closeSession`                 | 2a, 1b     |
+| 2a  | Kernel turn primitives, `oneShot`, the five helpers              | 0          |
+| 2b  | Kernel `openSession` and `closeSession`; `Run` on them           | 2a, 1b     |
 | 3a  | The kernel is the only permission answerer                       | 2a, #500   |
 | 3b  | Permission gate, policy chain, saved asks                        | 3a, 2b, 1b |
 
@@ -88,7 +88,7 @@ its own pull request or short series, and each must pass `npm run check:pr`.
 - Fold `sessionResourceAgents` into `openSession`.
 - Add `oneShot(spec, prompt, limits)` and move chat title, search summary, episodic
   memory, agent memory and workflow draft onto it. Each keeps its own prompt,
-  limits and output parsing.
+  limits, timeout, output parsing and error wording.
 
 ## Phase 3: permission gate (K3)
 
