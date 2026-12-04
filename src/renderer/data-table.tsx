@@ -110,6 +110,16 @@ export interface RetainedTableQuery {
   match: "all" | "any";
 }
 
+/** Elements inside a row that handle their own keys and clicks. */
+const ROW_CONTROL_SELECTOR = "button, input, label, a, select";
+
+/** Enter on a focused row itself activates it; Enter on a control inside the row does not. */
+export const activatesRow = (event: {
+  key: string;
+  onRow: boolean;
+  fromControl: boolean;
+}): boolean => event.key === "Enter" && event.onRow && !event.fromControl;
+
 /** Filter and order roots; pagination attaches children to their captured parent. */
 export function orderedRows<Row extends { id: string }, Key extends keyof Row>(
   rows: Row[],
@@ -133,6 +143,7 @@ function TableContent<Row extends { id: string }, Key extends keyof Row & string
   selected,
   onSelect,
   onActions,
+  onActivate,
   lines: defaultLines,
   density: defaultDensity,
   fit: defaultFit,
@@ -183,6 +194,8 @@ function TableContent<Row extends { id: string }, Key extends keyof Row & string
   align?(key: Key): "left" | "right";
   renderCell?(row: Row, key: Key): ReactNode;
   onActions?(id: string, bounds: Rectangle, contextual?: boolean): void;
+  /** When given, body rows are focusable and Enter on a row calls it with the row's id. */
+  onActivate?(id: string): void;
   parent?(row: Row): string | undefined;
   hasActions?(row: Row): boolean;
   title?: string;
@@ -569,11 +582,9 @@ function TableContent<Row extends { id: string }, Key extends keyof Row & string
                 isSelected={selectable && selected === row.id}
                 data-row-id={row.id}
                 data-parent={parent?.(row)}
+                {...(onActivate ? { tabIndex: 0 } : {})}
                 onClick={(event) => {
-                  if (
-                    event.target instanceof Element &&
-                    event.target.closest("button, input, label, a, select")
-                  )
+                  if (event.target instanceof Element && event.target.closest(ROW_CONTROL_SELECTOR))
                     return;
                   onSelect(row.id);
                 }}
@@ -587,6 +598,20 @@ function TableContent<Row extends { id: string }, Key extends keyof Row & string
                   );
                 }}
                 onKeyDown={(event) => {
+                  if (
+                    onActivate &&
+                    activatesRow({
+                      key: event.key,
+                      onRow: event.target === event.currentTarget,
+                      fromControl:
+                        event.target instanceof Element &&
+                        !!event.target.closest(ROW_CONTROL_SELECTOR),
+                    })
+                  ) {
+                    event.preventDefault();
+                    onActivate(row.id);
+                    return;
+                  }
                   if (
                     actionable(row) &&
                     (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10"))

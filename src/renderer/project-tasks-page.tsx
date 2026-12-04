@@ -1,23 +1,25 @@
 import { ContentSwitcher, SelectItem, SelectItemGroup, Switch } from "@carbon/react";
-import { useEffect, useMemo, useReducer, useState } from "react";
+import { useEffect, useMemo, useReducer, useRef, useState } from "react";
 import type { ApplicationClient, ProjectTask, Snapshot } from "../bridge/index.js";
 import { PROJECT_TASK_LIMIT } from "../bridge/index.js";
 import { AnchoredMenu } from "./anchored-menu.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { Select as CarbonSelect } from "./carbon/fields.js";
-import type { PageAction } from "./content-page-header.js";
 import { ErrorNotice } from "./error-notice.js";
 import { PageTitle } from "./page-title.js";
 import { ProjectTaskBoard } from "./project-task-board.js";
+import { ProjectTaskDetails } from "./project-task-details.js";
 import { ProjectTaskDialog } from "./project-task-dialog.js";
 import { ProjectTaskList } from "./project-task-list.js";
 import {
+  detailsTask,
   emptyTaskDraft,
   projectLabel,
   readTaskView,
   selectedTaskProject,
   type TaskView,
   taskActions,
+  taskDetails,
   taskDraft,
   taskIdentity,
   taskProjects,
@@ -64,6 +66,8 @@ export function ProjectTasksPage({
   const [editor, setEditor] = useState<{ task?: ProjectTask } | undefined>();
   const [menu, setMenu] = useState<{ id: string; bounds: Rectangle }>();
   const [selected, setSelected] = useState<string>();
+  const [details, changeDetails] = useReducer(taskDetails, undefined);
+  const opener = useRef<Element | null>(null);
   const projects = taskProjects(snapshot.openProjects ?? [], snapshot.projects ?? []);
   const project = selectedTaskProject(projects, chosen);
   const openChoices = projects.filter((entry) => entry.projectId);
@@ -89,20 +93,56 @@ export function ProjectTasksPage({
     revision,
   ]);
 
+  // A project or database switch closes the details panel.
+  const shownKey = identity
+    ? `${identity.projectId ?? identity.projectPath}:${identity.databaseEpoch}`
+    : "";
+  // biome-ignore lint/correctness/useExhaustiveDependencies: shownKey is the close signal.
+  useEffect(() => changeDetails({ type: "project" }), [shownKey]);
+
   const { tasks, busy, loaded } = session;
+  const shown = detailsTask(tasks, details?.id);
+  // A deleted task closes its panel; moves and edits show through the live lookup.
+  useEffect(() => changeDetails({ type: "tasks", tasks, loaded }), [tasks, loaded]);
+  const openDetails = (task: ProjectTask, focus = false) => {
+    opener.current = document.activeElement;
+    changeDetails({ type: "open", task, focus });
+  };
+  const closeDetails = () => {
+    const id = details?.id;
+    changeDetails({ type: "close" });
+    const fallback = !id
+      ? null
+      : document.querySelector<HTMLElement>(
+          `[data-task-id="${CSS.escape(id)}"], tr[data-row-id="${CSS.escape(id)}"]`,
+        );
+    const target =
+      opener.current instanceof HTMLElement && opener.current.isConnected
+        ? opener.current
+        : fallback;
+    target?.focus();
+  };
   const atLimit = tasks.length >= PROJECT_TASK_LIMIT;
   const openEditor = (task?: ProjectTask) => {
     session.error = "";
     setMenu(undefined);
     setEditor(task ? { task } : {});
   };
-  const actions = (task: ProjectTask): PageAction[] =>
-    taskActions(task, busy, {
-      close: () => setMenu(undefined),
-      edit: openEditor,
-      move: (entry, status) => identity && void session.move(identity, entry, status),
-      remove: (entry) => identity && void session.remove(identity, entry),
-    });
+  const place = (entry: ProjectTask, status: ProjectTask["status"], index: number) =>
+    identity && void session.place(identity, entry, status, index);
+  // The board passes the card's column, which adds the reorder group; the list leaves it out.
+  const actions = (task: ProjectTask, column?: readonly ProjectTask[]) =>
+    taskActions(
+      task,
+      busy,
+      {
+        close: () => setMenu(undefined),
+        edit: openEditor,
+        place,
+        remove: (entry) => identity && void session.remove(identity, entry),
+      },
+      column,
+    );
   const changeView = (next: TaskView) => {
     setView(next);
     setMenu(undefined);
@@ -155,6 +195,14 @@ export function ProjectTasksPage({
     </div>
   );
   const menuTask = menu && tasks.find((task) => task.id === menu.id);
+  const panel = shown && (
+    <ProjectTaskDetails
+      task={shown}
+      focusOnOpen={details?.focus ?? false}
+      onEdit={openEditor}
+      onClose={closeDetails}
+    />
+  );
   return (
     <main className="project-tasks-page" aria-label="Projects">
       {!project ? (
@@ -186,13 +234,17 @@ export function ProjectTasksPage({
           </header>
           {session.error && !editor && <ErrorNotice message={session.error} />}
           {loaded || session.error ? (
-            <ProjectTaskBoard
-              tasks={tasks}
-              active={active}
-              busy={busy}
-              actions={actions}
-              onMove={(task, status) => identity && void session.move(identity, task, status)}
-            />
+            <div className={`project-tasks-body${shown ? " project-tasks-body-details" : ""}`}>
+              <ProjectTaskBoard
+                tasks={tasks}
+                active={active}
+                busy={busy}
+                actions={actions}
+                onPlace={place}
+                onOpen={openDetails}
+              />
+              {panel}
+            </div>
           ) : (
             <p className="empty">Loading tasks…</p>
           )}
@@ -200,24 +252,36 @@ export function ProjectTasksPage({
       ) : (
         <>
           {session.error && !editor && <ErrorNotice message={session.error} />}
-          <ProjectTaskList
-            tableId="projects"
-            workspace={project.path}
-            pageActionBar={controls}
-            tasks={tasks}
-            lines={lines}
-            density={density}
-            fit={fit}
-            textStyles={textStyles}
-            selected={selected}
-            onSelect={setSelected}
-            onAdd={() => openEditor()}
-            addDisabled={newTask.disabled}
-            onActions={(id, bounds) => {
-              setSelected(id);
-              setMenu({ id, bounds });
-            }}
-          />
+          <div className={`project-tasks-body${shown ? " project-tasks-body-details" : ""}`}>
+            <ProjectTaskList
+              tableId="projects"
+              workspace={project.path}
+              pageActionBar={controls}
+              tasks={tasks}
+              lines={lines}
+              density={density}
+              fit={fit}
+              textStyles={textStyles}
+              selected={selected}
+              onSelect={(id) => {
+                setSelected(id);
+                const task = tasks.find((entry) => entry.id === id);
+                if (task) openDetails(task);
+              }}
+              onActivate={(id) => {
+                setSelected(id);
+                const task = tasks.find((entry) => entry.id === id);
+                if (task) openDetails(task, true);
+              }}
+              onAdd={() => openEditor()}
+              addDisabled={newTask.disabled}
+              onActions={(id, bounds) => {
+                setSelected(id);
+                setMenu({ id, bounds });
+              }}
+            />
+            {panel}
+          </div>
         </>
       )}
       {menu && menuTask && (
@@ -225,7 +289,7 @@ export function ProjectTasksPage({
           x={menu.bounds.x}
           y={menu.bounds.y + menu.bounds.height}
           label={`More actions for ${menuTask.name}`}
-          items={actions(menuTask)}
+          groups={actions(menuTask)}
           onClose={() => setMenu(undefined)}
         />
       )}

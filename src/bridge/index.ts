@@ -715,8 +715,9 @@ export interface ApplicationClient {
   saveProjectTask(
     request: import("./project-tasks.js").SaveProjectTask,
   ): Promise<import("../contracts/index.js").ProjectTask[]>;
-  moveProjectTask(
-    request: import("./project-tasks.js").MoveProjectTask,
+  /** Puts a task at an exact position in a column; returns the project's tasks. */
+  placeProjectTask(
+    request: import("./project-tasks.js").PlaceProjectTask,
   ): Promise<import("../contracts/index.js").ProjectTask[]>;
   /** Asks for confirmation; null when declined. */
   deleteProjectTask(

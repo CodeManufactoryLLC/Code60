@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  PROJECT_TASK_LIMIT,
   parseValue,
   projectTaskFieldsSchema,
   projectTaskStatusSchema,
@@ -41,8 +42,16 @@ const saveSchema = z
     (value) => (value.id === undefined) === (value.revision === undefined),
     "Edits need the task revision",
   );
-const moveSchema = z
-  .strictObject({ ...taskProjectFields, id, status: projectTaskStatusSchema, revision })
+/** Puts a task at `index` of the `status` column: a reorder, a column change, or both. */
+const placeSchema = z
+  .strictObject({
+    ...taskProjectFields,
+    id,
+    status: projectTaskStatusSchema,
+    revision,
+    // A column never holds more than the project's task limit; a larger index lands at the end.
+    index: z.number().int().min(0).max(PROJECT_TASK_LIMIT),
+  })
   .refine(validTaskProject, "Invalid project identity");
 const deleteSchema = z
   .strictObject({ ...taskProjectFields, id })
@@ -51,14 +60,14 @@ const deleteSchema = z
 export type ProjectTaskIdentity = z.infer<typeof identitySchema>;
 export type SaveProjectTask = z.input<typeof saveSchema>;
 export type ParsedSaveProjectTask = z.output<typeof saveSchema>;
-export type MoveProjectTask = z.infer<typeof moveSchema>;
+export type PlaceProjectTask = z.infer<typeof placeSchema>;
 export type DeleteProjectTask = z.infer<typeof deleteSchema>;
 
 export const parseProjectTaskIdentity = (value: unknown): ProjectTaskIdentity =>
   parseValue(identitySchema, value);
 export const parseSaveProjectTask = (value: unknown): ParsedSaveProjectTask =>
   parseValue(saveSchema, value);
-export const parseMoveProjectTask = (value: unknown): MoveProjectTask =>
-  parseValue(moveSchema, value);
+export const parsePlaceProjectTask = (value: unknown): PlaceProjectTask =>
+  parseValue(placeSchema, value);
 export const parseDeleteProjectTask = (value: unknown): DeleteProjectTask =>
   parseValue(deleteSchema, value);

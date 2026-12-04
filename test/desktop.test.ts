@@ -194,6 +194,20 @@ const openDatabase = vi.fn((path: string, create: boolean): ProjectDatabase => {
         updatedAt: at,
       });
     },
+    placeProjectTask: (project, placement, at) => {
+      const saved = shared.tasks.find(
+        (entry) => entry.id === placement.id && taskPaths.get(entry) === project,
+      );
+      if (!saved) throw new Error("This task no longer exists");
+      if (saved.revision !== placement.revision)
+        throw new Error("This task changed. Reload and try again.");
+      Object.assign(saved, {
+        status: placement.status,
+        position: placement.index,
+        revision: saved.revision + 1,
+        updatedAt: at,
+      });
+    },
     deleteProjectTask: (project, id) => {
       const before = shared.tasks.length;
       shared.tasks = shared.tasks.filter(
@@ -1702,15 +1716,22 @@ describe("retained project runtimes", {
       status: "ready",
     });
     expect(edited).toMatchObject({ name: "Write the docs", status: "ready", revision: 2 });
-    const [moved] = await controller.projectTasks.move({
+    const [moved] = await controller.projectTasks.place({
       ...identity,
       id: created.id,
       status: "done",
       revision: 2,
+      index: 0,
     });
-    expect(moved).toMatchObject({ status: "done", revision: 3 });
+    expect(moved).toMatchObject({ status: "done", position: 0, revision: 3 });
     await expect(
-      controller.projectTasks.move({ ...identity, id: created.id, status: "ready", revision: 2 }),
+      controller.projectTasks.place({
+        ...identity,
+        id: created.id,
+        status: "ready",
+        revision: 2,
+        index: 0,
+      }),
     ).rejects.toThrow("This task changed");
     await expect(
       controller.projectTasks.save({ ...identity, id: created.id, name: "x", status: "ready" }),

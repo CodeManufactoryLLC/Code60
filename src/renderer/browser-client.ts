@@ -324,7 +324,7 @@ export function createBrowserClient(
     deleteCommand: (request, databaseEpoch) => call("command-delete", { request, databaseEpoch }),
     projectTasks: (request) => call("project-tasks-list", request),
     saveProjectTask: (request) => call("project-task-save", request),
-    moveProjectTask: (request) => call("project-task-move", request),
+    placeProjectTask: (request) => call("project-task-place", request),
     deleteProjectTask: (request) => call("project-task-delete", request),
     resetPromptTemplate: (request, databaseEpoch) =>
       call("prompt-reset", { request, databaseEpoch }),
