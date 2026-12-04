@@ -36,7 +36,7 @@ Structurizr view: `code60-gateway-components` ([components-gateway.dsl](../../..
 | `application` | `core`, `bridge`, `platform`, `automation` | — |
 | `management` | `gateway`, `platform`, `core`, `contracts` | — |
 | `automation` | `core`, `contracts`, `platform` | — |
-| `renderer` | `bridge`, `core` *(type-only)* | `react`, `react-dom`, `react-markdown`, `remark-gfm`, `@carbon/react`, `@headless-tree/*`, `monaco-editor`, `@xterm/*` |
+| `renderer` | `bridge`, `core` *(type-only)* | `react`, `react-dom`, `react-markdown`, `remark-gfm`, `@carbon/react`, `monaco-editor`, `@xterm/*` |
 | `bridge` | `core` *(type-only)*, `contracts` | — |
 | `core` | `agents`, `git`, `contracts`, `platform` | — |
 | `agents` | `contracts`, `platform` | `@agentclientprotocol/sdk` (shared with `commuter`), `@modelcontextprotocol/sdk` |

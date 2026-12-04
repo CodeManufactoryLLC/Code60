@@ -336,7 +336,7 @@
       "updated": "2026-12-01",
       "path": "knowledge/architecture/c4/components-backend.md",
       "lines": 54,
-      "bytes": 2829,
+      "bytes": 2809,
       "code_refs": [
         "architecture/structurizr/model/components-gateway.dsl",
         "test/boundaries.test.ts"
@@ -364,7 +364,7 @@
       "updated": "2026-12-03",
       "path": "knowledge/architecture/c4/components-renderer.md",
       "lines": 42,
-      "bytes": 3063,
+      "bytes": 3050,
       "code_refs": [
         "architecture/structurizr/model/components-renderer.dsl",
         "src/renderer/browser-client.ts",

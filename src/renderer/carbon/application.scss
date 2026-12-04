@@ -23,6 +23,7 @@
   @include meta.load-css('@carbon/react/scss/components/tabs');
   @include meta.load-css('@carbon/react/scss/components/data-table/expandable');
   @include meta.load-css('@carbon/react/scss/components/treeview');
+  @include meta.load-css('./tree');
 
   .carbon-app {
     @include theme.theme(themes.$white);

@@ -35,7 +35,7 @@ All 13 modules under `src/` are enforced statically by [test/boundaries.test.ts]
 | `application` | `core`, `bridge`, `platform`, `automation` | `ApplicationHost`, Relay, projects, MCP, workflows facade, terminals, Memory/RAG |
 | `management` | `gateway`, `platform`, `core`, `contracts` | `code60` CLI (`status`, `open`, `pairing`, `roots`, `usage`, `heartbeat`) |
 | `automation` | `core`, `contracts`, `platform` | In-process 1s scheduler, lanes, per-repo locks, headless prompt executor |
-| `renderer` | `bridge`, `core` *(type-only)* | React 19 + Carbon SPA, Monaco, Headless Tree, xterm.js, `BrowserClient` |
+| `renderer` | `bridge`, `core` *(type-only)* | React 19 + Carbon SPA, Monaco, xterm.js, `BrowserClient` |
 | `bridge` | `core` *(type-only)*, `contracts` | Typed `ApplicationClient` RPC contract |
 | `core` | `agents`, `git`, `contracts`, `platform` | Orchestrator, run lifecycle, policy, WorkflowEngine, UsageStore, config |
 | `agents` | `contracts`, `platform` | `@agentclientprotocol/sdk` & `@modelcontextprotocol/sdk` adapters/transports |
