@@ -8,7 +8,7 @@ import {
   type OrchestratorDeps,
   type OrchestratorOptions,
 } from "../src/core/orchestrator.js";
-import type { ModeChange, RunRecord, SessionState } from "../src/core/types.js";
+import type { ModeChange, RunEvent, RunRecord, SessionState } from "../src/core/types.js";
 import {
   FakeAgents,
   FakeClock,
@@ -85,6 +85,52 @@ it("isolates failing event, change and warning subscribers from the run and from
   expect(status("r1")).toBe("finished");
   expect(events).toContain("turnEnd");
   expect(warnings).toEqual(["An event subscriber failed."]);
+});
+
+it("numbers each run's events, saves them before subscribers see them, and delivers saved copies (KB-ARCH-013)", async () => {
+  const { orch, store } = await setup({ count: 2 });
+  const delivered: { event: RunEvent; persisted: boolean; savedFirst: boolean }[] = [];
+  orch.onEvent((event, delivery) =>
+    delivered.push({
+      event,
+      persisted: delivery.persisted,
+      savedFirst: store.events.includes(event),
+    }),
+  );
+  orch.start();
+  await orch.done;
+  expect(delivered.length).toBeGreaterThan(4);
+  expect(delivered.every(({ persisted, savedFirst }) => persisted && savedFirst)).toBe(true);
+  for (const id of ["r1", "r2"]) {
+    const saved = await store.readEvents(id);
+    const live = delivered.filter(({ event }) => event.runId === id).map(({ event }) => event);
+    // Queued is published before anyone can subscribe; everything after it arrives once, in order.
+    expect(saved.map((event) => event.seq)).toEqual(saved.map((_, index) => index + 1));
+    expect(JSON.stringify(live)).toBe(JSON.stringify(saved.slice(1)));
+    expect(await store.lastSeq(id)).toBe(saved.length);
+  }
+});
+
+it("still delivers an event whose append failed, flagged as not persisted, and warns once", async () => {
+  const { orch, store } = await setup();
+  const append = store.appendEvent.bind(store);
+  store.appendEvent = async (event) => {
+    if (event.type === "prompt") throw new Error("disk full");
+    return append(event);
+  };
+  const delivered: { type: string; persisted: boolean }[] = [];
+  const warnings: string[] = [];
+  orch.onEvent((event, delivery) => delivered.push({ type: event.type, ...delivery }));
+  orch.onWarning((message) => warnings.push(message));
+  orch.start();
+  await orch.done;
+  expect(delivered.filter(({ persisted }) => !persisted)).toEqual([
+    { type: "prompt", persisted: false },
+  ]);
+  expect(delivered.map(({ type }) => type)).toEqual(
+    expect.arrayContaining(["prompt", "turnEnd", "status"]),
+  );
+  expect(warnings).toEqual(["could not write events for run r1: disk full"]);
 });
 
 it("stops one owned interactive run without stopping its sibling or pending work", async () => {
@@ -857,6 +903,22 @@ describe("leftover commands", () => {
     });
     expect(d.store.records.get("r1")?.status).toBe("interrupted");
     expect(d.store.statuses("r1")).toEqual(["interrupted"]);
+  });
+
+  it("numbers the interrupted status after the saved ledger, and still marks a damaged one", async () => {
+    const d = await deps(base({ status: "running" }));
+    const at = "2026-01-01T00:00:01.000Z";
+    await d.store.appendEvent({ runId: "r1", at, seq: 7, type: "note", text: "Last saved" });
+    await listRuns(d);
+    expect(d.store.events.at(-1)).toMatchObject({ seq: 8, type: "status", status: "interrupted" });
+
+    const damaged = await deps(base({ status: "running" }));
+    damaged.store.lastSeq = async () => {
+      throw new Error("event 2 is damaged");
+    };
+    await listRuns(damaged);
+    expect(damaged.store.records.get("r1")?.status).toBe("interrupted");
+    expect(damaged.store.events.at(-1)).not.toHaveProperty("seq");
   });
 
   it("never marks a final run interrupted", async () => {

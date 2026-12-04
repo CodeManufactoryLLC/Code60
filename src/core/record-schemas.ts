@@ -127,7 +127,8 @@ export const RUN_EVENT_TYPES: ReadonlySet<string> = new Set(
   runEventBodySchema.options.map((option) => option.shape.type.value),
 );
 export const runEventSchema = z.intersection(
-  z.object({ runId: runIdSchema, at: z.string() }),
+  // `seq` is the per-run sequence number (KB-ARCH-013); events written before it have none.
+  z.object({ runId: runIdSchema, at: z.string(), seq: z.number().int().positive().optional() }),
   runEventBodySchema,
 );
 

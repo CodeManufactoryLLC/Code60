@@ -11,7 +11,7 @@ import {
 } from "../contracts/index.js";
 import type { Git } from "../git/index.js";
 import { diagnosticText } from "../platform/index.js";
-import { type Clock, createFanout } from "./kernel/index.js";
+import { type Clock, createFanout, type EventDelivery } from "./kernel/index.js";
 import { decide, type PolicyOverrides } from "./policy.js";
 import type { Processes } from "./processes.js";
 import type { RecordStore } from "./records.js";
@@ -90,8 +90,11 @@ export interface Orchestrator {
   /** Starts runs up to the parallel limit. Idle runs keep their slot. */
   start(): void;
   runs(): RunView[];
-  /** Recorded run events, in order. */
-  onEvent(listener: (event: RunEvent) => void): () => void;
+  /**
+   * Recorded run events, in order, each after its ledger append settled. `delivery.persisted` is
+   * false when that append failed. Methods below resolve only after their events were delivered.
+   */
+  onEvent(listener: (event: RunEvent, delivery: EventDelivery) => void): () => void;
   /** Any change to what `runs()` returns, including every event. */
   onChange(listener: () => void): () => void;
   /** Problems that do not change a run's outcome, such as a failed record write. */
@@ -154,7 +157,7 @@ export async function createOrchestrator(
   };
   // Subscribers never change execution: a failing one is reported once and skipped (KB-ARCH-013).
   const subscriberFailed = () => warn("An event subscriber failed.");
-  const events = createFanout<[RunEvent]>(subscriberFailed);
+  const events = createFanout<[RunEvent, EventDelivery]>(subscriberFailed);
   const changes = createFanout<[]>(subscriberFailed);
   const notifyChange = () => changes.publish();
   const runDeps = {
@@ -167,8 +170,8 @@ export async function createOrchestrator(
     clock: deps.clock,
     processes: deps.processes,
     ownerPid: deps.ownerPid,
-    onEvent(event: RunEvent) {
-      events.publish(event);
+    onEvent(event: RunEvent, delivery: EventDelivery) {
+      events.publish(event, delivery);
       notifyChange();
     },
     onChange: notifyChange,
@@ -243,7 +246,10 @@ export async function createOrchestrator(
         };
         return new Run(record, runDeps, runSettings(name, config));
       });
-  if (!options.recovery) await Promise.all(runs.map((run) => run.queue()));
+  if (options.recovery) await Promise.all(runs.map((run) => run.openLedger()));
+  else await Promise.all(runs.map((run) => run.queue()));
+  // As before delivery became asynchronous, events from creation precede any subscriber.
+  await Promise.all(runs.map((run) => run.eventsDrained()));
 
   const queue = options.recovery ? [] : [...runs];
   let active = 0;
@@ -266,6 +272,21 @@ export async function createOrchestrator(
     if (run === undefined) throw new Error(`no run with ID '${runId}'`);
     return run;
   };
+  // Callers buffer events while a method runs, then replay; deliver its events before it settles.
+  // State errors still throw synchronously, as they did before delivery became asynchronous.
+  const drained = <T>(runId: string, action: (run: Run) => Promise<T>): Promise<T> => {
+    const run = find(runId);
+    return action(run).then(
+      async (value) => {
+        await run.eventsDrained();
+        return value;
+      },
+      async (error: unknown) => {
+        await run.eventsDrained();
+        throw error;
+      },
+    );
+  };
 
   return {
     mode: options.mode,
@@ -275,12 +296,13 @@ export async function createOrchestrator(
     onEvent: (listener) => events.add(listener),
     onChange: (listener) => changes.add(listener),
     onWarning: (listener) => warnings.add(listener),
-    reply: (runId, text, origin, deliveredText) => find(runId).reply(text, origin, deliveredText),
-    restore: (runId) => find(runId).restore(),
+    reply: (runId, text, origin, deliveredText) =>
+      drained(runId, (run) => run.reply(text, origin, deliveredText)),
+    restore: (runId) => drained(runId, (run) => run.restore()),
     handoff: (runId, summary, text, reason, deliveredText, origin) =>
-      find(runId).handoff(summary, text, reason, deliveredText, origin),
-    setMode: (runId, change) => find(runId).setMode(change),
-    switchProvider: (runId, options) => find(runId).switchProvider(options),
+      drained(runId, (run) => run.handoff(summary, text, reason, deliveredText, origin)),
+    setMode: (runId, change) => drained(runId, (run) => run.setMode(change)),
+    switchProvider: (runId, options) => drained(runId, (run) => run.switchProvider(options)),
     finish: (runId) => find(runId).finish(),
     stop(runId) {
       const run = find(runId);

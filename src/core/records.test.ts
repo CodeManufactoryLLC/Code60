@@ -401,3 +401,80 @@ describe("shared record-store coordination", () => {
     expect(await fs.readdir(join(root, "r1"))).toEqual(["run.json"]);
   });
 });
+
+describe("event sequence numbers and cursor reads (KB-ARCH-013)", () => {
+  const note = (text: string, seq?: number) => ({
+    runId: "r1",
+    at: "2026-01-01T00:00:00Z",
+    ...(seq === undefined ? {} : { seq }),
+    type: "note" as const,
+    text,
+  });
+  const ledger = (fs: ReturnType<typeof memoryFs>, lines: unknown[]) =>
+    fs.appendFile(
+      join(root, "r1", "events.jsonl"),
+      lines.map((line) => `${JSON.stringify(line)}\n`).join(""),
+    );
+
+  it("reports 0 and an empty cursor for a run with no ledger, but still refuses a full read", async () => {
+    const store = createRecordStore(memoryFs(), root);
+    expect(await store.lastSeq("r1")).toBe(0);
+    expect(await store.eventsAfter("r1", 0)).toEqual([]);
+    await expect(store.readEvents("r1")).rejects.toThrow("Could not read the history of run 'r1'.");
+  });
+
+  it("numbers older unnumbered events by line, including newer types it skips", async () => {
+    const fs = memoryFs();
+    const store = createRecordStore(fs, root);
+    await ledger(fs, [
+      note("old one"),
+      { runId: "r1", at: "2026-01-01T00:00:00Z", type: "fromTheFuture" },
+      note("old three"),
+    ]);
+    expect(await store.lastSeq("r1")).toBe(3);
+    expect(await store.eventsAfter("r1", 1)).toEqual([note("old three")]);
+    // Older events gain no field when read back.
+    expect(await store.readEvents("r1")).toEqual([note("old one"), note("old three")]);
+  });
+
+  it("continues after a mixed ledger and reads stamped events after a cursor in ledger order", async () => {
+    const fs = memoryFs();
+    const store = createRecordStore(fs, root);
+    await ledger(fs, [note("old one"), note("old two")]);
+    await store.appendEvent(note("new three", 3));
+    await store.appendEvent(note("new four", 4));
+    expect(await store.lastSeq("r1")).toBe(4);
+    expect(await store.eventsAfter("r1", 2)).toEqual([note("new three", 3), note("new four", 4)]);
+    expect(await store.eventsAfter("r1", 4)).toEqual([]);
+    expect(await store.eventsAfter("r1", 0)).toHaveLength(4);
+    expect((await store.readEvents("r1")).map((event) => event.seq)).toEqual([
+      undefined,
+      undefined,
+      3,
+      4,
+    ]);
+  });
+
+  it("refuses damaged ledgers and an invalid sequence number in cursor reads too", async () => {
+    const fs = memoryFs();
+    const store = createRecordStore(fs, root);
+    await ledger(fs, [note("fine", 1), { ...note("bad"), seq: -2 }]);
+    await expect(store.lastSeq("r1")).rejects.toThrow("event 2 is damaged");
+    await expect(store.eventsAfter("r1", 0)).rejects.toThrow("event 2 is damaged");
+  });
+
+  it("waits for queued appends before reading the ledger position", async () => {
+    const fs = memoryFs();
+    const store = createRecordStore(fs, root);
+    const release = deferred();
+    fs.appendFile.mockImplementationOnce(async (path: string, data: string) => {
+      await release.promise;
+      await fs.writeFile(path, data);
+    });
+    const writing = store.appendEvent(note("slow", 1));
+    const position = store.lastSeq("r1");
+    release.resolve();
+    await writing;
+    expect(await position).toBe(1);
+  });
+});

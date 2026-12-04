@@ -12,6 +12,7 @@ code_refs:
   - src/core/workflow-engine.ts
   - src/core/policy.ts
   - src/core/records.ts
+  - src/core/kernel/events.ts
   - src/core/session-resources.ts
   - src/agents/types.ts
   - test/boundaries.test.ts
@@ -86,7 +87,7 @@ The kernel holds everything needed to run one agent session safely, under policy
 
 - Every event has a per-run sequence number, stamped when the run emits it, and is appended to the ledger before subscribers see it. A failed or deferred append marks the delivery, never the event, `persisted: false`, so live and saved copies stay identical.
 - Subscribers are isolated: a throwing or slow subscriber cannot change execution or starve other subscribers.
-- Two deliveries: a live feed for views, and a cursor read (`events(runId, after)`) for consumers that must not miss events.
+- Two deliveries: a live feed for views, and a cursor read (`eventsAfter(runId, seq)`) for consumers that must not miss events. Events written before sequence numbers count by line position.
 - The log sink stays at run lifecycle points (already payload-free and isolated). Usage and Mission Control stay in `agents`, where their data originates.
 
 ### 2.7 Decision points, not hooks

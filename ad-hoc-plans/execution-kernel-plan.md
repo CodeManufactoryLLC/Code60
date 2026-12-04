@@ -76,10 +76,13 @@ its own pull request or short series, and each must pass `npm run check:pr`.
 - Guard every orchestrator listener (`onEvent`, `onChange`, `onWarning`) so a
   throwing subscriber cannot reach `Run` or other subscribers.
 - Add per-run sequence numbers to run events. Older events without one stay readable.
-- Append to the ledger before publishing, or publish with `persisted: false` when the
-  append is still pending. Measure the latency cost on streamed message chunks first.
-- Add `events(runId, after)` cursor reads to the record store.
-- Turn the log, usage and Mission Control sinks into payload-free subscribers.
+- Append to the ledger before publishing; a failed append still delivers, with
+  `persisted: false` on the delivery. Measured on macOS with the real record store:
+  p95 under 7 ms for up to 500 streamed chunks per event-loop turn, so message chunks
+  take the same path as every other event.
+- Add `eventsAfter(runId, seq)` cursor reads to the record store.
+- The log sink stays at run lifecycle points; usage and Mission Control stay in
+  `src/agents` (design notes above).
 
 ## Phase 2: sessions (K1), turns (K2) and `oneShot`
 
@@ -153,8 +156,6 @@ its own pull request or short series, and each must pass `npm run check:pr`.
 
 - Should the kernel become its own `src` module (the 14th, or 15th after
   `channels`) instead of a folder inside `src/core`?
-- Is persisted-before-published fast enough for streamed message chunks, or do
-  views take the `persisted: false` path?
 - What parent and child record fields do workflows need, and does the Runs page
   show child runs?
 - Does `automation` keep its own durable schedule store, or does it move onto run

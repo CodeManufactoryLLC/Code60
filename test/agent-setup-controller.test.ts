@@ -235,10 +235,13 @@ it.runIf(sqliteAvailable())(
     // until teardown rather than relying on the timing of an already-ended turn.
     working = true;
     await controller.orchestrationChatAction({ type: "send", id: chatId as string, text: "work" });
-    expect((await call("code60_browser", { action: "status" })).body.result).toMatchObject({
-      mode: "headless",
-      connected: false,
-    });
+    // Browser authority follows the delivered prompt event (KB-ARCH-013 delivery order).
+    await vi.waitFor(async () =>
+      expect((await call("code60_browser", { action: "status" })).body.result).toMatchObject({
+        mode: "headless",
+        connected: false,
+      }),
+    );
     expect(
       (await call("code60_browser", { action: "set-mode", mode: "visible" })).body.result,
     ).toMatchObject({ mode: "visible", connected: false });

@@ -34,9 +34,12 @@ export async function markInterrupted(
     record.reason = reason;
     const at = deps.clock.now().toISOString();
     await deps.store.save(record);
+    // A damaged ledger must not block marking the run; the event then goes unnumbered.
+    const lastSeq = await deps.store.lastSeq(record.id).catch(() => undefined);
     await deps.store.appendEvent({
       runId: record.id,
       at,
+      ...(lastSeq === undefined ? {} : { seq: lastSeq + 1 }),
       type: "status",
       status: "interrupted",
       reason,

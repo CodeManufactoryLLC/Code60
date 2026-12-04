@@ -230,6 +230,16 @@ export class MemoryStore implements RecordStore {
   async readEvents(id: string) {
     return this.events.filter((e) => e.runId === id);
   }
+  async lastSeq(id: string) {
+    return this.events
+      .filter((e) => e.runId === id)
+      .reduce((last, e, index) => Math.max(last, e.seq ?? index + 1), 0);
+  }
+  async eventsAfter(id: string, seq: number) {
+    return this.events
+      .filter((e) => e.runId === id)
+      .filter((e, index) => (e.seq ?? index + 1) > seq);
+  }
   async list() {
     return [...this.records.values()].map((r) => structuredClone(r));
   }

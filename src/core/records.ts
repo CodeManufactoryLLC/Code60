@@ -27,6 +27,10 @@ export interface RecordStore {
   appendEvent(event: RunEvent): Promise<void>;
   read(id: string): Promise<RunRecord>;
   readEvents(id: string): Promise<RunEvent[]>;
+  /** The highest sequence number in the run's ledger, or 0 when it has no events yet. */
+  lastSeq(id: string): Promise<number>;
+  /** Cursor read: events numbered after `seq`, in ledger order (KB-ARCH-013 section 2.6). */
+  eventsAfter(id: string, seq: number): Promise<RunEvent[]>;
   list(strict?: boolean): Promise<RunRecord[]>;
 }
 
@@ -76,6 +80,40 @@ async function canonicalDirectory(fs: RecordFs, dir: string): Promise<string> {
       parent = dirname(parent);
     }
   }
+}
+
+interface LedgerEntry {
+  event: RunEvent;
+  /** The stamped sequence number, or the line position for events written before stamping. */
+  seq: number;
+}
+
+/** Parses events.jsonl. Skips event types from newer versions; damaged lines throw. */
+function parseEventLines(text: string, id: string): { entries: LedgerEntry[]; lastSeq: number } {
+  const entries: LedgerEntry[] = [];
+  let lastSeq = 0;
+  for (const [index, line] of text
+    .split("\n")
+    .filter((entry) => entry !== "")
+    .entries()) {
+    try {
+      const value: unknown = JSON.parse(line);
+      const stamped = (value as { seq?: unknown } | null)?.seq;
+      const seq = typeof stamped === "number" ? stamped : index + 1;
+      lastSeq = Math.max(lastSeq, seq);
+      const type = (value as { type?: unknown } | null)?.type;
+      if (typeof type === "string" && !RUN_EVENT_TYPES.has(type)) {
+        if ((value as { runId?: unknown }).runId !== id) throw new Error("Mismatched run ID");
+        continue;
+      }
+      const event = runEventSchema.parse(value, { jitless: true });
+      if (event.runId !== id) throw new Error("Mismatched run ID");
+      entries.push({ event, seq });
+    } catch {
+      throw new Error(`Could not read the history of run '${id}': event ${index + 1} is damaged.`);
+    }
+  }
+  return { entries, lastSeq };
 }
 
 function parseRecord(text: string, id: string): RunRecord {
@@ -151,6 +189,15 @@ export function createRecordStore(fs: RecordFs, dir: string): RecordStore {
     assertRunId(id);
     return join(dir, id);
   };
+  const readLedger = async (id: string, onReadError: (error: unknown) => string) => {
+    let ledger: ReturnType<typeof parseEventLines> = { entries: [], lastSeq: 0 };
+    // Share the writer queue so a live read cannot observe a partial JSONL append.
+    await enqueue(id, async () => {
+      const text = await fs.readFile(join(runDir(id), "events.jsonl"), "utf8").catch(onReadError);
+      ledger = parseEventLines(text, id);
+    });
+    return ledger;
+  };
 
   return {
     dir,
@@ -213,36 +260,17 @@ export function createRecordStore(fs: RecordFs, dir: string): RecordStore {
       return parseRecord(text, id);
     },
     async readEvents(id) {
-      let result: RunEvent[] = [];
-      // Share the writer queue so a live read cannot observe a partial JSONL append.
-      await enqueue(id, async () => {
-        const text = await fs.readFile(join(runDir(id), "events.jsonl"), "utf8").catch(() => {
-          throw new Error(`Could not read the history of run '${id}'.`);
-        });
-        const events: RunEvent[] = [];
-        for (const [index, line] of text
-          .split("\n")
-          .filter((entry) => entry !== "")
-          .entries()) {
-          try {
-            const value: unknown = JSON.parse(line);
-            const type = (value as { type?: unknown } | null)?.type;
-            if (typeof type === "string" && !RUN_EVENT_TYPES.has(type)) {
-              if ((value as { runId?: unknown }).runId !== id) throw new Error("Mismatched run ID");
-              continue;
-            }
-            const event = runEventSchema.parse(value, { jitless: true });
-            if (event.runId !== id) throw new Error("Mismatched run ID");
-            events.push(event);
-          } catch {
-            throw new Error(
-              `Could not read the history of run '${id}': event ${index + 1} is damaged.`,
-            );
-          }
-        }
-        result = events;
+      const ledger = await readLedger(id, () => {
+        throw new Error(`Could not read the history of run '${id}'.`);
       });
-      return result;
+      return ledger.entries.map(({ event }) => event);
+    },
+    async lastSeq(id) {
+      return (await readLedger(id, missingLedger)).lastSeq;
+    },
+    async eventsAfter(id, seq) {
+      const ledger = await readLedger(id, missingLedger);
+      return ledger.entries.filter((entry) => entry.seq > seq).map(({ event }) => event);
     },
     async list(strict = false) {
       const key = strict ? JSON.stringify([await canonical(), "strict"]) : await canonical();
@@ -258,6 +286,12 @@ export function createRecordStore(fs: RecordFs, dir: string): RecordStore {
       return structuredClone(await pending);
     },
   };
+}
+
+/** A run that has not written events yet has an empty ledger; other read errors propagate. */
+function missingLedger(error: unknown): string {
+  if ((error as NodeJS.ErrnoException).code === "ENOENT") return "";
+  throw error;
 }
 
 async function listRecords(fs: RecordFs, dir: string, strict: boolean): Promise<RunRecord[]> {

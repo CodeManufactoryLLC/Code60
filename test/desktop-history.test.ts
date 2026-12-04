@@ -24,3 +24,20 @@ it("reads a complete history snapshot with one metadata listing per store", asyn
   await legacy.save({ id: "legacy-new", startedAt: "now" } as RunRecord);
   await expect(combined.list()).rejects.toThrow("Conflicting");
 });
+
+it("reads ledger positions and cursors from the store that owns each run", async () => {
+  const primary = new MemoryStore(),
+    legacy = new MemoryStore();
+  await legacy.save({ id: "old", startedAt: "1" } as RunRecord);
+  await legacy.appendEvent({ type: "note", runId: "old", at: "now", seq: 1, text: "first" });
+  await legacy.appendEvent({ type: "note", runId: "old", at: "now", seq: 2, text: "second" });
+  const combined = withDirectoryHistory(primary, legacy);
+  expect(await combined.lastSeq("old")).toBe(2);
+  expect(await combined.eventsAfter("old", 1)).toEqual([
+    { type: "note", runId: "old", at: "now", seq: 2, text: "second" },
+  ]);
+  expect(await combined.lastSeq("new")).toBe(0);
+  await combined.appendEvent({ type: "note", runId: "new", at: "now", seq: 1, text: "fresh" });
+  expect(await primary.lastSeq("new")).toBe(1);
+  expect(await combined.eventsAfter("new", 0)).toHaveLength(1);
+});

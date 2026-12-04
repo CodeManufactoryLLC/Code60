@@ -263,6 +263,78 @@ describe("ended run recovery", () => {
     if (caseName === "missing ACP ID") expect(agents.restores).toHaveLength(0);
   });
 
+  it("continues event numbering after the saved ledger, including older unnumbered events", async () => {
+    const record = makeRecord();
+    const store = new MemoryStore();
+    await store.save(record);
+    const at = "2026-01-01T00:00:01.000Z";
+    await store.appendEvent({ runId: record.id, at, type: "prompt", turn: 1, text: "Old" });
+    await store.appendEvent({ runId: record.id, at, seq: 2, type: "status", status: "running" });
+    await store.appendEvent({ runId: record.id, at, seq: 3, type: "note", text: "Last saved" });
+    const orchestrator = await createOrchestrator(
+      {
+        agents: new FakeAgents(),
+        git: new FakeGit(),
+        store,
+        clock: new FakeClock(),
+        processes: new FakeProcesses(),
+        ownerPid: 500,
+      },
+      {
+        mode: "interactive",
+        agents: [{ name: record.agent, config: { command: ["claude", "acp"] } }],
+        recovery: record,
+        base: record.base ?? "",
+        repoDir: "/repo",
+        worktreeRoot: "/unused",
+        turnTimeoutMs: 30_000,
+        maxParallel: 1,
+        policy: DEFAULT_CONFIG.permissions,
+      },
+    );
+    const live: RunEvent[] = [];
+    orchestrator.onEvent((event) => live.push(event));
+    await expect(orchestrator.restore(record.id)).resolves.toEqual({ type: "restored" });
+    // restore() resolves only after its events reached subscribers.
+    expect(live.map((event) => event.seq)).toEqual([4, 5]);
+    expect(await store.eventsAfter(record.id, 3)).toEqual(live);
+    await orchestrator.shutdown(true);
+  });
+
+  it("still recovers a run whose saved ledger cannot be read", async () => {
+    const record = makeRecord();
+    const store = new MemoryStore();
+    await store.save(record);
+    store.lastSeq = async () => {
+      throw new Error("event 2 is damaged");
+    };
+    const orchestrator = await createOrchestrator(
+      {
+        agents: new FakeAgents(),
+        git: new FakeGit(),
+        store,
+        clock: new FakeClock(),
+        processes: new FakeProcesses(),
+        ownerPid: 500,
+      },
+      {
+        mode: "interactive",
+        agents: [{ name: record.agent, config: { command: ["claude", "acp"] } }],
+        recovery: record,
+        base: record.base ?? "",
+        repoDir: "/repo",
+        worktreeRoot: "/unused",
+        turnTimeoutMs: 30_000,
+        maxParallel: 1,
+        policy: DEFAULT_CONFIG.permissions,
+      },
+    );
+    await expect(orchestrator.restore(record.id)).resolves.toEqual({ type: "restored" });
+    expect(orchestrator.runs()[0]?.status).toBe("idle");
+    expect(store.events.map((event) => event.seq)).toEqual([1, 2]);
+    await orchestrator.shutdown(true);
+  });
+
   it("leaves a run interrupted when ACP restoration fails", async () => {
     const agents = new FakeAgents();
     agents.restoreError = new Error("ACP connection failed");

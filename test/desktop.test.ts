@@ -1286,6 +1286,16 @@ describe("retained project runtimes", {
     try {
       session?.update({ type: "message", text: "😀".repeat(64_000) });
       session?.update({ type: "message", text: "Additional chunk" });
+      await vi.waitFor(() =>
+        expect(
+          controller
+            .snapshot()
+            .chats.find((chat) => chat.run?.id === chatA.run?.id)
+            ?.events.some(
+              ({ event }) => event.type === "message" && event.text === "Additional chunk",
+            ),
+        ).toBe(true),
+      );
       const full = controller.snapshot().chats.find((chat) => chat.run?.id === chatA.run?.id);
       expect(full?.events.length).toBeGreaterThan(0);
       const compact = controller
@@ -2571,13 +2581,16 @@ describe("retained project runtimes", {
     await vi.waitFor(() => expect(session?.turnActive).toBe(true));
     session?.update({ type: "message", text: "A result while B is selected" });
     await controller.projectAction({ type: "select", projectId: a.id });
-    expect(
-      controller
-        .snapshot()
-        .events.some(
-          ({ event }) => event.type === "message" && event.text === "A result while B is selected",
-        ),
-    ).toBe(true);
+    await vi.waitFor(() =>
+      expect(
+        controller
+          .snapshot()
+          .events.some(
+            ({ event }) =>
+              event.type === "message" && event.text === "A result while B is selected",
+          ),
+      ).toBe(true),
+    );
     expect(controller.snapshot().runs.some((run) => run.record.id === worker.runId)).toBe(true);
     expect(git.worktrees).toHaveLength(1);
     expect(git.worktrees[0]?.repoDir).toBe(a.path);
@@ -4133,6 +4146,9 @@ describe("app-wide orchestration chat", {
     const call = tableCaller();
     expect((await call("code60_get_activity_context")).body.result.scope).toBeNull();
     await controller.orchestrationChatAction({ type: "send", id, text: "Inspect the results" });
+    await vi.waitFor(async () =>
+      expect((await call("code60_get_activity_context")).body.result.scope).toBeTypeOf("string"),
+    );
     const context = (await call("code60_get_activity_context")).body.result;
     expect(context.scope).toBeTypeOf("string");
     expect(context.lastSequence).toBe(0);
@@ -4162,11 +4178,13 @@ describe("app-wide orchestration chat", {
       kind: "execute",
       status: "in_progress",
     });
-    expect(controller.snapshot().chat.activity).toMatchObject({
-      state: "executing",
-      source: "observed",
-      declaration: { label: args.label },
-    });
+    await vi.waitFor(() =>
+      expect(controller.snapshot().chat.activity).toMatchObject({
+        state: "executing",
+        source: "observed",
+        declaration: { label: args.label },
+      }),
+    );
     // Snapshot reload includes live state; event history has no display mutations.
     expect(controller.snapshot(true).chat.activity).toEqual(
       controller.snapshot(false).chat.activity,
@@ -4178,13 +4196,19 @@ describe("app-wide orchestration chat", {
     ).toBe(false);
     await controller.orchestrationChatAction({ type: "cancel", id });
     await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
-    expect(controller.snapshot().chat.activity).toMatchObject({
-      state: "cancelled",
-      declaration: null,
-    });
+    await vi.waitFor(() =>
+      expect(controller.snapshot().chat.activity).toMatchObject({
+        state: "cancelled",
+        declaration: null,
+      }),
+    );
     expect((await call("code60_report_activity", { ...args, sequence: 2 })).status).toBe(400);
     await controller.orchestrationChatAction({ type: "send", id, text: "Continue" });
-    expect((await call("code60_get_activity_context")).body.result.scope).not.toBe(context.scope);
+    await vi.waitFor(async () => {
+      const scope = (await call("code60_get_activity_context")).body.result.scope;
+      expect(scope).toBeTypeOf("string");
+      expect(scope).not.toBe(context.scope);
+    });
   });
 
   it("replays identical human runtime requests without another confirmation or publication and rejects changed arguments", async () => {
@@ -4551,6 +4575,13 @@ describe("app-wide orchestration chat", {
     expect(agents.specs[1]?.mcpServers).toEqual([expect.objectContaining({ name: "code60-code" })]);
     agents.sessions[1]?.update({ type: "message", text: "Streamed " });
     agents.sessions[1]?.update({ type: "message", text: "reply" });
+    await vi.waitFor(() =>
+      expect(
+        controller
+          .snapshot()
+          .events.some(({ event }) => event.type === "message" && event.text === "reply"),
+      ).toBe(true),
+    );
     const sessions = await call("code60_search_sessions", { query: runId });
     expect(sessions.body.result.rows).toEqual([
       expect.objectContaining({ id: runId, agent: "claude", turns: 1 }),

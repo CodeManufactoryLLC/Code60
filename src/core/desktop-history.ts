@@ -24,6 +24,9 @@ export function withDirectoryHistory(primary: RecordStore, legacy: RecordStore):
     read: async (id) => (await owner(id)).read(id),
     // A listing already pinned each transcript's store. Mutations still recheck both stores.
     readEvents: async (id) => (transcriptOwners.get(id) ?? (await owner(id))).readEvents(id),
+    lastSeq: async (id) => (await owner(id)).lastSeq(id),
+    eventsAfter: async (id, seq) =>
+      (transcriptOwners.get(id) ?? (await owner(id))).eventsAfter(id, seq),
     list: async (strict = false) => {
       const { current, previous } = await sources(strict);
       return [...current, ...previous].sort((a, b) => b.startedAt.localeCompare(a.startedAt));

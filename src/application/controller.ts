@@ -3281,7 +3281,7 @@ export class ApplicationHost {
       if (table === "events") {
         return runs.flatMap(({ record }) =>
           (eventsByRun.get(record.id) ?? []).map((event, index) => {
-            const { runId: _, at, type, ...details } = event;
+            const { runId: _, at, seq: _seq, type, ...details } = event;
             return {
               id: `${record.id}:${index}`,
               at,

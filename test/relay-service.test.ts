@@ -108,6 +108,8 @@ it("does not advertise a disconnected member from a frozen human task", async ()
   expect((await tool("code60_get_context")).providers).toEqual(["claude"]);
 });
 it("denies browser authority during ACP startup and after slow turn cancellation", async () => {
+  // Sessions take the script they start with, so the chat session must hang from the start.
+  agents.script = () => "hang";
   let release!: () => void;
   agents.startGate = new Promise<void>((resolve) => {
     release = resolve;
@@ -122,11 +124,11 @@ it("denies browser authority during ACP startup and after slow turn cancellation
     release();
   }
   await connecting;
-  agents.script = () => "hang";
   agents.sessions[0]!.onCancel = "ignore";
   const id = required(relay.snapshot().run).id;
   await relay.action({ type: "send", id, text: "Use a browser" });
   await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("running"));
+  await promptDelivered("Use a browser");
   expect(await tool("code60_browser", { action: "status" })).toMatchObject({ mode: "headless" });
   await relay.action({ type: "cancel", id });
   await expect(tool("code60_browser", { action: "set-mode", mode: "visible" })).rejects.toThrow(
@@ -134,12 +136,13 @@ it("denies browser authority during ACP startup and after slow turn cancellation
   );
 });
 it("gates browser controls to active requests, isolates modes and resets them on connection restart", async () => {
+  agents.script = () => "hang";
   await connect();
   await expect(tool("code60_browser", { action: "status" })).rejects.toThrow("active chat request");
-  agents.script = () => "hang";
   const id = required(relay.snapshot().run).id;
   await relay.action({ type: "send", id, text: "Use a visible browser" });
   await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("running"));
+  await promptDelivered("Use a visible browser");
   expect(await tool("code60_browser", { action: "set-mode", mode: "visible" })).toMatchObject({
     mode: "visible",
     connected: false,
@@ -156,6 +159,7 @@ it("gates browser controls to active requests, isolates modes and resets them on
     text: "Report browser mode",
   });
   await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("running"));
+  await promptDelivered("Report browser mode");
   expect(await tool("code60_browser", { action: "status" })).toMatchObject({
     mode: "headless",
     connected: false,
@@ -436,6 +440,15 @@ it("advances only the changed target's detail version during worker follow-ups",
   expect(relay.detailVersion(a.target.id)).toBe(aVersion);
   expect(relay.detailVersion(b.target.id)).toBeGreaterThan(bVersion);
 });
+/** Run events reach Relay after their ledger append (KB-ARCH-013), so wait for the prompt. */
+async function promptDelivered(text: string) {
+  await vi.waitFor(() =>
+    expect(
+      relay.snapshot().events.some(({ event }) => event.type === "prompt" && event.text === text),
+    ).toBe(true),
+  );
+}
+
 async function tool(name: string, args: unknown = {}) {
   const spec = agents.specs.findLast((spec) =>
     spec.mcpServers?.some((server) => server.name === "code60"),
@@ -483,6 +496,15 @@ it("pushes compact worker reply counters without transcript or original-prompt b
   const worker = required(agents.sessions.at(-1));
   worker.update({ type: "message", text: "😀".repeat(40_000) });
   worker.update({ type: "message", text: "Additional worker chunk" });
+  await vi.waitFor(() =>
+    expect(
+      relay
+        .workerSnapshot()
+        .events.some(
+          ({ event }) => event.type === "message" && event.text === "Additional worker chunk",
+        ),
+    ).toBe(true),
+  );
   expect(relay.workerSnapshot(true)).toMatchObject({
     events: [],
     runs: [{ record: { id: result.runId, firstPrompt: "" }, replies: { count: 1, lastTurn: 1 } }],
@@ -504,6 +526,13 @@ it("pushes compact worker reply counters without transcript or original-prompt b
     worker.update({ type: "message", text: `Chunk ${i}` });
     worker.update({ type: "thought", text: `Thought ${i}` });
   }
+  await vi.waitFor(() =>
+    expect(
+      relay
+        .workerSnapshot()
+        .events.some(({ event }) => event.type === "thought" && event.text === "Thought 599"),
+    ).toBe(true),
+  );
   const page = await tool("code60_read_agent", { runId: result.runId, limit: 2, tail: true });
   expect(page).toMatchObject({
     incomplete: true,
@@ -963,9 +992,12 @@ it("exposes target-qualified worker snapshots and human controls without project
   expect(relay.handlesWorkerAction({ type: "reply", id, text: "Human follow-up" })).toBe(true);
   await relay.workerAction({ type: "reply", id, text: "Human follow-up" });
   await vi.waitFor(() => expect(agents.sessions[1]?.prompts).toHaveLength(2));
-  const events = await relay.workerAction({ type: "events", id });
-  expect(events).toEqual(
-    expect.arrayContaining([expect.objectContaining({ type: "prompt", text: "Human follow-up" })]),
+  await vi.waitFor(async () =>
+    expect(await relay.workerAction({ type: "events", id })).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ type: "prompt", text: "Human follow-up" }),
+      ]),
+    ),
   );
   await expect(relay.workerAction({ type: "discard", id })).rejects.toThrow("project-local");
   await relay.workerAction({ type: "stop", id });
@@ -1053,36 +1085,36 @@ it("retains earlier Relay turns while tiny fragments arrive within the character
 it("evicts only above one million serialized characters and resets the budget on reconnect", async () => {
   await connect();
   const session = required(agents.sessions[0]);
+  const thoughts = () =>
+    relay.snapshot().events.flatMap(({ event }) => (event.type === "thought" ? [event.text] : []));
   session.update({ type: "thought", text: "" });
+  await vi.waitFor(() => expect(thoughts()).toContain(""));
   const sample = required(relay.snapshot().events.at(-1));
-  const next = { ...sample, revision: sample.revision + 1 };
+  const next = {
+    ...sample,
+    revision: sample.revision + 1,
+    event: { ...sample.event, seq: required(sample.event.seq) + 1 },
+  };
   const text = "x".repeat(1_000_000 - JSON.stringify(next).length);
   session.update({ type: "thought", text });
+  await vi.waitFor(() => expect(thoughts()).toContain(text));
   const full = relay.snapshot().events;
   expect(full).toHaveLength(1);
   expect(JSON.stringify(full[0]).length).toBe(1_000_000);
   expect(full[0]?.event).toMatchObject({ type: "thought", text });
   session.update({ type: "thought", text: "New tail" });
-  expect(relay.snapshot().events.map(({ event }) => event)).toEqual([
-    expect.objectContaining({ type: "thought", text: "New tail" }),
-  ]);
+  await vi.waitFor(() => expect(thoughts()).toEqual(["New tail"]));
   session.update({ type: "thought", text: "😀".repeat(500_001) });
-  expect(relay.snapshot().events).toEqual([]);
+  await vi.waitFor(() => expect(relay.snapshot().events).toEqual([]));
   session.update({ type: "thought", text: '"\\\n😀' });
-  expect(relay.snapshot().events.map(({ event }) => event)).toEqual([
-    expect.objectContaining({ type: "thought", text: '"\\\n😀' }),
-  ]);
+  await vi.waitFor(() => expect(thoughts()).toEqual(['"\\\n😀']));
   const reconnectedText = "r".repeat(950_000);
   session.update({ type: "thought", text: reconnectedText });
   await relay.action({ type: "stop", id: required(relay.snapshot().run).id });
   await relay.action({ type: "restart", id: required(relay.snapshot().conversationId) });
   await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
   required(agents.sessions.at(-1)).update({ type: "thought", text: reconnectedText });
-  expect(
-    relay
-      .snapshot()
-      .events.some(({ event }) => event.type === "thought" && event.text === reconnectedText),
-  ).toBe(true);
+  await vi.waitFor(() => expect(thoughts()).toContain(reconnectedText));
 });
 
 it("checkpoints live requests when history permissions change without weakening journal reads", async () => {

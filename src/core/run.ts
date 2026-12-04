@@ -27,6 +27,7 @@ import type { Git } from "../git/index.js";
 import { diagnosticMessage, diagnosticText } from "../platform/index.js";
 import type { MemoryFactory, MemoryPreparation, RunMemory } from "./agent-memory.js";
 import type { Clock } from "./clock.js";
+import { createEventStream, type EventDelivery, type EventStream } from "./kernel/index.js";
 import { type Processes, recordedAgentAlive } from "./processes.js";
 import type { RecordStore } from "./records.js";
 import { buildHandoffPrompt, HANDOFF_PROMPT_LIMIT } from "./recovery.js";
@@ -57,7 +58,8 @@ export interface RunDeps {
   clock: Clock;
   processes: Processes;
   ownerPid?: number;
-  onEvent(event: RunEvent): void;
+  /** Receives each event after its ledger append settles, in emit order. */
+  onEvent(event: RunEvent, delivery: EventDelivery): void;
   /** Called when view-only state changes without an event, such as a run starting to stop. */
   onChange(): void;
   warn(message: string): void;
@@ -150,6 +152,7 @@ let permissionSequence = 0;
 export class Run {
   private readonly memory: RunMemory | undefined;
   private readonly agents: Agents;
+  private readonly events: EventStream<RunEvent>;
   private readonly lifecycleOperation = randomUUID();
   private turnOperation = this.lifecycleOperation;
   private turnStarted = 0;
@@ -209,10 +212,39 @@ export class Run {
     this.finished = new Promise((resolve) => {
       this.resolveFinished = resolve;
     });
+    this.events = createEventStream<RunEvent>({
+      append: (event) => deps.store.appendEvent(event),
+      deliver: (event, delivery) => this.deliver(event, delivery),
+      onError: (error, phase) => {
+        if (phase === "deliver") {
+          deps.warn("An event subscriber failed.");
+          return;
+        }
+        this.persistenceFailure();
+        deps.warn(`could not write events for run ${this.id}: ${message(error)}`);
+      },
+    });
   }
 
   get id(): string {
     return this.record.id;
+  }
+
+  /**
+   * Continues event numbering after the events this run's ledger already holds. A ledger that
+   * cannot be read does not block recovery; its history is unreadable either way.
+   */
+  async openLedger(): Promise<void> {
+    try {
+      this.events.resume(await this.deps.store.lastSeq(this.id));
+    } catch (error) {
+      this.deps.warn(`could not read the events of run ${this.id}: ${message(error)}`);
+    }
+  }
+
+  /** Resolves once every event emitted so far reached subscribers. */
+  eventsDrained(): Promise<void> {
+    return this.events.drain();
   }
 
   private log(event: LogInput["event"], outcome: LogInput["outcome"], durationMs?: number): void {
@@ -1422,6 +1454,7 @@ export class Run {
     if (outcome.status === "interrupted") delete this.record.endedAt;
     else this.record.endedAt = clock.now().toISOString();
     await this.setStatus(outcome.status, outcome.reason, timing);
+    await this.events.drain();
     this.memory?.dispose();
     this.resolveFinished();
   }
@@ -1465,12 +1498,12 @@ export class Run {
       this.record.sessionState = body.state;
       void this.save();
     }
-    const event = { runId: this.id, at: this.deps.clock.now().toISOString(), ...body } as RunEvent;
-    this.deps.store.appendEvent(event).catch((error) => {
-      this.persistenceFailure();
-      this.deps.warn(`could not write events for run ${this.id}: ${message(error)}`);
-    });
-    this.deps.onEvent(event);
+    const at = this.deps.clock.now().toISOString();
+    this.events.emit((seq) => ({ runId: this.id, at, seq, ...body }) as RunEvent);
+  }
+
+  private deliver(event: RunEvent, delivery: EventDelivery): void {
+    this.deps.onEvent(event, delivery);
     try {
       this.memory?.event(event);
     } catch {
