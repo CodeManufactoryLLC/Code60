@@ -74,7 +74,6 @@ describe("composer interaction", () => {
         state.draft = text;
       },
       onSend: vi.fn(async () => true),
-      onInputFocusChange: vi.fn(),
       ...overrides,
     };
     const render = () => {
@@ -178,7 +177,6 @@ describe("composer interaction", () => {
     composer.type("/rev");
     expect(composer.render().options).toHaveLength(0);
     call(composer.render().input, "onFocus");
-    expect(composer.props.onInputFocusChange).toHaveBeenLastCalledWith(true);
     const [option] = composer.render().options;
     expect(option?.["aria-selected"]).toBe(true);
     expect(composer.render().input["aria-activedescendant"]).toBe(option?.id);
@@ -205,14 +203,6 @@ describe("composer interaction", () => {
     expect(composer.render().options).toHaveLength(0);
     call(composer.render().input, "onSelect", { currentTarget: { selectionStart: 2 } });
     call(composer.render().input, "onBlur");
-    expect(composer.props.onInputFocusChange).toHaveBeenLastCalledWith(false);
-  });
-
-  it("reports focus lost when the conversation goes away", () => {
-    const composer = setup();
-    call(composer.render().input, "onFocus");
-    harness().unmount();
-    expect(composer.props.onInputFocusChange).toHaveBeenLastCalledWith(false);
   });
 });
 

@@ -59,12 +59,6 @@ export function useAppPreferences() {
     localStorage.setItem("code60.textStyles", JSON.stringify(saved));
     setStoredText(saved);
   };
-  const [showRelayDot, setShowRelayDot] = useState(
-    () => localStorage.getItem("code60.showRelayDot") === "on",
-  );
-  useEffect(() => {
-    localStorage.setItem("code60.showRelayDot", showRelayDot ? "on" : "off");
-  }, [showRelayDot]);
   const [tokenVision, setTokenVision] = useState(
     () => localStorage.getItem("code60.tokenVision") === "on",
   );
@@ -144,8 +138,6 @@ export function useAppPreferences() {
     setAccentColor,
     textStyles,
     setTextStyles,
-    showRelayDot,
-    setShowRelayDot,
     tokenVision,
     setTokenVision,
     tokenVisionColors,

@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
-import { expandNavigation } from "./fixtures/browser-actions.js";
+import { expandNavigation, openNavigation } from "./fixtures/browser-actions.js";
 import { browserApp, createDatabase, onboard, openProject } from "./fixtures/browser-app.js";
 import { commitFixture } from "./fixtures/git-repository.js";
 import { NAVIGATION_JOURNEY_BUDGET_MS, NAVIGATION_SETTLE_BUDGET_MS } from "./support/budgets.js";
@@ -369,10 +369,10 @@ test("browser: sidebar navigation stays within its performance baseline", async 
     const navigation = page.getByRole("navigation", { name: "Product navigation" });
     const reports: StepReport[] = [];
     for (const destination of journey) {
-      if ("group" in destination) {
-        await expandNavigation(page, destination.group);
-        await expect.poll(quiet, { timeout: NAVIGATION_SETTLE_BUDGET_MS }).toBe(true);
-      }
+      // The overlay navigation closes after each destination, so reopen it outside the timed span.
+      if ("group" in destination) await expandNavigation(page, destination.group);
+      else await openNavigation(page);
+      await expect.poll(quiet, { timeout: NAVIGATION_SETTLE_BUDGET_MS }).toBe(true);
       const tab = navigation.getByRole("tab", { name: destination.tab, exact: true });
       await begin(page, (await tab.getAttribute("id")) ?? "");
       await tab.click();

@@ -2,6 +2,7 @@ import { type ReactNode, useId } from "react";
 import type { Versions } from "../bridge/index.js";
 import { AboutSection } from "./about-section.js";
 import { defaultAccentColor, parseTheme, type Theme } from "./appearance.js";
+import { AutoApproveSettings } from "./auto-approve-settings.js";
 import { Button } from "./carbon/button.js";
 import { RadioButton as CarbonRadioButton } from "./carbon/choices.js";
 import { Select as CarbonSelect } from "./carbon/fields.js";
@@ -18,6 +19,8 @@ export function SettingsPage({
   versions,
   memory,
   pollingControls,
+  autoApproval = true,
+  onAutoApprovalChange,
   theme,
   onTheme,
   accentColor,
@@ -40,6 +43,8 @@ export function SettingsPage({
   versions: Versions | undefined;
   memory?: ReactNode;
   pollingControls: ReactNode;
+  autoApproval?: boolean;
+  onAutoApprovalChange?: ((enabled: boolean) => Promise<void>) | undefined;
   signals: boolean;
   onSignals(on: boolean): void;
   charts: boolean;
@@ -210,6 +215,10 @@ export function SettingsPage({
             </div>
           </SettingsCard>
         </section>,
+      )}
+      {settingsPanel(
+        "auto-approve",
+        <AutoApproveSettings enabled={autoApproval} onChange={onAutoApprovalChange} />,
       )}
       {settingsPanel("text", <TextSettings textStyles={textStyles} onTextStyles={onTextStyles} />)}
       {settingsPanel("polling-settings", pollingControls)}

@@ -1,4 +1,4 @@
-import { type ReactNode, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   type ApplicationClient,
   asSentence,
@@ -27,7 +27,6 @@ import { errorMessage } from "./error-message.js";
 import { useOpenPage } from "./open-page.js";
 import { useOrchestratorActions } from "./orchestrator-actions.js";
 import { usePendingPrompt } from "./pending-prompt.js";
-import { RelayInputFocus } from "./relay-pulse.js";
 import type { ReviewPreview } from "./review-actions.js";
 import { SessionInfo } from "./session-info.js";
 import { transcript } from "./transcript.js";
@@ -80,7 +79,6 @@ export function ChatPage({
   notice?: ReactNode;
   request?: OpenChat | undefined;
 }) {
-  const reportRelayFocus = useContext(RelayInputFocus);
   const openPage = useOpenPage();
   const id = useId();
   const run = chat?.run;
@@ -552,7 +550,6 @@ export function ChatPage({
           commands={relay ? undefined : commands}
           onEdit={draftState.edit}
           onSend={send}
-          onInputFocusChange={relay && !chat?.customAgentId ? reportRelayFocus : undefined}
           stop={
             working && available && !busy && !run?.stopping
               ? () => action({ type: "cancel", id: run?.id ?? null })

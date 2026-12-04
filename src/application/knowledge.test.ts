@@ -237,7 +237,7 @@ describe("DesktopKnowledge", () => {
         agentAccess: "human-only",
         availability: expect.objectContaining({
           status: "available",
-          action: expect.stringContaining("Workspace header → auto-approve"),
+          action: expect.stringContaining("Settings → Auto-Approve"),
         }),
       }),
     );

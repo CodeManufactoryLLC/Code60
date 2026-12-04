@@ -413,6 +413,7 @@ export const pages = [
 export const settingsSections = [
   { id: "about", label: "About", icon: "app-info", parent: "settings" },
   { id: "appearance", label: "Appearance", icon: "app-color-palette", parent: "apps" },
+  { id: "auto-approve", label: "Auto-Approve", icon: "app-security", parent: "settings" },
   { id: "memory", label: "Memory", icon: "app-bookshelf", parent: "apps" },
   { id: "polling-settings", label: "Auto-Refresh", icon: "app-heart-rate", parent: "apps" },
   { id: "table-defaults", label: "Table Defaults", icon: "app-table", parent: "settings" },

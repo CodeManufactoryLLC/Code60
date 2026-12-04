@@ -376,7 +376,21 @@ label.check-label {
   border-color: var(--control-border);
 }
 
-/* Tooltip: inverted, with a muted-yellow top edge and a stem toward its control. */
+/* Tooltip: follows the color scheme (light tooltips in light mode, dark in dark mode), with a
+   muted-yellow top edge and a stem toward its control. A border and shadow lift it off a
+   same-colored surface. */
+:root {
+  --tooltip-background: var(--cds-layer-01, var(--bg));
+  --tooltip-text: var(--cds-text-primary, var(--text));
+  --tooltip-border: var(--cds-border-subtle-01, var(--muted));
+  --tooltip-shadow: 0 2px 6px rgb(0 0 0 / 20%);
+}
+
+:root[data-color-scheme="dark"] {
+  --tooltip-background: var(--cds-layer-02, var(--bg));
+  --tooltip-shadow: 0 2px 6px rgb(0 0 0 / 50%);
+}
+
 .app-tooltip[popover] {
   position: fixed;
   inset: auto;
@@ -387,10 +401,11 @@ label.check-label {
   align-items: baseline;
   max-width: min(280px, calc(100vw - 16px));
   padding: 6px 10px;
-  border: 0;
+  border: 1px solid var(--tooltip-border);
   border-top: 2px solid var(--primary);
-  background: var(--text);
-  color: var(--bg);
+  background: var(--tooltip-background);
+  color: var(--tooltip-text);
+  box-shadow: var(--tooltip-shadow);
   font: 400 12px / 1.4 var(--font);
   --letter-spacing: normal;
   pointer-events: none;
@@ -402,7 +417,7 @@ label.check-label {
   left: var(--stem, 12px);
   width: 2px;
   height: 6px;
-  background: var(--text);
+  background: var(--tooltip-border);
 }
 
 .app-tooltip[data-side="below"]::before {
@@ -415,14 +430,14 @@ label.check-label {
 }
 
 .app-tooltip[data-side="above"]::before {
-  bottom: -6px;
+  bottom: -7px;
 }
 
 .app-tooltip kbd {
   margin: 0 0 0 auto;
-  color: var(--bg);
+  color: var(--tooltip-text);
   background: transparent;
-  border-color: var(--muted);
+  border-color: var(--tooltip-border);
 }
 
 /* Toasts: bottom-left, newest at the bottom, at most three. */
