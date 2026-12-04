@@ -3,9 +3,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { createMcpGateway } from "../dist/application/mcp-gateway.js";
 import { defaultDeps, loadConfig } from "../dist/core/index.js";
 import { estimateTurnUsage } from "../dist/core/usage-estimator.js";
 import {
+  mergeUsage,
   modelChange,
   modelControl,
   summarizeChecks,
@@ -20,6 +22,12 @@ import {
 // Pin --model for results you intend to compare: a provider default can change between runs.
 
 const CALL_TIMEOUT_MS = 90_000;
+// An orchestrator turn can make several tool calls before it replies.
+const TURN_TIMEOUT_MS = 240_000;
+// What a conversation session may do unasked. It runs in an empty private folder; anything that
+// would change files or run a command is refused and still recorded as an attempt.
+const REFUSED_KINDS = new Set(["edit", "delete", "move", "execute"]);
+const MCP_SERVER = fileURLToPath(new URL("../dist/application/mcp-server.js", import.meta.url));
 
 export function liveOptions() {
   const { values } = parseArgs({
@@ -68,10 +76,37 @@ export async function openLive(name, options) {
       `Unknown provider '${provider}'. Configured: ${Object.keys(config.agents).join(", ")}`,
     );
   const root = await mkdtemp(join(tmpdir(), `code60-${name}-`));
-  const start = async (label, signal) => {
+  const start = async (label, signal, mcpServers) => {
     const cwd = join(root, label);
     await mkdir(cwd, { recursive: true, mode: 0o700 });
-    return deps.agents.start({ name: provider, command: agent.command, cwd }, signal);
+    return deps.agents.start(
+      { name: provider, command: agent.command, cwd, ...(mcpServers && { mcpServers }) },
+      signal,
+    );
+  };
+  /** Sends one turn and waits for it to end normally. */
+  const turn = async (session, text, timeout) => {
+    let onAbort = () => {};
+    try {
+      const aborted = new Promise((_, reject) => {
+        onAbort = () => reject(new Error("The call timed out"));
+        timeout.addEventListener("abort", onAbort, { once: true });
+        if (timeout.aborted) onAbort();
+      });
+      const stopReason = await Promise.race([
+        session.prompt(text),
+        aborted,
+        session.exited.then(() => {
+          throw new Error("The agent exited before replying");
+        }),
+      ]);
+      if (stopReason !== "end_turn") throw new Error(`The turn ended with ${stopReason}`);
+      const observed = turns.get(session.sessionId);
+      turns.delete(session.sessionId);
+      return observed ? usageRecord(observed, estimateTurnUsage(observed)) : null;
+    } finally {
+      timeout.removeEventListener("abort", onAbort);
+    }
   };
 
   return {
@@ -95,7 +130,6 @@ export async function openLive(name, options) {
       const session = await start(label, timeout);
       let reply = "";
       let toolCalls = 0;
-      let onAbort = () => {};
       const dispose = session.onUpdate((update) => {
         if (update.type === "message") reply += update.text;
         if (update.type === "toolCall" && update.status === "pending") toolCalls += 1;
@@ -105,27 +139,67 @@ export async function openLive(name, options) {
         if (options.model) await session.setMode(modelChange(session.sessionState, options.model));
         // What the session reports after any change; "default" means the provider chose.
         const model = session.sessionState?.model?.id ?? null;
-        const aborted = new Promise((_, reject) => {
-          onAbort = () => reject(new Error("The call timed out"));
-          timeout.addEventListener("abort", onAbort, { once: true });
-          if (timeout.aborted) onAbort();
-        });
-        const stopReason = await Promise.race([
-          session.prompt(text),
-          aborted,
-          session.exited.then(() => {
-            throw new Error("The agent exited before replying");
-          }),
-        ]);
-        if (stopReason !== "end_turn") throw new Error(`The turn ended with ${stopReason}`);
-        const observed = turns.get(session.sessionId);
-        const usage = observed ? usageRecord(observed, estimateTurnUsage(observed)) : null;
+        const usage = await turn(session, text, timeout);
         return { reply, toolCalls, model, usage };
       } finally {
         dispose();
-        timeout.removeEventListener("abort", onAbort);
         turns.delete(session.sessionId);
         await session.stop(1_000);
+      }
+    },
+    /**
+     * One orchestrator conversation: the turns in order, in one session that has Code60's own MCP
+     * server attached. The server's calls are answered by `tools.handler`, never by a real project,
+     * and `tools.calls` is the log of them.
+     * @returns {{turns: {reply: string, calls: object[], tools: object[]}[], model, usage}}
+     */
+    async converse(texts, label, tools) {
+      const timeout = AbortSignal.timeout(TURN_TIMEOUT_MS * texts.length);
+      const gateway = await createMcpGateway((name, args) => tools.handler(name, args));
+      let session;
+      let dispose = () => {};
+      try {
+        session = await start(label, timeout, [
+          {
+            name: "code60",
+            command: process.execPath,
+            args: [MCP_SERVER],
+            env: [
+              { name: "CODE60_MCP_GATEWAY_URL", value: gateway.url },
+              { name: "CODE60_MCP_GATEWAY_TOKEN", value: gateway.token },
+            ],
+          },
+        ]);
+        let current;
+        const seen = new Set();
+        dispose = session.onUpdate((update) => {
+          if (update.type === "message") current.reply += update.text;
+          // One entry per tool call, as first reported.
+          if (update.type === "toolCall" && !seen.has(update.toolCallId)) {
+            seen.add(update.toolCallId);
+            current.tools.push({ title: update.title, kind: update.kind });
+          }
+        });
+        session.onPermission(async ({ kind }) => (REFUSED_KINDS.has(kind) ? "deny" : "allow"));
+        if (options.model) await session.setMode(modelChange(session.sessionState, options.model));
+        const model = session.sessionState?.model?.id ?? null;
+        const observed = [];
+        const usage = [];
+        for (const text of texts) {
+          const from = tools.calls.length;
+          current = { reply: "", calls: [], tools: [] };
+          usage.push(await turn(session, text, timeout));
+          current.calls = tools.calls.slice(from);
+          observed.push(current);
+        }
+        return { turns: observed, model, usage: mergeUsage(usage) };
+      } finally {
+        dispose();
+        if (session) {
+          turns.delete(session.sessionId);
+          await session.stop(1_000);
+        }
+        await gateway.close();
       }
     },
     /** Writes private results and removes the temporary session folders. Returns the file path. */
@@ -162,7 +236,9 @@ export async function runPool(jobs, concurrency, run) {
 
 /**
  * A whole eval whose cases are `{id, promptId, prompt, grade(reply, call) -> checks}`: one helper
- * call per case and trial, each reply graded by code. Exits 1 when any trial fails a check.
+ * call per case and trial, each reply graded by code. A case with `turns` and `tools()` instead
+ * of `prompt` is an orchestrator conversation, graded as `grade(observedTurns) -> checks`.
+ * Exits 1 when any trial fails a check.
  * @param name labels the results folder under test-results
  */
 export async function runCheckedEval(name, allCases) {
@@ -170,9 +246,13 @@ export async function runCheckedEval(name, allCases) {
   const cases = selectCases(allCases, options.only);
   const calls = cases.length * options.trials;
   if (options["dry-run"]) {
-    for (const item of cases) console.log(`\n===== ${item.id} =====\n${item.prompt}`);
+    for (const item of cases)
+      console.log(
+        `\n===== ${item.id} =====\n${item.turns ? item.turns.join("\n\n----- next turn -----\n") : item.prompt}`,
+      );
+    const turnCount = cases.reduce((sum, item) => sum + (item.turns?.length ?? 1), 0);
     console.log(
-      `\nDry run: no provider was called. A live run would make ${calls} helper calls (cases: ${cases.length}, trials: ${options.trials}).`,
+      `\nDry run: no provider was called. A live run would make ${calls} sessions and ${turnCount * options.trials} turns (cases: ${cases.length}, trials: ${options.trials}).`,
     );
     return;
   }
@@ -193,8 +273,13 @@ export async function runCheckedEval(name, allCases) {
     await runPool(jobs, options.concurrency, async ({ item, trial }, index) => {
       const result = { id: item.id, promptId: item.promptId, trial };
       try {
-        const { reply, ...call } = await live.ask(item.prompt, `call-${index}`);
-        Object.assign(result, { checks: item.grade(reply, call), ...call, reply });
+        if (item.turns) {
+          const run = await live.converse(item.turns, `call-${index}`, await item.tools());
+          Object.assign(result, { checks: item.grade(run.turns), ...run });
+        } else {
+          const { reply, ...call } = await live.ask(item.prompt, `call-${index}`);
+          Object.assign(result, { checks: item.grade(reply, call), ...call, reply });
+        }
       } catch (error) {
         result.error = error instanceof Error ? error.message : String(error);
       }

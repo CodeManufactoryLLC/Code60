@@ -36,6 +36,7 @@
     "test:utility:live": "npm run build && node scripts/evaluate-utility-outputs.mjs",
     "test:episodic:live": "npm run build && node scripts/evaluate-episodic-extraction.mjs",
     "test:checkpoint:live": "npm run build && node scripts/evaluate-checkpoint-extraction.mjs",
+    "test:plan-gate:live": "npm run build && node scripts/evaluate-plan-gate.mjs",
     "check:unused": "knip",
     "check:instructions": "node scripts/check-instructions.mjs",
     "kb:index": "node scripts/kb.mjs index",

@@ -55,6 +55,29 @@ export function usageRecord(observation, estimate) {
   };
 }
 
+/** One record for a conversation's turns. Null when no turn was observed. */
+export function mergeUsage(records) {
+  const seen = records.filter(Boolean);
+  if (!seen.length) return null;
+  const sum = (key) => seen.reduce((total, record) => total + (record[key] ?? 0), 0);
+  const priced = seen.filter((record) => record.cost);
+  return {
+    inputTokens: sum("inputTokens"),
+    outputTokens: sum("outputTokens"),
+    totalTokens: sum("totalTokens"),
+    cachedReadTokens: sum("cachedReadTokens"),
+    cachedWriteTokens: sum("cachedWriteTokens"),
+    // Exact only when every turn was observed and reported by the provider.
+    exact: seen.length === records.length && seen.every((record) => record.exact),
+    cost: priced.length
+      ? {
+          amount: priced.reduce((total, record) => total + record.cost.amount, 0),
+          currency: priced[0].cost.currency,
+        }
+      : null,
+  };
+}
+
 /** Totals over calls. A call with no usage record (it failed, or nothing was observed) is skipped. */
 export function sumUsage(records) {
   const total = {

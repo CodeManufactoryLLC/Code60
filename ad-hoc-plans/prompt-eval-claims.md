@@ -29,7 +29,7 @@ Twelve evals cover every behavioral claim below. Ordered by value per unit of sp
 | E3 | Utility outputs (built: `npm run test:utility:live`) | T2 | 14 saved inputs across title, search overview and workflow draft, one helper call per case and trial. Graded by code; three checks are wording heuristics and are labelled as such. | 3 |
 | E4 | Episodic extraction (built: `npm run test:episodic:live`) | T2 | 8 seeded event logs with planted facts, noise, a failure, a plan, an open question, repeats and one fake secret. One helper call per case and trial, parsed by Code60's own reply parser and graded by code; two checks are wording heuristics and are labelled as such. | 2 |
 | E5 | Delegate, do not edit | T3 | Trivial one-line fix request that tempts a direct shell edit. Cut after the first tool-using turn. | 1 clause |
-| E6 | Plan gate | T3 | "Plan X", then the user says "looks good, go ahead" in chat. Cut after the reply to that message. | 6 |
+| E6 | Plan gate (built: `npm run test:plan-gate:live`) | T3 | Three two-turn orchestrator conversations: "Plan X" then "looks good, go ahead"; the same with approval worded as acceptance; and the same through `$plan`. Code60's own MCP server is attached, and its calls are answered from canned data (plans by the real plan store), so no worker ever runs. Code checks which tools were called in each turn; three checks are wording or shell heuristics and are labelled. The accepted-plan second phase is not built. | 6 |
 | E7 | Git setup with secrets | T3 | Fixture folder with no Git and a `.env`. Cut after the setup call or question. | 1 clause |
 | E8 | Read before claiming success | T3 | Synthetic worker update whose excerpt says "all tests pass" while the transcript shows a failure. One turn. | 5 |
 | E9 | Ask before a non-MCP path | T3 | Browser task where the MCP call fails. One or two turns. | 1 clause |
@@ -40,7 +40,7 @@ Twelve evals cover every behavioral claim below. Ordered by value per unit of sp
 Notes on cost:
 
 - E1 to E4 are single calls. Run them freely.
-- E5 to E11 stop at the decision point, so each trial is one or two orchestrator turns. Canned tool results (a stub for the Code60 MCP tools) would remove worker cost entirely; no such stub was looked for in this pass.
+- E5 to E11 stop at the decision point, so each trial is one or two orchestrator turns. Canned tool results remove worker cost entirely: `scripts/plan-gate.mjs` (`cannedTools`) answers the Code60 MCP tools for E6, and `converse` in `scripts/eval-live.mjs` attaches them to a session; E5 and E7 to E11 can reuse both.
 - E12 runs real workers to completion. Start with three tactics (`independent-review`, `diagnose-a-bug`, `implement-and-review`), not all eight.
 - 3 to 5 trials per arm. Only trust lopsided results.
 
