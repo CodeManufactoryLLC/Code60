@@ -41,21 +41,23 @@ Code60 ships as a `linux/amd64` Docker image built from the verified `linux-x64`
 
 ## Versions and hotfixes
 
-Versions follow semantic versioning. Pre-releases use the `alpha` label while Code60 is in alpha (`v1.0.0-alpha.N`).
+Versions follow semantic versioning. Code60 moves through three stages toward 1.0: `alpha` (`v1.0.0-alpha.N`), then `beta` (`v1.0.0-beta.N`), then the stable release (`v1.0.0`). The labels sort in that order, so every release is newer than the one before it. The beta work is integrated on `next/1.0-beta` ([Beta milestone branch](branching.md#beta-milestone-branch)); the first beta is tagged only after that branch lands on `main`.
 
-- **Next pre-release:** `npm version prerelease --preid alpha --no-git-tag-version`.
-- **Stable release:** `npm version <major|minor|patch> --no-git-tag-version`.
+- **Next alpha:** `npm version prerelease --preid alpha --no-git-tag-version`.
+- **First beta:** `npm version 1.0.0-beta.1 --no-git-tag-version`. Do not use `--preid beta` for this: `npm version` restarts the counter at zero and gives `1.0.0-beta.0`.
+- **Next beta:** `npm version prerelease --preid beta --no-git-tag-version`.
+- **Stable release (GA):** `npm version <major|minor|patch> --no-git-tag-version`. From `1.0.0-beta.N` each of the three gives `1.0.0`, so use `patch`.
 
 A hotfix is an ordinary release with the next version, never a replacement:
 
-- **Number:** the next pre-release while in alpha (`v1.0.0-alpha.5` after `alpha.4`), or a patch bump once stable (`v1.0.1` after `v1.0.0`).
+- **Number:** the next pre-release of the current label while in alpha or beta (`v1.0.0-alpha.5` after `alpha.4`, `v1.0.0-beta.2` after `beta.1`), or a patch bump once stable (`v1.0.1` after `v1.0.0`).
 - **Path:** merge the fix to `main`, then follow every step on this page. The release scripts refuse a commit that is not on `main` and never replace a published release (`scripts/release/common.mjs`), so there are no hotfix or maintenance branches.
 - **Contents:** a hotfix ships everything merged to `main` since the last release. Work for the next minor or major release stays on its `next/<major>.<minor>` branch until that release ([Branching Strategy](branching.md)), so `main` is releasable at any time; still check that nothing unready has landed before tagging.
-- **Docker tags:** a pre-release publishes its exact version and `latest`; a stable release publishes `X.Y.Z`, `X.Y`, `X` and `latest` (`scripts/release/docker-tags.mjs`).
+- **Docker tags:** a pre-release (alpha or beta) publishes its exact version and `latest`, so `latest` follows the newest pre-release until the first stable release (`scripts/release/docker-tags.mjs` has no separate beta channel); a stable release publishes `X.Y.Z`, `X.Y`, `X` and `latest` (`scripts/release/docker-tags.mjs`).
 
 ## Tag and dispatch release validation
 
-Tag the merged release commit on `main` with its exact package version (`vX.Y.Z` or `vX.Y.Z-alpha.N`) and push the tag only as an explicitly authorized release action. Manually dispatch `.github/workflows/release.yml` from `main` with that tag:
+Tag the merged release commit on `main` with its exact package version (`vX.Y.Z`, `vX.Y.Z-alpha.N` or `vX.Y.Z-beta.N`) and push the tag only as an explicitly authorized release action. Manually dispatch `.github/workflows/release.yml` from `main` with that tag:
 
 - **`preflight`:** Verifies tag and manifest agreement on `main` (`scripts/release/preflight.mjs`).
 - **`validate`:** Runs `npm run check` and the browser tests.

@@ -53,6 +53,16 @@ git fetch origin
 git push origin origin/main:refs/heads/next/<major>.<minor>
 ```
 
+## Beta milestone branch
+
+`next/1.0-beta` is the integration branch for the work that takes Code60 from alpha to beta. `main` already carries 1.0 as a pre-release (`1.0.0-alpha.N`), so the name keeps the `-beta` suffix instead of looking like a future minor. It is the open next release branch for 1.0 and follows every rule on this page, with these differences:
+
+- **Scope:** features and behavior changes needed to reach beta go to `next/1.0-beta`. Bug fixes and anything safe for the next alpha still go to `main`.
+- **No release from the branch:** nothing is tagged or published from it. `v1.0.0-beta.1` is tagged on `main` after the branch lands ([Releasing Code60](releasing.md#versions-and-hotfixes) has the version commands).
+- **Landing:** follow [Ship a next release branch](#ship-a-next-release-branch) when the beta scope is done. Then prepare the first beta from `main`, and delete `next/1.0-beta`.
+- **After the landing:** later betas, and the GA release (`v1.0.0`), ship from `main` as ordinary releases, and fixes reach them through `main`. Work for the next minor or major starts a new `next/` branch (`next/1.1` or `next/2.0`).
+- **Protection:** the `next/**` ruleset covers it. A maintainer pushes the branch once from the latest `main`, as in [Start a next release branch](#start-a-next-release-branch).
+
 ## Work on a next release branch
 
 ```sh
@@ -86,7 +96,7 @@ When a next minor and a next major are both open, the major branch picks up the 
 1. Sync with `main` one last time (see above).
 2. Check that the **Desktop packages** run (`desktop.yml`, layer L2 of `KB-ARCH-010`) passed on the branch's latest commit. It runs on every merge into a `next/` branch.
 3. Open a pull request from `next/<major>.<minor>` to `main`. It goes through the merge queue like any other change and lands as one squashed commit; its pull request keeps the full list of commits.
-4. Prepare and tag the release from `main` with `npm version <minor|major>` ([Releasing Code60](releasing.md)).
+4. Prepare and tag the release from `main` with `npm version <minor|major>`, or with the pre-release commands for a pre-release milestone such as [`next/1.0-beta`](#beta-milestone-branch) ([Releasing Code60](releasing.md)).
 5. Delete `next/<major>.<minor>`. `main` now holds its work as a different commit, so the branch cannot be reused. `main` becomes the new release line, and the following minor or major starts a new `next/` branch.
 
 ## Hotfixes

@@ -76,7 +76,7 @@ One-time setup: create `mjholliday/code60` on Docker Hub with a scoped Read & Wr
 
 To publish a release image:
 
-1. Tag the merged release commit on `main` (`vX.Y.Z` or `vX.Y.Z-alpha.N`) per [Releasing Code60](../releasing.md) and push the tag (`git push origin v1.0.0-alpha.1`).
+1. Tag the merged release commit on `main` (`vX.Y.Z`, `vX.Y.Z-alpha.N` or `vX.Y.Z-beta.N`) per [Releasing Code60](../releasing.md) and push the tag (`git push origin v1.0.0-alpha.1`).
 2. Pushing a `v*` tag automatically triggers `.github/workflows/publish-docker.yml`, which validates the tag on `main` against `package.json`/`package-lock.json`, runs `npm run test:docker`, and pushes the `linux/amd64` image with SBOM and provenance attestations under `dockerhub_release`.
 3. Manual dispatch from `main` remains available as a dry-run or re-publish fallback:
 
@@ -85,4 +85,4 @@ gh workflow run publish-docker.yml --ref main -f tag=v1.0.0-alpha.1 -f push=fals
 gh workflow run publish-docker.yml --ref main -f tag=v1.0.0-alpha.1 -f push=true
 ```
 
-Stable tags publish `:X.Y.Z`, `:X.Y`, `:X`, and `:latest`. Prerelease tags (such as `v1.0.0-alpha.1`) publish `:X.Y.Z-alpha.1` and `:latest`.
+Stable tags publish `:X.Y.Z`, `:X.Y`, `:X`, and `:latest`. Prerelease tags (such as `v1.0.0-alpha.1` or `v1.0.0-beta.1`) publish `:X.Y.Z-alpha.1` or `:X.Y.Z-beta.1` and `:latest`, so `:latest` follows the newest prerelease until the first stable release.

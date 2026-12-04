@@ -836,7 +836,7 @@
       "updated": "2026-11-29",
       "path": "knowledge/operations/distribution/docker.md",
       "lines": 89,
-      "bytes": 8089,
+      "bytes": 8219,
       "code_refs": [
         "docker/Dockerfile",
         "docker/compose.yaml",
@@ -863,8 +863,8 @@
       "summary": "Release preparation checklist, version and hotfix conventions, tag-and-dispatch validation workflow, Linux image acceptance gates, and Docker Hub publishing.",
       "updated": "2026-12-03",
       "path": "knowledge/operations/releasing.md",
-      "lines": 80,
-      "bytes": 5813,
+      "lines": 82,
+      "bytes": 6681,
       "code_refs": [
         ".github/workflows/release.yml",
         "scripts/release/common.mjs",
@@ -958,8 +958,8 @@
       "summary": "Branch types, which changes go to main versus a long-lived next/X.Y release branch, how to sync and land a release branch, and why hotfixes on main are never blocked by the next release.",
       "updated": "2026-12-03",
       "path": "knowledge/operations/branching.md",
-      "lines": 106,
-      "bytes": 5859,
+      "lines": 116,
+      "bytes": 7296,
       "code_refs": [
         ".github/rulesets/protected-branches.json",
         ".github/rulesets/next-release-branches.json",
