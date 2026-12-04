@@ -50,7 +50,7 @@
 
 - Preserve prompt dispatch timestamps and record actual turn completion before persistence/cleanup. Optional turnEnd outcome/completedAt and terminal status turn/completedAt metadata distinguish timeout, cancellation and transport failure without changing execution outcomes. Keep older events readable; never infer successful completion after a crash.
 
-- The search summary helper runs one evidence-only ACP turn through injected agents, with denied permission requests, bounded text and timeout, and unconditional process/listener/timer cleanup. It never creates run records or worktrees.
+- One-turn helpers (chat title, search summary, workflow draft, episodic memory, agent memory) run through the kernel's `oneShot`, which denies permission requests, bounds the reply and always stops the agent. Each helper keeps its own prompt, timeout, parsing and error wording, and none creates run records or worktrees.
 
 - Run preparation/recovery may accept an already resolved configuration from desktop so it can enforce enabled-provider policy. Without that explicit argument, retain the existing scheduler config loading and defaults; core must not depend on desktop preferences or setup state.
 - Default agents are every catalog agent in `STANDARD_AGENT_COMMANDS` (`contracts/provider-login.ts`), which the Providers catalog also reads; `config.json` agents override or add to them. Never keep a second agent list, so the CLI, scheduled jobs and the application agree.
