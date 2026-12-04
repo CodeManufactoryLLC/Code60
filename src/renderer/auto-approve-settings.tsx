@@ -47,7 +47,7 @@ export function AutoApproveSettings({
   return (
     <section className="settings-section" aria-labelledby={`${id}-heading`}>
       <SettingsHeader page="auto-approve" id={`${id}-heading`} />
-      <SettingsCard title="Permission requests">
+      <SettingsCard>
         <div className="settings-row">
           <CarbonSwitch
             labelText={
