@@ -221,20 +221,27 @@ describe("WorkflowEngine", () => {
     expect(events.some((e) => e.kind === "tool")).toBe(true);
   });
 
-  it("handles permissions (autoApprove with allow_always, and manual permission choice)", async () => {
-    const selected: unknown[] = [];
+  it("auto-approves only allow_once, sends allow_always to a person, and keeps manual choice", async () => {
+    const once = { optionId: "once-1", name: "Allow once", kind: "allow_once" } as const;
+    const always = { optionId: "always-1", name: "Allow always", kind: "allow_always" } as const;
+    const deny = { optionId: "deny-1", name: "Deny", kind: "reject_once" } as const;
+    const optionsFor = (prompt: string) =>
+      prompt.includes("case-once")
+        ? [always, once, deny]
+        : prompt.includes("case-none")
+          ? []
+          : [always, deny];
+    const selected = new Map<string, unknown>();
     const { agents } = createStubAgents(async ({ prompt, emit, askPermission }) => {
       if (prompt.startsWith("Implement")) {
         const answer = await askPermission({
           toolCallId: "p1",
           title: "Run tests",
           kind: "execute",
-          options: [
-            { optionId: "always-1", name: "Allow always", kind: "allow_always" },
-            { optionId: "deny-1", name: "Deny", kind: "reject_once" },
-          ],
+          options: optionsFor(prompt),
         });
-        selected.push(answer);
+        const key = /case-[a-z]+/.exec(prompt)?.[0] ?? "unknown";
+        selected.set(key, answer);
         emit({ type: "message", text: JSON.stringify({ kind: "result", summary: "ok" }) });
       } else {
         emit({
@@ -246,31 +253,49 @@ describe("WorkflowEngine", () => {
     });
 
     engine = new WorkflowEngine(stateDir, agents, resolveProvider);
-    const auto = engine.start({
-      repository: repo,
-      provider: "codex",
-      confirmed: true,
-      idempotencyKey: "perm-auto",
-      autoApprove: true,
-      tasks: [{ name: "T1", instructions: "I", verify: "V" }],
-    });
-    await until(() => expect(engine?.status(auto.runId).status).toBe("completed"));
-    expect(selected[0]).toEqual({ optionId: "always-1" });
+    const start = (key: string, instructions: string, autoApprove: boolean) =>
+      engine!.start({
+        repository: repo,
+        provider: "codex",
+        confirmed: true,
+        idempotencyKey: key,
+        autoApprove,
+        tasks: [{ name: key, instructions, verify: "V" }],
+      });
 
-    const manual = engine.start({
-      repository: repo,
-      provider: "codex",
-      confirmed: true,
-      idempotencyKey: "perm-manual",
-      autoApprove: false,
-      tasks: [{ name: "T2", instructions: "I", verify: "V" }],
-    });
+    // An allow_once option is chosen automatically, even when allow_always is listed first.
+    const autoOnce = start("perm-auto-once", "case-once", true);
+    await until(() => expect(engine?.status(autoOnce.runId).status).toBe("completed"));
+    expect(selected.get("case-once")).toEqual({ optionId: "once-1" });
+
+    // A request with no options at all is a plain allow.
+    const autoNone = start("perm-auto-none", "case-none", true);
+    await until(() => expect(engine?.status(autoNone.runId).status).toBe("completed"));
+    expect(selected.get("case-none")).toBe("allow");
+
+    // Only allow_always on offer: auto-approve never picks it; a person decides.
+    const autoAlways = start("perm-auto-always", "case-always", true);
+    await until(() => expect(engine?.status(autoAlways.runId).status).toBe("needs_input"));
+    expect(selected.has("case-always")).toBe(false);
+    const autoDecision = engine.status(autoAlways.runId).decision;
+    expect(autoDecision?.options?.map((o) => o.id)).toEqual(["always-1", "deny-1"]);
+    expect(
+      engine
+        .events(autoAlways.runId, 0)
+        .some((e) => e.kind === "permission" && JSON.stringify(e).includes("always-1")),
+    ).toBe(false);
+    engine.answer(autoAlways.runId, autoDecision!.id, "deny-1");
+    await until(() => expect(engine?.status(autoAlways.runId).status).toBe("completed"));
+    expect(selected.get("case-always")).toEqual({ optionId: "deny-1" });
+
+    // Without auto-approve a person may still choose allow_always explicitly.
+    const manual = start("perm-manual", "case-manual", false);
     await until(() => expect(engine?.status(manual.runId).status).toBe("needs_input"));
     const decision = engine.status(manual.runId).decision;
     expect(decision?.options?.map((o) => o.id)).toEqual(["always-1", "deny-1"]);
     engine.answer(manual.runId, decision!.id, "always-1");
     await until(() => expect(engine?.status(manual.runId).status).toBe("completed"));
-    expect(selected[1]).toEqual({ optionId: "always-1" });
+    expect(selected.get("case-manual")).toEqual({ optionId: "always-1" });
   });
 
   it("fails fast without burning retries on AgentStartError with authRequired", async () => {
