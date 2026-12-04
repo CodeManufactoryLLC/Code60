@@ -1,5 +1,5 @@
 ---
-id: KB-ARCH-013
+id: KB-ARCH-014
 title: "ADR: One Shared Empty Folder for Background Helper Calls"
 domain: architecture
 kind: adr

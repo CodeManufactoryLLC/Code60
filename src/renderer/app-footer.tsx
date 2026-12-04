@@ -1,6 +1,6 @@
 import type { AppPagesProps } from "./app-page-props.js";
 import { Button as AppButton } from "./carbon/button.js";
-import { newestMessage } from "./chat-presentation.js";
+import { newestMessage, newestProjectMessage } from "./chat-presentation.js";
 import { PollingWidget } from "./polling.js";
 import { SidebarFooterActions } from "./sidebar-footer-actions.js";
 import { UpdateIndicator, type useUpdates } from "./updates.js";
@@ -65,11 +65,7 @@ export function AppFooter({
                     )
                 : transcripts.pending || Object.keys(transcripts.errors).length
                   ? null
-                  : newestMessage(
-                      snapshot.runs.flatMap(({ record }) => [
-                        ...(transcripts.events[record.id] ?? []),
-                      ]),
-                    )
+                  : newestProjectMessage(snapshot.runs, transcripts.events)
             }
           />
         )}

@@ -1,6 +1,6 @@
 {
   "name": "code60",
-  "version": "1.0.0-alpha.6",
+  "version": "1.0.0-alpha.8",
   "private": true,
   "description": "Local browser application for orchestrating coding agents on macOS, Linux and Windows",
   "license": "Apache-2.0",

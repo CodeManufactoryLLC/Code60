@@ -22,7 +22,7 @@ tags:
 
 # FAQ: Plans, Workflows, and Scheduled Jobs
 
-> **Applies to:** Code60 `v1.0.0-alpha.6` · **Last update:** `2026-12-03`
+> **Applies to:** Code60 `v1.0.0-alpha.8` · **Last update:** `2026-12-03`
 > Open **Settings → About** or run `code60 status` to check the local Code60 version.
 
 ## Plans and Workflows

@@ -1203,3 +1203,17 @@
     forced-color-adjust: none;
   }
 }
+
+/*
+ * The product navigation responds at once: rows, hover fills, chevrons, group disclosures and
+ * icons change without fades, slides or hover delays. !important in this earlier layer also
+ * overrides Carbon's own side-nav transitions. The relay pulse is live status, not a transition,
+ * so it keeps its motion.
+ */
+.product-navigation,
+.product-navigation :not(.relay-pulse, .relay-pulse *),
+.product-navigation :not(.relay-pulse, .relay-pulse *)::before,
+.product-navigation :not(.relay-pulse, .relay-pulse *)::after {
+  transition: none !important;
+  animation: none !important;
+}

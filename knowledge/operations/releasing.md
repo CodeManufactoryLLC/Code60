@@ -4,7 +4,7 @@ title: Releasing Code60
 domain: operations
 kind: runbook
 status: active
-summary: Release preparation checklist, version and hotfix conventions, tag-and-dispatch validation workflow, Linux image acceptance gates, and Docker Hub publishing.
+summary: Release checklist, version and hotfix conventions, tag-and-dispatch validation, Linux image gates, Docker Hub publishing, and attaching desktop packages to releases.
 updated: 2026-12-03
 code_refs:
   - .github/workflows/release.yml
@@ -13,6 +13,9 @@ code_refs:
   - .github/actions/linux-payload/action.yml
   - .github/actions/docker-image-acceptance/action.yml
   - .github/workflows/publish-docker.yml
+  - .github/workflows/attach-desktop.yml
+  - scripts/release/attach-desktop.mjs
+  - scripts/release/desktop-assets.mjs
   - scripts/verify-artifact-handoff.mjs
 related:
   - KB-OPS-007
@@ -77,3 +80,11 @@ Workflows run inside Code60 Gateway using verified ACP providers and local `node
 ## Docker Hub publishing
 
 Pushing a `v*` release tag merged into `main` automatically triggers `.github/workflows/publish-docker.yml` to build, test, and publish the verified `linux/amd64` image to Docker Hub (`mjholliday/code60`) with SBOM and provenance attestations, gated by the `dockerhub_release` environment (which allows both `main` and `v*` tags). Manual dispatch from `main` (`push=false` for dry run, `push=true` to push) remains available as a fallback. See [Docker Hub distribution](distribution/docker.md).
+
+## Desktop packages on GitHub Releases
+
+The release's installers come from the Desktop packages run (`desktop.yml`, L2 in `KB-ARCH-010`) that built and smoke-tested the release commit on `main`. Never download and re-upload them by hand.
+
+1. Wait until that run has passed on every target. Desktop packages cancels an unfinished run on `main` when the next merge lands. If that happens to the release commit's run, rerun its failed jobs (`gh run rerun <id> --failed`) only while no other Desktop packages run is in progress on `main`, because the rerun cancels that newer run.
+2. Dispatch `.github/workflows/attach-desktop.yml` from `main` with the tag. It finds the accepted run (a push or nightly run, never one started by hand), downloads its five installers, and attaches them with `SHA256SUMS` to a draft release. If no release exists it creates the draft with the install section and checksum table. It refuses a published release, a draft for another commit, and a run older than the 7-day artifact retention.
+3. Write the changes since the previous release and the Docker Hub section into the draft, then publish it as a pre-release while Code60 is in alpha.

@@ -40,6 +40,7 @@ import {
 } from "./navigation.js";
 import { NavigationHomePage } from "./navigation-home-page.js";
 import { staticChildren } from "./navigation-tree.js";
+import { PagePanelContent } from "./page-panel-content.js";
 import { PageTitle, PageTitleNavigationContext } from "./page-title.js";
 import { usePageTransition } from "./page-transition.js";
 import { PollingControls, PollingPage } from "./polling.js";
@@ -805,6 +806,7 @@ export function AppPages(props: AppPagesProps) {
       </>
     ),
   } satisfies Record<RenderedPageId, ReactNode>;
+  const panelScope = JSON.stringify([databaseKey, scope.viewKey]);
   return (
     <PageTitleNavigationContext.Provider value={titleNavigation}>
       <Grid
@@ -838,16 +840,18 @@ export function AppPages(props: AppPagesProps) {
               }
               hidden={tabs.active !== id}
             >
-              {id !== "chat" && id !== "mission-control" && (
-                <ContentHeaderSlot
-                  fallback={
-                    id === "settings" && settingsSection
-                      ? settingsLabels[settingsSection]
-                      : pageDefinitions[id].label
-                  }
-                />
-              )}
-              {views[id]}
+              <PagePanelContent hidden={tabs.active !== id} scope={panelScope}>
+                {id !== "chat" && id !== "mission-control" && (
+                  <ContentHeaderSlot
+                    fallback={
+                      id === "settings" && settingsSection
+                        ? settingsLabels[settingsSection]
+                        : pageDefinitions[id].label
+                    }
+                  />
+                )}
+                {views[id]}
+              </PagePanelContent>
             </Column>
           );
         })}
