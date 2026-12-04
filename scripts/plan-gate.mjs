@@ -51,7 +51,8 @@ export function orchestratorTurn(contracts, text, automatic = false) {
  *   `report` is what every dispatched worker says it did. `git`, when given, is a folder with no
  *   Git yet: `{files: {path, size}[], author: {name, email}}`, where `files` is what
  *   `code60_setup_git` finds and `author` the configured identity (empty strings when unset).
- *   `also` maps the name of any other tool to a function that answers it from its raw arguments.
+ *   `also` maps a tool's name to a function that answers it from its raw arguments, in place of
+ *   any answer here.
  * @returns {{calls: {name: string, args: unknown, error?: string}[], handler: Function}}
  */
 export function cannedTools(deps, options = {}) {
@@ -73,6 +74,8 @@ export function cannedTools(deps, options = {}) {
     return worker;
   };
   const answer = async (name, raw) => {
+    // A tool the case answers itself, such as code60_browser, or Relay's form of a tool here.
+    if (Object.hasOwn(also, name)) return also[name](raw);
     // The same argument checks production applies, so a malformed call fails the same way.
     const args = deps.isControl(name) ? deps.parse(name, raw) : raw;
     switch (name) {
@@ -180,8 +183,6 @@ export function cannedTools(deps, options = {}) {
         sequence = Number(raw?.sequence) || sequence + 1;
         return { sequence, expiresAt: null };
       default:
-        // A tool the case answers itself, such as code60_browser.
-        if (Object.hasOwn(also, name)) return also[name](raw);
         throw new Error(`${name} is not available in this conversation`);
     }
   };

@@ -42,6 +42,7 @@
     "test:git-setup:live": "npm run build && node scripts/evaluate-git-setup.mjs",
     "test:browser:live": "npm run build && node scripts/evaluate-browser.mjs",
     "test:handoff:live": "npm run build && node scripts/evaluate-handoff.mjs",
+    "test:relay-targeting:live": "npm run build && node scripts/evaluate-relay-targeting.mjs",
     "check:unused": "knip",
     "check:instructions": "node scripts/check-instructions.mjs",
     "kb:index": "node scripts/kb.mjs index",

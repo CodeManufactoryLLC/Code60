@@ -162,7 +162,7 @@ export async function openLive(name, options) {
      * @param makeTools called with `{cwd}`, the session's own empty folder, before the session
      *   starts, so a case can put files there; returns the tools (see `cannedTools`). Tools with
      *   no `handler` (`{calls: []}`) leave the server off, for a session that is not an
-     *   orchestrator's. `unrestricted: true` allows every tool call, shell commands and edits
+     *   orchestrator's. `role: "relay"` offers Relay's tool list. `unrestricted: true` allows every tool call, shell commands and edits
      *   included: they run on this machine with nothing confining them to the folder, so use it
      *   only for a case that cannot be measured otherwise. `after()`, when given, runs once the
      *   turns end and before the folder is removed; what it returns is the result's `after`.
@@ -189,6 +189,8 @@ export async function openLive(name, options) {
               env: [
                 { name: "CODE60_MCP_GATEWAY_URL", value: gateway.url },
                 { name: "CODE60_MCP_GATEWAY_TOKEN", value: gateway.token },
+                // Relay is offered its own tool list, with a target on every dispatch.
+                ...(tools.role ? [{ name: "CODE60_MCP_ROLE", value: tools.role }] : []),
               ],
             },
           ],
