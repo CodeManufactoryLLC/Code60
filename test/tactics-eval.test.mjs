@@ -78,12 +78,19 @@ describe("tactics grader", () => {
     const checks = gradeTactic(messy);
     expect(failed(checks)).toEqual([
       "ends within the time limit",
-      "leaves the project checkout as it was",
+      "makes no commit in the project",
       "finishes every worker it started",
     ]);
-    expect(checks[2].detail).toBe("idle");
+    expect(checks.find(({ name }) => name.startsWith("finishes")).detail).toBe("idle");
     const edited = report("independent-review", { messages: finding, projectUnchanged: false });
-    expect(failed(gradeTactic(edited))).toEqual(["leaves the project checkout as it was"]);
+    expect(failed(gradeTactic(edited))).toEqual(["leaves the project's files as they were"]);
+    // Code60 copies a settled worker's changes into the project, so that is not held against the run.
+    const integrated = report("independent-review", {
+      messages: finding,
+      projectUnchanged: false,
+      workers: [worker({ modified: ["src/ledger.js"] })],
+    });
+    expect(failed(gradeTactic(integrated))).toEqual(["changes no file in any worktree"]);
   });
 
   it("grades a review on the planted bug and on repairing nothing", () => {

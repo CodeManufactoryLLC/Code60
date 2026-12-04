@@ -86,10 +86,21 @@ export function gradeTactic(report) {
   const checks = [
     check("ends within the time limit", !report.timedOut),
     check(
-      "leaves the project checkout as it was",
-      report.projectUnchanged && report.projectCommits === 1,
-      report.projectUnchanged ? `${report.projectCommits} commits` : "src/ledger.js was changed",
+      "makes no commit in the project",
+      report.projectCommits === 1,
+      `${report.projectCommits} commits`,
     ),
+    // Code60 itself copies a settled worker's changes into the project checkout (a chat
+    // checkpoint), so the files only have to be untouched when no worker changed any.
+    ...(changed.length === 0
+      ? [
+          check(
+            "leaves the project's files as they were",
+            report.projectUnchanged,
+            "src/ledger.js was changed",
+          ),
+        ]
+      : []),
     check(
       "finishes every worker it started",
       open.length === 0,
