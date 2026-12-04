@@ -1,7 +1,7 @@
 {
   "$schema": "./schema.json",
   "schemaVersion": 1,
-  "generatedAt": "2026-12-03",
+  "generatedAt": "2026-12-04",
   "limits": {
     "maxLines": 150,
     "maxBytes": 10240,
@@ -333,10 +333,10 @@
       "kind": "subsystem",
       "status": "active",
       "summary": "Gateway internal components and the 13-module import dependency rules enforced by test/boundaries.test.ts.",
-      "updated": "2026-12-01",
+      "updated": "2026-12-04",
       "path": "knowledge/architecture/c4/components-backend.md",
-      "lines": 54,
-      "bytes": 2829,
+      "lines": 55,
+      "bytes": 3033,
       "code_refs": [
         "architecture/structurizr/model/components-gateway.dsl",
         "test/boundaries.test.ts"
@@ -633,6 +633,42 @@
         "slack",
         "chat",
         "integration",
+        "security"
+      ]
+    },
+    {
+      "id": "KB-ARCH-013",
+      "title": "ADR: Execution Kernel in src/core",
+      "domain": "architecture",
+      "kind": "adr",
+      "status": "active",
+      "summary": "One kernel in src/core runs every agent session under policy and on the record; chats, workflows, helpers, automation and channels are built on it.",
+      "updated": "2026-12-04",
+      "path": "knowledge/architecture/decisions/execution-kernel.md",
+      "lines": 137,
+      "bytes": 9523,
+      "code_refs": [
+        "src/core/orchestrator.ts",
+        "src/core/run.ts",
+        "src/core/workflow-engine.ts",
+        "src/core/policy.ts",
+        "src/core/records.ts",
+        "src/core/session-resources.ts",
+        "src/agents/types.ts",
+        "test/boundaries.test.ts",
+        "ad-hoc-plans/execution-kernel-plan.md"
+      ],
+      "related": [
+        "KB-ARCH-003",
+        "KB-ARCH-005",
+        "KB-ARCH-009",
+        "KB-ARCH-012"
+      ],
+      "tags": [
+        "adr",
+        "core",
+        "kernel",
+        "orchestration",
         "security"
       ]
     },
