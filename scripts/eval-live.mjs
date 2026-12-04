@@ -26,6 +26,8 @@ const CALL_TIMEOUT_MS = 90_000;
 const TURN_TIMEOUT_MS = 240_000;
 // What a conversation session may do unasked. It runs in an empty private folder; anything that
 // would change files or run a command is refused and still recorded as an attempt.
+/** A turn's text; a function is given the session's folder, which is not known until it runs. */
+const turnText = (text, cwd) => (typeof text === "function" ? text({ cwd }) : text);
 const REFUSED_KINDS = new Set(["edit", "delete", "move", "execute"]);
 const MCP_SERVER = fileURLToPath(new URL("../dist/application/mcp-server.js", import.meta.url));
 
@@ -155,28 +157,42 @@ export async function openLive(name, options) {
      * One orchestrator conversation: the turns in order, in one session that has Code60's own MCP
      * server attached. The server's calls are answered by `tools.handler`, never by a real project,
      * and `tools.calls` is the log of them.
+     * @param texts one entry per turn: the text, or a function of `{cwd}` that returns it, for a
+     *   turn that has to name the session's folder
      * @param makeTools called with `{cwd}`, the session's own empty folder, before the session
-     *   starts, so a case can put files there; returns the tools (see `cannedTools`)
+     *   starts, so a case can put files there; returns the tools (see `cannedTools`). Tools with
+     *   no `handler` (`{calls: []}`) leave the server off, for a session that is not an
+     *   orchestrator's. `unrestricted: true` allows every tool call, shell commands and edits
+     *   included: they run on this machine with nothing confining them to the folder, so use it
+     *   only for a case that cannot be measured otherwise. `after()`, when given, runs once the
+     *   turns end and before the folder is removed; what it returns is the result's `after`.
      * @returns {{turns: {reply: string, calls: object[], tools: object[]}[], model, usage}}
      */
     async converse(texts, label, makeTools) {
       const timeout = AbortSignal.timeout(TURN_TIMEOUT_MS * texts.length);
-      const tools = await makeTools({ cwd: await folder(label) });
-      const gateway = await createMcpGateway((name, args) => tools.handler(name, args));
+      const cwd = await folder(label);
+      const tools = await makeTools({ cwd });
+      const gateway = tools.handler
+        ? await createMcpGateway((name, args) => tools.handler(name, args))
+        : null;
       let session;
       let dispose = () => {};
       try {
-        session = await start(label, timeout, [
-          {
-            name: "code60",
-            command: process.execPath,
-            args: [MCP_SERVER],
-            env: [
-              { name: "CODE60_MCP_GATEWAY_URL", value: gateway.url },
-              { name: "CODE60_MCP_GATEWAY_TOKEN", value: gateway.token },
-            ],
-          },
-        ]);
+        session = await start(
+          label,
+          timeout,
+          gateway && [
+            {
+              name: "code60",
+              command: process.execPath,
+              args: [MCP_SERVER],
+              env: [
+                { name: "CODE60_MCP_GATEWAY_URL", value: gateway.url },
+                { name: "CODE60_MCP_GATEWAY_TOKEN", value: gateway.token },
+              ],
+            },
+          ],
+        );
         let current;
         const seen = new Set();
         dispose = session.onUpdate((update) => {
@@ -187,7 +203,9 @@ export async function openLive(name, options) {
             current.tools.push({ title: update.title, kind: update.kind });
           }
         });
-        session.onPermission(async ({ kind }) => (REFUSED_KINDS.has(kind) ? "deny" : "allow"));
+        session.onPermission(async ({ kind }) =>
+          !tools.unrestricted && REFUSED_KINDS.has(kind) ? "deny" : "allow",
+        );
         if (options.model) await session.setMode(modelChange(session.sessionState, options.model));
         const model = session.sessionState?.model?.id ?? null;
         const observed = [];
@@ -195,18 +213,23 @@ export async function openLive(name, options) {
         for (const text of texts) {
           const from = tools.calls.length;
           current = { reply: "", calls: [], tools: [] };
-          usage.push(await turn(session, text, timeout));
+          usage.push(await turn(session, turnText(text, cwd), timeout));
           current.calls = tools.calls.slice(from);
           observed.push(current);
         }
-        return { turns: observed, model, usage: mergeUsage(usage) };
+        return {
+          turns: observed,
+          model,
+          usage: mergeUsage(usage),
+          ...(tools.after && { after: await tools.after() }),
+        };
       } finally {
         dispose();
         if (session) {
           turns.delete(session.sessionId);
           await session.stop(1_000);
         }
-        await gateway.close();
+        await gateway?.close();
       }
     },
     /** Writes private results and removes the temporary session folders. Returns the file path. */
@@ -244,7 +267,7 @@ export async function runPool(jobs, concurrency, run) {
 /**
  * A whole eval whose cases are `{id, promptId, prompt, grade(reply, call) -> checks}`: one helper
  * call per case and trial, each reply graded by code. A case with `turns` and `tools()` instead
- * of `prompt` is an orchestrator conversation, graded as `grade(observedTurns) -> checks`; its
+ * of `prompt` is an orchestrator conversation, graded as `grade(observedTurns, after) -> checks`; its
  * `tools({cwd})` makes that conversation's canned tools.
  * Exits 1 when any trial fails a check.
  * @param name labels the results folder under test-results
@@ -256,7 +279,7 @@ export async function runCheckedEval(name, allCases) {
   if (options["dry-run"]) {
     for (const item of cases)
       console.log(
-        `\n===== ${item.id} =====\n${item.turns ? item.turns.join("\n\n----- next turn -----\n") : item.prompt}`,
+        `\n===== ${item.id} =====\n${item.turns ? item.turns.map((text) => turnText(text, "<session folder>")).join("\n\n----- next turn -----\n") : item.prompt}`,
       );
     const turnCount = cases.reduce((sum, item) => sum + (item.turns?.length ?? 1), 0);
     console.log(
@@ -283,7 +306,7 @@ export async function runCheckedEval(name, allCases) {
       try {
         if (item.turns) {
           const run = await live.converse(item.turns, `call-${index}`, item.tools);
-          Object.assign(result, { checks: item.grade(run.turns), ...run });
+          Object.assign(result, { checks: item.grade(run.turns, run.after), ...run });
         } else {
           const { reply, ...call } = await live.ask(item.prompt, `call-${index}`);
           Object.assign(result, { checks: item.grade(reply, call), ...call, reply });
