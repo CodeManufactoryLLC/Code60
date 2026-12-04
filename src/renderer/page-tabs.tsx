@@ -61,6 +61,19 @@ function useWindowControlsOverlay(): boolean {
  * The backend connection as one glyph at the top center of the header: a green check while
  * connected, a red cross while reconnecting. The words appear on hover and reach screen readers.
  */
+const navigationMenuButtonId = "navigation-menu-button";
+
+/**
+ * Whether a SideNav toggle is Escape asking the open overlay navigation to close. Focus leaving
+ * the navigation also toggles it, but `onSideNavBlur` already closes it then; an Escape that a
+ * dialog inside the navigation already handled leaves it open.
+ */
+export function escapeClosesNavigation(event: unknown, open: boolean | undefined): boolean {
+  if (open !== false || typeof event !== "object" || event === null) return false;
+  const { type, defaultPrevented } = event as { type?: unknown; defaultPrevented?: unknown };
+  return type === "keydown" && defaultPrevented !== true;
+}
+
 export function BackendStatus({ connected }: { connected: boolean }) {
   const label = connected ? "Backend connected" : "Reconnecting to backend…";
   const Glyph = connected ? CheckmarkFilled : Misuse;
@@ -111,21 +124,18 @@ export function PageTabBar({
   navigation: Pick<NavigationActions, "busy">;
   database: string | null;
 }) {
-  const [mobileOpen, setMobileOpen] = useState(false);
+  const [navigationOpen, setNavigationOpen] = useState(false);
   const [utilities, setUtilities] = useState(false);
   const [alertsOpen, setAlertsOpen] = useState(false);
   const alertTriggerRef = useRef<HTMLButtonElement>(null);
   const alertPanelId = "header-alerts-panel";
-  const closeNavigation = () => setMobileOpen(false);
+  const closeNavigation = () => setNavigationOpen(false);
+  // Closing the overlay hides whatever had focus inside it, so hand focus back to its menu button.
+  const dismissNavigation = () => {
+    closeNavigation();
+    document.getElementById(navigationMenuButtonId)?.focus();
+  };
   const titleBar = useWindowControlsOverlay();
-  useEffect(() => {
-    const wide = window.matchMedia("(min-width: 66rem)");
-    const resize = () => {
-      if (wide.matches) setMobileOpen(false);
-    };
-    wide.addEventListener("change", resize);
-    return () => wide.removeEventListener("change", resize);
-  }, []);
   return (
     <>
       <Header
@@ -139,12 +149,15 @@ export function PageTabBar({
             document.getElementById(`panel-${tabs.active}`)?.focus();
           }}
         />
+        {/* The navigation is an overlay at every width, so the menu button is always shown. */}
         <HeaderMenuButton
-          aria-label={mobileOpen ? "Close product navigation" : "Open product navigation"}
-          isActive={mobileOpen}
-          aria-expanded={mobileOpen}
+          aria-label={navigationOpen ? "Close product navigation" : "Open product navigation"}
+          isActive={navigationOpen}
+          isCollapsible
+          aria-expanded={navigationOpen}
           aria-controls="navigation-sidebar"
-          onClick={() => setMobileOpen(!mobileOpen)}
+          id={navigationMenuButtonId}
+          onClick={() => setNavigationOpen(!navigationOpen)}
         />
         {/* In the desktop app the header is the title bar, which carries no product name. */}
         {!titleBar && (
@@ -215,11 +228,15 @@ export function PageTabBar({
         aria-busy={navigation.busy || undefined}
         className="product-navigation"
         aria-label="Product navigation"
-        expanded={mobileOpen}
+        expanded={navigationOpen}
+        isPersistent={false}
         onOverlayClick={closeNavigation}
         onSideNavBlur={closeNavigation}
+        onToggle={(event: unknown, open?: boolean) => {
+          if (escapeClosesNavigation(event, open)) dismissNavigation();
+        }}
         onClick={(event) => {
-          if ((event.target as HTMLElement).closest('[role="tab"]')) closeNavigation();
+          if ((event.target as HTMLElement).closest('[role="tab"]')) dismissNavigation();
         }}
       >
         <div id="navigation-sidebar-content">
@@ -401,7 +418,10 @@ function NavigationSection({
       renderIcon={() => <Icon className="carbon-icon page-tab-icon" name={topLevelIcons[title]} />}
       tabIndex={0}
       onKeyDown={(event) => {
-        if (event.key === "Escape" && !event.defaultPrevented) button.current?.focus();
+        if (event.key !== "Escape" || event.defaultPrevented) return;
+        // An open group takes Escape to close itself; Escape on a closed one closes the navigation.
+        if (button.current?.getAttribute("aria-expanded") === "true") event.stopPropagation();
+        button.current?.focus();
       }}
     >
       <li

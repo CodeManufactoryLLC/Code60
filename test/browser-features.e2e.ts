@@ -6,6 +6,7 @@ import { expect, type Page, test } from "@playwright/test";
 import {
   expandNavigation,
   openChat,
+  openNavigation,
   openNewChatModal,
   pickerLabel,
 } from "./fixtures/browser-actions.js";
@@ -274,6 +275,7 @@ test("browser: custom assistant, memory settings and manual update information s
   try {
     const { page } = await fixture.open();
     await start(page, fixture.directory);
+    await openNavigation(page);
     await page.getByRole("tab", { name: "Assistants", exact: true }).click();
     await page.getByRole("button", { name: "New Assistant", exact: true }).click();
     const editor = page.getByRole("dialog", { name: "New Assistant", exact: true });
@@ -351,7 +353,9 @@ test("browser: Carbon application navigation, appearance controls and retained d
     await expect(page.locator(".page-panel:not([hidden])")).toHaveCount(1);
     await expect(page.locator("#panel-apps .navigation-list-row").first()).toBeVisible();
     await expect(page.locator("#panel-apps [data-slot='card']")).toHaveCount(0);
-    await expect(page.getByRole("navigation", { name: "Product navigation" })).toBeVisible();
+    // The product navigation is a hamburger overlay at every width and starts closed.
+    await expect(page.getByRole("button", { name: "Open product navigation" })).toBeVisible();
+    await expect(page.getByRole("navigation", { name: "Product navigation" })).toBeHidden();
     await page.screenshot({
       path: test.info().outputPath("carbon-apps-light.png"),
       animations: "disabled",
@@ -407,16 +411,23 @@ test("browser: Carbon application navigation, appearance controls and retained d
     await connect.press("Space");
     await expect(mcp).toBeVisible();
     await mcp.click();
+    // Choosing a destination closes the overlay navigation and returns focus to its menu button.
+    await expect(nav).toBeHidden();
+    await expect(page.locator("#navigation-menu-button")).toBeFocused();
+    await expect(page.locator("#panel-mcp-servers")).toBeVisible();
+    await openNavigation(page);
     // MCP Servers has exactly one sidebar row.
     await expect(nav.getByRole("tab", { name: "MCP Servers" })).toHaveCount(1);
     await expect(mcp).toHaveAttribute("aria-selected", "true");
-    await expect(mcp).toBeFocused();
-    await expect(page.locator("#panel-mcp-servers")).toBeVisible();
     await openFromHome(page, "Apps");
+    await openNavigation(page);
     await group("Automations").press("Enter");
     await expect(nav.getByRole("tab", { name: "Scheduled Jobs" })).toBeVisible();
     await group("Automations").click();
+    await page.locator("#navigation-menu-button").click();
+    await expect(nav).toBeHidden();
     await page.getByRole("button", { name: "Open Scheduled Jobs", exact: true }).click();
+    await openNavigation(page);
     await expect(group("Automations")).toHaveAttribute("aria-expanded", "true");
     await expect(nav.getByRole("tab", { name: "Scheduled Jobs" })).toHaveAttribute(
       "aria-selected",
@@ -425,6 +436,7 @@ test("browser: Carbon application navigation, appearance controls and retained d
     await page.getByRole("link", { name: "Skip to main content" }).press("Enter");
     await expect(page.locator("#panel-automations")).toBeFocused();
     await expectPageAlignment("#jobs-page-heading", "#panel-automations .cds--tabs");
+    await openNavigation(page);
     const primary = nav.getByRole("tablist", { name: "Primary", exact: true });
     await expect(primary.getByRole("tab")).toHaveText([
       "Home",
@@ -490,6 +502,7 @@ test("browser: Carbon application navigation, appearance controls and retained d
     );
     await expect(promptPanel.getByRole("button", { name: "Save", exact: true })).toHaveCount(0);
     await promptFilter.fill("");
+    await expandNavigation(page, "Prompts");
     await promptsNav.getByRole("tab", { name: "Commands", exact: true }).click();
     await expect(
       page.getByRole("heading", { name: "Commands", level: 1, exact: true }),
@@ -547,7 +560,7 @@ test("browser: Carbon application navigation, appearance controls and retained d
     await page.emulateMedia({ forcedColors: "none" });
     await reset.click();
     await expect(picker).toHaveValue("#43b3ae");
-    await expect(page.getByRole("navigation", { name: "Product navigation" })).toBeVisible();
+    await openNavigation(page);
     await page.screenshot({
       path: test.info().outputPath("carbon-appearance-dark.png"),
       animations: "disabled",
@@ -600,8 +613,9 @@ test("browser: Carbon application navigation, appearance controls and retained d
       ["System", [["Data Viewer", "tables"]]],
       ["Experiments", [["Remote Access (Beta)", "web-server"]]],
     ] as const) {
-      await expandNavigation(page, groupName);
       for (const [label, panelId] of destinations) {
+        // Each destination closes the overlay navigation, so reopen it for the next one.
+        await expandNavigation(page, groupName);
         await nav.getByRole("tab", { name: label, exact: true }).click();
         await expect(page.locator(`#panel-${panelId}`)).toBeVisible();
         await expect(page.getByRole("heading", { name: label, exact: true })).toBeVisible();
@@ -671,6 +685,7 @@ test("browser: Carbon scheduled jobs edit, run, evidence, cancellation and brows
         return { font: style.font, background: style.backgroundColor, border: style.borderRadius };
       });
     await appsTab.click();
+    await openNavigation(first.page);
     await first.page.mouse.move(1590, 10);
     await expect(appsTab).toHaveCSS("background-color", "rgb(224, 224, 224)");
     const shellBefore = await tabStyles();
@@ -934,6 +949,7 @@ test("browser: Carbon scheduled jobs edit, run, evidence, cancellation and brows
       .getByRole("navigation", { name: "Product navigation" })
       .getByRole("tab", { name: "Services", exact: true })
       .click();
+    await openNavigation(second.page);
     await second.page.mouse.move(1590, 10);
     await expect
       .poll(() =>
@@ -2038,6 +2054,7 @@ test("browser: removes focus highlight borders across Carbon controls, shadow ch
       const appearanceTab = page.getByRole("tab", { name: "Appearance", exact: true });
       await appearanceTab.click();
       await expectNoFocusBorder(`${scheme} sidebar Appearance tab (click)`);
+      await openNavigation(page);
       await appearanceTab.focus();
       await expectNoFocusBorder(`${scheme} sidebar Appearance tab (focus)`);
 
@@ -2327,7 +2344,7 @@ test("browser: redesigned Carbon Commands menu supports search, recovery, keyboa
   }
 });
 
-test("browser: top-level Chat button opens Relay with Carbon Chat History beside left nav, Workflows in Automations, and Assistants as a top-level row", async ({
+test("browser: top-level Chat button opens Relay with Carbon Chat History at the page's left edge, Workflows in Automations, and Assistants as a top-level row", async ({
   browser,
 }) => {
   test.setTimeout(90_000);
@@ -2341,6 +2358,7 @@ test("browser: top-level Chat button opens Relay with Carbon Chat History beside
     await start(page, fixture.directory);
 
     const sidebar = page.locator("#navigation-sidebar");
+    await openNavigation(page);
     // Left nav has top-level Home, Projects (the task page), Search, Chat and Assistants rows,
     // no Develop or Chat sections, and no projects tree node.
     await expect(sidebar.locator(".product-nav-primary [role=tab]")).toHaveText([
@@ -2422,6 +2440,7 @@ test("browser: top-level Chat button opens Relay with Carbon Chat History beside
     }
 
     // Navigate away to Workflows, then click Chat button to open Relay + Carbon Chat History.
+    await openNavigation(page);
     await sidebar.locator("#tab-workflows").click();
     await expect(page.locator("#panel-workflows")).toBeVisible();
 
@@ -2453,20 +2472,21 @@ test("browser: top-level Chat button opens Relay with Carbon Chat History beside
     expect(composerLayout?.centerBalanced).toBe(true);
     expect(composerLayout?.logoLeftOfModel).toBe(true);
 
-    // Verify Carbon's out-of-the-box chat history shell sits directly to the right of the left nav.
+    // The overlay navigation is closed, so Carbon's chat history shell starts at the page's left
+    // edge with the conversation to its right.
+    await expect(sidebar).toBeHidden();
     const layout = await page.evaluate(() => {
-      const nav = document.getElementById("navigation-sidebar")?.getBoundingClientRect();
       const history = document.querySelector("cds-aichat-history-shell")?.getBoundingClientRect();
       const conv = document.querySelector(".chat-conversations")?.getBoundingClientRect();
-      return nav && history && conv
+      return history && conv
         ? {
-            historyRightOfNav: history.left >= nav.right - 2,
+            historyAtPageStart: history.left <= 2,
             convRightOfHistory: conv.left >= history.right - 2,
             historyWidth: history.width,
           }
         : null;
     });
-    expect(layout?.historyRightOfNav).toBe(true);
+    expect(layout?.historyAtPageStart).toBe(true);
     expect(layout?.convRightOfHistory).toBe(true);
     expect(layout?.historyWidth).toBeGreaterThan(200);
 
@@ -2613,6 +2633,7 @@ test("browser: top-level Chat button opens Relay with Carbon Chat History beside
     await expect(page.getByRole("button", { name: "Open chat history", exact: true })).toHaveCount(
       0,
     );
+    await openNavigation(page);
     await page.locator("#tab-chat").click();
     await expect(page.locator("cds-aichat-history-shell")).toBeVisible();
 

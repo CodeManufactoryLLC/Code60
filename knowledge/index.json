@@ -364,7 +364,7 @@
       "updated": "2026-12-03",
       "path": "knowledge/architecture/c4/components-renderer.md",
       "lines": 42,
-      "bytes": 3078,
+      "bytes": 3151,
       "code_refs": [
         "architecture/structurizr/model/components-renderer.dsl",
         "src/renderer/browser-client.ts",
@@ -1010,7 +1010,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/workspace.md",
       "lines": 150,
-      "bytes": 9206,
+      "bytes": 9404,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"

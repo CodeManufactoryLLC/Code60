@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { BackendStatus, PageTabBar } from "./page-tabs.js";
+import { BackendStatus, escapeClosesNavigation, PageTabBar } from "./page-tabs.js";
 import { initialTabs, type SettingsSectionId } from "./tabs.js";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -131,6 +131,25 @@ describe("database connection navigation", () => {
     expect(html).not.toContain("token-vision-toggle");
     expect(html).toContain('aria-label="Commands"');
     expect(html).toContain(">Workspace</button>");
+  });
+  it("uses the hamburger overlay navigation at every width, starting closed", () => {
+    const html = navigation(null);
+    const button = html.match(/<button[^>]*aria-label="Open product navigation"[^>]*>/)?.[0];
+    expect(button).toContain('aria-expanded="false"');
+    expect(button).not.toContain("cds--header__menu-toggle__hidden");
+    const sidebar = html.match(/<nav[^>]*id="navigation-sidebar"[^>]*>/)?.[0];
+    expect(sidebar).toContain("cds--side-nav--hidden");
+    expect(sidebar).not.toContain("cds--side-nav--expanded");
+  });
+  it("closes the navigation on an unhandled Escape, leaving blur and opening to their own handlers", () => {
+    const escapeKey = (defaultPrevented: boolean) => ({ type: "keydown", defaultPrevented });
+    expect(escapeClosesNavigation(escapeKey(false), false)).toBe(true);
+    expect(escapeClosesNavigation(escapeKey(true), false)).toBe(false);
+    expect(escapeClosesNavigation(escapeKey(false), true)).toBe(false);
+    expect(escapeClosesNavigation(escapeKey(false), undefined)).toBe(false);
+    expect(escapeClosesNavigation({ type: "blur", defaultPrevented: false }, false)).toBe(false);
+    expect(escapeClosesNavigation(false, false)).toBe(false);
+    expect(escapeClosesNavigation(null, false)).toBe(false);
   });
   it("shows the backend connection as a centered glyph whose words appear only on hover", () => {
     for (const [connected, label] of [

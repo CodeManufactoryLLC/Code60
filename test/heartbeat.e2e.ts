@@ -63,6 +63,7 @@ test("browser: Heartbeat prioritizes actionable fixes, shows all actions, runs m
     });
 
     // Navigate to Health Check after Sweep 1 and verify Memory service remains operational on granular recheck.
+    await expandNavigation(local.page, "System");
     await local.page.locator("#tab-health-check").click();
     const healthPage = local.page.locator("section.health-check-page");
     await expect(healthPage).toBeVisible();
@@ -75,6 +76,7 @@ test("browser: Heartbeat prioritizes actionable fixes, shows all actions, runs m
     await expect(memoryRow).not.toContainText("Memory service is stopping");
 
     // Return to Heartbeat and execute a second consecutive sweep (KB-GOV-002 TEST-1.2.2).
+    await expandNavigation(local.page, "System");
     await local.page.locator("#tab-heartbeat").click();
     await expect(page).toBeVisible();
     await local.page

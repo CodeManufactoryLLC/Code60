@@ -1465,18 +1465,22 @@
   // The polling status takes its own row so the workspace and database actions never overlap it.
   .product-workspace-actions .footer-sidebar > .footer-polling {flex:1 1 100%;}
   .product-workspace-actions .footer-sidebar > .cds--btn {flex:0 0 auto;}
-  @media(min-width:66rem) {
-    .app[data-product-screen] > :is(.app-workspace,.database-notice) {margin-inline-start:16rem;}
-  }
-  .app[data-product-screen][data-mission-control-active] {
-    > :is(.app-workspace, .database-notice) {
-      margin-inline-start: 0;
-    }
+  // The product navigation is a hamburger overlay at every width: the header menu button opens it
+  // over a dimmed page and the page always keeps the full width. Carbon only shows the button and the
+  // scrim below its lg breakpoint, and does not make a closed navigation inert there, so hide it.
+  .app[data-product-screen] {
     .product-navigation:not(.cds--side-nav--expanded) {
       display: none;
     }
     .product-header .cds--header__menu-trigger {
       display: flex;
+    }
+    .cds--side-nav__overlay-active {
+      z-index: 6000;
+      background-color: var(--cds-overlay);
+      block-size: 100vh;
+      inline-size: 100vw;
+      opacity: 1;
     }
   }
   @media(max-width:32rem) {
