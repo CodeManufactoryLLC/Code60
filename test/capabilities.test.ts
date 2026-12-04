@@ -108,7 +108,7 @@ describe("browser capability catalog", () => {
     expect(APPLICATION_CAPABILITIES.find((cap) => cap.id === "page-navigation")).toMatchObject({
       prerequisite: "none",
       agentAccess: "human-only",
-      access: expect.stringContaining("Left navigation sidebar"),
+      access: expect.stringContaining("Header menu button → navigation sidebar"),
       limitations: expect.stringMatching(
         /Home, Search, Chat and Assistants are top-level navigation buttons.*Automations, Integrations, Knowledge, Prompts, System, Settings, Contributor Tools and Experiments.*Skip to main content/,
       ),
@@ -116,6 +116,9 @@ describe("browser capability catalog", () => {
     expect(
       APPLICATION_CAPABILITIES.find((cap) => cap.id === "page-navigation")?.limitations,
     ).toContain("Commands and Workspace");
+    expect(
+      APPLICATION_CAPABILITIES.find((cap) => cap.id === "page-navigation")?.limitations,
+    ).toContain("overlay at every window width");
   });
   it("describes content-title commands while keeping navigation and availability human-only", () => {
     const navigation = APPLICATION_CAPABILITIES.find((cap) => cap.id === "page-navigation");
@@ -219,8 +222,8 @@ describe("browser capability catalog", () => {
     expect(jobs?.limitations).toContain("Delete requires browser confirmation");
   });
   it("uses the Custom Assistants name with the existing stable capability ID", () => {
-    expect(APPLICATION_CAPABILITIES.find((c) => c.id === "relay")?.purpose).toContain(
-      "relay animation checkbox beside Forward",
+    expect(APPLICATION_CAPABILITIES.find((c) => c.id === "relay")?.purpose).not.toContain(
+      "relay animation",
     );
     expect(APPLICATION_CAPABILITIES.find((c) => c.id === "relay")?.access).toContain(
       "Sidebar → Chat",

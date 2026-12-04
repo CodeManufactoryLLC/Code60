@@ -36,7 +36,6 @@ import { usePressFeedback } from "./press-feedback.js";
 import { useProjectConnection } from "./project-connection.js";
 import { useProjectWorkspace } from "./project-workspace.js";
 import { useProviderManagement } from "./provider-management.js";
-import { RelayInputFocus } from "./relay-pulse.js";
 import { useResumeDestination } from "./resume-destination.js";
 import { useScopeLifetime } from "./scope-lifetime.js";
 import { useScopedDetails } from "./scoped-details.js";
@@ -80,7 +79,6 @@ export function App({
   );
   const providerManagement = useProviderManagement(api, snapshot);
 
-  const [relayListening, setRelayListening] = useState(false);
   const [chatHistoryOpen, setChatHistoryOpen] = useState(true);
   const [requestedWorkflow, setRequestedWorkflow] = useState<{ id: string; nonce: number } | null>(
     null,
@@ -443,13 +441,6 @@ export function App({
         {!splash && (
           <PageTabBar
             appVersion={snapshot?.versions.code60}
-            relayListening={relayListening}
-            showRelayDot={preferences.showRelayDot}
-            onShowRelayDotChange={preferences.setShowRelayDot}
-            autoApproval={snapshot?.orchestration.allowAll ?? true}
-            onAutoApprovalChange={
-              snapshot ? (value) => api.setOrchestrationAutoApproval(value) : undefined
-            }
             alerts={{
               items: alerts.items,
               unreadCount: alerts.unreadCount,
@@ -474,7 +465,6 @@ export function App({
             tabs={tabs}
             settingsSection={settingsSection}
             navigation={navigation}
-            chats={snapshot?.chats ?? []}
             database={database}
             onSettingsSectionSelect={setSettingsSection}
             onSelect={selectPage}
@@ -555,9 +545,5 @@ export function App({
       />
     </div>
   );
-  return (
-    <OpenPageContext.Provider value={openPage}>
-      <RelayInputFocus.Provider value={setRelayListening}>{content}</RelayInputFocus.Provider>
-    </OpenPageContext.Provider>
-  );
+  return <OpenPageContext.Provider value={openPage}>{content}</OpenPageContext.Provider>;
 }

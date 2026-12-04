@@ -1,7 +1,7 @@
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { expandNavigation } from "./fixtures/browser-actions.js";
+import { expandNavigation, openNavigation } from "./fixtures/browser-actions.js";
 import {
   browserApp,
   createDatabase,
@@ -52,7 +52,11 @@ test("browser: right sidebar terminal opens in project folder and appears in Ser
       .getByRole("navigation", { name: "Product navigation" })
       .getByRole("tab", { name: "Services", exact: true });
     await servicesRow.click();
+    // Choosing a destination closes the overlay navigation; reopen it to check the selected row.
+    await openNavigation(page);
     await expect(servicesRow).toHaveAttribute("aria-selected", "true");
+    await page.locator("#navigation-menu-button").click();
+    await expect(servicesRow).toBeHidden();
     const terminalsTab = page.getByRole("tab", { name: /Terminals \(1\)/ });
     await expect(terminalsTab).toBeVisible({ timeout: 10_000 });
     await terminalsTab.click();

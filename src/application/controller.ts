@@ -706,6 +706,9 @@ export class ApplicationHost {
       ...(session.tactic === undefined ? {} : { tactic: session.tactic }),
       tasks: session.tasks,
       ...(session.taskId ? { taskId: session.taskId } : {}),
+      ...(session.retiredWorkers.size
+        ? { retiredWorkers: [...session.retiredWorkers].slice(-10_000) }
+        : {}),
     };
     await this.chatStore.save(saved);
     session.saved = saved;
@@ -3497,7 +3500,7 @@ export class ApplicationHost {
     if (restart) {
       const previous = this.conversations.current;
       await this.disposeChat(previous);
-      const replacement = this.conversations.replace(previous);
+      const replacement = this.conversations.replace(previous, this.workspace?.dir);
       replacement.tactic = previous.tactic;
     } else {
       await Promise.all(this.conversations.sessions.map((session) => this.disposeChat(session)));
@@ -3523,6 +3526,7 @@ export class ApplicationHost {
           session.archived = saved.archived;
           session.tactic = saved.tactic;
           session.tasks = saved.tasks;
+          for (const id of saved.retiredWorkers ?? []) session.retiredWorkers.add(id);
           session.taskId = saved.taskId;
           session.selectedAt = saved.selectedAt;
           session.restored = true;
@@ -4109,10 +4113,16 @@ export class ApplicationHost {
       session.restored = true;
       this.memory.cancelConversation(session.run?.id ?? "");
       const restored = await checkpoints.restore(checkpoint.id, session.chatEvents.length);
+      const dispatched = [
+        ...workers,
+        ...this.conversations.dispatchedWorkers(session, this.workspace?.dir).keys(),
+      ];
       session.tasks = session.tasks.slice(0, restored.taskCount);
       session.taskId = session.tasks.at(-1)?.id;
       session.reviewTask = undefined;
       this.conversations.forgetWorkers(session);
+      // Workers of the rewound tasks no longer belong to this chat; keep them out of the chat list.
+      this.conversations.retire(session, dispatched, this.workspace?.dir);
       await session.titleTask?.done;
       session.title = restored.title ?? undefined;
       session.titleAttempted = restored.title != null;
@@ -4962,6 +4972,7 @@ export class ApplicationHost {
       archived: session.archived,
       plans: session.plans?.list() ?? [],
       workers: owned.map(([id]) => id),
+      ...(session.retiredWorkers.size ? { retiredWorkers: [...session.retiredWorkers] } : {}),
       workerLabels: Object.fromEntries(
         owned.flatMap(([id, label]) => (label ? [[id, label]] : [])),
       ),

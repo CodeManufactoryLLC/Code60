@@ -73,7 +73,6 @@ export interface ChatComposerProps {
   limit?: number;
   /** A new truthy value requests focus once. */
   focus?: number | boolean | undefined;
-  onInputFocusChange?: ((focused: boolean) => void) | undefined;
   /** Session controls shown beside Send. */
   controls?: ReactNode;
   /** Attachments and hints about the draft, shown above the text. */
@@ -103,7 +102,6 @@ export function ChatComposer({
   commands,
   limit = 1_000_000,
   focus,
-  onInputFocusChange,
   controls,
   tray,
   hideInput = false,
@@ -152,10 +150,6 @@ export function ChatComposer({
     requested.current = focus;
     if (root.current && canTakeAutoFocus(root.current)) input.current?.focus();
   }, [focus, active, disabled]);
-  useEffect(() => {
-    if (!onInputFocusChange || !active || disabled) return;
-    return () => onInputFocusChange(false);
-  }, [onInputFocusChange, active, disabled]);
 
   const insert = (command: Command) => {
     const next = insertCommand(value, command.name);
@@ -223,14 +217,8 @@ export function ChatComposer({
           // Windows native spellchecking of long pasted code or JSON can keep the app
           // from exiting. Prompts are often code, like the other code editors.
           spellCheck={false}
-          onFocus={() => {
-            setFocused(true);
-            onInputFocusChange?.(true);
-          }}
-          onBlur={() => {
-            setFocused(false);
-            onInputFocusChange?.(false);
-          }}
+          onFocus={() => setFocused(true)}
+          onBlur={() => setFocused(false)}
           onSelect={(event) => setCursor(event.currentTarget.selectionStart)}
           onChange={(event) => {
             onEdit(event.target.value);

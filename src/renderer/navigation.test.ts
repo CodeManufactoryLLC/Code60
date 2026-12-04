@@ -33,6 +33,7 @@ describe("navigation registry", () => {
     expect(staticChildren("settings", "/db").map(({ target }) => target.id)).toEqual([
       "about",
       "advanced",
+      "auto-approve",
       "table-defaults",
       "text",
     ]);

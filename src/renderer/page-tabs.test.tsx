@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { PageTabBar } from "./page-tabs.js";
+import { BackendStatus, escapeClosesNavigation, PageTabBar } from "./page-tabs.js";
 import { initialTabs, type SettingsSectionId } from "./tabs.js";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -24,8 +24,6 @@ function navigation(
   return renderToStaticMarkup(
     <PageTabBar
       appVersion={appVersion}
-      showRelayDot={false}
-      onShowRelayDotChange={() => {}}
       theme="system"
       onThemeChange={() => {}}
       {...history}
@@ -36,7 +34,6 @@ function navigation(
       onOpenChat={() => {}}
       onSettingsSectionSelect={() => {}}
       navigation={{ busy }}
-      chats={[]}
     />,
   );
 }
@@ -69,7 +66,15 @@ describe("database connection navigation", () => {
       ["vector-search", "memory"],
       ["commands", "prompts"],
       ["tables", "debugger", "health-check", "heartbeat", "system-manager", "usage"],
-      ["about", "appearance", "polling-settings", "table-defaults", "text", "updates"],
+      [
+        "about",
+        "appearance",
+        "auto-approve",
+        "polling-settings",
+        "table-defaults",
+        "text",
+        "updates",
+      ],
       ["clone-code60", "episodic-memory", "rag"],
       ["container-preview", "mission-control", "web-server", "token-vision"],
     ]);
@@ -118,15 +123,65 @@ describe("database connection navigation", () => {
       expect(sidebar?.includes('aria-busy="true"')).toBe(busy);
     },
   );
-  it("keeps responsive navigation, centered auto-approve checkbox, Commands and Workspace in the header", () => {
+  it("keeps responsive navigation, Commands and Workspace in the header, without auto-approve", () => {
     const html = navigation(null);
     expect(html).toContain('aria-label="Open product navigation"');
     expect(html).toContain('aria-controls="navigation-sidebar"');
-    expect(html).toContain('class="product-header-center"');
-    expect(html).toContain(">auto-approve<");
+    expect(html.split("</header>")[0]).not.toContain("auto-approve");
     expect(html).not.toContain("token-vision-toggle");
     expect(html).toContain('aria-label="Commands"');
     expect(html).toContain(">Workspace</button>");
+  });
+  it("uses the hamburger overlay navigation at every width, starting closed", () => {
+    const html = navigation(null);
+    const button = html.match(/<button[^>]*aria-label="Open product navigation"[^>]*>/)?.[0];
+    expect(button).toContain('aria-expanded="false"');
+    expect(button).not.toContain("cds--header__menu-toggle__hidden");
+    const sidebar = html.match(/<nav[^>]*id="navigation-sidebar"[^>]*>/)?.[0];
+    expect(sidebar).toContain("cds--side-nav--hidden");
+    expect(sidebar).not.toContain("cds--side-nav--expanded");
+  });
+  it("closes the navigation on an unhandled Escape, leaving blur and opening to their own handlers", () => {
+    const escapeKey = (defaultPrevented: boolean) => ({ type: "keydown", defaultPrevented });
+    expect(escapeClosesNavigation(escapeKey(false), false)).toBe(true);
+    expect(escapeClosesNavigation(escapeKey(true), false)).toBe(false);
+    expect(escapeClosesNavigation(escapeKey(false), true)).toBe(false);
+    expect(escapeClosesNavigation(escapeKey(false), undefined)).toBe(false);
+    expect(escapeClosesNavigation({ type: "blur", defaultPrevented: false }, false)).toBe(false);
+    expect(escapeClosesNavigation(false, false)).toBe(false);
+    expect(escapeClosesNavigation(null, false)).toBe(false);
+  });
+  it("shows the backend connection as a centered glyph whose words appear only on hover", () => {
+    for (const [connected, label] of [
+      [true, "Backend connected"],
+      [false, "Reconnecting to backend…"],
+    ] as const) {
+      const html = renderToStaticMarkup(<BackendStatus connected={connected} />);
+      expect(html).toContain('role="status"');
+      expect(html).toContain(`data-connected="${connected}"`);
+      expect(html).toContain(`data-tooltip="${label}"`);
+      expect(html).toContain(`<span class="sr-only">${label}</span>`);
+      expect(html).toContain("<svg");
+    }
+    vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
+    const header = renderToStaticMarkup(
+      <PageTabBar
+        connected
+        theme="system"
+        onThemeChange={() => {}}
+        tabs={initialTabs}
+        settingsSection={null}
+        database={null}
+        onSelect={() => {}}
+        onOpenChat={() => {}}
+        onSettingsSectionSelect={() => {}}
+        navigation={{ busy: false }}
+      />,
+    );
+    expect(header).toMatch(
+      /class="product-header-center"><span role="status" class="backend-status"/,
+    );
+    expect(header.split("</header>")[0]).not.toContain("auto-approve");
   });
   it("puts a Carbon icon left of each primary page and each group heading", () => {
     const html = navigation(null);
@@ -138,8 +193,6 @@ describe("database connection navigation", () => {
   it("renders the header Alerts bell with its unread count dot when alerts are supplied", () => {
     const html = renderToStaticMarkup(
       <PageTabBar
-        showRelayDot={false}
-        onShowRelayDotChange={() => {}}
         theme="system"
         onThemeChange={() => {}}
         tabs={initialTabs}
@@ -149,7 +202,6 @@ describe("database connection navigation", () => {
         onOpenChat={() => {}}
         onSettingsSectionSelect={() => {}}
         navigation={{ busy: false }}
-        chats={[]}
         alerts={{
           items: [],
           unreadCount: 4,
@@ -214,6 +266,7 @@ describe("database connection navigation", () => {
     ["memory", "Knowledge"],
     ["text", "Settings"],
     ["polling-settings", "Settings"],
+    ["auto-approve", "Settings"],
     ["updates", "Settings"],
   ] as const)("reveals the group for the selected %s setting", (section, group) => {
     const html = navigation(null, undefined, section, "settings");

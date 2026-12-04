@@ -127,6 +127,9 @@
     min-block-size: 2rem;
     padding: 0;
     display: grid;
+    // Carbon buttons set justify-content: space-between, which pins the lone grid track to
+    // the start edge; centering the content as well as the items keeps the arrow centered.
+    place-content: center;
     place-items: center;
     border: 1px solid var(--cds-border-subtle-01);
     border-radius: 50%;
@@ -453,6 +456,9 @@
     min-block-size: 2rem;
     padding: 0;
     display: grid;
+    // Carbon buttons set justify-content: space-between, which pins the lone grid track to
+    // the start edge; centering the content as well as the items keeps the arrow centered.
+    place-content: center;
     place-items: center;
   }
 
