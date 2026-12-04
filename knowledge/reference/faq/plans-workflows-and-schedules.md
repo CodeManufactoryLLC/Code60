@@ -5,7 +5,7 @@ domain: reference
 kind: reference
 status: active
 summary: Frequently asked questions on Code60 Plans versus Workflows, provider planning modes, and Scheduled Jobs execution and recovery.
-updated: 2026-12-03
+updated: 2026-12-04
 code_refs:
   - src/core/workflow-engine.ts
   - src/application/plans.ts
@@ -22,7 +22,7 @@ tags:
 
 # FAQ: Plans, Workflows, and Scheduled Jobs
 
-> **Applies to:** Code60 `v1.0.0-alpha.8` · **Last update:** `2026-12-03`
+> **Applies to:** Code60 `v1.0.0-alpha.9` · **Last update:** `2026-12-04`
 > Open **Settings → About** or run `code60 status` to check the local Code60 version.
 
 ## Plans and Workflows
@@ -65,7 +65,7 @@ Code60 **Plans** are application-level plans with human approval gates and worke
 **Scheduled Jobs** uses an extensible action model that currently supports **Single prompt** jobs and **Workflow** jobs.
 
 - **Single prompt jobs:** A single-prompt job runs one headless turn inside a separate Git worktree from the local base branch. It uses an explicit deny-by-default tool allowlist and records a transcript and diff in **Execution history**.
-- **Workflow jobs:** A workflow job launches a multi-task **Workflow** from the local base branch with repairs, retries, and an `autoApprove` toggle. When `autoApprove` stays off, permission requests pause the run for human review.
+- **Workflow jobs:** A workflow job launches a multi-task **Workflow** from the local base branch with repairs, retries, and an `autoApprove` toggle. With `autoApprove` on, the run answers with a once-only allow option and cancels any request that offers none. With it off, permission requests pause the run for human review, which offers only once-only choices.
 - **Live workflow interaction:** Every workflow run from **Scheduled Jobs** appears inside **Automations → Workflows** with a **Scheduled** tag. A user can inspect activity, pause, resume, steer, answer questions, or stop the run there.
 
 ### Do Scheduled Jobs automatically resume when I restart my computer?
