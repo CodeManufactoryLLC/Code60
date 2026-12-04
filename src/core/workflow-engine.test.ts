@@ -221,20 +221,29 @@ describe("WorkflowEngine", () => {
     expect(events.some((e) => e.kind === "tool")).toBe(true);
   });
 
-  it("handles permissions (autoApprove with allow_always, and manual permission choice)", async () => {
-    const selected: unknown[] = [];
+  it("offers and selects only once-only permission options, and cancels without allow_once (SEC-2.2)", async () => {
+    const once = { optionId: "once-1", name: "Allow once", kind: "allow_once" } as const;
+    const always = { optionId: "always-1", name: "Allow always", kind: "allow_always" } as const;
+    const deny = { optionId: "deny-1", name: "Deny", kind: "reject_once" } as const;
+    const optionsByCase: Record<string, readonly (typeof once | typeof always | typeof deny)[]> = {
+      "case-autoonce": [always, once, deny],
+      "case-autonone": [],
+      "case-autoalways": [always, deny],
+      "case-manual": [always, once, deny],
+      "case-manualnoreject": [always, once],
+      "case-manualalways": [always, deny],
+    };
+    const selected = new Map<string, unknown>();
     const { agents } = createStubAgents(async ({ prompt, emit, askPermission }) => {
       if (prompt.startsWith("Implement")) {
+        const key = /case-[a-z]+/.exec(prompt)?.[0] ?? "unknown";
         const answer = await askPermission({
           toolCallId: "p1",
           title: "Run tests",
           kind: "execute",
-          options: [
-            { optionId: "always-1", name: "Allow always", kind: "allow_always" },
-            { optionId: "deny-1", name: "Deny", kind: "reject_once" },
-          ],
+          options: [...(optionsByCase[key] ?? [])],
         });
-        selected.push(answer);
+        selected.set(key, answer);
         emit({ type: "message", text: JSON.stringify({ kind: "result", summary: "ok" }) });
       } else {
         emit({
@@ -246,31 +255,73 @@ describe("WorkflowEngine", () => {
     });
 
     engine = new WorkflowEngine(stateDir, agents, resolveProvider);
-    const auto = engine.start({
-      repository: repo,
-      provider: "codex",
-      confirmed: true,
-      idempotencyKey: "perm-auto",
-      autoApprove: true,
-      tasks: [{ name: "T1", instructions: "I", verify: "V" }],
-    });
-    await until(() => expect(engine?.status(auto.runId).status).toBe("completed"));
-    expect(selected[0]).toEqual({ optionId: "always-1" });
+    const start = (key: string, autoApprove: boolean) =>
+      engine!.start({
+        repository: repo,
+        provider: "codex",
+        confirmed: true,
+        idempotencyKey: key,
+        autoApprove,
+        tasks: [{ name: key, instructions: key, verify: "V" }],
+      });
+    const completed = async (runId: string) =>
+      until(() => expect(engine?.status(runId).status).toBe("completed"));
+    const neverAsked = (runId: string) =>
+      expect(engine!.events(runId, 0).some((e) => e.kind === "needs_input")).toBe(false);
+    const mentionsAlways = (runId: string) =>
+      engine!.events(runId, 0).some((e) => JSON.stringify(e).includes("always-1"));
 
-    const manual = engine.start({
-      repository: repo,
-      provider: "codex",
-      confirmed: true,
-      idempotencyKey: "perm-manual",
-      autoApprove: false,
-      tasks: [{ name: "T2", instructions: "I", verify: "V" }],
-    });
+    // Auto-approve selects allow_once, even when allow_always is listed first.
+    const autoOnce = start("case-autoonce", true);
+    await completed(autoOnce.runId);
+    expect(selected.get("case-autoonce")).toEqual({ optionId: "once-1" });
+
+    // A request with no options at all is a plain allow.
+    const autoNone = start("case-autonone", true);
+    await completed(autoNone.runId);
+    expect(selected.get("case-autonone")).toBe("allow");
+
+    // No allow_once on offer: nobody is asked, and the answer is the plain "allow" that
+    // the ACP client turns into cancelled when no allow_once option exists (SEC-2.2.2).
+    for (const [key, autoApprove] of [
+      ["case-autoalways", true],
+      ["case-manualalways", false],
+    ] as const) {
+      const run = start(key, autoApprove);
+      await completed(run.runId);
+      neverAsked(run.runId);
+      expect(selected.get(key)).toBe("allow");
+      expect(
+        engine
+          .events(run.runId, 0)
+          .some((e) => e.kind === "permission" && JSON.stringify(e).includes("cancelled")),
+      ).toBe(true);
+    }
+
+    // A person is offered only allow_once and reject_once, never allow_always (SEC-2.2.1).
+    const manual = start("case-manual", false);
     await until(() => expect(engine?.status(manual.runId).status).toBe("needs_input"));
-    const decision = engine.status(manual.runId).decision;
-    expect(decision?.options?.map((o) => o.id)).toEqual(["always-1", "deny-1"]);
-    engine.answer(manual.runId, decision!.id, "always-1");
-    await until(() => expect(engine?.status(manual.runId).status).toBe("completed"));
-    expect(selected[1]).toEqual({ optionId: "always-1" });
+    const decision = engine.status(manual.runId).decision!;
+    expect(decision.options?.map((o) => o.id)).toEqual(["once-1", "deny-1"]);
+    expect(() => engine?.answer(manual.runId, decision.id, "always-1")).toThrow(
+      "Select one of the offered option IDs.",
+    );
+    engine.answer(manual.runId, decision.id, "deny-1");
+    await completed(manual.runId);
+    expect(selected.get("case-manual")).toEqual({ optionId: "deny-1" });
+
+    // Without reject_once, Deny is still offered and answers a plain "deny".
+    const noReject = start("case-manualnoreject", false);
+    await until(() => expect(engine?.status(noReject.runId).status).toBe("needs_input"));
+    const noRejectDecision = engine.status(noReject.runId).decision!;
+    expect(noRejectDecision.options?.map((o) => o.id)).toEqual(["once-1", "deny"]);
+    engine.answer(noReject.runId, noRejectDecision.id, "deny");
+    await completed(noReject.runId);
+    expect(selected.get("case-manualnoreject")).toBe("deny");
+
+    for (const run of [autoOnce, autoNone, manual, noReject]) {
+      expect(mentionsAlways(run.runId)).toBe(false);
+    }
   });
 
   it("fails fast without burning retries on AgentStartError with authRequired", async () => {

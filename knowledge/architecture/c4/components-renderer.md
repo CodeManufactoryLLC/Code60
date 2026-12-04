@@ -30,12 +30,12 @@ Structurizr view: `code60-renderer-components` ([components-renderer.dsl](../../
 | --- | --- | --- |
 | **Carbon App Shell & Navigation** | `app.tsx`, `browser-app.tsx`, `page-tabs.tsx` | Product header (menu button opening the product navigation as an overlay at every width, Commands, Back/Forward, centered backend status glyph, Workspace modal), top-level `Chat` button, 7 Carbon `SideNavMenu` groups (`Automate`, `Connect`, `Customize`, `Personalize`, `Manage`, `Contributor Tools`, `Experiments`), and Chat History panel. |
 | **Chat & Orchestration Surface** | `chat-timeline.ts` (ordered row model), `chat-transcript.tsx`, `chat-composer.tsx`, `chat-status-row.tsx` | Relay, Custom Assistants, project chats, and workers; inline activity progress, `/` and `$` command picker, approval cards, and message Undo. |
-| **Workspace Inspector Panels** | `panel-shell.tsx`, `file-panel.tsx`, `monaco-runtime.ts`, `monaco-diff.tsx`, `terminal-panel.tsx` | Per-session right-sidebar tabs hosting Headless Tree File Explorer, read-only Monaco file previews/diffs, Plans viewer, Memory Recall, and xterm.js terminals. |
+| **Workspace Inspector Panels** | `panel-shell.tsx`, `file-panel.tsx`, `monaco-runtime.ts`, `monaco-diff.tsx`, `terminal-panel.tsx` | Per-session right-sidebar tabs hosting the Carbon tree File Explorer, read-only Monaco file previews/diffs, Plans viewer, Memory Recall, and xterm.js terminals. |
 | **Management & Configuration Views** | `mcp-workspace.tsx`, `mcp-servers.tsx`, `mcp-json-editor.tsx`, `system-manager.tsx`, `usage-page.tsx`, `web-server.tsx`, `logs.tsx`, `updates.tsx`, `debugger.tsx` | Scheduled Jobs, Workflows player, MCP Servers (`User`/`Project` tabs + `Edit JSON` modal), Providers setup/login, Health Check, Debugger, Usage, Data Viewer/Logs, Settings, and Remote Access (Beta). |
 | **Browser Gateway Client** | `browser-client.ts` | Attaches typed `window.code60` `ApplicationClient`; manages per-tab `sessionStorage` token, single-controller lease (`/api/control`), SSE resync (`/api/events`), and server-driven interaction modals (`/api/interaction`, `/api/chooser`). |
 
 ## 2. UI Boundary Rules
 
 - Standard UI controls, themes (`White` / `G100`), modals, tabs, and tables come from upstream `@carbon/react`, `@carbon/ai-chat-components` (chat history sidebar only), and `@carbon/icons-react`. Conversations render through Code60's own React transcript and composer.
-- Specialist surfaces (Monaco, Headless Tree, xterm.js, transcript scrolling) keep focused wrappers while relying on Gateway for all persistence, file reads, and execution authority.
+- Specialist surfaces (Monaco, xterm.js, transcript scrolling) keep focused wrappers while relying on Gateway for all persistence, file reads, and execution authority.
 - No Node.js APIs, filesystem paths, or secrets enter the browser bundle; all host mutations flow through allowlisted `POST /api/operation` RPCs (`SEC-1.2.1`–`SEC-1.2.5`).
