@@ -9,7 +9,7 @@ System architecture, module boundaries, and architectural decision records. Gene
 | Section | Docs |
 | --- | ---: |
 | [C4](c4/INDEX.md) | 6 |
-| [Decisions](decisions/INDEX.md) | 4 |
+| [Decisions](decisions/INDEX.md) | 5 |
 
 ## Documents
 
