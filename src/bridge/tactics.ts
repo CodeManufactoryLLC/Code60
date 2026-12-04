@@ -45,5 +45,7 @@ export const savedChatSchema = z.strictObject({
   tactic: tacticIdSchema.nullable().optional(),
   tasks: z.array(taskContextSchema).max(1_000),
   taskId: z.string().uuid().optional(),
+  /** Workers this chat dispatched and later gave up. Presentation only; absent in older records. */
+  retiredWorkers: z.array(runIdSchema).max(10_000).optional(),
 });
 export type SavedChat = z.infer<typeof savedChatSchema>;
