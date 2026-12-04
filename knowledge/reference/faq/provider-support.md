@@ -5,7 +5,7 @@ domain: reference
 kind: reference
 status: active
 summary: Frequently asked questions on Code60's standard Agent Provider catalog, local model harnesses, and repository or user-level skills.
-updated: 2026-12-03
+updated: 2026-12-04
 code_refs:
   - src/application/provider-catalog.ts
   - src/application/code60-provider.ts
@@ -21,7 +21,7 @@ tags:
 
 # FAQ: Provider Support, Local Models, and Skills
 
-> **Applies to:** Code60 `v1.0.0-alpha.8` · **Last update:** `2026-12-03`
+> **Applies to:** Code60 `v1.0.0-alpha.9` · **Last update:** `2026-12-04`
 > Open **Settings → About** or run `code60 status` to check the local Code60 version.
 
 ## Provider Support
@@ -54,9 +54,10 @@ Yes in the worker layer, **Scheduled Jobs**, and **Workflows**, where each **Age
 
 ### Does Code60 use my Agent Provider's existing user-level skills?
 
-Yes, through each **Agent Provider**. Code60 does not read provider skill files directly, and it does not disable user-level skills during normal sessions.
+Yes, through each **Agent Provider**, with one exception for **Code60 Agent**. Code60 does not read provider skill files directly.
 
 - **Host environment:** Code60 launches **Agent Providers** with the backend user's normal home directory (`HOME`). Both orchestrators and workers receive whatever user-level skills and configuration that provider normally loads from the user's home directory.
+- **Code60 Agent exception:** **Code60 Agent** skips the shared `~/.agents/skills` folder, which several coding tools use for user skills. It still loads skills from pi's own agent folder and from a project the user trusts.
 - **Containers and custom paths:** The optional Linux development container gives each worktree its own private provider home volume separate from the host home directory. **Workflows** use the same provider environment as interactive sessions.
 
 ### Can a user switch Agent Providers mid-chat?
