@@ -515,6 +515,40 @@ describe("desktop release dry run", () => {
     }
   });
 
+  it("never cancels a push or nightly run on main, so the release commit's run finishes", () => {
+    const { concurrency } = workflow("desktop");
+    // Evaluates the workflow's own expressions, which use only ==, !=, && and || on strings.
+    const evaluate = (template, github) =>
+      String(template).replace(/\$\{\{(.+?)\}\}/g, (_, expression) =>
+        String(new Function("github", `return ${expression.replace(/([!=])=/g, "$1==")};`)(github)),
+      );
+    const run = (event_name, branch, sha) => {
+      const github = { event_name, ref: `refs/heads/${branch}`, sha };
+      return {
+        group: evaluate(concurrency.group, github),
+        cancel: evaluate(concurrency["cancel-in-progress"], github),
+      };
+    };
+    const release = run("push", "main", "aaa");
+    const nextMerge = run("push", "main", "bbb");
+    // The next merge on main runs beside the release commit's run instead of cancelling it.
+    expect(nextMerge.group).not.toBe(release.group);
+    expect([release.cancel, nextMerge.cancel]).toEqual(["false", "false"]);
+    // A nightly run of the same commit waits for its push run, and neither cancels the other.
+    expect(run("schedule", "main", "aaa")).toEqual(release);
+    expect(run("schedule", "main", "bbb").group).not.toBe(release.group);
+    // A run started by hand on main replaces only an earlier run started by hand.
+    const manual = run("workflow_dispatch", "main", "aaa");
+    expect(manual.cancel).toBe("true");
+    expect(manual.group).not.toBe(release.group);
+    expect(run("workflow_dispatch", "main", "bbb").group).toBe(manual.group);
+    // A newer push to a next/** branch still cancels the unfinished run of that branch.
+    const next = run("push", "next/1.1", "aaa");
+    expect(next).toEqual({ ...run("push", "next/1.1", "bbb"), cancel: "true" });
+    expect(next.group).not.toBe(run("push", "next/1.2", "aaa").group);
+    expect(run("workflow_dispatch", "next/1.1", "aaa").cancel).toBe("true");
+  });
+
   it("signs only what an accepted run built, and neither builds nor publishes", () => {
     const release = workflow("release-desktop");
     expect(Object.keys(release.on)).toEqual(["workflow_dispatch"]);

@@ -22,7 +22,7 @@ const topics = [
   "The sidebar collapses below nine hundred pixels to keep the editor readable",
   "Log rotation keeps seven days of private diagnostic segments",
   "POSIX agent groups must stop all owned descendants during cleanup",
-  "The tactics picker remembers the last selection per chat",
+  "The model picker remembers the last selection per chat",
   "Prompt templates are validated again in the main process before saving",
   "Search summaries cite numbered evidence from saved conversations",
   "Worker updates are delivered only between orchestration turns",

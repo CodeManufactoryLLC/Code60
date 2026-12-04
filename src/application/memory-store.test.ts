@@ -277,7 +277,8 @@ describe.skipIf(!sqliteFtsAvailable())("private application memory", () => {
     store.append(c.id, "old:1", [], true);
     const range = store.range(c.id);
     const invalid = generation(s);
-    must(must(invalid.memories[0]).citations[0]).end++;
+    // A miscounted position alone is repaired, so the invalid case quotes text the source lacks.
+    must(must(invalid.memories[0]).citations[0]).quote = "text the source does not hold";
     expect(() => store.publish(c.id, range.cursor, range.boundary, invalid, "fixture")).toThrow();
     expect(store.range(c.id).cursor).toBe(0);
     expect(store.checkpoint(c.id)).toBe("");

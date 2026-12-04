@@ -883,30 +883,39 @@ export class WorkflowEngine {
           return "deny";
         }
         const options = request.options ?? [];
+        // Only once-only options are ever offered or selected (SEC-2.2.1).
+        const allowOnce = options.find((o) => o.kind === "allow_once");
+        const rejectOnce = options.find((o) => o.kind === "reject_once");
+        if (options.length > 0 && !allowOnce) {
+          // Allowing is impossible without an allow_once option, so nobody is asked.
+          // The ACP client answers "allow" as cancelled when no allow_once option
+          // exists (SEC-2.2.2), as it does for every other run.
+          this.event(r, "permission", {
+            session: session.sessionId,
+            selected: "cancelled",
+            reason: "no allow_once option",
+          });
+          return "allow";
+        }
         if (r.plan.autoApprove || isBuiltinCodebaseSearchPermission(request)) {
-          const approved =
-            options.find((o) => o.kind === "allow_once") ??
-            options.find((o) => o.kind === "allow_always");
-          if (approved) {
-            this.event(r, "permission", {
-              session: session.sessionId,
-              selected: approved.optionId,
-            });
-            return { optionId: approved.optionId };
-          }
-          if (options.length === 0) {
-            this.event(r, "permission", {
-              session: session.sessionId,
-              selected: "allow",
-            });
-            return "allow";
-          }
+          this.event(r, "permission", {
+            session: session.sessionId,
+            selected: allowOnce?.optionId ?? "allow",
+          });
+          return allowOnce ? { optionId: allowOnce.optionId } : "allow";
         }
         const question: Question = {
           id: randomUUID(),
           text: request.title || "Choose an agent permission.",
-          ...(options.length > 0
-            ? { options: options.map((o) => ({ id: o.optionId, name: o.name })) }
+          ...(allowOnce
+            ? {
+                options: [
+                  { id: allowOnce.optionId, name: allowOnce.name },
+                  rejectOnce
+                    ? { id: rejectOnce.optionId, name: rejectOnce.name }
+                    : { id: "deny", name: "Deny" },
+                ],
+              }
             : {}),
         };
         this.ask(r, question, "permission");
@@ -935,8 +944,9 @@ export class WorkflowEngine {
           });
         });
         if (!selected) return "deny";
-        if (options.some((o) => o.optionId === selected)) {
-          return { optionId: selected };
+        if (allowOnce) {
+          if (selected === allowOnce.optionId) return { optionId: allowOnce.optionId };
+          return rejectOnce ? { optionId: rejectOnce.optionId } : "deny";
         }
         return selected === "allow" ? "allow" : "deny";
       },

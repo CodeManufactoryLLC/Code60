@@ -54,12 +54,19 @@ export function validateMemoryGeneration(
   const validate = (citation: MemoryGeneration["citations"][number]) => {
     const source = byId.get(citation.sourceId);
     if (
-      !source ||
-      citation.end > source.text.length ||
-      citation.end <= citation.start ||
-      source.text.slice(citation.start, citation.end) !== citation.quote
+      source &&
+      citation.end > citation.start &&
+      source.text.slice(citation.start, citation.end) === citation.quote
     )
+      return;
+    // Models copy a quote exactly far more reliably than they count its position. When the quote
+    // is real source text found in exactly one place, that place is the position. A quote found
+    // nowhere, or in more than one place, is still rejected: its position cannot be known.
+    const found = source && citation.quote ? source.text.indexOf(citation.quote) : -1;
+    if (!source || found < 0 || found !== source.text.lastIndexOf(citation.quote))
       throw new Error("Generated memory has invalid source evidence");
+    citation.start = found;
+    citation.end = found + citation.quote.length;
   };
   result.citations.forEach(validate);
   // A blank memory has nothing to recall and nothing to embed, so it is dropped, not stored.

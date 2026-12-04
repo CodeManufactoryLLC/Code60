@@ -1,8 +1,5 @@
 import { type ChildProcess, fork } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { serialize } from "node:v8";
 import type { ConfirmationId } from "../bridge/index.js";
@@ -26,7 +23,8 @@ import {
   memoryGenerationPrompt,
   validateMemoryGeneration,
 } from "../core/index.js";
-import { hostPlatform, privateDirectory } from "../platform/index.js";
+import { hostPlatform } from "../platform/index.js";
+import { HelperDirectory } from "./helper-directory.js";
 import { MEMORY_LIMITS } from "./memory-limits.js";
 import { MemoryRuntime } from "./memory-runtime.js";
 
@@ -114,6 +112,7 @@ export class MemoryService {
     private readonly deps: CoreDeps,
     private readonly provider: () => Provider | null,
     private readonly active = true,
+    private readonly helpers = new HelperDirectory(),
   ) {}
   subscribe(listener: () => void) {
     this.listeners.add(listener);
@@ -478,27 +477,21 @@ export class MemoryService {
   ): Promise<MemoryGeneration> {
     const provider = this.provider();
     if (!provider) throw new Error("Select a verified orchestration provider to prepare context");
-    const temporary = await mkdtemp(join(tmpdir(), "code60-memory-"));
-    try {
-      const cwd = join(temporary, "private");
-      await privateDirectory(cwd);
-      const value = await generateAgentMemory(
-        this.deps.agents,
-        { name: provider.name, command: provider.command, cwd },
-        memoryGenerationPrompt(sources, previous, learning),
-        signal,
-      );
-      const result = validateMemoryGeneration(value, sources);
-      if (
-        estimateMemoryTokens(JSON.stringify({ ...result, memories: [] })) >
-        this.limits.checkpointTokens
-      )
-        throw new Error("Generated checkpoint exceeds the context budget");
-      if (!learning) result.memories = [];
-      return result;
-    } finally {
-      await rm(temporary, { recursive: true, force: true });
-    }
+    const cwd = await this.helpers.use();
+    const value = await generateAgentMemory(
+      this.deps.agents,
+      { name: provider.name, command: provider.command, cwd },
+      memoryGenerationPrompt(sources, previous, learning),
+      signal,
+    );
+    const result = validateMemoryGeneration(value, sources);
+    if (
+      estimateMemoryTokens(JSON.stringify({ ...result, memories: [] })) >
+      this.limits.checkpointTokens
+    )
+      throw new Error("Generated checkpoint exceeds the context budget");
+    if (!learning) result.memories = [];
+    return result;
   }
   summarize(sources: MemorySource[], previous: string, signal: AbortSignal) {
     const id = `continuity:${randomUUID()}`;
@@ -578,5 +571,6 @@ export class MemoryService {
     this.closed = true;
     clearTimeout(this.maintenance);
     await this.stop();
+    await this.helpers.remove();
   }
 }

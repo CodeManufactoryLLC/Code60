@@ -1,0 +1,131 @@
+// The shared tree (carbon/tree.tsx) on Carbon's TreeView. Loaded into the carbon-app layer right
+// after Carbon's treeview styles. Hover, selection and chevron colors use the same tokens as the
+// project selector (Carbon AI Chat's history panel), so every tree reads as one family.
+@use '@carbon/react/scss/spacing' as space;
+
+.code60-tree {
+  user-select: none;
+
+  .cds--tree-node {
+    background-color: transparent;
+    color: var(--cds-text-primary);
+  }
+
+  .cds--tree-node:not(.cds--tree-node--disabled) > .cds--tree-node__label:hover {
+    background-color: var(--cds-background-hover);
+  }
+
+  .cds--tree-node--disabled > .cds--tree-node__label,
+  .cds--tree-node--disabled > .cds--tree-node__label:hover {
+    background-color: transparent;
+    color: var(--cds-text-disabled);
+  }
+
+  .cds--tree-node--selected > .cds--tree-node__label,
+  .cds--tree-node--selected > .cds--tree-node__label:hover {
+    background-color: var(--cds-layer-selected);
+  }
+
+  .cds--tree-node--active > .cds--tree-node__label::before {
+    background-color: var(--cds-border-interactive);
+  }
+
+  .cds--tree-parent-node__toggle-icon,
+  .cds--tree-node__icon {
+    fill: var(--cds-icon-primary);
+  }
+
+  .cds--tree-node--disabled .cds--tree-node__icon {
+    fill: var(--cds-icon-disabled);
+  }
+
+  // Code60 turns focus outlines off (base.css) and shows keyboard focus as the hover fill, like
+  // the sidebar rows; forced-colors mode below draws a real outline instead.
+  .cds--tree-node:not(.cds--tree-node--disabled):focus-visible > .cds--tree-node__label {
+    background-color: var(--cds-background-hover);
+  }
+
+  .cds--tree-node--selected:focus-visible > .cds--tree-node__label {
+    background-color: var(--cds-layer-selected-hover);
+  }
+
+  // Long names end in an ellipsis inside the row instead of widening the tree.
+  .cds--tree-node__label__details {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+    overflow: hidden;
+  }
+
+  .cds--tree-node__label__text {
+    min-inline-size: 0;
+  }
+
+  // Once a name is cut off, Carbon wraps it in a tooltip button that must shrink with the row.
+  .cds--tree-node__label__details > .cds--popover-container {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+  }
+
+  .cds--tree-node__label__details .cds--tooltip-trigger__wrapper,
+  .cds--tree-node__label__details .cds--tree-node__label__text-button {
+    display: block;
+    inline-size: 100%;
+    min-inline-size: 0;
+    max-inline-size: 100%;
+  }
+
+  .cds--tree-node__label__details .cds--tree-node__label__text-button {
+    padding: 0;
+    border: 0;
+    min-block-size: 0;
+    background: transparent;
+    color: inherit;
+    text-align: start;
+  }
+
+  .code60-tree__detail {
+    margin-inline-start: space.$spacing-03;
+    color: var(--cds-text-secondary);
+  }
+}
+
+// A tree that fills and scrolls its column (the File Explorer).
+.code60-tree.code60-tree--scroll {
+  flex: 1;
+  min-block-size: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  padding-block: space.$spacing-02;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .code60-tree .cds--tree-parent-node__toggle-icon {
+    transition: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .code60-tree .cds--tree-node--selected > .cds--tree-node__label {
+    outline: 1px solid Highlight;
+    outline-offset: -1px;
+  }
+  .code60-tree .cds--tree-node--active > .cds--tree-node__label::before {
+    background-color: Highlight;
+    forced-color-adjust: none;
+  }
+  .code60-tree .cds--tree-node:focus > .cds--tree-node__label {
+    outline: 2px solid ButtonText;
+    outline-offset: -2px;
+  }
+  .code60-tree .cds--tree-node__icon,
+  .code60-tree .cds--tree-parent-node__toggle-icon {
+    fill: ButtonText;
+  }
+}
+
+@media (forced-colors: none) {
+  :root[data-monochrome='on'] .code60-tree .cds--tree-node__icon {
+    filter: var(--icon-base-filter, brightness(1)) url('#code60-icon-monochrome');
+  }
+}
