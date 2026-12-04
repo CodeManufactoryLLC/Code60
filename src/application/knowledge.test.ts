@@ -35,6 +35,7 @@ function setup(overrides: Partial<KnowledgeRuntime> = {}) {
     liveWorkers: 0,
     gitReady: true,
     projectOpen: true,
+    projectPath: "/work/ledger",
     customizations: [
       {
         id: "command:1",
@@ -643,6 +644,21 @@ describe("DesktopKnowledge", () => {
     expect(context).toContain('"sessions":5000');
     live.owners.clear();
     expect(knowledge.context(project)).toContain("awareness unavailable");
+  });
+
+  it("tells a project chat where its project is and that its shell starts elsewhere", () => {
+    const envelope = (overrides = {}) => {
+      const [, json] = setup(overrides).knowledge.context(project).split("\n");
+      return JSON.parse(json ?? "{}");
+    };
+    expect(envelope().callerProject).toEqual({
+      path: "/work/ledger",
+      shell: "Your shell starts in a private Code60 folder, not in this project.",
+    });
+    // Relay and a chat with no project open have no project to point at.
+    expect(envelope({ projectPath: null })).not.toHaveProperty("callerProject");
+    // A path too long for the envelope is left to code60_get_context.
+    expect(envelope({ projectPath: `/${"p".repeat(2_000)}` })).not.toHaveProperty("callerProject");
   });
 
   it("bounds every tool response even with large inventories", async () => {

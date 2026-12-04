@@ -5062,6 +5062,8 @@ describe("orchestrated workers over ACP", {
       text: "Original feature",
     });
     await vi.waitFor(() => expect(chatStatus()).toBe("idle"));
+    // The observations name the chat's project, since its shell starts somewhere else.
+    expect(chatPrompts()[0]).toContain(`"callerProject":{"path":${JSON.stringify(project)}`);
     const taskId = controller.snapshot().chat.taskId;
     const owner = await dispatch(call, scope, "HANG implementing");
     await vi.waitFor(() => expect(session(owner)?.turnActive).toBe(true));

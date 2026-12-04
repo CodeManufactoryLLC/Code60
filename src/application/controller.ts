@@ -4850,6 +4850,7 @@ export class ApplicationHost {
             : 0,
       gitReady: state?.gitState ? state.gitState.status === "ready" : null,
       projectOpen: !!state?.workspace,
+      projectPath: caller.kind === "project" ? (state?.workspace?.dir ?? null) : null,
       customizations,
     };
   }
