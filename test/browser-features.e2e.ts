@@ -1,6 +1,7 @@
-import { execFile, execFileSync } from "node:child_process";
+import { execFile, execFileSync, spawn } from "node:child_process";
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { createInterface } from "node:readline";
 import { promisify } from "node:util";
 import { expect, type Page, test } from "@playwright/test";
 import {
@@ -1107,6 +1108,113 @@ test("browser: pending agent permission survives refresh and cancellation preven
     await expect(chat.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0);
     await expect(readFile(forbidden)).rejects.toMatchObject({ code: "ENOENT" });
   } finally {
+    await fixture.close();
+  }
+});
+
+test("browser: a backend crash during a pending permission leaves a withdrawal note and no answer", async ({
+  browser,
+}) => {
+  const fixture = await browserApp(browser, undefined, false);
+  const repo = join(fixture.directory, "crash-project");
+  await mkdir(repo);
+  execFileSync("git", ["init", "-q", "-b", "main"], { cwd: repo });
+  await writeFile(join(repo, "README.md"), "crash fixture\n");
+  execFileSync("git", ["add", "."], { cwd: repo });
+  commitFixture(repo);
+  /** The saved chat record and its event ledger, read from the isolated directory. */
+  const saved = async () => {
+    const file = (await readdir(fixture.directory, { recursive: true })).find(
+      (path) => path.startsWith(join(".code60_workspace", "projects")) && path.endsWith("run.json"),
+    );
+    if (!file) return undefined;
+    const ledger = await readFile(join(fixture.directory, file, "..", "events.jsonl"), "utf8");
+    return {
+      record: JSON.parse(await readFile(join(fixture.directory, file), "utf8")),
+      events: ledger
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line)),
+    };
+  };
+  // A crash needs the backend in its own process, so the in-process one never serves a page.
+  await fixture.gateway.stop();
+  const backend = spawn(
+    process.execPath,
+    [resolve("test/fixtures/gateway-process.mjs"), fixture.directory],
+    {
+      env: { ...process.env, CODE60_FIXTURE_GATEWAY_ENV: JSON.stringify(fixture.env) },
+      stdio: ["ignore", "pipe", "inherit"],
+    },
+  );
+  const exited = new Promise((done) => backend.once("exit", done));
+  try {
+    const ready = await new Promise<string>((done, fail) => {
+      createInterface({ input: backend.stdout }).once("line", done);
+      void exited.then(() => fail(new Error("The backend process exited before it was ready.")));
+    });
+    const context = await browser.newContext({ viewport: { width: 1600, height: 1000 } });
+    const page = await context.newPage();
+    await page.goto((JSON.parse(ready) as { origin: string }).origin);
+    await start(page, fixture.directory);
+    await openProject(page, fixture.directory, "crash-project");
+    const chat = page.locator(".orchestration-chat-page:visible");
+    const composer = chat.getByRole("textbox", { name: "Message to orchestrator", exact: true });
+    const approval = page.getByRole("checkbox", { name: "auto-approve", exact: true });
+    await expect(approval).toBeEnabled();
+    if (await approval.isChecked()) await page.locator(".auto-approve-toggle label").click();
+    await expect(approval).not.toBeChecked();
+    await composer.fill(
+      JSON.stringify([
+        { permission: { id: "crash-ask", title: "Edit file during crash", kind: "edit" } },
+      ]),
+    );
+    await composer.press("Enter");
+    await expect(chat.getByRole("button", { name: "Deny", exact: true })).toBeVisible();
+    await expect
+      .poll(async () => (await saved())?.record.pendingAsks)
+      .toEqual([expect.objectContaining({ toolCallId: "crash-ask", kind: "edit" })]);
+    expect((await saved())?.record.ownerPid).toBe(backend.pid);
+    await context.close();
+
+    backend.kill("SIGKILL");
+    await exited;
+    await fixture.restart();
+    const { page: reopened } = await fixture.open();
+    await expect(reopened.getByRole("banner", { name: "Code60", exact: true })).toBeVisible();
+    await reopened.getByRole("button", { name: "Commands", exact: true }).click();
+    const palette = reopened.getByRole("dialog", { name: "Command palette", exact: true });
+    await palette.getByRole("combobox").fill("crash-project");
+    await palette.getByRole("option", { name: /^Open recent: crash-project/ }).click();
+    await expect
+      .poll(async () => (await reopened.evaluate(() => window.code60.snapshot())).directory)
+      .toBe(repo);
+    await openChat(reopened);
+    await reopened
+      .locator("cds-aichat-history-panel-menu cds-aichat-history-panel-item")
+      .first()
+      .click();
+    const history = reopened.locator(".orchestration-chat-page:visible");
+    // The note is a turn step, folded into the interrupted turn's summary.
+    await history.getByRole("button", { name: /interrupted/ }).click();
+    await expect(history).toContainText(
+      "A permission request was withdrawn when Code60 stopped. The agent's tool calls were not allowed.",
+    );
+    await expect(history.getByRole("button", { name: "Deny", exact: true })).toHaveCount(0);
+    await reopened.screenshot({ path: test.info().outputPath("withdrawn-after-crash.png") });
+
+    const after = await saved();
+    expect(after?.record).toMatchObject({ status: "interrupted" });
+    expect(after?.record).not.toHaveProperty("pendingAsks");
+    expect(after?.events.slice(-2)).toMatchObject([
+      { type: "note", detail: "edit: Edit file during crash" },
+      { type: "status", status: "interrupted" },
+    ]);
+    // Withdrawn, never answered: no permission decision was recorded for the held request.
+    expect(after?.events.filter((event) => event.type === "permission")).toEqual([]);
+  } finally {
+    if (backend.exitCode === null && backend.signalCode === null) backend.kill("SIGKILL");
+    await exited;
     await fixture.close();
   }
 });

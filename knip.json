@@ -10,6 +10,7 @@
     "test/fixtures/fake-browser.mjs",
     "test/fixtures/packaged-agent.mjs",
     "test/fixtures/fake-docker.mjs",
+    "test/fixtures/gateway-process.mjs",
     "test/fixtures/renderer-replay.tsx",
     "test/fixtures/system-manager.tsx",
     "test/fixtures/automation-transcript.tsx",
