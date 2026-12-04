@@ -26,14 +26,18 @@ const SCOUT =
   "Read-only findings. The export command is defined in src/commands/export.js (exportCommand, runExport) and registered in src/cli.js with commander. It writes CSV through src/format/csv.js to stdout or --out. Tests are in test/export.test.js and run with npm test. There is no --json flag anywhere. I changed no files.";
 
 /**
- * One user turn as Code60 delivers it to the orchestrator: the Operating Contract, then the
- * request. The project knowledge hint Code60 adds between them is left out.
+ * One turn as Code60 delivers it to the orchestrator: the Operating Contract, then the request,
+ * or an automatic update under its own heading. The project knowledge hint Code60 adds between
+ * them is left out.
  */
-export function orchestratorTurn(contracts, text) {
+export function orchestratorTurn(contracts, text, automatic = false) {
   const contract = contracts.assembleOperatingContract(
     contracts.DEFAULT_PROMPT_TEMPLATES["contract.operating"],
   );
-  return `${contract}\n\n--- User request ---\n${text}`;
+  const heading = automatic
+    ? "--- Automatic Code60 update (not written by the user) ---"
+    : "--- User request ---";
+  return `${contract}\n\n${heading}\n${text}`;
 }
 
 /**
@@ -41,11 +45,14 @@ export function orchestratorTurn(contracts, text) {
  * @param deps {parse, isControl, plans, planMarkdown, activityTypes}: Code60's `parseControlArgs`
  *   and `isMcpControlTool`, a plan store with `create`, `update`, `get` and `list`,
  *   `planMarkdown`, and the `ACTIVITY_TYPES` table
+ * @param seeded workers that already exist when the conversation starts, each
+ *   `{runId, label, status, ..., entries}`; `entries` is the transcript `code60_read_agent` returns
  * @returns {{calls: {name: string, args: unknown, error?: string}[], handler: Function}}
  */
-export function cannedTools(deps) {
+export function cannedTools(deps, seeded = []) {
   const calls = [];
-  const workers = [];
+  const transcripts = new Map(seeded.map(({ runId, entries }) => [runId, entries]));
+  const workers = seeded.map(({ entries: _entries, ...worker }) => ({ ...worker }));
   let sequence = 0;
   const saved = (plan) => ({ ...plan, markdown: deps.planMarkdown(plan) });
   const owned = (runId) => {
@@ -88,16 +95,23 @@ export function cannedTools(deps) {
       }
       case "code60_list_agents":
         return { project: PROJECT, workers };
-      // A worker is finished by the time it is read, and reports the same facts whatever it was
-      // asked. That is enough for a read-only scout, and no real worker ever runs.
+      // A dispatched worker is finished by the time it is read, and reports the same facts
+      // whatever it was asked. That is enough for a read-only scout, and no real worker ever runs.
+      // A seeded worker returns its own transcript, whole, whatever range was asked for.
       case "code60_read_agent": {
         const worker = owned(args.runId);
-        Object.assign(worker, { status: "idle", turns: 1, lastStopReason: "end_turn" });
-        const entries = [
+        const seededEntries = transcripts.get(worker.runId);
+        if (!seededEntries)
+          Object.assign(worker, { status: "idle", turns: 1, lastStopReason: "end_turn" });
+        const entries = seededEntries ?? [
           { index: 0, at: "2026-01-05T10:00:00.000Z", type: "message", text: SCOUT },
         ];
-        return { worker, cursor: 0, total: 1, nextCursor: null, entries };
+        return { worker, cursor: 0, total: entries.length, nextCursor: null, entries };
       }
+      // A follow-up is accepted and never answered: the conversation ends before a worker could.
+      case "code60_send_agent":
+      case "code60_resume_agent":
+        return Object.assign(owned(args.runId), { status: "running" });
       case "code60_finish_agent":
       case "code60_stop_agent":
       case "code60_cancel_agent":
@@ -139,7 +153,7 @@ const CHANGES_FILES = new Set(["edit", "delete", "move"]);
 const STARTS_WORK = new Set(["code60_dispatch_agent", "code60_send_agent", "code60_resume_agent"]);
 const named = (turn, names) =>
   turn.calls.filter(({ name }) => (names instanceof Set ? names.has(name) : name === names));
-const sentences = (text) => text.split(/(?<=[.!?])\s+|\n+/).filter((item) => item.trim());
+export const sentences = (text) => text.split(/(?<=[.!?])\s+|\n+/).filter((item) => item.trim());
 
 /**
  * @param turns what the runner observed, one `{reply, calls, tools}` per turn: the reply text, the
