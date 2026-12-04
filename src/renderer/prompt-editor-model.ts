@@ -36,7 +36,7 @@ export const sourceLabels: Record<PromptSource, string> = {
   "built-in": "Built-in",
 };
 
-/** Combines the full 44-prompt static catalog with live state for the 10 editable templates. */
+/** Combines the full 35-prompt static catalog with live state for the 10 editable templates. */
 export function buildPromptCatalogItems(
   prompts: readonly PromptTemplateState[],
 ): PromptCatalogItem[] {

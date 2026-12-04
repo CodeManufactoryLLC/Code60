@@ -187,8 +187,7 @@ new loopback listeners.
   that is waiting for that same operation.
 
 - ChatStore owns bounded private orchestration metadata beneath `.code60_workspace/chats`,
-  not SQLite or run records. Persist tactic selection/explicit null without execution.
-  Freeze full versioned instructions per human request and associate worker turns,
+  not SQLite or run records. Capture one task per human request and associate worker turns,
   plans and feedback with that task. Batch automatic updates only within one task.
   Serialize delivery against pending context writes. Reload saved chats as stopped
   history only; never reconstruct ownership, gateways, queues or plan authority.

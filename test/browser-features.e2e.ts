@@ -464,7 +464,6 @@ test("browser: Carbon application navigation, appearance controls and retained d
       "Memory",
       "Plan",
       "Review",
-      "Tactic",
       "Task",
       "Utility",
       "Worker",
@@ -1692,7 +1691,6 @@ test("browser: Carbon project commands retain arguments after a rejected send an
     await openProject(page, fixture.directory, "command-project");
     const chat = page.locator(".orchestration-chat-page:visible");
     await expect(page.getByRole("main", { name: "Chat 1", exact: true })).toBeVisible();
-    await expect(chat.getByRole("button", { name: "Tactics", exact: true })).toHaveCount(0);
     const input = chat.getByRole("textbox", { name: "Message to orchestrator" });
     await expect(input).toBeEditable();
     const session = chat.getByRole("region", { name: "Session information" });

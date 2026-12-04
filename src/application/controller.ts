@@ -1,6 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { lstat, mkdtemp, realpath, rm, stat } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { lstat, realpath, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type {
@@ -65,7 +64,6 @@ import {
   DEFAULT_PROMPT_TEMPLATES,
   emitLog,
   expandCommand,
-  findTactic,
   type GitProject,
   type GitReadiness,
   type GitSetupCommit,
@@ -140,9 +138,7 @@ import {
   renderPrompt,
   type SavedChat,
   summarizeReview,
-  TACTICS,
   type TerminalSessionInfo,
-  tacticPrompt,
 } from "../bridge/index.js";
 import type { ModeChange } from "../core/index.js";
 import {
@@ -186,7 +182,6 @@ import {
   code60Paths,
   diagnosticMessage,
   guardedFetch,
-  privateDirectory,
   samePath,
   setEnvironmentPath,
 } from "../platform/index.js";
@@ -220,6 +215,7 @@ import { desktopPath } from "./environment.js";
 import { readFiles } from "./files.js";
 import { GitSetup } from "./git-setup.js";
 import { type GithubEnvironmentToken, GithubService } from "./github.js";
+import { HelperDirectory } from "./helper-directory.js";
 import { HostHealth } from "./host-health.js";
 import { HostHeartbeat } from "./host-heartbeat.js";
 import { HostProjectTasks } from "./host-project-tasks.js";
@@ -270,7 +266,7 @@ import { ReviewStore } from "./reviews.js";
 import { summarizeRun } from "./run-summary.js";
 import { type PollOwner, ScopedPoller } from "./scoped-poller.js";
 import { inspectSetupDatabase, prepareSetupDatabase } from "./setup-database.js";
-import { captureTask, taskDelivery } from "./tactic-context.js";
+import { captureTask, taskDelivery } from "./task-context.js";
 import { ApplicationTerminals } from "./terminals.js";
 
 export interface DesktopDialogs {
@@ -529,6 +525,7 @@ export class ApplicationHost {
   private projectSessionPaths: string[] = [];
   private projectSessionWarnings: string[] = [];
   readonly rag: RagService;
+  private readonly helpers = new HelperDirectory();
   readonly memory: MemoryService;
   readonly modelDefaults: ModelDefaults;
   private providerMutation = false;
@@ -703,7 +700,6 @@ export class ApplicationHost {
       ...(session.title === undefined ? {} : { title: session.title }),
       archived: session.archived,
       selectedAt: session.selectedAt,
-      ...(session.tactic === undefined ? {} : { tactic: session.tactic }),
       tasks: session.tasks,
       ...(session.taskId ? { taskId: session.taskId } : {}),
       ...(session.retiredWorkers.size
@@ -2204,6 +2200,7 @@ export class ApplicationHost {
         return command ? { name, command } : null;
       },
       storage.memory === true,
+      this.helpers,
     );
     if (storage.memory === true)
       void this.memory.loadSettings().catch(() => {
@@ -2936,27 +2933,21 @@ export class ApplicationHost {
     const agent = provider ? this.config?.agents[provider] : undefined;
     if (!provider || !agent) throw new Error("Connect a verified primary provider first");
     const identity = JSON.stringify(agent.command);
-    const temporary = await mkdtemp(join(tmpdir(), "code60-workflow-draft-"));
-    try {
-      const cwd = join(temporary, "private");
-      await privateDirectory(cwd);
-      const { draftWorkflow } = await import("../core/index.js");
-      const result = await draftWorkflow(
-        this.deps.agents,
-        { name: provider, command: agent.command, cwd },
-        input,
-        signal,
-      );
-      this.requireEnabled(provider);
-      if (
-        this.agentSetup.record?.primary !== provider ||
-        JSON.stringify(this.config?.agents[provider]?.command) !== identity
-      )
-        throw new Error("Drafting provider changed. Generate the draft again.");
-      return result;
-    } finally {
-      await rm(temporary, { recursive: true, force: true });
-    }
+    const cwd = await this.helpers.use();
+    const { draftWorkflow } = await import("../core/index.js");
+    const result = await draftWorkflow(
+      this.deps.agents,
+      { name: provider, command: agent.command, cwd },
+      input,
+      signal,
+    );
+    this.requireEnabled(provider);
+    if (
+      this.agentSetup.record?.primary !== provider ||
+      JSON.stringify(this.config?.agents[provider]?.command) !== identity
+    )
+      throw new Error("Drafting provider changed. Generate the draft again.");
+    return result;
   }
 
   async summarizeSearch(value: SearchSummaryRequest): Promise<SearchSummaryResult> {
@@ -2988,30 +2979,24 @@ export class ApplicationHost {
       });
       const abort = new AbortController();
       const operation = async (): Promise<SearchSummaryResult> => {
-        const temporary = await mkdtemp(join(tmpdir(), "code60-search-"));
-        try {
-          const cwd = join(temporary, "private");
-          await privateDirectory(cwd);
-          abort.signal.throwIfAborted();
-          const text = await summarizeSearch(
-            this.deps.agents,
-            { name: provider, command: agent.command, cwd },
-            evidence.query,
-            evidence.sources,
-            abort.signal,
-            undefined,
-            this.activePrompts()["utility.search-overview"],
-          );
-          abort.signal.throwIfAborted();
-          if (this.database !== database) throw new Error("The database changed. Search again.");
-          this.projectSearch.evidence({
-            requestId: request.searchId,
-            databaseEpoch: request.databaseEpoch,
-          });
-          return { requestId: request.requestId, text, sources: evidence.sources };
-        } finally {
-          await rm(temporary, { recursive: true, force: true });
-        }
+        const cwd = await this.helpers.use();
+        abort.signal.throwIfAborted();
+        const text = await summarizeSearch(
+          this.deps.agents,
+          { name: provider, command: agent.command, cwd },
+          evidence.query,
+          evidence.sources,
+          abort.signal,
+          undefined,
+          this.activePrompts()["utility.search-overview"],
+        );
+        abort.signal.throwIfAborted();
+        if (this.database !== database) throw new Error("The database changed. Search again.");
+        this.projectSearch.evidence({
+          requestId: request.searchId,
+          databaseEpoch: request.databaseEpoch,
+        });
+        return { requestId: request.requestId, text, sources: evidence.sources };
       };
       const task = {
         requestId: request.requestId,
@@ -3086,27 +3071,20 @@ export class ApplicationHost {
           events.push(...saved.slice(0, run.count));
         }
         abort.signal.throwIfAborted();
-        const temporary = await mkdtemp(join(tmpdir(), "code60-memory-"));
-        const cwd = join(temporary, "private");
-        await privateDirectory(cwd);
-        try {
-          const statements = await extractEpisodicMemory(
-            this.deps.agents,
-            {
-              name: provider,
-              command: agent.command,
-              cwd,
-            },
-            events,
-            request.prompt,
-            abort.signal,
-          );
-          if (this.workspace !== workspace)
-            throw new Error("The project changed during extraction");
-          return { statements, eventCount: events.length };
-        } finally {
-          await rm(temporary, { recursive: true, force: true });
-        }
+        const cwd = await this.helpers.use();
+        const statements = await extractEpisodicMemory(
+          this.deps.agents,
+          {
+            name: provider,
+            command: agent.command,
+            cwd,
+          },
+          events,
+          request.prompt,
+          abort.signal,
+        );
+        if (this.workspace !== workspace) throw new Error("The project changed during extraction");
+        return { statements, eventCount: events.length };
       };
       const done = operation()
         .catch((error: unknown) => {
@@ -3500,8 +3478,7 @@ export class ApplicationHost {
     if (restart) {
       const previous = this.conversations.current;
       await this.disposeChat(previous);
-      const replacement = this.conversations.replace(previous, this.workspace?.dir);
-      replacement.tactic = previous.tactic;
+      this.conversations.replace(previous, this.workspace?.dir);
     } else {
       await Promise.all(this.conversations.sessions.map((session) => this.disposeChat(session)));
       this.conversations.replace();
@@ -3524,8 +3501,10 @@ export class ApplicationHost {
           session.saved = saved;
           session.title = saved.title;
           session.archived = saved.archived;
-          session.tactic = saved.tactic;
-          session.tasks = saved.tasks;
+          // Drop what chats saved with a tactic still carry.
+          session.tasks = saved.tasks.map(
+            ({ tactic: _tactic, cleared: _cleared, ...task }) => task,
+          );
           for (const id of saved.retiredWorkers ?? []) session.retiredWorkers.add(id);
           session.taskId = saved.taskId;
           session.selectedAt = saved.selectedAt;
@@ -3853,7 +3832,7 @@ export class ApplicationHost {
           summary,
           text,
           recovery.reason,
-          taskDelivery(task, deliveredText ?? text, true),
+          taskDelivery(task, deliveredText ?? text),
           origin,
         );
       } else this.conversations.send(session, text, origin, deliveredText, taskId);
@@ -4249,23 +4228,7 @@ export class ApplicationHost {
         await this.switchChatProvider(session, request.provider);
         return;
       }
-      if (request.type === "set-tactic") {
-        if (
-          session !== this.conversations.current ||
-          request.project !== (this.workspace?.dir ?? null)
-        )
-          throw new Error("The chat or project changed. Reopen Tactics and try again.");
-        if (request.tactic && !findTactic(request.tactic))
-          throw new Error("This tactic is unavailable");
-        const previous = session.tactic;
-        session.tactic = request.tactic;
-        try {
-          await this.saveChat(session);
-        } catch (cause) {
-          session.tactic = previous;
-          throw cause;
-        }
-      } else if (request.type === "select") {
+      if (request.type === "select") {
         if (session.archived && !run?.pending.length) throw new Error("This chat is archived");
         this.conversations.current = session;
         await this.loadChatHistory(session).catch(() => {
@@ -4369,12 +4332,7 @@ export class ApplicationHost {
               .map((plan) => session.plans?.get(plan.id))
               .filter((plan): plan is Plan => !!plan) ?? [],
         });
-        const task = captureTask(
-          session.tactic,
-          request.text,
-          run.turns + 1,
-          this.workspace?.dir ?? null,
-        );
+        const task = captureTask(request.text, run.turns + 1, this.workspace?.dir ?? null);
         const previous = session.taskId;
         session.tasks.push(task);
         session.taskId = task.id;
@@ -4474,25 +4432,19 @@ export class ApplicationHost {
     session.titleAttempted = true;
     const abort = new AbortController();
     const done = (async () => {
-      const temporary = await mkdtemp(join(tmpdir(), "code60-title-"));
-      try {
-        const cwd = join(temporary, "private");
-        await privateDirectory(cwd);
-        const title = await generateChatTitle(
-          this.deps.agents,
-          { name: provider, command: agent.command, cwd },
-          first.text,
-          reply,
-          abort.signal,
-          this.activePrompts()["utility.chat-title"],
-        );
-        if (!abort.signal.aborted && !session.revoked && !session.title) {
-          session.title = title;
-          this.persistChatSoon(session);
-          this.changed();
-        }
-      } finally {
-        await rm(temporary, { recursive: true, force: true });
+      const cwd = await this.helpers.use();
+      const title = await generateChatTitle(
+        this.deps.agents,
+        { name: provider, command: agent.command, cwd },
+        first.text,
+        reply,
+        abort.signal,
+        this.activePrompts()["utility.chat-title"],
+      );
+      if (!abort.signal.aborted && !session.revoked && !session.title) {
+        session.title = title;
+        this.persistChatSoon(session);
+        this.changed();
       }
     })()
       // A title failure must never fail the conversation.
@@ -4782,7 +4734,6 @@ export class ApplicationHost {
           generation: session.chatGeneration,
           title: session.title ?? "Chat",
           archived: session.archived,
-          tactic: session.tactic ?? null,
           status: session.run.status,
           historical: session.restored || !session.chat,
           selected:
@@ -4850,14 +4801,6 @@ export class ApplicationHost {
           value: { name: configuration.name, settings: configuration.settings },
         });
     }
-    for (const tactic of TACTICS)
-      customizations.push({
-        id: `tactic:${tactic.id}`,
-        kind: "tactic",
-        title: tactic.title,
-        source: "built-in",
-        value: tacticPrompt(tactic),
-      });
     for (const prompt of promptStates(
       caller.kind === "relay"
         ? DEFAULT_PROMPT_TEMPLATES
@@ -4883,7 +4826,6 @@ export class ApplicationHost {
         },
         maxParallel: this.config?.maxParallel ?? 4,
         turnTimeout: this.config?.turnTimeout ?? "30m",
-        selectedTactic: session?.tactic ?? null,
         relayOperatingInstructions:
           caller.kind === "relay"
             ? "fixed application instructions; database/config overrides ignored"
@@ -4918,6 +4860,7 @@ export class ApplicationHost {
             : 0,
       gitReady: state?.gitState ? state.gitState.status === "ready" : null,
       projectOpen: !!state?.workspace,
+      projectPath: caller.kind === "project" ? (state?.workspace?.dir ?? null) : null,
       customizations,
     };
   }
@@ -4959,7 +4902,6 @@ export class ApplicationHost {
         : {}),
       generation: session.chatGeneration,
       replies: session.replies.snapshot(),
-      ...(session.tactic === undefined ? {} : { tactic: session.tactic }),
       restored: session.restored,
       ...(session.taskId ? { taskId: session.taskId } : {}),
       ...(session.title === undefined ? {} : { title: session.title }),
@@ -7134,7 +7076,6 @@ export class ApplicationHost {
         this.requireScope(request.scope, session);
         if (!session.taskId) {
           const task = captureTask(
-            undefined,
             session.reviewTask?.title ?? request.prompt,
             session.reviewTask?.turn ?? 0,
             this.workspace?.dir ?? null,
@@ -7393,6 +7334,7 @@ export class ApplicationHost {
       this.closeMcp(),
       this.memory.close(),
       this.codebase.close(),
+      this.helpers.remove(),
       this.clearSearch(),
       this.cancelRag(),
       this.shutdownAgents(force),

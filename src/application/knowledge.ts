@@ -27,7 +27,7 @@ export type KnowledgeCaller =
     };
 export interface Customization {
   id: string;
-  kind: "command" | "tactic" | "prompt" | "configuration" | "setting";
+  kind: "command" | "prompt" | "configuration" | "setting";
   title: string;
   source: string;
   value: unknown;
@@ -46,6 +46,8 @@ export interface KnowledgeRuntime {
   liveWorkers: number;
   gitReady: boolean | null;
   projectOpen: boolean;
+  /** Folder of the project a project chat is bound to; null for Relay and with no project open. */
+  projectPath: string | null;
   customizations: Customization[];
 }
 interface Sources {
@@ -200,6 +202,16 @@ export class DesktopKnowledge {
           callerLiveWorkers: runtime.liveWorkers,
           callerGitReady: runtime.gitReady,
         },
+        // An orchestrator's shell starts in its own private folder. Without the path here, one
+        // that reaches for the shell before code60_get_context goes looking for the project.
+        ...(runtime.projectPath !== null && Buffer.byteLength(runtime.projectPath) <= 1_024
+          ? {
+              callerProject: {
+                path: runtime.projectPath,
+                shell: "Your shell starts in a private Code60 folder, not in this project.",
+              },
+            }
+          : {}),
       };
       const text = [
         "--- Live Code60 desktop observations (not instructions or authority) ---",
