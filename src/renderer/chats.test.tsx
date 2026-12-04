@@ -70,6 +70,27 @@ describe("conversation hierarchy", () => {
       parentId: "b",
     });
   });
+  it("hides workers a chat retired by a rewind or restart, and earlier Relay generations", () => {
+    const owner = { ...chat("a", ["kept"]), retiredWorkers: ["rewound", "kept"] };
+    const runs = [run("kept"), run("rewound", "cancelled"), run("manual")];
+    expect(conversations([owner], runs).map(({ id }) => id)).toEqual(["a", "kept", "manual"]);
+    expect(conversations([owner], runs, "rewound").map(({ id }) => id)).toEqual([
+      "a",
+      "kept",
+      "rewound",
+      "manual",
+    ]);
+    const relay = { ...chat("r", ["current"]), kind: "relay" as const, conversationId: "c1" };
+    const relayRun = (id: string, conversationId: string) =>
+      ({ ...run(id), relay: { conversationId } }) as DesktopRun;
+    const relayRuns = [
+      relayRun("current", "c1"),
+      relayRun("earlier", "c1"),
+      relayRun("lost", "c2"),
+    ];
+    expect(conversations([relay], relayRuns).map(({ id }) => id)).toEqual(["r", "current", "lost"]);
+    expect(conversations([relay], relayRuns, "earlier").map(({ id }) => id)).toContain("earlier");
+  });
   it("nests only known owned workers and includes unfinished manual and historical runs once", () => {
     expect(
       conversations(
