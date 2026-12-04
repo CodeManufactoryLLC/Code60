@@ -9,6 +9,8 @@ import {
 } from "../bridge/index.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { formatDateTime } from "./date-format.js";
+import { errorMessage } from "./error-message.js";
+import { ErrorNotice } from "./error-notice.js";
 import { Icon } from "./icons.js";
 import { Modal } from "./modal.js";
 import { PageTitle } from "./page-title.js";
@@ -51,7 +53,7 @@ export function SystemManagerPage({
   pollingPaused?: boolean;
 }) {
   const [status, setStatus] = useState<SchedulerStatus>();
-  const [error, setError] = useState("");
+  const [failed, setFailed] = useState(false);
   const [progress, setProgress] = useState("");
   const [reading, setReading] = useState(false);
   const [actionError, setActionError] = useState("");
@@ -116,7 +118,7 @@ export function SystemManagerPage({
               retry(value.nativeState === "unavailable");
               setStatus(value);
               setLastCheckedAt(Date.now());
-              setError("");
+              setFailed(false);
             } catch {
               if (disposed || pending.current || document.hidden) return;
               if (ticket !== mutation.current || visibleTicket !== visibility) {
@@ -125,9 +127,7 @@ export function SystemManagerPage({
               }
               retry(true);
               setStatus(undefined);
-              setError(
-                "Backend Service status is unavailable. Existing schedules and evidence are kept.",
-              );
+              setFailed(true);
             }
           } while (dirty && !disposed && !pending.current);
         } finally {
@@ -169,9 +169,7 @@ export function SystemManagerPage({
         setTerminalsError("");
       } catch (cause) {
         if (disposed || document.hidden) return;
-        setTerminalsError(
-          cause instanceof Error ? cause.message : "Could not load active terminal sessions.",
-        );
+        setTerminalsError(errorMessage(cause, "Could not load active terminal sessions."));
       }
     };
     const onVisibility = () => {
@@ -195,14 +193,7 @@ export function SystemManagerPage({
     const owner = generation.current;
     setProgress(
       request.action === "scheduler"
-        ? {
-            install: "Installing…",
-            start: "Starting…",
-            stop: "Stopping…",
-            repair: "Repairing…",
-            uninstall: "Uninstalling…",
-            status: "Checking…",
-          }[request.control]
+        ? "Checking…"
         : request.action === "resumeAll"
           ? "Resuming jobs…"
           : "Rechecking…",
@@ -216,7 +207,7 @@ export function SystemManagerPage({
       pending.current = false;
       await refresh.current();
       if (owner === generation.current)
-        setActionError(cause instanceof Error ? cause.message : "Backend Service action failed.");
+        setActionError(errorMessage(cause, "Could not complete the Backend Service action."));
     } finally {
       pending.current = false;
       setProgress("");
@@ -230,28 +221,24 @@ export function SystemManagerPage({
       await api.closeTerminal({ id });
       await refreshTerminals.current();
     } catch (cause) {
-      setTerminalsError(
-        cause instanceof Error ? cause.message : "Could not stop terminal session.",
-      );
+      setTerminalsError(errorMessage(cause, "Could not stop terminal session."));
     } finally {
       setClosingId(null);
     }
   };
-  const state = schedulingServiceState(status, !!error);
+  const state = schedulingServiceState(status, failed);
   const live = status?.service;
   const statusHint = pollingPaused
     ? "Status polling is paused. Resume polling or refresh to check again."
-    : "Automatic checks will retry.";
+    : "";
   const stateIcon =
     state === "running"
       ? "play--filled"
       : state === "stopped"
         ? "stop"
-        : state === "not-installed"
-          ? "subtract"
-          : state === "checking"
-            ? "renew"
-            : "warning--alt";
+        : state === "checking"
+          ? "renew"
+          : "warning--alt";
   return (
     <section className="system-manager-page">
       <header className="table-controls">
@@ -276,7 +263,7 @@ export function SystemManagerPage({
           setTab(selectedIndex);
         }}
       >
-        <TabList aria-label="System Manager views">
+        <TabList aria-label="Services views">
           <Tab>Services</Tab>
           <Tab>{terminals.length > 0 ? `Terminals (${terminals.length})` : "Terminals"}</Tab>
         </TabList>
@@ -296,7 +283,6 @@ export function SystemManagerPage({
                       <Icon name={stateIcon} />
                       {schedulingServiceLabels[state]}
                     </span>
-                    {state === "running" && !status?.installed && <span>, Not installed</span>}
                     {live?.pausedAll && <span>, Jobs paused</span>}
                     {live?.activeExecutionId && <span>, A run is active</span>}
                     {progress && <span>, {progress}</span>}
@@ -314,7 +300,7 @@ export function SystemManagerPage({
                   )}
                 </div>
               </div>
-              {state === "unavailable" && !error && (
+              {state === "unavailable" && !failed && (
                 <p className="automation-service-note">
                   The Backend Service could not be verified. {statusHint}
                 </p>
@@ -336,18 +322,9 @@ export function SystemManagerPage({
                   </AppButton>
                 </div>
               )}
-              <p>
-                Manage the login backend locally with <code>code60 service status</code>,{" "}
-                <code>code60 service repair</code> or <code>code60 service uninstall</code>. Closing
-                this browser keeps approved work running.
-              </p>
             </section>
-            {error && (
-              <p role="alert">
-                {error} {statusHint}
-              </p>
-            )}
-            {actionError && <p role="alert">{actionError}</p>}
+            {failed && pollingPaused && <ErrorNotice message={statusHint} />}
+            {actionError && <ErrorNotice message={actionError} />}
           </TabPanel>
           <TabPanel>
             <section
@@ -360,7 +337,7 @@ export function SystemManagerPage({
                   {terminals.length === 1 ? "1 session" : `${terminals.length} sessions`}
                 </span>
               </div>
-              {terminalsError && <p role="alert">{terminalsError}</p>}
+              {terminalsError && <ErrorNotice message={terminalsError} />}
               {terminals.length === 0 ? (
                 <p className="system-manager-terminals-empty">No active terminal sessions.</p>
               ) : (

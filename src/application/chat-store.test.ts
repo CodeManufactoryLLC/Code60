@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import type { SavedChat } from "../bridge/index.js";
-import { privateDirectory } from "../platform/index.js";
+import { hostPlatform, privateDirectory } from "../platform/index.js";
 import { ChatStore } from "./chat-store.js";
 import { captureTask } from "./tactic-context.js";
 
@@ -52,7 +52,10 @@ it("roundtrips private legacy, selected and explicitly cleared records with froz
   expect(JSON.parse(await readFile(file, "utf8")).tasks[0].tactic.prompt).toContain(
     "fresh reviewer",
   );
-  expect((await lstat(file)).mode & 0o777).toBe(0o600);
+  // Windows keeps access in lists, not mode bits: there the host port judges the same privacy.
+  if (process.platform === "win32")
+    expect(hostPlatform().ownerOnly(file, await lstat(file))).toBe(true);
+  else expect((await lstat(file)).mode & 0o777).toBe(0o600);
   await mkdir(join(root, record.directoryId));
   expect(await store.directory(record.directoryId)).toBe(join(root, record.directoryId));
   await expect(store.directory("../other")).rejects.toThrow();

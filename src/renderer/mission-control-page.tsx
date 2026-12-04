@@ -34,6 +34,8 @@ import {
 import { Button as AppButton } from "./carbon/button.js";
 import { ChatHistoryPanel } from "./chat-history-panel.js";
 import { conversationId } from "./chats.js";
+import { errorMessage } from "./error-message.js";
+import { ErrorNotice } from "./error-notice.js";
 import { Icon } from "./icons.js";
 import {
   CHART_CURVE_STYLES,
@@ -189,6 +191,7 @@ export function MissionControlPage({
   const [error, setError] = useState<string | null>(null);
   const [workflows, setWorkflows] = useState<WorkflowRecord[]>([]);
   const [workflowsLoading, setWorkflowsLoading] = useState(false);
+  const [workflowsError, setWorkflowsError] = useState("");
   const [heartbeatSnapshot, setHeartbeatSnapshot] = useState<HeartbeatSnapshot | null>(null);
   const [heartbeatLoading, setHeartbeatLoading] = useState(false);
   const [heartbeatTriggering, setHeartbeatTriggering] = useState(false);
@@ -365,9 +368,7 @@ export function MissionControlPage({
         setError(null);
       } catch (cause) {
         if (seq !== requestSeq.current) return;
-        setError(
-          cause instanceof Error ? cause.message : "Could not load Mission Control telemetry.",
-        );
+        setError(errorMessage(cause, "Could not load Mission Control telemetry."));
       } finally {
         if (seq === requestSeq.current) {
           inFlight.current = false;
@@ -389,9 +390,13 @@ export function MissionControlPage({
         const listing = (await api.workflow({ action: "list" })) as WorkflowList;
         if (seq !== workflowRequestSeq.current) return;
         workflowsLoadedRef.current = true;
+        setWorkflowsError("");
         setWorkflows(listing.entries ?? []);
       } catch {
-        // Keep the last verified workflow list on transient refresh errors.
+        // Keep the last verified workflow list on transient refresh errors; say so only when
+        // there is no list to keep.
+        if (seq === workflowRequestSeq.current && !workflowsLoadedRef.current)
+          setWorkflowsError("Could not load workflows.");
       } finally {
         if (seq === workflowRequestSeq.current) {
           workflowInFlight.current = false;
@@ -439,7 +444,7 @@ export function MissionControlPage({
       })
       .catch((cause) => {
         if (owner !== heartbeatGenerationRef.current) return;
-        setHeartbeatError(cause instanceof Error ? cause.message : "Could not load Heartbeat.");
+        setHeartbeatError(errorMessage(cause, "Could not load Heartbeat."));
       })
       .finally(() => {
         if (owner === heartbeatGenerationRef.current) setHeartbeatLoading(false);
@@ -467,7 +472,7 @@ export function MissionControlPage({
       setHeartbeatSnapshot(next);
     } catch (cause) {
       if (owner !== heartbeatGenerationRef.current) return;
-      setHeartbeatError(cause instanceof Error ? cause.message : "Heartbeat run failed.");
+      setHeartbeatError(errorMessage(cause, "Could not run Heartbeat."));
     } finally {
       if (owner === heartbeatGenerationRef.current) setHeartbeatTriggering(false);
     }
@@ -603,13 +608,7 @@ export function MissionControlPage({
     >
       {error && (
         <div className="mission-control-notice">
-          <InlineNotification
-            kind="error"
-            title="Telemetry error"
-            subtitle={error}
-            lowContrast
-            hideCloseButton
-          />
+          <ErrorNotice message={error} />
         </div>
       )}
 
@@ -617,8 +616,8 @@ export function MissionControlPage({
         <div className="mission-control-notice">
           <InlineNotification
             kind="warning"
-            title="Usage store unavailable"
-            subtitle="Historical token estimates could not be read. Live CPU and running-agent sampling continues."
+            title="Could not read usage history."
+            subtitle="Live CPU and running-agent sampling continues."
             lowContrast
             hideCloseButton
           />
@@ -638,14 +637,14 @@ export function MissionControlPage({
             customAgents={chatSnapshot?.customAgents ?? []}
             selectedId={selectedHistoryId}
             database={chatDatabase}
-            recentProjectsCount={chatSnapshot?.projects.length ?? 0}
             eventsByRun={{
               ...chatContext.transcripts.events,
               ...chatContext.state?.chatEventsByRun,
             }}
+            busy={chatContext.busy}
             navigation={chatContext.navigation}
-            onOpenProject={() => chatContext.showPicker(chatDatabase ? "project" : "database")}
-            onBrowseFolder={() => chatContext.showPicker(chatDatabase ? "folder" : "database")}
+            onOpenProject={chatContext.openProjectFolder}
+            onConnectDatabase={chatContext.connectDatabase}
             stayOnPage
             idPrefix="mc-"
             onConversationActivated={openNarrowChat}
@@ -1188,7 +1187,11 @@ export function MissionControlPage({
                   )}
                 </div>
 
-                <MissionControlWorkflows entries={workflows} loading={workflowsLoading} />
+                <MissionControlWorkflows
+                  entries={workflows}
+                  loading={workflowsLoading}
+                  error={workflowsError}
+                />
               </div>
 
               <div className="mission-control-bottom-row">

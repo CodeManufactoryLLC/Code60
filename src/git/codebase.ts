@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { normalize } from "node:path";
-import { diagnosticText } from "../platform/index.js";
+import { diagnosticText, hostPlatform } from "../platform/index.js";
 import { GitError, runGit } from "./exec.js";
 
 type CodebaseGitFetchStatus = "fetched" | "no_remote" | "failed" | "skipped";
@@ -338,7 +338,7 @@ export function readBlobs(
       settled = true;
       clearTimeout(timer);
       signal?.removeEventListener("abort", onAbort);
-      child.kill("SIGKILL");
+      hostPlatform().forceStop(child);
       reject(error);
     };
     const onAbort = () => fail(signal?.reason ?? new Error("Git blob read cancelled"));

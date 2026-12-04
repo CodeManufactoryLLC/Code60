@@ -1,0 +1,228 @@
+@use '@carbon/react/scss/type';
+@use '@carbon/react/scss/spacing' as space;
+
+@layer carbon-app {
+  .github-page {
+    @include type.type-style('body-01');
+    box-sizing: border-box;
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    width: 100%;
+    color: var(--cds-text-primary);
+    background: var(--cds-background);
+    overflow: auto;
+    scrollbar-gutter: stable;
+    padding-block-end: space.$spacing-09;
+
+    > .table-controls {
+      padding: 0;
+      margin: 0 0 space.$spacing-05;
+    }
+
+    // Sized to a personal access token rather than the page (UX-4.1.2).
+    .github-token-form {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      gap: space.$spacing-05;
+      max-inline-size: 44rem;
+
+      .cds--form-item {
+        flex: 1 1 20rem;
+        max-inline-size: 32rem;
+      }
+
+      // Keep the submit level with the field when helper or error text sits under it.
+      &:has(.cds--form__helper-text, .cds--form-requirement) > .cds--btn {
+        align-self: flex-start;
+        margin-block-start: space.$spacing-06;
+      }
+    }
+
+    // The card hugs its two facts instead of stretching, and neither wraps mid-word.
+    .github-connection {
+      inline-size: fit-content;
+      max-inline-size: 100%;
+      margin-block-end: space.$spacing-06;
+
+      // Two classes on the card outrank the shared compact grid rule.
+      &.entity-metadata-card .entity-metadata-grid {
+        display: flex;
+        flex-wrap: wrap;
+        gap: space.$spacing-03 space.$spacing-08;
+      }
+
+      .entity-metadata-field {
+        flex: 0 1 auto;
+      }
+    }
+
+    // Carbon link presentation; the upstream link component is not part of this bundle.
+    .github-link {
+      color: var(--cds-link-primary);
+      text-decoration: none;
+
+      &:hover {
+        color: var(--cds-link-primary-hover);
+        text-decoration: underline;
+      }
+
+      &:focus-visible {
+        outline: 1px solid var(--cds-focus);
+        text-decoration: underline;
+      }
+    }
+
+    .github-alert {
+      margin-block-end: space.$spacing-05;
+
+      .cds--actionable-notification,
+      .cds--inline-notification {
+        max-inline-size: none;
+        inline-size: 100%;
+      }
+    }
+
+    .github-repository-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      gap: space.$spacing-03 space.$spacing-06;
+      margin-block-end: space.$spacing-05;
+
+      .cds--form-item {
+        flex: 0 1 28rem;
+        min-inline-size: 14rem;
+      }
+
+      .cds--select,
+      .cds--select-input__wrapper,
+      .cds--select-input {
+        inline-size: 100%;
+        max-inline-size: none;
+      }
+
+      > a,
+      .cds--inline-loading {
+        min-block-size: space.$spacing-08;
+        display: inline-flex;
+        align-items: center;
+        inline-size: auto;
+      }
+    }
+
+    .github-repository-name {
+      @include type.type-style('heading-03');
+      margin: 0;
+      min-block-size: space.$spacing-08;
+      display: flex;
+      align-items: center;
+      overflow-wrap: anywhere;
+    }
+
+    .github-empty {
+      margin: 0;
+      padding: space.$spacing-06 space.$spacing-05;
+      color: var(--cds-text-secondary);
+      background: var(--cds-layer-01);
+    }
+
+    .cds--tab-content {
+      padding: space.$spacing-05 0 0;
+    }
+
+    .github-table-container {
+      padding: 0;
+
+      .cds--table-toolbar {
+        block-size: auto;
+        min-block-size: 3rem;
+        overflow: visible;
+      }
+
+      .cds--toolbar-content {
+        block-size: auto;
+        min-block-size: 3rem;
+        align-items: center;
+        overflow: visible;
+      }
+
+      .cds--toolbar-search-container-persistent {
+        flex: 1 1 16rem;
+        min-inline-size: 12rem;
+        inline-size: auto;
+      }
+    }
+
+    .github-table-scroll {
+      overflow-x: auto;
+    }
+
+    .github-table-empty {
+      padding: space.$spacing-06 space.$spacing-05;
+      color: var(--cds-text-secondary);
+    }
+
+    .github-cell-title {
+      min-inline-size: 12rem;
+      overflow-wrap: anywhere;
+    }
+
+    // Long branch names break rather than push the last column out of view.
+    .github-cell-branch {
+      min-inline-size: 9rem;
+      overflow-wrap: anywhere;
+    }
+
+    .github-cell-nowrap {
+      white-space: nowrap;
+    }
+
+    // The pull request or issue number: an identifier, so it never wraps and digits align.
+    .github-cell-id {
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+      color: var(--cds-text-secondary);
+    }
+
+    .github-cell-number {
+      text-align: end;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .github-checks {
+      display: inline-flex;
+      align-items: center;
+      gap: space.$spacing-03;
+    }
+
+    .github-checks-detail {
+      color: var(--cds-text-secondary);
+      font-variant-numeric: tabular-nums;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce), (forced-colors: active) {
+    .github-page *,
+    .github-page *::before,
+    .github-page *::after {
+      animation: none !important;
+      transition: none !important;
+    }
+  }
+
+  @media (forced-colors: active) {
+    .github-page .github-connection,
+    .github-page .github-empty {
+      border: 1px solid CanvasText;
+      background: Canvas;
+      color: CanvasText;
+    }
+
+    .github-page .github-link {
+      color: LinkText;
+      text-decoration: underline;
+    }
+  }
+}

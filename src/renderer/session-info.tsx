@@ -14,6 +14,7 @@ export function contextUsage(usage: SessionState["usage"]): string {
 }
 
 const harnessNames: Record<string, string> = {
+  code60: "Code60 Agent",
   droid: "Droid",
   claude: "Claude",
   codex: "Codex",
@@ -109,7 +110,7 @@ function ProviderPicker({
   const tip = switching
     ? "Switching provider…"
     : !hasAlternatives
-      ? `${ended ? "Last reported: " : ""}${currentLabel} (Connect another provider in Settings to switch)`
+      ? `${ended ? "Last reported: " : ""}${currentLabel} (Connect another provider on the Providers page to switch)`
       : !editable
         ? `${currentLabel} (Available after this turn)`
         : `${ended ? "Last reported: " : ""}${currentLabel} (Switch provider)`;

@@ -4,10 +4,11 @@ title: "FAQ: Accessibility, Architecture, and Support"
 domain: reference
 kind: reference
 status: active
-summary: Frequently asked questions on accessibility support, programming languages, bug reports, security disclosures, and feature requests.
-updated: 2026-11-28
+summary: Frequently asked questions on accessibility support, programming languages, troubleshooting with the Debugger, bug reports, security disclosures, and feature requests.
+updated: 2026-12-03
 code_refs:
   - src/renderer/app.tsx
+  - src/renderer/debugger.tsx
   - package.json
 related:
   - KB-ARCH-001
@@ -20,8 +21,8 @@ tags:
 
 # FAQ: Accessibility, Architecture, and Support
 
-> **Applies to:** Code60 `v1.0.0-alpha.2` · **Last update:** `2026-11-28`
-> Open **Manage → About** or run `code60 status` to check the local Code60 version.
+> **Applies to:** Code60 `v1.0.0-alpha.8` · **Last update:** `2026-12-03`
+> Open **Settings → About** or run `code60 status` to check the local Code60 version.
 
 ## Accessibility
 
@@ -46,13 +47,24 @@ Code60 uses **TypeScript** for both Code60 Gateway (its local Node.js 24 backend
 
 ## Support and Feedback
 
+### What should I do when something in Code60 stops working?
+
+Open **System → Debugger** first. It lists each problem that Code60's checks find, the next step for each one, and how recent problems ended.
+
+- **Repairs by Code60:** For some problems, Code60 runs one Maintenance action and then checks again. It tries once by itself, and **Repair now** lets a person try up to three times an hour.
+- **Automatic repairs:** Four switches on the Debugger page turn each kind of repair on or off. The **Maintenance** page shows the same switches.
+- **Problems that need a person:** The case details give the next step and, where one exists, an operations runbook. **Close case** records that a person solved the problem.
+- **Health Check rows:** The **Debug** action on a failing row opens the matching Debugger case.
+
+If the problem continues, report a bug as the next answer describes.
+
 ### How do I report a bug?
 
 Search existing issues first, then open the **Bug report** form on [GitHub Issues](https://github.com/CodeManufactoryLLC/code60/issues/new/choose).
 
 - **Details to include:** Include the Code60 version or commit SHA, operating system, architecture, actual versus target behavior, and minimal reproduction steps.
 - **Privacy checks:** Remove credentials, private prompts, repository content, and personal data from logs and screenshots before posting. Never attach whole run directories, raw transcripts, or private MCP journals and backups.
-- **MCP reports:** For MCP problems, review and copy the opt-in safe troubleshooting report under **Connect → MCP Servers**.
+- **MCP reports:** For MCP problems, review and copy the opt-in safe troubleshooting report under **Integrations → MCP Servers**.
 
 ### How do I report a security vulnerability?
 

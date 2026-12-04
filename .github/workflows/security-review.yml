@@ -29,7 +29,15 @@ jobs:
         with:
           node-version: "24"
           package-manager-cache: false
+      # Every commit on main is already scanned in full, so a PR into main scans only its own
+      # commits. A PR into any other branch has unscanned base history and scans everything.
+      - name: Scan the pull request's own commits and current files
+        if: github.event_name == 'pull_request' && github.base_ref == 'main'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: node scripts/scan-secrets.mjs --since "$BASE_SHA"
       - name: Scan history and current files
+        if: github.event_name != 'pull_request' || github.base_ref != 'main'
         run: node scripts/scan-secrets.mjs
 
   codeql:
@@ -44,13 +52,13 @@ jobs:
         with:
           persist-credentials: false
       - name: Initialize CodeQL
-        uses: github/codeql-action/init@5895b2c9be147bc7f1c75ce72c5cb577febb1907 # v4
+        uses: github/codeql-action/init@394261f58ca899c6084b9e4e4e20d50ca22a19f7 # v4
         with:
           languages: javascript-typescript
           build-mode: none
           queries: security-extended
       - name: Analyze and publish code scanning results
-        uses: github/codeql-action/analyze@5895b2c9be147bc7f1c75ce72c5cb577febb1907 # v4
+        uses: github/codeql-action/analyze@394261f58ca899c6084b9e4e4e20d50ca22a19f7 # v4
         with:
           category: /language:javascript-typescript
           output: security-reports/codeql

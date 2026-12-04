@@ -80,7 +80,7 @@ it("serves the Code60 MCP stdio protocol from a separate process", async () => {
         .split("\n")
         .map((line) => {
           const response = JSON.parse(line);
-          return [response.id, response.result] as const;
+          return [response.id, response.result ?? { error: response.error }] as const;
         }),
     );
     expect(responses.get(1)).toMatchObject({
@@ -92,9 +92,12 @@ it("serves the Code60 MCP stdio protocol from a separate process", async () => {
       annotations: { readOnlyHint: boolean; destructiveHint: boolean };
     };
     const listed: Listed[] = responses.get(2).tools;
-    expect(listed).toHaveLength(39);
+    expect(listed).toHaveLength(42);
     expect(listed.map((tool) => tool.name)).toEqual(
       expect.arrayContaining([
+        "code60_github_pull_requests",
+        "code60_github_issues",
+        "code60_github_checks",
         "code60_get_capabilities",
         "code60_get_app_state",
         "code60_list_customizations",
@@ -151,7 +154,7 @@ it("serves the Code60 MCP stdio protocol from a separate process", async () => {
       total: 1,
       rows: [{ id: "one", text: "Hello Code60" }],
     });
-    expect(responses.get(4).isError).toBe(true);
+    expect(responses.get(4)).toEqual({ error: { code: -32602, message: "Unknown tool" } });
   } finally {
     child.kill();
     await gateway.close();

@@ -68,24 +68,57 @@ static int set_cloexec(int fd) {
   return fcntl(fd, F_SETFD, flags | FD_CLOEXEC);
 }
 
+/* Writes everything to a non-blocking fd. A signal interrupting the wait is retried; only a
+ * host that accepts nothing for WRITE_STALL_MS counts as failed. */
+#define WRITE_STALL_MS 5000
 static bool write_all_fd(int fd, const char *buf, size_t len) {
   size_t off = 0;
+  int64_t deadline = monotonic_ms() + WRITE_STALL_MS;
   while (off < len) {
     ssize_t n = write(fd, buf + off, len - off);
     if (n > 0) {
       off += (size_t)n;
+      deadline = monotonic_ms() + WRITE_STALL_MS;
       continue;
     }
     if (n < 0 && errno == EINTR) continue;
     if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+      int64_t remaining = deadline - monotonic_ms();
+      if (remaining <= 0) return false;
       struct pollfd pfd = {.fd = fd, .events = POLLOUT, .revents = 0};
-      int r = poll(&pfd, 1, 1000);
+      int r = poll(&pfd, 1, (int)remaining);
+      if (r < 0 && errno == EINTR) continue;
       if (r <= 0) return false;
       continue;
     }
     return false;
   }
   return true;
+}
+
+/* Foreground job group most recently seen on the terminal. Interactive shells run each job in
+ * its own process group, so signalling only the shell's group would leave it running. */
+static pid_t last_foreground = -1;
+
+static void note_foreground(int master_fd, pid_t child_pid) {
+  if (master_fd < 0) return;
+  pid_t fg = tcgetpgrp(master_fd);
+  if (fg > 0 && fg != child_pid) last_foreground = fg;
+}
+
+/* Signals the shell, its session group and the last foreground job group. The direct signal to
+ * the shell also covers the window after fork() and before the child's setsid(), when its
+ * process group does not exist yet. */
+/* Only signal a job group that still belongs to the shell's session, so a process group id
+ * reused by an unrelated program is never targeted. */
+static bool foreground_in_session(pid_t child_pid) {
+  return last_foreground > 0 && last_foreground != child_pid && getsid(last_foreground) == child_pid;
+}
+
+static void signal_session(pid_t child_pid, int sig) {
+  (void)kill(child_pid, sig);
+  (void)kill(-child_pid, sig);
+  if (foreground_in_session(child_pid)) (void)kill(-last_foreground, sig);
 }
 
 static bool parse_dim(const char *s, int min_v, int max_v, unsigned short *out) {
@@ -118,8 +151,9 @@ static void handle_control_line(const char *line, int master_fd, pid_t child_pid
     if (!*stopping) {
       *stopping = true;
       *kill_deadline_ms = monotonic_ms() + 1500;
-      (void)kill(-child_pid, SIGHUP);
-      (void)kill(-child_pid, SIGTERM);
+      note_foreground(master_fd, child_pid);
+      signal_session(child_pid, SIGHUP);
+      signal_session(child_pid, SIGTERM);
     }
     return;
   }
@@ -231,13 +265,16 @@ int main(int argc, char **argv) {
   close(slave_fd);
   (void)set_nonblock(master_fd);
   (void)set_nonblock(STDIN_FILENO);
+  /* A blocking stdout would stall this single-threaded loop (and stop, resize and SIGCHLD
+   * handling) whenever the host stops reading. */
+  (void)set_nonblock(STDOUT_FILENO);
   (void)set_nonblock(CONTROL_FD);
 
   char ready_msg[128];
   int ready_len = snprintf(ready_msg, sizeof(ready_msg),
                            "{\"version\":1,\"pid\":%lld}\n", (long long)child_pid);
   if (ready_len <= 0 || !write_all_fd(CONTROL_FD, ready_msg, (size_t)ready_len)) {
-    (void)kill(-child_pid, SIGKILL);
+    signal_session(child_pid, SIGKILL);
     (void)waitpid(child_pid, NULL, 0);
     close(master_fd);
     return 1;
@@ -288,9 +325,11 @@ int main(int argc, char **argv) {
       break;
     }
 
+    if (master_open) note_foreground(master_fd, child_pid);
+
     if (stopping && !killed && monotonic_ms() >= kill_deadline_ms) {
       killed = true;
-      (void)kill(-child_pid, SIGKILL);
+      signal_session(child_pid, SIGKILL);
     }
 
     /* 1. Flush queued host input to PTY master */
@@ -313,8 +352,8 @@ int main(int argc, char **argv) {
           if (!stopping) {
             stopping = true;
             kill_deadline_ms = monotonic_ms() + 1500;
-            (void)kill(-child_pid, SIGHUP);
-            (void)kill(-child_pid, SIGTERM);
+            signal_session(child_pid, SIGHUP);
+            signal_session(child_pid, SIGTERM);
           }
         }
       } else if (n == 0 || (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)) {
@@ -354,8 +393,9 @@ int main(int argc, char **argv) {
         if (!stopping) {
           stopping = true;
           kill_deadline_ms = monotonic_ms() + 1500;
-          (void)kill(-child_pid, SIGHUP);
-          (void)kill(-child_pid, SIGTERM);
+          note_foreground(master_fd, child_pid);
+          signal_session(child_pid, SIGHUP);
+          signal_session(child_pid, SIGTERM);
         }
       }
     }
@@ -384,9 +424,14 @@ int main(int argc, char **argv) {
     }
   }
 
-  /* Ensure any remaining children in the session process group are terminated */
+  /* Ensure any remaining children in the session and foreground job groups are terminated. The
+   * shell itself is already reaped, so only the groups are signalled. */
   (void)kill(-child_pid, SIGHUP);
   (void)kill(-child_pid, SIGKILL);
+  if (foreground_in_session(child_pid)) {
+    (void)kill(-last_foreground, SIGHUP);
+    (void)kill(-last_foreground, SIGKILL);
+  }
 
   if (control_open) {
     char exit_msg[128];

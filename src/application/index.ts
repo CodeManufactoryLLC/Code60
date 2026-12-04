@@ -6,6 +6,7 @@ export {
   collectHealthAlerts,
   collectSchedulerExecutionAlerts,
   collectSchedulerLiveAlerts,
+  collectSignInAlerts,
   collectWorkflowFailureAlert,
   collectWorkflowLiveAlerts,
   collectWorkspaceAlerts,
@@ -14,8 +15,13 @@ export {
 } from "./alert-producers.js";
 export { AlertService } from "./alerts.js";
 export { DesktopAutomations } from "./automations.js";
+export { CloneCode60Service } from "./clone-code60.js";
+export { openRouterKeyStore, takeEnvironmentKey } from "./code60-provider.js";
 export { prepareCodexEnvironment } from "./codex-provider.js";
 export { ApplicationHost } from "./controller.js";
+export { DebuggerService } from "./debugger.js";
+export { adoptDesktopPath } from "./environment.js";
+export { takeGithubEnvironmentToken } from "./github.js";
 export { HealthCheckService } from "./health-check.js";
 export { HeartbeatService } from "./heartbeat.js";
 export { DesktopLogStore, logProjectId } from "./log-store.js";
@@ -30,7 +36,5 @@ export type { downloadProviderArtifact as ProviderDownload } from "./provider-ar
 export { providerAgents } from "./provider-runtime.js";
 export {
   DesktopWorkflows,
-  inspectWorkflowRecordsForUninstall,
-  verifyOfflineWorkflowsIdleForUninstall,
   WorkflowCheckoutBusyError,
 } from "./workflows.js";

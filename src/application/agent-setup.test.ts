@@ -1,8 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
-import { parseAgentSetupRecord, parseSetupAttempt } from "../bridge/index.js";
+import {
+  LEGACY_ADAPTER_COMMANDS,
+  parseAgentSetupRecord,
+  parseSetupAttempt,
+  pinnedAdapterCommand,
+} from "../bridge/index.js";
 import { AgentSetup, type SetupDependencies } from "./agent-setup.js";
 import { CodexSetupError } from "./codex-login.js";
-import { PROVIDERS, ProviderMissingError } from "./provider-catalog.js";
+import { commandIdentity, PROVIDERS, ProviderMissingError } from "./provider-catalog.js";
 
 function fixture() {
   const commands: Record<string, readonly [string, ...string[]]> = {
@@ -76,6 +81,26 @@ describe("agent setup transaction", () => {
     expect(() =>
       parseAgentSetupRecord({ version: 1, primary: "claude", enabled: ["claude"], commands: {} }),
     ).toThrow();
+  });
+  it("keeps verifications saved for the unpinned adapter commands of earlier releases", () => {
+    const { setup, commands } = fixture();
+    commands.claude = pinnedAdapterCommand("claude");
+    commands.codex = pinnedAdapterCommand("codex");
+    commands.droid = ["droid", "custom"];
+    setup.restore({
+      version: 1,
+      primary: "codex",
+      enabled: ["claude", "codex", "droid"],
+      commands: {
+        claude: commandIdentity(LEGACY_ADAPTER_COMMANDS.claude),
+        codex: commandIdentity(LEGACY_ADAPTER_COMMANDS.codex),
+        // A non-adapter provider whose saved command no longer matches stays unverified.
+        droid: commandIdentity(LEGACY_ADAPTER_COMMANDS.codex),
+      },
+    });
+    expect(setup.complete).toBe(true);
+    expect(setup.enabled).toEqual(["claude", "codex"]);
+    expect(setup.record?.commands.codex).toBe(commandIdentity(pinnedAdapterCommand("codex")));
   });
   it("keeps existing settings until a successful add or primary commit", async () => {
     const { setup, identity, attempt } = fixture();
@@ -210,6 +235,32 @@ it("changes primary without probing or losing other memberships, then disconnect
     enabled: ["codex", "droid"],
     session: null,
   });
+});
+
+it("disconnects the only connected provider, clears setup and keeps the guards", async () => {
+  const { setup, deps, identity } = await connectedFixture();
+  await setup.manage({ type: "disconnect", provider: "codex" });
+  await setup.manage({ type: "disconnect", provider: "droid" });
+  expect(setup.enabled).toEqual(["claude"]);
+  deps.canChangePrimary = () => false;
+  await expect(setup.manage({ type: "disconnect", provider: "claude" })).rejects.toThrow(
+    "active agent work",
+  );
+  deps.canChangePrimary = () => true;
+  setup.begin({ mode: "primary" });
+  await expect(setup.manage({ type: "disconnect", provider: "claude" })).rejects.toThrow("setup");
+  await setup.abandon(identity());
+  expect(setup.record).not.toBeNull();
+  const changed = vi.mocked(deps.changed).mock.calls.length;
+  await expect(setup.manage({ type: "disconnect", provider: "claude" })).resolves.toBeNull();
+  expect(vi.mocked(deps.save)).toHaveBeenLastCalledWith(null);
+  expect(vi.mocked(deps.changed).mock.calls.length).toBeGreaterThan(changed);
+  expect(setup.record).toBeNull();
+  expect(setup.snapshot()).toMatchObject({ complete: false, primary: null, enabled: [] });
+  // First-run setup is the reconnect path: add mode stays unavailable until a primary exists.
+  expect(() => setup.begin({ mode: "add" })).toThrow("primary first");
+  setup.begin({ mode: "primary" });
+  await setup.abandon(identity());
 });
 
 it("rejects stale membership, changed commands, current primary, active work and setup transactions", async () => {
@@ -419,4 +470,28 @@ it("offers the compatible copy when an installed CLI cannot open ACP, without ec
   expect(JSON.stringify(f.setup.snapshot())).not.toContain("PRIVATE_UNSUPPORTED");
   expect(f.deps.codex?.install).not.toHaveBeenCalled();
   expect(f.deps.save).not.toHaveBeenCalled();
+});
+it("shows why a provider cannot be installed on this host instead of offering an install", async () => {
+  const f = fixture();
+  const reason = "Code60 does not install Factory Droid on Windows.";
+  f.deps.providers = {
+    droid: {
+      supported: false,
+      unavailable: reason,
+      install: vi.fn(async () => {}),
+      login: vi.fn(async () => {}),
+      cleanup: vi.fn(async () => {}),
+    },
+  };
+  f.deps.detect = vi.fn(async () => {
+    throw new ProviderMissingError("Factory Droid");
+  });
+  f.setup.begin({ mode: "primary" });
+  await f.attempt("droid");
+  const session = f.setup.snapshot().session;
+  expect(session).toMatchObject({ phase: "failed", error: reason });
+  expect(session?.setupAction).toBeUndefined();
+  expect(() =>
+    f.setup.startProvider({ ...f.identity(), provider: "droid", method: "default" }, "page", true),
+  ).toThrow("unavailable");
 });

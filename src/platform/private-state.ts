@@ -1,11 +1,22 @@
 import { isUtf8 } from "node:buffer";
 import { randomBytes, randomUUID } from "node:crypto";
 import { type BigIntStats, constants } from "node:fs";
-import { chmod, lstat, open, readdir, readlink, rmdir, unlink } from "node:fs/promises";
+import {
+  chmod,
+  type FileHandle,
+  lstat,
+  open,
+  readdir,
+  readlink,
+  rmdir,
+  stat,
+  unlink,
+} from "node:fs/promises";
 import { createConnection, createServer, type Server, type Socket } from "node:net";
 import { dirname, join } from "node:path";
 import { performance } from "node:perf_hooks";
 import { isDeepStrictEqual } from "node:util";
+import { runningAdapter } from "./host.js";
 import {
   atomicReplace,
   createPrivateDirectory,
@@ -23,8 +34,17 @@ export async function verifyPrivatePath(path: string, directory: boolean) {
     (directory ? !info.isDirectory() : !info.isFile() || info.nlink !== 1n)
   )
     throw new Error("Unsafe private storage");
-  if ((info.mode & 0o077n) !== 0n || info.uid !== BigInt(process.getuid?.() ?? -1))
-    throw new Error("Unsafe private storage permissions");
+  const host = runningAdapter();
+  // The repair hint names the POSIX command; Windows has none to suggest.
+  const hint = host.os === "win32" ? "" : directory ? " (run chmod 700)" : " (run chmod 600)";
+  if (!host.ownerOnly(path, info))
+    throw new Error(
+      directory
+        ? `Unsafe private storage permissions: directory must be private to the owner${hint}.`
+        : `Unsafe private storage permissions: file must be private to the owner${hint}.`,
+    );
+  if (!host.ownedByCurrentUser(path, info))
+    throw new Error("Unsafe private storage permissions: path must be owned by the current user.");
   return info;
 }
 
@@ -34,10 +54,7 @@ async function readVerifiedPrivateBytes(
   messages: { limit: string; changed: string; encoding: string },
 ): Promise<{ stat: BigIntStats; text: string }> {
   const before = await verifyPrivatePath(path, false);
-  const file = await open(
-    path,
-    constants.O_RDONLY | constants.O_NONBLOCK | (constants.O_NOFOLLOW ?? 0),
-  );
+  const file = await runningAdapter().openNoFollow(path, constants.O_RDONLY);
   try {
     const start = await file.stat({ bigint: true });
     if (start.dev !== before.dev || start.ino !== before.ino || start.size > BigInt(maximumBytes))
@@ -99,10 +116,11 @@ export async function writePrivateJson(
   };
   await verify();
   const temporary = join(dirname(path), `${randomUUID()}.tmp`);
-  const handle = await open(
+  const host = runningAdapter();
+  const handle = await host.openNoFollow(
     temporary,
-    constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0),
-    0o600,
+    constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL,
+    { mode: 0o600 },
   );
   try {
     let staged: BigIntStats;
@@ -114,8 +132,8 @@ export async function writePrivateJson(
       if (
         !staged.isFile() ||
         staged.nlink !== 1n ||
-        (staged.mode & 0o077n) !== 0n ||
-        staged.uid !== BigInt(process.getuid?.() ?? -1)
+        !host.ownerOnly(temporary, staged) ||
+        !host.ownedByCurrentUser(temporary, staged)
       )
         throw new Error("Unsafe private storage");
     } finally {
@@ -130,14 +148,7 @@ export async function writePrivateJson(
     )
       throw new Error("Private state changed before replacement");
     await atomicReplace(temporary, path);
-    {
-      const dir = await open(dirname(path), constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
-      try {
-        await dir.sync();
-      } finally {
-        await dir.close();
-      }
-    }
+    await host.syncDirectory(dirname(path));
   } finally {
     await unlink(temporary).catch((error) => {
       if (fileCode(error) !== "ENOENT") throw error;
@@ -154,6 +165,9 @@ const MAX_CONFIRMED_DEAD_INSTANCES = 1024;
 const UUID_RE = /^[a-f0-9-]{36}$/;
 const SOCKET_NAME_RE = /^[a-f0-9]{16}\.sock$/;
 const PID_NS_RE = /^pid:\[\d{1,30}\]$/;
+const CREATED_RE = /^[1-9]\d{0,19}$/;
+/** Windows names a liveness endpoint as a pipe; the record keeps the same socket-style name. */
+const PIPE_PREFIX = "\\\\.\\pipe\\code60-live-";
 const START_TICKS_RE = /^\d{1,30}$/;
 
 const PROCESS_INSTANCE = randomUUID();
@@ -166,6 +180,8 @@ export interface LockOwnerRecord {
   bootId?: string;
   startTicks?: string;
   pidNs?: string;
+  /** When the owning process was created (Windows), unique even across a reused process ID. */
+  created?: string;
   socket?: string;
 }
 
@@ -188,6 +204,13 @@ interface LiveSocketState {
   peers: Set<Socket>;
 }
 
+interface LiveSocketAddress {
+  /** Path handed to bind/connect; may be a short /proc/self/fd alias of `path`. */
+  address: string;
+  /** Pinned .live directory handle backing a /proc alias; close only after the socket is done. */
+  directory?: FileHandle;
+}
+
 interface LiveSocketEntry {
   refs: number;
   promise: Promise<LiveSocketState | null>;
@@ -197,6 +220,18 @@ const activeLegacyLockOwners = new Set<string>();
 const confirmedDeadInstances = new Set<string>();
 const liveSockets = new Map<string, LiveSocketEntry>();
 let linuxSelfIdentityPromise: Promise<LinuxSelfIdentity | undefined> | undefined;
+let selfCreatedPromise: Promise<string | null | undefined> | undefined;
+
+/** This process's creation stamp, where the host has one; asked once. */
+function selfCreated(): Promise<string | null | undefined> {
+  selfCreatedPromise ??= runningAdapter()
+    .processCreated(process.pid)
+    .catch(() => undefined);
+  return selfCreatedPromise;
+}
+
+/** Whether liveness endpoints are named pipes rather than socket files in `.live`. */
+const pipeEndpoints = () => runningAdapter().os === "win32";
 
 function recordConfirmedDeadInstance(instance: string): void {
   if (confirmedDeadInstances.size >= MAX_CONFIRMED_DEAD_INSTANCES) {
@@ -313,7 +348,16 @@ export function parseLockOwnerRecord(value: unknown, expectedPid?: number): Lock
   if (!value || typeof value !== "object" || Array.isArray(value))
     throw new Error("Invalid lock owner record");
   const candidate = value as Record<string, unknown>;
-  const allowedKeys = new Set(["v", "pid", "instance", "bootId", "startTicks", "pidNs", "socket"]);
+  const allowedKeys = new Set([
+    "v",
+    "pid",
+    "instance",
+    "bootId",
+    "startTicks",
+    "pidNs",
+    "created",
+    "socket",
+  ]);
   for (const key of Object.keys(candidate)) {
     if (!allowedKeys.has(key)) throw new Error("Invalid lock owner record");
   }
@@ -344,6 +388,11 @@ export function parseLockOwnerRecord(value: unknown, expectedPid?: number): Lock
   )
     throw new Error("Invalid lock owner record");
   if (
+    candidate.created !== undefined &&
+    (typeof candidate.created !== "string" || !CREATED_RE.test(candidate.created))
+  )
+    throw new Error("Invalid lock owner record");
+  if (
     candidate.socket !== undefined &&
     (typeof candidate.socket !== "string" || !SOCKET_NAME_RE.test(candidate.socket))
   )
@@ -355,6 +404,7 @@ export function parseLockOwnerRecord(value: unknown, expectedPid?: number): Lock
     ...(candidate.bootId !== undefined ? { bootId: candidate.bootId } : {}),
     ...(candidate.startTicks !== undefined ? { startTicks: candidate.startTicks } : {}),
     ...(candidate.pidNs !== undefined ? { pidNs: candidate.pidNs } : {}),
+    ...(candidate.created !== undefined ? { created: candidate.created } : {}),
     ...(candidate.socket !== undefined ? { socket: candidate.socket } : {}),
   };
 }
@@ -373,20 +423,112 @@ export async function readLockOwnerFile(
   return { stat, record: parseLockOwnerRecord(parsed, expectedPid) };
 }
 
+/**
+ * Unix socket addresses are limited to ~104-108 bytes, while private state can live under long
+ * checkout paths (for example a development container's retained volume). On Linux, address the
+ * socket through a pinned, identity-verified handle of the .live directory instead, so liveness
+ * remains provable across PID namespaces. Other platforms keep the direct path or skip the socket.
+ */
+/** Exported for tests. */
+export async function liveSocketAddress(
+  liveDir: string,
+  name: string,
+  expected: BigIntStats,
+): Promise<LiveSocketAddress | null> {
+  const socketPath = join(liveDir, name);
+  if (Buffer.byteLength(socketPath) <= MAX_LIVE_SOCKET_PATH_BYTES) return { address: socketPath };
+  if (process.platform !== "linux") return null;
+  const directory = await open(
+    liveDir,
+    constants.O_RDONLY | constants.O_DIRECTORY | (constants.O_NOFOLLOW ?? 0),
+  );
+  try {
+    const pinned = await directory.stat({ bigint: true });
+    if (pinned.dev !== expected.dev || pinned.ino !== expected.ino)
+      throw new Error("Unsafe private storage");
+    const alias = `/proc/self/fd/${directory.fd}`;
+    const address = `${alias}/${name}`;
+    // Without a usable procfs descriptor alias (for example procfs not mounted), treat the socket
+    // as an unavailable capability, exactly like other long-path platforms. Existing owners then
+    // stay unverifiable rather than presumed dead.
+    const resolved = await stat(alias, { bigint: true }).catch(() => null);
+    if (
+      Buffer.byteLength(address) > MAX_LIVE_SOCKET_PATH_BYTES ||
+      !resolved ||
+      resolved.dev !== pinned.dev ||
+      resolved.ino !== pinned.ino
+    ) {
+      await directory.close();
+      return null;
+    }
+    return { address, directory };
+  } catch (error) {
+    await directory.close().catch(() => {});
+    throw error;
+  }
+}
+
+/**
+ * Listens on an endpoint that exists only while it is listened on, as a Windows named pipe does,
+ * for this process's lifetime; connecting proves the owner is alive. Exported for tests, which
+ * listen on a socket path instead of a pipe.
+ */
+export async function openLiveEndpoint(
+  name: string,
+  address: string,
+): Promise<LiveSocketState | null> {
+  const peers = new Set<Socket>();
+  const server = createServer((socket) => {
+    peers.add(socket);
+    socket.on("error", () => {});
+    socket.once("close", () => peers.delete(socket));
+    socket.destroy();
+  });
+  try {
+    await new Promise<void>((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(address, () => {
+        server.off("error", reject);
+        resolve();
+      });
+    });
+    server.unref();
+    return { name, path: address, server, peers };
+  } catch (error) {
+    // Close only this server: the address may belong to another listener, which must keep it.
+    await new Promise<void>((resolve) => {
+      try {
+        server.close(() => resolve());
+      } catch {
+        resolve();
+      }
+    });
+    // A pipe name already taken cannot be this process's; without an endpoint, owners stay
+    // unverifiable rather than presumed dead.
+    if (fileCode(error) === "EADDRINUSE" || fileCode(error) === "EACCES") return null;
+    throw error;
+  }
+}
+
 async function openLiveSocket(parentDir: string): Promise<LiveSocketState | null> {
   const liveDir = join(parentDir, ".live");
   const name = `${randomBytes(8).toString("hex")}.sock`;
+  if (pipeEndpoints()) return openLiveEndpoint(name, `${PIPE_PREFIX}${name}`);
   const socketPath = join(liveDir, name);
-  if (Buffer.byteLength(socketPath) > MAX_LIVE_SOCKET_PATH_BYTES) return null;
+  if (Buffer.byteLength(socketPath) > MAX_LIVE_SOCKET_PATH_BYTES && process.platform !== "linux")
+    return null;
 
   for (let attempt = 0; attempt < 2; attempt++) {
     await privateDirectory(liveDir);
+    let liveInfo: BigIntStats;
     try {
-      await verifyPrivatePath(liveDir, true);
+      liveInfo = await verifyPrivatePath(liveDir, true);
     } catch (error) {
       if (fileCode(error) === "ENOENT" && attempt === 0) continue;
       throw error;
     }
+    const target = await liveSocketAddress(liveDir, name, liveInfo);
+    if (!target) return null;
     const peers = new Set<Socket>();
     const server = createServer((socket) => {
       peers.add(socket);
@@ -394,10 +536,15 @@ async function openLiveSocket(parentDir: string): Promise<LiveSocketState | null
       socket.once("close", () => peers.delete(socket));
       socket.destroy();
     });
+    // libuv unlinks the bound address when the listener closes, so a /proc alias must keep its
+    // directory handle (and therefore its descriptor number) until the listener has fully closed.
+    // FileHandle.close() is idempotent, so the close event and failed-listen cleanup may both call it.
+    const closeDirectory = () => void target.directory?.close().catch(() => {});
+    server.once("close", closeDirectory);
     try {
       await new Promise<void>((resolve, reject) => {
         server.once("error", reject);
-        server.listen(socketPath, () => {
+        server.listen(target.address, () => {
           server.off("error", reject);
           resolve();
         });
@@ -407,6 +554,7 @@ async function openLiveSocket(parentDir: string): Promise<LiveSocketState | null
       return { name, path: socketPath, server, peers };
     } catch (error) {
       await closeLiveSocket({ name, path: socketPath, server, peers });
+      if (!server.listening) closeDirectory();
       const code = fileCode(error);
       if (code === "ENOENT" && attempt === 0) continue;
       if (
@@ -444,7 +592,8 @@ async function closeLiveSocket(state: LiveSocketState | null): Promise<void> {
       done();
     }
   });
-  await unlink(state.path).catch(() => {});
+  // A named pipe disappears with its listener; only a socket file is left behind.
+  if (!state.path.startsWith(PIPE_PREFIX)) await unlink(state.path).catch(() => {});
 }
 
 export async function acquireLockOwnerLease(
@@ -492,6 +641,7 @@ export async function acquireLockOwnerLease(
   }
 
   const linux = await currentLinuxSelfIdentity();
+  const created = await selfCreated();
   const record: LockOwnerRecord = {
     v: 1,
     pid: process.pid,
@@ -499,6 +649,7 @@ export async function acquireLockOwnerLease(
     ...(linux?.bootId ? { bootId: linux.bootId } : {}),
     ...(linux?.startTicks ? { startTicks: linux.startTicks } : {}),
     ...(linux?.pidNs ? { pidNs: linux.pidNs } : {}),
+    ...(created ? { created } : {}),
     ...(socketName ? { socket: socketName } : {}),
   };
   return {
@@ -513,10 +664,14 @@ export async function currentProcessLockOwner(parentDir: string): Promise<LockOw
   return lease.record;
 }
 
-async function verifyPrivateSocket(parentDir: string, socketName: string): Promise<string | null> {
+async function verifyPrivateSocket(
+  parentDir: string,
+  socketName: string,
+): Promise<{ path: string; liveDir: string; live: BigIntStats } | null> {
   const liveDir = join(parentDir, ".live");
+  let live: BigIntStats;
   try {
-    await verifyPrivatePath(liveDir, true);
+    live = await verifyPrivatePath(liveDir, true);
   } catch (error) {
     if (fileCode(error) === "ENOENT") return null;
     throw error;
@@ -530,27 +685,31 @@ async function verifyPrivateSocket(parentDir: string, socketName: string): Promi
     throw error;
   }
   if (info.isSymbolicLink() || !info.isSocket()) throw new Error("Unsafe private storage");
-  if ((info.mode & 0o077n) !== 0n || info.uid !== BigInt(process.getuid?.() ?? -1))
+  const host = runningAdapter();
+  if (!host.ownerOnly(socketPath, info) || !host.ownedByCurrentUser(socketPath, info))
     throw new Error("Unsafe private storage permissions");
-  return socketPath;
+  return { path: socketPath, liveDir, live };
 }
 
-async function probeLiveSocket(
-  parentDir: string,
-  socketName: string,
+/**
+ * Connects to an address within the probe deadline and reports what the attempt proved. Exported
+ * for tests.
+ */
+export function connectProbe(
+  address: string,
+  onSettled?: () => void,
 ): Promise<"alive" | "dead" | "missing" | "unverifiable"> {
-  const socketPath = await verifyPrivateSocket(parentDir, socketName);
-  if (!socketPath) return "missing";
-  return await new Promise<"alive" | "dead" | "missing" | "unverifiable">((resolve) => {
+  return new Promise((resolve) => {
     let settled = false;
     const finish = (status: "alive" | "dead" | "missing" | "unverifiable") => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
       client.destroy();
+      onSettled?.();
       resolve(status);
     };
-    const client = createConnection(socketPath);
+    const client = createConnection(address);
     const timer = setTimeout(() => finish("unverifiable"), LIVE_SOCKET_PROBE_TIMEOUT_MS);
     timer.unref();
     client.once("connect", () => finish("alive"));
@@ -561,6 +720,25 @@ async function probeLiveSocket(
       else finish("unverifiable");
     });
   });
+}
+
+async function probeLiveSocket(
+  parentDir: string,
+  socketName: string,
+): Promise<"alive" | "dead" | "missing" | "unverifiable"> {
+  // A pipe exists only while its owner listens, so it is either alive or missing.
+  if (pipeEndpoints()) return connectProbe(`${PIPE_PREFIX}${socketName}`);
+  const verified = await verifyPrivateSocket(parentDir, socketName);
+  if (!verified) return "missing";
+  let target: LiveSocketAddress | null;
+  try {
+    target = await liveSocketAddress(verified.liveDir, socketName, verified.live);
+  } catch (error) {
+    if (fileCode(error) === "ENOENT") return "missing";
+    throw error;
+  }
+  if (!target) return "unverifiable";
+  return connectProbe(target.address, () => void target.directory?.close().catch(() => {}));
 }
 
 async function referencedSocketNames(parentDir: string): Promise<Set<string>> {
@@ -613,8 +791,8 @@ export async function pruneDeadLiveSockets(parentDir: string): Promise<void> {
     if (!SOCKET_NAME_RE.test(name) || name === ownSocket || referenced.has(name)) continue;
     const status = await probeLiveSocket(parentDir, name).catch(() => "unverifiable" as const);
     if (status !== "dead") continue;
-    const socketPath = await verifyPrivateSocket(parentDir, name).catch(() => null);
-    if (socketPath) await unlink(socketPath).catch(() => {});
+    const verified = await verifyPrivateSocket(parentDir, name).catch(() => null);
+    if (verified) await unlink(verified.path).catch(() => {});
   }
 }
 
@@ -658,6 +836,10 @@ export async function isLockOwnerDead(
       recordConfirmedDeadInstance(record.instance);
       return true;
     }
+    if (await createdShowsGone(record, recordedPid)) {
+      recordConfirmedDeadInstance(record.instance);
+      return true;
+    }
     if (record.startTicks && self?.bootId) {
       const liveTicks = await readLinuxProcessStartTicks(recordedPid);
       if (liveTicks === null || (liveTicks !== undefined && liveTicks !== record.startTicks)) {
@@ -669,8 +851,47 @@ export async function isLockOwnerDead(
   }
 
   if (processAbsent(recordedPid)) return true;
-  if (recordedPid === process.pid && fileStat.mtimeNs < PROCESS_START_NS) return true;
-  return false;
+  // A legacy owner records only a PID, and its lock predates this process. A task that holds the
+  // PID now but started after this process cannot be that owner: the PID was reused.
+  if (fileStat.mtimeNs >= PROCESS_START_NS) return false;
+  if (recordedPid === process.pid) return true;
+  return legacyPidReusedSinceStart(recordedPid);
+}
+
+/**
+ * Whether the live task holding `pid` is one of this process's own threads, or started after
+ * this process. Thread IDs share the PID space and answer kill(id, 0), so a stale lock whose PID
+ * equals one of the gateway's own thread IDs (PID 8 under a gateway with PID 7) otherwise looks
+ * held by another live process forever. Unreadable evidence fails closed.
+ */
+async function legacyPidReusedSinceStart(pid: number): Promise<boolean> {
+  const self = await currentLinuxSelfIdentity();
+  if (!self?.startTicks) return false;
+  const status = await readBoundedProcText(`/proc/${pid}/status`, 16_384);
+  const group = status ? /^Tgid:\s+(\d+)$/m.exec(status)?.[1] : undefined;
+  if (group === String(process.pid)) return true;
+  const ticks = await readLinuxProcessStartTicks(pid);
+  if (ticks === null) return true; // Exited between the liveness probe and this read.
+  if (ticks === undefined) return false;
+  // Strictly later: a process that started in the same clock tick might predate this one.
+  return BigInt(ticks) > BigInt(self.startTicks);
+}
+
+/**
+ * Whether the creation stamp in an owner record proves its process is gone: no process has the
+ * recorded identifier now, or the one that has it was created at another time and so is a
+ * different process. Without a stamp, or when the host cannot tell, it proves nothing. Exported
+ * for tests, which supply `created`.
+ */
+export async function createdShowsGone(
+  record: Pick<LockOwnerRecord, "created">,
+  pid: number,
+  created: (pid: number) => Promise<string | null | undefined> = (id) =>
+    runningAdapter().processCreated(id),
+): Promise<boolean> {
+  if (!record.created) return false;
+  const live = await created(pid).catch(() => undefined);
+  return live === null || (live !== undefined && live !== record.created);
 }
 
 /** Conservative ownership: live or inaccessible owners never authorize takeover. */
@@ -785,6 +1006,25 @@ export async function lockPrivateState(
       throw error;
     }
     const ownerIdentity = await verifyPrivatePath(ownerPath, false);
+    // mkdir and the owner write address the lock by path, so a concurrent empty-directory
+    // reclaim can swap the directory between them and leave two owner files in one directory.
+    // Hold the lock only as the sole owner of the directory verified above; otherwise remove
+    // only our own file. Modeled as PostWriteCheck in architecture/tla/WriterLock.tla.
+    let soleOwner = false;
+    try {
+      const current = await verifyPrivatePath(lock, true);
+      soleOwner =
+        current.dev === directoryIdentity.dev &&
+        current.ino === directoryIdentity.ino &&
+        (await readdir(lock)).join(",") === owner;
+    } catch (error) {
+      await unlink(ownerPath).catch(() => {});
+      throw error;
+    }
+    if (!soleOwner) {
+      await unlink(ownerPath).catch(() => {});
+      throw new Error("Service is already running");
+    }
     const activeLegacyKey = lease ? undefined : lockOwnerKey(directoryIdentity, owner);
     if (activeLegacyKey) activeLegacyLockOwners.add(activeLegacyKey);
     let released = false;

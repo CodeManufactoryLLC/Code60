@@ -2,13 +2,8 @@ import type { SchedulerStatus } from "../bridge/index.js";
 
 export function schedulingServiceState(status: SchedulerStatus | undefined, failed: boolean) {
   if (!status) return failed ? "unavailable" : "checking";
-  if (status.service) {
-    if (status.installed && status.nativeState !== "running") return "unavailable";
-    return "running";
-  }
-  if (status.nativeState === "unavailable") return "unavailable";
-  if (status.nativeState === "running") return "unavailable";
-  return status.installed ? "stopped" : "not-installed";
+  if (status.service) return "running";
+  return status.nativeState === "stopped" ? "stopped" : "unavailable";
 }
 
 export const schedulingServiceLabels = {
@@ -16,5 +11,4 @@ export const schedulingServiceLabels = {
   unavailable: "Status unavailable",
   running: "Running",
   stopped: "Stopped",
-  "not-installed": "Not installed",
 } as const;

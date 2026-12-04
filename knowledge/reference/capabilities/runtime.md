@@ -4,8 +4,8 @@ title: "Capabilities: Runtime Lifecycle and Monitoring"
 domain: reference
 kind: reference
 status: active
-summary: Generated capability specs for browser/backend lifecycle, Updates, Uninstall, System Manager, Health Check, Usage, and Alerts.
-updated: 2026-11-27
+summary: Generated capability specs for browser/backend lifecycle, Updates, Services, Health Check, Debugger, Usage, and Alerts.
+updated: 2026-11-30
 code_refs:
   - src/contracts/knowledge.ts
   - src/contracts/navigation.ts
@@ -28,11 +28,11 @@ Schema version: 1
 - ID: `browser-runtime`
 - Status: shipped
 - Purpose: Connect a browser to the local Code60 backend and manage its lifetime.
-- Access: Terminal → code60 setup, status or open; Workspace → Stop Code60 Backend
+- Access: Terminal → code60 status or open; Workspace → Stop Code60 Backend
 - Prerequisite: none
 - Agent access: human-only
 - Confirmation: Take control explicitly replaces another browser's control; stale page confirmations are rejected. Stopping the backend confirms cancellation of all interactive and scheduled work. Restart never replays uncertain tasks.
-- Limits: macOS Apple Silicon and Linux x64 setup requires Node >=24.22.0 <25, npm and Git; Linux needs a working user systemd session for service enrollment. Managed installations support code60 setup [--yes] [--no-open] and read-only code60 status. A Linux x64 Docker image (mjholliday/code60) is also available on port 6060 for containerized browser access. Setup installs a durable launcher, separately requests shell-profile approval and default-no service consent, preserves valid custom selections and opens the browser for provider verification. Gateway startup and setup initialize the default database under XDG_DATA_HOME/code60/databases/default.sqlite (default ~/.local/share) when no selection exists yet. No provider authority or agent work is seeded. Without a TTY, service changes require Code60’s trailing --yes; no profiles are edited. Declined service consent returns files-only success with explicit incomplete status and a continuation command. --no-open skips the opener; opener failure retains a usable URL. Repeated setup reuses healthy files and selections without implicit updates. Status never repairs or starts services. The opt-in per-user backend starts at login. Browsers connect without a code by default, with per-tab sessions and one controlling browser. Local code60 pairing on/off/status makes the code requirement optional; setting changes require consent and revoke browser sessions without cancelling approved work. When enabled, the code is single-use and expires after sixty seconds. Closing or refreshing a browser preserves approved work. Workspace chooser roots default to the user's home and require local configuration to expand. No Electron, public hosting or general agent execution CLI.
+- Limits: Distributed as a Linux x64 Docker image (mjholliday/code60) on port 6060, with unsigned Electron desktop previews for macOS arm64, Windows and Linux attached to GitHub pre-releases. Running from source needs Node >=24.22.0 <25, npm and Git on macOS Apple Silicon, Linux x64 or Windows 10 or 11 x64. The CLI has no installer, update or uninstall command, and there is no system service: the backend runs while its process, container or desktop app runs. Read-only code60 status reports the runtime and whether a backend is running; code60 open prints the address of a running backend and opens it, and never starts one. Gateway startup initializes the default database under XDG_DATA_HOME/code60/databases/default.sqlite (default ~/.local/share; on Windows %LOCALAPPDATA%\code60) when no selection exists yet. No provider authority or agent work is seeded. Browsers connect without a code by default, with per-tab sessions and one controlling browser. Local code60 pairing on/off/status makes the code requirement optional; setting changes require consent (a trailing --yes without a TTY) and revoke browser sessions without cancelling approved work. When enabled, the code is single-use and expires after sixty seconds. Closing or refreshing a browser preserves approved work. Workspace chooser roots default to the user's home and are managed locally via code60 roots list|add <abs-path>|remove <abs-path> [--yes], writing private 0600 gateway settings and hot-reloading a running gateway without interrupting active work; missing or unmounted roots are marked unavailable without blocking healthy roots. No public hosting or general agent execution CLI.
 - Pages: none
 - Settings sections: none
 - Tools: none
@@ -41,40 +41,26 @@ Schema version: 1
 
 - ID: `updates`
 - Status: shipped
-- Purpose: Inspect the installed version and terminal update/recovery commands.
-- Access: Manage → Updates (also available from Apps → Updates)
+- Purpose: Inspect the installed version and how to update it.
+- Access: Settings → Updates (also available from Apps → Updates)
 - Prerequisite: none
 - Agent access: human-only
-- Confirmation: Local terminal consent is required before interrupting interactive/scheduled work; non-TTY changes require Code60's --yes. Prior releases, histories, custom databases, worktrees and settings are preserved. The browser shows installed version and terminal instructions only.
-- Limits: Managed installations require Node >=24.22.0 <25 on macOS arm64 or Linux x64. code60 update resolves the stable npm bootstrap, verifies registry integrity and exact platform payloads before shutdown, then activates atomically and repairs service registration. code60 update status is read-only; code60 update recover explicitly repairs the current activation after interruption without database downgrade or replay. Setup never updates. No automatic downloads or checks from browser awareness, native installers or bundled Node.
+- Confirmation: Recreating the container stops interactive and scheduled work. Histories, databases, worktrees and settings in the volume are preserved. The browser shows the installed version and instructions only.
+- Limits: The backend does not update itself: no automatic checks or downloads, and no update command. Update the Docker image by pulling a newer mjholliday/code60 tag and recreating the container while keeping the code60-home volume. The unsigned desktop previews check GitHub Releases only when asked, and stay on their version until packages are signed; install a newer package over the old one.
 - Pages: none
 - Settings sections: `updates`
 - Tools: none
 
-## Uninstall Code60
-
-- ID: `uninstall`
-- Status: shipped
-- Purpose: Remove an owned managed application installation while preserving user data.
-- Access: Local terminal → code60 uninstall [--yes]
-- Prerequisite: none
-- Agent access: human-only
-- Confirmation: Default-no local terminal consent is required; non-TTY operation needs Code60's trailing --yes. Shell-profile removal has its own exact preview and explicit interactive approval; --yes never approves profiles. Awareness cannot run uninstall, inspect service/process ownership or modify files.
-- Limits: Requires a receipted installation and Node >=24.22.0 <25 on macOS arm64 or Linux x64. Linux workflow removal requires readable native procfs ownership evidence; restricted or unverifiable emulated process mappings refuse removal. Active or uncertain application, scheduled or independent workflow ownership refuses removal. The command quiesces verified idle owners, unregisters only its backend and removes receipted application releases and launcher. Databases, configuration, run records and project worktrees remain. Unrelated global/npm installations and changed launchers or profile blocks are preserved. No data-purge option. A printed absolute recovery launcher survives partial application/cache deletion; unfinished removal must be recovered before reinstalling. Reinstall validates retained ownership and data through normal setup; an old recovery cannot remove a later activation.
-- Pages: none
-- Settings sections: none
-- Tools: none
-
-## System Manager
+## Services
 
 - ID: `system-manager`
 - Status: shipped
 - Purpose: Inspect Backend Service scheduling health on the Services tab and active right-sidebar terminal sessions with their associated project on the Terminals tab.
-- Access: Manage → System Manager (also Apps → System Manager; Services and Terminals tabs)
+- Access: System → Services (also Apps → Services; Services and Terminals tabs)
 - Prerequisite: none
 - Agent access: human-only
-- Confirmation: Human CLI consent is required for service changes; scheduled jobs and terminal sessions retain their own explicit controls.
-- Limits: Services automatically checks scheduler health every two seconds (respecting global Pause polling and backing off to sixty seconds on failure), with manual refresh. Install, repair, start, stop and uninstall use local code60 service commands. Terminals lists all live interactive shells with their project/Relay association, working directory, shell, PID, start time, and Close terminal control. No database is required; awareness never probes or controls services or terminals.
+- Confirmation: Scheduled jobs and terminal sessions retain their own explicit controls.
+- Limits: Services automatically checks scheduler health every two seconds (respecting global Pause polling and backing off to sixty seconds on failure), with manual refresh. The backend owns the scheduler; there is no separate service to install, start or stop. Terminals lists all live interactive shells with their project/Relay association, working directory, shell, PID, start time, and Close terminal control. No database is required; awareness never probes or controls services or terminals.
 - Pages: `system-manager`
 - Settings sections: none
 - Tools: none
@@ -84,7 +70,7 @@ Schema version: 1
 - ID: `health-check`
 - Status: shipped
 - Purpose: Inspect read-only system health across the Code60 backend, scheduler, providers, workspace stores, memory, MCP connectors, disk space and local machine context with granular per-check, category or full rechecks.
-- Access: Manage → Health Check (also available from Apps → Health Check)
+- Access: System → Health Check (also available from Apps → Health Check)
 - Prerequisite: none
 - Agent access: human-only
 - Confirmation: Read-only diagnostics; active probes run only when explicitly requested by the user.
@@ -93,12 +79,26 @@ Schema version: 1
 - Settings sections: none
 - Tools: none
 
+## Debugger
+
+- ID: `debugger`
+- Status: shipped
+- Purpose: See every open problem Code60's checks have found as one case per problem, what will happen next (Code60 handles it, or it needs a person), and how recent problems were resolved: fixed automatically by Maintenance, cleared on recheck, or closed by a person. Diagnose everything runs the passive Health Check probes; Check again re-runs the probe behind one case; the Debug action on a failing Health Check row opens its case. Repair now runs the one Maintenance action that owns a fix and checks again; Automatic repairs switches let Code60 try once by itself.
+- Access: System → Debugger (also Apps → Debugger)
+- Prerequisite: none
+- Agent access: human-only
+- Confirmation: Repairs never lose work and never replay uncertain work; closing a case only records that a person resolved it.
+- Limits: No database is required. Stores at most 100 open and 100 resolved cases in $XDG_STATE_HOME/code60/debugger/state.json (up to 512 KiB). Cases come only from Health Check and Maintenance findings. Repairs are grade A only: each runs one Maintenance action (run reconciliation, stuck run recovery, Relay and sidecar recovery, low disk guard, stale temp cleanup or clean worktree removal) under the Maintenance policy, at most 3 times per case per hour, one at a time, and every attempt is recorded. Code60 repairs a new Health Check case by itself once; the four Automatic repairs switches are the Maintenance policy switches. Diagnose everything never calls a provider; Check again on a Maintenance case runs a Maintenance dry run. Agents have no Debugger tools yet.
+- Pages: `debugger`
+- Settings sections: none
+- Tools: none
+
 ## Usage
 
 - ID: `usage`
 - Status: shipped
 - Purpose: Monitor estimated token burn rates by provider, model and surface, inspect heavy chats and workflows, audit individual turns, and export JSON, CSV or Markdown reports.
-- Access: Manage → Usage (also Apps → Usage) and local terminal → code60 usage
+- Access: System → Usage (also Apps → Usage) and local terminal → code60 usage
 - Prerequisite: none
 - Agent access: human-only
 - Confirmation: Choose Clear usage history to remove retained usage rows while keeping transcripts, databases and worktrees. Cancel keeps history.

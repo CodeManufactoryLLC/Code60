@@ -1,4 +1,13 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  lazy,
+  Suspense,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type {
   CustomAgentSummary,
   DesktopRun,
@@ -7,6 +16,13 @@ import type {
 } from "../bridge/index.js";
 import type { RunEvent } from "../core/index.js";
 import { buildChatHistorySections, type ChatHistoryItem } from "./chat-history-model.js";
+import {
+  chatHistoryRailBox,
+  chatHistoryResizeHandlers,
+  loadChatHistoryWidth,
+  maxChatHistoryWidth,
+  minChatHistoryWidth,
+} from "./chat-history-width.js";
 import { conversationId, hasConversationRun } from "./chats.js";
 import type { NavigationActions } from "./navigation-actions.js";
 import { loadReadMarker, readMarkerKey, replyTurns, unreadCount } from "./unread.js";
@@ -24,11 +40,11 @@ export interface ChatHistoryPanelProps {
   customAgents: readonly CustomAgentSummary[];
   selectedId: string | undefined;
   database: string | null;
-  recentProjectsCount?: number;
+  busy?: boolean;
   eventsByRun: Readonly<Record<string, readonly RunEvent[]>>;
   navigation: NavigationActions;
   onOpenProject(): void;
-  onBrowseFolder?(): void;
+  onConnectDatabase(mode: import("../bridge/index.js").DatabaseMode): void;
   stayOnPage?: boolean;
   idPrefix?: string;
   onConversationActivated?: (item: ChatHistoryItem) => void;
@@ -46,11 +62,11 @@ export function ChatHistoryPanel({
   customAgents,
   selectedId,
   database,
-  recentProjectsCount,
+  busy,
   eventsByRun,
   navigation,
   onOpenProject,
-  onBrowseFolder,
+  onConnectDatabase,
   stayOnPage = false,
   idPrefix,
   onConversationActivated,
@@ -59,6 +75,8 @@ export function ChatHistoryPanel({
   const markers = useRef(new Map<string, number>());
   const railRef = useRef<HTMLElement | null>(null);
   const [collapsedGroups, setCollapsedGroups] = useState<ReadonlySet<string>>(() => new Set());
+  const [width, setWidth] = useState(loadChatHistoryWidth);
+  const [resizing, setResizing] = useState(false);
   useEffect(() => {
     if (!open) return;
     const rail = railRef.current;
@@ -184,24 +202,48 @@ export function ChatHistoryPanel({
 
   if (!open) return null;
   return (
-    <aside ref={railRef} className="chat-history-rail" aria-label="Chat history">
+    <aside
+      ref={railRef}
+      className="chat-history-rail"
+      aria-label="Chat history"
+      data-resizing={resizing || undefined}
+      style={{ "--chat-history-width": `${width}px` } as CSSProperties}
+    >
       <Suspense fallback={<div className="chat-history-loading" aria-busy="true" />}>
         <CarbonChatHistory
           sections={sections}
           collapsedGroups={collapsedGroups}
           openProjects={openProjects ?? []}
           database={database}
-          recentProjectsCount={recentProjectsCount}
+          busy={busy}
           navigation={navigation}
           onClose={() => onOpenChange(false)}
           onOpenProject={onOpenProject}
-          onBrowseFolder={onBrowseFolder}
+          onConnectDatabase={onConnectDatabase}
           stayOnPage={stayOnPage}
           idPrefix={idPrefix}
           onConversationActivated={onConversationActivated}
           onNewChatStarted={onNewChatStarted}
         />
       </Suspense>
+      {/* biome-ignore lint/a11y/useSemanticElements: A focusable separator is the ARIA window-splitter pattern; <hr> cannot take focus or keys. */}
+      <div
+        role="separator"
+        tabIndex={0}
+        className="chat-history-resize"
+        aria-label="Resize chat history"
+        aria-orientation="vertical"
+        aria-valuemin={minChatHistoryWidth}
+        aria-valuemax={maxChatHistoryWidth}
+        aria-valuenow={width}
+        title="Drag to resize chat history (Left/Right arrows; double-click to reset)"
+        {...chatHistoryResizeHandlers({
+          width,
+          rail: () => chatHistoryRailBox(railRef.current),
+          onWidth: setWidth,
+          onResizing: setResizing,
+        })}
+      />
     </aside>
   );
 }

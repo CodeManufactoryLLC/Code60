@@ -27,12 +27,12 @@ const executeRag: RagExecutor = (work, signal, progress) =>
     let failure: Error | undefined;
     let received = false;
     const abort = () => {
-      failure = new Error("RAG operation cancelled");
+      failure = new Error("Retrieval index update cancelled.");
       child.kill();
     };
     signal.addEventListener("abort", abort, { once: true });
     const deadline = setTimeout(() => {
-      failure = new Error("RAG operation exceeded 30 minutes");
+      failure = new Error("Could not update the retrieval index within 30 minutes.");
       child.kill();
     }, 30 * 60_000);
     child.on(
@@ -82,6 +82,13 @@ export class RagService {
   ) {}
   select(databasePath: string) {
     const key = createHash("sha256").update(databasePath).digest("hex");
+    // An operation bound to the previous database must not finish against the new one or keep
+    // the new database waiting behind it.
+    const previous = this.active;
+    if (previous) {
+      this.active = undefined;
+      previous.abort.abort();
+    }
     this.store = new RagStore(join(dirname(databasePath), ".code60_workspace", "rag", key), key);
     this.index = null;
     this.error = null;
@@ -127,7 +134,7 @@ export class RagService {
   private context(request: RagIdentity) {
     if (!this.store || request.databaseKey !== this.store.databaseKey)
       throw new Error("The RAG database changed. Retry in the current database.");
-    if (this.active) throw new Error("Wait for the current RAG operation or cancel it");
+    if (this.active) throw new Error("Wait for the current retrieval index update or cancel it.");
     return this.store;
   }
   private async operation<T>(
@@ -165,10 +172,10 @@ export class RagService {
     } catch (error) {
       if (store === this.store)
         this.error = abort.signal.aborted
-          ? "RAG operation cancelled. The previous index was kept."
+          ? "Retrieval index update cancelled. The previous index was kept."
           : error instanceof Error
             ? error.message
-            : "RAG operation failed. The previous index was kept.";
+            : "Could not update the retrieval index. The previous index was kept.";
       throw error;
     } finally {
       if (this.active === task) this.active = undefined;
@@ -207,7 +214,7 @@ export class RagService {
         progress({ phase: "Saving index", completed: summary.chunks, total: summary.chunks });
         await store.publish(generation, summary, signal);
         published = true;
-        this.index = summary;
+        if (store === this.store) this.index = summary;
         // Also reclaim unfinished generations left by a previous process crash.
         await store.prune(generation).catch(() => {});
       } finally {
@@ -237,7 +244,7 @@ export class RagService {
   clear(request: RagIdentity, confirm: () => Promise<boolean>) {
     return this.operation(request, async (store, signal) => {
       const accepted = await new Promise<boolean>((resolve, reject) => {
-        const abort = () => reject(new Error("RAG operation cancelled"));
+        const abort = () => reject(new Error("Retrieval index update cancelled."));
         signal.addEventListener("abort", abort, { once: true });
         Promise.resolve()
           .then(() => {
@@ -250,8 +257,9 @@ export class RagService {
       });
       if (!accepted) return false;
       signal.throwIfAborted();
+      if (store !== this.store) throw new Error("The RAG database changed");
       await store.clear();
-      this.index = null;
+      if (store === this.store) this.index = null;
       return true;
     });
   }

@@ -2,10 +2,10 @@ import { once } from "node:events";
 import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { createServer, request as httpRequest } from "node:http";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { encodeMcpText } from "../contracts/index.js";
-import { readPrivateJson } from "../platform/index.js";
+import { hostPlatform, readPrivateJson } from "../platform/index.js";
 import { pairingControl } from "./pairing.js";
 import { managementRequest, startGateway } from "./server.js";
 
@@ -193,6 +193,35 @@ it("uses the trusted host path boundary before provider detection", async () => 
   expect(refreshPath).toHaveBeenCalledOnce();
   expect(gateway.application.snapshot().agentSetup?.session?.phase).toBe("failed");
 });
+// The fixture command is a POSIX script; Windows finds commands by extension instead.
+it.runIf(hostPlatform().os !== "win32")(
+  "detects providers on the PATH the host refreshed, not the PATH the backend started with",
+  async () => {
+    let refreshed = "";
+    let hostEnv: NodeJS.ProcessEnv = {};
+    const refreshPath = vi.fn(async (signal: AbortSignal) => {
+      signal.throwIfAborted();
+      hostEnv.PATH = [refreshed, hostEnv.PATH].join(delimiter);
+    });
+    const { directory, gateway, env } = await fixture(undefined, false, undefined, refreshPath);
+    hostEnv = env;
+    refreshed = join(directory, "late-bin");
+    await mkdir(refreshed);
+    await writeFile(join(refreshed, "late-copilot"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+    await mkdir(join(directory, "config/code60"), { recursive: true });
+    await writeFile(
+      join(directory, "config/code60/config.json"),
+      JSON.stringify({ agents: { copilot: { command: ["late-copilot"] } } }),
+    );
+    await gateway.application.beginAgentSetup({ mode: "primary" });
+    const session = gateway.application.snapshot().agentSetup?.session;
+    if (!session) throw Error("Missing provider setup session");
+    await gateway.application.attemptAgentSetup({ provider: "copilot", sessionId: session.id });
+    expect(refreshPath).toHaveBeenCalledOnce();
+    // The script fails its handshake, but only after detection found it on the refreshed PATH.
+    expect(gateway.application.snapshot().agentSetup?.session?.error).not.toMatch(/not found/);
+  },
+);
 it("restricts explicit ports to valid development asset sessions", async () => {
   await expect(startGateway({ developmentPort: 43160 })).rejects.toThrow(
     "requires development assets",
@@ -713,181 +742,6 @@ it("provides authenticated scoped MCP management without leaking definitions thr
   }
 });
 
-it.each(["update-summary", "uninstall-summary"] as const)(
-  "inspects %s only through authenticated payload-free private management",
-  async (action) => {
-    const { gateway, env, directory } = await fixture();
-    const saved = (await readPrivateJson(
-      join(directory, "state/code60/gateway/connection.json"),
-      4096,
-    )) as { token: string };
-    const call = (headers: Record<string, string>, body?: string) =>
-      fetch(`${gateway.origin}/management/${action}`, {
-        method: "POST",
-        headers,
-        ...(body ? { body } : {}),
-      });
-    expect((await call({})).status).toBe(403);
-    expect(
-      (await call({ "X-Code60-Management": saved.token, Origin: gateway.origin })).status,
-    ).toBe(403);
-    expect((await call({ "X-Code60-Management": saved.token }, "{}")).status).toBe(400);
-    const before = await readdir(join(directory, "state/code60/gateway"));
-    const result = await managementRequest(env, action);
-    expect(result).toMatchObject({
-      pid: process.pid,
-      interactiveActive: false,
-      scheduledActive: false,
-      schedulerAvailable: true,
-    });
-    if (action === "uninstall-summary") {
-      expect(result.scheduledUncertain).toBe(false);
-      expect(result.workflows).toEqual({ completed: 0, active: 0, uncertain: 0 });
-      expect(await readdir(join(directory, "state/code60"))).not.toContain("workflows");
-    }
-    expect(await readdir(join(directory, "state/code60/gateway"))).toEqual(before);
-    expect((await managementRequest(env, "status")).database).toEqual({ state: "ready" });
-  },
-);
-
-it("keeps damaged private workflow contents out of uninstall inspection errors", async () => {
-  const { env, directory } = await fixture();
-  const root = join(directory, "state/code60/workflows");
-  await mkdir(root, { mode: 0o700 });
-  const contents = "private draft fixture that must never appear in errors";
-  await writeFile(join(root, "registry.json"), contents, { mode: 0o600 });
-  await expect(managementRequest(env, "uninstall-summary")).rejects.toThrow(
-    "Workflow history is unavailable; preserve state before uninstalling",
-  );
-  expect(await readFile(join(root, "registry.json"), "utf8")).toBe(contents);
-  expect(await readdir(root)).toEqual(["registry.json"]);
-  expect((await managementRequest(env, "status")).pid).toBe(process.pid);
-});
-
-it("keeps damaged private connection contents out of uninstall client errors without quiescing the backend", async () => {
-  const f = await fixture();
-  const path = join(f.directory, "state/code60/gateway/connection.json");
-  const contents = "private123";
-  await writeFile(path, contents, { mode: 0o600 });
-  await expect(managementRequest(f.env, "prepare-uninstall")).rejects.toThrow(
-    "Backend connection metadata is unavailable or invalid",
-  );
-  expect(await readFile(path, "utf8")).toBe(contents);
-  expect((await fetch(`${f.gateway.origin}/api/connection`)).status).toBe(200);
-});
-
-it("prepares uninstall only with private authentication and no payload, then keeps all owners quiescent", async () => {
-  const { env, directory, gateway } = await fixture();
-  const metadata = (await readPrivateJson(
-    join(directory, "state/code60/gateway/connection.json"),
-    4096,
-  )) as { token: string };
-  const request = (headers: Record<string, string>, value?: string) =>
-    fetch(`${gateway.origin}/management/prepare-uninstall`, {
-      method: "POST",
-      headers,
-      ...(value ? { body: value } : {}),
-    });
-  expect((await request({})).status).toBe(403);
-  expect(
-    (await request({ "X-Code60-Management": metadata.token, Origin: gateway.origin })).status,
-  ).toBe(403);
-  expect((await request({ "X-Code60-Management": metadata.token }, "{}")).status).toBe(400);
-  expect((await managementRequest(env, "status")).uninstallPrepared).toBe(false);
-  expect((await fetch(`${gateway.origin}/api/connection`)).status).toBe(200);
-  expect(await managementRequest(env, "prepare-uninstall")).toEqual({
-    quiescent: true,
-    pid: process.pid,
-  });
-  expect((await fetch(`${gateway.origin}/api/connection`)).status).toBe(503);
-  expect(await managementRequest(env, "status")).toMatchObject({
-    pid: process.pid,
-    uninstallPrepared: true,
-  });
-  await expect(managementRequest(env, "prepare-database")).rejects.toThrow("app is stopping");
-  expect(await managementRequest(env, "prepare-uninstall")).toEqual({
-    quiescent: true,
-    pid: process.pid,
-  });
-  expect(await managementRequest(env, "shutdown")).toEqual({ stopped: true });
-});
-
-it("releases all idle reservations when workflow state is uncertain, preserving a usable backend", async () => {
-  const { env, directory, gateway } = await fixture();
-  const state = join(directory, "state/code60/workflows");
-  await mkdir(state, { recursive: true, mode: 0o700 });
-  await writeFile(join(state, "registry.json"), "{corrupt-workflow-state", { mode: 0o600 });
-  await expect(managementRequest(env, "prepare-uninstall")).rejects.toThrow(
-    /unavailable|uncertain|cannot be verified/,
-  );
-  expect(await readFile(join(state, "registry.json"), "utf8")).toBe("{corrupt-workflow-state");
-  expect(await readdir(state)).toEqual(["registry.json"]);
-  expect((await fetch(`${gateway.origin}/api/connection`)).status).toBe(200);
-  expect((await managementRequest(env, "status")).uninstallPrepared).toBe(false);
-  expect(await managementRequest(env, "prepare-database")).toEqual({ state: "ready" });
-});
-
-it("refuses simultaneous uninstall preparation and returns an immutable completed proof on explicit retry", async () => {
-  const f = await fixture();
-  let enter: () => void = () => {};
-  let resume: () => void = () => {};
-  const entered = new Promise<void>((resolve) => {
-    enter = resolve;
-  });
-  const proceed = new Promise<void>((resolve) => {
-    resume = resolve;
-  });
-  const original = f.gateway.application.reserveIdleForUninstall.bind(f.gateway.application);
-  const spy = vi
-    .spyOn(f.gateway.application, "reserveIdleForUninstall")
-    .mockImplementation(async (signal) => {
-      enter();
-      await proceed;
-      return original(signal);
-    });
-  const preparing = managementRequest(f.env, "prepare-uninstall");
-  try {
-    await entered;
-    await expect(managementRequest(f.env, "prepare-uninstall")).rejects.toThrow("Backend is busy");
-    expect((await managementRequest(f.env, "status")).uninstallPrepared).toBe(false);
-  } finally {
-    resume();
-  }
-  const first = await preparing;
-  try {
-    expect(await managementRequest(f.env, "prepare-uninstall")).toEqual(first);
-    expect(spy).toHaveBeenCalledOnce();
-  } finally {
-    spy.mockRestore();
-  }
-});
-
-it("does not mark ordinary shutdown or failed reservation cleanup as completed uninstall preparation", async () => {
-  const ordinary = await fixture();
-  await managementRequest(ordinary.env, "shutdown");
-  expect((await managementRequest(ordinary.env, "status")).uninstallPrepared).toBe(false);
-  const f = await fixture();
-  const reserve = f.gateway.application.reserveIdleForUninstall.bind(f.gateway.application);
-  const injected = vi
-    .spyOn(f.gateway.application, "reserveIdleForUninstall")
-    .mockImplementation(async (signal) => {
-      const release = await reserve(signal);
-      return async () => {
-        await release();
-        throw Error("Test-owned release failure");
-      };
-    });
-  try {
-    await expect(managementRequest(f.env, "prepare-uninstall")).rejects.toThrow(
-      "reservation cleanup is uncertain",
-    );
-    expect((await managementRequest(f.env, "status")).uninstallPrepared).toBe(false);
-    expect((await fetch(`${f.gateway.origin}/api/connection`)).status).toBe(503);
-  } finally {
-    injected.mockRestore();
-  }
-});
-
 it("prepares a database only through authenticated payload-free private management", async () => {
   const { gateway, env, directory } = await fixture();
   const saved = (await readPrivateJson(
@@ -1360,4 +1214,181 @@ it("detaches sessions in the SSE reconnect window on pairing change and excludes
   expect(afterOp.status).toBe(400);
   const afterEvents = await fetch(`${gateway.origin}/api/events`, { headers: auth });
   expect(afterEvents.status).toBe(400);
+});
+
+it("hot-reloads workspace roots over /management/roots with 0600 settings without revoking active browser sessions", async () => {
+  const { open } = await import("node:fs/promises");
+  const directory = await realpath(await mkdtemp(join(tmpdir(), "code60-gateway-roots-")));
+  const assets = join(directory, "assets");
+  const extraRoot = join(directory, "extra-root");
+  await mkdir(assets);
+  await mkdir(join(extraRoot, "service-x"), { recursive: true });
+  await writeFile(join(assets, "index.html"), "<!doctype html><title>Code60</title>");
+  const env = {
+    ...process.env,
+    HOME: directory,
+    SHELL: "/bin/sh",
+    XDG_DATA_HOME: join(directory, "data"),
+    XDG_STATE_HOME: join(directory, "state"),
+    XDG_CONFIG_HOME: join(directory, "config"),
+  };
+  const gateway = await startGateway({ env, assets });
+  owned.push({ directory, gateway });
+
+  const post = (path: string, body: unknown, headers: Record<string, string> = {}) =>
+    fetch(`${gateway.origin}${path}`, {
+      method: "POST",
+      headers: { Origin: gateway.origin, "Content-Type": "application/json", ...headers },
+      body: JSON.stringify(body),
+    });
+  const session = await (await post("/api/connect", { version: 1 })).json();
+  const auth = {
+    "X-Code60-Session": session.token,
+    "X-Code60-Generation": String(session.generation),
+    "X-Code60-Client": crypto.randomUUID(),
+  };
+  const sse = new AbortController();
+  const streamResp = await fetch(`${gateway.origin}/api/events`, {
+    headers: auth,
+    signal: sse.signal,
+  });
+  expect(streamResp.status).toBe(200);
+  const reader = streamResp.body!.getReader();
+  await reader.read();
+
+  try {
+    // List current roots (defaults to HOME).
+    const listed = await managementRequest(env, "roots", { action: "list" });
+    expect(listed).toMatchObject({ roots: [directory], live: true });
+
+    // Add extraRoot live via /management/roots.
+    const added = await managementRequest(env, "roots", { action: "add", path: extraRoot });
+    expect(added).toMatchObject({ roots: [directory, extraRoot], live: true });
+
+    // Settings file is private 0600 and preserves roots.
+    const settingsPath = join(directory, "state/code60/gateway/settings.json");
+    const settingsFile = await open(settingsPath, "r");
+    try {
+      // Windows keeps access in lists, not mode bits: there the host port judges the privacy.
+      const settingsStat = await settingsFile.stat();
+      if (hostPlatform().permissionModes) expect(settingsStat.mode & 0o777).toBe(0o600);
+      else expect(hostPlatform().ownerOnly(settingsPath, settingsStat)).toBe(true);
+      expect(JSON.parse(await settingsFile.readFile("utf8"))).toEqual({
+        roots: [directory, extraRoot],
+      });
+    } finally {
+      await settingsFile.close();
+    }
+
+    // Existing browser session remains valid and undisturbed after live root reload.
+    const snapResp = await post(
+      "/api/operation",
+      { id: crypto.randomUUID(), operation: "snapshot-summary" },
+      auth,
+    );
+    expect(snapResp.status).toBe(200);
+
+    // Removing extraRoot updates live roots cleanly.
+    const removed = await managementRequest(env, "roots", { action: "remove", path: extraRoot });
+    expect(removed).toMatchObject({ roots: [directory], live: true });
+  } finally {
+    sse.abort();
+    await reader.cancel().catch(() => {});
+  }
+});
+
+it("sends run-list patches only to an event stream that asks for them", async () => {
+  const { gateway } = await fixture();
+  const post = (path: string, body: unknown, headers: Record<string, string> = {}) =>
+    fetch(`${gateway.origin}${path}`, {
+      method: "POST",
+      headers: { Origin: gateway.origin, "Content-Type": "application/json", ...headers },
+      body: JSON.stringify(body),
+    });
+  const session = await (await post("/api/connect", { version: 1 })).json();
+  const auth = {
+    "X-Code60-Session": session.token,
+    "X-Code60-Generation": String(session.generation),
+    "X-Code60-Client": crypto.randomUUID(),
+  };
+  const operation = (name: string, value?: unknown) =>
+    post(
+      "/api/operation",
+      { id: crypto.randomUUID(), operation: name, ...(value === undefined ? {} : { value }) },
+      auth,
+    );
+  interface Frame {
+    event: string;
+    value?: { runs?: unknown[]; runDelta?: { id: string; at: number; from?: number } };
+  }
+  /** Opens the page's stream and resolves the first frame `wanted` accepts. */
+  const listen = async (headers: Record<string, string>) => {
+    const abort = new AbortController();
+    const stream = await fetch(`${gateway.origin}/api/events`, {
+      headers: { ...auth, ...headers },
+      signal: abort.signal,
+    });
+    const reader = stream.body?.getReader();
+    if (!reader) throw new Error("Missing browser event stream");
+    const decoder = new TextDecoder();
+    let text = "";
+    return {
+      async next(wanted: (frame: Frame) => boolean): Promise<Frame> {
+        for (;;) {
+          for (let end = text.indexOf("\n\n"); end >= 0; end = text.indexOf("\n\n")) {
+            const line = text.slice(0, end);
+            text = text.slice(end + 2);
+            if (!line.startsWith("data: ")) continue;
+            const frame = JSON.parse(line.slice(6)) as Frame;
+            if (wanted(frame)) return frame;
+          }
+          const chunk = await reader.read();
+          if (chunk.done) throw new Error("Browser event stream ended unexpectedly");
+          text += decoder.decode(chunk.value, { stream: true });
+        }
+      },
+      async close() {
+        abort.abort();
+        await reader.read().catch(() => {});
+      },
+    };
+  };
+  let visible = false;
+  const change = async () => {
+    visible = !visible;
+    expect((await operation("visibility", { visible, worktrees: false })).status).toBe(200);
+  };
+
+  // A client that never asks keeps receiving complete, untagged frames.
+  const plain = await listen({});
+  try {
+    await plain.next((frame) => frame.event === "resync");
+    await change();
+    const update = await plain.next((frame) => frame.event === "update");
+    expect(update.value?.runDelta).toBeUndefined();
+    expect(Array.isArray(update.value?.runs)).toBe(true);
+  } finally {
+    await plain.close();
+  }
+
+  const patched = await listen({ "X-Code60-Run-Deltas": "1" });
+  try {
+    await patched.next((frame) => frame.event === "resync");
+    const read = (await (await operation("snapshot-summary")).json()) as NonNullable<
+      Frame["value"]
+    >;
+    expect(read.runDelta).toMatchObject({ order: { runs: [] } });
+    expect(read.runDelta).not.toHaveProperty("from");
+    const base = read.runDelta as { id: string; at: number };
+    await change();
+    // A frame published before the read is behind it; the next one builds on the read.
+    const update = await patched.next(
+      (frame) => frame.event === "update" && (frame.value?.runDelta?.at ?? 0) > base.at,
+    );
+    expect(update.value?.runDelta).toMatchObject({ id: base.id, changed: [], order: {} });
+    expect(update.value?.runDelta?.from).toBeLessThanOrEqual(base.at);
+    expect(update.value?.runs).toEqual([]);
+  } finally {
+    await patched.close();
+  }
 });

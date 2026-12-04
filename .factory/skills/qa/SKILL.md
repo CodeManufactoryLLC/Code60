@@ -64,37 +64,24 @@ Use the existing harness, not a new QA plugin or a live agent.
   **not** run the browser E2E suite.
 - Build and exercise the production path with `npm run test:browser`. Use
   `npm run test:browser -- --grep "browser: first use"` for the golden path.
-  Headless Chromium can run on the host; Electron and native-window tests have
-  been removed. CI uses this same suite on Linux Node 24; manual native validation
-  also runs it on macOS Apple Silicon.
+  Headless Chromium can run on the host. CI uses this same suite on Linux Node 24;
+  manual native validation also runs it on macOS Apple Silicon. The desktop shell
+  has its own checks: `npm run test:shell` and, on a built package,
+  `npm run test:desktop` (see `knowledge/operations/distribution/desktop.md`).
 - Start only isolated foreground gateways. Never install a per-user service,
   activate Git hooks or call a live provider without separate authorization.
-  Inject native service controls for registration and handoff tests. Unit tests
-  of service definitions do not establish native login/reboot behavior.
+  The CLI has no installer, updater, uninstaller or service commands; desktop
+  install, update and uninstall journeys run only in `desktop.yml`.
 - Missing-provider journeys must use a clean environment and controlled PATH.
   Production path recovery adds common host tool directories even with a temporary
   HOME; use the trusted Node composition port to retain fixture paths while keeping
   real detection, installation and ACP verification. Never inherit host credentials
   or let a routine fixture probe an installed provider.
-- Build with `npm run package:app`, then run `npm run test:packaged` to verify an
-  installed npm tarball, bundled browser assets and offline embedding assets.
-  This smoke test does not install a login service.
-- For clean installation changes, also run `npm run test:packaged:clean` on the host
-  after packaging. Follow the [harness guide](../../../test/clean-install/README.md).
-  Its separate driver reuses the golden scenario against an installed, offline
-  customer runtime; preserve run-specific traces and verified Docker cleanup.
-- Platform payload changes additionally follow the [artifact workflow](../../../knowledge/operations/distribution/artifacts.md):
-  run `npm run test:payload` on each supported target and the explicit Linux
-  payload mode of the clean-install harness. Preserve the existing tarball journey.
-  Verify extraction needs no npm/compiler/scripts and record both targets' exact
-  descriptors, model results and owned staging/process cleanup. Bootstrap help and
-  version checks alone do not prove acquisition, installation or setup; exercise
-  the affected managed/setup journeys as well.
-- Managed installation changes follow the [installation internals](../../../knowledge/operations/distribution/installation.md).
-  Exercise the managed clean-install mode after cache removal and real login/
-  interactive shells. Keep artifact-only and legacy journeys independent. Assert
-  owned receipts/current pointer, command identity, preserved profile contents,
-  cancellation and lock behavior. Never edit host profiles or install host fish.
+- Payload changes follow the [artifact workflow](../../../knowledge/operations/distribution/artifacts.md):
+  run `npm run package:payload` and `npm run test:payload` in the Linux development
+  container, then `npm run test:docker` for the image built from that payload.
+  Verify extraction needs no npm/compiler/scripts and record the exact descriptor,
+  model results and owned staging/process cleanup.
 - If a required runtime, browser, model or platform is unavailable, mark that
   journey BLOCKED. Do not substitute static checks for runtime evidence.
 - Close test browser contexts, isolated gateways and provider processes on every
@@ -102,52 +89,8 @@ Use the existing harness, not a new QA plugin or a live agent.
   additional validation, remove only that run's containers and temporary images;
   never globally prune Docker or remove other work's resources.
 
-- Setup changes additionally require `npm run test:setup` and the clean-install
-  `--setup` mode. Assert files-only consent, strict metadata/data preservation,
-  cache removal, repeated/restarted backend identity, read-only status and the full
-  golden journey from a setup-created database. Use the dedicated bounded backend
-  supervisor fixture, never legacy scheduler fixtures or a real host service.
-
-- Update changes additionally require `npm run test:update` and clean-install
-  `--update` mode. Assert verification and consent before interruption, original
-  PID preservation on decline/preparation cancellation, quiescence before
-  publication, authenticated new-version readiness and explicit recovery. Retain
-  custom database/preferences, prior activation and original engine bindings.
-  Exercise the shared golden journey after source caches are removed and while
-  release/activation trees are read-only. On native macOS additionally verify
-  approved workflows survive the actual update on their original engine/runtime.
-  Native update file preparation is an independently bounded fixture, before
-  visible onboarding, provider verification and approval. It creates no live
-  backend or engine authority. Candidate generation and initial installation may
-  run concurrently into separate owned destinations, with serialized evidence
-  writes and both operations drained before cleanup. Keep its recorded timing/cleanup evidence and the
-  existing six-minute user journey and ten-minute suite limits.
-
 ## Report what actually happened
 
-Uninstall changes additionally require clean-install `--uninstall` mode and
-`npm run test:uninstall` on the native supported target. Begin with the full shared
-golden journey, then verify missing-consent/unowned-file refusal without backend
-interruption, original backend/provider exit, exact owned file/service removal,
-standalone repeated recovery and retained-data reinstall. Compare logical SQLite,
-selection/configuration bytes, profiles and complete Git/index/HEAD/worktree state.
-Keep read-only golden mounts; inspect the separate maintenance customer's shared
-PID/loopback namespace and exact owned writable volumes. Real shell removal uses
-`npm run test:installation`; report missing native/fish coverage explicitly.
-Bounded supervisor fixtures are not native login/reboot certification.
-An emulated kernel that cannot prove the recorded Node executable is BLOCKED
-for native adoption; do not weaken identity checks or count it as native evidence.
-Linux host checks can also report file-holder inspection BLOCKED on a kernel
-permission refusal. The required native Linux container runs these process tests
-with `CODE60_REQUIRE_NATIVE_PROCESS_INSPECTION=1`: that test-only setting forbids
-permission-based skips and rejects unverifiable emulation. It does not change
-application inspection or authorize native adoption.
-Linux delivery also requires `npm run test:packaged:concurrent -- --uninstall release/payloads/linux-x64.json`:
-CI runs it in a separately bounded required job after verifying the baseline
-producer's exact artifact; do not append it to a nearly exhausted baseline job.
-two complete journeys, with independent owner-labelled inventories and a real
-survivor readiness/assets probe after the first cleanup. Retain both run reports
-and the orchestration summary; injected gate tests alone are supporting evidence.
 
 Write `test-results/qa/<run>/report.md` from the template, and summarize locally.
 For each selected journey use PASS, FAIL or BLOCKED, exact command, starting state,

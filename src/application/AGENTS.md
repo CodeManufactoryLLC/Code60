@@ -202,6 +202,16 @@ new loopback listeners.
   a saved review does not restore worker-control authority.
   Validate and read saved JSON through the same handle, rejecting links and bounding actual reads.
 
+## Host facades
+
+ApplicationHost composes focused facades rather than growing more public methods:
+`mcpOperations` (`McpOperations`, Apps → MCP Servers human operations), `health`
+(`HostHealth`, Health Check ports) and `heartbeat` (`HostHeartbeat`, Heartbeat ports).
+Each facade receives only a narrow ports object (serialization, confirmation, closing,
+snapshot reads) built in the ApplicationHost constructor; it never reaches into host
+private state. Gateway handlers call the facade directly. Extract further groups the
+same way, moving method bodies unchanged and keeping lifecycle serialization in the host.
+
 `src/application` owns application state and domain orchestration under the gateway.
 Read [ARCHITECTURE.md](../../ARCHITECTURE.md) before changing it.
 
@@ -213,13 +223,17 @@ Read [ARCHITECTURE.md](../../ARCHITECTURE.md) before changing it.
 - Validate application arguments through `bridge`, and act only on owned runs.
 - Serialize user actions and completion history refreshes in the controller. Allow overlapping batches, each with its own selected parallel limit, orchestrator, and subscriptions. Route actions and approvals to the owning batch, and retain earlier transcripts when adding sessions.
 - Refuse folder and database switches until every batch has ended. Stop all and every shutdown path, including forced shutdown, must stop every batch.
-- The host Open Project chooser enables explicit directory creation; opening never initializes Git. After a folder choice, confirm the full project path before opening or adding it to history. Default to Cancel; declining must leave the current project and history unchanged.
+- The host folder chooser enables explicit directory creation; opening never initializes Git. Choosing a folder in the tree opens it; restricted (warn-level) folders need the chooser's own acknowledgement, and cancelling must leave the current project and history unchanged. Repository choosers (Workflows, Scheduled Jobs, Codebase Index) accept only Git repository roots; keep the existing post-pick repository checks as a second line of defense.
 - Return only newly created session IDs from start. Require Git readiness on every project launch and continuation, with required isolation during core preparation. Never continue legacy non-isolated workers. Keep Chat and read-only history usable before Git setup.
 - Use the supplied confirmation port before destructive actions. Reject unisolated project workers; guided Git setup uses its own explicit initial-commit confirmation.
 - On backend shutdown, shut down every run through `core` and wait before releasing ownership. Never remove worktrees automatically.
-- Keep the project database (`projects.ts`) to repository paths, open times, saved run configurations (name, batch settings, use count, last use), validated prompt template edits and explicitly saved reusable commands. Never store per-turn user task prompts or transcripts in it, never modify a database that is not a Code60 database, and never recreate a missing one silently. Use the supported Node 24 SQLite runtime.
+- Keep the project database (`projects.ts`) to repository paths, open times, saved run configurations (name, batch settings, use count, last use), validated prompt template edits, explicitly saved reusable commands and user-authored per-project tasks (name, description, status, order) keyed by canonical project path. Never store per-turn user task prompts or transcripts in it, never modify a database that is not a Code60 database, and never recreate a missing one silently. Use the supported Node 24 SQLite runtime.
+- Project tasks (`HostProjectTasks`) are human-only. Validate saves, moves and deletes again in main through serialized, epoch-checked database writes bound to the addressed open project instance, or to a recent project path that this database's project registry or an open project already holds; refuse stale revisions; confirm deletion through the confirmation port; keep tasks when a project is closed or removed from recent history. Agents, workers and MCP gain no task capability.
 - Validate command saves/deletes again in main, confirm deletion through the confirmation port, and resolve commands from the connected database at send time. Preserve exact typed transcript text separately from delivered expansion. Commands are shared across projects, not databases. The current orchestrator's authenticated MCP gateway may create commands on user request using the same validation and serialized writes, but cannot update/delete them; workers gain no command capability.
 - Route every repeated external read (run history, config, run configurations, worktrees) through the `Poller` in `poller.ts`. Keep reads single-flight, discard results after a workspace or database switch, keep worktree scans outside the exclusive queue, and stop the poller on shutdown. Never poll agent events or watch files. Persist only user overrides under `polling` in desktop.json.
+- The controller reads `config.json` only through `readConfig()` / `reloadConfig()`; re-read before actions that launch or change agents, and publish through `setConfig`.
+- Agent setup's `primary` (desktop.json `agentSetup`) is the only saved orchestration provider; never save a copy. `config.json` `defaultAgent` is the CLI/headless default, which the application replaces with the primary.
+- Every desktop.json write merges into the saved object and refuses an unreadable file rather than replacing it; reads of an unreadable file fall back to defaults.
   In Relay mode, the scoped registry captures application/database/target owners
   before the first await. Navigation hides target scheduling but does not dispose
   a live scope or redirect an existing flight. Actual close/replacement stops
@@ -235,7 +249,7 @@ Read [ARCHITECTURE.md](../../ARCHITECTURE.md) before changing it.
 
 - On successful database open or startup reconnection, ensure `.code60_workspace` exists beside the SQLite file, with mode `0700` for a newly created directory. Preserve existing directory contents. Validate the database before creating the directory and surface filesystem conflicts through the database connection error path.
 
-- Own the agent setup transaction in the main process. Require versioned verified setup for every installation; legacy providers do not unlock entry. Atomically persist primary, enabled providers and command identity hashes only on Finish. Keep ACP probes single-flight, cancellable, bounded to 15 seconds and rooted in private temporary directories independent of any database. Send no prompts and create no runs/transcripts/worktrees. Stop the process before directory removal. Ignore stale results on cancellation, config changes, renderer loss/reload and shutdown. Refresh executable discovery on retries; npx alone is not provider detection. Only explicit standard catalog setup may install fixed, integrity-verified pinned harnesses and required ACP adapters privately using the scoped policy in ARCHITECTURE.md. Disable vendor installation scripts and updates; preserve external installations and overrides. Keep browser/device/paste-back challenges owner/attempt-bound and outside snapshots and persistent state. Providers alone own credentials. Authentication subprocesses grant no file, terminal or model authority. OpenCode authentication uses a private password-protected loopback server with external plugins disabled. Custom launch commands and enterprise endpoints retain manual setup.
+- Own the agent setup transaction in the main process. Require versioned verified setup for every installation; legacy providers do not unlock entry. Atomically persist primary, enabled providers and command identity hashes only on Finish. Keep ACP probes single-flight, cancellable, bounded to 15 seconds and rooted in private temporary directories independent of any database. Send no prompts and create no runs/transcripts/worktrees. Stop the process before directory removal. Ignore stale results on cancellation, config changes, renderer loss/reload and shutdown. Refresh executable discovery on retries; npx alone is not provider detection. Only explicit standard catalog setup may install fixed, integrity-verified pinned harnesses and required ACP adapters privately using the scoped policy in ARCHITECTURE.md. Disable vendor installation scripts and updates; preserve external installations and overrides. Keep browser/device/paste-back challenges owner/attempt-bound and outside snapshots and persistent state. Providers alone own credentials, except the built-in Code60 Agent's OpenRouter key, which `code60-provider.ts` stores write-only in the OS keychain and injects only into the catalog `code60` command (SEC-4.2.17 to SEC-4.2.21). Authentication subprocesses grant no file, terminal or model authority. OpenCode authentication uses a private password-protected loopback server with external plugins disabled. Custom launch commands and enterprise endpoints retain manual setup.
 
 - Own multiple independent orchestration Chat sessions, each rooted in a generated private subfolder of `.code60_workspace` beside the database. Restore saved chats as stopped history once verified setup/provider/database are available; start an initial idle chat only when none are saved. New chat adds a session without stopping existing ones. Reuse all chats and selection across renderer reloads and project switches, and replace live sessions on provider/command/database changes without deleting history. New session replaces only its target chat. Use core for run records, streaming, once-only decisions using the live orchestration approval setting, cancellation and process cleanup. Chat actions are the explicit exception to the open-project run rule: accept only IDs of existing orchestration runs, and never accept a workspace path. Keep each chat's event stream separate from project events; stop every chat on Stop all and every shutdown path.
 
@@ -277,7 +291,9 @@ Follow the Providers navigation and management section of `ARCHITECTURE.md`.
 Providers replaces the Agents settings destination. Preserve v1 verified membership,
 model defaults, histories and external logins. Set-primary/disconnect are strict
 human-only bridge actions, guarded in main against active desktop work, setup and
-overlapping writes. The primary must be replaced before disconnecting. Publish
+overlapping writes. The primary must be replaced before disconnecting, unless it is the only
+connected provider; that disconnect clears setup and returns to first-run setup
+without touching credentials. Publish
 main-owned blocking reasons; keep sidebar/gallery/details state and actions aligned.
 Reserve provider transitions across Relay/Custom Assistant sends, including
 pending request preparation. Reload saved project chats on primary changes;
@@ -395,22 +411,6 @@ and states only, never names/IDs, definitions, paths, endpoints, references or s
 Cleanup verification retries retained revoked handles for the captured scope only,
 coalesces concurrent attempts and retains ownership on failure. It never reconnects,
 launches a process, retries a business call or discovers/kills processes by name.
-
-Uninstall inspection reads strict saved workflow evidence without acquiring a
-writer or creating storage. Pending stops, uncertain starts, inconsistent
-terminal snapshots and duplicate ownership cannot authorize removal.
-Idle uninstall reservations share the application action queue and closing gate;
-refuse live work before reserving. Releasing a refused overall preparation may
-reopen an idle owner, but must never reopen one whose shutdown has begun.
-Workflow reservations also fence draft admission and queued starts; an active
-draft or another writer cannot be treated as idle.
-Refuse reservations promptly while application/workflow actions await completion;
-never wait behind a human operation whose answer an uninstall gate would block.
-Stopped-backend uninstall preparation is called only while gateway owns the
-service-operation lock and has proved backend absence. Verify an existing
-workflow writer without reclaiming stale evidence; refuse active/uncertain history.
-A fresh missing workflow root needs no creation. Release the writer afterward,
-preserving every registry and database.
 
 ## Vector codebase search
 

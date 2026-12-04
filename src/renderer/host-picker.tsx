@@ -1,33 +1,37 @@
-import { Button } from "@carbon/react";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ListBox, ListBoxItem } from "react-aria-components/ListBox";
+import { Document, Folder, FolderAdd, FolderOpen } from "@carbon/icons-react";
+import { Button, FeatureFlags, TreeNode, TreeView } from "@carbon/react";
+import { type ReactNode, useEffect, useMemo, useSyncExternalStore } from "react";
 import type { BrowserSession, Choices, Interaction } from "../bridge/index.js";
 import { browserRequest } from "./browser-client.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { TextInput as CarbonTextInput } from "./carbon/fields.js";
-import { Icon } from "./icons.js";
+import { ErrorNotice } from "./error-notice.js";
+import {
+  chooserBody,
+  disabledReason,
+  isRowDisabled,
+  type PickerAnswer,
+  type PickerKind,
+  PickerModel,
+  type PickerNode,
+  type PickerState,
+  pickerView,
+  validName,
+} from "./host-picker-model.js";
 import { Modal } from "./modal.js";
 
-type Visit = {
-  directory?: string | undefined;
-  index?: number;
-  createDirectory?: string;
-  filter?: string | undefined;
-  filterOnly?: boolean;
-};
-type Listing = {
-  choices: Choices;
-  history: (string | undefined)[];
-  index: number;
-  directoryKey: string;
-  serverFiltered: boolean;
-};
-const validName = (name: string) =>
-  !!name.trim() &&
-  name !== "." &&
-  name !== ".." &&
-  !/[/\\]/.test(name) &&
-  ![...name].some((c) => (c.codePointAt(0) ?? 0) < 32);
+const MORE = ":more";
+const LOADING = ":loading";
+
+/** Scrolls a tree row into view and focuses it once it has rendered. */
+export function revealTreeNode(id: string | undefined) {
+  if (!id) return;
+  requestAnimationFrame(() => {
+    const target = document.getElementById(id);
+    target?.scrollIntoView({ block: "nearest" });
+    target?.focus({ preventScroll: true });
+  });
+}
 
 export default function HostPicker({
   session,
@@ -40,283 +44,224 @@ export default function HostPicker({
   interaction: Interaction;
   busy: boolean;
   error: string;
-  answer(accepted: boolean, choice?: string, filename?: string): Promise<void>;
+  answer: PickerAnswer;
 }) {
-  const [listing, setListing] = useState<Listing>();
-  const [selected, select] = useState<string>();
-  const [folderName, setFolderName] = useState<string | null>(null);
-  const [filter, setFilter] = useState("");
-  const [filename, setFilename] = useState("code60.sqlite");
-  const [loading, setLoading] = useState(true);
-  const [failure, setFailure] = useState<{ message: string; visit: Visit }>();
-  const [showAnswerError, setShowAnswerError] = useState(false);
-  const generation = useRef(0);
-  const pending = useRef(false);
-  const formInput = useRef<HTMLInputElement>(null);
-  const newFolder = useRef<HTMLButtonElement>(null);
-  const listRef = useRef<HTMLDivElement>(null);
-  const touch = useRef(false);
-  const lastFocusedDir = useRef<string | undefined>(undefined);
-
-  const load = useCallback(
-    async (visit: Visit) => {
-      if (pending.current && !visit.filterOnly) return;
-      pending.current = true;
-      const token = ++generation.current;
-      setLoading(true);
-      setFailure(undefined);
-      setShowAnswerError(false);
-      if (!visit.filterOnly) setFilter("");
-      try {
-        const trimmedFilter = visit.filter?.trim();
-        const choices = await browserRequest<Choices>("/api/chooser", session, {
-          id: interaction.id,
-          directory: visit.directory,
-          createDirectory: visit.createDirectory,
-          ...(trimmedFilter ? { filter: trimmedFilter } : {}),
-        });
-        if (generation.current !== token) return;
-        const id = choices.entries.find((entry) => entry.name === ".")?.id;
-        setListing((previous) => {
-          if (previous && visit.filterOnly) {
-            return {
-              ...previous,
-              choices,
-              serverFiltered: Boolean(trimmedFilter),
-            };
-          }
-          if (previous && visit.index !== undefined)
-            return {
-              choices,
-              history: previous.history,
-              index: visit.index,
-              directoryKey: choices.directory,
-              serverFiltered: false,
-            };
-          const history = previous ? previous.history.slice(0, previous.index + 1) : [];
-          history.push(id);
-          return {
-            choices,
-            history,
-            index: history.length - 1,
-            directoryKey: choices.directory,
-            serverFiltered: false,
-          };
-        });
-        select(undefined);
-        if (!visit.filterOnly) setFolderName(null);
-      } catch (cause) {
-        if (generation.current === token)
-          setFailure({
-            message: cause instanceof Error ? cause.message : "Could not list this folder.",
-            visit,
-          });
-      } finally {
-        if (generation.current === token) {
-          pending.current = false;
-          setLoading(false);
-        }
-      }
-    },
-    [interaction.id, session],
+  const picker: PickerKind = interaction.picker ?? "folder";
+  const model = useMemo(
+    () =>
+      new PickerModel(picker, (visit) =>
+        browserRequest<Choices>("/api/chooser", session, chooserBody(interaction.id, visit)),
+      ),
+    [picker, session, interaction.id],
   );
+  const state = useSyncExternalStore(model.subscribe, model.getState, model.getState);
   useEffect(() => {
-    void load({});
-    return () => {
-      generation.current++;
-      pending.current = false;
-    };
-  }, [load]);
-  useLayoutEffect(() => {
-    if (listing && listing.directoryKey !== lastFocusedDir.current) {
-      lastFocusedDir.current = listing.directoryKey;
-      listRef.current?.focus();
-    }
-  }, [listing]);
-  const editing = folderName !== null;
-  useEffect(() => {
-    if (editing) formInput.current?.focus();
-  }, [editing]);
+    void model.start();
+    return () => model.dispose();
+  }, [model]);
+  useEffect(() => revealTreeNode(state.reveal), [state.reveal]);
+  return (
+    <HostPickerView
+      picker={picker}
+      title={interaction.title}
+      state={state}
+      model={model}
+      busy={busy}
+      error={error}
+      answer={answer}
+    />
+  );
+}
 
-  const choices = listing?.choices;
-  const entries = choices?.entries ?? [];
-  const current = entries.find((entry) => entry.name === ".");
-  const parent = entries.find((entry) => entry.name === "..");
-  const allItems = entries.filter((entry) => entry.name !== "." && entry.name !== "..");
-  const needle = filter.trim().toLowerCase();
-  const items =
-    needle && !listing?.serverFiltered
-      ? allItems.filter((entry) => entry.name.toLowerCase().includes(needle))
-      : allItems;
-  const currentId = current?.id;
-  const needsServerFilter = Boolean(choices?.truncated || listing?.serverFiltered);
-  useEffect(() => {
-    if (!currentId || !needsServerFilter) return;
-    if (!needle && !listing?.serverFiltered) return;
-    const timer = setTimeout(() => {
-      void load({ directory: currentId, filter: needle || undefined, filterOnly: true });
-    }, 180);
-    return () => clearTimeout(timer);
-  }, [currentId, needle, needsServerFilter, listing?.serverFiltered, load]);
-  const showFilter = Boolean(current && (allItems.length > 5 || choices?.truncated || filter));
-  const item = items.find((entry) => entry.id === selected);
-  const creating = interaction.picker === "database-create";
-  const folder = interaction.picker === "folder";
-  let target = item?.directory ? undefined : item;
-  if (folder) target = item ?? current;
-  if (creating) target = validName(filename) ? current : undefined;
-  const locked = loading || busy;
-  const submit = async (accepted: boolean, id?: string) => {
-    if (pending.current || locked) return;
-    pending.current = true;
-    setShowAnswerError(true);
-    try {
-      await answer(accepted, id, creating && accepted ? filename : undefined);
-    } finally {
-      pending.current = false;
-    }
+/** The tree itself. Folders show a Loading row until first opened, and Show more for long ones. */
+export function PickerTree({
+  nodes,
+  expanded,
+  selected,
+  label,
+  onToggle,
+  onSelect,
+  onMore,
+}: {
+  nodes: readonly PickerNode[];
+  expanded: ReadonlySet<string>;
+  selected: string | undefined;
+  label: string;
+  onToggle(id: string, open: boolean | undefined): void;
+  onSelect(id: string): void;
+  onMore(id: string, offset: number): void;
+}) {
+  const renderNode = (node: PickerNode): ReactNode => {
+    const { entry } = node;
+    const disabled = isRowDisabled(entry);
+    const open = expanded.has(entry.id);
+    const more = node.more;
+    const children =
+      !entry.directory || disabled
+        ? undefined
+        : node.children === undefined
+          ? [
+              <TreeNode
+                key={`${entry.id}${LOADING}`}
+                id={`${entry.id}${LOADING}`}
+                label="Loading…"
+                disabled
+              />,
+            ]
+          : node.children.length > 0 || more !== undefined
+            ? [
+                ...node.children.map(renderNode),
+                ...(more !== undefined
+                  ? [
+                      <TreeNode
+                        key={`${entry.id}${MORE}`}
+                        id={`${entry.id}${MORE}`}
+                        label="Show more"
+                        onSelect={() => onMore(entry.id, more)}
+                      />,
+                    ]
+                  : []),
+              ]
+            : undefined;
+    const reason = disabledReason(entry);
+    return (
+      <TreeNode
+        key={entry.id}
+        id={entry.id}
+        value={entry.id}
+        label={entry.name}
+        aria-label={entry.name}
+        disabled={disabled}
+        {...(reason || entry.name.startsWith("/") ? { title: reason ?? entry.name } : {})}
+        renderIcon={!entry.directory ? Document : open ? FolderOpen : Folder}
+        isExpanded={open}
+        onToggle={(isOpen?: boolean) => onToggle(entry.id, isOpen)}
+      >
+        {children}
+      </TreeNode>
+    );
   };
-  const confirmChoice = () => {
-    if (!editing && target) void submit(true, target.id);
-  };
-  const travel = (index: number) => void load({ index, directory: listing?.history[index] });
-  const closeEditor = () => {
-    setFolderName(null);
-    setFailure(undefined);
-    newFolder.current?.focus();
-  };
-  const breadcrumbs = choices?.breadcrumbs ?? [];
+  return (
+    <FeatureFlags flags={{ "enable-treeview-controllable": true }}>
+      <TreeView
+        label={label}
+        hideLabel
+        selected={selected ? [selected] : []}
+        {...(selected ? { active: selected } : {})}
+        onActivate={() => {}}
+        onSelect={(ids: Array<string | number> | undefined) => {
+          const id = ids?.[0];
+          if (typeof id === "string") onSelect(id);
+        }}
+      >
+        {nodes.map(renderNode)}
+      </TreeView>
+    </FeatureFlags>
+  );
+}
+
+/** The chooser dialog for a given state. It has no hooks, so tests can render and drive it. */
+export function HostPickerView({
+  picker,
+  title,
+  state,
+  model,
+  busy,
+  error,
+  answer,
+}: {
+  picker: PickerKind;
+  title: string;
+  state: PickerState;
+  model: PickerModel;
+  busy: boolean;
+  error: string;
+  answer: PickerAnswer;
+}) {
+  const folder = picker === "folder";
+  const creating = picker === "database-create";
+  const repository = picker === "repository";
+  const folderLike = folder || repository;
+  const { chosen, chosenPath, chosenFolder, note, locked, canChoose } = pickerView(
+    state,
+    picker,
+    busy,
+  );
+  const { folderName } = state;
   return (
     <Modal
-      title={interaction.title}
+      title={title}
       className="host-picker"
-      busy={locked}
-      onClose={() => void submit(false)}
+      size="sm"
+      busy={busy || state.working}
+      onClose={() => void answer(false)}
       footer={
         <>
-          <Button kind="secondary" disabled={locked} onClick={() => void submit(false)}>
+          <Button
+            kind="secondary"
+            disabled={busy || state.working}
+            onClick={() => void answer(false)}
+          >
             Cancel
           </Button>
-          <Button kind="primary" disabled={locked || !target || editing} onClick={confirmChoice}>
-            {creating ? "Create database" : folder ? "Choose folder" : "Open"}
+          <Button kind="primary" disabled={!canChoose} onClick={() => model.choose(answer, busy)}>
+            {creating
+              ? "Create database"
+              : repository
+                ? "Choose repository"
+                : folder
+                  ? "Choose folder"
+                  : "Open"}
           </Button>
         </>
       }
     >
-      <div className="picker-path">
-        <span className="cds--label">Location</span>
-        <div className="picker-location">
-          {breadcrumbs.length > 1 ? (
-            <nav className="picker-breadcrumbs" aria-label="Folder path">
-              {breadcrumbs.map((crumb, index) => {
-                const isLast = index === breadcrumbs.length - 1;
-                return (
-                  <span key={crumb.id} className="picker-crumb">
-                    {index > 0 && (
-                      <span className="picker-crumb-sep" aria-hidden="true">
-                        /
-                      </span>
-                    )}
-                    {isLast ? (
-                      <bdi>{crumb.label}</bdi>
-                    ) : (
-                      <AppButton
-                        type="button"
-                        variant="quiet"
-                        className="picker-crumb-btn"
-                        disabled={locked}
-                        onClick={() => void load({ directory: crumb.id })}
-                      >
-                        <bdi>{crumb.label}</bdi>
-                      </AppButton>
-                    )}
-                  </span>
-                );
-              })}
-            </nav>
-          ) : (
-            <bdi>{choices?.directory ?? "Workspace roots"}</bdi>
-          )}
-        </div>
-      </div>
-      <nav className="picker-navigation" aria-label="Folder navigation">
-        <div className="picker-directions">
-          <AppButton
-            type="button"
-            className="icon-button"
-            aria-label="Back"
-            disabled={locked || !listing?.index}
-            onClick={() => listing && travel(listing.index - 1)}
-          >
-            <Icon name="arrow--left" />
-          </AppButton>
-          <AppButton
-            type="button"
-            className="icon-button"
-            aria-label="Forward"
-            disabled={locked || !listing || listing.index >= listing.history.length - 1}
-            onClick={() => listing && travel(listing.index + 1)}
-          >
-            <Icon name="arrow--right" />
-          </AppButton>
-          <AppButton
-            type="button"
-            className="icon-button"
-            aria-label="Up"
-            disabled={locked || !current}
-            onClick={() => void load({ directory: parent?.id })}
-          >
-            <Icon name="arrow--up" />
-          </AppButton>
-        </div>
-        <div className="picker-tools">
+      {(folder || creating) && (
+        <div className="picker-toolbar">
           <Button
             kind="ghost"
             size="sm"
-            disabled={locked || !item?.directory}
-            onClick={() => item?.directory && void load({ directory: item.id })}
-          >
-            Open folder
-          </Button>
-          <Button
-            kind="ghost"
-            size="sm"
-            ref={newFolder}
-            disabled={locked || !current}
-            onClick={() => setFolderName("")}
+            renderIcon={FolderAdd}
+            disabled={locked || !chosenFolder}
+            onClick={() => model.openNameEditor()}
           >
             New folder
           </Button>
         </div>
-      </nav>
+      )}
+
       {folderName !== null && (
         <form
           className="picker-name-form"
           onKeyDown={(event) => {
-            if (event.key === "Escape" && !locked) {
-              event.preventDefault();
-              event.stopPropagation();
-              closeEditor();
-            }
+            if (event.key !== "Escape" || locked) return;
+            event.preventDefault();
+            event.stopPropagation();
+            model.closeNameEditor();
           }}
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (current && validName(folderName))
-              void load({ directory: current.id, createDirectory: folderName });
+          onSubmit={(event) => {
+            event.preventDefault();
+            void model.createFolder(busy);
           }}
         >
-          <div>
-            <CarbonTextInput
-              labelText="New folder name"
-              ref={formInput}
-              maxLength={200}
-              value={folderName}
-              onChange={(e) => setFolderName(e.target.value)}
-            />
-          </div>
+          <CarbonTextInput
+            labelText="New folder name"
+            autoFocus
+            maxLength={200}
+            value={folderName}
+            invalid={state.folderTouched && !validName(folderName)}
+            invalidText="Enter a name without slashes."
+            onChange={(event) => model.setFolderName(event.target.value)}
+          />
           <div className="picker-tools">
-            <Button type="button" kind="ghost" size="sm" disabled={locked} onClick={closeEditor}>
-              Dismiss
+            <Button
+              type="button"
+              kind="ghost"
+              size="sm"
+              disabled={locked}
+              onClick={() => model.closeNameEditor()}
+            >
+              Cancel
             </Button>
             <Button
               kind="tertiary"
@@ -329,107 +274,107 @@ export default function HostPicker({
           </div>
         </form>
       )}
-      {showFilter && (
-        <div className="picker-filter">
-          <CarbonTextInput
-            labelText="Filter folders"
-            placeholder="Filter folders in this location"
-            value={filter}
-            maxLength={120}
-            disabled={busy}
-            onChange={(event) => setFilter(event.target.value)}
+
+      <div className="picker-tree">
+        {state.loading ? (
+          <p role="status" className="picker-status">
+            Loading folders…
+          </p>
+        ) : state.nodes.length === 0 ? (
+          <p role="status" className="picker-status">
+            No folders available.
+          </p>
+        ) : (
+          <PickerTree
+            nodes={state.nodes}
+            expanded={state.expanded}
+            selected={state.selected}
+            label={folderLike || creating ? "Folders" : "Folders and databases"}
+            onToggle={(id, open) => model.toggle(id, open)}
+            onSelect={(id) => model.select(id, busy)}
+            onMore={(id, offset) => void model.loadChildren(id, offset)}
           />
-        </div>
-      )}
-      <div
-        className="picker-contents"
-        onPointerDownCapture={(e) => {
-          touch.current = e.pointerType === "touch" || e.pointerType === "pen";
-        }}
-        onKeyDownCapture={() => {
-          touch.current = false;
-        }}
-      >
-        <ListBox
-          ref={listRef}
-          aria-label="Folders and databases"
-          items={items}
-          selectionMode="single"
-          selectionBehavior="replace"
-          selectedKeys={selected ? [selected] : []}
-          disallowEmptySelection
-          escapeKeyBehavior="none"
-          onSelectionChange={(keys) => {
-            if (!locked && keys !== "all") select(keys.values().next().value?.toString());
-          }}
-          onAction={(id) => {
-            const entry = items.find((option) => option.id === id);
-            if (!entry || locked) return;
-            if (touch.current) select(entry.id);
-            else if (entry.directory) void load({ directory: entry.id });
-            else void submit(true, entry.id);
-          }}
-          renderEmptyState={() =>
-            loading
-              ? "Loading folders…"
-              : failure
-                ? null
-                : needle
-                  ? "No matching folders."
-                  : "No items in this location."
-          }
-        >
-          {(entry) => (
-            <ListBoxItem
-              id={entry.id}
-              textValue={entry.name}
-              aria-label={entry.name}
-              className="picker-row"
-            >
-              <Icon name={entry.directory ? "folder" : "document"} />
-              <span className="file-entry-name" title={entry.name}>
-                {entry.name}
-              </span>
-            </ListBoxItem>
-          )}
-        </ListBox>
+        )}
       </div>
-      {loading && choices && <p role="status">Loading folders…</p>}
-      {choices?.truncated && (
-        <p role="status">
-          Folder listing limit reached. Type in Filter folders to search this directory.
-        </p>
-      )}
-      {failure && (
-        <div className="picker-error" role="alert">
-          {failure.message}{" "}
-          {!failure.visit.createDirectory && (
-            <AppButton type="button" disabled={locked} onClick={() => void load(failure.visit)}>
-              Retry
-            </AppButton>
-          )}
-        </div>
-      )}
-      {showAnswerError && error && (
-        <p role="alert" className="picker-error">
-          {error}
-        </p>
-      )}
+
+      <div className="picker-selected" role="status">
+        <span className="picker-selected-label">
+          {folderLike || creating ? "Selected folder" : "Selected database"}
+        </span>
+        {chosen ? (
+          <>
+            <strong className="picker-selected-name">{chosen.entry.name}</strong>
+            {chosenPath && chosenPath !== chosen.entry.name && (
+              <span className="picker-selected-path">{chosenPath}</span>
+            )}
+            {note && <span className="picker-selected-note">{note}</span>}
+          </>
+        ) : (
+          <span className="picker-selected-none">None</span>
+        )}
+      </div>
+
       {creating && (
         <form
           className="picker-filename"
           onSubmit={(event) => {
             event.preventDefault();
-            confirmChoice();
+            void model.submit(answer, busy);
           }}
         >
           <CarbonTextInput
             labelText="Database filename"
-            value={filename}
+            value={state.filename}
             maxLength={200}
-            onChange={(event) => setFilename(event.target.value)}
+            invalid={!validName(state.filename)}
+            invalidText="Enter a name without slashes."
+            onChange={(event) => model.setFilename(event.target.value)}
           />
         </form>
+      )}
+
+      {state.failure && (
+        <p className="picker-error" role="alert">
+          {state.failure}{" "}
+          {state.nodes.length === 0 && (
+            <AppButton type="button" onClick={() => void model.start()}>
+              Retry
+            </AppButton>
+          )}
+        </p>
+      )}
+      {state.showAnswerError && error && <ErrorNotice message={error} />}
+
+      {state.confirming && chosen && (
+        <Modal
+          title={repository ? "Choose this repository?" : "Open this folder?"}
+          size="sm"
+          busy={state.working}
+          initialFocus=".cds--btn--secondary"
+          onClose={() => model.cancelConfirmation()}
+          footer={
+            <>
+              <AppButton
+                variant="secondary"
+                type="button"
+                onClick={() => model.cancelConfirmation()}
+              >
+                Cancel
+              </AppButton>
+              <AppButton
+                variant="primary"
+                type="button"
+                className="destructive"
+                disabled={state.working}
+                onClick={() => model.confirm(answer, busy)}
+              >
+                {repository ? "Choose repository" : "Open folder"}
+              </AppButton>
+            </>
+          }
+        >
+          <p>{chosen.entry.restrictionReason ?? "This folder is restricted."}</p>
+        </Modal>
       )}
     </Modal>
   );

@@ -108,7 +108,10 @@ export class CodebaseStore {
 
   constructor(readonly path: string) {
     const sqlite = process.getBuiltinModule("node:sqlite");
-    if (!sqlite) throw new Error("Codebase vector search requires built-in SQLite support");
+    if (!sqlite)
+      throw new Error(
+        "Could not open the codebase index: this version of Node.js has no built-in database support. Install Node.js 24 or later.",
+      );
     this.db = new sqlite.DatabaseSync(path);
     this.db.exec(`
       PRAGMA journal_mode = WAL;

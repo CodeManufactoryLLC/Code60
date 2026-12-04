@@ -205,13 +205,13 @@ describe("DesktopKnowledge", () => {
           id: "updates",
           availability: expect.objectContaining({
             status: "available",
-            reason: expect.stringContaining("Explicit code60 update"),
+            reason: expect.stringContaining("does not update itself"),
           }),
         }),
       ]),
     );
     const service = result(
-      await knowledge.call("code60_get_capabilities", { query: "System Manager" }, relay),
+      await knowledge.call("code60_get_capabilities", { query: "Services" }, relay),
     );
     expect(service.entries).toEqual(
       expect.arrayContaining([
@@ -219,34 +219,11 @@ describe("DesktopKnowledge", () => {
           id: "system-manager",
           availability: expect.objectContaining({
             status: "available",
-            reason: expect.stringContaining("Local code60 service commands"),
+            reason: expect.stringContaining("no service to install or control"),
           }),
         }),
       ]),
     );
-    expect(reads).toEqual([]);
-  });
-  it("describes terminal-only uninstall with unknown ownership and no service or filesystem probes", async () => {
-    const { knowledge, reads } = setup({ database: null, providers: [] });
-    const response = result(
-      await knowledge.call("code60_get_capabilities", { query: "Uninstall Code60" }, relay),
-    );
-    expect(response.entries).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          id: "uninstall",
-          prerequisite: "none",
-          agentAccess: "human-only",
-          tools: [],
-          availability: expect.objectContaining({
-            status: "unknown",
-            reason: expect.stringContaining("cannot verify managed installation"),
-            action: expect.stringContaining("local terminal"),
-          }),
-        }),
-      ]),
-    );
-    expect(JSON.stringify(response)).toContain("Linux procfs");
     expect(reads).toEqual([]);
   });
   it("exposes approval settings as human-only even without a provider or database", async () => {
@@ -260,7 +237,7 @@ describe("DesktopKnowledge", () => {
         agentAccess: "human-only",
         availability: expect.objectContaining({
           status: "available",
-          action: expect.stringContaining("Workspace header → auto-approve"),
+          action: expect.stringContaining("Settings → Auto-Approve"),
         }),
       }),
     );
@@ -279,7 +256,7 @@ describe("DesktopKnowledge", () => {
           availability: expect.objectContaining({
             status: verified ? "unknown" : "blocked",
             action: verified
-              ? expect.stringContaining("Connect → Providers")
+              ? expect.stringContaining("Integrations → Providers")
               : "Providers → Add Provider.",
           }),
         }),
@@ -328,7 +305,7 @@ describe("DesktopKnowledge", () => {
           availability: expect.objectContaining({
             status: "available",
             reason: expect.stringContaining("human-only"),
-            action: expect.stringContaining("Sidebar → Chat → Custom Assistants"),
+            action: expect.stringContaining("Sidebar → Assistants"),
           }),
         }),
       ]),
@@ -818,7 +795,7 @@ it("describes human MCP authentication prerequisites without exposing definition
 it("keeps LAN beta discoverable without probing or granting server authority", async () => {
   const { knowledge } = setup({ database: null, providers: [] });
   const capabilities = result(
-    await knowledge.call("code60_get_capabilities", { query: "Web Server (Beta)" }, relay),
+    await knowledge.call("code60_get_capabilities", { query: "Remote Access (Beta)" }, relay),
   );
   expect(capabilities.entries).toEqual([
     expect.objectContaining({

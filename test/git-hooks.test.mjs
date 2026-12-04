@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { afterEach, describe, expect, it } from "vitest";
 import { manageHooks } from "../scripts/git-hooks.mjs";
+import { HOOK_RUN_BUDGET_MS, HOOK_TEST_BUDGET_MS } from "./support/budgets.js";
 
 const execute = promisify(execFile);
 const directories = [];
@@ -94,48 +95,56 @@ describe("opt-in repository hooks", () => {
     });
     await expect(manageHooks(root, "unknown", environment)).rejects.toThrow("hooks:install");
   });
-  it("runs the real hook in a space-containing checkout, stops on failure, and preserves the index", async () => {
-    const { root, git, environment } = await fixture();
-    const commands = [
-      "check:instructions",
-      "kb:check",
-      "c4:check",
-      "typecheck",
-      "lint",
-      "check:unused",
-    ];
-    expect(manifest.scripts["check:precommit"]).toBe(
-      commands.map((name) => `npm run ${name}`).join(" && "),
-    );
-    expect(manifest.scripts.prepare).toBeUndefined();
-    const scripts = Object.fromEntries(commands.map((name) => [name, `node gate.mjs ${name}`]));
-    scripts["check:precommit"] = manifest.scripts["check:precommit"];
-    await writeFile(join(root, "package.json"), JSON.stringify({ scripts }));
-    await writeFile(
-      join(root, "gate.mjs"),
-      'import { appendFileSync } from "node:fs"; appendFileSync("calls", process.argv[2] + "\\n"); if (process.env.CODE60_TEST_FAIL === process.argv[2]) process.exit(17);\n',
-    );
-    await manageHooks(root, "install", environment);
-    const before = (await git("diff", "--cached", "--binary")).stdout;
-    const index = await readFile(join(root, ".git/index"));
-    const sources = ["sentinel.txt", ".githooks/pre-commit", "package.json", "gate.mjs"];
-    const originalFiles = await Promise.all(sources.map((file) => readFile(join(root, file))));
-    await git("hook", "run", "pre-commit");
-    expect((await readFile(join(root, "calls"), "utf8")).trim().split("\n")).toEqual(commands);
-    await writeFile(join(root, "calls"), "");
-    const failed = await execute("git", ["-C", root, "hook", "run", "pre-commit"], {
-      env: { ...environment, CODE60_TEST_FAIL: "typecheck" },
-      timeout: 15_000,
-    }).catch((error) => error);
-    expect(failed.code).toBe(17);
-    expect((await readFile(join(root, "calls"), "utf8")).trim().split("\n")).toEqual(
-      commands.slice(0, commands.indexOf("typecheck") + 1),
-    );
-    expect((await git("diff", "--cached", "--binary")).stdout).toBe(before);
-    expect(await readFile(join(root, ".git/index"))).toEqual(index);
-    expect(await Promise.all(sources.map((file) => readFile(join(root, file))))).toEqual(
-      originalFiles,
-    );
-    expect(await readFile(join(root, "sentinel.txt"), "utf8")).toBe("unstaged content\n");
-  }, 20_000);
+  it(
+    "runs the real hook in a space-containing checkout, stops on failure, and preserves the index",
+    async () => {
+      const { root, git, environment } = await fixture();
+      const commands = [
+        "check:instructions",
+        "check:quarantine",
+        "check:test-hygiene",
+        "check:platform-seam",
+        "kb:check",
+        "c4:check",
+        "typecheck",
+        "lint",
+        "check:unused",
+      ];
+      expect(manifest.scripts["check:precommit"]).toBe(
+        commands.map((name) => `npm run ${name}`).join(" && "),
+      );
+      expect(manifest.scripts.prepare).toBeUndefined();
+      const scripts = Object.fromEntries(commands.map((name) => [name, `node gate.mjs ${name}`]));
+      scripts["check:precommit"] = manifest.scripts["check:precommit"];
+      await writeFile(join(root, "package.json"), JSON.stringify({ scripts }));
+      await writeFile(
+        join(root, "gate.mjs"),
+        'import { appendFileSync } from "node:fs"; appendFileSync("calls", process.argv[2] + "\\n"); if (process.env.CODE60_TEST_FAIL === process.argv[2]) process.exit(17);\n',
+      );
+      await manageHooks(root, "install", environment);
+      const before = (await git("diff", "--cached", "--binary")).stdout;
+      const index = await readFile(join(root, ".git/index"));
+      const sources = ["sentinel.txt", ".githooks/pre-commit", "package.json", "gate.mjs"];
+      const originalFiles = await Promise.all(sources.map((file) => readFile(join(root, file))));
+      const hook = { env: environment, timeout: HOOK_RUN_BUDGET_MS };
+      await execute("git", ["-C", root, "hook", "run", "pre-commit"], hook);
+      expect((await readFile(join(root, "calls"), "utf8")).trim().split("\n")).toEqual(commands);
+      await writeFile(join(root, "calls"), "");
+      const failed = await execute("git", ["-C", root, "hook", "run", "pre-commit"], {
+        ...hook,
+        env: { ...environment, CODE60_TEST_FAIL: "typecheck" },
+      }).catch((error) => error);
+      expect(failed.code).toBe(17);
+      expect((await readFile(join(root, "calls"), "utf8")).trim().split("\n")).toEqual(
+        commands.slice(0, commands.indexOf("typecheck") + 1),
+      );
+      expect((await git("diff", "--cached", "--binary")).stdout).toBe(before);
+      expect(await readFile(join(root, ".git/index"))).toEqual(index);
+      expect(await Promise.all(sources.map((file) => readFile(join(root, file))))).toEqual(
+        originalFiles,
+      );
+      expect(await readFile(join(root, "sentinel.txt"), "utf8")).toBe("unstaged content\n");
+    },
+    HOOK_TEST_BUDGET_MS,
+  );
 });

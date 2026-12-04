@@ -6,6 +6,7 @@ import {
   abbreviateTerminalPath,
   type TerminalTarget,
 } from "../bridge/index.js";
+import { errorMessage } from "./error-message.js";
 import { Icon } from "./icons.js";
 
 function readTerminalTheme(): ITheme {
@@ -184,7 +185,10 @@ export function TerminalPanel({
       !api.closeTerminal ||
       !api.onTerminalEvent
     ) {
-      setPhase({ state: "error", message: "Terminal bridge is unavailable." });
+      setPhase({
+        state: "error",
+        message: "Could not open the terminal. Reload the page and try again.",
+      });
       return;
     }
 
@@ -326,7 +330,7 @@ export function TerminalPanel({
         if (disposed) return;
         setPhase({
           state: "error",
-          message: cause instanceof Error ? cause.message : String(cause),
+          message: errorMessage(cause),
         });
       });
 

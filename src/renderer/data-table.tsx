@@ -26,6 +26,7 @@ import { createPortal } from "react-dom";
 import { Button } from "./carbon/button.js";
 import { Select } from "./carbon/fields.js";
 import type { PageAction, PrimaryPageAction } from "./content-page-header.js";
+import { ErrorNotice } from "./error-notice.js";
 import { FilterControls } from "./filter-controls.js";
 import { Icon } from "./icons.js";
 import { PageTitle } from "./page-title.js";
@@ -62,6 +63,7 @@ const tableTitles: Record<TableId, string> = {
   configurations: "Configurations",
   worktrees: "Worktrees",
   polling: "Polling",
+  projects: "Projects",
 };
 export function TableHeading({
   tableId,
@@ -457,7 +459,10 @@ function TableContent<Row extends { id: string }, Key extends keyof Row & string
         </TableToolbar>
       )}
       {filterable && incompatibility && (
-        <p role="alert">Saved filter is incompatible and has not been applied: {incompatibility}</p>
+        <ErrorNotice
+          title="Saved filter is incompatible and has not been applied."
+          message={incompatibility}
+        />
       )}
       {storageError && <p role="status">{storageError}</p>}
       {filterable && Object.keys(filters).length > 0 && (

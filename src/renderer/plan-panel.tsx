@@ -4,6 +4,8 @@ import type { ApplicationClient, Plan, PlanAction, PlanSummary } from "../bridge
 import { Button as AppButton } from "./carbon/button.js";
 import { Checkbox as CarbonCheckbox } from "./carbon/choices.js";
 import { durationText } from "./chat-presentation.js";
+import { errorMessage } from "./error-message.js";
+import { ErrorNotice } from "./error-notice.js";
 import { useTicker } from "./ticker.js";
 
 const states: Record<Plan["state"], string> = {
@@ -92,7 +94,7 @@ export function PlanPanel({
     try {
       await api.planAction({ type, chatId: plan.chatId, planId: plan.id, revision: plan.revision });
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+      setError(errorMessage(cause));
     } finally {
       setPending(false);
     }
@@ -167,11 +169,7 @@ export function PlanPanel({
             {plan.error}
           </p>
         )}
-        {error && (
-          <p className="plan-notice" role="alert">
-            {error}
-          </p>
-        )}
+        {error && <ErrorNotice message={error} />}
       </header>
       <article className="plan-document" aria-label="Plan document">
         <h2 className="plan-title">{plan.title}</h2>
@@ -255,7 +253,7 @@ export function PlanPanelLoader({
         if (active) setPlan(value);
       })
       .catch((cause: unknown) => {
-        if (active) setError(cause instanceof Error ? cause.message : String(cause));
+        if (active) setError(errorMessage(cause));
       });
     return () => {
       active = false;
@@ -263,12 +261,10 @@ export function PlanPanelLoader({
   }, [api, summary.chatId, summary.id, summary.revision, retry]);
   if (error)
     return (
-      <div role="alert">
-        {error}{" "}
-        <AppButton type="button" onClick={() => setRetry((value) => value + 1)}>
-          Retry
-        </AppButton>
-      </div>
+      <ErrorNotice
+        message={error}
+        action={{ label: "Retry", onClick: () => setRetry((value) => value + 1) }}
+      />
     );
   if (!plan || plan.id !== summary.id) return <p role="status">Loading plan…</p>;
   return <PlanPanel plan={plan} api={api} currentChat={currentChat} project={project} />;

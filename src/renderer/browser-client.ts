@@ -4,9 +4,13 @@ import {
   GATEWAY_LIMITS,
   GATEWAY_VERSION,
   type GatewayFrame,
+  type OperationInput,
+  type OperationName,
+  type OperationResult,
   parseWebLink,
 } from "../bridge/index.js";
 import { randomId } from "./browser-platform.js";
+import { genericErrorMessage } from "./error-message.js";
 
 declare global {
   interface Window {
@@ -26,6 +30,15 @@ export function saveBrowserSession(session: BrowserSession | null) {
   if (session) sessionStorage.setItem(sessionKey, JSON.stringify(session));
   else sessionStorage.removeItem(sessionKey);
 }
+/** Shown when the backend cannot be reached; the header's connection status covers it. */
+export const backendConnectionMessage =
+  "Code60 lost its connection to the backend. The action may not have finished; check it before trying again.";
+const stoppingMessage = "Backend is stopping.";
+
+/** Whether a reported failure is only the lost connection, which needs no separate error. */
+export const isConnectionLoss = (message: string) =>
+  message === backendConnectionMessage || message === stoppingMessage;
+
 export async function browserRequest<T>(
   path: string,
   session: BrowserSession | null,
@@ -48,12 +61,35 @@ export async function browserRequest<T>(
         : {}),
     },
     ...(value === undefined ? {} : { body: JSON.stringify(value) }),
+  }).catch(() => {
+    // fetch rejects only when the backend cannot be reached; its own text ("Failed to fetch",
+    // "Load failed") differs by browser and says nothing useful.
+    throw new Error(backendConnectionMessage);
   });
-  const result = await response.json();
+  const unreadable = Symbol("unreadable");
+  const result = await response.json().catch(() => unreadable);
   if (!response.ok)
-    throw new Error(typeof result?.error === "string" ? result.error : "Code60 request failed.");
+    throw new Error(typeof result?.error === "string" ? result.error : genericErrorMessage);
+  // A body that is not JSON comes from something other than the backend, such as a proxy page.
+  if (result === unreadable) throw new Error(backendConnectionMessage);
   return result as T;
 }
+/** Arguments after the operation name: omittable when the operation accepts no value. */
+type OperationArgs<K extends OperationName> = [undefined] extends [OperationInput<K>]
+  ? [input?: OperationInput<K>]
+  : [input: OperationInput<K>];
+
+/** Posts one typed application operation; names, values and results follow `OPERATIONS`. */
+export const operationRequest = <K extends OperationName>(
+  session: BrowserSession | null,
+  operation: K,
+  ...[value]: OperationArgs<K>
+): Promise<OperationResult<K>> =>
+  browserRequest<OperationResult<K>>("/api/operation", session, {
+    id: randomId(),
+    operation,
+    value,
+  });
 export function normalizePairingInput(raw: string, lan: boolean): string {
   const compact = raw.replace(/\s+/g, "");
   if (!lan) return compact.toLowerCase();
@@ -121,174 +157,179 @@ export function createBrowserClient(
   });
   const events = new BrowserEvents();
   const abort = new AbortController();
-  const rpc = <T>(operation: string, value?: unknown): Promise<T> =>
-    browserRequest<T>("/api/operation", session, { id: randomId(), operation, value });
+  const call = <K extends OperationName>(operation: K, ...input: OperationArgs<K>) =>
+    operationRequest(session, operation, ...input);
   const api: ApplicationClient = {
-    mcpRecovery: (request) => rpc("mcp-recovery", request),
-    mcpRuntime: (request) => rpc("mcp-runtime", request),
-    mcpAuthentication: (request) => rpc("mcp-authentication", request),
-    mcpReadText: (request) => rpc("mcp-read-text", request),
-    mcpSaveText: (request) => rpc("mcp-save-text", request),
-    mcpBackups: (request) => rpc("mcp-backups", request),
-    mcpPreviewBackup: (request) => rpc("mcp-preview-backup", request),
-    mcpRestore: (request) => rpc("mcp-restore", request),
-    mcpPreviewReset: (request) => rpc("mcp-preview-reset", request),
-    mcpReset: (request) => rpc("mcp-reset", request),
-    mcpTargets: () => rpc("mcp-targets"),
-    mcpRead: (target) => rpc("mcp-read", target),
-    mcpSave: (request) => rpc("mcp-save", request),
-    mcpPreviewMove: (request) => rpc("mcp-preview-move", request),
-    mcpMove: (request) => rpc("mcp-move", request),
+    mcpRecovery: (request) => call("mcp-recovery", request),
+    mcpRuntime: (request) => call("mcp-runtime", request),
+    mcpAuthentication: (request) => call("mcp-authentication", request),
+    mcpReadText: (request) => call("mcp-read-text", request),
+    mcpSaveText: (request) => call("mcp-save-text", request),
+    mcpBackups: (request) => call("mcp-backups", request),
+    mcpPreviewBackup: (request) => call("mcp-preview-backup", request),
+    mcpRestore: (request) => call("mcp-restore", request),
+    mcpPreviewReset: (request) => call("mcp-preview-reset", request),
+    mcpReset: (request) => call("mcp-reset", request),
+    mcpTargets: () => call("mcp-targets"),
+    mcpRead: (target) => call("mcp-read", target),
+    mcpSave: (request) => call("mcp-save", request),
+    mcpPreviewMove: (request) => call("mcp-preview-move", request),
+    mcpMove: (request) => call("mcp-move", request),
     onMcpChanged: (listener) => events.on("mcp-changed", listener),
 
-    webServerStatus: () => rpc("web-server-status"),
-    setWebServerEnabled: (request) => rpc("web-server-enabled", request),
-    createWebServerCode: () => rpc("web-server-code"),
-    modelDefault: (request: unknown) => rpc("model-default", request),
-    customAgent: (request: unknown) => rpc("custom-agent", request),
-    workflow: (request) => rpc("workflow", request),
-    automation: (request: unknown) => rpc("automation", request),
-    onAutomationChanged: (listener: () => void) => {
+    cloneCode60: (request) => call("clone-code60", request),
+    webServerStatus: () => call("web-server-status"),
+    setWebServerEnabled: (request) => call("web-server-enabled", request),
+    createWebServerCode: () => call("web-server-code"),
+    previewPorts: () => call("preview-ports"),
+    modelDefault: (request) => call("model-default", request),
+    openRouterKey: (request) => call("openrouter-key", request),
+    github: (request) => call("github-connection", request),
+    githubOverview: (request) => call("github-overview", request),
+    githubRepositories: () => call("github-repositories"),
+    customAgent: (request) => call("custom-agent", request),
+    workflow: (request) => call("workflow", request),
+    automation: (request) => call("automation", request),
+    onAutomationChanged: (listener) => {
       return events.on("automation-changed", listener);
     },
-    openTerminal: (request) => rpc("terminal-open", request),
-    writeTerminal: (request) => rpc("terminal-write", request),
-    resizeTerminal: (request) => rpc("terminal-resize", request),
-    closeTerminal: (request) => rpc("terminal-close", request),
-    listTerminals: () => rpc("terminal-list"),
+    openTerminal: (request) => call("terminal-open", request),
+    writeTerminal: (request) => call("terminal-write", request),
+    resizeTerminal: (request) => call("terminal-resize", request),
+    closeTerminal: (request) => call("terminal-close", request),
+    listTerminals: () => call("terminal-list"),
     onTerminalEvent: (listener) => events.on("terminal-event", listener),
     onTerminalsChanged: (listener) => events.on("terminals-changed", listener),
-    healthCheck: (request) => rpc("health-check", request),
+    healthCheck: (request) => call("health-check", request),
     onHealthChanged: (listener) => events.on("health-changed", listener),
-    alerts: (request) => rpc("alerts", request),
+    alerts: (request) => call("alerts", request),
     onAlertsChanged: (listener) => events.on("alerts-changed", listener),
-    heartbeat: (request) => rpc("heartbeat", request),
+    heartbeat: (request) => call("heartbeat", request),
     onHeartbeatChanged: (listener) => events.on("heartbeat-changed", listener),
-    usageReport: (query) => rpc("usage-report", query ?? {}),
-    usageTurns: (query) => rpc("usage-turns", query ?? {}),
-    usageExport: (request) => rpc("usage-export", request),
-    usageClear: () => rpc("usage-clear", { confirm: true }),
+    debugger: (request) => call("debugger", request),
+    onDebuggerChanged: (listener) => events.on("debugger-changed", listener),
+    usageReport: (query) => call("usage-report", query ?? {}),
+    usageTurns: (query) => call("usage-turns", query ?? {}),
+    usageExport: (request) => call("usage-export", request),
+    usageClear: () => call("usage-clear", { confirm: true }),
     onUsageChanged: (listener) => events.on("usage-changed", listener),
-    missionControlSnapshot: (query) => rpc("mission-control-snapshot", query ?? {}),
-    memorySnapshot: () => rpc("memory-snapshot"),
-    browseMemories: (request: unknown) => rpc("memory-browse", request),
-    memoryDetail: (request: unknown) => rpc("memory-detail", request),
-    memoryAction: (request: unknown) => rpc("memory-action", request),
-    onMemoryChanged: (listener: () => void) => {
+    missionControlSnapshot: (query) => call("mission-control-snapshot", query ?? {}),
+    memorySnapshot: () => call("memory-snapshot"),
+    browseMemories: (request) => call("memory-browse", request),
+    memoryDetail: (request) => call("memory-detail", request),
+    memoryAction: (request) => call("memory-action", request),
+    onMemoryChanged: (listener) => {
       return events.on("memory-changed", listener);
     },
-    ragStatus: () => rpc("rag-status"),
-    rebuildRag: (request: unknown) => rpc("rag-rebuild", request),
-    retrieveRag: (request: unknown) => rpc("rag-retrieve", request),
-    cancelRag: (requestId: unknown) => rpc("rag-cancel", requestId),
-    clearRag: (request: unknown) => rpc("rag-clear", request),
+    ragStatus: () => call("rag-status"),
+    rebuildRag: (request) => call("rag-rebuild", request),
+    retrieveRag: (request) => call("rag-retrieve", request),
+    cancelRag: (requestId) => call("rag-cancel", requestId),
+    clearRag: (request) => call("rag-clear", request),
     onRagStatus: (listener) => {
       return events.on("rag-status", listener);
     },
-    codebaseIndexOverview: () => rpc("codebase-index-overview"),
-    codebaseIndexReindex: (request) => rpc("codebase-index-reindex", request),
-    codebaseIndexAdd: () => rpc("codebase-index-add"),
-    codebaseIndexRemove: (request) => rpc("codebase-index-remove", request),
-    codebaseIndexSearch: (request) => rpc("codebase-index-search", request),
+    codebaseIndexOverview: () => call("codebase-index-overview"),
+    codebaseIndexReindex: (request) => call("codebase-index-reindex", request),
+    codebaseIndexAdd: () => call("codebase-index-add"),
+    codebaseIndexRemove: (request) => call("codebase-index-remove", request),
+    codebaseIndexSearch: (request) => call("codebase-index-search", request),
     onCodebaseIndexChanged: (listener) => events.on("codebase-index-changed", listener),
     openWebLink: async (request) => requestWebLink(parseWebLink(request).url),
-    queryLogs: (request: unknown) => rpc("logs-query", request),
-    logDetail: (request: unknown) => rpc("logs-detail", request),
-    clearLogs: (request: unknown) => rpc("logs-clear", request),
-    onLogsChanged: (listener: () => void) => {
+    queryLogs: (request) => call("logs-query", request),
+    logDetail: (request) => call("logs-detail", request),
+    clearLogs: (request) => call("logs-clear", request),
+    onLogsChanged: (listener) => {
       return events.on("logs-changed", listener);
     },
-    checkGit: (request: unknown) => rpc("git-check", request),
-    beginGitSetup: (request: unknown) => rpc("git-begin", request),
-    previewGitSetupFile: (request: unknown) => rpc("git-file", request),
-    initializeGit: (request: unknown) => rpc("git-initialize", request),
-    commitGitSetup: (request: unknown) => rpc("git-commit", request),
-    cancelGitSetup: (request: unknown) => rpc("git-cancel", request),
-    readPlan: (request: unknown) => rpc("plan-read", request),
-    readRelayMessage: (request: unknown) => rpc("relay-message", request),
-    relayReview: (request: unknown) => rpc("relay-review", request),
-    planAction: (request: unknown) => rpc("plan-action", request),
-    readReview: (request: unknown) => rpc("review-read", request),
-    taskAction: (request: unknown) => rpc("task-action", request),
-    reviewAction: (request: unknown) => rpc("review-action", request),
-    captureReview: (request: unknown) => rpc("review-capture", request),
-    readReviewFile: (request: unknown) => rpc("review-file", request),
-    readDiff: (request: unknown) => rpc("diff-read", request),
-    cancelDiff: (request: unknown) => rpc("diff-cancel", request),
-    providerAction: (request: unknown) => rpc("provider-action", request),
-    beginAgentSetup: (request: unknown) => rpc("setup-begin", request),
-    attemptAgentSetup: (request: unknown) => rpc("setup-attempt", request),
-    installProviderForSetup: (request) => rpc("setup-provider-install", request),
-    loginProviderForSetup: (request) => rpc("setup-provider-login", request),
-    readProviderSetup: (request) => rpc("setup-provider-read", request),
-    submitProviderSetup: (request) => rpc("setup-provider-submit", request),
-    cancelProviderSetup: (request) => rpc("setup-provider-cancel", request),
-    installCodexForSetup: (request) => rpc("setup-codex-install", request),
-    loginCodexForSetup: (request) => rpc("setup-codex-login", request),
-    readCodexSetup: (request) => rpc("setup-codex-read", request),
-    cancelCodexSetup: (request) => rpc("setup-codex-cancel", request),
-    cancelAgentSetup: (request: unknown) => rpc("setup-cancel", request),
-    finishAgentSetup: (request: unknown) => rpc("setup-finish", request),
-    abandonAgentSetup: (request: unknown) => rpc("setup-abandon", request),
-    searchProjects: (request: unknown) => rpc("project-search", request),
-    searchProjectsPage: (request: unknown) => rpc("project-search-page", request),
-    cancelProjectSearch: (request: unknown) => rpc("project-search-cancel", request),
-    openSearchSource: (request: unknown) => rpc("project-search-open", request),
-    summarizeSearch: (request: unknown) => rpc("search-summary", request),
-    cancelSearchSummary: (requestId: unknown) => rpc("search-summary-cancel", requestId),
-    extractMemory: (request: unknown) => rpc("memory-extract", request),
-    cancelMemoryExtraction: (requestId: unknown) => rpc("memory-cancel", requestId),
-    orchestrationChatAction: (request: unknown) => rpc("orchestration-chat", request),
-    snapshot: () => rpc("snapshot"),
-    appSummary: () => rpc("snapshot-summary"),
-    subscribeDetails: (request: unknown) => rpc("detail-subscribe", request),
-    readDetails: (request: unknown) => rpc("detail-read", request),
-    setRelayFileContext: (request: unknown) => rpc("relay-files", request),
-    knowledgeRenderer: () => rpc("knowledge-renderer"),
-    reportKnowledge: (request: unknown) => rpc("knowledge-report", request),
-    unsubscribeDetails: (request: unknown) => rpc("detail-unsubscribe", request),
+    checkGit: (request) => call("git-check", request),
+    beginGitSetup: (request) => call("git-begin", request),
+    previewGitSetupFile: (request) => call("git-file", request),
+    initializeGit: (request) => call("git-initialize", request),
+    commitGitSetup: (request) => call("git-commit", request),
+    cancelGitSetup: (request) => call("git-cancel", request),
+    readPlan: (request) => call("plan-read", request),
+    readRelayMessage: (request) => call("relay-message", request),
+    relayReview: (request) => call("relay-review", request),
+    planAction: (request) => call("plan-action", request),
+    readReview: (request) => call("review-read", request),
+    taskAction: (request) => call("task-action", request),
+    reviewAction: (request) => call("review-action", request),
+    captureReview: (request) => call("review-capture", request),
+    readReviewFile: (request) => call("review-file", request),
+    readDiff: (request) => call("diff-read", request),
+    cancelDiff: (request) => call("diff-cancel", request),
+    providerAction: (request) => call("provider-action", request),
+    beginAgentSetup: (request) => call("setup-begin", request),
+    attemptAgentSetup: (request) => call("setup-attempt", request),
+    installProviderForSetup: (request) => call("setup-provider-install", request),
+    loginProviderForSetup: (request) => call("setup-provider-login", request),
+    readProviderSetup: (request) => call("setup-provider-read", request),
+    submitProviderSetup: (request) => call("setup-provider-submit", request),
+    cancelProviderSetup: (request) => call("setup-provider-cancel", request),
+    installCodexForSetup: (request) => call("setup-codex-install", request),
+    loginCodexForSetup: (request) => call("setup-codex-login", request),
+    readCodexSetup: (request) => call("setup-codex-read", request),
+    cancelCodexSetup: (request) => call("setup-codex-cancel", request),
+    cancelAgentSetup: (request) => call("setup-cancel", request),
+    finishAgentSetup: (request) => call("setup-finish", request),
+    abandonAgentSetup: (request) => call("setup-abandon", request),
+    searchProjects: (request) => call("project-search", request),
+    searchProjectsPage: (request) => call("project-search-page", request),
+    cancelProjectSearch: (request) => call("project-search-cancel", request),
+    openSearchSource: (request) => call("project-search-open", request),
+    summarizeSearch: (request) => call("search-summary", request),
+    cancelSearchSummary: (requestId) => call("search-summary-cancel", requestId),
+    extractMemory: (request) => call("memory-extract", request),
+    cancelMemoryExtraction: (requestId) => call("memory-cancel", requestId),
+    orchestrationChatAction: (request) => call("orchestration-chat", request),
+    snapshot: () => call("snapshot"),
+    appSummary: () => call("snapshot-summary"),
+    subscribeDetails: (request) => call("detail-subscribe", request),
+    readDetails: (request) => call("detail-read", request),
+    setRelayFileContext: (request) => call("relay-files", request),
+    knowledgeRenderer: () => call("knowledge-renderer"),
+    reportKnowledge: (request) => call("knowledge-report", request),
+    unsubscribeDetails: (request) => call("detail-unsubscribe", request),
     onDetails: (listener) => {
       return events.on("detail", listener);
     },
-    connectDatabase: (request: unknown, databaseEpoch?: number) =>
-      rpc("database", { request, databaseEpoch }),
-    chooseFolder: (databaseEpoch?: number) => rpc("folder", { request: undefined, databaseEpoch }),
-    openProject: (request: unknown, databaseEpoch?: number) =>
-      rpc("project", { request, databaseEpoch }),
-    projectAction: (request: unknown) => rpc("project-action", request),
-    removeProject: (request: unknown, databaseEpoch?: number) =>
-      rpc("project-remove", { request, databaseEpoch }),
-    clearProjects: (databaseEpoch?: number) =>
-      rpc("project-clear", { request: undefined, databaseEpoch }),
-    setFileContext: (context: unknown) => rpc("files", context),
-    poll: (keys: unknown, identity?: { projectId?: string; databaseEpoch?: number }) =>
-      rpc("poll", {
+    connectDatabase: (request, databaseEpoch) => call("database", { request, databaseEpoch }),
+    chooseFolder: (databaseEpoch) => call("folder", { request: undefined, databaseEpoch }),
+    openProject: (request, databaseEpoch) => call("project", { request, databaseEpoch }),
+    projectAction: (request) => call("project-action", request),
+    removeProject: (request, databaseEpoch) => call("project-remove", { request, databaseEpoch }),
+    clearProjects: (databaseEpoch) => call("project-clear", { request: undefined, databaseEpoch }),
+    setFileContext: (context) => call("files", context),
+    poll: (keys, identity) =>
+      call("poll", {
         keys,
         projectId: identity?.projectId,
         databaseEpoch: identity?.databaseEpoch,
       }),
-    setPollSettings: (settings: unknown) => rpc("poll-settings", settings),
-    setPollingPaused: (paused: unknown) => rpc("poll-paused", paused),
-    setVisibility: (visibility: unknown) => rpc("visibility", visibility),
-    setOrchestrationAutoApproval: (enabled: unknown) => rpc("orchestration-auto-approval", enabled),
-    setOrchestrationProvider: (provider: unknown) => rpc("orchestration-provider", provider),
-    testOrchestrationProvider: () => rpc("orchestration-test"),
-    cancelOrchestrationTest: () => rpc("orchestration-test-cancel"),
-    start: (request: unknown) => rpc("start", request),
-    saveConfiguration: (request: unknown, databaseEpoch?: number) =>
-      rpc("configuration-save", { request, databaseEpoch }),
-    deleteConfiguration: (request: unknown, databaseEpoch?: number) =>
-      rpc("configuration-delete", { request, databaseEpoch }),
-    savePromptTemplate: (request: unknown, databaseEpoch?: number) =>
-      rpc("prompt-save", { request, databaseEpoch }),
-    saveCommand: (request: unknown, databaseEpoch?: number) =>
-      rpc("command-save", { request, databaseEpoch }),
-    deleteCommand: (request: unknown, databaseEpoch?: number) =>
-      rpc("command-delete", { request, databaseEpoch }),
-    resetPromptTemplate: (request: unknown, databaseEpoch?: number) =>
-      rpc("prompt-reset", { request, databaseEpoch }),
-    action: (action: unknown) => rpc("action", action),
-    stopAll: () => rpc("stop-all"),
+    setPollSettings: (settings) => call("poll-settings", settings),
+    setPollingPaused: (paused) => call("poll-paused", paused),
+    setVisibility: (visibility) => call("visibility", visibility),
+    setOrchestrationAutoApproval: (enabled) => call("orchestration-auto-approval", enabled),
+    setOrchestrationProvider: (provider) => call("orchestration-provider", provider),
+    testOrchestrationProvider: () => call("orchestration-test"),
+    cancelOrchestrationTest: () => call("orchestration-test-cancel"),
+    start: (request) => call("start", request),
+    saveConfiguration: (request, databaseEpoch) =>
+      call("configuration-save", { request, databaseEpoch }),
+    deleteConfiguration: (request, databaseEpoch) =>
+      call("configuration-delete", { request, databaseEpoch }),
+    savePromptTemplate: (request, databaseEpoch) => call("prompt-save", { request, databaseEpoch }),
+    saveCommand: (request, databaseEpoch) => call("command-save", { request, databaseEpoch }),
+    deleteCommand: (request, databaseEpoch) => call("command-delete", { request, databaseEpoch }),
+    projectTasks: (request) => call("project-tasks-list", request),
+    saveProjectTask: (request) => call("project-task-save", request),
+    moveProjectTask: (request) => call("project-task-move", request),
+    deleteProjectTask: (request) => call("project-task-delete", request),
+    resetPromptTemplate: (request, databaseEpoch) =>
+      call("prompt-reset", { request, databaseEpoch }),
+    action: (action) => call("action", action),
+    stopAll: () => call("stop-all"),
     subscribe: (listener) => {
       return events.on("update", listener);
     },
@@ -307,6 +348,8 @@ export function createBrowserClient(
           "X-Code60-Session": session.token,
           "X-Code60-Generation": String(session.generation),
           ...(session.clientId ? { "X-Code60-Client": session.clientId } : {}),
+          // This page rebuilds run lists from patches; without it frames stay complete.
+          "X-Code60-Run-Deltas": "1",
         },
         signal: abort.signal,
       });

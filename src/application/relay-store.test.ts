@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import {
   appendFile,
@@ -16,9 +17,35 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { createPrivateDirectory, createPrivateFileSync } from "../platform/index.js";
+import { createPrivateDirectory, createPrivateFileSync, hostPlatform } from "../platform/index.js";
+import { relayHistoryWindow } from "./relay-history.js";
 import * as storage from "./relay-storage.js";
 import { type RelaySourceCursor, RelayStore } from "./relay-store.js";
+
+/** A tool that ships with Windows, by its full path so the search path cannot replace it. */
+const windowsTool = (name: string) =>
+  `${process.env.SystemRoot ?? "C:\\Windows"}\\System32\\${name}.exe`;
+
+const onWindows = process.platform === "win32";
+/**
+ * `chmod` on POSIX. Windows has no mode bits, so there the same intent goes into the access list:
+ * an entry for everyone when the mode lets others read or write, and none when it does not.
+ */
+async function setMode(path: string, mode: number) {
+  if (!onWindows) return chmod(path, mode);
+  const change =
+    mode & 0o077 ? ["/grant", `*S-1-1-0:${mode & 0o022 ? "M" : "R"}`] : ["/remove", "*S-1-1-0"];
+  execFileSync(windowsTool("icacls"), [path, ...change], { stdio: "ignore", windowsHide: true });
+}
+/**
+ * Asserts a path's POSIX mode. On Windows a mode proves nothing, so there a private mode is
+ * checked as what it means, access for the owner alone, which the host port judges.
+ */
+async function expectMode(path: string, mode: number) {
+  const entry = await stat(path);
+  if (!onWindows) expect(entry.mode & 0o777).toBe(mode);
+  else if ((mode & 0o077) === 0) expect(hostPlatform().ownerOnly(path, entry)).toBe(true);
+}
 
 let directory: string;
 let stores: RelayStore[];
@@ -165,8 +192,8 @@ it("retains one identity and workspace across generations and excludes competing
   expect(second.workspace).toBe(first.workspace);
   expect((await second.history()).messages[0]?.text).toBe("Keep this source\n");
   expect(await stat(join(second.workspace, ".git")).catch(() => null)).toBeNull();
-  expect((await stat(second.workspace)).mode & 0o777).toBe(0o700);
-  expect((await stat(join(second.root, "state.json"))).mode & 0o777).toBe(0o600);
+  await expectMode(second.workspace, 0o700);
+  await expectMode(join(second.root, "state.json"), 0o600);
 });
 it("reads a bounded tail of a long-lived journal and preserves oversized Unicode source", async () => {
   const store = await open();
@@ -207,9 +234,9 @@ it("does not silently recreate missing workspaces or malformed metadata", async 
 it("refuses unsafe permissions and symbolic links", async () => {
   const store = await open();
   await store.close();
-  await chmod(store.workspace, 0o755);
+  await setMode(store.workspace, 0o755);
   await expect(open()).rejects.toThrow("permissions");
-  await chmod(store.workspace, 0o700);
+  await setMode(store.workspace, 0o700);
   const state = join(store.root, "state.json");
   const original = await readFile(state);
   await rm(state);
@@ -257,6 +284,32 @@ it("pages every original Unicode fragment exactly once without gaps or duplicati
     ).toBe(original.text);
 });
 
+it("keeps every message of an older page that nearly fills the budget at a clean boundary", async () => {
+  const store = await open();
+  const at = new Date().toISOString();
+  const earlier = { id: randomUUID(), role: "human" as const, at, text: "Earlier request\n" };
+  const middle = { id: randomUUID(), role: "assistant" as const, at, text: "" };
+  // Size the older page to land 10 characters under the 64,000-character budget: too little
+  // room for a "partial excerpt" label, which used to be added after budgeting.
+  const target = 64_000 - 10;
+  const measure = (length: number) =>
+    relayHistoryWindow([earlier, { ...middle, text: "m".repeat(length) }]).characters;
+  middle.text = "m".repeat(40_000 + target - measure(40_000));
+  expect(measure(middle.text.length)).toBe(target);
+  const latest = { id: randomUUID(), role: "human" as const, at, text: "l".repeat(63_000) };
+  for (const message of [earlier, middle, latest]) await store.append(message);
+  const first = await store.history();
+  expect(first.messages.map((message) => message.id)).toEqual([latest.id]);
+  expect(first.older).toBe(true);
+  const second = await store.history(first.cursor);
+  // The page ends on a clean message boundary, so nothing is marked partial or dropped.
+  expect(second.messages.map((message) => [message.id, message.partial])).toEqual([
+    [earlier.id, false],
+    [middle.id, false],
+  ]);
+  expect(second.messages.map((message) => message.text)).toEqual([earlier.text, middle.text]);
+  expect(second.older).toBe(false);
+});
 it("persists incomplete evidence even when every retained frame is valid", async () => {
   const store = await open();
   await store.markIncomplete();

@@ -12,7 +12,7 @@ import {
 import { McpRuntime } from "../src/application/mcp-runtime.js";
 import { createMcpBroker } from "../src/gateway/mcp-broker.js";
 import { openOAuthCallback } from "../src/gateway/oauth-callback.js";
-import type { CredentialStorePort } from "../src/platform/index.js";
+import { type CredentialStorePort, hostPlatform } from "../src/platform/index.js";
 import { oauthServer } from "./fixtures/mcp-oauth-server.js";
 
 let root: string, auth: McpAuthentication, remote: Awaited<ReturnType<typeof oauthServer>>;
@@ -129,7 +129,10 @@ it("reviews issuer/scopes, uses PKCE/resource binding, then calls real MCP witho
   for (const token of remote.accessTokens()) expect(files).not.toContain(token);
   expect(files).not.toContain("refresh-");
   expect(files).not.toContain('"code_verifier"');
-  expect((await stat(join(root, "auth/grants.json"))).mode & 0o777).toBe(0o600);
+  const grants = await stat(join(root, "auth/grants.json"));
+  // Windows keeps who may read a file in its access list, not in its mode.
+  if (hostPlatform().permissionModes) expect(grants.mode & 0o777).toBe(0o600);
+  else expect(hostPlatform().ownerOnly(join(root, "auth/grants.json"), grants)).toBe(true);
   expect(storage.size).toBe(0);
 });
 it("binds callbacks to state and issuer, consumes them once, and never exchanges rejected responses", async () => {
@@ -171,6 +174,22 @@ it("uses per-install native dynamic registration only after explicit storage sel
   await expect(auth.prepare(captured, AbortSignal.timeout(5000))).rejects.toMatchObject({
     status: "required",
   });
+});
+it("reports a sign-in started after sign-out as pending so it can be cancelled", async () => {
+  if (captured.definition.type !== "http") throw new Error();
+  captured.definition.auth = { type: "oauth", scopes: [] };
+  await signedIn();
+  await auth.signOut(captured);
+  expect((await auth.status(captured, "page")).status).toBe("signed-out");
+  const preview = await review();
+  const started = await auth.start(captured, "page", preview.previewId!, "temporary");
+  const pending = await auth.status(captured, "page");
+  expect(pending).toMatchObject({ status: "pending", attemptId: started.attemptId });
+  auth.cancel("page", started.attemptId!);
+  await vi.waitFor(async () =>
+    expect((await auth.status(captured, "page")).status).toBe("cancelled"),
+  );
+  expect(remote.counts.token).toBe(1);
 });
 it.each(["locked", "unavailable"] as const)(
   "refuses persistent authorization when storage is %s without registering or falling back",

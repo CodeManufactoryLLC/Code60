@@ -9,6 +9,8 @@ import { randomId } from "./browser-platform.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { TextInput as CarbonTextInput } from "./carbon/fields.js";
 import { formatDateTime } from "./date-format.js";
+import { errorMessage } from "./error-message.js";
+import { ErrorNotice } from "./error-notice.js";
 import { pageDefinitions } from "./navigation.js";
 import { SettingsCard, SettingsHeader } from "./settings-layout.js";
 
@@ -79,7 +81,7 @@ export function RagPage({
       }
     } catch (cause) {
       if (alive.current && current.current === requestId)
-        setError(cause instanceof Error ? cause.message : "RAG operation failed");
+        setError(errorMessage(cause, "Could not complete the retrieval test."));
     } finally {
       if (alive.current && current.current === requestId) {
         current.current = undefined;
@@ -147,7 +149,7 @@ export function RagPage({
               ? "Connect to a database to use RAG."
               : ""}
         </div>
-        {(error || status?.error) && <p role="alert">{error || status?.error}</p>}
+        {(error || status?.error) && <ErrorNotice message={error || status?.error} />}
       </SettingsCard>
       <SettingsCard title="Retrieve chunks">
         <form

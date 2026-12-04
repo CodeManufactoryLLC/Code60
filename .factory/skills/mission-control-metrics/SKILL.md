@@ -5,7 +5,7 @@ description: Add a new telemetry metric to Experiments -> Mission Control end-to
 
 # Adding Metrics to Mission Control
 
-Follow [CONSTITUTION.md](../../../CONSTITUTION.md), [ARCHITECTURE.md](../../../ARCHITECTURE.md) (11-module dependency rules), [SECURITY.md](../../../SECURITY.md), and [testing-standards.md](../../../knowledge/governance/testing-standards.md).
+Follow [CONSTITUTION.md](../../../CONSTITUTION.md), [ARCHITECTURE.md](../../../ARCHITECTURE.md) (13-module dependency rules), [SECURITY.md](../../../SECURITY.md), and [testing-standards.md](../../../knowledge/governance/testing-standards.md).
 
 ## 1. Define Metric Semantics
 

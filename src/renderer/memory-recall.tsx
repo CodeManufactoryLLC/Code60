@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } f
 import type { ApplicationClient } from "../bridge/index.js";
 import type { RunEvent } from "../core/index.js";
 import { Button as AppButton } from "./carbon/button.js";
+import { ErrorNotice } from "./error-notice.js";
 import { type RecallTurn, recallHistory } from "./memory-recall-history.js";
 import { RECALL_PAGE_SIZE, type RecallRecord, RecallRecords } from "./memory-recall-model.js";
 
@@ -111,20 +112,22 @@ export function MemoryRecall({ api, source }: { api: ApplicationClient; source: 
   return (
     <section className="memory-recall" aria-label="Memory Recall">
       {source.loading && <p role="status">Loading recall history…</p>}
-      {source.error && <p role="alert">Recall source history could not be read.</p>}
       {(source.error || unavailable) && (
-        <div role="alert">
-          {unavailable && <p>Some recalled memories are unavailable.</p>}
-          <AppButton
-            type="button"
-            onClick={() => {
+        <ErrorNotice
+          message={[
+            source.error ? "Recall source history could not be read." : "",
+            unavailable ? "Some recalled memories are unavailable." : "",
+          ]
+            .filter(Boolean)
+            .join(" ")}
+          action={{
+            label: "Retry",
+            onClick: () => {
               source.retry?.();
               void model.load(JSON.parse(ids) as string[], true);
-            }}
-          >
-            Retry
-          </AppButton>
-        </div>
+            },
+          }}
+        />
       )}
       {!source.loading && !source.error && !turns.length && (
         <p>No recorded recalls in the available history.</p>

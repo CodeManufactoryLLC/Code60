@@ -2,7 +2,7 @@ import { type ChildProcess, fork } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { realpath, stat } from "node:fs/promises";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   type BoundCodebaseSearchArgs,
@@ -26,7 +26,7 @@ import {
   isIndexableCodeFile,
   type SessionResourceFactory,
 } from "../core/index.js";
-import { diagnosticText } from "../platform/index.js";
+import { diagnosticText, hostPlatform } from "../platform/index.js";
 import {
   CODEBASE_CHUNKER_IDENTITY,
   CODEBASE_MODEL_IDENTITY,
@@ -131,7 +131,7 @@ export function createSidecarClient(
       child = undefined;
       if (current.exitCode !== null || current.signalCode !== null) return;
       retiring = new Promise<void>((resolve) => {
-        const kill = setTimeout(() => current.kill("SIGKILL"), 1_000);
+        const kill = setTimeout(() => hostPlatform().forceStop(current), 1_000);
         current.once("exit", () => {
           clearTimeout(kill);
           resolve();
@@ -252,7 +252,7 @@ export function createSidecarClient(
       requests.clear();
       if (current && current.exitCode === null && current.signalCode === null) {
         await new Promise<void>((resolve) => {
-          const kill = setTimeout(() => current.kill("SIGKILL"), 1_000);
+          const kill = setTimeout(() => hostPlatform().forceStop(current), 1_000);
           current.once("exit", () => {
             clearTimeout(kill);
             resolve();
@@ -426,6 +426,8 @@ export class CodebaseIndexService {
     topLevel: string;
     commonDir: string;
   }> {
+    // The contract accepts both POSIX and Windows forms; only this host's own is absolute here.
+    if (!isAbsolute(cwd)) throw new Error("Target repository directory must be absolute");
     const canonical = await realpath(cwd).catch(() => {
       throw new Error("Target repository directory does not exist");
     });

@@ -2,20 +2,22 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
 import { SystemManagerPage } from "./system-manager.js";
 
-it("shows backend status and directs native lifecycle actions to the local CLI", () => {
+it("shows backend status without lifecycle actions or explanatory text", () => {
   const markup = renderToStaticMarkup(
     <SystemManagerPage
       api={{ automation: async () => null, onAutomationChanged: () => () => {} }}
       active={false}
     />,
   );
-  expect(markup).toContain('<span class="page-title-text">System Manager</span>');
+  expect(markup).toContain('<span class="page-title-text">Services</span>');
   expect(markup).toContain("Services");
   expect(markup).toContain("Terminals");
   expect(markup).toContain("Active Terminals");
   expect(markup).toContain("No active terminal sessions.");
   expect(markup).toContain("Backend Service");
-  expect(markup).toContain("code60 service repair");
+  expect(markup).not.toContain("code60 status");
+  expect(markup).not.toContain("for as long as Code60 is running");
+  expect(markup).not.toContain("code60 service");
   expect(markup).toContain("Last checked:");
   expect(markup).toContain('aria-label="Refresh"');
   expect(markup).toContain('data-state="checking"');

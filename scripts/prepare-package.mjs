@@ -35,9 +35,13 @@ const dependencies = execFileSync(command.file, command.args, {
   encoding: "utf8",
   timeout: 60_000,
 });
+const started = performance.now();
 for (const directory of new Set(dependencies.trim().split("\n").slice(1))) {
   await notices(directory, resolve("node_modules"), "dependencies");
 }
+console.log(
+  `Package step: collect licence notices took ${((performance.now() - started) / 1000).toFixed(1)} s`,
+);
 
 await mkdir("release/build", { recursive: true });
 await cp(output, "dist/licenses", { recursive: true });

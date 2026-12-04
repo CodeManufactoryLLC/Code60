@@ -53,19 +53,21 @@ describe("navigation tree", () => {
   it("resolves only immediate children in alphabetical order with real destinations", () => {
     expect(staticChildren("apps", null).map(({ id }) => id)).toEqual([
       "appearance",
+      "polling-settings",
+      "vector-search",
       "commands",
       "tables",
+      "debugger",
+      "github",
       "health-check",
       "heartbeat",
-      "prompts",
       "mcp-servers",
       "memory",
-      "polling-settings",
       "automations",
       "system-manager",
+      "prompts",
       "updates",
       "usage",
-      "vector-search",
       "workflows",
     ]);
     expect(staticChildren("tables", null).map(({ id }) => id)).toEqual([
@@ -79,10 +81,13 @@ describe("navigation tree", () => {
       "worktrees",
     ]);
     expect(staticChildren("advanced", null).map(({ id }) => id)).toEqual([
+      "clone-code60",
+      "container-preview",
       "contributor-tools",
       "experiments",
       "mission-control",
       "web-server",
+      "token-vision",
     ]);
     expect(staticChildren("experiments", null).map(({ id }) => id)).toEqual([
       "episodic-memory",
@@ -141,7 +146,7 @@ describe("navigation tree", () => {
       <NavigationHomePage page="tables" cards={[]} onOpen={() => {}} error="Read failed" hidden />,
     );
     expect(home).toContain("No items");
-    expect(home).toContain('role="alert">Read failed');
+    expect(home).toMatch(/role="alert"[\s\S]*Read failed/);
     expect(home).toContain('hidden=""');
   });
 });

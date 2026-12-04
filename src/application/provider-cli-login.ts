@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { StringDecoder } from "node:string_decoder";
 import { stripVTControlCharacters } from "node:util";
 import type { ProviderLoginChallenge, SetupProviderId } from "../bridge/index.js";
-import { type OwnedProcess, spawnOwnedProcess } from "../platform/index.js";
+import { hostPlatform, type OwnedProcess, spawnOwnedProcess } from "../platform/index.js";
 import {
   type ProviderLoginContext,
   ProviderSetupError,
@@ -15,7 +15,7 @@ const args = (provider: SetupProviderId, method: ProviderLoginContext["method"])
     case "claude":
       return ["auth", "login", method === "claude-console" ? "--console" : "--claudeai"];
     case "antigravity":
-      return ["acp", "--login", "--log-file", "/dev/null", "--disable-telemetry"];
+      return ["acp", "--login", "--log-file", hostPlatform().nullDevice, "--disable-telemetry"];
     case "copilot":
       return ["login", "--device-code", "--host", "github.com"];
     case "kiro":
@@ -39,7 +39,7 @@ export async function loginProviderCli(
     child = await spawn([executable, ...args(provider, context.method)], cwd, {
       ...env,
       NO_BROWSER: "1",
-      BROWSER: "/usr/bin/true",
+      BROWSER: hostPlatform().noopExecutable,
       CI: "1",
       NO_COLOR: "1",
       FORCE_COLOR: "0",

@@ -33,6 +33,7 @@ describe("navigation registry", () => {
     expect(staticChildren("settings", "/db").map(({ target }) => target.id)).toEqual([
       "about",
       "advanced",
+      "auto-approve",
       "table-defaults",
       "text",
     ]);
@@ -59,10 +60,12 @@ describe("navigation registry", () => {
       "system-manager",
       "health-check",
       "heartbeat",
+      "debugger",
       "workflows",
       "usage",
       "mcp-servers",
       "vector-search",
+      "github",
     ]);
     expect(pagesInGroup("primary")).toEqual([
       "home",
@@ -71,11 +74,12 @@ describe("navigation registry", () => {
       "providers",
       "apps",
       "search",
+      "projects",
     ]);
     expect(pageGroup("automations")).toBe("apps");
     expect(pageDefinitions.automations.label).toBe("Scheduled Jobs");
     expect(pageGroup("system-manager")).toBe("apps");
-    expect(pageDefinitions["system-manager"].label).toBe("System Manager");
+    expect(pageDefinitions["system-manager"].label).toBe("Services");
     expect(pageGroup("health-check")).toBe("apps");
     expect(pageDefinitions["health-check"].label).toBe("Health Check");
   });

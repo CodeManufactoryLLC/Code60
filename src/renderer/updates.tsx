@@ -8,7 +8,7 @@ const terminal: UpdateState = {
   version: null,
   percent: 0,
   autoCheck: false,
-  message: "Run code60 update in a terminal to check and install a stable release.",
+  message: "Code60 does not update itself. Pull a newer image and recreate the container.",
 };
 export function useUpdates(_api: ApplicationClient, version?: string) {
   return {
@@ -16,7 +16,7 @@ export function useUpdates(_api: ApplicationClient, version?: string) {
     error: "",
     savingPreference: false,
     act: async (_action: UpdateAction): Promise<void> => {
-      throw new Error("Run code60 update in the terminal.");
+      throw new Error("Code60 does not update itself.");
     },
   };
 }
@@ -35,15 +35,15 @@ export function UpdatesSection({ updates }: { updates: ReturnType<typeof useUpda
       <SettingsCard title="Installed release">
         <p>Installed version: {updates.state.version ?? "Unavailable"}</p>
         <p>
-          Run <code>code60 update</code> in a terminal to check and install the latest stable
-          release. It verifies the download before asking to stop interactive and scheduled work.
-          Your histories, databases, worktrees and pinned workflow engines are kept.
+          Code60 does not check for or install updates itself. To update the Docker image, pull a
+          newer <code>mjholliday/code60</code> tag and recreate the container, keeping the{" "}
+          <code>code60-home</code> volume.
         </p>
       </SettingsCard>
-      <SettingsCard title="Reconnect and recover">
+      <SettingsCard title="What is kept">
         <p>
-          After updating, run <code>code60 open</code> to reconnect. For an interrupted update, use
-          <code> code60 update status</code> and <code>code60 update recover</code> in the terminal.
+          Recreating the container stops interactive and scheduled work. Your histories, databases,
+          worktrees and settings in the volume are kept.
         </p>
       </SettingsCard>
     </section>

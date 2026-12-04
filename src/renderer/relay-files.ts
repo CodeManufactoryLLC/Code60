@@ -10,6 +10,7 @@ import {
 import { randomId } from "./browser-platform.js";
 import { useConnectionState } from "./connection-state.js";
 import { startDetailStream } from "./detail-stream.js";
+import { errorMessage } from "./error-message.js";
 import { FileBrowserState } from "./file-browser-state.js";
 import type { FileBrowser } from "./files.js";
 
@@ -150,7 +151,7 @@ export function useRelayFiles(
         }),
       })
       .catch((cause: unknown) => {
-        if (alive) owner.setError(cause instanceof Error ? cause.message : String(cause));
+        if (alive) owner.setError(errorMessage(cause));
       });
     return () => {
       alive = false;

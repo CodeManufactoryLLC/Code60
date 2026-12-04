@@ -3,13 +3,23 @@ import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { COMMAND_LIMIT, DEFAULT_OPERATING_CONTRACT_CLAUSES } from "../bridge/index.js";
-import { privateDirectory } from "../platform/index.js";
+import {
+  COMMAND_LIMIT,
+  DEFAULT_OPERATING_CONTRACT_CLAUSES,
+  PROJECT_TASK_LIMIT,
+} from "../bridge/index.js";
+import { hostPlatform, privateDirectory } from "../platform/index.js";
 import { filePreferences } from "./preferences.js";
 import { openProjectDatabase, SCHEMA, sqliteAvailable } from "./projects.js";
 
+/**
+ * Asserts a private POSIX mode. On Windows a mode proves nothing, so there the host port judges
+ * what the mode means: access for the owner alone.
+ */
 async function expectPrivate(path: string, mode: number): Promise<void> {
-  expect((await stat(path)).mode & 0o777).toBe(mode);
+  const entry = await stat(path);
+  if (process.platform === "win32") expect(hostPlatform().ownerOnly(path, entry)).toBe(true);
+  else expect(entry.mode & 0o777).toBe(mode);
 }
 
 let root: string;
@@ -380,6 +390,138 @@ describe.skipIf(!sqliteAvailable())("project database", () => {
   });
 });
 
+describe.skipIf(!sqliteAvailable())("project tasks", () => {
+  const sqlite = () => process.getBuiltinModule("node:sqlite") as typeof import("node:sqlite");
+  const task = (
+    name: string,
+    status: "backlog" | "ready" | "in-progress" | "done" = "backlog",
+  ) => ({
+    id: randomUUID(),
+    name,
+    description: "",
+    status,
+  });
+
+  it("creates fresh databases at the current schema with the task table", () => {
+    const path = join(directory, "fresh.sqlite");
+    openProjectDatabase(path, true).close();
+    const raw = new (sqlite().DatabaseSync)(path);
+    expect(raw.prepare("SELECT value FROM code60_meta WHERE key = 'schema'").get()).toEqual({
+      value: "7",
+    });
+    expect(raw.prepare("SELECT COUNT(*) AS count FROM code60_project_tasks").get()).toEqual({
+      count: 0,
+    });
+    raw.close();
+    expect(SCHEMA).toBe(7);
+  });
+
+  it("upgrades schema 6 by adding an empty task table and keeping existing data", () => {
+    const path = join(directory, "v6.sqlite");
+    const db = openProjectDatabase(path, true);
+    db.record("/repo", "2026-01-01");
+    db.close();
+    const raw = new (sqlite().DatabaseSync)(path);
+    raw.exec(
+      "DROP TABLE code60_project_tasks; UPDATE code60_meta SET value = '6' WHERE key = 'schema'",
+    );
+    raw.close();
+    const upgraded = openProjectDatabase(path, false);
+    expect(upgraded.list()).toEqual([{ path: "/repo", openedAt: "2026-01-01" }]);
+    expect(upgraded.projectTasks("/repo")).toEqual([]);
+    upgraded.createProjectTask("/repo", task("First"), "2026-01-02");
+    expect(upgraded.projectTasks("/repo").map((entry) => entry.name)).toEqual(["First"]);
+    upgraded.close();
+    const check = new (sqlite().DatabaseSync)(path);
+    expect(check.prepare("SELECT value FROM code60_meta WHERE key = 'schema'").get()).toEqual({
+      value: String(SCHEMA),
+    });
+    check.close();
+  });
+
+  it("orders tasks per column, appends moves and refuses stale revisions", () => {
+    const db = openProjectDatabase(join(directory, "tasks.sqlite"), true);
+    const a = task("A");
+    const b = task("B");
+    const c = task("C", "ready");
+    for (const entry of [a, b, c]) db.createProjectTask("/repo", entry, "2026-01-01");
+    let tasks = db.projectTasks("/repo");
+    // Positions are per column; rows of different columns with one position may come in any order.
+    expect(tasks.map((entry) => entry.position)).toEqual([0, 0, 1]);
+    expect(
+      tasks.map((entry) => [entry.name, entry.status, entry.position, entry.revision]).sort(),
+    ).toEqual([
+      ["A", "backlog", 0, 1],
+      ["B", "backlog", 1, 1],
+      ["C", "ready", 0, 1],
+    ]);
+    db.updateProjectTask("/repo", { id: a.id, revision: 1, status: "ready" }, "2026-01-02");
+    tasks = db.projectTasks("/repo");
+    const moved = tasks.find((entry) => entry.id === a.id);
+    expect(moved).toMatchObject({
+      status: "ready",
+      position: 1,
+      revision: 2,
+      updatedAt: "2026-01-02",
+    });
+    expect(() =>
+      db.updateProjectTask("/repo", { id: a.id, revision: 1, status: "done" }, "x"),
+    ).toThrow("This task changed. Reload and try again.");
+    db.updateProjectTask(
+      "/repo",
+      { id: a.id, revision: 2, status: "ready", name: "Renamed", description: "Details" },
+      "2026-01-03",
+    );
+    expect(db.projectTasks("/repo").find((entry) => entry.id === a.id)).toMatchObject({
+      name: "Renamed",
+      description: "Details",
+      position: 1,
+      revision: 3,
+    });
+    expect(() =>
+      db.updateProjectTask("/repo", { id: randomUUID(), revision: 1, status: "done" }, "x"),
+    ).toThrow("This task no longer exists");
+    expect(() =>
+      db.createProjectTask("/repo", { ...task("Bad"), name: "two\nlines" }, "x"),
+    ).toThrow();
+    db.close();
+  });
+
+  it("scopes tasks to their project and keeps them when recent history is removed", () => {
+    const path = join(directory, "scoped.sqlite");
+    const db = openProjectDatabase(path, true);
+    const mine = task("Mine");
+    db.record("/one", "a");
+    db.createProjectTask("/one", mine, "a");
+    db.createProjectTask("/two", task("Theirs"), "a");
+    expect(db.projectTasks("/two").map((entry) => entry.name)).toEqual(["Theirs"]);
+    expect(() =>
+      db.updateProjectTask("/two", { id: mine.id, revision: 1, status: "done" }, "b"),
+    ).toThrow("This task no longer exists");
+    expect(db.deleteProjectTask("/two", mine.id)).toBe(false);
+    db.remove("/one");
+    db.clear();
+    db.close();
+    const reopened = openProjectDatabase(path, false);
+    expect(reopened.projectTasks("/one").map((entry) => entry.name)).toEqual(["Mine"]);
+    expect(reopened.deleteProjectTask("/one", mine.id)).toBe(true);
+    expect(reopened.projectTasks("/one")).toEqual([]);
+    reopened.close();
+  });
+
+  it("limits the number of tasks per project", () => {
+    const db = openProjectDatabase(join(directory, "limit.sqlite"), true);
+    for (let index = 0; index < PROJECT_TASK_LIMIT; index++)
+      db.createProjectTask("/full", task(`Task ${index}`), "a");
+    expect(() => db.createProjectTask("/full", task("Extra"), "a")).toThrow(
+      `You can save at most ${PROJECT_TASK_LIMIT} tasks in a project`,
+    );
+    db.createProjectTask("/other", task("Elsewhere"), "a");
+    expect(db.projectTasks("/full")).toHaveLength(PROJECT_TASK_LIMIT);
+    db.close();
+  });
+});
+
 describe("desktop preferences", () => {
   it("round trips bounded model defaults alongside concurrent preference writes", async () => {
     const file = join(directory, "desktop.json");
@@ -476,25 +618,57 @@ describe("desktop preferences", () => {
     expect(await preferences.read()).toBeUndefined();
   });
 
-  it("persists the orchestration provider alongside concurrent desktop preferences", async () => {
+  it("keeps every setting when concurrent writes share the file", async () => {
     const file = join(directory, "desktop.json");
     const preferences = filePreferences(file);
-    expect(await preferences.orchestrationProvider()).toBeNull();
     await Promise.all([
       preferences.write("/data/projects.sqlite"),
       preferences.setTransparent(true),
-      preferences.setOrchestrationProvider("claude"),
+      preferences.setUpdateCheck(false),
+      preferences.setPolling({}),
     ]);
     const again = filePreferences(file);
-    expect(await again.orchestrationProvider()).toBe("claude");
     expect(await again.read()).toBe("/data/projects.sqlite");
     expect(await again.transparent()).toBe(true);
-    await again.setOrchestrationProvider(null);
-    expect(await again.orchestrationProvider()).toBeNull();
+    expect(await again.updateCheck()).toBe(false);
+  });
+
+  it("drops the legacy orchestrationProvider copy when agent setup is saved", async () => {
+    const file = join(directory, "desktop.json");
     await writeFile(
       file,
-      JSON.stringify({ orchestrationProvider: { provider: "claude", allowAll: false } }),
+      JSON.stringify({ database: "/data/projects.sqlite", orchestrationProvider: "claude" }),
+      { mode: 0o600 },
     );
-    await expect(again.orchestrationProvider()).rejects.toThrow();
+    const preferences = filePreferences(file);
+    await preferences.setAgentSetup?.(null);
+    const saved = JSON.parse(await readFile(file, "utf8"));
+    expect(saved).toEqual({ database: "/data/projects.sqlite", agentSetup: null });
   });
+
+  it.each(["{not json", "[]", "null", '"text"'])(
+    "never overwrites unreadable preferences (%s) and reads them as defaults",
+    async (text) => {
+      const file = join(directory, "desktop.json");
+      await writeFile(file, text, { mode: 0o600 });
+      const preferences = filePreferences(file);
+      expect(await preferences.read()).toBeUndefined();
+      expect(await preferences.transparent()).toBe(false);
+      for (const write of [
+        () => preferences.write("/data/projects.sqlite"),
+        () => preferences.setTransparent(true),
+        () => preferences.setUpdateCheck(false),
+        () => preferences.setPolling({}),
+        () => preferences.setOrchestrationAutoApproval?.(false),
+        () => preferences.setAgentSetup?.(null),
+        () => preferences.setModelDefaults?.({ version: 1, providers: {} }),
+      ])
+        await expect(write()).rejects.toThrow("the file was preserved");
+      expect(await readFile(file, "utf8")).toBe(text);
+      // Once the file is removed, saving works again.
+      await rm(file);
+      await preferences.write("/data/projects.sqlite");
+      expect(await preferences.read()).toBe("/data/projects.sqlite");
+    },
+  );
 });

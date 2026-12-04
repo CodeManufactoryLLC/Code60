@@ -2,7 +2,7 @@ import { lstat } from "node:fs/promises";
 import { createConnection, type Socket } from "node:net";
 import { dirname } from "node:path";
 import { z } from "zod";
-import { isPrivateIPv4, verifyPrivatePath } from "../platform/index.js";
+import { hostPlatform, isPrivateIPv4, verifyPrivatePath } from "../platform/index.js";
 import type { LanPublisher } from "./web-server.js";
 
 const response = z.strictObject({
@@ -47,7 +47,11 @@ export function createLanPublisher(
     connecting ??= (async () => {
       await verifyPrivatePath(dirname(path), true);
       const entry = await lstat(path);
-      if (!entry.isSocket() || entry.uid !== process.getuid?.() || (entry.mode & 0o077) !== 0)
+      if (
+        !entry.isSocket() ||
+        !hostPlatform().ownedByCurrentUser(path, entry) ||
+        !hostPlatform().ownerOnly(path, entry)
+      )
         throw new Error("Unsafe LAN control socket.");
       const channel = createConnection(path);
       channel.on("error", () => {});

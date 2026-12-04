@@ -1,5 +1,5 @@
 import { constants } from "node:fs";
-import { lstat, open, opendir, realpath } from "node:fs/promises";
+import { lstat, opendir, realpath } from "node:fs/promises";
 import { join } from "node:path";
 import {
   type FileContext,
@@ -8,7 +8,7 @@ import {
   type FileSnapshot,
   parseFileContext,
 } from "../bridge/index.js";
-import { containedPath, diagnosticMessage } from "../platform/index.js";
+import { containedPath, diagnosticMessage, hostPlatform } from "../platform/index.js";
 
 export const previewByteLimit = 1024 * 1024;
 const directoryEntryLimit = 2000;
@@ -66,10 +66,7 @@ async function preview(root: string, path: string): Promise<FilePreview> {
     const target = await checkedPath(root, path);
     // Nonblocking prevents a replaced FIFO from hanging the main process; no-follow
     // rejects a last-component symlink swapped in after validation.
-    const file = await open(
-      target,
-      constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
-    );
+    const file = await hostPlatform().openNoFollow(target, constants.O_RDONLY);
     try {
       const info = await file.stat();
       if (!info.isFile()) throw new Error("Only regular files can be previewed.");

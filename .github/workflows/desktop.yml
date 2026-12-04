@@ -1,0 +1,130 @@
+name: Desktop packages
+# Layer L2 of KB-ARCH-010. Not a required check: it builds the unsigned desktop package for every
+# supported target on a native runner, launches it, and smoke-tests it. A failure here blocks a
+# release, not a pull request. It also runs on pushes to next/** release branches (KB-OPS-016), so
+# the next minor or major release is packaged and smoke-tested before it lands on main.
+on:
+  push:
+    branches: [main, "next/**"]
+  schedule:
+    - cron: "41 5 * * *"
+  # A run started by hand can be narrowed, for work on one target or on the update journey alone.
+  # A narrowed run leaves out packages or tests, so it is not one a release can be made from.
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Target to build
+        type: choice
+        default: all
+        options: [all, darwin-arm64, linux-x64, linux-arm64, win32-x64, win32-arm64]
+      journey:
+        description: Tests to run; "update" skips packaging and the install journey
+        type: choice
+        default: all
+        options: [all, update]
+permissions:
+  contents: read
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  IBM_TELEMETRY_DISABLED: "true"
+jobs:
+  package:
+    name: Package and smoke test / ${{ matrix.target }}
+    # Each target builds on its own native runner.
+    runs-on: ${{ fromJSON('{"darwin-arm64":"macos-15","linux-x64":"ubuntu-24.04","linux-arm64":"ubuntu-24.04-arm","win32-x64":"windows-2025","win32-arm64":"windows-11-arm"}')[matrix.target] }}
+    # The timeouts are budgets, about twice what each job takes (KB-OPS-014), so growth fails here.
+    timeout-minutes: ${{ fromJSON('{"win32-x64":75,"win32-arm64":65}')[matrix.target] || 20 }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # Every target, unless a run started by hand names one. Pushes and nightly runs have no
+        # inputs, so they always build all five.
+        target: ${{ fromJSON((inputs.target || 'all') == 'all' && '["darwin-arm64","linux-x64","linux-arm64","win32-x64","win32-arm64"]' || format('["{0}"]', inputs.target)) }}
+    defaults:
+      run:
+        # One shell on every runner, so the same commands run on Windows.
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v7
+        with: { node-version: "24.22.0", cache: npm, package-manager-cache: false }
+      - run: ONNXRUNTIME_NODE_INSTALL=skip npm ci
+      - run: npm run prepare:models
+      - run: npm run package:payload
+      - run: npm run package:desktop
+        if: inputs.journey != 'update'
+      # The release job signs this tree, not the installer: programs inside a finished installer
+      # cannot be signed. Every file is recorded before the tests and checked again after them.
+      - name: Record the Windows package tree
+        if: runner.os == 'Windows' && inputs.journey != 'update'
+        run: |
+          output="release/desktop/${{ matrix.target }}"
+          node scripts/desktop-tree.mjs write "$output"/win*-unpacked "$output/tree.json"
+      - name: Smoke test the packaged app
+        if: inputs.journey != 'update'
+        run: |
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            xvfb-run --auto-servernum node scripts/test-desktop.mjs
+          else
+            node scripts/test-desktop.mjs
+          fi
+      # SEC-4.4: an earlier AppImage refuses unverified releases and installs the genuine one.
+      - name: Update from an earlier release
+        if: runner.os == 'Linux'
+        run: xvfb-run --auto-servernum node scripts/test-desktop-update.mjs
+      # SEC-4.4 on Windows: an installed earlier release refuses an unsigned installer and one
+      # signed by another publisher, then installs the one its own publisher signed. The two
+      # code-signing certificates are made here, trusted on this runner only, cannot be exported,
+      # and are gone with the runner. Not on every push: it builds and installs two more packages.
+      - name: Update from an earlier release, signed with test certificates
+        if: matrix.target == 'win32-x64' && github.event_name != 'push'
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $made = foreach ($name in 'Code60 Test Publisher', 'Code60 Other Test Publisher') {
+            $certificate = New-SelfSignedCertificate -Type CodeSigningCert -Subject "CN=$name" `
+              -CertStoreLocation Cert:\CurrentUser\My -KeyExportPolicy NonExportable `
+              -NotAfter (Get-Date).AddDays(2)
+            $file = Join-Path $env:RUNNER_TEMP "$($certificate.Thumbprint).cer"
+            Export-Certificate -Cert $certificate -FilePath $file | Out-Null
+            Import-Certificate -FilePath $file -CertStoreLocation Cert:\LocalMachine\Root | Out-Null
+            $certificate.Thumbprint
+          }
+          $env:CODE60_SIGN_MODE = 'store'
+          $env:CODE60_SIGN_THUMBPRINT = $made[0]
+          $env:CODE60_TEST_OTHER_THUMBPRINT = $made[1]
+          node scripts/test-desktop-update.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Check the tested Windows package tree is unchanged
+        if: runner.os == 'Windows' && inputs.journey != 'update'
+        run: |
+          output="release/desktop/${{ matrix.target }}"
+          node scripts/desktop-tree.mjs verify "$output"/win*-unpacked "$output/tree.json" --target "${{ matrix.target }}"
+      - uses: actions/upload-artifact@v7.0.2
+        if: runner.os == 'Windows' && inputs.journey != 'update'
+        with:
+          name: desktop-tree-${{ matrix.target }}
+          path: |
+            release/desktop/${{ matrix.target }}/win*-unpacked
+            release/desktop/${{ matrix.target }}/tree.json
+          retention-days: 7
+          compression-level: 1
+          # The tree holds files whose names start with a dot, such as npm's record of what it
+          # installed; without them the release job finds the tree incomplete and refuses it.
+          include-hidden-files: true
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7.0.2
+        if: inputs.journey != 'update'
+        with:
+          name: desktop-${{ matrix.target }}
+          path: |
+            release/desktop/${{ matrix.target }}/*.dmg
+            release/desktop/${{ matrix.target }}/*.zip
+            release/desktop/${{ matrix.target }}/*.AppImage
+            release/desktop/${{ matrix.target }}/*.deb
+            release/desktop/${{ matrix.target }}/*.exe
+          retention-days: 7
+          if-no-files-found: error

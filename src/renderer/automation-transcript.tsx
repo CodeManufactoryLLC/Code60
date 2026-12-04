@@ -2,6 +2,7 @@ import { Button, InlineNotification } from "@carbon/react";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { ApplicationClient, AutomationTranscript } from "../bridge/index.js";
 import { AutomationModal } from "./automation-modal.js";
+import { ErrorNotice } from "./error-notice.js";
 
 export function AutomationTranscriptModal({
   api,
@@ -101,17 +102,11 @@ export function AutomationTranscriptModal({
         !error && <p role="status">Loading transcript…</p>
       )}
       {error && (
-        <div>
-          <InlineNotification
-            kind="error"
-            title="Transcript unavailable"
-            subtitle={error}
-            hideCloseButton
-          />
-          <Button type="button" kind="tertiary" onClick={() => refreshLatest.current()}>
-            Retry transcript
-          </Button>
-        </div>
+        <ErrorNotice
+          title="Could not load the transcript."
+          message={error}
+          action={{ label: "Retry transcript", onClick: () => refreshLatest.current() }}
+        />
       )}
     </AutomationModal>
   );

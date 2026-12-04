@@ -8,11 +8,12 @@ Operational runbooks, installation, distribution, updates, and recovery. Generat
 
 | Section | Docs |
 | --- | ---: |
-| [Distribution](distribution/INDEX.md) | 6 |
+| [Distribution](distribution/INDEX.md) | 4 |
 | [Runbooks](runbooks/INDEX.md) | 6 |
 
 ## Documents
 
 | ID | Title | Kind | Status | Updated | Summary |
 | --- | --- | --- | --- | --- | --- |
-| `KB-OPS-013` | [Releasing Code60](releasing.md) | `runbook` | `active` | `2026-11-27` | Release preparation checklist, tag-and-dispatch validation workflow, native and Linux acceptance gates, and Docker Hub publishing. |
+| `KB-OPS-013` | [Releasing Code60](releasing.md) | `runbook` | `active` | `2026-12-03` | Release checklist, version and hotfix conventions, tag-and-dispatch validation, Linux image gates, Docker Hub publishing, and attaching desktop packages to releases. |
+| `KB-OPS-016` | [Branching Strategy](branching.md) | `runbook` | `active` | `2026-12-03` | Branch types, which changes go to main versus a long-lived next/X.Y release branch, how to sync and land a release branch, and why hotfixes on main are never blocked by the next release. |

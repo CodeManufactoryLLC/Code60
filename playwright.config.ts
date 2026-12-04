@@ -1,8 +1,15 @@
 import { defineConfig } from "@playwright/test";
-export default defineConfig({
-  testDir: "./test",
-  outputDir: "test-results/browser",
-  testMatch: [
+import {
+  applyQuarantine,
+  loadQuarantine,
+  quarantinedFiles,
+  quarantineMode,
+} from "./scripts/quarantine.mjs";
+
+// Entries are relative to ./test; quarantine entries are repository-relative. Required runs skip
+// quarantined files and the non-required quarantine job runs only those.
+const testMatch = applyQuarantine(
+  [
     "browser-workflow.e2e.ts",
     "mcp-management.e2e.ts",
     "mcp-editing.e2e.ts",
@@ -25,11 +32,29 @@ export default defineConfig({
     "vector-search.e2e.ts",
     "web-server.e2e.ts",
     "terminal.e2e.ts",
+    "navigation-performance.e2e.ts",
   ],
+  (file) => `test/${file}`,
+  quarantinedFiles(loadQuarantine()),
+  quarantineMode(),
+);
+
+export default defineConfig({
+  testDir: "./test",
+  outputDir: "test-results/browser",
+  testMatch,
   workers: 1,
   timeout: 60_000,
   globalTimeout: 25 * 60_000,
   forbidOnly: Boolean(process.env.CI),
-  reporter: "list",
+  // A test that passes only on its single retry is reported as flaky, never as a clean pass.
+  retries: process.env.CI ? 1 : 0,
+  reporter: process.env.CI
+    ? [
+        ["list"],
+        ["junit", { outputFile: "test-results/reports/playwright.xml" }],
+        ["json", { outputFile: "test-results/reports/playwright.json" }],
+      ]
+    : "list",
   use: { headless: true, trace: "retain-on-failure" },
 });

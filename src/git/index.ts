@@ -1,13 +1,14 @@
 import { lstat, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, normalize } from "node:path";
-import { samePath } from "../platform/index.js";
+import { type HostPlatform, hostPlatform, samePath } from "../platform/index.js";
 import { type CodebaseGitOps, codebaseGit } from "./codebase.js";
-import { GitError, runGit, runSetupGit } from "./exec.js";
+import { GitError, runGit, runGitBytes, runSetupGit } from "./exec.js";
 import { coordinateMetadata } from "./metadata.js";
 import { type GitSetupOps, gitSetup } from "./setup.js";
 import { type TaskGit, taskGit } from "./tasks.js";
 
+export { type CloneRepositoryOps, cloneRepository } from "./clone.js";
 export type { CodebaseGitOps, CodebaseMainSnapshot } from "./codebase.js";
 export type { GitReadiness, GitSetupFile, GitSetupOps } from "./setup.js";
 export type { TaskEntry, TaskGit } from "./tasks.js";
@@ -63,6 +64,8 @@ export interface Git {
   tasks?: TaskGit;
   codebase?: CodebaseGitOps;
   repoInfo(cwd: string): Promise<RepoInfo>;
+  /** URL of the `origin` remote, or null when there is none. Read-only: never fetches or pushes. */
+  originUrl?(cwd: string, signal?: AbortSignal): Promise<string | null>;
   listWorktrees(repoDir: string, options?: WorktreeReadOptions): Promise<GitWorktree[]>;
   /** Resolves a revision to a full commit hash. */
   resolveCommit(repoDir: string, rev: string): Promise<string>;
@@ -186,6 +189,16 @@ async function withSnapshotIndex<T>(
   }
 }
 
+/** The UTF-8 text of `bytes`, or undefined when they are not valid UTF-8. */
+function strictUtf8(bytes: Uint8Array): string | undefined {
+  try {
+    // ignoreBOM keeps a leading byte order mark, as Buffer#toString did, so content is unchanged.
+    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+  } catch {
+    return undefined;
+  }
+}
+
 function statusFromLetter(letter: string): ChangeStatus {
   switch (letter[0]) {
     case "A":
@@ -216,6 +229,16 @@ export function parseNameStatus(output: string, untracked: ReadonlySet<string>):
     files.push({ path, status });
   }
   return files;
+}
+
+/**
+ * Repository configuration Code60 writes before creating a worktree, so an agent's own `git`
+ * commands inside it behave like Code60's. On Windows that is `core.longpaths`, in the shared
+ * local configuration (never `extensions.worktreeConfig`); line endings stay with the
+ * repository's `.gitattributes`.
+ */
+export function worktreeConfigCommands(host: HostPlatform = hostPlatform()): string[][] {
+  return host.os === "win32" ? [["config", "--local", "core.longpaths", "true"]] : [];
 }
 
 export function createGit(): Git {
@@ -266,8 +289,11 @@ export function createGit(): Git {
               return "";
             }
             bytes += size;
-            const text = await runGit(["cat-file", "blob", oid], worktree, { signal });
-            if (text.includes("\0") || text.includes("\ufffd")) {
+            const blob = await runGitBytes(["cat-file", "blob", oid], worktree, { signal });
+            // Decode strictly: a lossy decode turns invalid bytes into U+FFFD, which a valid
+            // UTF-8 file may also contain, so that character cannot be the binary test.
+            const text = strictUtf8(blob);
+            if (text === undefined || text.includes("\0")) {
               limitation = "Binary or non-UTF-8 file";
               return "";
             }
@@ -295,6 +321,14 @@ export function createGit(): Git {
         return { files, truncated };
       };
       return captured ? read({}) : withSnapshotIndex(worktree, read, signal);
+    },
+    async originUrl(cwd, signal) {
+      try {
+        return (await runGit(["remote", "get-url", "origin"], cwd, { signal })).trim() || null;
+      } catch (error) {
+        if (signal?.aborted || !(error instanceof GitError)) throw error;
+        return null;
+      }
     },
     async repoInfo(cwd) {
       let out: string;
@@ -341,9 +375,10 @@ export function createGit(): Git {
       await coordinateMetadata(
         repoDir,
         async () => {
-          const args = ["worktree", "add", "--quiet", "-b", branch, path, base];
-          if (signal) await runSetupGit(args, repoDir, signal);
-          else await runGit(args, repoDir);
+          const run = (args: readonly string[]) =>
+            signal ? runSetupGit(args, repoDir, signal) : runGit(args, repoDir);
+          for (const config of worktreeConfigCommands()) await run(config);
+          await run(["worktree", "add", "--quiet", "-b", branch, path, base]);
         },
         signal,
       );

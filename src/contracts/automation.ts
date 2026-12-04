@@ -3,7 +3,7 @@ import { z } from "zod";
 // Keep code generation disabled when this module is imported directly.
 z.config({ jitless: true });
 
-import { durationSchema, TOOL_KINDS } from "./values.js";
+import { durationSchema, isAbsoluteLocalPath, TOOL_KINDS } from "./values.js";
 import { workflowTaskSchema } from "./workflows.js";
 
 /** Version of the local scheduler service protocol and its private state file. */
@@ -116,7 +116,7 @@ const absolutePath = z
   .min(1)
   .max(4096)
   .refine(
-    (path) => !path.includes("\0") && (path.startsWith("/") || /^[A-Za-z]:[\\/]/.test(path)),
+    (path) => !path.includes("\0") && isAbsoluteLocalPath(path),
     "The repository must be an absolute path",
   );
 const decimal = z.string().regex(/^\d{1,40}$/);
@@ -466,9 +466,8 @@ export interface ServiceStatus {
   activeExecutionIds?: string[];
 }
 
-/** Read-only native registration and live scheduler health; not persisted state. */
+/** Read-only live scheduler health; not persisted state. */
 export interface SchedulerStatus {
-  installed: boolean;
   nativeState: "running" | "stopped" | "unavailable";
   service: ServiceStatus | null;
 }

@@ -14,14 +14,15 @@ export function animatePageTransition(panel: HTMLElement): (() => void) | undefi
   const duration = Number.parseFloat(time) * (time.endsWith("ms") ? 1 : 1000);
   if (!Number.isFinite(duration) || duration <= 0) return;
   const specific = panel.querySelectorAll<HTMLElement>(
-    '.chat-conversations > .orchestration-chat-page .transcript, :scope > .settings-page > [role="tabpanel"]',
+    ':scope > .settings-page > [role="tabpanel"]',
   );
-  const candidates = panel.id === "panel-chat" ? [...specific] : [...specific, ...panel.children];
+  // Conversations appear in place: a chat never slides, fades or replays an entrance.
+  const candidates = panel.id === "panel-chat" ? [] : [...specific, ...panel.children];
   const content = candidates.find(
     (node): node is HTMLElement =>
       node instanceof HTMLElement &&
       !node.closest("[hidden], [inert]") &&
-      !node.matches(".error-banner, .warning-banner") &&
+      !node.matches(".error-banner, .warning-banner, .error-notice") &&
       node.getClientRects().length > 0,
   );
   if (!content) return;

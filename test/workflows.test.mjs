@@ -1,4 +1,5 @@
-import { readFile } from "node:fs/promises";
+import { readFileSync } from "node:fs";
+import { access, readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
 
@@ -9,12 +10,16 @@ const release = parse(
 const protection = JSON.parse(
   await readFile(new URL("../.github/rulesets/protected-branches.json", import.meta.url), "utf8"),
 );
-const native = parse(
-  await readFile(new URL("../.github/workflows/native-validation.yml", import.meta.url), "utf8"),
+const nextReleaseProtection = JSON.parse(
+  await readFile(
+    new URL("../.github/rulesets/next-release-branches.json", import.meta.url),
+    "utf8",
+  ),
 );
-const nativeTests = parse(
-  await readFile(new URL("../.github/workflows/native-tests.yml", import.meta.url), "utf8"),
-);
+const action = async (name) =>
+  parse(await readFile(new URL(`../.github/actions/${name}/action.yml`, import.meta.url), "utf8"));
+const payloadAction = await action("linux-payload");
+const imageAction = await action("docker-image-acceptance");
 const packageJson = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
 describe("branch protection policy", () => {
   it("actively protects the default, main, and dev branches without bypasses or exclusions", () => {
@@ -32,6 +37,7 @@ describe("branch protection policy", () => {
   it("requires PRs without a second approver, resolved discussions, and prevents destructive branch updates", () => {
     expect(protection.rules.map((rule) => rule.type).sort()).toEqual([
       "deletion",
+      "merge_queue",
       "non_fast_forward",
       "pull_request",
       "required_status_checks",
@@ -44,6 +50,19 @@ describe("branch protection policy", () => {
     });
   });
 
+  it("merges through a squash merge queue that builds all-green groups of up to five", () => {
+    const queue = protection.rules.find((rule) => rule.type === "merge_queue");
+    expect(queue.parameters).toEqual({
+      merge_method: "SQUASH",
+      grouping_strategy: "ALLGREEN",
+      max_entries_to_build: 5,
+      min_entries_to_merge: 1,
+      max_entries_to_merge: 5,
+      min_entries_to_merge_wait_minutes: 0,
+      check_response_timeout_minutes: 60,
+    });
+  });
+
   it("requires the real aggregate CI check from GitHub Actions on an up-to-date branch", () => {
     const checks = protection.rules.find((rule) => rule.type === "required_status_checks");
     expect(checks.parameters).toEqual({
@@ -53,460 +72,534 @@ describe("branch protection policy", () => {
     });
     // Every PR must emit the required check, including documentation-only PRs.
     expect(ci.on.pull_request).toBeNull();
-    expect(ci.on.push).toEqual({ branches: ["main"] });
+    // The queue already tested the tree main receives, so main reruns only for a lockfile change
+    // (which also saves the npm cache other runs restore from main) and once a night for drift.
+    expect(ci.on.push).toEqual({ branches: ["main"], paths: ["package-lock.json"] });
+    expect(ci.on.schedule).toHaveLength(1);
+    // A merge queue builds a temporary merge-group commit and needs the same aggregate check there.
+    expect(ci.on).toHaveProperty("merge_group", null);
     expect(ci.on).toHaveProperty("workflow_dispatch", null);
     expect(ci.jobs.passed.if).toBe("always()");
     expect(ci.jobs.passed.needs).toEqual([
       "impact",
       "check",
+      "burn-in",
       "browser",
-      "package",
-      "clean-install",
       "payload",
-      "payload-acceptance",
-      "payload-clean-install",
-      "update",
-      "uninstall",
-      "mac",
+      "docker",
+      "platform",
+      "tla",
     ]);
   });
 });
 
-describe("browser and package validation", () => {
-  it("splits Linux payload production from independent verified acceptance consumers", () => {
-    const producer = ci.jobs.payload;
-    expect(producer.needs).toBe("impact");
-    expect(producer["timeout-minutes"]).toBe(15);
+// Long-lived next/** branches hold the next minor or major release so hotfixes on main stay
+// unblocked (KB-OPS-016). They need CI and pull requests but no queue, and must accept merge
+// commits from main so repeated syncs do not replay the same conflicts.
+describe("next release branch protection policy", () => {
+  it("protects only next/** branches, without bypasses", () => {
+    expect(nextReleaseProtection.target).toBe("branch");
+    expect(nextReleaseProtection.enforcement).toBe("active");
+    expect(nextReleaseProtection.bypass_actors).toEqual([]);
+    expect(nextReleaseProtection.conditions).toEqual({
+      ref_name: { include: ["refs/heads/next/**"], exclude: [] },
+    });
+  });
+
+  it("requires PRs and CI, blocks force pushes, and allows sync merge commits", () => {
+    expect(nextReleaseProtection.rules.map((rule) => rule.type).sort()).toEqual([
+      "non_fast_forward",
+      "pull_request",
+      "required_status_checks",
+    ]);
+    const pullRequest = nextReleaseProtection.rules.find((rule) => rule.type === "pull_request");
+    expect(pullRequest.parameters).toMatchObject({
+      required_approving_review_count: 0,
+      required_review_thread_resolution: true,
+      allowed_merge_methods: ["merge", "squash"],
+    });
+    const checks = nextReleaseProtection.rules.find(
+      (rule) => rule.type === "required_status_checks",
+    );
+    expect(checks.parameters.required_status_checks).toEqual([
+      { context: ci.jobs.passed.name, integration_id: 15368 },
+    ]);
+  });
+});
+
+// Code60 ships only as a Docker image: the gate is Linux and ends in image acceptance. The one
+// job that leaves Linux is the platform contract layer (KB-ARCH-010).
+describe("Docker-only validation", () => {
+  const exec = "npm run devcontainer -- exec ";
+  const verifyArtifact = "npm run verify:artifact -- release/payloads/linux-x64.json";
+  const imageTest = "npm run test:docker -- release/payloads/linux-x64.json";
+  const workflows = [
+    ["ci", ci],
+    ["release", release],
+  ];
+  const position = (job, command) => job.steps.findIndex((step) => step.run === command);
+
+  it("keeps Linux jobs, one bounded platform contract job and no native distribution acceptance", async () => {
+    expect(Object.keys(ci.jobs)).toEqual([
+      "impact",
+      "check",
+      "burn-in",
+      "browser",
+      "payload",
+      "docker",
+      "platform",
+      "tla",
+      "quarantine",
+      "passed",
+    ]);
+    expect(Object.keys(release.jobs)).toEqual(["preflight", "validate", "payload", "docker"]);
+    for (const [, workflow] of workflows) {
+      for (const [name, job] of Object.entries(workflow.jobs))
+        if (name !== "platform") expect(job["runs-on"]).toBe("ubuntu-24.04");
+      const { platform: _platform, ...linuxJobs } = workflow.jobs;
+      expect(JSON.stringify(linuxJobs)).not.toContain("macos");
+      const text = JSON.stringify(workflow);
+      for (const forbidden of [
+        "native-tests",
+        "test:setup",
+        "test:update",
+        "test:uninstall",
+        "test:installation",
+        "test:packaged",
+        "package:app",
+        "package:bootstrap",
+        "npm publish",
+        "electron",
+      ])
+        expect(text).not.toContain(forbidden);
+    }
+    // The platform layer runs the platform module and the adapter contract: plain Node, no
+    // packaging, no Electron, and its timeout is the layer's ten-minute budget.
+    const platform = ci.jobs.platform;
+    expect(platform["runs-on"]).toBe("${{ matrix.os }}");
+    expect(platform.strategy).toEqual({
+      "fail-fast": false,
+      matrix: { os: ["ubuntu-24.04", "macos-15", "windows-2025"] },
+    });
+    expect(platform.defaults).toEqual({ run: { shell: "bash" } });
+    expect(platform["timeout-minutes"]).toBe(10);
+    expect(platform.if).toBe("contains(fromJSON(needs.impact.outputs.jobs), 'platform')");
     expect(
-      producer.steps.some(
-        (step) => step.run === "npm run devcontainer -- exec npm run package:payload",
-      ),
-    ).toBe(true);
-    expect(
-      producer.steps.some(
-        (step) => step.run === "npm run devcontainer -- down" && step.if === "always()",
-      ),
-    ).toBe(true);
-    const upload = producer.steps.find((step) => step.with?.name === "code60-linux-payload");
+      platform.steps.filter((step) => step.run).map((step) => [step.if ?? null, step.run]),
+    ).toEqual([
+      // Windows is a supported host in the manifest, so every runner installs the same way.
+      [null, "ONNXRUNTIME_NODE_INSTALL=skip npm ci"],
+      // Every operating system with an adapter runs the whole platform module, Windows included.
+      [null, "npm run test:platform"],
+    ]);
+    expect(release.jobs).not.toHaveProperty("platform");
+    // Droid reviews were removed: the Factory subscription lapsed and the checks only failed.
+    for (const removed of [
+      "native-tests.yml",
+      "native-validation.yml",
+      "droid-review.yml",
+      "droid.yml",
+    ])
+      await expect(
+        access(new URL(`../.github/workflows/${removed}`, import.meta.url)),
+      ).rejects.toThrow();
+  });
+
+  it("builds, proves and hands off the Linux payload in one shared action", () => {
+    const steps = payloadAction.runs.steps;
+    expect(payloadAction.runs.using).toBe("composite");
+    const order = [
+      "ONNXRUNTIME_NODE_INSTALL=skip npm ci",
+      "npm run devcontainer -- up",
+      `${exec}npm ci`,
+      `${exec}npm run prepare:models`,
+      `${exec}npm run package:payload`,
+      `${exec}npm run test:payload`,
+      // Real-model ranking and worker behavior stay merge-gating without npm package acceptance.
+      `${exec}node scripts/test-rag-model.mjs`,
+      "npm run devcontainer -- down",
+    ].map((command) => steps.findIndex((step) => step.run === command));
+    expect(order.every((index) => index >= 0)).toBe(true);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(steps[order.at(-1)].if).toBe("always()");
+    for (const step of steps.filter((entry) => entry.run)) expect(step.shell).toBe("bash");
+    // Smoke evidence is retained even when acceptance fails and the handoff is skipped.
+    const evidence = steps.find((step) => step.with?.path === "test-results/payload/");
+    expect(evidence.if).toBe("always()");
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression
+    expect(evidence.with.name).toBe("${{ inputs.evidence-name }}");
+    expect(steps.indexOf(evidence)).toBeGreaterThan(order.at(-1));
+    const upload = steps.find((step) => step.with?.name === "code60-linux-payload");
     expect(upload.if).toBeUndefined();
     expect(upload.with).toMatchObject({
-      name: "code60-linux-payload",
       path: "release/payloads/",
       "if-no-files-found": "error",
     });
-    for (const forbidden of [
-      "process-identity.test.ts",
-      "test:payload",
-      "test:setup",
-      "test:update",
-      "test:uninstall",
-      "test:installation",
-      "test:packaged:clean",
-      "test:packaged:concurrent",
-    ]) {
-      expect(producer.steps.some((step) => step.run?.includes(forbidden))).toBe(false);
-    }
-
-    const consumers = {
-      "payload-acceptance": {
-        evidence: "payload-acceptance-evidence",
-        expectedRun: "npm run devcontainer -- exec npm run test:payload",
-        needsHostBuild: false,
-      },
-      "payload-clean-install": {
-        evidence: "payload-clean-install-evidence",
-        expectedRun: "npm run test:packaged:clean -- --payload release/payloads/linux-x64.json",
-        needsHostBuild: true,
-      },
-      update: {
-        evidence: "offline-update-evidence",
-        expectedRun: "npm run test:packaged:clean -- --update release/payloads/linux-x64.json",
-        needsHostBuild: true,
-      },
-      uninstall: {
-        evidence: "concurrent-uninstall-evidence",
-        expectedRun:
-          "npm run test:packaged:concurrent -- --uninstall release/payloads/linux-x64.json",
-        needsHostBuild: true,
-      },
-    };
-    for (const [name, spec] of Object.entries(consumers)) {
-      const job = ci.jobs[name];
-      expect(job.needs).toEqual(["impact", "payload"]);
-      expect(job["timeout-minutes"]).toBe(30);
-      expect(job.steps[0].with.ref).toBe(producer.steps[0].with.ref);
-      const download = job.steps.findIndex((step) =>
-        step.uses?.startsWith("actions/download-artifact@"),
-      );
-      const verify = job.steps.findIndex(
-        (step) => step.run === "npm run verify:artifact -- release/payloads/linux-x64.json",
-      );
-      const run = job.steps.findIndex((step) => step.run === spec.expectedRun);
-      expect(job.steps[download].with).toEqual({
-        name: "code60-linux-payload",
-        path: "release/payloads/",
-      });
-      expect(download).toBeLessThan(verify);
-      expect(verify).toBeLessThan(run);
-      if (spec.needsHostBuild) {
-        const install = job.steps.findIndex(
-          (step) => step.run === "ONNXRUNTIME_NODE_INSTALL=skip npm ci",
-        );
-        const build = job.steps.findIndex((step) => step.run === "npm run build:distribution");
-        expect(install).toBeGreaterThanOrEqual(0);
-        expect(build).toBeGreaterThan(install);
-        expect(build).toBeLessThan(run);
-      } else {
-        const containerBuild = job.steps.findIndex(
-          (step) => step.run === "npm run devcontainer -- exec npm run build",
-        );
-        expect(containerBuild).toBeGreaterThan(verify);
-        expect(containerBuild).toBeLessThan(run);
-        expect(
-          job.steps.some(
-            (step) => step.run === "npm run devcontainer -- down" && step.if === "always()",
-          ),
-        ).toBe(true);
-      }
-      const evidenceUpload = job.steps.find((step) => step.with?.name === spec.evidence);
-      expect(evidenceUpload.if).toBe("always()");
-      expect(evidenceUpload.with.path).toContain("test-results/artifact-handoff/");
-    }
-
-    const passedStep = ci.jobs.passed.steps.at(-1);
-    expect(passedStep.env.CI_NEEDS).toContain("toJSON(needs)");
-    expect(passedStep.run).toBe("node scripts/ci-impact.mjs gate");
+    expect(steps.at(-1)).toBe(upload);
   });
-  it("requires real installed uninstall/reinstall acceptance checks", () => {
-    expect(
-      ci.jobs.uninstall.steps.some(
-        (step) =>
-          step.run ===
-          "npm run test:packaged:concurrent -- --uninstall release/payloads/linux-x64.json",
-      ),
-    ).toBe(true);
-    expect(
-      nativeTests.jobs.uninstall.steps.some((step) => step.run === "npm run test:uninstall"),
-    ).toBe(true);
-    for (const [workflow, devcontainerJob] of [
-      [ci, ci.jobs["payload-acceptance"]],
-      [release, release.jobs.payload],
-    ]) {
-      const job = workflow.jobs.uninstall;
-      expect([job.needs].flat()).toContain("payload");
-      expect(job["timeout-minutes"]).toBe(30);
-      expect(job.steps[0].with.ref).toBe(workflow.jobs.payload.steps[0].with.ref);
-      const download = job.steps.findIndex((step) =>
-        step.uses?.startsWith("actions/download-artifact@"),
-      );
-      const verify = job.steps.findIndex(
-        (step) => step.run === "npm run verify:artifact -- release/payloads/linux-x64.json",
-      );
-      const run = job.steps.findIndex(
-        (step) =>
-          step.run ===
-          "npm run test:packaged:concurrent -- --uninstall release/payloads/linux-x64.json",
-      );
-      expect(job.steps[download].with.name).toBe("code60-linux-payload");
-      expect(download).toBeLessThan(verify);
-      expect(verify).toBeLessThan(run);
-      const build = job.steps.findIndex((step) => step.run === "npm run build:distribution");
-      const install = job.steps.findIndex(
-        (step) => step.run === "ONNXRUNTIME_NODE_INSTALL=skip npm ci",
-      );
-      expect(install).toBeGreaterThanOrEqual(0);
-      expect(build).toBeGreaterThan(install);
-      expect(build).toBeLessThan(run);
-      expect(
-        job.steps.some(
-          (step) =>
-            step.if === "always()" &&
-            step.with?.path?.includes("test-results/clean-install-concurrent/"),
-        ),
-      ).toBe(true);
-      expect(
-        workflow.jobs.payload.steps.some((step) => step.run?.includes("test:packaged:concurrent")),
-      ).toBe(false);
-      expect(
-        devcontainerJob.steps.some(
-          (step) =>
-            step.run ===
-            "npm run devcontainer -- exec env CODE60_REQUIRE_NATIVE_PROCESS_INSPECTION=1 npx --no-install vitest run src/platform/process-identity.test.ts",
-        ),
-      ).toBe(true);
-    }
-    expect(nativeTests.jobs.uninstall.needs).toBe("test");
-    expect(nativeTests.jobs.test["timeout-minutes"]).toBe(45);
-    expect(nativeTests.jobs.uninstall["timeout-minutes"]).toBe(35);
-    expect(nativeTests.jobs.test.steps.some((step) => step.run === "npm run test:uninstall")).toBe(
-      false,
-    );
-    const steps = nativeTests.jobs.uninstall.steps;
-    expect(steps.some((step) => step.run === "ONNXRUNTIME_NODE_INSTALL=skip npm ci")).toBe(true);
+
+  it("verifies the payload artifact before accepting the image in one shared action", () => {
+    const steps = imageAction.runs.steps;
+    expect(imageAction.runs.using).toBe("composite");
+    expect(steps[0].name).toBe("Prepare isolated runner Docker engine");
     const download = steps.findIndex((step) => step.uses?.startsWith("actions/download-artifact@"));
     expect(steps[download].with).toEqual({
-      name: "code60-darwin-payload",
+      name: "code60-linux-payload",
       path: "release/payloads/",
     });
-    const verify = steps.findIndex(
-      (step) => step.run === "npm run verify:artifact -- release/payloads/darwin-arm64.json",
-    );
-    expect(download).toBeLessThan(verify);
-    expect(verify).toBeLessThan(steps.findIndex((step) => step.run === "npm run test:uninstall"));
-    expect(steps[0].with).toMatchObject({
-      ref: expect.stringMatching(/^\$\{\{ inputs\.ref \}\}$/),
-      "persist-credentials": false,
-    });
-    expect(steps[0].with.ref).toBe(nativeTests.jobs.test.steps[0].with.ref);
-    expect(
-      nativeTests.jobs.uninstall.steps.find(
-        (step) => step.with?.name === "native-uninstall-evidence",
-      ).with.path,
-    ).toContain("test-results/uninstall/");
-    expect(
-      ci.jobs["payload-clean-install"].steps.find(
-        (step) => step.with?.name === "payload-clean-install-evidence",
-      ).with.path,
-    ).toContain("test-results/clean-install/");
-    expect(
-      ci.jobs.update.steps.find((step) => step.with?.name === "offline-update-evidence").with.path,
-    ).toContain("test-results/clean-install/");
-    expect(
-      ci.jobs.uninstall.steps.find((step) => step.with?.name === "concurrent-uninstall-evidence")
-        .with.path,
-    ).toContain("test-results/clean-install-concurrent/");
-    expect(
-      release.jobs.uninstall.steps.some(
-        (step) =>
-          step.run ===
-          "npm run test:packaged:concurrent -- --uninstall release/payloads/linux-x64.json",
-      ),
-    ).toBe(true);
-  });
-  it("requires packaged setup acceptance and keeps native setup behind isolated fixtures", () => {
-    expect(
-      ci.jobs["payload-acceptance"].steps.some(
-        (step) => step.run === "npm run devcontainer -- exec npm run test:setup",
-      ),
-    ).toBe(true);
-    expect(
-      ci.jobs["payload-clean-install"].steps.some(
-        (step) =>
-          step.run === "npm run test:packaged:clean -- --setup release/payloads/linux-x64.json",
-      ),
-    ).toBe(true);
-    expect(nativeTests.jobs.test.steps.some((step) => step.run === "npm run test:setup")).toBe(
-      true,
-    );
-    expect(
-      ci.jobs["payload-acceptance"].steps.some(
-        (step) => step.run === "npm run devcontainer -- exec npm run test:update",
-      ),
-    ).toBe(true);
-    const acceptanceCommands = ci.jobs["payload-acceptance"].steps.map((step) => step.run);
-    const chromiumInstall = acceptanceCommands.indexOf(
-      "npm run devcontainer -- exec npx --no-install playwright install chromium",
-    );
-    expect(chromiumInstall).toBeGreaterThanOrEqual(0);
-    expect(chromiumInstall).toBeLessThan(
-      acceptanceCommands.indexOf("npm run devcontainer -- exec npm run test:update"),
-    );
-    expect(
-      ci.jobs.update.steps.some(
-        (step) =>
-          step.run === "npm run test:packaged:clean -- --update release/payloads/linux-x64.json",
-      ),
-    ).toBe(true);
-    expect(nativeTests.jobs.workflows.strategy.matrix.include[0].command).toBe(
-      "npm run test:update",
-    );
-  });
-  it("runs native installed update journeys with separate evidence", () => {
-    const job = nativeTests.jobs.workflows;
-    expect(job.strategy.matrix.include.map((entry) => entry.command)).toEqual([
-      "npm run test:update",
-    ]);
-    expect(job.needs).toBe("test");
-    expect(job["timeout-minutes"]).toBe(35);
-    expect(job.strategy["fail-fast"]).toBe(false);
-    expect(job.strategy["max-parallel"]).toBe(2);
-    expect(job.steps[0].with.ref).toBe(nativeTests.jobs.test.steps[0].with.ref);
-    const download = job.steps.findIndex((step) =>
-      step.uses?.startsWith("actions/download-artifact@"),
-    );
-    const verify = job.steps.findIndex(
-      (step) => step.run === "npm run verify:artifact -- release/payloads/darwin-arm64.json",
-    );
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression
-    const run = job.steps.findIndex((step) => step.run === "${{ matrix.command }}");
-    expect(job.steps[download].with.name).toBe("code60-darwin-payload");
+    const verify = steps.findIndex((step) => step.run === verifyArtifact);
+    const run = steps.findIndex((step) => step.run === imageTest);
     expect(download).toBeLessThan(verify);
     expect(verify).toBeLessThan(run);
-    expect(
-      job.steps.some(
-        (step) =>
-          // biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression
-          step.if === "always()" && step.with?.name === "native-workflows-${{ matrix.name }}",
-      ),
-    ).toBe(true);
+    const evidence = steps.at(-1);
+    expect(evidence.if).toBe("always()");
+    expect(evidence.with.path).toContain("test-results/artifact-handoff/");
+    expect(evidence.with.path).toContain("test-results/docker/");
   });
-  it("uses Node 24 and validates the real browser and installed package", () => {
-    for (const name of ["check", "browser", "package"])
+
+  it.each([
+    ["ci", ci, "payload-acceptance-evidence", "docker-acceptance-evidence", 7],
+    [
+      "release",
+      release,
+      "release-linux-acceptance-evidence",
+      "release-docker-acceptance-evidence",
+      14,
+    ],
+  ])(
+    "shares payload and image acceptance instead of repeating it (%s)",
+    (_name, workflow, payloadEvidence, imageEvidence, days) => {
+      const { payload, docker } = workflow.jobs;
+      expect(payload.env).toEqual({ COMPOSE_BAKE: "false" });
+      expect(payload["timeout-minutes"]).toBe(20);
+      expect(docker["timeout-minutes"]).toBe(25);
+      expect([docker.needs].flat()).toContain("payload");
+      for (const [job, uses, evidence] of [
+        [payload, "./.github/actions/linux-payload", payloadEvidence],
+        [docker, "./.github/actions/docker-image-acceptance", imageEvidence],
+      ]) {
+        // Checkout and Node setup stay with the caller; everything else is the shared action.
+        expect(job.steps.map((step) => step.uses.replace(/@.*/, ""))).toEqual([
+          "actions/checkout",
+          "actions/setup-node",
+          uses,
+        ]);
+        expect(job.steps[0].with["persist-credentials"]).toBe(false);
+        expect(job.steps.at(-1).with).toEqual({
+          "evidence-name": evidence,
+          "retention-days": days,
+        });
+      }
+      expect(docker.steps[0].with.ref).toBe(payload.steps[0].with.ref);
+    },
+  );
+
+  it("uses Node 24, runs the real browser journeys and gates on the aggregate check", () => {
+    for (const name of ["check", "browser", "payload", "docker", "tla"])
       expect(
         ci.jobs[name].steps.some(
           (step) =>
             step.uses?.startsWith("actions/setup-node") && step.with["node-version"] === "24",
         ),
       ).toBe(true);
-    expect(ci.jobs.browser.steps.some((step) => step.run === "npm run test:browser")).toBe(true);
-    expect(ci.jobs.package.steps.some((step) => step.run === "npm run test:packaged")).toBe(true);
-    expect(ci.jobs["clean-install"].needs).toEqual(["impact", "package"]);
-    expect(ci.jobs["clean-install"]["timeout-minutes"]).toBe(30);
+    // The journeys are sharded so they no longer set the length of every run; npm appends the
+    // shard to the script's last command, which is playwright test.
+    expect(ci.jobs.browser.strategy).toEqual({ "fail-fast": false, matrix: { shard: [1, 2, 3] } });
     expect(
-      ci.jobs["clean-install"].steps.some(
-        (step) =>
-          step.name === "Prepare isolated runner Docker engine" && step["timeout-minutes"] === 2,
-      ),
-    ).toBe(true);
-    expect(
-      ci.jobs["clean-install"].steps.some((step) => step.run === "npm run test:packaged:clean"),
-    ).toBe(true);
-    expect(ci.jobs.passed.steps.at(-1).env.CI_NEEDS).toContain("toJSON(needs)");
-    expect(
-      ci.jobs.payload.steps.some(
-        (step) => step.run === "npm run devcontainer -- exec npm run package:payload",
-      ),
-    ).toBe(true);
-    expect(
-      ci.jobs["payload-clean-install"].steps.some(
-        (step) =>
-          step.run === "npm run test:packaged:clean -- --payload release/payloads/linux-x64.json",
-      ),
-    ).toBe(true);
-    expect(ci.jobs.passed.steps.at(-1).run).toBe("node scripts/ci-impact.mjs gate");
-    expect(
-      ci.jobs["payload-clean-install"].steps.some(
-        (step) =>
-          step.run === "npm run test:packaged:clean -- --managed release/payloads/linux-x64.json",
-      ),
-    ).toBe(true);
-    expect(
-      ci.jobs["payload-acceptance"].steps.some(
-        (step) =>
-          step.run === "npm run devcontainer -- exec npm run test:installation -- --require-fish",
-      ),
-    ).toBe(true);
-    expect(JSON.stringify(ci)).not.toContain("electron");
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression
+      position(ci.jobs.browser, "npm run test:browser -- --shard=${{ matrix.shard }}/3"),
+    ).toBeGreaterThanOrEqual(0);
+    expect(packageJson.scripts["test:browser"]).toBe("npm run build && playwright test");
+    // Every shard keeps its own results, under names the weekly flake report still collects.
+    const artifacts = ci.jobs.browser.steps
+      .filter((step) => step.uses?.startsWith("actions/upload-artifact@"))
+      .map((step) => step.with.name);
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression
+    for (const name of artifacts) expect(name).toContain("${{ matrix.shard }}");
+    expect(artifacts.filter((name) => name.startsWith("reports-"))).toHaveLength(1);
+    expect(ci.jobs.docker.needs).toEqual(["impact", "payload"]);
+    // The lock model needs no install: its runner uses Node built-ins and the runner's Java.
+    expect(ci.jobs.tla.steps.map((step) => step.run).filter(Boolean)).toEqual([
+      "npm run tla:check",
+    ]);
+    expect(packageJson.scripts["tla:check"]).toBe("node scripts/tla.mjs check");
+    const passedStep = ci.jobs.passed.steps.at(-1);
+    expect(passedStep.env.CI_NEEDS).toContain("toJSON(needs)");
+    expect(passedStep.run).toBe("node scripts/ci-impact.mjs gate");
+    for (const job of ["check", "browser", "payload", "docker", "tla"])
+      expect(ci.jobs[job].if).toBe(`contains(fromJSON(needs.impact.outputs.jobs), '${job}')`);
   });
-  it("runs native Apple Silicon validation without signing secrets or real service installation", () => {
-    expect(nativeTests.jobs.test["runs-on"]).toBe("macos-15");
-    expect(JSON.stringify(nativeTests)).not.toContain("secrets.");
-    expect(nativeTests.jobs.test.steps.some((step) => step.run === "npm run test:browser")).toBe(
-      true,
-    );
-    expect(JSON.stringify(nativeTests)).not.toContain("service install");
-    expect(native.jobs.mac.uses).toBe("./.github/workflows/native-tests.yml");
-  });
-  it("requires exact main-based release preflight and both native and Linux validation", () => {
+
+  it("requires exact main-based release preflight and unconditional validation", () => {
     expect(Object.keys(release.on)).toEqual(["workflow_dispatch"]);
     expect(release.jobs.preflight.if).toBe("github.ref == 'refs/heads/main'");
-    expect(release.jobs.package.needs).toEqual(["preflight", "mac"]);
-    expect(release.jobs.payload.env).toEqual({ COMPOSE_BAKE: "false" });
-    expect(release.jobs.bootstrap.needs).toEqual([
-      "preflight",
-      "mac",
-      "package",
-      "payload",
-      "uninstall",
-    ]);
-    expect(nativeTests.jobs.test.steps.some((step) => step.run === "npm run test:payload")).toBe(
-      true,
+    expect(release.jobs.validate.needs).toBe("preflight");
+    expect(release.jobs.payload.needs).toBe("preflight");
+    expect(release.jobs.docker.needs).toEqual(["preflight", "payload"]);
+    const order = ["npm run check", "npm run test:browser"].map((command) =>
+      position(release.jobs.validate, command),
     );
-    expect(JSON.stringify(release)).not.toContain("npm publish");
+    expect(order.every((index) => index >= 0)).toBe(true);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    // A release validates everything: no step or job is impact-selected.
+    for (const job of Object.values(release.jobs).filter(
+      (entry) => entry !== release.jobs.preflight,
+    ))
+      expect(job.if).toBeUndefined();
+    for (const job of Object.values(release.jobs))
+      for (const step of job.steps) expect(step.if ?? "always()").toBe("always()");
     expect(release.permissions).toEqual({ contents: "read" });
     expect(ci.env?.IBM_TELEMETRY_DISABLED).toBe("true");
     expect(release.env?.IBM_TELEMETRY_DISABLED).toBe("true");
-    expect(nativeTests.env?.IBM_TELEMETRY_DISABLED).toBe("true");
-    expect(packageJson.scripts["test:browser"]).toBe("npm run build && playwright test");
   });
 });
 
-describe("impact-selected steps and unconditional release coverage", () => {
-  const stepFor = (job, command) => job.steps.find((step) => step.run === command);
-  it("binds each Linux payload scenario to its own condition", () => {
-    const exec = "npm run devcontainer -- exec npm run ";
-    for (const [jobName, suite, command] of [
-      ["payload-acceptance", "payload-smoke", `${exec}test:payload`],
-      ["payload-acceptance", "setup", `${exec}test:setup`],
-      ["payload-acceptance", "shell", `${exec}test:installation -- --require-fish`],
-      ["payload-acceptance", "update", `${exec}test:update`],
-      ...[
-        ["clean-payload", "payload"],
-        ["managed", "managed"],
-        ["clean-setup", "setup"],
-      ].map(([key, mode]) => [
-        "payload-clean-install",
-        key,
-        `npm run test:packaged:clean -- --${mode} release/payloads/linux-x64.json`,
-      ]),
-    ]) {
-      expect(stepFor(ci.jobs[jobName], command)?.if).toBe(
-        `contains(fromJSON(needs.impact.outputs.plan), '${suite}')`,
-      );
-      expect(stepFor(release.jobs.payload, command)).toBeDefined();
-      expect(stepFor(release.jobs.payload, command).if).toBeUndefined();
+describe("test result reporting and the CI passed gate", () => {
+  it("keeps result files from every test job, pass or fail", () => {
+    const uploads = (job) =>
+      job.steps.filter((step) => step.uses?.startsWith("actions/upload-artifact@"));
+    for (const job of [ci.jobs.check, ci.jobs.browser]) {
+      const reports = uploads(job).find((step) => step.with.path === "test-results/reports/");
+      expect(reports.if).toContain("always()");
     }
-    expect(
-      stepFor(
-        release.jobs.payload,
-        "npm run test:packaged:clean -- --update release/payloads/linux-x64.json",
-      )?.if,
-    ).toBeUndefined();
-    expect(
-      stepFor(
-        release.jobs.uninstall,
-        "npm run test:packaged:concurrent -- --uninstall release/payloads/linux-x64.json",
-      )?.if,
-    ).toBeUndefined();
-    expect(stepFor(release.jobs.package, "npm run test:packaged:clean").if).toBeUndefined();
-    expect(stepFor(release.jobs.package, "node scripts/test-rag-model.mjs").if).toBeUndefined();
+    // The reports have their own artifact, so the failure artifact does not upload them again.
+    const failure = ci.jobs.browser.steps.find(
+      (step) => step.if === "failure()" && step.uses?.startsWith("actions/upload-artifact@"),
+    );
+    expect(failure.with.path).toContain("!test-results/reports/");
   });
 
-  it("selects native suites for PRs and defaults to all native checks for a release", () => {
-    expect(ci.jobs.mac.with.suites).toContain("needs.impact.outputs.plan");
-    expect(release.jobs.mac.with.ref).toContain("needs.preflight.outputs.sha");
-    expect(release.jobs.mac.with.suites).toBeUndefined();
-    expect(JSON.parse(nativeTests.on.workflow_call.inputs.suites.default)).toEqual(["mac-full"]);
-    for (const [command, suite] of [
-      ["npm run test:setup", "mac-setup"],
-      ["npm run test:installation -- --require-fish", "mac-shell"],
-      ["npm run test:packaged", "mac-package"],
-      ["npm run test:payload", "mac-payload"],
-    ]) {
-      const condition = stepFor(nativeTests.jobs.test, command).if;
-      expect(condition).toContain("'mac-full'");
-      expect(condition).toContain(`'${suite}'`);
+  it("judges each merge queue entry on its own commit and retries registry stalls", () => {
+    expect(ci.env.CODE60_COVERAGE_BASE).toBe(
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression
+      "${{ github.event_name == 'merge_group' && 'HEAD^' || '' }}",
+    );
+    // The burn-in falls back to the same base when it has no pull request base of its own.
+    expect(ci.jobs["burn-in"].steps.at(-1).env.CODE60_BURN_IN_BASE).toBe(
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression
+      "${{ github.event.pull_request.base.sha }}",
+    );
+    expect(ci.env.npm_config_fetch_retries).toBe("5");
+    expect(Number(ci.env.npm_config_fetch_retry_maxtimeout)).toBeGreaterThanOrEqual(60_000);
+  });
+
+  it("excludes quarantined tests from required runs and runs them in a non-required job", () => {
+    expect(ci.env.CODE60_QUARANTINE).toBe("exclude");
+    expect(release.jobs.validate.env.CODE60_QUARANTINE).toBe("exclude");
+    expect(ci.jobs.quarantine.env.CODE60_QUARANTINE).toBe("only");
+    expect(ci.jobs.quarantine["continue-on-error"]).toBe(true);
+    expect(ci.jobs.passed.needs).not.toContain("quarantine");
+  });
+
+  it("summarizes retried passes and failures in every test job", () => {
+    for (const job of [ci.jobs.check, ci.jobs.browser]) {
+      const step = job.steps.find(
+        (entry) => entry.run === "node scripts/flake-ledger.mjs summarize",
+      );
+      expect(step.if).toContain("always()");
     }
-    expect(nativeTests.jobs.workflows.if).toContain("'mac-full'");
-    expect(nativeTests.jobs.workflows.if).toContain("'mac-update'");
-    expect(nativeTests.jobs.workflows.strategy.matrix.include.map((entry) => entry.suite)).toEqual([
-      "mac-update",
-    ]);
-    expect(nativeTests.jobs.uninstall.if).toContain("'mac-full'");
-    expect(nativeTests.jobs.uninstall.if).toContain("'mac-uninstall'");
-    for (const job of [
-      "check",
-      "browser",
-      "package",
-      "clean-install",
-      "payload",
-      "payload-acceptance",
-      "payload-clean-install",
-      "update",
-      "uninstall",
-      "mac",
-    ]) {
-      expect(ci.jobs[job].if).toBe(`contains(fromJSON(needs.impact.outputs.jobs), '${job}')`);
+  });
+});
+
+describe("flake hunt and report workflows", () => {
+  const hunt = parse(
+    readFileSync(new URL("../.github/workflows/flake-hunt.yml", import.meta.url), "utf8"),
+  );
+  const report = parse(
+    readFileSync(new URL("../.github/workflows/flake-report.yml", import.meta.url), "utf8"),
+  );
+
+  it("hunts nightly with ten shuffled, retry-free runs plus one under CPU pressure", () => {
+    expect(hunt.on.schedule).toHaveLength(1);
+    expect(hunt.on).toHaveProperty("workflow_dispatch");
+    expect(hunt.permissions).toEqual({ contents: "read" });
+    expect(hunt.jobs.shuffle.strategy.matrix.run).toHaveLength(10);
+    expect(hunt.jobs.shuffle.strategy["fail-fast"]).toBe(false);
+    for (const job of [hunt.jobs.shuffle, hunt.jobs.stress]) {
+      const command = job.steps.map((step) => step.run ?? "").join("\n");
+      expect(command).toContain("--sequence.shuffle");
+      expect(command).toContain("--retry=0");
     }
+    expect(hunt.jobs.stress.steps.map((step) => step.run ?? "").join("\n")).toContain(
+      "stress-ng --cpu 2",
+    );
+  });
+
+  it("repeats the platform contract suite on all three operating systems, retry-free", () => {
+    const platform = hunt.jobs.platform;
+    expect(platform.strategy).toEqual({
+      "fail-fast": false,
+      matrix: { os: ["ubuntu-24.04", "macos-15", "windows-2025"] },
+    });
+    const command = platform.steps.map((step) => step.run ?? "").join("\n");
+    expect(command).toContain("npm run test:platform --");
+    expect(command).toContain("--sequence.shuffle");
+    expect(command).toContain("--retry=0");
+    // Like L1 itself, no Electron and no packaging.
+    expect(command).not.toMatch(/package:|electron/i);
+    expect(hunt.jobs.report.needs).toEqual(["shuffle", "stress", "platform"]);
+    // The report takes each record's operating system from the job that produced it.
+    expect(JSON.stringify(hunt.jobs.report)).not.toContain('os:\\"linux\\"');
+  });
+
+  it("reports weekly with read-only access and never as a required check", () => {
+    expect(report.on.schedule).toHaveLength(1);
+    expect(report.permissions).toEqual({ contents: "read", actions: "read" });
+    expect(JSON.stringify(report)).not.toContain("secrets.");
+    expect(JSON.stringify(hunt)).not.toContain("secrets.");
+  });
+});
+
+describe("desktop release dry run", () => {
+  const workflow = (name) =>
+    parse(readFileSync(new URL(`../.github/workflows/${name}.yml`, import.meta.url), "utf8"));
+  const runs = (job) => job.steps.map((step) => step.run ?? "").join("\n");
+
+  it("hands the tested Windows tree to the release job, recorded before the tests", () => {
+    const steps = workflow("desktop").jobs.package.steps;
+    const index = (text) => steps.findIndex((step) => (step.run ?? "").includes(text));
+    expect(index("desktop-tree.mjs write")).toBeGreaterThan(index("npm run package:desktop"));
+    expect(index("desktop-tree.mjs write")).toBeLessThan(index("scripts/test-desktop.mjs"));
+    expect(index("desktop-tree.mjs verify")).toBeGreaterThan(index("scripts/test-desktop.mjs"));
+    const upload = steps.find((step) => step.with?.name === "desktop-tree-${{ matrix.target }}");
+    expect(upload.if).toBe("runner.os == 'Windows' && inputs.journey != 'update'");
+    expect(upload.with.path).toContain("tree.json");
+    // Files whose names start with a dot are part of the tree the release job verifies.
+    expect(upload.with["include-hidden-files"]).toBe(true);
+  });
+
+  it("builds every target unless a run started by hand narrows it", () => {
+    const desktop = workflow("desktop");
+    // L2 also covers next/** release branches before they land on main (KB-OPS-016).
+    expect(desktop.on.push).toEqual({ branches: ["main", "next/**"] });
+    const targets = ["darwin-arm64", "linux-x64", "linux-arm64", "win32-x64", "win32-arm64"];
+    const { target, journey } = desktop.on.workflow_dispatch.inputs;
+    expect(target).toMatchObject({ type: "choice", default: "all", options: ["all", ...targets] });
+    expect(journey).toMatchObject({ type: "choice", default: "all", options: ["all", "update"] });
+    // Pushes and nightly runs carry no inputs: an empty target means all five.
+    const job = desktop.jobs.package;
+    expect(job.strategy.matrix.target).toBe(
+      `\${{ fromJSON((inputs.target || 'all') == 'all' && '${JSON.stringify(targets)}' || format('["{0}"]', inputs.target)) }}`,
+    );
+    // Every target has a runner of its own system and architecture.
+    const runners = JSON.parse(
+      /fromJSON\('(\{[^']+\})'\)\[matrix\.target\]/.exec(job["runs-on"])[1],
+    );
+    expect(runners).toEqual({
+      "darwin-arm64": "macos-15",
+      "linux-x64": "ubuntu-24.04",
+      "linux-arm64": "ubuntu-24.04-arm",
+      "win32-x64": "windows-2025",
+      "win32-arm64": "windows-11-arm",
+    });
+    // The update journey alone skips packaging, the install journey and every upload, so such a
+    // run hands nothing to a release. The update steps themselves never depend on the choice.
+    const narrowed = (step) => (step.if ?? "").includes("inputs.journey != 'update'");
+    const named = (text) =>
+      job.steps.filter((step) =>
+        `${step.name ?? ""} ${step.run ?? ""} ${step.uses ?? ""}`.includes(text),
+      );
+    for (const text of [
+      "npm run package:desktop",
+      "desktop-tree.mjs write",
+      "Smoke test the packaged app",
+      "desktop-tree.mjs verify",
+      "actions/upload-artifact",
+    ]) {
+      expect(named(text).length, text).toBeGreaterThan(0);
+      for (const step of named(text)) expect(narrowed(step), text).toBe(true);
+    }
+    for (const text of ["npm run package:payload", "test-desktop-update.mjs"]) {
+      expect(named(text).length, text).toBeGreaterThan(0);
+      for (const step of named(text)) expect(narrowed(step), text).toBe(false);
+    }
+  });
+
+  it("signs only what an accepted run built, and neither builds nor publishes", () => {
+    const release = workflow("release-desktop");
+    expect(Object.keys(release.on)).toEqual(["workflow_dispatch"]);
+    expect(release.permissions).toEqual({ contents: "read", actions: "read" });
+    const job = release.jobs.sign;
+    expect(job.permissions).toBeUndefined();
+    const text = JSON.stringify(release);
+    for (const forbidden of [
+      "secrets.",
+      "package:payload",
+      "package:desktop",
+      "npm run build",
+      "upload-artifact",
+      "gh release",
+      "npm publish",
+    ])
+      expect(text, forbidden).not.toContain(forbidden);
+    // The commit comes from the accepted run, which must be a Desktop packages run that passed.
+    const accepted = job.steps.find((step) => step.id === "accepted");
+    expect(accepted.run).toContain('"$path" != ".github/workflows/desktop.yml"');
+    expect(accepted.run).toContain('"$conclusion" != "success"');
+    // next/** branches also run Desktop packages, but only a run on main can be released.
+    expect(accepted.run).toContain('[ "$branch" = "main" ]');
+    const checkout = job.steps.find((step) => step.uses?.startsWith("actions/checkout@"));
+    expect(checkout.with.ref).toBe("${{ steps.accepted.outputs.sha }}");
+    const download = job.steps.find((step) => step.uses?.startsWith("actions/download-artifact@"));
+    expect(download.with["run-id"]).toBe("${{ inputs.run }}");
+    expect(runs(job)).toContain('--commit "${{ steps.accepted.outputs.sha }}"');
+    // The certificate made for the run cannot leave it.
+    expect(runs(job)).toContain("-KeyExportPolicy NonExportable");
+  });
+});
+
+describe("workflow expressions GitHub rejects", () => {
+  it("never uses hashFiles in a job-level condition, which makes the whole workflow invalid", async () => {
+    const { readdir } = await import("node:fs/promises");
+    const directory = new URL("../.github/workflows/", import.meta.url);
+    for (const file of (await readdir(directory)).filter((name) => /\.ya?ml$/.test(name))) {
+      const workflow = parse(await readFile(new URL(file, directory), "utf8"));
+      for (const [name, job] of Object.entries(workflow.jobs ?? {}))
+        expect(String(job.if ?? ""), `${file} job ${name}`).not.toContain("hashFiles");
+    }
+  });
+
+  it("decides whether quarantined tests exist inside the quarantine job, step by step", () => {
+    const job = ci.jobs.quarantine;
+    expect(job.if).toBeUndefined();
+    const check = job.steps.find((step) => step.id === "quarantined");
+    expect(check.run).toContain("test/quarantine.json");
+    const gated = job.steps.filter((step) =>
+      String(step.if ?? "").includes("steps.quarantined.outputs.any"),
+    );
+    expect(gated.map((step) => step.run).filter(Boolean)).toContain(
+      "node scripts/run-quarantine.mjs",
+    );
+  });
+});
+
+describe("burn-in of changed tests", () => {
+  it("runs in the required gate on full history, shuffled and without retries", () => {
+    const job = ci.jobs["burn-in"];
+    expect(ci.jobs.passed.needs).toContain("burn-in");
+    const checkout = job.steps.find((step) => step.uses?.startsWith("actions/checkout@"));
+    expect(checkout.with["fetch-depth"]).toBe(0);
+    expect(job.steps.some((step) => step.run === "node scripts/burn-in.mjs")).toBe(true);
+  });
+});
+
+describe("nightly Windows tests", () => {
+  const workflow = parse(
+    readFileSync(new URL("../.github/workflows/windows-tests.yml", import.meta.url), "utf8"),
+  );
+
+  it("runs the whole suite on Windows every night, read-only and never on a pull request", () => {
+    expect(Object.keys(workflow.on).sort()).toEqual(["schedule", "workflow_dispatch"]);
+    expect(workflow.on.schedule).toHaveLength(1);
+    expect(workflow.permissions).toEqual({ contents: "read" });
+    expect(JSON.stringify(workflow)).not.toContain("secrets.");
+    expect(Object.keys(workflow.jobs)).toEqual(["test"]);
+    const job = workflow.jobs.test;
+    expect(job["runs-on"]).toBe("windows-2025");
+    // A failure must show: this job is the evidence for the Windows support tier.
+    expect(job).not.toHaveProperty("continue-on-error");
+    const command = job.steps.map((step) => step.run ?? "").join("\n");
+    expect(command).toContain("npm test -- --retry=0");
+    expect(command).not.toMatch(/CODE60_QUARANTINE|--exclude|--bail/);
   });
 });

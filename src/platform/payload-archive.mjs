@@ -1,6 +1,6 @@
 import { createReadStream, createWriteStream } from "node:fs";
 import { lstat, mkdir, open, readdir, readlink, symlink, writeFile } from "node:fs/promises";
-import { dirname, join, posix } from "node:path";
+import { dirname, join, posix, sep } from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { createGunzip, createGzip } from "node:zlib";
@@ -142,7 +142,8 @@ export async function writeArchive(root, destination, { signal, level = 6 } = {}
             ? "2"
             : null;
       if (!type) throw new Error("Unsupported payload file type");
-      const link = type === "2" ? await readlink(file) : "";
+      // Archive link targets use forward slashes; Windows reports the host's separator.
+      const link = type === "2" ? (await readlink(file)).split(sep).join("/") : "";
       if (link) linkName(path, link);
       const extended = Buffer.from(
         `${Buffer.byteLength(path) > 100 ? paxLine("path", path) : ""}${Buffer.byteLength(link) > 100 ? paxLine("linkpath", link) : ""}`,

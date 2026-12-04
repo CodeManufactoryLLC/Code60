@@ -1,3 +1,4 @@
+import type { DatabaseMode } from "../bridge/index.js";
 import { Button as AppButton } from "./carbon/button.js";
 
 export function SidebarFooterActions({
@@ -9,7 +10,7 @@ export function SidebarFooterActions({
   returnDisabled: boolean;
   databaseDisabled: boolean;
   onReturn(): void;
-  onDatabase(): void;
+  onDatabase(mode: DatabaseMode): void;
 }) {
   return (
     <>
@@ -24,13 +25,19 @@ export function SidebarFooterActions({
       </AppButton>
       <AppButton
         type="button"
-        className="footer-database"
-        aria-label="Select or create database"
-        aria-haspopup="dialog"
+        className="footer-database footer-database-open"
         disabled={databaseDisabled}
-        onClick={onDatabase}
+        onClick={() => onDatabase("open")}
       >
-        Select or create database
+        Open database…
+      </AppButton>
+      <AppButton
+        type="button"
+        className="footer-database footer-database-create"
+        disabled={databaseDisabled}
+        onClick={() => onDatabase("create")}
+      >
+        New database…
       </AppButton>
     </>
   );

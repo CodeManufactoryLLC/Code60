@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, realpathSync, rmSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
+import { hostPlatform, PRIVATE_DIRECTORY_MODE } from "../platform/index.js";
 
 /** Clear caller Git env vars so nested worktree or hook invocations cannot redirect snapshots. */
 function gitEnvironment(): NodeJS.ProcessEnv {
@@ -23,7 +24,15 @@ function gitEnvironment(): NodeJS.ProcessEnv {
 function runGit(root: string, args: readonly string[], env = gitEnvironment()): string {
   return execFileSync(
     "git",
-    ["-C", root, "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", ...args],
+    [
+      "-C",
+      root,
+      "-c",
+      `core.hooksPath=${hostPlatform().nullDevice}`,
+      "-c",
+      "core.fsmonitor=false",
+      ...args,
+    ],
     {
       env,
       encoding: "utf8",
@@ -43,7 +52,7 @@ export function resolveWorkflowRepository(path: string): string {
 
 function privateObjectEnv(root: string, dir: string): NodeJS.ProcessEnv {
   const objects = join(dir, "objects");
-  mkdirSync(objects, { recursive: true, mode: 0o700 });
+  mkdirSync(objects, { recursive: true, mode: PRIVATE_DIRECTORY_MODE });
   return {
     ...gitEnvironment(),
     GIT_OBJECT_DIRECTORY: objects,

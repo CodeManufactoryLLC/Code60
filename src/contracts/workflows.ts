@@ -29,6 +29,10 @@ export const workflowDraftSchema = workflowFieldsSchema.extend({
   repairs: z.number().int().min(0).max(30),
   retries: z.number().int().min(0).max(30),
   autoApprove: z.boolean(),
+  /** Minutes one agent turn may run before a fresh-session retry; 0 or absent means no limit. */
+  turnTimeoutMinutes: z.number().int().min(0).max(1_440).optional(),
+  /** Minutes of active running time for the whole workflow; 0 or absent means no limit. */
+  workflowTimeoutMinutes: z.number().int().min(0).max(10_080).optional(),
 });
 export const workflowDraftReplySchema = z.strictObject({
   message: z.string().trim().min(1).max(16_000),

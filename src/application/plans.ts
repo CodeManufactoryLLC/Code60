@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
-import { lstat, open, opendir, readdir, rm } from "node:fs/promises";
+import { lstat, opendir, readdir, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import {
   type Plan,
@@ -12,7 +12,13 @@ import {
   planSchema,
   planSummary,
 } from "../bridge/index.js";
-import { atomicReplace, privateDirectory, writePrivateFile } from "../platform/index.js";
+import {
+  atomicReplace,
+  hostPlatform,
+  PRIVATE_FILE_MODE,
+  privateDirectory,
+  writePrivateFile,
+} from "../platform/index.js";
 import {
   readRelayState,
   storageCode,
@@ -48,7 +54,7 @@ async function regular(path: string) {
 }
 async function read(path: string): Promise<unknown> {
   await regular(path);
-  const file = await open(path, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW);
+  const file = await hostPlatform().openNoFollow(path, constants.O_RDONLY);
   try {
     const info = await file.stat();
     const entry = await lstat(path);
@@ -82,7 +88,7 @@ async function write(path: string, data: string, strict = false) {
     });
   const temporary = join(dirname(path), `${randomUUID()}.tmp`);
   try {
-    await writePrivateFile(temporary, data, { flag: "wx", mode: 0o600 });
+    await writePrivateFile(temporary, data, { flag: "wx", mode: PRIVATE_FILE_MODE });
     await atomicReplace(temporary, path);
   } finally {
     await rm(temporary, { force: true });

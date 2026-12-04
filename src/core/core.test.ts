@@ -1,8 +1,9 @@
 import * as fs from "node:fs/promises";
 import { mkdtemp, readdir, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { hostPlatform } from "../platform/index.js";
 import { configPath, DEFAULT_CONFIG, loadConfig, parseConfig, parseDuration } from "./config.js";
 import { decide, parseToolKinds } from "./policy.js";
 import { createRecordStore, directoryRunsDir, type RecordFs, runsDir } from "./records.js";
@@ -30,11 +31,26 @@ describe("parseDuration", () => {
   );
 });
 
+/**
+ * A file only its owner can use: mode 0600 on POSIX. Windows keeps access in lists, not mode
+ * bits, so there the host port judges the same privacy.
+ */
+function expectOwnerOnly(path: string, entry: { readonly mode: number }) {
+  const host = hostPlatform();
+  if (host.permissionModes) expect(entry.mode & 0o777).toBe(0o600);
+  else expect(host.ownerOnly(path, entry)).toBe(true);
+}
+
 describe("config", () => {
   it("uses XDG_CONFIG_HOME, then ~/.config", () => {
-    expect(configPath({ XDG_CONFIG_HOME: "/x" })).toBe(join("/x", "code60", "config.json"));
+    // `resolve` adds the current drive on Windows and changes nothing on POSIX.
+    expect(configPath({ XDG_CONFIG_HOME: "/x" })).toBe(
+      join(resolve("/x"), "code60", "config.json"),
+    );
+    // Without it, Windows keeps settings in the roaming application data folder, not `~/.config`.
+    const fallback = hostPlatform().os === "win32" ? ["AppData", "Roaming"] : [".config"];
     expect(configPath({ HOME: "/home/u" })).toBe(
-      join("/home/u", ".config", "code60", "config.json"),
+      join("/home/u", ...fallback, "code60", "config.json"),
     );
   });
 
@@ -72,6 +88,12 @@ describe("config", () => {
     });
     expect(config.prompts["handoff.first-turn"]).toBe("{{summary}}\n---\n{{message}}");
     expect(config.prompts["handoff.summary"]).toBe(DEFAULT_CONFIG.prompts["handoff.summary"]);
+    // Every other template keeps its default, and no template is ever missing.
+    expect(config.prompts).toEqual({
+      ...DEFAULT_CONFIG.prompts,
+      "handoff.first-turn": "{{summary}}\n---\n{{message}}",
+    });
+    expect(parseConfig({ prompts: {} }).prompts).toEqual(DEFAULT_CONFIG.prompts);
   });
 
   it.each([
@@ -166,14 +188,48 @@ describe("record store", () => {
     ]);
     const runDir = join(dir, "code60", "runs", "r1");
     expect((await readdir(runDir)).sort()).toEqual(["events.jsonl", "run.json"]);
-    expect((await stat(join(runDir, "run.json"))).mode & 0o777).toBe(0o600);
-    expect((await stat(join(runDir, "events.jsonl"))).mode & 0o777).toBe(0o600);
+    for (const name of ["run.json", "events.jsonl"])
+      expectOwnerOnly(join(runDir, name), await stat(join(runDir, name)));
     expect((await store.read("r1")).status).toBe("running");
     const events = await store.readEvents("r1");
     expect(events.map((e) => (e.type === "message" ? e.text : ""))).toEqual(
       Array.from({ length: 20 }, (_, i) => String(i)),
     );
     expect(JSON.parse(await readFile(join(runDir, "run.json"), "utf8")).id).toBe("r1");
+  });
+
+  it("saves a record while a reader has its run.json open", async () => {
+    // Windows refuses a rename onto an open file, and the store's own listing opens run.json
+    // while a run is saving. The reader here lets go only after the store's rename was refused.
+    let reader: fs.FileHandle | undefined;
+    const release = async () => {
+      await reader?.close();
+      reader = undefined;
+    };
+    const store = createRecordStore(
+      {
+        ...(fs as unknown as RecordFs),
+        rename: async (from, to) => {
+          try {
+            await fs.rename(from, to);
+          } catch (error) {
+            await release();
+            throw error;
+          }
+        },
+      },
+      runsDir(dir),
+    );
+    const r = record("r1", "2026-01-01T00:00:00.000Z");
+    await store.save(r);
+    reader = await fs.open(join(runsDir(dir), "r1", "run.json"), "r");
+    try {
+      await store.save({ ...r, status: "idle" });
+    } finally {
+      await release();
+    }
+    expect((await store.read("r1")).status).toBe("idle");
+    expect(await readdir(join(runsDir(dir), "r1"))).toEqual(["run.json"]);
   });
 
   it("coordinates independent stores through a real filesystem directory alias", async () => {
@@ -223,7 +279,7 @@ describe("record store", () => {
     const store = createRecordStore(fs as unknown as RecordFs, runsDir(dir));
     await store.save(record("missing", "2026-01-01T00:00:00Z"));
     await expect(store.readEvents("missing")).rejects.toThrow(
-      "Could not read events.jsonl for run 'missing'",
+      "Could not read the history of run 'missing'.",
     );
   });
 
@@ -368,7 +424,7 @@ describe("record store", () => {
     ]) {
       await fs.writeFile(path, `${JSON.stringify(events[0])}\n${JSON.stringify(invalid)}\n`);
       await expect(store.readEvents("r1")).rejects.toThrow(
-        "Invalid events.jsonl for run 'r1' at event 2",
+        "Could not read the history of run 'r1': event 2 is damaged.",
       );
     }
     await fs.writeFile(

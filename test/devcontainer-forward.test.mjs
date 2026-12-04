@@ -73,6 +73,8 @@ it("carries bidirectional long-lived bytes and abort releases both listeners and
   const server = createServer((socket) => {
     sockets.add(socket);
     socket.once("close", () => sockets.delete(socket));
+    // Ending the forward stops the tunnel process, and Windows then resets this connection.
+    socket.on("error", () => {});
     socket.pipe(socket);
   });
   const target = await listen(server);

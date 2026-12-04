@@ -228,14 +228,14 @@ describe("a headless run", () => {
 
     const b = await setup({ count: 2 });
     b.agents.startError = new AgentStartError(
-      "agent 'claude' requires authentication; log in through claude's own CLI",
+      "Claude is not signed in. Sign in through its own command-line tool or add its key on the Providers page, then try again.",
       "",
       true,
     );
     b.orch.start();
     await b.orch.done;
     expect(b.orch.runs().map((r) => r.status)).toEqual(["failed", "failed"]);
-    expect(b.orch.runs()[0]?.reason).toMatch(/log in through claude's own CLI/);
+    expect(b.orch.runs()[0]?.reason).toMatch(/Claude is not signed in/);
     expect((await b.orch.results())[0]?.changedFiles).toBe(0);
   });
 

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { AppPagesProps } from "./app-page-props.js";
 import { useDesktopVisibility } from "./desktop-visibility.js";
+import { errorMessage } from "./error-message.js";
 import { prepareFileNavigation, showsProjectFiles } from "./file-navigation.js";
 import type { FileTabAction } from "./file-tabs.js";
 import { useFiles } from "./files.js";
@@ -9,9 +10,9 @@ import { isNavigationHome } from "./navigation-tree.js";
 import { useProjectScope } from "./project-scope.js";
 import { sessionPanelId } from "./session-panel.js";
 import { updateTabs } from "./tabs.js";
-import { useTranscripts } from "./transcripts.js";
+import { transcriptReads, useTranscripts } from "./transcripts.js";
 
-const message = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause));
+const message = errorMessage;
 type WorkspaceProps = Pick<
   AppPagesProps,
   "api" | "state" | "tabs" | "splash" | "setTabs" | "setError" | "notify"
@@ -212,11 +213,13 @@ export function useProjectWorkspace({
     filePanel.files,
   );
   const relayIds = new Set(snapshot?.runs.filter((run) => run.relay).map((run) => run.record.id));
+  const transcriptScope = transcriptReads(tabs.active);
+  const transcriptsActive = readsActive && transcriptScope !== "none";
   const projectTranscripts = useTranscripts(
     api,
     scope.viewKey,
-    !!directory && readsActive && tabs.active !== "search",
-    tabs.active === "chat"
+    !!directory && transcriptsActive,
+    transcriptScope === "selected"
       ? snapshot?.runs.filter((run) => !run.relay && run.record.id === workerId)
       : snapshot?.runs.filter((run) => !run.relay),
     snapshot?.liveIds.filter((id) => !relayIds.has(id)),
@@ -226,9 +229,9 @@ export function useProjectWorkspace({
   const relayTranscripts = useTranscripts(
     api,
     "relay-workers",
-    readsActive && tabs.active !== "search",
+    transcriptsActive,
     snapshot?.runs.filter(
-      (run) => run.relay && (tabs.active !== "chat" || run.record.id === workerId),
+      (run) => run.relay && (transcriptScope !== "selected" || run.record.id === workerId),
     ),
     snapshot?.liveIds.filter((id) => relayIds.has(id)),
     Object.fromEntries(Object.entries(state?.events ?? {}).filter(([id]) => relayIds.has(id))),

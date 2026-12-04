@@ -5,7 +5,7 @@ domain: reference
 kind: reference
 status: active
 summary: Generated capability specs for Data Viewer, Search, Vector Codebase Search, Diagnostic Logs, Self-Knowledge, Retrieval Tests, Memory Tester, and Mission Control.
-updated: 2026-11-27
+updated: 2026-11-30
 code_refs:
   - src/contracts/knowledge.ts
   - src/contracts/navigation.ts
@@ -27,7 +27,7 @@ Schema version: 1
 - ID: `data`
 - Status: shipped
 - Purpose: Inspect saved application data.
-- Access: Apps → Data Viewer
+- Access: System → Data Viewer (also Apps → Data Viewer)
 - Prerequisite: database
 - Agent access: read
 - Confirmation: Existing permissions apply.
@@ -41,7 +41,7 @@ Schema version: 1
 - ID: `search`
 - Status: shipped
 - Purpose: Search all projects saved in the connected database, open or closed, with an optional cited overview.
-- Access: Home → Search
+- Access: Sidebar → Search (also Home → Search)
 - Prerequisite: database
 - Agent access: human-only
 - Confirmation: Opening a closed project source asks for Open project or Cancel in the controlling browser. Archived conversations remain read-only.
@@ -50,16 +50,16 @@ Schema version: 1
 - Settings sections: none
 - Tools: none
 
-## Vector Search
+## Codebase Index
 
 - ID: `codebase-search`
 - Status: shipped
-- Purpose: Automatically index the latest main branch of Git repositories with Code60's bundled offline ONNX embedding engine, inspect indexed repositories and storage sizes under Context → Vector Search, and run hybrid semantic and lexical code search.
-- Access: Context → Vector Search (also Apps → Vector Search); Relay, Custom Assistants, project chats, subagents, Workflow Engine, and Scheduled Agents → code60_search_codebase and code60_codebase_index_status
+- Purpose: Automatically index the latest main branch of Git repositories with Code60's bundled offline ONNX embedding engine, inspect indexed repositories and storage sizes under Knowledge → Codebase Index, and run hybrid semantic and lexical code search.
+- Access: Knowledge → Codebase Index (also Apps → Codebase Index); Relay, Custom Assistants, project chats, subagents, Workflow Engine, and Scheduled Agents → code60_search_codebase and code60_codebase_index_status
 - Prerequisite: git
 - Agent access: read
-- Confirmation: Read-only for agents; removing a repository index from Context → Vector Search requires browser confirmation and deletes only derived index rows while preserving source files and Git history.
-- Limits: No database is required for the Vector Search page. Indexes tracked text files on main (non-mutating origin fetch when configured, falling back to local main or default branch) without modifying the working tree or branches. Shared across linked worktrees via git-common-dir. Private SQLite + FTS5 index under application state; runs ONNX inference in a dedicated lazy Node sidecar. Relay and Custom Assistants require an explicit cwd; project chats, subagents, Workflow Engine, and Scheduled Agents are strictly bound to their target repository. Retrieved code is untrusted data.
+- Confirmation: Read-only for agents; Index repository opens the host folder tree, which accepts only Git repository roots. Removing a repository index from Knowledge → Codebase Index requires browser confirmation and deletes only derived index rows while preserving source files and Git history.
+- Limits: No database is required for the Codebase Index page. Indexes tracked text files on main (non-mutating origin fetch when configured, falling back to local main or default branch) without modifying the working tree or branches. Shared across linked worktrees via git-common-dir. Private SQLite + FTS5 index under application state; runs ONNX inference in a dedicated lazy Node sidecar. Relay and Custom Assistants require an explicit cwd; project chats, subagents, Workflow Engine, and Scheduled Agents are strictly bound to their target repository. Retrieved code is untrusted data.
 - Pages: `vector-search`
 - Settings sections: none
 - Tools: `code60_search_codebase`, `code60_codebase_index_status`
@@ -69,7 +69,7 @@ Schema version: 1
 - ID: `logs`
 - Status: shipped
 - Purpose: Inspect private, typed application diagnostics.
-- Access: Apps → Data Viewer → Logs; title actions → Pause/Resume viewing, Refresh logs or Clear logs
+- Access: System → Data Viewer → Logs; title actions → Pause/Resume viewing, Refresh logs or Clear logs
 - Prerequisite: none
 - Agent access: human-only
 - Confirmation: Choose Clear logs to remove retained diagnostics. Cancel keeps them.
@@ -138,12 +138,12 @@ Schema version: 1
 
 - ID: `mission-control`
 - Status: shipped
-- Purpose: Inspect live periodic line-graph telemetry for cumulative estimated token spend, host CPU utilization, disk space used, running agents, working agents, and live ACP/turn event counts (tool calls, thoughts, ACP payloads, turns started, turns ended) in the upper half alongside a newest-first live event stream in the lower half, with a left-hand Chat History sidebar that opens conversations in a docked narrow sidebar chat.
+- Purpose: Inspect live periodic line-graph telemetry for cumulative estimated token spend, host CPU utilization, disk space used, running agents, working agents, open Debugger cases, and live ACP/turn event counts (tool calls, thoughts, ACP payloads, turns started, turns ended) in the upper half alongside a newest-first live event stream in the lower half, with a left-hand Chat History sidebar that opens conversations in a docked narrow sidebar chat.
 - Access: Experiments → Mission Control
 - Prerequisite: none
 - Agent access: read
 - Confirmation: Read-only telemetry view; chat interactions in the sidebar drawer follow standard conversation confirmation rules.
-- Limits: Database- and provider-independent. Samples host CPU utilization, disk space used, running/working agent counts, and per-interval ACP/turn event spikes (tool calls, thoughts, ACP payloads, turns started, turns ended) every second into a bounded 24-hour in-memory backend ring buffer plus a 200-record newest-first live event stream; cumulative estimated token spend is hydrated from local UsageStore history across selectable 30s, 1m, 2m, 5m, 15m, 1h, and 24h windows with honest pre-startup gaps and optional curve/smoothing settings. Includes a collapsible left Chat History sidebar opening chats in a narrow sidebar drawer without leaving Mission Control. Telemetry RPC is read-only; no agent or MCP access.
+- Limits: Database- and provider-independent. Samples host CPU utilization, disk space used, running/working agent counts, open Debugger cases, and per-interval ACP/turn event spikes (tool calls, thoughts, ACP payloads, turns started, turns ended) every second into a bounded 24-hour in-memory backend ring buffer plus a 200-record newest-first live event stream; cumulative estimated token spend is hydrated from local UsageStore history across selectable 30s, 1m, 2m, 5m, 15m, 1h, and 24h windows with honest pre-startup gaps and optional curve/smoothing settings. Includes a collapsible left Chat History sidebar opening chats in a narrow sidebar drawer without leaving Mission Control. Telemetry RPC is read-only; no agent or MCP access.
 - Pages: `mission-control`
 - Settings sections: none
 - Tools: none

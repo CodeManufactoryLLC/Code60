@@ -4,8 +4,9 @@ import { mkdir, mkdtemp, open, readFile, realpath, rm, symlink, writeFile } from
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createFakeHost, hostPlatform } from "../platform/index.js";
 import * as gitExec from "./exec.js";
-import { createGit, parseNameStatus, parseWorktrees } from "./index.js";
+import { createGit, parseNameStatus, parseWorktrees, worktreeConfigCommands } from "./index.js";
 
 function git(cwd: string, ...args: string[]): string {
   return execFileSync("git", args, { cwd, encoding: "utf8" });
@@ -41,12 +42,51 @@ describe("git", () => {
     await expect(g.repoInfo(dir)).rejects.toThrow(/not inside a Git working tree/);
   });
 
+  it("reads the origin URL without contacting it, and null without an origin or a repository", async () => {
+    expect(await g.originUrl?.(repo)).toBeNull();
+    git(repo, "remote", "add", "origin", "https://github.com/acme/widgets.git");
+    expect(await g.originUrl?.(repo)).toBe("https://github.com/acme/widgets.git");
+    expect(await g.originUrl?.(dir)).toBeNull();
+    const aborted = AbortSignal.abort();
+    await expect(g.originUrl?.(repo, aborted)).rejects.toThrow();
+  });
+
   it("resolves revisions to commits and rejects bad ones", async () => {
     const head = git(repo, "rev-parse", "HEAD").trim();
     expect(await g.resolveCommit(repo, "HEAD")).toBe(head);
     await expect(g.resolveCommit(repo, "nope")).rejects.toThrow(/unknown revision 'nope'/);
     await expect(g.resolveCommit(repo, "--all")).rejects.toThrow(/invalid revision/);
   });
+
+  it("configures long paths for new worktrees on Windows only", () => {
+    expect(worktreeConfigCommands(createFakeHost({ os: "win32" }))).toEqual([
+      ["config", "--local", "core.longpaths", "true"],
+    ]);
+    expect(worktreeConfigCommands(createFakeHost({ os: "linux" }))).toEqual([]);
+    expect(worktreeConfigCommands(createFakeHost({ os: "darwin" }))).toEqual([]);
+  });
+
+  it.runIf(hostPlatform().os === "win32")(
+    "checks out a tracked file whose full path exceeds 260 characters",
+    async () => {
+      const segments = ["a", "b", "c", "d"].map((letter) => letter.repeat(60));
+      const relative = join(...segments, "long-path-file.txt");
+      await mkdir(join(repo, ...segments), { recursive: true });
+      // No newline, so the check holds whatever the machine's line-ending settings are.
+      await writeFile(join(repo, relative), "deep");
+      git(repo, "-c", "core.longpaths=true", "add", ".");
+      git(repo, "-c", "core.longpaths=true", "commit", "-q", "-m", "deep");
+      const base = await g.resolveCommit(repo, "HEAD");
+      const wt = join(dir, "wt");
+      expect(join(wt, relative).length).toBeGreaterThan(260);
+
+      await g.addWorktree({ repoDir: repo, path: wt, branch: "code60/long", base });
+
+      expect(await readFile(join(wt, relative), "utf8")).toBe("deep");
+      expect(git(wt, "config", "core.longpaths").trim()).toBe("true");
+      expect(git(wt, "status", "--porcelain")).toBe("");
+    },
+  );
 
   it("lists worktrees and measures regular files without Git metadata or symlinks", async () => {
     const base = await g.resolveCommit(repo, "HEAD");
@@ -84,7 +124,11 @@ describe("git", () => {
   });
 
   it("lists externally created detached worktrees and skips missing paths", async () => {
-    const detached = join(dir, "detached\nworktree");
+    // A line break in the name proves the NUL-delimited listing; Windows allows none in a name.
+    const detached = join(
+      dir,
+      process.platform === "win32" ? "detached worktree" : "detached\nworktree",
+    );
     const missing = join(dir, "missing");
     git(repo, "worktree", "add", "--detach", detached, "HEAD");
     git(repo, "worktree", "add", "--detach", missing, "HEAD");
@@ -253,6 +297,23 @@ it("captures immutable structured review files with rename, binary and size limi
   expect(staged).not.toEqual(index);
   await writeFile(join(repo, "a.txt"), "later\n");
   expect(snapshot?.files.find((file) => file.path === "a.txt")?.modified).toBe("after\n");
+});
+
+it("shows valid UTF-8 containing U+FFFD or a BOM, and flags invalid UTF-8 as non-UTF-8", async () => {
+  const g = createGit();
+  const base = await g.resolveCommit(repo, "HEAD");
+  await writeFile(join(repo, "replacement.txt"), "before � after\n");
+  await writeFile(join(repo, "bom.txt"), "﻿bom\n");
+  await writeFile(join(repo, "latin1.txt"), Buffer.from([0x63, 0x61, 0x66, 0xe9, 0x0a]));
+  const snapshot = await g.reviewSnapshot?.(repo, base);
+  const file = (path: string) => snapshot?.files.find((entry) => entry.path === path);
+  expect(file("replacement.txt")).toMatchObject({ modified: "before � after\n" });
+  expect(file("replacement.txt")?.limitation).toBeUndefined();
+  expect(file("bom.txt")).toMatchObject({ modified: "﻿bom\n" });
+  expect(file("latin1.txt")).toMatchObject({
+    modified: "",
+    limitation: "Binary or non-UTF-8 file",
+  });
 });
 
 it("detects same-second, same-byte-length edits without relying on the worktree index stat cache", async () => {

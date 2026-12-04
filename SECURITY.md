@@ -9,7 +9,7 @@ Code60 runs coding agents on the local machine. Its browser safeguards protect t
 1. [Runtime safeguards and trust boundaries](#1-runtime-safeguards-and-trust-boundaries)
 2. [Agent permissions and execution policy](#2-agent-permissions-and-execution-policy)
 3. [Local data, transcripts, and diagnostic logs](#3-local-data-transcripts-and-diagnostic-logs)
-4. [External providers, MCP connectors, and updates](#4-external-providers-mcp-connectors-and-updates)
+4. [External providers, MCP connectors, and updates](#4-external-providers-mcp-connectors-and-updates) (including the GitHub integration, `SEC-4.5.*`)
 5. [Security governance and vulnerability reporting](#5-security-governance-and-vulnerability-reporting)
 
 ## 1. Runtime safeguards and trust boundaries
@@ -32,10 +32,11 @@ Code60 runs coding agents on the local machine. Its browser safeguards protect t
 - `SEC-1.2.4` Host file selection MUST use opaque IDs scoped to locally configured roots.
 - `SEC-1.2.5` The gateway MUST NOT expose any generic shell or filesystem RPC.
 - `SEC-1.2.6` Private filesystem metadata MUST authenticate the management CLI separately from browsers.
-- `SEC-1.2.7` Service installation, repair, stop, and uninstall MUST require explicit local consent.
+- `SEC-1.2.7` Code60 MUST NOT install, register, start, or stop an operating-system service; the backend runs only while its own process, container, or desktop shell runs, and the only login-time registration permitted is the opt-in login item of `SEC-1.6.7` (amended 2026-12-01: the `launchd` and `systemd` login services were removed under `KB-ARCH-011`).
 - `SEC-1.2.8` Pairing policy changes MUST be executed as local management actions and MUST revoke active browser sessions without cancelling approved work.
 - `SEC-1.2.9` Closing a browser tab MUST preserve approved execution, whereas stopping the backend MUST stop application and scheduler work together.
 - `SEC-1.2.10` Backend restart MUST restore persisted evidence without replaying uncertain work or approvals.
+- `SEC-1.2.11` The Clone Code60 contributor tool MUST run only in a Code60 container runtime, MUST use the fixed Code60 repository URL, fixed `code60` directory name and a backend-selected workspace root with no browser-supplied remote, path or Git arguments, MUST require human confirmation, MUST NOT overwrite an existing destination, and MUST report failures with fixed messages instead of Git output.
 
 ### 1.3 Scoped local agent controls and non-sandbox limits
 
@@ -49,7 +50,7 @@ Non-sandbox boundary: these safeguards do not sandbox agent processes. Agents ru
 - `SEC-1.3.6` Users SHOULD read these non-sandbox limitations before granting an agent access to sensitive repositories.
 - `SEC-1.3.7` Users SHOULD review agent changes themselves; a `finished` run indicates only that the agent ended its turn normally, not that its changes were verified.
 
-### 1.4 Web Server (Beta) private-LAN access
+### 1.4 Remote Access (Beta) private-LAN access
 
 Scope: LAN HTTP traffic is unencrypted; TLS, passwords, public hosting, and automatic firewall changes are out of scope for this beta. Paired LAN devices receive full application authority (including agent dispatch and backend-owned file choosers), subject to the same confirmations and single-controller rules. Provider storage and approved execution records remain independent of this policy.
 
@@ -74,6 +75,42 @@ Scope: LAN HTTP traffic is unencrypted; TLS, passwords, public hosting, and auto
 - `SEC-1.4.19` Browser requests MUST NOT control dev-container forwarding commands, ports, paths, or environments.
 - `SEC-1.4.20` Dev-container forwarding protocol requests MUST enforce ten-second deadlines, and the host MUST withdraw unrenewed publication after fifteen seconds or upon backend or launcher loss.
 - `SEC-1.4.21` Dev-container forwarding cleanup uncertainty MUST be reported as an error rather than claiming exposure stopped.
+
+### 1.5 Container preview of agent-started web servers (Draft)
+
+Scope: this section lets the browser view an HTTP or WebSocket server that an agent or the user started inside the Code60 container, such as a development server. A preview behaves like a development server on `localhost` of a native install: it needs no sign-in, and any page open in a browser on the same computer can send requests to it. This is a deliberate trade for ordinary development, where typing or bookmarking the address must work. Code60 therefore protects the application, not the previewed server: previewed content is untrusted code, never shares the Code60 application origin, and never receives Code60 credentials. Agents already run with the container user's permissions (see 1.3), so a preview does not widen agent authority. Do not run servers in the container that depend on being unreachable from other local browser pages.
+
+- `SEC-1.5.1` Container preview MUST be available only when the gateway runs in the container entrypoint, and MUST be disabled when `CODE60_ORIGIN` is not a loopback `http://` origin.
+- `SEC-1.5.2` The gateway MUST serve each previewed port from its own origin of the form `http://<port>.localhost:<gateway-port>` and MUST NOT serve previewed content from the application origin or any path beneath it.
+- `SEC-1.5.3` The gateway MUST resolve a preview target only to a TCP port observed listening on the container loopback interface, and MUST refuse the gateway port, ports below 1024, any port not currently listening, and any port held by a socket owned by the gateway process itself.
+- `SEC-1.5.4` The gateway MUST forward only to a container loopback address (`127.0.0.1` or `::1`) and MUST NOT accept a host, address, path, or scheme for the target from the browser or from previewed content.
+- `SEC-1.5.5` The preview origin MUST pass an exact Host check, and a WebSocket upgrade MUST additionally present an `Origin` equal to that preview origin so that a page on another site cannot open a socket to the previewed server.
+- `SEC-1.5.6` Preview origins MUST NOT require, set, or accept Code60 session tokens, pairing codes, or cookies, and Code60 MUST NOT describe a preview as private or authenticated.
+- `SEC-1.5.7` The application session token MUST NOT be sent to, or readable by, a previewed page, even while local pairing is off.
+- `SEC-1.5.8` The gateway MUST dispatch preview-origin requests by exact Host before any Code60 route matching so that they never reach `/management/*` or application API handlers, and MUST strip Code60 session, generation, and client headers before forwarding upstream.
+- `SEC-1.5.9` Previewed responses MUST NOT inherit the application Content Security Policy, and MUST be sent with `X-Content-Type-Options: nosniff` and without any Code60 cookie or header that identifies the application session.
+- `SEC-1.5.10` Preview responses MUST NOT permit framing by any origin other than the preview origin itself.
+- `SEC-1.5.11` Preview proxying MUST enforce bounds on concurrent connections per port and in total, upstream connect and idle deadlines, request line and header size, and a maximum lifetime for upgraded connections.
+- `SEC-1.5.12` A preview MUST stop serving when its upstream port stops listening or the backend stops, and open connections MUST close with it; approved execution and local application access MUST continue.
+- `SEC-1.5.13` Container preview MUST NOT be reachable through LAN ingress, and the LAN ingress MUST NOT serve preview origins.
+- `SEC-1.5.14` Only the controlling browser MUST be permitted to list previewable ports, and preview requests MUST NOT mutate application state.
+- `SEC-1.5.15` Preview diagnostics MUST record only fixed event names, port numbers, outcomes, and durations, and MUST NOT record preview URLs with query strings, request or response bodies, cookies, or upstream headers.
+- `SEC-1.5.16` Users SHOULD treat any previewed page as untrusted content and SHOULD NOT enter credentials into a preview that they did not expect an agent to start.
+
+### 1.6 Desktop shell
+
+The desktop shell (`src/shell`, `KB-ARCH-008`) is an Electron window, tray and supervisor around the same backend. It adds no application logic and no second way to control the backend. Rationale: a desktop window is a more privileged container than a browser tab, so it is confined to the backend's own origin and given nothing the browser interface does not already have.
+
+- `SEC-1.6.1` The shell window MUST load only the backend's own loopback origin; it MUST refuse every other navigation, redirect, and new window, and MAY hand only a credential-free `http` or `https` link to the system browser.
+- `SEC-1.6.2` The shell window MUST run sandboxed with context isolation, without Node.js integration, without a preload script, and without embedded web views.
+- `SEC-1.6.3` The shell MUST deny every web permission request except sanitized clipboard writes from the backend's own origin.
+- `SEC-1.6.4` The shell MUST run the backend as a separate owned process on the Node.js runtime shipped in the package, MUST NOT run it on Electron's runtime, and MUST NOT pass Electron's own environment variables or `NODE_OPTIONS` to it.
+- `SEC-1.6.5` The shell MUST reach the backend only through the private management protocol authenticated by its connection metadata (`SEC-1.2.6`), and MUST NOT hold project, run, provider, or credential data.
+- `SEC-1.6.6` A desktop package MUST disable the Electron fuses that run it as Node.js, honor `NODE_OPTIONS`, or accept debugger arguments, and MUST load its code only from an integrity-checked archive.
+- `SEC-1.6.7` Starting at login MUST be off by default and MUST change only on the user's explicit choice in the shell; turning it off MUST remove only an entry Code60 itself wrote.
+- `SEC-1.6.8` Changing the pairing policy from the shell MUST require an explicit confirmation (`SEC-1.2.8`), and a pairing code MUST be shown only in a native dialog and MUST NOT be logged or placed in a URL (`SEC-1.4.13`).
+- `SEC-1.6.9` Closing the shell window MUST leave approved and scheduled work running, and Quit MUST stop the backend the shell started before the shell exits (`SEC-1.2.9`); a backend the shell did not start MUST be left running.
+- `SEC-1.6.10` The desktop package build MUST verify the pinned SHA-256 of the Node.js runtime and the integrity of the backend payload before packaging either, and MUST NOT publish.
 
 ## 2. Agent permissions and execution policy
 
@@ -106,10 +143,12 @@ Code60 stores run records and transcripts as unencrypted local `run.json` and `e
 | Run type | Record directory |
 | --- | --- |
 | Project runs in a Git repository | `<git-common-dir>/code60/runs/<run-id>/` |
-| Runs outside a Git repository | `$XDG_STATE_HOME/code60/dirs/<key>/runs/<run-id>/` (default state home: `~/.local/state`) |
+| Runs outside a Git repository | `$XDG_STATE_HOME/code60/dirs/<key>/runs/<run-id>/` (default state home: `~/.local/state`; on Windows `%LOCALAPPDATA%`) |
 | Orchestration chats | `.code60_workspace/<chat-folder>/.code60/runs/<run-id>/` beside the connected SQLite database |
 
-- `SEC-3.1.1` On macOS and Linux, newly created run directories MUST use mode `0700` and record files MUST use mode `0600`.
+Windows has no permission modes, so a private directory there carries its own access list and the files created in it inherit that list. Rationale: inheritance keeps every file private without a second step per write, and naming the user as owner keeps an elevated token from making the administrators group the owner.
+
+- `SEC-3.1.1` Newly created run directories MUST be private to the user: on macOS and Linux they MUST use mode `0700` and record files MUST use mode `0600`; on Windows they MUST name the user as owner and carry a protected access list granting only the user and the system account, which record files inherit.
 - `SEC-3.1.2` Transcripts are private records and MUST NOT be automatically scrubbed, rewritten, or expired.
 - `SEC-3.1.3` Operational errors and stderr MUST receive best-effort credential redaction before clipping, covering common credential assignments, authorization headers, URL user information, known token formats, and private-key blocks (this is not a general secret detector, PII anonymizer, or guarantee against disclosure).
 - `SEC-3.1.4` Stored stderr MUST retain at most a 64 KiB scrubbed tail, and oversized lines MUST be omitted.
@@ -120,7 +159,7 @@ Code60 stores run records and transcripts as unencrypted local `run.json` and `e
 
 ### 3.2 Application diagnostic logs
 
-**Apps → Data Viewer → Logs** stores local operational history as unencrypted JSONL files under `$XDG_STATE_HOME/code60/logs` (default `~/.local/state/code60/logs`), separate from the Events table and `events.jsonl` transcripts. Diagnostic capture can lose data after a crash, storage failure, or queue overflow; it is not an audit or recovery authority, and failure/drop counts describe the current launch only.
+**System → Data Viewer → Logs** stores local operational history as unencrypted JSONL files under `$XDG_STATE_HOME/code60/logs` (default `~/.local/state/code60/logs`; on Windows `%LOCALAPPDATA%\code60\logs`), separate from the Events table and `events.jsonl` transcripts. Diagnostic capture can lose data after a crash, storage failure, or queue overflow; it is not an audit or recovery authority, and failure/drop counts describe the current launch only.
 
 - `SEC-3.2.1` Diagnostic logs MUST enforce a seven-day, 20 MiB total retention cap (including active files); reads and writes MUST prune retained data and queries MUST hide expired records.
 - `SEC-3.2.2` Clearing diagnostic logs MUST require explicit confirmation and MUST delete diagnostic logs only.
@@ -128,7 +167,7 @@ Code60 stores run records and transcripts as unencrypted local `run.json` and `e
 - `SEC-3.2.4` Diagnostic records MUST use only fixed messages and allowlisted identifiers, event names, severity, outcomes, durations, and error categories/codes (project IDs are hashes, not a guarantee of anonymity).
 - `SEC-3.2.5` Diagnostic records MUST NOT contain prompts, transcripts, raw ACP/tool payloads, environment values, command arguments, absolute paths, or arbitrary exception text.
 - `SEC-3.2.6` Free-form diagnostic text MUST NOT be accepted without explicit policy approval; any future approved diagnostic text MUST receive credential redaction before bounded UTF-8 truncation.
-- `SEC-3.2.7` Diagnostic storage MUST enforce private POSIX mode and ownership checks and MUST reject unsafe storage paths or links.
+- `SEC-3.2.7` Diagnostic storage MUST enforce owner-only access and current-user ownership through the host platform port (POSIX modes; Windows access lists) and MUST reject unsafe storage paths or links.
 - `SEC-3.2.8` Concurrent diagnostic log rotation and quota enforcement MUST be protected by cross-process locking.
 - `SEC-3.2.9` Diagnostic queues, records, queries, and shutdown flushing MUST be bounded; persistence failures and dropped records MUST be surfaced visibly, and malformed or truncated records MUST be skipped with a partial-history notice.
 - `SEC-3.2.10` Only narrow, validated gateway query, detail, and clear operations MUST be allowed to access diagnostic logs.
@@ -145,7 +184,7 @@ Local record storage does not mean task data remains on the local machine: Code6
 
 ### 4.2 Scoped provider and Codex setup
 
-Custom launch overrides retain external setup. Providers own their persistent credentials, and dev-container homes retain managed binaries and credentials.
+Custom launch overrides retain external setup. Providers own their persistent credentials, and dev-container homes retain managed binaries and credentials. The one exception is the built-in Code60 Agent (`src/commuter`), which has no login of its own: Code60 stores its OpenRouter API key (`SEC-4.2.17` to `SEC-4.2.21`).
 
 - `SEC-4.2.1` An explicit human setup action MAY install only the catalog harness release artifacts fixed in application policy into versioned private Code60 storage.
 - `SEC-4.2.2` Before atomic activation of a catalog harness, Code60 MUST verify integrity, archive containment, ownership, and executable layout.
@@ -161,36 +200,66 @@ Custom launch overrides retain external setup. Providers own their persistent cr
 - `SEC-4.2.12` Managed Codex installation MUST run as the non-root backend user with npm lifecycle scripts disabled, isolated npm configuration, private staging, and atomic activation under `~/.local/share/code60/providers/codex/0.171.0`, preserving existing CLIs and user configuration.
 - `SEC-4.2.13` The owned Codex app-server process MUST perform only initialization and structured ChatGPT device-code login over bounded stdio and MUST accept only `https://auth.openai.com/codex/device`.
 - `SEC-4.2.14` The backend MUST run at most one setup attempt at a time and MUST enforce deadlines of ten minutes for installation, fifteen minutes for login, and fifteen seconds for protocol requests.
-- `SEC-4.2.15` Cancel, dismissal, reload, control loss, configuration replacement, and shutdown MUST abort owned setup work and await process-group cleanup.
+- `SEC-4.2.15` Cancel, dismissal, reload, control loss, configuration replacement, and shutdown MUST abort owned setup work and await cleanup of its owned process tree (a POSIX process group; on Windows a kill-on-close Job Object).
 - `SEC-4.2.16` Normal agent work and fresh post-login verification MUST use ACP without login-process tools.
+- `SEC-4.2.17` The built-in Code60 Agent MUST ship inside the Code60 package and run with Code60's own Node.js; setup MUST NOT download or install anything for it.
+- `SEC-4.2.18` Code60 MAY store exactly one provider credential, the Code60 Agent's OpenRouter API key, and MUST store it only through the bounded private-pipe operating-system credential store helper (Keychain, Secret Service, or Windows Credential Manager) at the fixed service `code60.provider.openrouter` or, after explicit per-entry consent when no keychain is usable, in backend RAM until restart; never in configuration, preferences, or files. An operator MAY instead supply the key in the backend's process environment as `OPENROUTER_API_KEY`, the supported path for container deployments: the backend MUST take it once at startup, MUST remove it from its own environment before starting any other process, MUST hold it only in backend RAM, and MUST NOT copy it into the keychain, configuration, preferences, diagnostics, or files. In the container image, launchers and the health check MUST name their executables by absolute path, and every entry point other than the backend's serve command MUST drop the variable before running.
+- `SEC-4.2.19` The OpenRouter key MUST be write-only from the browser: setup and the Providers page MAY set, replace, or remove it and read a fixed status, and no gateway response, snapshot, diagnostic, transcript, or browser storage MAY carry the key. Entry follows `SEC-4.2.4` and `SEC-4.2.5`. An environment-supplied key MUST be read-only from the browser: set, replace, and remove MUST be refused while it is present, and setup MUST NOT ask for a key.
+- `SEC-4.2.20` The backend MUST inject the stored or environment-supplied key as `OPENROUTER_API_KEY` only into processes launched with the catalog `code60` command, and MUST NOT inject it into, or let it be inherited by, other providers, custom commands, terminals, helpers outside that provider, or MCP connectors. An environment-supplied key takes precedence over a stored one. The Code60 Agent MUST take the key out of its own environment before any tool, extension, or MCP server starts, holding it only in memory for model calls.
+- `SEC-4.2.21` Agent stderr diagnostics MUST redact OpenRouter keys (`sk-or-…`) before clipping, per `SEC-3.1.3`.
+- `SEC-4.2.22` Disconnecting the only connected provider MUST remove membership only, MUST NOT remove, rotate, or log out any credential (consistent with `SEC-4.2.8`), and MUST require stopped agent work and no setup transaction. Reconnecting MUST use the normal verified setup transaction, and the browser MUST still be unable to read a stored key (`SEC-4.2.19`).
 
 ### 4.3 MCP connectors, credentials, and guarded file writes
 
 Scope: MCP tools run with the local user's permissions and are not sandboxed. SHA-256 in MCP identity/review metadata binds configuration, public discovery, client identity, and scope. Guarded writes do not claim atomic compare-and-swap against a non-cooperating editor. See [MCP configuration](MCP.md), [MCP storage recovery](knowledge/operations/runbooks/mcp-storage.md), and [MCP runtime and auth recovery](knowledge/operations/runbooks/mcp-runtime-auth.md).
 
+On Windows an owned process tree is a Job Object that only the Code60 host helper holds and that kills its members when it closes. Rationale: Windows has no process groups, and a Job Object also catches descendants that outlive their parent; batch files are refused because `cmd.exe` parses its arguments in a way no quoting makes safe.
+
+On Windows the credential store is Credential Manager, reached through the same bounded helper. Rationale: like Keychain and Secret Service it is the user's own per-account store, protected by their sign-in, so no second, Code60-managed secret store is introduced.
+
 - `SEC-4.3.1` User and project `mcp.json` definitions MUST remain backend-owned.
 - `SEC-4.3.2` Each owning ACP session MUST receive only fixed local stdio adapters with ephemeral connector capabilities and MUST NOT receive upstream commands, endpoints, or credentials.
 - `SEC-4.3.3` Application policy MUST restrict MCP connector authority to authorized owning turns while keeping ACP permissions independent.
 - `SEC-4.3.4` MCP session adapters MUST expose tools only.
-- `SEC-4.3.5` Stdio MCP connectors MUST run without a shell in owned process groups with an allowlisted environment.
+- `SEC-4.3.5` Stdio MCP connectors MUST run without a shell (on Windows, an npm command shim runs its script on Node and any other batch file is refused) in owned process trees (POSIX process groups; Windows kill-on-close Job Objects) with an allowlisted environment.
 - `SEC-4.3.6` HTTP MCP connectors MUST use validated DNS and socket destinations, MUST enforce bounded requests, and MUST NOT automatically replay business calls.
 - `SEC-4.3.7` Users SHOULD configure only trusted MCP servers and providers and SHOULD review project approval against its exact canonical identity and revision.
-- `SEC-4.3.8` MCP credentials MUST use a bounded private-pipe Keychain/Secret Service helper or explicitly accepted temporary RAM.
+- `SEC-4.3.8` MCP credentials MUST use a bounded private-pipe operating-system credential store helper (Keychain, Secret Service, or Windows Credential Manager) or explicitly accepted temporary RAM.
 - `SEC-4.3.9` MCP OAuth flows MUST remain backend-owned, and the gateway MUST NOT expose a browser secret-read endpoint.
 - `SEC-4.3.10` Recovery Complete and Roll back MUST recheck reviewed files, journals, and owners, and MUST NOT override newer edits or restore session or credential authority.
 - `SEC-4.3.11` MCP journals and backups retain exact user-entered bytes privately and MUST NOT be shared as troubleshooting reports.
 - `SEC-4.3.12` OPTIONAL MCP troubleshooting reports MUST contain only counts, fixed codes, and states, and MUST NOT contain definitions, identifiers, paths, endpoints, references, or raw errors.
 - `SEC-4.3.13` MCP cleanup verification MUST retry only retained revoked handles and MUST NOT perform process-name searches or lock deletion.
 - `SEC-4.3.14` Authentication and credential-write replay fingerprints containing secret inputs MUST remain in backend memory only and MUST NOT be persisted as password verifiers.
-- `SEC-4.3.15` Guarded file staging MUST validate pathnames, open with `O_NOFOLLOW`, perform full native identity and content checks on that same handle, re-check target revision and stage identity before rename, and verify after publication.
+- `SEC-4.3.15` Guarded file staging MUST validate pathnames, open through the host's no-follow operation (`O_NOFOLLOW` on POSIX; a link check before and an identity check after the open on Windows), perform full native identity and content checks on that same handle, re-check target revision and stage identity before rename, and verify after publication.
 - `SEC-4.3.16` Guarded writes MUST fail without modifying the destination if the staged path is replaced by a regular file, symlink, or hard link between `lstat` and `open`.
 - `SEC-4.3.17` Uncertain guarded-write publication MUST retain recovery evidence.
 
 ### 4.4 Application updates
 
-- `SEC-4.4.1` The browser MUST NOT silently download or install application updates.
-- `SEC-4.4.2` Managed installations MUST update explicitly via `code60 update` using verified release metadata and checksums (see [updates](knowledge/operations/distribution/updates.md)), while manual tarball installations stop work, install the reviewed package, repair local backend registration, and restart the service.
+The desktop app updates itself from the project's GitHub Releases (`KB-ARCH-011` section 2.3). Rationale: an update replaces the program that holds the user's credentials and starts their agents, so it is the most valuable thing an attacker could substitute. It is therefore accepted from one source fixed when the package is built, only when the user asks, and only after it is verified against an identity that the running package already carries. A build with no such identity does not update itself at all.
+
+- `SEC-4.4.1` The browser MUST NOT download or install application updates, and the backend, its gateway routes, the management command and agent tools MUST NOT check for, download, verify, or apply one.
+- `SEC-4.4.2` Only the desktop shell MAY check for, download, verify, and apply an application update, and only its entry point MAY import the update library. The update source MUST be the one written into the package's integrity-checked application archive when it was built: the GitHub Releases of `CodeManufactoryLLC/Code60` in every released package. It MUST NOT be taken from the environment, a setting, the command line, the backend, or the browser, and a source that is not HTTPS MUST be refused, except a loopback address in a package built for the update test. An operator updates the Docker image by pulling a newer tag and recreating the container (see [Docker distribution](knowledge/operations/distribution/docker.md)) (amended 2026-12-02: replaces the rule that Code60 never updates itself, for the desktop app of `KB-ARCH-011`).
 - `SEC-4.4.3` Provider network access MUST remain independent of the application update process.
+- `SEC-4.4.4` The shell MUST NOT check for, download, or install an update on its own: not at startup, not on a schedule, and not when Code60 quits. A check MUST start only from the user's **Check for updates…** menu entry or from the `--update` command-line switch. From the menu, the download and the install MUST each be confirmed by the user. The `--update` switch is the user's consent to the whole update. Installing MUST stop the backend the way Quit does.
+- `SEC-4.4.5` A downloaded package MUST be verified before it is run, against an identity the running package already carries. On Windows its Authenticode signature MUST be valid, trusted by the system, and name the same publisher as the running program's own valid signature; the publisher is read from the running program, so it cannot be changed by editing a file. On macOS its code signature MUST satisfy the running app's own signing requirement. A Linux AppImage MUST match a SHA-512 listed in release metadata whose Ed25519 signature verifies against that key, and the shell MUST check that metadata before it downloads the package. A package or metadata that fails MUST NOT be run or installed, and the running version MUST stay in place.
+- `SEC-4.4.6` A package with no identity to verify against (an unsigned Windows build, an ad-hoc signed macOS build, a Linux build without a metadata key), a `deb` install, and a source checkout MUST NOT update themselves and MUST make no update request. They tell the user why.
+- `SEC-4.4.7` The shell MUST accept only a release whose version is strictly later than the running one by semantic-version precedence. It MUST refuse the same version, an earlier version, and a version it cannot parse. A release build MUST refuse every prerelease; a prerelease build MAY move to a later prerelease or to a release.
+- `SEC-4.4.8` Update failures MUST be shown as fixed messages. Text, addresses, and errors received from the update source MUST NOT be shown to the user, logged, or passed to the backend.
+
+### 4.5 GitHub integration
+
+The GitHub integration is a backend-owned, read-only connection to `github.com` for the `origin` repository of one open project at a time. Its token is an integration credential, separate from the single provider credential of `SEC-4.2.18`, and is the only other secret Code60 stores outside the MCP credential vault. Rationale: reading pull requests, issues, and checks needs an authenticated GitHub API call, and a backend-held token keeps that credential away from agent processes. A container has no keychain, so a token entered in the browser is lost on every restart; `SEC-4.5.1` therefore lets an operator supply the token in the backend environment, under the same take-once, memory-only rules as the environment-supplied provider key of `SEC-4.2.18`. With several projects open, the GitHub page names the project to read by an opaque identifier (`SEC-4.5.8`), so the browser never supplies a path or a repository name.
+
+- `SEC-4.5.1` Code60 MAY store exactly one GitHub personal access token, and MUST store it only through the bounded private-pipe operating-system credential store helper (Keychain, Secret Service, or Windows Credential Manager) at the fixed service `code60.integration.github` or, after explicit per-entry consent when no keychain is usable, in backend RAM until restart; never in configuration, preferences, or files. An operator MAY instead supply the token in the backend's process environment as `CODE60_GITHUB_TOKEN`, the supported path for container deployments: the backend MUST take it once at startup, MUST remove it from its own environment before starting any other process, MUST hold it only in backend RAM, and MUST NOT copy it into the keychain, configuration, preferences, diagnostics, or files. An environment-supplied token takes precedence over a stored one, a blank variable counts as unset, and a malformed value MUST NOT be sent to GitHub. In the container image, every entry point other than the backend's serve command, and the health check, MUST drop the variable before running. The development launchers MAY pass the variable through only when the operator set it, MUST pass it to the development backend only, and MUST NOT put its value on a command line or in a generated configuration file.
+- `SEC-4.5.2` The GitHub token MUST be write-only from the browser: the GitHub page MAY set, replace, or remove it and read a fixed status with the account login and name, and no gateway response, snapshot, diagnostic, transcript, agent tool result, or browser storage MAY carry the token. An environment-supplied token MUST be read-only from the browser: set, replace, and remove MUST be refused while it is present, before any request to GitHub or the keychain.
+- `SEC-4.5.3` The backend MUST send the GitHub token only in the `Authorization` header of HTTPS requests to the fixed origin `https://api.github.com` through the guarded network boundary of `SEC-4.3.6`, MUST NOT follow redirects with it, and MUST NOT inject it into, or let it be inherited by, any agent, provider, terminal, helper, Git command, or MCP connector.
+- `SEC-4.5.4` The GitHub integration MUST be read-only: it MUST send only `GET` requests, and MUST NOT push, fetch, create, comment on, merge, close, or rerun anything on GitHub or run any Git network operation; it MAY read the `origin` remote URL of each open project locally.
+- `SEC-4.5.5` Before storing a token the backend MUST verify it with GitHub, and a rejected token MUST NOT replace a stored one. An environment-supplied token is never stored; the backend MUST report one that GitHub rejects as a fixed problem and MUST NOT fall back to a stored token.
+- `SEC-4.5.6` The backend MUST derive each repository only from the `origin` URL of a currently open project, and only when that URL names `github.com`, MUST validate the owner and name against fixed patterns, MUST drop any credentials embedded in that URL, and the browser MUST build GitHub links from the validated owner, name, and number rather than from URLs in GitHub responses.
+- `SEC-4.5.7` GitHub agent tools MUST be read-only, MUST be offered only to project chat orchestrators (never to Relay or workers, per `SEC-1.3.4`), MUST validate their arguments, MUST return bounded results that mark GitHub-authored text as untrusted data, and MUST report failures as fixed messages without GitHub response text.
+- `SEC-4.5.8` The GitHub page MAY list the validated owner and name of each open project's `origin` repository, read locally without any request to GitHub, and MAY read one of those repositories per request. The browser MUST name the project only by its opaque open-project instance identifier and database epoch, and MUST NOT supply a path, URL, owner, or repository name. The backend MUST refuse an identifier that does not name a currently open project of the current database, and MUST discard the result when that project closes or the database is replaced during the read. Agent tools MUST remain bound to their own chat's project.
 
 ## 5. Security governance and vulnerability reporting
 
@@ -214,12 +283,13 @@ The **Security review** workflow (`.github/workflows/security-review.yml`) runs 
 - `SEC-5.3.1` CodeQL MUST scan JavaScript and TypeScript with the `security-extended` query suite without building or running the application.
 - `SEC-5.3.2` The dependency security report MUST audit the lockfile (including development dependencies) without installing packages or running lifecycle scripts.
 - `SEC-5.3.3` High or critical dependency advisories and registry errors MUST fail the dependency security job and MUST NOT be treated as clean scans.
-- `SEC-5.3.4` Secret scanning MUST use checksum-pinned Gitleaks across all fetched Git history and current files (including untracked files in local scans), excluding only generated directories.
+- `SEC-5.3.4` Secret scanning MUST use checksum-pinned Gitleaks across the current files (including untracked files in local scans) and all fetched Git history, excluding only generated directories. A pull request into `main` MAY scan only the commits between its base and head, because pushes to `main`, the weekly schedule, and manual runs scan the complete history of `main`; a pull request into any other branch MUST scan all fetched history.
 - `SEC-5.3.5` Inline allow comments and ignore fingerprints MUST NOT bypass secret scanning.
 - `SEC-5.3.6` Secret-scan findings MUST report rule, path, line, and commit, and MUST NOT output matched credential values.
 - `SEC-5.3.7` Any secret-scan finding or incomplete scan MUST fail the job.
 - `SEC-5.3.8` Maintainers SHOULD review and triage CodeQL findings before merging; automation supplements, but does not replace, manual security review.
 - `SEC-5.3.9` Operators running local scans MUST NOT treat a download, checksum, execution, or report error (exit code `2`) as clean (`0` = no findings, `1` = findings, `2` = incomplete).
+- `SEC-5.3.10` A scoped (base to head) secret scan MUST fail unless the base resolves, shares a reachable merge base with `HEAD`, and, in a shallow checkout, no shallow boundary lies inside the scanned range; an empty or malformed range revision MUST be rejected rather than widened to a full-history scan.
 
 Local reproduction commands:
 

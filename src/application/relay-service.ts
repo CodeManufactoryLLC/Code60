@@ -43,8 +43,8 @@ import {
   type RunEvent,
   type RunRecord,
   readOrchestrationChat,
-  stateHome,
 } from "../core/index.js";
+import { code60Paths } from "../platform/index.js";
 import { ActivityDisplay } from "./activity-display.js";
 import { BrowserAutomation } from "./browser-automation.js";
 import { ChatCheckpoints } from "./chat-checkpoints.js";
@@ -653,8 +653,20 @@ export class RelayService {
     await stopping;
     if (!current()) return;
     this.error = null;
-    if (!this.checkpoints?.rewound) this.events.clear();
-    this.replySummary.reset();
+    const checkpoints = this.checkpoints;
+    if (checkpoints?.rewound) {
+      // After Undo the kept events stay on screen, so the reply summary must keep describing
+      // them instead of being emptied.
+      this.replySummary.reset(
+        this.events
+          .read()
+          .filter((entry) => checkpoints.visibleEvent(entry.event.runId, entry.revision))
+          .map((entry) => entry.event),
+      );
+    } else {
+      this.events.clear();
+      this.replySummary.reset();
+    }
     this.workerEvents.clear();
     this.workerReplies.clear();
     this.inbox.length = 0;
@@ -679,7 +691,7 @@ export class RelayService {
     };
     try {
       this.storeOpening ??= RelayStore.open(
-        this.identity?.root ?? join(stateHome(this.env), "code60", "relay"),
+        this.identity?.root ?? code60Paths(this.env).relay,
       ).then(
         (store) => {
           this.store = store;
@@ -1103,7 +1115,9 @@ export class RelayService {
             throw new Error("The reference belongs to another conversation");
           return store;
         });
-        await this.checkpoints.begin({
+        if (this.tasks.size >= 1024)
+          throw new Error("Relay task capacity reached. Stop workers before reconnecting.");
+        const checkpointId = await this.checkpoints.begin({
           runId: this.store.id,
           turn: run.turns + 1,
           text: request.text,
@@ -1139,8 +1153,6 @@ export class RelayService {
               .map((plan) => this.plans?.get(plan.id))
               .filter((plan): plan is Plan => !!plan) ?? [],
         });
-        if (this.tasks.size >= 1024)
-          throw new Error("Relay task capacity reached. Stop workers before reconnecting.");
         const previous = this.task;
         const previousScope = this.scope;
         this.task = {
@@ -1158,16 +1170,37 @@ export class RelayService {
           this.historyPending && this.initialHistory
             ? `${this.initialHistory}\n\n--- New human request ---\n${request.text}${references}`
             : request.text + references;
+        const carriedHistory = this.historyPending ? this.initialHistory : "";
+        const epoch = this.connectionEpoch;
+        let replied = false;
         try {
-          chat.reply(run.id, request.text, undefined, delivered);
+          const dispatched = chat.reply(run.id, request.text, undefined, delivered);
+          replied = true;
           this.historyPending = false;
           this.initialHistory = "";
+          // Dispatch is not awaited so Cancel and Stop are not queued behind context preparation.
+          // A refused dispatch never delivered the reconnected history, so keep it for the next
+          // request instead of losing it.
+          void dispatched.then((sent) => {
+            if (
+              !sent &&
+              carriedHistory &&
+              this.connectionEpoch === epoch &&
+              this.chat === chat &&
+              !this.historyPending
+            ) {
+              this.initialHistory = carriedHistory;
+              this.historyPending = true;
+            }
+          });
           this.paused = false;
           if (this.checkpoints.rewound) await this.checkpoints.continued();
         } catch (cause) {
           this.tasks.delete(this.task.taskId);
           this.task = previous;
           this.scope = previousScope;
+          // Nothing was sent, so the request's checkpoint must not remain as an Undo target.
+          if (!replied) await this.checkpoints.abandon(checkpointId).catch(() => {});
           throw cause;
         }
       } else {
@@ -1545,9 +1578,7 @@ export class RelayService {
         runId: worker.id,
       };
     }
-    this.storeOpening ??= RelayStore.open(
-      this.identity?.root ?? join(stateHome(this.env), "code60", "relay"),
-    ).then(
+    this.storeOpening ??= RelayStore.open(this.identity?.root ?? code60Paths(this.env).relay).then(
       (store) => {
         this.store = store;
         return store;

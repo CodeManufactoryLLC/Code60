@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MCP_PROTOCOL_VERSION, MCP_PROTOCOL_VERSIONS } from "../bridge/index.js";
 import { CODE60_VERSION } from "../core/index.js";
-import { handleMcpRequest } from "./mcp-server.js";
+import { handleMcpRequest, mcpLineReader } from "./mcp-server.js";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -138,9 +138,13 @@ describe("MCP tool errors", () => {
     expectToolError(await call({ name: "code60_get_context" }), "Code60 table request failed");
   });
 
-  it("rejects unknown tools without contacting the gateway", async () => {
+  it("rejects unknown tools with a JSON-RPC invalid-params error without contacting the gateway", async () => {
     const fetch = gateway();
-    expectToolError(await call({ name: "not_a_code60_tool" }), "Unknown Code60 tool");
+    expect(await call({ name: "not_a_code60_tool" })).toEqual({
+      jsonrpc: "2.0",
+      id: 7,
+      error: { code: -32602, message: "Unknown tool" },
+    });
     expect(fetch).not.toHaveBeenCalled();
   });
 
@@ -192,4 +196,37 @@ describe("MCP tool errors", () => {
       expect(fetch).not.toHaveBeenCalled();
     },
   );
+});
+
+describe("MCP stdio framing", () => {
+  function reader(max = 16) {
+    const lines: string[] = [];
+    let oversized = 0;
+    const push = mcpLineReader(
+      max,
+      (line) => lines.push(line),
+      () => oversized++,
+    );
+    return { push, lines, oversized: () => oversized };
+  }
+  it("skips the rest of an oversized line that arrives across chunks", () => {
+    const { push, lines, oversized } = reader();
+    push('{"a":"');
+    push("x".repeat(20));
+    // Still the same oversized line: its tail must not be parsed as a message.
+    push("y".repeat(20));
+    push('tail"}\n{"id":1}\n');
+    expect(oversized()).toBe(1);
+    expect(lines).toEqual(['{"id":1}']);
+    push('{"id":2}\n');
+    expect(lines).toEqual(['{"id":1}', '{"id":2}']);
+  });
+  it("reports a complete oversized line and keeps the next message", () => {
+    const { push, lines, oversized } = reader();
+    push(`${"z".repeat(17)}\n{"id":3}`);
+    expect(oversized()).toBe(1);
+    expect(lines).toEqual([]);
+    push("\n");
+    expect(lines).toEqual(['{"id":3}']);
+  });
 });

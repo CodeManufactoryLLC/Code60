@@ -429,4 +429,137 @@ describe("WorkflowEngine", () => {
     expect(engine.status(run.runId).result).toBe("continued-after-abort");
     expect(engine.events(run.runId, 0).some((e) => e.kind === "permission_aborted")).toBe(true);
   });
+
+  describe("time limits", () => {
+    const minuteMs = 100;
+    const accept = (emit: TurnContext["emit"]) =>
+      emit({
+        type: "message",
+        text: JSON.stringify({ kind: "verdict", decision: "accept", reason: "ok" }),
+      });
+    const hangForever = () => new Promise<never>(() => {});
+
+    it("cancels a turn that exceeds its limit and retries in a fresh session", async () => {
+      let workerTurns = 0;
+      const { agents, started } = createStubAgents(async ({ prompt, emit }) => {
+        if (!prompt.startsWith("Implement")) return accept(emit);
+        workerTurns++;
+        if (workerTurns === 1) await hangForever();
+        emit({ type: "message", text: JSON.stringify({ kind: "result", summary: "second try" }) });
+      });
+      engine = new WorkflowEngine(stateDir, agents, resolveProvider, undefined, { minuteMs });
+      const run = engine.start({
+        repository: repo,
+        provider: "claude",
+        confirmed: true,
+        idempotencyKey: "turn-limit",
+        retries: 1,
+        turnTimeoutMinutes: 1,
+        tasks: [{ name: "Slow task", instructions: "I", verify: "V" }],
+      });
+      await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+      const done = engine.status(run.runId);
+      expect(done.result).toBe("second try");
+      expect(done.attempts).toEqual(["Agent turn exceeded its time limit of 1 minute."]);
+      expect(started[0]?.stopped).toBe(true);
+    });
+
+    it("fails when timed-out turns use up the fresh-session retries", async () => {
+      const { agents } = createStubAgents(hangForever);
+      engine = new WorkflowEngine(stateDir, agents, resolveProvider, undefined, { minuteMs });
+      const run = engine.start({
+        repository: repo,
+        provider: "claude",
+        confirmed: true,
+        idempotencyKey: "turn-limit-exhausted",
+        retries: 0,
+        turnTimeoutMinutes: 1,
+        tasks: [{ name: "Stuck task", instructions: "I", verify: "V" }],
+      });
+      await until(() => expect(engine?.status(run.runId).status).toBe("failed"));
+      expect(engine.status(run.runId).reason).toBe(
+        "Agent turn exceeded its time limit of 1 minute. Fresh-session retry limit reached.",
+      );
+    });
+
+    it("fails the workflow when its active running time reaches the limit", async () => {
+      const { agents, started } = createStubAgents(hangForever);
+      engine = new WorkflowEngine(stateDir, agents, resolveProvider, undefined, { minuteMs });
+      const run = engine.start({
+        repository: repo,
+        provider: "claude",
+        confirmed: true,
+        idempotencyKey: "workflow-limit",
+        retries: 5,
+        workflowTimeoutMinutes: 2,
+        tasks: [{ name: "Endless task", instructions: "I", verify: "V" }],
+      });
+      await until(() => expect(engine?.status(run.runId).status).toBe("failed"));
+      expect(engine.status(run.runId).reason).toBe("Workflow time limit of 2 minutes reached.");
+      await until(() => expect(started.every((session) => session.stopped)).toBe(true));
+    });
+
+    it("does not count time spent waiting for a permission decision", async () => {
+      const { agents } = createStubAgents(async ({ prompt, emit, askPermission }) => {
+        if (!prompt.startsWith("Implement")) return accept(emit);
+        await askPermission({
+          toolCallId: "p1",
+          title: "Run tests",
+          kind: "execute",
+          options: [{ optionId: "once", name: "Allow once", kind: "allow_once" }],
+        });
+        emit({ type: "message", text: JSON.stringify({ kind: "result", summary: "allowed" }) });
+      });
+      engine = new WorkflowEngine(stateDir, agents, resolveProvider, undefined, { minuteMs });
+      const run = engine.start({
+        repository: repo,
+        provider: "claude",
+        confirmed: true,
+        idempotencyKey: "limit-excludes-waiting",
+        autoApprove: false,
+        turnTimeoutMinutes: 2,
+        workflowTimeoutMinutes: 3,
+        tasks: [{ name: "Ask first", instructions: "I", verify: "V" }],
+      });
+      await until(() => expect(engine?.status(run.runId).status).toBe("needs_input"));
+      const waitingSince = Date.now();
+      // Wait past both limits on a condition rather than a sleep.
+      await until(() => expect(Date.now() - waitingSince).toBeGreaterThan(5 * minuteMs));
+      const pending = engine.status(run.runId);
+      expect(pending.status).toBe("needs_input");
+      engine.answer(run.runId, pending.decision!.id, "once");
+      await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+      expect(engine.status(run.runId).attempts).toEqual([]);
+    });
+
+    it("treats runs saved without limits as unlimited after a restart", async () => {
+      const { agents } = createStubAgents(async ({ prompt, emit }) => {
+        if (!prompt.startsWith("Implement")) return accept(emit);
+        emit({ type: "message", text: JSON.stringify({ kind: "result", summary: "ok" }) });
+      });
+      engine = new WorkflowEngine(stateDir, agents, resolveProvider);
+      const plan = {
+        repository: repo,
+        provider: "claude",
+        confirmed: true as const,
+        idempotencyKey: "legacy-plan",
+        tasks: [{ name: "Old task", instructions: "I", verify: "V" }],
+      };
+      const run = engine.start(plan);
+      await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+      await engine.close();
+      // Strip the limits the way an older Code60 version stored the plan.
+      const { DatabaseSync } = await import("node:sqlite");
+      const db = new DatabaseSync(join(stateDir, "workflows.sqlite"));
+      const row = db.prepare("SELECT body FROM runs WHERE id = ?").get(run.runId);
+      const body = JSON.parse(String(row?.body));
+      delete body.plan.turnTimeoutMinutes;
+      delete body.plan.workflowTimeoutMinutes;
+      db.prepare("UPDATE runs SET body = ? WHERE id = ?").run(JSON.stringify(body), run.runId);
+      db.close();
+
+      engine = new WorkflowEngine(stateDir, agents, resolveProvider);
+      expect(engine.start(plan).runId).toBe(run.runId);
+    });
+  });
 });

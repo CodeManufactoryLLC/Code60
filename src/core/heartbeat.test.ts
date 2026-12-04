@@ -11,6 +11,7 @@ import {
 import type { Git, GitWorktree } from "../git/index.js";
 import {
   auditAndPruneWorktrees,
+  boundHeartbeatFindings,
   type CoreDeps,
   checkAndCleanOrphans,
   cleanStaleTempArtifacts,
@@ -91,7 +92,7 @@ function makeFakeDeps(
       isAlive: (pid) => alivePids.has(pid),
       groupAlive: (pgid) => aliveGroups.has(pgid),
       commandLine: async (pid) => commandLines[pid],
-      signalGroup(pgid) {
+      stopGroup(pgid) {
         aliveGroups.delete(pgid);
       },
     },
@@ -303,9 +304,12 @@ describe("core heartbeat engine", () => {
   it("cleans stale code60-index-* temp dirs and private .tmp files without touching symlinks or fresh items", async () => {
     const nowMs = Date.parse("2026-11-27T12:00:00.000Z");
     const removedPaths: string[] = [];
+    // Spelled with the running system's separator, as the cleanup joins the names it removes.
+    const tempDir = join("/tmp");
+    const stateDir = join("/state", "heartbeat");
     const fsOps: TempCleanupFs = {
       async readdir(dir) {
-        if (dir === "/tmp")
+        if (dir === tempDir)
           return ["code60-index-old", "code60-index-new", "code60-index-link", "other"];
         return ["abc.tmp", "fresh.tmp", ".writer.tmp", "state.json"];
       },
@@ -313,7 +317,7 @@ describe("core heartbeat engine", () => {
         const old =
           path.includes("old") || path.endsWith("abc.tmp") || path.endsWith(".writer.tmp");
         const isLink = path.includes("link");
-        const isDir = path.startsWith("/tmp/code60-index-");
+        const isDir = path.startsWith(join(tempDir, "code60-index-"));
         return {
           isDirectory: () => isDir && !isLink,
           isFile: () => !isDir && !isLink,
@@ -326,15 +330,9 @@ describe("core heartbeat engine", () => {
       },
     };
 
-    const result = await cleanStaleTempArtifacts(
-      "/tmp",
-      ["/state/heartbeat"],
-      nowMs,
-      "maintain",
-      fsOps,
-    );
+    const result = await cleanStaleTempArtifacts(tempDir, [stateDir], nowMs, "maintain", fsOps);
     expect(result.cleanedCount).toBe(2);
-    expect(removedPaths).toEqual(["/tmp/code60-index-old", "/state/heartbeat/abc.tmp"]);
+    expect(removedPaths).toEqual([join(tempDir, "code60-index-old"), join(stateDir, "abc.tmp")]);
   });
 
   it("tracks exact initiation, termination, duration, per-action timeout, and cancellation in runHeartbeatSweep", async () => {
@@ -387,5 +385,53 @@ describe("core heartbeat engine", () => {
     await writeFile(join(dir, "keep.json"), "{}");
     const res = await cleanStaleTempArtifacts(dir, [dir], Date.now() + 7_200_000, "inspect");
     expect(res.candidateCount).toBe(0);
+  });
+});
+
+describe("heartbeat finding bounds", () => {
+  it("fits free-text findings to the saved schema without losing valid fields", () => {
+    const [bounded, kept] = boundHeartbeatFindings([
+      {
+        code: "action_failed",
+        audience: "user",
+        severity: "error",
+        title: "   ",
+        summary: "s".repeat(500),
+        howToFix: "   ",
+        remediation: "escalate",
+        targetLabel: "  ",
+        targetHash: "NOT-A-HASH",
+        runId: "Bad Run Id",
+        count: -1,
+        deepLink: { kind: "page", id: "x".repeat(100), label: " " },
+      },
+      {
+        code: "action_failed",
+        audience: "user",
+        severity: "warning",
+        title: "Kept",
+        summary: "Kept summary",
+        howToFix: "h".repeat(400),
+        remediation: "escalate",
+        targetLabel: "r".repeat(200),
+        targetHash: "0123456789abcdef",
+        runId: "run-1",
+        count: 3,
+      },
+    ]);
+    expect(bounded).toMatchObject({
+      title: "Heartbeat finding",
+      summary: "s".repeat(300),
+      deepLink: { id: "x".repeat(64), label: "Open" },
+    });
+    for (const field of ["howToFix", "targetLabel", "targetHash", "runId", "count"])
+      expect(bounded).not.toHaveProperty(field);
+    expect(kept).toMatchObject({
+      howToFix: "h".repeat(300),
+      targetLabel: "r".repeat(120),
+      targetHash: "0123456789abcdef",
+      runId: "run-1",
+      count: 3,
+    });
   });
 });

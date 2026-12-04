@@ -4,7 +4,7 @@ import type { BigIntStats } from "node:fs";
 import { lstat, realpath } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
-import { privateDirectory, writePrivateFile } from "../platform/index.js";
+import { PRIVATE_FILE_MODE, privateDirectory, writePrivateFile } from "../platform/index.js";
 import { type RelayMessage, relayHistoryWindow } from "./relay-history.js";
 import { changedJournalFields, RelayPersistenceError } from "./relay-persistence.js";
 import {
@@ -182,7 +182,10 @@ export class RelayStore {
           runId: null,
         };
         await privateDirectory(join(root, "workspace"));
-        await writePrivateFile(join(root, "history.frames"), "", { mode: 0o600, flag: "wx" });
+        await writePrivateFile(join(root, "history.frames"), "", {
+          mode: PRIVATE_FILE_MODE,
+          flag: "wx",
+        });
         await writeRelayState(join(root, "state.json"), raw);
       }
       const state = stateSchema.parse(raw);
@@ -377,6 +380,24 @@ export class RelayStore {
       position = before ?? size;
       if (!Number.isSafeInteger(position) || position < 0 || position > size)
         throw new Error("Invalid Relay history cursor");
+      // An older page ends at `before`. Its newest message is only a partial excerpt when the
+      // frame right after `before` continues that same message. This must be known before the
+      // page is budgeted: marking it afterwards lengthens the label past the budget and drops a
+      // message whose bytes the cursor has already moved past.
+      let continued: { id: string } | "unknown" | undefined;
+      if (before !== undefined && before < size) {
+        try {
+          const next = await sourceFrame(file, {
+            direction: "forward",
+            position: before,
+            bound: size,
+          });
+          bytesRead += next.bytesRead;
+          if (!next.fragment.start) continued = { id: next.fragment.id };
+        } catch {
+          continued = "unknown";
+        }
+      }
       for (let count = 0; position > 0 && count < MAX_READ_FRAMES; count++) {
         for (let skipped = 0; skipped < excluded.length; skipped++) {
           const range = excluded.find((item) => position > item.from && position <= item.to);
@@ -434,6 +455,9 @@ export class RelayStore {
             sourceEnd: position,
           });
         }
+        const newest = candidate.at(-1);
+        if (newest && (continued === "unknown" || continued?.id === newest.id))
+          newest.partial = true;
         const window = relayHistoryWindow(candidate);
         // Consume only complete frames that will actually be displayed. This keeps
         // byte-boundary paging lossless even when a message spans several pages.
@@ -446,8 +470,6 @@ export class RelayStore {
         position -= length + FOOTER_BYTES;
         if (messages.length >= 200) break;
       }
-      const last = messages.at(-1);
-      if (before !== undefined && before < size && last) last.partial = true;
       this.checkJournal(await file.stat({ bigint: true }));
       this.checkJournal(await verifyRelayStorage(this.journal, false));
       return {

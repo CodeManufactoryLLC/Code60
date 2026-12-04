@@ -1,5 +1,6 @@
+import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { chmod, mkdir, mkdtemp, rename, rm, stat, symlink } from "node:fs/promises";
+import { chmod, lstat, mkdir, mkdtemp, rename, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -8,8 +9,25 @@ import {
   type MemoryGeneration,
   type MemorySource,
 } from "../bridge/index.js";
+import { hostPlatform } from "../platform/index.js";
 import { MemoryStore } from "./memory-store.js";
 import { sqliteAvailable } from "./projects.js";
+
+/** A tool that ships with Windows, by its full path so the search path cannot replace it. */
+const windowsTool = (name: string) =>
+  `${process.env.SystemRoot ?? "C:\\Windows"}\\System32\\${name}.exe`;
+
+const onWindows = process.platform === "win32";
+/**
+ * `chmod` on POSIX. Windows has no mode bits, so there the same intent goes into the access list:
+ * an entry for everyone when the mode lets others read or write, and none when it does not.
+ */
+async function setMode(path: string, mode: number) {
+  if (!onWindows) return chmod(path, mode);
+  const change =
+    mode & 0o077 ? ["/grant", `*S-1-1-0:${mode & 0o022 ? "M" : "R"}`] : ["/remove", "*S-1-1-0"];
+  execFileSync(windowsTool("icacls"), [path, ...change], { stdio: "ignore", windowsHide: true });
+}
 
 // Node 22.12 has SQLite but lacks the FTS5 tables required by these memory fixtures.
 function sqliteFtsAvailable(): boolean {
@@ -224,7 +242,10 @@ describe.skipIf(!sqliteFtsAvailable())("private application memory", () => {
     expect(store.settings().enabled).toBe(false);
     expect(store.register("chat", "Chat", null).id).toBe(c.id);
     expect(store.browse({}).records).toHaveLength(4);
-    expect((await stat(join(dir, "memory", "memory.sqlite"))).mode & 0o077).toBe(0);
+    // Windows keeps access in lists, not mode bits: there the host port judges the same privacy.
+    const file = join(dir, "memory", "memory.sqlite");
+    if (onWindows) expect(hostPlatform().ownerOnly(file, await lstat(file))).toBe(true);
+    else expect((await lstat(file)).mode & 0o077).toBe(0);
   });
   it("shares only durable project identity and human-promoted global memories", async () => {
     const a = join(dir, "a"),
@@ -321,6 +342,49 @@ describe.skipIf(!sqliteFtsAvailable())("private application memory", () => {
     store.append(c.id, "next", [pending], true);
     store.action({ type: "forget-scope", projectId: null });
     expect(store.range(c.id).sources).toEqual([]);
+  });
+  it("forgetting one memory does not re-extract earlier turns that support surviving memories", () => {
+    const c = store.register("c", "Chat", null);
+    const kept = publish(c.id, source(c.id, "Use Redis for the cache."));
+    store.action({
+      type: "edit",
+      id: kept.id,
+      revision: kept.revision,
+      text: "Use Redis 7 for the cache.",
+      pinned: false,
+    });
+    const later = source(c.id, "Deploy on Fridays.");
+    const forgotten = publish(c.id, later, {
+      ...generation(later, "episodic"),
+      memories: [{ ...must(generation(later, "episodic").memories[0]), subject: "deploy" }],
+    });
+    const cursor = store.range(c.id).cursor;
+    store.action({ type: "forget", id: forgotten.id, revision: forgotten.revision });
+    const after = store.range(c.id);
+    expect(after.cursor).toBe(cursor);
+    // The earlier turn is not offered for extraction again, so the edit cannot be disputed.
+    expect(after.sources).toEqual([]);
+    const survivor = store.detail(kept.id).record;
+    expect(survivor.state).toBe("active");
+    expect(survivor.text).toBe("Use Redis 7 for the cache.");
+  });
+  it("rejects blank edits and drops blank generated memories", () => {
+    const c = store.register("c", "Chat", null);
+    const s = source(c.id);
+    const value = generation(s);
+    value.memories.push({ ...must(value.memories[0]), subject: "blank", text: " \n\t " });
+    const saved = publish(c.id, s, value);
+    expect(store.browse({ conversationId: c.id }).records).toHaveLength(1);
+    expect(() =>
+      store.action({
+        type: "edit",
+        id: saved.id,
+        revision: saved.revision,
+        text: "   ",
+        pinned: false,
+      }),
+    ).toThrow();
+    expect(store.detail(saved.id).record.text).toBe(s.text);
   });
   it("scope forgetting preserves promoted globals and their shared evidence without regenerating local records", () => {
     const c = store.register("local", "Local", null);
@@ -483,8 +547,8 @@ describe.skipIf(!sqliteFtsAvailable())("private application memory", () => {
     await mkdir(linked, { mode: 0o700 });
     await symlink(join(dir, "memory", "memory.sqlite"), join(linked, "memory.sqlite"));
     expect(() => new MemoryStore(linked)).toThrow();
-    await chmod(join(dir, "memory", "memory.sqlite"), 0o644);
+    await setMode(join(dir, "memory", "memory.sqlite"), 0o644);
     expect(() => new MemoryStore(join(dir, "memory"))).toThrow("permissions");
-    await chmod(join(dir, "memory", "memory.sqlite"), 0o600);
+    await setMode(join(dir, "memory", "memory.sqlite"), 0o600);
   });
 });

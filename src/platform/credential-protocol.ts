@@ -1,7 +1,9 @@
 import { z } from "zod";
 
 const address = {
-  service: z.string().regex(/^code60\.mcp\.[a-f0-9-]{36}$/),
+  service: z
+    .string()
+    .regex(/^code60\.(?:mcp\.[a-f0-9-]{36}|provider\.openrouter|integration\.github)$/),
   account: z.string().regex(/^[a-f0-9]{64}$/),
 };
 export const credentialRequestSchema = z.discriminatedUnion("action", [

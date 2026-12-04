@@ -12,6 +12,7 @@ import {
   uptime,
 } from "node:os";
 import { dirname, join } from "node:path";
+import { runningAdapter } from "./host.js";
 import { primaryPrivateIPv4 } from "./lan-address.js";
 import { fileCode } from "./private-state.js";
 
@@ -241,9 +242,9 @@ export async function inspectPrivateDirectorySafety(path: string): Promise<Priva
     const info = await lstat(path);
     if (info.isSymbolicLink()) return { status: "unsafe", code: "symlink" };
     if (!info.isDirectory()) return { status: "unsafe", code: "not_directory" };
-    const uid = process.getuid?.();
-    if (uid !== undefined && info.uid !== uid) return { status: "unsafe", code: "foreign_owner" };
-    if ((info.mode & 0o077) !== 0) return { status: "unsafe", code: "broad_permissions" };
+    const host = runningAdapter();
+    if (!host.ownedByCurrentUser(path, info)) return { status: "unsafe", code: "foreign_owner" };
+    if (!host.ownerOnly(path, info)) return { status: "unsafe", code: "broad_permissions" };
     return { status: "ok" };
   } catch (error) {
     if (fileCode(error) === "ENOENT") return { status: "missing" };

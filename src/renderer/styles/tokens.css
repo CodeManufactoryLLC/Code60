@@ -43,10 +43,6 @@
   --meta-spacing: 0.02em;
   --motion: 175ms;
   --navigation-hover-delay: 20ms;
-  --chat-reply-duration: 175ms;
-  --chat-scroll-response: 175ms;
-  --chat-activity-duration: 175ms;
-  --chat-details-duration: 175ms;
   --ease: cubic-bezier(0.2, 0, 0, 1);
   --icon-size: 16px;
   /* The native window controls overlay the top of the window; these are the space they take. */

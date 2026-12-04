@@ -5,7 +5,7 @@ domain: reference
 kind: reference
 status: active
 summary: Frequently asked questions on Code60's browser, API, process, MCP, and packaging safeguards and how Code60 handles secrets.
-updated: 2026-11-28
+updated: 2026-12-03
 code_refs:
   - src/gateway/server.ts
   - src/application/mcp-gateway.ts
@@ -21,8 +21,8 @@ tags:
 
 # FAQ: Security Measures and Secrets
 
-> **Applies to:** Code60 `v1.0.0-alpha.2` · **Last update:** `2026-11-28`
-> Open **Manage → About** or run `code60 status` to check the local Code60 version.
+> **Applies to:** Code60 `v1.0.0-alpha.8` · **Last update:** `2026-12-03`
+> Open **Settings → About** or run `code60 status` to check the local Code60 version.
 
 ## Security Measures
 
@@ -33,7 +33,7 @@ Code60 protects the browser interface, local API, orchestration gateway, files, 
 #### Browser, local network, and API boundaries
 
 - **Localhost interface:** Code60 Gateway listens on `127.0.0.1` by default and enforces Host, Origin, and Content Security Policy (CSP) checks. Browser tabs use per-tab session tokens, explicit **Take control** transfers, and optional `code60 pairing on` codes.
-- **Web Server (Beta) limits:** Optional local-network access starts off and uses only the primary private IPv4 address. It enforces single-use 60-second pairing codes with rate limits, separates local and network sessions, serves only static release assets, and blocks management routes.
+- **Remote Access (Beta) limits:** Optional local-network access starts off and uses only the primary private IPv4 address. It enforces single-use 60-second pairing codes with rate limits, separates local and network sessions, serves only static release assets, and blocks management routes.
 - **Narrow application API:** Code60 Gateway validates every request against a strict operation map and exposes no generic shell or filesystem interface. File choosers accept only opaque IDs inside local workspace roots, and human confirmations stay browser-only.
 
 #### Process, filesystem, and storage safeguards
@@ -51,7 +51,7 @@ Code60 protects the browser interface, local API, orchestration gateway, files, 
 
 #### Package integrity and repository checks
 
-- **Provider setup and updates:** In-app provider setup checks release integrity, disables npm lifecycle scripts, and accepts only exact official HTTPS login domains. Code60 updates verify SHA-512 digests and complete file inventories before replacing a release, without running registry bootstrap code.
+- **Provider setup and updates:** In-app provider setup checks release integrity, disables npm lifecycle scripts, and accepts only exact official HTTPS login domains. Code60 does not update itself. You update the Docker image by pulling a newer tag.
 - **Repository security scans:** Security workflows run CodeQL, lockfile dependency audits, and Gitleaks secret scans on pull requests, pushes to `main`, and a weekly schedule.
 
 ## Secret Handling
@@ -60,7 +60,7 @@ Code60 protects the browser interface, local API, orchestration gateway, files, 
 
 Code60 keeps secrets out of configuration files, browser storage, diagnostic logs, and agent tool payloads, with different boundaries for each secret type.
 
-- **Agent Provider credentials:** Code60 never asks for provider passwords or stores provider API keys. Each **Agent Provider** keeps credentials in its own backend-user storage. Temporary device codes and OAuth links stay inside the active setup dialog and never enter snapshots, browser storage, or logs.
+- **Agent Provider credentials:** Code60 never asks for provider passwords, and each **Agent Provider** keeps credentials in its own backend-user storage. **Code60 Agent** is the exception: Code60 keeps its OpenRouter key write-only in the system keychain. Temporary device codes and OAuth links stay inside the active setup dialog and never enter snapshots, browser storage, or logs.
 - **MCP secrets and OAuth:** `mcp.json` files hold credential references and contain no raw secret values. Users save secrets into macOS Keychain, Linux Secret Service, or explicit temporary **Code60 Gateway** memory (which clears on restart or sign-out). Unavailable keychains never fall back silently, and no browser endpoint can read secrets back.
 - **Session and management tokens:** Browser session tokens stay in per-tab session storage outside URLs and cookies. Local CLI management tokens stay in private local files outside browser reach, and single-use pairing codes expire after 60 seconds.
 - **Redaction and transcript limits:** Diagnostic logs exclude prompts, transcripts, paths, and secrets, while error messages and `stderr` tails apply best-effort credential redaction. Code60 does not encrypt or automatically scrub conversation transcripts (`events.jsonl`), so users must keep secrets out of prompts and command arguments.

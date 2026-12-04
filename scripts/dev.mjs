@@ -6,11 +6,15 @@ import { fileURLToPath } from "node:url";
 import { developmentPort } from "./dev-ports.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
+// An operator-supplied GitHub token is for the backend alone (SEC-4.5.3): take it out of this
+// process's environment before the build, the compiler or Vite can inherit it.
+const githubToken = process.env.CODE60_GITHUB_TOKEN;
+delete process.env.CODE60_GITHUB_TOKEN;
 const vitePort = developmentPort(process.env.CODE60_VITE_PORT, "CODE60_VITE_PORT");
 const gatewayPort = developmentPort(process.env.CODE60_DEV_GATEWAY_PORT, "CODE60_DEV_GATEWAY_PORT");
 if (vitePort !== undefined && vitePort === gatewayPort)
   throw new Error("Development gateway and Vite ports must differ.");
-execFileSync(process.execPath, ["scripts/build-pty-helper.mjs"], {
+execFileSync(process.execPath, ["scripts/build-native.mjs"], {
   cwd: root,
   stdio: "inherit",
   timeout: 60_000,
@@ -52,7 +56,13 @@ let restarting = false;
 let dirty = false;
 let watcher;
 async function launch(args, onOutput) {
-  const child = await spawnOwnedProcess([process.execPath, ...args], root, env);
+  const child = await spawnOwnedProcess(
+    [process.execPath, ...args],
+    root,
+    args[0] === "scripts/dev-backend.mjs" && githubToken
+      ? { ...env, CODE60_GITHUB_TOKEN: githubToken }
+      : env,
+  );
   if (stopping) {
     await child.stop(0);
     throw new Error("Development startup cancelled.");

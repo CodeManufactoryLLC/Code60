@@ -1,18 +1,25 @@
-import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
-import type { ApplicationClient, DesktopRun } from "../bridge/index.js";
+import { type ReactNode, useEffect, useId, useMemo, useState } from "react";
+import {
+  type ApplicationClient,
+  asSentence,
+  type DesktopRun,
+  isSignInRequired,
+} from "../bridge/index.js";
 import type { RunEvent } from "../core/index.js";
-import { ActivityLoading } from "./carbon/activity-loading.js";
 import { Button } from "./carbon/button.js";
-import { Surface as Card } from "./carbon/surfaces.js";
+import { ChatComposer } from "./chat-composer.js";
 import { useChatDraft } from "./chat-draft.js";
-import { ChatMessage } from "./chat-message.js";
-import { chatFailureReason, sessionStatus, turnTimings } from "./chat-presentation.js";
-import { useChatScroll, whenChatEventAppears } from "./chat-scroll.js";
+import {
+  chatFailureReason,
+  latestActivityEvent,
+  liveStatus,
+  sessionStatus,
+} from "./chat-presentation.js";
+import { chatHistory, chatTail, type SessionNotice } from "./chat-timeline.js";
+import { ChatTranscript } from "./chat-transcript.js";
 import type { OpenChat } from "./chats.js";
-import { ChatTurn, EmbeddedChat } from "./embedded-chat.js";
-import { Icon } from "./icons.js";
-import { TurnTimer } from "./message-controls.js";
-import { PendingApprovals } from "./pending-approvals.js";
+import { useOpenPage } from "./open-page.js";
+import { usePendingPrompt } from "./pending-prompt.js";
 import { continueBlocker } from "./recovery.js";
 import { SessionInfo } from "./session-info.js";
 import { statusSpec } from "./session-presentation.js";
@@ -63,10 +70,12 @@ export function WorkerChat({
   const draftState = useChatDraft(draftKey);
   const { draft } = draftState;
   const { error, busy, act } = useWorkerActions(api, id);
+  const openPage = useOpenPage();
   const [visible, setVisible] = useState(300);
-  const { onViewport, pause, resume } = useChatScroll(active, id);
-  const frame = useRef<HTMLDivElement>(null);
-  const matched = useRef<number | undefined>(undefined);
+  const [follow, setFollow] = useState(0);
+  // What this view asked for, so the status names it instead of guessing from "busy".
+  const [requested, setRequest] = useState<"continue" | "reply" | "cancel" | null>(null);
+  const echo = usePendingPrompt(events, id);
   const status = run.view?.status ?? run.record.status;
   const ended = endedStatuses.has(status);
   const blocker = run.relay
@@ -84,54 +93,71 @@ export function WorkerChat({
   const sendable = !blocker && (editable || resumable);
   const working = ["running", "waiting"].includes(status);
   const blocks = useMemo(() => transcript(events), [events]);
-  const timings = useMemo(() => turnTimings(events, status), [events, status]);
   const presentation = run.view ? sessionStatus(run.view) : statusSpec[status];
   const runPending = run.view?.pending ?? [];
-  const failure =
-    error ||
-    draftState.storageError ||
-    historyError ||
-    (["failed", "timed_out", "interrupted"].includes(status)
-      ? chatFailureReason(status, run.record.reason)
-      : "");
+  // Each failure keeps its own notice and its own way out, so a failed action never hides why
+  // the subagent stopped.
+  const failure = ["failed", "timed_out", "interrupted"].includes(status)
+    ? asSentence(chatFailureReason(status, run.record.reason) ?? "")
+    : "";
+  const actionError = error || draftState.storageError;
   const target = request?.id === id ? request : undefined;
 
+  const blockCount = blocks.length;
+  const targetBlock =
+    target?.eventIndex === undefined
+      ? -1
+      : blocks.findIndex((block) => block.key === String(target.eventIndex));
   useEffect(() => {
-    if (
-      !target ||
-      target.eventIndex === undefined ||
-      matched.current === target.serial ||
-      !active ||
-      loading ||
-      !blocks.length
-    )
-      return;
-    const blockIndex = blocks.findIndex((block) => block.key === String(target.eventIndex));
-    if (blockIndex < 0) return;
-    if (blocks.length - blockIndex > visible) {
-      setVisible(blocks.length - blockIndex);
-      return;
-    }
-    return whenChatEventAppears(frame.current, target.eventIndex, (element) => {
-      const activity = element.closest("details");
-      if (activity) activity.open = true;
-      pause();
-      element.scrollIntoView({ block: "center" });
-      element.focus({ preventScroll: true });
-      matched.current = target.serial;
-    });
-  }, [target, active, loading, blocks, visible, pause]);
+    // A search result outside the rendered window widens it before the reveal.
+    if (active && !loading && targetBlock >= 0 && blockCount - targetBlock > visible)
+      setVisible(blockCount - targetBlock);
+  }, [active, loading, targetBlock, blockCount, visible]);
   async function send(text: string) {
     if (!sendable || busy || !text.trim()) return false;
     const sent = draftState.sent();
     if (sent.text.trim() === text) text = sent.text;
-    if (await act({ type: resumable ? "continue" : "reply", id, text })) {
-      draftState.clear(sent);
-      resume();
-      return true;
-    }
-    return false;
+    echo.begin(text);
+    setFollow((count) => count + 1);
+    setRequest(resumable ? "continue" : "reply");
+    const accepted = await act({ type: resumable ? "continue" : "reply", id, text });
+    setRequest(null);
+    echo.settle(accepted);
+    if (accepted) draftState.clear(sent);
+    return accepted;
   }
+  const live = active
+    ? liveStatus({
+        run: run.view,
+        pending: busy ? requested : null,
+        latest: latestActivityEvent(events),
+      })
+    : null;
+  const notices: SessionNotice[] = [
+    ...(notice ? [{ id: "project", tone: "warning" as const, text: "" }] : []),
+    ...(failure ? [{ id: "failure", tone: "error" as const, text: failure }] : []),
+    ...(historyError ? [{ id: "history-error", tone: "error" as const, text: historyError }] : []),
+    ...(actionError ? [{ id: "action-error", tone: "error" as const, text: actionError }] : []),
+    ...(run.record.branch === null
+      ? [
+          {
+            id: "direct",
+            tone: "warning" as const,
+            text: "This agent works directly in your folder. Changes are not isolated; diff and discard are unavailable.",
+          },
+        ]
+      : []),
+  ];
+  // The record is only re-read when it changes; current state is appended each render.
+  const history = useMemo(
+    () => chatHistory({ events, status, visible }),
+    [events, status, visible],
+  );
+  const earlier = history.earlier;
+  const items = [
+    ...history.items,
+    ...chatTail({ events, live, pendingPrompt: echo.pending, approvals: runPending, notices }),
+  ];
   const promptControls = (
     <SessionInfo
       harness={run.record.agent}
@@ -153,20 +179,15 @@ export function WorkerChat({
       }}
     />
   );
-  const footer = inactive ? (
-    <Card className="composer composer-inactive" role="status">
-      <p>Agent is inactive. Its worktree was deleted.</p>
-      {promptControls}
-    </Card>
-  ) : (
-    <Card as="section" className="composer" aria-label="Worker composer">
-      {blocker && (
-        <span className="chat-progress" role="status">
-          {blocker}
-        </span>
-      )}
-    </Card>
-  );
+  const relayDetail = run.relay
+    ? `${
+        run.relay.workspaceMode === "direct"
+          ? "Undo in Relay also rewinds manual edits since the checkpoint. "
+          : ""
+      }Showing a bounded live transcript; original source remains on disk.${
+        run.historyIncomplete ? " Earlier activity is omitted from this view." : ""
+      }`
+    : undefined;
   return (
     <main
       className="orchestration-chat-page worker-chat-page"
@@ -183,15 +204,21 @@ export function WorkerChat({
             {label ?? `${run.record.agent} / ${id.slice(-6)}`}
           </h2>
           <div className="status-label worker-chat-subtitle" data-status={status}>
-            {active && !run.view?.stopping && (working || status === "queued") && (
-              <ActivityLoading />
-            )}
             {run.view?.stopping
               ? "Stopping agent…"
               : busy && resumable
                 ? "Resuming session…"
                 : presentation.label}
           </div>
+          {run.relay && (
+            <span
+              className="status-label worker-chat-location"
+              data-tooltip={relayDetail}
+              aria-description={relayDetail}
+            >
+              {run.relay.cwd} ({run.relay.workspaceMode})
+            </span>
+          )}
         </div>
         {orchestrated && (
           <span className="status-label chat-worker-label" title="Dispatched by an orchestrator.">
@@ -199,39 +226,52 @@ export function WorkerChat({
           </span>
         )}
       </header>
-      {notice}
-      {run.relay && (
-        <p role="status">
-          {run.relay.cwd} ({run.relay.workspaceMode}).
-          {run.relay.workspaceMode === "direct"
-            ? " Undo in Relay also rewinds manual edits since the checkpoint."
-            : ""}{" "}
-          Showing a bounded live transcript; original source remains on disk.
-          {run.historyIncomplete ? " Earlier activity is omitted from this view." : ""}
-        </p>
-      )}
-      {failure && (
-        <div className="error-banner" role="alert">
-          {failure}
-          {historyError && (
-            <Button type="button" onClick={onRetry}>
-              Retry reads
-            </Button>
-          )}
-        </div>
-      )}
-      {run.record.branch === null && (
-        <div className="warning-banner">
-          This agent works directly in your folder. Changes are not isolated; diff and discard are
-          unavailable.
-        </div>
-      )}
-      <div className="orchestration-chat-body" ref={frame}>
-        <EmbeddedChat
-          footer={footer}
-          promptControls={inactive ? undefined : promptControls}
-          compact={compact}
+      <div className="chat-surface" data-compact={compact || undefined}>
+        <ChatTranscript
+          scrollKey={id}
           active={active}
+          label={label ?? "Worker conversation"}
+          items={items}
+          earlier={earlier}
+          onShowEarlier={() => setVisible((count) => count + 300)}
+          empty={
+            loading ? (
+              <p className="chat-empty muted">Loading…</p>
+            ) : (
+              <p className="chat-empty muted">
+                {sendable
+                  ? "Send a prompt below to start this agent's first turn."
+                  : "Agent activity will appear here."}
+              </p>
+            )
+          }
+          openLink={api.openWebLink}
+          onCopied={onCopied}
+          target={
+            target?.eventIndex === undefined || loading
+              ? undefined
+              : { eventIndex: target.eventIndex, serial: target.serial }
+          }
+          noticeContent={(item) => (item.id === "project" ? notice : undefined)}
+          noticeActions={(item) =>
+            item.id === "history-error" ? (
+              <Button type="button" className="small" onClick={onRetry}>
+                Retry reads
+              </Button>
+            ) : item.id === "failure" && isSignInRequired(item.text) && openPage ? (
+              <Button type="button" className="small" onClick={() => openPage("providers")}>
+                Open Providers
+              </Button>
+            ) : null
+          }
+          onAnswer={(permissionId, answer) =>
+            api.action({ type: "permission", id: permissionId, answer })
+          }
+          follow={follow}
+        />
+        <ChatComposer
+          active={active}
+          present={!hidden}
           label="Message"
           draft={draft}
           onEdit={draftState.edit}
@@ -241,88 +281,23 @@ export function WorkerChat({
           hideInput={inactive}
           stop={
             working && run.view && !run.view.stopping && !busy
-              ? () => act({ type: "cancel", id })
+              ? async () => {
+                  setRequest("cancel");
+                  await act({ type: "cancel", id });
+                  setRequest(null);
+                }
               : undefined
           }
           focus={target?.compose ? target.serial : undefined}
-          onViewport={onViewport}
-        >
-          {loading && !blocks.length && <p className="muted">Loading…</p>}
-          {blocks.length > visible && (
-            <Button
-              variant="quiet"
-              type="button"
-              onClick={() => {
-                pause();
-                setVisible((n) => n + 300);
-              }}
-            >
-              Show earlier activity
-            </Button>
-          )}
-          {blocks.length === 0 && (
-            <div className="activity-empty">
-              <p>
-                {sendable
-                  ? "Send a prompt below to start this agent's first turn."
-                  : "Agent activity will appear here."}
-              </p>
-            </div>
-          )}
-          {blocks.slice(-visible).map((block) => {
-            const activity =
-              block.automatic || ["thought", "toolCall", "permission", "note"].includes(block.type);
-            const message = (
-              <ChatMessage
-                block={block}
-                openLink={api.openWebLink}
-                at={events[Number(block.key)]?.at}
-                visible={active}
-                onCopied={onCopied}
-                className={target?.eventIndex === Number(block.key) ? "search-match" : ""}
-                eventIndex={block.key}
-                tabIndex={-1}
-                detail={
-                  block.detail ? (
-                    <details>
-                      <summary>Handoff summary</summary>
-                      <pre>{block.detail}</pre>
-                    </details>
-                  ) : undefined
-                }
-              />
-            );
-            return (
-              <ChatTurn
-                key={block.key}
-                at={events[Number(block.key)]?.at}
-                from={block.type === "prompt" && !block.automatic ? "user" : "assistant"}
-              >
-                {activity ? (
-                  <details className="chat-activity">
-                    <summary>
-                      <Icon name="terminal" />
-                      Activity
-                    </summary>
-                    <div className="chat-activity-content">{message}</div>
-                  </details>
-                ) : (
-                  message
-                )}
-                {timings.get(block.key) && (
-                  <TurnTimer timing={timings.get(block.key)} visible={active} compact={compact} />
-                )}
-              </ChatTurn>
-            );
-          })}
-
-          {runPending.length > 0 && (
-            <PendingApprovals
-              requests={runPending}
-              onAnswer={(id, answer) => api.action({ type: "permission", id, answer })}
-            />
-          )}
-        </EmbeddedChat>
+          controls={promptControls}
+          tray={
+            inactive ? (
+              <p role="status">Agent is inactive. Its worktree was deleted.</p>
+            ) : blocker ? (
+              <p role="status">{blocker}</p>
+            ) : undefined
+          }
+        />
       </div>
     </main>
   );

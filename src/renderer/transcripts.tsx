@@ -84,7 +84,7 @@ export class TranscriptCache extends ScopeLifetime {
       .action({ type: "events", id })
       .then((result) => {
         if (!current()) return;
-        if (!Array.isArray(result)) throw new Error("Saved transcript is unavailable.");
+        if (!Array.isArray(result)) throw new Error("Could not load the saved transcript.");
         this.publish({ ...this.state, events: { ...this.state.events, [id]: result } });
       })
       .catch(() => {
@@ -105,6 +105,24 @@ export class TranscriptCache extends ScopeLifetime {
     this.requests.set(id, request);
     return request;
   }
+}
+
+/** Destinations that show every saved transcript in the project. */
+const allTranscriptPages: ReadonlySet<string> = new Set([
+  "messages",
+  "events",
+  "episodic-memory",
+  "mission-control",
+]);
+
+/**
+ * Which saved transcripts a destination reads: Chat reads only the selected conversation, the
+ * history pages read every run, and every other destination reads none. Saved transcripts can be
+ * megabytes, so a page that does not show them must not load them.
+ */
+export function transcriptReads(page: string): "all" | "selected" | "none" {
+  if (page === "chat") return "selected";
+  return allTranscriptPages.has(page) ? "all" : "none";
 }
 
 const emptyEvents: Readonly<Record<string, readonly RunEvent[]>> = {};

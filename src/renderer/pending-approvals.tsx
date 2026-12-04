@@ -4,6 +4,8 @@ import type { PendingPermission } from "../core/index.js";
 
 import { Button } from "./carbon/button.js";
 import { Surface as Card } from "./carbon/surfaces.js";
+import { errorMessage } from "./error-message.js";
+import { ErrorNotice } from "./error-notice.js";
 
 export function PendingApprovals({
   requests,
@@ -20,7 +22,7 @@ export function PendingApprovals({
     try {
       await onAnswer(...args);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+      setError(errorMessage(cause));
     } finally {
       setBusy(false);
     }
@@ -48,7 +50,7 @@ export function PendingApprovals({
           </Button>
         </Card>
       ))}
-      {error && <span role="alert">{error}</span>}
+      {error && <ErrorNotice message={error} />}
     </section>
   );
 }

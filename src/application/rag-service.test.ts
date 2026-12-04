@@ -58,6 +58,49 @@ describe("RAG lifecycle", () => {
     await Promise.resolve();
     expect((await service.status()).index).toEqual(summary);
   });
+  it("switching databases cancels a pending Clear so it cannot touch either database", async () => {
+    const { service, identity } = setup();
+    await service.rebuild(identity(), empty);
+    let approve: (value: boolean) => void = () => {};
+    const clearing = service.clear(
+      identity(),
+      () =>
+        new Promise<boolean>((resolve) => {
+          approve = resolve;
+        }),
+    );
+    const rejected = expect(clearing).rejects.toThrow();
+    await vi.waitFor(() => expect(service.snapshot().operation).not.toBeNull());
+    service.select(join(directory, "other.sqlite"));
+    // The new database is not blocked behind the old operation.
+    expect(service.snapshot().operation).toBeNull();
+    await service.rebuild(identity(), empty);
+    expect((await service.status()).index).toEqual(summary);
+    approve(true);
+    await rejected;
+    // Neither the new database's index nor the old database's saved index was cleared.
+    expect((await service.status()).index).toEqual(summary);
+    service.select(join(directory, "database.sqlite"));
+    expect((await service.status()).index).toEqual(summary);
+  });
+  it("a rebuild finishing after a database switch does not report its index for the new database", async () => {
+    let finish = () => {};
+    const gate = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const { service, identity } = setup(async (work, signal, progress) => {
+      if (work.action === "build") await gate;
+      return execute(work, signal, progress);
+    });
+    const building = service.rebuild(identity(), empty);
+    const rejected = expect(building).rejects.toThrow();
+    await vi.waitFor(() => expect(service.snapshot().operation).not.toBeNull());
+    service.select(join(directory, "other.sqlite"));
+    finish();
+    await rejected;
+    expect((await service.status()).index).toBeNull();
+    expect(service.snapshot().error).toBeNull();
+  });
   it("publishes repeated snapshots, restores status and clears with native approval only", async () => {
     const { service, identity } = setup();
     const notices = vi.fn();
@@ -111,7 +154,9 @@ describe("RAG lifecycle", () => {
     });
     const rejection = expect(pending).rejects.toThrow("cancelled");
     await vi.waitFor(() => expect(started).toBe(true));
-    await expect(service.rebuild(identity(), empty)).rejects.toThrow("current RAG operation");
+    await expect(service.rebuild(identity(), empty)).rejects.toThrow(
+      "current retrieval index update",
+    );
     await service.cancel(randomUUID());
     expect(service.snapshot().operation?.requestId).toBe(request.requestId);
     await service.cancel(request.requestId);

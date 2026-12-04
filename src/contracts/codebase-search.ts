@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isAbsoluteLocalPath } from "./values.js";
 
 z.config({ jitless: true });
 
@@ -34,7 +35,7 @@ export function isCodebaseRelativePrefix(path: string): boolean {
 
 function isBoundedAbsoluteDirectory(value: string): boolean {
   if (value.length === 0 || value.length > CODEBASE_SEARCH_LIMITS.cwd) return false;
-  if (!value.startsWith("/")) return false;
+  if (!isAbsoluteLocalPath(value)) return false;
   for (const ch of value) {
     const code = ch.charCodeAt(0);
     if (code < 32 || code === 127) return false;

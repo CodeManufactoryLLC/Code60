@@ -1,0 +1,153 @@
+name: Flake hunt
+# Not a required check. Runs the full unit suite in shuffled order, with no retries, so flakes
+# and order dependence surface before a pull request trips over them. The platform contract suite
+# (KB-ARCH-010, layer L1) is repeated the same way on Linux, macOS and Windows, so native flakes
+# are found away from pull requests.
+on:
+  schedule:
+    - cron: "17 4 * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: flake-hunt
+  cancel-in-progress: false
+env:
+  IBM_TELEMETRY_DISABLED: "true"
+jobs:
+  shuffle:
+    name: Shuffled run ${{ matrix.run }} of 10
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        run: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v7
+        with: { node-version: "24", cache: npm, package-manager-cache: false }
+      - run: ONNXRUNTIME_NODE_INSTALL=skip npm ci
+      - uses: ./.github/actions/private-node
+      - name: Run the unit suite shuffled, without retries
+        env:
+          RUN: ${{ matrix.run }}
+        run: |
+          seed=$(( (GITHUB_RUN_ID % 1000000) * 100 + RUN ))
+          echo "Shuffle seed: $seed (rerun with --sequence.shuffle --sequence.seed=$seed)"
+          npm test -- --sequence.shuffle --sequence.seed="$seed" --retry=0
+      - name: Summarize flaky and failed tests
+        if: always()
+        run: node scripts/flake-ledger.mjs summarize
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: flake-hunt-shuffle-${{ matrix.run }}
+          path: test-results/reports/
+          retention-days: 30
+          if-no-files-found: warn
+  stress:
+    name: Shuffled run under CPU pressure
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v7
+        with: { node-version: "24", cache: npm, package-manager-cache: false }
+      - run: ONNXRUNTIME_NODE_INSTALL=skip npm ci
+      - uses: ./.github/actions/private-node
+      - name: Run the unit suite shuffled beside stress-ng
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq stress-ng
+          stress-ng --cpu 2 --timeout 40m &
+          seed=$(( (GITHUB_RUN_ID % 1000000) * 100 + 99 ))
+          echo "Shuffle seed: $seed"
+          npm test -- --sequence.shuffle --sequence.seed="$seed" --retry=0
+      - name: Summarize flaky and failed tests
+        if: always()
+        run: node scripts/flake-ledger.mjs summarize
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: flake-hunt-stress
+          path: test-results/reports/
+          retention-days: 30
+          if-no-files-found: warn
+  platform:
+    name: Platform contract, repeated / ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-2025]
+    defaults:
+      run:
+        # One shell on every runner, so the same commands run on Windows.
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v7
+        with: { node-version: "24", cache: npm, package-manager-cache: false }
+      - run: ONNXRUNTIME_NODE_INSTALL=skip npm ci
+      - name: Run the platform contract suite five times, shuffled, without retries
+        run: |
+          status=0
+          for run in 1 2 3 4 5; do
+            seed=$(( (GITHUB_RUN_ID % 1000000) * 100 + 50 + run ))
+            echo "Run $run shuffle seed: $seed (rerun with --sequence.shuffle --sequence.seed=$seed)"
+            npm run test:platform -- --sequence.shuffle --sequence.seed="$seed" --retry=0 || status=1
+            # Each run's results are kept apart, so one run cannot overwrite another's.
+            if [ -d test-results/reports ]; then
+              mkdir -p hunt-reports
+              mv test-results/reports "hunt-reports/run-$run"
+            fi
+          done
+          exit "$status"
+      - name: Summarize flaky and failed tests
+        if: always()
+        run: |
+          for directory in hunt-reports/*/; do
+            [ -d "$directory" ] && node scripts/flake-ledger.mjs summarize --dir "$directory"
+          done
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: flake-hunt-platform-${{ matrix.os }}
+          path: hunt-reports/
+          retention-days: 30
+          if-no-files-found: warn
+  report:
+    name: Flake hunt report
+    needs: [shuffle, stress, platform]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v7
+        with: { node-version: "24", package-manager-cache: false }
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          pattern: flake-hunt-*
+          path: hunt
+      - name: Build the report
+        env:
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          COMMIT: ${{ github.sha }}
+        run: |
+          meta=$(node -e 'console.log(JSON.stringify({runId:process.argv[1],attempt:Number(process.argv[2]),commit:process.argv[3],at:new Date().toISOString()}))' "$RUN_ID" "$RUN_ATTEMPT" "$COMMIT")
+          node scripts/flake-ledger.mjs collect --dir hunt --out ledger.jsonl --meta "$meta"
+          node scripts/flake-ledger.mjs report ledger.jsonl
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: flake-hunt-ledger
+          path: ledger.jsonl
+          retention-days: 90
+          if-no-files-found: warn

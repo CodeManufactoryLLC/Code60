@@ -1,10 +1,14 @@
+import { execFileSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import * as fs from "node:fs/promises";
+import { realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   bindGuardedTarget,
   captureGuardedRoot,
+  createPrivateDirectory,
   discardGuardedStage,
   type GuardedFileIo,
   publishGuardedFile,
@@ -12,10 +16,59 @@ import {
   stageGuardedFile,
 } from "./index.js";
 
+/**
+ * A new private directory in the system's temporary folder, by its real path. On Windows a
+ * mkdtemp directory inherits the temporary folder's access list, so nothing made inside it is
+ * owner-only; the port's private directory is 0700 on POSIX, as mkdtemp makes it. Six random
+ * characters, as mkdtemp adds, keep socket paths made inside as short.
+ */
+async function privateTemporaryDirectory(prefix: string, parent: string = tmpdir()) {
+  const path = join(parent, `${prefix}${randomBytes(3).toString("hex")}`);
+  await createPrivateDirectory(path);
+  return realpath(path);
+}
+
+/** A link to a directory without privileges: a junction on Windows, a symbolic link elsewhere. */
+const DIRECTORY_LINK = process.platform === "win32" ? "junction" : "dir";
+
+/**
+ * Gives `path` an exact Windows access list: the current user with full control and the Everyone
+ * group with `everyone` (SDDL rights), set through PowerShell so the code under test never made
+ * it. Editing the existing list is not enough on an elevated runner, which adds its own entries.
+ */
+function windowsAccessForEveryone(path: string, everyone: string): void {
+  const system32 = join(process.env.SystemRoot ?? "C:\\Windows", "System32");
+  const line = execFileSync(join(system32, "whoami.exe"), ["/user", "/fo", "csv", "/nh"], {
+    encoding: "utf8",
+    windowsHide: true,
+  });
+  const user = /"(S-\d+(?:-\d+)+)"/.exec(line)?.[1];
+  if (!user) throw new Error(`Cannot read the current account from: ${line}`);
+  execFileSync(
+    join(system32, "WindowsPowerShell", "v1.0", "powershell.exe"),
+    [
+      "-NoProfile",
+      "-NonInteractive",
+      "-Command",
+      "$acl = Get-Acl -LiteralPath $env:CODE60_ACL_PATH; $acl.SetSecurityDescriptorSddlForm($env:CODE60_ACL_SDDL); Set-Acl -LiteralPath $env:CODE60_ACL_PATH -AclObject $acl",
+    ],
+    {
+      env: {
+        ...process.env,
+        CODE60_ACL_PATH: path,
+        CODE60_ACL_SDDL: `O:${user}D:P(A;;FA;;;${user})(A;;${everyone};;;WD)`,
+      },
+      stdio: "ignore",
+      windowsHide: true,
+    },
+  );
+}
+
 describe("guarded configuration files", () => {
   let root: string;
   beforeEach(async () => {
-    root = await fs.realpath(await fs.mkdtemp(join(tmpdir(), "code60-guarded-")));
+    // Private, so the files a test writes inside are owner-only on Windows too.
+    root = await privateTemporaryDirectory("code60-guarded-");
   });
   afterEach(async () => {
     await fs.rm(root, { recursive: true, force: true });
@@ -62,12 +115,18 @@ describe("guarded configuration files", () => {
     const path = join(root, "mcp.json");
     await fs.writeFile(path, "old", { mode: 0o600 });
     const target = await bindGuardedTarget(root, true);
+    // On Windows, opening without following a link checks the path before and after the open;
+    // the swap waits for the check that follows the read, the only one POSIX makes.
+    let earlierChecks = process.platform === "win32" ? 2 : 0;
     const lstat = (async (
       file: Parameters<typeof fs.lstat>[0],
       options?: Parameters<typeof fs.lstat>[1],
     ) => {
-      if (file === path) {
+      if (file === path && earlierChecks-- === 0) {
         await fs.writeFile(join(root, "replacement"), "old", { mode: 0o600 });
+        // Windows refuses to rename over a file that is open, but lets the open file itself be
+        // moved aside, so there the pathname is replaced in two steps.
+        if (process.platform === "win32") await fs.rename(path, join(root, "moved-aside"));
         await fs.rename(join(root, "replacement"), path);
       }
       return fs.lstat(file, options);
@@ -78,7 +137,7 @@ describe("guarded configuration files", () => {
   });
 
   it.each(["regular", "symlink", "hardlink"] as const)(
-    "refuses a %s stage replacement between lstat and open without publishing it",
+    "refuses a %s stage replacement between lstat and open without publishing it (SEC-4.3.15)",
     async (kind) => {
       const path = join(root, "mcp.json");
       await fs.writeFile(path, "original", { mode: 0o600 });
@@ -151,10 +210,17 @@ describe("guarded configuration files", () => {
   it("refuses group-writable managed paths and never follows a symlink anchor", async () => {
     await fs.mkdir(join(root, "writable"), { mode: 0o777 });
     await fs.chmod(join(root, "writable"), 0o777);
+    // Windows ignores the mode; the same directory as an access list.
+    if (process.platform === "win32")
+      if (process.platform === "win32")
+        // Read, write and delete-child (FILE_GENERIC_READ | FILE_GENERIC_WRITE | FILE_DELETE_CHILD):
+        // the helper reads adding entries as a sticky directory allows, so a directory is writable by
+        // others, as mode 0777 makes it, only when they may also remove what it holds.
+        windowsAccessForEveryone(join(root, "writable"), "0x1201df");
     await expect(bindGuardedTarget(join(root, "writable"), false)).rejects.toMatchObject({
       code: "unsafe",
     });
-    await fs.symlink(root, join(root, "link"));
+    await fs.symlink(root, join(root, "link"), DIRECTORY_LINK);
     await expect(bindGuardedTarget(join(root, "link"), true)).rejects.toMatchObject({
       code: "unsafe",
     });

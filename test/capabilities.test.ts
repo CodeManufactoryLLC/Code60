@@ -60,31 +60,13 @@ describe("browser capability catalog", () => {
     expect(hb).toMatchObject({
       prerequisite: "none",
       agentAccess: "read",
-      access: expect.stringContaining("Manage → Heartbeat"),
+      access: expect.stringContaining("System → Maintenance"),
     });
     expect(PAGE_CAPABILITIES.heartbeat).toBe("heartbeat");
     expect(TOOL_CAPABILITIES.code60_get_heartbeat_status).toBe("heartbeat");
     expect(pages.find((page) => page.id === "heartbeat")?.database).toBe(false);
     expect(hb?.limitations).toContain("code60_get_heartbeat_status");
     expect(hb?.limitations).toContain("Never replays uncertain work");
-  });
-  it("describes consented state-preserving uninstall without granting agent or browser authority", () => {
-    const capability = APPLICATION_CAPABILITIES.find((cap) => cap.id === "uninstall");
-    expect(capability).toMatchObject({
-      prerequisite: "none",
-      agentAccess: "human-only",
-      access: expect.stringContaining("code60 uninstall [--yes]"),
-    });
-    expect(capability?.limitations).toContain("No data-purge option");
-    expect(capability?.limitations).toContain("readable native procfs ownership evidence");
-    expect(capability?.limitations).toContain(
-      "unverifiable emulated process mappings refuse removal",
-    );
-    expect(capability?.limitations).toContain(
-      "Databases, configuration, run records and project worktrees remain",
-    );
-    expect(capability?.limitations).toContain("absolute recovery launcher");
-    expect(capability?.confirmation).toContain("--yes never approves profiles");
   });
   it("describes bounded human-only JSON editing and recovery choices without runtime authority", () => {
     const mcp = APPLICATION_CAPABILITIES.find((cap) => cap.id === "mcp-servers");
@@ -116,24 +98,27 @@ describe("browser capability catalog", () => {
       limitations: expect.stringContaining("Accent color picker"),
     });
   });
-  it("describes scheduler upgrade recovery without granting service authority", () => {
+  it("describes updates as operator-run image replacement without granting update authority", () => {
     const updates = APPLICATION_CAPABILITIES.find((cap) => cap.id === "updates");
     expect(updates).toMatchObject({ prerequisite: "none", agentAccess: "human-only" });
-    expect(updates?.limitations).toContain("before shutdown");
-    expect(updates?.limitations).toContain("No automatic downloads");
+    expect(updates?.limitations).toContain("no automatic checks or downloads");
+    expect(updates?.limitations).toContain("recreating the container");
   });
   it("describes human-only sidebar/card navigation without a current-page menu", () => {
     expect(APPLICATION_CAPABILITIES.find((cap) => cap.id === "page-navigation")).toMatchObject({
       prerequisite: "none",
       agentAccess: "human-only",
-      access: expect.stringContaining("Left navigation sidebar"),
+      access: expect.stringContaining("Header menu button → navigation sidebar"),
       limitations: expect.stringMatching(
-        /Chat is a top-level navigation button.*Automate, Connect, Context, Customize, Personalize, Manage, Contributor Tools and Experiments.*Skip to main content/,
+        /Home, Search, Chat and Assistants are top-level navigation buttons.*Automations, Integrations, Knowledge, Prompts, System, Settings, Contributor Tools and Experiments.*Skip to main content/,
       ),
     });
     expect(
       APPLICATION_CAPABILITIES.find((cap) => cap.id === "page-navigation")?.limitations,
     ).toContain("Commands and Workspace");
+    expect(
+      APPLICATION_CAPABILITIES.find((cap) => cap.id === "page-navigation")?.limitations,
+    ).toContain("overlay at every window width");
   });
   it("describes content-title commands while keeping navigation and availability human-only", () => {
     const navigation = APPLICATION_CAPABILITIES.find((cap) => cap.id === "page-navigation");
@@ -218,11 +203,14 @@ describe("browser capability catalog", () => {
       APPLICATION_CAPABILITIES.find((capability) => capability.id === "automations"),
     ).toMatchObject({
       label: "Scheduled Jobs",
-      access: "Automate → Scheduled Jobs (also Apps → Scheduled Jobs)",
+      access: "Automations → Scheduled Jobs (also Apps → Scheduled Jobs)",
       prerequisite: "none",
       agentAccess: "human-only",
-      confirmation: "Human installation and schedule consent.",
+      confirmation: expect.stringContaining("Human installation and schedule consent."),
     });
+    expect(
+      APPLICATION_CAPABILITIES.find((capability) => capability.id === "automations")?.confirmation,
+    ).toContain("only Git repository roots");
   });
   it("describes scheduled-job controls independently from recurring enablement", () => {
     const jobs = APPLICATION_CAPABILITIES.find((capability) => capability.id === "automations");
@@ -234,15 +222,15 @@ describe("browser capability catalog", () => {
     expect(jobs?.limitations).toContain("Delete requires browser confirmation");
   });
   it("uses the Custom Assistants name with the existing stable capability ID", () => {
-    expect(APPLICATION_CAPABILITIES.find((c) => c.id === "relay")?.purpose).toContain(
-      "relay animation checkbox beside Forward",
+    expect(APPLICATION_CAPABILITIES.find((c) => c.id === "relay")?.purpose).not.toContain(
+      "relay animation",
     );
     expect(APPLICATION_CAPABILITIES.find((c) => c.id === "relay")?.access).toContain(
       "Sidebar → Chat",
     );
     expect(APPLICATION_CAPABILITIES.find((c) => c.id === "custom-agents")).toMatchObject({
       label: "Custom Assistants",
-      access: expect.stringContaining("Sidebar → Customize → Custom Assistants → New Assistant"),
+      access: expect.stringContaining("Sidebar → Assistants → New Assistant"),
       prerequisite: "none",
       agentAccess: "human-only",
     });
@@ -261,7 +249,7 @@ describe("browser capability catalog", () => {
   it("describes Apps-owned preferences and Updates with unchanged human-only access", () => {
     expect(APPLICATION_CAPABILITIES.find((cap) => cap.id === "updates")).toMatchObject({
       label: "Updates",
-      access: "Manage → Updates (also available from Apps → Updates)",
+      access: "Settings → Updates (also available from Apps → Updates)",
       prerequisite: "none",
       agentAccess: "human-only",
     });
@@ -280,7 +268,7 @@ describe("browser capability catalog", () => {
   it("describes chooser and Explorer navigation", () => {
     expect(
       APPLICATION_CAPABILITIES.find((c) => c.id === "projects")?.confirmation.includes(
-        "Back, Forward and Up",
+        "standard Carbon tree view",
       ),
     ).toBe(true);
     expect(APPLICATION_CAPABILITIES.find((c) => c.id === "files")?.purpose).toContain(
@@ -307,29 +295,23 @@ describe("browser capability catalog", () => {
   });
   it("describes browser-only distribution and retained scheduler controls", () => {
     const browser = APPLICATION_CAPABILITIES.find((cap) => cap.id === "browser-runtime");
-    expect(browser?.limitations).toContain(
-      "macOS Apple Silicon and Linux x64 setup requires Node >=24.22.0 <25",
-    );
-    expect(browser?.limitations).toContain("code60 setup [--yes] [--no-open]");
-    expect(browser?.limitations).toContain("read-only code60 status");
-    expect(browser?.limitations).toContain("no profiles are edited");
-    expect(browser?.limitations).toContain("preserves valid custom selections");
-    expect(browser?.limitations).toContain("starts at login");
+    expect(browser?.limitations).toContain("Node >=24.22.0 <25");
+    expect(browser?.limitations).toContain("no installer, update or uninstall command");
+    expect(browser?.limitations).toContain("Read-only code60 status");
+    expect(browser?.limitations).toContain("never starts one");
     expect(browser?.limitations).toContain("Browsers connect without a code by default");
     expect(browser?.limitations).toContain("code60 pairing on/off/status");
     expect(browser?.limitations).toContain(
       "Closing or refreshing a browser preserves approved work",
     );
     const service = APPLICATION_CAPABILITIES.find((cap) => cap.id === "system-manager");
-    expect(service?.limitations).toContain("local code60 service commands");
+    expect(service?.limitations).toContain("no separate service to install");
     expect(service?.agentAccess).toBe("human-only");
   });
   it("describes the scheduler update ownership and executable prerequisites without agent authority", () => {
     const updates = APPLICATION_CAPABILITIES.find((cap) => cap.id === "updates");
-    expect(updates?.limitations).toContain("Node >=24.22.0 <25");
-    expect(updates?.limitations).toContain("repairs service registration");
-    expect(updates?.limitations).toContain("code60 update recover");
-    expect(updates?.limitations).toContain("Setup never updates");
+    expect(updates?.limitations).toContain("does not update itself");
+    expect(updates?.limitations).toContain("no update command");
     expect(updates?.agentAccess).toBe("human-only");
   });
   it("classifies Providers navigation and human management without retaining an Agents settings route", () => {
@@ -339,7 +321,8 @@ describe("browser capability catalog", () => {
     const providers = APPLICATION_CAPABILITIES.find((capability) => capability.id === "providers");
     expect(providers).toMatchObject({
       label: "Providers",
-      access: "Connect → Providers → More actions beside a provider → Disconnect or Set as Primary",
+      access:
+        "Integrations → Providers → More actions beside a provider → Disconnect or Set as Primary; Integrations → Providers → Code60 Agent → OpenRouter API key",
       prerequisite: "none",
     });
     expect(providers?.limitations).toContain("stopped interactive agent work");
@@ -394,6 +377,14 @@ describe("browser capability catalog", () => {
     }
   });
 
+  it("keeps project tasks human-only behind a connected database", () => {
+    expect(PAGE_CAPABILITIES.projects).toBe("project-tasks");
+    expect(APPLICATION_CAPABILITIES.find((entry) => entry.id === "project-tasks")).toMatchObject({
+      prerequisite: "database",
+      agentAccess: "human-only",
+    });
+  });
+
   it("classifies every page, settings section and agent-visible tool without dangling references", () => {
     expect(Object.keys(PAGE_CAPABILITIES).sort()).toEqual(pages.map((page) => page.id).sort());
     expect(Object.keys(SETTINGS_CAPABILITIES).sort()).toEqual(
@@ -444,7 +435,7 @@ describe("browser capability catalog", () => {
       access: expect.stringContaining(
         "Chat History → New chat (Open Project Folder, New Session, Close Project)",
       ),
-      confirmation: expect.stringContaining("choose the folder to open it directly"),
+      confirmation: expect.stringContaining("Select a folder and choose it"),
       limitations: expect.stringContaining(
         "Archiving the last displayed project chat returns to Relay without creating a replacement",
       ),
@@ -542,7 +533,7 @@ it("describes LAN beta as human-only and separate from local pairing policy", ()
   expect(APPLICATION_CAPABILITIES.find((cap) => cap.id === "web-server")).toMatchObject({
     agentAccess: "human-only",
     prerequisite: "none",
-    access: "Experiments → Web Server (Beta)",
+    access: "Experiments → Remote Access (Beta)",
     limitations: expect.stringContaining("LAN always requires pairing"),
     confirmation: expect.stringContaining("123-456"),
   });

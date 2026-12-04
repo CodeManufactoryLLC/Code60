@@ -13,6 +13,7 @@ import {
   type HeartbeatFinding,
   type HeartbeatPolicy,
   type HeartbeatRunRecord,
+  type HeartbeatTrigger,
   type LogSink,
   rollupHeartbeatRunStatus,
 } from "../contracts/index.js";
@@ -205,12 +206,12 @@ export async function checkAndCleanOrphans(
           title: `Unverified orphan process for run ${record.id}`,
           summary: `Orphan agent in ${label} could not be stopped automatically. ${reason}`,
           howToFix:
-            "Inspect the process in System Manager or your OS process list and stop it manually if it still belongs to Code60.",
+            "Inspect the process in Services or your OS process list and stop it manually if it still belongs to Code60.",
           remediation: "escalate",
           targetLabel: label,
           targetHash,
           runId: record.id,
-          deepLink: { kind: "page", id: "system-manager", label: "Open System Manager" },
+          deepLink: { kind: "page", id: "system-manager", label: "Open Services" },
         });
         continue;
       }
@@ -225,13 +226,13 @@ export async function checkAndCleanOrphans(
       summary: `Ended run ${record.id} in ${label} still has a live agent process.`,
       howToFix:
         options.mode === "inspect"
-          ? "Run a live heartbeat sweep or stop the process from System Manager."
-          : "Enable automatic orphan cleanup in Policy or stop the process in System Manager.",
+          ? "Run a live heartbeat sweep or stop the process from Services."
+          : "Enable automatic orphan cleanup in Policy or stop the process in Services.",
       remediation: "user_action",
       targetLabel: label,
       targetHash,
       runId: record.id,
-      deepLink: { kind: "page", id: "system-manager", label: "Open System Manager" },
+      deepLink: { kind: "page", id: "system-manager", label: "Open Services" },
     });
   }
 
@@ -515,6 +516,72 @@ function createInitialHeartbeatActions(
   }));
 }
 
+const clip = (text: string, max: number, fallback: string) =>
+  [...(text.trim() || fallback)].slice(0, max).join("");
+
+/**
+ * Fits runner-provided findings to the persisted schema's bounds. Findings carry free text such
+ * as error messages and repository names; one oversized string would otherwise make the whole
+ * state fail validation and stop every later Heartbeat save.
+ */
+export function boundHeartbeatFindings(findings: readonly HeartbeatFinding[]): HeartbeatFinding[] {
+  return findings.slice(0, HEARTBEAT_FINDING_LIMIT).map((finding) => {
+    const bounded: HeartbeatFinding = {
+      ...finding,
+      title: clip(finding.title, 140, "Heartbeat finding"),
+      summary: clip(finding.summary, 300, "No details were reported."),
+    };
+    if (finding.howToFix !== undefined) {
+      const howToFix = finding.howToFix.trim();
+      if (howToFix) bounded.howToFix = clip(howToFix, 300, "");
+      else delete bounded.howToFix;
+    }
+    if (finding.targetLabel !== undefined) {
+      const targetLabel = finding.targetLabel.trim();
+      if (targetLabel) bounded.targetLabel = clip(targetLabel, 120, "");
+      else delete bounded.targetLabel;
+    }
+    if (finding.targetHash !== undefined && !/^[a-f0-9]{16}$/.test(finding.targetHash))
+      delete bounded.targetHash;
+    if (finding.runId !== undefined && !/^[a-z0-9][a-z0-9-]{0,63}$/.test(finding.runId))
+      delete bounded.runId;
+    if (finding.count !== undefined && !(Number.isInteger(finding.count) && finding.count >= 0))
+      delete bounded.count;
+    if (finding.deepLink)
+      bounded.deepLink = {
+        ...finding.deepLink,
+        id: clip(finding.deepLink.id, 64, "health-check"),
+        label: clip(finding.deepLink.label, 80, "Open"),
+      };
+    return bounded;
+  });
+}
+
+/** Settles as soon as `signal` aborts, leaving the abandoned promise to finish on its own. */
+function raceAbort<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) {
+    void work.catch(() => {});
+    return Promise.reject(signal.reason);
+  }
+  return new Promise<T>((resolve, reject) => {
+    const abort = () => {
+      void work.catch(() => {});
+      reject(signal.reason);
+    };
+    signal.addEventListener("abort", abort, { once: true });
+    work.then(
+      (value) => {
+        signal.removeEventListener("abort", abort);
+        resolve(value);
+      },
+      (error: unknown) => {
+        signal.removeEventListener("abort", abort);
+        reject(error);
+      },
+    );
+  });
+}
+
 /**
  * Runs a single-flight sequence of heartbeat actions with per-action deadlines,
  * exact initiation/termination/duration timestamps, fault isolation, and progress callbacks.
@@ -522,7 +589,7 @@ function createInitialHeartbeatActions(
 export async function runHeartbeatSweep(options: {
   id: string;
   sequence: number;
-  trigger: "schedule" | "manual";
+  trigger: HeartbeatTrigger;
   mode: HeartbeatMode;
   policy: HeartbeatPolicy;
   runners: readonly HeartbeatActionRunner[];
@@ -575,14 +642,16 @@ export async function runHeartbeatSweep(options: {
     timer.unref?.();
 
     try {
-      const outcome = await runner.execute(actionAbort.signal);
+      // Most runners cannot cancel their underlying probe, so race the abort signal: a hung
+      // action must not keep the sweep, later ticks, Cancel or Gateway shutdown waiting.
+      const outcome = await raceAbort(runner.execute(actionAbort.signal), actionAbort.signal);
       const actionEnd = options.now();
       record.endedAt = actionEnd.toISOString();
       record.durationMs = Math.max(0, actionEnd.getTime() - actionStart.getTime());
       record.status = outcome.status;
       record.summary = outcome.summary.slice(0, 400);
       record.remediatedCount = Math.max(0, outcome.remediatedCount ?? 0);
-      record.findings = (outcome.findings ?? []).slice(0, HEARTBEAT_FINDING_LIMIT);
+      record.findings = boundHeartbeatFindings(outcome.findings ?? []);
       if (outcome.deepLink) record.deepLink = outcome.deepLink;
     } catch (error) {
       const actionEnd = options.now();
@@ -603,9 +672,9 @@ export async function runHeartbeatSweep(options: {
             title: `${runner.definition.title} timed out`,
             summary: `${runner.definition.title} exceeded its ${seconds}s deadline.`,
             howToFix:
-              "Rerun Heartbeat once host load settles, or check System Manager for stalled processes.",
+              "Rerun Heartbeat once host load settles, or check Services for stalled processes.",
             remediation: "escalate",
-            deepLink: { kind: "page", id: "system-manager", label: "Open System Manager" },
+            deepLink: { kind: "page", id: "system-manager", label: "Open Services" },
           },
         ];
       } else {
@@ -620,7 +689,7 @@ export async function runHeartbeatSweep(options: {
             title: `${runner.definition.title} failed`,
             summary: message,
             howToFix:
-              "Inspect the error detail below and check Health Check or System Manager before rerunning Heartbeat.",
+              "Inspect the error detail below and check Health Check or Services before rerunning Heartbeat.",
             remediation: "escalate",
             deepLink: { kind: "page", id: "health-check", label: "Open Health Check" },
           },

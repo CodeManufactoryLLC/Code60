@@ -38,11 +38,13 @@ including migration or rollback steps when needed. -->
 <!-- Check completed items. Explain any item that does not apply in the
 Testing done or Relevant context section rather than implying it was tested. -->
 
-- [ ] `npm run check` passes.
+- [ ] `npm run check:pr` passes (it runs `npm run check`, including the new-code coverage gate, once, then scans this branch's commits for secrets).
 - [ ] Tests cover changed behavior, including a regression test for bug fixes.
 - [ ] Behavior changes have been verified with `npm run test:browser`.
 - [ ] CLI help and relevant documentation reflect user-visible changes.
 - [ ] `knowledge/reference/faq/` reflects user-visible changes (using `refreshingly-simple-english` and updated metadata), or the description explains why no update is needed.
 - [ ] Capability-affecting changes update `src/contracts/knowledge.ts` and the semantic files under `knowledge/reference/capabilities/` (`npm run generate:capabilities`), or the description explains why no knowledge change is needed.
+- [ ] Changes to protocol versions, provider or adapter pins, bundled MCP servers, the Node.js range, the Docker base image, or supported platforms update `COMPATIBILITY.md` (`CON-7.1.3`), or the description explains why no matrix change is needed.
 - [ ] Changes follow `ARCHITECTURE.md`, `architecture/structurizr/` (`npm run c4:check`), and the applicable `AGENTS.md` instructions.
-- [ ] Each commit includes the Developer Certificate of Origin (`Signed-off-by:`) sign-off (`git commit -s`).
+- [ ] The PR targets `main` for fixes, or the `next/<major>.<minor>` branch for work that waits for the next minor or major release (`BRANCH-1.2.1`).
+- [ ] Auto-merge is enabled once the PR is ready, so it merges when `CI passed` is green: `gh pr merge --auto --squash`, except a PR that merges `main` into a `next/` branch, which uses `gh pr merge --auto --merge` (`BRANCH-2.2.2`).

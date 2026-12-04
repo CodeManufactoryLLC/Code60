@@ -1,0 +1,352 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  type ApplicationClient,
+  type DesktopRun,
+  type OrchestrationChat,
+  signInRequiredMessage,
+} from "../src/bridge/index.js";
+import type { RunEvent, RunStatus, RunView } from "../src/core/index.js";
+
+const runtime = vi.hoisted(() => ({
+  current: undefined as
+    | ReturnType<typeof import("./support/hook-harness.js").createHookHarness>
+    | undefined,
+}));
+vi.mock("react", async (original) => {
+  const actual = await original<typeof import("react")>();
+  const { createHookHarness } = await import("./support/hook-harness.js");
+  runtime.current = createHookHarness();
+  return { ...actual, ...runtime.current.hooks };
+});
+
+import { ChatComposer, type ChatComposerProps } from "../src/renderer/chat-composer.js";
+import { ChatPage } from "../src/renderer/chat-page.js";
+import type { SessionNotice, TimelineItem } from "../src/renderer/chat-timeline.js";
+import { ChatTranscript, type ChatTranscriptProps } from "../src/renderer/chat-transcript.js";
+import { OpenPageContext } from "../src/renderer/open-page.js";
+import { WorkerChat } from "../src/renderer/worker-chat.js";
+import { elements } from "./support/hook-harness.js";
+
+const harness = () => {
+  if (!runtime.current) throw new Error("Hook runtime missing");
+  return runtime.current;
+};
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+const kinds = (items: readonly TimelineItem[]) =>
+  items.map((item) => (item.kind === "prompt" && item.pending ? "echo" : item.kind));
+const view = (id: string, status: RunStatus): RunView => ({
+  id,
+  agent: "fake",
+  branch: null,
+  worktree: "/project",
+  status,
+  turns: 1,
+  pending: [],
+  stopping: false,
+});
+const event = (body: object, runId = "chat") =>
+  ({ runId, at: "2026-01-01T00:00:00Z", ...body }) as RunEvent;
+/** The handlers a rendered page hands to its transcript and composer. */
+function surfaces(tree: unknown) {
+  const all = elements(tree);
+  return {
+    transcript: all.find((element) => element.type === ChatTranscript)
+      ?.props as unknown as ChatTranscriptProps,
+    composer: all.find((element) => element.type === ChatComposer)
+      ?.props as unknown as ChatComposerProps,
+  };
+}
+/** Activate the control a render callback returned. */
+const click = (node: unknown) => {
+  const control = node as { props?: { onClick?: () => unknown } } | null | undefined;
+  if (!control?.props?.onClick) throw new Error("No control to activate");
+  return control.props.onClick();
+};
+const notice = (id: string): SessionNotice => ({ id, tone: "error", text: "" });
+const signInFailure: SessionNotice = {
+  id: "failure",
+  tone: "error",
+  text: signInRequiredMessage("claude"),
+};
+/** Run `body` with the app shell's page opener in context, as the app root provides it. */
+async function withOpenPage(body: (openPage: (page: string) => void) => unknown) {
+  const context = OpenPageContext as unknown as { _currentValue: unknown };
+  const previous = context._currentValue;
+  const openPage = vi.fn();
+  context._currentValue = openPage;
+  try {
+    await body(openPage);
+  } finally {
+    context._currentValue = previous;
+  }
+}
+const button = (node: unknown, label: string) =>
+  elements(node).find((element) => element.props.children === label);
+
+beforeEach(() => {
+  vi.stubGlobal("document", {
+    querySelector: () => null,
+    visibilityState: "visible",
+    addEventListener() {},
+    removeEventListener() {},
+  });
+  vi.stubGlobal("sessionStorage", { getItem: () => null, setItem() {}, removeItem() {} });
+});
+afterEach(() => {
+  harness().unmount();
+  vi.unstubAllGlobals();
+});
+
+describe("orchestrator chat flows", () => {
+  function setup(chatChanges: Partial<OrchestrationChat> = {}, status: RunStatus = "idle") {
+    let finish: (value?: unknown) => void = () => {};
+    let fail: (cause: Error) => void = () => {};
+    const action = vi.fn(
+      () =>
+        new Promise((resolve, reject) => {
+          finish = resolve;
+          fail = reject;
+        }),
+    );
+    const planAction = vi.fn(async () => undefined);
+    const api = {
+      orchestrationChatAction: action,
+      planAction,
+      openWebLink: vi.fn(),
+    } as unknown as ApplicationClient;
+    const state = { events: [event({ type: "prompt", turn: 1, text: "First" })] };
+    const chat = {
+      run: view("chat", status),
+      directory: "/project",
+      error: null,
+      events: [],
+      workers: [],
+      updates: { paused: false, pending: 0 },
+      ...chatChanges,
+    } as OrchestrationChat;
+    const render = () =>
+      surfaces(
+        harness().render(() =>
+          ChatPage({ api, chat, events: state.events, database: "/db", active: true, runs: [] }),
+        ),
+      );
+    render();
+    return {
+      action,
+      planAction,
+      state,
+      render,
+      finish: (value?: unknown) => finish(value),
+      fail: (cause: Error) => fail(cause),
+    };
+  }
+
+  it("echoes a sent prompt, names the send in the status, and swaps in the record", async () => {
+    const page = setup();
+    expect(kinds(page.render().transcript.items)).toEqual(["prompt"]);
+    const sent = page.render().composer.onSend("Second");
+    expect(page.action).toHaveBeenCalledWith({ type: "send", id: "chat", text: "Second" });
+    const sending = page.render().transcript;
+    expect(kinds(sending.items)).toEqual(["prompt", "echo", "status"]);
+    expect(sending.items.at(-1)).toMatchObject({ status: { label: "Sending" } });
+    expect(sending.follow).toBe(1);
+    page.state.events = [...page.state.events, event({ type: "prompt", turn: 2, text: "Second" })];
+    page.finish();
+    expect(await sent).toBe(true);
+    page.render();
+    expect(kinds(page.render().transcript.items)).toEqual(["prompt", "prompt"]);
+  });
+
+  it("removes the echo and reads the failure as a notice when a send is refused", async () => {
+    const page = setup();
+    const sent = page.render().composer.onSend("Second");
+    page.fail(new Error("Send unavailable."));
+    expect(await sent).toBe(false);
+    page.render();
+    const { items } = page.render().transcript;
+    expect(kinds(items)).toEqual(["prompt", "notice"]);
+    expect(items.at(-1)).toMatchObject({ notice: { tone: "error", text: "Send unavailable." } });
+    // Empty text, and anything sent while another request is in flight, is ignored.
+    expect(await page.render().composer.onSend("   ")).toBe(false);
+  });
+
+  it("queues a message typed while connecting and sends it once the session is ready", async () => {
+    const page = setup({ run: { ...view("chat", "queued"), turns: 0 } });
+    expect(await page.render().composer.onSend("Early")).toBe(false);
+    expect(page.action).not.toHaveBeenCalled();
+    const tray = elements(page.render().composer.tray);
+    expect(tray.some((node) => node.props.children === "Cancel queued send")).toBe(true);
+    click(tray.find((node) => node.props.children === "Cancel queued send"));
+    expect(page.render().composer.tray).toBeUndefined();
+  });
+
+  it("offers Stop during a turn, Retry after a failure, and Undo on the latest request", async () => {
+    const working = setup({}, "running");
+    void working.render().composer.stop?.();
+    expect(working.action).toHaveBeenCalledWith({ type: "cancel", id: "chat" });
+    harness().unmount();
+
+    const failed = setup({ error: "Session crashed" }, "failed");
+    click(
+      elements(failed.render().transcript.noticeActions?.(notice("failure"))).find(
+        (node) => node.props.children === "Retry connection",
+      ),
+    );
+    expect(failed.action).toHaveBeenCalledWith({ type: "restart", id: "chat" });
+    expect(failed.render().transcript.noticeActions?.(notice("other"))).toBeNull();
+    harness().unmount();
+
+    const undoable = setup({ checkpoint: { id: "c", turn: 1, phase: "active" } });
+    const transcript = undoable.render().transcript;
+    const latest = transcript.items[0] as Extract<TimelineItem, { kind: "prompt" }>;
+    click(transcript.promptActions?.(latest));
+    expect(undoable.action).toHaveBeenCalledWith({
+      type: "undo-request",
+      id: "chat",
+      checkpointId: "c",
+      replacesDraft: false,
+    });
+    expect(transcript.promptActions?.({ ...latest, index: 99 })).toBeFalsy();
+    expect(elements(transcript.promptContent?.("plain text"))[0]?.props.text).toBe("plain text");
+    expect(transcript.promptReplacement?.(latest)).toBeUndefined();
+    expect(transcript.revision?.("missing")).toBeUndefined();
+  });
+
+  it("accepts a draft plan and resumes an interrupted Undo from their notices", async () => {
+    const page = setup({
+      checkpoint: { id: "c", turn: 1, phase: "undoing" },
+      plans: [
+        {
+          id: "plan",
+          chatId: "chat",
+          project: "/project",
+          revision: 3,
+          proposalRevision: 1,
+          title: "Refactor",
+          state: "draft",
+          completed: 0,
+          total: 1,
+        },
+      ],
+    });
+    const { noticeActions } = page.render().transcript;
+    click(noticeActions?.(notice("plan")));
+    await settle();
+    expect(page.planAction).toHaveBeenCalledWith({
+      type: "accept",
+      chatId: "chat",
+      planId: "plan",
+      revision: 3,
+    });
+    click(page.render().transcript.noticeActions?.(notice("undo")));
+    expect(page.action).toHaveBeenCalledWith(expect.objectContaining({ type: "undo-request" }));
+  });
+
+  it("answers an approval for this conversation", () => {
+    const page = setup();
+    void page.render().transcript.onAnswer?.("permission", "allow");
+    expect(page.action).toHaveBeenCalledWith({
+      type: "permission",
+      id: "chat",
+      permissionId: "permission",
+      answer: "allow",
+    });
+  });
+
+  it("leads a sign-in failure to the Providers page", () =>
+    withOpenPage((openPage) => {
+      const page = setup();
+      const actions = page.render().transcript.noticeActions?.(signInFailure);
+      click(button(actions, "Open Providers"));
+      expect(openPage).toHaveBeenCalledWith("providers");
+      expect(
+        button(page.render().transcript.noticeActions?.(notice("failure")), "Open Providers"),
+      ).toBeUndefined();
+    }));
+});
+
+describe("worker chat flows", () => {
+  function setup(status: RunStatus = "idle", historyError?: string) {
+    let finish: () => void = () => {};
+    let fail: (cause: Error) => void = () => {};
+    const action = vi.fn(
+      () =>
+        new Promise<void>((resolve, reject) => {
+          finish = resolve;
+          fail = reject;
+        }),
+    );
+    const api = { action, openWebLink: vi.fn() } as unknown as ApplicationClient;
+    const run = {
+      record: { id: "worker", agent: "fake", status, turns: 1, worktree: "/w", branch: "b" },
+      view: view("worker", status),
+    } as unknown as DesktopRun;
+    const state = { events: [event({ type: "prompt", turn: 1, text: "Task" }, "worker")] };
+    const onRetry = vi.fn();
+    const render = () =>
+      surfaces(
+        harness().render(() =>
+          WorkerChat({
+            api,
+            run,
+            orchestrated: true,
+            events: state.events,
+            active: true,
+            request: undefined,
+            loading: false,
+            historyError,
+            onRetry,
+          }),
+        ),
+      );
+    render();
+    return { action, state, render, onRetry, finish: () => finish(), fail: (e: Error) => fail(e) };
+  }
+
+  it("echoes a follow-up, names it in the status, and clears the echo if it is refused", async () => {
+    const worker = setup();
+    const sent = worker.render().composer.onSend("Follow up");
+    expect(worker.action).toHaveBeenCalledWith({ type: "reply", id: "worker", text: "Follow up" });
+    const sending = worker.render().transcript;
+    expect(kinds(sending.items)).toEqual(["prompt", "echo", "status"]);
+    expect(sending.items.at(-1)).toMatchObject({ status: { label: "Sending" } });
+    worker.fail(new Error("Worker unavailable."));
+    expect(await sent).toBe(false);
+    worker.render();
+    const { items } = worker.render().transcript;
+    expect(kinds(items)).toEqual(["prompt", "notice"]);
+    expect(items.at(-1)).toMatchObject({ notice: { text: "Worker unavailable." } });
+    expect(await worker.render().composer.onSend("  ")).toBe(false);
+  });
+
+  it("stops a running turn, answers approvals, and retries failed history reads", async () => {
+    const worker = setup("running", "Could not read history");
+    const stopping = worker.render().composer.stop?.();
+    expect(worker.action).toHaveBeenCalledWith({ type: "cancel", id: "worker" });
+    expect(worker.render().transcript.items.at(-1)).toMatchObject({
+      status: { label: "Stopping" },
+    });
+    worker.finish();
+    await stopping;
+    const { transcript } = worker.render();
+    void transcript.onAnswer?.("permission", "deny");
+    expect(worker.action).toHaveBeenLastCalledWith({
+      type: "permission",
+      id: "permission",
+      answer: "deny",
+    });
+    click(transcript.noticeActions?.(notice("history-error")));
+    expect(worker.onRetry).toHaveBeenCalledOnce();
+    expect(transcript.noticeActions?.(notice("direct"))).toBeNull();
+    expect(transcript.noticeContent?.(notice("failure"))).toBeUndefined();
+    transcript.onShowEarlier?.();
+  });
+
+  it("leads a sign-in failure to the Providers page", () =>
+    withOpenPage((openPage) => {
+      const worker = setup("failed");
+      click(worker.render().transcript.noticeActions?.(signInFailure));
+      expect(openPage).toHaveBeenCalledWith("providers");
+      expect(worker.render().transcript.noticeActions?.(notice("failure"))).toBeNull();
+    }));
+});

@@ -1,4 +1,4 @@
-import { Chat, Close, Copy, Launch, Renew } from "@carbon/icons-react";
+import { Chat, Close, Copy, Debug, Launch, Renew } from "@carbon/icons-react";
 import {
   ActionableNotification,
   Button,
@@ -62,9 +62,12 @@ import {
   type HealthStatus,
   rollupHealthStatus,
 } from "../bridge/index.js";
+import { isConnectionLoss } from "./browser-client.js";
 import { Checkbox } from "./carbon/choices.js";
 import { formatDateTime } from "./date-format.js";
 import { EntityMetadataCard } from "./entity-metadata-card.js";
+import { errorMessage } from "./error-message.js";
+import { ErrorNotice } from "./error-notice.js";
 import type { ToastTone } from "./overlays.js";
 import { PageTitle } from "./page-title.js";
 import { RefreshAction } from "./refresh-action.js";
@@ -603,6 +606,7 @@ export function HealthCheckPage({
   clientVersion,
   onNavigate,
   onAskChat,
+  onDebug,
   onNotify,
 }: {
   api: Pick<ApplicationClient, "healthCheck" | "onHealthChanged">;
@@ -610,11 +614,17 @@ export function HealthCheckPage({
   clientVersion?: string;
   onNavigate?: (link: HealthDeepLink, prompt?: string) => void;
   onAskChat?: (prompt: string) => void;
+  /** Opens the Debugger on this check's case. */
+  onDebug?: (checkId: HealthCheckId, targetId?: string) => void;
   onNotify?: (text: string, tone?: ToastTone) => void;
 }) {
   const [snapshot, setSnapshot] = useState<HealthSnapshot>();
   const [error, setError] = useState("");
   const [disconnected, setDisconnected] = useState(false);
+  // The request that failed, so Retry repeats it instead of starting a different run.
+  const failedRequest = useRef<Parameters<NonNullable<ApplicationClient["healthCheck"]>>[0]>({
+    action: "snapshot",
+  });
   const [includeHostInReport, setIncludeHostInReport] = useState(false);
   const [copyStatus, setCopyStatus] = useState("");
   const [clientOnline, setClientOnline] = useState(() =>
@@ -675,14 +685,20 @@ export function HealthCheckPage({
         }
       } catch (cause) {
         if (!mounted.current) return;
-        setDisconnected(true);
-        const message =
-          cause instanceof Error
-            ? cause.message
-            : "Could not reach the Code60 backend server. Check whether Code60 is running and retry.";
+        const message = errorMessage(
+          cause,
+          "Could not reach the Code60 backend. Check that Code60 is running, then retry.",
+        );
+        // Only a lost connection means the backend is unreachable; other failures are the check's.
+        const lost = !(cause instanceof Error) || isConnectionLoss(cause.message);
+        setDisconnected(lost);
+        failedRequest.current = request.action === "cancel" ? { action: "snapshot" } : request;
         setError(message);
         if (request.action === "run" && token === activeRunToken.current) {
-          onNotifyRef.current?.("Health check failed: could not reach Code60 backend.", "error");
+          onNotifyRef.current?.(
+            lost ? "Could not reach the Code60 backend." : "Could not run the health check.",
+            "error",
+          );
         }
       }
     },
@@ -987,13 +1003,7 @@ export function HealthCheckPage({
           </div>
         </div>
 
-        {disconnected ? (
-          <p className="health-summary-disconnected" role="status">
-            Cannot reach Code60 backend server.
-          </p>
-        ) : (
-          <SummaryMetricStrip metrics={summaryMetrics} />
-        )}
+        <SummaryMetricStrip metrics={summaryMetrics} />
 
         <div className="health-report-bar">
           <div className="health-report-controls">
@@ -1028,15 +1038,14 @@ export function HealthCheckPage({
 
       {error && (
         <div className="health-alert">
-          <ActionableNotification
-            kind="error"
-            inline
-            lowContrast
-            hideCloseButton
-            title="Backend connection unavailable"
-            subtitle={error}
-            actionButtonLabel="Retry connection"
-            onActionButtonClick={() => handleRun({ kind: "all", includeActive: false })}
+          <ErrorNotice
+            title={
+              disconnected
+                ? "Could not reach the Code60 backend."
+                : "Could not complete the health check."
+            }
+            message={error}
+            action={{ label: "Retry", onClick: () => void execute(failedRequest.current) }}
           />
         </div>
       )}
@@ -1226,6 +1235,19 @@ export function HealthCheckPage({
                                     >
                                       {actionLabel}
                                     </Button>
+                                  )}
+                                  {onDebug && isHealthCheckIssue(check.status) && (
+                                    <IconButton
+                                      kind="ghost"
+                                      size="sm"
+                                      align="left"
+                                      enterDelayMs={400}
+                                      label="Debug"
+                                      aria-label={`Debug ${check.title}`}
+                                      onClick={() => onDebug(check.id)}
+                                    >
+                                      <Debug />
+                                    </IconButton>
                                   )}
                                   {onAskChat && isHealthCheckIssue(check.status) && (
                                     <IconButton

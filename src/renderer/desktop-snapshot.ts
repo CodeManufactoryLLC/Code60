@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 import type { ApplicationClient, Snapshot } from "../bridge/index.js";
-import { applyUpdate, type DesktopState } from "./snapshot-state.js";
+import { applyUpdate, type DesktopState, missesRunBase } from "./snapshot-state.js";
 import { startSnapshotStream } from "./snapshot-stream.js";
 
 function hasGap(state: DesktopState, update: Snapshot): boolean {
   return (
-    update.revision > state.snapshot.revision &&
-    update.previousRevision !== undefined &&
-    update.previousRevision > state.snapshot.revision
+    missesRunBase(state, update) ||
+    (update.revision > state.snapshot.revision &&
+      update.previousRevision !== undefined &&
+      update.previousRevision > state.snapshot.revision)
   );
 }
 

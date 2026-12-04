@@ -22,9 +22,9 @@ describe("separate chat action owners", () => {
     expect(owner.snapshot().pending).toBe("select");
     expect(await owner.action({ type: "select", id: "chat-b" })).toBe(false);
     expect(api.orchestrationChatAction).toHaveBeenCalledExactlyOnceWith(request);
-    pending.reject(new Error("Retry selection"));
+    pending.reject(new Error("Retry selection."));
     expect(await result).toBe(false);
-    expect(owner.snapshot()).toEqual({ pending: null, error: "Retry selection" });
+    expect(owner.snapshot()).toEqual({ pending: null, error: "Retry selection." });
   });
   it("does not send disconnected or disposed conversations", async () => {
     const api = { orchestrationChatAction: vi.fn(async () => undefined) };
@@ -93,17 +93,17 @@ describe("separate chat action owners", () => {
       action: vi
         .fn()
         .mockReturnValueOnce(pending.promise)
-        .mockRejectedValue(new Error("Worker unavailable")),
+        .mockRejectedValue(new Error("Worker unavailable.")),
     };
     const old = new WorkerActions(api, "worker-a");
     const stale = old.act({ type: "stop", id: "worker-a" });
     old.dispose();
     const next = new WorkerActions(api, "worker-a");
     expect(await next.act({ type: "stop", id: "worker-a" })).toBe(false);
-    expect(next.snapshot()).toEqual({ busy: false, error: "Worker unavailable" });
+    expect(next.snapshot()).toEqual({ busy: false, error: "Worker unavailable." });
     pending.reject(new Error("Old failure"));
     expect(await stale).toBe(false);
     expect(old.snapshot()).toEqual({ busy: false, error: "" });
-    expect(next.snapshot().error).toBe("Worker unavailable");
+    expect(next.snapshot().error).toBe("Worker unavailable.");
   });
 });

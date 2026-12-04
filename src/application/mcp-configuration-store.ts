@@ -17,16 +17,23 @@ import {
   type GuardedSnapshot,
   type GuardedTarget,
   guardedFileRevision,
+  hostPlatform,
   lockPrivateState,
+  ownerWritable,
+  PERMISSION_BITS,
   publishGuardedFile,
   readGuardedFile,
   readPrivateJson,
+  sharedWithOthers,
   stageGuardedFile,
   syncGuardedDirectory,
   verifyPrivatePath,
+  writableByOthers,
   writePrivateJson,
 } from "../platform/index.js";
 
+/** Name of a `writePrivateJson` staging file: a random UUID with a `.tmp` suffix. */
+const STAGING_TEMPORARY = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\.tmp$/;
 const JOURNAL_LIMIT = 8 * 1024 * 1024;
 const BACKUP_LIMIT = 2 * 1024 * 1024;
 const TOTAL_LIMIT = 100 * 1024 * 1024;
@@ -39,18 +46,18 @@ const native = z.strictObject({
   size: digits,
   mtime: z.string().regex(/^-?\d+$/),
   ctime: z.string().regex(/^-?\d+$/),
-  mode: z.number().int().min(0).max(0o777),
+  mode: z.number().int().min(0).max(PERMISSION_BITS),
 });
 const rootSchema = z.strictObject({ path: z.string(), device: digits, inode: digits });
 const guardSchema = z.strictObject({
   root: rootSchema,
   relative: z.string(),
   private: z.boolean(),
-  mode: z.number().int().min(0).max(0o777),
+  mode: z.number().int().min(0).max(PERMISSION_BITS),
 });
 const imageSchema = z.strictObject({
   data: z.string().max(1_398_104).nullable(),
-  mode: z.number().int().min(0).max(0o777),
+  mode: z.number().int().min(0).max(PERMISSION_BITS),
   revision: z.string(),
   identity: native.nullable(),
 });
@@ -287,6 +294,17 @@ export class McpConfigurationStore {
     let count = 0;
     for await (const entry of entries) {
       if (entry.name === ".writer") continue;
+      if (STAGING_TEMPORARY.test(entry.name) && entry.isFile()) {
+        // `writePrivateJson` stages each write here and renames it into place. A file left
+        // behind by a crash before that rename never became state; this store holds the writer
+        // lock and serializes its own writes, so the leftover is removed instead of being
+        // treated as unknown evidence that blocks every later read and write.
+        await verifyPrivatePath(this.path(entry.name), false);
+        await fs.unlink(this.path(entry.name)).catch((error: NodeJS.ErrnoException) => {
+          if (error.code !== "ENOENT") throw error;
+        });
+        continue;
+      }
       if (++count > 100_000) throw new McpStorageError("storage-limit");
       const match = /^([a-f0-9-]{36}(?:-[01])?)\.(journal|backup|receipt)$/.exec(entry.name);
       if (!match || !entry.isFile()) throw new McpStorageError("unsafe");
@@ -311,8 +329,10 @@ export class McpConfigurationStore {
             const data = bytes(value);
             if (
               (side === "before" && value.revision === "unpublished") ||
-              (value.mode & 0o022) !== 0 ||
-              (change.guard.private && (value.mode & 0o077) !== 0)
+              // A recorded mode proves something only where modes hold permissions.
+              (hostPlatform().permissionModes &&
+                (writableByOthers(value.mode) ||
+                  (change.guard.private && sharedWithOthers(value.mode))))
             )
               throw new McpStorageError("unsafe");
             if (
@@ -459,7 +479,7 @@ export class McpConfigurationStore {
     const target = this.target(targetId);
     const current = await this.raw(target);
     if (current.revision !== revision) throw new McpStorageError("conflict");
-    if (current.identity && (current.mode & 0o200) === 0) throw new McpStorageError("unsafe");
+    if (current.identity && !ownerWritable(current.mode)) throw new McpStorageError("unsafe");
     return { target, current };
   }
   private async replay(requestId: string, fingerprint: string): Promise<Result | undefined> {
@@ -573,7 +593,8 @@ export class McpConfigurationStore {
       snapshot.identity.device === stage.identity.device &&
       snapshot.identity.inode === stage.identity.inode &&
       snapshot.identity.mtime === stage.identity.mtime &&
-      snapshot.mode === expected.mode &&
+      // A requested mode is only what the file reports where modes hold permissions.
+      (!hostPlatform().permissionModes || snapshot.mode === expected.mode) &&
       hash(snapshot.data) === hash(bytes(expected) as Uint8Array)
     );
   }

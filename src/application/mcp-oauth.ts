@@ -456,7 +456,13 @@ export async function verifyMetadataClient(
   if (
     metadata.client_id !== clientId ||
     !metadata.redirect_uris.some((candidate) => {
-      const registered = safeUrl(candidate);
+      // Clients may also list custom-scheme or other redirects; those simply do not match.
+      let registered: URL;
+      try {
+        registered = safeUrl(candidate);
+      } catch {
+        return false;
+      }
       return (
         registered.protocol === redirect.protocol &&
         registered.hostname === redirect.hostname &&

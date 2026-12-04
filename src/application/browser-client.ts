@@ -8,8 +8,14 @@ import {
   MCP_PROTOCOL_VERSION,
   MCP_PROTOCOL_VERSIONS,
 } from "../bridge/index.js";
-import { stateHome } from "../core/index.js";
-import { type OwnedProcess, privateDirectory, spawnOwnedProcess } from "../platform/index.js";
+import {
+  code60Paths,
+  hostPlatform,
+  type OwnedProcess,
+  PRIVATE_FILE_MODE,
+  privateDirectory,
+  spawnOwnedProcess,
+} from "../platform/index.js";
 
 const MAX_MESSAGE_BYTES = 8 * 1024 * 1024;
 const MAX_TOOLS = 128;
@@ -63,16 +69,16 @@ export async function startBrowserClient(
   const runtime = await mkdtemp(join(tmpdir(), "code60-browser-runtime-"));
   const config = join(runtime, ".npmrc");
   const globalConfig = join(runtime, "global.npmrc");
-  const cache = join(stateHome(environment), "code60", "browser-npm-cache");
+  const cache = code60Paths(environment).browserNpmCache;
   try {
     await privateDirectory(cache);
     await writeFile(
       join(runtime, "package.json"),
       '{"name":"code60-browser-runtime","private":true}\n',
-      { mode: 0o600 },
+      { mode: PRIVATE_FILE_MODE },
     );
-    await writeFile(config, "", { mode: 0o600 });
-    await writeFile(globalConfig, "", { mode: 0o600 });
+    await writeFile(config, "", { mode: PRIVATE_FILE_MODE });
+    await writeFile(globalConfig, "", { mode: PRIVATE_FILE_MODE });
   } catch (error) {
     await rm(runtime, { recursive: true, force: true });
     throw error;
@@ -85,7 +91,7 @@ export async function startBrowserClient(
     NPM_CONFIG_GLOBAL: "false",
     NPM_CONFIG_REGISTRY: "https://registry.npmjs.org",
     NPM_CONFIG_IGNORE_SCRIPTS: "true",
-    NPM_CONFIG_SCRIPT_SHELL: "/bin/sh",
+    NPM_CONFIG_SCRIPT_SHELL: hostPlatform().scriptShell,
   });
   let child: OwnedProcess;
   try {

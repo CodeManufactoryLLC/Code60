@@ -4,13 +4,14 @@ title: UI and UX Standards
 domain: governance
 kind: normative
 status: active
-summary: Normative RFC 2119 standards governing Code60's browser interface layout, interaction behavior, onboarding, chat experience, and accessibility.
-updated: 2026-11-28
+summary: Normative RFC 2119 standards governing Code60's browser interface layout, interaction behavior, onboarding, chat experience, error messages, and accessibility.
+updated: 2026-12-02
 rule_prefix: UX
 code_refs:
   - src/renderer/app.tsx
   - src/renderer/chat-page.tsx
-  - src/renderer/carbon-conversation.tsx
+  - src/renderer/chat-timeline.ts
+  - src/renderer/chat-transcript.tsx
   - src/renderer/agent-setup.tsx
   - src/renderer/carbon/application.scss
 related:
@@ -26,16 +27,9 @@ tags:
 
 # UI and UX Standards
 
-This policy governs Code60's browser user interface, layout density, interaction ergonomics, onboarding flows, and visual hierarchy. Backend trust boundaries remain governed by [SECURITY.md](../../SECURITY.md), and automated verification rules remain governed by [Testing and Verification Standards](testing-standards.md).
+This policy governs Code60's browser interface. [SECURITY.md](../../SECURITY.md) governs trust boundaries and [Testing and Verification Standards](testing-standards.md) governs verification.
 
 > The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "SHOULD NOT", "RECOMMENDED", "MAY", and "OPTIONAL" in this document are to be interpreted as described in [RFC 2119](https://www.rfc-editor.org/rfc/rfc2119), as mandated by [CONSTITUTION.md](../../CONSTITUTION.md). Each normative stipulation appears on its own line with a unique identifier (`UX-<section>.<subsection>.<number>`).
-
-## Contents
-
-1. [Layout, navigation, and visual hierarchy](#1-layout-navigation-and-visual-hierarchy)
-2. [Chat and conversation experience](#2-chat-and-conversation-experience)
-3. [Onboarding, dialogs, and feedback](#3-onboarding-dialogs-and-feedback)
-4. [Controls, accessibility, and theming](#4-controls-accessibility-and-theming)
 
 ## 1. Layout, navigation, and visual hierarchy
 
@@ -66,9 +60,19 @@ This policy governs Code60's browser user interface, layout density, interaction
 
 ### 2.1 Transcript layout and scroll behavior
 
-- `UX-2.1.1` Error, warning, and requirement messages triggered by agent or user activity within a chat SHOULD appear inline as messages within the chat transcript rather than as toasts, header banners, or other modalities outside the chat.
+- `UX-2.1.1` Error, warning, and requirement messages triggered by agent or user activity within a chat MUST appear inline as notices within the chat transcript rather than as toasts, header banners, or other modalities outside the chat.
+- `UX-2.1.2` A transcript MUST use one scroll container in chronological order; each turn MUST read as the prompt, at most one collapsed summary of the agent's steps, then the reply.
+- `UX-2.1.3` While a turn is live or a chat action is pending, exactly one live status row MUST be shown, as the last transcript row.
+- `UX-2.1.4` Pending approvals, then session notices, MUST follow the history and precede the live status row.
+- `UX-2.1.5` Chat content MUST NOT animate: rows, status, disclosures, and conversation switches MUST change without transitions; only a loading spinner MAY move.
+- `UX-2.1.6` A transcript MUST follow new content, without easing, only while the reader is at the bottom, and MUST offer "Jump to latest" otherwise.
+- `UX-2.1.7` Every chat surface MUST share row styles: a right-aligned user bubble, borderless assistant text, a one-line step summary with unframed rows, and one notice style.
+- `UX-2.1.8` A sent prompt MUST appear at once and be replaced in place by its record; a rejected prompt MUST be removed, keeping the draft.
 
 ### 2.2 Composer and prompt controls
+
+- `UX-2.2.1` The composer MUST be the last element of the chat column; attachments and draft hints MUST render inside it, above the text.
+- `UX-2.2.2` Enter MUST send and Shift+Enter MUST break the line, never during input-method composition; Stop MUST replace Send while a turn runs.
 
 ## 3. Onboarding, dialogs, and feedback
 
@@ -83,6 +87,12 @@ This policy governs Code60's browser user interface, layout density, interaction
 - `UX-3.2.5` "Refresh" buttons SHOULD be accompanied by a time indicator showing when the check last ran, formatted as "Last checked: <time>" using a concise relative or local time (for example, "Last checked: 10s ago", "Last checked: Yesterday", or "Last checked: 8:00 PM").
 - `UX-3.2.6` Explanatory text MUST NOT be shown by default unless it is placed behind a tooltip (or toggletip) or is part of dedicated tutorial or documentation content.
 - `UX-3.2.7` Action labels SHOULD NOT repeat the object of the action when it is implicitly obvious from surrounding context (for example, use "Delete" instead of "Delete Contact" on a "Contacts" page), unless omitting the object would make the target ambiguous to the user.
+
+### 3.3 Error messages
+
+- `UX-3.3.1` An error message MUST read "Could not <verb> <object>." in sentence case with a closing period, and SHOULD add one next step when one exists.
+- `UX-3.3.2` Error messages MUST NOT show file paths or implementation names, or start with an internal code.
+- `UX-3.3.3` An error's action MUST repeat what failed or open where the fix is, and an error that names a page SHOULD link to it.
 
 ## 4. Controls, accessibility, and theming
 

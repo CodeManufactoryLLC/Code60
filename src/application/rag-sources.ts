@@ -88,8 +88,12 @@ export async function ragProjectSources(
   for (const directory of projects) {
     const projectLive = live instanceof Map ? (live.get(directory) ?? []) : live;
     signal.throwIfAborted();
-    const info = await lstat(directory);
-    if (!info.isDirectory())
+    const info = await lstat(directory).catch((error: unknown) => {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code === "ENOENT" || code === "ENOTDIR") return null;
+      throw error;
+    });
+    if (!info?.isDirectory())
       throw new Error(
         "A registered project is missing. Restore or remove it before rebuilding RAG.",
       );

@@ -1,6 +1,7 @@
 import { lstat, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
+import { PRIVATE_FILE_MODE } from "../platform/index.js";
 import { GitError, runGit, runSetupGit } from "./exec.js";
 import { coordinateMetadata } from "./metadata.js";
 
@@ -268,7 +269,7 @@ export const gitSetup: GitSetupOps = {
           await writeFile(
             paths,
             files.map((file) => file.path).join("\0") + (files.length ? "\0" : ""),
-            { mode: 0o600 },
+            { mode: PRIVATE_FILE_MODE },
           );
           if (files.length) {
             const pathspec = [`--pathspec-from-file=${paths}`, "--pathspec-file-nul"];

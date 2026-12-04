@@ -4,13 +4,14 @@ title: "FAQ: Orchestration, Workers, MCP, and Concurrency"
 domain: reference
 kind: reference
 status: active
-summary: Frequently asked questions on Code60 workers versus provider subagents, browser automation, MCP support, and concurrency limits.
-updated: 2026-11-28
+summary: Frequently asked questions on Code60 workers versus provider subagents, browser automation, MCP support, the GitHub connection, and concurrency limits.
+updated: 2026-12-03
 code_refs:
   - src/core/orchestrator.ts
   - src/core/config.ts
   - src/contracts/automation.ts
   - src/application/mcp-gateway.ts
+  - src/application/github.ts
 related:
   - KB-REF-011
   - KB-REF-015
@@ -20,12 +21,13 @@ tags:
   - orchestration
   - workers
   - mcp
+  - github
 ---
 
 # FAQ: Orchestration, Workers, MCP, and Concurrency
 
-> **Applies to:** Code60 `v1.0.0-alpha.2` · **Last update:** `2026-11-28`
-> Open **Manage → About** or run `code60 status` to check the local Code60 version.
+> **Applies to:** Code60 `v1.0.0-alpha.8` · **Last update:** `2026-12-03`
+> Open **Settings → About** or run `code60 status` to check the local Code60 version.
 
 ## Orchestration and Workers
 
@@ -53,7 +55,7 @@ No. Code60 has no native desktop Computer Use control.
 
 - **Web browser automation:** **Relay**, **Custom Assistants**, and project chats include the `code60_browser` tool using Playwright. It controls web pages in **Headless**, **Visible**, or **Existing Browser** mode and cannot control native desktop applications.
 - **Scope and limits:** Workers, helpers, and **Scheduled Jobs** do not receive `code60_browser`. Message **Undo** does not undo external website changes.
-- **External MCP servers:** A user can connect external MCP servers under **Connect → MCP Servers** for extra automation outside Code60's browser tool.
+- **External MCP servers:** A user can connect external MCP servers under **Integrations → MCP Servers** for extra automation outside Code60's browser tool.
 
 ### Does Code60 support MCP?
 
@@ -61,9 +63,21 @@ Yes. Code60 supports MCP for both its own orchestration tools and external tool 
 
 - **Orchestration tools:** In Code60's Two-Layer Architecture, orchestrators receive Code60's MCP tools for worker control, planning, reviews, and browser automation. Workers never receive those tools.
 - **Codebase search tools:** Orchestrators, workers, **Workflows**, and **Scheduled Jobs** receive Code60's read-only Vector Codebase Search tools (`code60_search_codebase` and `code60_codebase_index_status`).
-- **External MCP servers:** Under **Connect → MCP Servers**, a user can manage User and open-project servers with visual forms or strict JSON. Project server IDs override User IDs, new servers start off, and project servers require human approval for their exact revision.
+- **External MCP servers:** Under **Integrations → MCP Servers**, a user can manage User and open-project servers with visual forms or strict JSON. Project server IDs override User IDs, new servers start off, and project servers require human approval for their exact revision.
 - **Transports and scope:** Code60 supports `stdio` and Streamable HTTP transports for tools only. It omits legacy Server-Sent Events (SSE), resources, prompts, sampling, and elicitation.
 - **Secrets and limits:** MCP secrets stay in macOS Keychain, Linux Secret Service, or explicit temporary memory, with S256 PKCE OAuth support. **Scheduled Jobs**, setup probes, and internal helpers receive no external MCP servers.
+
+### Does Code60 connect to GitHub?
+
+Yes. Code60 has a built-in, read-only GitHub connection for the `github.com` repositories of open projects.
+
+- **Connecting:** Open **Integrations → GitHub**, paste a personal access token, and select **Connect**. Code60 checks the token with GitHub before it saves the token. **Actions** holds **Replace Token** and **Disconnect**.
+- **What Code60 shows:** The **GitHub** page lists up to **30** open pull requests and **30** open issues for one repository. With several projects open, a **Repository** list switches between them. The **10** newest pull requests show check counts.
+- **What agents can do:** The orchestrator of a project chat can read pull requests, issues, and check runs with three read-only tools. **Relay** and workers do not get these tools. Code60 marks text from GitHub as untrusted data.
+- **Token permissions:** A fine-grained token needs read access to **Metadata**, **Pull requests**, **Issues**, and **Checks**. A classic token needs the `repo` scope for private repositories.
+- **Token from the environment:** An operator can instead set `CODE60_GITHUB_TOKEN` in the backend environment, for example in a container. Code60 keeps that token in memory only, and the **GitHub** page shows the token as read-only.
+- **Token storage:** The token stays in macOS Keychain or Linux Secret Service, or in backend memory with consent. Code60 sends the token only to `api.github.com`, never to an agent.
+- **Current limits:** Code60 cannot push, open pull requests, comment, merge, or rerun checks. Code60 does not support GitHub Enterprise Server, OAuth sign-in, or more than one GitHub account.
 
 ### Does Code60 limit the number of agents that I can run simultaneously?
 

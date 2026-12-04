@@ -4,6 +4,35 @@ import { z } from "zod";
 z.config({ jitless: true });
 
 /** Browser-safe values shared by IPC, configuration, and persisted records. */
+
+/**
+ * Whether a value is an absolute local path in a form some Code60 host uses: POSIX (`/home/a`) or
+ * a Windows drive path (`C:\Users\a`, `C:/Users/a`). The browser cannot know the backend's
+ * operating system, so it accepts both; the backend checks a path under its own system's rules.
+ */
+export const isAbsoluteLocalPath = (value: string): boolean =>
+  value.startsWith("/") || isWindowsDrivePath(value);
+
+/**
+ * A Windows path from a drive root (`C:\Users\a`). No other colon may follow the drive's: that
+ * would name an alternate data stream, not a folder.
+ */
+export const isWindowsDrivePath = (value: string): boolean => /^[A-Za-z]:[\\/][^:]*$/.test(value);
+
+/** Names Windows reserves for devices, with or without an extension. */
+const WINDOWS_DEVICE_NAME = /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i;
+
+/**
+ * Whether one path segment is a name Windows can give a file or folder: no reserved device name,
+ * none of `<>:"/\|?*` or a control character, and no trailing dot or space.
+ */
+export const isWindowsFileName = (name: string): boolean =>
+  name !== "" &&
+  !WINDOWS_DEVICE_NAME.test(name) &&
+  !/[<>:"/\\|?*]/.test(name) &&
+  [...name].every((character) => character.charCodeAt(0) >= 32) &&
+  !/[. ]$/.test(name);
+
 export const TOOL_KINDS = [
   "read",
   "edit",

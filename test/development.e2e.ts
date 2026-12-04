@@ -30,7 +30,7 @@ async function freePort() {
 test("development: Fast Refresh preserves the backend and backend edits restart only the backend", async ({
   browser,
 }, info) => {
-  test.setTimeout(120_000);
+  test.setTimeout(180_000);
   // Edit a disposable source copy, never the contributor's working files.
   const directory = await realpath(await mkdtemp(join(tmpdir(), "code60-dev-journey-")));
   let processHandle: Awaited<ReturnType<typeof Spawn>> | undefined;
@@ -40,7 +40,7 @@ test("development: Fast Refresh preserves the backend and backend edits restart 
     for (const path of [
       "src",
       "native",
-      "scripts/build-pty-helper.mjs",
+      "scripts/build-native.mjs",
       "scripts/dev.mjs",
       "scripts/dev-backend.mjs",
       "scripts/dev-ports.mjs",
@@ -97,7 +97,8 @@ test("development: Fast Refresh preserves the backend and backend edits restart 
         return null;
       }
     };
-    await expect.poll(async () => (await connection())?.origin, { timeout: 45_000 }).toBe(origin);
+    // Cold dev startup (PTY helper, tsc and a full Vite build) can take most of a minute on CI macOS runners.
+    await expect.poll(async () => (await connection())?.origin, { timeout: 90_000 }).toBe(origin);
     const initial = await connection();
     if (!initial) throw new Error("Development backend never became ready");
     const page = await context.newPage();

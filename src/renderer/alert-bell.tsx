@@ -4,6 +4,7 @@ import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "re
 import type { AlertRecord, AlertSeverity } from "../bridge/index.js";
 import { formatAlertTime } from "./alerts.js";
 import { AnchoredMenu } from "./anchored-menu.js";
+import { ErrorNotice } from "./error-notice.js";
 import { Icon, type IconName } from "./icons.js";
 
 export interface HeaderAlertsProps {
@@ -188,11 +189,7 @@ export function AlertPopover({
           )}
         </div>
       </div>
-      {alerts.error && (
-        <p className="alert-popover-error" role="alert">
-          {alerts.error}
-        </p>
-      )}
+      {alerts.error && <ErrorNotice message={alerts.error} />}
       {alerts.items.length === 0 ? (
         <p className="alert-empty">No alerts.</p>
       ) : (

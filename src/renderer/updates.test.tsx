@@ -15,10 +15,10 @@ it("shows installed version and terminal instructions without browser update aut
   const updates = useUpdates(api, "0.5.0");
   const html = renderToStaticMarkup(<UpdatesSection updates={updates} />);
   expect(html).toContain("Installed version: 0.5.0");
-  expect(html).toContain("code60 update");
-  expect(html).toContain("code60 update recover");
+  expect(html).toContain("does not check for or install updates");
+  expect(html).not.toContain("code60 update");
   expect(html).not.toContain("Install the new Code60 npm package");
-  await expect(updates.act("check")).rejects.toThrow("terminal");
+  await expect(updates.act("check")).rejects.toThrow("does not update itself");
   expect(updates.state.autoCheck).toBe(false);
   expect(renderToStaticMarkup(<UpdatesSection updates={useUpdates(api)} />)).toContain(
     "Unavailable",

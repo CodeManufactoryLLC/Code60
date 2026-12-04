@@ -15,15 +15,19 @@ import {
   connectBrowser,
   createBrowserClient,
   normalizePairingInput,
+  operationRequest,
   pairBrowser,
   saveBrowserSession,
   savedBrowserSession,
   validatePairingCode,
 } from "./browser-client.js";
-import { randomId } from "./browser-platform.js";
 import { Button as AppButton } from "./carbon/button.js";
+import { Checkbox as CarbonCheckbox } from "./carbon/choices.js";
 import { TextInput as CarbonTextInput } from "./carbon/fields.js";
 import { ConnectionStateContext } from "./connection-state.js";
+import { errorMessage } from "./error-message.js";
+import { ErrorNotice } from "./error-notice.js";
+import { FolderFacts, GIT_NONE, GIT_READY } from "./folder-facts.js";
 import { Modal } from "./modal.js";
 
 const HostPicker = lazy(() => import("./host-picker.js"));
@@ -39,7 +43,14 @@ function BrowserInteraction({
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const answer = async (accepted: boolean, choice?: string, filename?: string) => {
+  const [disableAutoApprove, setDisableAutoApprove] = useState(false);
+  const [acknowledgeWarning, setAcknowledgeWarning] = useState(false);
+  const answer = async (
+    accepted: boolean,
+    choice?: string,
+    filename?: string,
+    options?: { disableAutoApprove?: boolean; acknowledgeWarning?: boolean },
+  ) => {
     setBusy(true);
     setError("");
     const value: InteractionAnswer = {
@@ -47,12 +58,14 @@ function BrowserInteraction({
       accepted,
       ...(choice ? { choice } : {}),
       ...(filename ? { filename } : {}),
+      ...(options?.disableAutoApprove ? { disableAutoApprove: true } : {}),
+      ...(options?.acknowledgeWarning ? { acknowledgeWarning: true } : {}),
     };
     try {
       await browserRequest("/api/interaction", session, value);
       onDone();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "The decision could not be completed.");
+      setError(errorMessage(cause, "The decision could not be completed."));
     } finally {
       setBusy(false);
     }
@@ -70,6 +83,8 @@ function BrowserInteraction({
       </Suspense>
     );
   const presentation = confirmationPresentation[interaction.presentation];
+  const projectContext = interaction.projectContext;
+  const needsAck = projectContext?.restricted?.level === "warn";
   return (
     <Modal
       size="sm"
@@ -91,16 +106,70 @@ function BrowserInteraction({
           <AppButton
             variant="primary"
             className={presentation?.danger ? "destructive" : ""}
-            disabled={busy || !presentation}
-            onClick={() => void answer(true)}
+            disabled={busy || !presentation || (needsAck && !acknowledgeWarning)}
+            onClick={() =>
+              void answer(true, undefined, undefined, {
+                ...(disableAutoApprove ? { disableAutoApprove: true } : {}),
+                ...(acknowledgeWarning ? { acknowledgeWarning: true } : {}),
+              })
+            }
           >
             {presentation?.action ?? "Action unavailable"}
           </AppButton>
         </>
       }
     >
-      <p>{interaction.detail}</p>
-      {error && <p role="alert">{error}</p>}
+      {projectContext ? (
+        <div className="project-confirm-card">
+          <FolderFacts
+            git={
+              projectContext.gitStatus === "ready"
+                ? GIT_READY
+                : projectContext.gitStatus === "not_repository" ||
+                    projectContext.gitStatus === "no_commits"
+                  ? GIT_NONE
+                  : (projectContext.gitMessage ?? "Git status unavailable")
+            }
+            hasMcpConfig={Boolean(projectContext.hasMcpConfig)}
+            leading={
+              <div className="picker-summary-field">
+                <dt>Folder</dt>
+                <dd>
+                  <bdi>{projectContext.path}</bdi>
+                </dd>
+              </div>
+            }
+          />
+          {projectContext.autoApproveEnabled && (
+            <div className="picker-summary-option">
+              <CarbonCheckbox
+                id={`confirm-auto-approve-${interaction.id}`}
+                labelText="Turn off auto-approve before opening"
+                checked={disableAutoApprove}
+                disabled={busy}
+                onChange={(event) => setDisableAutoApprove(event.target.checked)}
+              />
+            </div>
+          )}
+          {projectContext.restricted?.level === "warn" && (
+            <div className="picker-warning" role="alert">
+              <p>
+                <strong>Restricted folder warning:</strong> {projectContext.restricted.reason}
+              </p>
+              <CarbonCheckbox
+                id={`confirm-ack-${interaction.id}`}
+                labelText="I understand the risks and want to open this folder"
+                checked={acknowledgeWarning}
+                disabled={busy}
+                onChange={(event) => setAcknowledgeWarning(event.target.checked)}
+              />
+            </div>
+          )}
+        </div>
+      ) : (
+        <p>{interaction.detail}</p>
+      )}
+      {error && <ErrorNotice message={error} />}
     </Modal>
   );
 }
@@ -151,7 +220,7 @@ export function BrowserApp() {
       establish(next);
       setReady(true);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not connect to Code60.");
+      setError(errorMessage(cause, "Could not connect to Code60."));
     } finally {
       setBusy(false);
     }
@@ -229,7 +298,7 @@ export function BrowserApp() {
       setCode("");
       setCodeTouched(false);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Pairing failed.");
+      setError(errorMessage(cause, "Could not pair this browser."));
     } finally {
       setBusy(false);
     }
@@ -240,7 +309,7 @@ export function BrowserApp() {
     try {
       establish(await browserRequest<BrowserSession>("/api/control", session, {}));
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Control could not be transferred.");
+      setError(errorMessage(cause, "Control could not be transferred."));
     } finally {
       setBusy(false);
     }
@@ -248,18 +317,19 @@ export function BrowserApp() {
   if (!ready)
     return (
       <main className="browser-pairing">
-        <h1>{error ? "Backend unavailable" : "Connecting to Code60"}</h1>
-        {error && <p role="alert">{error}</p>}
+        <h1>{error ? "Code60" : "Connecting to Code60"}</h1>
+        {/* One notice says what failed, how to fix it and offers the retry. */}
         {error && (
-          <p>
-            Start or inspect the local backend with <code>code60 open</code> or{" "}
-            <code>code60 service status</code>, then retry.
-          </p>
-        )}
-        {error && (
-          <AppButton type="button" disabled={busy} onClick={() => void bootstrap()}>
-            Retry connection
-          </AppButton>
+          <ErrorNotice
+            message={error}
+            action={
+              busy ? undefined : { label: "Retry connection", onClick: () => void bootstrap() }
+            }
+          >
+            <p>
+              Start Code60, check it with <code>code60 status</code>, then retry.
+            </p>
+          </ErrorNotice>
         )}
       </main>
     );
@@ -282,7 +352,7 @@ export function BrowserApp() {
           >
             <p>
               {lanPairing ? (
-                "Enter the 6-digit pairing code from Web Server (Beta) on the computer running Code60 (codes expire after 60 seconds)."
+                "Enter the 6-digit pairing code from Remote Access (Beta) on the computer running Code60 (codes expire after 60 seconds)."
               ) : (
                 <>
                   Run <code>code60 open</code> on this computer and enter its pairing code (codes
@@ -319,10 +389,6 @@ export function BrowserApp() {
           </form>
         ) : session ? (
           <>
-            <p>
-              Code60 is controlled by another browser window. Taking control keeps approved work
-              running and dismisses its pending dialogs.
-            </p>
             <AppButton
               variant="primary"
               type="button"
@@ -346,7 +412,7 @@ export function BrowserApp() {
             Connect to Code60
           </AppButton>
         )}
-        {error && <p role="alert">{error}</p>}
+        {error && <ErrorNotice message={error} />}
       </main>
     );
   return (
@@ -378,15 +444,14 @@ export function BrowserApp() {
                   className="small ghost"
                   type="button"
                   onClick={() =>
-                    void browserRequest("/api/operation", session, {
-                      id: randomId(),
-                      operation: "backend-stop",
-                    }).catch((cause) => setError(String(cause)))
+                    void operationRequest(session, "backend-stop").catch((cause) =>
+                      setError(errorMessage(cause)),
+                    )
                   }
                 >
                   Stop Code60 Backend
                 </AppButton>
-                {error && <span role="alert">{error}</span>}
+                {error && <ErrorNotice message={error} />}
               </div>
             }
           />

@@ -1,0 +1,30 @@
+/**
+ * Named wait budgets for tests that depend on real processes, in milliseconds.
+ *
+ * These are provisional: they keep the values the tests already used, now with one place to
+ * change them. Replace each with the measured p99 duration times three once the flake ledger
+ * (Phase 1 of the test reliability plan) records real durations.
+ *
+ * Windows gets longer waits: private storage and process starts cost far more there, and its
+ * per-test budget is 60 s (vitest.config.ts).
+ */
+/** Condition waits in unit tests: shorter than Vitest's default 5 s per-test timeout. */
+export const UNIT_CONDITION_WAIT_MS = process.platform === "win32" ? 30_000 : 4_000;
+/** Condition waits that depend on a real child process starting or stopping. */
+export const PROCESS_CONDITION_WAIT_MS = process.platform === "win32" ? 45_000 : 20_000;
+/**
+ * One run of the pre-commit hook: Git starts a shell, and npm starts once per gate, ten times in
+ * all. Each npm start takes about a second on Windows.
+ */
+export const HOOK_RUN_BUDGET_MS = process.platform === "win32" ? 45_000 : 15_000;
+/** A test that runs the hook twice. */
+export const HOOK_TEST_BUDGET_MS = 2 * HOOK_RUN_BUDGET_MS + 10_000;
+/** Tests that load and validate a large tool's configuration schema several times over. */
+export const SCHEMA_VALIDATION_BUDGET_MS = 20_000;
+/**
+ * One sidebar navigation settling in the browser: every request it started has finished and React
+ * has stopped committing. Seeded transcript loads under amd64 emulation take tens of seconds.
+ */
+export const NAVIGATION_SETTLE_BUDGET_MS = 120_000;
+/** The whole navigation performance journey, from onboarding through every measured step. */
+export const NAVIGATION_JOURNEY_BUDGET_MS = 15 * 60_000;

@@ -1,5 +1,4 @@
 import { writeFile } from "node:fs/promises";
-import { join } from "node:path";
 import {
   parseValue,
   USAGE_MAX_TURN_PAGE_LIMIT,
@@ -13,13 +12,9 @@ import {
   type UsageTurnRecord,
   usageReportQuerySchema,
 } from "../contracts/index.js";
-import {
-  buildUsageExport,
-  openUsageStoreReadOnly,
-  stateHome,
-  USAGE_METHODOLOGY,
-} from "../core/index.js";
+import { buildUsageExport, openUsageStoreReadOnly, USAGE_METHODOLOGY } from "../core/index.js";
 import { managementRequest } from "../gateway/index.js";
+import { code60Paths, PRIVATE_FILE_MODE } from "../platform/index.js";
 
 type UsageCliFormat = "table" | "json" | "markdown" | "csv";
 
@@ -389,7 +384,7 @@ async function readUsageData(
   } catch {
     /* Fall back to offline read-only inspection when Code60 Gateway is not running. */
   }
-  const store = openUsageStoreReadOnly(join(stateHome(env), "code60", "usage"));
+  const store = openUsageStoreReadOnly(code60Paths(env).usage);
   try {
     const report = store.report(query);
     const turns = includeTurns
@@ -431,7 +426,7 @@ export async function runUsageCli(
   if (options.out) {
     await writeFile(options.out, output, {
       encoding: "utf8",
-      mode: 0o600,
+      mode: PRIVATE_FILE_MODE,
       flag: options.force ? "w" : "wx",
     });
     writeOut(`Wrote ${options.format} usage report to ${options.out}\n`);

@@ -61,7 +61,10 @@ export class RelayWriter {
     if (!this.flushing) {
       this.flushing = this.drain().finally(() => {
         this.flushing = undefined;
-        if (this.queue.length) return this.flush();
+        // A capacity failure can land after `drain()` has finished but before this runs; it
+        // empties the queue, so check the unmarked failure too or the journal is never marked
+        // incomplete.
+        if (this.queue.length || (this.failed && !this.marked)) return this.flush();
       });
     }
     return this.flushing;

@@ -1,37 +1,70 @@
 import { join } from "node:path";
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
+
+/**
+ * The folder chooser is a tree that opens at a remembered or default location inside the workspace
+ * root, expanded down to it. Click a row's label to select it; the chevron opens or closes a folder.
+ */
+export function pickerLabel(chooser: Locator, name: string) {
+  return chooser
+    .getByRole("treeitem", { name, exact: true })
+    .locator(".cds--tree-node__label")
+    .first();
+}
+
+export async function pickerExpand(chooser: Locator, name: string) {
+  const item = chooser.getByRole("treeitem", { name, exact: true });
+  await expect(item).toBeVisible();
+  if ((await item.getAttribute("aria-expanded")) !== "true")
+    await item.locator(".cds--tree-parent-node__toggle").first().click();
+  await expect(item).toHaveAttribute("aria-expanded", "true");
+}
+
+async function chooseRootDirectory(chooser: Locator, directory: string) {
+  await expect(chooser.getByRole("tree")).toBeVisible();
+  await pickerLabel(chooser, directory).click();
+}
+
+/**
+ * The product navigation is a hamburger overlay at every width: it starts closed and closes again
+ * after a destination is chosen, so open it before each sidebar interaction.
+ */
+export async function openNavigation(page: Page) {
+  const toggle = page.locator("#navigation-menu-button");
+  if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
+  const nav = page.getByRole("navigation", { name: "Product navigation" });
+  await expect(nav).toBeVisible();
+  return nav;
+}
 
 export async function expandNavigation(
   page: Page,
   group:
-    | "Automate"
-    | "Connect"
-    | "Context"
-    | "Customize"
-    | "Personalize"
-    | "Manage"
+    | "Automations"
+    | "Integrations"
+    | "Knowledge"
+    | "Prompts"
+    | "System"
+    | "Settings"
     | "Contributor Tools"
     | "Experiments",
 ) {
-  const menu = page
-    .getByRole("navigation", { name: "Product navigation" })
-    .getByRole("button", { name: group, exact: true });
+  const nav = await openNavigation(page);
+  const menu = nav.getByRole("button", { name: group, exact: true });
   if ((await menu.getAttribute("aria-expanded")) === "false") await menu.click();
 }
 
 export async function openMcpServers(page: Page) {
-  await expandNavigation(page, "Connect");
+  await expandNavigation(page, "Integrations");
   await page
-    .getByRole("tablist", { name: "Connect", exact: true })
+    .getByRole("tablist", { name: "Integrations", exact: true })
     .getByRole("tab", { name: "MCP Servers", exact: true })
     .click();
 }
 
 export async function openChat(page: Page) {
-  await page
-    .getByRole("navigation", { name: "Product navigation" })
-    .getByRole("tab", { name: "Chat", exact: true })
-    .click();
+  const nav = await openNavigation(page);
+  await nav.getByRole("tab", { name: "Chat", exact: true }).click();
   await expect(page.locator("cds-aichat-history-shell")).toBeVisible();
 }
 
@@ -63,23 +96,9 @@ export async function reopenRetainedProject(page: Page, directory: string, datab
   await expect
     .poll(async () => (await page.evaluate(() => window.code60.snapshot())).database)
     .toBe(database);
-  if (!(await page.locator("cds-aichat-history-toolbar").isVisible())) {
-    await openChat(page);
-  }
-  const snapshot = await page.evaluate(() => window.code60.snapshot());
-  await page.locator("cds-aichat-history-toolbar cds-icon-button").click();
-  if ((snapshot.openProjects?.length ?? 0) > 0) {
-    const newChat = page.getByRole("dialog", { name: "New chat", exact: true });
-    await expect(newChat).toBeVisible();
-    await newChat.getByRole("button", { name: "Open Project Folder", exact: true }).click();
-  }
+  // Recent projects live in Commands, like File > Open Recent.
   const repo = join(directory, "project with spaces");
-  const recent = page
-    .getByRole("dialog", { name: "Open Project", exact: true })
-    .getByRole("list", { name: "Recent projects", exact: true });
-  const retained = recent.getByRole("button", { name: `project with spaces ${repo}`, exact: true });
-  await expect(retained).toHaveCount(1);
-  await retained.click();
+  await runCommand(page, "project with spaces", /^Open recent: project with spaces/);
   await expect
     .poll(async () => (await page.evaluate(() => window.code60.snapshot())).directory)
     .toBe(repo);
@@ -90,20 +109,28 @@ export async function reopenRetainedProject(page: Page, directory: string, datab
       .getByRole("textbox", { name: "Message to orchestrator", exact: true }),
   ).toBeEditable();
 }
+/** Runs a command from the header Commands palette. */
+async function runCommand(page: Page, query: string, option: RegExp) {
+  await page.getByRole("button", { name: "Commands", exact: true }).click();
+  const palette = page.getByRole("dialog", { name: "Command palette", exact: true });
+  await palette.getByRole("combobox").fill(query);
+  await palette.getByRole("option", { name: option }).click();
+}
+
 export async function createDatabase(page: Page, directory: string) {
-  const connect = page.getByRole("button", { name: "Connect to database", exact: true });
-  if (await connect.isVisible()) {
-    await connect.click();
+  const notice = page
+    .locator(".database-notice")
+    .getByRole("button", { name: "New database…", exact: true })
+    .first();
+  if (await notice.isVisible()) {
+    await notice.click();
   } else {
     await page.getByRole("button", { name: "Workspace", exact: true }).click();
-    await page.getByRole("button", { name: "Select or create database" }).click();
+    await page.locator(".footer-database-create").click();
   }
-  await page
-    .getByRole("dialog", { name: "Select database", exact: true })
-    .getByRole("button", { name: "Create database…", exact: true })
-    .click();
   const chooser = page.getByRole("dialog", { name: "Create database", exact: true });
-  await chooser.getByRole("option", { name: directory, exact: true }).dblclick();
+  await expect(chooser).toBeVisible();
+  await chooseRootDirectory(chooser, directory);
   await chooser.getByLabel("Database filename", { exact: true }).fill("projects.sqlite");
   await chooser.getByRole("button", { name: "Create database", exact: true }).click();
   await expect(chooser).toHaveCount(0);
@@ -119,15 +146,10 @@ export async function openProject(page: Page, directory: string, name: string) {
     await expect(newChat).toBeVisible();
     await newChat.getByRole("button", { name: "Open Project Folder", exact: true }).click();
   }
-  if ((snapshot.projects?.length ?? 0) > 0) {
-    await page
-      .getByRole("dialog", { name: "Open Project", exact: true })
-      .getByRole("button", { name: "Open Folder", exact: true })
-      .click();
-  }
   const chooser = page.getByRole("dialog", { name: "Choose folder", exact: true });
-  await chooser.getByRole("option", { name: directory, exact: true }).dblclick();
-  await chooser.getByRole("option", { name, exact: true }).click();
+  await expect(chooser).toBeVisible();
+  await expect(chooser.getByRole("tree")).toBeVisible();
+  await pickerLabel(chooser, name).click();
   await chooser.getByRole("button", { name: "Choose folder", exact: true }).click();
   const target = join(directory, name);
   await expect

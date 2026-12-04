@@ -1,0 +1,523 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { expect, it } from "vitest";
+import type {
+  ApplicationClient,
+  GithubConnectionState,
+  GithubIssue,
+  GithubOverview,
+  GithubPullRequest,
+  GithubRepositories,
+} from "../bridge/index.js";
+import { type GithubView, initialGithubView } from "./github-model.js";
+import {
+  filterGithubIssues,
+  filterGithubPullRequests,
+  GithubContent,
+  type GithubDialog,
+  GithubPage,
+  githubCount,
+  githubIssueColumns,
+  githubPullRequestColumns,
+  sortGithubRows,
+} from "./github-page.js";
+
+const connected: GithubConnectionState = {
+  status: "connected",
+  account: { login: "octo", name: "Octo Cat" },
+  problem: null,
+};
+const pulls: GithubPullRequest[] = [
+  {
+    number: 7,
+    title: "Add <b>widgets</b>",
+    author: "octo",
+    draft: true,
+    branch: "feature",
+    base: "main",
+    updatedAt: "2026-11-05T15:00:00Z",
+    checks: { state: "failure", total: 12, failed: 2, pending: 1 },
+  },
+  {
+    number: 8,
+    title: "No checks read",
+    author: null,
+    draft: false,
+    branch: "other",
+    base: "main",
+    updatedAt: "2026-11-05T15:00:00Z",
+    checks: null,
+  },
+  {
+    number: 9,
+    title: "Green build",
+    author: "hubber",
+    draft: false,
+    branch: "green",
+    base: "release",
+    updatedAt: "2026-11-05T15:00:00Z",
+    checks: { state: "success", total: 4, failed: 0, pending: 0 },
+  },
+  {
+    number: 10,
+    title: "Still running",
+    author: "hubber",
+    draft: false,
+    branch: "slow",
+    base: "main",
+    updatedAt: "",
+    checks: { state: "pending", total: 5, failed: 0, pending: 3 },
+  },
+  {
+    number: 11,
+    title: "Nothing to run",
+    author: "hubber",
+    draft: false,
+    branch: "docs",
+    base: "main",
+    updatedAt: "not a date",
+    checks: { state: "none", total: 0, failed: 0, pending: 0 },
+  },
+];
+const issues: GithubIssue[] = [
+  {
+    number: 3,
+    title: "Broken thing",
+    author: "hubber",
+    labels: ["bug", "help wanted"],
+    comments: 4,
+    updatedAt: "2026-11-04T15:00:00Z",
+  },
+  {
+    number: 4,
+    title: "Quiet one",
+    author: null,
+    labels: [],
+    comments: 0,
+    updatedAt: "2026-11-04T15:00:00Z",
+  },
+];
+const overview: GithubOverview = {
+  state: "ready",
+  problem: null,
+  repository: { owner: "acme", name: "widgets" },
+  checkedAt: Date.now(),
+  pullRequests: pulls,
+  issues,
+};
+const WIDGETS = "11111111-1111-4111-8111-111111111111";
+const one: GithubRepositories = {
+  databaseEpoch: 1,
+  repositories: [
+    {
+      repository: overview.repository as { owner: string; name: string },
+      projects: [{ projectId: WIDGETS, label: "widgets" }],
+    },
+  ],
+  otherProjects: 0,
+};
+const several: GithubRepositories = {
+  databaseEpoch: 1,
+  repositories: [
+    {
+      repository: { owner: "acme", name: "api" },
+      projects: [
+        { projectId: "22222222-2222-4222-8222-222222222222", label: "api" },
+        { projectId: "33333333-3333-4333-8333-333333333333", label: "api-hotfix" },
+      ],
+    },
+    ...one.repositories,
+  ],
+  otherProjects: 1,
+};
+const render = (view: Partial<GithubView>, dialog: GithubDialog = null) =>
+  renderToStaticMarkup(
+    <GithubContent
+      view={{ ...initialGithubView, ...view }}
+      dialog={dialog}
+      onConnect={async () => true}
+      onDisconnect={() => {}}
+      onRefresh={() => {}}
+      onSelect={() => {}}
+      onDialog={() => {}}
+    />,
+  );
+const shown = (view: Partial<GithubView> = {}, dialog: GithubDialog = null) =>
+  render(
+    { connection: connected, repositories: one, selected: "acme/widgets", overview, ...view },
+    dialog,
+  );
+/** UX-3.2.1: no em dashes or middle dots in application prose. */
+const plain = (html: string) => expect(html).not.toMatch(/[—·]/);
+
+it("shows only progress or a retry while the connection is unknown or could not be read", () => {
+  const loading = render({});
+  expect(loading).toContain("Checking connection…");
+  expect(loading).not.toContain("<form");
+  expect(loading).not.toContain("Last checked");
+  const failed = render({ connection: "failed" });
+  expect(failed).toContain("Could not read the GitHub connection");
+  expect(failed).toContain(">Retry<");
+  expect(failed).not.toContain("<form");
+  // The container renders the same loading state before any request answers.
+  expect(
+    renderToStaticMarkup(<GithubPage api={{} as ApplicationClient} active={false} />),
+  ).toContain("Checking connection…");
+  plain(loading + failed);
+});
+
+it("offers write-only token entry and nothing else while not connected", () => {
+  const html = render({ connection: { status: "missing", account: null, problem: null } });
+  expect(html).toContain('aria-label="GitHub token"');
+  expect(html).toContain("Personal access token");
+  expect(html).toContain('type="password"');
+  expect(html).toContain('autoComplete="new-password"');
+  expect(html).toContain(">Connect<");
+  // Nothing to refresh, replace or remove, and no repository, before a token exists.
+  for (const absent of ["Last checked", "Actions", "Repository", "Pull Requests", "kept in memory"])
+    expect(html).not.toContain(absent);
+  // The page owns its layout instead of borrowing another page's classes.
+  for (const borrowed of ["providers-page", "openrouter-key", "provider-row", "navigation-list"])
+    expect(html).not.toContain(borrowed);
+  for (const status of ["locked", "unavailable"] as const) {
+    const noKeychain = render({ connection: { status, account: null, problem: null } });
+    expect(noKeychain).toContain(">Keep until restart<");
+    expect(noKeychain).toContain(`The system keychain is ${status}.`);
+    expect(noKeychain).toContain("The token is kept in memory until the backend restarts.");
+  }
+  const refused = render({
+    connection: { status: "missing", account: null, problem: null },
+    changeError: "GitHub rejected the token",
+  });
+  expect(refused).toContain("GitHub rejected the token");
+  expect(refused).toMatch(/data-invalid|aria-invalid="true"/);
+  plain(html + refused);
+});
+
+it("summarizes the connection and keeps Replace Token and Disconnect under Actions", () => {
+  const html = shown();
+  expect(html).toContain('aria-label="GitHub connection"');
+  expect(html).toContain("Octo Cat (octo)");
+  expect(html).toContain("Saved in the system keychain");
+  expect(html).toContain("Last checked:");
+  expect(html).toContain("Actions");
+  // The token form is not on the page once connected (UX-1.3.1); it opens from Actions.
+  expect(html).not.toContain("<form");
+  expect(html).not.toContain('type="password"');
+  expect(shown({ connection: { ...connected, status: "temporary" } })).toContain(
+    "Kept in memory until the backend restarts",
+  );
+  expect(shown({ connection: { ...connected, account: { login: "octo", name: null } } })).toContain(
+    ">octo<",
+  );
+  plain(html);
+});
+
+it("shows an environment token as read-only: repository data, but no Actions menu and no form", () => {
+  const environment: GithubConnectionState = { ...connected, status: "environment" };
+  const html = shown({ connection: environment });
+  expect(html).toContain("Set in the backend environment (CODE60_GITHUB_TOKEN)");
+  expect(html).toContain("Last checked:");
+  expect(html).toContain("Pull Requests (5)");
+  for (const absent of ["Actions", "<form", '<input type="password"', "Disconnect"])
+    expect(html).not.toContain(absent);
+  // A stored token keeps its Actions menu; only the environment one loses it.
+  expect(shown()).toContain("Actions");
+  const rejected = shown({
+    connection: { ...environment, account: null, problem: "unauthorized" },
+  });
+  expect(rejected).toContain("GitHub rejected the token");
+  expect(rejected).toContain(
+    "Change CODE60_GITHUB_TOKEN in the backend environment, then restart the backend.",
+  );
+  expect(rejected).not.toContain("Replace Token");
+  expect(rejected).not.toContain("Pull Requests");
+  plain(html + rejected);
+});
+
+it("keeps a rejected stored token replaceable and removable, and reads nothing with it", () => {
+  const html = shown({ connection: { ...connected, account: null, problem: "unauthorized" } });
+  expect(html).toContain("GitHub rejected the token");
+  expect(html).toContain(">Replace Token<");
+  expect(html).toContain("Actions");
+  // It does not look healthy: no account, no repository, no lists.
+  for (const absent of ["Octo Cat", "Pull Requests", "Open on GitHub", "<table"])
+    expect(html).not.toContain(absent);
+  const offline = shown({ connection: { ...connected, problem: "network" } });
+  expect(offline).toContain("Could not reach GitHub");
+  expect(offline).toContain(">Retry<");
+  expect(offline).not.toContain("<table");
+});
+
+it("names the single repository, and offers a switcher only when several are open", () => {
+  const single = shown();
+  expect(single).toContain('<h2 class="github-repository-name">acme/widgets</h2>');
+  expect(single).not.toContain("<select");
+  expect(single).toContain('href="https://github.com/acme/widgets"');
+  expect(single).toContain(">Open on GitHub<");
+
+  const html = shown({ repositories: several });
+  expect(html).toContain("<select");
+  expect(html).toMatch(/<label[^>]*>Repository<\/label>/);
+  // Projects sharing a repository are one entry that names them; the selected one is marked.
+  expect(html).toContain('<option value="acme/api">acme/api (api, api-hotfix)</option>');
+  expect(html).toMatch(/<option value="acme\/widgets" selected="">acme\/widgets<\/option>/);
+  expect(html).not.toContain("github-repository-name");
+  // No path, project identity or epoch is rendered into the page.
+  expect(html).not.toContain(WIDGETS);
+  // The switcher waits for the read in flight.
+  expect(shown({ repositories: several, refreshing: true })).toMatch(/<select[^>]*disabled=""/);
+  plain(html);
+});
+
+it("lists pull requests with status, branch, check counts and links built from the repository", () => {
+  const html = shown();
+  expect(html).toContain("Pull Requests (5)");
+  expect(html).toContain("Issues (2)");
+  expect(html).toContain('aria-label="Open pull requests"');
+  for (const header of [
+    "Number",
+    "Pull Request",
+    "Status",
+    "Branch",
+    "Author",
+    "Checks",
+    "Updated",
+  ])
+    expect(html).toContain(`>${header}<`);
+  expect(html).toContain('href="https://github.com/acme/widgets/pull/7"');
+  expect(html).toContain('rel="noopener noreferrer"');
+  expect(html).toContain('target="_blank"');
+  // GitHub text is rendered as text, never as markup.
+  expect(html).toContain(">Add &lt;b&gt;widgets&lt;/b&gt;</a>");
+  // The number has its own column and is not part of the link.
+  expect(html).toMatch(/<td[^>]*github-cell-id[^>]*>#7<\/td>/);
+  expect(html).toContain(">Draft<");
+  expect(html).toContain(">Open<");
+  expect(html).toContain("feature into main");
+  expect(html).toContain("green into release");
+  // Checks say what happened in words with counts, not by color alone.
+  expect(html).toMatch(/Failed.*2 of 12, 1 running/s);
+  expect(html).toMatch(/Passed.*4 of 4/s);
+  expect(html).toMatch(/Running.*3 of 5/s);
+  expect(html).toContain("No checks");
+  expect(html).toContain("Not read");
+  expect(html).toContain('<time dateTime="2026-11-05T15:00:00Z">November 5th, 2026');
+  // A missing author or date is said in words (the date helper's default is an em dash).
+  expect(html.match(/>Unknown</g)?.length).toBeGreaterThanOrEqual(3);
+  // UX-4.1.4: attributes are text, never tag pills.
+  expect(html).not.toContain("cds--tag");
+  plain(html);
+});
+
+it("lists issues with labels as text and comment counts", () => {
+  const html = shown();
+  expect(html).toContain('aria-label="Open issues"');
+  for (const header of ["Number", "Issue", "Labels", "Comments"])
+    expect(html).toContain(`>${header}<`);
+  expect(html).toContain('href="https://github.com/acme/widgets/issues/3"');
+  expect(html).toContain(">Broken thing</a>");
+  expect(html).toMatch(/<td[^>]*github-cell-id[^>]*>#3<\/td>/);
+  expect(html).toContain(">bug, help wanted<");
+  expect(html).toContain(">None<");
+  expect(html).toContain('<time dateTime="2026-11-04T15:00:00Z">November 4th, 2026');
+  expect(html).toContain("Filter issues");
+  expect(html).toContain("Filter pull requests");
+});
+
+it("says so in the table when a list is empty, and marks a count at the read limit", () => {
+  const empty = shown({ overview: { ...overview, pullRequests: [], issues: [] } });
+  expect(empty).toContain("Pull Requests (0)");
+  expect(empty).toContain("No open pull requests");
+  expect(empty).toContain("No open issues");
+  expect(githubCount(0)).toBe("0");
+  expect(githubCount(29)).toBe("29");
+  // One read returns at most 30, so a full list may be longer.
+  expect(githubCount(30)).toBe("30+");
+  const full = shown({
+    overview: {
+      ...overview,
+      issues: Array.from({ length: 30 }, (_, index) => ({
+        ...issues[1],
+        number: index + 1,
+      })) as GithubIssue[],
+    },
+  });
+  expect(full).toContain("Issues (30+)");
+});
+
+it("filters pull requests and issues by what their rows show", () => {
+  const numbers = (rows: readonly { number: number }[]) => rows.map((row) => row.number);
+  expect(numbers(filterGithubPullRequests(pulls, ""))).toEqual([7, 8, 9, 10, 11]);
+  expect(numbers(filterGithubPullRequests(pulls, "  WIDGETS "))).toEqual([7]);
+  expect(numbers(filterGithubPullRequests(pulls, "#9"))).toEqual([9]);
+  expect(numbers(filterGithubPullRequests(pulls, "release"))).toEqual([9]);
+  expect(numbers(filterGithubPullRequests(pulls, "octo"))).toEqual([7]);
+  expect(numbers(filterGithubPullRequests(pulls, "draft"))).toEqual([7]);
+  expect(numbers(filterGithubPullRequests(pulls, "nothing matches"))).toEqual([]);
+  expect(numbers(filterGithubIssues(issues, "help"))).toEqual([3]);
+  expect(numbers(filterGithubIssues(issues, "QUIET"))).toEqual([4]);
+  expect(numbers(filterGithubIssues(issues, "#4"))).toEqual([4]);
+  expect(numbers(filterGithubIssues(issues, "hubber"))).toEqual([3]);
+  expect(numbers(filterGithubIssues(issues, "zzz"))).toEqual([]);
+});
+
+it("sorts by any column in either direction, with unknown values last", () => {
+  const order = (column: string, descending = false) =>
+    sortGithubRows(pulls, githubPullRequestColumns, { column, descending }).map(
+      (pull) => pull.number,
+    );
+  expect(order("Number")).toEqual([7, 8, 9, 10, 11]);
+  expect(order("Number", true)).toEqual([11, 10, 9, 8, 7]);
+  // Text ignores case; "Add", "Green", "No", "Nothing", "Still".
+  expect(order("Pull Request")).toEqual([7, 9, 8, 11, 10]);
+  expect(order("Pull Request", true)).toEqual([10, 11, 8, 9, 7]);
+  // Equal values keep the order GitHub returned them in.
+  expect(order("Status")).toEqual([7, 8, 9, 10, 11]);
+  expect(order("Status", true)).toEqual([8, 9, 10, 11, 7]);
+  expect(order("Branch")).toEqual([11, 7, 9, 8, 10]);
+  // An unknown author is last in both directions.
+  expect(order("Author")).toEqual([9, 10, 11, 7, 8]);
+  expect(order("Author", true)).toEqual([7, 9, 10, 11, 8]);
+  // Ascending puts what needs attention first; checks that were not read are last either way.
+  expect(order("Checks")).toEqual([7, 10, 9, 11, 8]);
+  expect(order("Checks", true)).toEqual([11, 9, 10, 7, 8]);
+  // Rows without a usable date are last either way.
+  expect(order("Updated", true)).toEqual([7, 8, 9, 10, 11]);
+  expect(order("Updated")).toEqual([7, 8, 9, 10, 11]);
+  // An unknown column leaves the order alone and never mutates the list.
+  expect(order("Nope")).toEqual([7, 8, 9, 10, 11]);
+  expect(pulls.map((pull) => pull.number)).toEqual([7, 8, 9, 10, 11]);
+
+  const dated = [
+    { ...pulls[0], number: 1, updatedAt: "2026-11-01T00:00:00Z" },
+    { ...pulls[0], number: 2, updatedAt: "2026-11-03T00:00:00Z" },
+    { ...pulls[0], number: 3, updatedAt: "2026-11-02T00:00:00Z" },
+  ] as GithubPullRequest[];
+  const byDate = (descending: boolean) =>
+    sortGithubRows(dated, githubPullRequestColumns, { column: "Updated", descending }).map(
+      (pull) => pull.number,
+    );
+  expect(byDate(true)).toEqual([2, 3, 1]);
+  expect(byDate(false)).toEqual([1, 3, 2]);
+
+  const issueOrder = (column: string, descending = false) =>
+    sortGithubRows(issues, githubIssueColumns, { column, descending }).map((issue) => issue.number);
+  expect(issueOrder("Number", true)).toEqual([4, 3]);
+  expect(issueOrder("Issue")).toEqual([3, 4]);
+  expect(issueOrder("Comments")).toEqual([4, 3]);
+  expect(issueOrder("Comments", true)).toEqual([3, 4]);
+  // An issue without labels is last in both directions.
+  expect(issueOrder("Labels")).toEqual([3, 4]);
+  expect(issueOrder("Labels", true)).toEqual([3, 4]);
+  // Numbers inside text sort as numbers, not character by character.
+  const numbered = ["Fix 10", "Fix 9", "fix 2"].map((title, index) => ({
+    ...issues[0],
+    number: index,
+    title,
+  })) as GithubIssue[];
+  expect(
+    sortGithubRows(numbered, githubIssueColumns, { column: "Issue", descending: false }).map(
+      (issue) => issue.title,
+    ),
+  ).toEqual(["fix 2", "Fix 9", "Fix 10"]);
+});
+
+it("offers every column as a sort and starts unsorted, in the order GitHub returns", () => {
+  const html = shown();
+  // Each column header is a sort control.
+  expect(html.match(/cds--table-sort"|cds--table-sort /g)?.length).toBe(
+    githubPullRequestColumns.length + githubIssueColumns.length,
+  );
+  // No column claims a direction until one is chosen, and the rows keep GitHub's order.
+  expect(html.match(/aria-sort="none"/g)).toHaveLength(
+    githubPullRequestColumns.length + githubIssueColumns.length,
+  );
+  expect(html).not.toMatch(/aria-sort="(ascending|descending)"/);
+  expect([...html.matchAll(/github-cell-id[^>]*>#(\d+)</g)].map((match) => match[1])).toEqual([
+    "7",
+    "8",
+    "9",
+    "10",
+    "11",
+    "3",
+    "4",
+  ]);
+});
+
+it("states every repository state, read failure and listing failure in fixed text with a retry", () => {
+  const base = { ...overview, repository: null, pullRequests: [], issues: [] };
+  for (const [state, text] of [
+    ["no-project", "No project is open"],
+    ["no-remote", "This project has no origin remote"],
+    ["not-github", "The origin remote is not a github.com repository"],
+    ["not-connected", "GitHub is not connected"],
+  ] as const) {
+    const html = shown({ repositories: null, selected: null, overview: { ...base, state } });
+    expect(html).toContain(text);
+    expect(html).not.toContain("<table");
+  }
+  const none = shown({
+    repositories: { databaseEpoch: 1, repositories: [], otherProjects: 2 },
+    selected: null,
+    overview: null,
+  });
+  expect(none).toContain("No open project has a github.com origin remote");
+  expect(none).not.toContain("<table");
+
+  const failed = shown({ overview: { ...overview, state: "failed", problem: "rate-limited" } });
+  expect(failed).toContain("GitHub rate limit reached");
+  expect(failed).toContain(">Retry<");
+  expect(failed).not.toContain("<table");
+  // The repository that failed is still named.
+  expect(failed).toContain("acme/widgets");
+
+  const thrown = shown({ overview: null, error: "Backend unavailable" });
+  expect(thrown).toContain("Could not read the repository");
+  expect(thrown).toContain("Backend unavailable");
+  const listing = shown({
+    repositories: null,
+    selected: null,
+    overview: null,
+    listError: "Backend unavailable",
+  });
+  expect(listing).toContain("Could not read the open projects");
+  expect(listing).toContain(">Retry<");
+
+  const reading = shown({ overview: null, refreshing: true });
+  expect(reading).toContain("Reading repository…");
+  // A refresh keeps the last lists on screen while it reads.
+  const refreshing = shown({ refreshing: true });
+  expect(refreshing).toContain("Reading repository…");
+  expect(refreshing).toContain(">Add &lt;b&gt;widgets");
+  plain(none + failed + thrown + listing + reading);
+});
+
+it("replaces the token from a dialog and confirms a disconnect with where the token is", () => {
+  const replace = shown({}, "replace");
+  expect(replace).toContain("Replace Token");
+  expect(replace).toContain('aria-label="GitHub token"');
+  expect(replace).toContain('type="password"');
+  expect(replace).toContain(">Cancel<");
+  expect(replace).toContain(">Replace<");
+  // The dialog's submit belongs to the dialog's form.
+  expect(replace).toMatch(
+    /<button[^>]*form="[^"]+"[^>]*type="submit"|<button[^>]*type="submit"[^>]*form="[^"]+"/,
+  );
+  const memory = shown({ connection: { ...connected, status: "temporary" } }, "replace");
+  expect(memory).toContain(">Keep until restart<");
+  const refused = shown({ changeError: "GitHub rejected the token" }, "replace");
+  expect(refused).toContain("GitHub rejected the token");
+
+  const disconnect = shown({}, "disconnect");
+  expect(disconnect).toContain("Disconnect GitHub?");
+  expect(disconnect).toContain("The token is removed from the system keychain.");
+  expect(disconnect).toContain("cds--btn--danger");
+  expect(shown({ connection: { ...connected, status: "temporary" } }, "disconnect")).toContain(
+    "The token is removed from backend memory.",
+  );
+  // A failed disconnect is reported on the page once its dialog has closed.
+  expect(shown({ changeError: "Could not remove the GitHub token" })).toContain(
+    "Could not remove the GitHub token",
+  );
+  plain(replace + disconnect);
+});

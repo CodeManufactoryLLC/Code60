@@ -87,7 +87,7 @@ export async function installScanner(directory) {
 }
 
 /** Nonzero scanner execution and invalid/missing reports must never become a clean scan. */
-export async function scan(binary, mode, target, temporary, run = execute) {
+export async function scan(binary, mode, target, temporary, run = execute, since) {
   const report = join(temporary, `${mode}-report.json`);
   const args = [
     mode,
@@ -106,7 +106,10 @@ export async function scan(binary, mode, target, temporary, run = execute) {
     "--report-path",
     report,
   ];
-  if (mode === "git") args.push("--log-opts=--all --full-history");
+  if (mode === "git")
+    args.push(
+      since !== undefined ? `--log-opts=${since}..HEAD` : "--log-opts=--all --full-history",
+    );
   let code = 0;
   try {
     await run(binary, args, { cwd: target, timeout: 330_000, maxBuffer: 1024 * 1024 });
@@ -121,20 +124,56 @@ export async function scan(binary, mode, target, temporary, run = execute) {
   return findings;
 }
 
-export async function scanRepository(target = repository) {
+/** A plain revision or SHA only; never something git or gitleaks could read as an option. */
+export function validateSince(since) {
+  if (!/^[A-Za-z0-9][A-Za-z0-9._/~^-]*$/.test(since) || since.includes(".."))
+    throw new Error("Invalid --since revision");
+  return since;
+}
+
+/**
+ * A scoped scan is only as complete as the history it can see. Require the base and HEAD to share
+ * a reachable merge base and, in a shallow checkout, no shallow boundary inside the range, so
+ * missing commits can never be reported as a clean scan.
+ */
+export async function verifyScopedHistory(target, since, run = execute) {
+  const options = { cwd: target, timeout: 10_000 };
+  const git = async (...args) => (await run("git", args, options)).stdout.trim();
+  try {
+    await git("rev-parse", "--verify", "--quiet", `${since}^{commit}`);
+    if (!(await git("merge-base", since, "HEAD"))) throw new Error("no merge base");
+    if ((await git("rev-parse", "--is-shallow-repository")) === "true") {
+      const shallow = new Set(
+        (await readFile(resolve(target, await git("rev-parse", "--git-path", "shallow")), "utf8"))
+          .split("\n")
+          .filter(Boolean),
+      );
+      const range = (await git("rev-list", `${since}..HEAD`)).split("\n").filter(Boolean);
+      if (range.some((commit) => shallow.has(commit))) throw new Error("shallow range");
+    }
+  } catch {
+    throw new Error("Scoped secret scanning requires complete history from the base to HEAD");
+  }
+}
+
+/** With `since`, scan only commits reachable from HEAD but not from `since` (a PR's own commits). */
+export async function scanRepository(target = repository, since) {
   const temporary = await mkdtemp(join(tmpdir(), "code60-secrets-"));
   try {
-    // Reject shallow checkouts instead of silently claiming to scan complete history.
-    const { stdout } = await execute("git", ["rev-parse", "--is-shallow-repository"], {
-      cwd: target,
-      timeout: 10_000,
-    });
-    if (stdout.trim() !== "false") throw new Error("Secret scanning requires full Git history");
+    if (since !== undefined) await verifyScopedHistory(target, since);
+    else {
+      // Reject shallow checkouts instead of silently claiming to scan complete history.
+      const { stdout } = await execute("git", ["rev-parse", "--is-shallow-repository"], {
+        cwd: target,
+        timeout: 10_000,
+      });
+      if (stdout.trim() !== "false") throw new Error("Secret scanning requires full Git history");
+    }
     const binary = await installScanner(temporary);
     const findings = [];
     // Run sequentially: both scans use the same checkout and scanner.
     for (const mode of ["git", "dir"])
-      findings.push(...(await scan(binary, mode, target, temporary)));
+      findings.push(...(await scan(binary, mode, target, temporary, execute, since)));
     return findings;
   } finally {
     await rm(temporary, { recursive: true, force: true });
@@ -143,13 +182,18 @@ export async function scanRepository(target = repository) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   try {
-    if (process.argv.length !== 2) throw new Error("Usage: npm run scan:secrets");
-    const findings = await scanRepository();
+    const args = process.argv.slice(2);
+    if (args.length !== 0 && !(args.length === 2 && args[0] === "--since"))
+      throw new Error("Usage: npm run scan:secrets [-- --since <base>]");
+    const findings = await scanRepository(
+      repository,
+      args.length === 2 ? validateSince(args[1]) : undefined,
+    );
     console.log(JSON.stringify({ scanner: `gitleaks ${VERSION}`, findings }, null, 2));
     process.exitCode = findings.length ? 1 : 0;
   } catch {
     console.error(
-      "Secret scan could not complete. Check full Git history, GitHub access, and tar availability.",
+      "Secret scan could not complete. Check Git history (or the --since base), GitHub access, and tar availability.",
     );
     process.exitCode = 2;
   }

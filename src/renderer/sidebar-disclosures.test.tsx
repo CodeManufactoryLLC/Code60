@@ -119,12 +119,9 @@ afterEach(() => {
 
 function tabList(overrides: Partial<ComponentProps<typeof PageTabBar>> = {}) {
   const props: ComponentProps<typeof PageTabBar> = {
-    showRelayDot: false,
-    onShowRelayDotChange: vi.fn(),
     theme: "system",
     onThemeChange: vi.fn(),
     database: "/db",
-    chats: [],
     tabs: { ...initialTabs, active: "settings" },
     settingsSection: null,
     onSelect: vi.fn(),
@@ -148,7 +145,7 @@ it("activates Chat through the top-level Chat button", () => {
   expect(onOpenChat).toHaveBeenCalledExactlyOnceWith();
 });
 
-it("places Workflows in Automate and Custom Assistants in Customize", () => {
+it("places Workflows in Automations and keeps Assistants a top-level row", () => {
   const view = tabList({ tabs: { ...initialTabs, active: "workflows" } });
   const group = (title: string) =>
     find(
@@ -158,27 +155,69 @@ it("places Workflows in Automate and Custom Assistants in Customize", () => {
         element.type.name === "NavigationSection" &&
         element.props.title === title,
     );
-  expect(group("Automate").props.destination).toBeDefined();
-  expect(group("Customize").props.destination).toBeUndefined();
-  expect(() => group("Develop")).toThrow("Missing navigation element");
-  expect(() => group("Chat")).toThrow("Missing navigation element");
+  expect(group("Automations").props.destination).toBeDefined();
+  expect(group("Knowledge").props.destination).toBeUndefined();
+  for (const retired of ["Customize", "Develop", "Chat"])
+    expect(() => group(retired)).toThrow("Missing navigation element");
 
   view.render({ tabs: { ...initialTabs, active: "custom-agents" } });
-  expect(group("Automate").props.destination).toBeUndefined();
-  expect(group("Customize").props.destination).toBeDefined();
+  for (const title of ["Automations", "Integrations", "Knowledge", "Settings"])
+    expect(group(title).props.destination).toBeUndefined();
   const customTab = byId(view.tree(), "tab-custom-agents");
   expect(customTab.props["aria-controls"]).toBe("panel-custom-agents");
+  expect(customTab.props["aria-selected"]).toBe(true);
   expect(customTab.props["aria-expanded"]).toBeUndefined();
 
   view.render({ tabs: { ...initialTabs, active: "vector-search" } });
-  expect(group("Context").props.destination).toBeDefined();
-  expect(group("Customize").props.destination).toBeUndefined();
+  expect(group("Knowledge").props.destination).toBeDefined();
+  expect(group("Prompts").props.destination).toBeUndefined();
+
+  view.render({ tabs: { ...initialTabs, active: "tables" } });
+  expect(group("System").props.destination).toBeDefined();
+  expect(byId(view.tree(), "tab-tables").props["aria-controls"]).toBe("panel-tables");
 });
 
-it("shows Providers as a single tab in Connect", () => {
+it("opens Home, Search and Assistants from their top-level rows", () => {
+  const onSelect = vi.fn();
+  const view = tabList({ onSelect });
+  for (const id of ["home", "search", "custom-agents"]) click(view.tree(), `tab-${id}`);
+  expect(onSelect.mock.calls.map(([id]) => id)).toEqual(["home", "search", "custom-agents"]);
+});
+
+it("shows Providers as a single tab in Integrations", () => {
   const view = tabList({ tabs: { ...initialTabs, active: "providers" } });
   const tab = byId(view.tree(), "tab-providers");
   expect(tab.props["aria-controls"]).toBe("panel-providers");
   expect(tab.props["aria-selected"]).toBe(true);
   expect(tab.props["aria-expanded"]).toBeUndefined();
+});
+
+it("opens a settings destination through its section and the Settings page", () => {
+  const onSelect = vi.fn();
+  const onSettingsSectionSelect = vi.fn();
+  const view = tabList({ onSelect, onSettingsSectionSelect });
+  click(view.tree(), "tab-settings-appearance");
+  expect(onSettingsSectionSelect).toHaveBeenCalledExactlyOnceWith("appearance");
+  expect(onSelect).toHaveBeenCalledExactlyOnceWith("settings");
+});
+
+it("returns Left Arrow to the group heading and leaves top-level rows alone", () => {
+  const view = tabList();
+  const press = (id: string, heading: { focus(): void } | undefined) => {
+    const event = {
+      key: "ArrowLeft",
+      preventDefault: vi.fn(),
+      currentTarget: {
+        closest: (selector: string) =>
+          selector === "li[id^=nav-group-]" && heading ? { querySelector: () => heading } : null,
+      },
+    };
+    (byId(view.tree(), id).props.onKeyDown as (value: typeof event) => void)(event);
+    return event.preventDefault;
+  };
+  const heading = { focus: vi.fn() };
+  expect(press("tab-workflows", heading)).toHaveBeenCalledOnce();
+  expect(heading.focus).toHaveBeenCalledOnce();
+  // Home, Search, Chat and Assistants have no group heading, so the key keeps its default.
+  expect(press("tab-home", undefined)).not.toHaveBeenCalled();
 });

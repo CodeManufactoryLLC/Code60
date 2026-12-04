@@ -58,7 +58,9 @@ export type { ChatReference, ChatUndoResult } from "./chat-context.js";
 export { chatReferenceSchema } from "./chat-context.js";
 export * from "./custom-agents.js";
 export * from "./database.js";
+export * from "./debugger.js";
 export * from "./details.js";
+export * from "./github.js";
 export * from "./health-check.js";
 export * from "./heartbeat.js";
 export * from "./logs.js";
@@ -66,19 +68,27 @@ export * from "./mission-control.js";
 export * from "./model-defaults.js";
 export * from "./plans.js";
 export type { ProjectRequestIdentity } from "./project-identity.js";
+export * from "./project-tasks.js";
 export * from "./projects.js";
 export * from "./relay.js";
 export * from "./relay-files.js";
 export * from "./relay-reviews.js";
+export * from "./run-delta.js";
 export * from "./tactics.js";
 export * from "./terminal.js";
 export * from "./usage.js";
 export * from "./web-links.js";
 
-import { modeChangeSchema } from "../contracts/index.js";
+import {
+  isAbsoluteLocalPath,
+  isWindowsDrivePath,
+  isWindowsFileName,
+  modeChangeSchema,
+} from "../contracts/index.js";
 import type { AgentSetupSnapshot, SetupAttempt, SetupBegin, SetupIdentity } from "./agent-setup.js";
 
 export * from "./agent-setup.js";
+export * from "./clone-code60.js";
 export * from "./git-setup.js";
 
 import { z } from "zod";
@@ -113,6 +123,8 @@ import {
 } from "../contracts/index.js";
 
 export {
+  asSentence,
+  isSignInRequired,
   type ProjectSearchIdentity,
   type ProjectSearchOpened,
   type ProjectSearchPage,
@@ -123,6 +135,7 @@ export {
   parseProjectSearchPage,
   parseProjectSearchQuery,
   type SearchProject,
+  signInRequiredMessage,
 } from "../contracts/index.js";
 
 import type { GitWorktree, ListedRun, RunEvent, RunView } from "../core/index.js";
@@ -130,6 +143,7 @@ import { projectRequestFields } from "./project-identity.js";
 import type { WebLink } from "./web-links.js";
 
 export {
+  ACP_ADAPTER_PINS,
   ACTIVITY_LIFETIME_MS,
   ACTIVITY_MESSAGE_MS,
   ACTIVITY_TYPES,
@@ -155,6 +169,7 @@ export {
   type InternalPromptId,
   isActivityTool,
   isMcpControlTool,
+  LEGACY_ADAPTER_COMMANDS,
   leadingCommand,
   MCP_ACTIVITY_TOOL_DEFINITIONS,
   MCP_CONTROL_LIMITS,
@@ -166,14 +181,22 @@ export {
   MCP_TOOL_DEFINITIONS,
   type McpControlTool,
   type McpTable,
+  migrateLegacyAdapterCommand,
   OPERATING_CONTRACT_CLAUSE_IDS,
   OPERATING_CONTRACT_CLAUSES,
   operatingContractClausePromptId,
+  PROJECT_TASK_DESCRIPTION_MAX,
+  PROJECT_TASK_LIMIT,
+  PROJECT_TASK_NAME_MAX,
+  PROJECT_TASK_STATUS_LABELS,
+  PROJECT_TASK_STATUSES,
   PROMPT_CATALOG,
   PROMPT_DOMAINS,
   PROMPT_FIELDS,
   PROMPT_IDS,
   PROMPT_TEMPLATE_LIMIT,
+  type ProjectTask,
+  type ProjectTaskStatus,
   type PromptDomain,
   type PromptFields,
   type PromptId,
@@ -182,6 +205,9 @@ export {
   parseActivityContextArgs,
   parseActivityReport,
   parseValue,
+  pinnedAdapterCommand,
+  projectTaskFieldsSchema,
+  projectTaskSchema,
   RELAY_OPERATING_ADDENDUM,
   type ReadOnlyPromptCatalogEntry,
   renderEpisodicMemoryPrompt,
@@ -192,6 +218,7 @@ export {
   SEARCH_QUERY_LIMIT,
   SEARCH_SOURCE_LIMIT,
   type SearchSummarySource,
+  STANDARD_AGENT_COMMANDS,
   searchEvidenceExcerpt,
   searchKeywords,
   validatePromptTemplate,
@@ -371,11 +398,15 @@ export interface Snapshot {
   revision: number;
   /** Delta broadcasts only. Full snapshot reads have no predecessor. */
   previousRevision?: number;
+  /** Transport only: how the run lists relate to earlier frames of the app summary stream. */
+  runDelta?: import("./run-delta.js").RunDelta;
   database: string | null;
   databaseError: string | null;
   projects: ProjectEntry[];
   configurations: RunConfiguration[];
   commands: Command[];
+  /** Bumped after every project task write so open views can reload their list. */
+  projectTasksRevision?: number;
   directory: string | null;
   agents: string[];
   defaultAgent: string;
@@ -466,14 +497,30 @@ export interface ApplicationClient {
   ): Promise<import("./index.js").McpManagementResult>;
   onMcpChanged(listener: () => void): () => void;
 
+  cloneCode60?(
+    request: import("./clone-code60.js").CloneCode60Request,
+  ): Promise<import("./clone-code60.js").CloneCode60Status>;
   webServerStatus?(): Promise<import("./web-server.js").WebServerStatus>;
   setWebServerEnabled?(request: {
     enabled: boolean;
   }): Promise<import("./web-server.js").WebServerStatus>;
   createWebServerCode?(): Promise<import("./web-server.js").WebServerCode>;
+  previewPorts?(): Promise<import("./preview.js").PreviewPorts>;
 
   workflow(request: import("./workflows.js").WorkflowRequest): Promise<unknown>;
   modelDefault?(request: import("./model-defaults.js").ModelDefaultAction): Promise<void>;
+  openRouterKey?(
+    request: import("./agent-setup.js").OpenRouterKeyAction,
+  ): Promise<import("./agent-setup.js").OpenRouterKeyState>;
+  github?(
+    request: import("./github.js").GithubConnectionAction,
+  ): Promise<import("./github.js").GithubConnectionState>;
+  /** Without a request: the selected project. With one: the open project it names. */
+  githubOverview?(
+    request?: import("./github.js").GithubOverviewRequest,
+  ): Promise<import("./github.js").GithubOverview>;
+  /** The open projects' github.com repositories, read locally. */
+  githubRepositories?(): Promise<import("./github.js").GithubRepositories>;
   customAgent?(
     request: import("./custom-agents.js").CustomAgentRequest,
   ): Promise<import("./custom-agents.js").CustomAgentResponse>;
@@ -503,6 +550,12 @@ export interface ApplicationClient {
   ): Promise<import("./heartbeat.js").HeartbeatSnapshot>;
   onHeartbeatChanged?(
     listener: (snapshot: import("./heartbeat.js").HeartbeatSnapshot) => void,
+  ): () => void;
+  debugger?(
+    request: import("./debugger.js").DebugRequest,
+  ): Promise<import("./debugger.js").DebugSnapshot>;
+  onDebuggerChanged?(
+    listener: (snapshot: import("./debugger.js").DebugSnapshot) => void,
   ): () => void;
   usageReport?(
     query?: import("./usage.js").UsageReportQuery,
@@ -655,6 +708,21 @@ export interface ApplicationClient {
   saveCommand(request: SaveCommand, databaseEpoch?: number): Promise<void>;
   /** Asks for native confirmation; false when declined. */
   deleteCommand(request: DeleteCommand, databaseEpoch?: number): Promise<boolean>;
+  /** Tasks of one open project, in board order. */
+  projectTasks(
+    request: import("./project-tasks.js").ProjectTaskIdentity,
+  ): Promise<import("../contracts/index.js").ProjectTask[]>;
+  /** Creates a task (no id) or edits one (id and current revision); returns the project's tasks. */
+  saveProjectTask(
+    request: import("./project-tasks.js").SaveProjectTask,
+  ): Promise<import("../contracts/index.js").ProjectTask[]>;
+  moveProjectTask(
+    request: import("./project-tasks.js").MoveProjectTask,
+  ): Promise<import("../contracts/index.js").ProjectTask[]>;
+  /** Asks for confirmation; null when declined. */
+  deleteProjectTask(
+    request: import("./project-tasks.js").DeleteProjectTask,
+  ): Promise<import("../contracts/index.js").ProjectTask[] | null>;
   deleteConfiguration(id: string, databaseEpoch?: number): Promise<boolean>;
   /** Saves an edited template in the connected database. */
   savePromptTemplate(request: SavePromptTemplate, databaseEpoch?: number): Promise<void>;
@@ -742,6 +810,11 @@ export interface OrchestrationChat {
   workers?: string[];
   /** Role names the orchestrator assigned when dispatching, by worker run ID. */
   workerLabels?: Record<string, string>;
+  /**
+   * Workers this conversation dispatched and no longer owns, after rewinding past their task or
+   * restarting. They are listed so the chat list can hide them instead of showing them unowned.
+   */
+  retiredWorkers?: string[];
   run: RunView | null;
   directory: string | null;
   error: string | null;
@@ -1044,7 +1117,7 @@ const visibilitySchema = z.strictObject(
 );
 const databaseModeSchema = z.enum(["open", "create"], { error: "Invalid database mode" });
 const projectPathSchema = boundedString("project path", 4096).refine(
-  (value) => !value.includes("\0") && value.startsWith("/"),
+  (value) => !value.includes("\0") && isAbsoluteLocalPath(value),
   "Invalid project path",
 );
 
@@ -1079,6 +1152,15 @@ const fileContextSchema = z
   .refine(
     (context) => (context.projectId === undefined) === (context.databaseEpoch === undefined),
     "Project identity and database epoch are required together",
+  )
+  .refine(
+    // Under a Windows root, every name must be one Windows can give a file or folder.
+    (context) =>
+      !isWindowsDrivePath(context.root) ||
+      [...context.directories, context.preview ?? ""]
+        .flatMap((path) => (path === "" ? [] : path.split("/")))
+        .every(isWindowsFileName),
+    "Expected names Windows allows",
   );
 export const parseFileContext = (value: unknown) => parseValue(fileContextSchema.nullable(), value);
 
@@ -1247,8 +1329,9 @@ export {
   parseMcpManagement,
 } from "../contracts/index.js";
 export * from "./gateway.js";
+export * from "./operations.js";
+export * from "./preview.js";
 export * from "./reviews.js";
 export { parseTaskAction, type TaskAction, type TaskView } from "./tasks.js";
-
 export * from "./web-server.js";
 export * from "./workflows.js";

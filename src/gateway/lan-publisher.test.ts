@@ -5,6 +5,12 @@ import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { createLanPublisher } from "./lan-publisher.js";
 
+/**
+ * The LAN control channel is a Unix-domain socket file that the dev-container launcher creates
+ * inside a Linux container and protects with file modes; Windows has neither, so these cases are
+ * POSIX-only.
+ */
+const posixOnly = it.runIf(process.platform !== "win32");
 const cleanup: (() => Promise<void>)[] = [];
 afterEach(async () => {
   for (const close of cleanup.splice(0).reverse()) await close();
@@ -50,26 +56,29 @@ async function fixture(mode = "ok") {
   });
   return { publisher, methods, sockets, path };
 }
-it("uses only bounded private control operations, renews its lease and signals lost ownership", async () => {
-  const f = await fixture();
-  const lost = vi.fn();
-  f.publisher.onLost(lost);
-  expect(await f.publisher.address()).toBe("192.168.0.16");
-  expect(await f.publisher.publish(43160)).toBe("192.168.0.16");
-  await vi.waitFor(() => expect(f.methods).toContain("heartbeat"));
-  for (const socket of f.sockets) socket.destroy();
-  await vi.waitFor(() => expect(lost).toHaveBeenCalledOnce());
-  expect(await f.publisher.address()).toBe("192.168.0.16");
-  await f.publisher.withdraw();
-});
-it.each(["silent", "oversize", "public"])(
+posixOnly(
+  "uses only bounded private control operations, renews its lease and signals lost ownership",
+  async () => {
+    const f = await fixture();
+    const lost = vi.fn();
+    f.publisher.onLost(lost);
+    expect(await f.publisher.address()).toBe("192.168.0.16");
+    expect(await f.publisher.publish(43160)).toBe("192.168.0.16");
+    await vi.waitFor(() => expect(f.methods).toContain("heartbeat"));
+    for (const socket of f.sockets) socket.destroy();
+    await vi.waitFor(() => expect(lost).toHaveBeenCalledOnce());
+    expect(await f.publisher.address()).toBe("192.168.0.16");
+    await f.publisher.withdraw();
+  },
+);
+posixOnly.each(["silent", "oversize", "public"])(
   "rejects %s responses without returning arbitrary provider data",
   async (mode) => {
     const f = await fixture(mode);
     await expect(f.publisher.address()).rejects.toThrow(/LAN control|LAN forwarding/);
   },
 );
-it("rejects unsafe socket permissions before connecting", async () => {
+posixOnly("rejects unsafe socket permissions before connecting", async () => {
   const f = await fixture();
   await chmod(f.path, 0o666);
   await expect(f.publisher.address()).rejects.toThrow("Unsafe");

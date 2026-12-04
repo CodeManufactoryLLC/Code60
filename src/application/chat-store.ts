@@ -1,9 +1,15 @@
 import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
-import { lstat, open, readdir, rm } from "node:fs/promises";
+import { lstat, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { parseValue, type SavedChat, savedChatSchema } from "../bridge/index.js";
-import { atomicReplace, privateDirectory, writePrivateFile } from "../platform/index.js";
+import {
+  atomicReplace,
+  hostPlatform,
+  PRIVATE_FILE_MODE,
+  privateDirectory,
+  writePrivateFile,
+} from "../platform/index.js";
 
 const MAX_BYTES = 16 * 1_048_576;
 const MAX_CHATS = 500;
@@ -26,7 +32,7 @@ async function regular(path: string) {
 /** Validate and read through the same handle, including files that grow while being read. */
 async function readText(path: string, limit = MAX_BYTES): Promise<string> {
   await regular(path);
-  const file = await open(path, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW);
+  const file = await hostPlatform().openNoFollow(path, constants.O_RDONLY);
   try {
     const info = await file.stat();
     const entry = await lstat(path);
@@ -128,7 +134,7 @@ export class ChatStore {
         throw new Error("Saved chat limit reached");
       const temporary = join(this.records, `${randomUUID()}.tmp`);
       try {
-        await writePrivateFile(temporary, data, { flag: "wx", mode: 0o600 });
+        await writePrivateFile(temporary, data, { flag: "wx", mode: PRIVATE_FILE_MODE });
         await atomicReplace(temporary, path);
       } finally {
         await rm(temporary, { force: true });

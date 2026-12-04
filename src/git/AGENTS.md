@@ -10,7 +10,10 @@
 - Do not import `core` or `agents`.
 - Run `git` with argument arrays, an explicit working directory, and a timeout. Never build shell strings.
 - Touch only worktrees and `code60/<run-id>` branches that the tool created.
-- Never merge, push, rebase, or prune. Use normal Git operations for guided initial commits,
+- Never merge, rebase, or prune. Push only on an explicit user command for that push, only a
+  `code60/<run-id>` branch that the tool created, and only to the `origin` remote. Never
+  force-push, never push to another branch name, and never push tags. Run the push with
+  `GIT_TERMINAL_PROMPT=0` and a timeout. Use normal Git operations for guided initial commits,
   preserving hooks, signing and unrelated staged entries. Internal desktop task commits are
   limited to snapshot refs.
 - Return structured results and errors. Do not print.
@@ -30,4 +33,10 @@
 - Codebase indexing reads (`codebase.ts`) use non-mutating `git fetch --no-tags --quiet origin main`
   with `GIT_TERMINAL_PROMPT=0` and stream blobs via `git ls-tree` and `git cat-file --batch` without
   modifying working files, staging indexes or local branches.
+- Windows long paths: on Windows every Code60 `git` command runs with `-c core.longpaths=true`
+  (`ownGitArgs`), and worktree creation first runs `git config --local core.longpaths true` in the
+  repository (`worktreeConfigCommands`) so an agent's own `git` commands in the worktree can check
+  out paths over 260 characters. Use the shared local config, which every worktree reads; do not
+  enable `extensions.worktreeConfig`. Never change the user's global configuration. Line endings are
+  left to each repository's `.gitattributes`: do not set `core.autocrlf` or `core.symlinks`.
 - Setup mutations use owned process trees so cancelling a commit stops its hooks/signers too. Never remove repository locks or roll back partial initialization/staging automatically. The default subprocess behavior is unchanged.

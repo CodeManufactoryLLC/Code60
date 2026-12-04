@@ -27,7 +27,6 @@ export const HEALTH_CHECK_IDS = [
   "backend-version",
   "mcp-gateway",
   "scheduler-status",
-  "scheduler-registration",
   "scheduler-health",
   "providers-installed",
   "providers-authenticated",
@@ -265,7 +264,7 @@ export function formatHealthReport(
     `- Embeddings: ${env.embeddingModelId ?? "Unavailable"} (${env.onnxRuntime ?? "ONNX unavailable"})`,
     `- Shell PATH recovery: ${env.pathRecovered ? "Recovered" : "Fallback"}`,
     `- Workspace state: database ${env.databaseConnected ? "connected" : "disconnected"}, ${env.openProjectCount} open project(s), ${env.activeWorkerCount} active worker(s)`,
-    `- Web Server (Beta): ${env.webServerEnabled ? "Enabled" : "Disabled"} (Pairing ${env.requirePairing ? "required" : "optional"})`,
+    `- Remote Access (Beta): ${env.webServerEnabled ? "Enabled" : "Disabled"} (Pairing ${env.requirePairing ? "required" : "optional"})`,
     ...(options.clientOnline !== undefined
       ? [`- Browser network: ${options.clientOnline ? "Online" : "Offline"}`]
       : []),

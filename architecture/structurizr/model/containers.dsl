@@ -16,7 +16,14 @@ code60 = softwareSystem "Code60" "Local browser app for orchestrating coding age
         !include components-gateway.dsl
     }
 
-    managementCli = container "Management CLI" "Local setup, service, update, and usage CLI." "Node 24 CLI" "CLI" {
+    desktopShell = container "Desktop Shell" "Electron window, tray and backend supervisor. No application logic." "Electron 45" "Desktop" {
+        properties {
+            src_module "shell"
+            code_path "src/shell"
+        }
+    }
+
+    managementCli = container "Management CLI" "Local status, pairing, roots, and usage CLI." "Node 24 CLI" "CLI" {
         properties {
             src_module "management"
             code_path "src/management"
@@ -47,6 +54,13 @@ code60 = softwareSystem "Code60" "Local browser app for orchestrating coding age
         }
     }
 
+    code60Agent = container "Code60 Agent" "Built-in default ACP coding agent (pi in-process)." "Node 24 / ACP stdio" "Sidecar" {
+        properties {
+            src_module "commuter"
+            code_path "src/commuter"
+        }
+    }
+
     credentialHelper = container "Credential Helper" "Isolated OS keyring helper process." "Node 24 / keyring" "Helper" {
         properties {
             code_path "src/platform/credential-helper.ts"
@@ -60,7 +74,7 @@ code60 = softwareSystem "Code60" "Local browser app for orchestrating coding age
     }
 
     # Persistent Data Stores
-    projectDb = container "Project DB & Sidecar" "Projects, prompts, commands, chats, plans." "SQLite / JSON" "Database"
+    projectDb = container "Project DB & Sidecar" "Projects, prompts, commands, project tasks, chats, plans." "SQLite / JSON" "Database"
     memoryDb = container "Memory DB" "Episodic memories, FTS5, and vectors." "SQLite FTS5" "Database"
     opsStores = container "Operational Stores" "Workflows, usage, schedules, Relay state." "SQLite / JSON" "Database"
     recordsAndLogs = container "Run Records & Logs" "Run transcripts and 7d diagnostic logs." "Private JSONL" "Database"
@@ -70,7 +84,9 @@ code60 = softwareSystem "Code60" "Local browser app for orchestrating coding age
     # Container-to-Container Relationships
     browserSpa -> gateway "RPCs and live events" "HTTP / SSE"
     managementCli -> gateway "Lifecycle and pairing" "Loopback HTTP"
-    managementCli -> configAndMcpState "Receipts and settings" "POSIX FS"
+    desktopShell -> gateway "Starts, supervises and stops; private management requests" "Owned process / Loopback HTTP"
+    desktopShell -> browserSpa "Loads in a sandboxed window confined to the gateway origin" "Chromium"
+    managementCli -> configAndMcpState "Pairing and roots settings" "POSIX FS"
     managementCli -> opsStores "Reads usage stats" "SQLite"
 
     gateway -> projectDb "Project and chat data" "SQLite / FS"
@@ -80,6 +96,9 @@ code60 = softwareSystem "Code60" "Local browser app for orchestrating coding age
     gateway -> ragWorker "Index and search jobs" "Node IPC"
     gateway -> memoryWorker "Recall and extraction" "Node IPC"
     gateway -> credentialHelper "Secret operations" "stdin / stdout"
+    gateway -> code60Agent "Drives default ACP sessions" "ACP stdio"
+    code60Agent -> mcpSidecar "Calls Code60 tools" "MCP stdio"
+    code60Agent -> mcpAdapter "Calls external MCP" "MCP stdio"
     gateway -> ptyHelper "Terminal shells" "POSIX PTY"
 
     mcpSidecar -> gateway "Forwards code60_* calls" "Loopback HTTP"
@@ -92,7 +111,8 @@ code60 = softwareSystem "Code60" "Local browser app for orchestrating coding age
 
 # Person -> Code60 & External Relationships
 developer -> code60.browserSpa "Uses localhost UI" "HTTP (127.0.0.1)"
-developer -> code60.managementCli "Manages local service" "Terminal"
+developer -> code60.managementCli "Checks status and pairing" "Terminal"
+developer -> code60.desktopShell "Opens, quits, sets start at login and pairing" "Desktop"
 lanUser -> code60.browserSpa "Uses paired LAN UI" "HTTP (LAN)"
 developer -> externalMcp "Approves OAuth login" "HTTPS"
 
@@ -101,11 +121,10 @@ code60.gateway -> acpProviders "Drives ACP sessions" "ACP stdio"
 acpProviders -> code60.mcpSidecar "Calls Code60 tools" "MCP stdio"
 acpProviders -> code60.mcpAdapter "Calls external MCP" "MCP stdio"
 code60.gateway -> externalMcp "Connects upstream MCP" "Stdio / HTTPS"
+code60.code60Agent -> openRouter "Model calls (BYOK; key held in agent memory)" "HTTPS"
+code60.gateway -> github "Reads pull requests, issues, and checks (read-only; token held by the backend)" "HTTPS"
 code60.gateway -> chromeBrowser "Runs Playwright MCP" "MCP stdio"
 code60.gateway -> localGit "Worktrees and diffs" "Git CLI / FS"
-code60.gateway -> osSupervisor "Checks service health" "launchctl / systemctl"
 code60.gateway -> registries "Installs catalog CLIs" "HTTPS"
-code60.managementCli -> osSupervisor "Controls login service" "launchctl / systemctl"
-code60.managementCli -> registries "Fetches signed releases" "HTTPS"
-code60.credentialHelper -> osSecretStore "Stores MCP secrets" "Keychain / D-Bus"
+code60.credentialHelper -> osSecretStore "Stores MCP secrets, a browser-entered OpenRouter key, and the GitHub token" "Keychain / D-Bus"
 code60.ptyHelper -> localGit "Runs workspace shell" "POSIX shell"

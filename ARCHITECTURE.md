@@ -1,6 +1,17 @@
 # Code60 Architecture
 
-Code60 is a local Node.js 24 backend and React 19 / IBM Carbon browser application for orchestrating coding agents in isolated Git worktrees on macOS (`darwin-arm64`) and Linux (`linux-x64`). There is no Electron runtime, preload bridge, or external workflow-engine daemon.
+Code60 is a local Node.js 24 backend and React 19 / IBM Carbon browser application for orchestrating coding agents in isolated Git worktrees on macOS (`darwin-arm64`), Linux (`linux-x64`) and Windows (`win32-x64`, from source). An Electron desktop shell (`src/shell`) wraps that backend as a window, tray and supervisor on macOS, Linux and Windows; it is built and smoke-tested, and unsigned previews are attached to GitHub pre-releases. There is no preload bridge and no external workflow-engine daemon.
+
+## Accepted Direction: Electron Desktop Apps
+
+Code60 is being converted to Electron desktop apps for macOS, Windows and Linux. The decision is recorded in four ADRs under [knowledge/architecture/decisions/INDEX.md](knowledge/architecture/decisions/INDEX.md), and the work is sequenced in [ad-hoc-plans/electron-desktop-plan.md](ad-hoc-plans/electron-desktop-plan.md):
+
+- [`KB-ARCH-008`](knowledge/architecture/decisions/electron-shell.md): Electron is a thin shell around the unchanged Node backend, in a new `src/shell` module.
+- [`KB-ARCH-009`](knowledge/architecture/decisions/host-platform-port.md): all OS-native behavior sits behind one `HostPlatform` port in `src/platform`.
+- [`KB-ARCH-010`](knowledge/architecture/decisions/cross-platform-ci.md): pull requests stay gated on Linux; other operating systems run a small contract layer.
+- [`KB-ARCH-011`](knowledge/architecture/decisions/desktop-distribution.md): five desktop targets; the Docker image, CLI installer and login services are retired.
+
+The platform port and the shell are implemented for macOS, Linux and Windows, with unsigned packages for all five targets and an update mechanism that stays off until packages are signed; release signing and the retirement of the Docker image are not done. The C4 model and the module table describe the code as it is, and each is amended in the pull request that changes the code it describes (`CON-3.1.2`).
 
 ## C4 Architecture & Progressive Navigation
 
@@ -11,26 +22,28 @@ Code60's canonical architecture is modeled in modular Structurizr DSL at [archit
 - **Level 3 — Backend Components & Module Boundaries (`code60-gateway-components`):** [components-backend.md](knowledge/architecture/c4/components-backend.md) (`KB-ARCH-003`)
 - **Level 3 — Browser SPA Components (`code60-renderer-components`):** [components-renderer.md](knowledge/architecture/c4/components-renderer.md) (`KB-ARCH-004`)
 - **Dynamic Views — Core Runtime Flows:** [runtime-flows.md](knowledge/architecture/c4/runtime-flows.md) (`KB-ARCH-005`)
-- **Deployment Views — Native Host & Docker:** [deployment.md](knowledge/architecture/c4/deployment.md) (`KB-ARCH-006`)
+- **Deployment Views — Source Host, Docker & Desktop:** [deployment.md](knowledge/architecture/c4/deployment.md) (`KB-ARCH-006`)
 - **Structurizr Tooling & Local Viewer Guide:** [structurizr-guide.md](knowledge/architecture/structurizr-guide.md) (`KB-ARCH-007`)
 
 ## Module Boundaries (`src/`)
 
-All 11 modules under `src/` are enforced statically by [test/boundaries.test.ts](test/boundaries.test.ts) (cross-module imports must use `../<module>/index.js`; `renderer`, `bridge`, and `contracts` cannot import `node:*`; `electron` is forbidden):
+All 13 modules under `src/` are enforced statically by [test/boundaries.test.ts](test/boundaries.test.ts) (cross-module imports must use `../<module>/index.js`; `renderer`, `bridge`, and `contracts` cannot import `node:*`; only `shell` may import `electron`). Inside `core`, the execution kernel `src/core/kernel/` (`KB-ARCH-013`) may import only `agents`, `git`, `contracts`, `platform` and other kernel files, and the rest of `core` reaches it only through `core/kernel/index.js`:
 
 | Module | Allowed internal dependencies | Role |
 | --- | --- | --- |
 | `gateway` | `application`, `automation`, `bridge`, `contracts`, `core`, `platform`, `agents` | HTTP/SSE server, pairing/sessions, LAN ingress, MCP broker, OAuth callback |
 | `application` | `core`, `bridge`, `platform`, `automation` | `ApplicationHost`, Relay, projects, MCP, workflows facade, terminals, Memory/RAG |
-| `management` | `gateway`, `platform`, `core`, `contracts` | `code60` CLI (`setup`, `status`, `open`, `service`, `pairing`, `usage`, `update`, `uninstall`) |
+| `management` | `gateway`, `platform`, `core`, `contracts` | `code60` CLI (`status`, `open`, `pairing`, `roots`, `usage`, `heartbeat`) |
 | `automation` | `core`, `contracts`, `platform` | In-process 1s scheduler, lanes, per-repo locks, headless prompt executor |
 | `renderer` | `bridge`, `core` *(type-only)* | React 19 + Carbon SPA, Monaco, Headless Tree, xterm.js, `BrowserClient` |
 | `bridge` | `core` *(type-only)*, `contracts` | Typed `ApplicationClient` RPC contract |
 | `core` | `agents`, `git`, `contracts`, `platform` | Orchestrator, run lifecycle, policy, WorkflowEngine, UsageStore, config |
 | `agents` | `contracts`, `platform` | `@agentclientprotocol/sdk` & `@modelcontextprotocol/sdk` adapters/transports |
+| `commuter` | *(none)* | Built-in Code60 Agent (default provider): pi coding agent served over ACP on stdio, launched as a child process (`@earendil-works/pi-*`, `@agentclientprotocol/sdk`) |
 | `git` | `platform` | Worktrees (`code60/*`), diffs, disposable-index snapshots, repo setup |
 | `contracts` | *(none)* | Browser-safe Zod v4 schemas, capabilities catalog, prompt catalog, navigation |
-| `platform` | *(none)* | Process groups, `launchd`/`systemd`, guarded writes, keyring helper, PTYs, payloads |
+| `shell` | `platform` | Electron desktop shell: window confined to the backend origin, tray, login item, and supervisor that runs the backend on the packaged Node.js; no application logic |
+| `platform` | *(none)* | Host platform port (`HostPlatform`) with macOS, Linux and Windows adapters and an in-memory fake; process groups, guarded writes, keyring helper, PTYs, payload archives |
 
 ## Viewing & Validating the C4 Model
 

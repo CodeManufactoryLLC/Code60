@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { PageTabBar } from "./page-tabs.js";
+import { BackendStatus, escapeClosesNavigation, PageTabBar } from "./page-tabs.js";
 import { initialTabs, type SettingsSectionId } from "./tabs.js";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -24,8 +24,6 @@ function navigation(
   return renderToStaticMarkup(
     <PageTabBar
       appVersion={appVersion}
-      showRelayDot={false}
-      onShowRelayDotChange={() => {}}
       theme="system"
       onThemeChange={() => {}}
       {...history}
@@ -36,70 +34,84 @@ function navigation(
       onOpenChat={() => {}}
       onSettingsSectionSelect={() => {}}
       navigation={{ busy }}
-      chats={[]}
     />,
   );
 }
 
 describe("database connection navigation", () => {
-  it("shows the top-level Chat button followed by the eight navigation groups in order", () => {
+  it("shows Home, Projects, Search, Chat and Assistants above the eight navigation groups in order", () => {
     const html = navigation(null);
-    expect(html).toContain('data-sidebar-item="chat"');
-    expect(html).toContain('id="tab-chat"');
-    expect(html).toContain(">Chat</span>");
-    expect(html).not.toContain('id="nav-group-Chat"');
-    expect(html).not.toContain('id="nav-group-Develop"');
-    expect(html).not.toContain('data-sidebar-item="projects"');
+    const [primary = "", ...groups] = html.split('id="nav-group-');
+    const items = (markup: string) =>
+      [...markup.matchAll(/data-sidebar-item="([^"]+)"/g)].map((match) => match[1]);
+    expect(items(primary)).toEqual(["home", "projects", "search", "chat", "custom-agents"]);
+    for (const id of ["home", "projects", "search", "chat", "custom-agents"])
+      expect(html).toContain(`id="tab-${id}"`);
+    for (const retired of ["Chat", "Develop", "Customize", "Personalize", "Manage"])
+      expect(html).not.toContain(`id="nav-group-${retired}"`);
 
-    const groups = html.split('id="nav-group-').slice(1);
     expect(groups.map((group) => group.split('"')[0])).toEqual([
-      "Automate",
-      "Connect",
-      "Context",
-      "Customize",
-      "Personalize",
-      "Manage",
+      "Automations",
+      "Integrations",
+      "Knowledge",
+      "Prompts",
+      "System",
+      "Settings",
       "Contributor-Tools",
       "Experiments",
     ]);
-    expect(
-      groups.map((group) =>
-        [...group.matchAll(/data-sidebar-item="([^"]+)"/g)].map((match) => match[1]),
-      ),
-    ).toEqual([
+    expect(groups.map(items)).toEqual([
       ["automations", "workflows"],
-      ["mcp-servers", "providers"],
-      ["vector-search", "memory", "commands", "prompts"],
-      ["custom-agents", "customize-mcp-servers"],
-      ["appearance", "table-defaults", "text"],
+      ["github", "mcp-servers", "providers"],
+      ["vector-search", "memory"],
+      ["commands", "prompts"],
+      ["tables", "debugger", "health-check", "heartbeat", "system-manager", "usage"],
       [
         "about",
-        "health-check",
-        "heartbeat",
+        "appearance",
+        "auto-approve",
         "polling-settings",
-        "system-manager",
+        "table-defaults",
+        "text",
         "updates",
-        "usage",
       ],
-      ["episodic-memory", "rag"],
-      ["mission-control", "web-server"],
+      ["clone-code60", "episodic-memory", "rag"],
+      ["container-preview", "mission-control", "web-server", "token-vision"],
     ]);
+    // Destinations inside a group are alphanumeric by their visible label (UX-1.2.3).
+    for (const group of groups) {
+      const labels = [...group.matchAll(/class="page-tab-label">([^<]+)</g)].map(
+        (match) => match[1] ?? "",
+      );
+      expect(labels).toEqual([...labels].sort((a, b) => a.localeCompare(b)));
+    }
     for (const label of [
+      "Home",
+      "Search",
       "Chat",
+      "Assistants",
       "Workflows",
-      "Vector Search",
+      "Codebase Index",
       "Memory",
-      "Custom Assistants",
-      "Internal Prompts",
+      "System Prompts",
+      "Data Viewer",
+      "Maintenance",
+      "Services",
+      "Auto-Refresh",
       "Table Defaults",
       "Updates",
+      "Clone Code60",
       "Memory Tester",
       "Retrieval Tests",
       "Mission Control",
-      "Web Server (Beta)",
+      "Remote Access (Beta)",
+      "TokenVision",
     ])
       expect(html).toContain(`>${label}<`);
-    expect(html.match(/aria-controls="panel-mcp-servers"/g)).toHaveLength(2);
+    for (const retired of ["Custom Assistants", "Vector Search", "Heartbeat", "Polling"])
+      expect(html).not.toContain(`>${retired}<`);
+    // Every destination has exactly one sidebar row.
+    expect(html.match(/aria-controls="panel-mcp-servers"/g)).toHaveLength(1);
     const ids = [...html.matchAll(/ id="([^"]+)"/g)].map((match) => match[1]);
     expect(new Set(ids).size).toBe(ids.length);
   });
@@ -111,20 +123,50 @@ describe("database connection navigation", () => {
       expect(sidebar?.includes('aria-busy="true"')).toBe(busy);
     },
   );
-  it("keeps responsive navigation, centered auto-approve checkbox, Commands and Workspace in the header", () => {
+  it("keeps responsive navigation, Commands and Workspace in the header, without auto-approve", () => {
     const html = navigation(null);
     expect(html).toContain('aria-label="Open product navigation"');
     expect(html).toContain('aria-controls="navigation-sidebar"');
-    expect(html).toContain('class="product-header-center"');
-    expect(html).toContain(">auto-approve<");
+    expect(html.split("</header>")[0]).not.toContain("auto-approve");
+    expect(html).not.toContain("token-vision-toggle");
     expect(html).toContain('aria-label="Commands"');
     expect(html).toContain(">Workspace</button>");
   });
-  it("renders the header Alerts bell with its unread count dot when alerts are supplied", () => {
-    const html = renderToStaticMarkup(
+  it("uses the hamburger overlay navigation at every width, starting closed", () => {
+    const html = navigation(null);
+    const button = html.match(/<button[^>]*aria-label="Open product navigation"[^>]*>/)?.[0];
+    expect(button).toContain('aria-expanded="false"');
+    expect(button).not.toContain("cds--header__menu-toggle__hidden");
+    const sidebar = html.match(/<nav[^>]*id="navigation-sidebar"[^>]*>/)?.[0];
+    expect(sidebar).toContain("cds--side-nav--hidden");
+    expect(sidebar).not.toContain("cds--side-nav--expanded");
+  });
+  it("closes the navigation on an unhandled Escape, leaving blur and opening to their own handlers", () => {
+    const escapeKey = (defaultPrevented: boolean) => ({ type: "keydown", defaultPrevented });
+    expect(escapeClosesNavigation(escapeKey(false), false)).toBe(true);
+    expect(escapeClosesNavigation(escapeKey(true), false)).toBe(false);
+    expect(escapeClosesNavigation(escapeKey(false), true)).toBe(false);
+    expect(escapeClosesNavigation(escapeKey(false), undefined)).toBe(false);
+    expect(escapeClosesNavigation({ type: "blur", defaultPrevented: false }, false)).toBe(false);
+    expect(escapeClosesNavigation(false, false)).toBe(false);
+    expect(escapeClosesNavigation(null, false)).toBe(false);
+  });
+  it("shows the backend connection as a centered glyph whose words appear only on hover", () => {
+    for (const [connected, label] of [
+      [true, "Backend connected"],
+      [false, "Reconnecting to backend…"],
+    ] as const) {
+      const html = renderToStaticMarkup(<BackendStatus connected={connected} />);
+      expect(html).toContain('role="status"');
+      expect(html).toContain(`data-connected="${connected}"`);
+      expect(html).toContain(`data-tooltip="${label}"`);
+      expect(html).toContain(`<span class="sr-only">${label}</span>`);
+      expect(html).toContain("<svg");
+    }
+    vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
+    const header = renderToStaticMarkup(
       <PageTabBar
-        showRelayDot={false}
-        onShowRelayDotChange={() => {}}
+        connected
         theme="system"
         onThemeChange={() => {}}
         tabs={initialTabs}
@@ -134,7 +176,32 @@ describe("database connection navigation", () => {
         onOpenChat={() => {}}
         onSettingsSectionSelect={() => {}}
         navigation={{ busy: false }}
-        chats={[]}
+      />,
+    );
+    expect(header).toMatch(
+      /class="product-header-center"><span role="status" class="backend-status"/,
+    );
+    expect(header.split("</header>")[0]).not.toContain("auto-approve");
+  });
+  it("puts a Carbon icon left of each primary page and each group heading", () => {
+    const html = navigation(null);
+    // Five primary pages plus eight group headings.
+    expect(html.match(/page-tab-icon/g)).toHaveLength(13);
+    const [primary = ""] = html.split('id="nav-group-');
+    expect(primary.match(/page-tab-icon/g)).toHaveLength(5);
+  });
+  it("renders the header Alerts bell with its unread count dot when alerts are supplied", () => {
+    const html = renderToStaticMarkup(
+      <PageTabBar
+        theme="system"
+        onThemeChange={() => {}}
+        tabs={initialTabs}
+        settingsSection={null}
+        database={null}
+        onSelect={() => {}}
+        onOpenChat={() => {}}
+        onSettingsSectionSelect={() => {}}
+        navigation={{ busy: false }}
         alerts={{
           items: [],
           unreadCount: 4,
@@ -164,11 +231,13 @@ describe("database connection navigation", () => {
     expect(html).not.toContain("project-sidebar-open");
     expect(html).not.toContain('aria-label="Add Project"');
     expect(html).not.toContain("old-project");
-    for (const id of ["prompts", "commands", "episodic-memory", "rag"]) {
+    for (const id of ["search", "prompts", "commands", "episodic-memory", "rag"]) {
       expect(html.match(new RegExp(`<button[^>]*id="tab-${id}"[^>]*>`))?.[0]).toContain("disabled");
     }
     for (const id of [
+      "home",
       "chat",
+      "tables",
       "workflows",
       "vector-search",
       "settings-memory",
@@ -192,12 +261,13 @@ describe("database connection navigation", () => {
     }
   });
   it.each([
-    ["appearance", "Personalize"],
-    ["about", "Manage"],
-    ["memory", "Context"],
-    ["text", "Personalize"],
-    ["polling-settings", "Manage"],
-    ["updates", "Manage"],
+    ["appearance", "Settings"],
+    ["about", "Settings"],
+    ["memory", "Knowledge"],
+    ["text", "Settings"],
+    ["polling-settings", "Settings"],
+    ["auto-approve", "Settings"],
+    ["updates", "Settings"],
   ] as const)("reveals the group for the selected %s setting", (section, group) => {
     const html = navigation(null, undefined, section, "settings");
     expect(html.split(`id="nav-group-${group}"`)[1]?.match(/<button[^>]*>/)?.[0]).toContain(
