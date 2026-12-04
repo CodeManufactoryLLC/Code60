@@ -11,12 +11,16 @@ import {
 } from "../contracts/index.js";
 import type { Git } from "../git/index.js";
 import { diagnosticText } from "../platform/index.js";
-import { type Clock, createFanout, type EventDelivery } from "./kernel/index.js";
+import {
+  type Clock,
+  createFanout,
+  type EventDelivery,
+  type SessionResourceFactory,
+} from "./kernel/index.js";
 import { decide, type PolicyOverrides } from "./policy.js";
 import type { Processes } from "./processes.js";
 import type { RecordStore } from "./records.js";
 import { Run, type SessionSelection, type SwitchProviderOptions } from "./run.js";
-import type { SessionResourceFactory } from "./session-resources.js";
 import type {
   AgentConfig,
   FinalRunStatus,

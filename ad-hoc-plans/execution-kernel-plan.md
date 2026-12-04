@@ -88,7 +88,13 @@ its own pull request or short series, and each must pass `npm run check:pr`.
 
 - Extract `openSession`, `closeSession`, `applySelections`, `runTurn` and
   `cancelTurn` from `Run` into the kernel. `Run` calls them; behavior is unchanged.
-- Fold `sessionResourceAgents` into `openSession`.
+  PR 2b moved `openSession` (start or restore under a wall-clock deadline, stopping a
+  late session) and `closeSession`; `Run` uses them for restore, handoff, reconnect,
+  provider switch, memory rollover and its final stop. The first start keeps its
+  run-wide cancellation until Phase 4 reworks deadlines; `applySelections`, `runTurn`
+  and `cancelTurn` move then too.
+- Move `sessionResourceAgents` into the kernel. PR 2b moved it; the wrapping stays
+  per run because its controls read run state.
 - Add `oneShot(spec, prompt, limits)` and move chat title, search summary, episodic
   memory, agent memory and workflow draft onto it. Each keeps its own prompt,
   limits, timeout, output parsing and error wording.

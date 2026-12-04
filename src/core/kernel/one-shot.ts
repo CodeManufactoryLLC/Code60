@@ -1,5 +1,6 @@
 import type { AgentSpec, Agents, StopReason } from "../../agents/index.js";
 import type { UsageHelperKind } from "../../contracts/index.js";
+import { closeSession } from "./sessions.js";
 import { collectOutput, type OutputCollector, promptTurn, type TurnOptions } from "./turns.js";
 
 /** Time the agent gets to exit after its one turn before it is killed. */
@@ -45,7 +46,6 @@ export async function oneShot(
     signal.throwIfAborted();
     return { stopReason, text: output.text() };
   } finally {
-    output?.dispose();
-    await session.stop(STOP_GRACE_MS);
+    await closeSession(session, STOP_GRACE_MS, output ? [output.dispose] : []);
   }
 }

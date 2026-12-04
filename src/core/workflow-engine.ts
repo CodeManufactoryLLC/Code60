@@ -24,7 +24,7 @@ import {
 import type { WorkflowEvent, WorkflowSnapshot } from "../contracts/index.js";
 import { PRIVATE_DIRECTORY_MODE, PRIVATE_FILE_MODE } from "../platform/index.js";
 import { isBuiltinCodebaseSearchPermission } from "./codebase-chunker.js";
-import { type SessionResourceFactory, sessionResourceAgents } from "./session-resources.js";
+import { type SessionResourceFactory, sessionResourceAgents } from "./kernel/index.js";
 import {
   resolveWorkflowRepository,
   snapshotWorkflowTree,

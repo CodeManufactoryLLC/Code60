@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import {
   type AgentMcpServer,
   type AgentSession,
+  type AgentSpec,
   AgentStartError,
   type Agents,
   type AgentUpdate,
@@ -27,11 +28,19 @@ import type { Git } from "../git/index.js";
 import { diagnosticMessage, diagnosticText } from "../platform/index.js";
 import type { MemoryFactory, MemoryPreparation, RunMemory } from "./agent-memory.js";
 import type { Clock } from "./clock.js";
-import { createEventStream, type EventDelivery, type EventStream } from "./kernel/index.js";
+import {
+  closeSession,
+  createEventStream,
+  type EventDelivery,
+  type EventStream,
+  formatDuration,
+  openSession,
+  type SessionResourceFactory,
+  sessionResourceAgents,
+} from "./kernel/index.js";
 import { type Processes, recordedAgentAlive } from "./processes.js";
 import type { RecordStore } from "./records.js";
 import { buildHandoffPrompt, HANDOFF_PROMPT_LIMIT } from "./recovery.js";
-import { type SessionResourceFactory, sessionResourceAgents } from "./session-resources.js";
 import type {
   FinalRunStatus,
   Mode,
@@ -121,13 +130,6 @@ interface Outcome {
 interface Pending {
   view: PendingPermission;
   resolve(answer: PermissionAnswer): void;
-}
-
-function formatDuration(ms: number): string {
-  if (ms % 3_600_000 === 0) return `${ms / 3_600_000}h`;
-  if (ms % 60_000 === 0) return `${ms / 60_000}m`;
-  if (ms % 1_000 === 0) return `${ms / 1_000}s`;
-  return `${ms}ms`;
 }
 
 function outcomeOf(reason: StopReason): Outcome {
@@ -382,23 +384,7 @@ export class Run {
               this.settings.prompts["handoff.summary"],
             ),
           );
-        session = await this.startRecoveryAgent((signal) =>
-          (this.agents.restore as NonNullable<Agents["restore"]>)(
-            {
-              name: this.record.agent,
-              ...this.diagnostic(),
-              ...this.usageSpec(),
-              command: this.settings.command,
-              cwd: this.record.worktree,
-              ...(this.settings.env === undefined ? {} : { env: this.settings.env }),
-              ...(this.settings.mcpServers === undefined
-                ? {}
-                : { mcpServers: this.settings.mcpServers }),
-            },
-            sessionId,
-            signal,
-          ),
-        );
+        session = await this.openAgent(this.agentSpec(), { restoreId: sessionId });
       } catch (error) {
         this.log("recovery.end", "failed");
         return { type: "handoff-required", reason: message(error) };
@@ -463,22 +449,7 @@ export class Run {
       this.log("recovery.start", "started");
       let session: AgentSession;
       try {
-        session = await this.startRecoveryAgent((signal) =>
-          this.agents.start(
-            {
-              name: this.record.agent,
-              ...this.diagnostic(),
-              ...this.usageSpec(),
-              command: this.settings.command,
-              cwd: this.record.worktree,
-              ...(this.settings.env === undefined ? {} : { env: this.settings.env }),
-              ...(this.settings.mcpServers === undefined
-                ? {}
-                : { mcpServers: this.settings.mcpServers }),
-            },
-            signal,
-          ),
-        );
+        session = await this.openAgent(this.agentSpec());
       } catch (error) {
         this.log("recovery.end", "failed");
         throw new Error(`could not start a fresh agent session: ${message(error)}`);
@@ -529,22 +500,9 @@ export class Run {
       if (this.shutdownRequested || this.ending) {
         throw new Error("cancelled during shutdown");
       }
-      const session = await this.startRecoveryAgent((signal) =>
-        (this.agents.restore as NonNullable<Agents["restore"]>)(
-          {
-            name: this.record.agent,
-            ...this.usageSpec(),
-            command: this.settings.command,
-            cwd: this.record.worktree,
-            ...(this.settings.env === undefined ? {} : { env: this.settings.env }),
-            ...(this.settings.mcpServers === undefined
-              ? {}
-              : { mcpServers: this.settings.mcpServers }),
-          },
-          previous.sessionId,
-          signal,
-        ),
-      );
+      const session = await this.openAgent(this.agentSpec({ diagnostic: false }), {
+        restoreId: previous.sessionId,
+      });
       await this.installSession(session);
       this.emit({
         type: "note",
@@ -605,21 +563,8 @@ export class Run {
       this.log("recovery.start", "started");
       let nextSession: AgentSession;
       try {
-        nextSession = await this.startRecoveryAgent((signal) =>
-          this.agents.start(
-            {
-              name: options.provider,
-              ...this.diagnostic(),
-              ...this.usageSpec(),
-              command: options.command,
-              cwd: this.record.worktree,
-              ...(this.settings.env === undefined ? {} : { env: this.settings.env }),
-              ...(this.settings.mcpServers === undefined
-                ? {}
-                : { mcpServers: this.settings.mcpServers }),
-            },
-            signal,
-          ),
+        nextSession = await this.openAgent(
+          this.agentSpec({ name: options.provider, command: options.command }),
         );
       } catch (error) {
         this.log("recovery.end", "failed");
@@ -890,18 +835,7 @@ export class Run {
     }, settings.turnTimeoutMs);
     let session: AgentSession;
     try {
-      session = await agents.start(
-        {
-          name: record.agent,
-          ...this.diagnostic(),
-          ...this.usageSpec(),
-          command: settings.command,
-          cwd: record.worktree,
-          ...(settings.env === undefined ? {} : { env: settings.env }),
-          ...(settings.mcpServers === undefined ? {} : { mcpServers: settings.mcpServers }),
-        },
-        this.startAbort.signal,
-      );
+      session = await agents.start(this.agentSpec(), this.startAbort.signal);
     } catch (error) {
       clock.clearTimeout(timer);
       if (error instanceof AgentStartError && error.stderrTail !== "") {
@@ -1081,43 +1015,36 @@ export class Run {
     }
   }
 
-  private async startRecoveryAgent(
-    start: (signal: AbortSignal) => Promise<AgentSession>,
-    cancel: AbortSignal = this.startAbort.signal,
+  /**
+   * The agent spec for this run. Reconnects and memory rollovers omit diagnostics, as before;
+   * a provider switch names the new provider and command.
+   */
+  private agentSpec(
+    options: { diagnostic?: boolean; name?: string; command?: readonly [string, ...string[]] } = {},
+  ): AgentSpec {
+    const { settings } = this;
+    return {
+      name: options.name ?? this.record.agent,
+      ...(options.diagnostic === false ? {} : this.diagnostic()),
+      ...this.usageSpec(),
+      command: options.command ?? settings.command,
+      cwd: this.record.worktree,
+      ...(settings.env === undefined ? {} : { env: settings.env }),
+      ...(settings.mcpServers === undefined ? {} : { mcpServers: settings.mcpServers }),
+    };
+  }
+
+  /** Starts or restores a replacement session through the kernel (K1) under the turn deadline. */
+  private openAgent(
+    spec: AgentSpec,
+    options: { restoreId?: string; signal?: AbortSignal } = {},
   ): Promise<AgentSession> {
-    const controller = new AbortController();
-    const abort = () => controller.abort();
-    cancel.addEventListener("abort", abort, { once: true });
-    if (cancel.aborted) abort();
-    let timedOut = false;
-    const timer = this.deps.clock.setTimeout(() => {
-      timedOut = true;
-      controller.abort();
-    }, this.settings.turnTimeoutMs);
-    try {
-      const session = await start(controller.signal);
-      if (timedOut) {
-        await session.stop(0);
-        throw new Error(
-          `the agent did not start within ${formatDuration(this.settings.turnTimeoutMs)}`,
-        );
-      }
-      if (cancel.aborted) {
-        await session.stop(0);
-        throw new Error("cancelled during shutdown");
-      }
-      return session;
-    } catch (error) {
-      if (timedOut) {
-        throw new Error(
-          `the agent did not start within ${formatDuration(this.settings.turnTimeoutMs)}`,
-        );
-      }
-      throw error;
-    } finally {
-      this.deps.clock.clearTimeout(timer);
-      cancel.removeEventListener("abort", abort);
-    }
+    return openSession(this.agents, spec, {
+      clock: this.deps.clock,
+      deadlineMs: this.settings.turnTimeoutMs,
+      signal: options.signal ?? this.startAbort.signal,
+      ...(options.restoreId === undefined ? {} : { restoreId: options.restoreId }),
+    });
   }
 
   /** Ends a turn whose request was never dispatched, keeping its text visible. */
@@ -1225,23 +1152,7 @@ export class Run {
             this.session = undefined;
             try {
               await session.stop(this.settings.killGraceMs);
-              session = await this.startRecoveryAgent(
-                (start) =>
-                  this.agents.start(
-                    {
-                      name: this.record.agent,
-                      ...this.usageSpec(),
-                      command: settings.command,
-                      cwd: this.record.worktree,
-                      ...(settings.env === undefined ? {} : { env: settings.env }),
-                      ...(settings.mcpServers === undefined
-                        ? {}
-                        : { mcpServers: settings.mcpServers }),
-                    },
-                    start,
-                  ),
-                signal,
-              );
+              session = await this.openAgent(this.agentSpec({ diagnostic: false }), { signal });
               await this.installSession(session);
               await this.applySelections(session, signal);
             } catch (error) {
@@ -1437,7 +1348,7 @@ export class Run {
     const session = this.session;
     if (session !== undefined) {
       try {
-        await session.stop(this.forced ? 0 : this.settings.killGraceMs);
+        await closeSession(session, this.forced ? 0 : this.settings.killGraceMs);
         this.log("process.stopped", "succeeded");
       } catch (error) {
         this.log("process.stopped", "failed");
