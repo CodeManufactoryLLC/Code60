@@ -4,7 +4,7 @@ title: "Capabilities: Customization, Memory, and Settings"
 domain: reference
 kind: reference
 status: active
-summary: Generated capability specs for Commands, Tactics, System Prompts, Configurations, model defaults, Memory, handoff, and Settings.
+summary: Generated capability specs for Commands, System Prompts, Configurations, model defaults, Memory, handoff, and Settings.
 updated: 2026-11-30
 code_refs:
   - src/contracts/knowledge.ts
@@ -36,30 +36,16 @@ Schema version: 1
 - Settings sections: none
 - Tools: `code60_create_command`
 
-## Tactics
-
-- ID: `tactics`
-- Status: shipped
-- Purpose: Bundled workflow templates stored in the prompt catalog and preserved on existing project chats.
-- Access: Prompts → System Prompts (read-only tactic.* templates)
-- Prerequisite: database
-- Agent access: read
-- Confirmation: Existing permissions apply.
-- Limits: The chat composer tactics cards picker has been removed; bundled tactic templates remain inspectable in System Prompts and role/iteration instructions are not runtime guarantees.
-- Pages: none
-- Settings sections: none
-- Tools: none
-
 ## System Prompts
 
 - ID: `prompts`
 - Status: shipped
-- Purpose: Inspect all 44 internal prompts by canonical dotted ID and customize the 10 editable project, handoff, and utility templates.
+- Purpose: Inspect all 35 internal prompts by canonical dotted ID and customize the 10 editable project, handoff, and utility templates.
 - Access: Prompts → System Prompts (also Apps → System Prompts) → filter by ID/name and Save, Discard changes, or Reset to default
 - Prerequisite: database
 - Agent access: read
 - Confirmation: Existing permissions apply.
-- Limits: Database overrides precede config and built-ins for the 10 editable templates. Safety wrappers, strict JSON schemas, bundled tactics, built-in commands, and Relay/Custom Assistant prompts are read-only; Relay stays independent of project databases.
+- Limits: Database overrides precede config and built-ins for the 10 editable templates. Safety wrappers, strict JSON schemas, built-in commands, and Relay/Custom Assistant prompts are read-only; Relay stays independent of project databases.
 - Pages: `prompts`
 - Settings sections: none
 - Tools: none

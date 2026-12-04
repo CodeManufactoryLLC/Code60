@@ -35,6 +35,7 @@ function setup(overrides: Partial<KnowledgeRuntime> = {}) {
     liveWorkers: 0,
     gitReady: true,
     projectOpen: true,
+    projectPath: "/work/ledger",
     customizations: [
       {
         id: "command:1",
@@ -43,7 +44,7 @@ function setup(overrides: Partial<KnowledgeRuntime> = {}) {
         source: "database",
         value: "x".repeat(20_000),
       },
-      { id: "tactic:a", kind: "tactic", title: "A", source: "built-in", value: "tactic" },
+      { id: "prompt:a", kind: "prompt", title: "A", source: "built-in", value: "prompt" },
     ],
     ...overrides,
   };
@@ -645,6 +646,21 @@ describe("DesktopKnowledge", () => {
     expect(knowledge.context(project)).toContain("awareness unavailable");
   });
 
+  it("tells a project chat where its project is and that its shell starts elsewhere", () => {
+    const envelope = (overrides = {}) => {
+      const [, json] = setup(overrides).knowledge.context(project).split("\n");
+      return JSON.parse(json ?? "{}");
+    };
+    expect(envelope().callerProject).toEqual({
+      path: "/work/ledger",
+      shell: "Your shell starts in a private Code60 folder, not in this project.",
+    });
+    // Relay and a chat with no project open have no project to point at.
+    expect(envelope({ projectPath: null })).not.toHaveProperty("callerProject");
+    // A path too long for the envelope is left to code60_get_context.
+    expect(envelope({ projectPath: `/${"p".repeat(2_000)}` })).not.toHaveProperty("callerProject");
+  });
+
   it("bounds every tool response even with large inventories", async () => {
     const big = Array.from({ length: 200 }, (_, index) => ({
       id: `run-${index}`,
@@ -698,7 +714,7 @@ describe("DesktopKnowledge", () => {
         project,
       ),
     );
-    expect(second).toMatchObject({ complete: true, entries: [{ id: "tactic:a" }] });
+    expect(second).toMatchObject({ complete: true, entries: [{ id: "prompt:a" }] });
     runtime.customizations = [...runtime.customizations.slice(0, 1)];
     await expect(
       knowledge.call("code60_list_customizations", { limit: 1, cursor: first.nextCursor }, project),

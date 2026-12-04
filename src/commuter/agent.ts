@@ -23,6 +23,7 @@ import {
   type PermissionPolicy,
 } from "./session.js";
 import { sessionDirectoryFor } from "./session-directory.js";
+import { withoutSharedHomeSkills } from "./shared-skills.js";
 import { VERSION } from "./version.js";
 
 /** Model for new sessions when only an OpenRouter key is configured and `CODE60_MODEL` is unset. */
@@ -171,6 +172,11 @@ export function createCode60Agent(options: Code60Options = {}): Code60AgentApp {
       cwd,
       agentDir,
       settingsManager,
+      // Never the cross-tool `~/.agents/skills` folder; a caller's own override still applies.
+      skillsOverride: (loaded) => {
+        const own = withoutSharedHomeSkills(loaded);
+        return options.resourceLoader?.skillsOverride?.(own) ?? own;
+      },
       extensionFactories: [
         // pi's MCP support (as in the pi CLI): servers from mcp.json and from the ACP client.
         {

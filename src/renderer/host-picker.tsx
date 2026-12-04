@@ -1,10 +1,11 @@
 import { Document, Folder, FolderAdd, FolderOpen } from "@carbon/icons-react";
-import { Button, FeatureFlags, TreeNode, TreeView } from "@carbon/react";
-import { type ReactNode, useEffect, useMemo, useSyncExternalStore } from "react";
+import { Button } from "@carbon/react";
+import { useEffect, useMemo, useSyncExternalStore } from "react";
 import type { BrowserSession, Choices, Interaction } from "../bridge/index.js";
 import { browserRequest } from "./browser-client.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { TextInput as CarbonTextInput } from "./carbon/fields.js";
+import { CarbonTree, type TreeItem } from "./carbon/tree.js";
 import { ErrorNotice } from "./error-notice.js";
 import {
   chooserBody,
@@ -19,19 +20,6 @@ import {
   validName,
 } from "./host-picker-model.js";
 import { Modal } from "./modal.js";
-
-const MORE = ":more";
-const LOADING = ":loading";
-
-/** Scrolls a tree row into view and focuses it once it has rendered. */
-export function revealTreeNode(id: string | undefined) {
-  if (!id) return;
-  requestAnimationFrame(() => {
-    const target = document.getElementById(id);
-    target?.scrollIntoView({ block: "nearest" });
-    target?.focus({ preventScroll: true });
-  });
-}
 
 export default function HostPicker({
   session,
@@ -59,7 +47,6 @@ export default function HostPicker({
     void model.start();
     return () => model.dispose();
   }, [model]);
-  useEffect(() => revealTreeNode(state.reveal), [state.reveal]);
   return (
     <HostPickerView
       picker={picker}
@@ -73,12 +60,38 @@ export default function HostPicker({
   );
 }
 
-/** The tree itself. Folders show a Loading row until first opened, and Show more for long ones. */
+/** Picker rows: a folder shows Loading until first listed, and Show more for long ones. */
+function pickerTreeItems(
+  nodes: readonly PickerNode[],
+  expanded: ReadonlySet<string>,
+  onMore: (id: string, offset: number) => void,
+): TreeItem[] {
+  return nodes.map((node) => {
+    const { entry, more } = node;
+    const reason = disabledReason(entry);
+    const title = reason ?? (entry.name.startsWith("/") ? entry.name : undefined);
+    return {
+      id: entry.id,
+      label: entry.name,
+      branch: entry.directory,
+      icon: !entry.directory ? Document : expanded.has(entry.id) ? FolderOpen : Folder,
+      disabled: isRowDisabled(entry),
+      ...(title ? { title } : {}),
+      ...(node.children ? { children: pickerTreeItems(node.children, expanded, onMore) } : {}),
+      ...(more !== undefined
+        ? { more: { label: "Show more", onMore: () => onMore(entry.id, more) } }
+        : {}),
+    };
+  });
+}
+
+/** The folder tree, on the shared Carbon tree. */
 export function PickerTree({
   nodes,
   expanded,
   selected,
   label,
+  reveal,
   onToggle,
   onSelect,
   onMore,
@@ -87,76 +100,25 @@ export function PickerTree({
   expanded: ReadonlySet<string>;
   selected: string | undefined;
   label: string;
+  reveal?: string | undefined;
   onToggle(id: string, open: boolean | undefined): void;
   onSelect(id: string): void;
   onMore(id: string, offset: number): void;
 }) {
-  const renderNode = (node: PickerNode): ReactNode => {
-    const { entry } = node;
-    const disabled = isRowDisabled(entry);
-    const open = expanded.has(entry.id);
-    const more = node.more;
-    const children =
-      !entry.directory || disabled
-        ? undefined
-        : node.children === undefined
-          ? [
-              <TreeNode
-                key={`${entry.id}${LOADING}`}
-                id={`${entry.id}${LOADING}`}
-                label="Loading…"
-                disabled
-              />,
-            ]
-          : node.children.length > 0 || more !== undefined
-            ? [
-                ...node.children.map(renderNode),
-                ...(more !== undefined
-                  ? [
-                      <TreeNode
-                        key={`${entry.id}${MORE}`}
-                        id={`${entry.id}${MORE}`}
-                        label="Show more"
-                        onSelect={() => onMore(entry.id, more)}
-                      />,
-                    ]
-                  : []),
-              ]
-            : undefined;
-    const reason = disabledReason(entry);
-    return (
-      <TreeNode
-        key={entry.id}
-        id={entry.id}
-        value={entry.id}
-        label={entry.name}
-        aria-label={entry.name}
-        disabled={disabled}
-        {...(reason || entry.name.startsWith("/") ? { title: reason ?? entry.name } : {})}
-        renderIcon={!entry.directory ? Document : open ? FolderOpen : Folder}
-        isExpanded={open}
-        onToggle={(isOpen?: boolean) => onToggle(entry.id, isOpen)}
-      >
-        {children}
-      </TreeNode>
-    );
-  };
   return (
-    <FeatureFlags flags={{ "enable-treeview-controllable": true }}>
-      <TreeView
-        label={label}
-        hideLabel
-        selected={selected ? [selected] : []}
-        {...(selected ? { active: selected } : {})}
-        onActivate={() => {}}
-        onSelect={(ids: Array<string | number> | undefined) => {
-          const id = ids?.[0];
-          if (typeof id === "string") onSelect(id);
-        }}
-      >
-        {nodes.map(renderNode)}
-      </TreeView>
-    </FeatureFlags>
+    <CarbonTree
+      label={label}
+      size="sm"
+      items={pickerTreeItems(nodes, expanded, onMore)}
+      expanded={expanded}
+      onExpandedChange={(next) => {
+        for (const id of expanded) if (!next.has(id)) onToggle(id, false);
+        for (const id of next) if (!expanded.has(id)) onToggle(id, true);
+      }}
+      selected={selected}
+      onSelect={onSelect}
+      reveal={reveal}
+    />
   );
 }
 
@@ -289,6 +251,7 @@ export function HostPickerView({
             nodes={state.nodes}
             expanded={state.expanded}
             selected={state.selected}
+            reveal={state.reveal}
             label={folderLike || creating ? "Folders" : "Folders and databases"}
             onToggle={(id, open) => model.toggle(id, open)}
             onSelect={(id) => model.select(id, busy)}

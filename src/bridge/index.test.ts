@@ -258,7 +258,6 @@ describe("desktop IPC validation", () => {
       "handoffTurn",
       "contract.relay-addendum",
       "memory.checkpoint-extract",
-      "tactic.plan-first",
       "command.plan",
       "",
       null,

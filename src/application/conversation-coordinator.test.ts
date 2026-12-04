@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Orchestrator, RunView } from "../core/index.js";
 import { ConversationCoordinator } from "./conversation-coordinator.js";
-import { captureTask } from "./tactic-context.js";
+import { captureTask } from "./task-context.js";
 
 function harness() {
   let directory = "/project";
@@ -80,11 +80,11 @@ describe("conversation coordination", () => {
     expect(h.session.updatesPaused).toBe(true);
     expect(h.session.chatError).toContain("did not accept");
   });
-  it("retains task tactics across new human requests and groups interleaved updates by originating task", async () => {
+  it("keeps tasks apart across new human requests and groups interleaved updates by originating task", async () => {
     vi.useFakeTimers();
     const h = harness();
-    const original = captureTask("implement-and-review", "Original implementation", 1, "/project");
-    const newer = captureTask("explore-the-codebase", "New exploration", 2, "/project");
+    const original = captureTask("Original implementation", 1, "/project");
+    const newer = captureTask("New exploration", 2, "/project");
     h.session.tasks.push(original, newer);
     h.session.taskId = original.id;
     h.coordinator.register("worker", h.session, "/project", "claude", "Implementer");
@@ -97,7 +97,6 @@ describe("conversation coordination", () => {
     });
     h.end();
     h.session.taskId = newer.id;
-    h.session.tactic = null;
     h.coordinator.register("other", h.session, "/project", "claude", "Code scout");
     h.coordinator.trackWorker({
       type: "status",
@@ -122,26 +121,13 @@ describe("conversation coordination", () => {
       reason: "turn 2 ended",
     });
     await vi.advanceTimersByTimeAsync(50);
+    // Each update goes out as it is, with the session pointed at the task it belongs to.
     expect(h.deliver).toHaveBeenNthCalledWith(
       1,
       h.session,
-      expect.any(String),
+      expect.not.stringContaining("unavailable"),
       "automatic",
-      expect.stringContaining("Original implementation"),
-    );
-    expect(h.deliver).toHaveBeenNthCalledWith(
-      1,
-      h.session,
-      expect.any(String),
-      "automatic",
-      expect.stringContaining("two correction rounds"),
-    );
-    expect(h.deliver).toHaveBeenNthCalledWith(
-      1,
-      h.session,
-      expect.any(String),
-      "automatic",
-      expect.not.stringContaining("New exploration"),
+      undefined,
     );
     expect(h.session.inbox).toHaveLength(1);
     expect(h.session.taskId).toBe(original.id);
@@ -155,16 +141,9 @@ describe("conversation coordination", () => {
     expect(h.deliver).toHaveBeenNthCalledWith(
       2,
       h.session,
-      expect.any(String),
-      "automatic",
-      expect.stringContaining("New exploration"),
-    );
-    expect(h.deliver).toHaveBeenNthCalledWith(
-      2,
-      h.session,
-      expect.any(String),
-      "automatic",
       expect.stringContaining("unavailable"),
+      "automatic",
+      undefined,
     );
     expect(h.session.taskId).toBe(newer.id);
     h.coordinator.stop();
@@ -208,7 +187,6 @@ describe("conversation coordination", () => {
       title: "Request",
       turn: 1,
       project: "/project",
-      tactic: null,
       planIds: [],
       workers,
     });

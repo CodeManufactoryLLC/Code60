@@ -92,7 +92,7 @@ export const knowledgeSchemas = {
   }),
   code60_list_customizations: z.strictObject({
     ...page,
-    kind: z.enum(["all", "command", "tactic", "prompt", "configuration", "setting"]).default("all"),
+    kind: z.enum(["all", "command", "prompt", "configuration", "setting"]).default("all"),
   }),
   code60_read_customization: z.strictObject({
     id: reference,
@@ -150,12 +150,12 @@ export const MCP_KNOWLEDGE_TOOL_DEFINITIONS = [
   {
     name: "code60_list_customizations",
     description:
-      "List effective command, tactic, prompt, configuration and safe setting metadata. Saved commands override bundled names. Relay never adopts database prompt overrides.",
+      "List effective command, prompt, configuration and safe setting metadata. Saved commands override bundled names. Relay never adopts database prompt overrides.",
     properties: {
       ...paging,
       kind: {
         type: "string",
-        enum: ["all", "command", "tactic", "prompt", "configuration", "setting"],
+        enum: ["all", "command", "prompt", "configuration", "setting"],
       },
     },
   },
@@ -402,22 +402,13 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
     "Choose a slash suggestion to insert its $name token, then add arguments. An unselected /name is plain text. Saved names override bundled names. Commands expand only in project orchestrator chats, not Relay or worker chats. Conversation commands do not grant new execution authority. Relay has no command creation tool; reading never executes.",
   ),
   feature(
-    "tactics",
-    "Tactics",
-    "Bundled workflow templates stored in the prompt catalog and preserved on existing project chats.",
-    "Prompts → System Prompts (read-only tactic.* templates)",
-    "database",
-    "read",
-    "The chat composer tactics cards picker has been removed; bundled tactic templates remain inspectable in System Prompts and role/iteration instructions are not runtime guarantees.",
-  ),
-  feature(
     "prompts",
     "System Prompts",
-    "Inspect all 44 internal prompts by canonical dotted ID and customize the 10 editable project, handoff, and utility templates.",
+    "Inspect all 35 internal prompts by canonical dotted ID and customize the 10 editable project, handoff, and utility templates.",
     "Prompts → System Prompts (also Apps → System Prompts) → filter by ID/name and Save, Discard changes, or Reset to default",
     "database",
     "read",
-    "Database overrides precede config and built-ins for the 10 editable templates. Safety wrappers, strict JSON schemas, bundled tactics, built-in commands, and Relay/Custom Assistant prompts are read-only; Relay stays independent of project databases.",
+    "Database overrides precede config and built-ins for the 10 editable templates. Safety wrappers, strict JSON schemas, built-in commands, and Relay/Custom Assistant prompts are read-only; Relay stays independent of project databases.",
   ),
   feature(
     "configurations",
@@ -899,11 +890,10 @@ export const CAPABILITY_CATEGORIES: readonly CapabilityCategory[] = [
     kbId: "KB-REF-003",
     title: "Capabilities: Customization, Memory, and Settings",
     summary:
-      "Generated capability specs for Commands, Tactics, System Prompts, Configurations, model defaults, Memory, handoff, and Settings.",
+      "Generated capability specs for Commands, System Prompts, Configurations, model defaults, Memory, handoff, and Settings.",
     tags: ["capabilities", "customization", "settings", "reference"],
     capabilities: [
       "commands",
-      "tactics",
       "prompts",
       "configurations",
       "model-settings",

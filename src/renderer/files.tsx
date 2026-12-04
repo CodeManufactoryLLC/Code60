@@ -1,5 +1,4 @@
-import { hotkeysCoreFeature, syncDataLoaderFeature } from "@headless-tree/core";
-import { useTree } from "@headless-tree/react";
+import { Document, Folder, FolderOpen } from "@carbon/icons-react";
 import {
   lazy,
   Suspense,
@@ -21,6 +20,7 @@ import type {
 import { Button as AppButton } from "./carbon/button.js";
 import { Checkbox as CarbonCheckbox } from "./carbon/choices.js";
 import { Select as CarbonSelect } from "./carbon/fields.js";
+import { CarbonTree, type TreeItem } from "./carbon/tree.js";
 import { formatDateTime } from "./date-format.js";
 import { errorMessage } from "./error-message.js";
 import { ErrorNotice } from "./error-notice.js";
@@ -33,7 +33,6 @@ import { PageTitle } from "./page-title.js";
 import { pathLabel } from "./path-label.js";
 
 const MonacoPreview = lazy(() => import("./monaco-preview.js"));
-const rootId = "/";
 const emptyDirectories: FileDirectory[] = [];
 const message = errorMessage;
 
@@ -277,6 +276,40 @@ function FileSettings({
   );
 }
 
+const unavailable: Partial<Record<FileEntry["kind"], string>> = {
+  symlink: "Symbolic link",
+  other: "Unsupported file",
+};
+
+/**
+ * Explorer rows from the listed folders. A folder's children are known only once it is listed;
+ * symbolic links and unsupported files stay visible but disabled.
+ */
+export function fileTreeItems(
+  directories: readonly FileDirectory[],
+  expanded: ReadonlySet<string>,
+  hidden: boolean,
+): TreeItem[] {
+  const listings = new Map(directories.map((dir) => [dir.path, dir.entries]));
+  const items = (path: string): TreeItem[] | undefined =>
+    listings
+      .get(path)
+      ?.filter((entry) => hidden || !entry.name.startsWith("."))
+      .map((entry) => {
+        const folder = entry.kind === "directory";
+        const detail = unavailable[entry.kind];
+        return {
+          id: entry.path,
+          label: entry.name,
+          branch: folder,
+          icon: folder ? (expanded.has(entry.path) ? FolderOpen : Folder) : Document,
+          ...(detail ? { disabled: true, detail } : {}),
+          ...(folder ? { children: items(entry.path) } : {}),
+        };
+      });
+  return items("") ?? [];
+}
+
 function FileTree({
   browser,
   hidden,
@@ -286,41 +319,11 @@ function FileTree({
   hidden: boolean;
   onOpenFile(path: string): void;
 }) {
-  const entries = useMemo(
-    () =>
-      new Map(
-        browser.directories.flatMap((dir) =>
-          dir.entries.map((entry) => [entry.path, entry] as const),
-        ),
-      ),
-    [browser.directories],
+  const expanded = useMemo(() => new Set(browser.expanded), [browser.expanded]);
+  const items = useMemo(
+    () => fileTreeItems(browser.directories, expanded, hidden),
+    [browser.directories, expanded, hidden],
   );
-  const tree = useTree<FileEntry>({
-    rootItemId: rootId,
-    state: { expandedItems: browser.expanded },
-    setExpandedItems: browser.setExpanded,
-    getItemName: (item) => item.getItemData().name,
-    isItemFolder: (item) => item.getItemData().kind === "directory",
-    dataLoader: {
-      getItem: (id) => entries.get(id) ?? { path: id, name: id, kind: "directory" },
-      getChildren: (id) =>
-        (browser.directories.find((dir) => dir.path === (id === rootId ? "" : id))?.entries ?? [])
-          .filter((entry) => hidden || !entry.name.startsWith("."))
-          .map((entry) => entry.path),
-    },
-    onPrimaryAction: (item) => {
-      if (item.isFolder()) {
-        if (item.isExpanded()) item.collapse();
-        else item.expand();
-      } else if (item.getItemData().kind === "file") onOpenFile(item.getId());
-    },
-    features: [syncDataLoaderFeature, hotkeysCoreFeature],
-  });
-  // Headless Tree caches its flattened structure; external listings and filters invalidate it.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: These inputs change the configured synchronous data loader.
-  useEffect(() => {
-    tree.rebuildTree();
-  }, [tree, browser.directories, hidden]);
   const issues = browser.directories.filter((dir) => dir.error || dir.truncated);
   return (
     <>
@@ -334,52 +337,19 @@ function FileTree({
           {dir.path || "/"}: {dir.error ?? "Folder listing limit reached."}
         </p>
       ))}
-      <div {...tree.getContainerProps("Project files")} className="file-tree">
-        {tree.getItems().map((item) => (
-          <AppButton
-            {...item.getProps()}
-            role="treeitem"
-            type="button"
-            key={item.getId()}
-            className="file-tree-item"
-            onClick={(event) => {
-              item.setFocused();
-              if (!item.isFolder() && item.getItemData().kind !== "file") return;
-              browser.selectFile(item.getId());
-              if (
-                event.target instanceof Element &&
-                event.target.closest("[data-disclosure]") &&
-                event.detail === 1
-              )
-                item.primaryAction();
-            }}
-            onDoubleClick={(event) => {
-              if (!(event.target instanceof Element && event.target.closest("[data-disclosure]")))
-                item.primaryAction();
-            }}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") {
-                event.preventDefault();
-                if (!event.repeat) item.primaryAction();
-              }
-            }}
-            style={{ paddingLeft: 12 + item.getItemMeta().level * 18 }}
-            aria-selected={browser.selectedFile === item.getId()}
-            aria-disabled={!["directory", "file"].includes(item.getItemData().kind)}
-          >
-            <span className="file-disclosure" data-disclosure={item.isFolder() || undefined}>
-              {item.isFolder() && (
-                <Icon name={item.isExpanded() ? "chevron--down" : "chevron--right"} />
-              )}
-            </span>
-            <Icon name={item.isFolder() ? "folder" : "document"} />
-            <span className="file-entry-name">{item.getItemName()}</span>
-            {item.getItemData().kind === "symlink" && <span className="muted">Symbolic link</span>}
-            {item.getItemData().kind === "other" && <span className="muted">Unsupported file</span>}
-          </AppButton>
-        ))}
-      </div>
-      {browser.files && !browser.loading && tree.getItems().length === 0 && issues.length === 0 && (
+      <CarbonTree
+        label="Project files"
+        className="code60-tree--scroll"
+        size="xs"
+        items={items}
+        expanded={expanded}
+        onExpandedChange={(next) => browser.setExpanded([...next])}
+        selected={browser.selectedFile}
+        onSelect={browser.selectFile}
+        onActivate={onOpenFile}
+        emptyLabel="Empty folder"
+      />
+      {browser.files && !browser.loading && items.length === 0 && issues.length === 0 && (
         <p className="files-status">No files.</p>
       )}
     </>

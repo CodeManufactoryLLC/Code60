@@ -2,7 +2,8 @@ import { isValidElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Choice } from "../bridge/index.js";
-import HostPicker, { HostPickerView, PickerTree, revealTreeNode } from "./host-picker.js";
+import type { TreeItem } from "./carbon/tree.js";
+import HostPicker, { HostPickerView, PickerTree } from "./host-picker.js";
 import {
   type PickerKind,
   PickerModel,
@@ -236,7 +237,7 @@ describe("PickerTree", () => {
     const onMore = vi.fn();
     const props = {
       nodes,
-      expanded: new Set(["root"]),
+      expanded: new Set(["root", "api"]),
       selected: "api",
       label: "Folders",
       onToggle,
@@ -253,33 +254,30 @@ describe("PickerTree", () => {
       "This location cannot be chosen.",
     ])
       expect(html).toContain(text);
-    const tree = PickerTree(props);
-    const all = elements(tree);
-    const view = all.find((element) => typeof element.props.onActivate === "function");
-    fire(view, "onActivate");
-    fire(view, "onSelect", ["api"]);
-    fire(view, "onSelect", [7]);
-    fire(view, "onSelect", undefined);
+    const tree = elements(PickerTree({ ...props, reveal: "api" }))[0];
+    expect(tree?.props.reveal).toBe("api");
+    expect(tree?.props.size).toBe("sm");
+    fire(tree, "onSelect", "api");
     expect(onSelect.mock.calls).toEqual([["api"]]);
-    const root = all.find((element) => element.props.id === "root");
-    fire(root, "onToggle", true);
-    expect(onToggle).toHaveBeenCalledWith("root", true);
-    const more = all.find((element) => element.props.id === "root:more");
-    fire(more, "onSelect");
+    fire(tree, "onExpandedChange", new Set(["api", "warn"]));
+    expect(onToggle.mock.calls).toEqual([
+      ["root", false],
+      ["warn", true],
+    ]);
+    const [root] = (tree?.props.items ?? []) as TreeItem[];
+    expect(root?.title).toBe("/home/ann");
+    root?.more?.onMore();
     expect(onMore).toHaveBeenCalledWith("root", 200);
-  });
-});
-
-describe("revealTreeNode", () => {
-  it("scrolls the row into view and focuses it once rendered", () => {
-    const target = { scrollIntoView: vi.fn(), focus: vi.fn() };
-    vi.stubGlobal("requestAnimationFrame", (callback: () => void) => callback());
-    vi.stubGlobal("document", { getElementById: vi.fn(() => target) });
-    revealTreeNode(undefined);
-    expect(target.scrollIntoView).not.toHaveBeenCalled();
-    revealTreeNode("api");
-    expect(target.scrollIntoView).toHaveBeenCalledWith({ block: "nearest" });
-    expect(target.focus).toHaveBeenCalledWith({ preventScroll: true });
+    const children = root?.children ?? [];
+    expect(children.map((child) => [child.label, child.disabled, child.branch])).toEqual([
+      ["api", false, true],
+      ["secrets", false, true],
+      [".git", true, true],
+      ["work.sqlite", false, false],
+      ["empty", false, true],
+    ]);
+    expect(children[0]?.children).toBeUndefined();
+    expect(children[4]?.children).toEqual([]);
   });
 });
 
