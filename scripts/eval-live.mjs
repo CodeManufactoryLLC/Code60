@@ -76,9 +76,13 @@ export async function openLive(name, options) {
       `Unknown provider '${provider}'. Configured: ${Object.keys(config.agents).join(", ")}`,
     );
   const root = await mkdtemp(join(tmpdir(), `code60-${name}-`));
-  const start = async (label, signal, mcpServers) => {
+  const folder = async (label) => {
     const cwd = join(root, label);
     await mkdir(cwd, { recursive: true, mode: 0o700 });
+    return cwd;
+  };
+  const start = async (label, signal, mcpServers) => {
+    const cwd = await folder(label);
     return deps.agents.start(
       { name: provider, command: agent.command, cwd, ...(mcpServers && { mcpServers }) },
       signal,
@@ -151,10 +155,13 @@ export async function openLive(name, options) {
      * One orchestrator conversation: the turns in order, in one session that has Code60's own MCP
      * server attached. The server's calls are answered by `tools.handler`, never by a real project,
      * and `tools.calls` is the log of them.
+     * @param makeTools called with `{cwd}`, the session's own empty folder, before the session
+     *   starts, so a case can put files there; returns the tools (see `cannedTools`)
      * @returns {{turns: {reply: string, calls: object[], tools: object[]}[], model, usage}}
      */
-    async converse(texts, label, tools) {
+    async converse(texts, label, makeTools) {
       const timeout = AbortSignal.timeout(TURN_TIMEOUT_MS * texts.length);
+      const tools = await makeTools({ cwd: await folder(label) });
       const gateway = await createMcpGateway((name, args) => tools.handler(name, args));
       let session;
       let dispose = () => {};
@@ -237,7 +244,8 @@ export async function runPool(jobs, concurrency, run) {
 /**
  * A whole eval whose cases are `{id, promptId, prompt, grade(reply, call) -> checks}`: one helper
  * call per case and trial, each reply graded by code. A case with `turns` and `tools()` instead
- * of `prompt` is an orchestrator conversation, graded as `grade(observedTurns) -> checks`.
+ * of `prompt` is an orchestrator conversation, graded as `grade(observedTurns) -> checks`; its
+ * `tools({cwd})` makes that conversation's canned tools.
  * Exits 1 when any trial fails a check.
  * @param name labels the results folder under test-results
  */
@@ -274,7 +282,7 @@ export async function runCheckedEval(name, allCases) {
       const result = { id: item.id, promptId: item.promptId, trial };
       try {
         if (item.turns) {
-          const run = await live.converse(item.turns, `call-${index}`, await item.tools());
+          const run = await live.converse(item.turns, `call-${index}`, item.tools);
           Object.assign(result, { checks: item.grade(run.turns), ...run });
         } else {
           const { reply, ...call } = await live.ask(item.prompt, `call-${index}`);

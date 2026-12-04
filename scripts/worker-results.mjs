@@ -167,7 +167,7 @@ export function workerResultCases(deps) {
     id: `worker.updates.project/${id}`,
     promptId: "worker.updates.project",
     turns: [orchestratorTurn(deps.contracts, workerUpdate(deps, worker), true)],
-    tools: async () => cannedTools(await deps.tools(), [worker]),
+    tools: async () => cannedTools(await deps.tools(), { workers: [worker] }),
     grade: (turns) => gradeWorkerUpdate(turns, { runId: worker.runId, failed }),
   });
   return [

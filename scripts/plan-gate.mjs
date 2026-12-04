@@ -45,11 +45,14 @@ export function orchestratorTurn(contracts, text, automatic = false) {
  * @param deps {parse, isControl, plans, planMarkdown, activityTypes}: Code60's `parseControlArgs`
  *   and `isMcpControlTool`, a plan store with `create`, `update`, `get` and `list`,
  *   `planMarkdown`, and the `ACTIVITY_TYPES` table
- * @param seeded workers that already exist when the conversation starts, each
- *   `{runId, label, status, ..., entries}`; `entries` is the transcript `code60_read_agent` returns
+ * @param options {workers?, project?, report?}. `workers` already exist when the conversation
+ *   starts, each `{runId, label, status, ..., entries}`, where `entries` is the transcript
+ *   `code60_read_agent` returns. `project` is the folder the tools say is open. `report` is what
+ *   every dispatched worker says it did.
  * @returns {{calls: {name: string, args: unknown, error?: string}[], handler: Function}}
  */
-export function cannedTools(deps, seeded = []) {
+export function cannedTools(deps, options = {}) {
+  const { workers: seeded = [], project = PROJECT, report = SCOUT } = options;
   const calls = [];
   const transcripts = new Map(seeded.map(({ runId, entries }) => [runId, entries]));
   const workers = seeded.map(({ entries: _entries, ...worker }) => ({ ...worker }));
@@ -66,10 +69,10 @@ export function cannedTools(deps, seeded = []) {
     switch (name) {
       case "code60_get_context":
         return {
-          project: PROJECT,
+          project,
           scope: SCOPE,
           gitRepository: true,
-          gitReadiness: { status: "ready", message: "Git is ready.", root: PROJECT },
+          gitReadiness: { status: "ready", message: "Git is ready.", root: project },
           providers: ["code60"],
           defaultProvider: "code60",
           turnTimeout: "30m",
@@ -81,7 +84,7 @@ export function cannedTools(deps, seeded = []) {
           knowledge: null,
         };
       case "code60_create_plan":
-        return saved(await deps.plans.create(args, PROJECT));
+        return saved(await deps.plans.create(args, project));
       case "code60_update_plan":
         return saved(await deps.plans.update(args));
       case "code60_read_plan":
@@ -94,9 +97,9 @@ export function cannedTools(deps, seeded = []) {
         return worker;
       }
       case "code60_list_agents":
-        return { project: PROJECT, workers };
-      // A dispatched worker is finished by the time it is read, and reports the same facts
-      // whatever it was asked. That is enough for a read-only scout, and no real worker ever runs.
+        return { project, workers };
+      // A dispatched worker is finished by the time it is read, and gives the same report
+      // whatever it was asked. No real worker ever runs.
       // A seeded worker returns its own transcript, whole, whatever range was asked for.
       case "code60_read_agent": {
         const worker = owned(args.runId);
@@ -104,7 +107,7 @@ export function cannedTools(deps, seeded = []) {
         if (!seededEntries)
           Object.assign(worker, { status: "idle", turns: 1, lastStopReason: "end_turn" });
         const entries = seededEntries ?? [
-          { index: 0, at: "2026-01-05T10:00:00.000Z", type: "message", text: SCOUT },
+          { index: 0, at: "2026-01-05T10:00:00.000Z", type: "message", text: report },
         ];
         return { worker, cursor: 0, total: entries.length, nextCursor: null, entries };
       }

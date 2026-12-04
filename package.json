@@ -38,6 +38,7 @@
     "test:checkpoint:live": "npm run build && node scripts/evaluate-checkpoint-extraction.mjs",
     "test:plan-gate:live": "npm run build && node scripts/evaluate-plan-gate.mjs",
     "test:worker-results:live": "npm run build && node scripts/evaluate-worker-results.mjs",
+    "test:delegation:live": "npm run build && node scripts/evaluate-delegation.mjs",
     "check:unused": "knip",
     "check:instructions": "node scripts/check-instructions.mjs",
     "kb:index": "node scripts/kb.mjs index",
