@@ -151,4 +151,39 @@ describe("git codebase sync and tree reader", () => {
     expect(snapshot.ref).toBe("refs/remotes/origin/master");
     expect(snapshot.fetchStatus).toBe("fetched");
   });
+
+  it("uses the recorded default branch during fetch cooldown when origin/HEAD is unset", async () => {
+    const bare = await makeTempDir("code60-git-cooldown-origin-");
+    const seed = await makeTempDir("code60-git-cooldown-seed-");
+    const clone = await makeTempDir("code60-git-cooldown-clone-");
+
+    await git(["init", "--bare", "-b", "master"], bare);
+    await git(["init", "-b", "master"], seed);
+    await git(["remote", "add", "origin", bare], seed);
+    await writeFile(join(seed, "index.ts"), "export const ok = true;\n");
+    await git(["add", "index.ts"], seed);
+    await git(["commit", "-m", "init"], seed);
+    await git(["push", "-u", "origin", "master"], seed);
+    await git(["clone", bare, clone], tmpdir());
+    await git(["remote", "set-head", "origin", "--delete"], clone);
+    await git(["switch", "-c", "feature"], clone);
+    await writeFile(join(clone, "feature.ts"), "export const feature = true;\n");
+    await git(["add", "feature.ts"], clone);
+    await git(["commit", "-m", "feature"], clone);
+    const originMaster = (await git(["rev-parse", "refs/remotes/origin/master"], clone)).trim();
+
+    const withoutHint = await syncMainBranch(clone, { fetch: false });
+    expect(withoutHint.ref).toBe("HEAD");
+
+    const cooled = await syncMainBranch(clone, { fetch: false, preferredBranch: "master" });
+    expect(cooled.branch).toBe("master");
+    expect(cooled.ref).toBe("refs/remotes/origin/master");
+    expect(cooled.commit).toBe(originMaster);
+    expect(cooled.fetchStatus).toBe("skipped");
+
+    for (const unsafe of ["HEAD", "-x", "a..b", "missing"]) {
+      const ignored = await syncMainBranch(clone, { fetch: false, preferredBranch: unsafe });
+      expect(ignored.ref).toBe("HEAD");
+    }
+  });
 });

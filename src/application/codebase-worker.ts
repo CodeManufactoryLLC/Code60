@@ -27,13 +27,21 @@ export interface CodebaseIndexFileInput {
 export interface CodebaseIndexBatchInput {
   repoKey: string;
   files: readonly CodebaseIndexFileInput[];
-  maxRemainingChunks: number;
+  /** Repository-wide chunk cap. Existing chunks of the files being replaced do not count. */
+  maxTotalChunks: number;
 }
 
 export interface CodebaseIndexBatchResult {
   filesProcessed: number;
   chunksWritten: number;
+  /** Actual repository chunk total after the batch was written. */
+  totalChunks: number;
   truncated: boolean;
+}
+
+export interface CodebaseDeletePathsInput {
+  repoKey: string;
+  paths: readonly string[];
 }
 
 export interface CodebaseFinalizeInput {
@@ -71,10 +79,25 @@ export async function indexCodebaseBatch(
   load: () => Promise<RagEmbedder>,
 ): Promise<CodebaseIndexBatchResult> {
   if (input.files.length === 0) {
-    return { filesProcessed: 0, chunksWritten: 0, truncated: false };
+    return {
+      filesProcessed: 0,
+      chunksWritten: 0,
+      totalChunks: store.chunkCount(input.repoKey),
+      truncated: false,
+    };
+  }
+  // Old chunks of modified files are replaced in this batch, so they must not consume the budget.
+  const retained =
+    store.chunkCount(input.repoKey) -
+    store.chunkCountForPaths(
+      input.repoKey,
+      input.files.map((file) => file.path),
+    );
+  let remaining = Math.max(0, input.maxTotalChunks - retained);
+  if (remaining <= 0) {
+    return { filesProcessed: 0, chunksWritten: 0, totalChunks: retained, truncated: true };
   }
   const embedder = await load();
-  let remaining = Math.max(0, input.maxRemainingChunks);
   let chunksWritten = 0;
   let truncated = false;
   const prepared: Array<{
@@ -123,8 +146,8 @@ export async function indexCodebaseBatch(
     chunksWritten += slice.length;
   }
 
-  store.replaceFiles(input.repoKey, prepared);
-  return { filesProcessed: prepared.length, chunksWritten, truncated };
+  const totalChunks = store.replaceFiles(input.repoKey, prepared);
+  return { filesProcessed: prepared.length, chunksWritten, totalChunks, truncated };
 }
 
 /** Hybrid ONNX vector + SQLite FTS5 RRF search over an indexed repository. */
@@ -228,6 +251,10 @@ async function dispatch(op: string, args: unknown[]): Promise<unknown> {
       return store.markSync(args[0] as Parameters<CodebaseStore["markSync"]>[0]);
     case "chunkCount":
       return store.chunkCount(String(args[0]));
+    case "deletePaths": {
+      const input = args[0] as CodebaseDeletePathsInput;
+      return store.deletePaths(input.repoKey, input.paths);
+    }
     case "indexBatch":
       return indexCodebaseBatch(store, args[0] as CodebaseIndexBatchInput, loadModel);
     case "finalizeCommit":

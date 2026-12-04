@@ -1,13 +1,19 @@
-import { execFile } from "node:child_process";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { type ChildProcess, execFile } from "node:child_process";
+import { EventEmitter } from "node:events";
+import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { afterEach, describe, expect, it } from "vitest";
 import { defaultDeps, type RagEmbedder } from "../core/index.js";
-import { CodebaseIndexService, type CodebaseWorkerClient } from "./codebase-service.js";
+import {
+  CodebaseIndexService,
+  type CodebaseWorkerClient,
+  createSidecarClient,
+} from "./codebase-service.js";
 import { CODEBASE_VECTOR_DIMENSIONS, CodebaseStore } from "./codebase-store.js";
 import {
+  type CodebaseDeletePathsInput,
   type CodebaseFinalizeInput,
   type CodebaseIndexBatchInput,
   type CodebaseWorkerSearchInput,
@@ -68,11 +74,21 @@ function createFakeEmbedder(): { embedder: RagEmbedder; embedCalls: () => number
   };
 }
 
-function createInProcessWorker(dbPath: string, embedder: RagEmbedder): CodebaseWorkerClient {
+function createInProcessWorker(
+  dbPath: string,
+  embedder: RagEmbedder,
+  hooks: { beforeCall?: (op: string) => void } = {},
+): CodebaseWorkerClient & { store: CodebaseStore } {
   const store = new CodebaseStore(dbPath);
   return {
+    store,
     async call<T>(op: string, args: unknown[]): Promise<T> {
+      hooks.beforeCall?.(op);
       switch (op) {
+        case "deletePaths": {
+          const input = args[0] as CodebaseDeletePathsInput;
+          return store.deletePaths(input.repoKey, input.paths) as T;
+        }
         case "status":
           return store.getRepository(String(args[0])) as T;
         case "listRepositories":
@@ -217,6 +233,175 @@ describe("CodebaseIndexService", () => {
       }
     } finally {
       await service.close();
+    }
+  });
+
+  it("drops chunks of files that become binary and keeps the primary worktree path for shared indexes", async () => {
+    const repo = await makeTempDir("code60-svc-primary-");
+    const worktree = join(await makeTempDir("code60-svc-linked-"), "wt");
+    const state = await makeTempDir("code60-svc-state-");
+    await git(["init", "-b", "main"], repo);
+    await writeFile(join(repo, "alpha.ts"), "export function alphaScheduler() { return 1; }\n");
+    await writeFile(join(repo, "beta.ts"), "export function betaRouter() { return 2; }\n");
+    await git(["add", "alpha.ts", "beta.ts"], repo);
+    await git(["commit", "-m", "v1"], repo);
+    await git(["worktree", "add", "-b", "code60/linked", worktree, "HEAD"], repo);
+
+    const { embedder } = createFakeEmbedder();
+    const service = new CodebaseIndexService(state, state, defaultDeps().git, {
+      fetchCooldownMs: 0,
+      refreshIntervalMs: 0,
+      worker: createInProcessWorker(join(state, "index.sqlite"), embedder),
+    });
+    try {
+      // First index happens from the ephemeral linked worktree.
+      const first = await service.search(worktree, { query: "betaRouter", limit: 5 });
+      expect(first.status).toBe("ready");
+      expect(first.totalFiles).toBe(2);
+      const overview = await service.overview();
+      const entry = overview.repositories[0];
+      if (!entry) throw new Error("Expected indexed repository");
+      expect(entry.topLevel).toBe(await realpath(repo));
+
+      // beta.ts becomes binary on main: its previous text chunks must disappear.
+      await writeFile(join(repo, "beta.ts"), Buffer.from([0x62, 0x00, 0x65, 0x74, 0x61]));
+      await git(["add", "beta.ts"], repo);
+      await git(["commit", "-m", "binary"], repo);
+      await git(["worktree", "remove", "--force", worktree], repo);
+
+      const byKey = await service.searchByKey(entry.repoKey, { query: "betaRouter", limit: 5 });
+      expect(byKey.status).toBe("ready");
+      expect(byKey.totalFiles).toBe(1);
+      expect(byKey.hits.map((hit) => hit.path)).not.toContain("beta.ts");
+      expect(await service.reindexByKey(entry.repoKey)).toEqual({ started: true });
+      expect(await service.removeByKey(entry.repoKey)).toBe(true);
+    } finally {
+      await service.close();
+    }
+  });
+
+  it("never reports an incompatible or wiped index as ready or searchable", async () => {
+    const repo = await makeTempDir("code60-svc-upgrade-");
+    const state = await makeTempDir("code60-svc-state-");
+    await git(["init", "-b", "main"], repo);
+    await writeFile(join(repo, "alpha.ts"), "export function alphaScheduler() { return 1; }\n");
+    await git(["add", "alpha.ts"], repo);
+    await git(["commit", "-m", "v1"], repo);
+
+    const { embedder } = createFakeEmbedder();
+    let failIndexing = false;
+    const worker = createInProcessWorker(join(state, "index.sqlite"), embedder, {
+      beforeCall: (op) => {
+        if (failIndexing && op === "indexBatch")
+          throw new Error("Codebase index transient failure");
+      },
+    });
+    const service = new CodebaseIndexService(state, state, defaultDeps().git, {
+      fetchCooldownMs: 0,
+      refreshIntervalMs: 0,
+      worker,
+    });
+    try {
+      expect((await service.search(repo, { query: "alphaScheduler", limit: 5 })).status).toBe(
+        "ready",
+      );
+      const repoKey = (await service.overview()).repositories[0]?.repoKey ?? "";
+
+      // Simulate an index written by an older embedding model.
+      const sqlite = process.getBuiltinModule("node:sqlite");
+      const raw = new sqlite.DatabaseSync(join(state, "index.sqlite"));
+      raw.prepare("UPDATE repositories SET model_id = 'legacy-model'").run();
+      raw.close();
+
+      const legacy = await service.status(repo);
+      expect(legacy.status).toBe("unindexed");
+      expect(legacy.chunkCount).toBe(0);
+
+      // A slow upgrade still reports `indexing` instead of throwing from the worker search.
+      const slow = new CodebaseIndexService(state, state, defaultDeps().git, {
+        fetchCooldownMs: 0,
+        refreshIntervalMs: 0,
+        inlineWaitMs: 0,
+        worker: {
+          call: <T>(op: string, args: unknown[], signal?: AbortSignal) =>
+            op === "status"
+              ? worker.call<T>(op, args)
+              : new Promise<T>((_, reject) =>
+                  signal?.addEventListener("abort", () => reject(new Error("cancelled"))),
+                ),
+          close: async () => {},
+        },
+      });
+      try {
+        const pending = await slow.search(repo, { query: "alphaScheduler", limit: 5 });
+        expect(pending.status).toBe("indexing");
+        expect(pending.hits).toEqual([]);
+      } finally {
+        await slow.close();
+      }
+
+      // The upgrade wipes chunks; a failed re-index must not mark the empty index ready.
+      failIndexing = true;
+      await expect(service.ensureIndexed(repo)).rejects.toThrow("transient failure");
+      const failed = worker.store.getRepository(repoKey);
+      expect(failed?.status).toBe("error");
+      expect(failed?.commitSha).toBeNull();
+      expect(failed?.chunkCount).toBe(0);
+    } finally {
+      await service.close();
+    }
+  });
+});
+
+class FakeSidecar extends EventEmitter {
+  connected = true;
+  exitCode: number | null = null;
+  signalCode: NodeJS.Signals | null = null;
+  killed = 0;
+  constructor(private readonly respond: (op: string) => { result?: unknown; error?: string }) {
+    super();
+  }
+  send(message: { id: string; op: string }, callback?: (error: Error | null) => void): boolean {
+    callback?.(null);
+    queueMicrotask(() => this.emit("message", { id: message.id, ...this.respond(message.op) }));
+    return true;
+  }
+  kill(): boolean {
+    this.killed++;
+    this.connected = false;
+    this.exitCode = 1;
+    queueMicrotask(() => this.emit("exit", 1, null));
+    return true;
+  }
+  disconnect(): void {
+    this.kill();
+  }
+}
+
+describe("codebase sidecar client", () => {
+  it("discards and kills a sidecar whose init failed so the next call starts fresh", async () => {
+    const spawned: FakeSidecar[] = [];
+    let initFails = true;
+    const client = createSidecarClient("/state", "/models", 60_000, () => {
+      const child = new FakeSidecar((op) => {
+        if (op === "init" && initFails) return { error: "Codebase index storage is unavailable" };
+        return { result: op === "init" ? { ready: true } : `ok:${op}` };
+      });
+      spawned.push(child);
+      return child as unknown as ChildProcess;
+    });
+    try {
+      await expect(client.call("status", ["key"])).rejects.toThrow("storage is unavailable");
+      expect(spawned).toHaveLength(1);
+      expect(spawned[0]?.killed).toBe(1);
+
+      initFails = false;
+      await expect(client.call("status", ["key"])).resolves.toBe("ok:status");
+      expect(spawned).toHaveLength(2);
+      await expect(client.call("chunkCount", ["key"])).resolves.toBe("ok:chunkCount");
+      expect(spawned).toHaveLength(2);
+    } finally {
+      await client.close();
     }
   });
 });

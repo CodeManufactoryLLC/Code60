@@ -23,10 +23,7 @@ export interface CodebaseTreeEntry {
 }
 
 export interface CodebaseGitOps {
-  syncMainBranch(
-    repoDir: string,
-    options?: { fetch?: boolean; signal?: AbortSignal; timeoutMs?: number },
-  ): Promise<CodebaseMainSnapshot>;
+  syncMainBranch(repoDir: string, options?: SyncMainBranchOptions): Promise<CodebaseMainSnapshot>;
   listTreeFiles(
     repoDir: string,
     commit: string,
@@ -37,6 +34,23 @@ export interface CodebaseGitOps {
     oids: readonly string[],
     options?: { maxBytes?: number; signal?: AbortSignal; timeoutMs?: number },
   ): Promise<Map<string, string>>;
+}
+
+export interface SyncMainBranchOptions {
+  fetch?: boolean;
+  signal?: AbortSignal;
+  timeoutMs?: number;
+  /**
+   * Remote default branch recorded by a previous successful sync. Consulted when `origin/main`
+   * is unavailable without a fetch (cooldown or failed fetch) and `origin/HEAD` is unset, so a
+   * `master` repository keeps indexing `origin/master` instead of silently falling back to `HEAD`.
+   */
+  preferredBranch?: string;
+}
+
+function isSafeBranchName(name: string | undefined): name is string {
+  if (!name || name === "HEAD" || name.startsWith("-")) return false;
+  return !/[\s~^:?*[\\]|\.\./.test(name);
 }
 
 const DEFAULT_FETCH_TIMEOUT_MS = 20_000;
@@ -124,7 +138,7 @@ function isMissingRemoteRef(error: unknown): boolean {
  */
 export async function syncMainBranch(
   repoDir: string,
-  options: { fetch?: boolean; signal?: AbortSignal; timeoutMs?: number } = {},
+  options: SyncMainBranchOptions = {},
 ): Promise<CodebaseMainSnapshot> {
   const signal = options.signal;
   signal?.throwIfAborted();
@@ -204,11 +218,25 @@ export async function syncMainBranch(
         ).slice(0, 240);
       }
     }
-  } else if (hasOrigin) {
-    const originHead = await resolveOriginHeadBranch(topLevel, signal);
+  }
+
+  if (hasOrigin && fetchStatus !== "fetched" && branch === "main") {
+    // Without a fresh fetch, resolve the remote default branch from local remote-tracking refs:
+    // `origin/main`, then `origin/HEAD`, then the branch recorded by the last successful sync.
     const hasOriginMain =
       (await tryRevParseCommit(topLevel, "refs/remotes/origin/main", signal)) !== null;
-    if (!hasOriginMain && originHead) branch = originHead;
+    if (!hasOriginMain) {
+      const originHead = await resolveOriginHeadBranch(topLevel, signal);
+      const preferred = isSafeBranchName(options.preferredBranch) ? options.preferredBranch : null;
+      if (originHead) {
+        branch = originHead;
+      } else if (
+        preferred &&
+        (await tryRevParseCommit(topLevel, `refs/remotes/origin/${preferred}`, signal)) !== null
+      ) {
+        branch = preferred;
+      }
+    }
   }
 
   const candidates: Array<{ branch: string; ref: string }> = [];
