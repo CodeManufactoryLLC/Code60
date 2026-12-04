@@ -280,6 +280,77 @@ describe("CodebaseIndexService", () => {
     }
   });
 
+  it("drops stale chunks of modified files left unprocessed when the chunk cap truncates a batch", async () => {
+    const repo = await makeTempDir("code60-svc-cap-");
+    const state = await makeTempDir("code60-svc-state-");
+    await git(["init", "-b", "main"], repo);
+    await writeFile(join(repo, "alpha.ts"), "export function alphaScheduler() { return 1; }\n");
+    await writeFile(join(repo, "beta.ts"), "export function betaRouter() { return 2; }\n");
+    await writeFile(join(repo, "gamma.ts"), "export function gammaLegacyEngine() { return 3; }\n");
+    await git(["add", "."], repo);
+    await git(["commit", "-m", "v1"], repo);
+
+    const { embedder } = createFakeEmbedder();
+    const inner = createInProcessWorker(join(state, "index.sqlite"), embedder);
+    // Cap the repository at its current size so the next batch truncates part-way.
+    let maxTotalChunks: number | null = null;
+    const truncatedBatches: boolean[] = [];
+    const deleteCalls: string[][] = [];
+    const worker: CodebaseWorkerClient = {
+      async call<T>(op: string, args: unknown[]): Promise<T> {
+        if (op === "indexBatch" && maxTotalChunks !== null) {
+          const input = args[0] as CodebaseIndexBatchInput;
+          const result = await inner.call<{ truncated: boolean }>(op, [
+            { ...input, maxTotalChunks },
+          ]);
+          truncatedBatches.push(result.truncated);
+          return result as T;
+        }
+        if (op === "deletePaths")
+          deleteCalls.push([...(args[0] as CodebaseDeletePathsInput).paths]);
+        return inner.call<T>(op, args);
+      },
+      close: () => inner.close(),
+    };
+    const service = new CodebaseIndexService(state, state, defaultDeps().git, {
+      fetchCooldownMs: 0,
+      refreshIntervalMs: 0,
+      worker,
+    });
+    try {
+      const first = await service.search(repo, { query: "gammaLegacyEngine", limit: 5 });
+      expect(first.status).toBe("ready");
+      expect(first.hits[0]?.path).toBe("gamma.ts");
+      const repoKey = (await service.overview()).repositories[0]?.repoKey ?? "";
+      expect(inner.store.chunkCount(repoKey)).toBe(3);
+
+      // A new file sorts first, then beta.ts and gamma.ts change. With a cap of 3 chunks the
+      // batch fits aaa.ts and beta.ts, so gamma.ts is left with chunks from the old commit.
+      await writeFile(join(repo, "aaa.ts"), "export function aaaStartup() { return 0; }\n");
+      await writeFile(join(repo, "beta.ts"), "export function betaRouterV2() { return 22; }\n");
+      await writeFile(
+        join(repo, "gamma.ts"),
+        "export function gammaModernEngine() { return 33; }\n",
+      );
+      await git(["add", "."], repo);
+      await git(["commit", "-m", "v2"], repo);
+      maxTotalChunks = 3;
+
+      await service.ensureIndexed(repo);
+
+      expect(truncatedBatches).toEqual([true]);
+      expect(deleteCalls).toContainEqual(["gamma.ts"]);
+      const indexed = inner.store.indexedFiles(repoKey);
+      expect([...indexed.keys()].sort()).toEqual(["aaa.ts", "alpha.ts", "beta.ts"]);
+      expect(inner.store.chunkCount(repoKey)).toBe(3);
+
+      const stale = await service.search(repo, { query: "gammaLegacyEngine", limit: 5 });
+      expect(stale.hits.map((hit) => hit.path)).not.toContain("gamma.ts");
+    } finally {
+      await service.close();
+    }
+  });
+
   it("never reports an incompatible or wiped index as ready or searchable", async () => {
     const repo = await makeTempDir("code60-svc-upgrade-");
     const state = await makeTempDir("code60-svc-state-");
