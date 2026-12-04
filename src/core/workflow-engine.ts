@@ -884,9 +884,9 @@ export class WorkflowEngine {
         }
         const options = request.options ?? [];
         if (r.plan.autoApprove || isBuiltinCodebaseSearchPermission(request)) {
-          const approved =
-            options.find((o) => o.kind === "allow_once") ??
-            options.find((o) => o.kind === "allow_always");
+          // Approve this one request only. An "always" grant outlives the request,
+          // so without an allow_once option the decision goes to a person instead.
+          const approved = options.find((o) => o.kind === "allow_once");
           if (approved) {
             this.event(r, "permission", {
               session: session.sessionId,
