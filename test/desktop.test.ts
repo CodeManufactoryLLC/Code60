@@ -411,20 +411,20 @@ it("saves main-owned confirmed model defaults by role, applies only to new sessi
     controller.snapshot().runs.find((r) => r.record.id === workerId)?.view?.sessionState?.settings
       ?.controls[0]?.currentValue,
   ).toBe("m1");
-  await controller.action({ type: "save-model-default", id: workerId });
+  await controller.runs.action({ type: "save-model-default", id: workerId });
   expect(modelDefaults.providers.claude?.worker?.[0]?.value).toBe("m1");
   await controller.chats.orchestrationChatAction({ type: "new" });
   await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
   expect(controller.snapshot().chat.run?.sessionState?.settings?.controls[0]?.currentValue).toBe(
     "m2",
   );
-  await controller.modelDefault({ type: "clear", provider: "claude", role: "orchestrator" });
+  await controller.runs.modelDefault({ type: "clear", provider: "claude", role: "orchestrator" });
   expect(controller.snapshot().modelDefaults?.providers.claude?.orchestrator).toBeUndefined();
   expect(modelDefaults.providers.claude?.worker).toHaveLength(1);
   expect(controller.snapshot().chat.run?.sessionState?.settings?.controls[0]?.currentValue).toBe(
     "m2",
   );
-  await expect(controller.action({ type: "save-model-default", id: chatId })).rejects.toThrow(
+  await expect(controller.runs.action({ type: "save-model-default", id: chatId })).rejects.toThrow(
     /no longer controlled/,
   );
 });
@@ -440,7 +440,7 @@ describe("database-wide RAG discovery", {
   });
   it("includes stopped workers and archived chats, without starting agents or changing records", async () => {
     const worker = await start("Remember this worker request");
-    await controller.action({ type: "finish", id: worker });
+    await controller.runs.action({ type: "finish", id: worker });
     await vi.waitFor(() => expect(controller.snapshot().active).toBe(false));
     await setProvider("claude");
     await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
@@ -548,7 +548,7 @@ async function setProvider(provider: string | null) {
 
 async function start(prompt?: string) {
   await controller.open(directory);
-  await controller.start({ ...request, ...(prompt === undefined ? {} : { prompt }) });
+  await controller.runs.start({ ...request, ...(prompt === undefined ? {} : { prompt }) });
   await vi.waitFor(() => expect(controller.snapshot().runs[0]?.view?.status).toBe("idle"));
   return controller.snapshot().runs[0]?.record.id as string;
 }
@@ -795,14 +795,14 @@ describe("retained project runtimes", {
     async (kind) => {
       await prepareRelay();
       const a = await project("a");
-      const [id] = await controller.start({
+      const [id] = await controller.runs.start({
         ...request,
         prompt: "Source evidence",
         allowAll: true,
       });
       if (!id) throw new Error("Missing worker");
       await vi.waitFor(() => expect(controller.snapshot().runs[0]?.view?.status).toBe("idle"));
-      await controller.action({ type: "finish", id });
+      await controller.runs.action({ type: "finish", id });
       const requestId = randomUUID();
       const searchId = randomUUID();
       const databaseEpoch = controller.snapshot().databaseEpoch ?? 0;
@@ -1104,7 +1104,7 @@ describe("retained project runtimes", {
     await prepareRelay();
     const a = await project("a");
     const chatA = await newChat(a.id);
-    const [workerA] = await controller.start(request);
+    const [workerA] = await controller.runs.start(request);
     await vi.waitFor(() => expect(controller.snapshot().runs[0]?.view?.status).toBe("idle"));
     const epoch = controller.snapshot().databaseEpoch as number;
     const projectDetails: DetailRequest = {
@@ -1356,7 +1356,7 @@ describe("retained project runtimes", {
       const chat = await newChat(a.id);
       let id = chat.run?.id as string;
       if (kind === "worker") {
-        [id] = (await controller.start(request)) as [string];
+        [id] = (await controller.runs.start(request)) as [string];
         await vi.waitFor(() => expect(controller.snapshot().runs[0]?.view?.status).toBe("idle"));
       }
       const primary = agents.sessions.at(-1);
@@ -1393,7 +1393,7 @@ describe("retained project runtimes", {
       const pending =
         kind === "chat"
           ? controller.chats.orchestrationChatAction({ type: "set-mode", id, change })
-          : controller.action({ type: "set-mode", id, change });
+          : controller.runs.action({ type: "set-mode", id, change });
       try {
         await vi.waitFor(() =>
           expect(
@@ -1420,7 +1420,7 @@ describe("retained project runtimes", {
   it("finishes a selected project's diff after navigating without changing its owner", async () => {
     await prepareRelay();
     const a = await project("a");
-    const [worker] = await controller.start(request);
+    const [worker] = await controller.runs.start(request);
     await vi.waitFor(() => expect(controller.snapshot().runs[0]?.view?.status).toBe("idle"));
     const b = await project("b");
     await controller.projectAction({ type: "select", projectId: a.id });
@@ -1432,7 +1432,7 @@ describe("retained project runtimes", {
       await blocked;
       return "A diff";
     });
-    const pending = controller
+    const pending = controller.runs
       .readDiff({ requestId: randomUUID(), id: worker as string })
       .catch((error: unknown) => error);
     try {
@@ -1452,13 +1452,13 @@ describe("retained project runtimes", {
     async (type) => {
       await prepareRelay();
       const a = await project("a");
-      const [aWorker] = await controller.start(request);
+      const [aWorker] = await controller.runs.start(request);
       await vi.waitFor(() => expect(controller.snapshot().runs[0]?.view?.status).toBe("idle"));
-      await controller.action({ type: "finish", id: aWorker as string });
+      await controller.runs.action({ type: "finish", id: aWorker as string });
       const b = await project("b");
-      const [bWorker] = await controller.start(request);
+      const [bWorker] = await controller.runs.start(request);
       await vi.waitFor(() => expect(controller.snapshot().runs[0]?.view?.status).toBe("idle"));
-      await controller.action({ type: "finish", id: bWorker as string });
+      await controller.runs.action({ type: "finish", id: bWorker as string });
       const signals: AbortSignal[] = [];
       const releases: (() => void)[] = [];
       vi.spyOn(git, "diff").mockImplementation(
@@ -1474,16 +1474,16 @@ describe("retained project runtimes", {
             });
           }),
       );
-      const first = controller
+      const first = controller.runs
         .readDiff({ requestId: randomUUID(), id: aWorker as string })
         .catch((error: unknown) => error);
       await vi.waitFor(() => expect(signals).toHaveLength(1));
-      const second = controller
+      const second = controller.runs
         .readDiff({ requestId: randomUUID(), id: bWorker as string })
         .catch((error: unknown) => error);
       try {
         await vi.waitFor(() => expect(signals).toHaveLength(2));
-        if (type === "discard") await controller.action({ type, id: aWorker as string });
+        if (type === "discard") await controller.runs.action({ type, id: aWorker as string });
         else await controller.projectAction({ type, projectId: a.id });
         expect(signals[0]?.aborted).toBe(true);
         expect(signals[1]?.aborted).toBe(false);
@@ -1501,7 +1501,7 @@ describe("retained project runtimes", {
   it("closing a project cancels its review capture without cancelling another project's diff", async () => {
     await prepareRelay();
     const a = await project("a");
-    const [worker] = await controller.start(request);
+    const [worker] = await controller.runs.start(request);
     await vi.waitFor(() => expect(controller.snapshot().runs[0]?.view?.status).toBe("idle"));
     const store = (controller as unknown as { reviews: ReviewStore }).reviews;
     const review = await store.create(null, 0, "A review");
@@ -1514,7 +1514,7 @@ describe("retained project runtimes", {
       requestId: randomUUID(),
     };
     const b = await project("b");
-    const [other] = await controller.start(request);
+    const [other] = await controller.runs.start(request);
     await vi.waitFor(() => expect(controller.snapshot().runs[0]?.view?.status).toBe("idle"));
     const signals: AbortSignal[] = [];
     const releases: (() => void)[] = [];
@@ -1540,7 +1540,7 @@ describe("retained project runtimes", {
     });
     const capture = controller.reviewing.captureReview(identity).catch((error: unknown) => error);
     await vi.waitFor(() => expect(signals).toHaveLength(1));
-    const diff = controller
+    const diff = controller.runs
       .readDiff({ requestId: randomUUID(), id: other as string })
       .catch((error: unknown) => error);
     try {
@@ -2180,15 +2180,17 @@ describe("retained project runtimes", {
       databaseEpoch: controller.snapshot().databaseEpoch as number,
     };
     const b = await project("b");
-    const [id] = await controller.start({ ...request, ...identity });
+    const [id] = await controller.runs.start({ ...request, ...identity });
     await vi.waitFor(() => expect(git.worktrees[0]?.repoDir).toBe(a.path));
     expect(controller.snapshot().directory).toBe(b.path);
     expect(controller.snapshot().runs.some((run) => run.record.id === id)).toBe(false);
     await expect(
-      controller.start({ ...request, ...identity, databaseEpoch: identity.databaseEpoch + 1 }),
+      controller.runs.start({ ...request, ...identity, databaseEpoch: identity.databaseEpoch + 1 }),
     ).rejects.toThrow("database changed");
     await controller.projectAction({ type: "close", projectId: a.id });
-    await expect(controller.start({ ...request, ...identity })).rejects.toThrow("no longer open");
+    await expect(controller.runs.start({ ...request, ...identity })).rejects.toThrow(
+      "no longer open",
+    );
   });
   it("retains independent custom-agent work and details across project closure and database replacement", async () => {
     await prepareRelay();
@@ -2762,7 +2764,7 @@ describe("retained project runtimes", {
       await gate;
       return "c0ffee";
     });
-    const starting = controller.start({ ...request, prompt: "Must not run" });
+    const starting = controller.runs.start({ ...request, prompt: "Must not run" });
     void starting.catch(() => {});
     await vi.waitFor(() => expect(resolve).toHaveBeenCalled());
     const stopping = controller.stopAll();
@@ -2798,7 +2800,7 @@ describe("retained project runtimes", {
         truncated: false,
       }),
     });
-    const [worker] = await controller.start(request);
+    const [worker] = await controller.runs.start(request);
     await vi.waitFor(() => expect(controller.snapshot().runs[0]?.view?.status).toBe("idle"));
     const identity = {
       project: a.path,
@@ -2847,9 +2849,9 @@ describe("retained project runtimes", {
     ).toMatchObject({
       available: false,
     });
-    expect(await controller.readDiff({ requestId: randomUUID(), id: worker as string })).toBeTypeOf(
-      "string",
-    );
+    expect(
+      await controller.runs.readDiff({ requestId: randomUUID(), id: worker as string }),
+    ).toBeTypeOf("string");
     expect((await controller.git.checkGit(identity)).status).toBe("ready");
     expect(controller.snapshot().directory).toBe(b.path);
     await controller.projectAction({ type: "close", projectId: a.id });
@@ -2912,7 +2914,7 @@ describe("desktop orchestration", () => {
     "attempts every batch when helper cleanup fails during %s",
     async (action) => {
       await start();
-      await controller.start(request);
+      await controller.runs.start(request);
       await vi.waitFor(() => expect(agents.sessions).toHaveLength(2));
       const helper = vi
         .spyOn(controller.memoryExtractions, "stopMemoryExtraction")
@@ -3127,7 +3129,7 @@ describe("desktop orchestration", () => {
       settings: { parallel: "4", turnTimeout: "30m" },
     });
     await controller.open(directory);
-    const ids = await controller.start({
+    const ids = await controller.runs.start({
       ...entry.settings,
       configurationId: entry.id,
       prompt: "private task",
@@ -3171,14 +3173,16 @@ describe("desktop orchestration", () => {
     expect(controller.snapshot().configurations).toHaveLength(1);
     await controller.connect(join(directory, "second.sqlite"), true);
     expect(controller.snapshot().configurations).toEqual([]);
-    await expect(controller.start({ ...request, configurationId: entry.id })).rejects.toThrow();
+    await expect(
+      controller.runs.start({ ...request, configurationId: entry.id }),
+    ).rejects.toThrow();
   });
 
   it("does not count Git-blocked launches and keeps saved configurations usable after setup", async () => {
     const first = await start();
     await controller.library.saveConfiguration({ name: "Saved", launchId: first });
     const entry = controller.snapshot().configurations[0] as RunConfiguration;
-    await controller.action({ type: "finish", id: first });
+    await controller.runs.action({ type: "finish", id: first });
     await vi.waitFor(() => expect(controller.active).toBe(false));
     const ready = git.repoInfo;
     git.repoInfo = async () => {
@@ -3186,12 +3190,12 @@ describe("desktop orchestration", () => {
     };
     await controller.open(directory);
     await expect(
-      controller.start({ ...entry.settings, configurationId: entry.id }),
+      controller.runs.start({ ...entry.settings, configurationId: entry.id }),
     ).rejects.toThrow("Set up Git");
     expect(controller.snapshot().configurations[0]?.uses).toBe(1);
     expect(confirm).not.toHaveBeenCalled();
     git.repoInfo = ready;
-    await controller.start({ ...entry.settings, configurationId: entry.id });
+    await controller.runs.start({ ...entry.settings, configurationId: entry.id });
     expect(controller.snapshot().configurations[0]?.uses).toBe(2);
   });
 
@@ -3201,7 +3205,7 @@ describe("desktop orchestration", () => {
     await controller.open(directory);
     const data = databases.get(join(directory, "first.sqlite"));
     if (data) data.failWrites = true;
-    const [id] = await controller.start({ ...request, configurationId: entry.id });
+    const [id] = await controller.runs.start({ ...request, configurationId: entry.id });
     expect(id).toBeTruthy();
     expect(controller.snapshot().warnings.join(" ")).toContain("Agents started");
     await expect(
@@ -3217,7 +3221,7 @@ describe("desktop orchestration", () => {
         settings: { ...request, agents: ["missing"] },
       }),
     ).rejects.toThrow(/not enabled/);
-    await expect(controller.start({ ...request, configurationId: "unknown" })).rejects.toThrow(
+    await expect(controller.runs.start({ ...request, configurationId: "unknown" })).rejects.toThrow(
       /Unknown run configuration/,
     );
     expect(controller.snapshot().runs).toHaveLength(1);
@@ -3230,17 +3234,17 @@ describe("desktop orchestration", () => {
     };
     // Sessions retain their script; send events explicitly to simulate streaming.
     agents.sessions[0]?.update({ type: "message", text: "hello" });
-    await controller.action({ type: "reply", id, text: "first task" });
+    await controller.runs.action({ type: "reply", id, text: "first task" });
     await vi.waitFor(() => expect(agents.sessions[0]?.prompts).toEqual(["first task"]));
     await vi.waitFor(() => expect(controller.snapshot().runs[0]?.view?.status).toBe("idle"));
     expect(controller.snapshot().events.some((entry) => entry.event.type === "message")).toBe(true);
-    await controller.action({ type: "finish", id });
+    await controller.runs.action({ type: "finish", id });
     await vi.waitFor(() => expect(controller.active).toBe(false));
-    const events = await controller.action({ type: "events", id });
+    const events = await controller.runs.action({ type: "events", id });
     expect(events).toEqual(
       expect.arrayContaining([expect.objectContaining({ type: "prompt", text: "first task" })]),
     );
-    expect(await controller.action({ type: "diff", id })).toMatch(/diff --git/);
+    expect(await controller.runs.action({ type: "diff", id })).toMatch(/diff --git/);
     await controller.open(directory);
     expect(controller.snapshot().runs[0]?.record.status).toBe("finished");
   });
@@ -3249,7 +3253,7 @@ describe("desktop orchestration", () => {
     const first = await start("earlier task");
     agents.sessions[0]?.update({ type: "message", text: "earlier transcript" });
     const events = controller.snapshot().events;
-    const [second] = await controller.start(request);
+    const [second] = await controller.runs.start(request);
     expect(second).toBeTruthy();
     expect(second).not.toBe(first);
     await vi.waitFor(() => expect(agents.sessions).toHaveLength(2));
@@ -3262,10 +3266,10 @@ describe("desktop orchestration", () => {
     expect(git.worktrees[1]?.base).toBe(git.worktrees[0]?.base);
     expect(git.worktrees[1]?.path).not.toBe(git.worktrees[0]?.path);
     expect(controller.snapshot().events).toEqual(expect.arrayContaining(events));
-    await controller.action({ type: "reply", id: second as string, text: "new task" });
+    await controller.runs.action({ type: "reply", id: second as string, text: "new task" });
     await vi.waitFor(() => expect(agents.sessions[1]?.prompts).toEqual(["new task"]));
     expect(agents.sessions[0]?.prompts).toEqual(["earlier task"]);
-    await controller.action({ type: "finish", id: first });
+    await controller.runs.action({ type: "finish", id: first });
     await vi.waitFor(() => expect(agents.sessions[0]?.stops.length).toBeGreaterThan(0));
     await vi.waitFor(async () => {
       await controller.poll(["history", "config", "configurations"]);
@@ -3283,7 +3287,7 @@ describe("desktop orchestration", () => {
         "idle",
       ),
     );
-    await controller.action({ type: "finish", id: second as string });
+    await controller.runs.action({ type: "finish", id: second as string });
     await vi.waitFor(() => expect(controller.active).toBe(false));
     await controller.poll(["history", "config", "configurations"]);
     expect(controller.snapshot().runs.every((run) => run.record.status === "finished")).toBe(true);
@@ -3292,12 +3296,12 @@ describe("desktop orchestration", () => {
 
   it("keeps parallel limits per batch, including queued sessions", async () => {
     await controller.open(directory);
-    const first = await controller.start({
+    const first = await controller.runs.start({
       ...request,
       agents: ["claude", "claude"],
       parallel: "1",
     });
-    const second = await controller.start({
+    const second = await controller.runs.start({
       ...request,
       agents: ["claude", "claude"],
       parallel: "1",
@@ -3307,7 +3311,7 @@ describe("desktop orchestration", () => {
       controller.snapshot().runs.find((run) => run.record.id === id)?.view?.status;
     await vi.waitFor(() => expect(first.map(status)).toEqual(["idle", "queued"]));
     await vi.waitFor(() => expect(second.map(status)).toEqual(["idle", "queued"]));
-    await controller.action({ type: "finish", id: first[0] as string });
+    await controller.runs.action({ type: "finish", id: first[0] as string });
     await vi.waitFor(() => expect(status(first[1] as string)).toBe("idle"));
     expect(status(second[1] as string)).toBe("queued");
     await controller.stopAll();
@@ -3318,7 +3322,7 @@ describe("desktop orchestration", () => {
 
   it("serializes delayed completion reads with new starts and refreshes", async () => {
     const first = await start();
-    const [second] = await controller.start(request);
+    const [second] = await controller.runs.start(request);
     await vi.waitFor(() => expect(agents.sessions).toHaveLength(2));
     let release!: () => void;
     let reading = false;
@@ -3330,9 +3334,9 @@ describe("desktop orchestration", () => {
       reading = true;
       await gate;
     };
-    await controller.action({ type: "finish", id: first });
+    await controller.runs.action({ type: "finish", id: first });
     await vi.waitFor(() => expect(reading).toBe(true));
-    const thirdStart = controller.start(request);
+    const thirdStart = controller.runs.start(request);
     const refresh = controller.poll(["history", "config", "configurations"]);
     expect(controller.active).toBe(true);
     expect(agents.sessions).toHaveLength(2);
@@ -3354,7 +3358,7 @@ describe("desktop orchestration", () => {
   it("keeps earlier sessions usable when a later batch fails independently", async () => {
     const first = await start();
     agents.startError = new Error("cannot start second agent");
-    const [second] = await controller.start(request);
+    const [second] = await controller.runs.start(request);
     await vi.waitFor(() =>
       expect(
         controller.snapshot().runs.find((run) => run.record.id === second)?.record.status,
@@ -3367,18 +3371,18 @@ describe("desktop orchestration", () => {
       expect(controller.snapshot().liveIds).toEqual([first]);
     });
     expect(controller.active).toBe(true);
-    await controller.action({ type: "reply", id: first, text: "unaffected" });
+    await controller.runs.action({ type: "reply", id: first, text: "unaffected" });
     await vi.waitFor(() => expect(agents.sessions[0]?.prompts).toEqual(["unaffected"]));
   });
 
   it("routes approvals and cancellation across running and waiting batches", async () => {
     agents.script = () => "hang";
     const first = await start();
-    await controller.action({ type: "reply", id: first, text: "first" });
+    await controller.runs.action({ type: "reply", id: first, text: "first" });
     const permission = { toolCallId: "x", title: "command", kind: "execute" } as const;
     const firstAnswer = agents.sessions[0]?.requestPermission(permission);
     await vi.waitFor(() => expect(controller.snapshot().runs[0]?.view?.status).toBe("waiting"));
-    const [second] = await controller.start({ ...request, prompt: "second" });
+    const [second] = await controller.runs.start({ ...request, prompt: "second" });
     await vi.waitFor(() => expect(agents.sessions[1]?.turnActive).toBe(true));
     const secondAnswer = agents.sessions[1]?.requestPermission(permission);
     await vi.waitFor(() =>
@@ -3392,14 +3396,14 @@ describe("desktop orchestration", () => {
     ] as const) {
       const pending = controller.snapshot().runs.find((run) => run.record.id === id)?.view
         ?.pending[0];
-      await controller.action({ type: "permission", id: pending?.id as string, answer });
+      await controller.runs.action({ type: "permission", id: pending?.id as string, answer });
       await expect(
-        controller.action({ type: "permission", id: pending?.id as string, answer }),
+        controller.runs.action({ type: "permission", id: pending?.id as string, answer }),
       ).rejects.toThrow(/no longer pending/);
     }
     expect(await firstAnswer).toBe("allow");
     expect(await secondAnswer).toBe("deny");
-    await controller.action({ type: "cancel", id: first });
+    await controller.runs.action({ type: "cancel", id: first });
     await vi.waitFor(() => expect(agents.sessions[0]?.cancels).toBe(1));
     expect(agents.sessions[1]?.cancels).toBe(0);
     expect(agents.sessions[1]?.turnActive).toBe(true);
@@ -3412,12 +3416,12 @@ describe("desktop orchestration", () => {
     const id = await start();
     agents.sessions[0]?.update({ type: "message", text: "keep me" });
     const events = controller.snapshot().events;
-    await expect(controller.start({ ...request, agents: ["unknown"] })).rejects.toThrow(
+    await expect(controller.runs.start({ ...request, agents: ["unknown"] })).rejects.toThrow(
       /unknown agent/,
     );
     expect(controller.snapshot().liveIds).toEqual([id]);
     expect(controller.snapshot().events).toEqual(events);
-    await controller.action({ type: "reply", id, text: "still usable" });
+    await controller.runs.action({ type: "reply", id, text: "still usable" });
     await vi.waitFor(() => expect(agents.sessions[0]?.prompts).toEqual(["still usable"]));
     expect(agents.sessions).toHaveLength(1);
   });
@@ -3448,7 +3452,7 @@ describe("desktop orchestration", () => {
   );
   it.each([false, true])("shuts down every batch (force=%s)", async (force) => {
     await start();
-    await controller.start(request);
+    await controller.runs.start(request);
     await vi.waitFor(() => expect(agents.sessions).toHaveLength(2));
     await controller.shutdown(force);
     expect(controller.active).toBe(false);
@@ -3458,7 +3462,7 @@ describe("desktop orchestration", () => {
 
   it("escalates a pending graceful shutdown for every batch", async () => {
     await start();
-    await controller.start(request);
+    await controller.runs.start(request);
     await vi.waitFor(() => expect(agents.sessions).toHaveLength(2));
     let release!: () => void;
     const gate = new Promise<void>((resolve) => {
@@ -3492,14 +3496,14 @@ describe("desktop orchestration", () => {
     // with a legacy fixture, otherwise the pending save can overwrite our fixture.
     await vi.waitFor(async () => expect((await workspace.store.read(id)).status).toBe("idle"));
     await workspace.store.save({ ...(await workspace.store.read(id)), base: null, branch: null });
-    await expect(controller.action({ type: "reply", id, text: "more work" })).rejects.toThrow(
+    await expect(controller.runs.action({ type: "reply", id, text: "more work" })).rejects.toThrow(
       "No baseline",
     );
     expect(agents.sessions[0]?.prompts).toEqual([]);
-    await controller.action({ type: "finish", id });
+    await controller.runs.action({ type: "finish", id });
     await vi.waitFor(() => expect(controller.active).toBe(false));
     await workspace.store.save({ ...(await workspace.store.read(id)), base: null, branch: null });
-    await expect(controller.action({ type: "continue", id, text: "resume" })).rejects.toThrow(
+    await expect(controller.runs.action({ type: "continue", id, text: "resume" })).rejects.toThrow(
       "No baseline",
     );
     expect(agents.specs).toHaveLength(1);
@@ -3508,7 +3512,7 @@ describe("desktop orchestration", () => {
   it("answers only pending permissions and rejects stale approval clicks", async () => {
     agents.script = () => "hang";
     const id = await start();
-    await controller.action({ type: "reply", id, text: "go" });
+    await controller.runs.action({ type: "reply", id, text: "go" });
     const answer = agents.sessions[0]?.requestPermission({
       toolCallId: "x",
       title: "command",
@@ -3516,10 +3520,10 @@ describe("desktop orchestration", () => {
     });
     await vi.waitFor(() => expect(controller.snapshot().runs[0]?.view?.pending).toHaveLength(1));
     const permissionId = controller.snapshot().runs[0]?.view?.pending[0]?.id as string;
-    await controller.action({ type: "permission", id: permissionId, answer: "allow" });
+    await controller.runs.action({ type: "permission", id: permissionId, answer: "allow" });
     expect(await answer).toBe("allow");
     await expect(
-      controller.action({ type: "permission", id: permissionId, answer: "allow" }),
+      controller.runs.action({ type: "permission", id: permissionId, answer: "allow" }),
     ).rejects.toThrow(/no longer pending/);
     expect(id).toBeTruthy();
   });
@@ -3529,7 +3533,9 @@ describe("desktop orchestration", () => {
       throw new Error("no repo");
     };
     await controller.open(directory);
-    await expect(controller.start({ ...request, parallel: "2" })).rejects.toThrow("Set up Git");
+    await expect(controller.runs.start({ ...request, parallel: "2" })).rejects.toThrow(
+      "Set up Git",
+    );
     expect(confirm).not.toHaveBeenCalled();
     expect(agents.sessions).toHaveLength(0);
     expect(controller.snapshot().runs).toEqual([]);
@@ -3537,15 +3543,15 @@ describe("desktop orchestration", () => {
 
   it("confirms changed files before discard and keeps the worktree on denial", async () => {
     const id = await start("go");
-    await controller.action({ type: "finish", id });
+    await controller.runs.action({ type: "finish", id });
     await vi.waitFor(() => expect(controller.active).toBe(false));
     git.files = [{ path: "hello.txt", status: "untracked" }];
     confirm.mockResolvedValue(false);
-    await controller.action({ type: "discard", id });
+    await controller.runs.action({ type: "discard", id });
     expect(confirm).toHaveBeenCalledWith("discard-worktree", expect.stringContaining("hello.txt"));
     expect(git.removed).toEqual([]);
     confirm.mockResolvedValue(true);
-    await controller.action({ type: "discard", id });
+    await controller.runs.action({ type: "discard", id });
     expect(git.removed).toHaveLength(1);
     expect(controller.snapshot().runs[0]?.record.discardedAt).toBeDefined();
   });
@@ -3559,7 +3565,7 @@ describe("desktop orchestration", () => {
     });
     await fs.mkdir(join(directory, "other"));
     await controller.open(join(directory, "other"));
-    await expect(controller.action({ type: "diff", id })).rejects.toThrow(/Unknown run/);
+    await expect(controller.runs.action({ type: "diff", id })).rejects.toThrow(/Unknown run/);
   });
 
   it("chains published revisions when state changes while a frame is being built", async () => {
@@ -3598,7 +3604,7 @@ describe("desktop orchestration", () => {
     await controller.shutdown();
     expect(agents.sessions[0]?.stops.length).toBeGreaterThan(0);
     expect(controller.active).toBe(false);
-    await expect(controller.start(request)).rejects.toThrow(/stopping/);
+    await expect(controller.runs.start(request)).rejects.toThrow(/stopping/);
   });
 });
 
@@ -4258,7 +4264,7 @@ describe("app-wide orchestration chat", {
     const first = await configureMcp();
     const id = await ready();
     await controller.open(directory);
-    const [manualId] = await controller.start({ ...request, prompt: "hello" });
+    const [manualId] = await controller.runs.start({ ...request, prompt: "hello" });
     await vi.waitFor(() => expect(agents.specs).toHaveLength(2));
     expect(agents.specs[0]?.mcpServers).toEqual([
       expect.objectContaining({ name: "code60" }),
@@ -4279,9 +4285,13 @@ describe("app-wide orchestration chat", {
       ).toBe("idle"),
     );
     await controller.chats.orchestrationChatAction({ type: "send", id, text: "same session" });
-    await controller.action({ type: "reply", id: manualId as string, text: "same manual session" });
+    await controller.runs.action({
+      type: "reply",
+      id: manualId as string,
+      text: "same manual session",
+    });
     expect(agents.specs).toHaveLength(2);
-    await controller.start({ ...request, prompt: "new manual" });
+    await controller.runs.start({ ...request, prompt: "new manual" });
     await vi.waitFor(() => expect(agents.specs).toHaveLength(3));
     expect(agents.specs[2]?.mcpServers).toEqual([
       ...next,
@@ -4318,7 +4328,7 @@ describe("app-wide orchestration chat", {
     await configureMcp();
     const id = await ready();
     await controller.open(directory);
-    const [manualId] = await controller.start({ ...request, prompt: "hello" });
+    const [manualId] = await controller.runs.start({ ...request, prompt: "hello" });
     await vi.waitFor(() => expect(agents.specs).toHaveLength(2));
     const target = (await controller.mcpOperations.targets()).targets.find(
       (entry) => entry.address.scope === "user",
@@ -4583,7 +4593,7 @@ describe("app-wide orchestration chat", {
     await controller.library.saveConfiguration({ name: "Team Alpha", settings: request });
     git.listedWorktrees = [{ path: directory, branch: "main", createdAt: null, sizeBytes: 42 }];
     await controller.poll(["worktrees"]);
-    const [runId] = await controller.start({ ...request, prompt: "Project hello" });
+    const [runId] = await controller.runs.start({ ...request, prompt: "Project hello" });
     await vi.waitFor(() => expect(controller.snapshot().runs[0]?.view?.status).toBe("idle"));
     expect(agents.specs[1]?.mcpServers).toEqual([expect.objectContaining({ name: "code60-code" })]);
     agents.sessions[1]?.update({ type: "message", text: "Streamed " });
@@ -4627,7 +4637,7 @@ describe("app-wide orchestration chat", {
     expect((await call("code60_delete_sessions")).status).toBe(400);
     expect((await call("code60_read_sessions", { path: "/another-project" })).status).toBe(400);
 
-    await controller.action({ type: "finish", id: runId as string });
+    await controller.runs.action({ type: "finish", id: runId as string });
     await vi.waitFor(() => expect(controller.active).toBe(false));
     await controller.poll(["history"]);
     const historical = await call("code60_search_messages", { query: "Streamed reply" });
@@ -5080,7 +5090,7 @@ it("keeps orchestration Chat available while blocking non-Git project workers", 
     throw new Error("not a repository");
   };
   await controller.open(directory);
-  await expect(controller.start(request)).rejects.toThrow("Set up Git");
+  await expect(controller.runs.start(request)).rejects.toThrow("Set up Git");
   const id = controller.snapshot().chat.run?.id as string;
   await controller.chats.orchestrationChatAction({ type: "send", id, text: "Discuss the project" });
   expect(controller.snapshot().runs).toEqual([]);
@@ -5116,7 +5126,7 @@ it("cancels queued and active Git setup without blocking ordinary Chat", async (
   const rejected = expect(pending).rejects.toThrow("cancelled");
   await vi.waitFor(() => expect(preview).toHaveBeenCalledTimes(1));
   await expect(controller.git.beginGitSetup({ project })).rejects.toThrow("already in progress");
-  await expect(controller.start(request)).rejects.toThrow("Finish Git setup");
+  await expect(controller.runs.start(request)).rejects.toThrow("Finish Git setup");
   await controller.chats.orchestrationChatAction({
     type: "send",
     id: controller.snapshot().chat.run?.id as string,
@@ -5406,7 +5416,10 @@ describe("orchestrated workers over ACP", {
     await controller.chats.orchestrationChatAction({ type: "send", id, text: discarded });
     const { scope } = (await call("code60_get_context")).body.result;
     const owned = await dispatch(call, scope, "HANG owned worker");
-    const [unrelated] = await controller.start({ ...request, prompt: "HANG unrelated worker" });
+    const [unrelated] = await controller.runs.start({
+      ...request,
+      prompt: "HANG unrelated worker",
+    });
     await vi.waitFor(() =>
       expect(agents.sessions.filter((session) => session.turnActive)).toHaveLength(3),
     );
@@ -6171,11 +6184,13 @@ describe("orchestrated workers over ACP", {
           await expect(controller.open(directory)).rejects.toThrow(
             "Finish or stop all runs before switching folders",
           );
-          await expect(controller.start(request)).rejects.toThrow("Wait for the task operation");
+          await expect(controller.runs.start(request)).rejects.toThrow(
+            "Wait for the task operation",
+          );
           await expect(controller.git.beginGitSetup({ project: identity.project })).rejects.toThrow(
             "Wait for the task operation",
           );
-          await expect(controller.action({ type: "discard", id: worker })).rejects.toThrow(
+          await expect(controller.runs.action({ type: "discard", id: worker })).rejects.toThrow(
             "Wait for the task operation",
           );
           await expect(
@@ -6607,7 +6622,7 @@ describe("orchestrated workers over ACP", {
       await expect(
         controller.chats.orchestrationChatAction({ type: "send", id, text: "race" }),
       ).rejects.toThrow(/idle/);
-      await expect(controller.action({ type: "set-mode", id, change })).rejects.toThrow(
+      await expect(controller.runs.action({ type: "set-mode", id, change })).rejects.toThrow(
         /Unknown run/,
       );
       await expect(
@@ -6730,7 +6745,7 @@ describe("orchestrated workers over ACP", {
         answer: "deny",
       });
       expect(await first).toBe("deny");
-      await controller.action({ type: "permission", id: workerRequest.id, answer: "allow" });
+      await controller.runs.action({ type: "permission", id: workerRequest.id, answer: "allow" });
       expect(await second).toBe("allow");
       expect(await parent.requestPermission(request)).toBe("allow");
     } finally {
@@ -6741,7 +6756,7 @@ describe("orchestrated workers over ACP", {
   });
   it("rejects stale scopes, unknown arguments, manual sessions, and the chat itself", async () => {
     const { call, scope } = await setup();
-    const [manual] = await controller.start({ ...request, prompt: "manual" });
+    const [manual] = await controller.runs.start({ ...request, prompt: "manual" });
     const chatId = controller.snapshot().chat.run?.id;
     for (const runId of [manual, chatId, "20260101-000000-abcdef"]) {
       const result = await call("code60_send_agent", { scope, runId, prompt: "x" });
@@ -6774,7 +6789,7 @@ describe("orchestrated workers over ACP", {
         "idle",
       ),
     );
-    await controller.action({ type: "finish", id: manual as string });
+    await controller.runs.action({ type: "finish", id: manual as string });
     await vi.waitFor(() => expect(controller.active).toBe(false));
     const other = join(directory, "other");
     await fs.mkdir(other);
@@ -6946,11 +6961,11 @@ describe("orchestrated workers over ACP", {
 describe("episodic memory controller", () => {
   async function prepare() {
     const id = await start("Use npm for the project.");
-    await controller.action({ type: "finish", id });
+    await controller.runs.action({ type: "finish", id });
     await vi.waitFor(() => expect(controller.snapshot().active).toBe(false));
     await setProvider("claude");
     await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
-    const events = await controller.action({ type: "events", id });
+    const events = await controller.runs.action({ type: "events", id });
     if (!Array.isArray(events)) throw new Error("Missing fixture events");
     return {
       requestId: crypto.randomUUID(),
@@ -7229,7 +7244,7 @@ describe.skipIf(!sqliteAvailable())("registered-project Search navigation", () =
       expect(target?.revision).toBe(controller.snapshot().revision);
       expect(target?.source.project.path).toBe(source.project.path);
       expect(controller.snapshot().directory).toBe(source.project.path);
-      expect(await controller.action({ type: "events", id: "duplicate-id" })).toEqual(
+      expect(await controller.runs.action({ type: "events", id: "duplicate-id" })).toEqual(
         expect.arrayContaining([expect.objectContaining({ text: source.text })]),
       );
     }
@@ -7451,10 +7466,10 @@ describe("independent diff reads", () => {
     await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
     const stalled = stallDiff();
     const requestId = randomUUID();
-    const diff = controller.readDiff({ requestId, id });
+    const diff = controller.runs.readDiff({ requestId, id });
     const rejected = expect(diff).rejects.toThrow("cancelled");
     await vi.waitFor(() => expect(stalled.started()).toBe(true));
-    await controller.action({ type: "reply", id, text: "work" });
+    await controller.runs.action({ type: "reply", id, text: "work" });
     const answer = agents.sessions[0]?.requestPermission({
       toolCallId: "read",
       title: "command",
@@ -7462,16 +7477,20 @@ describe("independent diff reads", () => {
     });
     await vi.waitFor(() => expect(controller.snapshot().runs[0]?.view?.pending).toHaveLength(1));
     const permission = controller.snapshot().runs[0]?.view?.pending[0];
-    await controller.action({ type: "permission", id: permission?.id as string, answer: "allow" });
+    await controller.runs.action({
+      type: "permission",
+      id: permission?.id as string,
+      answer: "allow",
+    });
     expect(await answer).toBe("allow");
-    await controller.action({ type: "cancel", id });
+    await controller.runs.action({ type: "cancel", id });
     await controller.chats.orchestrationChatAction({
       type: "send",
       id: controller.snapshot().chat.run?.id as string,
       text: "hello",
     });
     expect(stalled.completed()).toBe(false);
-    await controller.cancelDiff({ requestId });
+    await controller.runs.cancelDiff({ requestId });
     await rejected;
     expect(stalled.completed()).toBe(true);
   });
@@ -7480,13 +7499,13 @@ describe("independent diff reads", () => {
     "cancels and settles reads on %s",
     async (mode) => {
       const id = await start();
-      await controller.action({ type: "finish", id });
+      await controller.runs.action({ type: "finish", id });
       await vi.waitFor(() => expect(controller.active).toBe(false));
       const stalled = stallDiff();
-      const diff = controller.action({ type: "diff", id });
+      const diff = controller.runs.action({ type: "diff", id });
       const rejected = expect(diff).rejects.toThrow("cancelled");
       await vi.waitFor(() => expect(stalled.started()).toBe(true));
-      if (mode === "reload") await controller.cancelDiffReads();
+      if (mode === "reload") await controller.runs.cancelDiffReads();
       if (mode === "project") await controller.open(directory);
       if (mode === "database") await controller.connect(join(directory, "second.sqlite"), true);
       if (mode === "shutdown") await controller.shutdown();
@@ -7496,7 +7515,7 @@ describe("independent diff reads", () => {
           expect(stalled.completed()).toBe(true);
           return remove(...args);
         };
-        await controller.action({ type: "discard", id });
+        await controller.runs.action({ type: "discard", id });
       }
       await rejected;
       expect(stalled.completed()).toBe(true);
@@ -7505,13 +7524,15 @@ describe("independent diff reads", () => {
 
   it("rejects unknown, discarded, and non-isolated runs", async () => {
     const id = await start();
-    await expect(controller.readDiff({ requestId: randomUUID(), id: "unknown" })).rejects.toThrow(
-      "Unknown run",
-    );
-    await controller.action({ type: "finish", id });
+    await expect(
+      controller.runs.readDiff({ requestId: randomUUID(), id: "unknown" }),
+    ).rejects.toThrow("Unknown run");
+    await controller.runs.action({ type: "finish", id });
     await vi.waitFor(() => expect(controller.active).toBe(false));
-    await controller.action({ type: "discard", id });
-    await expect(controller.readDiff({ requestId: randomUUID(), id })).rejects.toThrow("discarded");
+    await controller.runs.action({ type: "discard", id });
+    await expect(controller.runs.readDiff({ requestId: randomUUID(), id })).rejects.toThrow(
+      "discarded",
+    );
     const workspace = await openWorkspace(controllerDeps(), directory, {
       XDG_STATE_HOME: join(directory, "state"),
     });
@@ -7519,7 +7540,7 @@ describe("independent diff reads", () => {
     const { discardedAt: _discarded, ...record } = original;
     await workspace.store.save({ ...record, base: null, branch: null });
     await controller.open(directory);
-    await expect(controller.readDiff({ requestId: randomUUID(), id })).rejects.toThrow(
+    await expect(controller.runs.readDiff({ requestId: randomUUID(), id })).rejects.toThrow(
       "no separate diff",
     );
   });
@@ -7565,7 +7586,7 @@ describe("controller terminals", () => {
         }),
       ).rejects.toThrow("Unknown worker run");
 
-      await controller.action({ type: "finish", id });
+      await controller.runs.action({ type: "finish", id });
       await vi.waitFor(() => expect(controller.active).toBe(false));
       await controller.terminals.close({ id: liveWorkerTerm.id });
 
@@ -7576,7 +7597,7 @@ describe("controller terminals", () => {
         rows: 24,
       });
       expect(controller.terminals.list().map((entry) => entry.id)).toContain(historyWorkerTerm.id);
-      await controller.action({ type: "discard", id });
+      await controller.runs.action({ type: "discard", id });
       expect(controller.terminals.list().map((entry) => entry.id)).not.toContain(
         historyWorkerTerm.id,
       );
@@ -7755,7 +7776,7 @@ describe("controller terminals", () => {
       },
     ]);
 
-    const actionSpy = vi.spyOn(controller, "action").mockResolvedValueOnce(undefined as never);
+    const actionSpy = vi.spyOn(controller.runs, "action").mockResolvedValueOnce(undefined as never);
     expect(await controller.heartbeat.recoverWedgedRun("wedged-1")).toBe(true);
     actionSpy.mockRejectedValueOnce(new Error("stop failed"));
     expect(await controller.heartbeat.recoverWedgedRun("wedged-1")).toBe(false);

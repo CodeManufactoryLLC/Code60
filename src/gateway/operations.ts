@@ -166,7 +166,7 @@ export function applicationOperations(
     "terminal-close": (request) => controller.terminals.close(request),
     "terminal-list": () => controller.terminals.list(),
 
-    "model-default": (action) => controller.modelDefault(action),
+    "model-default": (action) => controller.runs.modelDefault(action),
     "openrouter-key": (action) => controller.openRouterKey(action),
     "github-connection": (action) => controller.githubPage.github(action),
     "github-overview": (request) => controller.githubPage.githubOverview(request),
@@ -331,7 +331,7 @@ export function applicationOperations(
     "search-summary": (request) => controller.search.summarizeSearch(request),
     "search-summary-cancel": (requestId) => controller.search.cancelSearchSummary(requestId),
 
-    start: (request) => controller.start(request),
+    start: (request) => controller.runs.start(request),
     "configuration-save": ({ request, databaseEpoch }) =>
       controller.library.saveConfiguration(request, databaseEpoch),
     "configuration-delete": ({ request: id, databaseEpoch }) =>
@@ -348,7 +348,7 @@ export function applicationOperations(
     "project-task-save": (request) => controller.projectTasks.save(request),
     "project-task-place": (request) => controller.projectTasks.place(request),
     "project-task-delete": (request) => controller.projectTasks.delete(request),
-    action: (action) => controller.action(action),
+    action: (action) => controller.runs.action(action),
     "stop-all": async () => {
       if (
         await interactions.confirm(
@@ -365,8 +365,8 @@ export function applicationOperations(
     "git-initialize": (identity) => controller.git.initializeGit(identity),
     "git-commit": (commit) => controller.git.commitGitSetup(commit),
     "git-cancel": (project) => controller.git.cancelGitSetup(project),
-    "diff-read": (request) => controller.readDiff(request),
-    "diff-cancel": (identity) => controller.cancelDiff(identity),
+    "diff-read": (request) => controller.runs.readDiff(request),
+    "diff-cancel": (identity) => controller.runs.cancelDiff(identity),
     "plan-read": (request) => controller.planning.readPlan(request),
     "plan-action": (action) => controller.planning.planAction(action),
     "relay-message": (value) => controller.readRelayMessage(value),

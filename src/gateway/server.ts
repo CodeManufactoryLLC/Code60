@@ -854,7 +854,7 @@ export async function startGateway(options: GatewayOptions = {}) {
     healthCheck.cancel();
     await Promise.allSettled([
       workflows.reset(),
-      application.cancelDiffReads(),
+      application.runs.cancelDiffReads(),
       application.git.cancelGitSetup(),
       application.providers.cancelAgentSetup(),
       application.search.clearSearch(),

@@ -3,15 +3,11 @@ import { realpath, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type {
-  Action,
-  ActionResult,
   Command,
   ConfirmationId,
   DesktopRun,
   DetailFrame,
   DetailRequest,
-  DiffIdentity,
-  DiffRequest,
   FileContext,
   FileSnapshot,
   MemoryExtractionResult,
@@ -23,12 +19,10 @@ import type {
   PollVisibility,
   ProjectEntry,
   PromptTemplates,
-  RecoveryActionResult,
   RunConfiguration,
   RunSettings,
   SequencedEvent,
   Snapshot,
-  StartRequest,
   WorktreeListing,
 } from "../bridge/index.js";
 import {
@@ -40,8 +34,6 @@ import {
   type ProjectTaskIdentity,
   parseDetailIdentity,
   parseDetailRequest,
-  parseDiffIdentity,
-  parseDiffRequest,
   parseFileContext,
   parsePollKeys,
   parsePollSettings,
@@ -50,33 +42,19 @@ import {
   parseRelayFileContext,
   parseRelayMessageRead,
   parseRelayReview,
-  parseRunSettings,
   parseTerminalOpen,
   renderPrompt,
   type TerminalSessionInfo,
 } from "../bridge/index.js";
-import type { ModeChange } from "../core/index.js";
 import {
-  ACTIVE_STATUSES,
-  buildHandoffPrompt,
   type Config,
   type CoreDeps,
   commandDeps,
-  discardRun,
-  executeDiff,
   listRuns,
   loadConfig,
   type Orchestrator,
   openWorkspace,
-  prepareDiff,
-  prepareRecovery,
-  prepareRuns,
-  type RecoveryResult,
-  RefusedError,
-  type RunEvent,
-  type RunView,
   listWorktrees as readWorktrees,
-  stopRun,
   TaskLoop,
   WorkflowProviderError,
   type Workspace,
@@ -98,14 +76,9 @@ import {
   type OpenRouterKeyStore,
   openRouterKeyStore,
 } from "./code60-provider.js";
-import {
-  CodebaseIndexService,
-  type CodebaseWorkerClient,
-  composeSessionResources,
-} from "./codebase-service.js";
+import { CodebaseIndexService, type CodebaseWorkerClient } from "./codebase-service.js";
 import { createCodexProvider } from "./codex-provider.js";
 import { ConversationCoordinator } from "./conversation-coordinator.js";
-import { ConversationReplies } from "./conversation-replies.js";
 import { DetailSubscriptions } from "./detail-subscriptions.js";
 import { DiffReads } from "./diff-reads.js";
 import { desktopPath } from "./environment.js";
@@ -128,9 +101,9 @@ import { HostProjectTasks } from "./host-project-tasks.js";
 import { HostProviders } from "./host-providers.js";
 import { HostRag } from "./host-rag.js";
 import { HostReviews } from "./host-reviews.js";
+import { HostRuns } from "./host-runs.js";
 import { HostSearch } from "./host-search.js";
 import { HostSnapshots } from "./host-snapshots.js";
-import { logProjectId } from "./log-store.js";
 import { McpAuthentication, type McpAuthenticationPorts } from "./mcp-authentication.js";
 import type { McpConnectorRole } from "./mcp-configuration.js";
 import { formatWorkerUpdate } from "./mcp-control.js";
@@ -285,6 +258,8 @@ export class ApplicationHost {
   };
   /** Human-only per-project tasks in the connected database. */
   readonly projectTasks: HostProjectTasks;
+  /** Project worker runs, batches, diffs and human run actions. */
+  readonly runs: HostRuns;
   /** Project chat sessions and their human actions. */
   readonly chats: HostChats;
   /** Worker dispatch and control tools of project chats. */
@@ -454,7 +429,7 @@ export class ApplicationHost {
           ) ??
           false),
       directory: () => this.workspace?.dir,
-      view: (id) => this.liveView(id),
+      view: (id) => this.runs.liveView(id),
       closing: () => this.closing,
       changed: () => this.changed(),
       formatUpdates: (updates) =>
@@ -842,7 +817,7 @@ export class ApplicationHost {
     });
     this.heartbeat = new HostHeartbeat({
       summary: () => this.snapshot(false, true),
-      stopRun: (runId) => this.action({ type: "stop", id: runId }),
+      stopRun: (runId) => this.runs.action({ type: "stop", id: runId }),
       isClosing: () => this.closing,
       memory: this.memory,
     });
@@ -890,7 +865,7 @@ export class ApplicationHost {
       orchestration: () => this.orchestration,
       hasActiveWork: () => this.hasActiveWork,
       active: () => this.active,
-      liveView: (id) => this.liveView(id),
+      liveView: (id) => this.runs.liveView(id),
       revision: () => this.revision,
       database: () => this.database,
       databaseError: () => this.databaseError,
@@ -942,7 +917,7 @@ export class ApplicationHost {
       relayMode: () => this.relay !== undefined,
       closing: () => this.closing,
       requireWorkspace: () => this.requireWorkspace(),
-      liveView: (id) => this.liveView(id),
+      liveView: (id) => this.runs.liveView(id),
       taskLoop: (store) => this.taskLoop(store),
       projectRequest: (request, operation) => this.projectRequest(request, operation),
       exclusive: (operation) => this.exclusive(operation),
@@ -1012,7 +987,7 @@ export class ApplicationHost {
       requireWorkspace: () => this.requireWorkspace(),
       orchestration: () => this.orchestration,
       config: () => this.config,
-      mergedEvents: (workspace, runId, live) => this.mergedEvents(workspace, runId, live),
+      mergedEvents: (workspace, runId, live) => this.runs.mergedEvents(workspace, runId, live),
     });
     this.providers = new HostProviders({
       agentSetup: this.agentSetup,
@@ -1087,18 +1062,58 @@ export class ApplicationHost {
       requireScope: (scope, session) => this.chats.requireScope(scope, session),
       assertCapacity: (session, ownReservation) =>
         this.chats.assertCapacity(session, ownReservation),
-      liveView: (id) => this.liveView(id),
-      liveBatch: (id) => this.liveBatch(id),
+      liveView: (id) => this.runs.liveView(id),
+      liveBatch: (id) => this.runs.liveBatch(id),
       taskLoop: (store) => this.taskLoop(store),
-      mergedEvents: (workspace, runId, live) => this.mergedEvents(workspace, runId, live),
-      startBatch: (request, registerWorkers) => this.startBatch(request, registerWorkers),
-      continueRun: (workspace, id, text) => this.continueRun(workspace, id, text),
+      mergedEvents: (workspace, runId, live) => this.runs.mergedEvents(workspace, runId, live),
+      startBatch: (request, registerWorkers) => this.runs.startBatch(request, registerWorkers),
+      continueRun: (workspace, id, text) => this.runs.continueRun(workspace, id, text),
       saveChat: (session) => this.chats.saveChat(session),
       persistChatSoon: (session) => this.chats.persistChatSoon(session),
       chatExclusive: (session, operation) => this.chats.chatExclusive(session, operation),
       changed: () => this.changed(),
     });
     const host = this;
+    this.runs = new HostRuns({
+      deps: this.deps,
+      env: this.env,
+      dialogs: this.dialogs,
+      projects: this.projectHost,
+      relay: this.relay,
+      memory: this.memory,
+      modelDefaults: this.modelDefaults,
+      diffReads: this.diffReads,
+      terminals: this.terminals,
+      poller: {
+        poll: (key, reason) => this.poller.poll(key, reason),
+        context: (active, visibility) => this.poller.context(active, visibility),
+      },
+      git: this.git,
+      planning: this.planning,
+      reviewing: this.reviewing,
+      chatTools: this.chatTools,
+      closing: () => this.closing,
+      forceClosing: () => this.forceClosing,
+      active: () => this.active,
+      get database() {
+        return host.database;
+      },
+      requireDatabase: () => this.requireDatabase(),
+      requireWorkspace: () => this.requireWorkspace(),
+      requireEnabled: (provider) => this.requireEnabled(provider),
+      enabledConfig: () => this.enabledConfig(),
+      orchestrationAutoApproval: this.orchestrationAutoApproval,
+      savedPrompts: () => this.savedPrompts,
+      configurations: () => this.configurations,
+      setConfigurations: (value) => {
+        this.configurations = value;
+      },
+      revision: () => this.revision,
+      connectorResources: (role, root) => this.connectorResources(role, root),
+      codebaseSessionResources: (path) => this.codebaseSessionResources(path),
+      exclusive: (operation) => this.exclusive(operation),
+      changed: (projectId) => (projectId === undefined ? this.changed() : this.changed(projectId)),
+    });
     this.chats = new HostChats({
       deps: this.deps,
       dialogs: this.dialogs,
@@ -1137,10 +1152,10 @@ export class ApplicationHost {
       activePrompts: () => this.activePrompts(),
       revision: () => this.revision,
       nextRevision: () => ++this.revision,
-      liveView: (id) => this.liveView(id),
+      liveView: (id) => this.runs.liveView(id),
       connectorResources: (role, root) => this.connectorResources(role, root),
-      changeHarnessMode: (id, change, chat) => this.changeHarnessMode(id, change, chat),
-      saveModelDefault: (id, chat) => this.saveModelDefault(id, chat),
+      changeHarnessMode: (id, change, chat) => this.runs.changeHarnessMode(id, change, chat),
+      saveModelDefault: (id, chat) => this.runs.saveModelDefault(id, chat),
       exclusive: (operation) => this.exclusive(operation),
       changed: (projectId) => (projectId === undefined ? this.changed() : this.changed(projectId)),
     });
@@ -1432,28 +1447,6 @@ export class ApplicationHost {
     )
       throw new Error("Drafting provider changed. Generate the draft again.");
     return result;
-  }
-
-  /** Recorded events plus live events not yet written to the event log. */
-  private async mergedEvents(
-    workspace: Workspace,
-    runId: string,
-    live: readonly SequencedEvent[] = this.events,
-  ): Promise<RunEvent[]> {
-    const disk = await workspace.store.readEvents(runId);
-    const counts = new Map<string, number>();
-    for (const event of disk) {
-      const key = JSON.stringify(event);
-      counts.set(key, (counts.get(key) ?? 0) + 1);
-    }
-    for (const entry of live) {
-      if (entry.event.runId !== runId) continue;
-      const key = JSON.stringify(entry.event);
-      const count = counts.get(key) ?? 0;
-      if (count > 0) counts.set(key, count - 1);
-      else disk.push(entry.event);
-    }
-    return disk;
   }
 
   get hasActiveWork(): boolean {
@@ -1783,7 +1776,7 @@ export class ApplicationHost {
         database.close();
         throw new Error(`Could not remember the database: ${message(error)}`);
       }
-      await this.cancelDiffReads();
+      await this.runs.cancelDiffReads();
       await this.git.cancelGitSetup();
       const previous = this.database;
       try {
@@ -2220,7 +2213,7 @@ export class ApplicationHost {
       operation?.done,
       this.memoryExtractions.stopMemoryExtraction(),
       this.git.cancelGitSetup(),
-      this.cancelProjectDiffReads(),
+      this.runs.cancelProjectDiffReads(),
       this.shutdownBatches(force),
       ...this.conversations.sessions.map((session) => session.titleTask?.done),
       ...this.conversations.sessions.map((session) =>
@@ -2255,7 +2248,7 @@ export class ApplicationHost {
     await this.git.cancelGitSetup();
     this.gitSetup = undefined;
     this.gitState = undefined;
-    await this.cancelProjectDiffReads();
+    await this.runs.cancelProjectDiffReads();
     this.reviews = undefined;
     this.tasks = undefined;
     for (const session of this.conversations.sessions) session.reviewTask = undefined;
@@ -2315,376 +2308,6 @@ export class ApplicationHost {
     return saved.templates;
   }
 
-  private publishEvent(event: RunEvent): void {
-    let replies = this.projectState.replies.get(event.runId);
-    if (!replies) {
-      replies = new ConversationReplies();
-      this.projectState.replies.set(event.runId, replies);
-    }
-    replies.event(event);
-    this.changed();
-    const entry = { revision: this.revision, event };
-    this.events.push(entry);
-    this.pending.push(entry);
-    if (
-      (event.type === "status" &&
-        ["failed", "timed_out", "cancelled", "interrupted"].includes(event.status)) ||
-      (event.type === "turnEnd" && event.stopReason !== "end_turn")
-    ) {
-      const worker = this.conversations.workers.get(event.runId);
-      const session = this.conversations.sessions.find(
-        (item) => item.chatGeneration === worker?.generation,
-      );
-      if (session && worker?.planId === session.plans?.active()?.id && worker?.planId) {
-        this.conversations.pause(session);
-        void this.exclusive(async () => {
-          await this.planning.pausePlan(
-            session,
-            "A plan worker stopped or failed. Inspect its result before resuming.",
-          );
-          this.changed();
-        }).catch((cause: unknown) => {
-          session.chatError = message(cause);
-          this.changed();
-        });
-      }
-    }
-    this.conversations.trackWorker(event);
-    if (
-      event.type === "turnEnd" ||
-      (event.type === "status" &&
-        ["idle", "failed", "timed_out", "cancelled", "finished", "interrupted"].includes(
-          event.status,
-        ))
-    ) {
-      for (const review of this.reviews?.list() ?? [])
-        if (review.workers.some((worker) => worker.runId === event.runId))
-          this.reviewing.scheduleReviewCapture(review.id);
-    }
-  }
-
-  private publishPriorEvents(runId: string, events: readonly RunEvent[]): void {
-    const existing = new Map<string, number>();
-    for (const entry of this.events) {
-      if (entry.event.runId !== runId) continue;
-      const key = JSON.stringify(entry.event);
-      existing.set(key, (existing.get(key) ?? 0) + 1);
-    }
-    for (const event of events) {
-      const key = JSON.stringify(event);
-      const count = existing.get(key) ?? 0;
-      if (count > 0) existing.set(key, count - 1);
-      else this.publishEvent(event);
-    }
-  }
-
-  private activateBatch(orchestrator: Orchestrator, workspace: Workspace): void {
-    const batch: HostBatch = {
-      active: true,
-      disposers: [
-        orchestrator.onEvent(this.projectHost.bind((event) => this.publishEvent(event))),
-        orchestrator.onChange(this.projectHost.bind(() => this.changed())),
-        orchestrator.onWarning(
-          this.projectHost.bind((warning) => {
-            this.warnings.push(warning);
-            this.changed();
-          }),
-        ),
-      ],
-    };
-    this.batches.set(orchestrator, batch);
-    this.poller.context(this.active);
-    this.changed();
-    void orchestrator.done.then(() => {
-      batch.active = false;
-      this.poller.context(this.active);
-      for (const dispose of batch.disposers) dispose();
-      batch.disposers = [];
-      this.changed();
-      if (!this.closing && this.workspace === workspace)
-        void this.poller.poll("history", "change").catch((error: unknown) => {
-          this.warnings.push(message(error));
-          this.changed();
-        });
-    });
-  }
-
-  private async recoverableRun(workspace: Workspace, id: string): Promise<DesktopRun> {
-    if (!this.history.some((run) => run.record.id === id))
-      throw new Error("Unknown run in this workspace");
-    const batch = this.liveBatch(id);
-    const view = batch?.runs().find((run) => run.id === id);
-    if (view && !ACTIVE_STATUSES.has(view.status)) await batch?.settled(id);
-    this.history = await listRuns(commandDeps(this.deps, workspace));
-    const run = this.history.find((entry) => entry.record.id === id);
-    if (!run) throw new Error("Unknown run in this workspace");
-    if (ACTIVE_STATUSES.has(run.record.status))
-      throw new Error(`run ${id} is ${run.record.status}; active runs cannot be recovered`);
-    if (run.agentAlive) {
-      throw new Error(
-        `the leftover agent for run ${id} is still alive (process group ${run.record.agentPid}); stop it before retrying`,
-      );
-    }
-    return run;
-  }
-
-  /** Restores the run's ACP session and sends the message, or hands off to a fresh session. */
-  private async continueRun(
-    workspace: Workspace,
-    id: string,
-    text: string,
-  ): Promise<RecoveryActionResult> {
-    await this.git.requireGitRun(id);
-    const restored = await this.resumeRun(workspace, id);
-    if (restored.type === "handoff-required")
-      return this.handoffRun(workspace, id, text, restored.reason);
-    restored.orchestrator.reply(id, text);
-    this.changed();
-    return { type: "restored" };
-  }
-
-  private async resumeRun(
-    workspace: Workspace,
-    id: string,
-  ): Promise<
-    | { type: "restored"; orchestrator: Orchestrator }
-    | Extract<RecoveryResult, { type: "handoff-required" }>
-  > {
-    const run = await this.recoverableRun(workspace, id);
-    const enabledConfig = await this.enabledConfig();
-    this.requireEnabled(run.record.agent);
-    if (!run.record.acpSessionId) {
-      return {
-        type: "handoff-required",
-        reason: "This run has no saved ACP session ID to restore.",
-      };
-    }
-    let prepared: Awaited<ReturnType<typeof prepareRecovery>>;
-    try {
-      prepared = await prepareRecovery(
-        this.memory.attach(this.deps, "worker", workspace.dir),
-        workspace,
-        run.record,
-        this.env,
-        {},
-        this.chatTools.workerOverrides(id),
-        enabledConfig,
-        this.modelDefaults.selections(run.record.agent, "worker"),
-        composeSessionResources(
-          this.connectorResources("worker", workspace.dir),
-          this.codebaseSessionResources(workspace.dir),
-        ),
-      );
-    } catch (error) {
-      if (
-        error instanceof RefusedError &&
-        (error.message.includes("still alive") || error.message.includes("only ended"))
-      )
-        throw error;
-      return { type: "handoff-required", reason: message(error) };
-    }
-    const priorEvents = await workspace.store.readEvents(id);
-    const emitted: RunEvent[] = [];
-    const off = prepared.orchestrator.onEvent((event) => emitted.push(event));
-    let result: RecoveryResult;
-    try {
-      result = await prepared.orchestrator.restore(id);
-    } catch (error) {
-      off();
-      throw error;
-    }
-    off();
-    if (result.type === "handoff-required") return result;
-    if (this.closing) {
-      await prepared.orchestrator.shutdown(this.forceClosing);
-      throw new Error("The app is stopping");
-    }
-    this.publishPriorEvents(id, priorEvents);
-    for (const event of emitted) this.publishEvent(event);
-    this.activateBatch(prepared.orchestrator, workspace);
-    try {
-      this.history = await listRuns(commandDeps(this.deps, workspace));
-    } catch (error) {
-      this.warnings.push(message(error));
-    }
-    this.changed();
-    return { type: "restored", orchestrator: prepared.orchestrator };
-  }
-
-  private async handoffRun(
-    workspace: Workspace,
-    id: string,
-    text: string,
-    reason: string,
-  ): Promise<RecoveryActionResult> {
-    const run = await this.recoverableRun(workspace, id);
-    const enabledConfig = await this.enabledConfig();
-    this.requireEnabled(run.record.agent);
-    const priorEvents = await workspace.store.readEvents(id);
-    const saved = { ...this.savedPrompts };
-    const prepared = await prepareRecovery(
-      this.memory.attach(this.deps, "worker", workspace.dir),
-      workspace,
-      run.record,
-      this.env,
-      saved,
-      this.chatTools.workerOverrides(id),
-      enabledConfig,
-      this.modelDefaults.selections(run.record.agent, "worker"),
-      composeSessionResources(
-        this.connectorResources("worker", workspace.dir),
-        this.codebaseSessionResources(workspace.dir),
-      ),
-    );
-    const summary = buildHandoffPrompt(
-      run.record,
-      priorEvents,
-      effectivePrompts(prepared.config.prompts, saved)["handoff.summary"],
-    );
-    const emitted: RunEvent[] = [];
-    const off = prepared.orchestrator.onEvent((event) => emitted.push(event));
-    try {
-      await prepared.orchestrator.handoff(id, summary, text, reason);
-    } catch (error) {
-      off();
-      throw error;
-    }
-    off();
-    if (this.closing) {
-      await prepared.orchestrator.shutdown(this.forceClosing);
-      throw new Error("The app is stopping");
-    }
-    this.publishPriorEvents(id, priorEvents);
-    for (const event of emitted) this.publishEvent(event);
-    this.activateBatch(prepared.orchestrator, workspace);
-    try {
-      this.history = await listRuns(commandDeps(this.deps, workspace));
-    } catch (error) {
-      this.warnings.push(message(error));
-    }
-    this.changed();
-    return { type: "handoff-started" };
-  }
-
-  /** Returns only the new run IDs, or an empty list when confirmation is declined. */
-  async start(request: StartRequest): Promise<string[]> {
-    if (request.projectId !== undefined) {
-      const owner = this.projectHost.byId(request.projectId);
-      if (request.databaseEpoch !== owner.epoch) throw new Error("The launch database changed.");
-      if (owner !== this.projectHost.current)
-        return this.projectHost.run(owner, () => this.start(request));
-    }
-    const epoch = this.projectState.launchEpoch;
-    return this.exclusive(() => {
-      if (epoch !== this.projectState.launchEpoch) throw new Error("Project launch was cancelled.");
-      return this.startBatch(request);
-    });
-  }
-
-  /** `registerWorkers` sees the new run IDs before any of them starts. */
-  private async startBatch(
-    request: StartRequest,
-    registerWorkers?: (ids: string[], workspace: Workspace) => void,
-  ): Promise<string[]> {
-    const launchEpoch = this.projectState.launchEpoch;
-    await this.git.requireGitRun();
-    if (launchEpoch !== this.projectState.launchEpoch)
-      throw new Error("Project launch was cancelled.");
-    const workspace = this.requireWorkspace();
-    const configuration = request.configurationId
-      ? this.configurations.find((entry) => entry.id === request.configurationId)
-      : undefined;
-    if (request.configurationId && !configuration) throw new Error("Unknown run configuration");
-    const {
-      configurationId: _configurationId,
-      prompt: _prompt,
-      projectId: _projectId,
-      databaseEpoch: _databaseEpoch,
-      ...options
-    } = request;
-    const settings = parseRunSettings(options);
-    const enabledConfig = await this.enabledConfig();
-    const prepared = await prepareRuns(
-      this.memory.attach(this.deps, "worker", workspace.dir),
-      {
-        ...request,
-        cwd: workspace.dir,
-        env: this.env,
-        mode: "interactive",
-        requireIsolation: true,
-        sessionResources: composeSessionResources(
-          this.connectorResources("worker", workspace.dir),
-          this.codebaseSessionResources(workspace.dir),
-        )!,
-        ...(registerWorkers ? { orchestrationAutoApproval: this.orchestrationAutoApproval } : {}),
-        initialSettings: (provider) => this.modelDefaults.selections(provider, "worker"),
-      },
-      enabledConfig,
-    );
-    const orchestrator = prepared.orchestrator;
-    // Shutdown may have begun while preparation or the native confirmation was pending.
-    if (this.closing || launchEpoch !== this.projectState.launchEpoch) {
-      await orchestrator.shutdown(this.forceClosing);
-      throw new Error(this.closing ? "The app is stopping" : "Project launch was cancelled.");
-    }
-    let history: DesktopRun[];
-    try {
-      history = await listRuns(commandDeps(this.deps, workspace));
-    } catch (error) {
-      await orchestrator.shutdown(this.forceClosing);
-      throw error;
-    }
-    if (this.closing || launchEpoch !== this.projectState.launchEpoch) {
-      await orchestrator.shutdown(this.forceClosing);
-      throw new Error(this.closing ? "The app is stopping" : "Project launch was cancelled.");
-    }
-
-    this.history = history;
-    this.activateBatch(orchestrator, workspace);
-    registerWorkers?.(
-      orchestrator.runs().map((run) => run.id),
-      workspace,
-    );
-    orchestrator.start();
-    const ids = orchestrator.runs().map((run) => run.id);
-    const at = this.deps.clock.now().toISOString();
-    if (ids[0])
-      this.launches.set(ids[0], {
-        settings: {
-          ...settings,
-          parallel:
-            settings.parallel ??
-            String(settings.agents.length === 1 ? 1 : prepared.config.maxParallel),
-          turnTimeout: settings.turnTimeout ?? prepared.config.turnTimeout,
-        },
-        at,
-        saved: false,
-      });
-    if (configuration) {
-      try {
-        this.requireDatabase().useConfiguration(configuration.id, at);
-        this.configurations = this.requireDatabase().configurations();
-        void this.poller.poll("configurations", "change").catch(() => {});
-      } catch {
-        this.warnings.push(
-          "Agents started, but run configuration usage could not be saved. Do not start the batch again.",
-        );
-      }
-      this.changed();
-    }
-    return ids;
-  }
-
-  private changeHarnessMode(id: string, change: ModeChange, chat: boolean): Promise<void> {
-    return this.projectHost.run(this.projectHost.current, () =>
-      this.changeProjectHarnessMode(id, change, chat),
-    );
-  }
-
-  modelDefault(value: unknown): Promise<void> {
-    return this.modelDefaults.clear(value);
-  }
-
   async openRouterKey(action: OpenRouterKeyAction): Promise<OpenRouterKeyState> {
     const keys = this.openRouterKeys;
     if (!keys) return { status: "unavailable" };
@@ -2692,229 +2315,6 @@ export class ApplicationHost {
       await keys.write(action.key, { temporary: action.temporary === true });
     if (action.action === "clear") await keys.clear();
     return { status: await keys.status() };
-  }
-
-  private saveModelDefault(id: string, chat: boolean): Promise<void> {
-    return this.exclusive(async () => {
-      const owner = chat
-        ? this.conversations.sessions.find((session) => session.chat?.runs()[0]?.id === id)?.chat
-        : [...this.batches.keys()].find((batch) => batch.runs().some((run) => run.id === id));
-      const run = owner?.runs().find((run) => run.id === id);
-      if (!run) throw new Error("This session is no longer controlled by this app");
-      await this.modelDefaults.save(run, chat ? "orchestrator" : "worker");
-    });
-  }
-
-  private async changeProjectHarnessMode(
-    id: string,
-    change: ModeChange,
-    chat: boolean,
-  ): Promise<void> {
-    // Reserve the session under the controller lock, but never hold the lock across
-    // the RPC: Stop all, shutdown and other conversations must remain responsive.
-    const { completion } = await this.exclusive(async () => {
-      let owner: Orchestrator | undefined;
-      if (chat) {
-        owner = this.conversations.sessions.find(
-          (session) => session.chat?.runs()[0]?.id === id,
-        )?.chat;
-      } else {
-        this.requireWorkspace();
-        if (!this.history.some((run) => run.record.id === id))
-          throw new Error("Unknown run in this workspace");
-        owner = [...this.batches.keys()].find((batch) => batch.runs().some((run) => run.id === id));
-      }
-      if (!owner) throw new Error("This session is no longer controlled by this app");
-      const completion = owner.setMode(id, change);
-      // Attach a handler before releasing the controller queue.
-      void completion.catch(() => {});
-      return { completion };
-    });
-    try {
-      await completion;
-    } finally {
-      this.conversations.scheduleUpdates();
-      this.reviewing.scheduleFeedback();
-      this.changed();
-    }
-  }
-
-  readDiff(value: DiffRequest): Promise<string> {
-    const request = parseDiffRequest(value);
-    const owner = this.projectHost
-      .all()
-      .find((owner) => owner.state.history.some((run) => run.record.id === request.id));
-    return this.projectHost.run(owner ?? this.projectHost.current, () =>
-      this.readProjectDiff(request),
-    );
-  }
-
-  private readProjectDiff(request: DiffRequest): Promise<string> {
-    const runtime = this.projectHost.current;
-    const workspace = this.workspace;
-    const database = this.database;
-    const current = () => {
-      this.projectHost.assertCurrent(runtime);
-      if (this.closing || workspace !== this.workspace || database !== this.database)
-        throw new Error("The diff workspace is no longer current");
-    };
-    return this.diffReads.read(
-      request,
-      (signal) =>
-        this.exclusive(async () => {
-          signal.throwIfAborted();
-          current();
-          if (!workspace) throw new Error("Choose a folder first");
-          if (!this.history.some((run) => run.record.id === request.id))
-            throw new Error("Unknown run in this workspace");
-          const target = await prepareDiff(commandDeps(this.deps, workspace), request.id);
-          signal.throwIfAborted();
-          current();
-          return target;
-        }),
-      async (target, signal) => {
-        current();
-        const result = await executeDiff(this.deps.git, target, signal);
-        current();
-        return result;
-      },
-      runtime.id,
-    );
-  }
-
-  cancelDiff(value: DiffIdentity): Promise<void> {
-    return this.diffReads.cancel(parseDiffIdentity(value).requestId);
-  }
-
-  async cancelDiffReads(): Promise<void> {
-    await Promise.allSettled([this.diffReads.cancel(), this.relay?.cancelReviewReads()]);
-  }
-
-  private cancelProjectDiffReads(): Promise<void> {
-    return this.diffReads.cancel(undefined, undefined, this.projectHost.current.id);
-  }
-
-  action(action: Action): Promise<ActionResult> {
-    // Historical IDs can repeat across projects. An explicitly selected project owns
-    // its read; Relay and background-owner routing remain the fallback.
-    const localRead =
-      action.type === "events" &&
-      this.projectHost.current.state.history.some((run) => run.record.id === action.id);
-    if (!localRead && this.relay?.handlesWorkerAction(action))
-      return this.relay.workerAction(action);
-    const owner = localRead
-      ? this.projectHost.current
-      : this.projectHost
-          .all()
-          .find((owner) =>
-            action.type === "permission"
-              ? [...owner.state.batches.keys()].some((batch) =>
-                  batch
-                    .runs()
-                    .some((run) => run.pending.some((pending) => pending.id === action.id)),
-                )
-              : owner.state.history.some((run) => run.record.id === action.id),
-          );
-    if (owner && owner !== this.projectHost.current)
-      return this.projectHost.run(owner, () => this.action(action));
-    if (action.type === "permission") {
-      if (this.closing) return Promise.reject(new Error("The app is stopping"));
-      const answered = [...this.batches].some(
-        ([batch, state]) => state.active && batch.answerPermission(action.id, action.answer),
-      );
-      return answered
-        ? Promise.resolve(undefined)
-        : Promise.reject(new Error("This approval request is no longer pending"));
-    }
-    if (action.type === "diff") return this.readDiff({ requestId: randomUUID(), id: action.id });
-    if (action.type === "set-mode")
-      return this.changeHarnessMode(action.id, action.change, false).then(() => undefined);
-    if (action.type === "save-model-default")
-      return this.saveModelDefault(action.id, false).then(() => undefined);
-    return this.exclusive(async () => {
-      const workspace = this.requireWorkspace();
-      const cmd = commandDeps(this.deps, workspace);
-      const orchestrator = [...this.batches.entries()]
-        .reverse()
-        .find(
-          ([batch, state]) => state.active && batch.runs().some((run) => run.id === action.id),
-        )?.[0];
-      if (!this.history.some((run) => run.record.id === action.id))
-        throw new Error("Unknown run in this workspace");
-      if (action.type === "continue") return this.continueRun(workspace, action.id, action.text);
-      switch (action.type) {
-        case "events":
-          return workspace.store.readEvents(action.id);
-        case "discard": {
-          if (this.taskOperation) throw new Error("Wait for the task operation to finish");
-          await this.terminals.closeByRun(action.id);
-          await this.cancelProjectDiffReads();
-          const operationId = randomUUID();
-          const began = Date.now();
-          const result = await discardRun(
-            cmd,
-            workspace.repo?.topLevel ?? workspace.dir,
-            action.id,
-            async (files, record) =>
-              this.dialogs.confirm(
-                "discard-worktree",
-                `This permanently removes ${record.worktree} and ${record.branch}.\n\nFiles that will be lost:\n${files.map((file) => `${file.status} ${file.path}`).join("\n") || "(no changed files)"}`,
-              ),
-          ).catch((error: unknown) => {
-            emitLog(this.deps.log, {
-              event: "worktree.remove",
-              operationId,
-              runId: action.id,
-              projectId: logProjectId(workspace.dir),
-              outcome: "failed",
-              durationMs: Date.now() - began,
-            });
-            throw error;
-          });
-          emitLog(this.deps.log, {
-            event: "worktree.remove",
-            operationId,
-            runId: action.id,
-            projectId: logProjectId(workspace.dir),
-            outcome: result.discarded ? "succeeded" : "cancelled",
-            durationMs: Date.now() - began,
-          });
-          this.history = await listRuns(cmd);
-          break;
-        }
-        case "stop":
-          await stopRun(cmd, action.id);
-          this.history = await listRuns(cmd);
-          break;
-        default:
-          if (!orchestrator?.runs().some((run) => run.id === action.id))
-            throw new Error("This run is not controlled by this app");
-          if (action.type === "reply") {
-            await this.git.requireGitRun(action.id);
-            await this.enabledConfig();
-            this.requireEnabled(
-              this.history.find((run) => run.record.id === action.id)?.record.agent ?? "",
-            );
-            orchestrator.reply(action.id, action.text);
-          } else if (action.type === "finish") orchestrator.finish(action.id);
-          else if (!orchestrator.cancelTurn(action.id)) throw new Error("No turn is in progress");
-      }
-      this.changed();
-    });
-  }
-
-  private liveBatch(id: string): Orchestrator | undefined {
-    return [...this.batches.entries()]
-      .reverse()
-      .find(([batch, state]) => state.active && batch.runs().some((run) => run.id === id))?.[0];
-  }
-
-  private liveView(id: string): RunView | undefined {
-    for (const batch of [...this.batches.keys()].reverse()) {
-      const view = batch.runs().find((run) => run.id === id);
-      if (view) return view;
-    }
-    return undefined;
   }
 
   async stopAll(): Promise<void> {
@@ -3022,7 +2422,7 @@ export class ApplicationHost {
       active?.done,
       ...this.conversations.sessions.map((session) => session.titleTask?.done),
       this.git.cancelGitSetup(),
-      this.cancelDiffReads(),
+      this.runs.cancelDiffReads(),
       this.agentSetup.cancel(),
       this.providers.cancelOrchestrationTest(),
       this.memoryExtractions.stopMemoryExtraction(),
@@ -3068,7 +2468,7 @@ export class ApplicationHost {
       this.relay?.shutdown(this.forceClosing),
       this.agentSetup.cancel(),
       this.providers.cancelOrchestrationTest(),
-      this.cancelDiffReads(),
+      this.runs.cancelDiffReads(),
     ]);
     await this.queue;
     const final = await Promise.allSettled([

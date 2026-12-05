@@ -194,7 +194,7 @@ it.runIf(sqliteAvailable())(
     await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
     await controller.open(dir);
     const request = { agents: ["codex"], allow: [], allowAll: false };
-    await expect(controller.start(request)).rejects.toThrow("unknown agent");
+    await expect(controller.runs.start(request)).rejects.toThrow("unknown agent");
     await expect(
       controller.library.saveConfiguration({ name: "Unverified", settings: request }),
     ).rejects.toThrow("not enabled");
