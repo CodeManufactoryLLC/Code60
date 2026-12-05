@@ -2611,10 +2611,16 @@ test("browser: top-level Chat button opens Relay with Carbon Chat History at the
     const topLevelOrder = await page.evaluate(() => {
       const container = document.querySelector("cds-aichat-history-panel-items");
       if (!container) return [];
-      return Array.from(container.children).map((el) => ({
-        tag: el.tagName.toLowerCase(),
-        label: el.getAttribute("name") ?? el.getAttribute("data-history-group") ?? "",
-      }));
+      // A project group wraps its panel menu so its New chat action can sit on the header row.
+      return Array.from(container.children).map((child) => {
+        const el = child.matches(".chat-history-project-group")
+          ? (child.querySelector("cds-aichat-history-panel-menu") ?? child)
+          : child;
+        return {
+          tag: el.tagName.toLowerCase(),
+          label: el.getAttribute("name") ?? el.getAttribute("data-history-group") ?? "",
+        };
+      });
     });
     expect(topLevelOrder).toEqual([
       { tag: "cds-aichat-history-panel-item", label: "Relay" },
@@ -2741,6 +2747,27 @@ test("browser: top-level Chat button opens Relay with Carbon Chat History at the
     await openNavigation(page);
     await page.locator("#tab-chat").click();
     await expect(page.locator("cds-aichat-history-shell")).toBeVisible();
+
+    // The project group's header "+" starts a new chat in that project directly, on its row.
+    const projectNewChat = page.getByRole("button", {
+      name: `New chat in ${projectName}`,
+      exact: true,
+    });
+    const headerRows = await projectMenu.evaluate((menu) => {
+      const header = menu.shadowRoot?.querySelector('button[part="expando"]');
+      const action = menu.parentElement?.querySelector(".chat-history-project-new-chat button");
+      const a = header?.getBoundingClientRect();
+      const b = action?.getBoundingClientRect();
+      return a && b ? { top: b.top - a.top, inside: b.left > a.left && b.right < a.right } : null;
+    });
+    expect(headerRows).toEqual({ top: 0, inside: true });
+    await projectNewChat.click();
+    await expect(
+      page.getByRole("heading", { level: 1, name: "Chat 2", exact: true }),
+    ).toBeVisible();
+    await expect(
+      projectMenu.locator('cds-aichat-history-panel-item[name="Chat 2"]'),
+    ).toHaveAttribute("selected", "");
 
     // Close Project triggers the Stop folder confirmation dialog from New chat modal.
     const newChat = await openNewChatModal(page);

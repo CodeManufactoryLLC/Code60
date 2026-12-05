@@ -645,6 +645,27 @@
       }
       [data-agent='droid'] { --icon-base-filter: brightness(1); }
     }
+    // A project group's New chat action sits on its header row, before the chevron. The
+    // panel menu header is one toggle button, so the action overlays it from the wrapper and
+    // the title stops short of it.
+    .chat-history-project-group {
+      position: relative;
+      margin: 0;
+      padding: 0;
+      list-style: none;
+      cds-aichat-history-panel-menu::part(title) {
+        padding-inline-end: space.$spacing-07;
+      }
+    }
+    .chat-history-project-new-chat {
+      position: absolute;
+      z-index: 1;
+      // Carbon pads the panel menu host above its header row by this token.
+      inset-block-start: space.$spacing-03;
+      inset-inline-end: space.$spacing-08;
+      display: flex;
+      align-items: center;
+    }
     .chat-history-projects-bar {
       margin-block-start: space.$spacing-03;
       padding: space.$spacing-03 space.$spacing-04;
