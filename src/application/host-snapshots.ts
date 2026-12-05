@@ -62,6 +62,7 @@ export interface HostSnapshotsPorts {
   /** Recent projects of the connected database. */
   projectEntries(): ProjectEntry[];
   pluginRevisions(): Partial<Record<PluginId, number>>;
+  plugins(): Record<PluginId, boolean>;
   configurations(): RunConfiguration[];
   commands(): Command[];
   config(): Config | undefined;
@@ -508,6 +509,7 @@ export class HostSnapshots {
       projects: [...this.ports.projectEntries()],
       configurations: structuredClone(this.ports.configurations()),
       commands: this.ports.database() ? structuredClone(this.ports.commands()) : [],
+      plugins: this.ports.plugins(),
       ...(this.ports.database() ? { pluginRevisions: this.ports.pluginRevisions() } : {}),
       agents: this.ports.agentSetup.complete ? this.ports.agentSetup.enabled : [],
       defaultAgent: this.ports.agentSetup.record?.primary ?? "",

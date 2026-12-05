@@ -101,7 +101,7 @@ import { McpOperations } from "./mcp-operations.js";
 import { McpRuntime, type McpRuntimePorts } from "./mcp-runtime.js";
 import { MemoryService } from "./memory-service.js";
 import { ModelDefaults } from "./model-defaults.js";
-import { HostPlugins, type PluginProjectIdentity } from "./plugins/index.js";
+import { HostPlugins, type PluginProjectIdentity, preferenceSwitches } from "./plugins/index.js";
 import type { DesktopPreferences } from "./preferences.js";
 import { ProjectHost, projectActionConfirmation } from "./project-host.js";
 import { ProjectSessionStore } from "./project-session.js";
@@ -725,6 +725,7 @@ export class ApplicationHost {
       confirm: (id, message) => this.dialogs.confirm(id, message),
       now: () => this.deps.clock.now().toISOString(),
       changed: () => this.changed(),
+      switches: preferenceSwitches(storage.preferences),
     });
     this.heartbeat = new HostHeartbeat({
       summary: () => this.snapshot(false, true),
@@ -782,6 +783,7 @@ export class ApplicationHost {
       databaseError: () => this.databaseError,
       projectEntries: () => this.projects,
       pluginRevisions: () => this.plugins.revisions(),
+      plugins: () => this.plugins.states(),
       configurations: () => this.configurations,
       commands: () => this.commands,
       config: () => this.config,

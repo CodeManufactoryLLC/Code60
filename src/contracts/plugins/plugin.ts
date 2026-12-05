@@ -11,6 +11,8 @@ export interface PluginManifest {
   readonly label: string;
   /** The plugin's page. Its id stays stable when a built-in feature becomes a plugin. */
   readonly page: PageDefinition;
+  /** Whether the plugin is on until the user turns it off in Settings → Plugins. */
+  readonly defaultEnabled: boolean;
   /** The plugin's entry in the generated capability catalog. */
   readonly capability: Capability;
 }

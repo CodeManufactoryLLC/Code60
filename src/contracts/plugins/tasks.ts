@@ -50,6 +50,7 @@ export type ProjectTask = z.infer<typeof projectTaskSchema>;
 export const TASKS_PLUGIN = {
   id: "tasks",
   label: "Project Tasks",
+  defaultEnabled: true,
   page: {
     id: "projects",
     initialOrder: 37,

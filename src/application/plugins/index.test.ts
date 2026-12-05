@@ -1,10 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
+import type { PluginSwitches } from "../../bridge/index.js";
 import {
   HostPlugins,
   migratePlugins,
   type PluginHostPorts,
   pluginsBehind,
+  preferenceSwitches,
   sqliteStore,
 } from "./index.js";
 
@@ -62,8 +64,21 @@ describe("plugin migrations", () => {
   });
 });
 
+function memorySwitches(saved: PluginSwitches = {}) {
+  let current = saved;
+  return {
+    read: vi.fn(async () => current),
+    write: vi.fn(async (next: PluginSwitches) => {
+      current = next;
+    }),
+    get current() {
+      return current;
+    },
+  };
+}
+
 describe("HostPlugins", () => {
-  function host(overrides: Partial<PluginHostPorts> = {}) {
+  function host(overrides: Partial<PluginHostPorts> = {}, switches = memorySwitches()) {
     const store = memoryStore();
     migratePlugins(store, [
       {
@@ -82,9 +97,10 @@ describe("HostPlugins", () => {
       confirm: async () => true,
       now: () => "2026-12-05T00:00:00.000Z",
       changed,
+      switches,
       ...overrides,
     });
-    return { plugins, changed, store };
+    return { plugins, changed, store, switches };
   }
   const identity = { projectId: randomUUID(), databaseEpoch: 1 };
 
@@ -98,7 +114,8 @@ describe("HostPlugins", () => {
     });
     expect(task).toMatchObject({ name: "Write docs", description: "", revision: 1 });
     expect(plugins.revisions()).toEqual({ tasks: 1 });
-    expect(changed).toHaveBeenCalledTimes(1);
+    // Once when the saved switches are read, once for the write.
+    expect(changed).toHaveBeenCalledTimes(2);
     expect(await plugins.invoke("tasks", "list", identity)).toEqual([task]);
     expect(plugins.revisions()).toEqual({ tasks: 1 });
   });
@@ -130,5 +147,50 @@ describe("HostPlugins", () => {
     changed.mockClear();
     expect(await plugins.invoke("tasks", "delete", { ...identity, id: task.id })).toBeNull();
     expect(changed).not.toHaveBeenCalled();
+  });
+
+  it("refuses calls to a switched-off plugin and keeps its data for when it is switched on", async () => {
+    const { plugins, switches } = host({}, memorySwitches({ tasks: false }));
+    await expect(plugins.invoke("tasks", "list", identity)).rejects.toThrow(
+      "Project Tasks is turned off. Turn it on in Settings → Plugins.",
+    );
+    expect(plugins.states()).toEqual({ tasks: false });
+    await plugins.setEnabled({ plugin: "tasks", enabled: true });
+    expect(switches.current).toEqual({ tasks: true });
+    expect(await plugins.invoke("tasks", "list", identity)).toEqual([]);
+  });
+
+  it("serializes switch writes and keeps the last choice when a write fails", async () => {
+    const switches = memorySwitches();
+    const { plugins } = host({}, switches);
+    switches.write.mockRejectedValueOnce(new Error("disk is full"));
+    const failed = plugins.setEnabled({ plugin: "tasks", enabled: false });
+    const saved = plugins.setEnabled({ plugin: "tasks", enabled: false });
+    await expect(failed).rejects.toThrow("disk is full");
+    await saved;
+    expect(plugins.states()).toEqual({ tasks: false });
+    expect(switches.write).toHaveBeenCalledTimes(2);
+  });
+
+  it("falls back to defaults when saved switches cannot be read", async () => {
+    const switches = memorySwitches();
+    switches.read.mockRejectedValueOnce(new Error("unreadable"));
+    const { plugins } = host({}, switches);
+    expect(await plugins.invoke("tasks", "list", identity)).toEqual([]);
+    expect(plugins.states()).toEqual({ tasks: true });
+  });
+});
+
+describe("preferenceSwitches", () => {
+  it("reads missing preferences as no choices and refuses to save without a writer", async () => {
+    expect(await preferenceSwitches({}).read()).toEqual({});
+    await expect(preferenceSwitches({}).write({ tasks: false })).rejects.toThrow(
+      "Plugin settings cannot be saved",
+    );
+    const setPlugins = vi.fn(async () => undefined);
+    await preferenceSwitches({ plugins: async () => ({ tasks: false }), setPlugins }).write({
+      tasks: true,
+    });
+    expect(setPlugins).toHaveBeenCalledWith({ tasks: true });
   });
 });

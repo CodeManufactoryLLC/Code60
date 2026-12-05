@@ -191,7 +191,9 @@ export {
   OPERATING_CONTRACT_CLAUSE_IDS,
   OPERATING_CONTRACT_CLAUSES,
   operatingContractClausePromptId,
+  PLUGINS,
   type PluginId,
+  type PluginSwitches,
   PROJECT_TASK_DESCRIPTION_MAX,
   PROJECT_TASK_LIMIT,
   PROJECT_TASK_NAME_MAX,
@@ -214,6 +216,7 @@ export {
   parseGlobalRules,
   parseValue,
   pinnedAdapterCommand,
+  pluginStates,
   projectTaskFieldsSchema,
   projectTaskSchema,
   RELAY_OPERATING_ADDENDUM,
@@ -416,6 +419,8 @@ export interface Snapshot {
   configurations: RunConfiguration[];
   commands: Command[];
   /** Bumped after every project task write so open views can reload their list. */
+  /** Whether each first-party plugin is on; absent in snapshots from before plugins existed. */
+  plugins?: Record<import("../contracts/index.js").PluginId, boolean>;
   /** One counter per plugin, bumped after each of its writes so open views reload. */
   pluginRevisions?: Partial<Record<import("../contracts/index.js").PluginId, number>>;
   directory: string | null;
@@ -735,6 +740,8 @@ export interface ApplicationClient {
   saveCommand(request: SaveCommand, databaseEpoch?: number): Promise<void>;
   /** Asks for native confirmation; false when declined. */
   deleteCommand(request: DeleteCommand, databaseEpoch?: number): Promise<boolean>;
+  /** Settings → Plugins: turns a first-party plugin on or off for every database. */
+  setPluginEnabled(request: import("./plugins/index.js").PluginEnabled): Promise<void>;
   /** Calls method `method` of a first-party plugin (KB-ARCH-015). */
   pluginCall<
     P extends import("../contracts/index.js").PluginId,

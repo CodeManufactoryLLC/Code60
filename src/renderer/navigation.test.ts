@@ -5,6 +5,7 @@ import {
   pageCommands,
   pageDefinitions,
   pageGroup,
+  pageHidden,
   pages,
   pagesInGroup,
   renderedPages,
@@ -12,6 +13,7 @@ import {
   settingsIcons,
   settingsParents,
   settingsSectionIds,
+  showPlugins,
 } from "./navigation.js";
 import { staticChildren } from "./navigation-tree.js";
 
@@ -34,6 +36,7 @@ describe("navigation registry", () => {
       "about",
       "advanced",
       "auto-approve",
+      "plugins",
       "rules",
       "table-defaults",
       "text",
@@ -109,5 +112,26 @@ describe("navigation registry", () => {
     expect(pageAvailable("settings", null)).toBe(true);
     expect(pageAvailable("apps", null)).toBe(true);
     expect(pageAvailable("sessions", null)).toBe(false);
+  });
+});
+
+describe("switched-off plugins", () => {
+  it("hides a switched-off plugin's page from navigation and Commands until it is switched on", () => {
+    const ids = () => pageCommands("chat", "/db", () => {}, "Ctrl+,").map(({ id }) => id);
+    try {
+      showPlugins({ tasks: false });
+      expect(pageHidden("projects")).toBe(true);
+      expect(pageAvailable("projects", "/db")).toBe(false);
+      expect(ids()).not.toContain("projects");
+      showPlugins({ tasks: true });
+      expect(pageAvailable("projects", "/db")).toBe(true);
+      expect(ids()).toContain("projects");
+      showPlugins({ tasks: false });
+      // A snapshot without switches (an older backend) shows every plugin again.
+      showPlugins(undefined);
+      expect(pageHidden("projects")).toBe(false);
+    } finally {
+      showPlugins(undefined);
+    }
   });
 });

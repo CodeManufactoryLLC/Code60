@@ -46,6 +46,7 @@ import { PagePanelContent } from "./page-panel-content.js";
 import { PageTitle, PageTitleNavigationContext } from "./page-title.js";
 import { usePageTransition } from "./page-transition.js";
 import { ProjectTasksPage, projectTasksApi } from "./plugins/index.js";
+import { pluginSaver } from "./plugins-settings.js";
 import { PollingControls, PollingPage } from "./polling.js";
 import { PromptEditorPage } from "./prompt-editor.js";
 import { ProvidersPage } from "./providers-page.js";
@@ -469,6 +470,8 @@ export function AppPages(props: AppPagesProps) {
           autoApproval={snapshot?.orchestration.allowAll ?? true}
           onAutoApprovalChange={autoApprovalSaver(api, Boolean(snapshot))}
           rulesApi={snapshot ? api : undefined}
+          plugins={snapshot?.plugins}
+          onPluginChange={pluginSaver(api, Boolean(snapshot))}
           theme={theme}
           onTheme={setTheme}
           accentColor={accentColor}

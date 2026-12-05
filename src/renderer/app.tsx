@@ -25,7 +25,7 @@ import { useDesktopSnapshot } from "./desktop-snapshot.js";
 import { errorMessage } from "./error-message.js";
 import { useHistoryNavigation } from "./history-navigation.js";
 import { useKnowledgeNavigation } from "./knowledge-report.js";
-import { pageAvailable, type RenderedPageId } from "./navigation.js";
+import { pageAvailable, pageHidden, type RenderedPageId, showPlugins } from "./navigation.js";
 import { useNavigationActions } from "./navigation-actions.js";
 import { focusNavigation } from "./navigation-focus.js";
 import { isNavigationHome, sidebarPageElementId } from "./navigation-tree.js";
@@ -72,6 +72,8 @@ export function App({
     !isNavigationHome(tabs.active) && !projectNavigationPending.current,
   );
   const snapshot = state?.snapshot;
+  // Settings → Plugins: navigation reads plugin states while this render builds it.
+  showPlugins(snapshot?.plugins);
   const updates = useUpdates(transport, snapshot?.versions.code60);
   const api = useMemo(
     () => bindDatabaseWrites(transport, snapshot?.databaseEpoch),
@@ -168,6 +170,14 @@ export function App({
         : updateTabs(current, { type: "select", id: "chat" }),
     );
   }, [database, databaseLoaded]);
+  // Leave the page of a plugin that was just switched off.
+  const pluginStates = JSON.stringify(snapshot?.plugins ?? {});
+  // biome-ignore lint/correctness/useExhaustiveDependencies: pluginStates is the change signal.
+  useEffect(() => {
+    setTabs((current) =>
+      pageHidden(current.active) ? updateTabs(current, { type: "select", id: "chat" }) : current,
+    );
+  }, [pluginStates]);
   const run = snapshot?.runs.find((item) => item.record.id === selected);
   useKnowledgeNavigation(transport, {
     page: tabs.active,

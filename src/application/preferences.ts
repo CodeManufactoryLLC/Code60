@@ -4,11 +4,13 @@ import { dirname, isAbsolute } from "node:path";
 import {
   type AgentSetupRecord,
   type ModelDefaultsRecord,
+  type PluginSwitches,
   type PollSettingsPatch,
   parseAgentSetupRecord,
   parseBoolean,
   parseGlobalRules,
   parseModelDefaults,
+  parsePluginSwitches,
   parsePollSettings,
 } from "../bridge/index.js";
 import {
@@ -43,6 +45,9 @@ export interface DesktopPreferences {
   /** The user's global rules for agents; empty when none are saved. */
   globalRules?(): Promise<string>;
   setGlobalRules?(rules: string): Promise<void>;
+  /** Settings → Plugins choices; a plugin with no entry uses its default. */
+  plugins?(): Promise<PluginSwitches>;
+  setPlugins?(switches: PluginSwitches): Promise<void>;
 }
 
 export function filePreferences(file: string): DesktopPreferences & {
@@ -183,6 +188,13 @@ export function filePreferences(file: string): DesktopPreferences & {
     },
     setGlobalRules(rules) {
       return update({ globalRules: parseGlobalRules(rules) });
+    },
+    async plugins() {
+      const value = (await load(true)).plugins;
+      return value === undefined ? {} : parsePluginSwitches(value);
+    },
+    setPlugins(switches) {
+      return update({ plugins: parsePluginSwitches(switches) });
     },
   };
 }

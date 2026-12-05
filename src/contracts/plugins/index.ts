@@ -7,5 +7,14 @@ export * from "./tasks.js";
 export const PLUGINS = [TASKS_PLUGIN] as const;
 export type PluginId = (typeof PLUGINS)[number]["id"];
 export const PLUGIN_IDS: readonly PluginId[] = PLUGINS.map((plugin) => plugin.id);
+/** Saved on/off choices, keyed by plugin id; a missing entry means the plugin's default. */
+export type PluginSwitches = Partial<Record<string, boolean>>;
+
+/** Whether each plugin is on, from the saved switches and each plugin's default. */
+export function pluginStates(saved: PluginSwitches | undefined): Record<PluginId, boolean> {
+  return Object.fromEntries(
+    PLUGINS.map((plugin) => [plugin.id, saved?.[plugin.id] ?? plugin.defaultEnabled]),
+  ) as Record<PluginId, boolean>;
+}
 /** Plugin pages, spread into the navigation page list. */
 export const pluginPages = [TASKS_PLUGIN.page] as const;

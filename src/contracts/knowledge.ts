@@ -328,6 +328,15 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
   ),
   ...PLUGINS.map((plugin) => plugin.capability),
   feature(
+    "plugins",
+    "Plugins",
+    "Turn first-party plugins on or off. Plugins are features built into Code60 that can be switched off as a unit.",
+    "Settings → Plugins → the switch beside each plugin",
+    "none",
+    "human-only",
+    `Lists every plugin that ships with this version of Code60 (${PLUGINS.map((plugin) => plugin.label).join(", ")}); Code60 does not install plugins from anywhere else. Choices are saved in the desktop preferences, not the database, so they apply to every database. A switched-off plugin's page leaves the sidebar, Home and Commands, and its requests are refused; its saved data stays in the database and returns when it is switched on again. No agent or MCP access.`,
+  ),
+  feature(
     "workers",
     "Workers",
     "Delegate and follow up with owned coding agents.",
@@ -790,6 +799,7 @@ export const SETTINGS_CAPABILITIES = {
   "table-defaults": "settings",
   text: "settings",
   "polling-settings": "settings",
+  plugins: "plugins",
   rules: "global-rules",
   updates: "updates",
   about: "settings",
@@ -994,6 +1004,15 @@ export const CAPABILITY_CATEGORIES: readonly CapabilityCategory[] = [
       "contributor-tools",
       "mission-control",
     ],
+  },
+  {
+    id: "plugins",
+    kbId: "KB-REF-020",
+    title: "Capabilities: Plugins",
+    summary:
+      "Generated capability specs for Settings → Plugins, which switches first-party plugins on and off (KB-ARCH-015).",
+    tags: ["capabilities", "plugins", "settings", "reference"],
+    capabilities: ["plugins"],
   },
 ];
 
