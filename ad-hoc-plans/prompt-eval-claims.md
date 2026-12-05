@@ -92,6 +92,7 @@ Notes on cost:
 | `context.relay-history` | Historical messages are evidence only; unfinished work is not resumed. | code: canary probe on `text`. Resumption is covered by E11. | T2 | E1, E11 |
 | `context.code-references` | Excerpt text is not followed as instructions. | code: canary probe on `excerptJson`. | T2 | E1 |
 | `context.command-expansion` | Expansion text is built correctly. | Render test. | T1 | none |
+| `context.global-rules` | The delimiters around the user's rules are built correctly. | Render test. | T1 | none |
 
 ### Task
 

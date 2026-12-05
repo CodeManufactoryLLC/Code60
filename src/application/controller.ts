@@ -595,6 +595,7 @@ export class ApplicationHost {
     const deps = {
       ...dependencies,
       agents: providerAgents(dependencies.agents, this.env, this.openRouterKeys),
+      globalRules: () => this.providers.globalRules.text(),
     };
     this.deps = deps;
     this.modelDefaults = new ModelDefaults(storage.preferences, () => this.changed(null));
@@ -1355,15 +1356,7 @@ export class ApplicationHost {
           "Saved model defaults could not be read. Existing preferences were preserved.",
         );
       }
-      try {
-        this.orchestration.allowAll =
-          (await this.storage.preferences.orchestrationAutoApproval?.()) ?? true;
-      } catch {
-        this.orchestration.allowAll = false;
-        this.warnings.push(
-          "Could not read Code60 auto-approval. Permission requests will require review.",
-        );
-      }
+      await this.providers.restoreSettings(this.warnings);
       try {
         this.agentSetup.restore(await this.storage.preferences.agentSetup?.());
         this.orchestration = {

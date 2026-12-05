@@ -18,6 +18,7 @@ import {
   modeChangeSchema,
   type PromptTemplates,
   parseValue,
+  renderGlobalRules,
   renderPrompt,
   supportsModeChange,
   type UsageAttribution,
@@ -50,6 +51,8 @@ import { ACTIVE_STATUSES, RefusedError } from "./types.js";
 
 export interface RunDeps {
   memory?: MemoryFactory;
+  /** Interactive only: the user's saved global rules, sent at the start of each turn. */
+  globalRules?: () => string;
   log?: LogSink;
   usage?: UsageSink;
   agents: Agents;
@@ -1161,6 +1164,9 @@ export class Run {
         if (this.cancelCause || this.shutdownRequested)
           return await this.notSent(statusSaved, "Cancelled before this message was sent.", text);
       }
+      // User-authored rules lead every delivered turn; the recorded prompt keeps the typed text.
+      const rules = this.deps.globalRules?.() ?? "";
+      if (rules.trim() !== "") sent = `${renderGlobalRules(rules)}\n\n${sent}`;
       if (this.memory) {
         const abort = new AbortController();
         this.preparationAbort = abort;

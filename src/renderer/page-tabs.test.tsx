@@ -71,6 +71,7 @@ describe("database connection navigation", () => {
         "appearance",
         "auto-approve",
         "polling-settings",
+        "rules",
         "table-defaults",
         "text",
         "updates",
@@ -267,6 +268,7 @@ describe("database connection navigation", () => {
     ["text", "Settings"],
     ["polling-settings", "Settings"],
     ["auto-approve", "Settings"],
+    ["rules", "Settings"],
     ["updates", "Settings"],
   ] as const)("reveals the group for the selected %s setting", (section, group) => {
     const html = navigation(null, undefined, section, "settings");

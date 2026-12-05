@@ -467,6 +467,7 @@ export function AppPages(props: AppPagesProps) {
           }
           autoApproval={snapshot?.orchestration.allowAll ?? true}
           onAutoApprovalChange={autoApprovalSaver(api, Boolean(snapshot))}
+          rulesApi={snapshot ? api : undefined}
           theme={theme}
           onTheme={setTheme}
           accentColor={accentColor}

@@ -9,6 +9,7 @@
 import { BUILTIN_COMMANDS } from "./commands.js";
 import {
   CHAT_TITLE_GUARDRAIL,
+  GLOBAL_RULES_TEMPLATE,
   INCIDENT_BRIEF_TEMPLATE,
   PROMPT_FIELDS,
   type PromptId,
@@ -50,6 +51,7 @@ export const READONLY_PROMPT_IDS = [
   "context.incident-brief",
   "context.code-references",
   "context.command-expansion",
+  "context.global-rules",
   "task.context",
   "worker.updates.relay",
   "worker.update-item",
@@ -291,6 +293,16 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
     SAFETY_REASON,
     "Command ${{name}}: {{title}}\n{{prompt}}\n\nAdditional instructions:\n{{rest}}",
     ["name", "title", "prompt", "rest"],
+  ),
+  readOnlyEntry(
+    "context.global-rules",
+    "context",
+    "Global rules wrapper",
+    "Delimits the rules saved on Settings → Rules at the start of each agent turn.",
+    "Relay, Custom Assistants, project chats & workers",
+    "The rules are edited on Settings → Rules; the delimiters stay fixed.",
+    GLOBAL_RULES_TEMPLATE,
+    ["rules"],
   ),
 
   // Task

@@ -15,6 +15,7 @@ import type { Config, CoreDeps } from "../core/index.js";
 import { diagnosticMessage } from "../platform/index.js";
 import { probeAgent } from "./agent-connection.js";
 import type { AgentSetup } from "./agent-setup.js";
+import { GlobalRules } from "./global-rules.js";
 import type { DesktopPreferences } from "./preferences.js";
 
 /** What provider management reads from the application host that owns it. */
@@ -43,7 +44,32 @@ export interface HostProvidersPorts {
 
 /** Provider setup, primary selection and the orchestration connection test. */
 export class HostProviders {
-  constructor(private readonly ports: HostProvidersPorts) {}
+  /** Settings → Rules: the user's rules sent to every agent session this host starts. */
+  readonly globalRules: GlobalRules;
+
+  constructor(private readonly ports: HostProvidersPorts) {
+    this.globalRules = new GlobalRules(ports.preferences);
+  }
+
+  /** Reads saved auto-approval and global rules at startup; a failed read becomes a warning. */
+  async restoreSettings(warnings: string[]): Promise<void> {
+    const orchestration = this.ports.orchestration();
+    try {
+      orchestration.allowAll = (await this.ports.preferences.orchestrationAutoApproval?.()) ?? true;
+    } catch {
+      orchestration.allowAll = false;
+      warnings.push(
+        "Could not read Code60 auto-approval. Permission requests will require review.",
+      );
+    }
+    try {
+      await this.globalRules.load();
+    } catch {
+      warnings.push(
+        "Could not read the saved global rules, so agents do not receive them. The saved file was preserved.",
+      );
+    }
+  }
 
   /** True while a provider change is being applied. */
   providerMutation = false;

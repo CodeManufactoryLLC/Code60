@@ -122,6 +122,44 @@ async function turnOffAutoApprove(page: Page) {
   await openChat(page);
 }
 
+test("browser: Settings → Rules saves global rules and keeps them across a reload", async ({
+  browser,
+}) => {
+  const fixture = await browserApp(browser, ["--relay", "--session-info"], false);
+  try {
+    const { page } = await fixture.open();
+    await start(page, fixture.directory);
+    const openRules = async () => {
+      await expandNavigation(page, "Settings");
+      await page
+        .getByRole("tablist", { name: "Settings", exact: true })
+        .getByRole("tab", { name: "Rules", exact: true })
+        .click();
+      await expect(page.getByRole("heading", { name: "Rules", exact: true })).toBeVisible();
+    };
+    await openRules();
+    const field = page.getByRole("textbox", { name: "Rules for all agents", exact: true });
+    const save = page.getByRole("button", { name: "Save", exact: true });
+    await expect(field).toBeEnabled();
+    await expect(field).toHaveValue("");
+    await expect(save).toBeDisabled();
+
+    await field.fill("Use metric units.\nAsk before you add a dependency.");
+    await expect(save).toBeEnabled();
+    await save.click();
+    // Save is offered again only for a new change, so a disabled button shows the save finished.
+    await expect(save).toBeDisabled();
+    await expect(page.getByText("Could not save rules.", { exact: false })).toHaveCount(0);
+
+    await page.reload();
+    await openRules();
+    await expect(field).toHaveValue("Use metric units.\nAsk before you add a dependency.");
+    await expect(save).toBeDisabled();
+  } finally {
+    await fixture.close();
+  }
+});
+
 test("browser: approved conversation continues with no browser and reattaches without resubmitting", async ({
   browser,
 }) => {
@@ -606,6 +644,7 @@ test("browser: Carbon application navigation, appearance controls and retained d
           ["About", "settings-about"],
           ["Auto-Approve", "settings-auto-approve"],
           ["Auto-Refresh", "settings-polling-settings"],
+          ["Rules", "settings-rules"],
           ["Table Defaults", "settings-table-defaults"],
           ["Updates", "settings-updates"],
         ],

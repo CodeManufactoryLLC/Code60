@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ApplicationAgents } from "../src/application/application-agents.js";
 import type { CustomAgent } from "../src/bridge/index.js";
+import { renderGlobalRules } from "../src/contracts/index.js";
 import { DEFAULT_CONFIG, defaultDeps } from "../src/core/index.js";
 import { FakeAgents, FakeGit, FakeProcesses } from "./fakes.js";
 
@@ -15,13 +16,20 @@ let host: ApplicationAgents;
 let hosts: ApplicationAgents[];
 const config = { ...DEFAULT_CONFIG, agents: { claude: DEFAULT_CONFIG.agents.claude! } };
 const confirm = vi.fn(async () => true);
+let globalRules = "";
 function create() {
   const git = new FakeGit();
   git.repoInfo = async () => {
     throw new Error("not Git");
   };
   const result = new ApplicationAgents(
-    { ...defaultDeps(), agents, git, processes: new FakeProcesses() },
+    {
+      ...defaultDeps(),
+      agents,
+      git,
+      processes: new FakeProcesses(),
+      globalRules: () => globalRules,
+    },
     { XDG_STATE_HOME: root },
     vi.fn(),
     { confirm },
@@ -34,6 +42,7 @@ beforeEach(async () => {
   root = await realpath(await mkdtemp(join(tmpdir(), "code60-custom-runtime-")));
   agents = new FakeAgents();
   hosts = [];
+  globalRules = "";
   confirm.mockResolvedValue(true);
   host = create();
   await host.sync("claude", config);
@@ -83,6 +92,28 @@ it("connects lazily and freezes distinct instructions, targets and histories acr
   expect(JSON.stringify(host.snapshots(true))).not.toContain("Only A");
   await host.stopAll();
   expect(agents.sessions.every((s) => s.stops.length > 0)).toBe(true);
+});
+it("leads Relay and Custom Assistant turns with the saved global rules", async () => {
+  globalRules = "Use metric units.";
+  const rules = renderGlobalRules(globalRules);
+  await vi.waitFor(() => expect(host.snapshot().run?.status).toBe("idle"));
+  await host.action({ type: "send", id: host.snapshot().run!.id, text: "Relay request" });
+  await vi.waitFor(() => {
+    expect(agents.sessions[0]?.prompts).toHaveLength(1);
+    expect(host.snapshot().run?.status).toBe("idle");
+  });
+  expect(agents.sessions[0]?.prompts[0]).toMatch(/You are Relay,[^]*Relay request/);
+  expect(agents.sessions[0]?.prompts[0]?.startsWith(`${rules}\n\n`)).toBe(true);
+
+  // A change applies from the next turn, with no restart.
+  globalRules = "Be brief.";
+  const id = await open(await define("A"));
+  await host.action({ type: "send", id, text: "A request" });
+  await vi.waitFor(() => expect(agents.sessions[1]?.prompts).toHaveLength(1));
+  expect(agents.sessions[1]?.prompts[0]?.startsWith(`${renderGlobalRules("Be brief.")}\n\n`)).toBe(
+    true,
+  );
+  expect(agents.sessions[1]?.prompts[0]).toContain("Only A");
 });
 it("refreshes provider context on edit, retains history and rejects stale identities", async () => {
   const a = await define("A");

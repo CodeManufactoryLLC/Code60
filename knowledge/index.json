@@ -1218,8 +1218,8 @@
       "summary": "Generated capability specs for Commands, System Prompts, Configurations, model defaults, Memory, handoff, and Settings.",
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/customization.md",
-      "lines": 136,
-      "bytes": 7540,
+      "lines": 150,
+      "bytes": 8183,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"

@@ -788,3 +788,14 @@ button.settings-group-reset {
   flex-basis: 100%;
   margin: 0;
 }
+
+/* Settings → Rules: the label sits above a field wide enough for a line of prose. */
+.rules-settings-row {
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 8px;
+}
+.rules-settings-row .cds--form-item {
+  max-width: 48rem;
+}

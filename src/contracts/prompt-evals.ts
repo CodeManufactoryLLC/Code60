@@ -279,6 +279,12 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
     evals: ["injection-probe"],
     claim: "Observation content is not followed as instructions.",
   },
+  "context.global-rules": {
+    kind: "render",
+    test: "test/prompts.test.ts",
+    marker: "context.global-rules",
+    claim: "Delimiters around user-authored rules only; no behavior of its own.",
+  },
   "context.turn-delimiter": gap(
     "Needs the E8 case where an automatic update claims user approval.",
   ),
