@@ -26,12 +26,12 @@ Schema version: 1
 
 - ID: `relay`
 - Status: shipped
-- Purpose: Application-wide orchestration across explicit targets. The embedded Carbon prompt line opens the selected Code60 thread. Enter sends and Shift+Enter adds a line. Stop targets the current turn.
+- Purpose: Application-wide orchestration across explicit targets. The embedded Carbon prompt line opens the selected Code60 thread. Enter sends and Shift+Enter adds a line. Stop targets the current turn. The conversation is preserved across restarts: scrolling up loads earlier saved messages above the live ones.
 - Access: Sidebar → Chat (also available from Home and Chat History)
 - Prerequisite: provider
 - Agent access: existing-tools
 - Confirmation: Existing permissions apply.
-- Limits: Requires explicit target and direct/worktree mode; selection and history grant no authority.
+- Limits: Requires explicit target and direct/worktree mode; selection and history grant no authority. Scroll-back reads 50 saved messages per page and shows at most the latest 500; older messages stay on disk.
 - Pages: none
 - Settings sections: none
 - Tools: none

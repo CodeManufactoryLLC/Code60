@@ -457,6 +457,10 @@ export class ApplicationHost {
     if (!this.relay) return Promise.reject(new Error("Relay history is unavailable"));
     return this.relay.readMessage(request);
   }
+  readRelayHistory(value: unknown) {
+    if (!this.relay) return Promise.reject(new Error("Relay history is unavailable"));
+    return this.relay.readHistoryPage(value);
+  }
   relayReview(value: unknown) {
     const request = parseRelayReview(value);
     if (!this.relay) return Promise.reject(new Error("Relay reviews are unavailable"));

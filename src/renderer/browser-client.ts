@@ -257,6 +257,7 @@ export function createBrowserClient(
     cancelGitSetup: (request) => call("git-cancel", request),
     readPlan: (request) => call("plan-read", request),
     readRelayMessage: (request) => call("relay-message", request),
+    readRelayHistory: (request) => call("relay-history", request),
     relayReview: (request) => call("relay-review", request),
     planAction: (request) => call("plan-action", request),
     readReview: (request) => call("review-read", request),

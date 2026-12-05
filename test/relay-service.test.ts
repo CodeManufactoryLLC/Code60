@@ -19,7 +19,7 @@ import { MemoryService } from "../src/application/memory-service.js";
 import { RelayService } from "../src/application/relay-service.js";
 import * as storage from "../src/application/relay-storage.js";
 import { RelayStore } from "../src/application/relay-store.js";
-import type { Plan } from "../src/bridge/index.js";
+import { type Plan, RELAY_HISTORY_PAGE_SIZE } from "../src/bridge/index.js";
 import { DEFAULT_CONFIG, defaultDeps } from "../src/core/index.js";
 import { privateDirectory } from "../src/platform/index.js";
 import { FakeAgents, FakeGit, FakeProcesses, flush } from "./fakes.js";
@@ -999,6 +999,61 @@ it("pages through bounded opaque cursors without replacing first-Send history or
   await relay.action({ type: "send", id, text: "A new explicit request" });
   await vi.waitFor(() => expect(agents.sessions[0]?.prompts).toHaveLength(1));
   expect(agents.sessions[0]?.prompts[0]).toContain(initial.serialized);
+});
+
+it("scrolls back through the saved conversation before the live one, page by page, without repeats", async () => {
+  const store = await RelayStore.open(join(root, "state", "code60", "relay"));
+  const saved = Array.from({ length: 120 }, (_, index) => `Saved ${index}`);
+  try {
+    for (const text of saved)
+      await store.append({
+        id: randomUUID(),
+        role: "human",
+        at: new Date().toISOString(),
+        text,
+      });
+  } finally {
+    await store.close();
+  }
+  await connect();
+  const conversationId = required(relay.snapshot().conversationId);
+  const run = required(relay.snapshot().run);
+  await relay.action({ type: "send", id: run.id, text: "Live request" });
+  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  await flush(20);
+
+  const pages = [];
+  let before: string | null = null;
+  do {
+    const page = await relay.readHistoryPage({ conversationId, before });
+    expect(page.messages.length).toBeLessThanOrEqual(RELAY_HISTORY_PAGE_SIZE);
+    expect(page).toMatchObject({ incomplete: false, damaged: false });
+    pages.unshift(page);
+    before = page.cursor;
+  } while (before);
+  expect(pages).toHaveLength(Math.ceil(saved.length / RELAY_HISTORY_PAGE_SIZE));
+  // The live request is already on screen as an event, so pages end just before it.
+  expect(pages.flatMap((page) => page.messages.map((message) => message.text))).toEqual(saved);
+  expect(agents.sessions[0]?.prompts).toHaveLength(1);
+
+  await expect(relay.readHistoryPage({ conversationId, before: randomUUID() })).rejects.toThrow(
+    "expired",
+  );
+  await expect(
+    relay.readHistoryPage({ conversationId: randomUUID(), before: null }),
+  ).rejects.toThrow("unavailable");
+
+  // After a restart the live request is saved history too, and nothing is shown twice.
+  await relay.shutdown();
+  agents = new FakeAgents();
+  relay = create();
+  await connect();
+  const latest = await relay.readHistoryPage({ conversationId, before: null });
+  expect(latest.messages.map((message) => message.text).slice(-2)).toEqual([
+    "Saved 119",
+    "Live request",
+  ]);
+  expect(agents.sessions[0]?.prompts).toEqual([]);
 });
 
 it("saves thousands of streaming chunks without failing or cancelling the conversation", async () => {

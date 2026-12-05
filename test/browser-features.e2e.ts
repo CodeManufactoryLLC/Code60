@@ -1,6 +1,8 @@
 import { execFile, execFileSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { expect, type Page, test } from "@playwright/test";
 import {
@@ -264,6 +266,71 @@ test("browser: approved conversation continues with no browser and reattaches wi
     ).toBeEditable();
   } finally {
     await writeFile(gate, "release").catch(() => {});
+    await fixture.close();
+  }
+});
+
+test("browser: Relay keeps its conversation across a backend restart and scrolls back through saved pages", async ({
+  browser,
+}) => {
+  const fixture = await browserApp(browser);
+  try {
+    const first = await fixture.open();
+    await start(first.page, fixture.directory);
+    await first.page.getByRole("button", { name: "Relay", exact: true }).click();
+    let chat = first.page.locator(".orchestration-chat-page:visible");
+    const composer = chat.getByRole("textbox", { name: "Message to orchestrator", exact: true });
+    await composer.fill(JSON.stringify([{ message: "Reply before restart" }]));
+    await composer.press("Enter");
+    await expect(chat.getByRole("article", { name: "Assistant" })).toContainText(
+      "Reply before restart",
+    );
+    await expect(composer).toBeEditable();
+    await first.context.close();
+    // A long earlier conversation, saved after the first request, as Relay's journal records it.
+    await fixture.gateway.stop();
+    const { RelayStore } = (await import(
+      pathToFileURL(resolve("dist/application/relay-store.js")).href
+    )) as typeof import("../src/application/relay-store.js");
+    const store = await RelayStore.open(join(fixture.directory, "state/code60/relay"));
+    try {
+      for (let index = 0; index < 119; index++)
+        await store.append({
+          id: randomUUID(),
+          role: index % 2 ? "assistant" : "human",
+          at: new Date().toISOString(),
+          text: `Saved message ${index}`,
+        });
+    } finally {
+      await store.close();
+    }
+    await fixture.restart();
+    const second = await fixture.open();
+    await expect(second.page.getByRole("banner", { name: "Code60" })).toBeVisible();
+    await second.page.getByRole("button", { name: "Relay", exact: true }).click();
+    chat = second.page.locator(".orchestration-chat-page:visible");
+    const saved = chat.locator('.chat-row[data-kind="saved"]');
+    // The newest page is shown at once, below nothing but older saved pages.
+    await expect(saved.last()).toContainText("Saved message 118");
+    await expect(saved).toHaveCount(50);
+    await expect(chat.getByRole("button", { name: /earlier|older/i })).toHaveCount(0);
+    const transcript = chat.locator(".chat-transcript");
+    const reading = saved.filter({ hasText: "Saved message 69" });
+    await transcript.evaluate((element) => element.scrollTo(0, 0));
+    await expect(saved).toHaveCount(100);
+    // The reader stays on the message they were reading while rows are added above it.
+    await expect(reading).toBeInViewport();
+    await transcript.evaluate((element) => element.scrollTo(0, 0));
+    await expect(saved).toHaveCount(121);
+    await expect(saved.first()).toContainText(
+      JSON.stringify([{ message: "Reply before restart" }]),
+    );
+    await expect(saved.nth(1)).toContainText("Reply before restart");
+    await expect(saved.first().getByRole("button", { name: /copy/i })).toHaveCount(0);
+    await expect(
+      chat.getByRole("textbox", { name: "Message to orchestrator", exact: true }),
+    ).toBeEditable();
+  } finally {
     await fixture.close();
   }
 });

@@ -1176,7 +1176,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/orchestration.md",
       "lines": 136,
-      "bytes": 9556,
+      "bytes": 9774,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
@@ -1519,10 +1519,10 @@
       "kind": "reference",
       "status": "active",
       "summary": "Frequently asked questions on context sent to agents, triggers, long conversation history, and automatic context handoff.",
-      "updated": "2026-12-03",
+      "updated": "2026-12-05",
       "path": "knowledge/reference/faq/context-and-history.md",
-      "lines": 75,
-      "bytes": 7245,
+      "lines": 83,
+      "bytes": 7811,
       "code_refs": [
         "src/application/memory-limits.ts",
         "src/application/relay-service.ts",

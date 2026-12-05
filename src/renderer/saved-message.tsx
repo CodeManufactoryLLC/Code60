@@ -1,0 +1,53 @@
+import type { ApplicationClient, RelayHistoryMessage } from "../bridge/index.js";
+import { ChatMessage } from "./chat-message.js";
+import { ChatNotice } from "./chat-notice.js";
+
+const SUMMARY_CHARACTERS = 160;
+
+/** The first line of automatic activity, short enough to read in passing. */
+export function activitySummary(text: string): string {
+  const line = text.trim().split("\n", 1)[0] ?? "";
+  const characters = [...line];
+  return characters.length > SUMMARY_CHARACTERS
+    ? `${characters.slice(0, SUMMARY_CHARACTERS - 1).join("")}…`
+    : line || "Activity";
+}
+
+/**
+ * One message saved before the live conversation. Saved messages are read-only evidence, so
+ * they carry no Copy or Undo controls; automatic activity folds its full text into a detail.
+ */
+export function SavedMessage({
+  message,
+  openLink,
+}: {
+  message: RelayHistoryMessage;
+  openLink: ApplicationClient["openWebLink"];
+}) {
+  if (message.role === "activity")
+    return (
+      <ChatNotice
+        tone="info"
+        label="Earlier activity"
+        text={activitySummary(message.text)}
+        detail={message.text}
+      />
+    );
+  return (
+    <div className="saved-message" data-partial={message.partial || undefined}>
+      {message.partial && (
+        <p className="saved-message-partial muted">Only the end of this long message is shown.</p>
+      )}
+      <ChatMessage
+        block={{
+          type: message.role === "assistant" ? "message" : "prompt",
+          text: message.text,
+          key: message.id,
+        }}
+        at={message.at}
+        openLink={openLink}
+        copyable={false}
+      />
+    </div>
+  );
+}

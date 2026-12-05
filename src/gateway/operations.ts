@@ -390,6 +390,7 @@ export function applicationOperations(
     "plan-read": (request) => controller.planning.readPlan(request),
     "plan-action": (action) => controller.planning.planAction(action),
     "relay-message": (value) => controller.readRelayMessage(value),
+    "relay-history": (value) => controller.readRelayHistory(value),
     "relay-review": (value) => controller.relayReview(value),
     "task-action": (action) => controller.reviewing.taskAction(action),
     "chat-changes": (action) => controller.changes.chatChanges(action),

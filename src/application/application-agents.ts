@@ -5,6 +5,7 @@ import {
   type CustomAgentResponse,
   type DetailScope,
   parseCustomAgentRequest,
+  parseRelayHistoryRead,
 } from "../bridge/index.js";
 import type { SessionResourceFactory } from "../core/index.js";
 import { code60Paths } from "../platform/index.js";
@@ -295,6 +296,11 @@ export class ApplicationAgents {
   }
   readMessage(r: Request<"readMessage">) {
     return this.require(r.conversationId).readMessage(r);
+  }
+  /** Parsed here, at the routing boundary, before any owner is chosen. */
+  readHistoryPage(value: unknown) {
+    const request = parseRelayHistoryRead(value);
+    return this.require(request.conversationId).readHistoryPage(request);
   }
   reviewRequest(r: Request<"reviewRequest">) {
     return this.require(r.conversationId).reviewRequest(r);

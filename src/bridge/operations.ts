@@ -380,6 +380,9 @@ export const OPERATIONS = {
   "relay-message": op(unchecked)
     .returns<Bridge.RelayMessageSource>()
     .accepts<Bridge.RelayMessageRead>(),
+  "relay-history": op(unchecked)
+    .returns<Bridge.RelayHistoryPage>()
+    .accepts<Bridge.RelayHistoryRead>(),
   "relay-review": op(unchecked)
     .returns<Bridge.RelayReviewResponse>()
     .accepts<Bridge.RelayReviewRequest>(),

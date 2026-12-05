@@ -1,3 +1,4 @@
+import type { RelayHistoryMessage } from "../bridge/index.js";
 import type { PendingPermission, RunEvent, RunStatus } from "../core/index.js";
 import { type LiveStatus, type TurnTiming, turnTimings } from "./chat-presentation.js";
 import { type Block, transcript } from "./transcript.js";
@@ -35,6 +36,8 @@ export type TimelineItem =
       live: boolean;
     }
   | { kind: "reply"; id: string; index: number; at: string | undefined; block: Block }
+  /** A message saved before the live conversation, read back while scrolling up. */
+  | { kind: "saved"; id: string; message: RelayHistoryMessage }
   | { kind: "note"; id: string; index: number; block: Block }
   | { kind: "revision"; id: string }
   | { kind: "approvals"; id: "approvals"; requests: readonly PendingPermission[] }

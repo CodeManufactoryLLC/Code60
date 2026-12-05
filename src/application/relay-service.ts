@@ -13,6 +13,8 @@ import type {
   Plan,
   PlanAction,
   PlanRead,
+  RelayHistoryPage,
+  RelayHistoryRead,
   RelayMessageRead,
   RelayMessageSource,
   RelayReviewRequest,
@@ -31,6 +33,7 @@ import {
   isMcpControlTool,
   parseActivityContextArgs,
   planMarkdown,
+  RELAY_HISTORY_PAGE_SIZE,
   RELAY_OPERATING_ADDENDUM,
   renderCustomAssistantInstructions,
   renderRelayAcceptedPlanPrompt,
@@ -139,6 +142,13 @@ export class RelayService {
     }
   >();
   private sourceReads = 0;
+  /**
+   * Journal boundary where the on-screen live events begin. Scroll-back pages end here, so a
+   * saved message is never shown twice. Undefined when no live events are kept.
+   */
+  private liveStart: number | undefined;
+  private readonly pageCursors = new Map<string, { store: RelayStore; position: number }>();
+  private historyReads = 0;
   private initialHistory = "";
   private historyPending = false;
   private error: string | null = null;
@@ -491,6 +501,50 @@ export class RelayService {
       this.sourceReads--;
     }
   }
+  /** Reads one page of the saved conversation before the live one, oldest message first. */
+  async readHistoryPage(request: RelayHistoryRead): Promise<RelayHistoryPage> {
+    const store = this.store;
+    if (this.closing || !store || request.conversationId !== store.id)
+      throw new Error("Relay history is unavailable");
+    let before: number;
+    if (request.before) {
+      const cursor = this.pageCursors.get(request.before);
+      if (!cursor || cursor.store !== store)
+        throw new Error("Relay history cursor expired. Reopen Relay to load older messages.");
+      before = cursor.position;
+    } else before = this.liveStart ?? (await store.boundary());
+    if (this.historyReads >= 2) throw new Error("Relay history reads are busy. Try again.");
+    this.historyReads++;
+    try {
+      const page = await store.history(
+        before,
+        this.checkpoints?.excluded(store.id),
+        RELAY_HISTORY_PAGE_SIZE,
+      );
+      if (this.closing || store !== this.store)
+        throw new Error("Relay history is no longer available");
+      const cursor = page.cursor > 0 && !page.damaged ? randomUUID() : null;
+      if (cursor) this.pageCursors.set(cursor, { store, position: page.cursor });
+      while (this.pageCursors.size > 64) {
+        const oldest = this.pageCursors.keys().next().value;
+        if (oldest) this.pageCursors.delete(oldest);
+      }
+      return {
+        messages: page.messages.map(({ id, role, at, text, partial }) => ({
+          id,
+          role,
+          at,
+          text,
+          ...(partial ? { partial } : {}),
+        })),
+        cursor,
+        incomplete: page.incomplete,
+        damaged: page.damaged,
+      };
+    } finally {
+      this.historyReads--;
+    }
+  }
   handlesWorkerAction(request: Action): boolean {
     return this.currentWorkers().some((worker) =>
       request.type === "permission"
@@ -739,6 +793,7 @@ export class RelayService {
     } else {
       this.events.clear();
       this.replySummary.reset();
+      this.liveStart = undefined;
     }
     this.workerEvents.clear();
     this.workerReplies.clear();
@@ -836,6 +891,9 @@ export class RelayService {
       this.historyCursors.clear();
       const history = await store.history(undefined, this.checkpoints?.excluded(store.id));
       if (!current()) return;
+      // After Undo the kept events stay on screen, so the live conversation still starts where
+      // it did; otherwise it starts with this connection.
+      this.liveStart ??= history.sourceBound;
       this.setHistory(history);
       this.initialHistory = history.serialized;
       this.historyPending = true;
