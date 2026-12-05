@@ -1,7 +1,8 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
 import type { ApplicationClient, MemoryDetail } from "../bridge/index.js";
-import { MemoryRecall, RecallGroup, RecallMemory } from "./memory-recall.js";
+import { MemoryRecall, RecallBubble, RecallGroup, RecallMemory } from "./memory-recall.js";
+import type { RecallRecord } from "./memory-recall-model.js";
 
 const at = "2026-11-15T12:00:00.000Z";
 const record = {
@@ -83,4 +84,43 @@ it("labels a zero-hit current turn and removes the previous indicator", () => {
   );
   expect(malformed).toContain("incomplete or malformed");
   expect(malformed).not.toContain("No memories recalled");
+});
+it("collapses each turn to a heading with its memory count and previews memories as quoted bubbles", () => {
+  const ids = [
+    { id: "a", at },
+    { id: "b", at },
+    { id: "c", at },
+  ];
+  const records = new Map<string, RecallRecord>([
+    ["a", { detail: { record: { ...record, type: "semantic" }, incomplete: true } }],
+    ["b", { unavailable: true }],
+  ]);
+  const html = renderToStaticMarkup(
+    <RecallGroup
+      turn={{ key: "1", turn: 4, ids, current: false, malformed: false }}
+      records={records}
+    />,
+  );
+  expect(html).toContain('class="cds--accordion__item memory-recall-turn"');
+  expect(html).toContain('aria-expanded="false"');
+  expect(html).toContain('<span class="memory-recall-count">3 memories</span>');
+  expect(html).toContain(
+    '<span class="memory-recall-bubble"><q>&lt;script&gt;memory&lt;/script&gt;\nexact text</q></span> <span class="memory-recall-type">(semantic)</span>',
+  );
+  expect(html).toContain("Memory unavailable.");
+  expect(html).toContain("Loading memory");
+  // Full details belong to the dialog, not the collapsed list.
+  expect(html).not.toContain("Evidence quotes");
+  expect(html).not.toContain("<dt>Scope</dt>");
+  expect(
+    renderToStaticMarkup(
+      <RecallGroup
+        turn={{ key: "1", turn: 4, ids: [{ id: "a", at }], current: false, malformed: false }}
+        records={records}
+      />,
+    ),
+  ).toContain("1 memory<");
+  expect(renderToStaticMarkup(<RecallBubble value={records.get("a")} onOpen={() => {}} />)).toMatch(
+    /^<button type="button" class="memory-recall-open">/,
+  );
 });

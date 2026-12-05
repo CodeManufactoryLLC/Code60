@@ -270,7 +270,7 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
   feature(
     "memory-recall",
     "Memory Recall",
-    "Inspect memories recorded as used by the displayed chat, grouped by dispatched turn.",
+    "Inspect memories recorded as used by the displayed chat in a collapsed list of dispatched turns, each showing its memory count; select a memory to open its full details.",
     "Relay, project or worker chat → right sidebar → Files view dropdown → Memory Recall",
     "none",
     "human-only",

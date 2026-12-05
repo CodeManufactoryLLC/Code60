@@ -1198,7 +1198,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/workspace.md",
       "lines": 150,
-      "bytes": 10134,
+      "bytes": 10219,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
