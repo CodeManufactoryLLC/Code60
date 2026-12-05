@@ -15,6 +15,9 @@ export const MCP_PROTOCOL_VERSION = "2025-11-25";
 /** ACP protocol versions the Code60 client accepts in an agent's initialize response. */
 export const ACP_PROTOCOL_VERSIONS: readonly number[] = [1];
 
+/** GitHub REST API version the GitHub integration requests in `X-GitHub-Api-Version`. */
+export const GITHUB_REST_API_VERSION = "2022-11-28";
+
 /** Exact ACP adapter releases launched by the standard Claude and Codex commands. */
 export const ACP_ADAPTER_PINS = {
   claude: { package: "@agentclientprotocol/claude-agent-acp", version: "0.110.1" },

@@ -3,6 +3,7 @@ export {
   collectApprovalAlerts,
   collectDraftPlanAlerts,
   collectFailedPlanAlerts,
+  collectFinishedAlerts,
   collectHealthAlerts,
   collectSchedulerExecutionAlerts,
   collectSchedulerLiveAlerts,
@@ -10,6 +11,7 @@ export {
   collectWorkflowFailureAlert,
   collectWorkflowLiveAlerts,
   collectWorkspaceAlerts,
+  NO_FINISHED_TURNS,
   type SchedulerExecutionNotice,
   schedulerExecutionAlertKey,
 } from "./alert-producers.js";

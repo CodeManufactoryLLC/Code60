@@ -89,7 +89,7 @@ export interface OpenSpecCommandOptions {
 
 /**
  * Reads a project's `openspec/` folder and runs the user's own `openspec` command in the project
- * for validate, archive and new change (KB-ARCH-015). Reads never write.
+ * for validate, archive and new change (KB-ARCH-016). Reads never write.
  */
 export class HostOpenSpec {
   private readonly run: (args: string[], cwd: string) => Promise<CommandResult>;

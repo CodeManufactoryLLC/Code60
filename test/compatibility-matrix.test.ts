@@ -9,6 +9,7 @@ import { PROVIDERS } from "../src/application/provider-catalog.js";
 import {
   ACP_ADAPTER_PINS,
   ACP_PROTOCOL_VERSIONS,
+  GITHUB_REST_API_VERSION,
   MCP_PROTOCOL_VERSION,
   MCP_PROTOCOL_VERSIONS,
   OPENSPEC_TESTED_VERSION,
@@ -87,6 +88,9 @@ describe("COMPATIBILITY.md", () => {
     expect(server).toContain(`${code(MCP_PROTOCOL_VERSION)} (preferred)`);
     const sdk = PKG.dependencies["@modelcontextprotocol/sdk"]?.replace(/^[\^~]/, "");
     expect(row("MCP, connectors")).toContain(`MCP SDK ${sdk}`);
+    const github = row("GitHub REST API");
+    expect(github).toContain(code(GITHUB_REST_API_VERSION));
+    expect(github).toContain(`Octokit core ${PKG.dependencies["@octokit/core"]}`);
   });
 
   it("lists every catalog provider with its pinned release and launch command", () => {

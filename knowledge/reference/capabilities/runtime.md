@@ -111,12 +111,12 @@ Schema version: 1
 
 - ID: `alerts`
 - Status: shipped
-- Purpose: Surface app-wide items needing human attention in the upper-right header bell, with an unread count badge, clickable internal navigation links, and read/unread management.
-- Access: Header → Alerts bell
+- Purpose: Surface items needing human attention in the header bell with unread count, links and read/unread management; the desktop app also shows them as system notifications while its window is in the background, plus a Dock badge and tray entry.
+- Access: Header → Alerts bell; Settings → Notifications
 - Prerequisite: none
 - Agent access: human-only
 - Confirmation: None.
-- Limits: Database-independent and persisted privately in local backend state. Links target only validated internal Code60 destinations; never stores prompts, transcripts, credentials or arbitrary paths, and never exposed to agents, MCP or awareness.
+- Limits: Database-independent, persisted privately in backend state; links target only internal destinations; never stores prompts, transcripts, credentials or paths, and never exposed to agents, MCP or awareness. Notifications are desktop-only; the backend reduces them to the chosen detail (full, kind, count) before the shell reads them (SEC-1.6.11).
 - Pages: none
-- Settings sections: none
+- Settings sections: `notifications`
 - Tools: none

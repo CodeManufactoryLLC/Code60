@@ -711,11 +711,11 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
   feature(
     "alerts",
     "Alerts",
-    "Surface app-wide items needing human attention in the upper-right header bell, with an unread count badge, clickable internal navigation links, and read/unread management.",
-    "Header → Alerts bell",
+    "Surface items needing human attention in the header bell with unread count, links and read/unread management; the desktop app also shows them as system notifications while its window is in the background, plus a Dock badge and tray entry.",
+    "Header → Alerts bell; Settings → Notifications",
     "none",
     "human-only",
-    "Database-independent and persisted privately in local backend state. Links target only validated internal Code60 destinations; never stores prompts, transcripts, credentials or arbitrary paths, and never exposed to agents, MCP or awareness.",
+    "Database-independent, persisted privately in backend state; links target only internal destinations; never stores prompts, transcripts, credentials or paths, and never exposed to agents, MCP or awareness. Notifications are desktop-only; the backend reduces them to the chosen detail (full, kind, count) before the shell reads them (SEC-1.6.11).",
     "None.",
   ),
   feature(
@@ -800,6 +800,7 @@ export const SETTINGS_CAPABILITIES = {
   "table-defaults": "settings",
   text: "settings",
   "polling-settings": "settings",
+  notifications: "alerts",
   plugins: "plugins",
   rules: "global-rules",
   updates: "updates",
@@ -1011,7 +1012,7 @@ export const CAPABILITY_CATEGORIES: readonly CapabilityCategory[] = [
     kbId: "KB-REF-020",
     title: "Capabilities: Plugins",
     summary:
-      "Generated capability specs for Settings → Plugins, which switches first-party plugins on and off (KB-ARCH-015), and the OpenSpec plugin.",
+      "Generated capability specs for Settings → Plugins, which switches first-party plugins on and off (KB-ARCH-016), and the OpenSpec plugin.",
     tags: ["capabilities", "plugins", "settings", "reference"],
     capabilities: ["plugins", "openspec"],
   },
