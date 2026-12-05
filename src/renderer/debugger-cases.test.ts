@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { DebugCase, DebugRepairAttempt, DebugSnapshot } from "../bridge/index.js";
+import type { DebugCase, DebugLoop, DebugRepairAttempt, DebugSnapshot } from "../bridge/index.js";
 import {
   debugCaseActions,
   debugCaseRow,
@@ -7,6 +7,9 @@ import {
   debugCaseTimeline,
   debugEscalateAvailability,
   debugFilterCounts,
+  debugLoopActions,
+  debugLoopRow,
+  debugProblemRows,
   debugRowTime,
   filterDebugRows,
   formatDebugDue,
@@ -481,5 +484,120 @@ describe("Debugger case rows", () => {
     expect(formatDebugDue("not a date", NOW)).toBe("due now");
     expect(debugRowTime(undefined)).toBeUndefined();
     expect(debugRowTime("2026-12-03T11:00:00.000Z")).toMatch(/^December 3rd, 2026, /);
+  });
+});
+
+describe("Debugger workflow loop rows", () => {
+  const repairing: DebugLoop = {
+    workflowId: "W1",
+    name: "Ship it",
+    task: "Fix tests",
+    taskIndex: 1,
+    taskCount: 3,
+    phase: "worker",
+    repairsUsed: 1,
+    repairsAllowed: 2,
+    retriesUsed: 0,
+    retriesAllowed: 2,
+    reason: "Two tests still fail.",
+    since: "2026-12-03T10:50:00.000Z",
+    updatedAt: "2026-12-03T10:55:00.000Z",
+  };
+
+  it("answers the five questions for a task the workflow is repairing", () => {
+    const row = debugLoopRow(repairing);
+    expect(row).toMatchObject({
+      kind: "loop",
+      id: "loop:W1",
+      title: "Workflow: Ship it",
+      open: true,
+      bucket: "active",
+    });
+    expect(row.detected).toEqual({
+      area: "Workflow",
+      by: "the workflow engine",
+      at: "2026-12-03T10:50:00.000Z",
+      summary: "Two tests still fail.",
+      detail: "Task 2 of 3: Fix tests. Latest reason: Two tests still fail.",
+    });
+    expect(row.escalation).toEqual({
+      trail: ["worker"],
+      current: "worker",
+      note: "Not escalated while repairs or retries are left.",
+    });
+    expect(row.handled).toEqual({
+      status: "working",
+      text: "Not yet, the worker is on repair pass 1 of 2",
+      at: "2026-12-03T10:50:00.000Z",
+    });
+    expect(row.scheduled).toEqual({
+      text: "Verifier checks repair pass 1 of 2",
+      detail: "If it rejects: repair pass 2 of 2.",
+    });
+    expect(row.retries).toEqual({
+      repairs: "Repair 1 of 2, retry 0 of 2",
+      relay: "1 repair and 2 retries left",
+    });
+  });
+
+  it("follows the loop from repairs into fresh-session retries and their end", () => {
+    const checking = debugLoopRow({ ...repairing, phase: "verifier", repairsUsed: 2 });
+    expect(checking.escalation).toMatchObject({
+      trail: ["worker", "verifier"],
+      current: "verifier",
+    });
+    expect(checking.handled.text).toBe("Not yet, the verifier is checking repair pass 2 of 2");
+    expect(checking.scheduled).toEqual({
+      text: "Verifier's verdict",
+      detail: "If it rejects: fresh-session retry 1 of 2.",
+    });
+
+    const retrying = debugLoopRow({ ...repairing, repairsUsed: 0, retriesUsed: 2, reason: null });
+    expect(retrying.handled.text).toBe("Not yet, the worker is on fresh-session retry 2 of 2");
+    expect(retrying.detected.summary).toBe("A task was sent back for another attempt.");
+    expect(retrying.detected.detail).toBe("Task 2 of 3: Fix tests. No reason was given.");
+    expect(retrying.scheduled.detail).toBe("If it rejects: repair pass 1 of 2.");
+    expect(retrying.retries).toEqual({
+      repairs: "Repair 0 of 2, retry 2 of 2",
+      relay: "2 repairs and 0 retries left",
+    });
+
+    const last = debugLoopRow({ ...repairing, repairsUsed: 2, retriesUsed: 2 });
+    expect(last.scheduled.detail).toBe(
+      "If it rejects: the workflow fails and comes here as a problem.",
+    );
+  });
+
+  it("lists loops in progress beside cases, and offers only the way to Workflows", () => {
+    const rows = debugProblemRows(
+      {
+        ...settings,
+        open: [relayHealth, signIn],
+        history: [fixedByMaintenance],
+        loops: [repairing],
+      },
+      NOW,
+    );
+    expect(rows.map((row) => row.title)).toEqual([
+      "Providers signed in: Claude",
+      "Workflow: Ship it",
+      "Relay connection",
+      "Stale temporary files",
+    ]);
+    expect(debugFilterCounts(rows)).toEqual({ all: 4, waiting: 1, active: 2, resolved: 1 });
+    expect(filterDebugRows(rows, "active").map((row) => row.kind)).toEqual(["loop", "case"]);
+    // A snapshot from before loops existed lists only its cases.
+    const legacy = { ...settings, open: [relayHealth], history: [] } as unknown as DebugSnapshot;
+    expect(debugProblemRows(legacy, NOW).map((row) => row.kind)).toEqual(["case"]);
+
+    expect(debugLoopActions({ canNavigate: true })).toEqual([
+      {
+        id: "link",
+        label: "Open Workflows",
+        disabled: false,
+        link: { kind: "page", id: "workflows", label: "Workflows" },
+      },
+    ]);
+    expect(debugLoopActions({ canNavigate: false })).toEqual([]);
   });
 });

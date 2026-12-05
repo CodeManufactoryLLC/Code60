@@ -275,6 +275,38 @@ describe("DebuggerView", () => {
     expect(html).not.toContain("KB-OPS-006");
   });
 
+  it("lists a workflow task that is repairing as an in-progress row with live counters", () => {
+    const loop = {
+      workflowId: "W1",
+      name: "Ship it",
+      task: "Fix tests",
+      taskIndex: 0,
+      taskCount: 2,
+      phase: "worker" as const,
+      repairsUsed: 1,
+      repairsAllowed: 2,
+      retriesUsed: 0,
+      retriesAllowed: 2,
+      reason: "Two tests still fail.",
+      since: "2026-12-03T10:50:00.000Z",
+      updatedAt: "2026-12-03T10:55:00.000Z",
+    };
+    const html = view({ snapshot: { ...snapshot, loops: [loop] } });
+    expect(html).toContain("In progress (1)");
+    expect(html).toContain("Workflow: Ship it");
+    expect(html).toContain("Task 1 of 2: Fix tests. Latest reason: Two tests still fail.");
+    expect(html).toContain('aria-current="step">Workflow worker</li>');
+    expect(html).toContain("Not escalated while repairs or retries are left.");
+    expect(html).toContain("Not yet, the worker is on repair pass 1 of 2");
+    expect(html).toContain("Verifier checks repair pass 1 of 2");
+    expect(html).toContain("If it rejects: repair pass 2 of 2.");
+    expect(html).toContain("Repair 1 of 2, retry 0 of 2");
+    expect(html).toContain('id="debugger-actions-loop-W1"');
+    // Expanded, it says what happens if the loop runs out.
+    const open = view({ snapshot: { ...snapshot, loops: [loop] }, focusCaseId: "loop:W1" });
+    expect(open).toContain("comes back here as a failed workflow problem");
+  });
+
   it("shows Relay's question with Relay one click away, and Relay's readiness", () => {
     const asked: DebugCase = {
       ...relayCase,

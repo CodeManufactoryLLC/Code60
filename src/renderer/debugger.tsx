@@ -34,6 +34,7 @@ import {
   type DebugAutonomyDomain,
   type DebugCase,
   type DebugDeepLink,
+  type DebugLoop,
   type DebugMetrics,
   type DebugRepairAttempt,
   type DebugSnapshot,
@@ -45,12 +46,13 @@ import {
   DEBUG_HOLDER_LABELS,
   type DebugCaseAction,
   type DebugCaseFilter,
-  type DebugCaseRow,
   type DebugHandledStatus,
+  type DebugProblemRow,
   debugCaseActions,
-  debugCaseRows,
   debugCaseTimeline,
   debugFilterCounts,
+  debugLoopActions,
+  debugProblemRows,
   debugRowTime,
   describeDebugAttemptResult,
   filterDebugRows,
@@ -167,7 +169,7 @@ export function DebuggerView({
   const autonomy = snapshot?.autonomy ?? null;
   const now = new Date();
   const diagnosing = snapshot?.diagnosing ?? false;
-  const rows = snapshot ? debugCaseRows(snapshot, now) : [];
+  const rows = snapshot ? debugProblemRows(snapshot, now) : [];
   const counts = debugFilterCounts(rows);
   const shown = filterDebugRows(rows, filter);
   const isExpanded = (id: string) => expanded.has(id) || id === focusCaseId;
@@ -178,12 +180,13 @@ export function DebuggerView({
       else next.add(id);
       return next;
     });
-  const perform = (action: DebugCaseAction, item: DebugCase) => {
+  const perform = (action: DebugCaseAction, row: DebugProblemRow) => {
     if (action.link) onNavigate?.(action.link);
-    else if (action.id === "repair") onRepair(item.id);
-    else if (action.id === "recheck") onRecheck(item.id);
-    else if (action.id === "escalate") onEscalate(item.id);
-    else if (action.id === "close") onClose(item.id);
+    else if (row.kind !== "case") return;
+    else if (action.id === "repair") onRepair(row.item.id);
+    else if (action.id === "recheck") onRecheck(row.item.id);
+    else if (action.id === "escalate") onEscalate(row.item.id);
+    else if (action.id === "close") onClose(row.item.id);
   };
 
   return (
@@ -292,21 +295,21 @@ export function DebuggerView({
               </TableHead>
               <TableBody>
                 {shown.map((row) => {
-                  const { item } = row;
-                  const actions = snapshot
-                    ? debugCaseActions(row, snapshot, {
-                        now,
-                        busy,
-                        canNavigate: Boolean(onNavigate),
-                      })
-                    : [];
+                  const canNavigate = Boolean(onNavigate);
+                  const actions =
+                    row.kind === "loop"
+                      ? debugLoopActions({ canNavigate })
+                      : snapshot
+                        ? debugCaseActions(row, snapshot, { now, busy, canNavigate })
+                        : [];
+                  const menuId = `debugger-actions-${row.id.replace(/[^\w-]/g, "-")}`;
                   return (
-                    <Fragment key={item.id}>
+                    <Fragment key={row.id}>
                       <TableExpandRow
-                        isExpanded={isExpanded(item.id)}
-                        onExpand={() => toggle(item.id)}
-                        aria-label={`Show details for ${item.title}`}
-                        className={item.id === focusCaseId ? "debugger-focus-row" : undefined}
+                        isExpanded={isExpanded(row.id)}
+                        onExpand={() => toggle(row.id)}
+                        aria-label={`Show details for ${row.title}`}
+                        className={row.id === focusCaseId ? "debugger-focus-row" : undefined}
                       >
                         <TableCell>
                           <DetectedCell row={row} />
@@ -328,6 +331,9 @@ export function DebuggerView({
                               {formatDateTime(row.scheduled.at)}, {row.scheduled.due}
                             </p>
                           )}
+                          {row.scheduled.detail && (
+                            <p className="debugger-case-meta">{row.scheduled.detail}</p>
+                          )}
                         </TableCell>
                         <TableCell>
                           <p className="debugger-cell-main">{row.retries.repairs}</p>
@@ -336,9 +342,9 @@ export function DebuggerView({
                         <TableCell className="cds--table-column-menu">
                           {actions.length > 0 && (
                             <OverflowMenu
-                              id={`debugger-actions-${item.id}`}
-                              ariaLabel={`Actions for ${item.title}`}
-                              iconDescription={`Actions for ${item.title}`}
+                              id={menuId}
+                              ariaLabel={`Actions for ${row.title}`}
+                              iconDescription={`Actions for ${row.title}`}
                               enterDelayMs={400}
                               flipped
                               size="sm"
@@ -349,19 +355,23 @@ export function DebuggerView({
                                   itemText={action.label}
                                   disabled={action.disabled}
                                   hasDivider={action.id === "close"}
-                                  onClick={() => perform(action, item)}
+                                  onClick={() => perform(action, row)}
                                 />
                               ))}
                             </OverflowMenu>
                           )}
                         </TableCell>
                       </TableExpandRow>
-                      {isExpanded(item.id) && (
+                      {isExpanded(row.id) && (
                         <TableExpandedRow colSpan={COLUMNS}>
-                          <CaseDetail
-                            item={item}
-                            repair={debugRepairAvailability(item, autonomy, now)}
-                          />
+                          {row.kind === "case" ? (
+                            <CaseDetail
+                              item={row.item}
+                              repair={debugRepairAvailability(row.item, autonomy, now)}
+                            />
+                          ) : (
+                            <LoopDetail loop={row.loop} />
+                          )}
                         </TableExpandedRow>
                       )}
                     </Fragment>
@@ -421,20 +431,21 @@ export function DebuggerView({
 }
 
 /** Question 1: which problem, where, found by which check and when. */
-function DetectedCell({ row }: { row: DebugCaseRow }) {
+function DetectedCell({ row }: { row: DebugProblemRow }) {
   return (
     <>
-      <p className="debugger-cell-main">{row.item.title}</p>
+      <p className="debugger-cell-main">{row.title}</p>
       <p className="debugger-case-meta">
         {row.detected.area}. Detected by {row.detected.by}, {formatDateTime(row.detected.at)}.
       </p>
+      {row.detected.detail && <p className="debugger-case-meta">{row.detected.detail}</p>}
     </>
   );
 }
 
 /** Question 2: everyone the case reached so far, with the current holder marked. */
-function EscalationCell({ row }: { row: DebugCaseRow }) {
-  const { trail, current, why } = row.escalation;
+function EscalationCell({ row }: { row: DebugProblemRow }) {
+  const { trail, current, why, note } = row.escalation;
   if (!trail.length) {
     return (
       <>
@@ -460,6 +471,7 @@ function EscalationCell({ row }: { row: DebugCaseRow }) {
         {current ? `Now with ${DEBUG_HOLDER_LABELS[current]}` : "Nobody holds it now"}
         {why && current === "person" ? `. ${why}.` : "."}
       </p>
+      {note && <p className="debugger-case-meta">{note}</p>}
     </>
   );
 }
@@ -470,7 +482,7 @@ function HandledCell({
   actions,
   onNavigate,
 }: {
-  row: DebugCaseRow;
+  row: DebugProblemRow;
   actions: readonly DebugCaseAction[];
   onNavigate?(link: DebugDeepLink): void;
 }) {
@@ -496,7 +508,7 @@ function HandledCell({
               key={action.id}
               inline
               href="#"
-              aria-label={`${action.label} for ${row.item.title}`}
+              aria-label={`${action.label} for ${row.title}`}
               onClick={(event) => {
                 event.preventDefault();
                 if (action.link) onNavigate(action.link);
@@ -550,6 +562,23 @@ function CaseDetail({
           </li>
         ))}
       </ol>
+    </div>
+  );
+}
+
+/** A live workflow loop's details: where it stands and what happens if it runs out. */
+function LoopDetail({ loop }: { loop: DebugLoop }) {
+  return (
+    <div className="debugger-case-detail">
+      <p>
+        The workflow engine repairs this task on its own: the verifier sends rejected work back to
+        the same worker for a repair pass, and once repair passes run out it starts the task again
+        in a fresh session. Nothing reaches Relay or you while either is left.
+      </p>
+      <p>If both run out, the workflow stops and comes back here as a failed workflow problem.</p>
+      <p className="debugger-case-meta">
+        Repairing since {formatDateTime(loop.since)}, last change {formatDateTime(loop.updatedAt)}.
+      </p>
     </div>
   );
 }
