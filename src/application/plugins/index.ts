@@ -11,6 +11,7 @@ import {
   pluginMethodOf,
   pluginStates,
 } from "../../bridge/index.js";
+import { HostOpenSpec } from "./openspec/host.js";
 import type { PluginHostPorts } from "./ports.js";
 import type { PluginMigrations } from "./store.js";
 import { HostProjectTasks } from "./tasks/host.js";
@@ -42,6 +43,15 @@ function tasksHandlers(ports: PluginHostPorts): Handlers<"tasks"> {
     save: (input) => host.save(input),
     place: (input) => host.place(input),
     delete: (input) => host.delete(input),
+  };
+}
+
+function openSpecHandlers(ports: PluginHostPorts): Handlers<"openspec"> {
+  const host = new HostOpenSpec(ports);
+  return {
+    overview: (input) => host.overview(input),
+    change: (input) => host.change(input),
+    spec: (input) => host.spec(input),
   };
 }
 
@@ -102,7 +112,10 @@ export class HostPlugins {
         ports.changed();
       },
     });
-    this.#handlers = { tasks: tasksHandlers(scoped("tasks")) };
+    this.#handlers = {
+      tasks: tasksHandlers(scoped("tasks")),
+      openspec: openSpecHandlers(scoped("openspec")),
+    };
   }
 
   /** One counter per plugin that has written since the application started. */

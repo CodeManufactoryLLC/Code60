@@ -1,8 +1,6 @@
 import {
-  type OpenProject,
   PROJECT_TASK_STATUS_LABELS,
   PROJECT_TASK_STATUSES,
-  type ProjectEntry,
   type ProjectTask,
   type ProjectTaskIdentity,
   type ProjectTaskStatus,
@@ -21,64 +19,6 @@ export interface TaskDraft {
   status: ProjectTaskStatus;
 }
 export type TaskDraftProblems = Partial<Record<keyof TaskDraft, string>>;
-
-/** The folder name of a project path, for compact labels. Separators of every host are accepted. */
-export function projectLabel(path: string): string {
-  const trimmed = path.replace(/[\\/]+$/, "");
-  return trimmed.slice(Math.max(trimmed.lastIndexOf("/"), trimmed.lastIndexOf("\\")) + 1) || path;
-}
-
-/** A project whose tasks the page can show: an open project, or a recent one that is not open. */
-export interface TaskProject {
-  key: string;
-  path: string;
-  /** Set for open projects, which are addressed by id. */
-  projectId?: string;
-  active: boolean;
-}
-
-/** Open projects first, then recent projects that are not open, newest first, without repeats. */
-export function taskProjects(
-  open: readonly OpenProject[],
-  recent: readonly ProjectEntry[],
-): TaskProject[] {
-  const opened = open.map((project) => ({
-    key: `open:${project.id}`,
-    path: project.path,
-    projectId: project.id,
-    active: project.active,
-  }));
-  const seen = new Set(opened.map((project) => project.path));
-  const recents: TaskProject[] = [];
-  for (const entry of recent) {
-    if (seen.has(entry.path)) continue;
-    seen.add(entry.path);
-    recents.push({ key: `recent:${entry.path}`, path: entry.path, active: false });
-  }
-  return [...opened, ...recents];
-}
-
-/** The chosen project while it is listed, otherwise the active one, otherwise the first. */
-export function selectedTaskProject(
-  projects: readonly TaskProject[],
-  chosen: string | undefined,
-): TaskProject | undefined {
-  return (
-    projects.find((project) => project.key === chosen) ??
-    projects.find((project) => project.active) ??
-    projects[0]
-  );
-}
-
-export function taskIdentity(
-  project: TaskProject | undefined,
-  databaseEpoch: number | undefined,
-): ProjectTaskIdentity | undefined {
-  if (!project || databaseEpoch === undefined) return undefined;
-  return project.projectId
-    ? { projectId: project.projectId, databaseEpoch }
-    : { projectPath: project.path, databaseEpoch };
-}
 
 const ordered = (a: ProjectTask, b: ProjectTask) =>
   a.position - b.position || a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id);

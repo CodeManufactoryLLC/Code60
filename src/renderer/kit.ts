@@ -7,6 +7,7 @@ export { Button } from "./carbon/button.js";
 export { DropdownMenu } from "./carbon/dropdown-menu.js";
 export { Select, TextInput } from "./carbon/fields.js";
 export { Textarea } from "./carbon/textarea.js";
+export { ChatMarkdown } from "./chat-markdown.js";
 export { DataTable, orderedRows, type TableOptions } from "./data-table.js";
 export { formatDateTime } from "./date-format.js";
 export { errorMessage } from "./error-message.js";

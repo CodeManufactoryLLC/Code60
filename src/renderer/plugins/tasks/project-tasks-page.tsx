@@ -1,15 +1,16 @@
-import { ContentSwitcher, SelectItem, SelectItemGroup, Switch } from "@carbon/react";
+import { ContentSwitcher, Switch } from "@carbon/react";
 import { useEffect, useMemo, useReducer, useRef, useState } from "react";
 import type { ProjectTask, Snapshot } from "../../../bridge/index.js";
 import { PROJECT_TASK_LIMIT } from "../../../bridge/index.js";
 import type { Rectangle, RowDensity, TableLines, TextStyles } from "../../kit.js";
+import { AnchoredMenu, Button as AppButton, ErrorNotice, PageTitle } from "../../kit.js";
 import {
-  AnchoredMenu,
-  Button as AppButton,
-  Select as CarbonSelect,
-  ErrorNotice,
-  PageTitle,
-} from "../../kit.js";
+  ProjectPicker,
+  pluginProjectIdentity,
+  pluginProjects,
+  projectLabel,
+  selectedPluginProject,
+} from "../projects.js";
 import { ProjectTaskBoard } from "./project-task-board.js";
 import { ProjectTaskDetails } from "./project-task-details.js";
 import { ProjectTaskDialog } from "./project-task-dialog.js";
@@ -17,15 +18,11 @@ import { ProjectTaskList } from "./project-task-list.js";
 import {
   detailsTask,
   emptyTaskDraft,
-  projectLabel,
   readTaskView,
-  selectedTaskProject,
   type TaskView,
   taskActions,
   taskDetails,
   taskDraft,
-  taskIdentity,
-  taskProjects,
   writeTaskView,
 } from "./project-tasks-model.js";
 import { type ProjectTasksApi, ProjectTasksSession } from "./project-tasks-session.js";
@@ -68,11 +65,9 @@ export function ProjectTasksPage({
   const [selected, setSelected] = useState<string>();
   const [details, changeDetails] = useReducer(taskDetails, undefined);
   const opener = useRef<Element | null>(null);
-  const projects = taskProjects(snapshot.openProjects ?? [], snapshot.projects ?? []);
-  const project = selectedTaskProject(projects, chosen);
-  const openChoices = projects.filter((entry) => entry.projectId);
-  const recentChoices = projects.filter((entry) => !entry.projectId);
-  const identity = taskIdentity(project, snapshot.databaseEpoch);
+  const projects = pluginProjects(snapshot.openProjects ?? [], snapshot.projects ?? []);
+  const project = selectedPluginProject(projects, chosen);
+  const identity = pluginProjectIdentity(project, snapshot.databaseEpoch);
   const revision = snapshot.pluginRevisions?.tasks;
 
   // Reload when the page becomes visible, the project changes or any task write lands.
@@ -157,31 +152,12 @@ export function ProjectTasksPage({
   };
   const controls = (
     <div className="project-tasks-controls">
-      {projects.length > 1 && project && (
-        <CarbonSelect
-          labelText="Project"
-          inline
-          size="sm"
-          className="project-tasks-project"
-          value={project.key}
-          onChange={(event) => setChosen(event.target.value)}
-        >
-          {openChoices.length > 0 && (
-            <SelectItemGroup label="Open">
-              {openChoices.map((entry) => (
-                <SelectItem key={entry.key} value={entry.key} text={projectLabel(entry.path)} />
-              ))}
-            </SelectItemGroup>
-          )}
-          {recentChoices.length > 0 && (
-            <SelectItemGroup label="Recent">
-              {recentChoices.map((entry) => (
-                <SelectItem key={entry.key} value={entry.key} text={projectLabel(entry.path)} />
-              ))}
-            </SelectItemGroup>
-          )}
-        </CarbonSelect>
-      )}
+      <ProjectPicker
+        projects={projects}
+        project={project}
+        className="project-tasks-project"
+        onChoose={setChosen}
+      />
       <ContentSwitcher
         size="sm"
         className="project-tasks-view"

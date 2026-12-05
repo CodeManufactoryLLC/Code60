@@ -21,6 +21,7 @@ import "./carbon/debugger.scss";
 import "./carbon/usage.scss";
 import "./carbon/mission-control.scss";
 import "./carbon/vector-search.scss";
+import "./carbon/openspec.scss";
 import "./carbon/project-tasks.scss";
 
 document.documentElement.classList.add("carbon-app");

@@ -7,40 +7,23 @@ import {
   projectTaskSchema,
   projectTaskStatusSchema,
 } from "../../contracts/index.js";
-import {
-  type ProjectRequestIdentity,
-  pairedProjectIdentity,
-  projectRequestFields,
-} from "../project-identity.js";
 import { pluginMethod } from "./method.js";
+import { pluginProjectFields, validPluginProject } from "./project.js";
 
 const id = z.string().uuid();
 const revision = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
 
-/**
- * An open project is addressed by id. A recent project that is not open is addressed by its
- * canonical path instead, always with the database epoch so stale windows cannot write.
- */
-const taskProjectFields = {
-  ...projectRequestFields,
-  projectPath: z.string().min(1).max(4096).optional(),
-};
-const validTaskProject = (value: ProjectRequestIdentity & { projectPath?: string | undefined }) =>
-  value.projectPath === undefined
-    ? pairedProjectIdentity(value)
-    : value.projectId === undefined && value.databaseEpoch !== undefined;
-
 const identitySchema = z
-  .strictObject(taskProjectFields)
-  .refine(validTaskProject, "Invalid project identity");
+  .strictObject(pluginProjectFields)
+  .refine(validPluginProject, "Invalid project identity");
 const saveSchema = z
   .strictObject({
-    ...taskProjectFields,
+    ...pluginProjectFields,
     ...projectTaskFieldsSchema.shape,
     id: id.optional(),
     revision: revision.optional(),
   })
-  .refine(validTaskProject, "Invalid project identity")
+  .refine(validPluginProject, "Invalid project identity")
   .refine(
     (value) => (value.id === undefined) === (value.revision === undefined),
     "Edits need the task revision",
@@ -48,17 +31,17 @@ const saveSchema = z
 /** Puts a task at `index` of the `status` column: a reorder, a column change, or both. */
 const placeSchema = z
   .strictObject({
-    ...taskProjectFields,
+    ...pluginProjectFields,
     id,
     status: projectTaskStatusSchema,
     revision,
     // A column never holds more than the project's task limit; a larger index lands at the end.
     index: z.number().int().min(0).max(PROJECT_TASK_LIMIT),
   })
-  .refine(validTaskProject, "Invalid project identity");
+  .refine(validPluginProject, "Invalid project identity");
 const deleteSchema = z
-  .strictObject({ ...taskProjectFields, id })
-  .refine(validTaskProject, "Invalid project identity");
+  .strictObject({ ...pluginProjectFields, id })
+  .refine(validPluginProject, "Invalid project identity");
 
 export type ProjectTaskIdentity = z.infer<typeof identitySchema>;
 export type SaveProjectTask = z.input<typeof saveSchema>;

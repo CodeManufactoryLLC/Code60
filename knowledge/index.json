@@ -396,7 +396,7 @@
       "updated": "2026-12-04",
       "path": "knowledge/architecture/c4/components-backend.md",
       "lines": 56,
-      "bytes": 3421,
+      "bytes": 3440,
       "code_refs": [
         "architecture/structurizr/model/components-gateway.dsl",
         "test/boundaries.test.ts"
@@ -771,14 +771,15 @@
       "summary": "Features can be packaged as first-party plugins that live in this repository and register through manifests known at build time; Code60 does not load outside plugin code at runtime.",
       "updated": "2026-12-05",
       "path": "knowledge/architecture/decisions/plugin-seam.md",
-      "lines": 113,
-      "bytes": 6242,
+      "lines": 115,
+      "bytes": 6479,
       "code_refs": [
         "src/contracts/navigation.ts",
         "src/contracts/knowledge.ts",
         "src/bridge/operations.ts",
         "src/application/controller.ts",
         "src/application/plugins/tasks/host.ts",
+        "src/application/plugins/openspec/host.ts",
         "src/renderer/app-pages.tsx",
         "test/boundaries.test.ts"
       ],
@@ -1685,11 +1686,11 @@
       "domain": "reference",
       "kind": "reference",
       "status": "active",
-      "summary": "Generated capability specs for Settings → Plugins, which switches first-party plugins on and off (KB-ARCH-015).",
+      "summary": "Generated capability specs for Settings → Plugins, which switches first-party plugins on and off (KB-ARCH-015), and the OpenSpec plugin.",
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/plugins.md",
-      "lines": 38,
-      "bytes": 1350,
+      "lines": 52,
+      "bytes": 2409,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"

@@ -405,7 +405,7 @@ keyboard controls, drafts and domain ownership. Never put authentication in link
 `src/renderer` is the React interface, built by Vite into `dist/renderer`.
 
 - Reach the backend only through the fixed browser ApplicationClient. Import only types from `core`, and nothing from Node.js or Electron.
-- Render prompts, activity, tool output, and diffs as text. Agent replies in both chats alone may use ChatMarkdown (react-markdown and remark-gfm) to render safe React elements, including semantic emphasis. Never use `dangerouslySetInnerHTML`, raw-HTML plugins, or remote images/embeds. Links allow only validated HTTP(S) destinations through openWebLink and explicit browser confirmation; preserve opener isolation. Copy retains exact source. Preserve the CSP.
+- Render prompts, activity, tool output, and diffs as text. Only agent replies in both chats and OpenSpec documents read from a project (`renderer/plugins/openspec`, KB-ARCH-015) may use ChatMarkdown (react-markdown and remark-gfm) to render safe React elements, including semantic emphasis. Never use `dangerouslySetInnerHTML`, raw-HTML plugins, or remote images/embeds. Links allow only validated HTTP(S) destinations through openWebLink and explicit browser confirmation; preserve opener isolation. Copy retains exact source. Preserve the CSP.
 - Merge updates by revision with `applyUpdate`, so reloads and startup never lose or duplicate events.
   Subscribe before the initial snapshot. Bound the pending frame buffer; overflow
   and a gap in previous-broadcast revisions require a single-flight full read.

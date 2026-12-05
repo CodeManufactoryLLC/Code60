@@ -6,8 +6,11 @@ import {
   parseValue,
 } from "../../contracts/index.js";
 import type { PluginMethod } from "./method.js";
+import { OPENSPEC_METHODS } from "./openspec.js";
 import { TASKS_METHODS } from "./tasks.js";
 
+export * from "./openspec.js";
+export type { PluginProjectRequest } from "./project.js";
 export * from "./tasks.js";
 
 // biome-ignore lint/suspicious/noExplicitAny: the table holds methods of every input and output type.
@@ -16,6 +19,7 @@ type AnyMethod = PluginMethod<any, any, any>;
 /** Every plugin's methods, keyed by plugin id (KB-ARCH-015). */
 const PLUGIN_METHODS = {
   tasks: TASKS_METHODS,
+  openspec: OPENSPEC_METHODS,
 } as const satisfies Record<PluginId, Record<string, AnyMethod>>;
 
 export type PluginMethodName<P extends PluginId> = keyof (typeof PLUGIN_METHODS)[P] & string;

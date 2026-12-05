@@ -25,6 +25,7 @@ describe("Apps home", () => {
       "Maintenance",
       "MCP Servers",
       "Memory",
+      "OpenSpec",
       "Scheduled Jobs",
       "Services",
       "System Prompts",

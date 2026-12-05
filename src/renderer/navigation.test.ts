@@ -70,6 +70,7 @@ describe("navigation registry", () => {
       "mcp-servers",
       "vector-search",
       "github",
+      "openspec",
     ]);
     expect(pagesInGroup("primary")).toEqual([
       "home",

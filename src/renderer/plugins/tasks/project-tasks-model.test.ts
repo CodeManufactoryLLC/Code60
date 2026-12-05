@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { OpenProject, ProjectTask } from "../../../bridge/index.js";
+import type { ProjectTask } from "../../../bridge/index.js";
 import {
   adjacentStatus,
   CARD_CONTROL_SELECTOR,
@@ -13,19 +13,15 @@ import {
   parseTaskView,
   placeAnnouncement,
   placeholderSlot,
-  projectLabel,
   readTaskView,
   reorderTarget,
   samePlace,
-  selectedTaskProject,
   statusOrder,
   TASK_VIEW_STORAGE_KEY,
   taskActions,
   taskDraft,
   taskDraftProblems,
-  taskIdentity,
   taskMenuItems,
-  taskProjects,
   taskSaveRequest,
   tasksByStatus,
   writeTaskView,
@@ -43,55 +39,9 @@ const projectTask = (overrides: Partial<ProjectTask> = {}): ProjectTask => ({
   updatedAt: "2026-12-01T00:00:00.000Z",
   ...overrides,
 });
-const open = (id: string, path: string, active = false): OpenProject => ({
-  id,
-  path,
-  active,
-  chatIds: [],
-  workerIds: [],
-});
 const identity = { projectId: uuid(90), databaseEpoch: 2 };
 
 describe("project task model", () => {
-  it("labels projects by folder name on any host", () => {
-    expect(projectLabel("/Users/me/code/app/")).toBe("app");
-    expect(projectLabel("C:\\work\\api")).toBe("api");
-    expect(projectLabel("/")).toBe("/");
-  });
-
-  it("lists open projects first, then recent ones that are not open", () => {
-    const projects = taskProjects(
-      [open(uuid(1), "/a"), open(uuid(2), "/b", true)],
-      [
-        { path: "/c", openedAt: "2026-12-03T00:00:00.000Z" },
-        { path: "/a", openedAt: "2026-12-02T00:00:00.000Z" },
-        { path: "/c", openedAt: "2026-12-01T00:00:00.000Z" },
-      ],
-    );
-    expect(projects).toEqual([
-      { key: `open:${uuid(1)}`, path: "/a", projectId: uuid(1), active: false },
-      { key: `open:${uuid(2)}`, path: "/b", projectId: uuid(2), active: true },
-      { key: "recent:/c", path: "/c", active: false },
-    ]);
-  });
-
-  it("selects the chosen project, then the active one, then the first", () => {
-    const projects = taskProjects(
-      [open(uuid(1), "/a"), open(uuid(2), "/b", true)],
-      [{ path: "/c", openedAt: "2026-12-03T00:00:00.000Z" }],
-    );
-    expect(selectedTaskProject(projects, `open:${uuid(1)}`)?.path).toBe("/a");
-    expect(selectedTaskProject(projects, "recent:/c")?.path).toBe("/c");
-    expect(selectedTaskProject(projects, "recent:/gone")?.path).toBe("/b");
-    const recentOnly = taskProjects([], [{ path: "/c", openedAt: "2026-12-03T00:00:00.000Z" }]);
-    expect(selectedTaskProject(recentOnly, undefined)?.path).toBe("/c");
-    expect(selectedTaskProject([], undefined)).toBeUndefined();
-    expect(taskIdentity(projects[0], 4)).toEqual({ projectId: uuid(1), databaseEpoch: 4 });
-    expect(taskIdentity(projects[2], 4)).toEqual({ projectPath: "/c", databaseEpoch: 4 });
-    expect(taskIdentity(projects[0], undefined)).toBeUndefined();
-    expect(taskIdentity(undefined, 4)).toBeUndefined();
-  });
-
   it("groups tasks into ordered columns", () => {
     const tasks = [
       projectTask({ id: uuid(1), position: 1 }),

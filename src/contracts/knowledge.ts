@@ -757,6 +757,7 @@ export const PAGE_CAPABILITIES = {
   github: "github",
   chat: "projects",
   projects: "project-tasks",
+  openspec: "openspec",
   tables: "data",
   advanced: "settings",
   "web-server": "web-server",
@@ -1010,9 +1011,9 @@ export const CAPABILITY_CATEGORIES: readonly CapabilityCategory[] = [
     kbId: "KB-REF-020",
     title: "Capabilities: Plugins",
     summary:
-      "Generated capability specs for Settings → Plugins, which switches first-party plugins on and off (KB-ARCH-015).",
+      "Generated capability specs for Settings → Plugins, which switches first-party plugins on and off (KB-ARCH-015), and the OpenSpec plugin.",
     tags: ["capabilities", "plugins", "settings", "reference"],
-    capabilities: ["plugins"],
+    capabilities: ["plugins", "openspec"],
   },
 ];
 

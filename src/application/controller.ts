@@ -507,7 +507,7 @@ export class ApplicationHost {
       throw new Error("This request needs the current project identity");
     const owner = this.projectHost.resolve(identity);
     const path = owner.key ? owner.state.workspace?.dir : undefined;
-    if (!path) throw new Error("Open a project to manage its tasks");
+    if (!path) throw new Error("Open the project first");
     return path;
   }
 
