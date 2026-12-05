@@ -10,7 +10,7 @@ import {
   DECISION_MODEL_FILES,
   DECISION_MODEL_LABEL,
 } from "./decision-model-info.js";
-import { type DecisionExecutor, DecisionService } from "./decision-service.js";
+import { type DecisionExecutor, DecisionService, decisionSidecar } from "./decision-service.js";
 
 let models: string;
 beforeEach(async () => {
@@ -143,4 +143,71 @@ it("matches the independently pinned preparation manifest without loading a mode
     expect(preparation).toContain(`${key}: ${typeof value === "string" ? `"${value}"` : value}`);
   for (const name of DECISION_MODEL_FILES)
     expect(preparation).toContain(`"${BUNDLED_DECISION_MODEL.checkpoint}/${name}"`);
+});
+
+describe("decision sidecar", () => {
+  // A stand-in for the model process. The request's state selects how it behaves.
+  const script = `
+    process.on("message", ({ modelRoot, request }) => {
+      const id = request.requestId;
+      if (request.state === "exit") process.exit(3);
+      if (request.state === "hang") return;
+      if (request.state === "fail") return process.send({ id, error: "Decision question failed" });
+      if (request.state === "empty") return process.send({ id });
+      process.send({ id: "another-request", result: {} });
+      process.send({ id, result: { requestId: id, model: modelRoot, answers: [], inputTokens: process.pid, milliseconds: 0 } });
+    });
+  `;
+  let worker: string;
+  let sidecar: DecisionExecutor;
+  beforeEach(async () => {
+    worker = join(models, "worker.mjs");
+    await writeFile(worker, script);
+  });
+  afterEach(() => sidecar?.stop());
+  const work = (state = "answer") => ({ modelRoot: models, request: { ...request(), state } });
+
+  it("keeps one process for successive requests and matches replies to the request", async () => {
+    sidecar = decisionSidecar(undefined, worker);
+    expect(sidecar.loaded()).toBe(false);
+    const sent = work();
+    const first = await sidecar.run(sent);
+    expect(first).toMatchObject({ requestId: sent.request.requestId, model: models });
+    expect(sidecar.loaded()).toBe(true);
+    expect((await sidecar.run(work())).inputTokens).toBe(first.inputTokens);
+  });
+
+  it("reports a failed decision and stays usable", async () => {
+    sidecar = decisionSidecar(undefined, worker);
+    await expect(sidecar.run(work("fail"))).rejects.toThrow("Decision question failed");
+    await expect(sidecar.run(work("empty"))).rejects.toThrow("Could not run the decision model.");
+    expect(sidecar.loaded()).toBe(true);
+    await expect(sidecar.run(work())).resolves.toMatchObject({ model: models });
+  });
+
+  it("rejects the running request when it is stopped, then starts a new process", async () => {
+    sidecar = decisionSidecar(undefined, worker);
+    const first = await sidecar.run(work());
+    const hanging = sidecar.run(work("hang"));
+    const rejected = expect(hanging).rejects.toThrow("Decision cancelled.");
+    sidecar.stop();
+    await rejected;
+    expect(sidecar.loaded()).toBe(false);
+    expect((await sidecar.run(work())).inputTokens).not.toBe(first.inputTokens);
+  });
+
+  it("reports a process that stops or cannot start", async () => {
+    sidecar = decisionSidecar(undefined, worker);
+    await expect(sidecar.run(work("exit"))).rejects.toThrow("stopped unexpectedly");
+    expect(sidecar.loaded()).toBe(false);
+    const missing = decisionSidecar(undefined, join(models, "missing-worker.mjs"));
+    await expect(missing.run(work())).rejects.toThrow("stopped unexpectedly");
+  });
+
+  it("releases the model process after the idle period", async () => {
+    sidecar = decisionSidecar(1, worker);
+    await sidecar.run(work());
+    await vi.waitFor(() => expect(sidecar.loaded()).toBe(false));
+    await expect(sidecar.run(work())).resolves.toMatchObject({ model: models });
+  });
 });

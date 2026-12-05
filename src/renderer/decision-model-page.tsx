@@ -68,9 +68,27 @@ export function decisionQuestion(
   return { ...base, type, options };
 }
 
+/** Sends the form as one decision, or explains why it could not be answered. */
+export async function requestDecision(
+  api: Pick<ApplicationClient, "runDecision">,
+  requestId: string,
+  form: { state: string; type: QuestionType; instructions: string; entries: string },
+): Promise<{ result: DecisionResult } | { error: string }> {
+  const question = decisionQuestion(form.type, form.instructions, form.entries);
+  if (typeof question === "string") return { error: question };
+  if (!form.state.trim()) return { error: "Enter the text to decide about." };
+  try {
+    return {
+      result: await api.runDecision({ requestId, state: form.state, questions: [question] }),
+    };
+  } catch (cause) {
+    return { error: errorMessage(cause, "Could not run the decision model.") };
+  }
+}
+
 const percent = (value: number) => `${(value * 100).toFixed(1)}%`;
 
-function Answer({ answer }: { answer: DecisionAnswer }) {
+export function DecisionAnswerView({ answer }: { answer: DecisionAnswer }) {
   const rows =
     answer.type === "boolean"
       ? [
@@ -155,37 +173,22 @@ export function DecisionModelPage({
   const busy = pending || !!status?.operation;
   async function run() {
     if (busy) return;
-    const question = decisionQuestion(type, instructions, entries);
-    if (typeof question === "string") {
-      setError(question);
-      return;
-    }
-    if (!state.trim()) {
-      setError("Enter the text to decide about.");
-      return;
-    }
     const requestId = randomId();
     current.current = requestId;
     setPending(true);
     setError("");
-    try {
-      const next = await api.runDecision({ requestId, state, questions: [question] });
-      if (alive.current && current.current === requestId) setResult(next);
-    } catch (cause) {
-      if (alive.current && current.current === requestId)
-        setError(errorMessage(cause, "Could not run the decision model."));
-    } finally {
-      if (alive.current && current.current === requestId) {
-        current.current = undefined;
-        setPending(false);
-        void api
-          .decisionStatus()
-          .then((next) => {
-            if (alive.current) setStatus(next);
-          })
-          .catch(() => {});
-      }
-    }
+    const outcome = await requestDecision(api, requestId, { state, type, instructions, entries });
+    if (!alive.current || current.current !== requestId) return;
+    if ("error" in outcome) setError(outcome.error);
+    else setResult(outcome.result);
+    current.current = undefined;
+    setPending(false);
+    void api
+      .decisionStatus()
+      .then((next) => {
+        if (alive.current) setStatus(next);
+      })
+      .catch(() => {});
   }
   const answer = result?.answers[0];
   return (
@@ -304,7 +307,7 @@ export function DecisionModelPage({
       </SettingsCard>
       {result && answer && (
         <section className="decision-result" aria-label="Decision">
-          <Answer answer={answer} />
+          <DecisionAnswerView answer={answer} />
           <p className="decision-usage">
             {result.inputTokens.toLocaleString()} tokens read in{" "}
             {result.milliseconds.toLocaleString()} ms.

@@ -10,7 +10,7 @@ code_refs:
   - architecture/structurizr/model/containers.dsl
   - src/gateway/main.ts
   - src/management/cli.ts
-  - src/application/decision-worker.ts
+  - src/application/decision-sidecar.ts
 related:
   - KB-ARCH-001
   - KB-ARCH-003
@@ -37,7 +37,7 @@ Structurizr view: `code60-containers` ([containers.dsl](../../../architecture/st
 | **Orchestration MCP Sidecar** | Node.js stdio (`src/application/mcp-server.ts`) | Spawned by ACP orchestrators; forwards `code60_*` tool calls to loopback `POST /v1/call` with Bearer token. |
 | **External MCP Stdio Adapter** | Node.js stdio (`src/agents/mcp-adapter.ts`) | Capability-leased per-session proxy to Gateway's loopback `mcp-broker`; never receives upstream configs or secrets. |
 | **RAG Worker** | Forked Node IPC (`src/application/rag-worker.ts`) | Single-flight conversation indexing and retrieval via local ONNX embeddings. |
-| **Decision Worker** | Forked Node IPC (`src/application/decision-worker.ts`) | Single-flight typed decisions (choice, score, yes/no) from the bundled Laya model; stays loaded and retires after 5 min idle. Only the Experiments test page calls it. |
+| **Decision Worker** | Forked Node IPC (`src/application/decision-sidecar.ts`) | Single-flight typed decisions (choice, score, yes/no) from the bundled Laya model; stays loaded and retires after 5 min idle. Only the Experiments test page calls it. |
 | **Memory Worker** | Forked Node IPC (`src/application/memory-worker.ts`) | Owns `memory.sqlite` (FTS5 + 768-dim vectors); auto-retires after 60s idle. |
 | **Code60 Agent** | Node.js stdio (`src/commuter/index.ts` -> `dist/commuter/index.js`) | Built-in default ACP agent (pi in-process); spawned per session via the `code60-agent` command; receives only `OPENROUTER_API_KEY` from Code60 (`SEC-4.2.17` to `SEC-4.2.21`). |
 | **Credential Helper** | Isolated Node child (`src/platform/credential-helper.ts`) | Runs `@napi-rs/keyring` over stdin/stdout pipes for Keychain / Secret Service (`SEC-4.3.8`). It also holds the Code60 Agent OpenRouter key (`SEC-4.2.18`). |

@@ -50,7 +50,7 @@ code60 = softwareSystem "Code60" "Local browser app for orchestrating coding age
 
     decisionWorker = container "Decision Worker" "Answers typed questions with the offline Laya model." "Node IPC / ONNX" "Worker" {
         properties {
-            code_path "src/application/decision-worker.ts"
+            code_path "src/application/decision-sidecar.ts"
         }
     }
 

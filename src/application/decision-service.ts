@@ -8,7 +8,7 @@ import {
   DECISION_MODEL_FILES,
   DECISION_MODEL_LABEL,
 } from "./decision-model-info.js";
-import type { DecisionWork } from "./decision-worker.js";
+import type { DecisionWork, DecisionReply as Reply } from "./decision-worker.js";
 
 /** Runs one decision in the model process. `stop` ends that process and rejects running work. */
 export interface DecisionExecutor {
@@ -22,10 +22,11 @@ const REQUEST_BUDGET_MS = 5 * 60_000;
 /** The loaded model holds about 2.5 GB of memory, so it is released when it is not used. */
 const IDLE_BUDGET_MS = 5 * 60_000;
 
-type Reply = { id: string; result?: DecisionResult; error?: string };
-
 /** A sidecar that keeps the model loaded between requests and exits after an idle period. */
-function decisionSidecar(idleMs = IDLE_BUDGET_MS): DecisionExecutor {
+export function decisionSidecar(
+  idleMs = IDLE_BUDGET_MS,
+  worker = fileURLToPath(new URL("./decision-sidecar.js", import.meta.url)),
+): DecisionExecutor {
   let child: ChildProcess | undefined;
   let pending: { id: string; settle(reply: Reply | Error): void } | undefined;
   let idle: NodeJS.Timeout | undefined;
@@ -37,7 +38,7 @@ function decisionSidecar(idleMs = IDLE_BUDGET_MS): DecisionExecutor {
     pending?.settle(new Error(reason));
   };
   const start = () => {
-    const started = fork(fileURLToPath(new URL("./decision-worker.js", import.meta.url)), [], {
+    const started = fork(worker, [], {
       execPath: process.execPath,
       execArgv: [],
       serialization: "advanced",

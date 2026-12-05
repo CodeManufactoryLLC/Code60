@@ -20,7 +20,7 @@ interface Tensor {
 interface Session {
   run(feeds: Record<string, Tensor>): Promise<Record<string, Tensor>>;
 }
-interface Runtime {
+export interface DecisionRuntime {
   InferenceSession: { create(path: string, options: object): Promise<Session> };
   Tensor: new (
     type: "int64" | "bool" | "float32",
@@ -33,9 +33,11 @@ export interface DecisionEngine {
   decide(request: DecisionRequest): Promise<DecisionResult>;
 }
 
-function runtime(): Runtime {
+function runtime(): DecisionRuntime {
   const require = createRequire(import.meta.url);
-  return createRequire(require.resolve("@huggingface/transformers"))("onnxruntime-node") as Runtime;
+  return createRequire(require.resolve("@huggingface/transformers"))(
+    "onnxruntime-node",
+  ) as DecisionRuntime;
 }
 
 async function tokenizer(directory: string): Promise<DecisionTokenizer> {
@@ -68,13 +70,15 @@ async function tokenizer(directory: string): Promise<DecisionTokenizer> {
 }
 
 /** Only imported by the sidecar, never by Electron main or the renderer. */
-export async function loadDecisionModel(root: string): Promise<DecisionEngine> {
+export async function loadDecisionModel(
+  root: string,
+  ort: DecisionRuntime = runtime(),
+): Promise<DecisionEngine> {
   const directory = join(root, BUNDLED_DECISION_MODEL.id, BUNDLED_DECISION_MODEL.checkpoint);
   const config = parseDecisionConfig(
     JSON.parse(await readFile(join(directory, "rl_agent_config.json"), "utf8")),
   );
   const tokens = await tokenizer(directory);
-  const ort = runtime();
   const options = {
     executionProviders: ["cpu"],
     intraOpNumThreads: 4,

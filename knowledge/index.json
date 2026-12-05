@@ -367,12 +367,12 @@
       "updated": "2026-12-05",
       "path": "knowledge/architecture/c4/containers.md",
       "lines": 57,
-      "bytes": 4970,
+      "bytes": 4972,
       "code_refs": [
         "architecture/structurizr/model/containers.dsl",
         "src/gateway/main.ts",
         "src/management/cli.ts",
-        "src/application/decision-worker.ts"
+        "src/application/decision-sidecar.ts"
       ],
       "related": [
         "KB-ARCH-001",
