@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { lstat, realpath, stat } from "node:fs/promises";
+import { realpath, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type {
@@ -8,7 +8,6 @@ import type {
   ChatUndoResult,
   Command,
   ConfirmationId,
-  DeleteCommand,
   DesktopRun,
   DetailFrame,
   DetailPayload,
@@ -18,13 +17,7 @@ import type {
   DiffRequest,
   FileContext,
   FileSnapshot,
-  GithubConnectionAction,
-  GithubConnectionState,
-  GithubOverview,
-  GithubOverviewRequest,
-  GithubRepositories,
   McpTable,
-  MemoryExtractionRequest,
   MemoryExtractionResult,
   OpenRouterKeyAction,
   OpenRouterKeyState,
@@ -35,14 +28,10 @@ import type {
   PollSettingsPatch,
   PollVisibility,
   ProjectEntry,
-  PromptId,
   PromptTemplates,
   RecoveryActionResult,
   RunConfiguration,
   RunSettings,
-  SaveCommand,
-  SaveConfiguration,
-  SavePromptTemplate,
   SequencedEvent,
   Snapshot,
   StartRequest,
@@ -77,7 +66,6 @@ import {
   type ProjectRequestIdentity,
   type ProjectTaskIdentity,
   parseActivityContextArgs,
-  parseDeleteCommand,
   parseDetailIdentity,
   parseDetailRequest,
   parseDiffIdentity,
@@ -87,8 +75,6 @@ import {
   parseGitSetupCommit,
   parseGitSetupFile,
   parseGitSetupIdentity,
-  parseMemoryExtraction,
-  parseMemoryRequestId,
   parseOrchestrationChatAction,
   parsePlanAction,
   parsePlanRead,
@@ -96,10 +82,6 @@ import {
   parsePollSettings,
   parsePollVisibility,
   parseProjectAction,
-  parsePromptTemplateId,
-  parseRagCancel,
-  parseRagIdentity,
-  parseRagQuery,
   parseRelayFileContext,
   parseRelayMessageRead,
   parseRelayReview,
@@ -107,14 +89,9 @@ import {
   parseReviewFileRead,
   parseReviewRead,
   parseRunSettings,
-  parseSaveCommand,
-  parseSaveConfiguration,
-  parseSavePromptTemplate,
   parseTaskAction,
   parseTerminalOpen,
   planMarkdown,
-  type RagIdentity,
-  type RagQuery,
   type Review,
   type ReviewAction,
   type ReviewContent,
@@ -137,7 +114,6 @@ import {
   commandDeps,
   discardRun,
   executeDiff,
-  extractEpisodicMemory,
   generateChatTitle,
   listRuns,
   loadConfig,
@@ -200,11 +176,15 @@ import { readFiles } from "./files.js";
 import { GitSetup } from "./git-setup.js";
 import { type GithubEnvironmentToken, GithubService } from "./github.js";
 import { HelperDirectory } from "./helper-directory.js";
+import { HostGithub } from "./host-github.js";
 import { HostHealth } from "./host-health.js";
 import { HostHeartbeat } from "./host-heartbeat.js";
+import { HostLibrary } from "./host-library.js";
+import { HostMemoryExtraction } from "./host-memory-extraction.js";
 import type { HostBatch, ProjectState, Projects } from "./host-project-state.js";
 import { HostProjectTasks } from "./host-project-tasks.js";
 import { HostProviders } from "./host-providers.js";
+import { HostRag } from "./host-rag.js";
 import { HostSearch } from "./host-search.js";
 import { INFERENCE_VERSIONS } from "./inference-versions.js";
 import {
@@ -240,9 +220,6 @@ import { commandIdentity, detectProvider, PROVIDERS } from "./provider-catalog.j
 import { formatProviderHandoffNote, formatProviderHandoffSummary } from "./provider-handoff.js";
 import { createProviderRuntime, providerAgents } from "./provider-runtime.js";
 import { type RagExecutor, RagService } from "./rag-service.js";
-import { mergeRagEvents, ragProjectSources } from "./rag-sources.js";
-import { RAG_LIMITS } from "./rag-store.js";
-import type { RagConversation } from "./rag-worker.js";
 import { RelayFiles } from "./relay-files.js";
 import { ReviewStore } from "./reviews.js";
 import { summarizeRun } from "./run-summary.js";
@@ -517,6 +494,14 @@ export class ApplicationHost {
   };
   /** Human-only per-project tasks in the connected database. */
   readonly projectTasks: HostProjectTasks;
+  /** Manual conversation index (RAG) operations. */
+  readonly ragIndex: HostRag;
+  /** Run configurations, commands and prompt template edits saved in the database. */
+  readonly library: HostLibrary;
+  /** The GitHub page's connection, repository switcher and overview reads. */
+  readonly githubPage: HostGithub;
+  /** Manual episodic memory extraction. */
+  readonly memoryExtractions: HostMemoryExtraction;
   /** Provider setup, primary selection and the orchestration connection test. */
   readonly providers: HostProviders;
   /** Database-wide Search and its provider overview. */
@@ -711,151 +696,6 @@ export class ApplicationHost {
     );
     if (result.record.agent !== saved.provider) throw new Error("Saved chat provider mismatch");
     return result;
-  }
-
-  rebuildRag(value: RagIdentity): Promise<void> {
-    const request = parseRagIdentity(value);
-    if (this.closing) return Promise.reject(new Error("Application is stopping"));
-    this.assertDatabaseRequest(request.databaseEpoch);
-    const database = this.requireDatabase();
-    const root = join(dirname(database.path), ".code60_workspace");
-    const owners = this.projectHost.all();
-    const projects = database.list().map((p) => p.path);
-    const roots = [
-      { root, project: null as string | null },
-      ...projects.map((project) => ({ root: projectChatRoot(database.path, project), project })),
-    ];
-    const stores = roots.map((entry) => ({
-      ...entry,
-      store:
-        owners.find((owner) => owner.state.chatStore?.root === entry.root)?.state.chatStore ??
-        new ChatStore(entry.root),
-    }));
-    // Capture live arrays now. Later events belong to the next manual snapshot.
-    const sessions = owners.flatMap((owner) =>
-      owner.state.conversations.sessions.map((s) => ({
-        saved: s.saved,
-        run: s.run,
-        title: s.title,
-        events: s.chatEvents
-          .filter((_, index) => s.checkpoints?.visible(s.run?.id ?? "", index) !== false)
-          .map((e) => e.event),
-        checkpoints: s.checkpoints,
-        root: owner.state.chatStore?.root ?? root,
-        project: owner.state.chatStore?.root === root ? null : (owner.state.workspace?.dir ?? null),
-      })),
-    );
-    const live = new Map(
-      owners.flatMap((owner) =>
-        owner.state.workspace
-          ? [[owner.state.workspace.dir, owner.state.events.map((e) => e.event)] as const]
-          : [],
-      ),
-    );
-    return this.rag.rebuild(request, async (signal, progress) => {
-      const sources: RagConversation[] = [];
-      let bytes = 0;
-      const add = (conversation: RagConversation) => {
-        bytes += Buffer.byteLength(JSON.stringify(conversation));
-        if (sources.length >= RAG_LIMITS.conversations || bytes > RAG_LIMITS.sourceBytes)
-          throw new Error(
-            "Conversation data exceeds the RAG snapshot limit (2,000 conversations / 128 MiB).",
-          );
-        sources.push(conversation);
-        progress(sources.length);
-      };
-      const seen = new Set<string>();
-      for (const { store, project } of stores) {
-        signal.throwIfAborted();
-        const exists = await lstat(store.root).catch((error: NodeJS.ErrnoException) => {
-          if (error.code === "ENOENT") return null;
-          throw error;
-        });
-        if (!exists) continue;
-        const saved = await store.snapshot();
-        signal.throwIfAborted();
-        if (saved.errors.length)
-          throw new Error(
-            "Some saved chats are unreadable. Repair chat storage before rebuilding RAG.",
-          );
-        for (const chat of saved.chats) {
-          signal.throwIfAborted();
-          const directory = await store.directory(chat.directoryId);
-          const history = await readOrchestrationChat(
-            {
-              ...this.deps,
-              fs: {
-                ...this.deps.fs,
-                readFile: (path) => store.readHistory(chat.directoryId, chat.runId, path),
-              },
-            },
-            directory,
-            chat.runId,
-            true,
-            { readOnly: true },
-          );
-          if (history.record.agent !== chat.provider)
-            throw new Error("Saved RAG chat identity mismatch");
-          const session = sessions.find((s) => s.root === store.root && s.run?.id === chat.runId);
-          const checkpoints =
-            session?.checkpoints ?? (await ChatCheckpoints.read(join(directory, "checkpoints")));
-          add({
-            source: {
-              version: 1,
-              kind: "conversation",
-              runId: chat.runId,
-              conversation: "chat",
-              title: session?.title ?? chat.title ?? `Chat ${chat.runId}`,
-              agent: chat.provider,
-              project,
-            },
-            events: mergeRagEvents(
-              history.events.filter((_, index) => checkpoints.visible(chat.runId, index)),
-              session?.events ?? [],
-            ),
-          });
-          seen.add(JSON.stringify([store.root, chat.runId]));
-        }
-      }
-      for (const session of sessions) {
-        if (!session.run || seen.has(JSON.stringify([session.root, session.run.id]))) continue;
-        add({
-          source: {
-            version: 1,
-            kind: "conversation",
-            runId: session.run.id,
-            conversation: "chat",
-            title: session.title ?? `Chat ${session.run.id}`,
-            agent: session.run.agent,
-            project: session.project,
-          },
-          events: session.events,
-        });
-      }
-      await ragProjectSources(this.deps, this.env, projects, live, signal, add);
-      signal.throwIfAborted();
-      return sources;
-    });
-  }
-  retrieveRag(request: RagQuery) {
-    if (this.closing) return Promise.reject(new Error("Application is stopping"));
-    const parsed = parseRagQuery(request);
-    this.assertDatabaseRequest(parsed.databaseEpoch);
-    return this.rag.retrieve(parsed);
-  }
-  cancelRag(id?: string) {
-    return this.rag.cancel(id === undefined ? undefined : parseRagCancel(id));
-  }
-  clearRag(request: RagIdentity) {
-    if (this.closing) return Promise.reject(new Error("Application is stopping"));
-    const parsed = parseRagIdentity(request);
-    this.assertDatabaseRequest(parsed.databaseEpoch);
-    return this.rag.clear(parsed, () =>
-      this.dialogs.confirm(
-        "clear-index",
-        "Remove only the derived conversation index for this database. Original conversations and run records are kept.",
-      ),
-    );
   }
 
   /** Loads a restored chat's saved history, failing rather than continuing without it. */
@@ -2323,6 +2163,55 @@ export class ApplicationHost {
       changed: () => this.changed(),
       canChangePrimary: () => !this.hasActiveWork,
     });
+    this.ragIndex = new HostRag({
+      rag: this.rag,
+      deps: this.deps,
+      env: this.env,
+      dialogs: this.dialogs,
+      projects: this.projectHost,
+      closing: () => this.closing,
+      requireDatabase: () => this.requireDatabase(),
+      assertDatabaseRequest: (epoch) => this.assertDatabaseRequest(epoch),
+    });
+    this.library = new HostLibrary({
+      clock: this.deps.clock,
+      dialogs: this.dialogs,
+      projects: this.projectHost,
+      poller: { poll: (key, reason) => this.poller.poll(key, reason) },
+      requireDatabase: () => this.requireDatabase(),
+      databaseWrite: (epoch, operation) => this.databaseWrite(epoch, operation),
+      enabledConfig: () => this.enabledConfig(),
+      requireEnabled: (provider) => this.requireEnabled(provider),
+      config: () => this.config,
+      readPrompts: (database) => this.readPrompts(database),
+      configurations: () => this.configurations,
+      setConfigurations: (value) => {
+        this.configurations = value;
+      },
+      setCommands: (value) => {
+        this.commands = value;
+      },
+      savedPrompts: () => this.savedPrompts,
+      setSavedPrompts: (value) => {
+        this.savedPrompts = value;
+      },
+      changed: () => this.changed(),
+    });
+    this.githubPage = new HostGithub({
+      githubService: this.githubService,
+      projects: this.projectHost,
+    });
+    this.memoryExtractions = new HostMemoryExtraction({
+      agents: this.deps.agents,
+      helpers: this.helpers,
+      projects: this.projectHost,
+      exclusive: (operation) => this.exclusive(operation),
+      requireEnabled: (provider) => this.requireEnabled(provider),
+      requireWorkspace: () => this.requireWorkspace(),
+      orchestration: () => this.orchestration,
+      config: () => this.config,
+      mergedEvents: (workspace, runId, live) => this.mergedEvents(workspace, runId, live),
+    });
     this.providers = new HostProviders({
       agentSetup: this.agentSetup,
       agents: this.deps.agents,
@@ -2340,7 +2229,7 @@ export class ApplicationHost {
       },
       syncOrchestrationChat: () => this.syncOrchestrationChat(),
       beginProviderChange: () => this.relay?.beginProviderChange(),
-      stopAllMemoryExtractions: () => this.stopAllMemoryExtractions(),
+      stopAllMemoryExtractions: () => this.memoryExtractions.stopAllMemoryExtractions(),
       cancelSearchSummary: () => this.search.cancelSearchSummary(),
       changed: () => this.changed(),
     });
@@ -2481,7 +2370,7 @@ export class ApplicationHost {
               JSON.stringify(config.agents[provider])
           ) {
             await this.providers.cancelOrchestrationTest();
-            await this.stopAllMemoryExtractions();
+            await this.memoryExtractions.stopAllMemoryExtractions();
             await this.search.cancelSearchSummary();
             this.orchestration = { ...this.orchestration, connection: "idle", error: null };
           }
@@ -2656,91 +2545,6 @@ export class ApplicationHost {
     )
       throw new Error("Drafting provider changed. Generate the draft again.");
     return result;
-  }
-
-  async extractMemory(value: MemoryExtractionRequest): Promise<MemoryExtractionResult> {
-    const request = parseMemoryExtraction(value);
-    this.requireEnabled(this.orchestration.provider ?? "");
-    const { done } = await this.exclusive(async () => {
-      if (this.memoryExtraction) throw new Error("An extraction is already running");
-      const workspace = this.requireWorkspace();
-      if (workspace.dir !== request.directory)
-        throw new Error("The project changed. Run extraction again.");
-      const provider = this.orchestration.provider;
-      const agent =
-        provider && Object.hasOwn(this.config?.agents ?? {}, provider)
-          ? this.config?.agents[provider]
-          : undefined;
-      if (!provider || !agent) throw new Error("Connect a provider on the Providers page first");
-      const known = new Set(this.history.map((run) => run.record.id));
-      if (request.runs.some((run) => !known.has(run.id)))
-        throw new Error("A session is no longer in the open project");
-      const abort = new AbortController();
-      const live = [...this.events];
-      const operation = async (): Promise<MemoryExtractionResult> => {
-        const events: RunEvent[] = [];
-        for (const run of request.runs) {
-          abort.signal.throwIfAborted();
-          const saved = await this.mergedEvents(workspace, run.id, live);
-          if (saved.length < run.count)
-            throw new Error("Events changed or are unavailable. Reload the page and try again.");
-          events.push(...saved.slice(0, run.count));
-        }
-        abort.signal.throwIfAborted();
-        const cwd = await this.helpers.use();
-        const statements = await extractEpisodicMemory(
-          this.deps.agents,
-          {
-            name: provider,
-            command: agent.command,
-            cwd,
-          },
-          events,
-          request.prompt,
-          abort.signal,
-        );
-        if (this.workspace !== workspace) throw new Error("The project changed during extraction");
-        return { statements, eventCount: events.length };
-      };
-      const done = operation()
-        .catch((error: unknown) => {
-          if (abort.signal.aborted) throw new Error("Extraction cancelled");
-          throw error;
-        })
-        .finally(() => {
-          this.memoryExtraction = undefined;
-        });
-      // The IPC caller receives the rejection; also handle it while the exclusive queue yields.
-      void done.catch(() => {});
-      this.memoryExtraction = { requestId: request.requestId, abort, done };
-      return { done };
-    });
-    return done;
-  }
-
-  cancelMemoryExtraction(requestId: string): Promise<void> {
-    const id = parseMemoryRequestId(requestId);
-    const owner = this.projectHost
-      .all()
-      .find((owner) => owner.state.memoryExtraction?.requestId === id);
-    if (!owner) return Promise.resolve();
-    return this.projectHost.run(owner, () => this.exclusive(() => this.stopMemoryExtraction(id)));
-  }
-
-  /** Provider and configuration changes affect every open project, not only the selected one. */
-  private async stopAllMemoryExtractions(): Promise<void> {
-    await Promise.allSettled(
-      this.projectHost
-        .all()
-        .map((owner) => this.projectHost.run(owner, () => this.stopMemoryExtraction())),
-    );
-  }
-
-  private async stopMemoryExtraction(requestId?: string): Promise<void> {
-    const task = this.memoryExtraction;
-    if (!task || (requestId !== undefined && task.requestId !== requestId)) return;
-    task.abort.abort();
-    await task.done.catch(() => {});
   }
 
   private async mcpAgentServer(session: ChatSession): Promise<AgentMcpServer[]> {
@@ -3687,7 +3491,7 @@ export class ApplicationHost {
     try {
       await this.closeMcpGateway(session);
       // Queued dispatches run behind this action and will reject their retired scope.
-      await this.cancelRag();
+      await this.ragIndex.cancelRag();
       const workers = new Set(
         [...this.conversations.workers]
           .filter(([, worker]) => worker.generation === session.chatGeneration)
@@ -4976,13 +4780,13 @@ export class ApplicationHost {
     const began = Date.now();
     return this.exclusive(async () => {
       this.assertDatabaseRequest(databaseEpoch);
-      await this.cancelRag();
+      await this.ragIndex.cancelRag();
       await this.search.clearSearch();
       if (this.relay) return this.connectRetainedDatabase(path, create);
       if (this.taskOperation) throw new Error("Wait for the task operation to finish");
       if (this.active) throw new Error("Finish or stop all runs before switching databases");
       await this.providers.cancelOrchestrationTest();
-      await this.stopAllMemoryExtractions();
+      await this.memoryExtractions.stopAllMemoryExtractions();
       await this.search.stopSearchSummary();
       this.orchestration = { ...this.orchestration, connection: "idle", error: null };
       const config = await this.readConfig();
@@ -5142,7 +4946,7 @@ export class ApplicationHost {
 
   private async openDirectory(directory: string): Promise<void> {
     if (this.relay) return this.openRetainedProject(directory);
-    await this.stopMemoryExtraction();
+    await this.memoryExtractions.stopMemoryExtraction();
     const database = this.requireDatabase();
     if (this.active) throw new Error("Finish or stop all runs before switching folders");
     let dir: string;
@@ -5428,7 +5232,7 @@ export class ApplicationHost {
     }
     const results = await Promise.allSettled([
       operation?.done,
-      this.stopMemoryExtraction(),
+      this.memoryExtractions.stopMemoryExtraction(),
       this.cancelGitSetup(),
       this.cancelProjectDiffReads(),
       this.shutdownBatches(force),
@@ -5514,159 +5318,12 @@ export class ApplicationHost {
     }).finally(() => this.authentication?.recheckOwners());
   }
 
-  saveConfiguration(request: SaveConfiguration, databaseEpoch?: number): Promise<void> {
-    request = parseSaveConfiguration(request);
-    return this.databaseWrite(databaseEpoch, async () => {
-      const database = this.requireDatabase();
-      const existing = request.id
-        ? this.configurations.find((entry) => entry.id === request.id)
-        : undefined;
-      if (request.id && !existing) throw new Error("Unknown run configuration");
-      const launch = request.launchId ? this.launches.get(request.launchId) : undefined;
-      if (request.launchId && !launch) throw new Error("This launch is no longer available");
-      if (launch?.saved) throw new Error("This launch was already saved as a run configuration");
-      const settings = parseRunSettings(launch?.settings ?? request.settings);
-      const config = await this.enabledConfig();
-      for (const name of settings.agents) this.requireEnabled(name);
-      if (!launch) {
-        for (const name of settings.agents) {
-          if (!Object.hasOwn(config.agents, name)) throw new Error(`Unavailable provider: ${name}`);
-        }
-      }
-      const resolved: RunSettings = {
-        ...settings,
-        parallel:
-          settings.parallel ?? String(settings.agents.length === 1 ? 1 : config.maxParallel),
-        turnTimeout: settings.turnTimeout ?? config.turnTimeout,
-      };
-      database.saveConfiguration({
-        id: existing?.id ?? randomUUID(),
-        name: request.name,
-        settings: resolved,
-        uses: existing?.uses ?? (launch ? 1 : 0),
-        lastUsed: existing?.lastUsed ?? launch?.at ?? null,
-      });
-      if (launch) launch.saved = true;
-      this.configurations = database.configurations();
-      void this.poller.poll("configurations", "change").catch(() => {});
-      this.changed();
-    });
-  }
-
-  deleteConfiguration(id: string, databaseEpoch?: number): Promise<boolean> {
-    return this.databaseWrite(databaseEpoch, async () => {
-      const database = this.requireDatabase();
-      const entry = this.configurations.find((item) => item.id === id);
-      if (!entry) throw new Error("Unknown run configuration");
-      if (
-        !(await this.dialogs.confirm(
-          "delete-configuration",
-          `Delete "${entry.name}"? Existing sessions are not affected.`,
-        ))
-      )
-        return false;
-      database.deleteConfiguration(id);
-      this.configurations = database.configurations();
-      void this.poller.poll("configurations", "change").catch(() => {});
-      this.changed();
-      return true;
-    });
-  }
-
   private readPrompts(database: ProjectDatabase): Partial<PromptTemplates> {
     const saved = database.promptTemplates();
     for (const warning of saved.skipped) {
       if (!this.warnings.includes(warning)) this.warnings.push(warning);
     }
     return saved.templates;
-  }
-
-  async saveCommand(value: SaveCommand, databaseEpoch?: number): Promise<void> {
-    const request = parseSaveCommand(value);
-    return this.databaseWrite(databaseEpoch, async () => {
-      this.storeCommand(request);
-    });
-  }
-
-  /** Caller owns the action queue. MCP passes validated create-only fields. */
-  private storeCommand(request: ReturnType<typeof parseSaveCommand>): Command {
-    const database = this.requireDatabase();
-    const previous = request.id
-      ? database.commands().find((entry) => entry.id === request.id)
-      : undefined;
-    if (request.id && !previous) throw new Error("This command no longer exists");
-    const at = this.deps.clock.now().toISOString();
-    const command = {
-      ...request,
-      id: request.id ?? randomUUID(),
-      createdAt: previous?.createdAt ?? at,
-      updatedAt: at,
-    };
-    database.saveCommand(command);
-    this.commands = database.commands();
-    this.changed();
-    return command;
-  }
-
-  async deleteCommand(request: DeleteCommand, databaseEpoch?: number): Promise<boolean> {
-    request = parseDeleteCommand(request);
-    return this.databaseWrite(databaseEpoch, async () => {
-      const database = this.requireDatabase();
-      const entry = database.commands().find((entry) => entry.id === request.id);
-      if (!entry) throw new Error("This command no longer exists");
-      if (
-        !(await this.dialogs.confirm(
-          "delete-command",
-          `Delete /${entry.name}? This cannot be undone.`,
-        ))
-      )
-        return false;
-      database.deleteCommand(request.id);
-      this.commands = database.commands();
-      this.changed();
-      return true;
-    });
-  }
-
-  /** Saves a template edit for future orchestration turns or handoffs. */
-  async savePromptTemplate(request: SavePromptTemplate, databaseEpoch?: number): Promise<void> {
-    request = parseSavePromptTemplate(request);
-    return this.databaseWrite(databaseEpoch, async () => {
-      const database = this.requireDatabase();
-      database.savePromptTemplate(
-        request.id,
-        request.template,
-        this.deps.clock.now().toISOString(),
-      );
-      this.savedPrompts = this.readPrompts(database);
-      this.changed();
-    });
-  }
-
-  /** Removes a saved template edit after confirmation. Resolves false when declined. */
-  async resetPromptTemplate(id: PromptId, databaseEpoch?: number): Promise<boolean> {
-    id = parsePromptTemplateId(id);
-    return this.databaseWrite(databaseEpoch, async () => {
-      const database = this.requireDatabase();
-      if (this.savedPrompts[id] === undefined) return true;
-      const restores =
-        promptStates(this.config?.prompts ?? DEFAULT_PROMPT_TEMPLATES, {}).find(
-          (state) => state.id === id,
-        )?.fallbackSource === "config"
-          ? "the template from config.json"
-          : "the built-in template";
-      if (
-        !(await this.dialogs.confirm(
-          "reset-prompt",
-          `Remove the saved ${id} edit from ${database.path}? Future uses of this template use ${restores}. Turns already in progress are not affected.`,
-        ))
-      )
-        return false;
-      database.deletePromptTemplate(id);
-      this.savedPrompts = this.readPrompts(database);
-      this.changed();
-      return true;
-    });
   }
 
   private publishEvent(event: RunEvent): void {
@@ -6048,75 +5705,6 @@ export class ApplicationHost {
     return { status: await keys.status() };
   }
 
-  /** Connect, disconnect or read the status of the GitHub integration. The token is write-only. */
-  github(action: GithubConnectionAction): Promise<GithubConnectionState> {
-    return this.githubService.connection(action);
-  }
-
-  /**
-   * The open projects' github.com repositories for the GitHub page's switcher, read from each
-   * project's local `origin` remote without any request to GitHub (SEC-4.5.8).
-   */
-  async githubRepositories(): Promise<GithubRepositories> {
-    // Capture the owners before the first await; the reads run outside the action queue.
-    const databaseEpoch = this.projectHost.databaseEpoch;
-    const owners = this.projectHost
-      .all()
-      .flatMap((owner) =>
-        owner.key && owner.state.workspace && !owner.closed
-          ? [{ owner, directory: owner.state.workspace.dir }]
-          : [],
-      );
-    const { repositories, otherProjects } = await this.githubService.repositories(
-      owners.map(({ owner, directory }) => ({
-        projectId: owner.id,
-        label: basename(directory),
-        directory,
-      })),
-    );
-    if (this.projectHost.databaseEpoch !== databaseEpoch)
-      throw new Error("This project or database instance is no longer open");
-    // A project closed during the read is not offered: its identity could no longer be read.
-    const open = new Set(
-      owners.flatMap(({ owner }) => {
-        try {
-          this.projectHost.assertCurrent(owner);
-          return [owner.id];
-        } catch {
-          return [];
-        }
-      }),
-    );
-    return {
-      databaseEpoch,
-      repositories: repositories.flatMap((target) => {
-        const projects = target.projects.filter((project) => open.has(project.projectId));
-        return projects.length ? [{ ...target, projects }] : [];
-      }),
-      otherProjects,
-    };
-  }
-
-  /**
-   * Open pull requests and issues of one project's GitHub repository. Without a request this
-   * reads the selected project; with one, the open project it names by opaque identity, never by
-   * a path (SEC-4.5.8).
-   */
-  async githubOverview(request: GithubOverviewRequest | null = null): Promise<GithubOverview> {
-    if (!request) return this.githubService.overview(this.workspace?.dir ?? null);
-    const owner = this.projectHost.byId(request.projectId);
-    const directory = owner.state.workspace?.dir;
-    // The application context (no project) shares the registry but is never a project.
-    if (owner.key === null || !directory || request.databaseEpoch !== owner.epoch)
-      throw new Error("This project or database instance is no longer open");
-    const overview = await this.projectHost.run(owner, () =>
-      this.githubService.overview(directory),
-    );
-    // Closed or replaced during the read: the result no longer belongs to an open project.
-    this.projectHost.assertCurrent(owner);
-    return overview;
-  }
-
   private saveModelDefault(id: string, chat: boolean): Promise<void> {
     return this.exclusive(async () => {
       const owner = chat
@@ -6412,7 +6000,7 @@ export class ApplicationHost {
     switch (name) {
       case "code60_create_command": {
         const request = parseControlArgs(name, args);
-        return this.chatExclusive(session, async () => this.storeCommand(request));
+        return this.chatExclusive(session, async () => this.library.storeCommand(request));
       }
       case "code60_create_plan": {
         const request = parseControlArgs(name, args);
@@ -6889,7 +6477,7 @@ export class ApplicationHost {
     const results = await Promise.allSettled([
       this.memory.stop(),
       this.search.clearSearch(),
-      this.cancelRag(),
+      this.ragIndex.cancelRag(),
       this.stopAllAgents(),
     ]);
     if (results.some((result) => result.status === "rejected"))
@@ -6928,7 +6516,7 @@ export class ApplicationHost {
         ...this.conversations.sessions.map((session) =>
           this.pausePlan(session, "Stopped. Inspect previous work before resuming."),
         ),
-        this.stopMemoryExtraction(),
+        this.memoryExtractions.stopMemoryExtraction(),
         this.search.stopSearchSummary(),
         this.shutdownBatches(),
         this.relay?.stopAll(),
@@ -6952,7 +6540,7 @@ export class ApplicationHost {
       this.codebase.close(),
       this.helpers.remove(),
       this.search.clearSearch(),
-      this.cancelRag(),
+      this.ragIndex.cancelRag(),
       this.shutdownAgents(force),
     ]);
     if (results.some((result) => result.status === "rejected"))
@@ -6993,7 +6581,7 @@ export class ApplicationHost {
       this.cancelDiffReads(),
       this.agentSetup.cancel(),
       this.providers.cancelOrchestrationTest(),
-      this.stopMemoryExtraction(),
+      this.memoryExtractions.stopMemoryExtraction(),
       this.search.stopSearchSummary(),
       this.shutdownBatches(this.forceClosing),
     ]);

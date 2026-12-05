@@ -168,9 +168,9 @@ export function applicationOperations(
 
     "model-default": (action) => controller.modelDefault(action),
     "openrouter-key": (action) => controller.openRouterKey(action),
-    "github-connection": (action) => controller.github(action),
-    "github-overview": (request) => controller.githubOverview(request),
-    "github-repositories": () => controller.githubRepositories(),
+    "github-connection": (action) => controller.githubPage.github(action),
+    "github-overview": (request) => controller.githubPage.githubOverview(request),
+    "github-repositories": () => controller.githubPage.githubRepositories(),
     "custom-agent": (value) => controller.customAgent(value),
 
     "logs-query": (query) => {
@@ -284,18 +284,18 @@ export function applicationOperations(
     "orchestration-test": () => controller.providers.testOrchestrationProvider(),
     "orchestration-test-cancel": () => controller.providers.cancelOrchestrationTest(),
 
-    "memory-extract": (request) => controller.extractMemory(request),
-    "memory-cancel": (requestId) => controller.cancelMemoryExtraction(requestId),
+    "memory-extract": (request) => controller.memoryExtractions.extractMemory(request),
+    "memory-cancel": (requestId) => controller.memoryExtractions.cancelMemoryExtraction(requestId),
     "memory-snapshot": () => controller.memory.snapshot(),
     "memory-browse": (request) => controller.memory.browse(request),
     "memory-detail": ({ id }) => controller.memory.detail(id),
     "memory-action": (action) =>
       controller.memory.action(action, (title, detail) => interactions.confirm(title, detail)),
     "rag-status": () => controller.rag.status(),
-    "rag-rebuild": (identity) => controller.rebuildRag(identity),
-    "rag-retrieve": (query) => controller.retrieveRag(query),
-    "rag-cancel": (requestId) => controller.cancelRag(requestId),
-    "rag-clear": (identity) => controller.clearRag(identity),
+    "rag-rebuild": (identity) => controller.ragIndex.rebuildRag(identity),
+    "rag-retrieve": (query) => controller.ragIndex.retrieveRag(query),
+    "rag-cancel": (requestId) => controller.ragIndex.cancelRag(requestId),
+    "rag-clear": (identity) => controller.ragIndex.clearRag(identity),
     "codebase-index-overview": () => controller.codebase.overview(),
     "codebase-index-reindex": ({ repoKey }) => controller.codebase.reindexByKey(repoKey),
     "codebase-index-add": async () => {
@@ -333,16 +333,17 @@ export function applicationOperations(
 
     start: (request) => controller.start(request),
     "configuration-save": ({ request, databaseEpoch }) =>
-      controller.saveConfiguration(request, databaseEpoch),
+      controller.library.saveConfiguration(request, databaseEpoch),
     "configuration-delete": ({ request: id, databaseEpoch }) =>
-      controller.deleteConfiguration(id, databaseEpoch),
+      controller.library.deleteConfiguration(id, databaseEpoch),
     "prompt-save": ({ request, databaseEpoch }) =>
-      controller.savePromptTemplate(request, databaseEpoch),
+      controller.library.savePromptTemplate(request, databaseEpoch),
     "prompt-reset": ({ request: id, databaseEpoch }) =>
-      controller.resetPromptTemplate(id, databaseEpoch),
-    "command-save": ({ request, databaseEpoch }) => controller.saveCommand(request, databaseEpoch),
+      controller.library.resetPromptTemplate(id, databaseEpoch),
+    "command-save": ({ request, databaseEpoch }) =>
+      controller.library.saveCommand(request, databaseEpoch),
     "command-delete": ({ request, databaseEpoch }) =>
-      controller.deleteCommand(request, databaseEpoch),
+      controller.library.deleteCommand(request, databaseEpoch),
     "project-tasks-list": async (request) => controller.projectTasks.list(request),
     "project-task-save": (request) => controller.projectTasks.save(request),
     "project-task-place": (request) => controller.projectTasks.place(request),

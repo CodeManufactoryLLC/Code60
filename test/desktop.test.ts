@@ -464,7 +464,7 @@ describe("database-wide RAG discovery", {
       true,
     );
     const before = await workspace.store.read(worker);
-    await controller.rebuildRag(identity());
+    await controller.ragIndex.rebuildRag(identity());
     expect(agents.sessions.length).toBe(starts);
     expect(await workspace.store.read(worker)).toEqual(before);
     expect(ragSources.map((c) => c.source.runId)).toContain(worker);
@@ -473,28 +473,30 @@ describe("database-wide RAG discovery", {
     expect(
       events?.filter((e) => e.type === "prompt" && e.text === "Remember this chat request"),
     ).toHaveLength(1);
-    expect((await controller.retrieveRag({ ...identity(), text: "remember" })).hits).toEqual([]);
-    await controller.cancelRag(randomUUID());
+    expect(
+      (await controller.ragIndex.retrieveRag({ ...identity(), text: "remember" })).hits,
+    ).toEqual([]);
+    await controller.ragIndex.cancelRag(randomUUID());
     confirm.mockResolvedValueOnce(false);
-    await controller.clearRag(identity());
+    await controller.ragIndex.clearRag(identity());
     expect((await controller.rag.status()).index).not.toBeNull();
-    await controller.clearRag(identity());
+    await controller.ragIndex.clearRag(identity());
     expect((await controller.rag.status()).index).toBeNull();
   });
   it("refuses corrupt saved metadata and missing registered projects without publishing", async () => {
-    await controller.rebuildRag(identity());
+    await controller.ragIndex.rebuildRag(identity());
     const previous = controller.rag.snapshot().index;
     const root = join(directory, ".code60_workspace", "chats");
     await privateDirectory(root);
     const corrupt = join(root, `${randomUUID()}.json`);
     await fs.writeFile(corrupt, "{}");
-    await expect(controller.rebuildRag(identity())).rejects.toThrow("unreadable");
+    await expect(controller.ragIndex.rebuildRag(identity())).rejects.toThrow("unreadable");
     expect(controller.rag.snapshot().index).toEqual(previous);
     await fs.rm(corrupt);
     databases
       .get(join(directory, "first.sqlite"))
       ?.entries.set(join(directory, "missing"), new Date().toISOString());
-    await expect(controller.rebuildRag(identity())).rejects.toThrow();
+    await expect(controller.ragIndex.rebuildRag(identity())).rejects.toThrow();
     expect(controller.rag.snapshot().index).toEqual(previous);
   });
   it("excludes discarded chat events from live and saved-only RAG rebuilds", async () => {
@@ -513,10 +515,10 @@ describe("database-wide RAG discovery", {
       checkpointId: controller.snapshot().chat.checkpoint?.id as string,
       replacesDraft: false,
     });
-    await controller.rebuildRag(identity());
+    await controller.ragIndex.rebuildRag(identity());
     expect(JSON.stringify(ragSources)).not.toContain("DISCARDED_RAG_");
     await setProvider(null);
-    await controller.rebuildRag(identity());
+    await controller.ragIndex.rebuildRag(identity());
     expect(JSON.stringify(ragSources)).not.toContain("DISCARDED_RAG_");
     expect(ragSources.some((source) => source.source.runId === id)).toBe(true);
   });
@@ -532,8 +534,7 @@ async function setProvider(provider: string | null) {
   if (provider && !config.agents[provider]) throw new Error(`Unavailable provider: ${provider}`);
   if (provider === null) {
     orchestrationProvider = null;
-    // biome-ignore lint/complexity/useLiteralKeys: Seed isolated post-setup lifecycle fixtures without exposing a production bypass.
-    await controller["stopMemoryExtraction"]();
+    await controller.memoryExtractions.stopMemoryExtraction();
     await controller.search.stopSearchSummary();
     await controller.restore();
   } else {
@@ -816,7 +817,7 @@ describe("retained project runtimes", {
       const pending =
         kind === "search"
           ? controller.search.summarizeSearch({ requestId, searchId, databaseEpoch })
-          : controller.extractMemory({
+          : controller.memoryExtractions.extractMemory({
               requestId,
               directory: a.path,
               prompt: "Remember",
@@ -827,7 +828,7 @@ describe("retained project runtimes", {
       const helper = agents.sessions.at(-1);
       const b = await project("b");
       if (kind === "search") await controller.search.cancelSearchSummary(requestId);
-      else await controller.cancelMemoryExtraction(requestId);
+      else await controller.memoryExtractions.cancelMemoryExtraction(requestId);
       expect(helper?.turnActive).toBe(false);
       await rejected;
       expect(controller.snapshot().directory).toBe(b.path);
@@ -1787,18 +1788,19 @@ describe("retained project runtimes", {
     const epoch = controller.snapshot().databaseEpoch as number;
     const command = { name: "epoch-check", title: "First", prompt: "Original" };
     const template = { id: "handoff.first-turn" as const, template: "Edit {{message}}" };
-    await controller.saveCommand(command, epoch);
-    await controller.saveConfiguration({ name: "First", settings: request }, epoch);
-    await controller.savePromptTemplate(template, epoch);
+    await controller.library.saveCommand(command, epoch);
+    await controller.library.saveConfiguration({ name: "First", settings: request }, epoch);
+    await controller.library.savePromptTemplate(template, epoch);
     const commandId = controller.snapshot().commands[0]?.id as string;
     const configurationId = controller.snapshot().configurations[0]?.id as string;
     const operations = (databaseEpoch?: number) => [
-      () => controller.saveCommand(command, databaseEpoch),
-      () => controller.deleteCommand({ id: commandId }, databaseEpoch),
-      () => controller.saveConfiguration({ name: "Stale", settings: request }, databaseEpoch),
-      () => controller.deleteConfiguration(configurationId, databaseEpoch),
-      () => controller.savePromptTemplate(template, databaseEpoch),
-      () => controller.resetPromptTemplate(template.id, databaseEpoch),
+      () => controller.library.saveCommand(command, databaseEpoch),
+      () => controller.library.deleteCommand({ id: commandId }, databaseEpoch),
+      () =>
+        controller.library.saveConfiguration({ name: "Stale", settings: request }, databaseEpoch),
+      () => controller.library.deleteConfiguration(configurationId, databaseEpoch),
+      () => controller.library.savePromptTemplate(template, databaseEpoch),
+      () => controller.library.resetPromptTemplate(template.id, databaseEpoch),
     ];
     for (const bad of [undefined, -1, 0.5, Number.MAX_SAFE_INTEGER + 1, epoch + 1])
       for (const operation of operations(bad))
@@ -1806,7 +1808,7 @@ describe("retained project runtimes", {
     const first = structuredClone(databases.get(firstPath));
     const secondPath = join(directory, "epoch-replacement.sqlite");
     const replacing = controller.connect(secondPath, true);
-    const queued = controller.saveCommand({ ...command, name: "queued" }, epoch);
+    const queued = controller.library.saveCommand({ ...command, name: "queued" }, epoch);
     const rejected = expect(queued).rejects.toThrow(/instance|database/);
     await replacing;
     await rejected;
@@ -1817,18 +1819,18 @@ describe("retained project runtimes", {
     expect(controller.snapshot().configurations).toEqual([]);
     expect(databases.get(secondPath)?.prompts).toEqual({});
     const current = controller.snapshot().databaseEpoch as number;
-    await controller.saveCommand({ ...command, name: "current" }, current);
-    await controller.saveConfiguration({ name: "Current", settings: request }, current);
-    await controller.savePromptTemplate(template, current);
-    await controller.deleteCommand(
+    await controller.library.saveCommand({ ...command, name: "current" }, current);
+    await controller.library.saveConfiguration({ name: "Current", settings: request }, current);
+    await controller.library.savePromptTemplate(template, current);
+    await controller.library.deleteCommand(
       { id: controller.snapshot().commands[0]?.id as string },
       current,
     );
-    await controller.deleteConfiguration(
+    await controller.library.deleteConfiguration(
       controller.snapshot().configurations[0]?.id as string,
       current,
     );
-    await controller.resetPromptTemplate(template.id, current);
+    await controller.library.resetPromptTemplate(template.id, current);
     expect(controller.snapshot().commands).toEqual([]);
     expect(controller.snapshot().configurations).toEqual([]);
     expect(databases.get(secondPath)?.prompts).toEqual({});
@@ -2259,7 +2261,7 @@ describe("retained project runtimes", {
     const second = await newChat(b.id);
     await controller.projectAction({ type: "close", projectId: a.id });
     const starts = agents.sessions.length;
-    await controller.rebuildRag({
+    await controller.ragIndex.rebuildRag({
       databaseEpoch: controller.snapshot().databaseEpoch,
       databaseKey: controller.rag.snapshot().databaseKey ?? "",
       requestId: randomUUID(),
@@ -2279,7 +2281,7 @@ describe("retained project runtimes", {
     async (action) => {
       await prepareRelay();
       ragWaitForAbort = true;
-      const pending = controller.rebuildRag({
+      const pending = controller.ragIndex.rebuildRag({
         databaseEpoch: controller.snapshot().databaseEpoch,
         databaseKey: controller.rag.snapshot().databaseKey ?? "",
         requestId: randomUUID(),
@@ -2305,11 +2307,11 @@ describe("retained project runtimes", {
     await controller.connect(join(directory, "other-rag.sqlite"), true);
     await controller.connect(join(directory, "first.sqlite"), false);
     expect(controller.rag.snapshot().databaseKey).toBe(old.databaseKey);
-    expect(() => controller.rebuildRag(old)).toThrow("database instance changed");
-    expect(() => controller.retrieveRag({ ...old, text: "query" })).toThrow(
+    expect(() => controller.ragIndex.rebuildRag(old)).toThrow("database instance changed");
+    expect(() => controller.ragIndex.retrieveRag({ ...old, text: "query" })).toThrow(
       "database instance changed",
     );
-    expect(() => controller.clearRag(old)).toThrow("database instance changed");
+    expect(() => controller.ragIndex.clearRag(old)).toThrow("database instance changed");
   });
 
   async function project(name: string) {
@@ -2862,10 +2864,7 @@ describe("desktop orchestration", () => {
       await controller.start(request);
       await vi.waitFor(() => expect(agents.sessions).toHaveLength(2));
       const helper = vi
-        .spyOn(
-          controller as unknown as { stopMemoryExtraction(): Promise<void> },
-          "stopMemoryExtraction",
-        )
+        .spyOn(controller.memoryExtractions, "stopMemoryExtraction")
         .mockRejectedValueOnce(new Error("Helper cleanup failed"));
       try {
         await expect(
@@ -3065,7 +3064,7 @@ describe("desktop orchestration", () => {
   });
 
   it("manages configurations across projects but not databases, without storing prompts", async () => {
-    await controller.saveConfiguration({
+    await controller.library.saveConfiguration({
       name: " Team ",
       settings: { ...request, agents: ["claude", "codex"] },
     });
@@ -3088,7 +3087,10 @@ describe("desktop orchestration", () => {
       uses: 1,
       lastUsed: expect.any(String),
     });
-    await controller.saveConfiguration({ name: "New settings", launchId: ids[0] as string });
+    await controller.library.saveConfiguration({
+      name: "New settings",
+      launchId: ids[0] as string,
+    });
     expect(controller.snapshot().configurations[1]).toMatchObject({
       uses: 1,
       settings: { parallel: "1" },
@@ -3096,12 +3098,16 @@ describe("desktop orchestration", () => {
     expect(JSON.stringify(controller.snapshot().configurations)).not.toContain("private task");
     expect(agents.sessions.length).toBeLessThanOrEqual(1);
     await expect(
-      controller.saveConfiguration({ name: "Again", launchId: ids[0] as string }),
+      controller.library.saveConfiguration({ name: "Again", launchId: ids[0] as string }),
     ).rejects.toThrow(/already saved/);
-    await expect(controller.saveConfiguration({ name: "TEAM", settings: request })).rejects.toThrow(
-      /already exists/,
-    );
-    await controller.saveConfiguration({ id: entry.id, name: "Renamed", settings: request });
+    await expect(
+      controller.library.saveConfiguration({ name: "TEAM", settings: request }),
+    ).rejects.toThrow(/already exists/);
+    await controller.library.saveConfiguration({
+      id: entry.id,
+      name: "Renamed",
+      settings: request,
+    });
     expect(controller.snapshot().configurations[1]?.uses).toBe(1);
     await controller.stopAll();
     const other = join(directory, "other-config-project");
@@ -3109,8 +3115,8 @@ describe("desktop orchestration", () => {
     await controller.open(other);
     expect(controller.snapshot().configurations).toHaveLength(2);
     confirm.mockResolvedValueOnce(false);
-    expect(await controller.deleteConfiguration(entry.id)).toBe(false);
-    expect(await controller.deleteConfiguration(entry.id)).toBe(true);
+    expect(await controller.library.deleteConfiguration(entry.id)).toBe(false);
+    expect(await controller.library.deleteConfiguration(entry.id)).toBe(true);
     expect(controller.snapshot().configurations).toHaveLength(1);
     await controller.connect(join(directory, "second.sqlite"), true);
     expect(controller.snapshot().configurations).toEqual([]);
@@ -3119,7 +3125,7 @@ describe("desktop orchestration", () => {
 
   it("does not count Git-blocked launches and keeps saved configurations usable after setup", async () => {
     const first = await start();
-    await controller.saveConfiguration({ name: "Saved", launchId: first });
+    await controller.library.saveConfiguration({ name: "Saved", launchId: first });
     const entry = controller.snapshot().configurations[0] as RunConfiguration;
     await controller.action({ type: "finish", id: first });
     await vi.waitFor(() => expect(controller.active).toBe(false));
@@ -3139,7 +3145,7 @@ describe("desktop orchestration", () => {
   });
 
   it("keeps accepted launches running when usage or saving fails and permits save retry", async () => {
-    await controller.saveConfiguration({ name: "Team", settings: request });
+    await controller.library.saveConfiguration({ name: "Team", settings: request });
     const entry = controller.snapshot().configurations[0] as RunConfiguration;
     await controller.open(directory);
     const data = databases.get(join(directory, "first.sqlite"));
@@ -3148,14 +3154,17 @@ describe("desktop orchestration", () => {
     expect(id).toBeTruthy();
     expect(controller.snapshot().warnings.join(" ")).toContain("Agents started");
     await expect(
-      controller.saveConfiguration({ name: "Saved", launchId: id as string }),
+      controller.library.saveConfiguration({ name: "Saved", launchId: id as string }),
     ).rejects.toThrow(/disk is full/);
     if (data) data.failWrites = false;
-    await controller.saveConfiguration({ name: "Saved", launchId: id as string });
+    await controller.library.saveConfiguration({ name: "Saved", launchId: id as string });
     expect(controller.snapshot().configurations).toHaveLength(2);
     await vi.waitFor(() => expect(agents.sessions).toHaveLength(1));
     await expect(
-      controller.saveConfiguration({ name: "Bad", settings: { ...request, agents: ["missing"] } }),
+      controller.library.saveConfiguration({
+        name: "Bad",
+        settings: { ...request, agents: ["missing"] },
+      }),
     ).rejects.toThrow(/not enabled/);
     await expect(controller.start({ ...request, configurationId: "unknown" })).rejects.toThrow(
       /Unknown run configuration/,
@@ -3560,19 +3569,19 @@ describe("prompt templates", () => {
       fallback: configured,
     });
     const edited = { ...configured, role: "Edited role.", planning: "Edited planning." };
-    await controller.savePromptTemplate({ id: "contract.operating", template: edited });
+    await controller.library.savePromptTemplate({ id: "contract.operating", template: edited });
     expect(state("contract.operating")).toMatchObject({ source: "database", template: edited });
     await expect(
-      controller.savePromptTemplate({
+      controller.library.savePromptTemplate({
         id: "contract.operating",
         template: { ...edited, role: "Not saved.", planning: "" },
       }),
     ).rejects.toThrow();
     expect(state("contract.operating")?.template).toEqual(edited);
     confirm.mockResolvedValueOnce(false);
-    await expect(controller.resetPromptTemplate("contract.operating")).resolves.toBe(false);
+    await expect(controller.library.resetPromptTemplate("contract.operating")).resolves.toBe(false);
     expect(state("contract.operating")?.template).toEqual(edited);
-    await controller.resetPromptTemplate("contract.operating");
+    await controller.library.resetPromptTemplate("contract.operating");
     expect(state("contract.operating")).toMatchObject({ source: "config", template: configured });
     expect(original.planning).not.toBe(configured.planning);
   });
@@ -3610,7 +3619,7 @@ describe("prompt templates", () => {
       fallbackSource: "config",
     });
 
-    await controller.savePromptTemplate({
+    await controller.library.savePromptTemplate({
       id: "handoff.first-turn",
       template: "Edit {{message}}",
     });
@@ -3622,9 +3631,9 @@ describe("prompt templates", () => {
     expect(state("handoff.summary")?.source).toBe("built-in");
 
     confirm.mockResolvedValueOnce(false);
-    await expect(controller.resetPromptTemplate("handoff.first-turn")).resolves.toBe(false);
+    await expect(controller.library.resetPromptTemplate("handoff.first-turn")).resolves.toBe(false);
     expect(state("handoff.first-turn")?.source).toBe("database");
-    await expect(controller.resetPromptTemplate("handoff.first-turn")).resolves.toBe(true);
+    await expect(controller.library.resetPromptTemplate("handoff.first-turn")).resolves.toBe(true);
     expect(confirm).toHaveBeenLastCalledWith(
       "reset-prompt",
       expect.stringContaining("the template from config.json"),
@@ -3637,16 +3646,22 @@ describe("prompt templates", () => {
 
   it("validates edits, rejects read-only prompt IDs, and keeps edits with their database", async () => {
     await expect(
-      controller.savePromptTemplate({ id: "handoff.first-turn", template: "{{summary}}" }),
+      controller.library.savePromptTemplate({ id: "handoff.first-turn", template: "{{summary}}" }),
     ).rejects.toThrow(/must include/);
     await expect(
-      controller.savePromptTemplate({ id: "nope", template: "x" } as never),
+      controller.library.savePromptTemplate({ id: "nope", template: "x" } as never),
     ).rejects.toThrow(/Unknown prompt template/);
     await expect(
-      controller.savePromptTemplate({ id: "contract.relay-addendum", template: "x" } as never),
+      controller.library.savePromptTemplate({
+        id: "contract.relay-addendum",
+        template: "x",
+      } as never),
     ).rejects.toThrow(/Unknown prompt template/);
-    await controller.savePromptTemplate({ id: "handoff.summary", template: "S {{status}}" });
-    await controller.savePromptTemplate({
+    await controller.library.savePromptTemplate({
+      id: "handoff.summary",
+      template: "S {{status}}",
+    });
+    await controller.library.savePromptTemplate({
       id: "plan.accepted.project",
       template: "Run accepted plan {{planId}}",
     });
@@ -4284,7 +4299,7 @@ describe("app-wide orchestration chat", {
       role: "Edited Code60 role.",
       planning: "Make a plan before starting work.",
     };
-    await controller.savePromptTemplate({
+    await controller.library.savePromptTemplate({
       id: "contract.operating",
       template: edited,
     });
@@ -4292,7 +4307,7 @@ describe("app-wide orchestration chat", {
     expect(withoutAwareness(agents.sessions[0]?.prompts[1])).toBe(
       `${assembleOperatingContract(edited)}\n\n--- User request ---\nsecond`,
     );
-    await controller.resetPromptTemplate("contract.operating");
+    await controller.library.resetPromptTemplate("contract.operating");
     await send("third");
     expect(agents.sessions[0]?.prompts[2]).toContain(
       assembleOperatingContract(DEFAULT_PROMPT_TEMPLATES["contract.operating"]),
@@ -4331,7 +4346,7 @@ describe("app-wide orchestration chat", {
       ).toMatchObject({ text });
       expect(controller.snapshot().commands).toEqual([]);
     }
-    await controller.saveCommand({
+    await controller.library.saveCommand({
       name: "create-command",
       title: "My creator",
       prompt: "User-defined creator.",
@@ -4384,7 +4399,7 @@ describe("app-wide orchestration chat", {
       description: "",
       prompt: "Inspect the diff.",
     };
-    await controller.saveCommand(fields);
+    await controller.library.saveCommand(fields);
     const command = controller.snapshot().commands[0];
     expect(command?.name).toBe("review");
     await expect(
@@ -4420,7 +4435,7 @@ describe("app-wide orchestration chat", {
         .findLast((event) => event.type === "prompt");
       expect(event).toMatchObject({ text });
     }
-    await controller.saveCommand({
+    await controller.library.saveCommand({
       ...fields,
       id: command?.id as string,
       prompt: "Updated instructions.",
@@ -4442,9 +4457,9 @@ describe("app-wide orchestration chat", {
       }),
     ).rejects.toThrow(/beginning/);
     confirm.mockResolvedValueOnce(false);
-    expect(await controller.deleteCommand({ id: command?.id as string })).toBe(false);
+    expect(await controller.library.deleteCommand({ id: command?.id as string })).toBe(false);
     expect(controller.snapshot().commands).toHaveLength(1);
-    expect(await controller.deleteCommand({ id: command?.id as string })).toBe(true);
+    expect(await controller.library.deleteCommand({ id: command?.id as string })).toBe(true);
     const turns = controller.snapshot().chat.run?.turns;
     await expect(
       controller.orchestrationChatAction({ type: "send", id, text: "$review", command: "review" }),
@@ -4456,18 +4471,27 @@ describe("app-wide orchestration chat", {
   });
 
   it("shares commands across project switches, not databases, and rejects invalid writes", async () => {
-    await controller.saveCommand({ name: "review", title: "Review", prompt: "Review code." });
+    await controller.library.saveCommand({
+      name: "review",
+      title: "Review",
+      prompt: "Review code.",
+    });
     const command = controller.snapshot().commands[0] as Command;
     await controller.open(directory);
     expect(controller.snapshot().commands).toEqual([command]);
     await expect(
-      controller.saveCommand({ name: "review", title: "Duplicate", prompt: "Prompt" }),
+      controller.library.saveCommand({ name: "review", title: "Duplicate", prompt: "Prompt" }),
     ).rejects.toThrow(/already exists/);
     await expect(
-      controller.saveCommand({ name: "Bad Name", title: "Title", prompt: "Prompt" }),
+      controller.library.saveCommand({ name: "Bad Name", title: "Title", prompt: "Prompt" }),
     ).rejects.toThrow();
     await expect(
-      controller.saveCommand({ id: randomUUID(), name: "gone", title: "Gone", prompt: "Prompt" }),
+      controller.library.saveCommand({
+        id: randomUUID(),
+        name: "gone",
+        title: "Gone",
+        prompt: "Prompt",
+      }),
     ).rejects.toThrow(/no longer exists/);
     await controller.connect(join(directory, "other.sqlite"), true);
     expect(controller.snapshot().commands).toEqual([]);
@@ -4483,7 +4507,7 @@ describe("app-wide orchestration chat", {
     );
     expect((await call("code60_read_sessions")).body.result.rows).toEqual([]);
     await controller.open(directory);
-    await controller.saveConfiguration({ name: "Team Alpha", settings: request });
+    await controller.library.saveConfiguration({ name: "Team Alpha", settings: request });
     git.listedWorktrees = [{ path: directory, branch: "main", createdAt: null, sizeBytes: 42 }];
     await controller.poll(["worktrees"]);
     const [runId] = await controller.start({ ...request, prompt: "Project hello" });
@@ -6783,7 +6807,7 @@ describe("episodic memory controller", () => {
       session.update({ type: "message", text: '{"statements":["The project uses npm."]}' });
       return "end_turn";
     };
-    const result = await controller.extractMemory(request);
+    const result = await controller.memoryExtractions.extractMemory(request);
     expect(result).toEqual({
       eventCount: request.runs[0]?.count,
       statements: ["The project uses npm."],
@@ -6811,14 +6835,17 @@ describe("episodic memory controller", () => {
   it("rejects stale projects, foreign sessions, and unavailable event counts", async () => {
     const request = await prepare();
     const starts = agents.sessions.length;
-    await expect(controller.extractMemory({ ...request, directory: "/other" })).rejects.toThrow(
-      "project changed",
-    );
     await expect(
-      controller.extractMemory({ ...request, runs: [{ id: "foreign", count: 1 }] }),
+      controller.memoryExtractions.extractMemory({ ...request, directory: "/other" }),
+    ).rejects.toThrow("project changed");
+    await expect(
+      controller.memoryExtractions.extractMemory({
+        ...request,
+        runs: [{ id: "foreign", count: 1 }],
+      }),
     ).rejects.toThrow("open project");
     await expect(
-      controller.extractMemory({
+      controller.memoryExtractions.extractMemory({
         ...request,
         runs: [{ id: request.runs[0]?.id as string, count: 9999 }],
       }),
@@ -6832,15 +6859,16 @@ describe("episodic memory controller", () => {
       const request = await prepare();
       agents.script = () => "hang";
       const starts = agents.sessions.length;
-      const pending = controller.extractMemory(request);
+      const pending = controller.memoryExtractions.extractMemory(request);
       const rejected = expect(pending).rejects.toThrow("cancelled");
       await vi.waitFor(() => expect(agents.sessions.length).toBe(starts + 1));
       await expect(
-        controller.extractMemory({ ...request, requestId: crypto.randomUUID() }),
+        controller.memoryExtractions.extractMemory({ ...request, requestId: crypto.randomUUID() }),
       ).rejects.toThrow("already running");
-      await controller.cancelMemoryExtraction(crypto.randomUUID());
+      await controller.memoryExtractions.cancelMemoryExtraction(crypto.randomUUID());
       expect(agents.sessions.at(-1)?.stops).toEqual([]);
-      if (action === "cancel") await controller.cancelMemoryExtraction(request.requestId);
+      if (action === "cancel")
+        await controller.memoryExtractions.cancelMemoryExtraction(request.requestId);
       else if (action === "provider") await setProvider(null);
       else if (action === "project") {
         await controller.open(directory);

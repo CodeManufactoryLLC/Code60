@@ -196,7 +196,7 @@ it.runIf(sqliteAvailable())(
     const request = { agents: ["codex"], allow: [], allowAll: false };
     await expect(controller.start(request)).rejects.toThrow("unknown agent");
     await expect(
-      controller.saveConfiguration({ name: "Unverified", settings: request }),
+      controller.library.saveConfiguration({ name: "Unverified", settings: request }),
     ).rejects.toThrow("not enabled");
     expect(controller.snapshot().runs).toEqual([]);
     const server = agents.specs.find((spec) => spec.mcpServers)?.mcpServers?.[0];
