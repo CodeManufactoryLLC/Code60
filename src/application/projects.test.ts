@@ -453,7 +453,7 @@ describe.skipIf(!sqliteAvailable())("project tasks", () => {
     const saved = task("Saved before plugins");
     taskStore(db).createProjectTask("/repo", saved, "2026-01-01");
     db.close();
-    // Databases written before KB-ARCH-015 have the task table but no plugin version.
+    // Databases written before KB-ARCH-016 have the task table but no plugin version.
     const raw = new (sqlite().DatabaseSync)(path);
     raw.exec("DELETE FROM code60_meta WHERE key = 'plugin:tasks:schema'");
     raw.close();

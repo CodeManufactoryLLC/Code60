@@ -735,7 +735,7 @@ export interface ApplicationClient {
   saveCommand(request: SaveCommand, databaseEpoch?: number): Promise<void>;
   /** Asks for native confirmation; false when declined. */
   deleteCommand(request: DeleteCommand, databaseEpoch?: number): Promise<boolean>;
-  /** Calls method `method` of a first-party plugin (KB-ARCH-015). */
+  /** Calls method `method` of a first-party plugin (KB-ARCH-016). */
   pluginCall<
     P extends import("../contracts/index.js").PluginId,
     M extends import("./plugins/index.js").PluginMethodName<P>,

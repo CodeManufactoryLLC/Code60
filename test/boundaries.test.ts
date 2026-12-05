@@ -58,9 +58,9 @@ interface SubmoduleRule {
 const SUBMODULES: Readonly<Record<string, SubmoduleRule>> = {
   // KB-ARCH-013: the execution kernel knows no product concept.
   "core/kernel": { modules: ["agents", "git", "contracts", "platform"] },
-  // KB-ARCH-015: plugin hosts reach the application only through PluginHostPorts.
+  // KB-ARCH-016: plugin hosts reach the application only through PluginHostPorts.
   "application/plugins": { modules: ["bridge", "platform"] },
-  // KB-ARCH-015: plugin views reach the rest of the renderer only through its kit.
+  // KB-ARCH-016: plugin views reach the rest of the renderer only through its kit.
   "renderer/plugins": {
     modules: ["bridge", "core"],
     packages: ["react", "react-dom", "@carbon/react"],
@@ -328,7 +328,7 @@ describe("module boundaries", () => {
     ]);
   });
 
-  it("keeps plugin hosts behind their ports and plugin views behind the renderer kit (KB-ARCH-015)", () => {
+  it("keeps plugin hosts behind their ports and plugin views behind the renderer kit (KB-ARCH-016)", () => {
     const host = (text: string, name = "x.ts") => ({
       path: join(SRC, "application", "plugins", "tasks", name),
       text,

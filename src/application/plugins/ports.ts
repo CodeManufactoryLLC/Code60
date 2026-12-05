@@ -5,7 +5,7 @@ import type { PluginStore } from "./store.js";
 export type PluginProjectIdentity = ProjectRequestIdentity & { projectPath?: string | undefined };
 
 /**
- * Everything a plugin host may ask of the application (KB-ARCH-015). Plugins never see the
+ * Everything a plugin host may ask of the application (KB-ARCH-016). Plugins never see the
  * application host itself; `test/boundaries.test.ts` keeps them to `bridge` and `platform`.
  */
 export interface PluginHostPorts {

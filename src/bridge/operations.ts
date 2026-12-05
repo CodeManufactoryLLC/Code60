@@ -350,7 +350,7 @@ export const OPERATIONS = {
     .accepts<EpochWrite<Bridge.SaveCommand>>(),
   "command-delete": op(withEpoch((value) => parseDeleteCommand(value))).returns<boolean>(),
 
-  // First-party plugins (KB-ARCH-015): the plugin host validates input and result per method
+  // First-party plugins (KB-ARCH-016): the plugin host validates input and result per method
   "plugin-call": op(parsePluginCall).returns<unknown>().accepts<PluginCall>(),
 
   action: op((value) => parseAction(value)).returns<Bridge.ActionResult>(),
