@@ -40,12 +40,12 @@ Schema version: 1
 
 - ID: `search`
 - Status: shipped
-- Purpose: Search all projects saved in the connected database, open or closed, with an optional cited overview.
+- Purpose: Search conversations, memories, files, help and projects in the connected database, open or closed, as one scrolling column of results under an optional cited overview.
 - Access: Sidebar → Search (also Home → Search)
 - Prerequisite: database
 - Agent access: human-only
 - Confirmation: Opening a closed project source asks for Open project or Cancel in the controlling browser. Archived conversations remain read-only.
-- Limits: Select a result to read its record alongside the query and results. Open source navigates to the original evidence. Search needs no selected project. Includes project identity, saved project sessions/transcripts and bounded documentation/source evidence; excludes other databases, Relay and Custom Assistant histories. Results have project provenance and Load more pages of 100. Submitted results stay stable across project/page selection; new projects enter the next search. Missing/corrupt sources show partial results. Overview helpers use captured evidence, denied permissions and no gateway; failures preserve literal results. Agents cannot request Search.
+- Limits: Questions match on their meaningful words, ignoring words such as how, what and the. Result-type tabs (All, Conversations, Memories, Files, Help, Projects, Thinking) show counts; type and sort reread the submitted search without rescanning. All leaves out Thinking. Each saved conversation is one result listing its matches with who said each; Show more expands any result's full text in place. A title or match opens it; help opens its page or Settings section and memories open Memories. Overview citations scroll to and expand their result. Search needs no selected project. Includes project identity, saved project sessions/transcripts, bounded documentation/source evidence, active memories and the shipped capability catalog; excludes other databases, Relay and Custom Assistant histories. More results loads pages of 50. Submitted results stay stable across project/page selection; new projects enter the next search. Missing/corrupt sources show partial results. Overview helpers use captured evidence, denied permissions and no gateway; failures preserve literal results. Agents cannot request Search.
 - Pages: `search`
 - Settings sections: none
 - Tools: none

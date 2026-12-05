@@ -744,6 +744,20 @@ export class MemoryStore {
       )
       .map((row) => parseValue(memoryRecordSchema, decode(row.value)));
   }
+  /**
+   * Keyword lookup for the Search page. It sees what the Memories page lists, active records of
+   * every scope, and never what recall would hand an agent; Search decides what counts as a match.
+   */
+  find(query: string, limit = 50): MemoryRecord[] {
+    const terms = query.match(/[\p{L}\p{N}_]{2,}/gu)?.slice(0, 32);
+    if (!terms?.length) return [];
+    const match = terms.map((s) => `"${s.replaceAll('"', '""')}"`).join(" OR ");
+    return this.db
+      .prepare(`SELECT m.value FROM memory_fts JOIN memories m ON m.id=memory_fts.id
+      WHERE memory_fts MATCH ? AND m.state='active' ORDER BY rank,m.id LIMIT ?`)
+      .all(match, Math.max(1, Math.min(limit, 200)))
+      .map((row) => parseValue(memoryRecordSchema, decode(row.value)));
+  }
   lexical(cid: string, query: string, projects: readonly string[] = []): string[] {
     if (!this.settings().enabled) return [];
     const terms = query.match(/[\p{L}\p{N}_]{2,}/gu)?.slice(0, 32);

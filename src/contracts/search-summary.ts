@@ -29,7 +29,7 @@ export function searchEvidenceExcerpt(text: string, query: string): string {
 
 export interface SearchSummarySource {
   id: string;
-  kind: "project" | "run" | "prompt" | "message" | "thought" | "file";
+  kind: "project" | "run" | "prompt" | "message" | "thought" | "file" | "memory" | "help";
   title: string;
   text: string;
   runId?: string | undefined;

@@ -290,6 +290,8 @@ async function dispatch(op: string, args: unknown[]) {
       return store.browse(args[0] as MemoryBrowse);
     case "detail":
       return store.detail(String(args[0]));
+    case "find":
+      return store.find(String(args[0]));
     case "action": {
       const result = store.action(args[0] as MemoryAction);
       scheduleIndex();

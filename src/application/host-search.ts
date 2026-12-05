@@ -1,5 +1,6 @@
-import type { SearchSummaryRequest, SearchSummaryResult } from "../bridge/index.js";
+import type { MemoryRecord, SearchSummaryRequest, SearchSummaryResult } from "../bridge/index.js";
 import {
+  APPLICATION_CAPABILITIES,
   type OrchestrationProvider,
   type ProjectSearchOpened,
   type PromptTemplates,
@@ -15,7 +16,7 @@ import type { DesktopDialogs } from "./controller.js";
 import type { ChatSession } from "./conversation-coordinator.js";
 import type { HelperDirectory } from "./helper-directory.js";
 import type { Projects } from "./host-project-state.js";
-import { ProjectSearch } from "./project-search.js";
+import { type GlobalEvidenceReader, ProjectSearch } from "./project-search.js";
 import { projectEvidenceReader, type SearchLiveHistory } from "./project-search-reader.js";
 import type { ProjectDatabase } from "./projects.js";
 
@@ -43,9 +44,54 @@ export interface HostSearchPorts {
   orchestration(): OrchestrationProvider;
   config(): Config | undefined;
   activePrompts(): PromptTemplates;
+  /** Active memories sharing a keyword with the query, as the Memories page lists them. */
+  memories(query: string): Promise<readonly MemoryRecord[]>;
   revision(): number;
   /** Publishes a new snapshot. */
   changed(): void;
+}
+
+const scopeLabels = { global: "Global", project: "Project", conversation: "Conversation" };
+
+/** Help (the shipped capability catalog) and memories: Search sources that have no project. */
+export function globalEvidence(
+  memories: (query: string) => Promise<readonly MemoryRecord[]>,
+): GlobalEvidenceReader {
+  return async (query, signal, add, issue) => {
+    for (const capability of APPLICATION_CAPABILITIES) {
+      if (capability.status === "placeholder") continue;
+      add({
+        id: `help:${capability.id}`,
+        kind: "help",
+        title: capability.label,
+        text: [
+          capability.purpose,
+          `Where: ${capability.access}`,
+          `Limits: ${capability.limitations}`,
+        ].join("\n\n"),
+        at: "",
+        label: capability.access,
+      });
+    }
+    let records: readonly MemoryRecord[];
+    try {
+      records = await memories(query);
+    } catch {
+      signal.throwIfAborted();
+      issue("Memories could not be searched");
+      return;
+    }
+    signal.throwIfAborted();
+    for (const record of records)
+      add({
+        id: `memory:${record.id}`,
+        kind: "memory",
+        title: record.subject,
+        text: record.condition ? `${record.text}\n\nWhen: ${record.condition}` : record.text,
+        at: record.updatedAt,
+        label: `${scopeLabels[record.scope]} memory${record.pinned ? ", pinned" : ""}`,
+      });
+  };
 }
 
 /** Database-wide Search and its provider overview, owned apart from any one project. */
@@ -119,13 +165,14 @@ export class HostSearch {
         // Additions participate in the next submitted search; removals retire captured sources.
         return [...membership].every((path) => current.has(path));
       },
+      globalEvidence((query) => this.ports.memories(query)),
     );
   }
 
   searchProjectsPage(value: unknown) {
     const request = parseProjectSearchPage(value);
     this.ports.assertDatabaseRequest(request.databaseEpoch);
-    return this.projectSearch.page(request, request.cursor);
+    return this.projectSearch.page(request, request, request.cursor);
   }
 
   async cancelProjectSearch(value: unknown) {

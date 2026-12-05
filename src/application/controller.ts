@@ -962,6 +962,7 @@ export class ApplicationHost {
       orchestration: () => this.orchestration,
       config: () => this.config,
       activePrompts: () => this.activePrompts(),
+      memories: (query) => this.memory.find(query),
       revision: () => this.revision,
       changed: () => this.changed(),
     });

@@ -162,7 +162,7 @@ describe("browser capability catalog", () => {
     expect(search).toMatchObject({ prerequisite: "database", agentAccess: "human-only" });
     expect(search?.purpose).toContain("open or closed");
     expect(search?.limitations).toContain("no selected project");
-    expect(search?.limitations).toContain("pages of 100");
+    expect(search?.limitations).toContain("pages of 50");
     expect(search?.confirmation).toContain("Open project or Cancel");
   });
   it("describes Carbon table search, bounded paging and named column controls without changing access", () => {

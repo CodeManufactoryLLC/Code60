@@ -851,7 +851,7 @@ describe("retained project runtimes", {
           requestId: searchId,
           databaseEpoch,
           query: "evidence",
-          kind: "all",
+          scope: "all",
           sort: "relevance",
         });
       agents.script = () => "hang";
@@ -7300,6 +7300,8 @@ describe.skipIf(!sqliteAvailable())("registered-project Search navigation", () =
       { openDatabase, preferences, relay: true, ragExecutor },
     );
     await controller.restore();
+    // The memory sidecar is not built under Vitest; the memory source has its own tests.
+    vi.spyOn(controller.memory, "find").mockResolvedValue([]);
     const database = join(directory, "search.sqlite");
     await controller.connect(database, true, controller.snapshot().databaseEpoch);
     const canonical = await realOf(directory);
@@ -7358,13 +7360,16 @@ describe.skipIf(!sqliteAvailable())("registered-project Search navigation", () =
     const result = await controller.search.searchProjects({
       ...identity,
       query: "needle",
-      kind: "all",
+      scope: "all",
       sort: "relevance",
     });
     expect(result.partial).toBe(false);
-    expect(result.results.filter((s) => s.kind === "message")).toHaveLength(2);
+    const conversations = result.results.filter((s) => s.conversation);
+    expect(conversations).toHaveLength(2);
+    for (const row of conversations)
+      expect(row.conversation?.matches.map((s) => s.kind)).toContain("message");
     expect(new Set(result.results.map((s) => s.id)).size).toBe(result.results.length);
-    expect(new Set(result.results.map((s) => s.project.name))).toEqual(new Set(paths));
+    expect(new Set(result.results.map((s) => s.project?.name))).toEqual(new Set(paths));
     expect(controller.snapshot().openProjects).toEqual(initial.openProjects);
     expect(controller.snapshot().directory).toBe(initial.directory);
     expect(agents.sessions.length).toBe(starts);
@@ -7382,7 +7387,7 @@ describe.skipIf(!sqliteAvailable())("registered-project Search navigation", () =
     const result = await controller.search.searchProjects({
       ...identity,
       query: "needle",
-      kind: "file",
+      scope: "files",
       sort: "relevance",
     });
     agents.script = (prompt, session) => {
@@ -7399,8 +7404,9 @@ describe.skipIf(!sqliteAvailable())("registered-project Search navigation", () =
       searchId: identity.requestId,
       databaseEpoch: identity.databaseEpoch,
     });
-    expect(summary.sources).toHaveLength(2);
-    expect(new Set(summary.sources.map((s) => s.id)).size).toBe(2);
+    // Evidence is the whole submitted search, whichever scope is on screen.
+    expect(summary.sources.length).toBeGreaterThan(2);
+    expect(new Set(summary.sources.map((s) => s.id)).size).toBe(summary.sources.length);
     expect(agents.sessions.length).toBe(starts + 1);
     expect(controller.snapshot().openProjects).toHaveLength(0);
     await setProvider("codex");
@@ -7428,7 +7434,7 @@ describe.skipIf(!sqliteAvailable())("registered-project Search navigation", () =
       const pending = controller.search.searchProjects({
         ...identity,
         query: "needle",
-        kind: "all",
+        scope: "all",
         sort: "relevance",
       });
       const stopped = expect(pending).rejects.toThrow(/cancelled/);
@@ -7445,11 +7451,12 @@ describe.skipIf(!sqliteAvailable())("registered-project Search navigation", () =
     const result = await controller.search.searchProjects({
       ...identity,
       query: "needle",
-      kind: "message",
+      scope: "conversations",
       sort: "relevance",
     });
-    const first = result.results.find((s) => s.project.path === roots[0]);
-    const second = result.results.find((s) => s.project.path === roots[1]);
+    const matches = result.results.flatMap((row) => row.conversation?.matches ?? [row]);
+    const first = matches.find((s) => s.kind === "message" && s.project?.path === roots[0]);
+    const second = matches.find((s) => s.kind === "message" && s.project?.path === roots[1]);
     if (!first || !second) throw new Error("Missing project-qualified history");
     const denied = vi.fn(async () => false);
     const initial = controller.snapshot();
@@ -7465,8 +7472,8 @@ describe.skipIf(!sqliteAvailable())("registered-project Search navigation", () =
         accept,
       );
       expect(target?.revision).toBe(controller.snapshot().revision);
-      expect(target?.source.project.path).toBe(source.project.path);
-      expect(controller.snapshot().directory).toBe(source.project.path);
+      expect(target?.source.project.path).toBe(source.project?.path);
+      expect(controller.snapshot().directory).toBe(source.project?.path);
       expect(await controller.runs.action({ type: "events", id: "duplicate-id" })).toEqual(
         expect.arrayContaining([expect.objectContaining({ text: source.text })]),
       );
@@ -7478,7 +7485,7 @@ describe.skipIf(!sqliteAvailable())("registered-project Search navigation", () =
     const request = {
       ...identity,
       query: "needle",
-      kind: "file" as const,
+      scope: "files" as const,
       sort: "relevance" as const,
     };
     const result = await controller.search.searchProjects(request);
@@ -7523,7 +7530,7 @@ describe.skipIf(!sqliteAvailable())("database-scoped search overview helpers", (
       requestId: searchId,
       databaseEpoch,
       query,
-      kind: "all",
+      scope: "all",
       sort: "relevance",
     });
     return { requestId: randomUUID(), searchId, databaseEpoch };
