@@ -354,6 +354,25 @@ it("keeps one memory owner for Relay across connections", async () => {
     // ...while recall follows the Relay itself.
     const conversationId = required(relay.snapshot().conversationId);
     expect(sessions.map((call) => call[5])).toEqual([conversationId, conversationId]);
+    // Recall widens only to the live connection's current task targets.
+    const [earlier, live] = sessions.map((call) => required(call[4]));
+    expect(required(live)()).toEqual([]);
+    await relay.action({
+      type: "send",
+      id: required(relay.snapshot().run).id,
+      text: "Use the target",
+    });
+    await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+    const context = await tool("code60_get_context");
+    await tool("code60_dispatch_agent", {
+      scope: context.scope,
+      requestId: "memory-target",
+      cwd: join(root, "target"),
+      workspaceMode: "direct",
+      prompt: "Inspect the target",
+    });
+    expect(required(live)().map((target) => target.cwd)).toEqual([join(root, "target")]);
+    expect(required(earlier)()).toEqual([]);
   } finally {
     await memory.close();
   }
