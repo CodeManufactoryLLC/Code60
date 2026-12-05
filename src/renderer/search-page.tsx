@@ -1,4 +1,4 @@
-import { InlineLoading, Link, Search, Tab, TabList, Tabs } from "@carbon/react";
+import { InlineLoading, Link, Search } from "@carbon/react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import {
   type ProjectSearchOpened,
@@ -438,22 +438,24 @@ export function SearchPage({
             </AppButton>
           </div>
         </form>
-        <Tabs
-          selectedIndex={SEARCH_SCOPES.indexOf(view.view.scope)}
-          onChange={({ selectedIndex }) => {
-            const scope = SEARCH_SCOPES[selectedIndex];
-            if (scope) changeView({ ...view.view, scope });
-          }}
-        >
-          <TabList aria-label="Result type" className="search-scopes" activation="manual">
-            {SEARCH_SCOPES.map((scope) => (
-              <Tab key={scope} disabled={view.pageLoading || searching}>
-                {scopeLabels[scope]}
-                {page && <span className="search-scope-count">{page.counts[scope]}</span>}
-              </Tab>
-            ))}
-          </TabList>
-        </Tabs>
+        {/* Plain toggle buttons: Carbon Tabs observe their own size and re-render while hidden. */}
+        <nav className="search-scopes" aria-label="Result type">
+          {SEARCH_SCOPES.map((scope) => (
+            <button
+              key={scope}
+              type="button"
+              className="search-scope"
+              aria-pressed={view.view.scope === scope}
+              disabled={view.pageLoading || searching}
+              onClick={() => {
+                if (view.view.scope !== scope) changeView({ ...view.view, scope });
+              }}
+            >
+              {scopeLabels[scope]}
+              {page && <span className="search-scope-count">{page.counts[scope]}</span>}
+            </button>
+          ))}
+        </nav>
       </div>
       <div className="search-content" ref={content} hidden={!expanded && !!database && hasProjects}>
         <div className="search-column">

@@ -433,7 +433,7 @@ describe("SearchPage", () => {
       "Thinking",
     ])
       expect(markup).toContain(`>${label}<`);
-    expect(markup).toContain('aria-selected="true"');
+    expect(markup).toContain('aria-pressed="true"');
     expect(markup).not.toContain("Best match");
   });
 

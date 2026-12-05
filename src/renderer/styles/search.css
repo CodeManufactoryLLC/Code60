@@ -44,6 +44,52 @@
   min-width: 0;
 }
 
+/* Result types as underlined text buttons in one wrapping row, as on a web search page. */
+.search-scopes {
+  display: flex;
+  flex-wrap: wrap;
+  border-block-end: 1px solid var(--cds-border-subtle-01);
+}
+
+.search-scope {
+  appearance: none;
+  min-height: 0;
+  height: auto;
+  margin: 0 0 -1px;
+  padding: 10px 12px;
+  border: 0;
+  border-block-end: 2px solid transparent;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--cds-text-secondary);
+  font: inherit;
+  font-size: 0.875rem;
+  letter-spacing: inherit;
+  text-transform: none;
+}
+
+.search-scope:disabled {
+  cursor: default;
+}
+
+.search-scope:focus-visible {
+  outline: 2px solid var(--cds-focus);
+  outline-offset: -2px;
+}
+
+.search-scope:is(:hover, :active):not(:disabled) {
+  background: var(--cds-layer-hover-01);
+  color: var(--cds-text-primary);
+}
+
+.search-scope[aria-pressed="true"] {
+  border-block-end-color: var(--cds-border-interactive);
+  background: none;
+  color: var(--cds-text-primary);
+  font-weight: 600;
+}
+
 .search-scope-count {
   margin-inline-start: 6px;
   color: var(--cds-text-secondary);
