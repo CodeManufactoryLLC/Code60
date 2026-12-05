@@ -535,8 +535,8 @@
       "summary": "Code60 ships as an Electron desktop app whose shell only hosts a window, tray and updater around the unchanged Node gateway and browser SPA.",
       "updated": "2026-12-03",
       "path": "knowledge/architecture/decisions/electron-shell.md",
-      "lines": 134,
-      "bytes": 7189,
+      "lines": 135,
+      "bytes": 7372,
       "code_refs": [
         "src/gateway",
         "src/renderer",
@@ -1311,7 +1311,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/runtime.md",
       "lines": 123,
-      "bytes": 9823,
+      "bytes": 10033,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
