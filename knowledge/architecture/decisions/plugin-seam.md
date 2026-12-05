@@ -11,7 +11,7 @@ code_refs:
   - src/contracts/knowledge.ts
   - src/bridge/operations.ts
   - src/application/controller.ts
-  - src/application/host-project-tasks.ts
+  - src/application/plugins/tasks/host.ts
   - src/renderer/app-pages.tsx
   - test/boundaries.test.ts
 related:

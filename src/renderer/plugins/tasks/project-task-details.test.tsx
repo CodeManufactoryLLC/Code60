@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import type { ProjectTask } from "../bridge/index.js";
+import type { ProjectTask } from "../../../bridge/index.js";
 import { closesDetails, DetailsCloseButton, ProjectTaskDetails } from "./project-task-details.js";
 
 const task = (overrides: Partial<ProjectTask> = {}): ProjectTask => ({

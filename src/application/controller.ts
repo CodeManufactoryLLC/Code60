@@ -27,7 +27,6 @@ import {
   type GitReadiness,
   type ProjectAction,
   type ProjectRequestIdentity,
-  type ProjectTaskIdentity,
   parseDetailIdentity,
   parseDetailRequest,
   parseProjectAction,
@@ -88,7 +87,6 @@ import { HostMemoryExtraction } from "./host-memory-extraction.js";
 import { HostPlans } from "./host-plans.js";
 import { HostPolling } from "./host-polling.js";
 import type { HostBatch, ProjectState, Projects } from "./host-project-state.js";
-import { HostProjectTasks } from "./host-project-tasks.js";
 import { HostProviders } from "./host-providers.js";
 import { HostRag } from "./host-rag.js";
 import { HostReviews } from "./host-reviews.js";
@@ -103,6 +101,7 @@ import { McpOperations } from "./mcp-operations.js";
 import { McpRuntime, type McpRuntimePorts } from "./mcp-runtime.js";
 import { MemoryService } from "./memory-service.js";
 import { ModelDefaults } from "./model-defaults.js";
+import { HostPlugins, type PluginProjectIdentity } from "./plugins/index.js";
 import type { DesktopPreferences } from "./preferences.js";
 import { ProjectHost, projectActionConfirmation } from "./project-host.js";
 import { ProjectSessionStore } from "./project-session.js";
@@ -255,7 +254,7 @@ export class ApplicationHost {
       this.closing || !this.relay ? Promise.resolve(false) : this.relay.briefRelay(text),
   };
   /** Human-only per-project tasks in the connected database. */
-  readonly projectTasks: HostProjectTasks;
+  readonly plugins: HostPlugins;
   /** Repeated external reads and file contexts. */
   readonly polling: HostPolling;
   /** Project worker runs, batches, diffs and human run actions. */
@@ -492,7 +491,7 @@ export class ApplicationHost {
   }
 
   /** Resolves the canonical path of the open or recent project a task request addresses. */
-  private taskProject(identity: ProjectTaskIdentity): string {
+  private taskProject(identity: PluginProjectIdentity): string {
     if (identity.projectPath !== undefined) {
       // Recent projects are addressed by path; only paths this database already knows are valid.
       this.assertDatabaseRequest(identity.databaseEpoch);
@@ -717,13 +716,13 @@ export class ApplicationHost {
         },
       },
     });
-    this.projectTasks = new HostProjectTasks({
+    this.plugins = new HostPlugins({
       project: (identity) => this.taskProject(identity),
       assertDatabase: (epoch) => {
         this.assertDatabaseRequest(epoch);
       },
       write: (epoch, operation) => this.databaseWrite(epoch, operation),
-      database: () => this.requireDatabase(),
+      storage: () => this.requireDatabase().pluginStore(),
       confirm: (id, message) => this.dialogs.confirm(id, message),
       now: () => this.deps.clock.now().toISOString(),
       changed: () => this.changed(),
@@ -783,7 +782,7 @@ export class ApplicationHost {
       database: () => this.database,
       databaseError: () => this.databaseError,
       projectEntries: () => this.projects,
-      projectTasksRevision: () => this.projectTasks.revision,
+      pluginRevisions: () => this.plugins.revisions(),
       configurations: () => this.configurations,
       commands: () => this.commands,
       config: () => this.config,

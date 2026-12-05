@@ -68,8 +68,8 @@ export * from "./logs.js";
 export * from "./mission-control.js";
 export * from "./model-defaults.js";
 export * from "./plans.js";
+export * from "./plugins/index.js";
 export type { ProjectRequestIdentity } from "./project-identity.js";
-export * from "./project-tasks.js";
 export * from "./projects.js";
 export * from "./relay.js";
 export * from "./relay-files.js";
@@ -191,6 +191,7 @@ export {
   OPERATING_CONTRACT_CLAUSE_IDS,
   OPERATING_CONTRACT_CLAUSES,
   operatingContractClausePromptId,
+  type PluginId,
   PROJECT_TASK_DESCRIPTION_MAX,
   PROJECT_TASK_LIMIT,
   PROJECT_TASK_NAME_MAX,
@@ -415,7 +416,8 @@ export interface Snapshot {
   configurations: RunConfiguration[];
   commands: Command[];
   /** Bumped after every project task write so open views can reload their list. */
-  projectTasksRevision?: number;
+  /** One counter per plugin, bumped after each of its writes so open views reload. */
+  pluginRevisions?: Partial<Record<import("../contracts/index.js").PluginId, number>>;
   directory: string | null;
   agents: string[];
   defaultAgent: string;
@@ -739,22 +741,15 @@ export interface ApplicationClient {
   saveCommand(request: SaveCommand, databaseEpoch?: number): Promise<void>;
   /** Asks for native confirmation; false when declined. */
   deleteCommand(request: DeleteCommand, databaseEpoch?: number): Promise<boolean>;
-  /** Tasks of one open project, in board order. */
-  projectTasks(
-    request: import("./project-tasks.js").ProjectTaskIdentity,
-  ): Promise<import("../contracts/index.js").ProjectTask[]>;
-  /** Creates a task (no id) or edits one (id and current revision); returns the project's tasks. */
-  saveProjectTask(
-    request: import("./project-tasks.js").SaveProjectTask,
-  ): Promise<import("../contracts/index.js").ProjectTask[]>;
-  /** Puts a task at an exact position in a column; returns the project's tasks. */
-  placeProjectTask(
-    request: import("./project-tasks.js").PlaceProjectTask,
-  ): Promise<import("../contracts/index.js").ProjectTask[]>;
-  /** Asks for confirmation; null when declined. */
-  deleteProjectTask(
-    request: import("./project-tasks.js").DeleteProjectTask,
-  ): Promise<import("../contracts/index.js").ProjectTask[] | null>;
+  /** Calls method `method` of a first-party plugin (KB-ARCH-016). */
+  pluginCall<
+    P extends import("../contracts/index.js").PluginId,
+    M extends import("./plugins/index.js").PluginMethodName<P>,
+  >(
+    plugin: P,
+    method: M,
+    input: import("./plugins/index.js").PluginInput<P, M>,
+  ): Promise<import("./plugins/index.js").PluginResult<P, M>>;
   deleteConfiguration(id: string, databaseEpoch?: number): Promise<boolean>;
   /** Saves an edited template in the connected database. */
   savePromptTemplate(request: SavePromptTemplate, databaseEpoch?: number): Promise<void>;

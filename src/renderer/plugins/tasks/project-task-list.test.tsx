@@ -1,11 +1,9 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { PROJECT_TASK_LIMIT, type ProjectTask } from "../bridge/index.js";
-import { orderedRows } from "./data-table.js";
+import { PROJECT_TASK_LIMIT, type ProjectTask } from "../../../bridge/index.js";
+import { defaultTextStyles, orderedRows, parseView } from "../../kit.js";
 import { ProjectTaskList, projectTaskRow } from "./project-task-list.js";
 import { tasksByStatus } from "./project-tasks-model.js";
-import { parseView } from "./table-view.js";
-import { defaultTextStyles } from "./typography.js";
 
 const uuid = (n: number) => `01900000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const task = (n: number, status: ProjectTask["status"], position: number): ProjectTask => ({

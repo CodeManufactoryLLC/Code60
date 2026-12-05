@@ -1,0 +1,20 @@
+/**
+ * The shared renderer pieces plugin views may use (KB-ARCH-016). `test/boundaries.test.ts`
+ * lets `renderer/plugins` reach the rest of the renderer only through this file.
+ */
+export { AnchoredMenu } from "./anchored-menu.js";
+export { Button } from "./carbon/button.js";
+export { DropdownMenu } from "./carbon/dropdown-menu.js";
+export { Select, TextInput } from "./carbon/fields.js";
+export { Textarea } from "./carbon/textarea.js";
+export { DataTable, orderedRows, type TableOptions } from "./data-table.js";
+export { formatDateTime } from "./date-format.js";
+export { errorMessage } from "./error-message.js";
+export { ErrorNotice } from "./error-notice.js";
+export { Icon } from "./icons.js";
+export { Modal } from "./modal.js";
+export { PageTitle } from "./page-title.js";
+export type { RowDensity, TableLines } from "./table-preferences.js";
+export type { Rectangle } from "./table-types.js";
+export { parseView } from "./table-view.js";
+export { defaultTextStyles, type TextStyles } from "./typography.js";

@@ -362,10 +362,7 @@ export function applicationOperations(
       controller.library.saveCommand(request, databaseEpoch),
     "command-delete": ({ request, databaseEpoch }) =>
       controller.library.deleteCommand(request, databaseEpoch),
-    "project-tasks-list": async (request) => controller.projectTasks.list(request),
-    "project-task-save": (request) => controller.projectTasks.save(request),
-    "project-task-place": (request) => controller.projectTasks.place(request),
-    "project-task-delete": (request) => controller.projectTasks.delete(request),
+    "plugin-call": (request) => controller.plugins.call(request),
     action: (action) => controller.runs.action(action),
     "stop-all": async () => {
       if (

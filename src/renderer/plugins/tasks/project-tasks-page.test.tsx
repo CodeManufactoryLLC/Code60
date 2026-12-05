@@ -1,16 +1,12 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import {
-  type ApplicationClient,
-  PROJECT_TASK_LIMIT,
-  type ProjectTask,
-  type Snapshot,
-} from "../bridge/index.js";
+import { PROJECT_TASK_LIMIT, type ProjectTask, type Snapshot } from "../../../bridge/index.js";
+import { defaultTextStyles } from "../../kit.js";
 import { ProjectTaskDialog } from "./project-task-dialog.js";
 import { projectTaskColumns, projectTaskRow } from "./project-task-list.js";
 import { detailsTask, taskDetails } from "./project-tasks-model.js";
 import { ProjectTasksPage } from "./project-tasks-page.js";
-import { defaultTextStyles } from "./typography.js";
+import type { ProjectTasksApi } from "./project-tasks-session.js";
 
 const uuid = (n: number) => `01900000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const task = (overrides: Partial<ProjectTask> = {}): ProjectTask => ({
@@ -34,7 +30,7 @@ const project = (id: number, path: string, active = false) => ({
 const page = (snapshot: Partial<Snapshot>) =>
   renderToStaticMarkup(
     <ProjectTasksPage
-      api={{} as ApplicationClient}
+      api={{} as ProjectTasksApi}
       snapshot={{ databaseEpoch: 1, projectTasksRevision: 0, ...snapshot } as Snapshot}
       active
       onOpenProject={() => {}}

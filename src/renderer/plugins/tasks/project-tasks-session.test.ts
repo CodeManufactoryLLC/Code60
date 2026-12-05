@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
-import type { ProjectTask } from "../bridge/index.js";
+import type { ProjectTask } from "../../../bridge/index.js";
 import { emptyTaskDraft, tasksByStatus } from "./project-tasks-model.js";
-import { ProjectTasksSession } from "./project-tasks-session.js";
+import { ProjectTasksSession, projectTasksApi } from "./project-tasks-session.js";
 
 const uuid = (n: number) => `01900000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const projectTask = (overrides: Partial<ProjectTask> = {}): ProjectTask => ({
@@ -178,5 +178,31 @@ describe("project task session", () => {
     place.reject(new Error("late"));
     expect(await placing).toBe(false);
     expect(session.error).toBe("");
+  });
+});
+
+describe("projectTasksApi", () => {
+  it("sends each task request through plugin-call and keeps one adapter per client", async () => {
+    const pluginCall = vi.fn(async (_plugin: string, _method: string, _input: unknown) => []);
+    const client = { pluginCall } as unknown as Parameters<typeof projectTasksApi>[0];
+    const api = projectTasksApi(client);
+    expect(projectTasksApi(client)).toBe(api);
+    const identity = { projectId: "01900000-0000-4000-8000-000000000001", databaseEpoch: 1 };
+    await api.projectTasks(identity);
+    await api.saveProjectTask({ ...identity, name: "A", status: "ready" });
+    await api.placeProjectTask({
+      ...identity,
+      id: identity.projectId,
+      status: "done",
+      revision: 1,
+      index: 0,
+    });
+    await api.deleteProjectTask({ ...identity, id: identity.projectId });
+    expect(pluginCall.mock.calls.map(([plugin, method]) => `${plugin}.${method}`)).toEqual([
+      "tasks.list",
+      "tasks.save",
+      "tasks.place",
+      "tasks.delete",
+    ]);
   });
 });

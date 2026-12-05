@@ -6,12 +6,15 @@ import {
   PROJECT_TASK_STATUS_LABELS,
   PROJECT_TASK_STATUSES,
   type ProjectTaskStatus,
-} from "../bridge/index.js";
-import { Button as AppButton } from "./carbon/button.js";
-import { Select as CarbonSelect, TextInput as CarbonTextInput } from "./carbon/fields.js";
-import { Textarea as CarbonTextArea } from "./carbon/textarea.js";
-import { ErrorNotice } from "./error-notice.js";
-import { Modal } from "./modal.js";
+} from "../../../bridge/index.js";
+import {
+  Button as AppButton,
+  Select as CarbonSelect,
+  Textarea as CarbonTextArea,
+  TextInput as CarbonTextInput,
+  ErrorNotice,
+  Modal,
+} from "../../kit.js";
 import { type TaskDraft, taskDraftProblems } from "./project-tasks-model.js";
 
 /** Create or edit one task. Closing without Save discards the draft. */

@@ -395,8 +395,8 @@
       "summary": "Gateway internal components and the 13-module import dependency rules enforced by test/boundaries.test.ts.",
       "updated": "2026-12-04",
       "path": "knowledge/architecture/c4/components-backend.md",
-      "lines": 55,
-      "bytes": 3013,
+      "lines": 56,
+      "bytes": 3421,
       "code_refs": [
         "architecture/structurizr/model/components-gateway.dsl",
         "test/boundaries.test.ts"
@@ -813,7 +813,7 @@
         "src/contracts/knowledge.ts",
         "src/bridge/operations.ts",
         "src/application/controller.ts",
-        "src/application/host-project-tasks.ts",
+        "src/application/plugins/tasks/host.ts",
         "src/renderer/app-pages.tsx",
         "test/boundaries.test.ts"
       ],
@@ -1456,7 +1456,7 @@
         "src/application/health-check.ts",
         "src/application/log-store.ts",
         "src/contracts/usage.ts",
-        "src/application/host-project-tasks.ts"
+        "src/application/plugins/tasks/host.ts"
       ],
       "related": [
         "KB-REF-009",

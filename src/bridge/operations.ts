@@ -98,12 +98,7 @@ import { parseMemoryAction, parseMemoryBrowse, parseMemoryDetail } from "./memor
 import { parseMissionControlQuery } from "./mission-control.js";
 import { parseModelDefaultAction } from "./model-defaults.js";
 import { parsePlanAction, parsePlanRead } from "./plans.js";
-import {
-  parseDeleteProjectTask,
-  parsePlaceProjectTask,
-  parseProjectTaskIdentity,
-  parseSaveProjectTask,
-} from "./project-tasks.js";
+import { type PluginCall, parsePluginCall } from "./plugins/index.js";
 import { parseProjectAction } from "./projects.js";
 import { parseRagCancel, parseRagIdentity, parseRagQuery } from "./rag.js";
 import { parseReviewAction, parseReviewFileRead, parseReviewRead } from "./reviews.js";
@@ -361,13 +356,8 @@ export const OPERATIONS = {
     .accepts<EpochWrite<Bridge.SaveCommand>>(),
   "command-delete": op(withEpoch((value) => parseDeleteCommand(value))).returns<boolean>(),
 
-  // Project tasks
-  "project-tasks-list": op(parseProjectTaskIdentity).returns<Bridge.ProjectTask[]>(),
-  "project-task-save": op(parseSaveProjectTask)
-    .returns<Bridge.ProjectTask[]>()
-    .accepts<Bridge.SaveProjectTask>(),
-  "project-task-place": op(parsePlaceProjectTask).returns<Bridge.ProjectTask[]>(),
-  "project-task-delete": op(parseDeleteProjectTask).returns<Bridge.ProjectTask[] | null>(),
+  // First-party plugins (KB-ARCH-016): the plugin host validates input and result per method
+  "plugin-call": op(parsePluginCall).returns<unknown>().accepts<PluginCall>(),
 
   action: op((value) => parseAction(value)).returns<Bridge.ActionResult>(),
   "stop-all": op(none("Invalid request")).returns<void>(),

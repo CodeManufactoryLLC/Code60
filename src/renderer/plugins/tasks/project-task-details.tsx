@@ -1,8 +1,7 @@
 import { Tag } from "@carbon/react";
 import { useEffect, useId, useRef } from "react";
-import { PROJECT_TASK_STATUS_LABELS, type ProjectTask } from "../bridge/index.js";
-import { Button as AppButton } from "./carbon/button.js";
-import { Icon } from "./icons.js";
+import { PROJECT_TASK_STATUS_LABELS, type ProjectTask } from "../../../bridge/index.js";
+import { Button as AppButton, Icon } from "../../kit.js";
 
 /** Escape closes the details panel. */
 export const closesDetails = (event: { key: string }): boolean => event.key === "Escape";

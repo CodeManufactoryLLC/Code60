@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import type { ProjectTask } from "../bridge/index.js";
+import type { ProjectTask } from "../../../bridge/index.js";
 import { ProjectTaskBoard } from "./project-task-board.js";
 import { taskActions } from "./project-tasks-model.js";
 

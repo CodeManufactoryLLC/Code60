@@ -90,11 +90,9 @@ async function setup(
     command: () => undefined,
     saveCommand() {},
     deleteCommand() {},
-    projectTasks: () => [],
-    createProjectTask() {},
-    updateProjectTask() {},
-    placeProjectTask() {},
-    deleteProjectTask: () => false,
+    pluginStore: () => {
+      throw new Error("No plugin storage in this test");
+    },
     saveConfiguration() {},
     deleteConfiguration() {},
     useConfiguration() {},

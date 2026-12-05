@@ -1,3 +1,5 @@
+import { pluginPages } from "./plugins/index.js";
+
 export type Group =
   | "chat"
   | "primary"
@@ -362,15 +364,7 @@ export const pages = [
     database: false,
     icon: "app-table",
   },
-  {
-    id: "projects",
-    initialOrder: 37,
-    label: "Projects",
-    group: "primary",
-    order: 3,
-    database: true,
-    icon: "app-folder",
-  },
+  ...pluginPages,
   {
     id: "search",
     initialOrder: 7,
