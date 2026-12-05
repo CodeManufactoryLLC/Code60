@@ -9,7 +9,7 @@ import {
 } from "react";
 import type { Action, AlertRecord, ApplicationClient, DesktopRun } from "../bridge/index.js";
 import { AgentSetupWizard } from "./agent-setup.js";
-import { useAlerts } from "./alerts.js";
+import { useAlertLink, useAlerts } from "./alerts.js";
 import { useAppActions } from "./app-actions.js";
 import { appCommands } from "./app-commands.js";
 import { AppDialogs } from "./app-dialogs.js";
@@ -380,6 +380,7 @@ export function App({
         return;
     }
   };
+  useAlertLink(alerts, openAlert);
   const footer = (close: () => void) => (
     <AppFooter
       api={api}

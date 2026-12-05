@@ -4,7 +4,7 @@ title: "Capabilities: Plugins"
 domain: reference
 kind: reference
 status: active
-summary: Generated capability specs for Settings → Plugins, which switches first-party plugins on and off (KB-ARCH-015), and the OpenSpec plugin.
+summary: Generated capability specs for Settings → Plugins, which switches first-party plugins on and off (KB-ARCH-016), and the OpenSpec plugin.
 updated: 2026-11-30
 code_refs:
   - src/contracts/knowledge.ts

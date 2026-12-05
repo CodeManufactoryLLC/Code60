@@ -71,7 +71,7 @@ function useLoaded<T>(key: string | undefined, load: () => Promise<T>, failure: 
   return loaded;
 }
 
-/** Apps → OpenSpec: a project's OpenSpec changes, specs and archive, read-only (KB-ARCH-015). */
+/** Apps → OpenSpec: a project's OpenSpec changes, specs and archive, read-only (KB-ARCH-016). */
 export function OpenSpecPage({
   api,
   snapshot,

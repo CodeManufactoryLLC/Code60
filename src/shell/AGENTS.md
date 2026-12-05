@@ -12,6 +12,10 @@ the unchanged backend. It is the only module that may import `electron`, and it 
   permission request goes through `navigation.ts`; change the policy there, with tests.
 - The backend runs on the packaged Node.js (`runtime.ts`), never on Electron's. Keep Electron's
   environment variables out of the backend's environment.
+- Alerts reach the user through `attention.ts` (`SEC-1.6.11`): the shell reads the backend's
+  `attention` management action, already reduced to the user's notification detail, and shows
+  system notifications, the badge and tray status. Keep that summary in memory only; never log,
+  store or send it to dev telemetry. A click opens the window at `#alert=<id>` on its own origin.
 - Closing the window hides it. Only Quit stops the backend, and only a backend this shell started.
 - `main.ts` is Electron glue with no unit tests: keep every decision in the other files, which are
   pure and tested. `main.ts` is pinned by `test/shell-hardening.test.ts` and exercised by

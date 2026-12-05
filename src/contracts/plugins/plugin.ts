@@ -2,7 +2,7 @@ import type { Capability } from "../knowledge.js";
 import type { PageDefinition } from "../navigation.js";
 
 /**
- * What a first-party plugin declares at build time (KB-ARCH-015). The registry in `index.ts`
+ * What a first-party plugin declares at build time (KB-ARCH-016). The registry in `index.ts`
  * is `as const`, so navigation and the capability catalog still derive their ids from it.
  */
 export interface PluginManifest {

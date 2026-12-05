@@ -1,5 +1,5 @@
 /**
- * The shared renderer pieces plugin views may use (KB-ARCH-015). `test/boundaries.test.ts`
+ * The shared renderer pieces plugin views may use (KB-ARCH-016). `test/boundaries.test.ts`
  * lets `renderer/plugins` reach the rest of the renderer only through this file.
  */
 export { AnchoredMenu } from "./anchored-menu.js";

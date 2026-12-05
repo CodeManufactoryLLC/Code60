@@ -1,6 +1,6 @@
 import type { PluginManifest } from "./plugin.js";
 
-/** OpenSpec: browse a project's `openspec/` changes and specs (KB-ARCH-015). */
+/** OpenSpec: browse a project's `openspec/` changes and specs (KB-ARCH-016). */
 export const OPENSPEC_PLUGIN = {
   id: "openspec",
   label: "OpenSpec",

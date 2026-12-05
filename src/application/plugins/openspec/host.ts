@@ -20,7 +20,7 @@ const EMPTY: OpenSpecOverview = {
 };
 const text = (value: string | null | "too-large") => (value === "too-large" ? null : value);
 
-/** Reads a project's `openspec/` folder (KB-ARCH-015). Nothing here writes. */
+/** Reads a project's `openspec/` folder (KB-ARCH-016). Nothing here writes. */
 export class HostOpenSpec {
   constructor(private readonly ports: PluginHostPorts) {}
 
