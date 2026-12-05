@@ -9,6 +9,7 @@ import {
   dialog,
   Menu,
   type MenuItemConstructorOptions,
+  Notification,
   nativeImage,
   session,
   shell,
@@ -24,6 +25,7 @@ import {
   spawnOwnedProcess,
   startDevTelemetry,
 } from "../platform/index.js";
+import { alertAddress, nextAttention, pollAttention, readAttention } from "./attention.js";
 import { type AutostartPorts, setStartAtLogin, startsAtLogin } from "./autostart.js";
 import { statusPage, TITLE_BAR_OVERLAY, type TrayAction, trayMenu } from "./menu.js";
 import { navigationDecision, permissionGranted } from "./navigation.js";
@@ -81,6 +83,10 @@ let quitting = false;
 let installOnQuit = false;
 let requirePairing: boolean | null = null;
 let startAtLogin: boolean | null = null;
+// The attention summary is held in memory only and never logged (SEC-1.6.11).
+let attentionSeen: Set<string> | null = null;
+let needsYou = 0;
+const notifications = new Set<Notification>();
 
 const supervisor = new BackendSupervisor(
   {
@@ -331,6 +337,48 @@ function present(state: BackendState): void {
     );
 }
 
+/** Opens the window on one alert; the interface follows the `#alert=` link to its target. */
+function openAlert(id: string): void {
+  showWindow();
+  const state = supervisor.state;
+  if (state.kind !== "ready" || !window || window.isDestroyed()) return;
+  // A jump within the page resolves as ERR_FAILED in Electron although it succeeds.
+  window.loadURL(alertAddress(window.webContents.getURL(), state.origin, id)).catch(() => {});
+}
+
+/** Reads what needs the user and updates the badge, the tray and system notifications. */
+async function refreshAttention(): Promise<void> {
+  if (supervisor.state.kind !== "ready") return;
+  const attention = readAttention(await manage("attention"));
+  if (!attention) return;
+  const inFront = Boolean(
+    window && !window.isDestroyed() && window.isVisible() && window.isFocused(),
+  );
+  const view = nextAttention(attentionSeen, attention, inFront);
+  attentionSeen = view.seen;
+  app.setBadgeCount(view.badge);
+  tray?.setToolTip(view.tooltip);
+  if (view.badge !== needsYou) {
+    needsYou = view.badge;
+    refreshTray();
+  }
+  const notice = view.notification;
+  if (!notice || !Notification.isSupported()) return;
+  // Kept until clicked or closed, so the click still arrives after garbage collection.
+  const shown = new Notification({
+    title: notice.title,
+    ...(notice.body ? { body: notice.body } : {}),
+  });
+  notifications.add(shown);
+  const forget = () => notifications.delete(shown);
+  shown.on("click", () => {
+    forget();
+    openAlert(notice.id);
+  });
+  shown.on("close", forget);
+  shown.show();
+}
+
 async function act(action: TrayAction): Promise<void> {
   if (action === "open") showWindow();
   else if (action === "quit") app.quit();
@@ -374,6 +422,7 @@ function menuTemplate(): MenuItemConstructorOptions[] {
     startAtLogin,
     requirePairing,
     update: updateMenuLabel(updater?.state ?? { kind: "idle" }),
+    needsYou,
   }).map((item) => {
     if (item.kind === "separator") return { type: "separator" };
     if (item.kind === "label") return { label: item.label, enabled: false };
@@ -442,6 +491,8 @@ else {
     }
     startAtLogin = await startsAtLogin(autostart).catch(() => null);
     showWindow();
+    // A backend without the attention action, or one that is restarting, just shows nothing.
+    pollAttention(refreshAttention);
     await supervisor.start().catch(() => {});
     if (updateRequested(process.argv)) requestUpdate("given").catch(() => {});
   });

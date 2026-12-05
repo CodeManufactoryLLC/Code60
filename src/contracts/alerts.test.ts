@@ -1,10 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
   ALERT_SCHEMA_VERSION,
+  type AlertRecord,
+  alertCategory,
   alertRecordSchema,
   alertRequestSchema,
   alertStateFileSchema,
   alertTargetSchema,
+  attentionSummary,
+  DEFAULT_NOTIFICATION_SETTINGS,
 } from "./alerts.js";
 
 const validId = "550e8400-e29b-41d4-a716-446655440000";
@@ -98,5 +102,107 @@ describe("alert contracts", () => {
     expect(
       alertRecordSchema.safeParse({ ...record, source: "Bad Source!" }, { jitless: true }).success,
     ).toBe(false);
+  });
+
+  describe("notifications", () => {
+    const alert = (
+      id: string,
+      dedupeKey: string,
+      extra: Partial<AlertRecord> = {},
+    ): AlertRecord => ({
+      id,
+      dedupeKey,
+      source: "approval",
+      severity: "warning",
+      title: `Title ${id.slice(-1)}`,
+      detail: `Detail ${id.slice(-1)}`,
+      target: { kind: "relay" },
+      read: false,
+      createdAt: "2026-12-05T10:00:00.000Z",
+      updatedAt: "2026-12-05T10:00:00.000Z",
+      ...extra,
+    });
+    const id = (n: number) => `550e8400-e29b-41d4-a716-44665544000${n}`;
+
+    it("sorts alerts into the categories the notification settings name", () => {
+      expect(alertCategory({ dedupeKey: "live:approval:run:1", severity: "warning" })).toBe(
+        "needs-you",
+      );
+      expect(alertCategory({ dedupeKey: "live:plan-draft:c:p:1", severity: "info" })).toBe(
+        "needs-you",
+      );
+      expect(alertCategory({ dedupeKey: "live:sign-in:codex", severity: "error" })).toBe(
+        "needs-you",
+      );
+      expect(
+        alertCategory({ dedupeKey: `live:workflow:${validId}:needs-input:q`, severity: "warning" }),
+      ).toBe("needs-you");
+      expect(alertCategory({ dedupeKey: "event:turn-finished:r:2", severity: "info" })).toBe(
+        "finished",
+      );
+      expect(alertCategory({ dedupeKey: "event:workflow-failed:a:b", severity: "error" })).toBe(
+        "problem",
+      );
+      expect(alertCategory({ severity: "info" })).toBe("info");
+    });
+
+    it("summarizes unread alerts at the chosen detail, only for the chosen events", () => {
+      const alerts = [
+        alert(id(1), "live:approval:run:1"),
+        alert(id(2), "event:turn-finished:run:2", { severity: "info" }),
+        alert(id(3), "event:plan-failed:c:p:1", { severity: "error" }),
+        alert(id(4), "live:approval:run:4", { read: true }),
+        alert(id(5), "event:other", { severity: "info" }),
+      ];
+      const full = attentionSummary(alerts, DEFAULT_NOTIFICATION_SETTINGS);
+      expect(full).toEqual({
+        needsYou: 1,
+        unread: 4,
+        notices: [
+          { id: id(1), category: "needs-you", title: "Title 1", body: "Detail 1" },
+          { id: id(3), category: "problem", title: "Title 3", body: "Detail 3" },
+        ],
+      });
+      const kind = attentionSummary(alerts, {
+        ...DEFAULT_NOTIFICATION_SETTINGS,
+        finished: true,
+        detail: "kind",
+      });
+      expect(kind.notices).toEqual([
+        { id: id(1), category: "needs-you", title: "An agent needs you" },
+        { id: id(2), category: "finished", title: "An agent finished" },
+        { id: id(3), category: "problem", title: "Something needs attention" },
+      ]);
+      const count = attentionSummary(alerts, {
+        needsYou: true,
+        finished: false,
+        problems: false,
+        detail: "count",
+      });
+      expect(count.notices).toEqual([
+        { id: id(1), category: "needs-you", title: "New alert in Code60" },
+      ]);
+      expect(JSON.stringify(count)).not.toContain("Detail");
+    });
+
+    it("validates notification settings in requests and saved state", () => {
+      const settings = { ...DEFAULT_NOTIFICATION_SETTINGS, detail: "kind" };
+      expect(
+        alertRequestSchema.safeParse({ action: "set-notifications", settings }, { jitless: true })
+          .success,
+      ).toBe(true);
+      expect(
+        alertRequestSchema.safeParse(
+          { action: "set-notifications", settings: { ...settings, detail: "everything" } },
+          { jitless: true },
+        ).success,
+      ).toBe(false);
+      expect(
+        alertStateFileSchema.safeParse(
+          { format: ALERT_SCHEMA_VERSION, notifications: settings, dismissedKeys: [], alerts: [] },
+          { jitless: true },
+        ).success,
+      ).toBe(true);
+    });
   });
 });

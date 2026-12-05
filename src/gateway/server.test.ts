@@ -779,6 +779,20 @@ it("prepares a database only through authenticated payload-free private manageme
   await managementRequest(env, "prepare-database");
   expect(await readFile(path)).toEqual(before);
 });
+it("answers the shell's attention summary only over the management connection (SEC-1.6.11)", async () => {
+  const { gateway, env } = await fixture();
+  const call = (headers: Record<string, string>) =>
+    fetch(`${gateway.origin}/management/attention`, { method: "POST", headers });
+  expect((await call({})).status).toBe(403);
+  const summary = await managementRequest(env, "attention");
+  expect(summary).toEqual({
+    needsYou: 0,
+    unread: expect.any(Number),
+    notices: expect.any(Array),
+  });
+  const notices = summary.notices as { category: string }[];
+  expect(notices.every((notice) => notice.category !== "info")).toBe(true);
+});
 it("ordinary startup initializes the default database once and preserves an existing unsafe default file", async () => {
   const { gateway, env, directory } = await fixture();
   const path = join(directory, "data/code60/databases/default.sqlite");
