@@ -142,6 +142,8 @@ export function OpenSpecPage({
         if (!identity) return;
         const archived = await api.archive({ ...identity, name });
         if (!archived) return;
+        // Earlier results describe the folder before the archive.
+        setValidation(null);
         setItem(undefined);
         setRefreshes((count) => count + 1);
       },
@@ -154,6 +156,7 @@ export function OpenSpecPage({
     try {
       const created = await api.create({ ...identity, ...request });
       setCreating(false);
+      setValidation(null);
       setView("changes");
       setItem(created.name);
       setRefreshes((count) => count + 1);

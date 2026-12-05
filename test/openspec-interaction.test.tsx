@@ -276,8 +276,13 @@ describe("OpenSpec page", () => {
       name: "add-two-factor",
     });
     expect(vi.mocked(page.api.overview).mock.calls.length).toBeGreaterThan(reads);
-    // New change.
+    // Results from before the archive no longer describe the folder.
+    expect(page.find(ValidationResults)).toBeUndefined();
+    // New change, after validating again.
     await load();
+    page.button("Validate")();
+    await rendered();
+    expect(page.find(ValidationResults)).toBeDefined();
     title().primaryAction.run();
     page.render();
     const dialog = page.find(NewChangeDialog) as {
@@ -293,6 +298,7 @@ describe("OpenSpec page", () => {
       name: "add-search",
     });
     expect(page.find(NewChangeDialog)).toBeUndefined();
+    expect(page.find(ValidationResults)).toBeUndefined();
   });
 
   it("reports a failed action and keeps commands off when openspec is missing", async () => {
