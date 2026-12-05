@@ -56,6 +56,8 @@ it("connects GitHub write-only and keeps the token out of snapshots and agent pr
     status: "missing",
     account: null,
     problem: null,
+    // The build offers sign-in through the registered Code60 GitHub App.
+    app: { slug: "code60-github-plugin" },
   });
   expect((await controller.githubPage.githubOverview()).state).toBe("not-connected");
   const connected = await controller.githubPage.github({ action: "connect", token: TOKEN });
@@ -64,6 +66,7 @@ it("connects GitHub write-only and keeps the token out of snapshots and agent pr
     account: { login: "octo", name: "Octo" },
     problem: null,
     token: { kind: "other", expiresAt: null },
+    app: { slug: "code60-github-plugin" },
   });
   expect(keychain.secret()).toBe(TOKEN);
   expect(JSON.stringify(connected)).not.toContain(TOKEN);

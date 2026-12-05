@@ -309,8 +309,9 @@ export class GithubService {
       await tokens.clear(signal);
     }
     if (action.action === "sign-in") await this.startSignIn(action.temporary === true, signal);
+    // An operator-supplied token cannot be replaced from the browser, so no sign-in is offered.
     const extra = {
-      ...(this.app ? { app: { slug: this.app.slug } } : {}),
+      ...(this.app && !this.options.environmentToken ? { app: { slug: this.app.slug } } : {}),
       ...(this.signIn ? { signIn: this.signIn.view } : {}),
     };
     const { credential, status, problem } = await this.current(signal);

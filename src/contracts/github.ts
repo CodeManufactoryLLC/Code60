@@ -87,10 +87,13 @@ export type GithubSignIn =
   | { state: "failed"; reason: "denied" | "expired" | "failed" };
 
 /**
- * The Code60 GitHub App used for sign-in. Only its public Client ID and slug: device sign-in
- * needs no client secret, and Code60 holds none. Null until the app is registered.
+ * The Code60 GitHub App used for sign-in ("Code60 GitHub Plugin"). Only its public Client ID and
+ * slug: device sign-in needs no client secret, and Code60 holds none.
  */
-export const GITHUB_APP: { clientId: string; slug: string } | null = null;
+export const GITHUB_APP: { clientId: string; slug: string } | null = {
+  clientId: "Iv23liADXurbv05usY9O",
+  slug: "code60-github-plugin",
+};
 /** Where the user enters a sign-in code. Fixed: never a URL from a GitHub response. */
 export const GITHUB_DEVICE_URL = "https://github.com/login/device";
 

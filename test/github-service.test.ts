@@ -59,6 +59,8 @@ function fixture(
     fetch: github.network,
     originUrl: async () => origin.url,
     now: () => 1_000,
+    // The registered app is covered in github-sign-in.test.ts; these tests offer no sign-in.
+    app: null,
   });
   return { service, keychain, github, origin };
 }
@@ -423,6 +425,7 @@ describe("GithubService connection", () => {
       credentials: keychain.port,
       fetch: github.network,
       originUrl: async () => "https://github.com/acme/widgets",
+      app: null,
     });
     github.state.offline = true;
     expect(await restarted.connection({ action: "status" })).toEqual({

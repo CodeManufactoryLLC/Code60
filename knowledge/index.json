@@ -772,7 +772,7 @@
       "updated": "2026-12-05",
       "path": "knowledge/architecture/decisions/github-integration.md",
       "lines": 133,
-      "bytes": 10183,
+      "bytes": 10121,
       "code_refs": [
         "src/application/github-port.ts",
         "src/application/github-octokit.ts",
@@ -1525,8 +1525,8 @@
       "summary": "Frequently asked questions on Code60 workers versus provider subagents, browser automation, MCP support, the GitHub connection, and concurrency limits.",
       "updated": "2026-12-05",
       "path": "knowledge/reference/faq/orchestration-and-workers.md",
-      "lines": 106,
-      "bytes": 9711,
+      "lines": 105,
+      "bytes": 9492,
       "code_refs": [
         "src/core/orchestrator.ts",
         "src/core/index.ts",

@@ -194,6 +194,19 @@ describe("githubDeviceLogin", () => {
 });
 
 describe("GithubService sign-in", () => {
+  it("offers no sign-in while the operator supplies the token", async () => {
+    const service = new GithubService({
+      environmentToken: { token: ACCESS },
+      fetch: fakeGithub(ACCESS, { "/user": () => json({ login: "octo", name: null }) }).network,
+      originUrl: async () => null,
+      app: APP,
+    });
+    const state = await service.connection({ action: "status" });
+    expect(state.status).toBe("environment");
+    expect(state).not.toHaveProperty("app");
+    await expect(service.connection({ action: "sign-in" })).rejects.toThrow("CODE60_GITHUB_TOKEN");
+  });
+
   it("offers no sign-in without a registered app", async () => {
     const { service, login } = harness({ app: null });
     const state = await service.connection({ action: "status" });

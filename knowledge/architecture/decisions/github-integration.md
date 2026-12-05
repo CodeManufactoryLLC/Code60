@@ -31,7 +31,7 @@ tags:
 
 # ADR: GitHub Integration on Octokit Behind a Code60 Port
 
-Status: accepted 2026-12-05. Steps 2 to 5 of section 2.7 are implemented; sign-in turns on once the Code60 GitHub App's Client ID is set.
+Status: accepted 2026-12-05. Steps 2 to 5 of section 2.7 are implemented.
 
 ## 1. Context and motivation
 
@@ -94,7 +94,7 @@ The GitHub page and the agent tools keep sharing one `GithubService`.
   - The web flow needs the client secret to exchange the code and to refresh, even with PKCE (supported since July 2025). A desktop app cannot keep a secret, so it is out.
   - The device flow needs no secret, for sign-in or refresh. User tokens last 8 hours; refresh tokens last 6 months and rotate on each use.
   - Costs: one registered GitHub App that each user installs; a second origin, `github.com/login/*`; the refresh token in the keychain; a renewal with no answer may spend the refresh token, so the user signs in again. Device flow is easier to phish than a redirect.
-  - Decided 2026-12-05: device flow beside the token, in `github-device.ts`. `GITHUB_APP` holds the public Client ID and slug; sign-in shows once it is set (`SEC-4.5.10`).
+  - Decided 2026-12-05: device flow beside the token, in `github-device.ts`. `GITHUB_APP` holds the public Client ID and slug of the Code60 GitHub Plugin app (`SEC-4.5.10`).
   - The keychain entry holds the token or the sign-in. The service renews about five minutes before expiry, once for all callers, and stores the rotated pair first.
 - GitHub Enterprise Server and more than one account stay out of scope. The port allows a per-connection origin later, but that needs its own change to `SEC-4.5.3`.
 
