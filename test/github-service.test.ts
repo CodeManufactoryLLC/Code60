@@ -460,6 +460,7 @@ describe("GithubService overview", () => {
           branch: "feature-1",
           base: "main",
           updatedAt: "2026-11-05T15:00:00Z",
+          head: "sha1",
           checks: { state: "success", total: 1, failed: 0, pending: 0 },
         },
         // The token cannot read this pull request's checks: listed, without a summary.
@@ -670,5 +671,88 @@ describe("GithubService shared reads and rate limits", () => {
     delete github.state.routes["/graphql"];
     await service.connection({ action: "connect", token: TOKEN });
     expect((await service.overview("/repo")).state).toBe("ready");
+  });
+});
+
+describe("GithubService writes", () => {
+  const HEAD = "a".repeat(40);
+  function writable() {
+    const github = fakeGithub(TOKEN, {
+      ...routes(),
+      "/repos/acme/widgets/issues/5/comments": () => json({ id: 1 }, 201),
+      "/repos/acme/widgets/pulls/1/merge": () => json({ merged: true }),
+    });
+    const service = new GithubService({
+      environmentToken: { token: TOKEN },
+      fetch: github.network,
+      originUrl: async () => "https://github.com/acme/widgets",
+      now: () => 1_800_000_000_000,
+    });
+    const reads = () => github.requests.filter((request) => request.url.pathname === "/graphql");
+    return { github, service, reads };
+  }
+
+  it("makes the change once and drops the shared read so the next one shows it", async () => {
+    const { github, service, reads } = writable();
+    expect((await service.overview("/repo")).state).toBe("ready");
+    expect(
+      await service.write("/repo", {
+        action: "comment",
+        target: "issue",
+        number: 5,
+        body: "Thanks",
+      }),
+    ).toEqual({ done: true, problem: null, uncertain: false });
+    expect(
+      github.requests.filter(
+        (request) => request.method !== "GET" && request.url.pathname !== "/graphql",
+      ),
+    ).toHaveLength(1);
+    await service.overview("/repo");
+    expect(reads()).toHaveLength(2);
+  });
+
+  it("reports a refused change, and an uncertain one without sending it again", async () => {
+    const { github, service, reads } = writable();
+    github.state.routes["/repos/acme/widgets/pulls/1/merge"] = () =>
+      json({ message: "Pull Request is not mergeable" }, 405);
+    const merge = { action: "merge", number: 1, method: "squash", head: HEAD } as const;
+    expect(await service.write("/repo", merge)).toEqual({
+      done: false,
+      problem: "conflict",
+      uncertain: false,
+    });
+    await service.overview("/repo");
+    github.state.offline = true;
+    const sent = github.requests.length;
+    expect(await service.write("/repo", merge)).toEqual({
+      done: false,
+      problem: "network",
+      uncertain: true,
+    });
+    expect(github.requests).toHaveLength(sent + 1);
+    // An uncertain change also drops the shared read: the next one shows whether it happened.
+    github.state.offline = false;
+    await service.overview("/repo");
+    expect(reads()).toHaveLength(2);
+  });
+
+  it("refuses without a token or a github.com repository, before any request", async () => {
+    const github = fakeGithub(TOKEN, routes());
+    const origin = { url: "https://gitlab.com/acme/widgets" as string | null };
+    const service = new GithubService({
+      credentials: fakeKeychain().port,
+      fetch: github.network,
+      originUrl: async () => origin.url,
+    });
+    const comment = { action: "comment", target: "issue", number: 5, body: "Hi" } as const;
+    await expect(service.write("/repo", comment)).rejects.toThrow("not connected");
+    await service.connection({ action: "connect", token: TOKEN });
+    const sent = github.requests.length;
+    await expect(service.write(null, comment)).rejects.toThrow("Open a Git project");
+    await expect(service.write("/repo", comment)).rejects.toThrow("not a github.com repository");
+    origin.url = null;
+    await expect(service.write("/repo", comment)).rejects.toThrow("no origin remote");
+    expect(github.requests).toHaveLength(sent);
   });
 });

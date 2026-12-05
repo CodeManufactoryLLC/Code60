@@ -530,6 +530,10 @@ export interface ApplicationClient {
   ): Promise<import("./github.js").GithubOverview>;
   /** The open projects' github.com repositories, read locally. */
   githubRepositories?(): Promise<import("./github.js").GithubRepositories>;
+  /** One change on GitHub to an open project's repository (SEC-4.5.4). */
+  githubWrite?(
+    request: import("./github.js").GithubWriteRequest,
+  ): Promise<import("./github.js").GithubWriteResult>;
   customAgent?(
     request: import("./custom-agents.js").CustomAgentRequest,
   ): Promise<import("./custom-agents.js").CustomAgentResponse>;

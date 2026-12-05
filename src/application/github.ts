@@ -8,6 +8,8 @@ import {
   type GithubRepository,
   type GithubRepositoryTarget,
   type GithubTool,
+  type GithubWrite,
+  type GithubWriteResult,
   parseGithubTool,
 } from "../bridge/index.js";
 import type { CredentialStorePort } from "../platform/index.js";
@@ -388,6 +390,54 @@ export class GithubService {
     }
   }
 
+  /** The token and the project's github.com repository, or a fixed error saying what is missing. */
+  private async target(
+    directory: string | null,
+    signal?: AbortSignal,
+  ): Promise<{ token: string; repository: GithubRepository }> {
+    const token = await this.token(signal);
+    if (!token) throw new Error(NOT_CONNECTED);
+    if (!directory) throw new Error("Open a Git project before using GitHub.");
+    const repository = await this.repository(directory, signal);
+    if (repository === "no-remote") throw new Error("This project has no origin remote.");
+    if (repository === "not-github")
+      throw new Error("This project's origin remote is not a github.com repository.");
+    return { token, repository };
+  }
+
+  /**
+   * One change from the fixed list (SEC-4.5.4) to the project's repository, sent once. The
+   * shared overview of that repository is dropped afterwards, so the next read shows the change.
+   */
+  async write(
+    directory: string | null,
+    write: GithubWrite,
+    signal?: AbortSignal,
+  ): Promise<GithubWriteResult> {
+    const { token, repository } = await this.target(directory, signal);
+    const changed = () => {
+      const suffix = `:${repository.owner}/${repository.name}`.toLowerCase();
+      for (const key of [...this.overviews.keys()])
+        if (key.endsWith(suffix)) this.overviews.delete(key);
+    };
+    try {
+      const { rerun } = await this.call(token, () =>
+        this.client.write(token, repository, write, signal),
+      );
+      changed();
+      return {
+        done: true,
+        problem: null,
+        uncertain: false,
+        ...(rerun === undefined ? {} : { rerun }),
+      };
+    } catch (error) {
+      if (!(error instanceof GithubError)) throw error;
+      if (error.uncertain) changed();
+      return { done: false, problem: error.problem, uncertain: error.uncertain };
+    }
+  }
+
   /** Read-only agent tools (SEC-4.5.5). Errors carry fixed messages only. */
   async tool(
     name: GithubTool,
@@ -395,13 +445,7 @@ export class GithubService {
     directory: string | null,
     signal?: AbortSignal,
   ): Promise<unknown> {
-    const token = await this.token(signal);
-    if (!token) throw new Error(NOT_CONNECTED);
-    if (!directory) throw new Error("Open a Git project before reading GitHub.");
-    const repository = await this.repository(directory, signal);
-    if (repository === "no-remote") throw new Error("This project has no origin remote.");
-    if (repository === "not-github")
-      throw new Error("This project's origin remote is not a github.com repository.");
+    const { token, repository } = await this.target(directory, signal);
     const base = { repository: `${repository.owner}/${repository.name}`, notice: NOTICE };
     if (name === "code60_github_checks") {
       const { ref } = parseGithubTool(name, args);

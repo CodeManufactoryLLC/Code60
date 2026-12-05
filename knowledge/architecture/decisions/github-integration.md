@@ -30,7 +30,7 @@ tags:
 
 # ADR: GitHub Integration on Octokit Behind a Code60 Port
 
-Status: accepted 2026-12-05. Steps 2 and 3 of section 2.7 are implemented; steps 4 and 5 are not.
+Status: accepted 2026-12-05. Steps 2 and 3 of section 2.7 and the page half of step 4 are implemented; agent writes and step 5 are not.
 
 ## 1. Context and motivation
 
@@ -97,7 +97,7 @@ The GitHub page and the agent tools keep sharing one `GithubService`.
 1. This ADR and draft `SEC-4.5` changes.
 2. Port (`github-port.ts`) and Octokit adapter (`github-octokit.ts`) replace `github-client.ts`, same behavior, reads only. Done.
 3. Shared reads, ETags, rate-limit pause and GraphQL overview. Done.
-4. Writes from the page, then from agent tools through the kernel gate.
+4. Writes from the page (done: comment, merge at the shown head, close or reopen, rerun failed checks), then from agent tools through the kernel gate.
 5. Authentication upgrade.
 
 ## 3. Tradeoffs

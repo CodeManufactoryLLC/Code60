@@ -81,15 +81,16 @@ Yes. Code60 supports MCP for both its own orchestration tools and external tool 
 
 ### Does Code60 connect to GitHub?
 
-Yes. Code60 has a built-in, read-only GitHub connection for the `github.com` repositories of open projects.
+Yes. Code60 has a built-in GitHub connection for the `github.com` repositories of open projects.
 
-- **Connecting:** Open **Integrations → GitHub**, paste a personal access token, and select **Connect**. Code60 checks the token with GitHub before it saves the token. **Actions** holds **Replace Token** and **Disconnect**.
-- **What Code60 shows:** The **GitHub** page lists up to **30** open pull requests and **30** open issues for one repository. With several projects open, a **Repository** list switches between them. Every listed pull request shows its check counts, including commit statuses.
-- **What agents can do:** The orchestrator of a project chat can read pull requests, issues, and check runs with three read-only tools. **Relay** and workers do not get these tools. Code60 marks text from GitHub as untrusted data.
-- **Token permissions:** A fine-grained token needs read access to **Metadata**, **Pull requests**, **Issues**, and **Checks**. A classic token needs the `repo` scope for private repositories.
-- **Token from the environment:** An operator can instead set `CODE60_GITHUB_TOKEN` in the backend environment, for example in a container. Code60 keeps that token in memory only, and the **GitHub** page shows the token as read-only.
+- **Connecting:** Open **Integrations → GitHub**, paste a personal access token, and select **Connect**. Code60 checks the token with GitHub first. **Actions** holds **Replace Token** and **Disconnect**.
+- **What Code60 shows:** The **GitHub** page lists up to **30** open pull requests and **30** open issues for one repository. A **Repository** list switches between open projects. Each pull request shows its check counts.
+- **What you can change:** A row's menu offers **Comment**, **Merge**, **Rerun Failed Checks**, and **Close**. Merge and Close ask you to confirm first. Code60 sends each change once, and says so when the outcome is unknown.
+- **What agents can do:** A project chat's orchestrator can read pull requests, issues, and check runs. **Relay** and workers cannot. Code60 marks text from GitHub as untrusted data.
+- **Token permissions:** A fine-grained token needs read access to **Metadata**, **Pull requests**, **Issues**, and **Checks**. Changes also need write access to **Pull requests**, **Issues**, **Contents**, and **Actions**. A classic token needs the `repo` scope for private repositories.
+- **Token from the environment:** An operator can instead set `CODE60_GITHUB_TOKEN` in the backend environment. Code60 keeps that token in memory only.
 - **Token storage:** The token stays in macOS Keychain or Linux Secret Service, or in backend memory with consent. Code60 sends the token only to `api.github.com`, never to an agent.
-- **Current limits:** Code60 cannot push, open pull requests, comment, merge, or rerun checks. Code60 does not support GitHub Enterprise Server, OAuth sign-in, or more than one GitHub account.
+- **Current limits:** Code60 cannot push, open pull requests, review, or label. Code60 does not support GitHub Enterprise Server, OAuth sign-in, or more than one GitHub account.
 
 ### Does Code60 limit the number of agents that I can run simultaneously?
 

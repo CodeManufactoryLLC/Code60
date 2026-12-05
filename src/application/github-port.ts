@@ -5,6 +5,7 @@ import type {
   GithubProblem,
   GithubPullRequest,
   GithubRepository,
+  GithubWrite,
 } from "../bridge/index.js";
 
 const MESSAGES: Record<GithubProblem, string> = {
@@ -14,6 +15,7 @@ const MESSAGES: Record<GithubProblem, string> = {
   "rate-limited": "GitHub rate limit reached. Try again later.",
   network: "Could not reach GitHub.",
   "invalid-response": "GitHub sent an unexpected response.",
+  conflict: "GitHub refused this change in the item's current state.",
 };
 
 /**
@@ -24,6 +26,8 @@ export class GithubError extends Error {
   constructor(
     readonly problem: GithubProblem,
     readonly retryAt: number | null = null,
+    /** A write may have reached GitHub although no answer came back. */
+    readonly uncertain = false,
   ) {
     super(MESSAGES[problem]);
   }
@@ -54,7 +58,6 @@ export interface GithubCheckRun {
   conclusion: string | null;
 }
 interface GithubPullRequestDetail extends GithubPullRequest {
-  head: string;
   body: string;
   bodyTruncated: boolean;
 }
@@ -82,12 +85,12 @@ export function summarizeChecks(runs: readonly GithubCheckRun[], total: number):
  */
 export interface GithubPort {
   account(token: string, signal?: AbortSignal): Promise<GithubAccount>;
-  /** Open pull requests, most recently updated first; `head` is the head commit. */
+  /** Open pull requests, most recently updated first. */
   pullRequests(
     token: string,
     repository: GithubRepository,
     signal?: AbortSignal,
-  ): Promise<(GithubPullRequest & { head: string })[]>;
+  ): Promise<GithubPullRequest[]>;
   pullRequest(
     token: string,
     repository: GithubRepository,
@@ -117,6 +120,17 @@ export interface GithubPort {
     repository: GithubRepository,
     signal?: AbortSignal,
   ): Promise<{ pullRequests: GithubPullRequest[]; issues: GithubIssue[] }>;
+  /**
+   * One change from the fixed list (SEC-4.5.4), sent once and never retried. A failure that may
+   * have reached GitHub is a `GithubError` marked `uncertain`. A rerun reports how many failed
+   * GitHub Actions runs it started again.
+   */
+  write(
+    token: string,
+    repository: GithubRepository,
+    write: GithubWrite,
+    signal?: AbortSignal,
+  ): Promise<{ rerun?: number }>;
   /** Drop every answer remembered for conditional requests, as when the token changes. */
   forget(): void;
 }

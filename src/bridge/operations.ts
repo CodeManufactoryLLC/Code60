@@ -58,7 +58,11 @@ import {
   parseGitSetupFile,
   parseGitSetupIdentity,
 } from "./git-setup.js";
-import { parseGithubConnectionAction, parseGithubOverviewRequest } from "./github.js";
+import {
+  parseGithubConnectionAction,
+  parseGithubOverviewRequest,
+  parseGithubWriteRequest,
+} from "./github.js";
 import { parseHealthCheckRequest } from "./health-check.js";
 import { parseHeartbeatRequest } from "./heartbeat.js";
 import type * as Bridge from "./index.js";
@@ -244,6 +248,7 @@ export const OPERATIONS = {
   "github-overview": op(parseGithubOverviewRequest)
     .returns<Bridge.GithubOverview>()
     .accepts<Bridge.GithubOverviewRequest | undefined>(),
+  "github-write": op(parseGithubWriteRequest).returns<Bridge.GithubWriteResult>(),
   "github-repositories": op(
     none("Invalid GitHub repositories request.", { allowNull: true }),
   ).returns<Bridge.GithubRepositories>(),

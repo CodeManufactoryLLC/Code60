@@ -132,6 +132,7 @@ async function projectsFixture() {
       return json([]);
     },
     "/repos/acme/widgets/issues": () => json([]),
+    "/repos/acme/widgets/issues/3/comments": () => json({ id: 1 }, 201),
     "/repos/acme/api/pulls": async () => {
       await gate;
       return json([]);
@@ -315,4 +316,27 @@ it("discards a read whose project closes or whose database is replaced before it
     repositories: [],
     otherProjects: 0,
   });
+});
+
+it("writes to the repository of the open project a request names, and refuses any other", async () => {
+  const { controller, open, paths } = await projectsFixture();
+  const widgets = await open("widgets", "git@github.com:acme/widgets.git");
+  await open("api", "https://github.com/acme/api.git");
+  const databaseEpoch = controller.snapshot().databaseEpoch as number;
+  const write = { action: "comment", target: "issue", number: 3, body: "Thanks" } as const;
+  expect(
+    await controller.githubPage.githubWrite({ projectId: widgets.id, databaseEpoch, write }),
+  ).toEqual({ done: true, problem: null, uncertain: false });
+  expect(paths()).toEqual(["/repos/acme/widgets/issues/3/comments"]);
+  await expect(
+    controller.githubPage.githubWrite({ projectId: crypto.randomUUID(), databaseEpoch, write }),
+  ).rejects.toThrow("no longer open");
+  await expect(
+    controller.githubPage.githubWrite({
+      projectId: widgets.id,
+      databaseEpoch: databaseEpoch + 1,
+      write,
+    }),
+  ).rejects.toThrow("no longer open");
+  expect(paths()).toHaveLength(1);
 });

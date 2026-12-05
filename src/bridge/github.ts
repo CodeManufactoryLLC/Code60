@@ -12,6 +12,9 @@ export type {
   GithubRepository,
   GithubRepositoryTarget,
   GithubTool,
+  GithubWrite,
+  GithubWriteRequest,
+  GithubWriteResult,
 } from "../contracts/index.js";
 export {
   GITHUB_LIMITS,
@@ -20,4 +23,5 @@ export {
   parseGithubConnectionAction,
   parseGithubOverviewRequest,
   parseGithubTool,
+  parseGithubWriteRequest,
 } from "../contracts/index.js";

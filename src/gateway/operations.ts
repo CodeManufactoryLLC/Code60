@@ -186,6 +186,7 @@ export function applicationOperations(
     "github-connection": (action) => controller.githubPage.github(action),
     "github-overview": (request) => controller.githubPage.githubOverview(request),
     "github-repositories": () => controller.githubPage.githubRepositories(),
+    "github-write": (request) => controller.githubPage.githubWrite(request),
     "custom-agent": (value) => controller.chats.customAgent(value),
 
     "logs-query": (query) => {

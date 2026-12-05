@@ -11,6 +11,10 @@ export const GITHUB_LIMITS = {
   /** Characters of a pull request or issue body an agent tool returns. */
   body: 8000,
   ref: 200,
+  /** Characters of a comment Code60 posts; GitHub's own limit is 65536. */
+  comment: 65_536,
+  /** GitHub Actions runs of one commit that one rerun looks at. */
+  workflowRuns: 100,
 } as const;
 
 /** Manage the GitHub connection. The token is write-only: no response carries it. */
@@ -38,7 +42,9 @@ export type GithubProblem =
   | "not-found"
   | "rate-limited"
   | "network"
-  | "invalid-response";
+  | "invalid-response"
+  /** GitHub refused a write because of the item's state, such as a pull request it cannot merge. */
+  | "conflict";
 
 export interface GithubAccount {
   login: string;
@@ -73,6 +79,8 @@ export interface GithubPullRequest {
   branch: string;
   base: string;
   updatedAt: string;
+  /** The head commit; a merge or rerun names it so it acts only on what was shown. */
+  head: string;
   /** Null when checks were not read for this pull request. */
   checks: GithubChecks | null;
 }
@@ -105,6 +113,63 @@ export type GithubOverviewRequest = z.infer<typeof overviewRequest>;
 /** Absent: the selected project. Present: one open project by opaque identity. */
 export const parseGithubOverviewRequest = (value: unknown): GithubOverviewRequest | null =>
   value == null ? null : overviewRequest.parse(value);
+
+const itemNumber = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
+const commit = z.string().regex(/^[0-9a-f]{40}$/);
+/**
+ * The only changes Code60 makes on GitHub (SEC-4.5.4). Each names its item by number in the
+ * project's own repository; there is no general request.
+ */
+const githubWrite = z.discriminatedUnion("action", [
+  z.strictObject({
+    action: z.literal("comment"),
+    target: z.enum(["pull", "issue"]),
+    number: itemNumber,
+    body: z.string().trim().min(1).max(GITHUB_LIMITS.comment),
+  }),
+  z.strictObject({
+    action: z.literal("merge"),
+    number: itemNumber,
+    method: z.enum(["merge", "squash", "rebase"]),
+    /** GitHub merges only while this is still the head commit. */
+    head: commit,
+  }),
+  z.strictObject({
+    action: z.literal("set-state"),
+    target: z.enum(["pull", "issue"]),
+    number: itemNumber,
+    state: z.enum(["open", "closed"]),
+  }),
+  z.strictObject({
+    action: z.literal("rerun-failed"),
+    number: itemNumber,
+    /** Reruns the failed GitHub Actions runs of this commit, the pull request's head. */
+    head: commit,
+  }),
+]);
+export type GithubWrite = z.infer<typeof githubWrite>;
+
+/** A write from the GitHub page, to one open project's repository by opaque identity (SEC-4.5.8). */
+const writeRequest = z.strictObject({
+  projectId: z.string().uuid(),
+  databaseEpoch: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
+  write: githubWrite,
+});
+export type GithubWriteRequest = z.infer<typeof writeRequest>;
+export const parseGithubWriteRequest = (value: unknown): GithubWriteRequest =>
+  writeRequest.parse(value);
+
+export interface GithubWriteResult {
+  done: boolean;
+  problem: GithubProblem | null;
+  /**
+   * The request may have reached GitHub although no answer came back. Code60 never sends it
+   * again by itself (SEC-4.3.6); the next read shows whether it happened.
+   */
+  uncertain: boolean;
+  /** For a rerun: how many failed GitHub Actions runs were started again. */
+  rerun?: number;
+}
 
 /** One github.com repository and the open projects whose `origin` names it. */
 export interface GithubRepositoryTarget {
