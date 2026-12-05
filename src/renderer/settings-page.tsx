@@ -7,6 +7,7 @@ import { Button } from "./carbon/button.js";
 import { RadioButton as CarbonRadioButton } from "./carbon/choices.js";
 import { Select as CarbonSelect } from "./carbon/fields.js";
 import { Switch as CarbonSwitch } from "./carbon/switch.js";
+import { KeyboardShortcutsSettings } from "./keyboard-shortcuts-settings.js";
 import { type SettingsSectionId, settingsLabels } from "./navigation.js";
 import { ControlDescription } from "./overlays.js";
 import { type RulesApi, RulesSettings } from "./rules-settings.js";
@@ -227,6 +228,7 @@ export function SettingsPage({
         <AutoApproveSettings enabled={autoApproval} onChange={onAutoApprovalChange} />,
       )}
       {settingsPanel("notifications", notifications)}
+      {settingsPanel("keyboard-shortcuts", <KeyboardShortcutsSettings />)}
       {settingsPanel("rules", <RulesSettings api={rulesApi} active={section === "rules"} />)}
       {settingsPanel("text", <TextSettings textStyles={textStyles} onTextStyles={onTextStyles} />)}
       {settingsPanel("polling-settings", pollingControls)}

@@ -50,7 +50,7 @@ const recent = [{ path: "/work/api" }, { path: "/work/web app" }] as Snapshot["p
 describe("appCommands project and database commands", () => {
   it("opens the folder tree directly, even while runs are active", () => {
     const { find, connection } = makeContext({ active: true, projects: [] });
-    const open = find("project");
+    const open = find("project.open");
     expect(open).toMatchObject({ label: "Open project", disabled: false });
     expect(open?.reason).toBeUndefined();
     open?.run();
@@ -59,7 +59,7 @@ describe("appCommands project and database commands", () => {
 
   it("needs a database before opening a project", () => {
     const { find, commands } = makeContext({ projects: recent }, { database: null });
-    expect(find("project")).toMatchObject({
+    expect(find("project.open")).toMatchObject({
       disabled: true,
       reason: "Connect to a database first",
     });
@@ -94,11 +94,11 @@ describe("appCommands project and database commands", () => {
   it("offers Open database and New database directly", () => {
     const { find, connection } = makeContext({ projects: [] });
     expect(find("database")).toBeUndefined();
-    find("database-open")?.run();
-    find("database-create")?.run();
+    find("database.open")?.run();
+    find("database.create")?.run();
     expect(connection.connectDatabase.mock.calls).toEqual([["open"], ["create"]]);
     const active = makeContext({ active: true, projects: [] });
-    for (const id of ["database-open", "database-create"])
+    for (const id of ["database.open", "database.create"])
       expect(active.find(id)).toMatchObject({ disabled: true, reason: "Stop active runs first" });
   });
 });

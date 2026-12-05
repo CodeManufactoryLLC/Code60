@@ -297,6 +297,8 @@ export function applicationOperations(
       controller.providers.setOrchestrationAutoApproval(enabled),
     "global-rules-read": async () => ({ rules: controller.providers.globalRules.text() }),
     "global-rules-save": (rules) => controller.providers.globalRules.save(rules),
+    "keybindings-read": async () => controller.providers.keybindings.current(),
+    "keybindings-save": (keymap) => controller.providers.keybindings.save(keymap),
     "orchestration-provider": (provider) => controller.providers.setOrchestrationProvider(provider),
     "orchestration-test": () => controller.providers.testOrchestrationProvider(),
     "orchestration-test-cancel": () => controller.providers.cancelOrchestrationTest(),

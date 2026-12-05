@@ -1,7 +1,31 @@
 # Keyboard shortcut system plan
 
-Status: proposed. Nothing is implemented. Open decisions (section 9) list a recommended
-default for each; they hold until the owner decides otherwise.
+Status: phases 0 to 3 implemented; phase 4 blocked (see "Implementation notes" below). Open
+decisions (section 9) use their recommended defaults until the owner decides otherwise.
+
+## Implementation notes
+
+Where the build differs from the plan below:
+
+- **Phase 4 is blocked.** `src/shell/AGENTS.md` says the shell adds no IPC channels, preload
+  script or second control path, and `KB-ARCH-008` keeps the window without a bridge to the
+  shell (`SEC-1.6.2`). Native menu accelerators need such a bridge, so they wait for an owner
+  decision to amend those rules. Section 5.5 is unchanged so the design is ready then.
+- **Storage.** The keymap is saved under a `keybindings` key in `desktop.json` through
+  `filePreferences`, not a separate `keybindings.json` (decision 1 holds: it is backend
+  storage shared by the browser and the desktop app). A malformed entry keeps the defaults and
+  leaves the file untouched.
+- **Saved Commands.** A bound saved Command inserts `$name` into the open chat's message box
+  rather than sending it, so a stray key never starts a turn.
+- **Chat.** Chat is an internal page with no Pages entry, so `G C` runs a new "Go to chat"
+  command in the Chat group.
+- **Pickers.** Number keys choose options in the mode and model picker
+  (`SessionOptionPicker`). Task status and priority pickers, and item letters on Sessions
+  table and Worker rows, are not done yet; conversation rows have `R` and `E`.
+- **Governance.** The `UX-4.3` proposal (section 5.6) is not written into
+  `ui-ux-standards.md`: it needs owner approval and that document is at its size limit.
+- **Capabilities.** The catalog folds Keyboard Shortcuts into the Settings capability, because
+  a separate entry pushed `customization.md` past its line limit.
 
 Prior art: section 4 borrows from Linear's shortcut design: "G then X" navigation
 sequences, a command palette that starts with the focused item, single-letter actions on the

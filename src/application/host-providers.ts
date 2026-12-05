@@ -16,6 +16,7 @@ import { diagnosticMessage } from "../platform/index.js";
 import { probeAgent } from "./agent-connection.js";
 import type { AgentSetup } from "./agent-setup.js";
 import { GlobalRules } from "./global-rules.js";
+import { Keybindings } from "./keybindings.js";
 import type { DesktopPreferences } from "./preferences.js";
 
 /** What provider management reads from the application host that owns it. */
@@ -46,9 +47,12 @@ export interface HostProvidersPorts {
 export class HostProviders {
   /** Settings → Rules: the user's rules sent to every agent session this host starts. */
   readonly globalRules: GlobalRules;
+  /** Settings → Keyboard Shortcuts: the user's keymap, shared by every window. */
+  readonly keybindings: Keybindings;
 
   constructor(private readonly ports: HostProvidersPorts) {
     this.globalRules = new GlobalRules(ports.preferences);
+    this.keybindings = new Keybindings(ports.preferences);
   }
 
   /** Reads saved auto-approval and global rules at startup; a failed read becomes a warning. */
@@ -67,6 +71,13 @@ export class HostProviders {
     } catch {
       warnings.push(
         "Could not read the saved global rules, so agents do not receive them. The saved file was preserved.",
+      );
+    }
+    try {
+      await this.keybindings.load();
+    } catch {
+      warnings.push(
+        "Could not read the saved keyboard shortcuts, so the defaults apply. The saved file was preserved.",
       );
     }
   }

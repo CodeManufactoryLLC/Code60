@@ -36,6 +36,7 @@ import {
   parseProviderSetupIdentity,
   parseProviderSetupStart,
   parseProviderSetupSubmission,
+  parseUserKeymap,
 } from "../contracts/index.js";
 import {
   parseOpenRouterKeyAction,
@@ -303,6 +304,8 @@ export const OPERATIONS = {
   "orchestration-auto-approval": op((value) => parseBoolean(value)).returns<void>(),
   "global-rules-read": op(none("Invalid request")).returns<Bridge.GlobalRulesState>(),
   "global-rules-save": op(parseGlobalRules).returns<void>(),
+  "keybindings-read": op(none("Invalid request")).returns<Bridge.UserKeymap>(),
+  "keybindings-save": op(parseUserKeymap).returns<void>(),
   "orchestration-provider": op((value) => parseOrchestrationProvider(value)).returns<void>(),
   "orchestration-test": op(none("Invalid request")).returns<void>(),
   "orchestration-test-cancel": op(none("Invalid request")).returns<void>(),

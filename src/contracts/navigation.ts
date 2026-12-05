@@ -423,6 +423,12 @@ export const settingsSections = [
   { id: "about", label: "About", icon: "app-info", parent: "settings" },
   { id: "appearance", label: "Appearance", icon: "app-color-palette", parent: "apps" },
   { id: "auto-approve", label: "Auto-Approve", icon: "app-security", parent: "settings" },
+  {
+    id: "keyboard-shortcuts",
+    label: "Keyboard Shortcuts",
+    icon: "app-keyboard",
+    parent: "settings",
+  },
   { id: "memory", label: "Memory", icon: "app-bookshelf", parent: "apps" },
   { id: "notifications", label: "Notifications", icon: "app-notification", parent: "settings" },
   { id: "polling-settings", label: "Auto-Refresh", icon: "app-heart-rate", parent: "apps" },

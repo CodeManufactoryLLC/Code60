@@ -524,6 +524,27 @@ const carbonIcons = {
       },
     ],
   },
+  keyboard: {
+    size: 32,
+    paths: [
+      {
+        d: "M28,26H4a2,2,0,0,1-2-2V10A2,2,0,0,1,4,8H28a2,2,0,0,1,2,2V24A2,2,0,0,1,28,26ZM4,10V24H28V10Z",
+      },
+      { d: "M10 20H21V22H10z" },
+      { d: "M6 12H8V14H6z" },
+      { d: "M10 12H12V14H10z" },
+      { d: "M14 12H16V14H14z" },
+      { d: "M18 12H20V14H18z" },
+      { d: "M6 20H8V22H6z" },
+      { d: "M6 16H8V18H6z" },
+      { d: "M10 16H12V18H10z" },
+      { d: "M14 16H16V18H14z" },
+      { d: "M22 12H26V14H22z" },
+      { d: "M22 16H26V18H22z" },
+      { d: "M18 16H20V18H18z" },
+      { d: "M23 20H26V22H23z" },
+    ],
+  },
 } as const satisfies Record<
   string,
   { size: number; paths: readonly { d: string; transform?: string }[] }

@@ -322,6 +322,8 @@ export function createBrowserClient(
     setOrchestrationAutoApproval: (enabled) => call("orchestration-auto-approval", enabled),
     readGlobalRules: () => call("global-rules-read"),
     saveGlobalRules: (rules) => call("global-rules-save", rules),
+    readKeybindings: () => call("keybindings-read"),
+    saveKeybindings: (keymap) => call("keybindings-save", keymap),
     setOrchestrationProvider: (provider) => call("orchestration-provider", provider),
     testOrchestrationProvider: () => call("orchestration-test"),
     cancelOrchestrationTest: () => call("orchestration-test-cancel"),

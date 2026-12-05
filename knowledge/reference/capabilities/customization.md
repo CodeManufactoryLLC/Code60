@@ -124,14 +124,14 @@ Schema version: 1
 
 - ID: `settings`
 - Status: shipped
-- Purpose: Choose Light, Dark or System, interface text size, signal colors and table defaults. Table defaults start at Low density (Carbon 64px rows), with row, column and heading lines off. Saved table settings retain their column order, visibility and density. Apply saves the draft, including a Reset to defaults. Cancel or Escape discards it. Browser-native window management is outside Code60.
-- Access: Settings → About, Appearance, Auto-Approve, Auto-Refresh, Table Defaults or Text, Workspace → Color theme
+- Purpose: Choose Light, Dark or System, interface text size, signal colors, table defaults and keyboard shortcuts. Table defaults start at Low density (Carbon 64px rows), with row, column and heading lines off. Saved table settings retain their column order, visibility and density. Apply saves the draft, including a Reset to defaults. Cancel or Escape discards it. Browser-native window management is outside Code60.
+- Access: Settings → About, Appearance, Auto-Approve, Auto-Refresh, Keyboard Shortcuts, Table Defaults or Text, Workspace → Color theme; Mod+/ or ? lists every shortcut
 - Prerequisite: none
 - Agent access: human-only
 - Confirmation: Existing permissions apply.
-- Limits: Navigation groups expand or collapse independently. Project and conversation disclosures retain their own state. System follows the operating system. In Appearance, use the Accent color picker to change the default verdigris or reset it. This browser remembers the accent across light and dark themes. Legacy decorative preferences remain stored.
+- Limits: Navigation groups expand or collapse independently. Project and conversation disclosures retain their own state. System follows the operating system. In Appearance, use the Accent color picker to change the default verdigris or reset it. This browser remembers the accent across light and dark themes. Legacy decorative preferences remain stored. Keyboard Shortcuts rebinds, removes or resets any app shortcut (Change, then press keys; a clash offers Replace) and imports or exports them as JSON; the keymap is saved in desktop preferences and shared by the browser and desktop app. Mod is Cmd on macOS and Ctrl elsewhere; pages open with G then a letter within one second; plain letters never act while typing in a field, editor or terminal; keys a browser keeps, such as Mod+N, work only in the desktop app; Enter, arrows and Escape cannot be rebound.
 - Pages: `apps`, `advanced`, `experiments`, `settings`
-- Settings sections: `appearance`, `table-defaults`, `text`, `polling-settings`, `about`
+- Settings sections: `appearance`, `keyboard-shortcuts`, `table-defaults`, `text`, `polling-settings`, `about`
 - Tools: none
 
 ## TokenVision

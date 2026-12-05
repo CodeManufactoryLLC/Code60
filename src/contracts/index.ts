@@ -36,6 +36,7 @@ export * from "./debugger.js";
 export * from "./health-check.js";
 export * from "./heartbeat.js";
 export * from "./incidents.js";
+export * from "./keybindings.js";
 export * from "./mcp-connector-text.js";
 export * from "./mcp-connectors.js";
 export * from "./mcp-tools.js";
