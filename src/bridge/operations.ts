@@ -306,6 +306,7 @@ export const OPERATIONS = {
   "setup-finish": op(parseSetupSession).returns<void>(),
   "setup-abandon": op(parseSetupSession).returns<void>(),
   "orchestration-auto-approval": op((value) => parseBoolean(value)).returns<void>(),
+  "github-auto-approval": op((value) => parseBoolean(value)).returns<void>(),
   "global-rules-read": op(none("Invalid request")).returns<Bridge.GlobalRulesState>(),
   "global-rules-save": op(parseGlobalRules).returns<void>(),
   "orchestration-provider": op((value) => parseOrchestrationProvider(value)).returns<void>(),

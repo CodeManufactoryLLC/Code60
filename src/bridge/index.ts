@@ -725,6 +725,8 @@ export interface ApplicationClient {
   setPollingPaused(paused: boolean): Promise<void>;
   setVisibility(visibility: PollVisibility): Promise<void>;
   setOrchestrationAutoApproval(enabled: boolean): Promise<void>;
+  /** Settings → Auto-Approve: whether agents' GitHub changes skip the ask. */
+  setGithubAutoApproval?(enabled: boolean): Promise<void>;
   /** Settings → Rules: the natural-language rules sent to every agent. */
   readGlobalRules(): Promise<GlobalRulesState>;
   saveGlobalRules(rules: string): Promise<void>;
@@ -800,6 +802,11 @@ export interface GlobalRulesState {
 export interface OrchestrationProvider {
   provider: string | null;
   allowAll: boolean;
+  /**
+   * Agents' changes on GitHub go ahead without asking. Separate from `allowAll`, which never
+   * covers them; absent means off.
+   */
+  githubAutoApproval?: boolean;
   connection: "idle" | "testing" | "connected" | "failed";
   error: string | null;
 }

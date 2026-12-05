@@ -76,6 +76,38 @@ it("persists orchestration approval independently of provider setup and enables 
     expect.stringContaining("will require review"),
   );
 });
+it("keeps GitHub auto-approval separate, off by default, and off again when it cannot be read", async () => {
+  const { controller, create, dir } = await fixture();
+  // Off by default, even though general auto-approval starts on.
+  expect(controller.snapshot().orchestration).toMatchObject({
+    allowAll: true,
+    githubAutoApproval: false,
+  });
+  await controller.providers.setGithubAutoApproval(true);
+  expect(controller.snapshot().orchestration).toMatchObject({
+    allowAll: true,
+    githubAutoApproval: true,
+  });
+  const restarted = create();
+  await restarted.restore();
+  expect(restarted.snapshot().orchestration.githubAutoApproval).toBe(true);
+  // Turning general auto-approval off leaves the GitHub switch alone, and the reverse.
+  await restarted.providers.setOrchestrationAutoApproval(false);
+  expect(restarted.snapshot().orchestration.githubAutoApproval).toBe(true);
+  // The project trust dialog's choice turns both off.
+  await restarted.providers.setOrchestrationAutoApproval(true);
+  await restarted.providers.disableAutoApproval();
+  expect(restarted.snapshot().orchestration).toMatchObject({
+    allowAll: false,
+    githubAutoApproval: false,
+  });
+  await fs.writeFile(join(dir, "state", "desktop.json"), '{"githubAutoApproval":"invalid"}');
+  await restarted.restore();
+  expect(restarted.snapshot().orchestration.githubAutoApproval).toBe(false);
+  expect(restarted.snapshot().warnings).toContainEqual(
+    expect.stringContaining("will ask before each GitHub change"),
+  );
+});
 it("restores saved global rules at startup and warns when they cannot be read", async () => {
   const { controller, create, dir } = await fixture();
   expect(controller.providers.globalRules.text()).toBe("");

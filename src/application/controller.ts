@@ -372,6 +372,7 @@ export class ApplicationHost {
   private orchestration: OrchestrationProvider = {
     provider: null,
     allowAll: true,
+    githubAutoApproval: false,
     connection: "idle",
     error: null,
   };
@@ -1371,6 +1372,7 @@ export class ApplicationHost {
         this.orchestration = {
           provider: this.agentSetup.record?.primary ?? null,
           allowAll: this.orchestration.allowAll,
+          githubAutoApproval: this.orchestration.githubAutoApproval ?? false,
           connection: "idle",
           error: null,
         };

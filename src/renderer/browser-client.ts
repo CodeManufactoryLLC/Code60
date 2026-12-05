@@ -321,6 +321,7 @@ export function createBrowserClient(
     setPollingPaused: (paused) => call("poll-paused", paused),
     setVisibility: (visibility) => call("visibility", visibility),
     setOrchestrationAutoApproval: (enabled) => call("orchestration-auto-approval", enabled),
+    setGithubAutoApproval: (enabled) => call("github-auto-approval", enabled),
     readGlobalRules: () => call("global-rules-read"),
     saveGlobalRules: (rules) => call("global-rules-save", rules),
     setOrchestrationProvider: (provider) => call("orchestration-provider", provider),

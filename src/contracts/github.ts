@@ -205,6 +205,22 @@ const githubToolSchemas = {
 export type GithubTool = keyof typeof githubToolSchemas;
 export const isGithubTool = (name: string): name is GithubTool =>
   Object.hasOwn(githubToolSchemas, name);
+/** The agent tools that change GitHub, each one action of the fixed list (SEC-4.5.4, SEC-4.5.7). */
+const githubWriteTools = {
+  code60_github_comment: "comment",
+  code60_github_merge: "merge",
+  code60_github_set_state: "set-state",
+  code60_github_rerun_failed: "rerun-failed",
+} as const satisfies Record<string, GithubWrite["action"]>;
+export type GithubWriteTool = keyof typeof githubWriteTools;
+export const isGithubWriteTool = (name: string): name is GithubWriteTool =>
+  Object.hasOwn(githubWriteTools, name);
+/** The change an agent tool call asks for; its arguments are checked like the page's. */
+export function parseGithubWriteTool(name: GithubWriteTool, value: unknown): GithubWrite {
+  const args = typeof value === "object" && value !== null && !Array.isArray(value) ? value : {};
+  return githubWrite.parse({ ...args, action: githubWriteTools[name] });
+}
+
 export function parseGithubTool<T extends GithubTool>(
   name: T,
   value: unknown,
@@ -225,21 +241,21 @@ export const MCP_GITHUB_TOOL_DEFINITIONS = [
   {
     name: "code60_github_pull_requests" as const,
     title: "Read GitHub pull requests",
-    description: `List the open pull requests of the open project's GitHub repository (the origin remote), newest first, or read one by number with its body and check summary. Read-only: cannot create, comment, merge or push. Requires a GitHub connection made by the user on Integrations → GitHub. ${UNTRUSTED}`,
+    description: `List the open pull requests of the open project's GitHub repository (the origin remote), newest first, or read one by number with its body, head commit and check summary. Read-only: to comment, merge, close or rerun failed checks use the other code60_github_ tools; nothing can create pull requests or push. Requires a GitHub connection made by the user on Integrations → GitHub. ${UNTRUSTED}`,
     properties: numberInput("pull request"),
     required: [] as string[],
   },
   {
     name: "code60_github_issues" as const,
     title: "Read GitHub issues",
-    description: `List the open issues of the open project's GitHub repository (the origin remote), newest first, or read one by number with its body. Read-only: cannot create, comment or close. Requires a GitHub connection made by the user on Integrations → GitHub. ${UNTRUSTED}`,
+    description: `List the open issues of the open project's GitHub repository (the origin remote), newest first, or read one by number with its body. Read-only: to comment on or close an issue use code60_github_comment or code60_github_set_state; nothing can create issues. Requires a GitHub connection made by the user on Integrations → GitHub. ${UNTRUSTED}`,
     properties: numberInput("issue"),
     required: [] as string[],
   },
   {
     name: "code60_github_checks" as const,
     title: "Read GitHub checks",
-    description: `Read the CI check runs GitHub reports for a branch, tag or commit SHA of the open project's GitHub repository. Read-only: cannot rerun or cancel checks, and returns no logs. Requires a GitHub connection made by the user on Integrations → GitHub. ${UNTRUSTED}`,
+    description: `Read the CI check runs GitHub reports for a branch, tag or commit SHA of the open project's GitHub repository. Read-only, and returns no logs: to rerun failed GitHub Actions runs use code60_github_rerun_failed. Requires a GitHub connection made by the user on Integrations → GitHub. ${UNTRUSTED}`,
     properties: {
       ref: {
         type: "string",
@@ -251,17 +267,99 @@ export const MCP_GITHUB_TOOL_DEFINITIONS = [
     },
     required: ["ref"],
   },
-].map((tool) => ({
-  kind: "github" as const,
-  name: tool.name,
-  title: tool.title,
-  description: tool.description,
-  inputSchema: {
-    type: "object" as const,
-    properties: tool.properties as Record<string, Record<string, unknown>>,
-    required: tool.required,
-    additionalProperties: false as const,
-  },
-  readOnly: true,
-  destructive: false,
-}));
+  ...githubWriteToolSpecs(),
+].map((tool) => {
+  const flags = tool as { readOnly?: boolean; destructive?: boolean };
+  return {
+    kind: "github" as const,
+    name: tool.name,
+    title: tool.title,
+    description: tool.description,
+    inputSchema: {
+      type: "object" as const,
+      properties: tool.properties as Record<string, Record<string, unknown>>,
+      required: tool.required,
+      additionalProperties: false as const,
+    },
+    readOnly: flags.readOnly ?? true,
+    destructive: flags.destructive ?? false,
+  };
+});
+
+function githubWriteToolSpecs() {
+  const asks =
+    "Code60 asks the user in this chat to allow each change, unless they turned on Settings → Auto-Approve → Auto-approve GitHub changes by agents; a change the user does not allow fails. Sent once and never retried: when the outcome is unknown, read the item again before trying again. Requires a GitHub connection made by the user on Integrations → GitHub, and a token with write access.";
+  const target = {
+    type: "string",
+    enum: ["pull", "issue"],
+    description: "Whether the number names a pull request or an issue.",
+  };
+  const item = (noun: string) => ({
+    type: "integer",
+    minimum: 1,
+    description: `The ${noun} number.`,
+  });
+  const head = {
+    type: "string",
+    pattern: "^[0-9a-f]{40}$",
+    description:
+      "The pull request's head commit SHA (40 lowercase hex characters), as code60_github_pull_requests returns it. GitHub refuses the change if the branch has moved since.",
+  };
+  return [
+    {
+      name: "code60_github_comment" as const,
+      title: "Comment on GitHub",
+      description: `Post a comment on a pull request or issue of the open project's GitHub repository, as the user's connected GitHub account. ${asks}`,
+      properties: {
+        target,
+        number: item("pull request or issue"),
+        body: {
+          type: "string",
+          minLength: 1,
+          maxLength: GITHUB_LIMITS.comment,
+          description: "The comment, in GitHub Markdown.",
+        },
+      },
+      required: ["target", "number", "body"],
+      readOnly: false,
+    },
+    {
+      name: "code60_github_merge" as const,
+      title: "Merge a GitHub pull request",
+      description: `Merge a pull request of the open project's GitHub repository, only while its head is the given commit. ${asks}`,
+      properties: {
+        number: item("pull request"),
+        method: {
+          type: "string",
+          enum: ["merge", "squash", "rebase"],
+          description: "Merge commit, squash, or rebase; the repository may allow only some.",
+        },
+        head,
+      },
+      required: ["number", "method", "head"],
+      readOnly: false,
+      destructive: true,
+    },
+    {
+      name: "code60_github_set_state" as const,
+      title: "Close or reopen on GitHub",
+      description: `Close or reopen a pull request or issue of the open project's GitHub repository. ${asks}`,
+      properties: {
+        target,
+        number: item("pull request or issue"),
+        state: { type: "string", enum: ["open", "closed"], description: "The new state." },
+      },
+      required: ["target", "number", "state"],
+      readOnly: false,
+      destructive: true,
+    },
+    {
+      name: "code60_github_rerun_failed" as const,
+      title: "Rerun failed GitHub checks",
+      description: `Start the failed GitHub Actions workflow runs of a pull request's head commit again, in the open project's GitHub repository. Other CI systems' checks are not rerun. ${asks}`,
+      properties: { number: item("pull request"), head },
+      required: ["number", "head"],
+      readOnly: false,
+    },
+  ];
+}

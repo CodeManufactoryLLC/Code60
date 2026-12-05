@@ -106,9 +106,7 @@ export function applicationOperations(
     };
     const result = await interactions.confirmProject(canonical, context, "open-project");
     if (!result.accepted) return false;
-    if (result.disableAutoApprove) {
-      await controller.providers.setOrchestrationAutoApproval(false);
-    }
+    if (result.disableAutoApprove) await controller.providers.disableAutoApproval();
     return true;
   };
   return {
@@ -248,9 +246,7 @@ export function applicationOperations(
       const picked = await interactions.pickFolder();
       controller.assertDatabaseRequest(epoch);
       if (!picked) return false;
-      if (picked.disableAutoApprove) {
-        await controller.providers.setOrchestrationAutoApproval(false);
-      }
+      if (picked.disableAutoApprove) await controller.providers.disableAutoApproval();
       await controller.open(picked.path, epoch);
       interactions.rememberFolderParent(picked.path);
       return true;
@@ -296,6 +292,7 @@ export function applicationOperations(
     "setup-abandon": (session) => controller.providers.abandonAgentSetup(session),
     "orchestration-auto-approval": (enabled) =>
       controller.providers.setOrchestrationAutoApproval(enabled),
+    "github-auto-approval": (enabled) => controller.providers.setGithubAutoApproval(enabled),
     "global-rules-read": async () => ({ rules: controller.providers.globalRules.text() }),
     "global-rules-save": (rules) => controller.providers.globalRules.save(rules),
     "orchestration-provider": (provider) => controller.providers.setOrchestrationProvider(provider),

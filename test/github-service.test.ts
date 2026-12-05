@@ -4,6 +4,7 @@ import {
   GithubEnvironmentTokenError,
   GithubKeychainError,
   GithubService,
+  githubWriteTitle,
   takeGithubEnvironmentToken,
 } from "../src/application/github.js";
 import { credentialRequestSchema } from "../src/platform/credential-protocol.js";
@@ -754,5 +755,107 @@ describe("GithubService writes", () => {
     origin.url = null;
     await expect(service.write("/repo", comment)).rejects.toThrow("no origin remote");
     expect(github.requests).toHaveLength(sent);
+  });
+});
+
+describe("GithubService agent writes", () => {
+  const HEAD = "0123456789abcdef0123456789abcdef01234567";
+  const merge = { action: "merge", number: 1, method: "squash", head: HEAD } as const;
+  function writable(origin = { url: "https://github.com/acme/widgets" as string | null }) {
+    const github = fakeGithub(TOKEN, {
+      ...routes(),
+      "/repos/acme/widgets/pulls/1/merge": () => json({ merged: true }),
+    });
+    const service = new GithubService({
+      environmentToken: { token: TOKEN },
+      fetch: github.network,
+      originUrl: async () => origin.url,
+      now: () => 1_800_000_000_000,
+    });
+    const changes = () => github.requests.filter((request) => !readOnlyRequest(request));
+    return { github, service, changes, origin };
+  }
+
+  it("names the change, the item and the repository in what the user is asked", () => {
+    expect(githubWriteTitle(merge, "acme/widgets")).toBe(
+      "GitHub: merge pull request #1 in acme/widgets (squash, head commit 0123456)",
+    );
+    expect(
+      githubWriteTitle(
+        { action: "set-state", target: "issue", number: 3, state: "closed" },
+        "acme/widgets",
+      ),
+    ).toBe("GitHub: close issue #3 in acme/widgets");
+    expect(
+      githubWriteTitle({ action: "set-state", target: "pull", number: 3, state: "open" }, "a/b"),
+    ).toBe("GitHub: reopen pull request #3 in a/b");
+    expect(githubWriteTitle({ action: "rerun-failed", number: 2, head: HEAD }, "a/b")).toBe(
+      "GitHub: rerun the failed GitHub Actions runs of pull request #2 in a/b (head commit 0123456)",
+    );
+    const comment = githubWriteTitle(
+      { action: "comment", target: "issue", number: 3, body: "x".repeat(2_500) },
+      "a/b",
+    );
+    expect(comment).toMatch(
+      /^GitHub: comment on issue #3 in a\/b as the connected account:\n\nx+…$/,
+    );
+    expect(comment.length).toBeLessThan(2_100);
+  });
+
+  it("sends nothing unless approved, and sends an approved change once", async () => {
+    const { service, changes } = writable();
+    const titles: string[] = [];
+    await expect(
+      service.agentWrite("/repo", merge, async (title) => {
+        titles.push(title);
+        return false;
+      }),
+    ).rejects.toThrow("The user did not allow this GitHub change. Nothing was sent.");
+    expect(changes()).toHaveLength(0);
+    expect(titles).toEqual([
+      "GitHub: merge pull request #1 in acme/widgets (squash, head commit 0123456)",
+    ]);
+    expect(await service.agentWrite("/repo", merge, async () => true)).toEqual({
+      repository: "acme/widgets",
+      done: true,
+    });
+    expect(changes()).toHaveLength(1);
+  });
+
+  it("asks nobody when the change cannot be made, and reports refusals in fixed text", async () => {
+    const { github, service, changes, origin } = writable();
+    let asked = 0;
+    const approve = async () => {
+      asked += 1;
+      return true;
+    };
+    origin.url = null;
+    await expect(service.agentWrite("/repo", merge, approve)).rejects.toThrow("no origin remote");
+    await expect(service.agentWrite(null, merge, approve)).rejects.toThrow("Open a Git project");
+    expect(asked).toBe(0);
+    origin.url = "https://github.com/acme/widgets";
+    github.state.routes["/repos/acme/widgets/pulls/1/merge"] = () =>
+      json({ message: "Head branch was modified" }, 409);
+    await expect(service.agentWrite("/repo", merge, approve)).rejects.toThrow(
+      "GitHub refused this change in the item's current state.",
+    );
+    github.state.offline = true;
+    await expect(service.agentWrite("/repo", merge, approve)).rejects.toThrow(
+      "may or may not have happened",
+    );
+    // Each approved change went out once; nothing was retried.
+    expect(changes()).toHaveLength(2);
+    expect(asked).toBe(2);
+  });
+
+  it("sends nothing when the remote changed while the user was deciding", async () => {
+    const { service, changes, origin } = writable();
+    await expect(
+      service.agentWrite("/repo", merge, async () => {
+        origin.url = "https://github.com/acme/other";
+        return true;
+      }),
+    ).rejects.toThrow("origin remote changed during the approval");
+    expect(changes()).toHaveLength(0);
   });
 });

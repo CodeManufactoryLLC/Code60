@@ -20,8 +20,10 @@ export {
   GITHUB_LIMITS,
   GITHUB_REST_API_VERSION,
   isGithubTool,
+  isGithubWriteTool,
   parseGithubConnectionAction,
   parseGithubOverviewRequest,
   parseGithubTool,
   parseGithubWriteRequest,
+  parseGithubWriteTool,
 } from "../contracts/index.js";

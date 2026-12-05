@@ -3051,6 +3051,7 @@ describe("desktop orchestration", () => {
     expect(controller.snapshot().orchestration).toEqual({
       provider: "claude",
       allowAll: true,
+      githubAutoApproval: false,
       connection: "connected",
       error: null,
     });
