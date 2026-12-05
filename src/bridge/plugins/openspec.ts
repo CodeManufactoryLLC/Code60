@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { parseValue } from "../../contracts/index.js";
+import { OPENSPEC_TESTED_VERSION, parseValue } from "../../contracts/index.js";
 import { pluginMethod } from "./method.js";
 import { pluginProjectFields, validPluginProject } from "./project.js";
 
@@ -96,7 +96,72 @@ const specRequest = z
   .strictObject({ ...pluginProjectFields, name: itemName })
   .refine(validPluginProject, "Invalid project identity");
 
+export { OPENSPEC_TESTED_VERSION };
+
+/** New change names as OpenSpec asks for them: lowercase words joined by single dashes. */
+export const OPENSPEC_CHANGE_NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const changeName = z
+  .string()
+  .max(100, "Use at most 100 characters")
+  .regex(OPENSPEC_CHANGE_NAME, "Use lowercase letters, digits and single dashes, like add-sign-in");
+/** No control characters, so the description stays one line in OpenSpec's README. */
+const singleLine = (value: string) =>
+  [...value].every((character) => {
+    const code = character.charCodeAt(0);
+    return code >= 32 && code !== 127;
+  });
+const validateRequest = z
+  .strictObject({ ...pluginProjectFields, name: itemName.optional() })
+  .refine(validPluginProject, "Invalid project identity");
+const createRequest = z
+  .strictObject({
+    ...pluginProjectFields,
+    name: changeName,
+    description: z
+      .string()
+      .max(500, "Use at most 500 characters")
+      .refine(singleLine, "Use a single line")
+      .optional(),
+  })
+  .refine(validPluginProject, "Invalid project identity");
+
+const cliSchema = z.strictObject({
+  /** False when no `openspec` command could be run from PATH. */
+  installed: z.boolean(),
+  version: z.string().max(64).nullable(),
+  /** The release this Code60 was tested with (COMPATIBILITY.md). */
+  tested: z.literal(OPENSPEC_TESTED_VERSION),
+});
+const validationSchema = z.strictObject({
+  items: z
+    .array(
+      z.strictObject({
+        id: z.string().max(256),
+        type: z.enum(["change", "spec"]),
+        valid: z.boolean(),
+        issues: z
+          .array(
+            z.strictObject({
+              level: z.enum(["error", "warning", "info"]),
+              path: z.string().max(1024),
+              message: z.string().max(4096),
+            }),
+          )
+          .max(500),
+      }),
+    )
+    .max(OPENSPEC_ITEM_LIMIT * 2),
+});
+const archiveSchema = z.strictObject({ archivedAs: itemName }).nullable();
+const createdSchema = z.strictObject({ name: changeName });
+
 export type OpenSpecIdentity = z.infer<typeof identitySchema>;
+export type OpenSpecCli = z.infer<typeof cliSchema>;
+export type OpenSpecValidation = z.infer<typeof validationSchema>;
+export type OpenSpecValidateRequest = z.infer<typeof validateRequest>;
+export type OpenSpecArchiveRequest = z.infer<typeof specRequest>;
+export type OpenSpecArchive = z.infer<typeof archiveSchema>;
+export type OpenSpecCreateRequest = z.infer<typeof createRequest>;
 export type OpenSpecOverview = z.infer<typeof overviewSchema>;
 export type OpenSpecChange = z.infer<typeof changeSchema>;
 export type OpenSpecSpec = z.infer<typeof specSchema>;
@@ -106,7 +171,10 @@ export type OpenSpecChangeRequest = z.input<typeof changeRequest>;
 type ParsedChangeRequest = z.output<typeof changeRequest>;
 export type OpenSpecSpecRequest = z.infer<typeof specRequest>;
 
-/** Methods the OpenSpec plugin answers through `plugin-call`. All of them only read files. */
+/**
+ * Methods the OpenSpec plugin answers through `plugin-call`. `overview`, `change` and `spec` read
+ * files; `validate`, `archive` and `create` run the user's own `openspec` command.
+ */
 export const OPENSPEC_METHODS = {
   /** Changes with task progress, archived changes and specs of one project's `openspec/` folder. */
   overview: pluginMethod((value) => parseValue(identitySchema, value), overviewSchema),
@@ -117,4 +185,12 @@ export const OPENSPEC_METHODS = {
   ),
   /** One main spec, parsed into requirements and scenarios. */
   spec: pluginMethod((value) => parseValue(specRequest, value), specSchema),
+  /** Whether `openspec` can be run, and its version. */
+  cli: pluginMethod((value) => parseValue(z.strictObject({}), value), cliSchema),
+  /** `openspec validate` for one change, or for every change and spec. */
+  validate: pluginMethod((value) => parseValue(validateRequest, value), validationSchema),
+  /** Asks for confirmation, then `openspec archive`; null when declined. */
+  archive: pluginMethod((value) => parseValue(specRequest, value), archiveSchema),
+  /** `openspec new change`. */
+  create: pluginMethod((value) => parseValue(createRequest, value), createdSchema),
 } as const;

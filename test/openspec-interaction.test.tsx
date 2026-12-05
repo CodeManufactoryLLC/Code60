@@ -20,6 +20,10 @@ vi.mock("react", async (original) => {
 
 import { ErrorNotice } from "../src/renderer/error-notice.js";
 import { PageTitle } from "../src/renderer/page-title.js";
+import {
+  NewChangeDialog,
+  ValidationResults,
+} from "../src/renderer/plugins/openspec/openspec-actions.js";
 import type { OpenSpecApi } from "../src/renderer/plugins/openspec/openspec-api.js";
 import {
   ChangeDetails,
@@ -82,6 +86,14 @@ function setup(result: Partial<OpenSpecApi> = {}) {
     change: vi.fn(async (request: { name: string }) => change(request.name)),
     spec: vi.fn(async () => spec),
     openWebLink: vi.fn(async () => true),
+    cli: vi.fn(async () => ({ installed: true, version: "1.14.2", tested: "1.14.2" as const })),
+    validate: vi.fn(async () => ({ items: [] })),
+    archive: vi.fn(
+      async (): Promise<{ archivedAs: string } | null> => ({
+        archivedAs: "2026-12-05-add-two-factor",
+      }),
+    ),
+    create: vi.fn(async (request: { name: string }) => ({ name: request.name })),
     ...result,
   };
   const snapshot = {
@@ -100,7 +112,15 @@ function setup(result: Partial<OpenSpecApi> = {}) {
   };
   const find = (type: unknown) => tree.find((node) => node.type === type)?.props as Props;
   const items = () => tree.filter((node) => node.props.className === "openspec-item");
-  return { api, render, find, items };
+  /** The click handler of the button whose text is `label`. */
+  const button = (label: string) => {
+    const node = tree.find(
+      (entry) => text(entry) === label && typeof entry.props.onClick === "function",
+    );
+    if (!node) throw new Error(`No ${label} button`);
+    return node.props.onClick as () => void;
+  };
+  return { api, render, find, items, button };
 }
 
 describe("OpenSpec page", () => {
@@ -162,8 +182,8 @@ describe("OpenSpec page", () => {
       archived: true,
     });
     const calls = vi.mocked(page.api.overview).mock.calls.length;
-    const title = page.find(PageTitle) as { primaryAction: { run(): void } };
-    title.primaryAction.run();
+    const title = page.find(PageTitle) as { actions: { id: string; run(): void }[] };
+    title.actions.find((action) => action.id === "openspec-refresh")?.run();
     page.render();
     expect(page.api.overview).toHaveBeenCalledTimes(calls + 1);
   });
@@ -209,6 +229,108 @@ describe("OpenSpec page", () => {
     failing.render();
     expect(failing.find(ErrorNotice)).toEqual({
       message: "Could not read the openspec folder. Permission denied.",
+    });
+  });
+
+  it("validates, archives and creates changes, then reads the folder again", async () => {
+    const page = setup();
+    const load = async () => {
+      page.render();
+      await settle();
+      page.render();
+      await settle();
+      return page.render();
+    };
+    await load();
+    const title = () =>
+      page.find(PageTitle) as {
+        primaryAction: { disabled: boolean; run(): void };
+        actions: { id: string; disabled: boolean; run(): void }[];
+      };
+    const rendered = async () => {
+      page.render();
+      await settle();
+      page.render();
+    };
+    // Validate all.
+    title()
+      .actions.find((action) => action.id === "openspec-validate")
+      ?.run();
+    await rendered();
+    expect(page.api.validate).toHaveBeenCalledWith({ projectId, databaseEpoch: 3 });
+    expect(page.find(ValidationResults)).toMatchObject({ result: { items: [] } });
+    // Validate and archive the selected change.
+    page.button("Validate")();
+    await rendered();
+    expect(page.api.validate).toHaveBeenLastCalledWith({
+      projectId,
+      databaseEpoch: 3,
+      name: "add-two-factor",
+    });
+    const reads = vi.mocked(page.api.overview).mock.calls.length;
+    page.button("Archive")();
+    await rendered();
+    expect(page.api.archive).toHaveBeenCalledWith({
+      projectId,
+      databaseEpoch: 3,
+      name: "add-two-factor",
+    });
+    expect(vi.mocked(page.api.overview).mock.calls.length).toBeGreaterThan(reads);
+    // New change.
+    await load();
+    title().primaryAction.run();
+    page.render();
+    const dialog = page.find(NewChangeDialog) as {
+      taken: string[];
+      onCreate(request: { name: string }): void;
+    };
+    expect(dialog.taken).toEqual(["add-two-factor", "rename-plans"]);
+    dialog.onCreate({ name: "add-search" });
+    await rendered();
+    expect(page.api.create).toHaveBeenCalledWith({
+      projectId,
+      databaseEpoch: 3,
+      name: "add-search",
+    });
+    expect(page.find(NewChangeDialog)).toBeUndefined();
+  });
+
+  it("reports a failed action and keeps commands off when openspec is missing", async () => {
+    const page = setup({
+      cli: vi.fn(async () => ({ installed: false, version: null, tested: "1.14.2" as const })),
+    });
+    page.render();
+    await settle();
+    page.render();
+    await settle();
+    const tree = page.render();
+    const title = page.find(PageTitle) as {
+      primaryAction: { disabled: boolean };
+      actions: { id: string; disabled: boolean }[];
+    };
+    expect(title.primaryAction.disabled).toBe(true);
+    expect(title.actions.find((action) => action.id === "openspec-validate")?.disabled).toBe(true);
+    expect(text(tree)).toContain("npm install -g @fission-ai/openspec");
+
+    harness().unmount();
+    const failing = setup({
+      validate: vi.fn(async () => {
+        throw new Error("The openspec validate command failed: boom");
+      }),
+    });
+    failing.render();
+    await settle();
+    failing.render();
+    await settle();
+    failing.render();
+    (failing.find(PageTitle) as { actions: { id: string; run(): void }[] }).actions
+      .find((action) => action.id === "openspec-validate")
+      ?.run();
+    failing.render();
+    await settle();
+    failing.render();
+    expect(failing.find(ErrorNotice)).toEqual({
+      message: "Could not validate. The openspec validate command failed: boom.",
     });
   });
 });

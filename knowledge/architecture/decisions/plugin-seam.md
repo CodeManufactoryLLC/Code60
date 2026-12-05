@@ -29,7 +29,7 @@ tags:
 
 # ADR: Build-Time Plugin Seam
 
-Status: active, accepted 2026-12-05. Project Tasks and a read-only OpenSpec plugin use the seam; OpenSpec command actions follow.
+Status: active, accepted 2026-12-05. Implemented: Project Tasks and OpenSpec use the seam.
 
 ## 1. Context and motivation
 

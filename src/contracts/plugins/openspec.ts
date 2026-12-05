@@ -19,14 +19,14 @@ export const OPENSPEC_PLUGIN = {
     id: "openspec",
     label: "OpenSpec",
     purpose:
-      "Browse a project's OpenSpec folder: active changes with task progress, each change's proposal, design, tasks and spec deltas, the main specs with their requirements and scenarios, and archived changes.",
+      "Browse a project's OpenSpec folder: active changes with task progress, each change's proposal, design, tasks and spec deltas, the main specs with their requirements and scenarios, and archived changes. Validate, archive and create changes with your own openspec command.",
     access:
-      "Sidebar → Apps → OpenSpec; choose Changes, Specs or Archive; select a change or spec for its details; Refresh",
+      "Sidebar → Apps → OpenSpec; choose Changes, Specs or Archive; select a change or spec for its details; New change; a change's Validate or Archive; More actions → Refresh or Validate all",
     prerequisite: "database",
     agentAccess: "human-only",
     limitations:
-      "Reads the openspec folder of an open or recent project, the same projects Projects lists; a worktree opened as a project shows that worktree's copy. Read-only: files are never changed. Symbolic links are not followed. Files over 256 KB are skipped and each list stops at 500 entries. Markdown is shown without raw HTML or remote images, and links open only after browser confirmation. The view does not watch files; use Refresh after editing them. No agent or MCP access.",
-    confirmation: "Existing permissions apply.",
+      "Reads the openspec folder of an open or recent project, the same projects Projects lists; a worktree opened as a project shows that worktree's copy. Browsing never changes files. Symbolic links are not followed. Files over 256 KB are skipped and each list stops at 500 entries. Markdown is shown without raw HTML or remote images, and links open only after browser confirmation. The view does not watch files; use Refresh after editing them. Validate, Archive and New change run the openspec command found on PATH in the project folder (tested with 1.14.2; Code60 never installs it), one at a time, for up to 60 seconds each, with telemetry turned off; without it they stay disabled with install instructions. Archive moves the change to changes/archive and applies its spec changes to the main specs. No agent or MCP access.",
+    confirmation: "Archiving a change requires browser confirmation.",
     status: "shipped",
   },
 } as const satisfies PluginManifest;
