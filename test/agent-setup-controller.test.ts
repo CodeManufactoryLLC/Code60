@@ -45,16 +45,17 @@ async function fixture(relay = false, script?: TurnScript) {
   const controller = create();
   await controller.restore();
   const identity = () => ({ sessionId: controller.snapshot().agentSetup?.session?.id ?? "" });
-  const attempt = (provider: string) => controller.attemptAgentSetup({ ...identity(), provider });
+  const attempt = (provider: string) =>
+    controller.providers.attemptAgentSetup({ ...identity(), provider });
   return { dir, controller, agents, preferences, detect, openDatabase, create, identity, attempt };
 }
 it("persists orchestration approval independently of provider setup and enables review on read failure", async () => {
   const { controller, create, dir, identity, attempt, preferences } = await fixture();
   expect(controller.snapshot().orchestration.allowAll).toBe(true);
-  await controller.setOrchestrationAutoApproval(false);
-  await controller.beginAgentSetup({ mode: "primary" });
+  await controller.providers.setOrchestrationAutoApproval(false);
+  await controller.providers.beginAgentSetup({ mode: "primary" });
   await attempt("claude");
-  await controller.finishAgentSetup(identity());
+  await controller.providers.finishAgentSetup(identity());
   expect(controller.snapshot().orchestration.allowAll).toBe(false);
   const restarted = create();
   await restarted.restore();
@@ -62,11 +63,11 @@ it("persists orchestration approval independently of provider setup and enables 
   vi.spyOn(preferences, "setOrchestrationAutoApproval").mockRejectedValueOnce(
     new Error("read-only"),
   );
-  await expect(restarted.setOrchestrationAutoApproval(true)).rejects.toThrow("read-only");
+  await expect(restarted.providers.setOrchestrationAutoApproval(true)).rejects.toThrow("read-only");
   expect(restarted.snapshot().orchestration.allowAll).toBe(false);
   const path = join(dir, "state", "desktop.json");
   await fs.writeFile(path, "{unfinished");
-  await expect(restarted.setOrchestrationAutoApproval(true)).rejects.toThrow();
+  await expect(restarted.providers.setOrchestrationAutoApproval(true)).rejects.toThrow();
   expect(await fs.readFile(path, "utf8")).toBe("{unfinished");
   await fs.writeFile(path, '{"orchestrationAutoApproval":"invalid"}');
   await restarted.restore();
@@ -87,7 +88,9 @@ it("requires setup for legacy installations and cannot bypass the gate through o
   await controller.restore();
   expect(controller.snapshot().agentSetup?.complete).toBe(false);
   expect(controller.snapshot().agents).toEqual([]);
-  await expect(controller.setOrchestrationProvider("claude")).rejects.toThrow("Use agent setup");
+  await expect(controller.providers.setOrchestrationProvider("claude")).rejects.toThrow(
+    "Use agent setup",
+  );
   await expect(controller.orchestrationChatAction({ type: "new" })).rejects.toThrow();
   expect(agents.specs).toEqual([]);
   expect(openDatabase).not.toHaveBeenCalled();
@@ -104,7 +107,7 @@ it("sets up primary and two additions before a database, persists identities and
     }),
   );
   await controller.poll(["config"]);
-  await controller.beginAgentSetup({ mode: "primary" });
+  await controller.providers.beginAgentSetup({ mode: "primary" });
   await attempt("claude");
   await attempt("codex");
   await attempt("droid");
@@ -114,7 +117,7 @@ it("sets up primary and two additions before a database, persists identities and
   expect(snapshot.agentSetup?.session?.primary).toBe("claude");
   // Snapshots are detached; a renderer cannot mutate main's verified membership.
   snapshot.agentSetup?.session?.verified.push("kiro");
-  await controller.finishAgentSetup(identity());
+  await controller.providers.finishAgentSetup(identity());
   expect(controller.snapshot().agents).toEqual(["claude", "codex", "droid"]);
   expect(agents.specs).toHaveLength(3);
   expect(agents.specs.every((spec) => spec.mcpServers === undefined)).toBe(true);
@@ -132,45 +135,47 @@ it("sets up primary and two additions before a database, persists identities and
 });
 it("keeps reload state and cancellation cannot persist a late successful candidate", async () => {
   const { controller, agents, identity, attempt } = await fixture();
-  await controller.beginAgentSetup({ mode: "primary" });
+  await controller.providers.beginAgentSetup({ mode: "primary" });
   agents.startGate = new Promise(() => {});
   const pending = attempt("claude");
   await vi.waitFor(() =>
     expect(controller.snapshot().agentSetup?.session?.phase).toBe("connecting"),
   );
   const sessionId = identity().sessionId;
-  await controller.cancelAgentSetup();
+  await controller.providers.cancelAgentSetup();
   await pending;
   expect(identity().sessionId).toBe(sessionId);
   expect(controller.snapshot().agentSetup?.session).toMatchObject({
     phase: "select",
     verified: [],
   });
-  await expect(controller.finishAgentSetup(identity())).rejects.toThrow();
+  await expect(controller.providers.finishAgentSetup(identity())).rejects.toThrow();
 });
 it("rechecks config before committing or dispatching and retains preferences on failure", async () => {
   const { dir, controller, preferences, identity, attempt } = await fixture();
-  await controller.beginAgentSetup({ mode: "primary" });
+  await controller.providers.beginAgentSetup({ mode: "primary" });
   await attempt("claude");
   await fs.mkdir(join(dir, "config/code60"), { recursive: true });
   await fs.writeFile(
     join(dir, "config/code60/config.json"),
     JSON.stringify({ agents: { claude: { command: ["different"] } } }),
   );
-  await expect(controller.finishAgentSetup(identity())).rejects.toThrow("commands changed");
+  await expect(controller.providers.finishAgentSetup(identity())).rejects.toThrow(
+    "commands changed",
+  );
   expect(await preferences.agentSetup?.()).toBeNull();
   expect(controller.snapshot().agents).toEqual([]);
 });
 it("a failed addition remains disabled after abandonment", async () => {
   const { controller, agents, identity, attempt } = await fixture();
-  await controller.beginAgentSetup({ mode: "primary" });
+  await controller.providers.beginAgentSetup({ mode: "primary" });
   await attempt("claude");
-  await controller.finishAgentSetup(identity());
-  await controller.beginAgentSetup({ mode: "add" });
+  await controller.providers.finishAgentSetup(identity());
+  await controller.providers.beginAgentSetup({ mode: "add" });
   agents.startError = new Error("Please log in");
   await attempt("codex");
-  await expect(controller.finishAgentSetup(identity())).rejects.toThrow();
-  await controller.abandonAgentSetup(identity());
+  await expect(controller.providers.finishAgentSetup(identity())).rejects.toThrow();
+  await controller.providers.abandonAgentSetup(identity());
   expect(controller.snapshot().agents).toEqual(["claude"]);
   expect(controller.snapshot().orchestration.provider).toBe("claude");
 });
@@ -182,9 +187,9 @@ it.runIf(sqliteAvailable())(
     const { dir, controller, agents, identity, attempt } = await fixture(false, () =>
       working ? "hang" : "end_turn",
     );
-    await controller.beginAgentSetup({ mode: "primary" });
+    await controller.providers.beginAgentSetup({ mode: "primary" });
     await attempt("claude");
-    await controller.finishAgentSetup(identity());
+    await controller.providers.finishAgentSetup(identity());
     await controller.connect(join(dir, "projects.sqlite"), true);
     await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
     await controller.open(dir);
@@ -220,17 +225,17 @@ it.runIf(sqliteAvailable())(
     expect(denied.body.error).toContain("not enabled");
     expect(controller.snapshot().runs).toEqual([]);
     const chatId = controller.snapshot().chat.run?.id;
-    await controller.beginAgentSetup({ mode: "add" });
+    await controller.providers.beginAgentSetup({ mode: "add" });
     await attempt("codex");
-    await controller.finishAgentSetup(identity());
+    await controller.providers.finishAgentSetup(identity());
     expect(controller.snapshot().chat.run?.id).toBe(chatId);
     expect((await call("code60_get_context")).body.result.providers).toEqual(["claude", "codex"]);
-    await controller.providerAction({ type: "disconnect", provider: "codex" });
+    await controller.providers.providerAction({ type: "disconnect", provider: "codex" });
     expect(controller.snapshot().chat.run?.id).toBe(chatId);
     expect((await call("code60_get_context")).body.result.providers).toEqual(["claude"]);
-    await controller.beginAgentSetup({ mode: "add" });
+    await controller.providers.beginAgentSetup({ mode: "add" });
     await attempt("codex");
-    await controller.finishAgentSetup(identity());
+    await controller.providers.finishAgentSetup(identity());
     // Existing sessions capture their script when created; keep this turn active
     // until teardown rather than relying on the timing of an already-ended turn.
     working = true;
@@ -247,12 +252,12 @@ it.runIf(sqliteAvailable())(
       "active agent work",
     );
     await expect(
-      controller.providerAction({ type: "set-primary", provider: "codex" }),
+      controller.providers.providerAction({ type: "set-primary", provider: "codex" }),
     ).rejects.toThrow("active agent work");
     await expect(
-      controller.providerAction({ type: "disconnect", provider: "codex" }),
+      controller.providers.providerAction({ type: "disconnect", provider: "codex" }),
     ).rejects.toThrow("active agent work");
-    await expect(controller.beginAgentSetup({ mode: "primary" })).rejects.toThrow(
+    await expect(controller.providers.beginAgentSetup({ mode: "primary" })).rejects.toThrow(
       "active orchestration work",
     );
   },
@@ -260,11 +265,11 @@ it.runIf(sqliteAvailable())(
 
 it("publishes management eligibility, saves membership changes and preserves it across restart", async () => {
   const { controller, preferences, agents, create, identity, attempt } = await fixture();
-  await controller.beginAgentSetup({ mode: "primary" });
+  await controller.providers.beginAgentSetup({ mode: "primary" });
   await attempt("claude");
   await attempt("codex");
   expect(controller.snapshot().agentSetup?.management?.blockedReason).toContain("setup");
-  await controller.finishAgentSetup(identity());
+  await controller.providers.finishAgentSetup(identity());
   expect(controller.snapshot().agentSetup?.management?.blockedReason).toBeNull();
   const defaults = {
     version: 1 as const,
@@ -272,12 +277,12 @@ it("publishes management eligibility, saves membership changes and preserves it 
   };
   await preferences.setModelDefaults?.(defaults);
   const probeCount = agents.specs.length;
-  await controller.setOrchestrationAutoApproval(false);
-  await controller.providerAction({ type: "set-primary", provider: "codex" });
+  await controller.providers.setOrchestrationAutoApproval(false);
+  await controller.providers.providerAction({ type: "set-primary", provider: "codex" });
   expect(controller.snapshot().orchestration).toMatchObject({ provider: "codex", allowAll: false });
   expect(controller.snapshot().agents).toEqual(["claude", "codex"]);
   expect(agents.specs).toHaveLength(probeCount);
-  await controller.providerAction({ type: "disconnect", provider: "claude" });
+  await controller.providers.providerAction({ type: "disconnect", provider: "claude" });
   expect(await preferences.agentSetup?.()).toMatchObject({ primary: "codex", enabled: ["codex"] });
   const restored = create();
   await restored.restore();
@@ -288,15 +293,15 @@ it("publishes management eligibility, saves membership changes and preserves it 
 
 it("disconnects the only provider, keeps model defaults, and reconnects through first-run setup", async () => {
   const { controller, preferences, create, identity, attempt, dir } = await fixture();
-  await controller.beginAgentSetup({ mode: "primary" });
+  await controller.providers.beginAgentSetup({ mode: "primary" });
   await attempt("claude");
-  await controller.finishAgentSetup(identity());
+  await controller.providers.finishAgentSetup(identity());
   const defaults = {
     version: 1 as const,
     providers: { claude: { worker: [{ configId: "model", value: "saved", name: "Saved" }] } },
   };
   await preferences.setModelDefaults?.(defaults);
-  await controller.providerAction({ type: "disconnect", provider: "claude" });
+  await controller.providers.providerAction({ type: "disconnect", provider: "claude" });
   expect(controller.snapshot().agentSetup).toMatchObject({
     complete: false,
     primary: null,
@@ -312,13 +317,15 @@ it("disconnects the only provider, keeps model defaults, and reconnects through 
   const restored = create();
   await restored.restore();
   expect(restored.snapshot().agentSetup).toMatchObject({ complete: false, enabled: [] });
-  await expect(restored.beginAgentSetup({ mode: "add" })).rejects.toThrow("primary first");
-  await restored.beginAgentSetup({ mode: "primary" });
-  await restored.attemptAgentSetup({
+  await expect(restored.providers.beginAgentSetup({ mode: "add" })).rejects.toThrow(
+    "primary first",
+  );
+  await restored.providers.beginAgentSetup({ mode: "primary" });
+  await restored.providers.attemptAgentSetup({
     sessionId: restored.snapshot().agentSetup?.session?.id ?? "",
     provider: "claude",
   });
-  await restored.finishAgentSetup({
+  await restored.providers.finishAgentSetup({
     sessionId: restored.snapshot().agentSetup?.session?.id ?? "",
   });
   expect(restored.snapshot().agentSetup).toMatchObject({ complete: true, primary: "claude" });
@@ -327,32 +334,32 @@ it("disconnects the only provider, keeps model defaults, and reconnects through 
 
 it("rejects duplicate queued management requests and retains state when persistence fails", async () => {
   const { controller, preferences, identity, attempt } = await fixture();
-  await controller.beginAgentSetup({ mode: "primary" });
+  await controller.providers.beginAgentSetup({ mode: "primary" });
   await attempt("claude");
   await attempt("codex");
-  await controller.finishAgentSetup(identity());
+  await controller.providers.finishAgentSetup(identity());
   const save = vi
     .spyOn(preferences, "setAgentSetup")
     .mockRejectedValueOnce(new Error("Save failed. Retry."));
-  const pending = controller.providerAction({ type: "set-primary", provider: "codex" });
+  const pending = controller.providers.providerAction({ type: "set-primary", provider: "codex" });
   expect(controller.snapshot().agentSetup?.management?.blockedReason).toContain("Wait");
   await expect(
-    controller.providerAction({ type: "disconnect", provider: "codex" }),
+    controller.providers.providerAction({ type: "disconnect", provider: "codex" }),
   ).rejects.toThrow("Wait");
   await expect(pending).rejects.toThrow("Save failed");
   expect(controller.snapshot().orchestration.provider).toBe("claude");
   expect(controller.snapshot().agents).toEqual(["claude", "codex"]);
   expect(controller.snapshot().agentSetup?.management?.blockedReason).toBeNull();
   save.mockRestore();
-  await controller.providerAction({ type: "set-primary", provider: "codex" });
+  await controller.providers.providerAction({ type: "set-primary", provider: "codex" });
   expect(controller.snapshot().orchestration.provider).toBe("codex");
 });
 it("excludes Relay sends throughout a pending primary-provider write", async () => {
   const { controller, preferences, identity, attempt } = await fixture(true);
-  await controller.beginAgentSetup({ mode: "primary" });
+  await controller.providers.beginAgentSetup({ mode: "primary" });
   await attempt("claude");
   await attempt("codex");
-  await controller.finishAgentSetup(identity());
+  await controller.providers.finishAgentSetup(identity());
   await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
   const id = controller.snapshot().chat.run!.id;
   let release!: () => void;
@@ -364,7 +371,7 @@ it("excludes Relay sends throughout a pending primary-provider write", async () 
     await gate;
     await original(record);
   });
-  const change = controller.providerAction({ type: "set-primary", provider: "codex" });
+  const change = controller.providers.providerAction({ type: "set-primary", provider: "codex" });
   try {
     await vi.waitFor(() => expect(save).toHaveBeenCalledOnce());
     await expect(async () =>
@@ -383,10 +390,10 @@ it("excludes Relay sends throughout a pending primary-provider write", async () 
 });
 it("counts Relay request preparation as active work before changing a provider", async () => {
   const { controller, agents, identity, attempt } = await fixture(true);
-  await controller.beginAgentSetup({ mode: "primary" });
+  await controller.providers.beginAgentSetup({ mode: "primary" });
   await attempt("claude");
   await attempt("codex");
-  await controller.finishAgentSetup(identity());
+  await controller.providers.finishAgentSetup(identity());
   await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
   let release!: () => void;
   const gate = new Promise<void>((resolve) => {
@@ -408,7 +415,7 @@ it("counts Relay request preparation as active work before changing a provider",
   try {
     await vi.waitFor(() => expect(checkpoint).toHaveBeenCalledOnce());
     await expect(
-      controller.providerAction({ type: "set-primary", provider: "codex" }),
+      controller.providers.providerAction({ type: "set-primary", provider: "codex" }),
     ).rejects.toThrow("active agent work");
   } finally {
     release();
@@ -422,10 +429,10 @@ it.skipIf(!sqliteAvailable())(
   "retains every saved conversation when changing the primary in an open workspace",
   async () => {
     const { dir, controller, identity, attempt } = await fixture(true);
-    await controller.beginAgentSetup({ mode: "primary" });
+    await controller.providers.beginAgentSetup({ mode: "primary" });
     await attempt("claude");
     await attempt("codex");
-    await controller.finishAgentSetup(identity());
+    await controller.providers.finishAgentSetup(identity());
     const database = join(dir, "project.sqlite");
     const db = openProjectDatabase(database, true);
     db.record(dir, new Date().toISOString());
@@ -447,7 +454,7 @@ it.skipIf(!sqliteAvailable())(
       id: controller.snapshot().chat.run!.id,
       title: "Beta",
     });
-    await controller.providerAction({ type: "set-primary", provider: "codex" });
+    await controller.providers.providerAction({ type: "set-primary", provider: "codex" });
     expect(
       controller
         .snapshot()
@@ -461,9 +468,9 @@ it.skipIf(!sqliteAvailable())(
 it("drafts a workflow with the verified primary without database or project authority", async () => {
   const { controller, agents, identity, attempt } = await fixture();
   await expect(controller.draftWorkflow("{}", new AbortController().signal)).rejects.toThrow();
-  await controller.beginAgentSetup({ mode: "primary" });
+  await controller.providers.beginAgentSetup({ mode: "primary" });
   await attempt("claude");
-  await controller.finishAgentSetup(identity());
+  await controller.providers.finishAgentSetup(identity());
   agents.script = (_text, session) => {
     session.update({
       type: "message",

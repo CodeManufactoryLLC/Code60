@@ -856,7 +856,7 @@ export async function startGateway(options: GatewayOptions = {}) {
       workflows.reset(),
       application.cancelDiffReads(),
       application.cancelGitSetup(),
-      application.cancelAgentSetup(),
+      application.providers.cancelAgentSetup(),
       application.search.clearSearch(),
     ]);
   };

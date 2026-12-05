@@ -6,7 +6,6 @@ import type {
   Action,
   ActionResult,
   ChatUndoResult,
-  CodexSetupIdentity,
   Command,
   ConfirmationId,
   DeleteCommand,
@@ -38,7 +37,6 @@ import type {
   ProjectEntry,
   PromptId,
   PromptTemplates,
-  ProviderAction,
   RecoveryActionResult,
   RunConfiguration,
   RunSettings,
@@ -46,9 +44,6 @@ import type {
   SaveConfiguration,
   SavePromptTemplate,
   SequencedEvent,
-  SetupAttempt,
-  SetupBegin,
-  SetupIdentity,
   Snapshot,
   StartRequest,
   TaskAction,
@@ -95,7 +90,6 @@ import {
   parseMemoryExtraction,
   parseMemoryRequestId,
   parseOrchestrationChatAction,
-  parseOrchestrationProvider,
   parsePlanAction,
   parsePlanRead,
   parsePollKeys,
@@ -103,7 +97,6 @@ import {
   parsePollVisibility,
   parseProjectAction,
   parsePromptTemplateId,
-  parseProviderAction,
   parseRagCancel,
   parseRagIdentity,
   parseRagQuery,
@@ -211,6 +204,7 @@ import { HostHealth } from "./host-health.js";
 import { HostHeartbeat } from "./host-heartbeat.js";
 import type { HostBatch, ProjectState, Projects } from "./host-project-state.js";
 import { HostProjectTasks } from "./host-project-tasks.js";
+import { HostProviders } from "./host-providers.js";
 import { HostSearch } from "./host-search.js";
 import { INFERENCE_VERSIONS } from "./inference-versions.js";
 import {
@@ -238,9 +232,7 @@ import { ModelDefaults } from "./model-defaults.js";
 import { PlanStore } from "./plans.js";
 import type { DesktopPreferences } from "./preferences.js";
 import { ProjectHost } from "./project-host.js";
-import {
-  projectChatRoot,
-} from "./project-search-reader.js";
+import { projectChatRoot } from "./project-search-reader.js";
 import { ProjectSessionStore } from "./project-session.js";
 import { type OpenProjectDatabase, type ProjectDatabase, SCHEMA } from "./projects.js";
 import { effectivePrompts, promptStates } from "./prompt-templates.js";
@@ -509,7 +501,6 @@ export class ApplicationHost {
   private readonly helpers = new HelperDirectory();
   readonly memory: MemoryService;
   readonly modelDefaults: ModelDefaults;
-  private providerMutation = false;
   private readonly agentSetup: AgentSetup;
   /** Read-only host facts and provider checks for the Health Check service. */
   readonly health: HostHealth;
@@ -526,6 +517,8 @@ export class ApplicationHost {
   };
   /** Human-only per-project tasks in the connected database. */
   readonly projectTasks: HostProjectTasks;
+  /** Provider setup, primary selection and the orchestration connection test. */
+  readonly providers: HostProviders;
   /** Database-wide Search and its provider overview. */
   readonly search: HostSearch;
   private readonly diffReads = new DiffReads();
@@ -640,7 +633,6 @@ export class ApplicationHost {
     | undefined) {
     this.projectState.memoryExtraction = value;
   }
-  private connectionTest: { abort: AbortController; done: Promise<void> } | undefined;
   private get chatKey(): string {
     return this.projectState.chatKey;
   }
@@ -2284,30 +2276,6 @@ export class ApplicationHost {
         },
       },
     });
-    this.search = new HostSearch({
-      deps: this.deps,
-      env: this.env,
-      dialogs: this.dialogs,
-      helpers: this.helpers,
-      projects: this.projectHost,
-      closing: () => this.closing,
-      database: () => this.database,
-      requireDatabase: () => this.requireDatabase(),
-      assertDatabaseRequest: (epoch) => this.assertDatabaseRequest(epoch),
-      databaseWrite: (epoch, operation) => this.databaseWrite(epoch, operation),
-      openDirectory: (directory) => this.openDirectory(directory),
-      selectProject: (id) => this.selectProject(id),
-      showProjects: () => {
-        this.relaySelected = false;
-      },
-      loadChatHistory: (session) => this.loadChatHistory(session),
-      requireEnabled: (provider) => this.requireEnabled(provider),
-      orchestration: () => this.orchestration,
-      config: () => this.config,
-      activePrompts: () => this.activePrompts(),
-      revision: () => this.revision,
-      changed: () => this.changed(),
-    });
     this.projectTasks = new HostProjectTasks({
       project: (identity) => this.taskProject(identity),
       assertDatabase: (epoch) => {
@@ -2354,6 +2322,51 @@ export class ApplicationHost {
       },
       changed: () => this.changed(),
       canChangePrimary: () => !this.hasActiveWork,
+    });
+    this.providers = new HostProviders({
+      agentSetup: this.agentSetup,
+      agents: this.deps.agents,
+      preferences: this.storage.preferences,
+      exclusive: (operation) => this.exclusive(operation),
+      reloadConfig: () => this.reloadConfig(),
+      config: () => this.config,
+      requireEnabled: (provider) => this.requireEnabled(provider),
+      orchestration: () => this.orchestration,
+      setOrchestration: (value) => {
+        this.orchestration = value;
+      },
+      resetChatIdentity: () => {
+        this.chatKey = "";
+      },
+      syncOrchestrationChat: () => this.syncOrchestrationChat(),
+      beginProviderChange: () => this.relay?.beginProviderChange(),
+      stopAllMemoryExtractions: () => this.stopAllMemoryExtractions(),
+      cancelSearchSummary: () => this.search.cancelSearchSummary(),
+      changed: () => this.changed(),
+    });
+    this.search = new HostSearch({
+      deps: this.deps,
+      env: this.env,
+      dialogs: this.dialogs,
+      helpers: this.helpers,
+      projects: this.projectHost,
+      closing: () => this.closing,
+      database: () => this.database,
+      requireDatabase: () => this.requireDatabase(),
+      assertDatabaseRequest: (epoch) => this.assertDatabaseRequest(epoch),
+      databaseWrite: (epoch, operation) => this.databaseWrite(epoch, operation),
+      openDirectory: (directory) => this.openDirectory(directory),
+      selectProject: (id) => this.selectProject(id),
+      showProjects: () => {
+        this.relaySelected = false;
+      },
+      loadChatHistory: (session) => this.loadChatHistory(session),
+      requireEnabled: (provider) => this.requireEnabled(provider),
+      orchestration: () => this.orchestration,
+      config: () => this.config,
+      activePrompts: () => this.activePrompts(),
+      revision: () => this.revision,
+      changed: () => this.changed(),
     });
     this.poller = new ScopedPoller(
       (key) => this.pollOwner(key),
@@ -2467,7 +2480,7 @@ export class ApplicationHost {
             JSON.stringify(this.config?.agents[provider]) !==
               JSON.stringify(config.agents[provider])
           ) {
-            await this.cancelOrchestrationTest();
+            await this.providers.cancelOrchestrationTest();
             await this.stopAllMemoryExtractions();
             await this.search.cancelSearchSummary();
             this.orchestration = { ...this.orchestration, connection: "idle", error: null };
@@ -2620,188 +2633,6 @@ export class ApplicationHost {
         Object.entries(config.agents).filter(([id]) => this.agentSetup.enabled.includes(id)),
       ),
     };
-  }
-
-  providerAction(value: ProviderAction): Promise<void> {
-    const request = parseProviderAction(value);
-    if (this.providerMutation)
-      return Promise.reject(new Error("Wait for the provider change to finish"));
-    this.providerMutation = true;
-    this.changed();
-    return this.exclusive(async () => {
-      const release = this.relay?.beginProviderChange();
-      try {
-        await this.reloadConfig();
-        await this.cancelOrchestrationTest();
-        const record = await this.agentSetup.manage(request);
-        // A null record means the only provider was disconnected, so there is no primary left.
-        if (request.type === "set-primary" || record === null) {
-          await this.stopAllMemoryExtractions();
-          await this.search.cancelSearchSummary();
-          this.chatKey = "";
-          this.orchestration = {
-            ...this.orchestration,
-            provider: record?.primary ?? null,
-            connection: "idle",
-            error: null,
-          };
-        }
-        await this.syncOrchestrationChat();
-      } finally {
-        release?.();
-      }
-    }).finally(() => {
-      this.providerMutation = false;
-      this.changed();
-    });
-  }
-
-  beginAgentSetup(request: SetupBegin): Promise<void> {
-    return this.exclusive(async () => {
-      await this.cancelOrchestrationTest();
-      await this.reloadConfig();
-      this.agentSetup.begin(request);
-    });
-  }
-  async attemptAgentSetup(request: SetupAttempt): Promise<void> {
-    const { done } = await this.exclusive(async () => {
-      await this.reloadConfig();
-      return { done: this.agentSetup.attempt(request) };
-    });
-    await done;
-  }
-  cancelAgentSetup(request?: SetupIdentity): Promise<void> {
-    return this.agentSetup.cancel(request);
-  }
-  startCodexSetup(request: SetupIdentity, owner: string, install: boolean) {
-    return this.exclusive(async () => {
-      await this.reloadConfig();
-      return this.agentSetup.startCodex(request, owner, install);
-    });
-  }
-  startProviderSetup(
-    request: import("../bridge/index.js").ProviderSetupStart,
-    owner: string,
-    install: boolean,
-  ) {
-    return this.agentSetup.startProvider(request, owner, install);
-  }
-  readProviderSetup(request: import("../bridge/index.js").ProviderSetupIdentity, owner: string) {
-    return this.agentSetup.readProvider(request, owner);
-  }
-  submitProviderSetup(
-    request: import("../bridge/index.js").ProviderSetupSubmission,
-    owner: string,
-  ) {
-    this.agentSetup.submitProvider(request, owner);
-  }
-  cancelProviderSetup(request: import("../bridge/index.js").ProviderSetupIdentity, owner: string) {
-    return this.agentSetup.cancelProvider(request, owner);
-  }
-  readCodexSetup(request: CodexSetupIdentity, owner: string) {
-    return this.agentSetup.readCodex(request, owner);
-  }
-  cancelCodexSetup(request: CodexSetupIdentity, owner: string) {
-    return this.agentSetup.cancelCodex(request, owner);
-  }
-  abandonAgentSetup(request: SetupIdentity): Promise<void> {
-    return this.exclusive(() => this.agentSetup.abandon(request));
-  }
-  finishAgentSetup(request: SetupIdentity): Promise<void> {
-    return this.exclusive(async () => {
-      await this.reloadConfig();
-      const mode = this.agentSetup.snapshot().session?.mode;
-      const record = await this.agentSetup.finish(request);
-      if (mode === "primary") {
-        await this.stopAllMemoryExtractions();
-        await this.search.cancelSearchSummary();
-        this.chatKey = "";
-      }
-      this.orchestration = {
-        ...this.orchestration,
-        provider: record.primary,
-        connection: "idle",
-        error: null,
-      };
-      await this.syncOrchestrationChat();
-      this.changed();
-    });
-  }
-
-  setOrchestrationAutoApproval(enabled: boolean): Promise<void> {
-    return this.exclusive(async () => {
-      if (!this.storage.preferences.setOrchestrationAutoApproval)
-        throw new Error("Orchestration settings cannot be saved");
-      await this.storage.preferences.setOrchestrationAutoApproval(enabled);
-      this.orchestration = { ...this.orchestration, allowAll: enabled };
-      this.changed();
-    });
-  }
-
-  setOrchestrationProvider(value: string | null): Promise<void> {
-    const provider = parseOrchestrationProvider(value);
-    if (!provider || provider !== this.agentSetup.record?.primary)
-      return Promise.reject(new Error("Use agent setup to change the primary"));
-    this.requireEnabled(provider);
-    return this.exclusive(async () => {
-      if (provider !== null && !Object.hasOwn(this.config?.agents ?? {}, provider))
-        throw new Error(`Unavailable provider: ${provider}`);
-      await this.cancelOrchestrationTest();
-      await this.stopAllMemoryExtractions();
-      await this.search.cancelSearchSummary();
-      // Nothing to save: agent setup's primary is the orchestration provider.
-      this.orchestration = { ...this.orchestration, provider, connection: "idle", error: null };
-      await this.syncOrchestrationChat();
-      this.changed();
-    });
-  }
-
-  async testOrchestrationProvider(): Promise<void> {
-    const { done } = await this.exclusive(async () => {
-      if (this.agentSetup.snapshot().session) throw new Error("Finish or cancel agent setup first");
-      if (this.connectionTest) return { done: this.connectionTest.done };
-      const provider = this.orchestration.provider;
-      const agent = provider === null ? undefined : this.config?.agents[provider];
-      if (!provider || !agent || !Object.hasOwn(this.config?.agents ?? {}, provider))
-        throw new Error("Select an available orchestration provider");
-      this.requireEnabled(provider);
-      const abort = new AbortController();
-      this.orchestration = { ...this.orchestration, connection: "testing", error: null };
-      this.changed();
-      const done = probeAgent(
-        this.deps.agents,
-        {
-          name: provider,
-          command: agent.command,
-        },
-        abort.signal,
-      )
-        .then(
-          () => {
-            this.orchestration = { ...this.orchestration, connection: "connected", error: null };
-          },
-          (error: unknown) => {
-            this.orchestration = {
-              ...this.orchestration,
-              connection: abort.signal.aborted ? "idle" : "failed",
-              error: abort.signal.aborted ? null : message(error),
-            };
-          },
-        )
-        .finally(() => {
-          this.connectionTest = undefined;
-          this.changed();
-        });
-      this.connectionTest = { abort, done };
-      return { done };
-    });
-    await done;
-  }
-
-  async cancelOrchestrationTest(): Promise<void> {
-    const test = this.connectionTest;
-    test?.abort.abort();
-    await test?.done;
   }
 
   async draftWorkflow(input: string, signal: AbortSignal) {
@@ -4838,7 +4669,7 @@ export class ApplicationHost {
       agentSetup: {
         ...this.agentSetup.snapshot(),
         management: {
-          blockedReason: this.providerMutation
+          blockedReason: this.providers.providerMutation
             ? "Wait for the provider change to finish"
             : this.agentSetup.snapshot().session
               ? "Finish or cancel provider setup first"
@@ -5150,7 +4981,7 @@ export class ApplicationHost {
       if (this.relay) return this.connectRetainedDatabase(path, create);
       if (this.taskOperation) throw new Error("Wait for the task operation to finish");
       if (this.active) throw new Error("Finish or stop all runs before switching databases");
-      await this.cancelOrchestrationTest();
+      await this.providers.cancelOrchestrationTest();
       await this.stopAllMemoryExtractions();
       await this.search.stopSearchSummary();
       this.orchestration = { ...this.orchestration, connection: "idle", error: null };
@@ -7161,7 +6992,7 @@ export class ApplicationHost {
       this.cancelGitSetup(),
       this.cancelDiffReads(),
       this.agentSetup.cancel(),
-      this.cancelOrchestrationTest(),
+      this.providers.cancelOrchestrationTest(),
       this.stopMemoryExtraction(),
       this.search.stopSearchSummary(),
       this.shutdownBatches(this.forceClosing),
@@ -7204,7 +7035,7 @@ export class ApplicationHost {
       ),
       this.relay?.shutdown(this.forceClosing),
       this.agentSetup.cancel(),
-      this.cancelOrchestrationTest(),
+      this.providers.cancelOrchestrationTest(),
       this.cancelDiffReads(),
     ]);
     await this.queue;

@@ -92,7 +92,7 @@ export function applicationOperations(
     const result = await interactions.confirmProject(canonical, context, "open-project");
     if (!result.accepted) return false;
     if (result.disableAutoApprove) {
-      await controller.setOrchestrationAutoApproval(false);
+      await controller.providers.setOrchestrationAutoApproval(false);
     }
     return true;
   };
@@ -233,7 +233,7 @@ export function applicationOperations(
       controller.assertDatabaseRequest(epoch);
       if (!picked) return false;
       if (picked.disableAutoApprove) {
-        await controller.setOrchestrationAutoApproval(false);
+        await controller.providers.setOrchestrationAutoApproval(false);
       }
       await controller.open(picked.path, epoch);
       interactions.rememberFolderParent(picked.path);
@@ -254,34 +254,35 @@ export function applicationOperations(
     visibility: (visibility) => controller.setVisibility(visibility),
 
     "orchestration-chat": (action) => controller.orchestrationChatAction(action),
-    "provider-action": (action) => controller.providerAction(action),
-    "setup-begin": (request) => controller.beginAgentSetup(request),
-    "setup-attempt": (request) => controller.attemptAgentSetup(request),
+    "provider-action": (action) => controller.providers.providerAction(action),
+    "setup-begin": (request) => controller.providers.beginAgentSetup(request),
+    "setup-attempt": (request) => controller.providers.attemptAgentSetup(request),
     "setup-provider-install": (request) =>
-      controller.startProviderSetup(request, interactions.currentOwner(), true),
+      controller.providers.startProviderSetup(request, interactions.currentOwner(), true),
     "setup-provider-login": (request) =>
-      controller.startProviderSetup(request, interactions.currentOwner(), false),
+      controller.providers.startProviderSetup(request, interactions.currentOwner(), false),
     "setup-provider-read": (identity) =>
-      controller.readProviderSetup(identity, interactions.currentOwner()),
+      controller.providers.readProviderSetup(identity, interactions.currentOwner()),
     "setup-provider-submit": (submission) =>
-      controller.submitProviderSetup(submission, interactions.currentOwner()),
+      controller.providers.submitProviderSetup(submission, interactions.currentOwner()),
     "setup-provider-cancel": (identity) =>
-      controller.cancelProviderSetup(identity, interactions.currentOwner()),
+      controller.providers.cancelProviderSetup(identity, interactions.currentOwner()),
     "setup-codex-install": (session) =>
-      controller.startCodexSetup(session, interactions.currentOwner(), true),
+      controller.providers.startCodexSetup(session, interactions.currentOwner(), true),
     "setup-codex-login": (session) =>
-      controller.startCodexSetup(session, interactions.currentOwner(), false),
+      controller.providers.startCodexSetup(session, interactions.currentOwner(), false),
     "setup-codex-read": (identity) =>
-      controller.readCodexSetup(identity, interactions.currentOwner()),
+      controller.providers.readCodexSetup(identity, interactions.currentOwner()),
     "setup-codex-cancel": (identity) =>
-      controller.cancelCodexSetup(identity, interactions.currentOwner()),
-    "setup-cancel": (session) => controller.cancelAgentSetup(session),
-    "setup-finish": (session) => controller.finishAgentSetup(session),
-    "setup-abandon": (session) => controller.abandonAgentSetup(session),
-    "orchestration-auto-approval": (enabled) => controller.setOrchestrationAutoApproval(enabled),
-    "orchestration-provider": (provider) => controller.setOrchestrationProvider(provider),
-    "orchestration-test": () => controller.testOrchestrationProvider(),
-    "orchestration-test-cancel": () => controller.cancelOrchestrationTest(),
+      controller.providers.cancelCodexSetup(identity, interactions.currentOwner()),
+    "setup-cancel": (session) => controller.providers.cancelAgentSetup(session),
+    "setup-finish": (session) => controller.providers.finishAgentSetup(session),
+    "setup-abandon": (session) => controller.providers.abandonAgentSetup(session),
+    "orchestration-auto-approval": (enabled) =>
+      controller.providers.setOrchestrationAutoApproval(enabled),
+    "orchestration-provider": (provider) => controller.providers.setOrchestrationProvider(provider),
+    "orchestration-test": () => controller.providers.testOrchestrationProvider(),
+    "orchestration-test-cancel": () => controller.providers.cancelOrchestrationTest(),
 
     "memory-extract": (request) => controller.extractMemory(request),
     "memory-cancel": (requestId) => controller.cancelMemoryExtraction(requestId),

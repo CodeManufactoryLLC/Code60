@@ -73,10 +73,10 @@ it("connects GitHub write-only and keeps the token out of snapshots and agent pr
   expect(github.requests).toHaveLength(before);
 
   // SEC-4.5.3: no agent process receives the token in its environment or arguments.
-  await controller.beginAgentSetup({ mode: "primary" });
+  await controller.providers.beginAgentSetup({ mode: "primary" });
   const sessionId = controller.snapshot().agentSetup?.session?.id ?? "";
-  await controller.attemptAgentSetup({ sessionId, provider: "code60" }).catch(() => {});
-  await controller.attemptAgentSetup({ sessionId, provider: "claude" }).catch(() => {});
+  await controller.providers.attemptAgentSetup({ sessionId, provider: "code60" }).catch(() => {});
+  await controller.providers.attemptAgentSetup({ sessionId, provider: "claude" }).catch(() => {});
   expect(agents.specs.length).toBeGreaterThan(0);
   expect(JSON.stringify(agents.specs)).not.toContain(TOKEN);
 
@@ -109,10 +109,10 @@ it("uses a token from the backend environment read-only and keeps it from snapsh
   expect(JSON.stringify(controller.snapshot())).not.toContain(TOKEN);
 
   // SEC-4.5.3: no agent process receives it in its environment or arguments.
-  await controller.beginAgentSetup({ mode: "primary" });
+  await controller.providers.beginAgentSetup({ mode: "primary" });
   const sessionId = controller.snapshot().agentSetup?.session?.id ?? "";
-  await controller.attemptAgentSetup({ sessionId, provider: "code60" }).catch(() => {});
-  await controller.attemptAgentSetup({ sessionId, provider: "claude" }).catch(() => {});
+  await controller.providers.attemptAgentSetup({ sessionId, provider: "code60" }).catch(() => {});
+  await controller.providers.attemptAgentSetup({ sessionId, provider: "claude" }).catch(() => {});
   expect(agents.specs.length).toBeGreaterThan(0);
   expect(JSON.stringify(agents.specs)).not.toContain(TOKEN);
 });

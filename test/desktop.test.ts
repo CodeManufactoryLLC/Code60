@@ -540,7 +540,7 @@ async function setProvider(provider: string | null) {
     // biome-ignore lint/complexity/useLiteralKeys: Seed isolated post-setup lifecycle fixtures without exposing a production bypass.
     controller["agentSetup"].restore(verifiedAgents(config, provider));
     orchestrationProvider = provider;
-    await controller.setOrchestrationProvider(provider);
+    await controller.providers.setOrchestrationProvider(provider);
   }
 }
 
@@ -2885,19 +2885,21 @@ describe("desktop orchestration", () => {
     agents.startError = new Error(
       `connection failed: api_key=${["synthetic", "credential"].join("-")}`,
     );
-    await controller.testOrchestrationProvider();
+    await controller.providers.testOrchestrationProvider();
     expect(controller.snapshot().orchestration.error).toContain("api_key=[REDACTED]");
     expect(JSON.stringify(controller.snapshot())).not.toContain("synthetic-credential");
   });
 
   it("saves an orchestration provider with fixed allow-all and probes ACP without creating a run", async () => {
-    await expect(controller.testOrchestrationProvider()).rejects.toThrow("Select an available");
+    await expect(controller.providers.testOrchestrationProvider()).rejects.toThrow(
+      "Select an available",
+    );
     await expect(setProvider("missing")).rejects.toThrow("Unavailable provider");
     await setProvider("claude");
     expect(orchestrationProvider).toBe("claude");
     await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
     const probe = agents.specs.length;
-    await controller.testOrchestrationProvider();
+    await controller.providers.testOrchestrationProvider();
     expect(controller.snapshot().orchestration).toEqual({
       provider: "claude",
       allowAll: true,
@@ -2918,7 +2920,7 @@ describe("desktop orchestration", () => {
     await expect(setProvider("codex")).rejects.toThrow("read-only");
     expect(controller.snapshot().orchestration.provider).toBe("claude");
     agents.startError = new Error("ACP authentication required");
-    await controller.testOrchestrationProvider();
+    await controller.providers.testOrchestrationProvider();
     expect(controller.snapshot().orchestration).toMatchObject({
       connection: "failed",
       error: "ACP authentication required",
@@ -2929,11 +2931,11 @@ describe("desktop orchestration", () => {
     await setProvider("claude");
     await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
     agents.startGate = new Promise(() => {});
-    const first = controller.testOrchestrationProvider();
+    const first = controller.providers.testOrchestrationProvider();
     await vi.waitFor(() => expect(controller.snapshot().orchestration.connection).toBe("testing"));
     // The probe reports testing before its agent launch is recorded.
     await vi.waitFor(() => expect(agents.specs).toHaveLength(2));
-    const second = controller.testOrchestrationProvider();
+    const second = controller.providers.testOrchestrationProvider();
     await controller.poll(["config"]);
     expect(agents.specs).toHaveLength(2);
     await controller.connect(join(directory, "second.sqlite"), true);
@@ -2953,7 +2955,9 @@ describe("desktop orchestration", () => {
       provider: "removed",
       allowAll: true,
     });
-    await expect(controller.testOrchestrationProvider()).rejects.toThrow("Select an available");
+    await expect(controller.providers.testOrchestrationProvider()).rejects.toThrow(
+      "Select an available",
+    );
   });
 
   // Skipped on Windows, where it hung once in three runs of the Windows test job: the test and the
@@ -2964,7 +2968,7 @@ describe("desktop orchestration", () => {
     // holds only the probe. Where private storage is slow that start would otherwise arrive late.
     await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
     agents.startGate = new Promise(() => {});
-    const test = controller.testOrchestrationProvider();
+    const test = controller.providers.testOrchestrationProvider();
     await vi.waitFor(() => expect(controller.snapshot().orchestration.connection).toBe("testing"));
     await controller.shutdown();
     await test;
@@ -6519,7 +6523,7 @@ describe("orchestrated workers over ACP", {
     if (!worker) throw new Error("Missing worker");
     preferences.setOrchestrationAutoApproval = async () => {};
     try {
-      await controller.setOrchestrationAutoApproval(false);
+      await controller.providers.setOrchestrationAutoApproval(false);
       const request = { toolCallId: "inspect", title: "Inspect file", kind: "read" as const };
       const first = parent.requestPermission(request);
       const second = worker.requestPermission(request);
@@ -6539,7 +6543,7 @@ describe("orchestrated workers over ACP", {
           answer: "allow",
         }),
       ).rejects.toThrow("no longer pending");
-      await controller.setOrchestrationAutoApproval(true);
+      await controller.providers.setOrchestrationAutoApproval(true);
       await controller.orchestrationChatAction({
         type: "permission",
         id: chat.id,
