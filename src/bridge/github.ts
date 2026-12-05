@@ -11,6 +11,7 @@ export type {
   GithubRepositories,
   GithubRepository,
   GithubRepositoryTarget,
+  GithubSignIn,
   GithubTokenKind,
   GithubTool,
   GithubWrite,
@@ -18,6 +19,8 @@ export type {
   GithubWriteResult,
 } from "../contracts/index.js";
 export {
+  GITHUB_APP,
+  GITHUB_DEVICE_URL,
   GITHUB_LIMITS,
   GITHUB_REST_API_VERSION,
   isGithubTool,

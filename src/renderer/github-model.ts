@@ -41,6 +41,8 @@ export interface GithubWriteNotice {
 }
 /** How often the page reads the open project's repository again while it is showing. */
 export const githubPollIntervalMs = 60_000;
+/** How often the page reads the connection while a sign-in waits for the user on GitHub. */
+export const githubSignInPollMs = 5_000;
 
 export const initialGithubView: GithubView = {
   connection: "loading",
@@ -422,6 +424,23 @@ export function createGithubModel(api: Api, publish: (view: GithubView) => void)
       });
     },
     disconnect: () => change({ action: "disconnect" }),
+    /** Start GitHub sign-in; the backend then waits for the user to enter the code on GitHub. */
+    signIn: () =>
+      change({
+        action: "sign-in",
+        ...(githubNeedsMemory(view.connection) ? { temporary: true } : {}),
+      }),
+    cancelSignIn: () => change({ action: "cancel-sign-in" }),
+    /**
+     * Read the connection again while a sign-in waits, for a timer: the backend connects once
+     * the user has entered the code on GitHub, and the page then reads the repository.
+     */
+    watchSignIn: async () => {
+      if (!live || !loaded || view.pending || typeof view.connection !== "object") return;
+      if (view.connection.signIn?.state !== "waiting") return;
+      const token = ++sequence;
+      if (await status(token)) await read(token);
+    },
     /**
      * Make one change on the shown repository, through the project it was listed for. It is the
      * user's own click: nothing is sent while another change is under way, and nothing is sent

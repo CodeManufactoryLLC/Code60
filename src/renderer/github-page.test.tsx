@@ -16,6 +16,7 @@ import {
   GithubContent,
   type GithubDialog,
   GithubPage,
+  githubAppInstallUrl,
   githubCount,
   githubFineGrainedTokenUrl,
   githubIssueActions,
@@ -721,4 +722,67 @@ it("explains which token to create while not connected", () => {
   expect(html).toContain(`href="${githubFineGrainedTokenUrl}"`);
   expect(html).toContain("write access to Pull requests, Issues,");
   plain(html);
+});
+
+it("offers GitHub sign-in only when the backend has the Code60 app, then shows the code to enter", () => {
+  const signInPage = (
+    connection: GithubConnectionState,
+    handlers: { onSignIn?: () => void; onCancelSignIn?: () => void } = {
+      onSignIn: () => {},
+      onCancelSignIn: () => {},
+    },
+  ) =>
+    renderToStaticMarkup(
+      <GithubContent
+        view={{ ...initialGithubView, connection }}
+        now={Date.parse("2026-12-05T12:00:00Z")}
+        onConnect={async () => true}
+        onDisconnect={() => {}}
+        onRefresh={() => {}}
+        onSelect={() => {}}
+        onDialog={() => {}}
+        {...handlers}
+      />,
+    );
+  const missing = { status: "missing", account: null, problem: null } as const;
+  const app = { slug: "code60" };
+  // Without the app, or without a backend that can sign in, only the token form shows.
+  expect(signInPage(missing)).not.toContain("Sign In with GitHub");
+  expect(signInPage({ ...missing, app }, {})).not.toContain("Sign In with GitHub");
+
+  const offer = signInPage({ ...missing, app });
+  expect(offer).toContain(">Sign In with GitHub<");
+  expect(offer).toContain(`href="${githubAppInstallUrl("code60")}"`);
+  expect(offer).toContain('aria-label="GitHub token"');
+
+  const waiting = signInPage({
+    ...missing,
+    app,
+    signIn: { state: "waiting", userCode: "WDJB-MJHT", expiresAt: "2026-12-05T12:15:00.000Z" },
+  });
+  expect(waiting).toContain(">WDJB-MJHT<");
+  expect(waiting).toContain('href="https://github.com/login/device"');
+  expect(waiting).toContain(">Open GitHub<");
+  expect(waiting).toContain(">Cancel<");
+  expect(waiting).not.toContain("Sign In with GitHub");
+
+  const denied = signInPage({ ...missing, app, signIn: { state: "failed", reason: "denied" } });
+  expect(denied).toContain("GitHub sign-in was cancelled on GitHub");
+  expect(denied).toContain(">Sign In with GitHub<");
+
+  const signedIn = signInPage({
+    ...connected,
+    app,
+    token: { kind: "app", expiresAt: "2026-12-08T00:00:00.000Z" },
+  });
+  expect(signedIn).toContain("GitHub sign-in");
+  expect(signedIn).toContain(">Choose repositories<");
+  expect(signedIn).toContain("The GitHub sign-in ends");
+  expect(signedIn).toContain(">Sign In Again<");
+  expect(signedIn).not.toContain(">Sign In with GitHub<");
+  expect(signedIn).not.toContain("The GitHub token expires");
+
+  const rejected = signInPage({ ...connected, account: null, problem: "unauthorized", app });
+  expect(rejected).toContain(">Sign In Again<");
+  plain(offer + waiting + denied + signedIn + rejected);
 });

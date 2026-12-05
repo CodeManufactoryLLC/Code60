@@ -40,6 +40,29 @@
       }
     }
 
+    // Sign-in: the code is the one thing to read, so it is large and never wraps.
+    .github-sign-in {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: space.$spacing-04;
+      max-inline-size: 44rem;
+      margin-block-end: space.$spacing-07;
+    }
+
+    .github-sign-in-code {
+      @include type.type-style('productive-heading-04');
+      font-family: var(--mono);
+      letter-spacing: 0.1em;
+      white-space: nowrap;
+    }
+
+    .github-sign-in-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: space.$spacing-05;
+    }
+
     // The card hugs its two facts instead of stretching, and neither wraps mid-word.
     .github-connection {
       inline-size: fit-content;

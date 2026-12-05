@@ -1,4 +1,5 @@
 import {
+  Button as CarbonButton,
   preview__IconIndicator as IconIndicator,
   InlineLoading,
   InlineNotification,
@@ -21,6 +22,7 @@ import {
 import { type ComponentProps, type ReactNode, useEffect, useId, useMemo, useState } from "react";
 import {
   type ApplicationClient,
+  GITHUB_DEVICE_URL,
   GITHUB_LIMITS,
   type GithubChecks,
   type GithubConnectionState,
@@ -50,6 +52,7 @@ import {
   githubReadOnly,
   githubRepositoryKey,
   githubRepositoryLabel,
+  githubSignInPollMs,
   githubTokenExpiring,
   initialGithubView,
 } from "./github-model.js";
@@ -103,7 +106,20 @@ const checkIndicator: Record<
 
 /** GitHub's page for a new fine-grained token, which can be limited to some repositories. */
 export const githubFineGrainedTokenUrl = "https://github.com/settings/personal-access-tokens/new";
-const tokenKindText = { "fine-grained": "Fine-grained", classic: "Classic", other: undefined };
+const tokenKindText = {
+  "fine-grained": "Fine-grained",
+  classic: "Classic",
+  app: "GitHub sign-in",
+  other: undefined,
+};
+/** Where the user picks the repositories the Code60 GitHub App, and so Code60, can reach. */
+export const githubAppInstallUrl = (slug: string) =>
+  `https://github.com/apps/${encodeURIComponent(slug)}/installations/new`;
+const signInFailedText = {
+  denied: "GitHub sign-in was cancelled on GitHub",
+  expired: "The sign-in code expired before it was entered",
+  failed: "GitHub sign-in did not finish",
+};
 
 /** Links are built from the validated owner, name and number, never from GitHub response URLs. */
 const link = (repository: GithubRepository, path = "") =>
@@ -151,6 +167,80 @@ function accountText(connection: GithubConnectionState): string | null {
   if (!connection.account) return null;
   const { login, name } = connection.account;
   return name ? `${name} (${login})` : login;
+}
+
+/**
+ * GitHub sign-in through the Code60 GitHub App: a button, or while it waits, the code to enter
+ * on GitHub. The link is fixed (`GITHUB_DEVICE_URL`), never a URL from a GitHub response.
+ */
+function SignIn({
+  state,
+  view,
+  button,
+  onSignIn,
+  onCancelSignIn,
+}: {
+  state: GithubConnectionState;
+  view: GithubView;
+  /** Offer the sign-in button; a connected page only shows a sign-in already under way. */
+  button: boolean;
+  onSignIn?: (() => void) | undefined;
+  onCancelSignIn?: (() => void) | undefined;
+}) {
+  const { app, signIn } = state;
+  if (!app || !onSignIn) return null;
+  if (signIn?.state === "waiting")
+    return (
+      <section className="github-sign-in" aria-label="GitHub sign-in">
+        <p>Enter this code on GitHub to let Code60 use your account:</p>
+        <code className="github-sign-in-code">{signIn.userCode}</code>
+        <p className="github-token-help">
+          The code expires {formatDateTime(signIn.expiresAt, { invalid: "soon" })}. This page
+          connects once you approve Code60 on GitHub.
+        </p>
+        <div className="github-sign-in-actions">
+          <CarbonButton
+            kind="primary"
+            size="lg"
+            href={GITHUB_DEVICE_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Open GitHub
+          </CarbonButton>
+          {onCancelSignIn && (
+            <Button
+              variant="secondary"
+              type="button"
+              disabled={view.pending}
+              onClick={onCancelSignIn}
+            >
+              Cancel
+            </Button>
+          )}
+        </div>
+      </section>
+    );
+  return (
+    <>
+      {signIn?.state === "failed" && <Alert title={signInFailedText[signIn.reason]} />}
+      {button && (
+        <section className="github-sign-in" aria-label="GitHub sign-in">
+          <Button type="button" variant="primary" disabled={view.pending} onClick={onSignIn}>
+            Sign In with GitHub
+          </Button>
+          <p className="github-token-help">
+            GitHub shows a code to enter, then asks you to approve Code60. Code60 can reach only the
+            repositories where you{" "}
+            <a href={githubAppInstallUrl(app.slug)} {...external}>
+              install the Code60 app
+            </a>
+            . Or connect with a personal access token instead.
+          </p>
+        </section>
+      )}
+    </>
+  );
 }
 
 /** Token entry. The token is write-only: it is never shown again and the field is cleared. */
@@ -753,6 +843,8 @@ export function GithubContent({
   dialog = null,
   onConnect,
   onDisconnect,
+  onSignIn,
+  onCancelSignIn,
   onRefresh,
   onSelect,
   onDialog,
@@ -765,6 +857,9 @@ export function GithubContent({
   dialog?: GithubDialog;
   onConnect(token: string): Promise<boolean>;
   onDisconnect(): void;
+  /** Absent when the backend cannot sign in: only a token connects. */
+  onSignIn?: (() => void) | undefined;
+  onCancelSignIn?: (() => void) | undefined;
   onRefresh(): void;
   onSelect(key: string): void;
   onDialog(dialog: GithubDialog): void;
@@ -819,6 +914,15 @@ export function GithubContent({
       {connection === "failed" && (
         <Alert title="Could not read the GitHub connection" action="Retry" onAction={onRefresh} />
       )}
+      {state && (
+        <SignIn
+          state={state}
+          view={view}
+          button={!stored}
+          onSignIn={readOnly ? undefined : onSignIn}
+          onCancelSignIn={onCancelSignIn}
+        />
+      )}
       {state && !stored && <TokenForm formId={pageForm} view={view} button onConnect={onConnect} />}
       {state && stored && (
         <>
@@ -842,7 +946,23 @@ export function GithubContent({
                 : null,
             ]}
           />
-          {state.token && githubTokenExpiring(connection, now) && (
+          {state.token?.kind === "app" && state.app && (
+            <p className="github-token-help">
+              Code60 can reach only the repositories where the Code60 app is installed.{" "}
+              <a href={githubAppInstallUrl(state.app.slug)} {...external}>
+                Choose repositories
+              </a>
+            </p>
+          )}
+          {state.token?.kind === "app" && githubTokenExpiring(connection, now) && onSignIn && (
+            <Alert
+              title={`The GitHub sign-in ends ${formatDateTime(state.token.expiresAt, { invalid: "soon" })}`}
+              subtitle="Sign in again before then, or GitHub stops answering."
+              action="Sign In Again"
+              onAction={onSignIn}
+            />
+          )}
+          {state.token && state.token.kind !== "app" && githubTokenExpiring(connection, now) && (
             <Alert
               title={`The GitHub token expires ${formatDateTime(state.token.expiresAt, { invalid: "soon" })}`}
               subtitle={
@@ -881,8 +1001,9 @@ export function GithubContent({
             ) : (
               <Alert
                 title={githubProblemText.unauthorized}
-                action="Replace Token"
-                onAction={() => onDialog("replace")}
+                {...(state.app && onSignIn
+                  ? { action: "Sign In Again", onAction: onSignIn }
+                  : { action: "Replace Token", onAction: () => onDialog("replace") })}
               />
             ))}
           {state.problem && state.problem !== "unauthorized" && (
@@ -1130,12 +1251,21 @@ export function GithubPage({
     if (!active || pollingPaused) return;
     return observeServiceStatusPolling(model.poll, () => githubPollIntervalMs);
   }, [model, active, pollingPaused]);
+  // While a sign-in waits for the user on GitHub, watch for it to connect.
+  const signingIn =
+    typeof view.connection === "object" && view.connection.signIn?.state === "waiting";
+  useEffect(() => {
+    if (!active || !signingIn) return;
+    return observeServiceStatusPolling(model.watchSignIn, () => githubSignInPollMs);
+  }, [model, active, signingIn]);
   return (
     <GithubContent
       view={view}
       dialog={dialog}
       onConnect={model.connect}
       onDisconnect={() => void model.disconnect()}
+      onSignIn={() => void model.signIn()}
+      onCancelSignIn={() => void model.cancelSignIn()}
       onRefresh={() => void model.refresh()}
       onSelect={(key) => void model.select(key)}
       onDialog={(next) => {

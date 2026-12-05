@@ -31,6 +31,9 @@ const connectionAction = z.discriminatedUnion("action", [
     temporary: z.boolean().optional(),
   }),
   z.strictObject({ action: z.literal("disconnect") }),
+  // Start GitHub sign-in (device flow); `temporary` as for `connect`.
+  z.strictObject({ action: z.literal("sign-in"), temporary: z.boolean().optional() }),
+  z.strictObject({ action: z.literal("cancel-sign-in") }),
 ]);
 export type GithubConnectionAction = z.infer<typeof connectionAction>;
 export const parseGithubConnectionAction = (value: unknown) => connectionAction.parse(value);
@@ -64,9 +67,32 @@ export interface GithubConnectionState {
    * Absent without a working token. Never the token itself (SEC-4.5.2).
    */
   token?: { kind: GithubTokenKind; expiresAt: string | null };
+  /**
+   * The Code60 GitHub App that sign-in goes through; absent when this build has none, and then
+   * only a personal access token can connect.
+   */
+  app?: { slug: string };
+  /** A GitHub sign-in waiting for the user, or why the last one ended without connecting. */
+  signIn?: GithubSignIn;
 }
-/** Fine-grained personal access tokens can be limited to repositories and permissions. */
-export type GithubTokenKind = "fine-grained" | "classic" | "other";
+/**
+ * Fine-grained personal access tokens can be limited to repositories and permissions. An `app`
+ * token comes from signing in through the Code60 GitHub App; its `expiresAt` is when the
+ * sign-in ends, since Code60 renews the token itself until then.
+ */
+export type GithubTokenKind = "fine-grained" | "classic" | "app" | "other";
+export type GithubSignIn =
+  /** The user enters `userCode` on `GITHUB_DEVICE_URL` before `expiresAt`. */
+  | { state: "waiting"; userCode: string; expiresAt: string }
+  | { state: "failed"; reason: "denied" | "expired" | "failed" };
+
+/**
+ * The Code60 GitHub App used for sign-in. Only its public Client ID and slug: device sign-in
+ * needs no client secret, and Code60 holds none. Null until the app is registered.
+ */
+export const GITHUB_APP: { clientId: string; slug: string } | null = null;
+/** Where the user enters a sign-in code. Fixed: never a URL from a GitHub response. */
+export const GITHUB_DEVICE_URL = "https://github.com/login/device";
 
 export interface GithubRepository {
   owner: string;

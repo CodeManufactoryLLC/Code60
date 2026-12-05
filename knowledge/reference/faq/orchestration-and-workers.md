@@ -84,13 +84,14 @@ Yes. Code60 supports MCP for both its own orchestration tools and external tool 
 Yes. Code60 has a built-in GitHub connection for the `github.com` repositories of open projects.
 
 - **Connecting:** Open **Integrations → GitHub**, paste a personal access token, and select **Connect**. **Actions** holds **Replace Token** and **Disconnect**.
+- **Signing in:** Where offered, **Sign In with GitHub** shows a code to enter on GitHub. Code60 then reaches only repositories where the Code60 app is installed.
 - **What Code60 shows:** The **GitHub** page lists up to **30** open pull requests and **30** open issues. A **Repository** list switches between open projects. Each pull request shows its check counts.
 - **What you can change:** A row's menu offers **Comment**, **Merge**, **Rerun Failed Checks**, and **Close**. Merge and Close ask you to confirm first. Code60 sends each change once, and says so when the outcome is unknown.
 - **What agents can do:** A project chat's orchestrator can read the same items and make the same changes. Code60 asks you in the chat before each change, unless you turn on **Settings → Auto-Approve → Auto-approve GitHub changes by agents**. **Relay** and workers cannot.
 - **Token permissions:** A fine-grained token needs read access to **Metadata**, **Pull requests**, **Issues**, and **Checks**. Changes also need write access to **Pull requests**, **Issues**, **Contents**, and **Actions**. A classic token needs the `repo` scope for private repositories.
 - **Token from the environment:** An operator can instead set `CODE60_GITHUB_TOKEN` in the backend environment. Code60 keeps that token in memory only.
 - **Token storage:** The token stays in macOS Keychain or Linux Secret Service, or in backend memory with consent. Code60 sends the token only to `api.github.com`, never to an agent.
-- **Current limits:** Code60 cannot push, open pull requests, review, or label. Code60 does not support GitHub Enterprise Server, OAuth sign-in, or more than one GitHub account.
+- **Current limits:** Code60 cannot push, open pull requests, review, or label. Code60 does not support GitHub Enterprise Server or more than one GitHub account.
 
 ### Does Code60 limit the number of agents that I can run simultaneously?
 

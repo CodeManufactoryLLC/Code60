@@ -5,6 +5,7 @@ import type {
   GithubOverview,
   GithubOverviewRequest,
   GithubRepositories,
+  GithubSignIn,
   GithubWrite,
   GithubWriteRequest,
   GithubWriteResult,
@@ -77,6 +78,7 @@ function backend(
   const world = {
     status: options.status ?? ("connected" as GithubConnectionState["status"]),
     problem: null as GithubConnectionState["problem"],
+    signIn: undefined as GithubSignIn | undefined,
     repositories: options.repositories ?? twoRepositories(),
     /** Answers for the next overview reads, before the default; a function gates a reply. */
     overviews: [] as (GithubOverview | (() => Promise<GithubOverview>))[],
@@ -95,7 +97,17 @@ function backend(
       }
       if (action.action === "disconnect")
         world.status = options.status === "unavailable" ? "unavailable" : "missing";
-      return state(world.status, stored() ? { login: "octo", name: null } : null, world.problem);
+      if (action.action === "sign-in")
+        world.signIn = {
+          state: "waiting",
+          userCode: "WDJB-MJHT",
+          expiresAt: "2026-12-05T12:15:00Z",
+        };
+      if (action.action === "cancel-sign-in") world.signIn = undefined;
+      return {
+        ...state(world.status, stored() ? { login: "octo", name: null } : null, world.problem),
+        ...(world.signIn ? { signIn: world.signIn } : {}),
+      };
     },
     ...(options.listing === false
       ? {}
@@ -781,4 +793,49 @@ it("warns about a token that expires within a week, and never about one without 
   expect(githubTokenExpiring(token("not a time"), now)).toBe(false);
   expect(githubTokenExpiring(state("connected"), now)).toBe(false);
   expect(githubTokenExpiring("loading", now)).toBe(false);
+});
+
+it("starts a sign-in, watches it only while it waits, then reads the repository once connected", async () => {
+  const { model, calls, world, last } = backend({ status: "missing" });
+  // Nothing to watch before a load or while no sign-in waits.
+  await model.watchSignIn();
+  expect(calls).toEqual([]);
+  await model.load({ selectedProjectId: WIDGETS });
+  await model.watchSignIn();
+  expect(calls).toEqual([{ action: "status" }]);
+
+  expect(await model.signIn()).toBe(true);
+  expect(calls.at(-1)).toEqual({ action: "sign-in" });
+  expect(last().connection).toMatchObject({ signIn: { state: "waiting", userCode: "WDJB-MJHT" } });
+
+  await model.watchSignIn();
+  expect(calls.at(-1)).toEqual({ action: "status" });
+  expect(last().overview).toBeNull();
+
+  // The user approved on GitHub: the backend now holds a token.
+  world.status = "connected";
+  world.signIn = undefined;
+  await model.watchSignIn();
+  expect(calls.slice(-3)).toEqual([
+    { action: "status" },
+    "repositories",
+    { overview: WIDGETS, epoch: 3 },
+  ]);
+  expect(last()).toMatchObject({
+    connection: { status: "connected" },
+    overview: { state: "ready" },
+  });
+  const asked = calls.length;
+  await model.watchSignIn();
+  expect(calls).toHaveLength(asked);
+});
+
+it("cancels a waiting sign-in, and asks for memory consent as a token does", async () => {
+  const { model, calls, last } = backend({ status: "unavailable" });
+  await model.load();
+  await model.signIn();
+  expect(calls.at(-1)).toEqual({ action: "sign-in", temporary: true });
+  expect(await model.cancelSignIn()).toBe(true);
+  expect(calls.at(-1)).toEqual({ action: "cancel-sign-in" });
+  expect(last().connection).not.toHaveProperty("signIn");
 });
