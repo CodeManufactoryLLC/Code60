@@ -23,6 +23,8 @@ export function SettingsPage({
   pollingControls,
   autoApproval = true,
   onAutoApprovalChange,
+  githubAutoApproval = false,
+  onGithubAutoApprovalChange,
   rulesApi,
   theme,
   onTheme,
@@ -49,6 +51,8 @@ export function SettingsPage({
   pollingControls: ReactNode;
   autoApproval?: boolean;
   onAutoApprovalChange?: ((enabled: boolean) => Promise<void>) | undefined;
+  githubAutoApproval?: boolean;
+  onGithubAutoApprovalChange?: ((enabled: boolean) => Promise<void>) | undefined;
   /** Absent until the backend snapshot arrives; Settings → Rules stays disabled until then. */
   rulesApi?: RulesApi | undefined;
   signals: boolean;
@@ -224,7 +228,12 @@ export function SettingsPage({
       )}
       {settingsPanel(
         "auto-approve",
-        <AutoApproveSettings enabled={autoApproval} onChange={onAutoApprovalChange} />,
+        <AutoApproveSettings
+          enabled={autoApproval}
+          onChange={onAutoApprovalChange}
+          github={githubAutoApproval}
+          onGithubChange={onGithubAutoApprovalChange}
+        />,
       )}
       {settingsPanel("notifications", notifications)}
       {settingsPanel("rules", <RulesSettings api={rulesApi} active={section === "rules"} />)}

@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { ProjectSearchOpened } from "../bridge/index.js";
 import type { AppPagesProps } from "./app-page-props.js";
 import { AppsPage } from "./apps-page.js";
-import { autoApprovalSaver } from "./auto-approve-settings.js";
+import { autoApprovalSaver, githubAutoApprovalSaver } from "./auto-approve-settings.js";
 import { AutomationsPage } from "./automations.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { Surface as Card } from "./carbon/surfaces.js";
@@ -476,6 +476,8 @@ export function AppPages(props: AppPagesProps) {
           }
           autoApproval={snapshot?.orchestration.allowAll ?? true}
           onAutoApprovalChange={autoApprovalSaver(api, Boolean(snapshot))}
+          githubAutoApproval={snapshot?.orchestration.githubAutoApproval ?? false}
+          onGithubAutoApprovalChange={githubAutoApprovalSaver(api, Boolean(snapshot))}
           rulesApi={snapshot ? api : undefined}
           theme={theme}
           onTheme={setTheme}

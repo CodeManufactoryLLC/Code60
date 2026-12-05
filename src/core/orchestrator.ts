@@ -1,6 +1,11 @@
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
-import type { AgentMcpServer, Agents, PermissionAnswer } from "../agents/index.js";
+import type {
+  AgentMcpServer,
+  Agents,
+  PermissionAnswer,
+  PermissionRequest,
+} from "../agents/index.js";
 import {
   DEFAULT_PROMPT_TEMPLATES,
   type LogSink,
@@ -127,6 +132,15 @@ export interface Orchestrator {
   stop(runId: string): Promise<void>;
   cancelTurn(runId: string): boolean;
   answerPermission(permissionId: string, answer: PermissionAnswer): boolean;
+  /**
+   * Asks the user, in this run's pending approvals, about something Code60 itself does for the
+   * agent. Only the user answers it; denied when headless or when `signal` aborts first.
+   */
+  askUser(
+    runId: string,
+    request: PermissionRequest,
+    signal: AbortSignal,
+  ): Promise<PermissionAnswer>;
   /** Cancels every active turn and ends every run. With `force`, skips the grace periods. */
   shutdown(force?: boolean): Promise<void>;
   /** Resolves when every run has a final status. */
@@ -295,6 +309,7 @@ export async function createOrchestrator(
     answerPermission(permissionId, answer) {
       return runs.some((run) => run.answerPermission(permissionId, answer));
     },
+    askUser: (runId, request, signal) => find(runId).askUser(request, signal),
     async shutdown(force = false) {
       shuttingDown = true;
       await Promise.all(runs.map((run) => run.shutdown(force)));

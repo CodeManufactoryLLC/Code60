@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type {
   McpTable,
   OrchestrationProvider,
@@ -11,10 +12,12 @@ import {
   isActivityTool,
   isCodebaseSearchTool,
   isGithubTool,
+  isGithubWriteTool,
   isKnowledgeTool,
   isMcpControlTool,
   type McpControlTool,
   parseActivityContextArgs,
+  parseGithubWriteTool,
   planMarkdown,
   type Review,
 } from "../bridge/index.js";
@@ -225,6 +228,28 @@ export class HostChatTools {
         args,
         this.ports.knowledgeModel.knowledgeCaller(session),
       );
+    if (isGithubWriteTool(name)) {
+      const write = parseGithubWriteTool(name, args);
+      const chat = session.chat;
+      return this.ports.githubService.agentWrite(
+        this.ports.projects.current.state.workspace?.dir ?? null,
+        write,
+        async (title) => {
+          // Settings → Auto-Approve has a separate switch for these; `allowAll` never covers them.
+          if (this.ports.orchestration().githubAutoApproval === true) return true;
+          const run = chat?.runs()[0];
+          if (!chat || !run || run.stopping || !["running", "waiting"].includes(run.status))
+            return false;
+          // Code60 asks, not the agent: the same pending approval the chat shows for providers.
+          const answer = await chat.askUser(
+            run.id,
+            { toolCallId: `code60-github-${randomUUID()}`, title, kind: "other" },
+            signal ?? new AbortController().signal,
+          );
+          return answer === "allow";
+        },
+      );
+    }
     if (isGithubTool(name))
       return this.ports.githubService.tool(
         name,

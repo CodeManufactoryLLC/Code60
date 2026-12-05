@@ -85,6 +85,7 @@ async function graphqlOverview(
         title: pull.title,
         isDraft: pull.draft ?? false,
         headRefName: pull.head.ref,
+        headRefOid: pull.head.sha,
         baseRefName: pull.base.ref,
         updatedAt: pull.updated_at,
         author: pull.user,

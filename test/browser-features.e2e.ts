@@ -1555,7 +1555,24 @@ test("browser: GitHub page switches between the open projects' repositories", as
       "Author",
       "Checks",
       "Updated",
+      // The row menu's column, named for screen readers only.
+      "Actions",
     ]);
+    // Each row's changes sit in its own menu; a passed pull request has nothing to rerun.
+    await pulls.getByRole("button", { name: "Actions for #4", exact: true }).click();
+    const menu = page.getByRole("menu");
+    await expect(menu.getByRole("menuitem")).toHaveText([
+      "Comment",
+      "Merge",
+      "Rerun Failed Checks",
+      "Close",
+    ]);
+    await expect(menu.getByRole("menuitem", { name: "Rerun Failed Checks" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    await page.keyboard.press("Escape");
+    await expect(menu).toHaveCount(0);
     // The number is its own column; the title is the link.
     await expect(pulls.getByRole("row").nth(1).getByRole("cell").first()).toHaveText("#4");
     const link = pulls.getByRole("link", { name: "beta pull 4", exact: true });

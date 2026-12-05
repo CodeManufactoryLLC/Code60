@@ -5,6 +5,8 @@ import type {
   GithubOverview,
   GithubOverviewRequest,
   GithubRepositories,
+  GithubWriteRequest,
+  GithubWriteResult,
 } from "../bridge/index.js";
 import type { GithubService } from "./github.js";
 import type { Projects } from "./host-project-state.js";
@@ -91,5 +93,20 @@ export class HostGithub {
     // Closed or replaced during the read: the result no longer belongs to an open project.
     this.ports.projects.assertCurrent(owner);
     return overview;
+  }
+
+  /**
+   * One change on the GitHub page to the repository of the open project the request names by
+   * opaque identity (SEC-4.5.8). Unlike a read, the result is returned even if the project closes
+   * meanwhile: the change may already be on GitHub.
+   */
+  async githubWrite(request: GithubWriteRequest): Promise<GithubWriteResult> {
+    const owner = this.ports.projects.byId(request.projectId);
+    const directory = owner.state.workspace?.dir;
+    if (owner.key === null || !directory || request.databaseEpoch !== owner.epoch)
+      throw new Error("This project or database instance is no longer open");
+    return this.ports.projects.run(owner, () =>
+      this.ports.githubService.write(directory, request.write),
+    );
   }
 }
