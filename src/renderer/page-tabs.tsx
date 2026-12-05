@@ -343,9 +343,9 @@ function HistoryControls({
   );
 }
 
-// Conceptual order (UX-1.2.3): Home first, then the user's project work, then Search,
-// then the conversational destinations.
-const primaryItems = ["home", "projects", "search", "chat", "custom-agents"] as const;
+// Conceptual order (UX-1.2.3): Home first, then the Inbox of what waits on the user, then the
+// user's project work, then Search, then the conversational destinations.
+const primaryItems = ["home", "inbox", "projects", "search", "chat", "custom-agents"] as const;
 // The sidebar names the concept; the page heading keeps the entity name.
 const sidebarLabels: { readonly [item: string]: string } = { "custom-agents": "Assistants" };
 
@@ -383,9 +383,10 @@ type GroupItem = (typeof sidebarGroups)[NavigationGroup][number];
 type SidebarItem = (typeof primaryItems)[number] | GroupItem;
 const groupNames = Object.keys(sidebarGroups) as NavigationGroup[];
 
-/** The IBM Carbon icon left of each top-level row: the five primary pages and the group headings. */
+/** The IBM Carbon icon left of each top-level row: the primary pages and the group headings. */
 const topLevelIcons = {
   home: "home",
+  inbox: "email",
   projects: "folder",
   search: "search",
   chat: "chat",

@@ -551,6 +551,7 @@ test("browser: Carbon application navigation, appearance controls and retained d
     const primary = nav.getByRole("tablist", { name: "Primary", exact: true });
     await expect(primary.getByRole("tab")).toHaveText([
       "Home",
+      "Inbox",
       "Projects",
       "Search",
       "Chat",
@@ -2482,10 +2483,11 @@ test("browser: top-level Chat button opens Relay with Carbon Chat History at the
 
     const sidebar = page.locator("#navigation-sidebar");
     await openNavigation(page);
-    // Left nav has top-level Home, Projects (the task page), Search, Chat and Assistants rows,
-    // no Develop or Chat sections, and no projects tree node.
+    // Left nav has top-level Home, Inbox, Projects (the task page), Search, Chat and Assistants
+    // rows, no Develop or Chat sections, and no projects tree node.
     await expect(sidebar.locator(".product-nav-primary [role=tab]")).toHaveText([
       "Home",
+      "Inbox",
       "Projects",
       "Search",
       "Chat",

@@ -71,6 +71,7 @@ describe("navigation registry", () => {
     ]);
     expect(pagesInGroup("primary")).toEqual([
       "home",
+      "inbox",
       "assistants",
       "custom-agents",
       "providers",
