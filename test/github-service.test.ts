@@ -13,6 +13,7 @@ import {
   issueFixture,
   json,
   pullFixture,
+  readOnlyRequest,
 } from "./support/fake-github.js";
 import { syntheticSecret } from "./support/synthetic-secrets.js";
 
@@ -104,7 +105,7 @@ describe("GitHub token from the backend environment", () => {
     });
     expect(github.requests.length).toBeGreaterThan(0);
     for (const request of github.requests) {
-      expect(request.method).toBe("GET");
+      expect(readOnlyRequest(request)).toBe(true);
       expect(request.url.origin).toBe("https://api.github.com");
       expect(request.authorization).toBe(`Bearer ${TOKEN}`);
     }
@@ -468,7 +469,12 @@ describe("GithubService overview", () => {
     });
     expect(JSON.stringify(overview)).not.toContain(TOKEN);
     expect(JSON.stringify(overview)).not.toContain("evil.example");
-    expect(github.requests.every((request) => request.method === "GET")).toBe(true);
+    // One request reads the whole overview (SEC-4.5.4: the fixed read-only query).
+    expect(github.requests.map(({ method, url }) => `${method} ${url.pathname}`)).toEqual([
+      "GET /user",
+      "POST /graphql",
+    ]);
+    expect(github.requests.every(readOnlyRequest)).toBe(true);
   });
 
   it("explains a missing project, a missing remote and a remote that is not github.com", async () => {
@@ -559,5 +565,110 @@ describe("GithubService agent tools", () => {
     await expect(service.tool("code60_github_issues", {}, "/repo")).rejects.toThrow(
       "not a github.com repository",
     );
+  });
+});
+
+describe("GithubService shared reads and rate limits", () => {
+  function clocked() {
+    const clock = { now: 1_800_000_000_000 };
+    const github = fakeGithub(TOKEN, routes());
+    let gate: Promise<void> | undefined;
+    const pulls = github.state.routes["/repos/acme/widgets/pulls"];
+    github.state.routes["/repos/acme/widgets/pulls"] = async (request) => {
+      await gate;
+      return pulls?.(request) ?? json([]);
+    };
+    const service = new GithubService({
+      environmentToken: { token: TOKEN },
+      fetch: github.network,
+      originUrl: async () => "https://github.com/acme/widgets",
+      now: () => clock.now,
+    });
+    const reads = () => github.requests.filter((request) => request.url.pathname === "/graphql");
+    const hold = () => {
+      let release = () => {};
+      gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return release;
+    };
+    return { clock, github, service, reads, hold };
+  }
+
+  it("answers every page and tab from one read for fifteen seconds", async () => {
+    const { clock, service, reads, hold } = clocked();
+    const release = hold();
+    const first = service.overview("/repo");
+    const second = service.overview("/repo");
+    release();
+    const [one, two] = await Promise.all([first, second]);
+    expect(one).toEqual(two);
+    expect(one.state).toBe("ready");
+    expect(reads()).toHaveLength(1);
+    clock.now += 14_000;
+    // Still fresh: the answer and its time are the first read's.
+    expect(await service.overview("/repo")).toEqual(one);
+    expect(reads()).toHaveLength(1);
+    clock.now += 1_000;
+    expect((await service.overview("/repo")).checkedAt).toBe(clock.now);
+    expect(reads()).toHaveLength(2);
+  });
+
+  it("does not share a failed read", async () => {
+    const { github, service, reads } = clocked();
+    github.state.offline = true;
+    expect((await service.overview("/repo")).problem).toBe("network");
+    github.state.offline = false;
+    expect((await service.overview("/repo")).state).toBe("ready");
+    expect(reads()).toHaveLength(2);
+  });
+
+  it("lets one caller leave without cancelling the read another caller waits for", async () => {
+    const { service, reads, hold } = clocked();
+    const release = hold();
+    const leaving = new AbortController();
+    const left = service.overview("/repo", leaving.signal);
+    const staying = service.overview("/repo");
+    leaving.abort();
+    await expect(left).rejects.toThrow();
+    release();
+    expect((await staying).state).toBe("ready");
+    expect(reads()).toHaveLength(1);
+  });
+
+  it("sends nothing with a rate-limited token until GitHub's reset time", async () => {
+    const { clock, github, service } = clocked();
+    const reset = clock.now + 120_000;
+    github.state.routes["/graphql"] = () =>
+      json({ message: "API rate limit exceeded" }, 403, {
+        "x-ratelimit-remaining": "0",
+        "x-ratelimit-reset": String(reset / 1000),
+      });
+    expect((await service.overview("/repo")).problem).toBe("rate-limited");
+    const sent = github.requests.length;
+    clock.now += 60_000;
+    expect((await service.overview("/repo")).problem).toBe("rate-limited");
+    await expect(service.tool("code60_github_issues", {}, "/repo")).rejects.toThrow("rate limit");
+    expect(github.requests).toHaveLength(sent);
+    delete github.state.routes["/graphql"];
+    clock.now = reset;
+    expect((await service.overview("/repo")).state).toBe("ready");
+  });
+
+  it("forgets the pause and shared reads when the token is replaced", async () => {
+    const keychain = fakeKeychain();
+    const github = fakeGithub(TOKEN, routes());
+    const service = new GithubService({
+      credentials: keychain.port,
+      fetch: github.network,
+      originUrl: async () => "https://github.com/acme/widgets",
+      now: () => 1_800_000_000_000,
+    });
+    await service.connection({ action: "connect", token: TOKEN });
+    github.state.routes["/graphql"] = () => json({}, 429, { "retry-after": "600" });
+    expect((await service.overview("/repo")).problem).toBe("rate-limited");
+    delete github.state.routes["/graphql"];
+    await service.connection({ action: "connect", token: TOKEN });
+    expect((await service.overview("/repo")).state).toBe("ready");
   });
 });

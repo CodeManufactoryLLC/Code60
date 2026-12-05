@@ -5,8 +5,6 @@ export const GITHUB_LIMITS = {
   token: 255,
   /** Open pull requests or issues returned by one read. */
   list: 30,
-  /** Pull requests whose checks one overview read summarizes. */
-  checkedPullRequests: 10,
   /** Check runs returned for one ref. */
   checkRuns: 100,
   title: 300,
