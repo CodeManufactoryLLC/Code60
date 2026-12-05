@@ -24,12 +24,15 @@ export function AgentSetupWizard({
   snapshot,
   api,
   mode,
+  provider,
   onClose,
 }: {
   windowControls?: ReactNode;
   snapshot: Snapshot;
   api: ApplicationClient;
   mode: SetupBegin["mode"];
+  /** The connected provider to sign in to again; used with mode "reauth". */
+  provider?: string | undefined;
   onClose(): void;
 }) {
   const codeForm = useId();
@@ -55,8 +58,14 @@ export function AgentSetupWizard({
   const starting =
     pending !== null &&
     (snapshot.revision <= pending.revision || session?.candidate !== pending.provider);
+  // Signing in again never offers other providers: it stays on the one being signed in to.
+  const reauth = (session?.mode ?? mode) === "reauth";
   const candidate = providers.find(
-    (p) => p.id === (starting ? pending?.provider : (session?.candidate ?? connected)),
+    (p) =>
+      p.id ===
+      (starting
+        ? pending?.provider
+        : (session?.candidate ?? connected ?? (mode === "reauth" ? provider : null))),
   );
   useEffect(() => {
     setMethod(candidate?.loginMethods?.[0] ?? "default");
@@ -91,12 +100,13 @@ export function AgentSetupWizard({
     session?.phase === "detecting" ||
     session?.phase === "connecting" ||
     (session?.phase === "success" && !success && !error);
-  const choosing = !busy && !success && (!session || session.phase === "select");
+  const choosing = !reauth && !busy && !success && (!session || session.phase === "select");
+  const connectingLabel = reauth ? "Signing in to:" : "Connecting to:";
   const heading = choosing
     ? setup?.complete || mode === "add"
       ? "Connect another provider"
       : "Choose your primary provider"
-    : `Connecting to: ${candidate?.name ?? "provider"}`;
+    : `${connectingLabel} ${candidate?.name ?? "provider"}`;
   const finish = useCallback(async () => {
     if (!session?.id || !session.candidate || saveInFlight.current) return;
     saveInFlight.current = true;
@@ -121,8 +131,14 @@ export function AgentSetupWizard({
     // Only our own begin request consumes this dialog's one-time startup guard.
     if (session || started.current || closing.current || connected || saving) return;
     started.current = true;
-    void api.beginAgentSetup({ mode }).catch((cause: unknown) => setError(errorMessage(cause)));
-  }, [api, mode, session, connected, saving]);
+    const request: SetupBegin | null =
+      mode === "reauth" ? (provider ? { mode, provider } : null) : { mode };
+    if (!request) {
+      setError("Choose a connected provider to sign in to.");
+      return;
+    }
+    void api.beginAgentSetup(request).catch((cause: unknown) => setError(errorMessage(cause)));
+  }, [api, mode, provider, session, connected, saving]);
   useEffect(() => {
     if (session?.phase !== "success" || autoSaveSession.current === session.id) return;
     autoSaveSession.current = session.id;
@@ -359,7 +375,7 @@ export function AgentSetupWizard({
             </>
           ) : success ? (
             <>
-              {!providers.every((p) => setup?.enabled.includes(p.id)) && (
+              {!reauth && !providers.every((p) => setup?.enabled.includes(p.id)) && (
                 <AppButton
                   variant="secondary"
                   type="button"
@@ -424,7 +440,7 @@ export function AgentSetupWizard({
       titleContent={
         !choosing && candidate ? (
           <span className="agent-setup-title">
-            <span>Connecting to:</span>
+            <span>{connectingLabel}</span>
             <span className="agent-setup-title-provider">
               <AgentLogo id={candidate.logo} size={22} />
               <span>{candidate.name}</span>
@@ -698,16 +714,18 @@ export function AgentSetupWizard({
                   </Select>
                 )}
                 <section aria-label="Connection help">
-                  <AppButton
-                    type="button"
-                    onClick={() =>
-                      void invoke(async () => {
-                        if (session) await api.cancelAgentSetup({ sessionId: session.id });
-                      })
-                    }
-                  >
-                    Choose another provider
-                  </AppButton>
+                  {!reauth && (
+                    <AppButton
+                      type="button"
+                      onClick={() =>
+                        void invoke(async () => {
+                          if (session) await api.cancelAgentSetup({ sessionId: session.id });
+                        })
+                      }
+                    >
+                      Choose another provider
+                    </AppButton>
+                  )}
                   {canStartLogin && (
                     <AppButton disabled={saving} onClick={() => void attempt(candidate.id)}>
                       Retry

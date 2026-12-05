@@ -250,7 +250,7 @@ describe("a headless run", () => {
 
     const b = await setup({ count: 2 });
     b.agents.startError = new AgentStartError(
-      "Claude is not signed in. Sign in through its own command-line tool or add its key on the Providers page, then try again.",
+      "Claude is not signed in. On the Providers page, choose Sign in again from its actions or add its key, then try again.",
       "",
       true,
     );

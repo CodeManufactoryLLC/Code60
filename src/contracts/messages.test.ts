@@ -20,7 +20,7 @@ describe("asSentence", () => {
 describe("sign-in messages", () => {
   it("names the provider in sentence case and says how to sign in", () => {
     expect(signInRequiredMessage("claude")).toBe(
-      "Claude is not signed in. Sign in through its own command-line tool or add its key on the Providers page, then try again.",
+      "Claude is not signed in. On the Providers page, choose Sign in again from its actions or add its key, then try again.",
     );
   });
 

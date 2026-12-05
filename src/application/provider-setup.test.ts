@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { expect, it, vi } from "vitest";
 import type { SetupProviderId } from "../bridge/index.js";
 import { AgentSetup } from "./agent-setup.js";
-import { PROVIDERS, ProviderMissingError } from "./provider-catalog.js";
+import { commandIdentity, PROVIDERS, ProviderMissingError } from "./provider-catalog.js";
 import type { ProviderLoginContext } from "./provider-setup-policy.js";
 import { loginMethods, ProviderSetupError } from "./provider-setup-policy.js";
 
@@ -163,3 +163,83 @@ it.each(["antigravity", "claude", "copilot", "droid", "kiro", "opencode"] as Set
     expect(f.setup.record?.enabled).toEqual([id]);
   },
 );
+async function connected(f: ReturnType<typeof fixture>) {
+  await f.setup.abandon({ sessionId: f.request.sessionId });
+  const identity = commandIdentity(f.command);
+  // Claude is connected after Codex, which stays primary while Claude signs in again.
+  f.setup.restore({
+    version: 1,
+    primary: "codex",
+    enabled: ["claude", "codex"],
+    commands: { claude: identity, codex: identity },
+  });
+  f.found();
+}
+it("signs a connected provider in again after a failed sign-in without changing connections", async () => {
+  const f = fixture();
+  await connected(f);
+  const before = structuredClone(f.setup.record);
+  f.setup.begin({ mode: "reauth", provider: "claude" });
+  const session = f.setup.snapshot().session;
+  expect(session).toMatchObject({
+    mode: "reauth",
+    candidate: "claude",
+    phase: "failed",
+    setupAction: "login",
+    failureReason: "authentication",
+    error: "Sign in to Claude to continue.",
+    primary: "codex",
+    verified: ["codex"],
+  });
+  const request = { ...f.request, sessionId: session?.id ?? "" };
+  // A sign-in that fails still offers sign-in again in the same session.
+  f.policy.login.mockRejectedValueOnce(new ProviderSetupError("login"));
+  f.setup.startProvider(request, "page", false);
+  await vi.waitFor(() => expect(f.setup.snapshot().session?.phase).toBe("failed"));
+  expect(f.setup.snapshot().session).toMatchObject({
+    setupAction: "login",
+    failureReason: "login",
+  });
+  const started = f.setup.startProvider(request, "page", false);
+  const { method: _method, ...address } = { ...request, attemptId: started.attemptId };
+  await vi.waitFor(() => expect(f.setup.readProvider(address, "page").challenge).not.toBeNull());
+  f.setup.submitProvider(
+    { ...address, challengeId: f.challengeId, answer: { kind: "code", code: "PRIVATE-PASTE" } },
+    "page",
+  );
+  await vi.waitFor(() => expect(f.setup.snapshot().session?.phase).toBe("success"));
+  await f.setup.finish({ sessionId: request.sessionId });
+  expect(f.setup.record).toEqual(before);
+  expect(f.save).toHaveBeenCalledWith(before);
+  expect(f.setup.snapshot().session).toBeNull();
+});
+it("keeps a sign-in again on its provider and refuses providers it cannot sign in to", async () => {
+  const f = fixture();
+  await connected(f);
+  expect(() => f.setup.begin({ mode: "reauth", provider: "kiro" })).toThrow(
+    "Connect and verify this provider first",
+  );
+  f.setup.begin({ mode: "reauth", provider: "claude" });
+  const sessionId = f.setup.snapshot().session?.id ?? "";
+  await expect(f.setup.attempt({ sessionId, provider: "codex" })).rejects.toThrow(
+    "This agent is already selected",
+  );
+  await expect(f.setup.attempt({ sessionId, provider: "kiro" })).rejects.toThrow(
+    "This setup signs in to another provider",
+  );
+  const started = f.setup.startProvider({ ...f.request, sessionId }, "page", false);
+  const address = { sessionId, provider: "claude" as const, attemptId: started.attemptId };
+  await vi.waitFor(() => expect(f.setup.readProvider(address, "page").challenge).not.toBeNull());
+  // Cancelling returns to this provider's sign-in prompt rather than the provider list.
+  await f.setup.cancelProvider(address, "page");
+  expect(f.setup.snapshot().session).toMatchObject({
+    candidate: "claude",
+    phase: "failed",
+    setupAction: "login",
+  });
+  await f.setup.abandon({ sessionId });
+  // Codex has no sign-in policy in this fixture, so Code60 cannot sign in to it.
+  expect(() => f.setup.begin({ mode: "reauth", provider: "codex" })).toThrow(
+    "Code60 cannot sign in to this provider",
+  );
+});

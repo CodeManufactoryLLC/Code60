@@ -55,6 +55,17 @@ export function ProviderMenu({
           label={`${name} actions`}
           onClose={() => setPosition(undefined)}
           items={[
+            // The built-in Code60 Agent's OpenRouter key has its own row on the Providers page.
+            ...(provider === "code60"
+              ? []
+              : [
+                  {
+                    label: "Sign in again",
+                    disabled: Boolean(reasons.signIn),
+                    reason: reasons.signIn ?? undefined,
+                    run: () => management.signIn(provider),
+                  },
+                ]),
             {
               label: "Set as Primary",
               disabled: Boolean(reasons.primary),

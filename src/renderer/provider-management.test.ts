@@ -107,3 +107,18 @@ it("uses add setup, gates duplicates and retains the creation control when the c
   render().add();
   expect(render().mode).toBeNull();
 });
+
+it("opens setup at the sign-in step of a connected provider and refuses others", () => {
+  const { snapshot, render } = fixture();
+  if (!snapshot.agentSetup) throw new Error("Missing setup");
+  snapshot.agentSetup.providers = snapshot.agentSetup.providers.map((item) => ({
+    ...item,
+    loginMethods: ["default"],
+  }));
+  render().signIn("kiro");
+  expect(render().mode).toBeNull();
+  render().signIn("claude");
+  expect(render()).toMatchObject({ mode: "reauth", provider: "claude" });
+  render().closeSetup();
+  expect(render()).toMatchObject({ mode: null, provider: null });
+});
