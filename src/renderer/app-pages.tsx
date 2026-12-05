@@ -27,6 +27,7 @@ import { GithubPage } from "./github-page.js";
 import { HealthCheckPage } from "./health-check.js";
 import { HeartbeatPage } from "./heartbeat.js";
 import { HomePage } from "./home-page.js";
+import { InboxPage } from "./inbox-page.js";
 import { LogsPage } from "./logs.js";
 import { McpWorkspace } from "./mcp-workspace.js";
 import { MemoriesPage } from "./memories.js";
@@ -744,6 +745,15 @@ export function AppPages(props: AppPagesProps) {
           }}
         />
       </>
+    ),
+    inbox: (
+      <InboxPage
+        api={api}
+        snapshot={snapshot}
+        alerts={props.alerts}
+        active={!splash && tabs.active === "inbox"}
+        onOpenAlert={props.openAlert}
+      />
     ),
     search: (
       <>
