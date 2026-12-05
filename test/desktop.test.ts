@@ -6,7 +6,6 @@ import { basename, join, sep } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ChatStore } from "../src/application/chat-store.js";
 import { ApplicationHost } from "../src/application/controller.js";
-import type { ConversationCoordinator } from "../src/application/conversation-coordinator.js";
 import type { McpRuntimePorts } from "../src/application/index.js";
 import type { DesktopPreferences } from "../src/application/preferences.js";
 import { ProjectSessionStore } from "../src/application/project-session.js";
@@ -66,6 +65,19 @@ let agents: FakeAgents;
 let git: FakeGit;
 let confirm: ReturnType<typeof vi.fn<(title: string, detail: string) => Promise<boolean>>>;
 const request = { agents: ["claude"], allow: [], allowAll: false };
+/** State of the project shown, for fixtures that observe host internals. */
+function shownState() {
+  // biome-ignore lint/complexity/useLiteralKeys: Observe project state without a production accessor.
+  return controller["projectHost"].selected.state;
+}
+/** Identity of the project shown, as the interface sends it with a project command. */
+function shown() {
+  const snapshot = controller.snapshot();
+  return {
+    projectId: snapshot.projectInstanceId as string,
+    databaseEpoch: snapshot.databaseEpoch as number,
+  };
+}
 let tick = 0;
 let stored: string | undefined;
 let preferencesFail = false;
@@ -535,7 +547,7 @@ async function setProvider(provider: string | null) {
   if (provider && !config.agents[provider]) throw new Error(`Unavailable provider: ${provider}`);
   if (provider === null) {
     orchestrationProvider = null;
-    await controller.memoryExtractions.stopMemoryExtraction();
+    await controller.memoryExtractions.stopAllMemoryExtractions();
     await controller.search.stopSearchSummary();
     await controller.restore();
   } else {
@@ -797,6 +809,7 @@ describe("retained project runtimes", {
       const a = await project("a");
       const [id] = await controller.runs.start({
         ...request,
+        ...shown(),
         prompt: "Source evidence",
         allowAll: true,
       });
@@ -820,6 +833,7 @@ describe("retained project runtimes", {
           ? controller.search.summarizeSearch({ requestId, searchId, databaseEpoch })
           : controller.memoryExtractions.extractMemory({
               requestId,
+              ...shown(),
               directory: a.path,
               prompt: "Remember",
               runs: [{ id, count: 1 }],
@@ -1104,7 +1118,7 @@ describe("retained project runtimes", {
     await prepareRelay();
     const a = await project("a");
     const chatA = await newChat(a.id);
-    const [workerA] = await controller.runs.start(request);
+    const [workerA] = await controller.runs.start({ ...request, ...shown() });
     await vi.waitFor(() => expect(controller.snapshot().runs[0]?.view?.status).toBe("idle"));
     const epoch = controller.snapshot().databaseEpoch as number;
     const projectDetails: DetailRequest = {
@@ -1356,7 +1370,7 @@ describe("retained project runtimes", {
       const chat = await newChat(a.id);
       let id = chat.run?.id as string;
       if (kind === "worker") {
-        [id] = (await controller.runs.start(request)) as [string];
+        [id] = (await controller.runs.start({ ...request, ...shown() })) as [string];
         await vi.waitFor(() => expect(controller.snapshot().runs[0]?.view?.status).toBe("idle"));
       }
       const primary = agents.sessions.at(-1);
@@ -1386,8 +1400,7 @@ describe("retained project runtimes", {
           },
         },
       });
-      const coordinator = () =>
-        (controller as unknown as { conversations: ConversationCoordinator }).conversations;
+      const coordinator = () => shownState().conversations;
       const aCoordinator = coordinator();
       const change = { source: "config" as const, configId: "permissions", value: "ask" };
       const pending =
@@ -1420,7 +1433,7 @@ describe("retained project runtimes", {
   it("finishes a selected project's diff after navigating without changing its owner", async () => {
     await prepareRelay();
     const a = await project("a");
-    const [worker] = await controller.runs.start(request);
+    const [worker] = await controller.runs.start({ ...request, ...shown() });
     await vi.waitFor(() => expect(controller.snapshot().runs[0]?.view?.status).toBe("idle"));
     const b = await project("b");
     await controller.projectAction({ type: "select", projectId: a.id });
@@ -1452,11 +1465,11 @@ describe("retained project runtimes", {
     async (type) => {
       await prepareRelay();
       const a = await project("a");
-      const [aWorker] = await controller.runs.start(request);
+      const [aWorker] = await controller.runs.start({ ...request, ...shown() });
       await vi.waitFor(() => expect(controller.snapshot().runs[0]?.view?.status).toBe("idle"));
       await controller.runs.action({ type: "finish", id: aWorker as string });
       const b = await project("b");
-      const [bWorker] = await controller.runs.start(request);
+      const [bWorker] = await controller.runs.start({ ...request, ...shown() });
       await vi.waitFor(() => expect(controller.snapshot().runs[0]?.view?.status).toBe("idle"));
       await controller.runs.action({ type: "finish", id: bWorker as string });
       const signals: AbortSignal[] = [];
@@ -1501,9 +1514,9 @@ describe("retained project runtimes", {
   it("closing a project cancels its review capture without cancelling another project's diff", async () => {
     await prepareRelay();
     const a = await project("a");
-    const [worker] = await controller.runs.start(request);
+    const [worker] = await controller.runs.start({ ...request, ...shown() });
     await vi.waitFor(() => expect(controller.snapshot().runs[0]?.view?.status).toBe("idle"));
-    const store = (controller as unknown as { reviews: ReviewStore }).reviews;
+    const store = shownState().reviews as ReviewStore;
     const review = await store.create(null, 0, "A review");
     await store.addWorker(review.id, worker as string, "A worker");
     const identity = {
@@ -1514,7 +1527,7 @@ describe("retained project runtimes", {
       requestId: randomUUID(),
     };
     const b = await project("b");
-    const [other] = await controller.runs.start(request);
+    const [other] = await controller.runs.start({ ...request, ...shown() });
     await vi.waitFor(() => expect(controller.snapshot().runs[0]?.view?.status).toBe("idle"));
     const signals: AbortSignal[] = [];
     const releases: (() => void)[] = [];
@@ -1855,7 +1868,7 @@ describe("retained project runtimes", {
   it("keeps selected-owner review and file reads bound across navigation during awaits", async () => {
     await prepareRelay();
     const a = await project("a");
-    const store = (controller as unknown as { reviews: ReviewStore }).reviews;
+    const store = shownState().reviews as ReviewStore;
     const review = await store.create(null, 0, "A review");
     await store.capture(review.id, [
       {
@@ -1923,7 +1936,7 @@ describe("retained project runtimes", {
   it("rejects stale review, task and Git identities without remapping reopened paths", async () => {
     await prepareRelay();
     const a = await project("a");
-    const store = (controller as unknown as { reviews: ReviewStore }).reviews;
+    const store = shownState().reviews as ReviewStore;
     const review = await store.create(null, 0, "Historical evidence");
     const identity = {
       project: a.path,
@@ -2015,7 +2028,7 @@ describe("retained project runtimes", {
   it("rejects a delayed review read when its owner closes and the same path reopens", async () => {
     await prepareRelay();
     const a = await project("a");
-    const store = (controller as unknown as { reviews: ReviewStore }).reviews;
+    const store = shownState().reviews as ReviewStore;
     const review = await store.create(null, 0, "A");
     await store.capture(review.id, []);
     const revisionId = store.get(review.id).revisions[0]?.id as string;
@@ -2189,15 +2202,20 @@ describe("retained project runtimes", {
       databaseEpoch: controller.snapshot().databaseEpoch as number,
     };
     const b = await project("b");
-    const [id] = await controller.runs.start({ ...request, ...identity });
+    const [id] = await controller.runs.start({ ...request, ...shown(), ...identity });
     await vi.waitFor(() => expect(git.worktrees[0]?.repoDir).toBe(a.path));
     expect(controller.snapshot().directory).toBe(b.path);
     expect(controller.snapshot().runs.some((run) => run.record.id === id)).toBe(false);
     await expect(
-      controller.runs.start({ ...request, ...identity, databaseEpoch: identity.databaseEpoch + 1 }),
+      controller.runs.start({
+        ...request,
+        ...shown(),
+        ...identity,
+        databaseEpoch: identity.databaseEpoch + 1,
+      }),
     ).rejects.toThrow("database changed");
     await controller.projectAction({ type: "close", projectId: a.id });
-    await expect(controller.runs.start({ ...request, ...identity })).rejects.toThrow(
+    await expect(controller.runs.start({ ...request, ...shown(), ...identity })).rejects.toThrow(
       "no longer open",
     );
   });
@@ -2346,6 +2364,48 @@ describe("retained project runtimes", {
       "database instance changed",
     );
     expect(() => controller.ragIndex.clearRag(old)).toThrow("database instance changed");
+  });
+
+  it("refuses a project command that names no project instead of using the one shown", async () => {
+    await prepareRelay();
+    const a = await project("a");
+    const b = await project("b");
+    const databaseEpoch = controller.snapshot().databaseEpoch as number;
+    expect(controller.snapshot().projectInstanceId).toBe(b.id);
+    const refusal = "needs the current project identity";
+
+    await expect(controller.runs.start(request)).rejects.toThrow(refusal);
+    await expect(controller.chats.orchestrationChatAction({ type: "new" })).rejects.toThrow(
+      refusal,
+    );
+    await expect(
+      controller.memoryExtractions.extractMemory({
+        requestId: randomUUID(),
+        directory: b.path,
+        prompt: "Remember",
+        runs: [{ id: "worker", count: 1 }],
+      }),
+    ).rejects.toThrow(refusal);
+    expect(agents.sessions.every((session) => !session.turnActive)).toBe(true);
+
+    // The named project owns the run although another project is shown.
+    const [worker] = await controller.runs.start({ ...request, projectId: a.id, databaseEpoch });
+    expect(worker).toBeTypeOf("string");
+    expect(controller.snapshot().projectInstanceId).toBe(b.id);
+    expect(controller.snapshot().runs).toEqual([]);
+    // biome-ignore lint/complexity/useLiteralKeys: Observe each owner without a production accessor.
+    const state = (id: string) => controller["projectHost"].byId(id).state;
+    await vi.waitFor(() =>
+      expect(state(a.id).history.map((run) => run.record.id)).toEqual([worker]),
+    );
+    expect(state(b.id).history).toEqual([]);
+
+    // A cancellation that names no project reaches every open project, not only the one shown.
+    const epochs = [state(a.id).gitSetupEpoch, state(b.id).gitSetupEpoch];
+    await controller.git.cancelGitSetup();
+    expect([state(a.id).gitSetupEpoch, state(b.id).gitSetupEpoch]).toEqual(
+      epochs.map((epoch) => epoch + 1),
+    );
   });
 
   async function project(name: string) {
@@ -2773,7 +2833,7 @@ describe("retained project runtimes", {
       await gate;
       return "c0ffee";
     });
-    const starting = controller.runs.start({ ...request, prompt: "Must not run" });
+    const starting = controller.runs.start({ ...request, ...shown(), prompt: "Must not run" });
     void starting.catch(() => {});
     await vi.waitFor(() => expect(resolve).toHaveBeenCalled());
     const stopping = controller.stopAll();
@@ -2809,7 +2869,7 @@ describe("retained project runtimes", {
         truncated: false,
       }),
     });
-    const [worker] = await controller.runs.start(request);
+    const [worker] = await controller.runs.start({ ...request, ...shown() });
     await vi.waitFor(() => expect(controller.snapshot().runs[0]?.view?.status).toBe("idle"));
     const identity = {
       project: a.path,
@@ -5341,8 +5401,7 @@ describe("orchestrated workers over ACP", {
     const id = controller.snapshot().chat.run?.id as string;
     await controller.chats.orchestrationChatAction({ type: "send", id, text: "HANG undo target" });
     const checkpointId = controller.snapshot().chat.checkpoint?.id as string;
-    const current = (controller as unknown as { conversations: ConversationCoordinator })
-      .conversations.current;
+    const current = shownState().conversations.current;
     let confirmUndo!: (value: boolean) => void;
     confirm.mockImplementationOnce(
       () =>
@@ -6130,8 +6189,7 @@ describe("orchestrated workers over ACP", {
       if (!operationId) throw new Error("Missing application");
       // Prepare schedules a refresh. Finish that unchanged capture before simulating file drift.
       await vi.waitFor(() => {
-        // biome-ignore lint/complexity/useLiteralKeys: Observe fixture quiescence without changing production capture behavior.
-        expect(controller["projectState"].reviewCaptures.size).toBe(0);
+        expect(shownState().reviewCaptures.size).toBe(0);
       });
       tasks.snapshot.mockResolvedValue("c".repeat(40));
       await expect(
@@ -6891,8 +6949,7 @@ describe("orchestrated workers over ACP", {
     const runId = await dispatch(call, scope, "HANG work");
     await vi.waitFor(() => expect(session(runId)?.turnActive).toBe(true));
     await controller.polling.poll(["history"]);
-    // biome-ignore lint/complexity/useLiteralKeys: Hold the host history boundary across real worker cleanup.
-    const store = controller["workspace"]?.store;
+    const store = shownState().workspace?.store;
     if (!store) throw new Error("Missing fixture workspace");
     const list = store.list.bind(store);
     let release!: () => void;

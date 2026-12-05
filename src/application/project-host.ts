@@ -18,7 +18,11 @@ export class ProjectHost<State> {
   private defaultRuntime: ProjectRuntime<State>;
   private selectedRuntime: ProjectRuntime<State>;
 
-  constructor(private readonly makeState: () => State) {
+  constructor(
+    private readonly makeState: () => State,
+    /** Read lazily: the owner may construct the registry before it knows its mode. */
+    private readonly requireIdentity: () => boolean = () => false,
+  ) {
     this.defaultRuntime = this.make(null);
     this.selectedRuntime = this.defaultRuntime;
   }
@@ -27,12 +31,63 @@ export class ProjectHost<State> {
     return { id: randomUUID(), epoch: this.epoch, key, state: this.makeState(), closed: false };
   }
 
+  /**
+   * The project the running operation was scoped to with `run`. There is no fallback to the
+   * selected project: an entry point names its scope with `resolve`, `byId`, `implied` or
+   * `selected` before any code reads project state.
+   */
   get current(): ProjectRuntime<State> {
+    const scope = this.context.getStore();
+    if (!scope) throw new Error("No project scope: this operation did not name its project");
+    return scope;
+  }
+
+  /** The scope of the running operation, or undefined outside any scope. */
+  get scope(): ProjectRuntime<State> | undefined {
+    return this.context.getStore();
+  }
+
+  /** The project shown in the interface. View state, never a command's implicit target. */
+  get selected(): ProjectRuntime<State> {
+    return this.selectedRuntime;
+  }
+
+  /**
+   * The running scope, else the selected project. Only application lifecycle, serialization
+   * and view publication may use this; a project command uses `resolve` or `implied`.
+   */
+  get scopeOrSelected(): ProjectRuntime<State> {
     return this.context.getStore() ?? this.selectedRuntime;
   }
 
-  get selected(): ProjectRuntime<State> {
+  /**
+   * The target of a command that named no open project: its caller's scope when it has one.
+   * Outside a scope a registry that requires identity refuses it, and any other registry
+   * serves its single selected project.
+   */
+  implied(refusal = "This request needs the current project identity"): ProjectRuntime<State> {
+    const scope = this.context.getStore();
+    if (scope) return scope;
+    if (this.requireIdentity()) throw new Error(refusal);
     return this.selectedRuntime;
+  }
+
+  /** True when a command outside any scope must name its project. */
+  get requiresIdentity(): boolean {
+    return this.requireIdentity();
+  }
+
+  /** The open project a command addresses by opaque id and database epoch. */
+  resolve(identity: {
+    projectId?: string | undefined;
+    databaseEpoch?: number | undefined;
+  }): ProjectRuntime<State> {
+    const runtime =
+      identity.projectId === undefined ? this.implied() : this.byId(identity.projectId);
+    this.assertCurrent(runtime);
+    if (identity.databaseEpoch !== undefined && identity.databaseEpoch !== runtime.epoch)
+      throw new Error("This project or database instance is no longer open");
+    return runtime;
   }
 
   get fallback(): ProjectRuntime<State> {
@@ -107,7 +162,7 @@ export class ProjectHost<State> {
 
   /** EventEmitter listeners do not inherit the registration's async context. */
   bind<Args extends unknown[]>(listener: (...args: Args) => void): (...args: Args) => void {
-    const runtime = this.current;
+    const runtime = this.scopeOrSelected;
     return (...args) => {
       if (runtime.closed || runtime.epoch !== this.epoch) return;
       this.run(runtime, () => listener(...args));
