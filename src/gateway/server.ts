@@ -12,6 +12,7 @@ import {
   collectApprovalAlerts,
   collectDraftPlanAlerts,
   collectFailedPlanAlerts,
+  collectFinishedAlerts,
   collectHealthAlerts,
   collectRunIncidents,
   collectSchedulerExecutionAlerts,
@@ -32,6 +33,7 @@ import {
   HeartbeatService,
   INCIDENT_ORIGINS,
   MissionControlService,
+  NO_FINISHED_TURNS,
   openProjectDatabase,
   openRouterKeyStore,
   prepareCodexEnvironment,
@@ -44,8 +46,10 @@ import {
 } from "../application/index.js";
 import { startSchedulerRuntime } from "../automation/index.js";
 import {
+  attentionSummary,
   chooserRequestSchema,
   connectionRequestSchema,
+  FINISHED_ALERT_PREFIX,
   GATEWAY_LIMITS,
   GATEWAY_VERSION,
   type GatewayFrame,
@@ -745,6 +749,7 @@ export async function startGateway(options: GatewayOptions = {}) {
     ...serverOperations,
   });
   let appAlertSyncInFlight = false;
+  let finishedTurns = NO_FINISHED_TURNS;
   let pendingAppAlertSnapshot: ReturnType<ApplicationHost["snapshot"]> | undefined;
   const syncApplicationAlerts = (snapshot: ReturnType<ApplicationHost["snapshot"]>) => {
     if (lifecycle.stopping) return;
@@ -760,6 +765,12 @@ export async function startGateway(options: GatewayOptions = {}) {
           await alerts.syncSource(ALERT_PREFIXES.planDraft, collectDraftPlanAlerts(current));
           await alerts.syncSource(ALERT_PREFIXES.workspace, collectWorkspaceAlerts(current));
           await alerts.syncSource(ALERT_PREFIXES.signIn, collectSignInAlerts(current));
+          const finished = collectFinishedAlerts(finishedTurns, current);
+          finishedTurns = finished.state;
+          await alerts.syncSource(
+            FINISHED_ALERT_PREFIX,
+            alerts.notifications.finished ? finished.alerts : [],
+          );
           for (const failed of collectFailedPlanAlerts(current)) {
             await alerts.publish(failed);
           }
@@ -1170,6 +1181,10 @@ export async function startGateway(options: GatewayOptions = {}) {
                 platform: hostPlatform().os === "darwin" ? "supported" : "unsupported",
               },
             });
+          else if (path === "/management/attention")
+            // For the desktop shell's notifications, badge and tray (SEC-1.6.11): reduced here to
+            // the detail the user chose, so the shell never receives more than it may show.
+            respond(response, attentionSummary(alerts.snapshot().alerts, alerts.notifications));
           else if (path === "/management/shutdown") {
             await quiesce();
             respond(response, { stopped: true });
@@ -1631,7 +1646,8 @@ export async function managementRequest(
     | "roots"
     | "prepare-database"
     | "usage"
-    | "heartbeat",
+    | "heartbeat"
+    | "attention",
   value?:
     | { requirePairing: boolean }
     | RootsManagementRequest

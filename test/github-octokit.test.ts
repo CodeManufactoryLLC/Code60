@@ -1,10 +1,7 @@
 import { describe, expect, it } from "vitest";
-import {
-  GithubError,
-  githubClient,
-  parseGithubRemote,
-  summarizeChecks,
-} from "../src/application/github-client.js";
+import { octokitGithub } from "../src/application/github-octokit.js";
+import { GithubError, parseGithubRemote, summarizeChecks } from "../src/application/github-port.js";
+import { GITHUB_REST_API_VERSION } from "../src/bridge/index.js";
 import { fakeGithub, issueFixture, json, pullFixture } from "./support/fake-github.js";
 import { syntheticSecret } from "./support/synthetic-secrets.js";
 
@@ -66,7 +63,7 @@ describe("summarizeChecks", () => {
   });
 });
 
-describe("githubClient", () => {
+describe("octokitGithub", () => {
   it("sends only authenticated GET requests to the fixed API origin", async () => {
     const github = fakeGithub(TOKEN, {
       "/user": () => json({ login: "octo", name: "Octo Cat", id: 1 }),
@@ -85,7 +82,7 @@ describe("githubClient", () => {
           ],
         }),
     });
-    const client = githubClient(github.network);
+    const client = octokitGithub(github.network);
     expect(await client.account(TOKEN)).toEqual({ login: "octo", name: "Octo Cat" });
     expect(await client.pullRequests(TOKEN, repository)).toEqual([
       {
@@ -126,12 +123,29 @@ describe("githubClient", () => {
         { name: "test", status: "completed", conclusion: "failure" },
       ],
     });
-    expect(github.requests.length).toBe(6);
+    // Each segment of a branch name is encoded and its slashes are kept.
+    const missing = await client
+      .checkRuns(TOKEN, repository, "feature/a b")
+      .catch((cause: unknown) => cause);
+    expect((missing as GithubError).problem).toBe("not-found");
+    expect(github.requests.length).toBe(7);
     for (const request of github.requests) {
       expect(request.method).toBe("GET");
       expect(request.url.origin).toBe("https://api.github.com");
       expect(request.authorization).toBe(`Bearer ${TOKEN}`);
+      expect(request.headers.get("user-agent")).toBe("Code60");
+      expect(request.headers.get("accept")).toBe("application/vnd.github+json");
+      expect(request.headers.get("x-github-api-version")).toBe(GITHUB_REST_API_VERSION);
     }
+    expect(github.requests.map(({ url }) => `${url.pathname}${url.search}`)).toEqual([
+      "/user",
+      "/repos/acme/widgets/pulls?state=open&sort=updated&direction=desc&per_page=30",
+      "/repos/acme/widgets/pulls/7",
+      "/repos/acme/widgets/issues?state=open&sort=updated&direction=desc&per_page=100",
+      "/repos/acme/widgets/issues/3",
+      "/repos/acme/widgets/commits/feature/x/check-runs?per_page=100",
+      "/repos/acme/widgets/commits/feature/a%20b/check-runs?per_page=100",
+    ]);
   });
 
   it("classifies every failure shape GitHub emits as a fixed problem without response text", async () => {
@@ -149,11 +163,15 @@ describe("githubClient", () => {
       [new Error("Network redirect rejected"), "network"],
     ];
     for (const [answer, problem] of cases) {
-      const client = githubClient(async () => {
+      let calls = 0;
+      const client = octokitGithub(async () => {
+        calls++;
         if (answer instanceof Error) throw answer;
         return answer;
       });
       const error = await client.account(TOKEN).catch((cause: unknown) => cause);
+      // Nothing is retried, not even after a rate limit or a server error.
+      expect(calls, problem).toBe(1);
       expect(error, problem).toBeInstanceOf(GithubError);
       expect((error as GithubError).problem).toBe(problem);
       expect((error as GithubError).message).not.toContain("SECRET-TEXT");
@@ -163,7 +181,7 @@ describe("githubClient", () => {
 
   it("passes a caller's cancellation through instead of reporting a network problem", async () => {
     const abort = new AbortController();
-    const client = githubClient(async (_input, init) => {
+    const client = octokitGithub(async (_input, init) => {
       abort.abort();
       throw init?.signal?.reason ?? new Error("aborted");
     });
