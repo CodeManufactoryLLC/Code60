@@ -1,5 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { PLUGINS } from "../bridge/index.js";
+import { showPlugins } from "./navigation.js";
 import { BackendStatus, escapeClosesNavigation, PageTabBar } from "./page-tabs.js";
 import { initialTabs, type SettingsSectionId } from "./tabs.js";
 
@@ -63,7 +65,7 @@ describe("database connection navigation", () => {
     expect(groups.map(items)).toEqual([
       ["automations", "workflows"],
       ["github", "mcp-servers", "providers"],
-      ["vector-search", "memory"],
+      ["vector-search", "memory", "openspec"],
       ["commands", "prompts"],
       ["tables", "debugger", "health-check", "heartbeat", "system-manager", "usage"],
       [
@@ -71,6 +73,7 @@ describe("database connection navigation", () => {
         "appearance",
         "auto-approve",
         "polling-settings",
+        "plugins",
         "rules",
         "table-defaults",
         "text",
@@ -115,6 +118,23 @@ describe("database connection navigation", () => {
     expect(html.match(/aria-controls="panel-mcp-servers"/g)).toHaveLength(1);
     const ids = [...html.matchAll(/ id="([^"]+)"/g)].map((match) => match[1]);
     expect(new Set(ids).size).toBe(ids.length);
+  });
+  it("lists every plugin's page and drops it while the plugin is switched off", () => {
+    const rows = (html: string) =>
+      [...html.matchAll(/data-sidebar-item="([^"]+)"/g)].map((match) => match[1]);
+    const pluginPages = PLUGINS.map((plugin) => plugin.page.id);
+    expect(rows(navigation("/db"))).toEqual(expect.arrayContaining(pluginPages));
+    try {
+      showPlugins(Object.fromEntries(PLUGINS.map((plugin) => [plugin.id, false])));
+      const html = navigation("/db");
+      for (const page of pluginPages) {
+        expect(rows(html)).not.toContain(page);
+        expect(html).not.toContain(`aria-controls="panel-${page}"`);
+      }
+      expect(rows(html)).toContain("plugins");
+    } finally {
+      showPlugins(undefined);
+    }
   });
   it.each([true, false])(
     "marks the sidebar busy only while navigation is in flight (%s)",
