@@ -83,7 +83,7 @@ Schema version: 1
 
 - ID: `debugger`
 - Status: shipped
-- Purpose: One Problems table lists every case, open and resolved, and answers five questions for each: what was detected and by which check, who it was escalated to (Code60, then Relay, then you) and who holds it, whether it was handled, what is scheduled next, and the repairs and Relay briefs used and left. Filter to Waiting on you, In progress or Resolved; expand a case for its fix, runbook and timeline. Code60 repairs what its catalog covers, with retries and backoff; what it cannot repair goes to Relay with a short brief; only what neither can fix reaches you, as one question. Cases come from Health Check, Maintenance, failed scheduled jobs, workflows and agent runs; workflows mid-repair show live, unescalated. Diagnose everything runs the passive Health Check probes; each open case's menu offers Check again, Ask Relay and Repair now (its one Maintenance fix).
+- Purpose: One Problems table lists every case, open and resolved, with five answers each: what was detected and by which check, who it was escalated to (Code60, then Relay, then you), whether it was handled, what is scheduled next, and the repairs and Relay briefs used and left. Filter by status; expand a row for details. Code60 repairs what its catalog covers; what it cannot repair goes to Relay; only what neither can fix reaches you. Cases come from Health Check, Maintenance, failed jobs, workflows and agent runs; repairing workflows show live. Diagnose everything runs the passive Health Check probes; each open case's menu offers Check again, Ask Relay and Repair now.
 - Access: System → Debugger (also Apps → Debugger)
 - Prerequisite: none
 - Agent access: existing-tools
@@ -111,12 +111,12 @@ Schema version: 1
 
 - ID: `alerts`
 - Status: shipped
-- Purpose: Surface items needing human attention in the header bell with unread count, links and read/unread management; the desktop app also shows them as system notifications while its window is in the background, plus a Dock badge and tray entry.
-- Access: Header → Alerts bell; Settings → Notifications
+- Purpose: Surface items needing human attention in the header bell with unread count, links and read/unread management, and triage them in the Inbox; the desktop app also shows them as system notifications while its window is in the background, plus a Dock badge and tray entry.
+- Access: Header → Alerts bell; Sidebar → Inbox; Settings → Notifications
 - Prerequisite: none
 - Agent access: human-only
-- Confirmation: None.
-- Limits: Database-independent, persisted privately in backend state; links target only internal destinations; never stores prompts, transcripts, credentials or paths, and never exposed to agents, MCP or awareness. Notifications are desktop-only; the backend reduces them to the chosen detail (full, kind, count) before the shell reads them (SEC-1.6.11).
-- Pages: none
+- Confirmation: Allow once and Deny answer once; Done dismisses.
+- Limits: Database-independent, persisted privately in backend state; links target only internal destinations; never stores prompts, transcripts, credentials or paths, and never exposed to agents, MCP or awareness. Notifications are desktop-only; the backend reduces them to the chosen detail (full, kind, count) before the shell reads them (SEC-1.6.11). Inbox splits Needs you from For your info by project and reads approvals live; keys J/K/Enter/A/D/E/U.
+- Pages: `inbox`
 - Settings sections: `notifications`
 - Tools: none

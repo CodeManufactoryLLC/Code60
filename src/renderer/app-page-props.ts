@@ -1,5 +1,6 @@
 import type { Dispatch, SetStateAction } from "react";
-import type { Action, ApplicationClient, DesktopRun } from "../bridge/index.js";
+import type { Action, AlertRecord, ApplicationClient, DesktopRun } from "../bridge/index.js";
+import type { AlertsState } from "./alerts.js";
 import type { useAppPreferences } from "./app-preferences.js";
 import type { FileTabAction, FileTabs } from "./file-tabs.js";
 import type { FileBrowser } from "./files.js";
@@ -56,4 +57,6 @@ export interface AppPagesProps {
   act(action: Action): Promise<boolean>;
   fileAction(action: FileTabAction): void;
   accept: (snapshot: import("../bridge/index.js").Snapshot) => void;
+  alerts: AlertsState;
+  openAlert(alert: AlertRecord): void;
 }
