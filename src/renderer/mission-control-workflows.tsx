@@ -173,10 +173,6 @@ export function MissionControlWorkflows({
 
   return (
     <section className="mission-control-workflows-pane" aria-label="Workflows">
-      <div className="mission-control-workflows-header">
-        <span className="mission-control-workflows-title">Workflows</span>
-      </div>
-
       <div className="mission-control-workflows-body">
         {error && entries.length === 0 ? (
           <ErrorNotice message={error} />

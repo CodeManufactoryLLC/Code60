@@ -388,7 +388,8 @@ export function computePlotGeometry(
     roundCoord(plotBottom - fraction * plotHeight),
   );
 
-  const desiredXTicks = width < 560 ? 4 : width < 820 ? 5 : 6;
+  // Room for one "10:03:01 AM" label per 130px, so narrow workbench panels never overlap them.
+  const desiredXTicks = Math.max(2, Math.min(6, Math.floor(width / 130) + 1));
   const xTicks: AxisTick[] = [];
   if (count > 0) {
     const tickCount = Math.min(desiredXTicks, count);
