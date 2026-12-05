@@ -57,9 +57,21 @@
       margin: 0 0 space.$spacing-04;
     }
 
-    .debugger-section-intro {
-      margin: 0 0 space.$spacing-05;
-      color: var(--cds-text-secondary);
+    .debugger-cases-header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: space.$spacing-04;
+      margin-block-end: space.$spacing-04;
+
+      .debugger-section-title {
+        margin: 0;
+      }
+    }
+
+    .debugger-filter {
+      inline-size: min(100%, 38rem);
     }
 
     .debugger-autonomy {
@@ -81,39 +93,76 @@
       color: var(--cds-text-secondary);
     }
 
-    .debugger-waiting {
-      display: grid;
-      gap: space.$spacing-05;
-      margin: 0;
-      padding: 0;
-      list-style: none;
-    }
-
-    .debugger-waiting-item {
-      display: grid;
-      gap: space.$spacing-03;
-      padding: space.$spacing-05;
-      border-inline-start: 3px solid var(--cds-support-error);
-      background: var(--cds-layer);
+    .debugger-cases td {
+      vertical-align: top;
+      padding-block: space.$spacing-04;
 
       p {
         margin: 0;
       }
-
-      .debugger-row-actions {
-        justify-content: flex-start;
-      }
     }
 
-    .debugger-waiting-title {
+    .debugger-cell-main {
       font-weight: 600;
     }
 
-    .debugger-row-actions {
+    .debugger-trail {
       display: flex;
       flex-wrap: wrap;
-      justify-content: flex-end;
+      margin: 0;
+      padding: 0;
+      list-style: none;
+
+      li + li::before {
+        content: '\2192';
+        padding-inline: space.$spacing-02;
+        color: var(--cds-text-secondary);
+      }
+    }
+
+    .debugger-trail-current {
+      font-weight: 600;
+      text-decoration: underline;
+      text-underline-offset: 0.2em;
+    }
+
+    .debugger-handled {
+      display: flex;
+      align-items: flex-start;
       gap: space.$spacing-02;
+
+      svg {
+        flex: none;
+        margin-block-start: 0.125rem;
+      }
+    }
+
+    .debugger-handled-fixed svg {
+      fill: var(--cds-support-success);
+    }
+
+    .debugger-handled-closed svg,
+    .debugger-handled-pending svg {
+      fill: var(--cds-icon-secondary);
+    }
+
+    .debugger-handled-working svg {
+      fill: var(--cds-support-info);
+    }
+
+    .debugger-handled-waiting svg {
+      fill: var(--cds-support-error);
+    }
+
+    .debugger-question {
+      margin-block-start: space.$spacing-02;
+    }
+
+    .debugger-handled-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: space.$spacing-04;
+      margin-block-start: space.$spacing-02;
     }
 
     .debugger-focus-row td {
@@ -134,10 +183,16 @@
       color: var(--cds-text-secondary);
     }
 
-    .debugger-symptoms {
+    .debugger-timeline {
+      display: grid;
+      gap: space.$spacing-02;
       margin: 0;
       padding-inline-start: space.$spacing-05;
-      list-style: disc;
+      list-style: decimal;
+
+      time {
+        color: var(--cds-text-secondary);
+      }
     }
   }
 }
