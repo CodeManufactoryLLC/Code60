@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 import type { ApplicationClient, PlanSummary, ReviewSummary } from "../bridge/index.js";
-import { FilePanel, RevisionList } from "./file-panel.js";
+import { FilePanel } from "./file-panel.js";
 import { emptyFileTabs, updateFileTabs } from "./file-tabs.js";
 import type { FileBrowser } from "./files.js";
 
@@ -126,31 +126,29 @@ it.each(["empty", "blank"])("groups %s tab choices in one centered action list",
   expect(html.match(/class="file-panel-empty"/g)).toHaveLength(1);
 });
 
-it("nests all revisions under their task without a review dropdown or diff", () => {
-  const html = renderToStaticMarkup(
-    <RevisionList
-      reviews={[
-        review("current", "Current task", "chat"),
-        review("saved", "Saved task", "old-chat"),
-      ]}
-      onOpen={() => {}}
-    />,
-  );
-  expect(html).toContain('aria-label="Task revisions"');
-  expect(html).toMatch(
-    /<section aria-label="Current task"><h3 class="revision-task"[^>]*>.*Current task.*<\/h3><ul>/,
-  );
-  expect(html).toMatch(
-    /<section aria-label="Saved task"><h3 class="revision-task"[^>]*>.*Saved task.*<\/h3><ul>/,
-  );
-  expect(html.match(/revision-latest/g)).toHaveLength(2);
-  expect(html.match(/data-open/g)).toBeNull();
-  expect(html.match(/<button/g)).toHaveLength(4);
-  expect(html.match(/Revision 1/g)).toHaveLength(2);
-  expect(html.match(/Revision 2/g)).toHaveLength(2);
-  expect(html).toContain('d="M28.5,32a3.4762');
-  expect(html).toContain('d="M29,30h-8v-2h8v2');
-  expect(html).not.toMatch(/<select|review-panel|monaco/);
+it("lists Changes by file without reading reviews during render", () => {
+  const readReview = vi.fn();
+  const api = { readReview } as unknown as ApplicationClient;
+  const render = (reviews: ReviewSummary[]) =>
+    renderToStaticMarkup(
+      <FilePanel
+        tabs={updateFileTabs(emptyFileTabs(), { type: "changes" })}
+        onAction={() => {}}
+        browser={{} as FileBrowser}
+        open
+        active
+        api={api}
+        reviews={reviews}
+        onOpenProject={() => {}}
+        onToggle={() => {}}
+      />,
+    );
+  const html = render([review("current", "Current task", "chat")]);
+  expect(html).toContain('aria-label="Changed files"');
+  expect(html).toContain("Loading changes…");
+  expect(html).not.toMatch(/Revision \d|<select|review-panel|monaco/);
+  expect(render([])).toContain("No changes yet.");
+  expect(readReview).not.toHaveBeenCalled();
 });
 
 it.each(["blank", "recall", "changes"] as const)("omits Close from the %s page", (kind) => {
