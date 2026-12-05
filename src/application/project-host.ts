@@ -1,5 +1,27 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
+import type { ConfirmationId } from "../bridge/index.js";
+
+/** The confirmation each closing project action asks for, with the folder it acts on. */
+export function projectActionConfirmation(
+  type: "close" | "remove" | "stop-folder",
+  folder: string,
+): [ConfirmationId, string] {
+  if (type === "close")
+    return [
+      "close-project",
+      `Close ${folder} and stop its project-owned work? Relay workers in this folder will keep running.`,
+    ];
+  if (type === "remove")
+    return [
+      "remove-project",
+      `Close ${folder}, stop its project-owned work and remove it from recent projects? The folder and its saved chats and runs are not deleted, and you can add it again later.`,
+    ];
+  return [
+    "stop-folder",
+    `Stop project work and Relay workers in ${folder}? Other folders will keep running.`,
+  ];
+}
 
 /** An instance is not a path: closing/reopening a directory never revives old work. */
 export interface ProjectRuntime<State> {

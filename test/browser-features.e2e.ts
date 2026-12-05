@@ -2751,6 +2751,22 @@ test("browser: top-level Chat button opens Relay with Carbon Chat History at the
     await expect(confirmDialog).toBeVisible();
     await confirmDialog.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(confirmDialog).toBeHidden();
+
+    // Remove Project asks for its own confirmation; cancelling keeps the project listed.
+    const removeChat = await openNewChatModal(page);
+    await removeChat
+      .getByRole("button", { name: `Remove Project ${projectName}`, exact: true })
+      .click();
+    const removeDialog = page.getByRole("dialog", { name: "Remove project?" });
+    await expect(removeDialog).toBeVisible();
+    await removeDialog.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(removeDialog).toBeHidden();
+    await expect(
+      (await openNewChatModal(page)).getByRole("button", {
+        name: `Remove Project ${projectName}`,
+        exact: true,
+      }),
+    ).toBeVisible();
   } finally {
     await fixture.close();
   }

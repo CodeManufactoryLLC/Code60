@@ -104,7 +104,7 @@ import { McpRuntime, type McpRuntimePorts } from "./mcp-runtime.js";
 import { MemoryService } from "./memory-service.js";
 import { ModelDefaults } from "./model-defaults.js";
 import type { DesktopPreferences } from "./preferences.js";
-import { ProjectHost } from "./project-host.js";
+import { ProjectHost, projectActionConfirmation } from "./project-host.js";
 import { ProjectSessionStore } from "./project-session.js";
 import type { OpenProjectDatabase, ProjectDatabase } from "./projects.js";
 import { effectivePrompts } from "./prompt-templates.js";
@@ -1934,14 +1934,7 @@ export class ApplicationHost {
           if (request.type === "select") return this.selectProject(owner.id);
           if (!this.workspace) throw new Error("This project is no longer open");
           const folder = this.workspace.dir;
-          if (
-            !(await this.dialogs.confirm(
-              request.type === "close" ? "close-project" : "stop-folder",
-              request.type === "close"
-                ? `Close ${folder} and stop its project-owned work? Relay workers in this folder will keep running.`
-                : `Stop project work and Relay workers in ${folder}? Other folders will keep running.`,
-            ))
-          )
+          if (!(await this.dialogs.confirm(...projectActionConfirmation(request.type, folder))))
             return;
           const stopped = await Promise.allSettled([
             this.stopProject(),
@@ -1949,12 +1942,17 @@ export class ApplicationHost {
           ]);
           if (stopped.some((result) => result.status === "rejected"))
             throw new Error("Some project work could not be stopped. The project was kept open.");
-          if (request.type === "close") {
+          if (request.type !== "stop-folder") {
             await this.terminals.closeByProject(owner.id);
             if (this.projectHost.selected === owner) this.relaySelected = true;
             this.projectHost.remove(owner);
             this.projectSessionPaths = this.projectSessionPaths.filter((path) => path !== folder);
             await this.saveOpenProjects();
+          }
+          if (request.type === "remove" && this.database) {
+            await this.search.clearSearch();
+            this.database.remove(folder);
+            this.projects = this.database.list();
           }
           this.poller.invalidate(["history", "files", "worktrees"]);
           this.changed();

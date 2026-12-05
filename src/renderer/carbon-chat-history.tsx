@@ -300,6 +300,24 @@ export default function CarbonChatHistory({
                           >
                             Close Project
                           </AppButton>
+                          <AppButton
+                            type="button"
+                            variant="quiet"
+                            className="destructive"
+                            disabled={navigation.pending}
+                            aria-label={`Remove Project ${name}`}
+                            title="Close the project and remove it from recent projects. Its folder, chats and runs are kept."
+                            onClick={() => {
+                              setNewChatOpen(false);
+                              void navigation.projectAction({
+                                type: "remove",
+                                projectId: project.id,
+                              });
+                            }}
+                          >
+                            <Icon name="trash-can" />
+                            Remove Project
+                          </AppButton>
                         </div>
                       </li>
                     );
