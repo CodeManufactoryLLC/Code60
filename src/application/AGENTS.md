@@ -206,6 +206,13 @@ new loopback listeners.
 ApplicationHost composes focused facades rather than growing more public methods:
 `mcpOperations` (`McpOperations`, Apps → MCP Servers human operations), `health`
 (`HostHealth`, Health Check ports) and `heartbeat` (`HostHeartbeat`, Heartbeat ports).
+Feature behavior lives in `host-*.ts`: `chats`, `chatTools`, `changes`, `runs`, `reviewing`,
+`planning`, `git`, `polling`, `snapshots`, `knowledgeModel`, `search`, `ragIndex`,
+`library`, `providers`, `githubPage`, `memoryExtractions` and `projectTasks`. The host
+keeps composition, the action queue, change publication and project, database and
+shutdown lifecycle. Facades reach per-project state through the `projects` registry
+port (`ProjectState` in `host-project-state.ts`); `test/application-host-budget.test.ts`
+caps the size of `controller.ts` and of each facade.
 Each facade receives only a narrow ports object (serialization, confirmation, closing,
 snapshot reads) built in the ApplicationHost constructor; it never reaches into host
 private state. Gateway handlers call the facade directly. Extract further groups the

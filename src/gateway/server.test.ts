@@ -186,10 +186,13 @@ it("uses the trusted host path boundary before provider detection", async () => 
       agents: { copilot: { command: [join(directory, "never-executable")] } },
     }),
   );
-  await gateway.application.beginAgentSetup({ mode: "primary" });
+  await gateway.application.providers.beginAgentSetup({ mode: "primary" });
   const session = gateway.application.snapshot().agentSetup?.session;
   if (!session) throw Error("Missing provider setup session");
-  await gateway.application.attemptAgentSetup({ provider: "copilot", sessionId: session.id });
+  await gateway.application.providers.attemptAgentSetup({
+    provider: "copilot",
+    sessionId: session.id,
+  });
   expect(refreshPath).toHaveBeenCalledOnce();
   expect(gateway.application.snapshot().agentSetup?.session?.phase).toBe("failed");
 });
@@ -213,10 +216,13 @@ it.runIf(hostPlatform().os !== "win32")(
       join(directory, "config/code60/config.json"),
       JSON.stringify({ agents: { copilot: { command: ["late-copilot"] } } }),
     );
-    await gateway.application.beginAgentSetup({ mode: "primary" });
+    await gateway.application.providers.beginAgentSetup({ mode: "primary" });
     const session = gateway.application.snapshot().agentSetup?.session;
     if (!session) throw Error("Missing provider setup session");
-    await gateway.application.attemptAgentSetup({ provider: "copilot", sessionId: session.id });
+    await gateway.application.providers.attemptAgentSetup({
+      provider: "copilot",
+      sessionId: session.id,
+    });
     expect(refreshPath).toHaveBeenCalledOnce();
     // The script fails its handshake, but only after detection found it on the refreshed PATH.
     expect(gateway.application.snapshot().agentSetup?.session?.error).not.toMatch(/not found/);

@@ -98,7 +98,7 @@ describe("application operation handlers", () => {
         { path: "controller.mcpOperations.read", args: [target] },
         { path: "controller.terminals.write", args: [{ id: "t", data: "x" }] },
         { path: "controller.memory.detail", args: ["m1"] },
-        { path: "controller.deleteConfiguration", args: ["c1", 4] },
+        { path: "controller.library.deleteConfiguration", args: ["c1", 4] },
         { path: "controller.projectTasks.list", args: [task] },
         { path: "controller.projectTasks.delete", args: [{ ...task, id: task.projectId }] },
       ]),
