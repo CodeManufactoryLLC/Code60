@@ -726,6 +726,27 @@ export class RelayService {
     await this.connect();
   }
 
+  /**
+   * Memory for one Relay connection. Its turns are captured under `continuityKey`, which is new
+   * for each connection so Undo and turn ordinals stay within it, while recall is owned by the
+   * Relay itself: what one connection learns is there for the next. Recall widens only to the
+   * targets of the current task's workers.
+   */
+  private connectionMemory(store: RelayStore, current: () => boolean): CoreDeps {
+    const targets = () => {
+      const task = this.task;
+      if (!task || !current()) return [];
+      return this.execution
+        .list(task)
+        .filter((worker) => worker.owner.taskId === task.taskId)
+        .map((worker) => worker.target);
+    };
+    return (
+      this.memory?.attach(this.deps, "relay", null, this.continuityKey, targets, store.id) ??
+      this.deps
+    );
+  }
+
   private async stopChat(force = false): Promise<void> {
     this.dropSystemBriefs();
     this.browserTurn = undefined;
@@ -923,14 +944,7 @@ export class RelayService {
       this.continuityKey = `${store.id}:session:${randomUUID()}`;
       chat = await prepareOrchestrationChat(
         {
-          ...(this.memory?.attach(this.deps, "relay", null, this.continuityKey, () => {
-            const task = this.task;
-            if (!task || !current()) return [];
-            return this.execution
-              .list(task)
-              .filter((worker) => worker.owner.taskId === task.taskId)
-              .map((worker) => worker.target);
-          }) ?? this.deps),
+          ...this.connectionMemory(store, current),
           agents: {
             start: async (spec, signal) => {
               if (!current()) throw new Error("Relay connection was superseded");
@@ -1493,14 +1507,7 @@ export class RelayService {
       this.continuityKey ||= `${store.id}:session:${randomUUID()}`;
       nextChat = await prepareOrchestrationChat(
         {
-          ...(this.memory?.attach(this.deps, "relay", null, this.continuityKey, () => {
-            const task = this.task;
-            if (!task || !current()) return [];
-            return this.execution
-              .list(task)
-              .filter((worker) => worker.owner.taskId === task.taskId)
-              .map((worker) => worker.target);
-          }) ?? this.deps),
+          ...this.connectionMemory(store, current),
           agents: {
             start: async (spec, signal) => {
               if (!current()) throw new Error("Relay connection was superseded");

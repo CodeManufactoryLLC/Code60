@@ -71,6 +71,7 @@ describe("database connection navigation", () => {
         "appearance",
         "auto-approve",
         "polling-settings",
+        "notifications",
         "rules",
         "table-defaults",
         "text",

@@ -39,6 +39,10 @@ const WHITESPACE_CODE_POINTS = [
 /** Blank memories produce no chunks; selecting them for embedding would never make progress. */
 const EMBEDDABLE_TEXT = `trim(json_extract(m.value,'$.text'),char(${WHITESPACE_CODE_POINTS.join(",")}))<>''`;
 
+/** A Relay or Custom Assistant connection's capture key; its first group is the owning Relay. */
+const RELAY_SESSION =
+  /^(relay:.+):session:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
 /** Runs only in a Node sidecar. SQLite has a separate schema from project databases. */
 export class MemoryStore {
   private readonly db: DatabaseSync;
@@ -72,7 +76,7 @@ export class MemoryStore {
     }
     this.db.exec("PRAGMA journal_mode=DELETE; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=1000;");
     const version = Number(this.db.prepare("PRAGMA user_version").get()?.user_version);
-    if (version > 2) {
+    if (version > 3) {
       this.db.close();
       throw new Error("A newer Code60 created this memory database");
     }
@@ -125,6 +129,7 @@ export class MemoryStore {
           );
         });
       }
+      if (version < 3) this.transaction(() => this.migrateOwners());
       // Sources never committed by a completed turn cannot be recovered after restart.
       this.db.exec("DELETE FROM sources WHERE committed=0;");
     } catch (error) {
@@ -198,15 +203,41 @@ export class MemoryStore {
       );
     `);
   }
-  register(key: string, label: string, path: string | null) {
+  /**
+   * Version 3 separates who recalls a conversation's memories (`owner`) from the row that captures
+   * its turns. Relay and Custom Assistants capture each connection under its own key, because turn
+   * ordinals and Undo are per connection, but what they learn belongs to the Relay itself. Rows
+   * written before then own themselves, except Relay sessions, which go back to their Relay.
+   */
+  private migrateOwners() {
+    const columns = this.db.prepare("PRAGMA table_info(conversations)").all();
+    if (!columns.some((column) => column.name === "owner"))
+      this.db.exec("ALTER TABLE conversations ADD COLUMN owner TEXT");
+    this.db.exec("UPDATE conversations SET owner=id WHERE owner IS NULL");
+    const update = this.db.prepare("UPDATE conversations SET owner=? WHERE id=?");
+    for (const row of this.db.prepare("SELECT id,key FROM conversations").all()) {
+      const [key] = decode(row.key) as [unknown];
+      if (typeof key !== "string") continue;
+      const relay = RELAY_SESSION.exec(key)?.[1];
+      if (relay) update.run(relay, String(row.id));
+    }
+    this.db.exec(
+      "CREATE INDEX IF NOT EXISTS conversations_owner ON conversations(owner); PRAGMA user_version=3;",
+    );
+  }
+  /**
+   * `owner` names whose memories this conversation recalls. Leave it out for a conversation that
+   * owns its own; Relay passes its stable identity so every connection shares what it learned.
+   */
+  register(key: string, label: string, path: string | null, owner?: string) {
     const project = path ? this.project(path) : null;
     const fullKey = json([key, project]);
     const previous = this.db.prepare("SELECT id FROM conversations WHERE key=?").get(fullKey);
     const id = previous ? String(previous.id) : randomUUID();
     if (!previous)
       this.db
-        .prepare("INSERT INTO conversations (id,key,project,label) VALUES (?,?,?,?)")
-        .run(id, fullKey, project, label.slice(0, 256));
+        .prepare("INSERT INTO conversations (id,key,project,label,owner) VALUES (?,?,?,?,?)")
+        .run(id, fullKey, project, label.slice(0, 256), owner ?? id);
     return { id, projectId: project };
   }
   project(path: string, expected?: { device: bigint; inode: bigint }) {
@@ -425,16 +456,17 @@ export class MemoryStore {
     provider: string,
   ): MemoryRecord | undefined {
     const fingerprint = normalize(candidate.text);
+    const owner = String(this.conversation(cid).owner);
     const eventAt = sources.find((s) => s.id === candidate.citations[0]?.sourceId)?.at ?? now();
     const duplicate = this.db
       .prepare(
-        `SELECT id FROM memories m WHERE fingerprint=? AND project IS ? AND (scope='project' OR cid=?) AND type=? AND json_extract(value,'$.condition') IS ? AND json_extract(value,'$.subject')=? AND (type NOT IN ('episodic','history') OR json_extract(value,'$.eventAt')=?)
+        `SELECT id FROM memories m WHERE fingerprint=? AND project IS ? AND (scope='project' OR cid IN (SELECT id FROM conversations WHERE owner=?)) AND type=? AND json_extract(value,'$.condition') IS ? AND json_extract(value,'$.subject')=? AND (type NOT IN ('episodic','history') OR json_extract(value,'$.eventAt')=?)
           AND NOT EXISTS (SELECT 1 FROM json_each(m.value,'$.citations') c JOIN suppressed s ON s.source=json_extract(c.value,'$.sourceId'))`,
       )
       .get(
         fingerprint,
         project,
-        cid,
+        owner,
         candidate.type,
         candidate.condition,
         candidate.subject,
@@ -445,10 +477,10 @@ export class MemoryStore {
       throw new Error("Memory record limit reached");
     const previous = this.db
       .prepare(
-        `SELECT value FROM memories m WHERE project IS ? AND (scope='project' OR cid=?) AND state IN ('active','disputed') AND json_extract(value,'$.subject')=? AND type=? AND json_extract(value,'$.condition') IS ? AND fingerprint<>?
+        `SELECT value FROM memories m WHERE project IS ? AND (scope='project' OR cid IN (SELECT id FROM conversations WHERE owner=?)) AND state IN ('active','disputed') AND json_extract(value,'$.subject')=? AND type=? AND json_extract(value,'$.condition') IS ? AND fingerprint<>?
           AND NOT EXISTS (SELECT 1 FROM json_each(m.value,'$.citations') c JOIN suppressed s ON s.source=json_extract(c.value,'$.sourceId')) LIMIT 65`,
       )
-      .all(project, cid, candidate.subject, candidate.type, candidate.condition, fingerprint)
+      .all(project, owner, candidate.subject, candidate.type, candidate.condition, fingerprint)
       .map((row) => parseValue(memoryRecordSchema, decode(row.value)));
     if (previous.length > 64) throw new Error("Too many conflicting memories for this subject");
     const human = candidate.citations.every(
@@ -556,9 +588,9 @@ export class MemoryStore {
     const conversation = this.conversation(cid);
     return {
       clause:
-        "(scope='global' OR (scope='conversation' AND cid=?) OR (scope='project' AND (project=? OR project IN (SELECT value FROM json_each(?)))))",
+        "(scope='global' OR (scope='conversation' AND cid IN (SELECT id FROM conversations WHERE owner=?)) OR (scope='project' AND (project=? OR project IN (SELECT value FROM json_each(?)))))",
       values: [
-        cid,
+        String(conversation.owner),
         conversation.project == null ? null : String(conversation.project),
         json(projects),
       ] as (string | null)[],
@@ -732,12 +764,12 @@ export class MemoryStore {
       .prepare(`SELECT id,value FROM memories m WHERE id>? AND state='active' AND
       (json_extract(value,'$.pinned')=1 OR created>?) AND
       NOT EXISTS (SELECT 1 FROM json_each(m.value,'$.citations') c JOIN suppressed s ON s.source=json_extract(c.value,'$.sourceId')) AND
-      (scope='global' OR (scope='conversation' AND cid=?) OR (scope='project' AND (project=? OR project IN (SELECT value FROM json_each(?)))))
+      (scope='global' OR (scope='conversation' AND cid IN (SELECT id FROM conversations WHERE owner=?)) OR (scope='project' AND (project=? OR project IN (SELECT value FROM json_each(?)))))
       ORDER BY id LIMIT ?`)
       .all(
         after,
         this.retentionCutoff(),
-        cid,
+        String(conversation.owner),
         conversation.project == null ? null : String(conversation.project),
         json(projects),
         limit,
@@ -769,12 +801,12 @@ export class MemoryStore {
       WHERE memory_fts MATCH ? AND m.state='active' AND
       (json_extract(m.value,'$.pinned')=1 OR m.created>?) AND
       NOT EXISTS (SELECT 1 FROM json_each(m.value,'$.citations') c JOIN suppressed s ON s.source=json_extract(c.value,'$.sourceId')) AND
-      (m.scope='global' OR (m.scope='conversation' AND m.cid=?) OR (m.scope='project' AND (m.project=? OR m.project IN (SELECT value FROM json_each(?)))))
+      (m.scope='global' OR (m.scope='conversation' AND m.cid IN (SELECT id FROM conversations WHERE owner=?)) OR (m.scope='project' AND (m.project=? OR m.project IN (SELECT value FROM json_each(?)))))
       ORDER BY rank,m.id LIMIT 100`)
       .all(
         match,
         this.retentionCutoff(),
-        cid,
+        String(conversation.owner),
         conversation.project == null ? null : String(conversation.project),
         json(projects),
       )

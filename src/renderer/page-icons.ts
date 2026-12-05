@@ -18,6 +18,7 @@ export const sidebarGroups = {
     "appearance",
     "auto-approve",
     "polling-settings",
+    "notifications",
     "rules",
     "table-defaults",
     "text",
