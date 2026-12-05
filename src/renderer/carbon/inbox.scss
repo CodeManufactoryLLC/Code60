@@ -1,0 +1,205 @@
+@use '@carbon/react/scss/type';
+@use '@carbon/react/scss/spacing' as space;
+
+// The Inbox root is the page's one scroll container, like Usage and Health Check; no box
+// inside it scrolls.
+@layer carbon-app {
+  .inbox-page {
+    @include type.type-style('body-01');
+    box-sizing: border-box;
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: space.$spacing-05;
+    min-inline-size: 0;
+    min-block-size: 0;
+    inline-size: 100%;
+    overflow: auto;
+    scrollbar-gutter: stable;
+    padding-block-end: space.$spacing-09;
+    color: var(--cds-text-primary);
+    background: var(--cds-background);
+
+    > * {
+      flex-shrink: 0;
+    }
+  }
+
+  .inbox-shortcuts {
+    @include type.type-style('helper-text-01');
+    display: flex;
+    flex-wrap: wrap;
+    gap: space.$spacing-03 space.$spacing-05;
+    margin: 0;
+    color: var(--cds-text-secondary);
+
+    kbd {
+      @include type.type-style('code-01');
+      padding: 0 space.$spacing-02;
+      border: 1px solid var(--cds-border-subtle-01);
+      background: var(--cds-layer-01);
+      color: var(--cds-text-primary);
+    }
+  }
+
+  .inbox-empty {
+    @include type.type-style('body-01');
+    margin: 0;
+    padding: space.$spacing-07 0;
+    color: var(--cds-text-secondary);
+  }
+
+  .inbox-section + .inbox-section {
+    margin-block-start: space.$spacing-07;
+  }
+
+  .inbox-section-title {
+    @include type.type-style('heading-compact-02');
+    display: flex;
+    align-items: center;
+    gap: space.$spacing-03;
+    margin: 0 0 space.$spacing-04;
+  }
+
+  .inbox-count {
+    @include type.type-style('label-01');
+    padding: 0 space.$spacing-03;
+    border-radius: 1rem;
+    background: var(--cds-layer-accent-01);
+    color: var(--cds-text-secondary);
+  }
+
+  .inbox-group + .inbox-group {
+    margin-block-start: space.$spacing-05;
+  }
+
+  .inbox-group-title {
+    @include type.type-style('label-01');
+    margin: 0 0 space.$spacing-02;
+    color: var(--cds-text-secondary);
+  }
+
+  .inbox-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    border-block-start: 1px solid var(--cds-border-subtle-01);
+  }
+
+  .inbox-item {
+    display: flex;
+    align-items: flex-start;
+    gap: space.$spacing-04;
+    padding: space.$spacing-04 space.$spacing-04 space.$spacing-04 space.$spacing-05;
+    border-block-end: 1px solid var(--cds-border-subtle-01);
+    background: var(--cds-layer-01);
+
+    &:hover {
+      background: var(--cds-layer-hover-01);
+    }
+  }
+
+  .inbox-item[data-read='false'] {
+    box-shadow: inset 3px 0 var(--cds-border-interactive);
+  }
+
+  // The app's focus token is transparent, so the keyboard selection uses the interactive border.
+  .inbox-item[data-selected='true'] {
+    background: var(--cds-layer-selected-01);
+    box-shadow: inset 0 0 0 2px var(--cds-border-interactive);
+  }
+
+  .inbox-item-leading {
+    display: inline-flex;
+    flex-shrink: 0;
+    padding-block-start: 0.125rem;
+  }
+
+  .inbox-item-body {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: space.$spacing-02;
+    min-inline-size: 0;
+  }
+
+  // A link-styled native button: the title opens the alert's destination.
+  .inbox-item-title {
+    @include type.type-style('body-compact-01');
+    align-self: flex-start;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--cds-link-primary);
+    font: inherit;
+    text-align: start;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+
+    &:hover {
+      color: var(--cds-link-primary-hover);
+      text-decoration: underline;
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--cds-focus);
+      outline-offset: 1px;
+    }
+  }
+
+  .inbox-item[data-read='false'] .inbox-item-title {
+    font-weight: 600;
+  }
+
+  .inbox-item-detail {
+    @include type.type-style('body-compact-01');
+    color: var(--cds-text-secondary);
+    overflow-wrap: anywhere;
+  }
+
+  .inbox-approval {
+    display: flex;
+    flex-direction: column;
+    gap: space.$spacing-02;
+  }
+
+  .inbox-approval-kind {
+    @include type.type-style('label-01');
+    color: var(--cds-text-secondary);
+  }
+
+  .inbox-approval-request {
+    @include type.type-style('code-01');
+    margin: 0;
+    padding: space.$spacing-03;
+    background: var(--cds-field-01);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .inbox-item-meta {
+    @include type.type-style('helper-text-01');
+    color: var(--cds-text-secondary);
+  }
+
+  .inbox-item-actions {
+    display: flex;
+    flex-shrink: 0;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: space.$spacing-03;
+  }
+
+  @media (max-width: 42rem) {
+    .inbox-item {
+      flex-wrap: wrap;
+    }
+
+    .inbox-item-actions {
+      inline-size: 100%;
+      justify-content: flex-start;
+      padding-inline-start: space.$spacing-07;
+    }
+  }
+}
