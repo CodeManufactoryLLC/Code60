@@ -27,6 +27,7 @@ import {
   isSettingsSection,
   pageAvailable,
   pageDefinitions,
+  pageHidden,
   settingsIcons,
   settingsLabels,
 } from "./navigation.js";
@@ -362,6 +363,7 @@ const sidebarGroups = {
     "appearance",
     "auto-approve",
     "polling-settings",
+    "plugins",
     "rules",
     "table-defaults",
     "text",
@@ -466,6 +468,8 @@ function PageTabList({
     sidebarGroups[group].some((item) => item === activeItem)
       ? JSON.stringify([activeItem, tabs.active])
       : undefined;
+  // A switched-off plugin's page leaves the sidebar entirely (Settings → Plugins).
+  const shown = (item: SidebarItem) => isSettingsSection(item) || !pageHidden(item);
   const visible = [
     ...primaryItems,
     ...groupNames.flatMap<GroupItem>((group) => [...sidebarGroups[group]]),
@@ -549,7 +553,7 @@ function PageTabList({
     <SideNavItems className="page-tabs">
       <li className="cds--side-nav__item product-nav-primary">
         <div role="tablist" aria-label="Primary" aria-orientation="vertical">
-          {primaryItems.map((item) => (
+          {primaryItems.filter(shown).map((item) => (
             <div key={item} data-sidebar-item={item}>
               {link(item)}
             </div>
@@ -559,7 +563,7 @@ function PageTabList({
       {groupNames.map((group) => (
         <NavigationSection key={group} title={group} destination={destinationFor(group)}>
           <div role="tablist" aria-label={group} aria-orientation="vertical">
-            {sidebarGroups[group].map((item) => (
+            {sidebarGroups[group].filter(shown).map((item) => (
               <div key={item} data-sidebar-item={item}>
                 {link(item)}
               </div>
