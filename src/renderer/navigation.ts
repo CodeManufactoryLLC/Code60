@@ -9,6 +9,7 @@ import {
 import type { IconName } from "./icons.js";
 import type { NavigationIconName } from "./navigation-icons.js";
 import type { Command } from "./overlays.js";
+import { pageIcon, primaryItems } from "./page-icons.js";
 
 export { type ParentPageId, pages, parentPageIds };
 
@@ -73,16 +74,25 @@ export function pageCommands(
   navigate: (id: PageId) => void,
   settingsShortcut: string,
 ): Command[] {
+  // Primary pages first in the sidebar's conceptual order, then the rest alphabetically
+  // (UX-1.2.4).
+  const rank = (id: PageId) => {
+    const index = (primaryItems as readonly string[]).indexOf(id);
+    return index < 0 ? primaryItems.length : index;
+  };
+  const label = (id: PageId) => pageDefinitions[id].paletteLabel ?? pageDefinitions[id].label;
   return pages
     .filter(({ id }) => !pageDefinitions[id].internal)
-    .map(({ id }): Command => {
+    .map(({ id }) => id)
+    .sort((a, b) => rank(a) - rank(b) || label(a).localeCompare(label(b)))
+    .map((id): Command => {
       const page = pageDefinitions[id];
       const disabled = !pageAvailable(id, database);
       return {
         id,
-        label: page.paletteLabel ?? page.label,
+        label: label(id),
         group: "Pages",
-        icon: page.commandIcon ?? "document",
+        icon: page.commandIcon ?? pageIcon(id),
         checked: active === id,
         disabled,
         ...(disabled ? { reason: "Connect to a database first" } : {}),

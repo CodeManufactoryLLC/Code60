@@ -23,8 +23,6 @@
     --workspace-background: Canvas;
   }
 
-  .home-card:active:not(:disabled),
-  .navigation-card:has(> .home-card:active:not(:disabled)),
   button.primary:active:not(:disabled),
   button.destructive:active:not(:disabled),
   button.splash-enter:active:not(:disabled) {
@@ -407,7 +405,6 @@
   .workspace-breadcrumbs,
   .page-panel:not(#panel-chat),
   .chat-conversations,
-  .navigation-card,
   .file-panel,
   .settings-card,
   .settings-group {
@@ -426,12 +423,6 @@
 @media (forced-colors: active) {
   .sidebar .navigation-icon:not(.sidebar-card-header .navigation-icon) {
     opacity: 1;
-  }
-}
-
-@media (forced-colors: active) {
-  .home-card:focus-visible {
-    outline: 2px solid Highlight;
   }
 }
 

@@ -1,5 +1,5 @@
 import { Button } from "./carbon/button.js";
-import { Icon } from "./icons.js";
+import { Icon, type IconName } from "./icons.js";
 import type { NavigationIconName } from "./navigation-icons.js";
 
 interface NavigationCard {
@@ -7,6 +7,8 @@ interface NavigationCard {
   label: string;
   task?: string | undefined;
   icon?: NavigationIconName | undefined;
+  /** A Carbon icon drawn left of the label when the page supplies no artwork of its own. */
+  carbonIcon?: IconName | undefined;
   available: boolean;
   reason?: string;
   title?: string | undefined;
@@ -75,10 +77,16 @@ export function NavigationCards<Card extends NavigationCard>({
               }
               onClick={() => onOpen(card)}
             >
-              {renderArtwork && (
+              {renderArtwork ? (
                 <span className="navigation-destination-icon" aria-hidden="true">
                   {renderArtwork(card)}
                 </span>
+              ) : (
+                card.carbonIcon && (
+                  <span className="navigation-destination-icon" aria-hidden="true">
+                    <Icon name={card.carbonIcon} />
+                  </span>
+                )
               )}
               {card.task ? (
                 <span className="task-index-label">

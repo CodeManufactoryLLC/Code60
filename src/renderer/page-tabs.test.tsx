@@ -152,7 +152,7 @@ describe("database connection navigation", () => {
     expect(escapeClosesNavigation(false, false)).toBe(false);
     expect(escapeClosesNavigation(null, false)).toBe(false);
   });
-  it("shows the backend connection as a centered glyph whose words appear only on hover", () => {
+  it("shows the backend connection as a quiet dot, and a glyph only while reconnecting", () => {
     for (const [connected, label] of [
       [true, "Backend connected"],
       [false, "Reconnecting to backend…"],
@@ -162,8 +162,10 @@ describe("database connection navigation", () => {
       expect(html).toContain(`data-connected="${connected}"`);
       expect(html).toContain(`data-tooltip="${label}"`);
       expect(html).toContain(`<span class="sr-only">${label}</span>`);
-      expect(html).toContain("<svg");
+      expect(html.includes("<svg")).toBe(!connected);
+      expect(html.includes('class="backend-status-dot"')).toBe(connected);
     }
+    vi.stubGlobal("navigator", { platform: "Linux x86_64" });
     vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
     const header = renderToStaticMarkup(
       <PageTabBar
@@ -183,6 +185,30 @@ describe("database connection navigation", () => {
       /class="product-header-center"><span role="status" class="backend-status"/,
     );
     expect(header.split("</header>")[0]).not.toContain("auto-approve");
+    // The brand carries the wordmark badge, and Commands shows its shortcut beside the label.
+    expect(header).toMatch(/>Code<b class="wordmark-badge">60<\/b><\/span><\/a>/);
+    expect(header).toMatch(
+      /<span class="commands-label">Commands<\/span><kbd class="commands-kbd">Ctrl\+K<\/kbd>/,
+    );
+  });
+  it("shows ⌘K on the Commands button on a Mac", () => {
+    vi.stubGlobal("navigator", { platform: "MacIntel" });
+    vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
+    const header = renderToStaticMarkup(
+      <PageTabBar
+        theme="system"
+        onThemeChange={() => {}}
+        tabs={initialTabs}
+        settingsSection={null}
+        database={null}
+        onSelect={() => {}}
+        onOpenChat={() => {}}
+        onSettingsSectionSelect={() => {}}
+        navigation={{ busy: false }}
+      />,
+    );
+    expect(header).toContain('title="Commands (⌘K)"');
+    expect(header).toContain('<kbd class="commands-kbd">⌘K</kbd>');
   });
   it("puts a Carbon icon left of each primary page and each group heading", () => {
     const html = navigation(null);

@@ -1,4 +1,4 @@
-import { CheckmarkFilled, Misuse } from "@carbon/icons-react";
+import { Misuse } from "@carbon/icons-react";
 import {
   Button,
   Header,
@@ -21,7 +21,7 @@ import { AlertBellButton, AlertPopover, type HeaderAlertsProps } from "./alert-b
 import type { Theme } from "./appearance.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { Select as CarbonSelect } from "./carbon/fields.js";
-import { Icon, type IconName } from "./icons.js";
+import { Icon } from "./icons.js";
 import { Modal } from "./modal.js";
 import {
   isSettingsSection,
@@ -33,6 +33,7 @@ import {
 import type { NavigationActions } from "./navigation-actions.js";
 import { NavigationIcon } from "./navigation-icons.js";
 import { sidebarPageElementId } from "./navigation-tree.js";
+import { type NavigationGroup, primaryItems, sidebarGroups, topLevelIcons } from "./page-icons.js";
 import type { PageId, PageTabs, SettingsSectionId } from "./tabs.js";
 
 interface WindowControlsOverlay extends EventTarget {
@@ -58,8 +59,9 @@ function useWindowControlsOverlay(): boolean {
 }
 
 /**
- * The backend connection as one glyph at the top center of the header: a green check while
- * connected, a red cross while reconnecting. The words appear on hover and reach screen readers.
+ * The backend connection at the top center of the header: a small green dot while connected, so
+ * the healthy state stays quiet, and a red cross while reconnecting. The words appear on hover
+ * and reach screen readers.
  */
 const navigationMenuButtonId = "navigation-menu-button";
 
@@ -76,10 +78,13 @@ export function escapeClosesNavigation(event: unknown, open: boolean | undefined
 
 export function BackendStatus({ connected }: { connected: boolean }) {
   const label = connected ? "Backend connected" : "Reconnecting to backend…";
-  const Glyph = connected ? CheckmarkFilled : Misuse;
   return (
     <span role="status" className="backend-status" data-connected={connected} data-tooltip={label}>
-      <Glyph size={20} aria-hidden="true" focusable="false" />
+      {connected ? (
+        <span className="backend-status-dot" aria-hidden="true" />
+      ) : (
+        <Misuse size={20} aria-hidden="true" focusable="false" />
+      )}
       <span className="sr-only">{label}</span>
     </span>
   );
@@ -136,6 +141,8 @@ export function PageTabBar({
     document.getElementById(navigationMenuButtonId)?.focus();
   };
   const titleBar = useWindowControlsOverlay();
+  const commandsShortcut =
+    typeof navigator !== "undefined" && navigator.platform.startsWith("Mac") ? "⌘K" : "Ctrl+K";
   return (
     <>
       <Header
@@ -164,13 +171,15 @@ export function PageTabBar({
           <HeaderName
             prefix=""
             href="#panel-home"
+            // The badge is inline-block, which would make browsers name the link "Code 60".
+            aria-label="Code60"
             onClick={(event) => {
               event.preventDefault();
               closeNavigation();
               onSelect("home");
             }}
           >
-            Code60
+            Code<b className="wordmark-badge">60</b>
           </HeaderName>
         )}
         <HistoryControls
@@ -191,15 +200,13 @@ export function PageTabBar({
             onClick={commands}
             aria-haspopup="dialog"
             aria-keyshortcuts="Control+K Meta+K"
-            title={
-              typeof navigator !== "undefined" && navigator.platform.startsWith("Mac")
-                ? "Commands (⌘K)"
-                : "Commands (Ctrl+K)"
-            }
+            title={`Commands (${commandsShortcut})`}
             aria-label="Commands"
           >
             <Icon name="terminal" className="commands-icon" />
             <span className="commands-label">Commands</span>
+            {/* aria-label and aria-keyshortcuts name the button; the badge is for sighted users. */}
+            <kbd className="commands-kbd">{commandsShortcut}</kbd>
           </Button>
           <Button size="md" kind="ghost" aria-haspopup="dialog" onClick={() => setUtilities(true)}>
             Workspace
@@ -343,61 +350,12 @@ function HistoryControls({
   );
 }
 
-// Conceptual order (UX-1.2.3): Home first, then the user's project work, then Search,
-// then the conversational destinations.
-const primaryItems = ["home", "projects", "search", "chat", "custom-agents"] as const;
 // The sidebar names the concept; the page heading keeps the entity name.
 const sidebarLabels: { readonly [item: string]: string } = { "custom-agents": "Assistants" };
 
-// Groups run from everyday work to administration, with contributor and experimental
-// destinations last. Destinations inside a group are alphanumeric (UX-1.2.3).
-const sidebarGroups = {
-  Automations: ["automations", "workflows"],
-  Integrations: ["github", "mcp-servers", "providers"],
-  Knowledge: ["vector-search", "memory"],
-  Prompts: ["commands", "prompts"],
-  System: ["tables", "debugger", "health-check", "heartbeat", "system-manager", "usage"],
-  Settings: [
-    "about",
-    "appearance",
-    "auto-approve",
-    "polling-settings",
-    "rules",
-    "table-defaults",
-    "text",
-    "updates",
-  ],
-  "Contributor Tools": ["clone-code60", "episodic-memory", "rag"],
-  Experiments: [
-    "container-preview",
-    "decision-model",
-    "mission-control",
-    "web-server",
-    "token-vision",
-  ],
-} as const satisfies Record<string, readonly (PageId | SettingsSectionId)[]>;
-
-type NavigationGroup = keyof typeof sidebarGroups;
 type GroupItem = (typeof sidebarGroups)[NavigationGroup][number];
 type SidebarItem = (typeof primaryItems)[number] | GroupItem;
 const groupNames = Object.keys(sidebarGroups) as NavigationGroup[];
-
-/** The IBM Carbon icon left of each top-level row: the five primary pages and the group headings. */
-const topLevelIcons = {
-  home: "home",
-  projects: "folder",
-  search: "search",
-  chat: "chat",
-  "custom-agents": "ai-agent",
-  Automations: "flow",
-  Integrations: "plug",
-  Knowledge: "book",
-  Prompts: "prompt-template",
-  System: "chip",
-  Settings: "settings",
-  "Contributor Tools": "development",
-  Experiments: "chemistry",
-} as const satisfies Record<(typeof primaryItems)[number] | NavigationGroup, IconName>;
 
 function NavigationSection({
   title,

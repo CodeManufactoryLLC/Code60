@@ -110,4 +110,18 @@ describe("navigation registry", () => {
     expect(pageAvailable("apps", null)).toBe(true);
     expect(pageAvailable("sessions", null)).toBe(false);
   });
+  it("lists palette pages conceptually first, then alphabetically, each with its sidebar icon", () => {
+    const commands = pageCommands("home", null, () => {}, "Ctrl+,");
+    const labels = commands.map((command) => command.label);
+    expect(labels.slice(0, 4)).toEqual(["Home", "Projects", "Search", "Custom Assistants"]);
+    const rest = labels.slice(4);
+    expect(rest).toEqual([...rest].sort((a, b) => a.localeCompare(b)));
+    const icon = (id: string) => commands.find((command) => command.id === id)?.icon;
+    expect(icon("home")).toBe("home");
+    expect(icon("mcp-servers")).toBe("plug");
+    expect(icon("debugger")).toBe("chip");
+    expect(icon("logs")).toBe("database");
+    expect(icon("settings")).toBe("settings");
+    expect(commands.filter((command) => command.icon === "document")).toEqual([]);
+  });
 });
