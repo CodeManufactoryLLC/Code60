@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { OpenProject, ProjectTask } from "../bridge/index.js";
+import type { OpenProject, ProjectTask } from "../../../bridge/index.js";
 import {
   adjacentStatus,
   CARD_CONTROL_SELECTOR,

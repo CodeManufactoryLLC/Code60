@@ -7,6 +7,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ChatStore } from "../src/application/chat-store.js";
 import { ApplicationHost } from "../src/application/controller.js";
 import type { McpRuntimePorts } from "../src/application/index.js";
+import {
+  migratePlugins,
+  PLUGIN_MIGRATIONS,
+  type PluginStore,
+  sqliteStore,
+} from "../src/application/plugins/index.js";
 import type { DesktopPreferences } from "../src/application/preferences.js";
 import { ProjectSessionStore } from "../src/application/project-session.js";
 import { type ProjectDatabase, sqliteAvailable } from "../src/application/projects.js";
@@ -111,11 +117,27 @@ const databases = new Map<
     configurations: RunConfiguration[];
     prompts: Partial<PromptTemplates>;
     commands: Command[];
-    tasks: ProjectTask[];
+    store: PluginStore;
     failWrites: boolean;
   }
 >();
-const taskPaths = new WeakMap<ProjectTask, string>();
+/** A comparable copy of a fake database, with its plugin tables read out as rows. */
+function savedDatabase(path: string) {
+  const data = databases.get(path);
+  if (!data) return undefined;
+  const { store, ...rest } = data;
+  return { ...structuredClone(rest), tasks: store.all("SELECT * FROM code60_project_tasks") };
+}
+
+/** A real in-memory plugin store, so plugin hosts run their own SQL against the fake database. */
+function memoryPluginStore(): PluginStore {
+  const { DatabaseSync } = process.getBuiltinModule("node:sqlite") as typeof import("node:sqlite");
+  const db = new DatabaseSync(":memory:");
+  db.exec("CREATE TABLE code60_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)");
+  const store = sqliteStore(db);
+  migratePlugins(store, PLUGIN_MIGRATIONS);
+  return store;
+}
 const openDatabase = vi.fn((path: string, create: boolean): ProjectDatabase => {
   let data = databases.get(path);
   if (data === undefined) {
@@ -125,7 +147,7 @@ const openDatabase = vi.fn((path: string, create: boolean): ProjectDatabase => {
       configurations: [],
       prompts: {},
       commands: [],
-      tasks: [],
+      store: memoryPluginStore(),
       failWrites: false,
     };
     databases.set(path, data);
@@ -175,56 +197,7 @@ const openDatabase = vi.fn((path: string, create: boolean): ProjectDatabase => {
     deleteCommand: (id) => {
       shared.commands = shared.commands.filter((item) => item.id !== id);
     },
-    projectTasks: (project) =>
-      structuredClone(shared.tasks.filter((entry) => taskPaths.get(entry) === project)),
-    createProjectTask: (project, entry, at) => {
-      if (shared.failWrites) throw new Error("disk is full");
-      const created = {
-        ...entry,
-        position: shared.tasks.length,
-        revision: 1,
-        createdAt: at,
-        updatedAt: at,
-      };
-      taskPaths.set(created, project);
-      shared.tasks.push(created);
-    },
-    updateProjectTask: (project, edit, at) => {
-      const saved = shared.tasks.find(
-        (entry) => entry.id === edit.id && taskPaths.get(entry) === project,
-      );
-      if (!saved) throw new Error("This task no longer exists");
-      if (saved.revision !== edit.revision)
-        throw new Error("This task changed. Reload and try again.");
-      Object.assign(saved, {
-        name: edit.name ?? saved.name,
-        description: edit.description ?? saved.description,
-        status: edit.status,
-        revision: saved.revision + 1,
-        updatedAt: at,
-      });
-    },
-    placeProjectTask: (project, placement, at) => {
-      const saved = shared.tasks.find(
-        (entry) => entry.id === placement.id && taskPaths.get(entry) === project,
-      );
-      if (!saved) throw new Error("This task no longer exists");
-      if (saved.revision !== placement.revision)
-        throw new Error("This task changed. Reload and try again.");
-      Object.assign(saved, {
-        status: placement.status,
-        position: placement.index,
-        revision: saved.revision + 1,
-        updatedAt: at,
-      });
-    },
-    deleteProjectTask: (project, id) => {
-      const before = shared.tasks.length;
-      shared.tasks = shared.tasks.filter(
-        (entry) => entry.id !== id || taskPaths.get(entry) !== project,
-      );
-      return shared.tasks.length < before;
-    },
+    pluginStore: () => shared.store,
     saveConfiguration: (entry) => {
       if (shared.failWrites) throw new Error("disk is full");
       if (
@@ -1701,7 +1674,7 @@ describe("retained project runtimes", {
       await expect(controller.removeProject(a.path, bad)).rejects.toThrow(/epoch|instance changed/);
       await expect(controller.clearProjects(bad)).rejects.toThrow(/epoch|instance changed/);
     }
-    const original = structuredClone(databases.get(firstPath));
+    const original = savedDatabase(firstPath);
     const replacement = join(directory, "history-replacement.sqlite");
     const replacing = controller.connect(replacement, true, epoch);
     const queued = [
@@ -1717,7 +1690,7 @@ describe("retained project runtimes", {
     await replacing;
     await rejected;
     expect(databases.has(join(directory, "must-not-create.sqlite"))).toBe(false);
-    expect(databases.get(firstPath)).toEqual(original);
+    expect(savedDatabase(firstPath)).toEqual(original);
     expect(controller.snapshot().projects).toEqual([]);
     expect(() => controller.assertDatabaseRequest(epoch)).toThrow("database instance changed");
     await controller.connect(firstPath, false, controller.snapshot().databaseEpoch);
@@ -1743,25 +1716,27 @@ describe("retained project runtimes", {
 
   it("keeps project tasks per open project, fenced by identity and kept after removal", async () => {
     await prepareRelay();
+    const tasks = <M extends "list" | "save" | "place" | "delete">(method: M, input: unknown) =>
+      controller.plugins.invoke("tasks", method, input);
     const epoch = controller.snapshot().databaseEpoch as number;
     // Relay mode requires the paired project identity on every task request.
-    await expect(
-      controller.projectTasks.save({ name: "No project", status: "backlog" }),
-    ).rejects.toThrow("needs the current database epoch");
+    await expect(tasks("save", { name: "No project", status: "backlog" })).rejects.toThrow(
+      "needs the current database epoch",
+    );
     const a = await project("tasks-a");
     const b = await project("tasks-b");
     const identity = { projectId: a.id, databaseEpoch: epoch };
-    const before = controller.snapshot().projectTasksRevision as number;
-    const [created] = await controller.projectTasks.save({
+    const before = controller.snapshot().pluginRevisions?.tasks ?? 0;
+    const [created] = await tasks("save", {
       ...identity,
       name: "Write docs",
       status: "backlog",
     });
     if (!created) throw new Error("Task was not created");
     expect(created).toMatchObject({ name: "Write docs", description: "", revision: 1 });
-    expect(controller.snapshot().projectTasksRevision).toBe(before + 1);
-    expect(controller.projectTasks.list({ projectId: b.id, databaseEpoch: epoch })).toEqual([]);
-    const [edited] = await controller.projectTasks.save({
+    expect(controller.snapshot().pluginRevisions?.tasks).toBe(before + 1);
+    expect(await tasks("list", { projectId: b.id, databaseEpoch: epoch })).toEqual([]);
+    const [edited] = await tasks("save", {
       ...identity,
       id: created.id,
       revision: 1,
@@ -1770,7 +1745,7 @@ describe("retained project runtimes", {
       status: "ready",
     });
     expect(edited).toMatchObject({ name: "Write the docs", status: "ready", revision: 2 });
-    const [moved] = await controller.projectTasks.place({
+    const [moved] = await tasks("place", {
       ...identity,
       id: created.id,
       status: "done",
@@ -1779,7 +1754,7 @@ describe("retained project runtimes", {
     });
     expect(moved).toMatchObject({ status: "done", position: 0, revision: 3 });
     await expect(
-      controller.projectTasks.place({
+      tasks("place", {
         ...identity,
         id: created.id,
         status: "ready",
@@ -1788,51 +1763,51 @@ describe("retained project runtimes", {
       }),
     ).rejects.toThrow("This task changed");
     await expect(
-      controller.projectTasks.save({ ...identity, id: created.id, name: "x", status: "ready" }),
+      tasks("save", { ...identity, id: created.id, name: "x", status: "ready" }),
     ).rejects.toThrow("Edits need the task revision");
     await expect(
-      controller.projectTasks.save({ projectId: a.id, name: "Unpaired", status: "ready" }),
+      tasks("save", { projectId: a.id, name: "Unpaired", status: "ready" }),
     ).rejects.toThrow();
-    expect(() =>
-      controller.projectTasks.list({ projectId: a.id, databaseEpoch: epoch + 1 }),
-    ).toThrow(/instance changed/);
+    await expect(tasks("list", { projectId: a.id, databaseEpoch: epoch + 1 })).rejects.toThrow(
+      /instance changed/,
+    );
     confirm.mockResolvedValueOnce(false);
-    expect(await controller.projectTasks.delete({ ...identity, id: created.id })).toBeNull();
+    expect(await tasks("delete", { ...identity, id: created.id })).toBeNull();
     expect(confirm).toHaveBeenLastCalledWith(
       expect.anything(),
       expect.stringContaining('Delete "Write the docs"? This cannot be undone.'),
     );
     await controller.removeProject(a.path, epoch);
-    expect(controller.projectTasks.list(identity)).toHaveLength(1);
-    expect(await controller.projectTasks.delete({ ...identity, id: created.id })).toEqual([]);
-    await expect(controller.projectTasks.delete({ ...identity, id: created.id })).rejects.toThrow(
+    expect(await tasks("list", identity)).toHaveLength(1);
+    expect(await tasks("delete", { ...identity, id: created.id })).toEqual([]);
+    await expect(tasks("delete", { ...identity, id: created.id })).rejects.toThrow(
       "This task no longer exists",
     );
     await controller.projectAction({ type: "close", projectId: b.id });
-    expect(() => controller.projectTasks.list({ projectId: b.id, databaseEpoch: epoch })).toThrow(
+    await expect(tasks("list", { projectId: b.id, databaseEpoch: epoch })).rejects.toThrow(
       "no longer open",
     );
     // A closed project stays reachable by path while it is a recent project of this database.
     const recent = { projectPath: b.path, databaseEpoch: epoch };
     expect(controller.snapshot().projects.map((entry) => entry.path)).toContain(b.path);
-    const [later] = await controller.projectTasks.save({
+    const [later] = await tasks("save", {
       ...recent,
       name: "Later",
       status: "ready",
     });
     expect(later).toMatchObject({ name: "Later", status: "ready" });
-    expect(controller.projectTasks.list(recent)).toEqual([later]);
-    expect(() =>
-      controller.projectTasks.list({
+    expect(await tasks("list", recent)).toEqual([later]);
+    await expect(
+      tasks("list", {
         projectPath: join(b.path, "elsewhere"),
         databaseEpoch: epoch,
       }),
-    ).toThrow("no longer in your recent projects");
-    expect(() => controller.projectTasks.list({ ...recent, databaseEpoch: epoch + 1 })).toThrow(
+    ).rejects.toThrow("no longer in your recent projects");
+    await expect(tasks("list", { ...recent, databaseEpoch: epoch + 1 })).rejects.toThrow(
       /instance changed/,
     );
     await controller.removeProject(b.path, epoch);
-    expect(() => controller.projectTasks.list(recent)).toThrow("no longer in your recent projects");
+    await expect(tasks("list", recent)).rejects.toThrow("no longer in your recent projects");
   });
 
   it("fences database writes after replacement without changing Relay or either saved database", async () => {
@@ -1859,7 +1834,7 @@ describe("retained project runtimes", {
     for (const bad of [undefined, -1, 0.5, Number.MAX_SAFE_INTEGER + 1, epoch + 1])
       for (const operation of operations(bad))
         await expect(operation()).rejects.toThrow(/epoch|database instance changed/);
-    const first = structuredClone(databases.get(firstPath));
+    const first = savedDatabase(firstPath);
     const secondPath = join(directory, "epoch-replacement.sqlite");
     const replacing = controller.connect(secondPath, true);
     const queued = controller.library.saveCommand({ ...command, name: "queued" }, epoch);
@@ -1868,7 +1843,7 @@ describe("retained project runtimes", {
     await rejected;
     for (const operation of operations(epoch))
       await expect(operation()).rejects.toThrow("database instance changed");
-    expect(databases.get(firstPath)).toEqual(first);
+    expect(savedDatabase(firstPath)).toEqual(first);
     expect(controller.snapshot().commands).toEqual([]);
     expect(controller.snapshot().configurations).toEqual([]);
     expect(databases.get(secondPath)?.prompts).toEqual({});

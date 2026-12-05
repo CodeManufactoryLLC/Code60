@@ -11,7 +11,7 @@ code_refs:
   - src/application/health-check.ts
   - src/application/log-store.ts
   - src/contracts/usage.ts
-  - src/application/host-project-tasks.ts
+  - src/application/plugins/tasks/host.ts
 related:
   - KB-REF-009
   - KB-OPS-002

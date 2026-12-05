@@ -1,15 +1,18 @@
 import { z } from "zod";
 import {
   PROJECT_TASK_LIMIT,
+  type ProjectTask,
   parseValue,
   projectTaskFieldsSchema,
+  projectTaskSchema,
   projectTaskStatusSchema,
-} from "../contracts/index.js";
+} from "../../contracts/index.js";
 import {
   type ProjectRequestIdentity,
   pairedProjectIdentity,
   projectRequestFields,
-} from "./project-identity.js";
+} from "../project-identity.js";
+import { pluginMethod } from "./method.js";
 
 const id = z.string().uuid();
 const revision = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
@@ -71,3 +74,20 @@ export const parsePlaceProjectTask = (value: unknown): PlaceProjectTask =>
   parseValue(placeSchema, value);
 export const parseDeleteProjectTask = (value: unknown): DeleteProjectTask =>
   parseValue(deleteSchema, value);
+
+const taskList = z.array(projectTaskSchema);
+
+/** Methods the Project Tasks plugin answers through `plugin-call`. */
+export const TASKS_METHODS = {
+  /** Tasks of one open or recent project, in board order. */
+  list: pluginMethod(parseProjectTaskIdentity, taskList),
+  /** Creates a task (no id) or edits one (id and current revision); returns the project's tasks. */
+  save: pluginMethod<ParsedSaveProjectTask, ProjectTask[], SaveProjectTask>(
+    parseSaveProjectTask,
+    taskList,
+  ),
+  /** Puts a task at an exact position in a column; returns the project's tasks. */
+  place: pluginMethod(parsePlaceProjectTask, taskList),
+  /** Asks for confirmation; null when declined. */
+  delete: pluginMethod(parseDeleteProjectTask, taskList.nullable()),
+} as const;

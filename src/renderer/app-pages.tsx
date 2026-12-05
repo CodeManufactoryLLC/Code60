@@ -45,8 +45,8 @@ import { staticChildren } from "./navigation-tree.js";
 import { PagePanelContent } from "./page-panel-content.js";
 import { PageTitle, PageTitleNavigationContext } from "./page-title.js";
 import { usePageTransition } from "./page-transition.js";
+import { ProjectTasksPage, projectTasksApi } from "./plugins/index.js";
 import { PollingControls, PollingPage } from "./polling.js";
-import { ProjectTasksPage } from "./project-tasks-page.js";
 import { PromptEditorPage } from "./prompt-editor.js";
 import { ProvidersPage } from "./providers-page.js";
 import { RagPage } from "./rag.js";
@@ -555,7 +555,7 @@ export function AppPages(props: AppPagesProps) {
       database && snapshot ? (
         <ProjectTasksPage
           key={databaseKey}
-          api={api}
+          api={projectTasksApi(api)}
           snapshot={snapshot}
           active={!splash && tabs.active === "projects"}
           onOpenProject={() => void openProjectFolder()}

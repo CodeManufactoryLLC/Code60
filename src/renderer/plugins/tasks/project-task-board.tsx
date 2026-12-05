@@ -4,8 +4,8 @@ import {
   PROJECT_TASK_STATUSES,
   type ProjectTask,
   type ProjectTaskStatus,
-} from "../bridge/index.js";
-import { DropdownMenu } from "./carbon/dropdown-menu.js";
+} from "../../../bridge/index.js";
+import { DropdownMenu } from "../../kit.js";
 import {
   CARD_CONTROL_SELECTOR,
   type CardRect,

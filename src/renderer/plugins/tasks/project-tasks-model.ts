@@ -8,7 +8,7 @@ import {
   type ProjectTaskStatus,
   projectTaskFieldsSchema,
   type SaveProjectTask,
-} from "../bridge/index.js";
+} from "../../../bridge/index.js";
 
 export type TaskView = "board" | "list";
 export const TASK_VIEW_STORAGE_KEY = "code60.projectTasks.view";

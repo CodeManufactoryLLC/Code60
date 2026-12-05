@@ -4,11 +4,10 @@ import {
   PROJECT_TASK_STATUS_LABELS,
   PROJECT_TASK_STATUSES,
   type ProjectTask,
-} from "../bridge/index.js";
-import { DataTable, type TableOptions } from "./data-table.js";
-import { formatDateTime } from "./date-format.js";
+} from "../../../bridge/index.js";
+import type { Rectangle } from "../../kit.js";
+import { DataTable, formatDateTime, type TableOptions } from "../../kit.js";
 import { tasksByStatus } from "./project-tasks-model.js";
-import type { Rectangle } from "./table-types.js";
 
 export interface ProjectTaskRow {
   id: string;

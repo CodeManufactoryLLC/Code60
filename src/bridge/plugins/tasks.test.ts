@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { PROJECT_TASK_LIMIT } from "../contracts/index.js";
-import { parsePlaceProjectTask } from "./project-tasks.js";
+import { PROJECT_TASK_LIMIT } from "../../contracts/index.js";
+import { parsePluginCall, pluginMethodOf } from "./index.js";
+import { parsePlaceProjectTask, TASKS_METHODS } from "./tasks.js";
 
 describe("parsePlaceProjectTask", () => {
   const request = {
@@ -29,5 +30,21 @@ describe("parsePlaceProjectTask", () => {
     expect(() => parsePlaceProjectTask({ ...request, databaseEpoch: undefined })).toThrow();
     expect(() => parsePlaceProjectTask({ ...request, projectPath: "/repo" })).toThrow();
     expect(() => parsePlaceProjectTask({ ...request, position: 1 })).toThrow();
+  });
+});
+
+describe("plugin calls", () => {
+  it("names a known plugin and method and leaves input to the method's parser", () => {
+    const call = { plugin: "tasks", method: "list", input: { anything: true } };
+    expect(parsePluginCall(call)).toEqual(call);
+    expect(pluginMethodOf(parsePluginCall(call)).parse).toBe(TASKS_METHODS.list.parse);
+    for (const invalid of [
+      { ...call, plugin: "openspec" },
+      { ...call, method: "rename" },
+      { ...call, method: "toString" },
+      { ...call, method: "" },
+      { ...call, extra: true },
+    ])
+      expect(() => parsePluginCall(invalid)).toThrow();
   });
 });

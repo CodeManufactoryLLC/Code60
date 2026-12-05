@@ -1,10 +1,13 @@
 import type {
   ApplicationClient,
+  DeleteProjectTask,
+  PlaceProjectTask,
   ProjectTask,
   ProjectTaskIdentity,
   ProjectTaskStatus,
-} from "../bridge/index.js";
-import { errorMessage } from "./error-message.js";
+  SaveProjectTask,
+} from "../../../bridge/index.js";
+import { errorMessage } from "../../kit.js";
 import {
   columnIndex,
   optimisticPlace,
@@ -15,10 +18,31 @@ import {
   tasksByStatus,
 } from "./project-tasks-model.js";
 
-export type ProjectTasksApi = Pick<
-  ApplicationClient,
-  "projectTasks" | "saveProjectTask" | "placeProjectTask" | "deleteProjectTask"
->;
+/** The Project Tasks plugin's methods, as the page calls them. */
+export interface ProjectTasksApi {
+  projectTasks(request: ProjectTaskIdentity): Promise<ProjectTask[]>;
+  saveProjectTask(request: SaveProjectTask): Promise<ProjectTask[]>;
+  placeProjectTask(request: PlaceProjectTask): Promise<ProjectTask[]>;
+  /** Asks for confirmation; null when declined. */
+  deleteProjectTask(request: DeleteProjectTask): Promise<ProjectTask[] | null>;
+}
+
+const adapters = new WeakMap<object, ProjectTasksApi>();
+
+/** Project Tasks over `plugin-call`; one adapter per client, so page sessions stay stable. */
+export function projectTasksApi(client: Pick<ApplicationClient, "pluginCall">): ProjectTasksApi {
+  let api = adapters.get(client);
+  if (!api) {
+    api = {
+      projectTasks: (request) => client.pluginCall("tasks", "list", request),
+      saveProjectTask: (request) => client.pluginCall("tasks", "save", request),
+      placeProjectTask: (request) => client.pluginCall("tasks", "place", request),
+      deleteProjectTask: (request) => client.pluginCall("tasks", "delete", request),
+    };
+    adapters.set(client, api);
+  }
+  return api;
+}
 
 const failureText = (failure: string, cause: unknown) =>
   `${failure} ${errorMessage(cause, "Try again.")}`;

@@ -5,6 +5,7 @@ import type {
   DetailScope,
   OrchestrationChat,
   OrchestrationProvider,
+  PluginId,
   ProjectEntry,
   PromptTemplates,
   RunConfiguration,
@@ -60,7 +61,7 @@ export interface HostSnapshotsPorts {
   databaseError(): string | null;
   /** Recent projects of the connected database. */
   projectEntries(): ProjectEntry[];
-  projectTasksRevision(): number;
+  pluginRevisions(): Partial<Record<PluginId, number>>;
   configurations(): RunConfiguration[];
   commands(): Command[];
   config(): Config | undefined;
@@ -507,7 +508,7 @@ export class HostSnapshots {
       projects: [...this.ports.projectEntries()],
       configurations: structuredClone(this.ports.configurations()),
       commands: this.ports.database() ? structuredClone(this.ports.commands()) : [],
-      ...(this.ports.database() ? { projectTasksRevision: this.ports.projectTasksRevision() } : {}),
+      ...(this.ports.database() ? { pluginRevisions: this.ports.pluginRevisions() } : {}),
       agents: this.ports.agentSetup.complete ? this.ports.agentSetup.enabled : [],
       defaultAgent: this.ports.agentSetup.record?.primary ?? "",
       maxParallel: this.ports.config()?.maxParallel ?? 4,

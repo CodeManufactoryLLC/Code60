@@ -27,7 +27,7 @@ Code60's canonical architecture is modeled in modular Structurizr DSL at [archit
 
 ## Module Boundaries (`src/`)
 
-All 13 modules under `src/` are enforced statically by [test/boundaries.test.ts](test/boundaries.test.ts) (cross-module imports must use `../<module>/index.js`; `renderer`, `bridge`, and `contracts` cannot import `node:*`; only `shell` may import `electron`). Inside `core`, the execution kernel `src/core/kernel/` (`KB-ARCH-013`) may import only `agents`, `git`, `contracts`, `platform` and other kernel files, and the rest of `core` reaches it only through `core/kernel/index.js`:
+All 13 modules under `src/` are enforced statically by [test/boundaries.test.ts](test/boundaries.test.ts) (cross-module imports must use `../<module>/index.js`; `renderer`, `bridge`, and `contracts` cannot import `node:*`; only `shell` may import `electron`). Inside `core`, the execution kernel `src/core/kernel/` (`KB-ARCH-013`) may import only `agents`, `git`, `contracts`, `platform` and other kernel files, and the rest of `core` reaches it only through `core/kernel/index.js`. First-party plugins (`KB-ARCH-015`) follow the same pattern: hosts in `src/application/plugins/` import only `bridge`, `platform` and themselves, and views in `src/renderer/plugins/` import only `bridge`, type-only `core`, React, Carbon and `src/renderer/kit.ts`:
 
 | Module | Allowed internal dependencies | Role |
 | --- | --- | --- |

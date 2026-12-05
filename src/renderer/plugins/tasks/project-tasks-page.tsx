@@ -1,12 +1,15 @@
 import { ContentSwitcher, SelectItem, SelectItemGroup, Switch } from "@carbon/react";
 import { useEffect, useMemo, useReducer, useRef, useState } from "react";
-import type { ApplicationClient, ProjectTask, Snapshot } from "../bridge/index.js";
-import { PROJECT_TASK_LIMIT } from "../bridge/index.js";
-import { AnchoredMenu } from "./anchored-menu.js";
-import { Button as AppButton } from "./carbon/button.js";
-import { Select as CarbonSelect } from "./carbon/fields.js";
-import { ErrorNotice } from "./error-notice.js";
-import { PageTitle } from "./page-title.js";
+import type { ProjectTask, Snapshot } from "../../../bridge/index.js";
+import { PROJECT_TASK_LIMIT } from "../../../bridge/index.js";
+import type { Rectangle, RowDensity, TableLines, TextStyles } from "../../kit.js";
+import {
+  AnchoredMenu,
+  Button as AppButton,
+  Select as CarbonSelect,
+  ErrorNotice,
+  PageTitle,
+} from "../../kit.js";
 import { ProjectTaskBoard } from "./project-task-board.js";
 import { ProjectTaskDetails } from "./project-task-details.js";
 import { ProjectTaskDialog } from "./project-task-dialog.js";
@@ -25,10 +28,7 @@ import {
   taskProjects,
   writeTaskView,
 } from "./project-tasks-model.js";
-import { ProjectTasksSession } from "./project-tasks-session.js";
-import type { RowDensity, TableLines } from "./table-preferences.js";
-import type { Rectangle } from "./table-types.js";
-import type { TextStyles } from "./typography.js";
+import { type ProjectTasksApi, ProjectTasksSession } from "./project-tasks-session.js";
 
 const storage = () => {
   try {
@@ -49,7 +49,7 @@ export function ProjectTasksPage({
   fit,
   textStyles,
 }: {
-  api: ApplicationClient;
+  api: ProjectTasksApi;
   snapshot: Snapshot;
   active: boolean;
   onOpenProject(): void;
@@ -73,7 +73,7 @@ export function ProjectTasksPage({
   const openChoices = projects.filter((entry) => entry.projectId);
   const recentChoices = projects.filter((entry) => !entry.projectId);
   const identity = taskIdentity(project, snapshot.databaseEpoch);
-  const revision = snapshot.projectTasksRevision;
+  const revision = snapshot.pluginRevisions?.tasks;
 
   // Reload when the page becomes visible, the project changes or any task write lands.
   // biome-ignore lint/correctness/useExhaustiveDependencies: revision is the reload signal.

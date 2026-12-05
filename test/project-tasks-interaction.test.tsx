@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ApplicationClient, ProjectTask, Snapshot } from "../src/bridge/index.js";
+import type { ProjectTask, Snapshot } from "../src/bridge/index.js";
 
 const runtime = vi.hoisted(() => ({
   current: undefined as
@@ -25,17 +25,18 @@ vi.mock("react", async (original) => {
 import { AnchoredMenu } from "../src/renderer/anchored-menu.js";
 import { DropdownMenu } from "../src/renderer/carbon/dropdown-menu.js";
 import { DataTable } from "../src/renderer/data-table.js";
-import { ProjectTaskBoard } from "../src/renderer/project-task-board.js";
-import { ProjectTaskDetails } from "../src/renderer/project-task-details.js";
-import { ProjectTaskDialog } from "../src/renderer/project-task-dialog.js";
-import { ProjectTaskList } from "../src/renderer/project-task-list.js";
+import { ProjectTaskBoard } from "../src/renderer/plugins/tasks/project-task-board.js";
+import { ProjectTaskDetails } from "../src/renderer/plugins/tasks/project-task-details.js";
+import { ProjectTaskDialog } from "../src/renderer/plugins/tasks/project-task-dialog.js";
+import { ProjectTaskList } from "../src/renderer/plugins/tasks/project-task-list.js";
 import {
   TASK_DRAG_TYPE,
   TASK_VIEW_STORAGE_KEY,
   type TaskAction,
   taskActions,
-} from "../src/renderer/project-tasks-model.js";
-import { ProjectTasksPage } from "../src/renderer/project-tasks-page.js";
+} from "../src/renderer/plugins/tasks/project-tasks-model.js";
+import { ProjectTasksPage } from "../src/renderer/plugins/tasks/project-tasks-page.js";
+import type { ProjectTasksApi } from "../src/renderer/plugins/tasks/project-tasks-session.js";
 import { defaultTextStyles } from "../src/renderer/typography.js";
 import { elements } from "./support/hook-harness.js";
 
@@ -562,7 +563,7 @@ describe("page details wiring", () => {
     };
     const snapshot = {
       databaseEpoch: 1,
-      projectTasksRevision: 0,
+      pluginRevisions: { tasks: 0 },
       openProjects: [{ id: uuid(10), path: "/code/app", active: true, chatIds: [], workerIds: [] }],
     } as unknown as Snapshot;
     let tree: Node[] = [];
@@ -570,7 +571,7 @@ describe("page details wiring", () => {
       tree = elements(
         harness().render(() =>
           ProjectTasksPage({
-            api: api as unknown as ApplicationClient,
+            api: api as unknown as ProjectTasksApi,
             snapshot,
             active: true,
             onOpenProject() {},

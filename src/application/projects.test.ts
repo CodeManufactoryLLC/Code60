@@ -9,8 +9,11 @@ import {
   PROJECT_TASK_LIMIT,
 } from "../bridge/index.js";
 import { hostPlatform, privateDirectory } from "../platform/index.js";
+import { projectTaskStore } from "./plugins/index.js";
 import { filePreferences } from "./preferences.js";
-import { openProjectDatabase, SCHEMA, sqliteAvailable } from "./projects.js";
+import { openProjectDatabase, type ProjectDatabase, SCHEMA, sqliteAvailable } from "./projects.js";
+
+const taskStore = (database: ProjectDatabase) => projectTaskStore(database.pluginStore());
 
 /**
  * Asserts a private POSIX mode. On Windows a mode proves nothing, so there the host port judges
@@ -423,14 +426,19 @@ describe.skipIf(!sqliteAvailable())("project tasks", () => {
     db.close();
     const raw = new (sqlite().DatabaseSync)(path);
     raw.exec(
-      "DROP TABLE code60_project_tasks; UPDATE code60_meta SET value = '6' WHERE key = 'schema'",
+      "DROP TABLE code60_project_tasks; UPDATE code60_meta SET value = '6' WHERE key = 'schema';" +
+        "DELETE FROM code60_meta WHERE key = 'plugin:tasks:schema'",
     );
     raw.close();
     const upgraded = openProjectDatabase(path, false);
     expect(upgraded.list()).toEqual([{ path: "/repo", openedAt: "2026-01-01" }]);
-    expect(upgraded.projectTasks("/repo")).toEqual([]);
-    upgraded.createProjectTask("/repo", task("First"), "2026-01-02");
-    expect(upgraded.projectTasks("/repo").map((entry) => entry.name)).toEqual(["First"]);
+    expect(taskStore(upgraded).projectTasks("/repo")).toEqual([]);
+    taskStore(upgraded).createProjectTask("/repo", task("First"), "2026-01-02");
+    expect(
+      taskStore(upgraded)
+        .projectTasks("/repo")
+        .map((entry) => entry.name),
+    ).toEqual(["First"]);
     upgraded.close();
     const check = new (sqlite().DatabaseSync)(path);
     expect(check.prepare("SELECT value FROM code60_meta WHERE key = 'schema'").get()).toEqual({
@@ -439,13 +447,54 @@ describe.skipIf(!sqliteAvailable())("project tasks", () => {
     check.close();
   });
 
+  it("keeps the tasks of a schema 7 database saved before Project Tasks became a plugin", () => {
+    const path = join(directory, "pre-plugin.sqlite");
+    const db = openProjectDatabase(path, true);
+    const saved = task("Saved before plugins");
+    taskStore(db).createProjectTask("/repo", saved, "2026-01-01");
+    db.close();
+    // Databases written before KB-ARCH-015 have the task table but no plugin version.
+    const raw = new (sqlite().DatabaseSync)(path);
+    raw.exec("DELETE FROM code60_meta WHERE key = 'plugin:tasks:schema'");
+    raw.close();
+    const reopened = openProjectDatabase(path, false);
+    expect(taskStore(reopened).projectTasks("/repo")).toMatchObject([
+      { id: saved.id, name: "Saved before plugins", revision: 1 },
+    ]);
+    reopened.close();
+    const check = new (sqlite().DatabaseSync)(path);
+    expect(
+      check.prepare("SELECT key, value FROM code60_meta WHERE key LIKE 'plugin:%'").all(),
+    ).toEqual([{ key: "plugin:tasks:schema", value: "1" }]);
+    expect(check.prepare("SELECT value FROM code60_meta WHERE key = 'schema'").get()).toEqual({
+      value: String(SCHEMA),
+    });
+    check.close();
+  });
+
+  it("refuses plugin tables saved by a newer Code60 and leaves the file unchanged", () => {
+    const path = join(directory, "newer-plugin.sqlite");
+    openProjectDatabase(path, true).close();
+    const raw = new (sqlite().DatabaseSync)(path);
+    raw.exec("UPDATE code60_meta SET value = '2' WHERE key = 'plugin:tasks:schema'");
+    raw.close();
+    expect(() => openProjectDatabase(path, false)).toThrow(
+      "The tasks plugin data was saved by a newer version of Code60",
+    );
+    const check = new (sqlite().DatabaseSync)(path);
+    expect(
+      check.prepare("SELECT value FROM code60_meta WHERE key = 'plugin:tasks:schema'").get(),
+    ).toEqual({ value: "2" });
+    check.close();
+  });
+
   it("creates tasks at the top, moves edited status changes to the top and refuses stale revisions", () => {
     const db = openProjectDatabase(join(directory, "tasks.sqlite"), true);
     const a = task("A");
     const b = task("B");
     const c = task("C", "ready");
-    for (const entry of [a, b, c]) db.createProjectTask("/repo", entry, "2026-01-01");
-    let tasks = db.projectTasks("/repo");
+    for (const entry of [a, b, c]) taskStore(db).createProjectTask("/repo", entry, "2026-01-01");
+    let tasks = taskStore(db).projectTasks("/repo");
     // Positions are per column; rows of different columns with one position may come in any order.
     expect(tasks.map((entry) => entry.position)).toEqual([0, 0, 1]);
     expect(
@@ -455,8 +504,12 @@ describe.skipIf(!sqliteAvailable())("project tasks", () => {
       ["B", "backlog", 0, 1],
       ["C", "ready", 0, 1],
     ]);
-    db.updateProjectTask("/repo", { id: a.id, revision: 1, status: "ready" }, "2026-01-02");
-    tasks = db.projectTasks("/repo");
+    taskStore(db).updateProjectTask(
+      "/repo",
+      { id: a.id, revision: 1, status: "ready" },
+      "2026-01-02",
+    );
+    tasks = taskStore(db).projectTasks("/repo");
     expect(tasks.find((entry) => entry.id === a.id)).toMatchObject({
       status: "ready",
       position: 0,
@@ -465,24 +518,32 @@ describe.skipIf(!sqliteAvailable())("project tasks", () => {
     });
     expect(tasks.find((entry) => entry.id === c.id)).toMatchObject({ position: 1, revision: 1 });
     expect(() =>
-      db.updateProjectTask("/repo", { id: a.id, revision: 1, status: "done" }, "x"),
+      taskStore(db).updateProjectTask("/repo", { id: a.id, revision: 1, status: "done" }, "x"),
     ).toThrow("This task changed. Reload and try again.");
-    db.updateProjectTask(
+    taskStore(db).updateProjectTask(
       "/repo",
       { id: a.id, revision: 2, status: "ready", name: "Renamed", description: "Details" },
       "2026-01-03",
     );
-    expect(db.projectTasks("/repo").find((entry) => entry.id === a.id)).toMatchObject({
+    expect(
+      taskStore(db)
+        .projectTasks("/repo")
+        .find((entry) => entry.id === a.id),
+    ).toMatchObject({
       name: "Renamed",
       description: "Details",
       position: 0,
       revision: 3,
     });
     expect(() =>
-      db.updateProjectTask("/repo", { id: randomUUID(), revision: 1, status: "done" }, "x"),
+      taskStore(db).updateProjectTask(
+        "/repo",
+        { id: randomUUID(), revision: 1, status: "done" },
+        "x",
+      ),
     ).toThrow("This task no longer exists");
     expect(() =>
-      db.createProjectTask("/repo", { ...task("Bad"), name: "two\nlines" }, "x"),
+      taskStore(db).createProjectTask("/repo", { ...task("Bad"), name: "two\nlines" }, "x"),
     ).toThrow();
     db.close();
   });
@@ -495,17 +556,24 @@ describe.skipIf(!sqliteAvailable())("project tasks", () => {
     const d = task("D");
     const r = task("R", "ready");
     // Created at the top, so the backlog reads A, B, C, D after creating them in reverse.
-    for (const entry of [d, c, b, a, r]) db.createProjectTask("/repo", entry, "2026-01-01");
+    for (const entry of [d, c, b, a, r])
+      taskStore(db).createProjectTask("/repo", entry, "2026-01-01");
     const column = (status: string) =>
-      db
+      taskStore(db)
         .projectTasks("/repo")
         .filter((entry) => entry.status === status)
         .sort((left, right) => left.position - right.position);
     const names = (status: string) => column(status).map((entry) => entry.name);
     const revision = (id: string) =>
-      db.projectTasks("/repo").find((entry) => entry.id === id)?.revision ?? 0;
+      taskStore(db)
+        .projectTasks("/repo")
+        .find((entry) => entry.id === id)?.revision ?? 0;
     const place = (id: string, status: "backlog" | "ready" | "done", index: number) =>
-      db.placeProjectTask("/repo", { id, revision: revision(id), status, index }, "2026-01-02");
+      taskStore(db).placeProjectTask(
+        "/repo",
+        { id, revision: revision(id), status, index },
+        "2026-01-02",
+      );
     expect(names("backlog")).toEqual(["A", "B", "C", "D"]);
 
     place(a.id, "backlog", 1);
@@ -525,7 +593,11 @@ describe.skipIf(!sqliteAvailable())("project tasks", () => {
     expect(column("backlog").map((entry) => entry.position)).toEqual([0, 1, 2]);
     expect(column("ready").map((entry) => entry.position)).toEqual([0, 1]);
     expect(revision(r.id)).toBe(1);
-    expect(db.projectTasks("/repo").find((entry) => entry.id === c.id)).toMatchObject({
+    expect(
+      taskStore(db)
+        .projectTasks("/repo")
+        .find((entry) => entry.id === c.id),
+    ).toMatchObject({
       status: "ready",
       position: 1,
       revision: 2,
@@ -539,17 +611,25 @@ describe.skipIf(!sqliteAvailable())("project tasks", () => {
     expect(column("done").map((entry) => [entry.name, entry.position])).toEqual([["D", 0]]);
 
     expect(() =>
-      db.placeProjectTask("/repo", { id: a.id, revision: 1, status: "done", index: 0 }, "x"),
+      taskStore(db).placeProjectTask(
+        "/repo",
+        { id: a.id, revision: 1, status: "done", index: 0 },
+        "x",
+      ),
     ).toThrow("This task changed. Reload and try again.");
     expect(() =>
-      db.placeProjectTask(
+      taskStore(db).placeProjectTask(
         "/repo",
         { id: randomUUID(), revision: 1, status: "done", index: 0 },
         "x",
       ),
     ).toThrow("This task no longer exists");
     expect(() =>
-      db.placeProjectTask("/other", { id: a.id, revision: 3, status: "done", index: 0 }, "x"),
+      taskStore(db).placeProjectTask(
+        "/other",
+        { id: a.id, revision: 3, status: "done", index: 0 },
+        "x",
+      ),
     ).toThrow("This task no longer exists");
     expect(names("backlog")).toEqual(["B", "A"]);
     db.close();
@@ -561,7 +641,7 @@ describe.skipIf(!sqliteAvailable())("project tasks", () => {
     const a = task("A");
     const b = task("B");
     const c = task("C");
-    for (const entry of [a, b, c]) db.createProjectTask("/repo", entry, "2026-01-01");
+    for (const entry of [a, b, c]) taskStore(db).createProjectTask("/repo", entry, "2026-01-01");
     db.close();
     // Before this release, moves appended MAX(position) + 1, leaving gaps and ties.
     const raw = new (sqlite().DatabaseSync)(path);
@@ -572,16 +652,25 @@ describe.skipIf(!sqliteAvailable())("project tasks", () => {
     raw.prepare("UPDATE code60_project_tasks SET created_at = '2026-01-02' WHERE id = ?").run(c.id);
     raw.close();
     const reopened = openProjectDatabase(path, false);
-    const order = () => reopened.projectTasks("/repo").map((entry) => entry.name);
+    const order = () =>
+      taskStore(reopened)
+        .projectTasks("/repo")
+        .map((entry) => entry.name);
     expect(order()).toEqual(["A", "B", "C"]);
-    const saved = reopened.projectTasks("/repo").find((entry) => entry.id === c.id);
-    reopened.placeProjectTask(
+    const saved = taskStore(reopened)
+      .projectTasks("/repo")
+      .find((entry) => entry.id === c.id);
+    taskStore(reopened).placeProjectTask(
       "/repo",
       { id: c.id, revision: saved?.revision ?? 0, status: "backlog", index: 1 },
       "x",
     );
     expect(order()).toEqual(["A", "C", "B"]);
-    expect(reopened.projectTasks("/repo").map((entry) => entry.position)).toEqual([0, 1, 2]);
+    expect(
+      taskStore(reopened)
+        .projectTasks("/repo")
+        .map((entry) => entry.position),
+    ).toEqual([0, 1, 2]);
     reopened.close();
   });
 
@@ -590,32 +679,40 @@ describe.skipIf(!sqliteAvailable())("project tasks", () => {
     const db = openProjectDatabase(path, true);
     const mine = task("Mine");
     db.record("/one", "a");
-    db.createProjectTask("/one", mine, "a");
-    db.createProjectTask("/two", task("Theirs"), "a");
-    expect(db.projectTasks("/two").map((entry) => entry.name)).toEqual(["Theirs"]);
+    taskStore(db).createProjectTask("/one", mine, "a");
+    taskStore(db).createProjectTask("/two", task("Theirs"), "a");
+    expect(
+      taskStore(db)
+        .projectTasks("/two")
+        .map((entry) => entry.name),
+    ).toEqual(["Theirs"]);
     expect(() =>
-      db.updateProjectTask("/two", { id: mine.id, revision: 1, status: "done" }, "b"),
+      taskStore(db).updateProjectTask("/two", { id: mine.id, revision: 1, status: "done" }, "b"),
     ).toThrow("This task no longer exists");
-    expect(db.deleteProjectTask("/two", mine.id)).toBe(false);
+    expect(taskStore(db).deleteProjectTask("/two", mine.id)).toBe(false);
     db.remove("/one");
     db.clear();
     db.close();
     const reopened = openProjectDatabase(path, false);
-    expect(reopened.projectTasks("/one").map((entry) => entry.name)).toEqual(["Mine"]);
-    expect(reopened.deleteProjectTask("/one", mine.id)).toBe(true);
-    expect(reopened.projectTasks("/one")).toEqual([]);
+    expect(
+      taskStore(reopened)
+        .projectTasks("/one")
+        .map((entry) => entry.name),
+    ).toEqual(["Mine"]);
+    expect(taskStore(reopened).deleteProjectTask("/one", mine.id)).toBe(true);
+    expect(taskStore(reopened).projectTasks("/one")).toEqual([]);
     reopened.close();
   });
 
   it("limits the number of tasks per project", () => {
     const db = openProjectDatabase(join(directory, "limit.sqlite"), true);
     for (let index = 0; index < PROJECT_TASK_LIMIT; index++)
-      db.createProjectTask("/full", task(`Task ${index}`), "a");
-    expect(() => db.createProjectTask("/full", task("Extra"), "a")).toThrow(
+      taskStore(db).createProjectTask("/full", task(`Task ${index}`), "a");
+    expect(() => taskStore(db).createProjectTask("/full", task("Extra"), "a")).toThrow(
       `You can save at most ${PROJECT_TASK_LIMIT} tasks in a project`,
     );
-    db.createProjectTask("/other", task("Elsewhere"), "a");
-    expect(db.projectTasks("/full")).toHaveLength(PROJECT_TASK_LIMIT);
+    taskStore(db).createProjectTask("/other", task("Elsewhere"), "a");
+    expect(taskStore(db).projectTasks("/full")).toHaveLength(PROJECT_TASK_LIMIT);
     db.close();
   });
 });
