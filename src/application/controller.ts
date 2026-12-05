@@ -39,7 +39,6 @@ import type {
 } from "../bridge/index.js";
 import {
   assembleOperatingContract,
-  availableCommands,
   BUILTIN_COMMANDS,
   DEFAULT_PROMPT_TEMPLATES,
   emitLog,
@@ -50,7 +49,6 @@ import {
   isGithubTool,
   isKnowledgeTool,
   isMcpControlTool,
-  type KnowledgeOwner,
   MCP_PROTOCOL_VERSION,
   type McpControlTool,
   type Plan,
@@ -156,6 +154,7 @@ import { HostGit } from "./host-git.js";
 import { HostGithub } from "./host-github.js";
 import { HostHealth } from "./host-health.js";
 import { HostHeartbeat } from "./host-heartbeat.js";
+import { HostKnowledge } from "./host-knowledge.js";
 import { HostLibrary } from "./host-library.js";
 import { HostMemoryExtraction } from "./host-memory-extraction.js";
 import { HostPlans } from "./host-plans.js";
@@ -166,12 +165,6 @@ import { HostRag } from "./host-rag.js";
 import { HostReviews } from "./host-reviews.js";
 import { HostSearch } from "./host-search.js";
 import { INFERENCE_VERSIONS } from "./inference-versions.js";
-import {
-  type Customization,
-  DesktopKnowledge,
-  type KnowledgeCaller,
-  type KnowledgeRuntime,
-} from "./knowledge.js";
 import { logProjectId } from "./log-store.js";
 import { McpAuthentication, type McpAuthenticationPorts } from "./mcp-authentication.js";
 import type { McpConnectorRole } from "./mcp-configuration.js";
@@ -473,6 +466,8 @@ export class ApplicationHost {
   };
   /** Human-only per-project tasks in the connected database. */
   readonly projectTasks: HostProjectTasks;
+  /** Derived, read-only application knowledge. */
+  readonly knowledgeModel: HostKnowledge;
   /** Git readiness checks and guided Git setup. */
   readonly git: HostGit;
   /** Plan reads, human plan actions and queued plan delivery. */
@@ -1066,7 +1061,6 @@ export class ApplicationHost {
           (cwd) => this.codebaseSessionResources(cwd),
         )
       : undefined;
-    this.relay?.attachKnowledge(this.knowledge);
     this.rag = new RagService(
       storage.ragModelRoot ?? fileURLToPath(new URL("../../models/", import.meta.url)),
       storage.ragExecutor,
@@ -1189,6 +1183,23 @@ export class ApplicationHost {
       changed: () => this.changed(),
       canChangePrimary: () => !this.hasActiveWork,
     });
+    this.knowledgeModel = new HostKnowledge({
+      projects: this.projectHost,
+      relay: this.relay,
+      relayFiles: this.relayFiles,
+      memory: this.memory,
+      agentSetup: this.agentSetup,
+      closing: () => this.closing,
+      relaySelected: () => this.relaySelected,
+      chatOwner: (id) => this.chatOwner(id),
+      database: () => this.database,
+      commands: () => this.commands,
+      configurations: () => this.configurations,
+      config: () => this.config,
+      savedPrompts: () => this.savedPrompts,
+      revision: () => this.revision,
+    });
+    this.relay?.attachKnowledge(this.knowledgeModel.knowledge);
     this.git = new HostGit({
       deps: this.deps,
       env: this.env,
@@ -1679,7 +1690,11 @@ export class ApplicationHost {
       return this.codebase.callTool("bound", name, args, this.workspace.dir, signal);
     }
     if (isKnowledgeTool(name))
-      return this.knowledge.call(name, args, this.knowledgeCaller(session));
+      return this.knowledgeModel.knowledge.call(
+        name,
+        args,
+        this.knowledgeModel.knowledgeCaller(session),
+      );
     if (isGithubTool(name))
       return this.githubService.tool(name, args, this.workspace?.dir ?? null, signal);
     if (isActivityTool(name)) {
@@ -2111,7 +2126,7 @@ export class ApplicationHost {
           orchestrationAutoApproval: this.orchestrationAutoApproval,
           initialSettings: this.modelDefaults.selections(provider, "orchestrator"),
           promptContext: () =>
-            `${assembleOperatingContract(this.activePrompts()["contract.operating"])}\n\n${this.knowledgeContext(session)}`,
+            `${assembleOperatingContract(this.activePrompts()["contract.operating"])}\n\n${this.knowledgeModel.knowledgeContext(session)}`,
           usageAttribution: {
             surface: "project-chat",
             conversationId: basename(directory),
@@ -2283,7 +2298,7 @@ export class ApplicationHost {
           mcpServers: await this.mcpAgentServer(session),
           sessionResources: this.connectorResources("project-chat", this.workspace?.dir),
           promptContext: () =>
-            `${assembleOperatingContract(this.activePrompts()["contract.operating"])}\n\n${this.knowledgeContext(session)}`,
+            `${assembleOperatingContract(this.activePrompts()["contract.operating"])}\n\n${this.knowledgeModel.knowledgeContext(session)}`,
           usageAttribution: {
             surface: "project-chat",
             conversationId: basename(directory),
@@ -2479,7 +2494,7 @@ export class ApplicationHost {
           mcpServers,
           sessionResources: this.connectorResources("project-chat", this.workspace?.dir),
           promptContext: () =>
-            `${assembleOperatingContract(this.activePrompts()["contract.operating"])}\n\n${this.knowledgeContext(session)}`,
+            `${assembleOperatingContract(this.activePrompts()["contract.operating"])}\n\n${this.knowledgeModel.knowledgeContext(session)}`,
           usageAttribution: {
             surface: "project-chat",
             conversationId: basename(directory),
@@ -2975,7 +2990,7 @@ export class ApplicationHost {
   }
 
   clearDetailSubscriptions(): void {
-    this.knowledge.resetRenderer();
+    this.knowledgeModel.knowledge.resetRenderer();
     this.details.clear();
   }
 
@@ -3085,272 +3100,6 @@ export class ApplicationHost {
             ...this.projectSnapshot(allEvents),
           };
         }),
-    };
-  }
-
-  readonly knowledge = new DesktopKnowledge({
-    runtime: (caller) => this.knowledgeRuntime(caller),
-    valid: (caller) => this.validKnowledgeCaller(caller),
-    validOwner: (owner) => this.validKnowledgeOwner(owner),
-    readView: async (caller, panel, tab) => {
-      if (caller.kind === "relay") {
-        if (tab.kind === "plan")
-          return this.relay?.owner(caller.conversationId)?.knowledgePlan(tab.planId);
-        if (tab.kind === "file" && !tab.savedRevision)
-          return panel.active && panel.open
-            ? this.relayFiles.knowledgePreview(
-                tab.path,
-                caller.conversationId,
-                panel.fileSubscription,
-              )
-            : undefined;
-        return undefined;
-      }
-      const owner = this.projectHost.byId(caller.projectId);
-      return this.projectHost.run(owner, () => {
-        const session = this.conversations.sessions.find((s) => s.run?.id === caller.chatId);
-        if (!session) throw new Error("Conversation unavailable");
-        if (tab.kind === "plan") {
-          const plan = session.plans?.get(tab.planId);
-          return plan && { ...plan, markdown: planMarkdown(plan) };
-        }
-        if (tab.kind === "revision") {
-          const review = this.reviews?.get(tab.reviewId);
-          if (review?.chatId !== caller.chatId)
-            throw new Error("Review belongs to another conversation");
-          return review.revisions.find((r) => r.id === tab.revisionId);
-        }
-        if (
-          tab.kind === "file" &&
-          !tab.savedRevision &&
-          this.files?.preview?.path === tab.path &&
-          this.files.context.projectId === owner.id &&
-          this.files.context.databaseEpoch === owner.epoch
-        )
-          return this.files.preview;
-        return undefined;
-      });
-    },
-  });
-
-  private validKnowledgeOwner(owner: KnowledgeOwner): void {
-    if (this.closing) throw new Error("Desktop is closing");
-    if (owner.kind === "project") {
-      const runtime = this.projectHost.byId(owner.projectId);
-      if (runtime.epoch !== owner.databaseEpoch || !runtime.state.workspace)
-        throw new Error("Stale project owner");
-    } else {
-      const relay = this.relay?.owner(owner.conversationId)?.snapshot(true);
-      if (relay?.conversationId !== owner.conversationId || relay.generation !== owner.generation)
-        throw new Error("Stale Relay owner");
-    }
-  }
-  private validKnowledgeCaller(caller: KnowledgeCaller): void {
-    if (caller.kind === "relay") {
-      this.validKnowledgeOwner(caller);
-      return;
-    }
-    if (this.closing) throw new Error("Desktop is closing");
-    // Chats remain usable before a project is opened, so the caller needs no workspace.
-    const runtime = this.projectHost.byId(caller.projectId);
-    if (runtime.epoch !== caller.databaseEpoch) throw new Error("Stale project owner");
-    const session = runtime.state.conversations.sessions.find((s) => s.run?.id === caller.chatId);
-    if (
-      !session ||
-      session.revoked ||
-      session.chatGeneration !== caller.generation ||
-      !session.mcpGateway
-    )
-      throw new Error("Stale conversation");
-  }
-  private knowledgeContext(session: ChatSession): string {
-    try {
-      return this.knowledge.context(this.knowledgeCaller(session));
-    } catch {
-      return "--- Code60 awareness unavailable. Do not infer current UI state or authority. ---";
-    }
-  }
-  private knowledgeHint(session: ChatSession): unknown {
-    try {
-      return this.knowledge.hint(this.knowledgeCaller(session));
-    } catch {
-      return { available: false };
-    }
-  }
-  private knowledgeCaller(session: ChatSession): KnowledgeCaller {
-    const owner = this.chatOwner(session.run?.id ?? "");
-    if (!owner || !session.run) throw new Error("Conversation unavailable");
-    return {
-      kind: "project",
-      projectId: owner.id,
-      databaseEpoch: owner.epoch,
-      chatId: session.run.id,
-      generation: session.chatGeneration,
-    };
-  }
-  private knowledgeRuntime(caller: KnowledgeCaller): KnowledgeRuntime {
-    const projects: Record<string, unknown>[] = [];
-    const conversations: Record<string, unknown>[] = [];
-    const sessions: Record<string, unknown>[] = [];
-    const relay = this.relay?.snapshot(true);
-    for (const applicationChat of this.relay?.snapshots(true) ?? [])
-      conversations.push({
-        id: applicationChat.conversationId,
-        kind: "relay",
-        generation: applicationChat.generation,
-        title: applicationChat.title,
-        status: applicationChat.run?.status ?? "disconnected",
-        historical: false,
-        selected: this.relaySelected && relay?.conversationId === applicationChat.conversationId,
-      });
-    for (const owner of this.projectHost.all()) {
-      const state = owner.state;
-      const workspace = state.workspace;
-      if (workspace)
-        projects.push({
-          id: owner.id,
-          databaseEpoch: owner.epoch,
-          name: basename(workspace.dir),
-          path: workspace.dir,
-          selected: owner === this.projectHost.selected,
-        });
-      for (const session of state.conversations.sessions) {
-        if (!session.run) continue;
-        conversations.push({
-          id: session.run.id,
-          kind: "project",
-          projectId: owner.id,
-          generation: session.chatGeneration,
-          title: session.title ?? "Chat",
-          archived: session.archived,
-          status: session.run.status,
-          historical: session.restored || !session.chat,
-          selected:
-            !this.relaySelected &&
-            owner === this.projectHost.selected &&
-            session === state.conversations.current,
-        });
-      }
-      if (!workspace) continue;
-      const liveRuns = new Map(
-        [...state.batches.keys()].flatMap((batch) => batch.runs()).map((run) => [run.id, run]),
-      );
-      for (const listed of state.history) {
-        const live = liveRuns.get(listed.record.id);
-        const owned = state.conversations.workerOwner(listed.record.id, workspace.dir);
-        sessions.push({
-          id: listed.record.id,
-          projectId: owner.id,
-          conversationId: owned?.run?.id ?? null,
-          status: live?.status ?? listed.record.status,
-          provider: listed.record.agent,
-          historical: !live,
-          target: workspace.dir,
-        });
-      }
-    }
-    for (const run of this.relay?.workerSnapshot(true).runs ?? [])
-      sessions.push({
-        id: run.record.id,
-        conversationId: run.relay?.conversationId,
-        targetId: run.relay?.targetId,
-        target: run.relay?.cwd,
-        workspaceMode: run.relay?.workspaceMode,
-        status: run.record.status,
-        provider: run.record.agent,
-        historical: false,
-      });
-    const state =
-      caller.kind === "project" ? this.projectHost.byId(caller.projectId).state : undefined;
-    const session = state?.conversations.sessions.find(
-      (s) => s.run?.id === (caller.kind === "project" ? caller.chatId : ""),
-    );
-    const customizations: Customization[] = [];
-    if (this.database) {
-      for (const command of availableCommands(this.commands))
-        customizations.push({
-          id: `command:${command.id}`,
-          kind: "command",
-          title: `$${command.name} · ${command.title}`,
-          source: this.commands.some((c) => c.id === command.id) ? "database" : "built-in",
-          value: {
-            name: command.name,
-            title: command.title,
-            description: command.description,
-            prompt: command.prompt,
-            usableInCallerComposer: caller.kind === "project",
-          },
-        });
-      for (const configuration of this.configurations)
-        customizations.push({
-          id: `configuration:${configuration.id}`,
-          kind: "configuration",
-          title: configuration.name,
-          source: "database",
-          value: { name: configuration.name, settings: configuration.settings },
-        });
-    }
-    for (const prompt of promptStates(
-      caller.kind === "relay"
-        ? DEFAULT_PROMPT_TEMPLATES
-        : (this.config?.prompts ?? DEFAULT_PROMPT_TEMPLATES),
-      caller.kind === "relay" ? {} : this.savedPrompts,
-    ))
-      customizations.push({
-        id: `prompt:${prompt.id}`,
-        kind: "prompt",
-        title: prompt.id,
-        source: prompt.source,
-        value: prompt.template,
-      });
-    customizations.push({
-      id: "setting:runtime",
-      kind: "setting",
-      title: "Safe runtime settings",
-      source: "application",
-      value: {
-        memory: {
-          enabled: this.memory.settings.enabled,
-          retentionDays: this.memory.settings.retentionDays,
-        },
-        maxParallel: this.config?.maxParallel ?? 4,
-        turnTimeout: this.config?.turnTimeout ?? "30m",
-        relayOperatingInstructions:
-          caller.kind === "relay"
-            ? "fixed application instructions; database/config overrides ignored"
-            : null,
-      },
-    });
-    return {
-      revision: this.revision,
-      version: CODE60_VERSION,
-      database: this.database
-        ? {
-            id: createHash("sha256").update(this.database.path).digest("hex"),
-            epoch: this.projectHost.databaseEpoch,
-          }
-        : null,
-      selectedProjectId: this.projectHost.selected.state.workspace
-        ? this.projectHost.selected.id
-        : null,
-      selectedConversationId: this.relaySelected
-        ? (relay?.conversationId ?? null)
-        : (this.projectHost.selected.state.conversations.current.run?.id ?? null),
-      projects,
-      conversations,
-      sessions,
-      providers: this.agentSetup.complete ? this.agentSetup.enabled : [],
-      maxParallel: this.config?.maxParallel ?? 4,
-      liveWorkers:
-        session && state
-          ? state.conversations.liveWorkerCount(session)
-          : caller.kind === "relay"
-            ? (this.relay?.owner(caller.conversationId)?.knowledgeLiveWorkers() ?? 0)
-            : 0,
-      gitReady: state?.gitState ? state.gitState.status === "ready" : null,
-      projectOpen: !!state?.workspace,
-      projectPath: caller.kind === "project" ? (state?.workspace?.dir ?? null) : null,
-      customizations,
     };
   }
 
@@ -5170,7 +4919,7 @@ export class ApplicationHost {
             updatesPaused: session.updatesPaused,
             activeReviewId: session.reviewTask?.reviewId ?? null,
             plans: session.plans?.list() ?? [],
-            knowledge: this.knowledgeHint(session),
+            knowledge: this.knowledgeModel.knowledgeHint(session),
           };
         });
       case "code60_setup_git":

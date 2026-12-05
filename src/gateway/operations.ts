@@ -215,8 +215,8 @@ export function applicationOperations(
       controller.unsubscribeDetails(identity);
     },
     "relay-files": (value) => controller.setRelayFileContext(value),
-    "knowledge-renderer": () => controller.knowledge.rendererIdentity(),
-    "knowledge-report": (value) => controller.knowledge.report(value),
+    "knowledge-renderer": () => controller.knowledgeModel.knowledge.rendererIdentity(),
+    "knowledge-report": (value) => controller.knowledgeModel.knowledge.report(value),
 
     database: async ({ request: mode, databaseEpoch }) => {
       const epoch = controller.assertDatabaseRequest(databaseEpoch);

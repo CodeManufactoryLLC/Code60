@@ -2508,10 +2508,10 @@ describe("retained project runtimes", {
       ).toBe(true);
     }
 
-    const renderer = controller.knowledge.rendererIdentity();
+    const renderer = controller.knowledgeModel.knowledge.rendererIdentity();
     const panelId = randomUUID();
     const planId = randomUUID();
-    controller.knowledge.report({
+    controller.knowledgeModel.knowledge.report({
       renderer,
       sequence: 1,
       view: {
@@ -2545,7 +2545,11 @@ describe("retained project runtimes", {
       result(await call(relayId, "code60_get_app_state", { section: "tabs" })).entries,
     ).toEqual([]);
     expect(() =>
-      controller.knowledge.report({ renderer, sequence: 2, view: { kind: "remove", id: panelId } }),
+      controller.knowledgeModel.knowledge.report({
+        renderer,
+        sequence: 2,
+        view: { kind: "remove", id: panelId },
+      }),
     ).toThrow("Stale renderer");
 
     await controller.orchestrationChatAction({ type: "send", id: relayId, text: "What is open?" });

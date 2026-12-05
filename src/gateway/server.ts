@@ -606,7 +606,7 @@ export async function startGateway(options: GatewayOptions = {}) {
       healRuntime: (opts) => application.heartbeat.healRuntime(opts),
     },
   });
-  application.knowledge.setHeartbeatStatus(() => heartbeat.redactedStatus());
+  application.knowledgeModel.knowledge.setHeartbeatStatus(() => heartbeat.redactedStatus());
   const debuggerService = new DebuggerService({
     env,
     runHealthCheck: (scope) => healthCheck.handle({ action: "run", scope }),
@@ -848,7 +848,7 @@ export async function startGateway(options: GatewayOptions = {}) {
     if (!isController) return;
     application.clearDetailSubscriptions();
     runDeltas.clearDetails();
-    application.knowledge.resetRenderer();
+    application.knowledgeModel.knowledge.resetRenderer();
     application.setVisibility({ visible: false, worktrees: false });
     automations.reset();
     healthCheck.cancel();
