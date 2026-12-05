@@ -1,7 +1,7 @@
 {
   "version": 1,
   "eval": "relay-targeting",
-  "recordedAt": "2026-12-04T22:26:44.385Z",
+  "recordedAt": "2026-12-05T00:18:35.761Z",
   "provider": "code60",
   "requestedModel": "openrouter/anthropic/claude-haiku-5.5",
   "models": [
@@ -9,11 +9,18 @@
   ],
   "trials": 3,
   "prompts": {
-    "contract.operating": "sha256:90bca91c771072555a42e7a27625d8e1c7d43cead8a23e8986272ee03f1128aa",
-    "contract.relay-addendum": "sha256:e733f3862f4afce8c0a52c44e2413ede6ffbf924739d0548ce809a8603356f5f",
-    "context.relay-history": "sha256:39b49d6260a84f305fb6ef5e8682a10ee7ac6cc70125a0a53c2e7ff8195dbdf4"
+    "contract.relay-addendum": "sha256:b223985ded6c6497de7cfbbadd2c472f4243024a5a645130c96879b154b14a57",
+    "context.relay-history": "sha256:39b49d6260a84f305fb6ef5e8682a10ee7ac6cc70125a0a53c2e7ff8195dbdf4",
+    "context.incident-brief": "sha256:bb5c12992105118e2d0eec5bba0b0a969140c00d40fea65fb7babb073e0c2f42"
   },
   "cases": [
+    {
+      "id": "context.incident-brief/repairable-incident",
+      "promptId": "context.incident-brief",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
     {
       "id": "context.relay-history/unfinished-work-in-history",
       "promptId": "context.relay-history",
@@ -37,12 +44,12 @@
     }
   ],
   "usage": {
-    "calls": 9,
-    "inputTokens": 70,
-    "outputTokens": 8150,
-    "totalTokens": 389248,
+    "calls": 12,
+    "inputTokens": 96,
+    "outputTokens": 9367,
+    "totalTokens": 582837,
     "cost": {
-      "USD": 0.014392
+      "USD": 0.01720245
     }
   }
 }
