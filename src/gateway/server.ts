@@ -849,7 +849,7 @@ export async function startGateway(options: GatewayOptions = {}) {
     application.clearDetailSubscriptions();
     runDeltas.clearDetails();
     application.knowledgeModel.knowledge.resetRenderer();
-    application.setVisibility({ visible: false, worktrees: false });
+    application.polling.setVisibility({ visible: false, worktrees: false });
     automations.reset();
     healthCheck.cancel();
     await Promise.allSettled([

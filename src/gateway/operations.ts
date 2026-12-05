@@ -247,11 +247,11 @@ export function applicationOperations(
     "project-remove": ({ request: path, databaseEpoch }) =>
       controller.removeProject(path, databaseEpoch),
     "project-clear": ({ databaseEpoch }) => controller.clearProjects(databaseEpoch),
-    files: (context) => controller.setFileContext(context),
-    poll: ({ keys, ...identity }) => controller.poll(keys, identity),
-    "poll-settings": (settings) => controller.setPollSettings(settings),
-    "poll-paused": (paused) => controller.setPollingPaused(paused),
-    visibility: (visibility) => controller.setVisibility(visibility),
+    files: (context) => controller.polling.setFileContext(context),
+    poll: ({ keys, ...identity }) => controller.polling.poll(keys, identity),
+    "poll-settings": (settings) => controller.polling.setPollSettings(settings),
+    "poll-paused": (paused) => controller.polling.setPollingPaused(paused),
+    visibility: (visibility) => controller.polling.setVisibility(visibility),
 
     "orchestration-chat": (action) => controller.chats.orchestrationChatAction(action),
     "provider-action": (action) => controller.providers.providerAction(action),

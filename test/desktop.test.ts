@@ -573,7 +573,7 @@ async function configureMcp(version = "first") {
     }),
     { mode: 0o600 },
   );
-  await controller.poll(["config"]);
+  await controller.polling.poll(["config"]);
   return [
     {
       type: "stdio",
@@ -984,7 +984,7 @@ describe("retained project runtimes", {
     await fs.writeFile(join(relay.directory as string, "relay-note.txt"), "Relay workspace only");
     const frames: DetailFrame[] = [];
     controller.subscribeDetails(details, (frame) => frames.push(frame));
-    controller.setVisibility({ visible: true, worktrees: false });
+    controller.polling.setVisibility({ visible: true, worktrees: false });
     const context = {
       subscriptionId: details.subscriptionId,
       sequence: 1,
@@ -1054,7 +1054,7 @@ describe("retained project runtimes", {
       },
     };
     controller.subscribeDetails(details, () => {});
-    controller.setVisibility({ visible: true, worktrees: false });
+    controller.polling.setVisibility({ visible: true, worktrees: false });
     const context = {
       subscriptionId: details.subscriptionId,
       sequence: 1,
@@ -1217,7 +1217,7 @@ describe("retained project runtimes", {
     await prepareRelay();
     const a = await project("a");
     const b = await project("b");
-    controller.setPollingPaused(true);
+    controller.polling.setPollingPaused(true);
     const epoch = controller.snapshot().databaseEpoch as number;
     await new Promise<void>((resolve) => {
       const release = controller.subscribe(() => {
@@ -1247,13 +1247,13 @@ describe("retained project runtimes", {
           },
           emit,
         );
-      await controller.poll(["history"], { projectId: b.id, databaseEpoch: epoch });
+      await controller.polling.poll(["history"], { projectId: b.id, databaseEpoch: epoch });
       await vi.advanceTimersByTimeAsync(100);
       expect(aFrames).not.toHaveBeenCalled();
       expect(bFrames).toHaveBeenCalledOnce();
       expect(good).toHaveBeenCalledOnce();
       expect(bad).toHaveBeenCalledOnce();
-      await controller.poll(["history"], { projectId: a.id, databaseEpoch: epoch });
+      await controller.polling.poll(["history"], { projectId: a.id, databaseEpoch: epoch });
       await vi.advanceTimersByTimeAsync(100);
       expect(aFrames).toHaveBeenCalledOnce();
       expect(bFrames).toHaveBeenCalledOnce();
@@ -1267,20 +1267,20 @@ describe("retained project runtimes", {
   it("omits hidden worktree sizes and invalidates an in-flight size scan on hide", async () => {
     await prepareRelay();
     const a = await project("a");
-    controller.setPollingPaused(true);
+    controller.polling.setPollingPaused(true);
     const epoch = controller.snapshot().databaseEpoch as number;
     const listing = vi.spyOn(git as Git, "listWorktrees");
-    await controller.poll(["worktrees"], { projectId: a.id, databaseEpoch: epoch });
+    await controller.polling.poll(["worktrees"], { projectId: a.id, databaseEpoch: epoch });
     expect(listing).toHaveBeenLastCalledWith(a.path, expect.objectContaining({ sizes: false }));
-    controller.setVisibility({ visible: true, files: false, worktrees: true });
+    controller.polling.setVisibility({ visible: true, files: false, worktrees: true });
     listing.mockImplementationOnce(async (_root, options) => {
       expect(options?.sizes).toBe(true);
       expect(options?.current?.()).toBe(true);
-      controller.setVisibility({ visible: true, files: false, worktrees: false });
+      controller.polling.setVisibility({ visible: true, files: false, worktrees: false });
       expect(options?.current?.()).toBe(false);
       return [];
     });
-    await controller.poll(["worktrees"], { projectId: a.id, databaseEpoch: epoch });
+    await controller.polling.poll(["worktrees"], { projectId: a.id, databaseEpoch: epoch });
     expect(controller.snapshot().worktrees?.worktrees).toEqual([]);
   });
 
@@ -1574,7 +1574,10 @@ describe("retained project runtimes", {
       await blocked;
     };
     try {
-      const pending = controller.poll(["history"], { projectId: a.id, databaseEpoch: epoch });
+      const pending = controller.polling.poll(["history"], {
+        projectId: a.id,
+        databaseEpoch: epoch,
+      });
       await vi.waitFor(() => expect(entered).toHaveBeenCalled());
       await controller.projectAction({ type: "close", projectId: a.id });
       expect(controller.snapshot().openProjects).toEqual([]);
@@ -1609,12 +1612,12 @@ describe("retained project runtimes", {
       return [];
     });
     try {
-      const pending = controller.poll(["worktrees"], address(a.id));
+      const pending = controller.polling.poll(["worktrees"], address(a.id));
       await controller.projectAction({ type: "select", projectId: b.id });
       await vi.waitFor(() =>
         expect(read).toHaveBeenCalledWith(a.path, expect.objectContaining({ sizes: false })),
       );
-      await controller.poll(["worktrees"], address(b.id));
+      await controller.polling.poll(["worktrees"], address(b.id));
       expect(controller.snapshot().worktrees?.repository).toBe("b");
       release();
       await pending;
@@ -1624,18 +1627,20 @@ describe("retained project runtimes", {
       expect(
         controller.snapshot().polling.sources.find((source) => source.key === "worktrees"),
       ).toMatchObject({ scope: { kind: "target", id: a.id }, history: [expect.anything()] });
-      await expect(controller.poll(["history"], {})).rejects.toThrow("database epoch");
-      await expect(controller.poll(["history"], { databaseEpoch: epoch })).rejects.toThrow(
+      await expect(controller.polling.poll(["history"], {})).rejects.toThrow("database epoch");
+      await expect(controller.polling.poll(["history"], { databaseEpoch: epoch })).rejects.toThrow(
         "project identity",
       );
       await expect(
-        controller.poll(["history"], { projectId: b.id, databaseEpoch: epoch + 1 }),
+        controller.polling.poll(["history"], { projectId: b.id, databaseEpoch: epoch + 1 }),
       ).rejects.toThrow("instance changed");
-      await controller.poll(["config"], {});
-      await controller.poll(["configurations"], { databaseEpoch: epoch });
+      await controller.polling.poll(["config"], {});
+      await controller.polling.poll(["configurations"], { databaseEpoch: epoch });
       await controller.projectAction({ type: "close", projectId: a.id });
       await controller.open(a.path, epoch);
-      await expect(controller.poll(["worktrees"], address(a.id))).rejects.toThrow("no longer open");
+      await expect(controller.polling.poll(["worktrees"], address(a.id))).rejects.toThrow(
+        "no longer open",
+      );
       expect(agents.sessions[0]?.prompts).toEqual([]);
     } finally {
       release();
@@ -2083,23 +2088,27 @@ describe("retained project runtimes", {
       directories: [""],
       preview: null,
     };
-    await controller.setFileContext(context);
+    await controller.polling.setFileContext(context);
     expect(controller.snapshot().files?.context.projectId).toBe(a.id);
     await expect(
-      controller.setFileContext({ ...context, databaseEpoch: epoch + 1 }),
+      controller.polling.setFileContext({ ...context, databaseEpoch: epoch + 1 }),
     ).rejects.toThrow("database changed");
     const b = await project("b");
     const second = { ...context, project: b.path, root: b.path, projectId: b.id };
-    await controller.setFileContext(second);
-    await expect(controller.setFileContext(context)).rejects.toThrow("inactive");
-    await controller.setFileContext({ ...context, active: false });
+    await controller.polling.setFileContext(second);
+    await expect(controller.polling.setFileContext(context)).rejects.toThrow("inactive");
+    await controller.polling.setFileContext({ ...context, active: false });
     expect(controller.snapshot().files?.context.projectId).toBe(b.id);
     await controller.projectAction({ type: "close", projectId: a.id });
     await controller.open(a.path);
     expect(controller.snapshot().projectInstanceId).not.toBe(a.id);
-    await expect(controller.setFileContext(context)).rejects.toThrow("no longer open");
+    await expect(controller.polling.setFileContext(context)).rejects.toThrow("no longer open");
     await expect(
-      controller.setFileContext({ ...context, projectId: undefined, databaseEpoch: undefined }),
+      controller.polling.setFileContext({
+        ...context,
+        projectId: undefined,
+        databaseEpoch: undefined,
+      }),
     ).rejects.toThrow("instance");
   });
   it("rejects a pending file context after closing and reopening its identical path", async () => {
@@ -2114,8 +2123,8 @@ describe("retained project runtimes", {
       preview: null,
     };
     type FileValidation = { validateFileRoot(value: typeof context): Promise<void> };
-    const implementation = controller as unknown as FileValidation;
-    const validate = implementation.validateFileRoot.bind(controller);
+    const implementation = controller.polling as unknown as FileValidation;
+    const validate = implementation.validateFileRoot.bind(controller.polling);
     let release = () => {};
     const blocked = new Promise<void>((resolve) => {
       release = resolve;
@@ -2124,7 +2133,7 @@ describe("retained project runtimes", {
       await blocked;
       await validate(value);
     });
-    const pending = controller.setFileContext(context);
+    const pending = controller.polling.setFileContext(context);
     const rejected = expect(pending).rejects.toThrow("no longer open");
     await vi.waitFor(() => expect(read).toHaveBeenCalled());
     await controller.projectAction({ type: "close", projectId: a.id });
@@ -2146,8 +2155,8 @@ describe("retained project runtimes", {
       preview: null,
     };
     type FileValidation = { validateFileRoot(value: typeof context): Promise<void> };
-    const implementation = controller as unknown as FileValidation;
-    const validate = implementation.validateFileRoot.bind(controller);
+    const implementation = controller.polling as unknown as FileValidation;
+    const validate = implementation.validateFileRoot.bind(controller.polling);
     let release = () => {};
     const blocked = new Promise<void>((resolve) => {
       release = resolve;
@@ -2157,7 +2166,7 @@ describe("retained project runtimes", {
       await blocked;
     });
     try {
-      const pending = controller.setFileContext(context);
+      const pending = controller.polling.setFileContext(context);
       const rejected = expect(pending).rejects.toThrow("inactive");
       await vi.waitFor(() => expect(read).toHaveBeenCalled());
       const b = await project("b");
@@ -2988,7 +2997,7 @@ describe("desktop orchestration", () => {
     // The probe reports testing before its agent launch is recorded.
     await vi.waitFor(() => expect(agents.specs).toHaveLength(2));
     const second = controller.providers.testOrchestrationProvider();
-    await controller.poll(["config"]);
+    await controller.polling.poll(["config"]);
     expect(agents.specs).toHaveLength(2);
     await controller.connect(join(directory, "second.sqlite"), true);
     await Promise.all([first, second]);
@@ -3031,45 +3040,47 @@ describe("desktop orchestration", () => {
     const project = controller.snapshot().directory as string;
     await fs.writeFile(join(project, "preview.txt"), "before");
     const context = { project, root: project, directories: [""], preview: "preview.txt" };
-    await controller.setFileContext(context);
+    await controller.polling.setFileContext(context);
     expect(controller.snapshot().files?.preview?.text).toBe("before");
     await fs.writeFile(join(project, "preview.txt"), "after");
-    await controller.poll(["files"]);
+    await controller.polling.poll(["files"]);
     expect(controller.snapshot().files?.preview?.text).toBe("after");
-    await expect(controller.setFileContext({ ...context, root: "/" })).rejects.toThrow(/root/);
-    await expect(controller.setFileContext({ ...context, project: "/other" })).rejects.toThrow(
-      /changed/,
+    await expect(controller.polling.setFileContext({ ...context, root: "/" })).rejects.toThrow(
+      /root/,
     );
+    await expect(
+      controller.polling.setFileContext({ ...context, project: "/other" }),
+    ).rejects.toThrow(/changed/);
     const worktree = join(project, "worker");
     await fs.mkdir(worktree);
     await fs.writeFile(join(worktree, "preview.txt"), "worker");
     vi.spyOn(git, "listWorktrees").mockResolvedValue([
       { path: worktree, branch: "worker", createdAt: null, sizeBytes: null },
     ]);
-    await controller.poll(["worktrees"]);
-    await controller.setFileContext({ ...context, root: worktree });
+    await controller.polling.poll(["worktrees"]);
+    await controller.polling.setFileContext({ ...context, root: worktree });
     expect(controller.snapshot().files?.preview?.text).toBe("worker");
     await controller.open(worktree);
     expect(controller.snapshot().files).toBeNull();
-    await expect(controller.setFileContext(context)).rejects.toThrow(/changed/);
+    await expect(controller.polling.setFileContext(context)).rejects.toThrow(/changed/);
   });
 
   it("lists the open repository's worktrees and propagates inventory errors", async () => {
-    await expect(controller.poll(["worktrees"])).rejects.toThrow(/not available/);
+    await expect(controller.polling.poll(["worktrees"])).rejects.toThrow(/not available/);
     await controller.open(directory);
     const worktrees = [
       { path: directory, branch: "main", createdAt: null, sizeBytes: 42 },
       { path: "/external/worktree", branch: null, createdAt: null, sizeBytes: null },
     ];
     const list = vi.spyOn(git, "listWorktrees").mockResolvedValue(worktrees);
-    await controller.poll(["worktrees"]);
+    await controller.polling.poll(["worktrees"]);
     expect(controller.snapshot().worktrees).toEqual({
       repository: basename(directory),
       worktrees,
     });
     expect(list).toHaveBeenCalledWith(directory, expect.objectContaining({ sizes: false }));
     list.mockRejectedValueOnce(new Error("Cannot list worktrees"));
-    await expect(controller.poll(["worktrees"])).rejects.toThrow("Cannot list worktrees");
+    await expect(controller.polling.poll(["worktrees"])).rejects.toThrow("Cannot list worktrees");
     // A failed poll keeps the last successful listing and records the error.
     expect(controller.snapshot().worktrees?.worktrees).toEqual(worktrees);
     const state = controller.snapshot().polling.sources.find((s) => s.key === "worktrees");
@@ -3087,17 +3098,17 @@ describe("desktop orchestration", () => {
     preferences.polling = async () => saved;
     try {
       const history = { intervalMs: 10000, idleIntervalMs: 60000 };
-      await controller.setPollSettings({ history });
+      await controller.polling.setPollSettings({ history });
       expect(saved).toEqual({ history });
       const source = () => controller.snapshot().polling.sources.find((s) => s.key === "history");
       expect(source()?.setting).toEqual(history);
-      await controller.setPollSettings({ history: null });
+      await controller.polling.setPollSettings({ history: null });
       expect(saved).toEqual({});
       expect(source()?.setting).toEqual({ intervalMs: 5000, idleIntervalMs: 30000 });
       saved = { history };
       await controller.restore();
       expect(source()?.setting).toEqual(history);
-      controller.setPollingPaused(true);
+      controller.polling.setPollingPaused(true);
       expect(controller.snapshot().polling.paused).toBe(true);
     } finally {
       delete preferences.setPolling;
@@ -3111,7 +3122,7 @@ describe("desktop orchestration", () => {
     };
     await controller.open(directory);
     const list = vi.spyOn(git, "listWorktrees");
-    await controller.poll(["worktrees"]);
+    await controller.polling.poll(["worktrees"]);
     expect(controller.snapshot().worktrees).toEqual({ repository: null, worktrees: [] });
     expect(list).not.toHaveBeenCalled();
   });
@@ -3272,7 +3283,7 @@ describe("desktop orchestration", () => {
     await controller.runs.action({ type: "finish", id: first });
     await vi.waitFor(() => expect(agents.sessions[0]?.stops.length).toBeGreaterThan(0));
     await vi.waitFor(async () => {
-      await controller.poll(["history", "config", "configurations"]);
+      await controller.polling.poll(["history", "config", "configurations"]);
       expect(controller.snapshot().runs.find((run) => run.record.id === first)?.record.status).toBe(
         "finished",
       );
@@ -3289,7 +3300,7 @@ describe("desktop orchestration", () => {
     );
     await controller.runs.action({ type: "finish", id: second as string });
     await vi.waitFor(() => expect(controller.active).toBe(false));
-    await controller.poll(["history", "config", "configurations"]);
+    await controller.polling.poll(["history", "config", "configurations"]);
     expect(controller.snapshot().runs.every((run) => run.record.status === "finished")).toBe(true);
     expect(controller.snapshot().events).toEqual(expect.arrayContaining(events));
   });
@@ -3337,7 +3348,7 @@ describe("desktop orchestration", () => {
     await controller.runs.action({ type: "finish", id: first });
     await vi.waitFor(() => expect(reading).toBe(true));
     const thirdStart = controller.runs.start(request);
-    const refresh = controller.poll(["history", "config", "configurations"]);
+    const refresh = controller.polling.poll(["history", "config", "configurations"]);
     expect(controller.active).toBe(true);
     expect(agents.sessions).toHaveLength(2);
     release();
@@ -3367,7 +3378,7 @@ describe("desktop orchestration", () => {
     // The failed status is published before its record is saved and the batch settles;
     // only a history refresh after that drops the batch from the live set.
     await vi.waitFor(async () => {
-      await controller.poll(["history", "config", "configurations"]);
+      await controller.polling.poll(["history", "config", "configurations"]);
       expect(controller.snapshot().liveIds).toEqual([first]);
     });
     expect(controller.active).toBe(true);
@@ -3597,7 +3608,7 @@ describe("desktop orchestration", () => {
     });
     await start();
     await vi.waitFor(() => expect(updates.length).toBeGreaterThan(0));
-    await controller.poll(["config"]);
+    await controller.polling.poll(["config"]);
     await vi.waitFor(() => expect(updates.length).toBeGreaterThan(1));
     expect(previous.slice(1)).toEqual(updates.slice(0, -1));
     expect(controller.snapshot().previousRevision).toBeUndefined();
@@ -3619,7 +3630,7 @@ describe("prompt templates", () => {
       join(directory, "config", "code60", "config.json"),
       JSON.stringify({ prompts: { "contract.operating": configured } }),
     );
-    await controller.poll(["config"]);
+    await controller.polling.poll(["config"]);
     expect(state("contract.operating")).toMatchObject({
       source: "config",
       template: configured,
@@ -3669,7 +3680,7 @@ describe("prompt templates", () => {
       join(directory, "config", "code60", "config.json"),
       JSON.stringify({ prompts: { "handoff.first-turn": "Config {{message}}" } }),
     );
-    await controller.poll(["config"]);
+    await controller.polling.poll(["config"]);
     expect(state("handoff.first-turn")).toMatchObject({
       template: "Config {{message}}",
       source: "config",
@@ -4592,7 +4603,7 @@ describe("app-wide orchestration chat", {
     await controller.open(directory);
     await controller.library.saveConfiguration({ name: "Team Alpha", settings: request });
     git.listedWorktrees = [{ path: directory, branch: "main", createdAt: null, sizeBytes: 42 }];
-    await controller.poll(["worktrees"]);
+    await controller.polling.poll(["worktrees"]);
     const [runId] = await controller.runs.start({ ...request, prompt: "Project hello" });
     await vi.waitFor(() => expect(controller.snapshot().runs[0]?.view?.status).toBe("idle"));
     expect(agents.specs[1]?.mcpServers).toEqual([expect.objectContaining({ name: "code60-code" })]);
@@ -4639,7 +4650,7 @@ describe("app-wide orchestration chat", {
 
     await controller.runs.action({ type: "finish", id: runId as string });
     await vi.waitFor(() => expect(controller.active).toBe(false));
-    await controller.poll(["history"]);
+    await controller.polling.poll(["history"]);
     const historical = await call("code60_search_messages", { query: "Streamed reply" });
     expect(historical.body.result.total).toBe(1);
     expect((await call("code60_search_events", { query: "Streamed " })).body.result.rows).toEqual(
@@ -5042,7 +5053,7 @@ describe("app-wide orchestration chat", {
     await controller.stopAll();
     expect(controller.snapshot().chat.run?.status).toBe("cancelled");
     expect(agents.sessions[0]?.stops).toHaveLength(1);
-    await controller.poll(["config"]);
+    await controller.polling.poll(["config"]);
     expect(controller.snapshot().chat.run?.id).toBe(id);
     expect(agents.specs).toHaveLength(1);
   });
@@ -5197,7 +5208,7 @@ describe("orchestrated workers over ACP", {
       join(directory, "config", "code60", "config.json"),
       JSON.stringify({ maxParallel: 1 }),
     );
-    await controller.poll(["config"]);
+    await controller.polling.poll(["config"]);
     const { call, scope } = await setup(1);
     const chatId = controller.snapshot().chat.run?.id as string;
     const project = controller.snapshot().directory;
@@ -6497,7 +6508,7 @@ describe("orchestrated workers over ACP", {
       configPath,
       JSON.stringify({ agents: { custom: { command: ["custom-agent", "acp"] } } }),
     );
-    await controller.poll(["config"]);
+    await controller.polling.poll(["config"]);
     await setProvider("custom");
     await vi.waitFor(() => expect(chatStatus()).toBe("idle"));
     await controller.open(directory);
@@ -6522,7 +6533,7 @@ describe("orchestrated workers over ACP", {
       join(directory, "config", "code60", "config.json"),
       JSON.stringify({ maxParallel: 1 }),
     );
-    await controller.poll(["config"]);
+    await controller.polling.poll(["config"]);
     const { call: firstCall, scope: firstScope } = await setup(1);
     const firstId = controller.snapshot().chat.run?.id as string;
     await controller.chats.orchestrationChatAction({ type: "new" });
@@ -6805,7 +6816,7 @@ describe("orchestrated workers over ACP", {
       join(directory, "config", "code60", "config.json"),
       JSON.stringify({ maxParallel: 1 }),
     );
-    await controller.poll(["config"]);
+    await controller.polling.poll(["config"]);
     const { call, scope } = await setup(1);
     const first = await call("code60_dispatch_agent", { scope, requestId: "r1", prompt: "HANG" });
     const again = await call("code60_dispatch_agent", { scope, requestId: "r1", prompt: "HANG" });
@@ -6879,7 +6890,7 @@ describe("orchestrated workers over ACP", {
     const { call, scope } = await setup();
     const runId = await dispatch(call, scope, "HANG work");
     await vi.waitFor(() => expect(session(runId)?.turnActive).toBe(true));
-    await controller.poll(["history"]);
+    await controller.polling.poll(["history"]);
     // biome-ignore lint/complexity/useLiteralKeys: Hold the host history boundary across real worker cleanup.
     const store = controller["workspace"]?.store;
     if (!store) throw new Error("Missing fixture workspace");
@@ -6896,7 +6907,7 @@ describe("orchestrated workers over ACP", {
       await gate;
       return records;
     });
-    const pending = controller.poll(["history"]);
+    const pending = controller.polling.poll(["history"]);
     try {
       await vi.waitFor(() => expect(captured).toBe(true));
       expect((await call("code60_stop_agent", { scope, runId })).status).toBe(200);
@@ -6910,7 +6921,7 @@ describe("orchestrated workers over ACP", {
         status: "cancelled",
         actions: ["resume"],
       });
-      await controller.poll(["history"]);
+      await controller.polling.poll(["history"]);
       expect((await store.read(runId)).status).toBe("cancelled");
       expect(
         controller.snapshot().runs.find((run) => run.record.id === runId)?.view,
@@ -6928,7 +6939,7 @@ describe("orchestrated workers over ACP", {
     await vi.waitFor(() => expect(session(runId)?.turnActive).toBe(true));
     expect((await call("code60_stop_agent", { scope, runId })).status).toBe(200);
     await vi.waitFor(() => expect(controller.active).toBe(false));
-    await controller.poll(["history"]);
+    await controller.polling.poll(["history"]);
     await vi.waitFor(() => expect(chatPrompts().at(-1)).toContain("cancelled after turn 1"));
     const listed = await call("code60_list_agents");
     expect(listed.body.result.workers[0]).toMatchObject({

@@ -330,7 +330,7 @@ export class HostRuns {
     const enabledConfig = await this.ports.enabledConfig();
     this.ports.requireEnabled(run.record.agent);
     const priorEvents = await workspace.store.readEvents(id);
-    const saved = { ...this.ports.savedPrompts };
+    const saved = { ...this.ports.savedPrompts() };
     const prepared = await prepareRecovery(
       this.ports.memory.attach(this.ports.deps, "worker", workspace.dir),
       workspace,

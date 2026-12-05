@@ -14,9 +14,6 @@ import type {
   OpenRouterKeyAction,
   OpenRouterKeyState,
   OrchestrationProvider,
-  PollKey,
-  PollSettingsPatch,
-  PollVisibility,
   ProjectEntry,
   PromptTemplates,
   RunConfiguration,
@@ -34,10 +31,6 @@ import {
   type ProjectTaskIdentity,
   parseDetailIdentity,
   parseDetailRequest,
-  parseFileContext,
-  parsePollKeys,
-  parsePollSettings,
-  parsePollVisibility,
   parseProjectAction,
   parseRelayFileContext,
   parseRelayMessageRead,
@@ -54,7 +47,6 @@ import {
   loadConfig,
   type Orchestrator,
   openWorkspace,
-  listWorktrees as readWorktrees,
   TaskLoop,
   WorkflowProviderError,
   type Workspace,
@@ -64,7 +56,6 @@ import {
   code60Paths,
   diagnosticMessage,
   guardedFetch,
-  samePath,
   setEnvironmentPath,
 } from "../platform/index.js";
 import { probeAgent } from "./agent-connection.js";
@@ -82,7 +73,6 @@ import { ConversationCoordinator } from "./conversation-coordinator.js";
 import { DetailSubscriptions } from "./detail-subscriptions.js";
 import { DiffReads } from "./diff-reads.js";
 import { desktopPath } from "./environment.js";
-import { readFiles } from "./files.js";
 import type { GitSetup } from "./git-setup.js";
 import { type GithubEnvironmentToken, GithubService } from "./github.js";
 import { HelperDirectory } from "./helper-directory.js";
@@ -96,6 +86,7 @@ import { HostKnowledge } from "./host-knowledge.js";
 import { HostLibrary } from "./host-library.js";
 import { HostMemoryExtraction } from "./host-memory-extraction.js";
 import { HostPlans } from "./host-plans.js";
+import { HostPolling } from "./host-polling.js";
 import type { HostBatch, ProjectState, Projects } from "./host-project-state.js";
 import { HostProjectTasks } from "./host-project-tasks.js";
 import { HostProviders } from "./host-providers.js";
@@ -122,7 +113,7 @@ import { createProviderRuntime, providerAgents } from "./provider-runtime.js";
 import { type RagExecutor, RagService } from "./rag-service.js";
 import { RelayFiles } from "./relay-files.js";
 import { ReviewStore } from "./reviews.js";
-import { type PollOwner, ScopedPoller } from "./scoped-poller.js";
+import { ScopedPoller } from "./scoped-poller.js";
 import { inspectSetupDatabase, prepareSetupDatabase } from "./setup-database.js";
 import { ApplicationTerminals } from "./terminals.js";
 
@@ -258,6 +249,8 @@ export class ApplicationHost {
   };
   /** Human-only per-project tasks in the connected database. */
   readonly projectTasks: HostProjectTasks;
+  /** Repeated external reads and file contexts. */
+  readonly polling: HostPolling;
   /** Project worker runs, batches, diffs and human run actions. */
   readonly runs: HostRuns;
   /** Project chat sessions and their human actions. */
@@ -364,8 +357,6 @@ export class ApplicationHost {
   private set files(value: FileSnapshot | null) {
     this.projectState.files = value;
   }
-  private pollOverrides: PollSettingsPatch = {};
-  private visibility: PollVisibility = { visible: false, worktrees: false, files: false };
   private readonly poller: ScopedPoller;
   private readonly relayFiles = new RelayFiles(() => this.changed(null));
   private readonly details = new DetailSubscriptions((id) => this.relayFiles.remove(id));
@@ -1160,229 +1151,51 @@ export class ApplicationHost {
       changed: (projectId) => (projectId === undefined ? this.changed() : this.changed(projectId)),
     });
     this.poller = new ScopedPoller(
-      (key) => this.pollOwner(key),
+      (key) => this.polling.pollOwner(key),
       (scope) => this.changed(scope?.kind === "target" ? scope.id : null),
     );
-  }
-
-  private pollOwner(key: PollKey): PollOwner {
-    if (key === "config") {
-      return {
-        scope: { kind: "application", id: "configuration" },
-        keys: ["config"],
-        alive: () => true,
-        active: () => this.hasActiveWork,
-        visible: () => true,
-        available: () => true,
-        read: (source, current) =>
-          this.projectHost.run(this.projectHost.fallback, () => this.readSource(source, current)),
-      };
-    }
-    if (key === "configurations") {
-      const database = this.database;
-      const epoch = this.projectHost.databaseEpoch;
-      return {
-        scope: { kind: "database", id: String(epoch) },
-        keys: ["configurations"],
-        alive: () => database === this.database && epoch === this.projectHost.databaseEpoch,
-        active: () => this.hasActiveWork,
-        visible: () => true,
-        available: () => database !== undefined,
-        read: (source, current) =>
-          this.projectHost.run(this.projectHost.fallback, () => this.readSource(source, current)),
-      };
-    }
-    const owner = this.projectHost.current;
-    return {
-      scope: { kind: "target", id: owner.id },
-      keys: ["history", "worktrees", "files"],
-      alive: () => !owner.closed && owner.epoch === this.projectHost.databaseEpoch,
-      active: () => [...owner.state.batches.values()].some((batch) => batch.active),
-      visible: () => owner === this.projectHost.selected,
-      available: (source) =>
-        source === "files" ? owner.state.fileContext !== null : owner.state.workspace !== undefined,
-      read: (source, current) =>
-        this.projectHost.run(owner, () => this.readSource(source, current)),
-    };
-  }
-
-  private async readSource(key: PollKey, current: () => boolean): Promise<void> {
-    if (key === "files") {
-      const context = this.fileContext;
-      if (!context) return;
-      await this.validateFileRoot(context);
-      const files = await readFiles(context, () => current() && this.fileContext === context);
-      if (current() && this.fileContext === context) this.files = files;
-      return;
-    }
-    if (key === "worktrees") {
-      const workspace = this.requireWorkspace();
-      const owner = this.projectHost.current;
-      const visible = () =>
-        current() &&
-        owner === this.projectHost.selected &&
-        this.visibility.visible &&
-        this.visibility.worktrees;
-      const worktrees = await readWorktrees(this.deps, workspace, {
-        sizes: visible(),
-        current: visible,
-      });
-      if (current() && this.workspace === workspace) {
-        this.worktrees = {
-          repository: workspace.repo ? basename(workspace.repo.topLevel) : null,
-          worktrees,
-        };
-      }
-      return;
-    }
-    if (key === "history") {
-      const workspace = this.requireWorkspace();
-      const history = await listRuns(commandDeps(this.deps, workspace));
-      if (current() && this.workspace === workspace) {
-        this.history = history;
-        const records = new Map(history.map(({ record }) => [record.id, record]));
-        // An overlapping read may predate completion. Retain terminal views until history agrees.
-        for (const [batch, state] of this.batches) {
-          if (
-            !state.active &&
-            batch.runs().every((view) => {
-              const record = records.get(view.id);
-              return (
-                record?.status === view.status &&
-                record.turns === view.turns &&
-                record.reason === view.reason &&
-                record.lastStopReason === view.lastStopReason
-              );
-            })
-          )
-            this.batches.delete(batch);
-        }
-      }
-      return;
-    }
-    await this.exclusive(async () => {
-      if (!current()) return;
-      if (key === "config") {
-        const config = await this.readConfig();
-        if (current()) {
-          const provider = this.orchestration.provider;
-          if (
-            provider &&
-            JSON.stringify(this.config?.agents[provider]) !==
-              JSON.stringify(config.agents[provider])
-          ) {
-            await this.providers.cancelOrchestrationTest();
-            await this.memoryExtractions.stopAllMemoryExtractions();
-            await this.search.cancelSearchSummary();
-            this.orchestration = { ...this.orchestration, connection: "idle", error: null };
-          }
-          await this.setConfig(config);
-          await this.chats.syncOrchestrationChat();
-        }
-      } else {
-        const database = this.requireDatabase();
-        this.configurations = database.configurations();
-        this.savedPrompts = this.readPrompts(database);
-        this.commands = database.commands();
-      }
+    this.polling = new HostPolling({
+      deps: this.deps,
+      preferences: this.storage.preferences,
+      projects: this.projectHost,
+      poller: this.poller,
+      relayFiles: this.relayFiles,
+      providers: this.providers,
+      memoryExtractions: this.memoryExtractions,
+      search: this.search,
+      chats: this.chats,
+      relayMode: () => this.relay !== undefined,
+      hasActiveWork: () => this.hasActiveWork,
+      active: () => this.active,
+      get database() {
+        return host.database;
+      },
+      requireDatabase: () => this.requireDatabase(),
+      assertDatabaseRequest: (epoch) => this.assertDatabaseRequest(epoch),
+      requireWorkspace: () => this.requireWorkspace(),
+      readConfig: () => this.readConfig(),
+      config: () => this.config,
+      setConfig: (config) => this.setConfig(config),
+      orchestration: () => this.orchestration,
+      setOrchestration: (value) => {
+        this.orchestration = value;
+      },
+      readPrompts: (database) => this.readPrompts(database),
+      configurations: () => this.configurations,
+      setConfigurations: (value) => {
+        this.configurations = value;
+      },
+      commands: () => this.commands,
+      setCommands: (value) => {
+        this.commands = value;
+      },
+      savedPrompts: () => this.savedPrompts,
+      setSavedPrompts: (value) => {
+        this.savedPrompts = value;
+      },
+      exclusive: (operation) => this.exclusive(operation),
+      changed: () => this.changed(),
     });
-  }
-
-  private async validateFileRoot(context: FileContext): Promise<void> {
-    const workspace = this.requireWorkspace();
-    if (!(await samePath(context.project, workspace.dir)))
-      throw new Error("The open project has changed.");
-    if (await samePath(context.root, workspace.dir)) return;
-    for (const worktree of this.worktrees?.worktrees ?? []) {
-      if (await samePath(worktree.path, context.root)) return;
-    }
-    throw new Error("This file root is not in the open project.");
-  }
-
-  async setFileContext(value: FileContext | null): Promise<void> {
-    const context = parseFileContext(value);
-    const owner = context?.projectId
-      ? this.projectHost.byId(context.projectId)
-      : this.projectHost.current;
-    if (this.relay && context && context.projectId === undefined)
-      throw new Error("File context requires the project instance and database epoch");
-    if (context?.databaseEpoch !== undefined && context.databaseEpoch !== owner.epoch)
-      throw new Error("The file context database changed");
-    return this.projectHost.run(owner, async () => {
-      this.projectHost.assertCurrent(owner);
-      if (this.relay && context === null && this.workspace)
-        throw new Error("Deactivate a file context using its project identity");
-      if (this.relay && context?.active !== false && owner !== this.projectHost.selected)
-        throw new Error("This project file view is inactive");
-      const workspace = this.workspace;
-      if (context) await this.validateFileRoot(context);
-      this.projectHost.assertCurrent(owner);
-      if (this.workspace !== workspace) throw new Error("The open project has changed.");
-      if (this.relay && context?.active !== false && owner !== this.projectHost.selected)
-        throw new Error("This project file view is inactive");
-      const active = context?.active === false ? null : context;
-      if (JSON.stringify(active) === JSON.stringify(this.fileContext)) return;
-      this.fileContext = active;
-      if (
-        !active ||
-        this.files?.context.root !== active.root ||
-        this.files.context.project !== active.project
-      )
-        this.files = null;
-      this.poller.invalidate(["files"]);
-      this.changed();
-      if (active) await this.poller.poll("files", "change");
-    });
-  }
-
-  async poll(keys: PollKey[], identity?: ProjectRequestIdentity): Promise<void> {
-    keys = parsePollKeys(keys);
-    if (identity) {
-      if (keys.some((key) => key !== "config")) this.assertDatabaseRequest(identity.databaseEpoch);
-      if (keys.some((key) => key === "history" || key === "worktrees" || key === "files")) {
-        if (this.relay && !identity.projectId)
-          throw new Error("This poll needs the current project identity");
-        const owner = identity.projectId
-          ? this.projectHost.byId(identity.projectId)
-          : this.projectHost.current;
-        this.projectHost.assertCurrent(owner);
-        if (identity.databaseEpoch !== undefined && identity.databaseEpoch !== owner.epoch)
-          throw new Error("The polling database changed");
-        return this.projectHost.run(owner, () => this.poll(keys));
-      }
-    }
-    const results = await Promise.allSettled(keys.map((key) => this.poller.poll(key)));
-    const failure = results.find((result) => result.status === "rejected");
-    if (failure?.status === "rejected") throw failure.reason;
-  }
-
-  setPollSettings(patch: PollSettingsPatch): Promise<void> {
-    patch = parsePollSettings(patch);
-    return this.exclusive(async () => {
-      // Persist only explicit overrides so built-in defaults can change later.
-      const overrides = { ...this.pollOverrides };
-      for (const [key, setting] of Object.entries(patch)) {
-        if (setting === null) delete overrides[key as PollKey];
-        else overrides[key as PollKey] = setting;
-      }
-      await this.storage.preferences.setPolling?.(overrides);
-      this.pollOverrides = overrides;
-      this.poller.configure(patch);
-      this.relayFiles.configure(patch);
-    });
-  }
-
-  setPollingPaused(paused: boolean): void {
-    if (typeof paused !== "boolean") throw new Error("Expected a boolean");
-    this.poller.pause(paused);
-    this.relayFiles.pause(paused);
-  }
-
-  setVisibility(visibility: PollVisibility): void {
-    visibility = parsePollVisibility(visibility);
-    this.visibility = visibility;
-    this.poller.context(this.active, visibility);
-    this.relayFiles.visibility(visibility);
   }
 
   /**
@@ -1617,7 +1430,7 @@ export class ApplicationHost {
         const overrides = (await this.storage.preferences.polling?.()) ?? {};
         this.poller.configure(overrides);
         this.relayFiles.configure(overrides);
-        this.pollOverrides = overrides;
+        this.polling.pollOverrides = overrides;
       } catch {
         this.warnings.push("Invalid saved polling settings. Using defaults.");
       }

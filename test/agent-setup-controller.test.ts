@@ -106,7 +106,7 @@ it("sets up primary and two additions before a database, persists identities and
       servers: { tools: { label: "Tools", enabled: true, type: "stdio", command: "node" } },
     }),
   );
-  await controller.poll(["config"]);
+  await controller.polling.poll(["config"]);
   await controller.providers.beginAgentSetup({ mode: "primary" });
   await attempt("claude");
   await attempt("codex");
