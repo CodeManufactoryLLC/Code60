@@ -295,6 +295,8 @@ export function applicationOperations(
     "setup-abandon": (session) => controller.providers.abandonAgentSetup(session),
     "orchestration-auto-approval": (enabled) =>
       controller.providers.setOrchestrationAutoApproval(enabled),
+    "global-rules-read": async () => ({ rules: controller.providers.globalRules.text() }),
+    "global-rules-save": (rules) => controller.providers.globalRules.save(rules),
     "orchestration-provider": (provider) => controller.providers.setOrchestrationProvider(provider),
     "orchestration-test": () => controller.providers.testOrchestrationProvider(),
     "orchestration-test-cancel": () => controller.providers.cancelOrchestrationTest(),

@@ -166,6 +166,7 @@ export {
   type EditablePromptCatalogEntry,
   expandCommand,
   findMcpTableTool,
+  GLOBAL_RULES_LIMIT,
   type InternalPromptId,
   isActivityTool,
   isMcpControlTool,
@@ -204,6 +205,7 @@ export {
   type PromptTemplates,
   parseActivityContextArgs,
   parseActivityReport,
+  parseGlobalRules,
   parseValue,
   pinnedAdapterCommand,
   projectTaskFieldsSchema,
@@ -705,6 +707,9 @@ export interface ApplicationClient {
   setPollingPaused(paused: boolean): Promise<void>;
   setVisibility(visibility: PollVisibility): Promise<void>;
   setOrchestrationAutoApproval(enabled: boolean): Promise<void>;
+  /** Settings → Rules: the natural-language rules sent to every agent. */
+  readGlobalRules(): Promise<GlobalRulesState>;
+  saveGlobalRules(rules: string): Promise<void>;
   setOrchestrationProvider(provider: string | null): Promise<void>;
   testOrchestrationProvider(): Promise<void>;
   cancelOrchestrationTest(): Promise<void>;
@@ -767,6 +772,11 @@ export interface UpdateState {
   percent: number;
   message: string;
   autoCheck: boolean;
+}
+
+/** Settings → Rules: the user's global rules for agents; empty when none are saved. */
+export interface GlobalRulesState {
+  rules: string;
 }
 
 export interface OrchestrationProvider {

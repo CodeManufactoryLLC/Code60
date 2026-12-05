@@ -174,6 +174,7 @@ export class DesktopWorkflows {
         this.deps.agents,
         (providerId, cwd) => this.providers.resolve(providerId, cwd),
         (repository) => this.codebaseTools?.sessionResources(repository),
+        this.deps.globalRules ? { globalRules: this.deps.globalRules } : {},
       );
       this.unwatchEngine = this.engine.onRunChange((snapshot) => {
         this.handleEngineSnapshot(snapshot);

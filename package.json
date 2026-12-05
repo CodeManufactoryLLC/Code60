@@ -38,6 +38,7 @@
     "test:checkpoint:live": "npm run build && node scripts/evaluate-checkpoint-extraction.mjs",
     "test:plan-gate:live": "npm run build && node scripts/evaluate-plan-gate.mjs",
     "test:worker-results:live": "npm run build && node scripts/evaluate-worker-results.mjs",
+    "test:global-rules:live": "npm run build && node scripts/evaluate-global-rules.mjs",
     "test:delegation:live": "npm run build && node scripts/evaluate-delegation.mjs",
     "test:git-setup:live": "npm run build && node scripts/evaluate-git-setup.mjs",
     "test:browser:live": "npm run build && node scripts/evaluate-browser.mjs",

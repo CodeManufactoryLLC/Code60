@@ -125,6 +125,8 @@ export interface CoreDeps {
   /** Internal deterministic identity allocation, including preclaimed automation runs. */
   newRunId?: () => string;
   memory?: import("./agent-memory.js").MemoryFactory;
+  /** The user's saved global rules, sent at the start of each turn; absent for the CLI. */
+  globalRules?: () => string;
   log?: LogSink;
   usage?: UsageSink;
   agents: Agents;

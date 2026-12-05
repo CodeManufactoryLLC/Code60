@@ -7,6 +7,7 @@ import {
   type PollSettingsPatch,
   parseAgentSetupRecord,
   parseBoolean,
+  parseGlobalRules,
   parseModelDefaults,
   parsePollSettings,
 } from "../bridge/index.js";
@@ -39,6 +40,9 @@ export interface DesktopPreferences {
   setPolling?(settings: PollSettingsPatch): Promise<void>;
   orchestrationAutoApproval?(): Promise<boolean>;
   setOrchestrationAutoApproval?(enabled: boolean): Promise<void>;
+  /** The user's global rules for agents; empty when none are saved. */
+  globalRules?(): Promise<string>;
+  setGlobalRules?(rules: string): Promise<void>;
 }
 
 export function filePreferences(file: string): DesktopPreferences & {
@@ -172,6 +176,13 @@ export function filePreferences(file: string): DesktopPreferences & {
     },
     setOrchestrationAutoApproval(enabled) {
       return update({ orchestrationAutoApproval: parseBoolean(enabled) });
+    },
+    async globalRules() {
+      const value = (await load(true)).globalRules;
+      return value === undefined ? "" : parseGlobalRules(value);
+    },
+    setGlobalRules(rules) {
+      return update({ globalRules: parseGlobalRules(rules) });
     },
   };
 }

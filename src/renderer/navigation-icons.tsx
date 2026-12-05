@@ -95,6 +95,7 @@ const glyphs = {
   "app-vector-search": SearchLocate,
   "app-table": Table,
   "app-security": Security,
+  "app-rules": ListBulleted,
   "grid-nine": Grid,
   "app-window": Application,
   "chat-circle": Chat,

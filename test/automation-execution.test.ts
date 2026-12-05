@@ -12,6 +12,7 @@ import {
   type AutomationActionDraft,
   type AutomationEvidence,
   type Execution,
+  renderGlobalRules,
   STANDARD_AGENT_COMMANDS,
 } from "../src/contracts/index.js";
 import { type CoreDeps, DEFAULT_CONFIG, defaultDeps, openWorkspace } from "../src/core/index.js";
@@ -22,7 +23,7 @@ afterEach(async () => {
   for (const root of roots.splice(0)) await fs.rm(root, { recursive: true, force: true });
 });
 
-async function setup() {
+async function setup(globalRules?: () => string) {
   const root = await fs.realpath(await fs.mkdtemp(join(tmpdir(), "c60-exec-")));
   roots.push(root);
   const repository = join(root, "repo");
@@ -63,7 +64,13 @@ async function setup() {
   git.addWorktree = async (spec) => {
     await fs.mkdir(spec.path, { recursive: true });
   };
-  const deps: CoreDeps = { ...defaultDeps(), agents, git, processes: new FakeProcesses() };
+  const deps: CoreDeps = {
+    ...defaultDeps(),
+    agents,
+    git,
+    processes: new FakeProcesses(),
+    ...(globalRules ? { globalRules } : {}),
+  };
   const handler = createPromptActionHandler(deps, env);
   const registry = new ActionRegistry([handler]);
   const actionDraft: Extract<AutomationActionDraft, { type: "prompt" }> = {
@@ -178,6 +185,19 @@ describe("isolated automation execution", () => {
       }),
     ).toBe("gone");
     expect(await s.handler.inspect({ ...s.execution, status: "claimed" })).toBe("gone");
+  });
+
+  it("leads a scheduled job's turn with the saved global rules", async () => {
+    const s = await setup(() => "Use metric units.");
+    const result = await s.handler.execute(
+      s.automation,
+      s.execution,
+      s.makeCtx(new AbortController().signal, () => {}),
+    );
+    expect(result.status).toBe("finished");
+    expect(s.agents.sessions[0]?.prompts).toEqual([
+      `${renderGlobalRules("Use metric units.")}\n\nSaved prompt`,
+    ]);
   });
 
   it("overrides permissive global policy, disables MCP, pins a worktree and runs exactly one turn", async () => {

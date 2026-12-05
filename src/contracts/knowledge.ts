@@ -404,7 +404,7 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
   feature(
     "prompts",
     "System Prompts",
-    "Inspect all 39 internal prompts by canonical dotted ID and customize the 10 editable project, handoff, and utility templates.",
+    "Inspect all 41 internal prompts by canonical dotted ID and customize the 10 editable project, handoff, and utility templates.",
     "Prompts → System Prompts (also Apps → System Prompts) → filter by ID/name and Save, Discard changes, or Reset to default",
     "database",
     "read",
@@ -418,6 +418,15 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
     "database",
     "read",
     "Saved settings are not live provider health.",
+  ),
+  feature(
+    "global-rules",
+    "Global rules",
+    "Write natural-language rules that Code60 sends to every agent, in every project.",
+    "Settings → Rules",
+    "none",
+    "human-only",
+    "One application-wide text of at most 8,000 characters. Sent at the start of each turn to Relay, Custom Assistants, project chats and their workers, Scheduled Jobs, and Workflow workers and verifiers. A change applies from the next turn of live and future sessions. The rules do not show in transcripts. The headless CLI and one-turn helpers such as chat titles do not receive the rules.",
   ),
   feature(
     "orchestration-permissions",
@@ -777,6 +786,7 @@ export const SETTINGS_CAPABILITIES = {
   "table-defaults": "settings",
   text: "settings",
   "polling-settings": "settings",
+  rules: "global-rules",
   updates: "updates",
   about: "settings",
 } as const satisfies Record<(typeof settingsSections)[number]["id"], string>;
@@ -901,6 +911,7 @@ export const CAPABILITY_CATEGORIES: readonly CapabilityCategory[] = [
     capabilities: [
       "commands",
       "prompts",
+      "global-rules",
       "configurations",
       "model-settings",
       "memory",

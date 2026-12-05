@@ -40,7 +40,7 @@ Schema version: 1
 
 - ID: `prompts`
 - Status: shipped
-- Purpose: Inspect all 39 internal prompts by canonical dotted ID and customize the 10 editable project, handoff, and utility templates.
+- Purpose: Inspect all 41 internal prompts by canonical dotted ID and customize the 10 editable project, handoff, and utility templates.
 - Access: Prompts → System Prompts (also Apps → System Prompts) → filter by ID/name and Save, Discard changes, or Reset to default
 - Prerequisite: database
 - Agent access: read
@@ -48,6 +48,20 @@ Schema version: 1
 - Limits: Database overrides precede config and built-ins for the 10 editable templates. Safety wrappers, strict JSON schemas, built-in commands, and Relay/Custom Assistant prompts are read-only; Relay stays independent of project databases.
 - Pages: `prompts`
 - Settings sections: none
+- Tools: none
+
+## Global rules
+
+- ID: `global-rules`
+- Status: shipped
+- Purpose: Write natural-language rules that Code60 sends to every agent, in every project.
+- Access: Settings → Rules
+- Prerequisite: none
+- Agent access: human-only
+- Confirmation: Existing permissions apply.
+- Limits: One application-wide text of at most 8,000 characters. Sent at the start of each turn to Relay, Custom Assistants, project chats and their workers, Scheduled Jobs, and Workflow workers and verifiers. A change applies from the next turn of live and future sessions. The rules do not show in transcripts. The headless CLI and one-turn helpers such as chat titles do not receive the rules.
+- Pages: none
+- Settings sections: `rules`
 - Tools: none
 
 ## Saved configurations

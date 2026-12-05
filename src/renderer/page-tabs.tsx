@@ -362,6 +362,7 @@ const sidebarGroups = {
     "appearance",
     "auto-approve",
     "polling-settings",
+    "rules",
     "table-defaults",
     "text",
     "updates",

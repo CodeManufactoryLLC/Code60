@@ -76,6 +76,23 @@ it("persists orchestration approval independently of provider setup and enables 
     expect.stringContaining("will require review"),
   );
 });
+it("restores saved global rules at startup and warns when they cannot be read", async () => {
+  const { controller, create, dir } = await fixture();
+  expect(controller.providers.globalRules.text()).toBe("");
+  await controller.providers.globalRules.save("Use metric units.");
+  const restarted = create();
+  await restarted.restore();
+  expect(restarted.providers.globalRules.text()).toBe("Use metric units.");
+  expect(restarted.snapshot().warnings).not.toContainEqual(expect.stringContaining("global rules"));
+
+  await fs.writeFile(join(dir, "state", "desktop.json"), '{"globalRules":5}');
+  const unreadable = create();
+  await unreadable.restore();
+  expect(unreadable.providers.globalRules.text()).toBe("");
+  expect(unreadable.snapshot().warnings).toContainEqual(
+    expect.stringContaining("Could not read the saved global rules"),
+  );
+});
 it("requires setup for legacy installations and cannot bypass the gate through old IPC", async () => {
   const { dir, controller, openDatabase, agents } = await fixture();
   // Earlier releases saved a provider name without a verified setup record.

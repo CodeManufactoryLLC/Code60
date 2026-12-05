@@ -13,6 +13,7 @@ import {
   type PermissionHandler,
   type StopReason,
 } from "../agents/index.js";
+import { renderGlobalRules } from "../contracts/index.js";
 import {
   parseWorkflowAgentJson,
   WorkflowEngine,
@@ -219,6 +220,46 @@ describe("WorkflowEngine", () => {
     const events = engine.events(started.runId, 0);
     expect(events.some((e) => e.kind === "repair_requested")).toBe(true);
     expect(events.some((e) => e.kind === "tool")).toBe(true);
+  });
+
+  it("leads worker and verifier turns with the global rules as they are at each turn", async () => {
+    const prompts: string[] = [];
+    let rules = "Use metric units.";
+    const { agents } = createStubAgents(async ({ prompt, emit }) => {
+      prompts.push(prompt);
+      const worker = prompt.includes("Implement the assigned task");
+      emit({
+        type: "message",
+        text: JSON.stringify(
+          worker
+            ? { kind: "result", summary: "done" }
+            : { kind: "verdict", decision: "accept", reason: "good" },
+        ),
+      });
+      // A change saved during the worker turn reaches the verifier turn.
+      if (worker) rules = "Be brief.";
+      return "end_turn" as const;
+    });
+    engine = new WorkflowEngine(stateDir, agents, resolveProvider, undefined, {
+      globalRules: () => rules,
+    });
+    const started = engine.start({
+      repository: repo,
+      provider: "kiro",
+      confirmed: true as const,
+      idempotencyKey: "rules-1",
+      tasks: [{ name: "Build", instructions: "Write out.txt", verify: "Verify out.txt" }],
+    });
+    await until(() => expect(engine?.status(started.runId).status).toBe("completed"));
+    expect(prompts).toHaveLength(2);
+    expect(
+      prompts[0]?.startsWith(
+        `${renderGlobalRules("Use metric units.")}\n\nImplement the assigned task`,
+      ),
+    ).toBe(true);
+    expect(
+      prompts[1]?.startsWith(`${renderGlobalRules("Be brief.")}\n\nIndependently verify`),
+    ).toBe(true);
   });
 
   it("offers and selects only once-only permission options, and cancels without allow_once (SEC-2.2)", async () => {

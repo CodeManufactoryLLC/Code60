@@ -34,6 +34,7 @@ describe("navigation registry", () => {
       "about",
       "advanced",
       "auto-approve",
+      "rules",
       "table-defaults",
       "text",
     ]);

@@ -9,6 +9,7 @@ import { Select as CarbonSelect } from "./carbon/fields.js";
 import { Switch as CarbonSwitch } from "./carbon/switch.js";
 import { type SettingsSectionId, settingsLabels } from "./navigation.js";
 import { ControlDescription } from "./overlays.js";
+import { type RulesApi, RulesSettings } from "./rules-settings.js";
 import { SettingsCard, SettingsHeader } from "./settings-layout.js";
 import { type RowDensity, rowDensities, type TableLines } from "./table-preferences.js";
 import { TextSettings } from "./text-settings.js";
@@ -21,6 +22,7 @@ export function SettingsPage({
   pollingControls,
   autoApproval = true,
   onAutoApprovalChange,
+  rulesApi,
   theme,
   onTheme,
   accentColor,
@@ -45,6 +47,8 @@ export function SettingsPage({
   pollingControls: ReactNode;
   autoApproval?: boolean;
   onAutoApprovalChange?: ((enabled: boolean) => Promise<void>) | undefined;
+  /** Absent until the backend snapshot arrives; Settings → Rules stays disabled until then. */
+  rulesApi?: RulesApi | undefined;
   signals: boolean;
   onSignals(on: boolean): void;
   charts: boolean;
@@ -220,6 +224,7 @@ export function SettingsPage({
         "auto-approve",
         <AutoApproveSettings enabled={autoApproval} onChange={onAutoApprovalChange} />,
       )}
+      {settingsPanel("rules", <RulesSettings api={rulesApi} active={section === "rules"} />)}
       {settingsPanel("text", <TextSettings textStyles={textStyles} onTextStyles={onTextStyles} />)}
       {settingsPanel("polling-settings", pollingControls)}
       {settingsPanel("updates", updates)}

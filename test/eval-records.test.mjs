@@ -66,7 +66,8 @@ function passingRecords(contracts, passed = 3) {
 }
 
 const fixtures = {
-  "test/prompts.test.ts": "contract.custom-assistant review.feedback-prefix.relay",
+  "test/prompts.test.ts":
+    "contract.custom-assistant context.global-rules review.feedback-prefix.relay",
   "test/commands.test.ts": "expandCommand",
 };
 // Fixture files for render tests; every other path is read from the repository.

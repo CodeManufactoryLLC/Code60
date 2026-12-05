@@ -5,6 +5,8 @@ import {
   DEFAULT_OPERATING_CONTRACT_CLAUSES,
   DEFAULT_PROMPT_TEMPLATES,
   findPromptCatalogEntry,
+  GLOBAL_RULES_LIMIT,
+  GLOBAL_RULES_TEMPLATE,
   INTERNAL_PROMPT_IDS,
   OPERATING_CONTRACT_CLAUSE_IDS,
   operatingContractClausePromptId,
@@ -13,11 +15,13 @@ import {
   PROMPT_ID_PATTERN,
   PROMPT_IDS,
   PROMPT_TEMPLATE_LIMIT,
+  parseGlobalRules,
   parseValue,
   promptTemplatesSchema,
   READONLY_PROMPT_IDS,
   RELAY_PLAN_ACCEPTED_TEMPLATE,
   renderCustomAssistantInstructions,
+  renderGlobalRules,
   renderPrompt,
   renderRelayAcceptedPlanPrompt,
   renderRelayFeedbackPrefix,
@@ -28,12 +32,12 @@ import {
 describe("prompt catalog and canonical IDs", () => {
   it("gives every internal prompt and contract clause a unique, user-readable dotted ID", () => {
     expect(PROMPT_IDS).toHaveLength(10);
-    expect(READONLY_PROMPT_IDS).toHaveLength(30);
-    expect(INTERNAL_PROMPT_IDS).toHaveLength(40);
-    expect(PROMPT_CATALOG).toHaveLength(40);
+    expect(READONLY_PROMPT_IDS).toHaveLength(31);
+    expect(INTERNAL_PROMPT_IDS).toHaveLength(41);
+    expect(PROMPT_CATALOG).toHaveLength(41);
 
     const unique = new Set<string>(INTERNAL_PROMPT_IDS);
-    expect(unique.size).toBe(40);
+    expect(unique.size).toBe(41);
 
     for (const id of INTERNAL_PROMPT_IDS) {
       expect(id).toMatch(PROMPT_ID_PATTERN);
@@ -81,6 +85,28 @@ describe("workflow turns", () => {
       expect(renderWorkflowTurn(role, data)).toBe(shown);
     }
     expect(findPromptCatalogEntry("workflow.verifier")?.description).toContain("repair");
+  });
+});
+
+describe("global rules", () => {
+  it("renders context.global-rules exactly as the catalog shows it", () => {
+    const entry = findPromptCatalogEntry("context.global-rules");
+    if (entry?.editable !== false) throw new Error("context.global-rules must be read-only");
+    expect(entry.builtInText).toBe(GLOBAL_RULES_TEMPLATE);
+    expect(renderGlobalRules("  Use metric units.\nAsk before you add a dependency.\n")).toBe(
+      "--- Global rules (set by the user for every agent) ---\nUse metric units.\nAsk before you add a dependency.\n--- End global rules ---",
+    );
+    // Rules are inserted literally, never read as a replacement pattern.
+    expect(renderGlobalRules("$& $1")).toContain("\n$& $1\n");
+  });
+
+  it("trims saved rules and refuses text that is too long or not text", () => {
+    expect(parseGlobalRules("  Be brief.\n")).toBe("Be brief.");
+    expect(parseGlobalRules("")).toBe("");
+    expect(parseGlobalRules("x".repeat(GLOBAL_RULES_LIMIT))).toHaveLength(GLOBAL_RULES_LIMIT);
+    expect(() => parseGlobalRules("x".repeat(GLOBAL_RULES_LIMIT + 1))).toThrow("at most");
+    expect(() => parseGlobalRules("a\0b")).toThrow("Invalid global rules");
+    expect(() => parseGlobalRules(undefined)).toThrow("Invalid global rules");
   });
 });
 

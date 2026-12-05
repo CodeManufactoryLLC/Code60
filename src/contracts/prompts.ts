@@ -253,6 +253,30 @@ export function renderCustomAssistantInstructions(
   return `${relayInstructions.replace("You are Relay,", () => `You are ${name},`)}\n\n--- Special instructions ---\n${instructions}`;
 }
 
+/** Longest global rules text a user may save. */
+export const GLOBAL_RULES_LIMIT = 8_000;
+
+/**
+ * Delimiters around the user's global rules (context.global-rules). The rules are user-authored;
+ * the delimiters only name where they come from and where they end.
+ */
+export const GLOBAL_RULES_TEMPLATE =
+  "--- Global rules (set by the user for every agent) ---\n{{rules}}\n--- End global rules ---";
+
+/** The user's global rules as Code60 sends them at the start of an agent turn. */
+export function renderGlobalRules(rules: string): string {
+  return GLOBAL_RULES_TEMPLATE.replace("{{rules}}", () => rules.trim());
+}
+
+/** Trims saved rules; throws on text that is too long or holds a NUL character. */
+export function parseGlobalRules(value: unknown): string {
+  if (typeof value !== "string" || value.includes("\0")) throw new Error("Invalid global rules");
+  const rules = value.trim();
+  if (rules.length > GLOBAL_RULES_LIMIT)
+    throw new Error(`Global rules must be at most ${GLOBAL_RULES_LIMIT} characters`);
+  return rules;
+}
+
 /** Template for review.feedback-prefix.relay, shared by the prompt catalog and Relay delivery. */
 export const RELAY_FEEDBACK_PREFIX_TEMPLATE =
   "Human feedback for originating task {{taskId}}.\n\n{{feedbackText}}";
