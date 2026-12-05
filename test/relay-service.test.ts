@@ -1301,3 +1301,83 @@ it("labels Relay chat and worker sessions without leaking full filesystem paths"
   expect(relay.sessionLabel(workerId)).toBe("Relay worker: Parser fix (target)");
   expect(relay.sessionLabel(workerId)).not.toContain(root);
 });
+it("starts an incident turn only while idle, never queues it, and holds it after Stop", async () => {
+  const call = vi.fn(async (name: string, args: unknown) => ({ outcome: "ok", name, args }));
+  // Without incident tools attached, Relay is not a rung on the ladder.
+  expect(relay.systemReady()).toBe(false);
+  expect(await relay.systemBrief("Brief before connect")).toBe(false);
+  relay.attachIncidents({ call });
+  await connect();
+  expect(relay.systemReady()).toBe(true);
+  // No human request was ever sent: the system lane needs none.
+  const first = relay.systemBrief("Incident brief one");
+  expect(relay.systemReady()).toBe(false);
+  expect(await relay.systemBrief("Incident brief two")).toBe(false);
+  expect(await first).toBe(true);
+  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  expect(agents.sessions[0]?.prompts.filter((text) => text.includes("Incident brief"))).toEqual([
+    expect.stringContaining("Incident brief one"),
+  ]);
+  expect(await tool("code60_incident_probe", { id: randomUUID() })).toMatchObject({
+    outcome: "ok",
+    name: "code60_incident_probe",
+  });
+  // A person's Cancel holds the lane even though Relay is idle; their next Send releases it.
+  await relay.action({ type: "cancel", id: required(relay.snapshot().run).id });
+  expect(relay.systemReady()).toBe(false);
+  expect(await relay.systemBrief("Incident brief held")).toBe(false);
+  await relay.action({ type: "send", id: required(relay.snapshot().run).id, text: "Carry on" });
+  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  expect(relay.systemReady()).toBe(true);
+  expect(await relay.systemBrief("Incident brief three")).toBe(true);
+  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  const prompts = agents.sessions.flatMap((session) => session.prompts).join("\n");
+  expect(prompts).not.toContain("Incident brief held");
+  expect(prompts).not.toContain("Incident brief two");
+  // Stop disconnects Relay; the lane stays shut until the person restarts it.
+  await relay.action({ type: "stop", id: required(relay.snapshot().run).id });
+  expect(await relay.systemBrief("Incident brief stopped")).toBe(false);
+  await relay.action({ type: "restart", id: required(relay.snapshot().conversationId) });
+  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  expect(relay.systemReady()).toBe(true);
+});
+it("does not start an incident turn while Relay is working, and holds the lane after Stop all", async () => {
+  relay.attachIncidents({ call: async () => ({ outcome: "ok" }) });
+  await connect();
+  agents.script = () => "hang";
+  const id = required(relay.snapshot().run).id;
+  await relay.action({ type: "send", id, text: "Long request" });
+  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("running"));
+  expect(relay.systemReady()).toBe(false);
+  expect(await relay.systemBrief("Incident brief busy")).toBe(false);
+  await relay.stopAll();
+  expect(relay.systemReady()).toBe(false);
+  expect(await relay.systemBrief("Incident brief after stop all")).toBe(false);
+});
+it("refuses incident tools and incident turns for a Custom Assistant", async () => {
+  const deps = defaultDeps();
+  const assistant = new RelayService(
+    { ...deps, agents, git: new FakeGit(), processes: new FakeProcesses() },
+    { XDG_STATE_HOME: join(root, "assistant-state") },
+    vi.fn(),
+    { confirm: async () => false },
+    undefined,
+    { id: randomUUID(), name: "Helper", instructions: "Help.", root: join(root, "assistant") },
+  );
+  services.push(assistant);
+  const call = vi.fn(async () => ({ outcome: "ok" }));
+  assistant.attachIncidents({ call });
+  await assistant.sync("claude", {
+    ...DEFAULT_CONFIG,
+    agents: { claude: required(DEFAULT_CONFIG.agents.claude) },
+  });
+  await vi.waitFor(() => expect(assistant.snapshot().run?.status).toBe("idle"));
+  expect(assistant.systemReady()).toBe(false);
+  expect(await assistant.systemBrief("Incident brief")).toBe(false);
+  const env = agents.specs
+    .at(-1)
+    ?.mcpServers?.flatMap((server) => ("env" in server ? (server.env ?? []) : []));
+  expect(env).toContainEqual({ name: "CODE60_MCP_ROLE", value: "assistant" });
+  await expect(tool("code60_incident_list")).rejects.toThrow("Incident tools are unavailable");
+  expect(call).not.toHaveBeenCalled();
+});

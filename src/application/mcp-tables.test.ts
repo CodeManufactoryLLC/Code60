@@ -37,6 +37,7 @@ describe("Code60 table tools", () => {
         MCP_CONTROL_TOOL_DEFINITIONS.length +
         MCP_ACTIVITY_TOOL_DEFINITIONS.length +
         MCP_TOOL_DEFINITIONS.filter((tool) => tool.kind === "codebase").length +
+        MCP_TOOL_DEFINITIONS.filter((tool) => tool.kind === "incident").length +
         MCP_TOOL_DEFINITIONS.filter((tool) => tool.kind === "knowledge").length,
     );
     expect(MCP_TOOL_DEFINITIONS.filter((tool) => tool.kind === "codebase")).toHaveLength(2);

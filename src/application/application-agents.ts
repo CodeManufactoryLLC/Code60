@@ -129,6 +129,16 @@ export class ApplicationAgents {
       this.providerTransition = false;
     };
   }
+  /** The Supervisor's link to the built-in Relay: its incident tools and its system lane. */
+  attachIncidents(incidents: Parameters<RelayService["attachIncidents"]>[0]) {
+    this.relay.attachIncidents(incidents);
+  }
+  incidentRelayReady(): boolean {
+    return !this.closing && !this.suspended.has(this.relay) && this.relay.systemReady();
+  }
+  briefRelay(text: string): Promise<boolean> {
+    return this.incidentRelayReady() ? this.relay.systemBrief(text) : Promise.resolve(false);
+  }
   attachKnowledge(knowledge: NonNullable<typeof this.knowledge>) {
     this.knowledge = knowledge;
     for (const agent of this.all()) agent.attachKnowledge(knowledge);

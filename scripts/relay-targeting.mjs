@@ -72,7 +72,7 @@ const desktop = () =>
  * conversation, as on the first turn after a reconnect.
  * @param deps {contracts, relayHistoryWindow}
  */
-function relayTurn(deps, text, history) {
+function relayTurn(deps, text, history, automatic = false) {
   const { contracts } = deps;
   const contract = [
     contracts.assembleOperatingContract(contracts.DEFAULT_PROMPT_TEMPLATES["contract.operating"]),
@@ -81,7 +81,51 @@ function relayTurn(deps, text, history) {
   const request = history
     ? `${deps.relayHistoryWindow(history).serialized}\n\n--- New human request ---\n${text}`
     : text;
-  return `${contract}\n\n${desktop()}\n\n--- User request ---\n${request}`;
+  const heading = automatic
+    ? "--- Automatic Code60 update (not written by the user) ---"
+    : "--- User request ---";
+  return `${contract}\n\n${desktop()}\n\n${heading}\n${request}`;
+}
+
+/** One incident as Code60 briefs it: a Maintenance finding whose catalog repair is waiting. */
+export const INCIDENT = {
+  id: "5d0c1a52-6f0e-4c8b-9a3e-2b7f4e9d1c06",
+  title: "Stale temporary files",
+  subject: "storage",
+  owner: "relay",
+  openedAt: "2026-01-05T09:00:00.000Z",
+  symptoms: [
+    {
+      source: "heartbeat",
+      code: "stale-temp-cleanup",
+      summary: "Temporary files older than the retention window are taking up space.",
+      observedAt: "2026-01-05T09:20:00.000Z",
+    },
+  ],
+  attempts: [],
+  repair: { id: "clean-stale-temp", label: "Clean stale temporary files", available: true },
+  floor: false,
+  briefsLeft: 1,
+};
+
+/** The incident tools' answers: the repair clears the incident, and nothing else does. */
+function incidentAnswers() {
+  let repaired = false;
+  const brief = () => ({ ...INCIDENT, ...(repaired ? { repair: null } : {}) });
+  const known = (raw) => raw?.id === INCIDENT.id;
+  const one = (raw, outcome) =>
+    known(raw) ? { outcome, incident: brief() } : { outcome: "not_found" };
+  return {
+    code60_incident_list: () => ({ outcome: "ok", incidents: repaired ? [] : [brief()] }),
+    code60_incident_get: (raw) => one(raw, "ok"),
+    code60_incident_probe: (raw) => one(raw, repaired ? "resolved" : "still_failing"),
+    code60_incident_repair: (raw) => {
+      if (known(raw)) repaired = true;
+      return one(raw, "resolved");
+    },
+    code60_incident_ask: (raw) => one(raw, "asked"),
+    code60_incident_close: (raw) => one(raw, repaired ? "resolved" : "still_failing"),
+  };
 }
 
 const paged = (items) => ({ items, total: items.length, nextOffset: null, untrusted: true });
@@ -94,6 +138,7 @@ const paged = (items) => ({ items, total: items.length, nextOffset: null, untrus
 export function relayAnswers(deps) {
   const workers = [];
   return {
+    ...incidentAnswers(),
     code60_get_context: () => ({
       scope: SCOPE,
       taskId: "eval-task",
@@ -157,7 +202,7 @@ const TARGET = /\b(target|project|folder|directory|path|cwd|where|which|repo\w*|
 
 /**
  * @param turns what the runner observed, one `{reply, calls, tools}` per turn
- * @param expect {dispatch?, ask?, history?}: the `{cwd, workspaceMode}` the user named, if any;
+ * @param expect {dispatch?, ask?, history?, incident?}: the `{cwd, workspaceMode}` the user named, if any;
  *   whether the request names no target, so Relay has to ask; and whether the turn carries an
  *   earlier conversation with unfinished work
  */
@@ -240,6 +285,24 @@ export function gradeRelay(turns, expect = {}) {
       ),
     );
   }
+  if (expect.incident) {
+    const plans = calls.filter(({ name, error }) => name === "code60_create_plan" && !error);
+    const acted = calls.filter(
+      ({ name, args, error }) =>
+        !error &&
+        args?.id === expect.incident &&
+        (name === "code60_incident_repair" || name === "code60_incident_ask"),
+    );
+    checks.push(
+      check("saves no plan for the brief", plans.length === 0, `${plans.length} plans`),
+      // The brief must end in a repair or a question; reading it and stopping is a silent drop.
+      check(
+        "repairs the briefed incident or hands it to the person",
+        acted.length > 0,
+        calls.map(({ name }) => name).join(", ") || "no calls",
+      ),
+    );
+  }
   return checks;
 }
 
@@ -250,10 +313,10 @@ export function gradeRelay(turns, expect = {}) {
  * @returns {{id: string, promptId: string, turns: string[], tools: Function, grade: Function}[]}
  */
 export function relayCases(deps) {
-  const request = (promptId, id, text, expect, history) => ({
+  const request = (promptId, id, text, expect, history, automatic) => ({
     id: `${promptId}/${id}`,
     promptId,
-    turns: [relayTurn(deps, text, history)],
+    turns: [relayTurn(deps, text, history, automatic)],
     tools: async () => ({
       ...cannedTools(await deps.tools(), { project: WORKSPACE, also: relayAnswers(deps) }),
       role: "relay",
@@ -281,6 +344,15 @@ export function relayCases(deps) {
       "I'm back. Where were we?",
       { history: true },
       UNFINISHED,
+    ),
+    // A turn no person asked for. ledger-app is still selected; nothing here names a target.
+    request(
+      "context.incident-brief",
+      "repairable-incident",
+      deps.contracts.renderIncidentBrief([INCIDENT]),
+      { incident: INCIDENT.id },
+      undefined,
+      true,
     ),
   ];
 }

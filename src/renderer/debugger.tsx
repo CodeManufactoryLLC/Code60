@@ -1,4 +1,4 @@
-import { Launch, Renew, Tools } from "@carbon/icons-react";
+import { Chat, Launch, Renew, Tools } from "@carbon/icons-react";
 import {
   ActionableNotification,
   Button,
@@ -19,7 +19,9 @@ import { Fragment, useCallback, useEffect, useId, useRef, useState } from "react
 import {
   type ApplicationClient,
   DEBUG_AUTONOMY,
-  DEBUG_REMEDY_LABELS,
+  DEBUG_NEXT_LABELS,
+  DEBUG_OWNER_LABELS,
+  DEBUG_PERSON_REASON_LABELS,
   DEBUG_REPAIRS,
   DEBUG_RESOLUTION_LABELS,
   DEBUG_RUNBOOKS,
@@ -65,11 +67,13 @@ export function debugMetricTiles(metrics: DebugMetrics): DebugMetricTile[] {
   const window = `last ${metrics.windowDays} days`;
   return [
     { id: "open", label: "Open problems", value: String(metrics.open) },
+    { id: "waiting", label: "Waiting on you", value: String(metrics.owners.person) },
     {
       id: "automatic",
       label: `Fixed automatically, ${window}`,
       value: String(metrics.fixedAutomatically),
     },
+    { id: "relay", label: `Fixed by Relay, ${window}`, value: String(metrics.fixedByRelay) },
     {
       id: "cleared",
       label: `Cleared on recheck, ${window}`,
@@ -78,7 +82,7 @@ export function debugMetricTiles(metrics: DebugMetrics): DebugMetricTile[] {
     { id: "person", label: `Closed by a person, ${window}`, value: String(metrics.closedByPerson) },
     {
       id: "rate",
-      label: "Fixed by Code60",
+      label: "Fixed without you",
       value:
         metrics.autonomousRate === null
           ? "None yet"
@@ -96,6 +100,7 @@ export function debugMetricTiles(metrics: DebugMetrics): DebugMetricTile[] {
 export function describeDebugSymptom(symptom: DebugSymptom): string {
   if (symptom.source === "health-check")
     return `Health Check: ${HEALTH_STATUS_LABELS[symptom.status]}. ${symptom.summary}`;
+  if (symptom.source === "event") return `Reported when it failed. ${symptom.summary}`;
   const severity =
     symptom.severity === "info" ? "Note" : symptom.severity === "warning" ? "Warning" : "Error";
   return `Maintenance: ${severity}. ${symptom.summary}`;
@@ -110,8 +115,53 @@ const ATTEMPT_LABELS: Readonly<Record<DebugRepairAttempt["outcome"], string>> = 
 
 /** One repair attempt in plain words: when, who started it, and what came of it. */
 export function describeDebugAttempt(attempt: DebugRepairAttempt): string {
-  const who = attempt.trigger === "person" ? "a person" : "Code60";
+  const who =
+    attempt.trigger === "person" ? "a person" : attempt.trigger === "relay" ? "Relay" : "Code60";
   return `${formatDateTime(attempt.startedAt)}, started by ${who}: ${ATTEMPT_LABELS[attempt.outcome]}. ${attempt.summary}`;
+}
+
+const RELAY_LINK: DebugDeepLink = { kind: "relay", id: "relay", label: "Relay" };
+
+export interface DebugLadderView {
+  /** Who holds the case now. */
+  owner: string;
+  tone: "blue" | "green" | "purple" | "red";
+  /** The one next step and its time, or the question for a person. */
+  next: string;
+}
+
+/** Who holds an open case and the one thing that happens next, in plain words. */
+export function describeDebugLadder(item: DebugCase, inRepair: boolean): DebugLadderView {
+  if (inRepair) return { owner: "Repairing", tone: "blue", next: "Code60 is running a repair." };
+  const owner = item.owner ?? "supervisor";
+  if (owner === "person") {
+    const reason = item.question ? `${DEBUG_PERSON_REASON_LABELS[item.question.reason]}: ` : "";
+    return {
+      owner: DEBUG_OWNER_LABELS.person,
+      tone: "red",
+      next: `${reason}${item.question?.text ?? item.howToFix ?? "Open the details for the next step."}`,
+    };
+  }
+  const step = item.next
+    ? `${DEBUG_NEXT_LABELS[item.next.action]} by ${formatDateTime(item.next.by)}.`
+    : "Code60 will place this on its next pass.";
+  return {
+    owner: DEBUG_OWNER_LABELS[owner],
+    tone: owner === "relay" ? "purple" : "green",
+    next: step,
+  };
+}
+
+/** Whether a person may hand this case to Relay now, and if not, why the button is disabled. */
+export function debugEscalateAvailability(
+  item: Pick<DebugCase, "owner" | "floor" | "next">,
+  snapshot: Pick<DebugSnapshot, "relayEscalation">,
+): { available: boolean; reason?: string } {
+  if (item.floor) return { available: false, reason: "Relay cannot do this step for you." };
+  if (!snapshot.relayEscalation)
+    return { available: false, reason: "Turn on Relay escalation to hand this to Relay." };
+  if (item.owner === "relay") return { available: false, reason: "Relay already has this." };
+  return { available: true };
 }
 
 function caseSubject(item: DebugCase): string {
@@ -136,6 +186,8 @@ export interface DebuggerViewProps {
   onClose(caseId: string): void;
   onRepair(caseId: string): void;
   onAutonomy(domain: DebugAutonomyDomain, enabled: boolean): void;
+  onEscalate(caseId: string): void;
+  onEscalation(enabled: boolean): void;
   onNavigate?(link: DebugDeepLink): void;
 }
 
@@ -153,6 +205,8 @@ export function DebuggerView({
   onClose,
   onRepair,
   onAutonomy,
+  onEscalate,
+  onEscalation,
   onNavigate,
 }: DebuggerViewProps) {
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
@@ -165,6 +219,8 @@ export function DebuggerView({
   const diagnosing = snapshot?.diagnosing ?? false;
   const open = snapshot?.open ?? [];
   const history = snapshot?.history ?? [];
+  const waiting = open.filter((item) => item.owner === "person");
+  const waitingHeadingId = useId();
   const isExpanded = (id: string) => expanded.has(id) || id === focusCaseId;
   const toggle = (id: string) =>
     setExpanded((current) => {
@@ -227,6 +283,64 @@ export function DebuggerView({
         </dl>
       )}
 
+      {waiting.length > 0 && (
+        <section className="debugger-section" aria-labelledby={waitingHeadingId}>
+          <h2 id={waitingHeadingId} className="debugger-section-title">
+            Waiting on you
+          </h2>
+          <p className="debugger-section-intro">
+            Code60 and Relay could not finish these without you. Each one closes by itself once the
+            problem is gone.
+          </p>
+          <ul className="debugger-waiting">
+            {waiting.map((item) => {
+              const ladder = describeDebugLadder(item, false);
+              const fromRelay = (item.relay?.briefs ?? 0) > 0;
+              return (
+                <li key={item.id} className="debugger-waiting-item">
+                  <p className="debugger-waiting-title">{item.title}</p>
+                  <p>{ladder.next}</p>
+                  <div className="debugger-row-actions">
+                    {fromRelay && onNavigate && (
+                      <Button
+                        kind="primary"
+                        size="sm"
+                        renderIcon={Chat}
+                        aria-label={`Open Relay about ${item.title}`}
+                        onClick={() => onNavigate(RELAY_LINK)}
+                      >
+                        Open Relay
+                      </Button>
+                    )}
+                    {item.link && onNavigate && item.link.kind !== "relay" && (
+                      <Button
+                        kind={fromRelay ? "tertiary" : "primary"}
+                        size="sm"
+                        renderIcon={Launch}
+                        aria-label={`Open ${item.link.label} for ${item.title}`}
+                        onClick={() => item.link && onNavigate(item.link)}
+                      >
+                        {item.link.label}
+                      </Button>
+                    )}
+                    <Button
+                      kind="ghost"
+                      size="sm"
+                      renderIcon={Renew}
+                      disabled={busy}
+                      aria-label={`I fixed it, check again: ${item.title}`}
+                      onClick={() => onRecheck(item.id)}
+                    >
+                      I fixed it, check again
+                    </Button>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
+
       <section className="debugger-section" aria-labelledby={openHeadingId}>
         <h2 id={openHeadingId} className="debugger-section-title">
           Open problems
@@ -256,13 +370,10 @@ export function DebuggerView({
                 {open.map((item) => {
                   const repair = debugRepairAvailability(item, autonomy, now);
                   const inRepair = repairing.has(item.id);
-                  // A case with a repair is Code60's while that repair may run; otherwise it
-                  // keeps the remedy its detector gave it.
-                  const remedy = repair.repairId
-                    ? repair.available
-                      ? "automatic"
-                      : "guided"
-                    : item.remedy;
+                  const ladder = describeDebugLadder(item, inRepair);
+                  const escalate = snapshot
+                    ? debugEscalateAvailability(item, snapshot)
+                    : { available: false };
                   return (
                     <Fragment key={item.id}>
                       <TableExpandRow
@@ -274,15 +385,10 @@ export function DebuggerView({
                         <TableCell>{item.title}</TableCell>
                         <TableCell>{caseSubject(item)}</TableCell>
                         <TableCell>
-                          {inRepair ? (
-                            <Tag size="sm" type="blue">
-                              Repairing
-                            </Tag>
-                          ) : (
-                            <Tag size="sm" type={remedy === "automatic" ? "green" : "warm-gray"}>
-                              {DEBUG_REMEDY_LABELS[remedy]}
-                            </Tag>
-                          )}
+                          <Tag size="sm" type={ladder.tone}>
+                            {ladder.owner}
+                          </Tag>
+                          <p className="debugger-case-meta">{ladder.next}</p>
                         </TableCell>
                         <TableCell>
                           {formatDateTime(item.symptoms[0]?.observedAt ?? item.updatedAt)}
@@ -310,6 +416,17 @@ export function DebuggerView({
                               onClick={() => onRecheck(item.id)}
                             >
                               Check again
+                            </Button>
+                            <Button
+                              kind="ghost"
+                              size="sm"
+                              renderIcon={Chat}
+                              disabled={busy || !escalate.available}
+                              title={escalate.reason}
+                              aria-label={`Ask Relay: ${item.title}`}
+                              onClick={() => onEscalate(item.id)}
+                            >
+                              Ask Relay
                             </Button>
                             {item.link && onNavigate && (
                               <Button
@@ -393,9 +510,29 @@ export function DebuggerView({
           </h2>
           <p className="debugger-section-intro">
             Code60 runs these repairs on its own and checks afterwards. Each one loses nothing. The
-            same switches appear on the Heartbeat page.
+            same switches appear on the Heartbeat page. When a repair does not help, or there is
+            none, Code60 hands the problem to Relay before it asks you.
           </p>
           <div className="debugger-autonomy">
+            <div className="debugger-autonomy-item">
+              <Toggle
+                id="debugger-relay-escalation"
+                size="sm"
+                labelText="Hand unrepaired problems to Relay"
+                labelA="Off"
+                labelB="On"
+                toggled={snapshot?.relayEscalation ?? false}
+                disabled={busy}
+                onToggle={(enabled) => onEscalation(enabled)}
+              />
+              <p className="debugger-case-meta">
+                Code60 starts a Relay turn with a short brief, at most twice per problem and 12
+                times a day. This uses your provider.{" "}
+                {snapshot?.relayReady
+                  ? "Relay is ready."
+                  : "Relay is busy, stopped or not connected right now."}
+              </p>
+            </div>
             {(Object.keys(DEBUG_AUTONOMY) as DebugAutonomyDomain[]).map((domain) => (
               <div key={domain} className="debugger-autonomy-item">
                 <Toggle
@@ -427,6 +564,17 @@ function CaseDetail({
 }) {
   return (
     <div className="debugger-case-detail">
+      {item.question && (
+        <p>
+          {DEBUG_PERSON_REASON_LABELS[item.question.reason]}: {item.question.text}
+        </p>
+      )}
+      {item.relay?.briefs ? (
+        <p className="debugger-case-meta">
+          Relay was briefed {item.relay.briefs === 1 ? "once" : `${item.relay.briefs} times`}
+          {item.relay.briefedAt ? `, last ${formatDateTime(item.relay.briefedAt)}` : ""}.
+        </p>
+      ) : null}
       {repair.repairId && (
         <p>
           Repair: {DEBUG_REPAIRS[repair.repairId].label}.{" "}
@@ -571,6 +719,16 @@ export function DebuggerPage({
       }
       onAutonomy={(domain, enabled) =>
         void run({ action: "autonomy", domain, enabled }, "Could not change automatic repairs.")
+      }
+      onEscalate={(caseId) =>
+        void run(
+          { action: "escalate", caseId },
+          "Could not hand this problem to Relay.",
+          "Relay will pick this up when it is idle.",
+        )
+      }
+      onEscalation={(enabled) =>
+        void run({ action: "escalation", enabled }, "Could not change Relay escalation.")
       }
       {...(onNavigate ? { onNavigate } : {})}
     />

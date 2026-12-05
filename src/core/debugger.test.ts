@@ -41,6 +41,8 @@ const empty = (): DebugPersistedState => ({
   format: DEBUG_STATE_FORMAT,
   revision: 0,
   lastHeartbeatRunId: null,
+  relayEscalation: true,
+  relayBriefs: [],
   cases: [],
 });
 
@@ -423,8 +425,10 @@ describe("closing and measuring", () => {
       windowDays: 7,
       open: 0,
       fixedAutomatically: 0,
+      fixedByRelay: 0,
       clearedOnRecheck: 0,
       closedByPerson: 0,
+      owners: { supervisor: 0, relay: 0, person: 0 },
       autonomousRate: null,
       medianMinutesToResolve: null,
     });

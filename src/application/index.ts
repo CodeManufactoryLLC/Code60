@@ -24,6 +24,13 @@ export { adoptDesktopPath } from "./environment.js";
 export { takeGithubEnvironmentToken } from "./github.js";
 export { HealthCheckService } from "./health-check.js";
 export { HeartbeatService } from "./heartbeat.js";
+export {
+  collectRunIncidents,
+  collectSchedulerIncidents,
+  collectWorkflowIncidents,
+  INCIDENT_ORIGINS,
+  type SchedulerExecutionEntry,
+} from "./incident-sources.js";
 export { DesktopLogStore, logProjectId } from "./log-store.js";
 export type { OAuthCallbackPort } from "./mcp-authentication.js";
 export { type McpConnectorRole, resolveMcpConnectors } from "./mcp-configuration.js";

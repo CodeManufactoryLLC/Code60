@@ -254,6 +254,7 @@ Read [ARCHITECTURE.md](../../ARCHITECTURE.md) before changing it.
 
 - Expose worker dispatch and control only through the chat's authenticated MCP gateway. Validate arguments, require the current project/chat scope for mutations, and act only on workers created by that chat in the open project. Never pass the gateway to workers. Keep ownership and request-ID deduplication in memory, enforce `maxParallel` including idle workers, and preserve normal worktree and leftover-process safeguards.
 - Deliver bounded worker turn-end/failure updates only between orchestration turns, with automatic prompt origin. Stop and Stop all pause automatic updates; user send or Resume updates unpauses them. Revoke the gateway on chat replacement and clear update timers on shutdown.
+- Deliver a Supervisor incident brief (`systemBrief`) only to the built-in Relay while it is idle, with automatic prompt origin and no prior human request (`SEC-1.3.9`). Human requests, plans, feedback and worker updates go first and drop the brief; Stop and Stop all hold the lane until send, Resume updates or restart. Never queue a brief or send it twice; dispatch `code60_incident_*` tools only for the built-in Relay (`SEC-1.3.8`).
 
 - Include current-project worker IDs owned by each chat generation in every chat snapshot. Renderer aggregate activity must not derive ownership from the global list or process existence. Preserve POSIX process ownership and sandbox boundaries.
 

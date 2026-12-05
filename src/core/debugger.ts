@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import {
+  DEBUG_FLOOR_EVENTS,
   DEBUG_HEALTH_PLAYBOOKS,
   DEBUG_HEARTBEAT_SUBJECTS,
   DEBUG_LIMITS,
@@ -19,6 +20,7 @@ import {
   type HealthStatus,
   type HeartbeatActionId,
   type HeartbeatRunRecord,
+  type IncidentEvent,
 } from "../contracts/index.js";
 
 /** One problem as a detector currently sees it, before it becomes or joins a case. */
@@ -30,6 +32,7 @@ interface DebugObservation {
   howToFix?: string;
   runbook?: DebugRunbookId;
   link?: DebugDeepLink;
+  floor?: true;
   symptom: DebugSymptom;
 }
 
@@ -80,6 +83,7 @@ function healthObservation(
     remedy: playbook.remedy,
     ...(playbook.runbook ? { runbook: playbook.runbook } : {}),
     ...(item.deepLink ? { link: item.deepLink } : {}),
+    ...(playbook.floor ? { floor: true as const } : {}),
     symptom: {
       source: "health-check",
       checkId: item.id,
@@ -181,8 +185,48 @@ export function heartbeatObservations(run: HeartbeatRunRecord): DebugObservation
   };
 }
 
+/**
+ * Reads the failures one reporter currently has (the scheduler, one workflow, the run list).
+ * A case from the same reporter that is no longer in its list has gone away and is cleared, so
+ * every list must be complete for its origin.
+ */
+export function eventObservations(
+  origin: string,
+  events: readonly IncidentEvent[],
+): DebugObservations {
+  const failing = events.map((event): DebugObservation => {
+    const id = subjectId(event.subject.id);
+    return {
+      signature: debugSignature(["event", origin, event.key]),
+      subject: { kind: event.subject.kind, ...(id ? { id } : {}) },
+      title: clip(event.title, 160),
+      remedy: "guided",
+      ...(event.howToFix ? { howToFix: clip(event.howToFix, 300) } : {}),
+      ...(event.link ? { link: event.link } : {}),
+      ...(DEBUG_FLOOR_EVENTS.has(event.code) ? { floor: true as const } : {}),
+      symptom: {
+        source: "event",
+        origin,
+        code: event.code,
+        summary: clip(event.summary || event.title, 300),
+        observedAt: event.observedAt,
+      },
+    };
+  });
+  const present = new Set(failing.map((seen) => seen.signature));
+  return {
+    failing,
+    fixed: [],
+    cleared: (item) => {
+      const latest = item.symptoms[0];
+      return latest?.source === "event" && latest.origin === origin && !present.has(item.signature);
+    },
+  };
+}
+
 function sameSymptom(left: DebugSymptom | undefined, right: DebugSymptom): boolean {
   if (!left || left.source !== right.source || left.summary !== right.summary) return false;
+  if (left.source === "event" && right.source === "event") return left.code === right.code;
   if (left.source === "health-check" && right.source === "health-check")
     return left.checkId === right.checkId && left.status === right.status;
   if (left.source === "heartbeat" && right.source === "heartbeat")
@@ -207,15 +251,23 @@ function newCase(
     ...(seen.howToFix ? { howToFix: seen.howToFix } : {}),
     ...(seen.runbook ? { runbook: seen.runbook } : {}),
     ...(seen.link ? { link: seen.link } : {}),
+    ...(seen.floor ? { floor: true as const } : {}),
     symptoms: [seen.symptom],
     openedAt: now,
     updatedAt: now,
   };
 }
 
-function resolve(item: DebugCase, resolution: DebugResolution, now: string): DebugCase {
+/**
+ * Ends a case. The ladder position goes with it; what Relay did and what a person was asked
+ * stay as the record. A case that clears while Relay holds it is credited to Relay.
+ */
+function resolve(item: DebugCase, reason: DebugResolution, now: string): DebugCase {
+  const { owner, next: _next, ...rest } = item;
+  const briefed = owner === "relay" && (item.relay?.briefs ?? 0) > 0;
+  const resolution = reason === "cleared" && briefed ? "relay" : reason;
   return {
-    ...item,
+    ...rest,
     state: resolution === "person" ? "closed" : "resolved",
     resolution,
     updatedAt: now,
@@ -381,12 +433,14 @@ function median(values: number[]): number | null {
  */
 export function debugMetrics(cases: readonly DebugCase[], now: Date): DebugMetrics {
   const windowStart = now.getTime() - DEBUG_LIMITS.metricWindowDays * DAY_MS;
-  const counts: Record<DebugResolution, number> = { automatic: 0, cleared: 0, person: 0 };
+  const counts: Record<DebugResolution, number> = { automatic: 0, relay: 0, cleared: 0, person: 0 };
+  const owners = { supervisor: 0, relay: 0, person: 0 };
   const minutes: number[] = [];
   let open = 0;
   for (const item of cases) {
     if (item.state === "open") {
       open++;
+      if (item.owner) owners[item.owner]++;
       continue;
     }
     if (!item.resolution || !item.resolvedAt) continue;
@@ -395,14 +449,16 @@ export function debugMetrics(cases: readonly DebugCase[], now: Date): DebugMetri
     counts[item.resolution]++;
     minutes.push(Math.max(0, resolvedMs - Date.parse(item.openedAt)) / MINUTE_MS);
   }
-  const resolved = counts.automatic + counts.cleared + counts.person;
+  const resolved = counts.automatic + counts.relay + counts.cleared + counts.person;
   return {
     windowDays: DEBUG_LIMITS.metricWindowDays,
     open,
     fixedAutomatically: counts.automatic,
+    fixedByRelay: counts.relay,
     clearedOnRecheck: counts.cleared,
     closedByPerson: counts.person,
-    autonomousRate: resolved ? counts.automatic / resolved : null,
+    owners,
+    autonomousRate: resolved ? (counts.automatic + counts.relay) / resolved : null,
     medianMinutesToResolve: median(minutes),
   };
 }

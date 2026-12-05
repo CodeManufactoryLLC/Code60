@@ -83,15 +83,15 @@ Schema version: 1
 
 - ID: `debugger`
 - Status: shipped
-- Purpose: See every open problem Code60's checks have found as one case per problem, what will happen next (Code60 handles it, or it needs a person), and how recent problems were resolved: fixed automatically by Maintenance, cleared on recheck, or closed by a person. Diagnose everything runs the passive Health Check probes; Check again re-runs the probe behind one case; the Debug action on a failing Health Check row opens its case. Repair now runs the one Maintenance action that owns a fix and checks again; Automatic repairs switches let Code60 try once by itself.
+- Purpose: See every open problem as one case per problem with one owner (Code60, Relay or you), the next step and when it happens. Code60 repairs what its catalog covers, with retries and backoff; what it cannot repair it hands to Relay with a short brief; only what neither can fix reaches you, as one question under Waiting on you and in the Relay conversation. Cases come from Health Check, Maintenance, failed scheduled jobs, failed workflows and failed agent runs. Diagnose everything runs the passive Health Check probes; Check again re-runs the check behind one case; Ask Relay hands a case to Relay now; Repair now runs the one Maintenance action that owns a fix.
 - Access: System → Debugger (also Apps → Debugger)
 - Prerequisite: none
-- Agent access: human-only
+- Agent access: existing-tools
 - Confirmation: Repairs never lose work and never replay uncertain work; closing a case only records that a person resolved it.
-- Limits: No database is required. Stores at most 100 open and 100 resolved cases in $XDG_STATE_HOME/code60/debugger/state.json (up to 512 KiB). Cases come only from Health Check and Maintenance findings. Repairs are grade A only: each runs one Maintenance action (run reconciliation, stuck run recovery, Relay and sidecar recovery, low disk guard, stale temp cleanup or clean worktree removal) under the Maintenance policy, at most 3 times per case per hour, one at a time, and every attempt is recorded. Code60 repairs a new Health Check case by itself once; the four Automatic repairs switches are the Maintenance policy switches. Diagnose everything never calls a provider; Check again on a Maintenance case runs a Maintenance dry run. Agents have no Debugger tools yet.
+- Limits: No database is required. Stores at most 100 open and 100 resolved cases in $XDG_STATE_HOME/code60/debugger/state.json (up to 512 KiB). Repairs are grade A only: each runs one Maintenance action (run reconciliation, stuck run recovery, Relay and sidecar recovery, low disk guard, stale temp cleanup or clean worktree removal) under the Maintenance policy, at most 3 times per case per hour with a 2 and then 10 minute backoff, one at a time, and every attempt is recorded. Relay gets at most 2 briefs per case, 20 minutes each, and 12 automatic briefs a day; a brief starts a Relay turn only when Relay is idle, connected and not stopped by a person, and the Hand unrepaired problems to Relay switch turns this off. Sign-ins and installs go straight to a person. The built-in Relay alone has the six code60_incident tools (list, get, probe, repair, ask, close); they run only the catalog repair for a case under the same switches and budget. Custom Assistants, project chats and workers have none. Diagnose everything never calls a provider.
 - Pages: `debugger`
 - Settings sections: none
-- Tools: none
+- Tools: `code60_incident_list`, `code60_incident_get`, `code60_incident_probe`, `code60_incident_repair`, `code60_incident_ask`, `code60_incident_close`
 
 ## Usage
 
