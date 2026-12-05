@@ -13,7 +13,6 @@ import {
   isGithubTool,
   isKnowledgeTool,
   isMcpControlTool,
-  isMemoryTool,
   type McpControlTool,
   parseActivityContextArgs,
   planMarkdown,
@@ -36,7 +35,7 @@ import { diagnosticMessage } from "../platform/index.js";
 import type { AgentSetup } from "./agent-setup.js";
 import { BrowserAutomation } from "./browser-automation.js";
 import type { CodebaseIndexService } from "./codebase-service.js";
-import { type ChatSession, chatMemoryKey, type Worker } from "./conversation-coordinator.js";
+import type { ChatSession, Worker } from "./conversation-coordinator.js";
 import type { GithubService } from "./github.js";
 import type { HostGit } from "./host-git.js";
 import type { HostKnowledge } from "./host-knowledge.js";
@@ -47,7 +46,6 @@ import type { HostReviews } from "./host-reviews.js";
 import type { HostSnapshots } from "./host-snapshots.js";
 import { type ControlArgs, parseControlArgs, workerTranscript } from "./mcp-control.js";
 import { type McpTableRow, readMcpTool } from "./mcp-tables.js";
-import type { MemoryToolHost } from "./memory-tool-host.js";
 import type { ProjectDatabase } from "./projects.js";
 import type { ReviewStore } from "./reviews.js";
 import type { ScopedPoller } from "./scoped-poller.js";
@@ -129,8 +127,6 @@ export interface HostChatToolsPorts {
   snapshots: HostSnapshots;
   githubService: GithubService;
   codebase: Pick<CodebaseIndexService, "callTool">;
-  /** Explicit memory tools, scoped to the calling chat's own memory conversation. */
-  memoryTools: MemoryToolHost;
   agentSetup: AgentSetup;
   poller: Pick<ScopedPoller, "snapshot">;
   /** True when the application-owned Relay runtime is present. */
@@ -229,14 +225,6 @@ export class HostChatTools {
         args,
         this.ports.knowledgeModel.knowledgeCaller(session),
       );
-    if (isMemoryTool(name)) {
-      if (!session.chatDirectory) throw new Error("This chat's memory is unavailable.");
-      return this.ports.memoryTools.call(
-        name,
-        args,
-        `project:${chatMemoryKey(session.chatDirectory, session.checkpoints?.revision)}`,
-      );
-    }
     if (isGithubTool(name))
       return this.ports.githubService.tool(
         name,
