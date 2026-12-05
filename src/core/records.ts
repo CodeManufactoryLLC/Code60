@@ -1,7 +1,12 @@
 import { createHash, randomUUID } from "node:crypto";
 import { basename, dirname, join, resolve } from "node:path";
 import { runIdSchema } from "../contracts/index.js";
-import { atomicReplace, PRIVATE_DIRECTORY_MODE, PRIVATE_FILE_MODE } from "../platform/index.js";
+import {
+  atomicReplace,
+  devTelemetry,
+  PRIVATE_DIRECTORY_MODE,
+  PRIVATE_FILE_MODE,
+} from "../platform/index.js";
 import { RUN_EVENT_TYPES, runEventSchema, runRecordSchema } from "./record-schemas.js";
 import type { RunEvent, RunRecord } from "./types.js";
 import { UsageError } from "./types.js";
@@ -192,10 +197,24 @@ export function createRecordStore(fs: RecordFs, dir: string): RecordStore {
       batch.next = enqueueKey(key, async () => {
         if (appends.get(key) === batch) appends.delete(key);
         const target = runDir(event.runId);
-        await fs.mkdir(target, { recursive: true, mode: PRIVATE_DIRECTORY_MODE });
-        await fs.appendFile(join(target, "events.jsonl"), batch.lines.join(""), {
-          mode: PRIVATE_FILE_MODE,
-        });
+        const write = async () => {
+          await fs.mkdir(target, { recursive: true, mode: PRIVATE_DIRECTORY_MODE });
+          await fs.appendFile(join(target, "events.jsonl"), batch.lines.join(""), {
+            mode: PRIVATE_FILE_MODE,
+          });
+        };
+        const telemetry = devTelemetry();
+        await (telemetry.enabled
+          ? telemetry.time(
+              "store.append",
+              write,
+              {
+                lines: batch.lines.length,
+                chars: batch.size,
+              },
+              { runId: event.runId },
+            )
+          : write());
       });
       appends.set(key, batch);
       return batch.next;

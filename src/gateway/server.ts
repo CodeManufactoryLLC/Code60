@@ -70,6 +70,7 @@ import {
   type BackendConnection,
   code60Paths,
   currentProcessLockOwner,
+  devTelemetry,
   environmentValue,
   fileCode,
   hostPlatform,
@@ -84,6 +85,7 @@ import {
   registerPrivateListener,
   requestBackendManagement,
   setEnvironmentPath,
+  startDevTelemetry,
   userHome,
   verifyPrivatePath,
   writePrivateJson,
@@ -362,6 +364,14 @@ export async function startGateway(options: GatewayOptions = {}) {
     await Promise.allSettled([logs.close(), alerts.close()]);
     throw error;
   });
+  // Contributor dev telemetry (SEC-3.3): a no-op unless CODE60_DEV_TELEMETRY=1.
+  const telemetry = startDevTelemetry({
+    env,
+    directory: code60Paths(env).devTelemetry,
+    proc: "gateway",
+    probes: true,
+    notice: true,
+  });
   let readOpenProjectPaths: () => readonly string[] = () => [];
   let readAutoApproveEnabled: () => boolean = () => true;
   const interactions = new Interactions(
@@ -384,7 +394,19 @@ export async function startGateway(options: GatewayOptions = {}) {
   const credentials = nativeCredentialStore(env);
   const openRouterKeys = openRouterKeyStore(credentials, openRouterEnvironmentKey);
   const application = new ApplicationHost(
-    options.deps ?? defaultDeps(logs.sink, usage.sink, telemetrySink),
+    options.deps ??
+      defaultDeps(
+        (input) => {
+          logs.sink(input);
+          devTelemetry().record({
+            kind: input.outcome === "failed" ? "error" : "event",
+            name: `log.${input.event}`,
+            attrs: { ...input },
+          });
+        },
+        usage.sink,
+        telemetrySink,
+      ),
     env,
     interactions,
     {
@@ -632,6 +654,11 @@ export async function startGateway(options: GatewayOptions = {}) {
   // Listener, pairing and container workspace-root policy belongs to the gateway rather
   // than ApplicationHost, so these operations are implemented here.
   const serverOperations: Pick<OperationHandlers, ServerOperationName> = {
+    "dev-telemetry-ingest": async (batch, { remote }) => {
+      const recorder = devTelemetry();
+      if (remote || !recorder.enabled) throw new Error("Dev telemetry is off.");
+      for (const record of batch.records) recorder.record({ ...record, proc: "renderer" });
+    },
     "preview-ports": async (input, { remote }) => {
       if (remote || !preview?.enabled) throw new Error("Container preview is unavailable.");
       if (input != null) throw new Error("Unexpected preview arguments.");
@@ -720,7 +747,7 @@ export async function startGateway(options: GatewayOptions = {}) {
       } finally {
         appAlertSyncInFlight = false;
       }
-    })().catch(() => {});
+    })().catch(devTelemetry().swallowed("gateway.application_alerts"));
   };
   let schedulerAlertSyncInFlight = false;
   let schedulerAlertSyncPending = false;
@@ -755,7 +782,7 @@ export async function startGateway(options: GatewayOptions = {}) {
       } finally {
         schedulerAlertSyncInFlight = false;
       }
-    })().catch(() => {});
+    })().catch(devTelemetry().swallowed("gateway.scheduler_alerts"));
   };
   syncApplicationAlerts(application.snapshot(false, true));
   await syncSchedulerAlerts();
@@ -789,17 +816,23 @@ export async function startGateway(options: GatewayOptions = {}) {
         );
         const failure = collectWorkflowFailureAlert(recordId, name, workflowSnapshot);
         if (failure) await alerts.publish(failure);
-      })().catch(() => {});
+      })().catch(devTelemetry().swallowed("gateway.workflow_alerts"));
     }),
     scheduler?.subscribe(() => syncSchedulerAlerts()) ?? (() => {}),
     healthCheck.subscribe((snapshot) => {
-      void alerts.syncSource(ALERT_PREFIXES.health, collectHealthAlerts(snapshot)).catch(() => {});
+      void alerts
+        .syncSource(ALERT_PREFIXES.health, collectHealthAlerts(snapshot))
+        .catch(devTelemetry().swallowed("gateway.health_alerts"));
       emit("health-changed", snapshot);
-      void debuggerService.observeHealth(snapshot).catch(() => {});
+      void debuggerService
+        .observeHealth(snapshot)
+        .catch(devTelemetry().swallowed("gateway.debugger_health"));
     }),
     heartbeat.subscribe((snapshot) => {
       emit("heartbeat-changed", snapshot);
-      void debuggerService.observeHeartbeat(snapshot).catch(() => {});
+      void debuggerService
+        .observeHeartbeat(snapshot)
+        .catch(devTelemetry().swallowed("gateway.debugger_heartbeat"));
     }),
     debuggerService.subscribe((snapshot) => emit("debugger-changed", snapshot)),
   ];
@@ -881,6 +914,20 @@ export async function startGateway(options: GatewayOptions = {}) {
       response.setHeader("X-Content-Type-Options", "nosniff");
       response.setHeader("Referrer-Policy", "no-referrer");
       response.setHeader("Content-Security-Policy", "frame-ancestors 'none'");
+      const pathname = (request.url ?? "/").split("?")[0] ?? "/";
+      if (devTelemetry().enabled && pathname !== "/api/events") {
+        const span = devTelemetry().span("http.request", {
+          method: request.method,
+          path: pathname,
+          remote,
+        });
+        response.once("close", () =>
+          span.end(
+            { status: response.statusCode },
+            !response.writableFinished ? "cancelled" : response.statusCode >= 400 ? "failed" : "ok",
+          ),
+        );
+      }
       void (async () => {
         if (
           remote &&
@@ -1101,6 +1148,7 @@ export async function startGateway(options: GatewayOptions = {}) {
             respond(response, {
               version: GATEWAY_VERSION,
               requirePairing: remote || requirePairing,
+              ...(!remote && devTelemetry().enabled ? { devTelemetry: true } : {}),
             });
             return;
           }
@@ -1207,6 +1255,18 @@ export async function startGateway(options: GatewayOptions = {}) {
               "X-Accel-Buffering": "no",
             });
             streams.set(session, response);
+            if (devTelemetry().enabled) {
+              const opened = performance.now();
+              devTelemetry().event("sse.connect", { open: streams.size, remote });
+              response.once("close", () =>
+                devTelemetry().record({
+                  kind: "event",
+                  name: "sse.disconnect",
+                  durMs: performance.now() - opened,
+                  attrs: { open: streams.size },
+                }),
+              );
+            }
             if (request.headers["x-code60-run-deltas"] === "1") patchedStreams.add(response);
             send(session, "resync");
             for (const pending of interactions.list(owner)) send(session, "interaction", pending);
@@ -1239,7 +1299,8 @@ export async function startGateway(options: GatewayOptions = {}) {
               if (streams.get(session) !== response) return;
               streams.delete(session);
               const timer = setTimeout(() => {
-                if (!streams.has(session)) void detach(session).catch(() => {});
+                if (!streams.has(session))
+                  void detach(session).catch(devTelemetry().swallowed("gateway.detach"));
               }, 1500);
               timer.unref();
             });
@@ -1297,7 +1358,10 @@ export async function startGateway(options: GatewayOptions = {}) {
           respond(response, await task);
           if (shutdownRequested) {
             shutdownRequested = false;
-            response.once("finish", () => void stop().catch(() => {}));
+            response.once(
+              "finish",
+              () => void stop().catch(devTelemetry().swallowed("gateway.requested_stop")),
+            );
           }
           return;
         }
@@ -1332,6 +1396,8 @@ export async function startGateway(options: GatewayOptions = {}) {
         });
         response.end(await readFile(file));
       })().catch((error: unknown) => {
+        // The browser sees only a public message; the contributor's agent sees the cause.
+        devTelemetry().error("http.request_failed", error, { method: request.method, pathname });
         if (!response.headersSent) respond(response, { error: publicErrorMessage(error) }, 400);
         else response.destroy();
       });
@@ -1390,6 +1456,7 @@ export async function startGateway(options: GatewayOptions = {}) {
       usage.close();
       await rm(join(root, "connection.json"), { force: true });
       await release();
+      await telemetry.stop();
     })().catch((error) => {
       stopped = undefined;
       throw error;
@@ -1463,12 +1530,16 @@ export async function startGateway(options: GatewayOptions = {}) {
     });
     await application.restore({ prepareDefaultDatabase: true });
     resolveAppReady();
-    await workflows.reconcileOnStartup().catch(() => {});
+    await workflows
+      .reconcileOnStartup()
+      .catch(devTelemetry().swallowed("gateway.workflow_reconcile"));
     await debuggerService.start();
     await heartbeat.start();
     missionControl.start();
     await webServer.start(options.container ? false : (settings?.webServerEnabled ?? false));
-    void pruneDeadLiveSockets(dirname(root)).catch(() => {});
+    void pruneDeadLiveSockets(dirname(root)).catch(
+      devTelemetry().swallowed("gateway.prune_live_sockets"),
+    );
     return {
       origin,
       application,
@@ -1499,6 +1570,8 @@ export async function startGateway(options: GatewayOptions = {}) {
     server.close();
     if (connectionWritten) await rm(join(root, "connection.json"), { force: true }).catch(() => {});
     await release();
+    devTelemetry().error("gateway.start_failed", error);
+    await telemetry.stop();
     throw error;
   }
 }

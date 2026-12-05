@@ -1,3 +1,5 @@
+import { devTelemetry } from "../../platform/index.js";
+
 /** Subscribers to kernel events and notices (KB-ARCH-013 section 2.6). */
 export interface Fanout<A extends unknown[]> {
   /** Adds a listener and returns the function that removes it. */
@@ -16,6 +18,7 @@ export interface Fanout<A extends unknown[]> {
 export function createFanout<A extends unknown[]>(onError: (error: unknown) => void): Fanout<A> {
   const listeners = new Set<(...args: A) => unknown>();
   const report = (error: unknown) => {
+    devTelemetry().error("kernel.subscriber_failed", error);
     try {
       onError(error);
     } catch {

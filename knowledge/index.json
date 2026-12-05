@@ -1136,6 +1136,36 @@
       ]
     },
     {
+      "id": "KB-OPS-018",
+      "title": "Contributor Dev Telemetry",
+      "domain": "operations",
+      "kind": "runbook",
+      "status": "active",
+      "summary": "Turn on full-fidelity local telemetry while developing Code60, then let a coding agent read it with `npm run telemetry` to find errors, slow paths and runtime problems.",
+      "updated": "2026-12-04",
+      "path": "knowledge/operations/runbooks/dev-telemetry.md",
+      "lines": 88,
+      "bytes": 5781,
+      "code_refs": [
+        "src/platform/dev-telemetry.ts",
+        "src/contracts/dev-telemetry.ts",
+        "src/management/telemetry.ts",
+        "src/management/telemetry-analysis.ts",
+        "src/renderer/dev-telemetry.ts",
+        "src/core/run-telemetry.ts"
+      ],
+      "related": [
+        "KB-OPS-003",
+        "KB-GOV-002"
+      ],
+      "tags": [
+        "runbook",
+        "diagnostics",
+        "telemetry",
+        "performance"
+      ]
+    },
+    {
       "id": "KB-REF-001",
       "title": "Capabilities: Orchestration and Chat",
       "domain": "reference",

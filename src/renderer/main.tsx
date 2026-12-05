@@ -1,5 +1,6 @@
 import { createRoot } from "react-dom/client";
 import { BrowserApp } from "./browser-app.js";
+import { rendererTelemetry } from "./dev-telemetry.js";
 import "@fontsource/ibm-plex-sans/300.css";
 import "@fontsource/ibm-plex-sans/300-italic.css";
 import "@fontsource/ibm-plex-sans/400.css";
@@ -24,4 +25,4 @@ import "./carbon/project-tasks.scss";
 
 document.documentElement.classList.add("carbon-app");
 const root = document.getElementById("root");
-if (root) createRoot(root).render(<BrowserApp />);
+if (root) createRoot(root, rendererTelemetry.reactRootOptions()).render(<BrowserApp />);

@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+export * from "./dev-telemetry.js";
 export * from "./logs.js";
 export * from "./memory.js";
 export * from "./mission-control.js";

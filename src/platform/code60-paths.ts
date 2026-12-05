@@ -90,6 +90,8 @@ export function code60Paths(env: Env) {
     memory: join(state, "memory"),
     customAgents: join(state, "custom-agents"),
     logs: join(state, "logs"),
+    /** Contributor dev telemetry (SEC-3.3); written only when `CODE60_DEV_TELEMETRY=1`. */
+    devTelemetry: join(state, "dev-telemetry"),
     alerts: join(state, "alerts"),
     browserNpmCache: join(state, "browser-npm-cache"),
     /** `$XDG_DATA_HOME/code60`: installed releases, databases and managed providers. */

@@ -37,6 +37,7 @@ await new Promise((resolve, reject) => {
 });
 const port = probe.address().port;
 await new Promise((resolve) => probe.close(resolve));
+const telemetry = (process.argv ?? []).includes("--telemetry");
 const dataRoot = process.env.CODE60_DEV_DATA_ROOT ?? join(root, "test-results/dev");
 if (!isAbsolute(dataRoot)) throw new Error("Development data root must be absolute.");
 const env = {
@@ -46,6 +47,9 @@ const env = {
   XDG_CONFIG_HOME: join(dataRoot, "config"),
   CODE60_DEV_ASSETS: `http://127.0.0.1:${port}`,
   CODE60_VITE_PORT: String(port),
+  // `npm run dev -- --telemetry` turns on contributor dev telemetry (SEC-3.3); read it with
+  // `npm run telemetry`.
+  ...(telemetry ? { CODE60_DEV_TELEMETRY: "1" } : {}),
 };
 const children = new Set();
 const expectedExits = new WeakSet();
@@ -57,7 +61,12 @@ let dirty = false;
 let watcher;
 async function launch(args, onOutput) {
   const child = await spawnOwnedProcess(
-    [process.execPath, ...args],
+    // With telemetry on, stack frames name src/*.ts lines through the build's source maps.
+    [
+      process.execPath,
+      ...(telemetry && args[0] === "scripts/dev-backend.mjs" ? ["--enable-source-maps"] : []),
+      ...args,
+    ],
     root,
     args[0] === "scripts/dev-backend.mjs" && githubToken
       ? { ...env, CODE60_GITHUB_TOKEN: githubToken }

@@ -21,6 +21,7 @@ import {
   type ServerOperationName,
 } from "../bridge/index.js";
 import type { UsageStore } from "../core/index.js";
+import { devTelemetry, telemetryPreview } from "../platform/index.js";
 import { classifyRestrictedDirectory } from "./chooser.js";
 import type { Interactions } from "./interactions.js";
 import type { RunDeltaStreams } from "./run-deltas.js";
@@ -40,7 +41,21 @@ export function bindOperations(handlers: OperationHandlers): ReadonlyMap<string,
   for (const name of operationNames) {
     const { parse } = OPERATIONS[name];
     const handler = handlers[name] as (argument: unknown, context: OperationContext) => unknown;
-    bound.set(name, (value, context) => handler(parse(value), context));
+    bound.set(name, (value, context) => {
+      const telemetry = devTelemetry();
+      if (!telemetry.enabled || name === "dev-telemetry-ingest")
+        return handler(parse(value), context);
+      // Contributor telemetry (SEC-3.3) keeps the full request and result for the agent reading it.
+      return telemetry.time(
+        "gateway.operation",
+        async (span) => {
+          const result = await handler(parse(value), context);
+          span.set({ result: telemetryPreview(result) });
+          return result;
+        },
+        { operation: name, remote: context.remote, value: telemetryPreview(value) },
+      );
+    });
   }
   return bound;
 }

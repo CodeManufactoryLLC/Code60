@@ -3,6 +3,7 @@ import { createInterface } from "node:readline/promises";
 import { managementRequest, pairingControl, rootsControl } from "../gateway/index.js";
 import { hostPlatform } from "../platform/index.js";
 import { runHeartbeatCli } from "./heartbeat.js";
+import { runTelemetryCli } from "./telemetry.js";
 import { runUsageCli } from "./usage.js";
 
 async function confirmChange(description: string, flags: readonly string[]) {
@@ -43,9 +44,13 @@ export async function runManagement(args: readonly string[], env: NodeJS.Process
     await runHeartbeatCli(args.slice(1), env);
     return;
   }
+  if (command === "telemetry") {
+    await runTelemetryCli(args.slice(1), env);
+    return;
+  }
   if (command === "--help" || command === "help") {
     process.stdout.write(
-      "code60 status\ncode60 usage [--since 24h|7d|30d|all|ISO] [--until ISO] [--provider id] [--surface name] [--format table|json|markdown|csv] [--turns] [--limit N] [--out file [--force]]\ncode60 heartbeat [status|run] [--inspect] [--json]\ncode60 open\ncode60 pairing on|off|status [--yes]\ncode60 roots list|add <abs-path>|remove <abs-path> [--yes]\n",
+      "code60 status\ncode60 usage [--since 24h|7d|30d|all|ISO] [--until ISO] [--provider id] [--surface name] [--format table|json|markdown|csv] [--turns] [--limit N] [--out file [--force]]\ncode60 heartbeat [status|run] [--inspect] [--json]\ncode60 telemetry [summary|errors|slow|spans|run <id>|tail|names|path|clear] [--since 10m] [--json]\ncode60 open\ncode60 pairing on|off|status [--yes]\ncode60 roots list|add <abs-path>|remove <abs-path> [--yes]\n",
     );
     return;
   }

@@ -73,6 +73,7 @@
     "format": "biome check --write .",
     "check": "npm run check:instructions && npm run check:quarantine && npm run check:test-hygiene && npm run check:platform-seam && npm run check:prompt-seam && npm run check:prompt-evals && npm run kb:check && npm run c4:check && npm run typecheck && npm run lint && npm run check:unused && npm run test:coverage",
     "dev": "node scripts/dev.mjs",
+    "telemetry": "tsx src/management/main.ts telemetry",
     "devcontainer": "node scripts/devcontainer.mjs",
     "start": "node dist/gateway/main.js",
     "shell": "npm run build && node scripts/shell.mjs",

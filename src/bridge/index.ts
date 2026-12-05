@@ -60,6 +60,7 @@ export * from "./custom-agents.js";
 export * from "./database.js";
 export * from "./debugger.js";
 export * from "./details.js";
+export * from "./dev-telemetry.js";
 export * from "./github.js";
 export * from "./health-check.js";
 export * from "./heartbeat.js";

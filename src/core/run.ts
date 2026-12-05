@@ -30,6 +30,7 @@ import type { Clock } from "./clock.js";
 import { type Processes, recordedAgentAlive } from "./processes.js";
 import type { RecordStore } from "./records.js";
 import { buildHandoffPrompt, HANDOFF_PROMPT_LIMIT } from "./recovery.js";
+import { RunTelemetry } from "./run-telemetry.js";
 import { type SessionResourceFactory, sessionResourceAgents } from "./session-resources.js";
 import type {
   FinalRunStatus,
@@ -149,6 +150,7 @@ let permissionSequence = 0;
 /** One agent session, in its own worktree or directly in a directory, driven through the run lifecycle. */
 export class Run {
   private readonly memory: RunMemory | undefined;
+  private readonly telemetry: RunTelemetry;
   private readonly agents: Agents;
   private readonly lifecycleOperation = randomUUID();
   private turnOperation = this.lifecycleOperation;
@@ -206,6 +208,7 @@ export class Run {
     );
     this.memory =
       settings.mode === "interactive" ? deps.memory?.(record, settings.repoDir) : undefined;
+    this.telemetry = new RunTelemetry(record.id, record.agent);
     this.finished = new Promise((resolve) => {
       this.resolveFinished = resolve;
     });
@@ -1471,6 +1474,11 @@ export class Run {
       this.deps.warn(`could not write events for run ${this.id}: ${message(error)}`);
     });
     this.deps.onEvent(event);
+    try {
+      this.telemetry.observe(event);
+    } catch {
+      /* Contributor telemetry is best effort. */
+    }
     try {
       this.memory?.event(event);
     } catch {

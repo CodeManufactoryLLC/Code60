@@ -155,6 +155,8 @@ export const connectionRequestSchema = z.strictObject({ version: z.literal(GATEW
 export const connectionStatusSchema = z.strictObject({
   version: z.literal(GATEWAY_VERSION),
   requirePairing: z.boolean(),
+  /** Present only for a loopback page while contributor dev telemetry is on (SEC-3.3). */
+  devTelemetry: z.literal(true).optional(),
 });
 export const pairingPolicySchema = z.strictObject({ requirePairing: z.boolean() });
 const absoluteRootPathSchema = z

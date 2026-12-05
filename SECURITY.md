@@ -173,6 +173,17 @@ Windows has no permission modes, so a private directory there carries its own ac
 - `SEC-3.2.10` Only narrow, validated gateway query, detail, and clear operations MUST be allowed to access diagnostic logs.
 - `SEC-3.2.11` The gateway MUST NOT expose generic path/filesystem log access or grant agent or MCP log access.
 
+### 3.3 Contributor dev telemetry
+
+Contributor dev telemetry is a development aid for people working on Code60 itself ([Contributor Dev Telemetry](knowledge/operations/runbooks/dev-telemetry.md), `KB-OPS-018`). It writes a full-fidelity JSONL record of what Code60 did to `$XDG_STATE_HOME/code60/dev-telemetry`, for the contributor's own coding agent to read with `code60 telemetry`. `SEC-3.2` governs the diagnostic log only and is unchanged by this section.
+
+- `SEC-3.3.1` Dev telemetry MUST be off unless the process environment sets `CODE60_DEV_TELEMETRY=1` (or `true`); no setting, page or operation MAY turn it on. While off, Code60 MUST NOT create its directory, start its timers, install its process listeners or accept browser telemetry.
+- `SEC-3.3.2` A backend that starts with dev telemetry on MUST print the telemetry directory to stderr, and the gateway MUST tell only loopback pages that it is on.
+- `SEC-3.3.3` Dev telemetry MAY record prompts, transcripts, raw ACP and tool payloads, operation values and results, command arguments, absolute paths, and error messages with stacks, unlike `SEC-3.2.4` and `SEC-3.2.5`. It MUST NOT record environment values, and every string it writes MUST first pass the credential redaction of `SEC-3.2.6` (`diagnosticText`).
+- `SEC-3.3.4` Dev telemetry storage MUST be a private directory (`SEC-3.2.7`), bounded in record size, segment size, total size and age, with dropped records counted in the files; writing it MUST NOT change the outcome of the work it observes.
+- `SEC-3.3.5` Dev telemetry MUST stay on the local machine. The gateway MUST NOT offer a read path to it and MUST NOT expose it to agents or MCP (`SEC-3.2.11`); the only gateway path is a write-only, schema-bounded ingest for `renderer.*` records from a loopback page while telemetry is on. Contributors and their agents read the files directly.
+- `SEC-3.3.6` Crash hooks installed for dev telemetry MUST keep Node's default behavior: an unhandled rejection or uncaught exception still ends the process as it would without them.
+
 ## 4. External providers, MCP connectors, and updates
 
 ### 4.1 Provider data transmission and continuation
