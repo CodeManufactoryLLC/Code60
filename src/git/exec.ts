@@ -1,5 +1,10 @@
 import { execFile } from "node:child_process";
-import { type HostPlatform, hostPlatform, spawnOwnedProcess } from "../platform/index.js";
+import {
+  devTelemetry,
+  type HostPlatform,
+  hostPlatform,
+  spawnOwnedProcess,
+} from "../platform/index.js";
 
 const DEFAULT_GIT_TIMEOUT_MS = 60_000;
 const MAX_BUFFER = 256 * 1024 * 1024;
@@ -72,7 +77,9 @@ function execGit(
 ): Promise<string | Buffer> {
   const env = { ...process.env, ...options.env };
   const signal = options.signal;
-  return new Promise((resolve, reject) => {
+  // Contributor dev telemetry (SEC-3.3): one span per git invocation.
+  const span = devTelemetry().span("git.command", { args, cwd });
+  return new Promise<string | Buffer>((resolve, reject) => {
     if (signal?.aborted) {
       reject(signal.reason);
       return;
@@ -110,7 +117,18 @@ function execGit(
     );
     signal?.addEventListener("abort", abort, { once: true });
     if (signal?.aborted) abort();
-  });
+  }).then(
+    (stdout) => {
+      span.end({ exitCode: 0, stdoutBytes: stdout.length });
+      return stdout;
+    },
+    (error: unknown) => {
+      if (error instanceof GitError)
+        span.fail(error, { exitCode: error.exitCode, stderr: error.stderr });
+      else span.end({ aborted: true }, "cancelled");
+      throw error;
+    },
+  );
 }
 
 /** Setup mutations can invoke hooks/signers: cancel their entire owned process tree. */

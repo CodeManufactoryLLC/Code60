@@ -1,6 +1,7 @@
 import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
 import type { Readable, Writable } from "node:stream";
 import { resolveCommand } from "./command.js";
+import { devTelemetry } from "./dev-telemetry.js";
 import { windowsHelperPath } from "./win32-helper.js";
 
 interface ProcessExit {
@@ -206,6 +207,28 @@ export async function spawnOwnedProcess(
   command: readonly [string, ...string[]],
   cwd: string,
   env: NodeJS.ProcessEnv = process.env,
+): Promise<OwnedProcess> {
+  const telemetry = devTelemetry();
+  if (!telemetry.enabled) return startOwnedProcess(command, cwd, env);
+  // Contributor dev telemetry (SEC-3.3): start to exit of every owned process, never its env.
+  const span = telemetry.span("process.spawn", { argv: command, cwd });
+  try {
+    const owned = await startOwnedProcess(command, cwd, env);
+    span.set({ pid: owned.pid });
+    void owned.exited.then((exit) =>
+      span.end({ code: exit.code, signal: exit.signal }, exit.code === 0 ? "ok" : "failed"),
+    );
+    return owned;
+  } catch (error) {
+    span.fail(error);
+    throw error;
+  }
+}
+
+async function startOwnedProcess(
+  command: readonly [string, ...string[]],
+  cwd: string,
+  env: NodeJS.ProcessEnv,
 ): Promise<OwnedProcess> {
   const resolved = await resolveCommand(command, env);
   return process.platform === "win32"

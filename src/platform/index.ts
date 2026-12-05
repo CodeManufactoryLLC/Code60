@@ -13,6 +13,24 @@ export {
 } from "./cpu-monitor.js";
 export type { CredentialStorePort } from "./credential-protocol.js";
 export { nativeCredentialStore } from "./credential-store.js";
+export {
+  DEV_TELEMETRY_CURRENT,
+  DEV_TELEMETRY_DEFAULTS,
+  DEV_TELEMETRY_ENV,
+  DEV_TELEMETRY_FILE,
+  type DevTelemetry,
+  type DevTelemetryAttributes,
+  type DevTelemetryContext,
+  type DevTelemetryErrorInfo,
+  type DevTelemetryHandle,
+  type DevTelemetryRecordInput,
+  type DevTelemetrySpan,
+  describeError,
+  devTelemetry,
+  devTelemetryRequested,
+  startDevTelemetry,
+  telemetryPreview,
+} from "./dev-telemetry.js";
 export { DiagnosticTail, diagnosticMessage, diagnosticText } from "./diagnostics.js";
 export { computeDiskUsedPercent, readDiskUsedPercent } from "./disk-monitor.js";
 export { environmentValue, mergeSearchPath, setEnvironmentPath, userHome } from "./environment.js";

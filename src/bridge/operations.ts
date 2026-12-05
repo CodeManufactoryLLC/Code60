@@ -48,6 +48,7 @@ import { parseCloneCode60Request } from "./clone-code60.js";
 import { parseDatabaseWrite } from "./database.js";
 import { parseDebugRequest } from "./debugger.js";
 import { parseDetailIdentity, parseDetailRequest } from "./details.js";
+import { parseDevTelemetryIngest } from "./dev-telemetry.js";
 import {
   parseGitProject,
   parseGitSetupCommit,
@@ -392,6 +393,8 @@ export const OPERATIONS = {
     .accepts<{ enabled: boolean }>(),
   "web-server-code": op(unchecked).returns<Bridge.WebServerCode>().accepts<undefined>().noReplay(),
   "preview-ports": op(unchecked).returns<Bridge.PreviewPorts>().accepts<undefined>(),
+  /** Contributor dev telemetry from the browser (SEC-3.3): write-only, refused while it is off. */
+  "dev-telemetry-ingest": op(parseDevTelemetryIngest).returns<void>().noReplay(),
 } satisfies Record<string, Operation<unknown, unknown, unknown>>;
 
 export type OperationName = keyof typeof OPERATIONS;
@@ -413,6 +416,7 @@ export const SERVER_OPERATIONS = [
   "web-server-enabled",
   "web-server-code",
   "preview-ports",
+  "dev-telemetry-ingest",
 ] as const satisfies readonly OperationName[];
 export type ServerOperationName = (typeof SERVER_OPERATIONS)[number];
 

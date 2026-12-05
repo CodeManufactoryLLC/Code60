@@ -10,6 +10,7 @@ import {
   parseWebLink,
 } from "../bridge/index.js";
 import { randomId } from "./browser-platform.js";
+import { rendererTelemetry } from "./dev-telemetry.js";
 import { genericErrorMessage } from "./error-message.js";
 
 declare global {
@@ -158,7 +159,10 @@ export function createBrowserClient(
   const events = new BrowserEvents();
   const abort = new AbortController();
   const call = <K extends OperationName>(operation: K, ...input: OperationArgs<K>) =>
-    operationRequest(session, operation, ...input);
+    rendererTelemetry.operation(operation, operationRequest(session, operation, ...input));
+  rendererTelemetry.setTransport((records) =>
+    operationRequest(session, "dev-telemetry-ingest", { records }),
+  );
   const api: ApplicationClient = {
     mcpRecovery: (request) => call("mcp-recovery", request),
     mcpRuntime: (request) => call("mcp-runtime", request),

@@ -34,6 +34,7 @@ describe("operation table", () => {
   it("keeps private progress out of request-receipt replay, and only it", () => {
     expect(operationNames.filter((name) => !OPERATIONS[name].replay).sort()).toEqual(
       [
+        "dev-telemetry-ingest",
         "mcp-authentication",
         "setup-codex-read",
         "setup-provider-read",

@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
+import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import {
   app,
@@ -15,7 +16,14 @@ import {
   type WebContents,
 } from "electron";
 import electronUpdater from "electron-updater";
-import { hostPlatform, requestBackendManagement, spawnOwnedProcess } from "../platform/index.js";
+import {
+  code60Paths,
+  devTelemetry,
+  hostPlatform,
+  requestBackendManagement,
+  spawnOwnedProcess,
+  startDevTelemetry,
+} from "../platform/index.js";
 import { type AutostartPorts, setStartAtLogin, startsAtLogin } from "./autostart.js";
 import { statusPage, TITLE_BAR_OVERLAY, type TrayAction, trayMenu } from "./menu.js";
 import { navigationDecision, permissionGranted } from "./navigation.js";
@@ -37,6 +45,13 @@ import {
 // this file is exercised by the packaged smoke test (KB-ARCH-010, layer L2).
 
 const env = process.env;
+// Contributor dev telemetry (SEC-3.3): a no-op unless CODE60_DEV_TELEMETRY=1.
+startDevTelemetry({
+  env,
+  directory: code60Paths(env).devTelemetry,
+  proc: "shell",
+  probes: true,
+});
 const windows = hostPlatform().os === "win32";
 const runtime = resolveBackendRuntime({
   packaged: app.isPackaged,
@@ -48,6 +63,15 @@ const runtime = resolveBackendRuntime({
   // Windows picks the size it needs for the tray, the taskbar and the window from one icon file.
   iconFile: windows ? "icon.ico" : "icon.png",
 });
+/** Nothing else reads the backend's stderr; dev telemetry keeps it for the contributor's agent. */
+async function keepBackendStderr(starting: ReturnType<typeof spawnOwnedProcess>) {
+  const child = await starting;
+  if (devTelemetry().enabled)
+    createInterface({ input: child.stderr }).on("line", (line) =>
+      devTelemetry().event("backend.stderr", { pid: child.pid, line }),
+    );
+  return child;
+}
 const manage = (action: string, options?: { body?: unknown; timeoutMs?: number }) =>
   requestBackendManagement(env, BACKEND_PROTOCOL_VERSION, action, options);
 
@@ -61,7 +85,9 @@ let startAtLogin: boolean | null = null;
 const supervisor = new BackendSupervisor(
   {
     spawn: () =>
-      spawnOwnedProcess([runtime.node, runtime.entry], runtime.cwd, backendEnvironment(env)),
+      keepBackendStderr(
+        spawnOwnedProcess([runtime.node, runtime.entry], runtime.cwd, backendEnvironment(env)),
+      ),
     runningBackend: async () => {
       const status = await manage("status");
       if (typeof status.pid !== "number") return null;

@@ -25,6 +25,7 @@ import { Button as AppButton } from "./carbon/button.js";
 import { Checkbox as CarbonCheckbox } from "./carbon/choices.js";
 import { TextInput as CarbonTextInput } from "./carbon/fields.js";
 import { ConnectionStateContext } from "./connection-state.js";
+import { rendererTelemetry } from "./dev-telemetry.js";
 import { errorMessage } from "./error-message.js";
 import { ErrorNotice } from "./error-notice.js";
 import { FolderFacts, GIT_NONE, GIT_READY } from "./folder-facts.js";
@@ -207,6 +208,7 @@ export function BrowserApp() {
     try {
       const policy = connectionStatusSchema.parse(await browserRequest("/api/connection", null));
       setRequirePairing(policy.requirePairing);
+      if (policy.devTelemetry) rendererTelemetry.enable();
       let next = savedBrowserSession();
       if (next?.version !== GATEWAY_VERSION) next = null;
       if (next) {

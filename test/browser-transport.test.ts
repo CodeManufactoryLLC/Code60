@@ -74,8 +74,14 @@ it("routes every application method through an authenticated known gateway opera
     // Every operation has a browser caller, except these gateway-only ones: the shell's
     // Stop button posts backend-stop, and web-link has a handler but no browser caller.
     const gatewayOnly = new Set(["backend-stop", "web-link"]);
+    // Renderer dev telemetry posts this itself, and only while the backend reports it on.
+    const telemetryOnly = new Set(["dev-telemetry-ingest"]);
     const sent = new Set(writes.map((request) => request.operation));
-    expect(operationNames.filter((name) => !sent.has(name) && !gatewayOnly.has(name))).toEqual([]);
+    expect(
+      operationNames.filter(
+        (name) => !sent.has(name) && !gatewayOnly.has(name) && !telemetryOnly.has(name),
+      ),
+    ).toEqual([]);
     expect([...gatewayOnly].filter((name) => sent.has(name))).toEqual([]);
     // Application handlers cover every operation the gateway server does not own.
     const serverOwned: readonly string[] = SERVER_OPERATIONS;
