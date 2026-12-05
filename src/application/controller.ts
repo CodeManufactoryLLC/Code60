@@ -10,9 +10,7 @@ import type {
   ConfirmationId,
   DesktopRun,
   DetailFrame,
-  DetailPayload,
   DetailRequest,
-  DetailScope,
   DiffIdentity,
   DiffRequest,
   FileContext,
@@ -21,7 +19,6 @@ import type {
   MemoryExtractionResult,
   OpenRouterKeyAction,
   OpenRouterKeyState,
-  OrchestrationChat,
   OrchestrationChatAction,
   OrchestrationProvider,
   PollKey,
@@ -49,7 +46,6 @@ import {
   isGithubTool,
   isKnowledgeTool,
   isMcpControlTool,
-  MCP_PROTOCOL_VERSION,
   type McpControlTool,
   type Plan,
   type ProjectAction,
@@ -75,16 +71,13 @@ import {
   type Review,
   renderPrompt,
   type SavedChat,
-  summarizeReview,
   type TerminalSessionInfo,
 } from "../bridge/index.js";
 import type { ModeChange } from "../core/index.js";
 import {
-  ACP_PROTOCOL_VERSION,
   ACTIVE_STATUSES,
   type AgentMcpServer,
   buildHandoffPrompt,
-  CODE60_VERSION,
   type Config,
   type CoreDeps,
   commandDeps,
@@ -101,7 +94,6 @@ import {
   prepareRuns,
   type RecoveryResult,
   RefusedError,
-  RUN_RECORD_FORMAT,
   type RunEvent,
   type RunView,
   readOrchestrationChat,
@@ -164,7 +156,7 @@ import { HostProviders } from "./host-providers.js";
 import { HostRag } from "./host-rag.js";
 import { HostReviews } from "./host-reviews.js";
 import { HostSearch } from "./host-search.js";
-import { INFERENCE_VERSIONS } from "./inference-versions.js";
+import { HostSnapshots } from "./host-snapshots.js";
 import { logProjectId } from "./log-store.js";
 import { McpAuthentication, type McpAuthenticationPorts } from "./mcp-authentication.js";
 import type { McpConnectorRole } from "./mcp-configuration.js";
@@ -186,15 +178,14 @@ import type { DesktopPreferences } from "./preferences.js";
 import { ProjectHost } from "./project-host.js";
 import { projectChatRoot } from "./project-search-reader.js";
 import { ProjectSessionStore } from "./project-session.js";
-import { type OpenProjectDatabase, type ProjectDatabase, SCHEMA } from "./projects.js";
-import { effectivePrompts, promptStates } from "./prompt-templates.js";
+import type { OpenProjectDatabase, ProjectDatabase } from "./projects.js";
+import { effectivePrompts } from "./prompt-templates.js";
 import { commandIdentity, detectProvider, PROVIDERS } from "./provider-catalog.js";
 import { formatProviderHandoffNote, formatProviderHandoffSummary } from "./provider-handoff.js";
 import { createProviderRuntime, providerAgents } from "./provider-runtime.js";
 import { type RagExecutor, RagService } from "./rag-service.js";
 import { RelayFiles } from "./relay-files.js";
 import { ReviewStore } from "./reviews.js";
-import { summarizeRun } from "./run-summary.js";
 import { type PollOwner, ScopedPoller } from "./scoped-poller.js";
 import { inspectSetupDatabase, prepareSetupDatabase } from "./setup-database.js";
 import { captureTask, taskDelivery } from "./task-context.js";
@@ -305,79 +296,8 @@ export class ApplicationHost {
   private readonly githubService: GithubService;
   /** Apps → MCP Servers human operations, validated and serialized with lifecycle actions. */
   readonly mcpOperations: McpOperations;
-  private mcpSessionLabel(runId: string): string | undefined {
-    const relayLabel = this.relay?.sessionLabel(runId);
-    if (relayLabel) return relayLabel;
-    for (const owner of this.projectHost.all()) {
-      const projectName = owner.state.workspace ? basename(owner.state.workspace.dir) : undefined;
-      const chatIndex = owner.state.conversations.sessions.findIndex(
-        (session) => (session.run?.id ?? session.chat?.runs()[0]?.id) === runId,
-      );
-      if (chatIndex >= 0) {
-        const chat = owner.state.conversations.sessions[chatIndex];
-        const title = chat?.title?.trim() || `Chat ${chatIndex + 1}`;
-        return projectName ? `${projectName}: ${title}` : title;
-      }
-      const worker = owner.state.conversations.workers.get(runId);
-      let liveAgent: string | undefined;
-      for (const batch of owner.state.batches.keys()) {
-        const found = batch.runs().find((run) => run.id === runId);
-        if (found) {
-          liveAgent = found.agent;
-          break;
-        }
-      }
-      const historyAgent =
-        liveAgent ?? owner.state.history.find((entry) => entry.record.id === runId)?.record.agent;
-      if (worker || historyAgent) {
-        const name = worker?.label?.trim() || historyAgent;
-        if (projectName && name) return `${projectName} worker: ${name}`;
-        if (projectName) return `${projectName} worker`;
-        if (name) return `Worker: ${name}`;
-      }
-    }
-    return undefined;
-  }
   codebaseSessionResources(repositoryPath: string) {
     return this.codebase.sessionResources(repositoryPath, this.storage.mcpRuntime?.expose);
-  }
-  /** Active Relay, Custom Assistant, project chat, and worker agent runs across all open projects. */
-  runningAgentCount(): number {
-    let count = this.relay?.runningAgentCount() ?? 0;
-    for (const owner of this.projectHost.all()) {
-      for (const session of owner.state.conversations.sessions) {
-        for (const run of session.chat?.runs() ?? []) {
-          if (ACTIVE_STATUSES.has(run.status)) count++;
-        }
-      }
-      const activeWorkers = new Set<string>();
-      for (const batch of owner.state.batches.keys()) {
-        for (const run of batch.runs()) {
-          if (ACTIVE_STATUSES.has(run.status)) activeWorkers.add(run.id);
-        }
-      }
-      count += activeWorkers.size;
-    }
-    return count;
-  }
-  /** Currently executing (`status === "running"`) Relay, Custom Assistant, project chat, and worker agents. */
-  workingAgentCount(): number {
-    let count = this.relay?.workingAgentCount() ?? 0;
-    for (const owner of this.projectHost.all()) {
-      for (const session of owner.state.conversations.sessions) {
-        for (const run of session.chat?.runs() ?? []) {
-          if (run.status === "running") count++;
-        }
-      }
-      const workingWorkers = new Set<string>();
-      for (const batch of owner.state.batches.keys()) {
-        for (const run of batch.runs()) {
-          if (run.status === "running") workingWorkers.add(run.id);
-        }
-      }
-      count += workingWorkers.size;
-    }
-    return count;
   }
   private connectorResources(role: McpConnectorRole, root?: string) {
     const owner = this.projectHost.current;
@@ -466,6 +386,8 @@ export class ApplicationHost {
   };
   /** Human-only per-project tasks in the connected database. */
   readonly projectTasks: HostProjectTasks;
+  /** Application snapshots and scoped detail sources. */
+  readonly snapshots: HostSnapshots;
   /** Derived, read-only application knowledge. */
   readonly knowledgeModel: HostKnowledge;
   /** Git readiness checks and guided Git setup. */
@@ -999,7 +921,7 @@ export class ApplicationHost {
         this.projectHost.run(this.projectHost.fallback, () => this.exclusive(operation)),
       confirm: (presentation, detail) => this.dialogs.confirm(presentation, detail),
       isClosing: () => this.closing,
-      sessionLabel: (runId) => this.mcpSessionLabel(runId),
+      sessionLabel: (runId) => this.snapshots.mcpSessionLabel(runId),
     });
 
     const deps = {
@@ -1183,6 +1105,33 @@ export class ApplicationHost {
       changed: () => this.changed(),
       canChangePrimary: () => !this.hasActiveWork,
     });
+    this.snapshots = new HostSnapshots({
+      projects: this.projectHost,
+      relay: this.relay,
+      relayFiles: this.relayFiles,
+      details: this.details,
+      poller: { snapshot: () => this.poller.snapshot() },
+      agentSetup: this.agentSetup,
+      modelDefaults: this.modelDefaults,
+      closing: () => this.closing,
+      relaySelected: () => this.relaySelected,
+      providerMutation: () => this.providers.providerMutation,
+      orchestration: () => this.orchestration,
+      hasActiveWork: () => this.hasActiveWork,
+      active: () => this.active,
+      liveView: (id) => this.liveView(id),
+      revision: () => this.revision,
+      database: () => this.database,
+      databaseError: () => this.databaseError,
+      projectEntries: () => this.projects,
+      projectTasksRevision: () => this.projectTasks.revision,
+      configurations: () => this.configurations,
+      commands: () => this.commands,
+      config: () => this.config,
+      savedPrompts: () => this.savedPrompts,
+      projectSessionWarnings: () => this.projectSessionWarnings,
+      planTimingFailure: () => this.planTimingFailure,
+    });
     this.knowledgeModel = new HostKnowledge({
       projects: this.projectHost,
       relay: this.relay,
@@ -1191,7 +1140,7 @@ export class ApplicationHost {
       agentSetup: this.agentSetup,
       closing: () => this.closing,
       relaySelected: () => this.relaySelected,
-      chatOwner: (id) => this.chatOwner(id),
+      chatOwner: (id) => this.snapshots.chatOwner(id),
       database: () => this.database,
       commands: () => this.commands,
       configurations: () => this.configurations,
@@ -1235,7 +1184,7 @@ export class ApplicationHost {
       projects: this.projectHost,
       relay: this.relay,
       closing: () => this.closing,
-      chatOwner: (id) => this.chatOwner(id),
+      chatOwner: (id) => this.snapshots.chatOwner(id),
       openPlanStore: (root, chatId) => this.openPlanStore(root, chatId),
       exclusive: (operation) => this.exclusive(operation),
       sendTask: (session, text, origin, taskId) => this.sendTask(session, text, origin, taskId),
@@ -1738,7 +1687,7 @@ export class ApplicationHost {
   }
 
   private async readMcpTable(table: McpTable): Promise<readonly McpTableRow[]> {
-    const snapshot = this.currentSnapshot(false);
+    const snapshot = this.snapshots.currentSnapshot(false);
     if (table === "sessions" || table === "messages" || table === "events") {
       const workspace = this.workspace;
       if (!workspace) return [];
@@ -2967,6 +2916,10 @@ export class ApplicationHost {
     return this.database !== undefined;
   }
 
+  snapshot(allEvents = true, summaries = false): Snapshot {
+    return this.snapshots.snapshot(allEvents, summaries);
+  }
+
   subscribe(listener: (snapshot: Snapshot) => void, summaries = false): () => void {
     const listeners = summaries ? this.summaryListeners : this.listeners;
     listeners.add(listener);
@@ -2976,7 +2929,7 @@ export class ApplicationHost {
   subscribeDetails(value: DetailRequest, emit: (frame: DetailFrame) => void): void {
     const request = parseDetailRequest(value);
     this.details.subscribe(request, this.revision, {
-      ...this.detailSource(request.scope, request.subscriptionId),
+      ...this.snapshots.detailSource(request.scope, request.subscriptionId),
       emit,
     });
   }
@@ -3005,359 +2958,6 @@ export class ApplicationHost {
       owner.valid,
       owner.scope.kind === "project" ? undefined : owner.scope.conversationId,
     );
-  }
-
-  private detailSource(
-    scope: DetailScope,
-    subscriptionId: string,
-  ): {
-    valid(): void;
-    read(allEvents: boolean): DetailPayload;
-    version(): string | number;
-  } {
-    const relay = scope.kind === "project" ? undefined : this.relay?.owner(scope.conversationId);
-    const relayAddress = () => {
-      if (this.closing || !relay || scope.kind === "project")
-        throw new Error("This Relay detail generation is no longer available");
-      return relay.fileRoot(scope);
-    };
-    if (scope.kind === "target") {
-      const target = relayAddress();
-      if (!relay) throw new Error("Relay target details are unavailable");
-      return {
-        version: () =>
-          `${relay.detailVersion(scope.targetId)}:${this.relayFiles.version(subscriptionId)}`,
-        valid: () => {
-          relayAddress();
-        },
-        read: () => {
-          const snapshot = relay.workerSnapshot(false, scope.targetId);
-          const runs = snapshot.runs.filter((run) => run.relay?.targetId === scope.targetId);
-          const ids = new Set(runs.map((run) => run.record.id));
-          return {
-            kind: "target",
-            targetId: scope.targetId,
-            cwd: target.cwd,
-            runs,
-            events: snapshot.events.filter((entry) => ids.has(entry.event.runId)),
-            ...this.relayFiles.snapshot(subscriptionId),
-          };
-        },
-      };
-    }
-    if (
-      scope.kind === "conversation" &&
-      relay?.snapshot(true).conversationId === scope.conversationId
-    ) {
-      if (scope.projectId !== undefined)
-        throw new Error("Relay details cannot inherit a project identity");
-      return {
-        version: () => `${relay.detailVersion()}:${this.relayFiles.version(subscriptionId)}`,
-        valid: () => {
-          relayAddress();
-        },
-        read: () => ({
-          kind: "conversation",
-          chat: relay.snapshot(),
-          ...this.relayFiles.snapshot(subscriptionId),
-        }),
-      };
-    }
-    if (!scope.projectId) throw new Error("Project details need the originating project identity");
-    const owner = this.projectHost.byId(scope.projectId);
-    const session =
-      scope.kind === "conversation"
-        ? owner.state.conversations.sessions.find(
-            (session) => session.run?.id === scope.conversationId,
-          )
-        : undefined;
-    const valid = () => {
-      this.projectHost.assertCurrent(owner);
-      if (this.closing || owner.epoch !== scope.databaseEpoch)
-        throw new Error("This detail database instance is no longer open");
-      if (
-        scope.kind === "conversation" &&
-        (!session ||
-          !owner.state.conversations.sessions.includes(session) ||
-          session.run?.id !== scope.conversationId ||
-          session.chatGeneration !== scope.generation)
-      )
-        throw new Error("This conversation detail generation is no longer available");
-    };
-    return {
-      valid,
-      version: () => owner.state.detailRevision,
-      read: (allEvents) =>
-        this.projectHost.run(owner, () => {
-          if (scope.kind === "conversation") {
-            if (!session) throw new Error("This conversation is no longer available");
-            return { kind: "conversation", chat: this.chatSnapshot(session, allEvents) };
-          }
-          return {
-            kind: "project",
-            projectId: owner.id,
-            databaseEpoch: owner.epoch,
-            ...this.projectSnapshot(allEvents),
-          };
-        }),
-    };
-  }
-
-  snapshot(allEvents = true, summaries = false): Snapshot {
-    return this.projectHost.run(this.projectHost.selected, () =>
-      this.currentSnapshot(allEvents, summaries),
-    );
-  }
-
-  private chatOwner(id: string) {
-    return this.projectHost
-      .all()
-      .find((owner) =>
-        owner.state.conversations.sessions.some((session) => session.run?.id === id),
-      );
-  }
-
-  private chatSnapshot(
-    session: ChatSession,
-    allEvents: boolean,
-    summary = false,
-  ): OrchestrationChat {
-    const owned = [...this.conversations.dispatchedWorkers(session, this.workspace?.dir)];
-    return {
-      rewindRevision: session.checkpoints?.revision ?? 0,
-      ...(session.checkpoints?.undoTarget
-        ? {
-            checkpoint: {
-              id: session.checkpoints.undoTarget.id,
-              turn: session.checkpoints.undoTarget.turn,
-              phase:
-                session.checkpoints.undoTarget.phase === "undoing" ||
-                session.checkpoints.pendingRewind
-                  ? ("undoing" as const)
-                  : ("active" as const),
-            },
-          }
-        : {}),
-      generation: session.chatGeneration,
-      replies: session.replies.snapshot(),
-      restored: session.restored,
-      ...(session.taskId ? { taskId: session.taskId } : {}),
-      ...(session.title === undefined ? {} : { title: session.title }),
-      ...(this.relay && this.workspace
-        ? {
-            kind: "project" as const,
-            projectId: this.projectHost.current.id,
-          }
-        : {}),
-      archived: session.archived,
-      plans: session.plans?.list() ?? [],
-      workers: owned.map(([id]) => id),
-      ...(session.retiredWorkers.size ? { retiredWorkers: [...session.retiredWorkers] } : {}),
-      workerLabels: Object.fromEntries(
-        owned.flatMap(([id, label]) => (label ? [[id, label]] : [])),
-      ),
-      run: session.run ?? null,
-      directory: session.chatDirectory,
-      error: session.chatError,
-      events: summary
-        ? []
-        : (allEvents ? session.chatEvents : session.chatPending).filter(
-            (_, index) =>
-              session.checkpoints?.visible(
-                session.run?.id ?? "",
-                (allEvents ? 0 : session.chatEvents.length - session.chatPending.length) + index,
-              ) !== false,
-          ),
-      updates: { paused: session.updatesPaused, pending: session.inbox.length },
-      activity: session.activity.snapshot(
-        session.chat?.runs()[0] ?? null,
-        session.chatError,
-        [...this.conversations.workers].filter(
-          ([id, worker]) =>
-            worker.generation === session.chatGeneration &&
-            worker.directory === this.workspace?.dir &&
-            ["queued", "running", "waiting"].includes(this.liveView(id)?.status ?? ""),
-        ).length,
-      ),
-    };
-  }
-
-  private projectSnapshot(
-    allEvents: boolean,
-    summary = false,
-  ): Pick<
-    Snapshot,
-    "directory" | "runs" | "events" | "files" | "worktrees" | "reviews" | "liveIds"
-  > {
-    const views = new Map(
-      [...this.batches.keys()].flatMap((batch) =>
-        batch.runs().map((view) => [view.id, view] as const),
-      ),
-    );
-    return {
-      directory: this.workspace?.dir ?? null,
-      runs: this.history.map((run) => {
-        const view = views.get(run.record.id);
-        const current =
-          view === undefined
-            ? run
-            : {
-                ...run,
-                record: {
-                  ...run.record,
-                  status: view.status,
-                  turns: view.turns,
-                  ...(view.reason === undefined ? {} : { reason: view.reason }),
-                },
-                view,
-              };
-        const replies = this.projectState.replies.get(run.record.id)?.snapshot();
-        const result = { ...current, ...(replies ? { replies } : {}) };
-        return summary ? summarizeRun(result) : result;
-      }),
-      liveIds: [...views.keys()],
-      events: summary ? [] : [...(allEvents ? this.events : this.pending)],
-      files: summary ? null : this.files,
-      worktrees: summary ? null : structuredClone(this.worktrees),
-      reviews:
-        (summary ? undefined : this.reviews)?.list().map((review) => {
-          const view = summarizeReview(review);
-          const checkpoints = this.conversations.sessions.find(
-            (session) => session.run?.id === review.chatId,
-          )?.checkpoints;
-          return {
-            ...view,
-            revisions: view.revisions
-              .filter((revision) => !checkpoints?.hidden.has(revision.id))
-              .map((revision) => ({
-                ...revision,
-                request: checkpoints?.requestForSource(revision.id),
-              })),
-            ...(this.relay
-              ? {
-                  projectId: this.projectHost.current.id,
-                  databaseEpoch: this.projectHost.current.epoch,
-                }
-              : {}),
-          };
-        }) ?? [],
-    };
-  }
-
-  private currentSnapshot(allEvents = true, summaries = false): Snapshot {
-    const project = this.projectSnapshot(allEvents, summaries);
-    const relayWorkers = this.relay?.workerSnapshot(summaries);
-    const session = this.conversations.current;
-    const chatSnapshot = (current: ChatSession) => this.chatSnapshot(current, allEvents, summaries);
-    return {
-      ...project,
-      customAgents: this.relay?.summaries() ?? [],
-      customAgentError: this.relay?.error,
-      ...(summaries
-        ? { summaryOnly: true as const, detailRevisions: this.details.revisions() }
-        : {}),
-      versions: {
-        ...INFERENCE_VERSIONS,
-        code60: CODE60_VERSION,
-        databaseSchema: SCHEMA,
-        runRecordFormat: RUN_RECORD_FORMAT,
-        acpProtocol: ACP_PROTOCOL_VERSION,
-        mcpProtocol: MCP_PROTOCOL_VERSION,
-        electron: process.versions.electron ?? null,
-        chromium: process.versions.chrome ?? null,
-        node: process.versions.node,
-      },
-      ...(this.gitState ? { gitReadiness: this.gitState } : {}),
-      chat:
-        this.relay && this.relaySelected ? this.relay.snapshot(summaries) : chatSnapshot(session),
-      chats: [
-        ...(this.relay?.snapshots(summaries) ?? []),
-        ...this.projectHost
-          .all()
-          .filter((owner) => !this.relay || owner.state.workspace)
-          .flatMap((owner) =>
-            this.projectHost.run(owner, () =>
-              this.conversations.sessions
-                .filter((session) => !this.relay || session.run)
-                .map(chatSnapshot),
-            ),
-          ),
-      ],
-      workers: [
-        ...this.conversations.workers.keys(),
-        ...(relayWorkers?.runs.map((run) => run.record.id) ?? []),
-      ],
-      orchestration: { ...this.orchestration },
-      agentSetup: {
-        ...this.agentSetup.snapshot(),
-        management: {
-          blockedReason: this.providers.providerMutation
-            ? "Wait for the provider change to finish"
-            : this.agentSetup.snapshot().session
-              ? "Finish or cancel provider setup first"
-              : this.hasActiveWork
-                ? "Finish or stop active agent work before changing providers"
-                : null,
-        },
-      },
-      modelDefaults: this.modelDefaults.snapshot(),
-      revision: this.revision,
-      database: this.database?.path ?? null,
-      databaseError: this.databaseError,
-      ...(this.relay
-        ? {
-            databaseEpoch: this.projectHost.databaseEpoch,
-            projectInstanceId: this.workspace ? this.projectHost.current.id : null,
-            openProjects: this.projectHost.all().flatMap((owner) =>
-              owner.key && owner.state.workspace
-                ? [
-                    {
-                      id: owner.id,
-                      path: owner.state.workspace.dir,
-                      active: [...owner.state.batches.values()].some((batch) => batch.active),
-                      chatIds: owner.state.conversations.sessions.flatMap((session) =>
-                        session.run ? [session.run.id] : [],
-                      ),
-                      workerIds: owner.state.history.map((run) => run.record.id),
-                      // `runs` already lists the selected project's history.
-                      ...(owner === this.projectHost.current
-                        ? {}
-                        : {
-                            workerSummaries: this.projectHost.run(
-                              owner,
-                              () => this.projectSnapshot(false, true).runs,
-                            ),
-                          }),
-                    },
-                  ]
-                : [],
-            ),
-          }
-        : {}),
-      projects: [...this.projects],
-      configurations: structuredClone(this.configurations),
-      commands: this.database ? structuredClone(this.commands) : [],
-      ...(this.database ? { projectTasksRevision: this.projectTasks.revision } : {}),
-      agents: this.agentSetup.complete ? this.agentSetup.enabled : [],
-      defaultAgent: this.agentSetup.record?.primary ?? "",
-      maxParallel: this.config?.maxParallel ?? 4,
-      turnTimeout: this.config?.turnTimeout ?? "30m",
-      runs: [...project.runs, ...(relayWorkers?.runs ?? [])],
-      liveIds: [...project.liveIds, ...(relayWorkers?.liveIds ?? [])],
-      active: this.active,
-      warnings: [
-        ...this.warnings,
-        ...this.projectSessionWarnings,
-        ...(this.planTimingFailure
-          ? [
-              "Plan execution time could not be saved. Recent timing may be unavailable after restart.",
-            ]
-          : []),
-      ],
-      events: [...project.events, ...(relayWorkers?.events ?? [])],
-      polling: this.poller.snapshot(),
-      prompts: promptStates(this.config?.prompts ?? DEFAULT_PROMPT_TEMPLATES, this.savedPrompts),
-    };
   }
 
   private changed(projectId: string | null = this.projectHost.current.id): void {

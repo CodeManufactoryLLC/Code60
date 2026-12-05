@@ -625,11 +625,11 @@ export async function startGateway(options: GatewayOptions = {}) {
   const missionControl = new MissionControlService({
     readDiskUsedPercent: () => readDiskUsedPercent(stateHome(env)),
     runningAgents: () =>
-      application.runningAgentCount() +
+      application.snapshots.runningAgentCount() +
       workflows.runningAgentCount() +
       (scheduler?.scheduler.activePromptExecutionCount() ?? 0),
     workingAgents: () =>
-      application.workingAgentCount() +
+      application.snapshots.workingAgentCount() +
       workflows.runningAgentCount() +
       (scheduler?.scheduler.activePromptExecutionCount() ?? 0),
     openDebugCases: () => debuggerService.snapshot().metrics.open,

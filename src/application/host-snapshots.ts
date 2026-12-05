@@ -1,0 +1,519 @@
+import { basename } from "node:path";
+import type {
+  Command,
+  DetailPayload,
+  DetailScope,
+  OrchestrationChat,
+  OrchestrationProvider,
+  ProjectEntry,
+  PromptTemplates,
+  RunConfiguration,
+  Snapshot,
+} from "../bridge/index.js";
+import {
+  DEFAULT_PROMPT_TEMPLATES,
+  MCP_PROTOCOL_VERSION,
+  summarizeReview,
+} from "../bridge/index.js";
+import {
+  ACP_PROTOCOL_VERSION,
+  ACTIVE_STATUSES,
+  CODE60_VERSION,
+  type Config,
+  RUN_RECORD_FORMAT,
+  type RunView,
+} from "../core/index.js";
+import type { AgentSetup } from "./agent-setup.js";
+import type { ApplicationAgents as RelayRuntime } from "./application-agents.js";
+import type { ChatSession } from "./conversation-coordinator.js";
+import type { DetailSubscriptions } from "./detail-subscriptions.js";
+import type { Projects } from "./host-project-state.js";
+import { INFERENCE_VERSIONS } from "./inference-versions.js";
+import type { ModelDefaults } from "./model-defaults.js";
+import { type ProjectDatabase, SCHEMA } from "./projects.js";
+import { promptStates } from "./prompt-templates.js";
+import type { RelayFiles } from "./relay-files.js";
+import { summarizeRun } from "./run-summary.js";
+import type { ScopedPoller } from "./scoped-poller.js";
+
+/** What the snapshot read model reads from the application host that owns it. */
+export interface HostSnapshotsPorts {
+  projects: Projects;
+  relay: RelayRuntime | undefined;
+  relayFiles: RelayFiles;
+  details: Pick<DetailSubscriptions, "revisions">;
+  poller: Pick<ScopedPoller, "snapshot">;
+  agentSetup: AgentSetup;
+  modelDefaults: ModelDefaults;
+  closing(): boolean;
+  /** True while the Relay view, not a project, is selected. */
+  relaySelected(): boolean;
+  /** True while a provider change is being applied. */
+  providerMutation(): boolean;
+  orchestration(): OrchestrationProvider;
+  hasActiveWork(): boolean;
+  /** True while the current project has a live batch. */
+  active(): boolean;
+  liveView(id: string): RunView | undefined;
+  revision(): number;
+  database(): ProjectDatabase | undefined;
+  databaseError(): string | null;
+  /** Recent projects of the connected database. */
+  projectEntries(): ProjectEntry[];
+  projectTasksRevision(): number;
+  configurations(): RunConfiguration[];
+  commands(): Command[];
+  config(): Config | undefined;
+  savedPrompts(): Partial<PromptTemplates>;
+  projectSessionWarnings(): string[];
+  planTimingFailure(): boolean;
+}
+
+/** Builds application snapshots and scoped detail sources from the owners' live state. */
+export class HostSnapshots {
+  constructor(private readonly ports: HostSnapshotsPorts) {}
+
+  mcpSessionLabel(runId: string): string | undefined {
+    const relayLabel = this.ports.relay?.sessionLabel(runId);
+    if (relayLabel) return relayLabel;
+    for (const owner of this.ports.projects.all()) {
+      const projectName = owner.state.workspace ? basename(owner.state.workspace.dir) : undefined;
+      const chatIndex = owner.state.conversations.sessions.findIndex(
+        (session) => (session.run?.id ?? session.chat?.runs()[0]?.id) === runId,
+      );
+      if (chatIndex >= 0) {
+        const chat = owner.state.conversations.sessions[chatIndex];
+        const title = chat?.title?.trim() || `Chat ${chatIndex + 1}`;
+        return projectName ? `${projectName}: ${title}` : title;
+      }
+      const worker = owner.state.conversations.workers.get(runId);
+      let liveAgent: string | undefined;
+      for (const batch of owner.state.batches.keys()) {
+        const found = batch.runs().find((run) => run.id === runId);
+        if (found) {
+          liveAgent = found.agent;
+          break;
+        }
+      }
+      const historyAgent =
+        liveAgent ?? owner.state.history.find((entry) => entry.record.id === runId)?.record.agent;
+      if (worker || historyAgent) {
+        const name = worker?.label?.trim() || historyAgent;
+        if (projectName && name) return `${projectName} worker: ${name}`;
+        if (projectName) return `${projectName} worker`;
+        if (name) return `Worker: ${name}`;
+      }
+    }
+    return undefined;
+  }
+
+  /** Active Relay, Custom Assistant, project chat, and worker agent runs across all open projects. */
+  runningAgentCount(): number {
+    let count = this.ports.relay?.runningAgentCount() ?? 0;
+    for (const owner of this.ports.projects.all()) {
+      for (const session of owner.state.conversations.sessions) {
+        for (const run of session.chat?.runs() ?? []) {
+          if (ACTIVE_STATUSES.has(run.status)) count++;
+        }
+      }
+      const activeWorkers = new Set<string>();
+      for (const batch of owner.state.batches.keys()) {
+        for (const run of batch.runs()) {
+          if (ACTIVE_STATUSES.has(run.status)) activeWorkers.add(run.id);
+        }
+      }
+      count += activeWorkers.size;
+    }
+    return count;
+  }
+
+  /** Currently executing (`status === "running"`) Relay, Custom Assistant, project chat, and worker agents. */
+  workingAgentCount(): number {
+    let count = this.ports.relay?.workingAgentCount() ?? 0;
+    for (const owner of this.ports.projects.all()) {
+      for (const session of owner.state.conversations.sessions) {
+        for (const run of session.chat?.runs() ?? []) {
+          if (run.status === "running") count++;
+        }
+      }
+      const workingWorkers = new Set<string>();
+      for (const batch of owner.state.batches.keys()) {
+        for (const run of batch.runs()) {
+          if (run.status === "running") workingWorkers.add(run.id);
+        }
+      }
+      count += workingWorkers.size;
+    }
+    return count;
+  }
+
+  detailSource(
+    scope: DetailScope,
+    subscriptionId: string,
+  ): {
+    valid(): void;
+    read(allEvents: boolean): DetailPayload;
+    version(): string | number;
+  } {
+    const relay =
+      scope.kind === "project" ? undefined : this.ports.relay?.owner(scope.conversationId);
+    const relayAddress = () => {
+      if (this.ports.closing() || !relay || scope.kind === "project")
+        throw new Error("This Relay detail generation is no longer available");
+      return relay.fileRoot(scope);
+    };
+    if (scope.kind === "target") {
+      const target = relayAddress();
+      if (!relay) throw new Error("Relay target details are unavailable");
+      return {
+        version: () =>
+          `${relay.detailVersion(scope.targetId)}:${this.ports.relayFiles.version(subscriptionId)}`,
+        valid: () => {
+          relayAddress();
+        },
+        read: () => {
+          const snapshot = relay.workerSnapshot(false, scope.targetId);
+          const runs = snapshot.runs.filter((run) => run.relay?.targetId === scope.targetId);
+          const ids = new Set(runs.map((run) => run.record.id));
+          return {
+            kind: "target",
+            targetId: scope.targetId,
+            cwd: target.cwd,
+            runs,
+            events: snapshot.events.filter((entry) => ids.has(entry.event.runId)),
+            ...this.ports.relayFiles.snapshot(subscriptionId),
+          };
+        },
+      };
+    }
+    if (
+      scope.kind === "conversation" &&
+      relay?.snapshot(true).conversationId === scope.conversationId
+    ) {
+      if (scope.projectId !== undefined)
+        throw new Error("Relay details cannot inherit a project identity");
+      return {
+        version: () => `${relay.detailVersion()}:${this.ports.relayFiles.version(subscriptionId)}`,
+        valid: () => {
+          relayAddress();
+        },
+        read: () => ({
+          kind: "conversation",
+          chat: relay.snapshot(),
+          ...this.ports.relayFiles.snapshot(subscriptionId),
+        }),
+      };
+    }
+    if (!scope.projectId) throw new Error("Project details need the originating project identity");
+    const owner = this.ports.projects.byId(scope.projectId);
+    const session =
+      scope.kind === "conversation"
+        ? owner.state.conversations.sessions.find(
+            (session) => session.run?.id === scope.conversationId,
+          )
+        : undefined;
+    const valid = () => {
+      this.ports.projects.assertCurrent(owner);
+      if (this.ports.closing() || owner.epoch !== scope.databaseEpoch)
+        throw new Error("This detail database instance is no longer open");
+      if (
+        scope.kind === "conversation" &&
+        (!session ||
+          !owner.state.conversations.sessions.includes(session) ||
+          session.run?.id !== scope.conversationId ||
+          session.chatGeneration !== scope.generation)
+      )
+        throw new Error("This conversation detail generation is no longer available");
+    };
+    return {
+      valid,
+      version: () => owner.state.detailRevision,
+      read: (allEvents) =>
+        this.ports.projects.run(owner, () => {
+          if (scope.kind === "conversation") {
+            if (!session) throw new Error("This conversation is no longer available");
+            return { kind: "conversation", chat: this.chatSnapshot(session, allEvents) };
+          }
+          return {
+            kind: "project",
+            projectId: owner.id,
+            databaseEpoch: owner.epoch,
+            ...this.projectSnapshot(allEvents),
+          };
+        }),
+    };
+  }
+
+  snapshot(allEvents = true, summaries = false): Snapshot {
+    return this.ports.projects.run(this.ports.projects.selected, () =>
+      this.currentSnapshot(allEvents, summaries),
+    );
+  }
+
+  chatOwner(id: string) {
+    return this.ports.projects
+      .all()
+      .find((owner) =>
+        owner.state.conversations.sessions.some((session) => session.run?.id === id),
+      );
+  }
+
+  chatSnapshot(session: ChatSession, allEvents: boolean, summary = false): OrchestrationChat {
+    const owned = [
+      ...this.ports.projects.current.state.conversations.dispatchedWorkers(
+        session,
+        this.ports.projects.current.state.workspace?.dir,
+      ),
+    ];
+    return {
+      rewindRevision: session.checkpoints?.revision ?? 0,
+      ...(session.checkpoints?.undoTarget
+        ? {
+            checkpoint: {
+              id: session.checkpoints.undoTarget.id,
+              turn: session.checkpoints.undoTarget.turn,
+              phase:
+                session.checkpoints.undoTarget.phase === "undoing" ||
+                session.checkpoints.pendingRewind
+                  ? ("undoing" as const)
+                  : ("active" as const),
+            },
+          }
+        : {}),
+      generation: session.chatGeneration,
+      replies: session.replies.snapshot(),
+      restored: session.restored,
+      ...(session.taskId ? { taskId: session.taskId } : {}),
+      ...(session.title === undefined ? {} : { title: session.title }),
+      ...(this.ports.relay && this.ports.projects.current.state.workspace
+        ? {
+            kind: "project" as const,
+            projectId: this.ports.projects.current.id,
+          }
+        : {}),
+      archived: session.archived,
+      plans: session.plans?.list() ?? [],
+      workers: owned.map(([id]) => id),
+      ...(session.retiredWorkers.size ? { retiredWorkers: [...session.retiredWorkers] } : {}),
+      workerLabels: Object.fromEntries(
+        owned.flatMap(([id, label]) => (label ? [[id, label]] : [])),
+      ),
+      run: session.run ?? null,
+      directory: session.chatDirectory,
+      error: session.chatError,
+      events: summary
+        ? []
+        : (allEvents ? session.chatEvents : session.chatPending).filter(
+            (_, index) =>
+              session.checkpoints?.visible(
+                session.run?.id ?? "",
+                (allEvents ? 0 : session.chatEvents.length - session.chatPending.length) + index,
+              ) !== false,
+          ),
+      updates: { paused: session.updatesPaused, pending: session.inbox.length },
+      activity: session.activity.snapshot(
+        session.chat?.runs()[0] ?? null,
+        session.chatError,
+        [...this.ports.projects.current.state.conversations.workers].filter(
+          ([id, worker]) =>
+            worker.generation === session.chatGeneration &&
+            worker.directory === this.ports.projects.current.state.workspace?.dir &&
+            ["queued", "running", "waiting"].includes(this.ports.liveView(id)?.status ?? ""),
+        ).length,
+      ),
+    };
+  }
+
+  projectSnapshot(
+    allEvents: boolean,
+    summary = false,
+  ): Pick<
+    Snapshot,
+    "directory" | "runs" | "events" | "files" | "worktrees" | "reviews" | "liveIds"
+  > {
+    const views = new Map(
+      [...this.ports.projects.current.state.batches.keys()].flatMap((batch) =>
+        batch.runs().map((view) => [view.id, view] as const),
+      ),
+    );
+    return {
+      directory: this.ports.projects.current.state.workspace?.dir ?? null,
+      runs: this.ports.projects.current.state.history.map((run) => {
+        const view = views.get(run.record.id);
+        const current =
+          view === undefined
+            ? run
+            : {
+                ...run,
+                record: {
+                  ...run.record,
+                  status: view.status,
+                  turns: view.turns,
+                  ...(view.reason === undefined ? {} : { reason: view.reason }),
+                },
+                view,
+              };
+        const replies = this.ports.projects.current.state.replies.get(run.record.id)?.snapshot();
+        const result = { ...current, ...(replies ? { replies } : {}) };
+        return summary ? summarizeRun(result) : result;
+      }),
+      liveIds: [...views.keys()],
+      events: summary
+        ? []
+        : [
+            ...(allEvents
+              ? this.ports.projects.current.state.events
+              : this.ports.projects.current.state.pending),
+          ],
+      files: summary ? null : this.ports.projects.current.state.files,
+      worktrees: summary ? null : structuredClone(this.ports.projects.current.state.worktrees),
+      reviews:
+        (summary ? undefined : this.ports.projects.current.state.reviews)?.list().map((review) => {
+          const view = summarizeReview(review);
+          const checkpoints = this.ports.projects.current.state.conversations.sessions.find(
+            (session) => session.run?.id === review.chatId,
+          )?.checkpoints;
+          return {
+            ...view,
+            revisions: view.revisions
+              .filter((revision) => !checkpoints?.hidden.has(revision.id))
+              .map((revision) => ({
+                ...revision,
+                request: checkpoints?.requestForSource(revision.id),
+              })),
+            ...(this.ports.relay
+              ? {
+                  projectId: this.ports.projects.current.id,
+                  databaseEpoch: this.ports.projects.current.epoch,
+                }
+              : {}),
+          };
+        }) ?? [],
+    };
+  }
+
+  currentSnapshot(allEvents = true, summaries = false): Snapshot {
+    const project = this.projectSnapshot(allEvents, summaries);
+    const relayWorkers = this.ports.relay?.workerSnapshot(summaries);
+    const session = this.ports.projects.current.state.conversations.current;
+    const chatSnapshot = (current: ChatSession) => this.chatSnapshot(current, allEvents, summaries);
+    return {
+      ...project,
+      customAgents: this.ports.relay?.summaries() ?? [],
+      customAgentError: this.ports.relay?.error,
+      ...(summaries
+        ? { summaryOnly: true as const, detailRevisions: this.ports.details.revisions() }
+        : {}),
+      versions: {
+        ...INFERENCE_VERSIONS,
+        code60: CODE60_VERSION,
+        databaseSchema: SCHEMA,
+        runRecordFormat: RUN_RECORD_FORMAT,
+        acpProtocol: ACP_PROTOCOL_VERSION,
+        mcpProtocol: MCP_PROTOCOL_VERSION,
+        electron: process.versions.electron ?? null,
+        chromium: process.versions.chrome ?? null,
+        node: process.versions.node,
+      },
+      ...(this.ports.projects.current.state.gitState
+        ? { gitReadiness: this.ports.projects.current.state.gitState }
+        : {}),
+      chat:
+        this.ports.relay && this.ports.relaySelected()
+          ? this.ports.relay.snapshot(summaries)
+          : chatSnapshot(session),
+      chats: [
+        ...(this.ports.relay?.snapshots(summaries) ?? []),
+        ...this.ports.projects
+          .all()
+          .filter((owner) => !this.ports.relay || owner.state.workspace)
+          .flatMap((owner) =>
+            this.ports.projects.run(owner, () =>
+              this.ports.projects.current.state.conversations.sessions
+                .filter((session) => !this.ports.relay || session.run)
+                .map(chatSnapshot),
+            ),
+          ),
+      ],
+      workers: [
+        ...this.ports.projects.current.state.conversations.workers.keys(),
+        ...(relayWorkers?.runs.map((run) => run.record.id) ?? []),
+      ],
+      orchestration: { ...this.ports.orchestration() },
+      agentSetup: {
+        ...this.ports.agentSetup.snapshot(),
+        management: {
+          blockedReason: this.ports.providerMutation()
+            ? "Wait for the provider change to finish"
+            : this.ports.agentSetup.snapshot().session
+              ? "Finish or cancel provider setup first"
+              : this.ports.hasActiveWork()
+                ? "Finish or stop active agent work before changing providers"
+                : null,
+        },
+      },
+      modelDefaults: this.ports.modelDefaults.snapshot(),
+      revision: this.ports.revision(),
+      database: this.ports.database()?.path ?? null,
+      databaseError: this.ports.databaseError(),
+      ...(this.ports.relay
+        ? {
+            databaseEpoch: this.ports.projects.databaseEpoch,
+            projectInstanceId: this.ports.projects.current.state.workspace
+              ? this.ports.projects.current.id
+              : null,
+            openProjects: this.ports.projects.all().flatMap((owner) =>
+              owner.key && owner.state.workspace
+                ? [
+                    {
+                      id: owner.id,
+                      path: owner.state.workspace.dir,
+                      active: [...owner.state.batches.values()].some((batch) => batch.active),
+                      chatIds: owner.state.conversations.sessions.flatMap((session) =>
+                        session.run ? [session.run.id] : [],
+                      ),
+                      workerIds: owner.state.history.map((run) => run.record.id),
+                      // `runs` already lists the selected project's history.
+                      ...(owner === this.ports.projects.current
+                        ? {}
+                        : {
+                            workerSummaries: this.ports.projects.run(
+                              owner,
+                              () => this.projectSnapshot(false, true).runs,
+                            ),
+                          }),
+                    },
+                  ]
+                : [],
+            ),
+          }
+        : {}),
+      projects: [...this.ports.projectEntries()],
+      configurations: structuredClone(this.ports.configurations()),
+      commands: this.ports.database() ? structuredClone(this.ports.commands()) : [],
+      ...(this.ports.database() ? { projectTasksRevision: this.ports.projectTasksRevision() } : {}),
+      agents: this.ports.agentSetup.complete ? this.ports.agentSetup.enabled : [],
+      defaultAgent: this.ports.agentSetup.record?.primary ?? "",
+      maxParallel: this.ports.config()?.maxParallel ?? 4,
+      turnTimeout: this.ports.config()?.turnTimeout ?? "30m",
+      runs: [...project.runs, ...(relayWorkers?.runs ?? [])],
+      liveIds: [...project.liveIds, ...(relayWorkers?.liveIds ?? [])],
+      active: this.ports.active(),
+      warnings: [
+        ...this.ports.projects.current.state.warnings,
+        ...this.ports.projectSessionWarnings(),
+        ...(this.ports.planTimingFailure()
+          ? [
+              "Plan execution time could not be saved. Recent timing may be unavailable after restart.",
+            ]
+          : []),
+      ],
+      events: [...project.events, ...(relayWorkers?.events ?? [])],
+      polling: this.ports.poller.snapshot(),
+      prompts: promptStates(
+        this.ports.config()?.prompts ?? DEFAULT_PROMPT_TEMPLATES,
+        this.ports.savedPrompts(),
+      ),
+    };
+  }
+}
