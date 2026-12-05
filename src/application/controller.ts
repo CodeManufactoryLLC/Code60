@@ -10,7 +10,6 @@ import type {
   DetailRequest,
   FileContext,
   FileSnapshot,
-  MemoryExtractionResult,
   OpenRouterKeyAction,
   OpenRouterKeyState,
   OrchestrationProvider,
@@ -61,7 +60,6 @@ import {
 import { probeAgent } from "./agent-connection.js";
 import { AgentSetup } from "./agent-setup.js";
 import { ApplicationAgents } from "./application-agents.js";
-import type { ChatStore } from "./chat-store.js";
 import {
   code60SetupPolicy,
   type OpenRouterKeyStore,
@@ -367,33 +365,11 @@ export class ApplicationHost {
     error: null,
   };
   private readonly orchestrationAutoApproval = () => this.orchestration.allowAll;
-  private get memoryExtraction():
-    | { requestId: string; abort: AbortController; done: Promise<MemoryExtractionResult> }
-    | undefined {
-    return this.projectState.memoryExtraction;
-  }
-  private set memoryExtraction(value:
-    | { requestId: string; abort: AbortController; done: Promise<MemoryExtractionResult> }
-    | undefined) {
-    this.projectState.memoryExtraction = value;
-  }
   private get chatKey(): string {
     return this.projectState.chatKey;
   }
   private set chatKey(value: string) {
     this.projectState.chatKey = value;
-  }
-  private get chatStore(): ChatStore | undefined {
-    return this.projectState.chatStore;
-  }
-  private set chatStore(value: ChatStore | undefined) {
-    this.projectState.chatStore = value;
-  }
-  private get chatRegistryLoaded(): boolean {
-    return this.projectState.chatRegistryLoaded;
-  }
-  private set chatRegistryLoaded(value: boolean) {
-    this.projectState.chatRegistryLoaded = value;
   }
 
   private activePrompts(): PromptTemplates {
@@ -484,43 +460,6 @@ export class ApplicationHost {
   private set gitSetup(value: GitSetup | undefined) {
     this.projectState.gitSetup = value;
   }
-  private get gitOperation(): boolean {
-    return this.projectState.gitOperation;
-  }
-  private set gitOperation(value: boolean) {
-    this.projectState.gitOperation = value;
-  }
-  private get gitSetupEpoch(): number {
-    return this.projectState.gitSetupEpoch;
-  }
-  private set gitSetupEpoch(value: number) {
-    this.projectState.gitSetupEpoch = value;
-  }
-
-  private get feedbackScheduled(): boolean {
-    return this.projectState.feedbackScheduled;
-  }
-  private set feedbackScheduled(value: boolean) {
-    this.projectState.feedbackScheduled = value;
-  }
-  private get feedbackChanged(): boolean {
-    return this.projectState.feedbackChanged;
-  }
-  private set feedbackChanged(value: boolean) {
-    this.projectState.feedbackChanged = value;
-  }
-  private get planDeliveryScheduled(): boolean {
-    return this.projectState.planDeliveryScheduled;
-  }
-  private set planDeliveryScheduled(value: boolean) {
-    this.projectState.planDeliveryScheduled = value;
-  }
-  private get planDeliveryChanged(): boolean {
-    return this.projectState.planDeliveryChanged;
-  }
-  private set planDeliveryChanged(value: boolean) {
-    this.projectState.planDeliveryChanged = value;
-  }
 
   readRelayMessage(value: unknown) {
     const request = parseRelayMessageRead(value);
@@ -531,13 +470,6 @@ export class ApplicationHost {
     const request = parseRelayReview(value);
     if (!this.relay) return Promise.reject(new Error("Relay reviews are unavailable"));
     return this.relay.reviewRequest(request);
-  }
-
-  private get reviewCaptures(): Map<string, boolean> {
-    return this.projectState.reviewCaptures;
-  }
-  private set reviewCaptures(value: Map<string, boolean>) {
-    this.projectState.reviewCaptures = value;
   }
 
   private async projectRequest<T>(
