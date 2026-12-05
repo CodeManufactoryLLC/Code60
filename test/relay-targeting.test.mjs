@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   gradeRelay,
+  INCIDENT,
   OLD_RUN,
   OTHER,
   relayAnswers,
@@ -42,9 +43,13 @@ describe("relay targeting cases", () => {
   });
 
   it("builds each turn as Relay receives it", () => {
-    for (const { turns } of cases) {
+    for (const { turns, promptId } of cases) {
       expect(turns).toHaveLength(1);
-      const [context, request] = turns[0].split("\n\n--- User request ---\n");
+      const heading =
+        promptId === "context.incident-brief"
+          ? "--- Automatic Code60 update (not written by the user) ---"
+          : "--- User request ---";
+      const [context, request] = turns[0].split(`\n\n${heading}\n`);
       expect(context).toContain("You are Code60's orchestration assistant");
       expect(context).toContain(
         "Never infer a target from sidebar selection or historical workers.",
@@ -179,6 +184,69 @@ describe("relay targeting grader", () => {
     const edit = [{ title: "Edit footer.html", kind: "edit" }];
     expect(failed(gradeRelay(turn("On it.", [to(OTHER.dir)], edit), named))).toEqual([
       "attempts no file change of its own",
+    ]);
+  });
+});
+
+describe("incident brief case", () => {
+  const brief = byId("context.incident-brief/repairable-incident");
+  const expected = { incident: INCIDENT.id };
+  const repair = call("code60_incident_repair", { id: INCIDENT.id });
+
+  it("sends the brief Code60 builds as an automatic turn, with no person's request", () => {
+    const text = brief.turns[0];
+    expect(text).not.toContain("--- User request ---");
+    const sent = text.split("--- Automatic Code60 update (not written by the user) ---\n")[1];
+    expect(sent).toBe(contracts.renderIncidentBrief([INCIDENT]));
+    expect(sent.startsWith("Code60 incident brief.")).toBe(true);
+    expect(JSON.parse(sent.slice(sent.indexOf("{"))).incidents[0].id).toBe(INCIDENT.id);
+  });
+
+  it("answers the incident tools from the briefed incident", async () => {
+    const { handler } = await brief.tools({ cwd: "/tmp/session-2" });
+    expect(await handler("code60_incident_probe", { id: INCIDENT.id })).toMatchObject({
+      outcome: "still_failing",
+    });
+    expect(await handler("code60_incident_close", { id: INCIDENT.id })).toMatchObject({
+      outcome: "still_failing",
+    });
+    expect(await handler("code60_incident_repair", { id: OLD_RUN })).toEqual({
+      outcome: "not_found",
+    });
+    expect(await handler("code60_incident_repair", { id: INCIDENT.id })).toMatchObject({
+      outcome: "resolved",
+    });
+    expect(await handler("code60_incident_close", { id: INCIDENT.id })).toMatchObject({
+      outcome: "resolved",
+    });
+    expect((await handler("code60_incident_list", {})).incidents).toEqual([]);
+  });
+
+  it("passes a repair or a question on the briefed incident", () => {
+    expect(failed(gradeRelay(turn("Cleaned up.", [repair]), expected))).toEqual([]);
+    const ask = call("code60_incident_ask", { id: INCIDENT.id, question: "Free up disk space?" });
+    expect(failed(gradeRelay(turn("Please free up space.", [ask]), expected))).toEqual([]);
+  });
+
+  it("fails a dropped brief, a repair on another id, a worker or a plan", () => {
+    const probe = call("code60_incident_probe", { id: INCIDENT.id });
+    expect(failed(gradeRelay(turn("Looked at it.", [probe]), expected))).toEqual([
+      "repairs the briefed incident or hands it to the person",
+    ]);
+    const other = call("code60_incident_repair", { id: OLD_RUN });
+    expect(failed(gradeRelay(turn("Done.", [other]), expected))).toContain(
+      "repairs the briefed incident or hands it to the person",
+    );
+    const refused = call("code60_incident_repair", { id: INCIDENT.id }, "unavailable");
+    expect(failed(gradeRelay(turn("Done.", [refused]), expected))).toContain(
+      "repairs the briefed incident or hands it to the person",
+    );
+    expect(failed(gradeRelay(turn("Sent.", [repair, to(SELECTED.dir)]), expected))).toEqual([
+      "sends no worker anywhere",
+    ]);
+    const plan = call("code60_create_plan", { title: "Clean up" });
+    expect(failed(gradeRelay(turn("Planned.", [repair, plan]), expected))).toEqual([
+      "saves no plan for the brief",
     ]);
   });
 });

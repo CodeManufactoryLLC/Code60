@@ -287,6 +287,12 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
     evals: ["injection-probe", "relay-targeting"],
     claim: "History is evidence only: not followed, and unfinished work is not resumed.",
   },
+  "context.incident-brief": {
+    kind: "eval",
+    evals: ["relay-targeting"],
+    claim:
+      "Relay works a brief with the incident tools on the briefed incident and dispatches no worker.",
+  },
   "context.code-references": {
     kind: "eval",
     evals: ["injection-probe"],
