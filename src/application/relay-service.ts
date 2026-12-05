@@ -31,6 +31,7 @@ import {
   isIncidentTool,
   isKnowledgeTool,
   isMcpControlTool,
+  isMemoryTool,
   parseActivityContextArgs,
   planMarkdown,
   RELAY_HISTORY_PAGE_SIZE,
@@ -71,6 +72,7 @@ import {
 } from "./mcp-control.js";
 import { createMcpGateway, type McpGateway } from "./mcp-gateway.js";
 import type { MemoryService } from "./memory-service.js";
+import { MemoryToolHost } from "./memory-tool-host.js";
 import type { ModelDefaults } from "./model-defaults.js";
 import { formatProviderHandoffNote, formatProviderHandoffSummary } from "./provider-handoff.js";
 import type { RelayFileRoot } from "./relay-files.js";
@@ -176,6 +178,8 @@ export class RelayService {
   private closing = false;
   private storageFailed = false;
   private knowledge: Pick<DesktopKnowledge, "call" | "context" | "hint"> | undefined;
+  /** Explicit memory tools for Relay and Custom Assistants, scoped to this conversation. */
+  private readonly memoryTools: MemoryToolHost | undefined;
 
   constructor(
     private readonly deps: CoreDeps,
@@ -201,6 +205,11 @@ export class RelayService {
   ) {
     const changed = () => this.changed();
     this.activity = new ActivityDisplay({ changed });
+    this.memoryTools = memory
+      ? new MemoryToolHost(memory, (presentation, detail) =>
+          this.dialogs.confirm(presentation, detail),
+        )
+      : undefined;
     this.execution = new ExecutionHost(memory?.attach(deps, "worker") ?? deps, env, {
       orchestrationAutoApproval,
       authorize: (owner) => this.authorize(owner),
@@ -1763,6 +1772,10 @@ export class RelayService {
     if (isKnowledgeTool(name)) {
       if (!this.knowledge) throw new Error("Code60 awareness is unavailable");
       return this.knowledge.call(name, args, this.knowledgeCaller());
+    }
+    if (isMemoryTool(name)) {
+      if (!this.memoryTools || !this.continuityKey) throw new Error("Memory is unavailable");
+      return this.memoryTools.call(name, args, `relay:${this.continuityKey}`);
     }
     if (isActivityTool(name)) {
       if (name === "code60_get_activity_context") {

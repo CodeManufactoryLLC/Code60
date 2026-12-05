@@ -311,6 +311,56 @@ export class MemoryStore {
         this.db.prepare("UPDATE sources SET committed=1 WHERE cid=? AND turn=?").run(cid, turn);
     });
   }
+  /**
+   * Stores one memory an agent asked for explicitly (`SEC-1.3.10`). The claim is its own evidence:
+   * a synthetic assistant source carries it, and that source goes straight into
+   * `suppressed_capture` so the learning extractor never reads it back as transcript. Everything
+   * else is the ordinary `saveCandidate` path, which brings fingerprint dedupe, conflict detection
+   * and the record caps with it, and derives `agent-reported` evidence on its own because the lone
+   * citation is not a human turn. Returns the stored record, or undefined when an identical memory
+   * already exists.
+   */
+  remember(cid: string, candidate: Omit<MemoryCandidate, "citations">, provider: string) {
+    const conversation = this.conversation(cid);
+    if (!this.settings().enabled) throw new Error("Memory is off");
+    if (this.bytes() > 512 * 1_048_576)
+      throw new Error(
+        "Memory storage reached 512 MiB. Forget derived history before capturing more.",
+      );
+    const project = conversation.project == null ? null : String(conversation.project);
+    return this.transaction(() => {
+      const source = parseValue(memorySourceSchema, {
+        id: randomUUID(),
+        conversationId: cid,
+        role: "assistant",
+        at: now(),
+        text: candidate.text,
+        ordinal: 0,
+        start: 0,
+      });
+      this.db
+        .prepare("INSERT INTO sources(id,cid,turn,committed,value) VALUES (?,?,?,1,?)")
+        .run(source.id, cid, `remember:${source.id}`, json(source));
+      this.db.prepare("INSERT OR IGNORE INTO suppressed_capture VALUES (?)").run(source.id);
+      const stored = this.saveCandidate(
+        cid,
+        project,
+        {
+          ...candidate,
+          citations: [
+            { sourceId: source.id, start: 0, end: source.text.length, quote: source.text },
+          ],
+        },
+        [source],
+        provider,
+      );
+      if (stored) return stored;
+      // A duplicate stores nothing, so its evidence must not linger as an uncited source row.
+      this.db.prepare("DELETE FROM suppressed_capture WHERE source=?").run(source.id);
+      this.db.prepare("DELETE FROM sources WHERE id=?").run(source.id);
+      return undefined;
+    });
+  }
   range(cid: string) {
     const conversation = this.conversation(cid);
     const checkpoint = this.db
@@ -373,7 +423,7 @@ export class MemoryStore {
     candidate: MemoryCandidate,
     sources: MemorySource[],
     provider: string,
-  ) {
+  ): MemoryRecord | undefined {
     const fingerprint = normalize(candidate.text);
     const eventAt = sources.find((s) => s.id === candidate.citations[0]?.sourceId)?.at ?? now();
     const duplicate = this.db
@@ -390,7 +440,7 @@ export class MemoryStore {
         candidate.subject,
         eventAt,
       );
-    if (duplicate) return;
+    if (duplicate) return undefined;
     if (Number(this.db.prepare("SELECT count(*) AS n FROM memories").get()?.n) >= 100000)
       throw new Error("Memory record limit reached");
     const previous = this.db
@@ -436,6 +486,7 @@ export class MemoryStore {
       }
     }
     this.write(record);
+    return record;
   }
   private deriveState(
     cause: string,
@@ -501,6 +552,66 @@ export class MemoryStore {
     const records = rows.slice(0, 25).map((r) => parseValue(memoryRecordSchema, decode(r.value)));
     return { records, next: rows.length > 25 ? (records.at(-1)?.id ?? null) : null };
   }
+  private scopeOf(cid: string, projects: readonly string[]) {
+    const conversation = this.conversation(cid);
+    return {
+      clause:
+        "(scope='global' OR (scope='conversation' AND cid=?) OR (scope='project' AND (project=? OR project IN (SELECT value FROM json_each(?)))))",
+      values: [
+        cid,
+        conversation.project == null ? null : String(conversation.project),
+        json(projects),
+      ] as (string | null)[],
+    };
+  }
+  /**
+   * The records a memory tool may list from one conversation: its own, its project's and anything
+   * shared globally, on the same scope and retention terms as recall. Unlike `eligible` it keeps
+   * every state, so an agent can find a disputed record and correct it.
+   */
+  visible(
+    cid: string,
+    projects: readonly string[],
+    query: { type?: MemoryRecord["type"]; state?: MemoryRecord["state"]; cursor?: string } = {},
+  ): MemoryPage {
+    const scope = this.scopeOf(cid, projects);
+    const clauses = [
+      "(json_extract(value,'$.pinned')=1 OR created>?)",
+      "NOT EXISTS (SELECT 1 FROM json_each(m.value,'$.citations') c JOIN suppressed s ON s.source=json_extract(c.value,'$.sourceId'))",
+      scope.clause,
+    ];
+    const values: (string | null)[] = [this.retentionCutoff(), ...scope.values];
+    if (query.type) {
+      clauses.push("type=?");
+      values.push(query.type);
+    }
+    if (query.state) {
+      clauses.push("state=?");
+      values.push(query.state);
+    }
+    if (query.cursor) {
+      clauses.push("rowid<(SELECT rowid FROM memories WHERE id=?)");
+      values.push(query.cursor);
+    }
+    const rows = this.db
+      .prepare(
+        `SELECT value FROM memories m WHERE ${clauses.join(" AND ")} ORDER BY rowid DESC LIMIT 26`,
+      )
+      .all(...values);
+    const records = rows.slice(0, 25).map((r) => parseValue(memoryRecordSchema, decode(r.value)));
+    return { records, next: rows.length > 25 ? (records.at(-1)?.id ?? null) : null };
+  }
+  /**
+   * One record a memory tool may act on, or undefined when it belongs to another conversation.
+   * An agent is told the same thing either way: a record outside its scope is simply unavailable.
+   */
+  scoped(cid: string, projects: readonly string[], id: string): MemoryDetail | undefined {
+    const scope = this.scopeOf(cid, projects);
+    const row = this.db
+      .prepare(`SELECT 1 AS ok FROM memories m WHERE id=? AND ${scope.clause}`)
+      .get(id, ...scope.values);
+    return row ? this.detail(id) : undefined;
+  }
   detail(id: string): MemoryDetail {
     const row = this.db.prepare("SELECT value FROM memories WHERE id=?").get(id);
     if (!row) throw new Error("Memory was forgotten or is unavailable");
@@ -565,14 +676,20 @@ export class MemoryStore {
     const record = this.detail(action.id).record;
     if (record.revision !== action.revision)
       throw new Error("Memory changed. Refresh before editing.");
+    const agent = (action.type === "edit" || action.type === "forget") && action.actor === "agent";
+    // Pinning is the person's own "keep this". Checked here, against the record as stored, so no
+    // tool handler can skip it and no stale read can slip past it (`SEC-1.3.10`).
+    if (agent && action.type === "forget" && record.pinned)
+      throw new Error("Pinned memories can only be forgotten by a person.");
     this.transaction(() => {
       if (action.type === "forget") return this.forget(record.id);
       const next = { ...record, revision: record.revision + 1, updatedAt: now() };
       if (action.type === "edit") {
         if (!action.text.trim()) throw new Error("Memory text cannot be blank");
         next.text = action.text;
-        next.pinned = action.pinned;
-        next.evidence = "human-edited";
+        // An agent can neither pin nor unpin: unpinning would walk straight around the guard above.
+        next.pinned = agent ? record.pinned : action.pinned;
+        next.evidence = agent ? "agent-reported" : "human-edited";
         next.state = "active";
       } else if (action.type === "promote") next.scope = "global";
       else if (action.type === "resolve") {

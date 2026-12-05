@@ -96,15 +96,15 @@ Schema version: 1
 
 - ID: `memory`
 - Status: shipped
-- Purpose: Learn and recall scoped evidence when enabled.
+- Purpose: Learn and recall scoped evidence when enabled, automatically and through explicit agent tools.
 - Access: Knowledge → Memory (also Apps → Memory); System → Data Viewer → Memories
 - Prerequisite: none
-- Agent access: human-only
-- Confirmation: Existing permissions apply.
-- Limits: Memory Off disables learning/recall, not session-local continuity. No memory records exposed through awareness.
+- Agent access: existing-tools
+- Confirmation: Promotion to global and forgetting ask the person through the confirmation port; a pinned record is refused before anyone is asked. Recording and correcting need no confirmation and stay visible as agent-reported in Knowledge → Memory.
+- Limits: Memory Off disables learning/recall and every memory write tool, not session-local continuity. No memory records exposed through awareness. Relay, Custom Assistants and project chats may search, list, read, record, correct, promote and forget memories; workers receive no memory tools. Scope is derived from the calling conversation, never from tool arguments: an agent reaches its own conversation, its project and global records only. An agent cannot forget a pinned record, cannot pin or unpin one, and cannot change Memory On/Off, retention, reindexing or whole-scope forgetting. Agent writes are recorded as agent-reported and credential-scrubbed, and an explicit memory is excluded from automatic extraction.
 - Pages: `memories`
 - Settings sections: `memory`
-- Tools: none
+- Tools: `code60_search_memories`, `code60_list_memories`, `code60_read_memory`, `code60_memory_status`, `code60_remember`, `code60_update_memory`, `code60_promote_memory`, `code60_forget_memory`
 
 ## Context handoff
 

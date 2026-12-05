@@ -5,13 +5,16 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryService } from "../src/application/memory-service.js";
 import { MemoryStore } from "../src/application/memory-store.js";
+import { MemoryToolHost } from "../src/application/memory-tool-host.js";
 import { memorySearch } from "../src/application/memory-worker.js";
 import {
   DEFAULT_MEMORY_SETTINGS,
   type MemoryAction,
   type MemoryBrowse,
+  type MemoryCandidate,
   type MemoryGeneration,
   type MemorySource,
+  type MemoryToolWrite,
 } from "../src/bridge/index.js";
 import { DEFAULT_PERMISSIONS } from "../src/core/config.js";
 import type { CoreDeps, MemoryTurn, RunEvent, RunMemory, RunRecord } from "../src/core/index.js";
@@ -137,6 +140,16 @@ beforeEach(async () => {
         return store.detail(String(args[0]));
       case "action":
         return store.action(args[0] as MemoryAction);
+      case "remember":
+        return store.remember(
+          String(args[0]),
+          args[1] as Omit<MemoryCandidate, "citations">,
+          String(args[2]),
+        );
+      case "visible":
+        return store.visible(String(args[0]), [], args[2] as Parameters<MemoryStore["visible"]>[2]);
+      case "scoped":
+        return store.scoped(String(args[0]), [], String(args[2]));
       case "reindex":
         return store.reindex();
       case "search":
@@ -726,5 +739,220 @@ describe.skipIf(!sqliteFtsAvailable())("scoped runtime memory and handoff", () =
     expect(records.events).toHaveLength(before);
     expect(orch.runs()[0]?.id).toBe("r1");
     await orch.shutdown();
+  });
+});
+
+describe.skipIf(!sqliteFtsAvailable())("explicit memory tools", () => {
+  /** A chat whose memory conversation has a key the tool host can resolve, as a real host gives it. */
+  function attached(key: string, project: string | null = dir) {
+    return must(service.attach(deps, "project", project, key).memory)(
+      { id: randomUUID() } as RunRecord,
+      dir,
+    );
+  }
+  function host(confirm = vi.fn(async () => true)) {
+    return { tools: new MemoryToolHost(service, confirm), confirm };
+  }
+  const write = (value: unknown) => value as MemoryToolWrite;
+  const fact = { type: "semantic", text: "Deploys run from main.", subject: "deploys" };
+  const remember = (tools: MemoryToolHost, key = "project:mine") =>
+    tools.call("code60_remember", fact, key).then(write);
+
+  it("derives scope from the host and reaches no other conversation (SEC-1.3.10)", async () => {
+    const mine = attached("mine");
+    // A second chat in the same project, and one that belongs to no project at all.
+    const sibling = attached("sibling");
+    const outsider = attached("outsider", null);
+    const { tools } = host();
+    const stored = await remember(tools);
+    expect(stored.outcome).toBe("stored");
+    expect(stored.record).toMatchObject({ evidence: "agent-reported", pinned: false });
+    const id = must(stored.record).id;
+    const listed = (await tools.call("code60_list_memories", {}, "project:mine")) as {
+      enabled: boolean;
+      records: { id: string }[];
+    };
+    expect(listed).toMatchObject({ enabled: true });
+    expect(listed.records.map((record) => record.id)).toEqual([id]);
+    // A project-scoped memory is shared with that project's other chats, by design.
+    const read = (await tools.call("code60_read_memory", { id }, "project:sibling")) as {
+      record: { id: string };
+    };
+    expect(read.record.id).toBe(id);
+    // Outside the project it is unavailable, not merely unlisted.
+    const outside = (await tools.call("code60_list_memories", {}, "project:outsider")) as {
+      records: unknown[];
+    };
+    expect(outside.records).toEqual([]);
+    await expect(tools.call("code60_read_memory", { id }, "project:outsider")).rejects.toThrow(
+      "unavailable in this conversation",
+    );
+    // A key no runtime owns resolves to no scope at all.
+    await expect(tools.call("code60_list_memories", {}, "project:nobody")).rejects.toThrow(
+      "not attached",
+    );
+    mine.dispose();
+    sibling.dispose();
+    outsider.dispose();
+  });
+
+  it("searches what is remembered and marks the hits as used", async () => {
+    const memory = attached("mine");
+    const { tools } = host();
+    const stored = must((await remember(tools)).record);
+    const hits = (await tools.call(
+      "code60_search_memories",
+      { query: "deploys" },
+      "project:mine",
+    )) as { enabled: boolean; records: { id: string }[]; warning?: string };
+    expect(hits.enabled).toBe(true);
+    expect(hits.records.map((record) => record.id)).toEqual([stored.id]);
+    // With no embedder the search says it fell back, rather than implying semantic recall ran.
+    expect(hits.warning).toContain("lexical");
+    // An explicit search is a use, so recall's own ranking stays honest about it.
+    expect((await service.detail(stored.id)).record.lastUsedAt).not.toBeNull();
+    // A query that matches nothing is an empty answer, not an error.
+    const none = (await tools.call(
+      "code60_search_memories",
+      { query: "kubernetes" },
+      "project:mine",
+    )) as { records: unknown[] };
+    expect(none.records).toEqual([]);
+    memory.dispose();
+  });
+
+  it("stores a claim once and reports the repeat as a duplicate", async () => {
+    const memory = attached("mine");
+    const { tools } = host();
+    expect((await remember(tools)).outcome).toBe("stored");
+    expect((await remember(tools)).outcome).toBe("duplicate");
+    memory.dispose();
+  });
+
+  it("scrubs a credential out of a claim before it is stored", async () => {
+    const memory = attached("mine");
+    const { tools } = host();
+    const stored = write(
+      await tools.call(
+        "code60_remember",
+        {
+          type: "semantic",
+          text: "The deploy uses api_key=abcd1234secretvalue for staging.",
+          subject: "deploys",
+        },
+        "project:mine",
+      ),
+    );
+    expect(must(stored.record).text).not.toContain("abcd1234secretvalue");
+    expect(must(stored.record).text).toContain("[REDACTED]");
+    memory.dispose();
+  });
+
+  it("refuses a lesson that no agent can evidence", async () => {
+    const memory = attached("mine");
+    const { tools } = host();
+    await expect(
+      tools.call(
+        "code60_remember",
+        { type: "lesson", text: "Rebase before pushing.", subject: "git" },
+        "project:mine",
+      ),
+    ).rejects.toThrow("needs a condition");
+    await expect(
+      tools.call(
+        "code60_remember",
+        {
+          type: "lesson",
+          text: "Always rebase before pushing.",
+          subject: "git",
+          condition: "Before a push",
+        },
+        "project:mine",
+      ),
+    ).rejects.toThrow("needs a person to state it");
+    memory.dispose();
+  });
+
+  it("refuses to forget a pinned memory before the person is even asked (SEC-1.3.10)", async () => {
+    const memory = attached("mine");
+    const { tools, confirm } = host();
+    const stored = must((await remember(tools)).record);
+    // A person pins it on the Memories page.
+    const current = (await service.detail(stored.id)).record;
+    await service.action(
+      { type: "edit", id: stored.id, revision: current.revision, text: current.text, pinned: true },
+      confirm,
+    );
+    confirm.mockClear();
+    await expect(
+      tools.call("code60_forget_memory", { id: stored.id }, "project:mine"),
+    ).rejects.toThrow("pinned");
+    expect(confirm).not.toHaveBeenCalled();
+    expect((await service.detail(stored.id)).record.pinned).toBe(true);
+    // Correcting it stays open, and leaves the pin alone.
+    const updated = write(
+      await tools.call(
+        "code60_update_memory",
+        { id: stored.id, text: "Deploys run from release branches." },
+        "project:mine",
+      ),
+    );
+    expect(updated.record).toMatchObject({
+      pinned: true,
+      evidence: "agent-reported",
+      text: "Deploys run from release branches.",
+    });
+    memory.dispose();
+  });
+
+  it("asks the person before forgetting or promoting, and reports a decline", async () => {
+    const memory = attached("mine");
+    const declining = host(vi.fn(async () => false));
+    const stored = must((await remember(declining.tools)).record);
+    expect(
+      write(await declining.tools.call("code60_promote_memory", { id: stored.id }, "project:mine"))
+        .outcome,
+    ).toBe("declined");
+    expect(
+      write(await declining.tools.call("code60_forget_memory", { id: stored.id }, "project:mine"))
+        .outcome,
+    ).toBe("declined");
+    expect(declining.confirm).toHaveBeenCalledTimes(2);
+    expect((await service.detail(stored.id)).record.scope).toBe("project");
+    // With the person's agreement, both go through.
+    const agreed = host();
+    expect(
+      write(await agreed.tools.call("code60_promote_memory", { id: stored.id }, "project:mine"))
+        .record,
+    ).toMatchObject({ scope: "global" });
+    expect(
+      write(await agreed.tools.call("code60_forget_memory", { id: stored.id }, "project:mine"))
+        .outcome,
+    ).toBe("forgotten");
+    await expect(service.detail(stored.id)).rejects.toThrow();
+    memory.dispose();
+  });
+
+  it("refuses every write while Memory is Off but still reports what is stored", async () => {
+    const memory = attached("mine");
+    const { tools, confirm } = host();
+    const stored = must((await remember(tools)).record);
+    await service.action(
+      { type: "configure", settings: { ...DEFAULT_MEMORY_SETTINGS, enabled: false } },
+      confirm,
+    );
+    for (const [name, args] of [
+      ["code60_remember", { type: "semantic", text: "Another fact.", subject: "other" }],
+      ["code60_update_memory", { id: stored.id, text: "Changed." }],
+      ["code60_promote_memory", { id: stored.id }],
+      ["code60_forget_memory", { id: stored.id }],
+    ] as const)
+      await expect(tools.call(name, args, "project:mine")).rejects.toThrow("Memory is off");
+    const status = (await tools.call("code60_memory_status", {}, "project:mine")) as {
+      enabled: boolean;
+      project: boolean;
+    };
+    expect(status).toMatchObject({ enabled: false, project: true });
+    memory.dispose();
   });
 });

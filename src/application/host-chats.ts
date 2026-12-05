@@ -11,6 +11,8 @@ import {
   assembleOperatingContract,
   BUILTIN_COMMANDS,
   expandCommand,
+  isMemoryTool,
+  type MemoryTool,
   type Plan,
   parseOrchestrationChatAction,
   type SavedChat,
@@ -37,7 +39,7 @@ import { ChatCheckpoints } from "./chat-checkpoints.js";
 import { savedChatReferences } from "./chat-reference.js";
 import { ChatStore } from "./chat-store.js";
 import type { DesktopDialogs } from "./controller.js";
-import type { ChatSession } from "./conversation-coordinator.js";
+import { type ChatSession, chatMemoryKey } from "./conversation-coordinator.js";
 import type { DiffReads as DiffReadsType } from "./diff-reads.js";
 import type { HelperDirectory } from "./helper-directory.js";
 import type { HostChatTools } from "./host-chat-tools.js";
@@ -51,6 +53,7 @@ import type { McpConnectorRole } from "./mcp-configuration.js";
 import { createMcpGateway } from "./mcp-gateway.js";
 import type { McpRuntime } from "./mcp-runtime.js";
 import type { MemoryService } from "./memory-service.js";
+import { MemoryToolHost } from "./memory-tool-host.js";
 import type { ModelDefaults } from "./model-defaults.js";
 import { PlanStore } from "./plans.js";
 import { projectChatRoot } from "./project-search-reader.js";
@@ -258,6 +261,27 @@ export class HostChats {
     return session.checkpoints;
   }
 
+  private memoryTools: MemoryToolHost | undefined;
+
+  /**
+   * The explicit memory tools for a project chat, scoped to that chat's own memory conversation
+   * (`SEC-1.3.10`). Routed here rather than from `HostChatTools` because this facade already owns
+   * the memory service and the confirmation dialogs the write tools gate on, and attaches every
+   * chat under the same `chatMemoryKey`.
+   */
+  private callMemoryTool(name: MemoryTool, args: unknown, session: ChatSession): Promise<unknown> {
+    this.ports.projects.current.state.conversations.assertCurrent(session);
+    if (!session.chatDirectory) throw new Error("This chat's memory is unavailable.");
+    this.memoryTools ??= new MemoryToolHost(this.ports.memory, (presentation, detail) =>
+      this.ports.dialogs.confirm(presentation, detail),
+    );
+    return this.memoryTools.call(
+      name,
+      args,
+      `project:${chatMemoryKey(session.chatDirectory, session.checkpoints?.revision)}`,
+    );
+  }
+
   private async mcpAgentServer(session: ChatSession): Promise<AgentMcpServer[]> {
     if (!session.mcpGateway) {
       const owner = this.ports.projects.current;
@@ -266,7 +290,9 @@ export class HostChats {
           this.ports.projects.assertCurrent(owner);
           if (this.ports.closing()) throw new Error("Code60 is shutting down");
           if (session.revoked) throw new Error("This orchestration chat is no longer current");
-          const result = await this.ports.chatTools.callChatTool(name, args, session, signal);
+          const result = isMemoryTool(name)
+            ? await this.callMemoryTool(name, args, session)
+            : await this.ports.chatTools.callChatTool(name, args, session, signal);
           this.ports.projects.assertCurrent(owner);
           return result;
         }),
@@ -507,7 +533,7 @@ export class HostChats {
           this.ports.deps,
           "project",
           this.ports.projects.current.state.workspace?.dir ?? null,
-          `${directory}:branch:0`,
+          chatMemoryKey(directory),
         ),
         directory,
         provider,
@@ -695,7 +721,7 @@ export class HostChats {
           this.ports.deps,
           "project",
           this.ports.projects.current.state.workspace?.dir ?? null,
-          `${directory}:branch:${session.checkpoints?.revision ?? 0}`,
+          chatMemoryKey(directory, session.checkpoints?.revision),
         ),
         directory,
         saved.provider,
@@ -906,7 +932,7 @@ export class HostChats {
           this.ports.deps,
           "project",
           this.ports.projects.current.state.workspace?.dir ?? null,
-          `${directory}:branch:${session.checkpoints?.revision ?? 0}`,
+          chatMemoryKey(directory, session.checkpoints?.revision),
         ),
         directory,
         targetProvider,
@@ -1267,7 +1293,7 @@ export class HostChats {
           before,
           taskCount: session.tasks.length,
           title: session.title ?? null,
-          continuityKey: `${session.chatDirectory}:branch:${checkpoints.revision}`,
+          continuityKey: chatMemoryKey(session.chatDirectory ?? "", checkpoints.revision),
           workers: [...this.ports.projects.current.state.conversations.workers]
             .filter(([, worker]) => worker.generation === session.chatGeneration)
             .map(([runId]) => {

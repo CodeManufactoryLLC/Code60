@@ -7,9 +7,11 @@ import {
   DEFAULT_MEMORY_SETTINGS,
   type MemoryAction,
   type MemoryBrowse,
+  type MemoryCandidate,
   type MemoryDetail,
   type MemoryGeneration,
   type MemoryPage,
+  type MemoryRecord,
   type MemorySettings,
   type MemorySnapshot,
   type MemorySource,
@@ -356,6 +358,48 @@ export class MemoryService {
   }
   detail(id: string) {
     return this.call<MemoryDetail>("detail", id);
+  }
+  /**
+   * Where an explicit memory tool may act: the live runtime's own conversation and execution
+   * targets. Scope comes from the host, never from tool arguments (`SEC-1.3.10`).
+   */
+  async toolScope(key: string) {
+    if (!this.active) throw new Error("Memory is unavailable in this application.");
+    await this.loadSettings();
+    const runtime = [...this.runtimes].find((entry) => entry.matches(key));
+    if (!runtime) throw new Error("Memory is not attached to this conversation.");
+    return runtime.toolScope();
+  }
+  searchMemories(cid: string, query: string, targets: readonly MemoryTarget[]) {
+    return this.call<{ records: MemoryRecord[]; warning?: string }>("search", cid, query, targets);
+  }
+  visibleMemories(
+    cid: string,
+    targets: readonly MemoryTarget[],
+    query: { type?: MemoryRecord["type"]; state?: MemoryRecord["state"]; cursor?: string },
+  ) {
+    return this.call<MemoryPage>("visible", cid, targets, query);
+  }
+  scopedMemory(cid: string, targets: readonly MemoryTarget[], id: string) {
+    return this.call<MemoryDetail | undefined>("scoped", cid, targets, id);
+  }
+  /** Stores one memory an agent asked for. Resolves undefined when an identical one exists. */
+  async rememberMemory(cid: string, candidate: Omit<MemoryCandidate, "citations">) {
+    if (!this.learning)
+      throw new Error(
+        "Memory is off or changing, so nothing was stored. Ask the person to turn Memory on in Knowledge, Memory.",
+      );
+    const stored = await this.call<MemoryRecord | undefined>(
+      "remember",
+      cid,
+      candidate,
+      this.provider()?.name ?? "",
+    );
+    this.changed();
+    return stored;
+  }
+  markMemoriesUsed(ids: readonly string[]) {
+    return this.call("used", ids);
   }
   async action(
     action: MemoryAction,
