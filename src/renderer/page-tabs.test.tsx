@@ -65,7 +65,7 @@ describe("database connection navigation", () => {
     expect(groups.map(items)).toEqual([
       ["automations", "workflows"],
       ["github", "mcp-servers", "providers"],
-      ["vector-search", "memory"],
+      ["vector-search", "memory", "openspec"],
       ["commands", "prompts"],
       ["tables", "debugger", "health-check", "heartbeat", "system-manager", "usage"],
       [
