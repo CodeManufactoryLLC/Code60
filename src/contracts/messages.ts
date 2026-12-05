@@ -24,7 +24,7 @@ const marker = "is not signed in.";
 
 export function signInRequiredMessage(agentName: string): string {
   const name = agentName.charAt(0).toUpperCase() + agentName.slice(1);
-  return `${name} ${marker} Sign in through its own command-line tool or add its key on the Providers page, then try again.`;
+  return `${name} ${marker} On the Providers page, choose Sign in again from its actions or add its key, then try again.`;
 }
 
 /** Whether a failure reason, possibly wrapped in other text, says the provider needs sign-in. */

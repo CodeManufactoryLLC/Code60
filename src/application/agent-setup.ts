@@ -197,29 +197,58 @@ export class AgentSetup {
   }
   begin(value: SetupBegin): void {
     this.ready();
-    const { mode } = parseSetupBegin(value);
+    const request = parseSetupBegin(value);
+    const { mode } = request;
     if (this.managing) throw new Error("Wait for the provider change to finish");
     if (this.running) throw new Error("Cancel the current attempt first");
     if (this.session) throw new Error("Finish or cancel the current setup first");
     if (mode === "primary" && !this.deps.canChangePrimary())
       throw new Error("Finish or stop active orchestration work before changing the primary");
-    if (mode === "add" && !this.complete) throw new Error("Set up the primary first");
+    if (mode !== "primary" && !this.complete) throw new Error("Set up the primary first");
+    // Signing in again keeps every connection; only the signed-in provider is verified anew.
+    const reauth = request.mode === "reauth" ? request.provider : null;
+    if (reauth !== null) {
+      if (!this.enabled.includes(reauth)) throw new Error("Connect and verify this provider first");
+      const policy = this.policy(reauth);
+      const command = this.deps.command(reauth);
+      if (!policy || !command || !this.supported(reauth, command))
+        throw new Error(
+          policy?.unavailable ||
+            "Code60 cannot sign in to this provider. Sign in with the provider's own command, then retry.",
+        );
+    }
     this.commands = Object.fromEntries(
       this.enabled.map((id) => [id, this.record?.commands[id] as string]),
     );
-    this.session = {
+    const session: AgentSetupSession = {
       id: randomUUID(),
       mode,
       role: mode === "primary" ? "primary" : "additional",
-      candidate: null,
+      candidate: reauth,
       phase: "select",
       detected: false,
       error: null,
-      primary: mode === "add" ? (this.record?.primary ?? null) : null,
-      verified: Object.keys(this.commands),
+      primary: mode === "primary" ? null : (this.record?.primary ?? null),
+      verified: Object.keys(this.commands).filter((id) => id !== reauth),
     };
+    this.session = session;
+    if (reauth !== null) this.requireSignIn(session);
     this.deps.changed();
-    this.scanInstalled(this.session.id);
+    if (reauth === null) this.scanInstalled(session.id);
+  }
+  /** Offers the candidate's sign-in, as after a connection that reported it is signed out. */
+  private requireSignIn(session: AgentSetupSession): void {
+    const name =
+      PROVIDERS.find((provider) => provider.id === session.candidate)?.name ?? "Provider";
+    session.phase = "failed";
+    session.failureReason = "authentication";
+    session.setupAction = "login";
+    session.error =
+      session.candidate === "code60"
+        ? `Enter an OpenRouter API key to connect ${name}.`
+        : `Sign in to ${name} to continue.`;
+    if (session.candidate === "codex") session.codexAction = "login";
+    else delete session.codexAction;
   }
   private scanInstalled(sessionId: string): void {
     const scan = this.deps.scan;
@@ -298,12 +327,7 @@ export class AgentSetup {
       session.setupAction = "install";
       session.error = null;
     } else if (authRequired) {
-      session.failureReason = "authentication";
-      session.setupAction = "login";
-      session.error =
-        session.candidate === "code60"
-          ? `Enter an OpenRouter API key to connect ${name}.`
-          : `Sign in to ${name} to continue.`;
+      this.requireSignIn(session);
     } else if (error instanceof CodexSetupError || error instanceof ProviderSetupError) {
       session.failureReason = error.reason;
       session.error = error.message;
@@ -315,7 +339,8 @@ export class AgentSetup {
       session.setupAction = "install";
       session.error = `Could not connect to ${name}. Retry or install the compatible version for Code60.`;
     }
-    if (session.candidate === "codex") session.codexAction = session.setupAction;
+    if (session.candidate === "codex" && session.setupAction)
+      session.codexAction = session.setupAction;
   }
   private async verify(
     session: AgentSetupSession,
@@ -529,6 +554,8 @@ export class AgentSetup {
     this.ready();
     if (!PROVIDERS.some((p) => p.id === provider)) throw new Error("Unknown agent");
     if (session.verified.includes(provider)) throw new Error("This agent is already selected");
+    if (session.mode === "reauth" && provider !== session.candidate)
+      throw new Error("This setup signs in to another provider");
     const configured = this.deps.command(provider);
     if (!configured) throw new Error("Agent command unavailable");
     const command = [...configured] as Command;
@@ -582,7 +609,12 @@ export class AgentSetup {
         throw new ProviderSetupError("cleanup");
       }
       this.providerAttempt = undefined;
-      if ((attempt || value) && this.session) {
+      if ((attempt || value) && this.session?.mode === "reauth") {
+        // Cancelling a sign-in again returns to its sign-in prompt, not to choosing a provider.
+        this.session.detected = false;
+        this.requireSignIn(this.session);
+        this.deps.changed();
+      } else if ((attempt || value) && this.session) {
         this.session.phase = "select";
         this.session.candidate = null;
         this.session.detected = false;
@@ -622,7 +654,11 @@ export class AgentSetup {
     const record = parseAgentSetupRecord({
       version: 1,
       primary: session.primary,
-      enabled: session.verified,
+      // Signing in again keeps the saved order of the connected providers.
+      enabled:
+        session.mode === "reauth" && this.record
+          ? this.record.enabled.filter((id) => session.verified.includes(id))
+          : session.verified,
       commands: this.commands,
     });
     await this.deps.save(record);

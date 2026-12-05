@@ -526,6 +526,7 @@ export function App({
             snapshot={snapshot}
             api={api}
             mode={providerManagement.mode ?? snapshot.agentSetup?.session?.mode ?? "add"}
+            provider={providerManagement.provider ?? undefined}
             onClose={providerManagement.closeSetup}
           />
         )}

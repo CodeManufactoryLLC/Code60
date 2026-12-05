@@ -29,7 +29,9 @@ const management: ProviderManagement = {
   error: "",
   addReason: null,
   mode: null,
+  provider: null,
   act: vi.fn(async () => {}),
+  signIn: vi.fn(),
   clearDefault: vi.fn(async () => {}),
   add: vi.fn(),
   closeSetup: vi.fn(),
@@ -74,8 +76,13 @@ it("derives primary and work restrictions consistently for every management surf
   expect(providerActionReasons(setup, "claude")).toEqual({
     disconnect: "Set another provider as primary first",
     primary: "This is already the primary provider",
+    signIn: "Sign in with this provider's own command, then start a new chat",
   });
-  expect(providerActionReasons(setup, "codex")).toEqual({ disconnect: null, primary: null });
+  expect(providerActionReasons(setup, "codex")).toEqual({
+    disconnect: null,
+    primary: null,
+    signIn: "Sign in with this provider's own command, then start a new chat",
+  });
   expect(providerActionReasons(setup, "droid").primary).toContain("verify");
   expect(providerActionReasons(setup, "codex", true).disconnect).toContain("Wait");
   expect(providerActionReasons(undefined, "codex").disconnect).toContain("unavailable");
@@ -85,7 +92,27 @@ it("derives primary and work restrictions consistently for every management surf
       { ...setup, management: { blockedReason: "Finish active work" } },
       "codex",
     ),
-  ).toEqual({ disconnect: "Finish active work", primary: "Finish active work" });
+  ).toEqual({
+    disconnect: "Finish active work",
+    primary: "Finish active work",
+    signIn: "Finish active work",
+  });
+});
+
+it("offers signing in again only for connected providers Code60 can sign in to", () => {
+  const setup = snapshot.agentSetup;
+  if (!setup) throw new Error("Missing setup");
+  const signs = {
+    ...setup,
+    providers: setup.providers.map((item) => ({ ...item, loginMethods: ["default" as const] })),
+  };
+  // The primary may sign in again: it keeps its role and every other connection.
+  expect(providerActionReasons(signs, "claude").signIn).toBeNull();
+  expect(providerActionReasons(signs, "droid").signIn).toBe(
+    "Connect and verify this provider first",
+  );
+  expect(providerActionReasons(signs, "claude", true).signIn).toContain("Wait");
+  expect(providerActionReasons(setup, "claude").signIn).toContain("own command");
 });
 
 it("allows only the sole connected primary to disconnect and shows an empty state with none", () => {
@@ -95,6 +122,7 @@ it("allows only the sole connected primary to disconnect and shows an empty stat
   expect(providerActionReasons(sole, "claude")).toEqual({
     disconnect: null,
     primary: "This is already the primary provider",
+    signIn: "Sign in with this provider's own command, then start a new chat",
   });
   expect(
     providerActionReasons(

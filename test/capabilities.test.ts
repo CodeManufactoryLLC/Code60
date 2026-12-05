@@ -322,7 +322,7 @@ describe("browser capability catalog", () => {
     expect(providers).toMatchObject({
       label: "Providers",
       access:
-        "Integrations → Providers → More actions beside a provider → Disconnect or Set as Primary; Integrations → Providers → Code60 Agent → OpenRouter API key",
+        "Integrations → Providers → More actions beside a provider → Sign in again, Disconnect or Set as Primary; Integrations → Providers → Code60 Agent → OpenRouter API key",
       prerequisite: "none",
     });
     expect(providers?.limitations).toContain("stopped interactive agent work");
