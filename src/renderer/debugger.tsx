@@ -1,7 +1,17 @@
-import { Chat, Launch, Renew, Tools } from "@carbon/icons-react";
+import {
+  CheckmarkFilled,
+  CheckmarkOutline,
+  InProgress,
+  Time,
+  WarningAltFilled,
+} from "@carbon/icons-react";
 import {
   ActionableNotification,
-  Button,
+  ContentSwitcher,
+  Link,
+  OverflowMenu,
+  OverflowMenuItem,
+  Switch,
   Table,
   TableBody,
   TableCell,
@@ -12,31 +22,40 @@ import {
   TableHead,
   TableHeader,
   TableRow,
-  Tag,
   Toggle,
 } from "@carbon/react";
 import { Fragment, useCallback, useEffect, useId, useRef, useState } from "react";
 import {
   type ApplicationClient,
   DEBUG_AUTONOMY,
-  DEBUG_NEXT_LABELS,
-  DEBUG_OWNER_LABELS,
   DEBUG_PERSON_REASON_LABELS,
   DEBUG_REPAIRS,
-  DEBUG_RESOLUTION_LABELS,
   DEBUG_RUNBOOKS,
-  DEBUG_SUBJECT_LABELS,
   type DebugAutonomyDomain,
   type DebugCase,
   type DebugDeepLink,
   type DebugMetrics,
   type DebugRepairAttempt,
   type DebugSnapshot,
-  type DebugSymptom,
   debugRepairAvailability,
-  HEALTH_STATUS_LABELS,
 } from "../bridge/index.js";
 import { formatDateTime } from "./date-format.js";
+import {
+  DEBUG_CASE_FILTERS,
+  DEBUG_HOLDER_LABELS,
+  type DebugCaseAction,
+  type DebugCaseFilter,
+  type DebugCaseRow,
+  type DebugHandledStatus,
+  debugCaseActions,
+  debugCaseRows,
+  debugCaseTimeline,
+  debugFilterCounts,
+  debugRowTime,
+  describeDebugAttemptResult,
+  filterDebugRows,
+  formatDebugMinutes,
+} from "./debugger-cases.js";
 import { errorMessage } from "./error-message.js";
 import { ErrorNotice } from "./error-notice.js";
 import type { ToastTone } from "./overlays.js";
@@ -44,17 +63,11 @@ import { PageTitle } from "./page-title.js";
 import { RefreshAction } from "./refresh-action.js";
 import { useDocumentVisible } from "./use-document-visible.js";
 
-/** "4 min", "2 h 5 min", "3 d 4 h"; "None yet" before anything has resolved. */
-export function formatDebugMinutes(minutes: number | null): string {
-  if (minutes === null || !Number.isFinite(minutes) || minutes < 0) return "None yet";
-  const whole = Math.round(minutes);
-  if (whole < 60) return `${whole} min`;
-  const days = Math.floor(whole / 1440);
-  const hours = Math.floor((whole % 1440) / 60);
-  if (days > 0) return hours ? `${days} d ${hours} h` : `${days} d`;
-  const rest = whole % 60;
-  return rest ? `${hours} h ${rest} min` : `${hours} h`;
-}
+export {
+  debugEscalateAvailability,
+  describeDebugSymptom,
+  formatDebugMinutes,
+} from "./debugger-cases.js";
 
 export interface DebugMetricTile {
   id: string;
@@ -96,82 +109,18 @@ export function debugMetricTiles(metrics: DebugMetrics): DebugMetricTile[] {
   ];
 }
 
-/** Plain words for one observed symptom: where it came from and how bad it was. */
-export function describeDebugSymptom(symptom: DebugSymptom): string {
-  if (symptom.source === "health-check")
-    return `Health Check: ${HEALTH_STATUS_LABELS[symptom.status]}. ${symptom.summary}`;
-  if (symptom.source === "event") return `Reported when it failed. ${symptom.summary}`;
-  const severity =
-    symptom.severity === "info" ? "Note" : symptom.severity === "warning" ? "Warning" : "Error";
-  return `Maintenance: ${severity}. ${symptom.summary}`;
-}
-
-const ATTEMPT_LABELS: Readonly<Record<DebugRepairAttempt["outcome"], string>> = {
-  resolved: "Fixed",
-  unresolved: "Did not fix it",
-  refused: "Switched off",
-  failed: "Failed",
-};
-
 /** One repair attempt in plain words: when, who started it, and what came of it. */
 export function describeDebugAttempt(attempt: DebugRepairAttempt): string {
-  const who =
-    attempt.trigger === "person" ? "a person" : attempt.trigger === "relay" ? "Relay" : "Code60";
-  return `${formatDateTime(attempt.startedAt)}, started by ${who}: ${ATTEMPT_LABELS[attempt.outcome]}. ${attempt.summary}`;
+  return `${formatDateTime(attempt.startedAt)}, ${describeDebugAttemptResult(attempt)}`;
 }
 
-const RELAY_LINK: DebugDeepLink = { kind: "relay", id: "relay", label: "Relay" };
-
-export interface DebugLadderView {
-  /** Who holds the case now. */
-  owner: string;
-  tone: "blue" | "green" | "purple" | "red";
-  /** The one next step and its time, or the question for a person. */
-  next: string;
-}
-
-/** Who holds an open case and the one thing that happens next, in plain words. */
-export function describeDebugLadder(item: DebugCase, inRepair: boolean): DebugLadderView {
-  if (inRepair) return { owner: "Repairing", tone: "blue", next: "Code60 is running a repair." };
-  const owner = item.owner ?? "supervisor";
-  if (owner === "person") {
-    const reason = item.question ? `${DEBUG_PERSON_REASON_LABELS[item.question.reason]}: ` : "";
-    return {
-      owner: DEBUG_OWNER_LABELS.person,
-      tone: "red",
-      next: `${reason}${item.question?.text ?? item.howToFix ?? "Open the details for the next step."}`,
-    };
-  }
-  const step = item.next
-    ? `${DEBUG_NEXT_LABELS[item.next.action]} by ${formatDateTime(item.next.by)}.`
-    : "Code60 will place this on its next pass.";
-  return {
-    owner: DEBUG_OWNER_LABELS[owner],
-    tone: owner === "relay" ? "purple" : "green",
-    next: step,
-  };
-}
-
-/** Whether a person may hand this case to Relay now, and if not, why the button is disabled. */
-export function debugEscalateAvailability(
-  item: Pick<DebugCase, "owner" | "floor" | "next">,
-  snapshot: Pick<DebugSnapshot, "relayEscalation">,
-): { available: boolean; reason?: string } {
-  if (item.floor) return { available: false, reason: "Relay cannot do this step for you." };
-  if (!snapshot.relayEscalation)
-    return { available: false, reason: "Turn on Relay escalation to hand this to Relay." };
-  if (item.owner === "relay") return { available: false, reason: "Relay already has this." };
-  return { available: true };
-}
-
-function caseSubject(item: DebugCase): string {
-  return DEBUG_SUBJECT_LABELS[item.subject.kind];
-}
-
-function minutesBetween(start: string, end: string | undefined): number | null {
-  if (!end) return null;
-  return Math.max(0, (Date.parse(end) - Date.parse(start)) / 60_000);
-}
+const HANDLED_ICONS: Readonly<Record<DebugHandledStatus, typeof CheckmarkFilled>> = {
+  fixed: CheckmarkFilled,
+  closed: CheckmarkOutline,
+  working: InProgress,
+  pending: Time,
+  waiting: WarningAltFilled,
+};
 
 export interface DebuggerViewProps {
   snapshot: DebugSnapshot | null;
@@ -190,6 +139,8 @@ export interface DebuggerViewProps {
   onEscalation(enabled: boolean): void;
   onNavigate?(link: DebugDeepLink): void;
 }
+
+const COLUMNS = 7;
 
 /** Stateless page body, so it renders the same in the browser and in tests. */
 export function DebuggerView({
@@ -210,17 +161,15 @@ export function DebuggerView({
   onNavigate,
 }: DebuggerViewProps) {
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
-  const openHeadingId = useId();
-  const historyHeadingId = useId();
+  const [filter, setFilter] = useState<DebugCaseFilter>("all");
+  const casesHeadingId = useId();
   const autonomyHeadingId = useId();
   const autonomy = snapshot?.autonomy ?? null;
-  const repairing = new Set(snapshot?.repairing ?? []);
   const now = new Date();
   const diagnosing = snapshot?.diagnosing ?? false;
-  const open = snapshot?.open ?? [];
-  const history = snapshot?.history ?? [];
-  const waiting = open.filter((item) => item.owner === "person");
-  const waitingHeadingId = useId();
+  const rows = snapshot ? debugCaseRows(snapshot, now) : [];
+  const counts = debugFilterCounts(rows);
+  const shown = filterDebugRows(rows, filter);
   const isExpanded = (id: string) => expanded.has(id) || id === focusCaseId;
   const toggle = (id: string) =>
     setExpanded((current) => {
@@ -229,6 +178,13 @@ export function DebuggerView({
       else next.add(id);
       return next;
     });
+  const perform = (action: DebugCaseAction, item: DebugCase) => {
+    if (action.link) onNavigate?.(action.link);
+    else if (action.id === "repair") onRepair(item.id);
+    else if (action.id === "recheck") onRecheck(item.id);
+    else if (action.id === "escalate") onEscalate(item.id);
+    else if (action.id === "close") onClose(item.id);
+  };
 
   return (
     <section className="debugger-page" aria-label="Debugger">
@@ -283,97 +239,67 @@ export function DebuggerView({
         </dl>
       )}
 
-      {waiting.length > 0 && (
-        <section className="debugger-section" aria-labelledby={waitingHeadingId}>
-          <h2 id={waitingHeadingId} className="debugger-section-title">
-            Waiting on you
+      <section className="debugger-section" aria-labelledby={casesHeadingId}>
+        <div className="debugger-cases-header">
+          <h2 id={casesHeadingId} className="debugger-section-title">
+            Problems
           </h2>
-          <p className="debugger-section-intro">
-            Code60 and Relay could not finish these without you. Each one closes by itself once the
-            problem is gone.
-          </p>
-          <ul className="debugger-waiting">
-            {waiting.map((item) => {
-              const ladder = describeDebugLadder(item, false);
-              const fromRelay = (item.relay?.briefs ?? 0) > 0;
-              return (
-                <li key={item.id} className="debugger-waiting-item">
-                  <p className="debugger-waiting-title">{item.title}</p>
-                  <p>{ladder.next}</p>
-                  <div className="debugger-row-actions">
-                    {fromRelay && onNavigate && (
-                      <Button
-                        kind="primary"
-                        size="sm"
-                        renderIcon={Chat}
-                        aria-label={`Open Relay about ${item.title}`}
-                        onClick={() => onNavigate(RELAY_LINK)}
-                      >
-                        Open Relay
-                      </Button>
-                    )}
-                    {item.link && onNavigate && item.link.kind !== "relay" && (
-                      <Button
-                        kind={fromRelay ? "tertiary" : "primary"}
-                        size="sm"
-                        renderIcon={Launch}
-                        aria-label={`Open ${item.link.label} for ${item.title}`}
-                        onClick={() => item.link && onNavigate(item.link)}
-                      >
-                        {item.link.label}
-                      </Button>
-                    )}
-                    <Button
-                      kind="ghost"
-                      size="sm"
-                      renderIcon={Renew}
-                      disabled={busy}
-                      aria-label={`I fixed it, check again: ${item.title}`}
-                      onClick={() => onRecheck(item.id)}
-                    >
-                      I fixed it, check again
-                    </Button>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-      )}
-
-      <section className="debugger-section" aria-labelledby={openHeadingId}>
-        <h2 id={openHeadingId} className="debugger-section-title">
-          Open problems
-        </h2>
-        {open.length === 0 ? (
+          {rows.length > 0 && (
+            <div className="debugger-filter">
+              <ContentSwitcher
+                size="sm"
+                selectedIndex={DEBUG_CASE_FILTERS.findIndex((entry) => entry.id === filter)}
+                onChange={(selection) => {
+                  const next = DEBUG_CASE_FILTERS.find((entry) => entry.id === selection.name);
+                  if (next) setFilter(next.id);
+                }}
+                aria-label="Show problems"
+              >
+                {DEBUG_CASE_FILTERS.map((entry) => (
+                  <Switch
+                    key={entry.id}
+                    name={entry.id}
+                    text={`${entry.label} (${counts[entry.id]})`}
+                  />
+                ))}
+              </ContentSwitcher>
+            </div>
+          )}
+        </div>
+        {rows.length === 0 ? (
           <p className="debugger-empty">
             {loading
               ? "Loading problems…"
               : "Nothing needs attention. Diagnose everything checks again now."}
           </p>
+        ) : shown.length === 0 ? (
+          <p className="debugger-empty">No problems match this view.</p>
         ) : (
           <TableContainer>
-            <Table size="md" aria-labelledby={openHeadingId}>
+            <Table size="md" aria-labelledby={casesHeadingId} className="debugger-cases">
               <TableHead>
                 <TableRow>
                   <TableExpandHeader aria-label="Show details" />
-                  <TableHeader>Problem</TableHeader>
-                  <TableHeader>Area</TableHeader>
-                  <TableHeader>What happens next</TableHeader>
-                  <TableHeader>Last seen</TableHeader>
+                  <TableHeader>Detected problem</TableHeader>
+                  <TableHeader>Escalated to</TableHeader>
+                  <TableHeader>Handled</TableHeader>
+                  <TableHeader>Scheduled next</TableHeader>
+                  <TableHeader>Retries</TableHeader>
                   <TableHeader>
                     <span className="cds--visually-hidden">Actions</span>
                   </TableHeader>
                 </TableRow>
               </TableHead>
               <TableBody>
-                {open.map((item) => {
-                  const repair = debugRepairAvailability(item, autonomy, now);
-                  const inRepair = repairing.has(item.id);
-                  const ladder = describeDebugLadder(item, inRepair);
-                  const escalate = snapshot
-                    ? debugEscalateAvailability(item, snapshot)
-                    : { available: false };
+                {shown.map((row) => {
+                  const { item } = row;
+                  const actions = snapshot
+                    ? debugCaseActions(row, snapshot, {
+                        now,
+                        busy,
+                        canNavigate: Boolean(onNavigate),
+                      })
+                    : [];
                   return (
                     <Fragment key={item.id}>
                       <TableExpandRow
@@ -382,78 +308,60 @@ export function DebuggerView({
                         aria-label={`Show details for ${item.title}`}
                         className={item.id === focusCaseId ? "debugger-focus-row" : undefined}
                       >
-                        <TableCell>{item.title}</TableCell>
-                        <TableCell>{caseSubject(item)}</TableCell>
                         <TableCell>
-                          <Tag size="sm" type={ladder.tone}>
-                            {ladder.owner}
-                          </Tag>
-                          <p className="debugger-case-meta">{ladder.next}</p>
+                          <DetectedCell row={row} />
                         </TableCell>
                         <TableCell>
-                          {formatDateTime(item.symptoms[0]?.observedAt ?? item.updatedAt)}
+                          <EscalationCell row={row} />
                         </TableCell>
                         <TableCell>
-                          <div className="debugger-row-actions">
-                            {repair.repairId && (
-                              <Button
-                                kind="ghost"
-                                size="sm"
-                                renderIcon={Tools}
-                                disabled={busy || inRepair || !repair.available}
-                                aria-label={`Repair now: ${item.title}`}
-                                onClick={() => onRepair(item.id)}
-                              >
-                                {inRepair ? "Repairing…" : "Repair now"}
-                              </Button>
-                            )}
-                            <Button
-                              kind="ghost"
+                          <HandledCell
+                            row={row}
+                            {...(onNavigate ? { onNavigate } : {})}
+                            actions={actions}
+                          />
+                        </TableCell>
+                        <TableCell>
+                          <p className="debugger-cell-main">{row.scheduled.text}</p>
+                          {row.scheduled.at && (
+                            <p className="debugger-case-meta">
+                              {formatDateTime(row.scheduled.at)}, {row.scheduled.due}
+                            </p>
+                          )}
+                        </TableCell>
+                        <TableCell>
+                          <p className="debugger-cell-main">{row.retries.repairs}</p>
+                          <p className="debugger-case-meta">{row.retries.relay}</p>
+                        </TableCell>
+                        <TableCell className="cds--table-column-menu">
+                          {actions.length > 0 && (
+                            <OverflowMenu
+                              id={`debugger-actions-${item.id}`}
+                              ariaLabel={`Actions for ${item.title}`}
+                              iconDescription={`Actions for ${item.title}`}
+                              enterDelayMs={400}
+                              flipped
                               size="sm"
-                              renderIcon={Renew}
-                              disabled={busy}
-                              aria-label={`Check again: ${item.title}`}
-                              onClick={() => onRecheck(item.id)}
                             >
-                              Check again
-                            </Button>
-                            <Button
-                              kind="ghost"
-                              size="sm"
-                              renderIcon={Chat}
-                              disabled={busy || !escalate.available}
-                              title={escalate.reason}
-                              aria-label={`Ask Relay: ${item.title}`}
-                              onClick={() => onEscalate(item.id)}
-                            >
-                              Ask Relay
-                            </Button>
-                            {item.link && onNavigate && (
-                              <Button
-                                kind="ghost"
-                                size="sm"
-                                renderIcon={Launch}
-                                aria-label={`Open ${item.link.label}`}
-                                onClick={() => item.link && onNavigate(item.link)}
-                              >
-                                {item.link.label}
-                              </Button>
-                            )}
-                            <Button
-                              kind="ghost"
-                              size="sm"
-                              disabled={busy}
-                              aria-label={`Close case: ${item.title}`}
-                              onClick={() => onClose(item.id)}
-                            >
-                              Close case
-                            </Button>
-                          </div>
+                              {actions.map((action) => (
+                                <OverflowMenuItem
+                                  key={action.id}
+                                  itemText={action.label}
+                                  disabled={action.disabled}
+                                  hasDivider={action.id === "close"}
+                                  onClick={() => perform(action, item)}
+                                />
+                              ))}
+                            </OverflowMenu>
+                          )}
                         </TableCell>
                       </TableExpandRow>
                       {isExpanded(item.id) && (
-                        <TableExpandedRow colSpan={6}>
-                          <CaseDetail item={item} repair={repair} />
+                        <TableExpandedRow colSpan={COLUMNS}>
+                          <CaseDetail
+                            item={item}
+                            repair={debugRepairAvailability(item, autonomy, now)}
+                          />
                         </TableExpandedRow>
                       )}
                     </Fragment>
@@ -465,54 +373,11 @@ export function DebuggerView({
         )}
       </section>
 
-      <section className="debugger-section" aria-labelledby={historyHeadingId}>
-        <h2 id={historyHeadingId} className="debugger-section-title">
-          Recently resolved
-        </h2>
-        {history.length === 0 ? (
-          <p className="debugger-empty">No resolved problems yet.</p>
-        ) : (
-          <TableContainer>
-            <Table size="md" aria-labelledby={historyHeadingId}>
-              <TableHead>
-                <TableRow>
-                  <TableHeader>Problem</TableHeader>
-                  <TableHeader>Area</TableHeader>
-                  <TableHeader>How it was resolved</TableHeader>
-                  <TableHeader>Resolved</TableHeader>
-                  <TableHeader>Time to resolve</TableHeader>
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {history.map((item) => (
-                  <TableRow key={item.id}>
-                    <TableCell>{item.title}</TableCell>
-                    <TableCell>{caseSubject(item)}</TableCell>
-                    <TableCell>
-                      {item.resolution ? DEBUG_RESOLUTION_LABELS[item.resolution] : "Resolved"}
-                    </TableCell>
-                    <TableCell>{formatDateTime(item.resolvedAt ?? item.updatedAt)}</TableCell>
-                    <TableCell>
-                      {formatDebugMinutes(minutesBetween(item.openedAt, item.resolvedAt))}
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </TableContainer>
-        )}
-      </section>
-
       {autonomy && (
         <section className="debugger-section" aria-labelledby={autonomyHeadingId}>
           <h2 id={autonomyHeadingId} className="debugger-section-title">
             Automatic repairs
           </h2>
-          <p className="debugger-section-intro">
-            Code60 runs these repairs on its own and checks afterwards. Each one loses nothing. The
-            same switches appear on the Heartbeat page. When a repair does not help, or there is
-            none, Code60 hands the problem to Relay before it asks you.
-          </p>
           <div className="debugger-autonomy">
             <div className="debugger-autonomy-item">
               <Toggle
@@ -555,6 +420,97 @@ export function DebuggerView({
   );
 }
 
+/** Question 1: which problem, where, found by which check and when. */
+function DetectedCell({ row }: { row: DebugCaseRow }) {
+  return (
+    <>
+      <p className="debugger-cell-main">{row.item.title}</p>
+      <p className="debugger-case-meta">
+        {row.detected.area}. Detected by {row.detected.by}, {formatDateTime(row.detected.at)}.
+      </p>
+    </>
+  );
+}
+
+/** Question 2: everyone the case reached so far, with the current holder marked. */
+function EscalationCell({ row }: { row: DebugCaseRow }) {
+  const { trail, current, why } = row.escalation;
+  if (!trail.length) {
+    return (
+      <>
+        <p className="debugger-cell-main">Nobody yet</p>
+        {!row.open && <p className="debugger-case-meta">It cleared before anyone acted.</p>}
+      </>
+    );
+  }
+  return (
+    <>
+      <ol className="debugger-trail" aria-label="Escalation path">
+        {trail.map((holder) => (
+          <li
+            key={holder}
+            className={holder === current ? "debugger-trail-current" : undefined}
+            aria-current={holder === current ? "step" : undefined}
+          >
+            {DEBUG_HOLDER_LABELS[holder]}
+          </li>
+        ))}
+      </ol>
+      <p className="debugger-case-meta">
+        {current ? `Now with ${DEBUG_HOLDER_LABELS[current]}` : "Nobody holds it now"}
+        {why && current === "person" ? `. ${why}.` : "."}
+      </p>
+    </>
+  );
+}
+
+/** Question 3: whether the holder handled it, with the way to act when it waits on you. */
+function HandledCell({
+  row,
+  actions,
+  onNavigate,
+}: {
+  row: DebugCaseRow;
+  actions: readonly DebugCaseAction[];
+  onNavigate?(link: DebugDeepLink): void;
+}) {
+  const Icon = HANDLED_ICONS[row.handled.status];
+  const time = debugRowTime(row.handled.at);
+  const links = row.handled.status === "waiting" ? actions.filter((action) => action.link) : [];
+  return (
+    <>
+      <p className={`debugger-cell-main debugger-handled debugger-handled-${row.handled.status}`}>
+        <Icon size={16} aria-hidden="true" />
+        <span>{row.handled.text}</span>
+      </p>
+      {time && (
+        <p className="debugger-case-meta">
+          {row.handled.status === "working" ? "Since" : "At"} {time}
+        </p>
+      )}
+      {row.handled.question && <p className="debugger-question">{row.handled.question}</p>}
+      {links.length > 0 && onNavigate && (
+        <p className="debugger-handled-links">
+          {links.map((action) => (
+            <Link
+              key={action.id}
+              inline
+              href="#"
+              aria-label={`${action.label} for ${row.item.title}`}
+              onClick={(event) => {
+                event.preventDefault();
+                if (action.link) onNavigate(action.link);
+              }}
+            >
+              {action.label}
+            </Link>
+          ))}
+        </p>
+      )}
+    </>
+  );
+}
+
 function CaseDetail({
   item,
   repair,
@@ -569,12 +525,6 @@ function CaseDetail({
           {DEBUG_PERSON_REASON_LABELS[item.question.reason]}: {item.question.text}
         </p>
       )}
-      {item.relay?.briefs ? (
-        <p className="debugger-case-meta">
-          Relay was briefed {item.relay.briefs === 1 ? "once" : `${item.relay.briefs} times`}
-          {item.relay.briefedAt ? `, last ${formatDateTime(item.relay.briefedAt)}` : ""}.
-        </p>
-      ) : null}
       {repair.repairId && (
         <p>
           Repair: {DEBUG_REPAIRS[repair.repairId].label}.{" "}
@@ -593,24 +543,13 @@ function CaseDetail({
           Runbook: {DEBUG_RUNBOOKS[item.runbook]} ({item.runbook})
         </p>
       )}
-      <p className="debugger-case-meta">
-        Opened {formatDateTime(item.openedAt)} by{" "}
-        {item.trigger === "person" ? "a person" : "Code60's checks"}.
-      </p>
-      <ul className="debugger-symptoms" aria-label="What was observed">
-        {item.symptoms.map((symptom) => (
-          <li key={`${symptom.observedAt}:${symptom.summary}`}>
-            {formatDateTime(symptom.observedAt)}: {describeDebugSymptom(symptom)}
+      <ol className="debugger-timeline" aria-label="What happened">
+        {debugCaseTimeline(item).map((entry) => (
+          <li key={`${entry.at}:${entry.text}`}>
+            <time dateTime={entry.at}>{formatDateTime(entry.at)}</time> {entry.text}
           </li>
         ))}
-      </ul>
-      {item.attempts?.length ? (
-        <ul className="debugger-symptoms" aria-label="Repair attempts">
-          {item.attempts.map((attempt) => (
-            <li key={attempt.startedAt}>{describeDebugAttempt(attempt)}</li>
-          ))}
-        </ul>
-      ) : null}
+      </ol>
     </div>
   );
 }
