@@ -5,7 +5,6 @@ import { fileURLToPath } from "node:url";
 import type {
   Action,
   ActionResult,
-  ChatUndoResult,
   Command,
   ConfirmationId,
   DesktopRun,
@@ -18,7 +17,6 @@ import type {
   MemoryExtractionResult,
   OpenRouterKeyAction,
   OpenRouterKeyState,
-  OrchestrationChatAction,
   OrchestrationProvider,
   PollKey,
   PollSettingsPatch,
@@ -34,13 +32,9 @@ import type {
   WorktreeListing,
 } from "../bridge/index.js";
 import {
-  assembleOperatingContract,
-  BUILTIN_COMMANDS,
   DEFAULT_PROMPT_TEMPLATES,
   emitLog,
-  expandCommand,
   type GitReadiness,
-  type Plan,
   type ProjectAction,
   type ProjectRequestIdentity,
   type ProjectTaskIdentity,
@@ -49,7 +43,6 @@ import {
   parseDiffIdentity,
   parseDiffRequest,
   parseFileContext,
-  parseOrchestrationChatAction,
   parsePollKeys,
   parsePollSettings,
   parsePollVisibility,
@@ -60,33 +53,28 @@ import {
   parseRunSettings,
   parseTerminalOpen,
   renderPrompt,
-  type SavedChat,
   type TerminalSessionInfo,
 } from "../bridge/index.js";
 import type { ModeChange } from "../core/index.js";
 import {
   ACTIVE_STATUSES,
-  type AgentMcpServer,
   buildHandoffPrompt,
   type Config,
   type CoreDeps,
   commandDeps,
   discardRun,
   executeDiff,
-  generateChatTitle,
   listRuns,
   loadConfig,
   type Orchestrator,
   openWorkspace,
   prepareDiff,
-  prepareOrchestrationChat,
   prepareRecovery,
   prepareRuns,
   type RecoveryResult,
   RefusedError,
   type RunEvent,
   type RunView,
-  readOrchestrationChat,
   listWorktrees as readWorktrees,
   stopRun,
   TaskLoop,
@@ -104,9 +92,7 @@ import {
 import { probeAgent } from "./agent-connection.js";
 import { AgentSetup } from "./agent-setup.js";
 import { ApplicationAgents } from "./application-agents.js";
-import { ChatCheckpoints } from "./chat-checkpoints.js";
-import { savedChatReferences } from "./chat-reference.js";
-import { ChatStore } from "./chat-store.js";
+import type { ChatStore } from "./chat-store.js";
 import {
   code60SetupPolicy,
   type OpenRouterKeyStore,
@@ -118,7 +104,7 @@ import {
   composeSessionResources,
 } from "./codebase-service.js";
 import { createCodexProvider } from "./codex-provider.js";
-import { type ChatSession, ConversationCoordinator } from "./conversation-coordinator.js";
+import { ConversationCoordinator } from "./conversation-coordinator.js";
 import { ConversationReplies } from "./conversation-replies.js";
 import { DetailSubscriptions } from "./detail-subscriptions.js";
 import { DiffReads } from "./diff-reads.js";
@@ -128,6 +114,7 @@ import type { GitSetup } from "./git-setup.js";
 import { type GithubEnvironmentToken, GithubService } from "./github.js";
 import { HelperDirectory } from "./helper-directory.js";
 import { HostChatTools } from "./host-chat-tools.js";
+import { HostChats } from "./host-chats.js";
 import { HostGit } from "./host-git.js";
 import { HostGithub } from "./host-github.js";
 import { HostHealth } from "./host-health.js";
@@ -147,28 +134,23 @@ import { logProjectId } from "./log-store.js";
 import { McpAuthentication, type McpAuthenticationPorts } from "./mcp-authentication.js";
 import type { McpConnectorRole } from "./mcp-configuration.js";
 import { formatWorkerUpdate } from "./mcp-control.js";
-import { createMcpGateway } from "./mcp-gateway.js";
 import { McpManagement } from "./mcp-management.js";
 import { McpOperations } from "./mcp-operations.js";
 import { McpRuntime, type McpRuntimePorts } from "./mcp-runtime.js";
 import { MemoryService } from "./memory-service.js";
 import { ModelDefaults } from "./model-defaults.js";
-import { PlanStore } from "./plans.js";
 import type { DesktopPreferences } from "./preferences.js";
 import { ProjectHost } from "./project-host.js";
-import { projectChatRoot } from "./project-search-reader.js";
 import { ProjectSessionStore } from "./project-session.js";
 import type { OpenProjectDatabase, ProjectDatabase } from "./projects.js";
 import { effectivePrompts } from "./prompt-templates.js";
-import { commandIdentity, detectProvider, PROVIDERS } from "./provider-catalog.js";
-import { formatProviderHandoffNote, formatProviderHandoffSummary } from "./provider-handoff.js";
+import { detectProvider, PROVIDERS } from "./provider-catalog.js";
 import { createProviderRuntime, providerAgents } from "./provider-runtime.js";
 import { type RagExecutor, RagService } from "./rag-service.js";
 import { RelayFiles } from "./relay-files.js";
 import { ReviewStore } from "./reviews.js";
 import { type PollOwner, ScopedPoller } from "./scoped-poller.js";
 import { inspectSetupDatabase, prepareSetupDatabase } from "./setup-database.js";
-import { captureTask, taskDelivery } from "./task-context.js";
 import { ApplicationTerminals } from "./terminals.js";
 
 export interface DesktopDialogs {
@@ -303,6 +285,8 @@ export class ApplicationHost {
   };
   /** Human-only per-project tasks in the connected database. */
   readonly projectTasks: HostProjectTasks;
+  /** Project chat sessions and their human actions. */
+  readonly chats: HostChats;
   /** Worker dispatch and control tools of project chats. */
   readonly chatTools: HostChatTools;
   /** Application snapshots and scoped detail sources. */
@@ -366,18 +350,6 @@ export class ApplicationHost {
   }
   private set warnings(value: string[]) {
     this.projectState.warnings = value;
-  }
-  private planTimingFailure = false;
-  private readonly reportPlanTimingFailure = () => {
-    if (this.planTimingFailure) return;
-    this.planTimingFailure = true;
-    this.changed(null);
-  };
-  private openPlanStore(root: string, chatId: string) {
-    return PlanStore.open(root, chatId, false, {
-      now: () => this.deps.clock.now().getTime(),
-      onTimingError: this.reportPlanTimingFailure,
-    });
   }
   private listeners = new Set<(snapshot: Snapshot) => void>();
   private summaryListeners = new Set<(snapshot: Snapshot) => void>();
@@ -458,128 +430,16 @@ export class ApplicationHost {
     this.projectState.chatRegistryLoaded = value;
   }
 
-  private async saveChat(
-    session: ChatSession,
-    override?: { provider: string; commandHash: string },
-  ): Promise<void> {
-    const run = session.run;
-    const provider = override?.provider ?? session.saved?.provider ?? run?.agent;
-    const command = provider ? this.config?.agents[provider]?.command : undefined;
-    if (!this.chatStore || !run || !session.chatDirectory || !provider) return;
-    const saved: SavedChat = {
-      format: 1,
-      directoryId: basename(session.chatDirectory),
-      runId: run.id,
-      provider,
-      commandHash:
-        override?.commandHash ??
-        session.saved?.commandHash ??
-        createHash("sha256").update(JSON.stringify(command)).digest("hex"),
-      ...(session.title === undefined ? {} : { title: session.title }),
-      archived: session.archived,
-      selectedAt: session.selectedAt,
-      tasks: session.tasks,
-      ...(session.taskId ? { taskId: session.taskId } : {}),
-      ...(session.retiredWorkers.size
-        ? { retiredWorkers: [...session.retiredWorkers].slice(-10_000) }
-        : {}),
-    };
-    await this.chatStore.save(saved);
-    session.saved = saved;
-  }
-
-  private persistChatSoon(session: ChatSession): void {
-    void this.exclusive(async () => {
-      if (session.revoked || !this.conversations.sessions.includes(session)) return;
-      await this.saveChat(session);
-    }).catch(() => {
-      session.chatError =
-        "Chat context could not be saved. Inspect the conversation before continuing; do not resend completed work.";
-      this.changed();
-    });
-  }
-
-  private async chatHistory(saved: SavedChat, includeEvents = true) {
-    const store = this.chatStore;
-    if (!store) throw new Error("Chat storage is unavailable");
-    const directory = await store.directory(saved.directoryId);
-    const result = await readOrchestrationChat(
-      {
-        ...this.deps,
-        fs: {
-          ...this.deps.fs,
-          readFile: (path) => store.readHistory(saved.directoryId, saved.runId, path),
-        },
-      },
-      directory,
-      saved.runId,
-      includeEvents,
-    );
-    if (result.record.agent !== saved.provider) throw new Error("Saved chat provider mismatch");
-    return result;
-  }
-
-  /** Loads a restored chat's saved history, failing rather than continuing without it. */
-  private async ensureChatHistory(session: ChatSession) {
-    await this.loadChatHistory(session);
-    if (session.restored && session.saved && session.chatDirectory && !session.historyLoaded)
-      throw new Error("Saved chat history could not be loaded. Reopen the chat and try again.");
-  }
-
-  private async loadChatHistory(session: ChatSession) {
-    if (!session.restored || session.historyLoaded || !session.saved || !session.chatDirectory)
-      return;
-    const { events } = await this.chatHistory(session.saved);
-    await this.chatCheckpoints(session);
-    session.plans = await this.openPlanStore(session.chatDirectory, session.saved.runId);
-    session.chatEvents = events.map((event) => ({ revision: ++this.revision, event }));
-    session.replies.reset(
-      events.filter(
-        (_, index) => session.checkpoints?.visible(session.saved?.runId ?? "", index) !== false,
-      ),
-    );
-    session.chatPending = [...session.chatEvents];
-    session.historyLoaded = true;
-  }
-
   private activePrompts(): PromptTemplates {
     return effectivePrompts(this.config?.prompts ?? DEFAULT_PROMPT_TEMPLATES, this.savedPrompts);
   }
 
-  private async sendTask(
-    session: ChatSession,
-    text: string,
-    origin?: "automatic",
-    taskId: string | null | undefined = session.taskId,
-  ): Promise<{ dispatched: Promise<boolean> }> {
-    const task = session.tasks.find((task) => task.id === taskId);
-    if (task && task.project !== (this.workspace?.dir ?? null))
-      throw new Error("Open the originating task's project before delivering its updates");
-    const previous = session.taskId;
-    const deliveries = task?.deliveries ? [...task.deliveries] : [];
-    session.taskId = taskId ?? undefined;
-    if (task) task.deliveries = [...deliveries, (session.run?.turns ?? 0) + 1];
-    session.deliveryPending = true;
-    try {
-      await this.saveChat(session);
-      return {
-        dispatched: this.conversations.send(session, text, origin, undefined, taskId ?? null),
-      };
-    } catch (cause) {
-      session.taskId = previous;
-      if (task) task.deliveries = deliveries;
-      this.persistChatSoon(session);
-      throw cause;
-    } finally {
-      session.deliveryPending = false;
-    }
-  }
   private createConversations(): ConversationCoordinator {
     return new ConversationCoordinator({
       sendAutomatic: (session, text, taskId) =>
         this.exclusive(async () => {
           if (session.updatesPaused || this.closing) throw new Error("Worker updates are paused");
-          return this.sendTask(session, text, "automatic", taskId ?? null);
+          return this.chats.sendTask(session, text, "automatic", taskId ?? null);
         }),
       hasPendingFeedback: (session) =>
         (!!session.plans?.active() && session.plans.active()?.state !== "running") ||
@@ -644,14 +504,6 @@ export class ApplicationHost {
       database ? [database, `${database}-wal`, `${database}-shm`, `${database}-journal`] : [],
     );
     return this.tasks;
-  }
-  private async chatCheckpoints(session: ChatSession): Promise<ChatCheckpoints> {
-    if (!session.chatDirectory) throw new Error("This chat cannot create a safe file checkpoint");
-    session.checkpoints ??= await ChatCheckpoints.open(
-      join(session.chatDirectory, "checkpoints"),
-      this.deps.git.tasks,
-    );
-    return session.checkpoints;
   }
 
   private get gitState(): GitReadiness | undefined {
@@ -889,7 +741,7 @@ export class ApplicationHost {
           this.memory,
           this.modelDefaults,
           this.orchestrationAutoApproval,
-          this.reportPlanTimingFailure,
+          () => this.chats.reportPlanTimingFailure(),
           (role, root, warning) => {
             let projectPin: string | undefined;
             return this.connectors.factory(async () => {
@@ -1049,7 +901,7 @@ export class ApplicationHost {
       config: () => this.config,
       savedPrompts: () => this.savedPrompts,
       projectSessionWarnings: () => this.projectSessionWarnings,
-      planTimingFailure: () => this.planTimingFailure,
+      planTimingFailure: () => this.chats.planTimingFailure,
     });
     this.knowledgeModel = new HostKnowledge({
       projects: this.projectHost,
@@ -1094,8 +946,9 @@ export class ApplicationHost {
       taskLoop: (store) => this.taskLoop(store),
       projectRequest: (request, operation) => this.projectRequest(request, operation),
       exclusive: (operation) => this.exclusive(operation),
-      chatExclusive: (session, operation) => this.chatExclusive(session, operation),
-      sendTask: (session, text, origin, taskId) => this.sendTask(session, text, origin, taskId),
+      chatExclusive: (session, operation) => this.chats.chatExclusive(session, operation),
+      sendTask: (session, text, origin, taskId) =>
+        this.chats.sendTask(session, text, origin, taskId),
       activePrompts: () => this.activePrompts(),
       changed: () => this.changed(),
     });
@@ -1104,9 +957,10 @@ export class ApplicationHost {
       relay: this.relay,
       closing: () => this.closing,
       chatOwner: (id) => this.snapshots.chatOwner(id),
-      openPlanStore: (root, chatId) => this.openPlanStore(root, chatId),
+      openPlanStore: (root, chatId) => this.chats.openPlanStore(root, chatId),
       exclusive: (operation) => this.exclusive(operation),
-      sendTask: (session, text, origin, taskId) => this.sendTask(session, text, origin, taskId),
+      sendTask: (session, text, origin, taskId) =>
+        this.chats.sendTask(session, text, origin, taskId),
       activePrompts: () => this.activePrompts(),
       scheduleFeedback: () => this.reviewing.scheduleFeedback(),
       changed: () => this.changed(),
@@ -1175,7 +1029,7 @@ export class ApplicationHost {
       resetChatIdentity: () => {
         this.chatKey = "";
       },
-      syncOrchestrationChat: () => this.syncOrchestrationChat(),
+      syncOrchestrationChat: () => this.chats.syncOrchestrationChat(),
       beginProviderChange: () => this.relay?.beginProviderChange(),
       stopAllMemoryExtractions: () => this.memoryExtractions.stopAllMemoryExtractions(),
       cancelSearchSummary: () => this.search.cancelSearchSummary(),
@@ -1197,7 +1051,7 @@ export class ApplicationHost {
       showProjects: () => {
         this.relaySelected = false;
       },
-      loadChatHistory: (session) => this.loadChatHistory(session),
+      loadChatHistory: (session) => this.chats.loadChatHistory(session),
       requireEnabled: (provider) => this.requireEnabled(provider),
       orchestration: () => this.orchestration,
       config: () => this.config,
@@ -1230,18 +1084,65 @@ export class ApplicationHost {
       database: () => this.database,
       configurations: () => this.configurations,
       requireWorkspace: () => this.requireWorkspace(),
-      requireScope: (scope, session) => this.requireScope(scope, session),
-      assertCapacity: (session, ownReservation) => this.assertCapacity(session, ownReservation),
+      requireScope: (scope, session) => this.chats.requireScope(scope, session),
+      assertCapacity: (session, ownReservation) =>
+        this.chats.assertCapacity(session, ownReservation),
       liveView: (id) => this.liveView(id),
       liveBatch: (id) => this.liveBatch(id),
       taskLoop: (store) => this.taskLoop(store),
       mergedEvents: (workspace, runId, live) => this.mergedEvents(workspace, runId, live),
       startBatch: (request, registerWorkers) => this.startBatch(request, registerWorkers),
       continueRun: (workspace, id, text) => this.continueRun(workspace, id, text),
-      saveChat: (session) => this.saveChat(session),
-      persistChatSoon: (session) => this.persistChatSoon(session),
-      chatExclusive: (session, operation) => this.chatExclusive(session, operation),
+      saveChat: (session) => this.chats.saveChat(session),
+      persistChatSoon: (session) => this.chats.persistChatSoon(session),
+      chatExclusive: (session, operation) => this.chats.chatExclusive(session, operation),
       changed: () => this.changed(),
+    });
+    const host = this;
+    this.chats = new HostChats({
+      deps: this.deps,
+      dialogs: this.dialogs,
+      helpers: this.helpers,
+      projects: this.projectHost,
+      relay: this.relay,
+      memory: this.memory,
+      agentSetup: this.agentSetup,
+      modelDefaults: this.modelDefaults,
+      diffReads: this.diffReads,
+      planning: this.planning,
+      reviewing: this.reviewing,
+      knowledgeModel: this.knowledgeModel,
+      chatTools: this.chatTools,
+      ragIndex: this.ragIndex,
+      closing: () => this.closing,
+      forceClosing: () => this.forceClosing,
+      get config() {
+        return host.config;
+      },
+      readConfig: () => this.readConfig(),
+      get database() {
+        return host.database;
+      },
+      requireDatabase: () => this.requireDatabase(),
+      requireWorkspace: () => this.requireWorkspace(),
+      requireEnabled: (provider) => this.requireEnabled(provider),
+      get orchestration() {
+        return host.orchestration;
+      },
+      orchestrationAutoApproval: this.orchestrationAutoApproval,
+      relaySelected: () => this.relaySelected,
+      setRelaySelected: (value) => {
+        this.relaySelected = value;
+      },
+      activePrompts: () => this.activePrompts(),
+      revision: () => this.revision,
+      nextRevision: () => ++this.revision,
+      liveView: (id) => this.liveView(id),
+      connectorResources: (role, root) => this.connectorResources(role, root),
+      changeHarnessMode: (id, change, chat) => this.changeHarnessMode(id, change, chat),
+      saveModelDefault: (id, chat) => this.saveModelDefault(id, chat),
+      exclusive: (operation) => this.exclusive(operation),
+      changed: (projectId) => (projectId === undefined ? this.changed() : this.changed(projectId)),
     });
     this.poller = new ScopedPoller(
       (key) => this.pollOwner(key),
@@ -1361,7 +1262,7 @@ export class ApplicationHost {
             this.orchestration = { ...this.orchestration, connection: "idle", error: null };
           }
           await this.setConfig(config);
-          await this.syncOrchestrationChat();
+          await this.chats.syncOrchestrationChat();
         }
       } else {
         const database = this.requireDatabase();
@@ -1533,48 +1434,6 @@ export class ApplicationHost {
     return result;
   }
 
-  private async mcpAgentServer(session: ChatSession): Promise<AgentMcpServer[]> {
-    if (!session.mcpGateway) {
-      const owner = this.projectHost.current;
-      session.mcpGateway = await createMcpGateway((name, args, signal) =>
-        this.projectHost.run(owner, async () => {
-          this.projectHost.assertCurrent(owner);
-          if (this.closing) throw new Error("Code60 is shutting down");
-          if (session.revoked) throw new Error("This orchestration chat is no longer current");
-          const result = await this.chatTools.callChatTool(name, args, session, signal);
-          this.projectHost.assertCurrent(owner);
-          return result;
-        }),
-      );
-    }
-    return [
-      {
-        name: "code60",
-        command: process.execPath,
-        args: [fileURLToPath(new URL("./mcp-server.js", import.meta.url))],
-        env: [
-          { name: "CODE60_MCP_GATEWAY_URL", value: session.mcpGateway.url },
-          { name: "CODE60_MCP_GATEWAY_TOKEN", value: session.mcpGateway.token },
-        ],
-      },
-    ];
-  }
-
-  private async closeMcpGateway(session: ChatSession): Promise<void> {
-    session.browserTurn = undefined;
-    session.activity.invalidate();
-    const gateway = session.mcpGateway;
-    const browser = session.browser;
-    const results = await Promise.allSettled([gateway?.close(), browser?.shutdown()]);
-    if (results.some((result) => result.status === "rejected"))
-      throw new Error("This chat's browser or tool connection could not be stopped.");
-    if (session.browser === browser) {
-      session.browser = undefined;
-      session.browserChat = undefined;
-    }
-    if (session.mcpGateway === gateway) session.mcpGateway = undefined;
-  }
-
   /** Recorded events plus live events not yet written to the event log. */
   private async mergedEvents(
     workspace: Workspace,
@@ -1597,959 +1456,6 @@ export class ApplicationHost {
     return disk;
   }
 
-  /** Provider/database changes replace all chats; switching projects leaves them alive. */
-  private async syncOrchestrationChat(restart = false): Promise<void> {
-    await this.memory.syncProvider();
-    await this.relay?.sync(
-      this.agentSetup.complete ? (this.orchestration.provider ?? undefined) : undefined,
-      this.config
-        ? {
-            ...this.config,
-            agents: Object.fromEntries(
-              Object.entries(this.config.agents).filter(([id]) =>
-                this.agentSetup.enabled.includes(id),
-              ),
-            ),
-          }
-        : undefined,
-    );
-    const current = this.projectHost.current;
-    for (const owner of this.relay ? this.projectHost.all() : [current])
-      await this.projectHost.run(owner, () =>
-        this.syncProjectChat(
-          restart && owner === current,
-          !this.relay || (!this.relaySelected && owner === this.projectHost.selected),
-        ),
-      );
-  }
-
-  private async syncProjectChat(restart: boolean, loadHistory = true): Promise<void> {
-    if (this.relay && !this.workspace) return;
-    const provider = this.orchestration.provider;
-    const agent = provider ? this.config?.agents[provider] : undefined;
-    const key = JSON.stringify([
-      this.database?.path,
-      provider,
-      agent?.command,
-      this.agentSetup.complete,
-    ]);
-    if (!restart && key === this.chatKey) return;
-    const root = this.database
-      ? this.relay && this.workspace
-        ? projectChatRoot(this.database.path, this.workspace.dir)
-        : join(dirname(this.database.path), ".code60_workspace")
-      : undefined;
-    if ((this.relay && !restart) || this.chatStore?.root !== root) this.chatRegistryLoaded = false;
-    const loadSaved = !restart && !!root && !this.chatRegistryLoaded;
-    if (restart) {
-      const previous = this.conversations.current;
-      await this.disposeChat(previous);
-      this.conversations.replace(previous, this.workspace?.dir);
-    } else {
-      await Promise.all(this.conversations.sessions.map((session) => this.disposeChat(session)));
-      this.conversations.replace();
-    }
-    this.chatKey = key;
-    if (this.chatStore?.root !== root) this.chatStore = root ? new ChatStore(root) : undefined;
-    if (loadSaved && this.chatStore && provider && this.agentSetup.complete) {
-      const { chats, errors } = await this.chatStore.load().catch(() => ({
-        chats: [],
-        errors: [
-          "Saved chats could not be opened safely. Their files were preserved; repair the private chat storage or start a new chat.",
-        ],
-      }));
-      this.chatRegistryLoaded = true;
-      this.warnings.push(...errors);
-      if (chats.length) {
-        this.conversations.sessions = [];
-        for (const saved of chats) {
-          const session = this.conversations.create();
-          session.saved = saved;
-          session.title = saved.title;
-          session.archived = saved.archived;
-          // Drop what chats saved with a tactic still carry.
-          session.tasks = saved.tasks.map(
-            ({ tactic: _tactic, cleared: _cleared, ...task }) => task,
-          );
-          for (const id of saved.retiredWorkers ?? []) session.retiredWorkers.add(id);
-          session.taskId = saved.taskId;
-          session.selectedAt = saved.selectedAt;
-          session.restored = true;
-          session.updatesPaused = true;
-          try {
-            session.chatDirectory = await this.chatStore.directory(saved.directoryId);
-            const { record } = await this.chatHistory(saved, false);
-            session.historyRun = {
-              id: record.id,
-              agent: record.agent,
-              status: record.status,
-              turns: record.turns,
-              branch: record.branch,
-              worktree: record.worktree,
-              pending: [],
-              modeChanging: false,
-              stopping: false,
-              ...(record.reason === undefined ? {} : { reason: record.reason }),
-              ...(record.sessionState ? { sessionState: record.sessionState } : {}),
-            };
-          } catch {
-            session.historyRun = {
-              id: saved.runId,
-              agent: saved.provider,
-              status: "interrupted",
-              turns: 0,
-              branch: null,
-              worktree: session.chatDirectory ?? "",
-              pending: [],
-              modeChanging: false,
-              stopping: false,
-            };
-            session.chatError =
-              "Saved chat history is missing or unsafe. Its files were preserved. Start a new chat, or repair the saved files before continuing.";
-          }
-        }
-        const available = this.conversations.sessions
-          .filter((session) => !session.archived)
-          .sort((a, b) => b.selectedAt - a.selectedAt);
-        const selected = available[0];
-        if (selected) {
-          this.conversations.current = selected;
-          if (loadHistory)
-            await this.loadChatHistory(selected).catch(() => {
-              selected.chatError =
-                "Saved chat history or plans could not be read safely. Files were preserved; repair them or start a new chat.";
-            });
-          this.changed();
-          return;
-        }
-        this.conversations.create();
-      } else if (errors.length) {
-        this.conversations.current.chatError = errors[0] ?? "Saved chats are unavailable.";
-        this.changed();
-        return;
-      }
-    }
-    // Project chats start only on explicit creation or restart under Relay.
-    if (!this.relay || (restart && this.workspace))
-      await this.startChat(this.conversations.current);
-  }
-
-  private async disposeChat(session: ChatSession): Promise<void> {
-    // Revoke capabilities before awaiting any background process cleanup.
-    this.conversations.revoke(session);
-    session.titleTask?.abort.abort();
-    await session.titleTask?.done;
-    await this.closeMcpGateway(session);
-    await session.chat?.shutdown(this.forceClosing);
-    for (const dispose of session.chatDisposers) dispose();
-    session.chatDisposers = [];
-  }
-
-  private async startChat(session: ChatSession): Promise<void> {
-    const launchEpoch = this.projectState.launchEpoch;
-    const provider = this.orchestration.provider;
-    const config = this.config;
-    if (
-      !this.database ||
-      !provider ||
-      !config ||
-      !this.agentSetup.complete ||
-      !this.agentSetup.enabled.includes(provider)
-    ) {
-      this.changed();
-      return;
-    }
-    if (!Object.hasOwn(config.agents, provider)) {
-      session.chatError = `Unavailable orchestration provider: ${provider}`;
-      this.changed();
-      return;
-    }
-    // Paths are generated by the main process, never accepted from the renderer or agent.
-    const directory = join(
-      this.chatStore?.root ?? join(dirname(this.database.path), ".code60_workspace"),
-      randomUUID(),
-    );
-    session.chatDirectory = directory;
-    try {
-      const mcpServers = await this.mcpAgentServer(session);
-      const chat = await prepareOrchestrationChat(
-        this.memory.attach(
-          this.deps,
-          "project",
-          this.workspace?.dir ?? null,
-          `${directory}:branch:0`,
-        ),
-        directory,
-        provider,
-        config,
-        {
-          mcpServers,
-          sessionResources: this.connectorResources("project-chat", this.workspace?.dir),
-          orchestrationAutoApproval: this.orchestrationAutoApproval,
-          initialSettings: this.modelDefaults.selections(provider, "orchestrator"),
-          promptContext: () =>
-            `${assembleOperatingContract(this.activePrompts()["contract.operating"])}\n\n${this.knowledgeModel.knowledgeContext(session)}`,
-          usageAttribution: {
-            surface: "project-chat",
-            conversationId: basename(directory),
-            ...(this.workspace?.dir ? { projectId: logProjectId(this.workspace.dir) } : {}),
-          },
-        },
-      );
-      this.attachChat(session, chat);
-      if (this.closing || launchEpoch !== this.projectState.launchEpoch) {
-        await chat.shutdown(this.forceClosing);
-        await this.closeMcpGateway(session);
-        return;
-      }
-      session.selectedAt = Date.now();
-      await this.saveChat(session);
-      chat.start();
-    } catch (error) {
-      await session.chat?.shutdown();
-      await this.closeMcpGateway(session);
-      session.chatError = message(error);
-    }
-    this.changed();
-  }
-
-  private attachChat(session: ChatSession, chat: Orchestrator): void {
-    session.chat = chat;
-    const gateway = session.mcpGateway;
-    void chat.done
-      .then(async () => {
-        const browser = session.browserChat === chat ? session.browser : undefined;
-        await Promise.all([gateway?.close(), browser?.shutdown()]);
-        if (session.browserChat === chat && session.browser === browser) {
-          session.browser = undefined;
-          session.browserChat = undefined;
-          session.browserTurn = undefined;
-        }
-        if (session.mcpGateway === gateway) session.mcpGateway = undefined;
-      })
-      .catch(() => {});
-    session.chatDisposers = [
-      chat.onEvent(
-        this.projectHost.bind((event) => {
-          if (session.chat === chat) {
-            if (event.type === "prompt") session.browserTurn = event.turn;
-            if (
-              event.type === "turnEnd" ||
-              (event.type === "status" && !ACTIVE_STATUSES.has(event.status))
-            ) {
-              session.browserTurn = undefined;
-              if (event.type !== "turnEnd" || event.stopReason !== "end_turn")
-                void session.browser?.cancel().catch(() => {
-                  session.chatError = "Browser cleanup requires retry.";
-                  this.changed();
-                });
-            }
-          }
-          session.activity.event(event);
-          session.replies.event(event);
-          if (
-            session.plans?.active() &&
-            ((event.type === "status" &&
-              ["failed", "timed_out", "cancelled", "interrupted"].includes(event.status)) ||
-              (event.type === "turnEnd" && event.stopReason !== "end_turn"))
-          ) {
-            this.conversations.pause(session);
-            void this.exclusive(async () => {
-              await this.planning.pausePlan(session, "The plan conversation stopped or failed.");
-              this.changed();
-            }).catch((cause: unknown) => {
-              session.chatError = message(cause);
-              this.changed();
-            });
-          }
-          this.changed();
-          const entry = { revision: this.revision, event };
-          session.chatEvents.push(entry);
-          session.chatPending.push(entry);
-          if (event.type === "turnEnd" && event.stopReason === "end_turn") this.titleChat(session);
-          if (
-            event.type === "turnEnd" ||
-            (event.type === "status" && !ACTIVE_STATUSES.has(event.status))
-          )
-            this.persistChatSoon(session);
-          if (event.type === "status" && event.status === "idle") {
-            this.planning.schedulePlans();
-            this.reviewing.scheduleFeedback();
-            this.conversations.scheduleUpdates();
-          }
-        }),
-      ),
-      chat.onChange(
-        this.projectHost.bind(() => {
-          if (chat.runs()[0]?.stopping) session.activity.invalidate();
-          this.changed();
-        }),
-      ),
-      chat.onWarning(
-        this.projectHost.bind((warning) => {
-          session.chatError = warning;
-          session.activity.invalidate();
-          this.changed();
-        }),
-      ),
-    ];
-  }
-
-  private async continueChat(
-    session: ChatSession,
-    text: string,
-    origin: "automatic" | undefined,
-    deliveredText: string | undefined,
-    taskId: string,
-  ): Promise<void> {
-    if (!this.chatStore || !session.saved || !session.chatDirectory || !this.config)
-      throw new Error("Saved chat context is unavailable");
-    const saved = session.saved;
-    this.requireEnabled(saved.provider);
-    const command = this.config.agents[saved.provider]?.command;
-    if (
-      !command ||
-      createHash("sha256").update(JSON.stringify(command)).digest("hex") !== saved.commandHash
-    )
-      throw new Error(
-        "This chat's provider command changed. Restore its verified provider or start a new chat.",
-      );
-    const directory = await this.chatStore.directory(saved.directoryId);
-    const { record, events, agentAlive } = await this.chatHistory(saved);
-    if (ACTIVE_STATUSES.has(record.status) || agentAlive)
-      throw new Error(
-        "The saved chat still has a live owning or agent process. Stop it before continuing.",
-      );
-    const task = session.tasks.find((task) => task.id === taskId);
-    if (!task || task.project !== (this.workspace?.dir ?? null))
-      throw new Error("Open the originating task's project before continuing");
-    if (session.restored) {
-      await this.loadChatHistory(session);
-      session.plans = await this.openPlanStore(directory, record.id);
-    }
-    const previousTask = session.taskId;
-    session.taskId = taskId;
-    const deliveries = task.deliveries ? [...task.deliveries] : [];
-    task.deliveries = [...deliveries, record.turns + 1];
-    try {
-      await this.saveChat(session);
-    } catch (cause) {
-      session.taskId = previousTask;
-      task.deliveries = deliveries;
-      throw cause;
-    }
-    let chat: Orchestrator | undefined;
-    try {
-      for (const dispose of session.chatDisposers) dispose();
-      session.chatDisposers = [];
-      await this.closeMcpGateway(session);
-      chat = await prepareOrchestrationChat(
-        this.memory.attach(
-          this.deps,
-          "project",
-          this.workspace?.dir ?? null,
-          `${directory}:branch:${session.checkpoints?.revision ?? 0}`,
-        ),
-        directory,
-        saved.provider,
-        this.config,
-        {
-          recovery: record,
-          orchestrationAutoApproval: this.orchestrationAutoApproval,
-          initialSettings: this.modelDefaults.selections(saved.provider, "orchestrator"),
-          mcpServers: await this.mcpAgentServer(session),
-          sessionResources: this.connectorResources("project-chat", this.workspace?.dir),
-          promptContext: () =>
-            `${assembleOperatingContract(this.activePrompts()["contract.operating"])}\n\n${this.knowledgeModel.knowledgeContext(session)}`,
-          usageAttribution: {
-            surface: "project-chat",
-            conversationId: basename(directory),
-            ...(this.workspace?.dir ? { projectId: logProjectId(this.workspace.dir) } : {}),
-          },
-        },
-      );
-      this.attachChat(session, chat);
-      session.reviewTask = {
-        title: task.title,
-        turn: task.turn,
-        ...(task.reviewId ? { reviewId: task.reviewId } : {}),
-      };
-      const recovery = session.checkpoints?.rewound
-        ? { type: "handoff-required" as const, reason: "The conversation was rewound" }
-        : await chat.restore(record.id);
-      if (recovery.type === "handoff-required") {
-        const summary = buildHandoffPrompt(
-          session.checkpoints?.rewound
-            ? {
-                ...record,
-                firstPrompt: "",
-                reason: "",
-                turns: events.filter(
-                  (event, index) =>
-                    event.type === "prompt" && session.checkpoints?.visible(record.id, index),
-                ).length,
-              }
-            : record,
-          events.filter((_, index) => session.checkpoints?.visible(record.id, index) !== false),
-          this.activePrompts()["handoff.summary"],
-        );
-        await chat.handoff(
-          record.id,
-          summary,
-          text,
-          recovery.reason,
-          taskDelivery(task, deliveredText ?? text),
-          origin,
-        );
-      } else this.conversations.send(session, text, origin, deliveredText, taskId);
-      session.restored = false;
-      if (session.checkpoints?.rewound) await session.checkpoints.continued();
-      session.chatError = null;
-      session.historyRun = undefined;
-      // Recovery does not authorize saved plans, feedback, or historical workers.
-      if (origin === undefined) {
-        session.updatesPaused = false;
-        if (chat.runs()[0]?.status === "idle") this.titleChat(session);
-      }
-    } catch (cause) {
-      // An unstarted recovery retains its historical final status. It has no
-      // process to stop and its live-run completion promise has never started.
-      if (chat?.runs().some((run) => ACTIVE_STATUSES.has(run.status))) await chat.shutdown();
-      for (const dispose of session.chatDisposers) dispose();
-      session.chatDisposers = [];
-      session.chat = undefined;
-      await this.closeMcpGateway(session);
-      session.restored = true;
-      session.taskId = previousTask;
-      task.deliveries = deliveries;
-      this.persistChatSoon(session);
-      throw cause;
-    }
-  }
-  private async switchChatProvider(session: ChatSession, targetProvider: string): Promise<void> {
-    if (!this.database || !this.config) throw new Error("Connect to a database first");
-    this.requireEnabled(targetProvider);
-    const targetAgent = Object.hasOwn(this.config.agents, targetProvider)
-      ? this.config.agents[targetProvider]
-      : undefined;
-    if (!targetAgent) throw new Error(`Unavailable orchestration provider: ${targetProvider}`);
-    const run = session.run;
-    if (!run) throw new Error("This orchestration chat is no longer current");
-    const previousProvider = run.agent;
-    if (
-      previousProvider === targetProvider &&
-      !session.restored &&
-      session.chat &&
-      run.status === "idle"
-    )
-      return;
-    if (
-      !session.restored &&
-      (run.status === "queued" ||
-        run.status === "running" ||
-        run.status === "waiting" ||
-        run.stopping ||
-        run.modeChanging)
-    ) {
-      throw new Error("Wait for the current turn to finish before switching providers.");
-    }
-    if (session.restored && !session.historyLoaded) {
-      await this.loadChatHistory(session);
-    }
-    const visibleEvents = session.chatEvents
-      .filter((_, index) => session.checkpoints?.visible(run.id, index) !== false)
-      .map((entry) => entry.event);
-    const activeWorkers = [...this.conversations.workers]
-      .filter(([, worker]) => worker.generation === session.chatGeneration)
-      .flatMap(([id, worker]) => {
-        const status = this.liveView(id)?.status;
-        if (!status || !ACTIVE_STATUSES.has(status)) return [];
-        return [
-          {
-            id,
-            provider: worker.provider,
-            ...(worker.label ? { label: worker.label } : {}),
-            status,
-            target: basename(worker.directory),
-          },
-        ];
-      });
-    const hasPriorTurns =
-      run.turns > 0 ||
-      visibleEvents.some((event) => event.type === "prompt" || event.type === "message") ||
-      activeWorkers.length > 0;
-    let handoffSummary: string | undefined;
-    if (hasPriorTurns) {
-      const baseSummary = buildHandoffPrompt(
-        {
-          id: run.id,
-          agent: previousProvider,
-          status: run.status,
-          firstPrompt: "",
-          turns: run.turns,
-          base: run.branch === null ? null : "",
-          branch: run.branch,
-          worktree: run.worktree,
-          ownerPid: process.pid,
-          startedAt: this.deps.clock.now().toISOString(),
-          ...(run.reason ? { reason: run.reason } : {}),
-        },
-        visibleEvents,
-        this.activePrompts()["handoff.summary"],
-      );
-      handoffSummary = formatProviderHandoffSummary(baseSummary, activeWorkers);
-    }
-    const noteText = formatProviderHandoffNote(previousProvider, targetProvider, hasPriorTurns);
-    const initialSettings = this.modelDefaults.selections(targetProvider, "orchestrator");
-
-    if (!session.restored && session.chat && run.status === "idle") {
-      await session.chat.switchProvider(run.id, {
-        provider: targetProvider,
-        command: targetAgent.command,
-        initialSettings,
-        ...(handoffSummary ? { handoffSummary } : {}),
-        noteText,
-        ...(handoffSummary ? { noteDetail: handoffSummary } : {}),
-      });
-      session.chatError = null;
-      await this.saveChat(session, {
-        provider: targetProvider,
-        commandHash: commandIdentity(targetAgent.command),
-      });
-      this.conversations.scheduleUpdates();
-      this.changed();
-      return;
-    }
-
-    // Restored or ended project chat: verify the new provider session before replacing the chat.
-    if (!this.chatStore || !session.saved || !session.chatDirectory)
-      throw new Error("Saved chat context is unavailable");
-    const directory = await this.chatStore.directory(session.saved.directoryId);
-    const { record, agentAlive } = await this.chatHistory(session.saved, false);
-    if (ACTIVE_STATUSES.has(record.status) || agentAlive)
-      throw new Error(
-        "The saved chat still has a live owning or agent process. Stop it before switching providers.",
-      );
-    if (session.restored && !session.plans) {
-      session.plans = await this.openPlanStore(directory, record.id);
-    }
-    const hadGateway = Boolean(session.mcpGateway);
-    let nextChat: Orchestrator | undefined;
-    const buffered: RunEvent[] = [];
-    let stopBuffering: (() => void) | undefined;
-    try {
-      const mcpServers = await this.mcpAgentServer(session);
-      nextChat = await prepareOrchestrationChat(
-        this.memory.attach(
-          this.deps,
-          "project",
-          this.workspace?.dir ?? null,
-          `${directory}:branch:${session.checkpoints?.revision ?? 0}`,
-        ),
-        directory,
-        targetProvider,
-        this.config,
-        {
-          recovery: { ...record, agent: targetProvider },
-          orchestrationAutoApproval: this.orchestrationAutoApproval,
-          initialSettings,
-          mcpServers,
-          sessionResources: this.connectorResources("project-chat", this.workspace?.dir),
-          promptContext: () =>
-            `${assembleOperatingContract(this.activePrompts()["contract.operating"])}\n\n${this.knowledgeModel.knowledgeContext(session)}`,
-          usageAttribution: {
-            surface: "project-chat",
-            conversationId: basename(directory),
-            ...(this.workspace?.dir ? { projectId: logProjectId(this.workspace.dir) } : {}),
-          },
-        },
-      );
-      stopBuffering = nextChat.onEvent((event) => buffered.push(event));
-      await nextChat.switchProvider(record.id, {
-        provider: targetProvider,
-        command: targetAgent.command,
-        initialSettings,
-        ...(handoffSummary ? { handoffSummary } : {}),
-        noteText,
-        ...(handoffSummary ? { noteDetail: handoffSummary } : {}),
-      });
-      stopBuffering();
-    } catch (cause) {
-      stopBuffering?.();
-      if (nextChat?.runs().some((entry) => ACTIVE_STATUSES.has(entry.status)))
-        await nextChat.shutdown(true).catch(() => {});
-      if (!hadGateway) await this.closeMcpGateway(session).catch(() => {});
-      throw cause;
-    }
-    for (const dispose of session.chatDisposers) dispose();
-    session.chatDisposers = [];
-    this.attachChat(session, nextChat);
-    for (const event of buffered) {
-      session.activity.event(event);
-      session.replies.event(event);
-      this.changed();
-      const entry = { revision: this.revision, event };
-      session.chatEvents.push(entry);
-      session.chatPending.push(entry);
-    }
-    session.restored = false;
-    session.historyRun = undefined;
-    session.chatError = null;
-    session.updatesPaused = false;
-    await this.saveChat(session, {
-      provider: targetProvider,
-      commandHash: commandIdentity(targetAgent.command),
-    });
-    this.conversations.scheduleUpdates();
-    this.changed();
-  }
-
-  private async undoChatRequest(
-    session: ChatSession,
-    request: Extract<OrchestrationChatAction, { type: "undo-request" }>,
-  ): Promise<ChatUndoResult | undefined> {
-    // Undo hides events up to the current history length and rewinds plans, so both must be
-    // the real saved ones rather than the empty placeholders of a chat that was never opened.
-    await this.ensureChatHistory(session);
-    const checkpoints = await this.chatCheckpoints(session);
-    const checkpoint = checkpoints.undoTarget;
-    if (!checkpoint || checkpoint.id !== request.checkpointId)
-      throw new Error("This request is no longer the latest checkpoint");
-    const targets = [
-      ...new Set([
-        ...checkpoint.operations.map((entry) => entry.project),
-        ...[...this.conversations.workers.values()]
-          .filter((worker) => worker.generation === session.chatGeneration)
-          .map((worker) => worker.directory),
-      ]),
-    ];
-    if (
-      !(await this.dialogs.confirm(
-        "undo-request",
-        `Rewind to before “${checkpoint.text.slice(0, 240)}” and restore this conversation's changes.\n${targets.join("\n") || "No recorded file changes."}${request.replacesDraft ? "\nYour unsent composer draft will be replaced with the original request." : ""}`,
-      ))
-    )
-      return;
-    session.rewinding = true;
-    session.titleTask?.abort.abort();
-    session.workerScope = randomUUID();
-    this.conversations.pause(session);
-    try {
-      await this.closeMcpGateway(session);
-      // Queued dispatches run behind this action and will reject their retired scope.
-      await this.ragIndex.cancelRag();
-      const workers = new Set(
-        [...this.conversations.workers]
-          .filter(([, worker]) => worker.generation === session.chatGeneration)
-          .map(([id]) => id),
-      );
-      await checkpoints.retainWorkers(checkpoint.id, [...workers]);
-      await Promise.all([
-        session.chat?.shutdown(),
-        ...[...this.batches.keys()].flatMap((batch) =>
-          batch
-            .runs()
-            .filter((run) => workers.has(run.id))
-            .map((run) => batch.stop(run.id)),
-        ),
-      ]);
-      for (const task of session.tasks)
-        if (task.reviewId) await this.diffReads.cancel(undefined, `capture:${task.reviewId}`);
-      session.restored = true;
-      this.memory.cancelConversation(session.run?.id ?? "");
-      const restored = await checkpoints.restore(checkpoint.id, session.chatEvents.length);
-      const dispatched = [
-        ...workers,
-        ...this.conversations.dispatchedWorkers(session, this.workspace?.dir).keys(),
-      ];
-      session.tasks = session.tasks.slice(0, restored.taskCount);
-      session.taskId = session.tasks.at(-1)?.id;
-      session.reviewTask = undefined;
-      this.conversations.forgetWorkers(session);
-      // Workers of the rewound tasks no longer belong to this chat; keep them out of the chat list.
-      this.conversations.retire(session, dispatched, this.workspace?.dir);
-      await session.titleTask?.done;
-      session.title = restored.title ?? undefined;
-      session.titleAttempted = restored.title != null;
-      await session.plans?.rewind(restored.plans);
-      await this.memory.rewind(
-        `project:${restored.continuityKey ?? session.chatDirectory}`,
-        restored.turn,
-      );
-      for (const worker of restored.workers)
-        await this.memory.rewind(`worker:${worker.runId}`, worker.turn);
-      session.activity.invalidate();
-      session.replies.reset(
-        session.chatEvents
-          .filter((_, index) => checkpoints.visible(restored.runId, index))
-          .map((entry) => entry.event),
-      );
-      await this.saveChat(session);
-      await checkpoints.complete(checkpoint.id);
-      this.changed();
-      return {
-        type: "rewound",
-        checkpointId: checkpoint.id,
-        text: restored.text,
-        ...(restored.references.length ? { references: restored.references } : {}),
-      };
-    } finally {
-      session.rewinding = false;
-      this.changed();
-    }
-  }
-  async customAgent(value: unknown) {
-    if (!this.relay) throw new Error("Custom assistants are unavailable");
-    const response = await this.relay.manage(value);
-    if (response.conversationId) this.relaySelected = true;
-    this.changed();
-    return response;
-  }
-
-  orchestrationChatAction(value: OrchestrationChatAction): Promise<ChatUndoResult | undefined> {
-    const request = parseOrchestrationChatAction(value);
-    const local =
-      "id" in request &&
-      request.id &&
-      !this.relaySelected &&
-      this.projectHost.current.state.conversations.sessions.some(
-        (session) => session.run?.id === request.id,
-      );
-
-    if (
-      this.relay &&
-      !local &&
-      request.type !== "new" &&
-      (this.relay.owns(request.id) || (request.id === null && this.relaySelected))
-    ) {
-      if (request.type === "switch-provider") {
-        try {
-          this.requireEnabled(request.provider);
-        } catch (cause) {
-          return Promise.reject(cause);
-        }
-      }
-      return this.relay.action(request).then((result) => {
-        // Select only once Relay accepted the action, so a rejected request changes nothing.
-        if (request.type === "select") this.relaySelected = true;
-        this.changed();
-        return result;
-      });
-    }
-    if (request.type === "history")
-      return Promise.reject(new Error("History paging is Relay-only"));
-    const owner =
-      request.type === "new" && request.projectId
-        ? this.projectHost.byId(request.projectId)
-        : local
-          ? this.projectHost.current
-          : "id" in request && request.id
-            ? this.projectHost
-                .all()
-                .find((owner) =>
-                  owner.state.conversations.sessions.some(
-                    (session) => session.run?.id === request.id,
-                  ),
-                )
-            : this.projectHost.current;
-    if (this.relay && !owner)
-      return Promise.reject(new Error("This orchestration chat is no longer current"));
-    if (owner && owner !== this.projectHost.current)
-      return this.projectHost.run(owner, () => this.orchestrationChatAction(request));
-    if (this.relay && !this.workspace)
-      return Promise.reject(new Error("Open a project to create or use a project chat."));
-    // A provider operation inside exclusive() may itself be waiting for this decision.
-    if (request.type === "permission") {
-      if (this.closing) return Promise.reject(new Error("The app is stopping"));
-      const session = this.conversations.sessions.find((entry) => entry.run?.id === request.id);
-      return session?.chat?.answerPermission(request.permissionId, request.answer)
-        ? Promise.resolve(undefined)
-        : Promise.reject(new Error("This approval request is no longer pending"));
-    }
-    if (request.type === "set-mode")
-      return this.changeHarnessMode(request.id, request.change, true).then(() => undefined);
-    if (request.type === "save-model-default")
-      return this.saveModelDefault(request.id, true).then(() => undefined);
-    if (this.orchestration.provider) this.requireEnabled(this.orchestration.provider);
-    const target = this.projectHost.current;
-    const action = this.exclusive(async () => {
-      if (request.type === "new") {
-        if (!this.database) throw new Error("Connect to a database first");
-        const provider = this.orchestration.provider;
-        if (!provider || !Object.hasOwn(this.config?.agents ?? {}, provider))
-          throw new Error("Select an available orchestration provider");
-        const session = this.conversations.create();
-        await this.startChat(session);
-        return;
-      }
-      const session =
-        request.id === null
-          ? this.conversations.current
-          : this.conversations.sessions.find((entry) => entry.run?.id === request.id);
-      const run = session?.run;
-      if (!session || request.id !== (run?.id ?? null))
-        throw new Error("This orchestration chat is no longer current");
-      if (request.type === "undo-request") return this.undoChatRequest(session, request);
-      if (request.type === "switch-provider") {
-        await this.switchChatProvider(session, request.provider);
-        return;
-      }
-      if (request.type === "select") {
-        if (session.archived && !run?.pending.length) throw new Error("This chat is archived");
-        this.conversations.current = session;
-        await this.loadChatHistory(session).catch(() => {
-          session.chatError =
-            "Saved chat history or plans could not be read safely. Files were preserved; repair them or start a new chat.";
-        });
-        session.selectedAt = Date.now();
-        await this.saveChat(session);
-      } else if (request.type === "rename") {
-        session.title = request.title.trim();
-        session.titleTask?.abort.abort();
-        await this.saveChat(session);
-      } else if (request.type === "archive") {
-        const archived = session.archived;
-        session.archived = true;
-        try {
-          await this.saveChat(session);
-        } catch (cause) {
-          session.archived = archived;
-          throw cause;
-        }
-        if (this.conversations.current === session) {
-          const next = this.conversations.sessions.find((entry) => !entry.archived);
-          if (next) {
-            this.conversations.current = next;
-            await this.loadChatHistory(next).catch(() => {
-              next.chatError =
-                "Saved chat history or plans could not be read safely. Files were preserved; repair them or start a new chat.";
-            });
-          }
-        }
-      } else if (request.type === "resume-updates") {
-        if (session.restored || !session.chat)
-          throw new Error("Continue the stopped chat explicitly first");
-        this.conversations.resume(session);
-        this.planning.schedulePlans();
-        this.reviewing.scheduleFeedback();
-      } else if (request.type === "restart") {
-        if (!this.database) throw new Error("Connect to a database first");
-        if (!this.orchestration.provider) throw new Error("Select an orchestration provider");
-        this.conversations.current = session;
-        await this.syncOrchestrationChat(true);
-      } else if (request.type === "continue-task") {
-        const task = session.tasks.find((task) => task.id === request.taskId);
-        if (!task || task.project !== (this.workspace?.dir ?? null))
-          throw new Error("Open this task's project before continuing");
-        const prompt = this.activePrompts()["task.continue"];
-        if (!session.restored && session.chat && run?.status === "idle")
-          await this.sendTask(session, prompt, "automatic", task.id);
-        else await this.continueChat(session, prompt, "automatic", undefined, task.id);
-      } else if (request.type === "send") {
-        let deliveredText: string | undefined;
-        if (request.command !== undefined) {
-          const command =
-            this.requireDatabase().command(request.command) ??
-            BUILTIN_COMMANDS.find((entry) => entry.name === request.command);
-          if (!command) throw new Error(`Command $${request.command} no longer exists`);
-          deliveredText = expandCommand(command, request.text);
-        }
-        if (!run) throw new Error("No orchestration session is available");
-        if (!session.restored && run.status !== "idle" && ACTIVE_STATUSES.has(run.status))
-          throw new Error("Wait for the current turn to end before sending");
-        // The checkpoint records the history and plans this request starts from. A restored chat
-        // that was never opened has neither loaded yet, and recording that empty state would let
-        // Undo of this one message wipe every earlier turn and plan.
-        await this.ensureChatHistory(session);
-        const checkpoints = await this.chatCheckpoints(session);
-        if (request.references?.length)
-          deliveredText =
-            (deliveredText ?? request.text) +
-            (await savedChatReferences(request.references, (id) => {
-              const store = this.reviewing.reviewStore(this.requireWorkspace().dir);
-              if (store.get(id).chatId !== run.id)
-                throw new Error("The reference belongs to another chat");
-              return store;
-            }));
-        const before = session.chatEvents.length;
-        const checkpointId = await checkpoints.begin({
-          runId: run.id,
-          turn: run.turns + 1,
-          text: request.text,
-          references: request.references ?? [],
-          before,
-          taskCount: session.tasks.length,
-          title: session.title ?? null,
-          continuityKey: `${session.chatDirectory}:branch:${checkpoints.revision}`,
-          workers: [...this.conversations.workers]
-            .filter(([, worker]) => worker.generation === session.chatGeneration)
-            .map(([runId]) => {
-              const view = this.liveView(runId);
-              return {
-                runId,
-                turn:
-                  (view?.turns ?? 0) +
-                  (view && (view.status === "running" || view.status === "waiting") ? 0 : 1),
-              };
-            }),
-          plans:
-            session.plans
-              ?.list()
-              .map((plan) => session.plans?.get(plan.id))
-              .filter((plan): plan is Plan => !!plan) ?? [],
-        });
-        const task = captureTask(request.text, run.turns + 1, this.workspace?.dir ?? null);
-        const previous = session.taskId;
-        session.tasks.push(task);
-        session.taskId = task.id;
-        session.deliveryPending = true;
-        try {
-          await this.saveChat(session);
-          if (session.restored || !ACTIVE_STATUSES.has(run.status))
-            await this.continueChat(session, request.text, undefined, deliveredText, task.id);
-          else this.conversations.send(session, request.text, undefined, deliveredText, task.id);
-        } catch (cause) {
-          session.tasks = session.tasks.filter((entry) => entry !== task);
-          session.taskId = previous;
-          // Nothing reached the chat, so the request's checkpoint must not remain as an Undo target.
-          if (session.chatEvents.length === before)
-            await checkpoints.abandon(checkpointId).catch(() => {});
-          this.persistChatSoon(session);
-          throw cause;
-        } finally {
-          session.deliveryPending = false;
-          this.conversations.scheduleUpdates();
-        }
-      } else if (!session.chat || !run) throw new Error("No orchestration session is available");
-      else if (request.type === "cancel") {
-        session.browserTurn = undefined;
-        if (!session.chat.cancelTurn(run.id)) throw new Error("No turn is in progress");
-        this.conversations.pause(session);
-        await session.browser?.cancel();
-        await this.planning.pausePlan(session, "Stopped. Inspect previous work before resuming.");
-      } else {
-        session.browserTurn = undefined;
-        this.conversations.pause(session);
-        await this.planning.pausePlan(session, "Conversation stopped.");
-        const results = await Promise.allSettled([
-          this.closeMcpGateway(session),
-          session.chat.shutdown(),
-        ]);
-        if (results.some((result) => result.status === "rejected"))
-          throw new Error("Some conversation processes could not be stopped. Retry cleanup.");
-      }
-      this.changed();
-    });
-    if (request.type !== "select" && request.type !== "new") return action;
-    // Switch the visible project and leave Relay only after the chat action succeeded.
-    return action.then((result) => {
-      if (target.closed) return result;
-      this.projectHost.select(target);
-      this.relaySelected = false;
-      this.changed(target.id);
-      return result;
-    });
-  }
   get hasActiveWork(): boolean {
     return (
       this.relay?.active ||
@@ -2568,57 +1474,6 @@ export class ApplicationHost {
           ),
         )
     );
-  }
-
-  private titleChat(session: ChatSession): void {
-    if (
-      session.title ||
-      session.titleAttempted ||
-      this.closing ||
-      session.revoked ||
-      session.updatesPaused
-    )
-      return;
-    const visible = session.chatEvents.filter(
-      (_, index) => session.checkpoints?.visible(session.run?.id ?? "", index) !== false,
-    );
-    const first = visible.find(
-      ({ event }) => event.type === "prompt" && event.origin !== "automatic",
-    )?.event;
-    if (first?.type !== "prompt") return;
-    let reply = "";
-    for (const { event } of visible) {
-      if (event.type === "message") reply += event.text.slice(0, 8_000 - reply.length);
-      if (reply.length === 8_000) break;
-    }
-    if (!reply.trim()) return;
-    const provider = this.orchestration.provider;
-    const agent = provider ? this.config?.agents[provider] : undefined;
-    if (!provider || !agent) return;
-    session.titleAttempted = true;
-    const abort = new AbortController();
-    const done = (async () => {
-      const cwd = await this.helpers.use();
-      const title = await generateChatTitle(
-        this.deps.agents,
-        { name: provider, command: agent.command, cwd },
-        first.text,
-        reply,
-        abort.signal,
-        this.activePrompts()["utility.chat-title"],
-      );
-      if (!abort.signal.aborted && !session.revoked && !session.title) {
-        session.title = title;
-        this.persistChatSoon(session);
-        this.changed();
-      }
-    })()
-      // A title failure must never fail the conversation.
-      .catch(() => {})
-      .finally(() => {
-        session.titleTask = undefined;
-      });
-    session.titleTask = { abort, done };
   }
 
   get active(): boolean {
@@ -2819,7 +1674,7 @@ export class ApplicationHost {
           this.databaseError = `Could not reconnect to the saved database. ${message(error)}`;
         }
       }
-      await this.syncOrchestrationChat();
+      await this.chats.syncOrchestrationChat();
       await this.restoreOpenProjects();
       this.changed();
       this.poller.context(this.active);
@@ -2944,7 +1799,7 @@ export class ApplicationHost {
         await this.clearWorkspace();
         this.savedPrompts = this.readPrompts(database);
       }
-      await this.syncOrchestrationChat();
+      await this.chats.syncOrchestrationChat();
       this.changed();
     }).then(
       () => {
@@ -3019,7 +1874,7 @@ export class ApplicationHost {
         // went with it; record them in the new database's application context.
         this.savedPrompts = this.readPrompts(database);
         await this.reloadConfig();
-        await this.syncOrchestrationChat();
+        await this.chats.syncOrchestrationChat();
         await this.restoreOpenProjects();
       });
       this.poller.invalidate(["history", "worktrees", "files", "configurations"]);
@@ -3201,7 +2056,7 @@ export class ApplicationHost {
       } catch (cause) {
         this.warnings.push(`Reviews unavailable: ${message(cause)}`);
       }
-      await this.syncProjectChat(false, !restoring);
+      await this.chats.syncProjectChat(false, !restoring);
     });
     this.projectSessionPaths = paths;
     if (!restoring) {
@@ -3221,7 +2076,7 @@ export class ApplicationHost {
     this.projectHost.select(owner);
     this.relaySelected = !owner.state.conversations.current.run;
     await this.projectHost.run(owner, () =>
-      this.loadChatHistory(this.conversations.current).catch(() => {
+      this.chats.loadChatHistory(this.conversations.current).catch(() => {
         this.conversations.current.chatError =
           "Saved chat history or plans could not be read safely. Files were preserved; repair them or start a new chat.";
       }),
@@ -3371,7 +2226,7 @@ export class ApplicationHost {
       ...this.conversations.sessions.map((session) =>
         this.planning.pausePlan(session, "Project work stopped."),
       ),
-      ...this.conversations.sessions.map((session) => this.closeMcpGateway(session)),
+      ...this.conversations.sessions.map((session) => this.chats.closeMcpGateway(session)),
     ]);
     if (results.some((result) => result.status === "rejected"))
       throw new Error("Some project-owned work could not be stopped");
@@ -4062,24 +2917,6 @@ export class ApplicationHost {
     return undefined;
   }
 
-  private requireScope(scope: string, session: ChatSession): Workspace {
-    this.conversations.requireScope(scope, session);
-    return this.requireWorkspace();
-  }
-
-  private async assertCapacity(session: ChatSession, ownReservation = 0): Promise<void> {
-    const config = this.config ?? (await this.readConfig());
-    this.conversations.assertCapacity(session, config.maxParallel, ownReservation);
-  }
-
-  /** Runs one worker tool for the current chat. Every change is serialized and scope-checked. */
-  private chatExclusive<T>(session: ChatSession, operation: () => Promise<T>): Promise<T> {
-    return this.exclusive(async () => {
-      this.conversations.assertCurrent(session);
-      return operation();
-    });
-  }
-
   async stopAll(): Promise<void> {
     const results = await Promise.allSettled([
       this.memory.stop(),
@@ -4118,7 +2955,7 @@ export class ApplicationHost {
       for (const session of this.conversations.sessions) this.conversations.pause(session);
       for (const session of this.conversations.sessions) session.titleTask?.abort.abort();
       const stopped = await Promise.allSettled([
-        ...this.conversations.sessions.map((session) => this.closeMcpGateway(session)),
+        ...this.conversations.sessions.map((session) => this.chats.closeMcpGateway(session)),
         ...this.conversations.sessions.map((session) => session.titleTask?.done),
         ...this.conversations.sessions.map((session) =>
           this.planning.pausePlan(session, "Stopped. Inspect previous work before resuming."),
@@ -4206,7 +3043,7 @@ export class ApplicationHost {
     this.database?.close();
     this.database = undefined;
     const gateways = await Promise.allSettled(
-      this.conversations.sessions.map((session) => this.closeMcpGateway(session)),
+      this.conversations.sessions.map((session) => this.chats.closeMcpGateway(session)),
     );
     if ([...preparation, ...stopped, ...gateways].some((result) => result.status === "rejected"))
       throw new Error(

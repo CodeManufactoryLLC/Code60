@@ -107,7 +107,7 @@ describe.skipIf(!sqliteAvailable)("project chat mid-chat provider switching", ()
     if (!chatId) throw new Error("Missing chat run");
     expect(controller.snapshot().chat.run?.agent).toBe("claude");
 
-    await controller.orchestrationChatAction({
+    await controller.chats.orchestrationChatAction({
       type: "switch-provider",
       id: chatId,
       provider: "codex",
@@ -131,7 +131,11 @@ describe.skipIf(!sqliteAvailable)("project chat mid-chat provider switching", ()
 
     // First prompt on a 0-turn switch does not inject a handoff summary wrapper.
     const codexSession = agents.sessions.at(-1) as FakeSession;
-    await controller.orchestrationChatAction({ type: "send", id: chatId, text: "First question" });
+    await controller.chats.orchestrationChatAction({
+      type: "send",
+      id: chatId,
+      text: "First question",
+    });
     await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
     expect(codexSession.prompts).toHaveLength(1);
     expect(codexSession.prompts[0]).toContain("First question");
@@ -148,14 +152,14 @@ describe.skipIf(!sqliteAvailable)("project chat mid-chat provider switching", ()
     const chatId = controller.snapshot().chat.run?.id;
     if (!chatId) throw new Error("Missing chat run");
 
-    await controller.orchestrationChatAction({
+    await controller.chats.orchestrationChatAction({
       type: "send",
       id: chatId,
       text: "Analyze authentication flow",
     });
     await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
 
-    await controller.orchestrationChatAction({
+    await controller.chats.orchestrationChatAction({
       type: "switch-provider",
       id: chatId,
       provider: "codex",
@@ -178,7 +182,7 @@ describe.skipIf(!sqliteAvailable)("project chat mid-chat provider switching", ()
     );
 
     const codexSession = agents.sessions.at(-1) as FakeSession;
-    await controller.orchestrationChatAction({
+    await controller.chats.orchestrationChatAction({
       type: "send",
       id: chatId,
       text: "Now write the fix",
@@ -189,7 +193,7 @@ describe.skipIf(!sqliteAvailable)("project chat mid-chat provider switching", ()
     expect(codexSession.prompts[0]).toContain("Now write the fix");
 
     // Second turn after switch does not re-inject the handoff summary.
-    await controller.orchestrationChatAction({
+    await controller.chats.orchestrationChatAction({
       type: "send",
       id: chatId,
       text: "Third message",
@@ -235,7 +239,7 @@ describe.skipIf(!sqliteAvailable)("project chat mid-chat provider switching", ()
 
     // Reject switching to a provider that is not connected/enabled.
     await expect(
-      controller.orchestrationChatAction({
+      controller.chats.orchestrationChatAction({
         type: "switch-provider",
         id: chatId,
         provider: "droid",
@@ -245,7 +249,7 @@ describe.skipIf(!sqliteAvailable)("project chat mid-chat provider switching", ()
     // Zero-downtime rollback when target provider fails to start.
     agents.startError = new Error("auth expired");
     await expect(
-      controller.orchestrationChatAction({
+      controller.chats.orchestrationChatAction({
         type: "switch-provider",
         id: chatId,
         provider: "codex",
@@ -261,7 +265,7 @@ describe.skipIf(!sqliteAvailable)("project chat mid-chat provider switching", ()
         .chat.events.some((entry) => entry.event.type === "note" && entry.event.kind === "handoff"),
     ).toBe(false);
     // Post-failure liveness: existing Claude session still accepts follow-up turns!
-    await controller.orchestrationChatAction({
+    await controller.chats.orchestrationChatAction({
       type: "send",
       id: chatId,
       text: "Verify Claude is still live",
@@ -271,14 +275,14 @@ describe.skipIf(!sqliteAvailable)("project chat mid-chat provider switching", ()
 
     // Reject switching while a turn is actively running.
     hangNext = true;
-    await controller.orchestrationChatAction({
+    await controller.chats.orchestrationChatAction({
       type: "send",
       id: chatId,
       text: "Long running turn",
     });
     await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("running"));
     await expect(
-      controller.orchestrationChatAction({
+      controller.chats.orchestrationChatAction({
         type: "switch-provider",
         id: chatId,
         provider: "codex",
@@ -290,7 +294,7 @@ describe.skipIf(!sqliteAvailable)("project chat mid-chat provider switching", ()
     // Allow switching from an ended/failed chat directly to Codex.
     originalSession.crash();
     await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("failed"));
-    await controller.orchestrationChatAction({
+    await controller.chats.orchestrationChatAction({
       type: "switch-provider",
       id: chatId,
       provider: "codex",
@@ -298,7 +302,7 @@ describe.skipIf(!sqliteAvailable)("project chat mid-chat provider switching", ()
     expect(controller.snapshot().chat.run?.agent).toBe("codex");
     expect(controller.snapshot().chat.run?.status).toBe("idle");
     const recoveredSession = agents.sessions.at(-1) as FakeSession;
-    await controller.orchestrationChatAction({
+    await controller.chats.orchestrationChatAction({
       type: "send",
       id: chatId,
       text: "Continue after crash",

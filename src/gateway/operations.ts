@@ -171,7 +171,7 @@ export function applicationOperations(
     "github-connection": (action) => controller.githubPage.github(action),
     "github-overview": (request) => controller.githubPage.githubOverview(request),
     "github-repositories": () => controller.githubPage.githubRepositories(),
-    "custom-agent": (value) => controller.customAgent(value),
+    "custom-agent": (value) => controller.chats.customAgent(value),
 
     "logs-query": (query) => {
       const directory = controller.snapshot().directory;
@@ -253,7 +253,7 @@ export function applicationOperations(
     "poll-paused": (paused) => controller.setPollingPaused(paused),
     visibility: (visibility) => controller.setVisibility(visibility),
 
-    "orchestration-chat": (action) => controller.orchestrationChatAction(action),
+    "orchestration-chat": (action) => controller.chats.orchestrationChatAction(action),
     "provider-action": (action) => controller.providers.providerAction(action),
     "setup-begin": (request) => controller.providers.beginAgentSetup(request),
     "setup-attempt": (request) => controller.providers.attemptAgentSetup(request),

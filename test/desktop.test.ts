@@ -6,10 +6,7 @@ import { basename, join, sep } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ChatStore } from "../src/application/chat-store.js";
 import { ApplicationHost } from "../src/application/controller.js";
-import type {
-  ChatSession,
-  ConversationCoordinator,
-} from "../src/application/conversation-coordinator.js";
+import type { ConversationCoordinator } from "../src/application/conversation-coordinator.js";
 import type { McpRuntimePorts } from "../src/application/index.js";
 import type { DesktopPreferences } from "../src/application/preferences.js";
 import { ProjectSessionStore } from "../src/application/project-session.js";
@@ -400,12 +397,12 @@ it("saves main-owned confirmed model defaults by role, applies only to new sessi
   await setProvider("claude");
   await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
   const chatId = controller.snapshot().chat.run?.id as string;
-  await controller.orchestrationChatAction({
+  await controller.chats.orchestrationChatAction({
     type: "set-mode",
     id: chatId,
     change: { source: "config", configId: "model", value: "m2" },
   });
-  await controller.orchestrationChatAction({ type: "save-model-default", id: chatId });
+  await controller.chats.orchestrationChatAction({ type: "save-model-default", id: chatId });
   expect(modelDefaults.providers.claude?.orchestrator).toEqual([
     { configId: "model", value: "m2", name: "Two" },
   ]);
@@ -416,7 +413,7 @@ it("saves main-owned confirmed model defaults by role, applies only to new sessi
   ).toBe("m1");
   await controller.action({ type: "save-model-default", id: workerId });
   expect(modelDefaults.providers.claude?.worker?.[0]?.value).toBe("m1");
-  await controller.orchestrationChatAction({ type: "new" });
+  await controller.chats.orchestrationChatAction({ type: "new" });
   await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
   expect(controller.snapshot().chat.run?.sessionState?.settings?.controls[0]?.currentValue).toBe(
     "m2",
@@ -448,13 +445,13 @@ describe("database-wide RAG discovery", {
     await setProvider("claude");
     await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
     const chat = controller.snapshot().chat.run?.id ?? "";
-    await controller.orchestrationChatAction({
+    await controller.chats.orchestrationChatAction({
       type: "send",
       id: chat,
       text: "Remember this chat request",
     });
     await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
-    await controller.orchestrationChatAction({ type: "archive", id: chat });
+    await controller.chats.orchestrationChatAction({ type: "archive", id: chat });
     await controller.stopAll();
     const starts = agents.sessions.length;
     const workspace = await openWorkspace(
@@ -507,9 +504,13 @@ describe("database-wide RAG discovery", {
     await setProvider("claude");
     await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
     const id = controller.snapshot().chat.run?.id as string;
-    await controller.orchestrationChatAction({ type: "send", id, text: "DISCARDED_RAG_REQUEST" });
+    await controller.chats.orchestrationChatAction({
+      type: "send",
+      id,
+      text: "DISCARDED_RAG_REQUEST",
+    });
     await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
-    await controller.orchestrationChatAction({
+    await controller.chats.orchestrationChatAction({
       type: "undo-request",
       id,
       checkpointId: controller.snapshot().chat.checkpoint?.id as string,
@@ -593,11 +594,11 @@ describe("retained project runtimes", {
     const a = await project("restart-a");
     const chat = await newChat(a.id);
     const id = chat.run?.id as string;
-    await controller.orchestrationChatAction({ type: "send", id, text: "Saved exchange" });
+    await controller.chats.orchestrationChatAction({ type: "send", id, text: "Saved exchange" });
     await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
-    await controller.orchestrationChatAction({ type: "rename", id, title: "Saved title" });
+    await controller.chats.orchestrationChatAction({ type: "rename", id, title: "Saved title" });
     const archived = await newChat(a.id);
-    await controller.orchestrationChatAction({
+    await controller.chats.orchestrationChatAction({
       type: "archive",
       id: archived.run?.id as string,
     });
@@ -633,7 +634,7 @@ describe("retained project runtimes", {
         true,
       );
       expect(await new ProjectSessionStore(database).load()).toEqual([a.path, b.path]);
-      await controller.orchestrationChatAction({ type: "select", id });
+      await controller.chats.orchestrationChatAction({ type: "select", id });
       expect(controller.snapshot().chat.events).toEqual(
         expect.arrayContaining([
           expect.objectContaining({
@@ -839,7 +840,7 @@ describe("retained project runtimes", {
     const a = await project("a");
     const chat = await newChat(a.id);
     const id = chat.run?.id as string;
-    await controller.orchestrationChatAction({
+    await controller.chats.orchestrationChatAction({
       type: "send",
       id,
       text: "Preserved project request",
@@ -870,7 +871,7 @@ describe("retained project runtimes", {
     const a = await project("a");
     const first = await newChat(a.id);
     const firstId = first.run?.id as string;
-    await controller.orchestrationChatAction({
+    await controller.chats.orchestrationChatAction({
       type: "send",
       id: firstId,
       text: "Earlier request in the first chat",
@@ -888,11 +889,15 @@ describe("retained project runtimes", {
     await controller.open(a.path);
     expect(controller.snapshot().chat.run?.id).toBe(secondId);
     // Archiving the selected chat selects the first one, which has not been opened since restore.
-    await controller.orchestrationChatAction({ type: "archive", id: secondId });
+    await controller.chats.orchestrationChatAction({ type: "archive", id: secondId });
     expect(controller.snapshot().chat.run?.id).toBe(firstId);
-    await controller.orchestrationChatAction({ type: "send", id: firstId, text: "Follow-up" });
+    await controller.chats.orchestrationChatAction({
+      type: "send",
+      id: firstId,
+      text: "Follow-up",
+    });
     await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
-    await controller.orchestrationChatAction({
+    await controller.chats.orchestrationChatAction({
       type: "undo-request",
       id: firstId,
       checkpointId: controller.snapshot().chat.checkpoint?.id as string,
@@ -910,7 +915,7 @@ describe("retained project runtimes", {
     const a = await project("a");
     const chat = await newChat(a.id);
     const id = chat.run?.id as string;
-    await controller.orchestrationChatAction({ type: "send", id, text: "Background task" });
+    await controller.chats.orchestrationChatAction({ type: "send", id, text: "Background task" });
     await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
     const { scope } = await call(id, "code60_get_context");
     const b = await project("b");
@@ -1020,7 +1025,11 @@ describe("retained project runtimes", {
     const relayId = relay.run?.id as string;
     const a = await project("a");
     await fs.writeFile(join(a.path, "target-note.txt"), "Owned target");
-    await controller.orchestrationChatAction({ type: "send", id: relayId, text: "Work in A" });
+    await controller.chats.orchestrationChatAction({
+      type: "send",
+      id: relayId,
+      text: "Work in A",
+    });
     await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
     const authority = await call(relayId, "code60_get_context");
     await call(relayId, "code60_dispatch_agent", {
@@ -1127,7 +1136,7 @@ describe("retained project runtimes", {
     });
     const b = await project("b");
     await newChat(b.id);
-    await controller.orchestrationChatAction({
+    await controller.chats.orchestrationChatAction({
       type: "send",
       id: chatA.run?.id as string,
       text: "Background A detail",
@@ -1281,7 +1290,7 @@ describe("retained project runtimes", {
     agents.script = () => "hang";
     const chatA = await newChat(a.id);
     const session = agents.sessions.at(-1);
-    await controller.orchestrationChatAction({
+    await controller.chats.orchestrationChatAction({
       type: "send",
       id: chatA.run?.id as string,
       text: "Background task",
@@ -1383,7 +1392,7 @@ describe("retained project runtimes", {
       const change = { source: "config" as const, configId: "permissions", value: "ask" };
       const pending =
         kind === "chat"
-          ? controller.orchestrationChatAction({ type: "set-mode", id, change })
+          ? controller.chats.orchestrationChatAction({ type: "set-mode", id, change })
           : controller.action({ type: "set-mode", id, change });
       try {
         await vi.waitFor(() =>
@@ -2184,17 +2193,21 @@ describe("retained project runtimes", {
   it("retains independent custom-agent work and details across project closure and database replacement", async () => {
     await prepareRelay();
     const a = (
-      await controller.customAgent({
+      await controller.chats.customAgent({
         type: "create",
         name: "Reviewer",
         instructions: "Only Reviewer",
       })
     ).agent;
     const b = (
-      await controller.customAgent({ type: "create", name: "Writer", instructions: "Only Writer" })
+      await controller.chats.customAgent({
+        type: "create",
+        name: "Writer",
+        instructions: "Only Writer",
+      })
     ).agent;
     if (!a || !b) throw new Error("Missing custom assistants");
-    await controller.customAgent({ type: "open", id: a.id });
+    await controller.chats.customAgent({ type: "open", id: a.id });
     await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
     const aChat = controller.snapshot().chat;
     const aSession = agents.sessions.at(-1);
@@ -2207,18 +2220,18 @@ describe("retained project runtimes", {
       },
     };
     controller.subscribeDetails(subscription, () => {});
-    await controller.orchestrationChatAction({
+    await controller.chats.orchestrationChatAction({
       type: "send",
       id: aChat.run!.id,
       text: "Reviewer evidence",
     });
     await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
     agents.script = () => "hang";
-    await controller.customAgent({ type: "open", id: b.id });
+    await controller.chats.customAgent({ type: "open", id: b.id });
     await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
     const bChat = controller.snapshot().chat;
     const bSession = agents.sessions.at(-1);
-    await controller.orchestrationChatAction({
+    await controller.chats.orchestrationChatAction({
       type: "send",
       id: bChat.run!.id,
       text: "Continue Writer work",
@@ -2260,13 +2273,13 @@ describe("retained project runtimes", {
     const a = await project("rag-a");
     const first = await newChat(a.id);
     const firstId = first.run?.id ?? "";
-    await controller.orchestrationChatAction({
+    await controller.chats.orchestrationChatAction({
       type: "send",
       id: firstId,
       text: "First project evidence",
     });
     await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
-    await controller.orchestrationChatAction({ type: "archive", id: firstId });
+    await controller.chats.orchestrationChatAction({ type: "archive", id: firstId });
     const b = await project("rag-b");
     const second = await newChat(b.id);
     await controller.projectAction({ type: "close", projectId: a.id });
@@ -2336,7 +2349,7 @@ describe("retained project runtimes", {
   }
 
   async function newChat(projectId: string) {
-    await controller.orchestrationChatAction({ type: "new", projectId });
+    await controller.chats.orchestrationChatAction({ type: "new", projectId });
     await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
     const chat = controller.snapshot().chat;
     if (!chat.run) throw new Error("No project chat");
@@ -2395,14 +2408,23 @@ describe("retained project runtimes", {
       ),
     );
     // Background archive resolves A's owner while B remains selected.
-    await controller.orchestrationChatAction({ type: "archive", id: second.run?.id as string });
+    await controller.chats.orchestrationChatAction({
+      type: "archive",
+      id: second.run?.id as string,
+    });
     expect(controller.snapshot().chat.run?.id).toBe(other.run?.id);
     await controller.projectAction({ type: "select", projectId: a.id });
     for (const chat of before.chats.filter(
       (chat) => chat.projectId === a.id && chat.run?.id !== second.run?.id,
     )) {
-      await controller.orchestrationChatAction({ type: "select", id: chat.run?.id as string });
-      await controller.orchestrationChatAction({ type: "archive", id: chat.run?.id as string });
+      await controller.chats.orchestrationChatAction({
+        type: "select",
+        id: chat.run?.id as string,
+      });
+      await controller.chats.orchestrationChatAction({
+        type: "archive",
+        id: chat.run?.id as string,
+      });
     }
     const archived = controller.snapshot();
     expect(archived.chats).toHaveLength(before.chats.length);
@@ -2439,7 +2461,7 @@ describe("retained project runtimes", {
       .mockRejectedValue(new Error("Archive save failed"));
     try {
       await expect(
-        controller.orchestrationChatAction({ type: "archive", id: chat.run?.id as string }),
+        controller.chats.orchestrationChatAction({ type: "archive", id: chat.run?.id as string }),
       ).rejects.toThrow("Archive save failed");
       expect(controller.snapshot().chat.run?.id).toBe(chat.run?.id);
       expect(
@@ -2449,7 +2471,7 @@ describe("retained project runtimes", {
     } finally {
       save.mockRestore();
     }
-    await controller.orchestrationChatAction({ type: "archive", id: chat.run?.id as string });
+    await controller.chats.orchestrationChatAction({ type: "archive", id: chat.run?.id as string });
     expect(
       controller.snapshot().chats.find((entry) => entry.run?.id === chat.run?.id)?.archived,
     ).toBe(true);
@@ -2552,7 +2574,11 @@ describe("retained project runtimes", {
       }),
     ).toThrow("Stale renderer");
 
-    await controller.orchestrationChatAction({ type: "send", id: relayId, text: "What is open?" });
+    await controller.chats.orchestrationChatAction({
+      type: "send",
+      id: relayId,
+      text: "What is open?",
+    });
     await vi.waitFor(() =>
       expect(controller.snapshot().chats.find((c) => c.run?.id === relayId)?.run?.status).toBe(
         "idle",
@@ -2578,7 +2604,7 @@ describe("retained project runtimes", {
     const relayId = controller.snapshot().chat.run?.id;
     const a = await project("a");
     const chatA = await newChat(a.id);
-    await controller.orchestrationChatAction({
+    await controller.chats.orchestrationChatAction({
       type: "send",
       id: chatA.run?.id as string,
       text: "A task",
@@ -2695,7 +2721,11 @@ describe("retained project runtimes", {
     const relayId = controller.snapshot().chat.run?.id as string;
     const a = await project("a");
     const b = await project("b");
-    await controller.orchestrationChatAction({ type: "send", id: relayId, text: "Work in A" });
+    await controller.chats.orchestrationChatAction({
+      type: "send",
+      id: relayId,
+      text: "Work in A",
+    });
     await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
     const context = await call(relayId, "code60_get_context");
     agents.script = () => "hang";
@@ -2837,7 +2867,7 @@ describe("desktop orchestration", () => {
     await setProvider("claude");
     await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
     const id = controller.snapshot().chat.run?.id as string;
-    await controller.orchestrationChatAction({ type: "send", id, text: "Legacy source" });
+    await controller.chats.orchestrationChatAction({ type: "send", id, text: "Legacy source" });
     await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
     await controller.shutdown();
     const legacyRoot = join(directory, ".code60_workspace", "chats");
@@ -2863,13 +2893,13 @@ describe("desktop orchestration", () => {
     expect(load).not.toHaveBeenCalled();
     load.mockRestore();
     expect(controller.snapshot().chats.map((chat) => chat.kind)).toEqual(["relay"]);
-    await expect(controller.orchestrationChatAction({ type: "select", id })).rejects.toThrow(
+    await expect(controller.chats.orchestrationChatAction({ type: "select", id })).rejects.toThrow(
       "no longer current",
     );
     await expect(
-      controller.orchestrationChatAction({ type: "send", id, text: "Do not resume" }),
+      controller.chats.orchestrationChatAction({ type: "send", id, text: "Do not resume" }),
     ).rejects.toThrow("no longer current");
-    await expect(controller.orchestrationChatAction({ type: "new" })).rejects.toThrow(
+    await expect(controller.chats.orchestrationChatAction({ type: "new" })).rejects.toThrow(
       "Open a project",
     );
     expect(controller.snapshot().chat.kind).toBe("relay");
@@ -3845,7 +3875,11 @@ describe("app-wide orchestration chat", {
     await setProvider("claude");
     await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
     const id = controller.snapshot().chat.run?.id as string;
-    await controller.orchestrationChatAction({ type: "send", id, text: "Review the changes" });
+    await controller.chats.orchestrationChatAction({
+      type: "send",
+      id,
+      text: "Review the changes",
+    });
     await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
     const store = new ChatStore(join(directory, ".code60_workspace"));
     await controller.shutdown(true);
@@ -3872,7 +3906,7 @@ describe("app-wide orchestration chat", {
     await controller.restore();
     expect(controller.snapshot().chat).toMatchObject({ restored: true, run: { id } });
     expect(controller.snapshot().chat).not.toHaveProperty("tactic");
-    await controller.orchestrationChatAction({ type: "rename", id, title: "Renamed" });
+    await controller.chats.orchestrationChatAction({ type: "rename", id, title: "Renamed" });
     await controller.shutdown(true);
     const again = (await store.load()).chats[0];
     expect(again).not.toHaveProperty("tactic");
@@ -3890,14 +3924,14 @@ describe("app-wide orchestration chat", {
       await setProvider("claude");
       await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
       const id = controller.snapshot().chat.run?.id as string;
-      await controller.orchestrationChatAction({
+      await controller.chats.orchestrationChatAction({
         type: "send",
         id,
         text: "Review original changes",
       });
       await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
       const taskId = controller.snapshot().chat.taskId as string;
-      await controller.orchestrationChatAction({ type: "rename", id, title: "Saved review" });
+      await controller.chats.orchestrationChatAction({ type: "rename", id, title: "Saved review" });
       await controller.shutdown(true);
       agents = new FakeAgents(() => "end_turn");
       agents.restoreUnavailable = handoff;
@@ -3918,11 +3952,11 @@ describe("app-wide orchestration chat", {
       });
       expect(agents.specs).toHaveLength(0);
       expect(agents.restores).toHaveLength(0);
-      await controller.orchestrationChatAction({ type: "continue-task", id, taskId });
+      await controller.chats.orchestrationChatAction({ type: "continue-task", id, taskId });
       await vi.waitFor(() => expect(agents.sessions[0]?.prompts).toHaveLength(1));
       expect(agents.sessions[0]?.prompts[0]).toContain("Code60's orchestration assistant");
       await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
-      await controller.orchestrationChatAction({
+      await controller.chats.orchestrationChatAction({
         type: "send",
         id,
         text: "A new exploration request",
@@ -3949,7 +3983,7 @@ describe("app-wide orchestration chat", {
   ])("refuses unsafe stopped-chat continuation without starting agents: %s", async (failure) => {
     agents.script = () => "end_turn";
     const id = await ready();
-    await controller.orchestrationChatAction({ type: "send", id, text: "Original task" });
+    await controller.chats.orchestrationChatAction({ type: "send", id, text: "Original task" });
     await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
     const taskId = controller.snapshot().chat.taskId as string;
     const chatDirectory = controller.snapshot().chat.directory as string;
@@ -3995,7 +4029,7 @@ describe("app-wide orchestration chat", {
     expect(controller.snapshot().chat.restored).toBe(true);
     expect(agents.specs).toHaveLength(0);
     await expect(
-      controller.orchestrationChatAction({ type: "continue-task", id, taskId }),
+      controller.chats.orchestrationChatAction({ type: "continue-task", id, taskId }),
     ).rejects.toThrow();
     expect(agents.specs).toHaveLength(0);
     expect(agents.restores).toHaveLength(0);
@@ -4030,14 +4064,18 @@ describe("app-wide orchestration chat", {
       .mockRejectedValueOnce(new Error("disk full"));
     try {
       await expect(
-        controller.orchestrationChatAction({ type: "send", id, text: "Do not replay" }),
+        controller.chats.orchestrationChatAction({ type: "send", id, text: "Do not replay" }),
       ).rejects.toThrow("disk full");
       expect(agents.sessions[0]?.prompts).toEqual([]);
       expect(controller.snapshot().chat.taskId).toBeUndefined();
     } finally {
       save.mockRestore();
     }
-    await controller.orchestrationChatAction({ type: "send", id, text: "Diagnose original task" });
+    await controller.chats.orchestrationChatAction({
+      type: "send",
+      id,
+      text: "Diagnose original task",
+    });
     await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
     const taskId = controller.snapshot().chat.taskId as string;
     await controller.shutdown(true);
@@ -4052,12 +4090,12 @@ describe("app-wide orchestration chat", {
     );
     await controller.restore();
     await expect(
-      controller.orchestrationChatAction({ type: "continue-task", id, taskId }),
+      controller.chats.orchestrationChatAction({ type: "continue-task", id, taskId }),
     ).rejects.toThrow("provider unavailable");
     expect(agents.sessions).toHaveLength(0);
     expect(controller.snapshot().chat).toMatchObject({ restored: true, taskId });
     agents.startError = undefined;
-    await controller.orchestrationChatAction({ type: "continue-task", id, taskId });
+    await controller.chats.orchestrationChatAction({ type: "continue-task", id, taskId });
     await vi.waitFor(() => expect(agents.sessions[0]?.prompts).toHaveLength(1));
     expect(agents.sessions[0]?.prompts[0]).toContain("Continue");
     expect(agents.sessions[0]?.prompts[0]).not.toContain("Do not replay");
@@ -4108,7 +4146,11 @@ describe("app-wide orchestration chat", {
     const id = await ready();
     const call = tableCaller();
     expect((await call("code60_get_activity_context")).body.result.scope).toBeNull();
-    await controller.orchestrationChatAction({ type: "send", id, text: "Inspect the results" });
+    await controller.chats.orchestrationChatAction({
+      type: "send",
+      id,
+      text: "Inspect the results",
+    });
     const context = (await call("code60_get_activity_context")).body.result;
     expect(context.scope).toBeTypeOf("string");
     expect(context.lastSequence).toBe(0);
@@ -4152,14 +4194,14 @@ describe("app-wide orchestration chat", {
         .snapshot()
         .chat.events.some(({ event }) => "text" in event && event.text === args.label),
     ).toBe(false);
-    await controller.orchestrationChatAction({ type: "cancel", id });
+    await controller.chats.orchestrationChatAction({ type: "cancel", id });
     await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
     expect(controller.snapshot().chat.activity).toMatchObject({
       state: "cancelled",
       declaration: null,
     });
     expect((await call("code60_report_activity", { ...args, sequence: 2 })).status).toBe(400);
-    await controller.orchestrationChatAction({ type: "send", id, text: "Continue" });
+    await controller.chats.orchestrationChatAction({ type: "send", id, text: "Continue" });
     expect((await call("code60_get_activity_context")).body.result.scope).not.toBe(context.scope);
   });
 
@@ -4236,7 +4278,7 @@ describe("app-wide orchestration chat", {
         controller.snapshot().runs.find((run) => run.record.id === manualId)?.view?.status,
       ).toBe("idle"),
     );
-    await controller.orchestrationChatAction({ type: "send", id, text: "same session" });
+    await controller.chats.orchestrationChatAction({ type: "send", id, text: "same session" });
     await controller.action({ type: "reply", id: manualId as string, text: "same manual session" });
     expect(agents.specs).toHaveLength(2);
     await controller.start({ ...request, prompt: "new manual" });
@@ -4245,13 +4287,13 @@ describe("app-wide orchestration chat", {
       ...next,
       expect.objectContaining({ name: "code60-code" }),
     ]);
-    await controller.orchestrationChatAction({ type: "new" });
+    await controller.chats.orchestrationChatAction({ type: "new" });
     await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
     expect(agents.specs[3]?.mcpServers).toEqual([
       expect.objectContaining({ name: "code60" }),
       ...next,
     ]);
-    await controller.orchestrationChatAction({ type: "restart", id });
+    await controller.chats.orchestrationChatAction({ type: "restart", id });
     await vi.waitFor(() => expect(agents.specs).toHaveLength(5));
     expect(agents.specs[4]?.mcpServers).toEqual([
       expect.objectContaining({ name: "code60" }),
@@ -4307,7 +4349,7 @@ describe("app-wide orchestration chat", {
   it("injects the latest saved contract without changing recorded user prompts", async () => {
     const id = await ready();
     const send = async (text: string) => {
-      await controller.orchestrationChatAction({ type: "send", id, text });
+      await controller.chats.orchestrationChatAction({ type: "send", id, text });
       await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
     };
     await send("first");
@@ -4347,7 +4389,7 @@ describe("app-wide orchestration chat", {
     const id = await ready();
     expect(controller.snapshot().commands).toEqual([]);
     for (const text of ["$create-command Review SQL migrations for safety.", "$create-command"]) {
-      await controller.orchestrationChatAction({
+      await controller.chats.orchestrationChatAction({
         type: "send",
         id,
         text,
@@ -4372,7 +4414,7 @@ describe("app-wide orchestration chat", {
       title: "My creator",
       prompt: "User-defined creator.",
     });
-    await controller.orchestrationChatAction({
+    await controller.chats.orchestrationChatAction({
       type: "send",
       id,
       text: "$create-command",
@@ -4396,7 +4438,7 @@ describe("app-wide orchestration chat", {
         " A tool for independent bookshops.\nCompare possible business models.",
       ]) {
         const text = `$${name}${suffix}`;
-        await controller.orchestrationChatAction({ type: "send", id, text, command: name });
+        await controller.chats.orchestrationChatAction({ type: "send", id, text, command: name });
         await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
         expect(withoutAwareness(agents.sessions[0]?.prompts.at(-1))).toBe(
           `${assembleOperatingContract(DEFAULT_PROMPT_TEMPLATES["contract.operating"])}\n\n--- User request ---\nCommand $${name}: ${builtin.title}\n${builtin.prompt}${suffix ? `\n\nAdditional instructions:\n${suffix.trim()}` : ""}`,
@@ -4424,10 +4466,15 @@ describe("app-wide orchestration chat", {
     const command = controller.snapshot().commands[0];
     expect(command?.name).toBe("review");
     await expect(
-      controller.orchestrationChatAction({ type: "send", id, text: "/review", command: "review" }),
+      controller.chats.orchestrationChatAction({
+        type: "send",
+        id,
+        text: "/review",
+        command: "review",
+      }),
     ).rejects.toThrow(/beginning/);
     for (const text of ["/review", "/plan", "/tmp is full"]) {
-      await controller.orchestrationChatAction({ type: "send", id, text });
+      await controller.chats.orchestrationChatAction({ type: "send", id, text });
       await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
       expect(withoutAwareness(agents.sessions[0]?.prompts.at(-1))).toBe(
         `${assembleOperatingContract(DEFAULT_PROMPT_TEMPLATES["contract.operating"])}\n\n--- User request ---\n${text}`,
@@ -4440,7 +4487,7 @@ describe("app-wide orchestration chat", {
         "Command $review: Review code\nInspect the diff.\n\nAdditional instructions:\nFocus on errors.",
       ],
     ]) {
-      await controller.orchestrationChatAction({
+      await controller.chats.orchestrationChatAction({
         type: "send",
         id,
         text: text as string,
@@ -4461,7 +4508,7 @@ describe("app-wide orchestration chat", {
       id: command?.id as string,
       prompt: "Updated instructions.",
     });
-    await controller.orchestrationChatAction({
+    await controller.chats.orchestrationChatAction({
       type: "send",
       id,
       text: "$review",
@@ -4470,7 +4517,7 @@ describe("app-wide orchestration chat", {
     await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
     expect(agents.sessions[0]?.prompts.at(-1)).toContain("Updated instructions.");
     await expect(
-      controller.orchestrationChatAction({
+      controller.chats.orchestrationChatAction({
         type: "send",
         id,
         text: "not a command",
@@ -4483,10 +4530,15 @@ describe("app-wide orchestration chat", {
     expect(await controller.library.deleteCommand({ id: command?.id as string })).toBe(true);
     const turns = controller.snapshot().chat.run?.turns;
     await expect(
-      controller.orchestrationChatAction({ type: "send", id, text: "$review", command: "review" }),
+      controller.chats.orchestrationChatAction({
+        type: "send",
+        id,
+        text: "$review",
+        command: "review",
+      }),
     ).rejects.toThrow("Command $review no longer exists");
     expect(controller.snapshot().chat.run?.turns).toBe(turns);
-    await controller.orchestrationChatAction({ type: "send", id, text: "/tmp is full" });
+    await controller.chats.orchestrationChatAction({ type: "send", id, text: "/tmp is full" });
     await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
     expect(agents.sessions[0]?.prompts.at(-1)).toContain("--- User request ---\n/tmp is full");
   });
@@ -4615,15 +4667,23 @@ describe("app-wide orchestration chat", {
       return "end_turn";
     };
     const id = await ready();
-    await controller.orchestrationChatAction({ type: "send", id, text: "DISCARDED_TITLE_REQUEST" });
+    await controller.chats.orchestrationChatAction({
+      type: "send",
+      id,
+      text: "DISCARDED_TITLE_REQUEST",
+    });
     await vi.waitFor(() => expect(titles).toHaveLength(1));
-    await controller.orchestrationChatAction({
+    await controller.chats.orchestrationChatAction({
       type: "undo-request",
       id,
       checkpointId: controller.snapshot().chat.checkpoint?.id as string,
       replacesDraft: false,
     });
-    await controller.orchestrationChatAction({ type: "send", id, text: "PUBLIC_TITLE_REQUEST" });
+    await controller.chats.orchestrationChatAction({
+      type: "send",
+      id,
+      text: "PUBLIC_TITLE_REQUEST",
+    });
     await vi.waitFor(() => expect(titles).toHaveLength(2));
     expect(titles[1]).toContain("PUBLIC_TITLE_REQUEST");
     expect(titles[1]).toContain("PUBLIC_TITLE_REPLY");
@@ -4642,9 +4702,9 @@ describe("app-wide orchestration chat", {
         return "end_turn";
       };
       const id = await ready();
-      await controller.orchestrationChatAction({ type: "send", id, text: "Fix the parser" });
+      await controller.chats.orchestrationChatAction({ type: "send", id, text: "Fix the parser" });
       await vi.waitFor(() => expect(controller.snapshot().chat.title).toBe("x".repeat(19)));
-      await controller.orchestrationChatAction({
+      await controller.chats.orchestrationChatAction({
         type: "rename",
         id,
         title: "My longer manual project name",
@@ -4664,7 +4724,7 @@ describe("app-wide orchestration chat", {
       return "end_turn";
     };
     const id = await ready();
-    await controller.orchestrationChatAction({ type: "send", id, text: "Fix the parser" });
+    await controller.chats.orchestrationChatAction({ type: "send", id, text: "Fix the parser" });
     await vi.waitFor(() => expect(controller.snapshot().chat.title).toBe("Fix parser"));
     expect(controller.snapshot().chat.run?.status).toBe("idle");
   });
@@ -4680,14 +4740,14 @@ describe("app-wide orchestration chat", {
         return "end_turn";
       };
       const id = await ready();
-      await controller.orchestrationChatAction({ type: "send", id, text: "Fix the parser" });
+      await controller.chats.orchestrationChatAction({ type: "send", id, text: "Fix the parser" });
       await vi.waitFor(() => expect(agents.sessions[1]?.stops).toEqual([1_000]));
       expect(controller.snapshot().chat.title).toBeUndefined();
       expect(controller.snapshot().chat.error).toBeNull();
       expect(controller.snapshot().chat.run?.status).toBe("idle");
       const title = "My longer manual project name";
-      await controller.orchestrationChatAction({ type: "rename", id, title });
-      await controller.orchestrationChatAction({ type: "send", id, text: "Next step" });
+      await controller.chats.orchestrationChatAction({ type: "rename", id, title });
+      await controller.chats.orchestrationChatAction({ type: "send", id, text: "Next step" });
       await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
       expect(controller.snapshot().chat.title).toBe(title);
       expect(agents.sessions).toHaveLength(2);
@@ -4700,17 +4760,17 @@ describe("app-wide orchestration chat", {
       return "end_turn";
     };
     const id = await ready();
-    await controller.orchestrationChatAction({ type: "send", id, text: "Fix the parser" });
+    await controller.chats.orchestrationChatAction({ type: "send", id, text: "Fix the parser" });
     await vi.waitFor(() => expect(controller.snapshot().chat.title).toBe("Parser validation"));
     const count = agents.sessions.length;
-    await controller.orchestrationChatAction({ type: "rename", id, title: "My parser work" });
-    await controller.orchestrationChatAction({ type: "send", id, text: "Next step" });
+    await controller.chats.orchestrationChatAction({ type: "rename", id, title: "My parser work" });
+    await controller.chats.orchestrationChatAction({ type: "send", id, text: "Next step" });
     await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
     expect(agents.sessions).toHaveLength(count);
     const directory = controller.snapshot().chat.directory as string;
     const chats = controller.snapshot().chats.length;
     const record = await fs.readFile(join(directory, ".code60", "runs", id, "run.json"), "utf8");
-    await controller.orchestrationChatAction({ type: "archive", id });
+    await controller.chats.orchestrationChatAction({ type: "archive", id });
     expect(controller.snapshot().chats).toHaveLength(chats);
     expect(agents.sessions).toHaveLength(count);
     expect(controller.snapshot().chats.find((chat) => chat.run?.id === id)).toMatchObject({
@@ -4721,7 +4781,7 @@ describe("app-wide orchestration chat", {
     expect(await fs.readFile(join(directory, ".code60", "runs", id, "run.json"), "utf8")).toBe(
       record,
     );
-    await expect(controller.orchestrationChatAction({ type: "select", id })).rejects.toThrow(
+    await expect(controller.chats.orchestrationChatAction({ type: "select", id })).rejects.toThrow(
       "archived",
     );
   });
@@ -4733,9 +4793,9 @@ describe("app-wide orchestration chat", {
       return "end_turn";
     };
     const id = await ready();
-    await controller.orchestrationChatAction({ type: "send", id, text: "First exchange" });
+    await controller.chats.orchestrationChatAction({ type: "send", id, text: "First exchange" });
     await vi.waitFor(() => expect(agents.sessions).toHaveLength(2));
-    await controller.orchestrationChatAction({ type: "rename", id, title: "Human title" });
+    await controller.chats.orchestrationChatAction({ type: "rename", id, title: "Human title" });
     await vi.waitFor(() => expect(agents.sessions[1]?.stops).toEqual([1_000]));
     expect(controller.snapshot().chat.title).toBe("Human title");
   });
@@ -4749,7 +4809,7 @@ describe("app-wide orchestration chat", {
         return "end_turn";
       };
       const id = await ready();
-      await controller.orchestrationChatAction({ type: "send", id, text: "First exchange" });
+      await controller.chats.orchestrationChatAction({ type: "send", id, text: "First exchange" });
       await vi.waitFor(() => expect(agents.sessions).toHaveLength(2));
       const helperDirectory = agents.specs[1]?.cwd as string;
       if (action === "provider") await setProvider("codex");
@@ -4766,10 +4826,10 @@ describe("app-wide orchestration chat", {
   it("archiving a background chat leaves its work running and selection unchanged", async () => {
     agents.script = () => "hang";
     const id = await ready();
-    await controller.orchestrationChatAction({ type: "new" });
+    await controller.chats.orchestrationChatAction({ type: "new" });
     const selected = controller.snapshot().chat.run?.id;
-    await controller.orchestrationChatAction({ type: "send", id, text: "Keep working" });
-    await controller.orchestrationChatAction({ type: "archive", id });
+    await controller.chats.orchestrationChatAction({ type: "send", id, text: "Keep working" });
+    await controller.chats.orchestrationChatAction({ type: "archive", id });
     expect(controller.snapshot().chat.run?.id).toBe(selected);
     expect(controller.snapshot().chats.find((chat) => chat.run?.id === id)).toMatchObject({
       archived: true,
@@ -4786,8 +4846,8 @@ describe("app-wide orchestration chat", {
     expect(first.directory).not.toBe(root);
     expect(first.directory?.startsWith(`${root}${sep}`)).toBe(true);
     await fs.writeFile(join(first.directory as string, "notes.txt"), "first chat");
-    await controller.orchestrationChatAction({ type: "send", id: firstId, text: "first" });
-    await controller.orchestrationChatAction({ type: "new" });
+    await controller.chats.orchestrationChatAction({ type: "send", id: firstId, text: "first" });
+    await controller.chats.orchestrationChatAction({ type: "new" });
     await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
     const second = controller.snapshot().chat;
     const secondId = second.run?.id as string;
@@ -4808,14 +4868,14 @@ describe("app-wide orchestration chat", {
     expect(controller.snapshot().chat.events.some(({ event }) => event.type === "message")).toBe(
       false,
     );
-    await controller.orchestrationChatAction({ type: "send", id: secondId, text: "second" });
+    await controller.chats.orchestrationChatAction({ type: "send", id: secondId, text: "second" });
     // Requests target the specified chat even if another chat is selected.
-    await controller.orchestrationChatAction({
+    await controller.chats.orchestrationChatAction({
       type: "send",
       id: firstId,
       text: "first follow-up",
     });
-    await controller.orchestrationChatAction({ type: "select", id: firstId });
+    await controller.chats.orchestrationChatAction({ type: "select", id: firstId });
     expect(controller.snapshot().chat.run?.id).toBe(firstId);
     expect(controller.snapshot().chat.events).toEqual(
       expect.arrayContaining([
@@ -4847,7 +4907,7 @@ describe("app-wide orchestration chat", {
 
   it.each([false, true])("shuts down all orchestrator chats (force=%s)", async (force) => {
     await ready();
-    await controller.orchestrationChatAction({ type: "new" });
+    await controller.chats.orchestrationChatAction({ type: "new" });
     await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
     await controller.shutdown(force);
     expect(agents.sessions.every((session) => session.stops.length >= 1)).toBe(true);
@@ -4856,15 +4916,15 @@ describe("app-wide orchestration chat", {
 
   it("replaces all chats on provider changes but retries only the selected chat", async () => {
     const firstId = await ready();
-    await controller.orchestrationChatAction({ type: "new" });
+    await controller.chats.orchestrationChatAction({ type: "new" });
     await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
     const secondId = controller.snapshot().chat.run?.id as string;
-    await controller.orchestrationChatAction({ type: "restart", id: secondId });
+    await controller.chats.orchestrationChatAction({ type: "restart", id: secondId });
     await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
     expect(controller.snapshot().chats[0]?.run?.id).toBe(firstId);
     expect(agents.sessions[0]?.stops).toEqual([]);
     await expect(
-      controller.orchestrationChatAction({ type: "select", id: secondId }),
+      controller.chats.orchestrationChatAction({ type: "select", id: secondId }),
     ).rejects.toThrow("no longer current");
     await setProvider("codex");
     await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
@@ -4895,7 +4955,7 @@ describe("app-wide orchestration chat", {
         kind: "edit",
       }),
     ).toBe("allow");
-    await controller.orchestrationChatAction({ type: "send", id, text: "hello" });
+    await controller.chats.orchestrationChatAction({ type: "send", id, text: "hello" });
     await vi.waitFor(() =>
       expect(controller.snapshot().chat.run).toMatchObject({ status: "idle", turns: 1 }),
     );
@@ -4915,7 +4975,11 @@ describe("app-wide orchestration chat", {
     expect(controller.snapshot().chat.events.some((entry) => entry.event.type === "message")).toBe(
       true,
     );
-    await controller.orchestrationChatAction({ type: "send", id, text: "after project switch" });
+    await controller.chats.orchestrationChatAction({
+      type: "send",
+      id,
+      text: "after project switch",
+    });
     await vi.waitFor(() =>
       expect(
         controller
@@ -4936,7 +5000,7 @@ describe("app-wide orchestration chat", {
     );
     expect(agents.sessions[0]?.stops).toHaveLength(1);
     await expect(
-      controller.orchestrationChatAction({ type: "send", id, text: "stale" }),
+      controller.chats.orchestrationChatAction({ type: "send", id, text: "stale" }),
     ).rejects.toThrow("no longer current");
     const providerId = controller.snapshot().chat.run?.id;
     await controller.connect(join(directory, "second.sqlite"), true);
@@ -4953,14 +5017,14 @@ describe("app-wide orchestration chat", {
     agents.script = () => "hang";
     const id = await ready();
     expect(controller.hasActiveWork).toBe(false);
-    await controller.orchestrationChatAction({ type: "send", id, text: "working" });
+    await controller.chats.orchestrationChatAction({ type: "send", id, text: "working" });
     expect(controller.hasActiveWork).toBe(true);
-    await controller.orchestrationChatAction({ type: "cancel", id });
+    await controller.chats.orchestrationChatAction({ type: "cancel", id });
     await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
     expect(agents.sessions[0]?.cancels).toBe(1);
     agents.script = () => "end_turn";
     // The existing fake session retains its original hanging turn script.
-    await controller.orchestrationChatAction({ type: "send", id, text: "again" });
+    await controller.chats.orchestrationChatAction({ type: "send", id, text: "again" });
     expect(agents.sessions[0]?.prompts.map(withoutAwareness)).toEqual([
       `${assembleOperatingContract(DEFAULT_PROMPT_TEMPLATES["contract.operating"])}\n\n--- User request ---\nworking`,
       `${assembleOperatingContract(DEFAULT_PROMPT_TEMPLATES["contract.operating"])}\n\n--- User request ---\nagain`,
@@ -4980,7 +5044,7 @@ describe("app-wide orchestration chat", {
     const id = controller.snapshot().chat.run?.id as string;
     expect(controller.snapshot().chat.run?.reason).toContain("authentication");
     agents.startError = undefined;
-    await controller.orchestrationChatAction({ type: "restart", id });
+    await controller.chats.orchestrationChatAction({ type: "restart", id });
     await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
     expect(controller.snapshot().chat.run?.id).not.toBe(id);
   });
@@ -5003,7 +5067,7 @@ describe("app-wide orchestration chat", {
     expect(await fs.readFile(folder, "utf8")).toBe("preserve me");
     expect(controller.connected).toBe(true);
     await fs.rm(folder);
-    await controller.orchestrationChatAction({ type: "restart", id: null });
+    await controller.chats.orchestrationChatAction({ type: "restart", id: null });
     await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
     await expectPrivateDirectory(folder);
   });
@@ -5018,7 +5082,7 @@ it("keeps orchestration Chat available while blocking non-Git project workers", 
   await controller.open(directory);
   await expect(controller.start(request)).rejects.toThrow("Set up Git");
   const id = controller.snapshot().chat.run?.id as string;
-  await controller.orchestrationChatAction({ type: "send", id, text: "Discuss the project" });
+  await controller.chats.orchestrationChatAction({ type: "send", id, text: "Discuss the project" });
   expect(controller.snapshot().runs).toEqual([]);
   expect(confirm).not.toHaveBeenCalled();
 });
@@ -5053,7 +5117,7 @@ it("cancels queued and active Git setup without blocking ordinary Chat", async (
   await vi.waitFor(() => expect(preview).toHaveBeenCalledTimes(1));
   await expect(controller.git.beginGitSetup({ project })).rejects.toThrow("already in progress");
   await expect(controller.start(request)).rejects.toThrow("Finish Git setup");
-  await controller.orchestrationChatAction({
+  await controller.chats.orchestrationChatAction({
     type: "send",
     id: controller.snapshot().chat.run?.id as string,
     text: "Talk while preview waits",
@@ -5091,7 +5155,7 @@ it("keeps Chat responsive during the post-setup readiness check", async () => {
   });
   try {
     await vi.waitFor(() => expect(readiness).toHaveBeenCalled());
-    await controller.orchestrationChatAction({
+    await controller.chats.orchestrationChatAction({
       type: "send",
       id: controller.snapshot().chat.run?.id as string,
       text: "Discuss while Git settles",
@@ -5127,7 +5191,7 @@ describe("orchestrated workers over ACP", {
     const { call, scope } = await setup(1);
     const chatId = controller.snapshot().chat.run?.id as string;
     const project = controller.snapshot().directory;
-    await controller.orchestrationChatAction({
+    await controller.chats.orchestrationChatAction({
       type: "send",
       id: chatId,
       text: "Original feature",
@@ -5138,7 +5202,11 @@ describe("orchestrated workers over ACP", {
     const taskId = controller.snapshot().chat.taskId;
     const owner = await dispatch(call, scope, "HANG implementing");
     await vi.waitFor(() => expect(session(owner)?.turnActive).toBe(true));
-    await controller.orchestrationChatAction({ type: "send", id: chatId, text: "New code map" });
+    await controller.chats.orchestrationChatAction({
+      type: "send",
+      id: chatId,
+      text: "New code map",
+    });
     await vi.waitFor(() => expect(chatStatus()).toBe("idle"));
     expect(
       (
@@ -5250,7 +5318,7 @@ describe("orchestrated workers over ACP", {
   it("does not wait for a dispatch queued behind the native Undo confirmation", async () => {
     const { call, scope } = await setup();
     const id = controller.snapshot().chat.run?.id as string;
-    await controller.orchestrationChatAction({ type: "send", id, text: "HANG undo target" });
+    await controller.chats.orchestrationChatAction({ type: "send", id, text: "HANG undo target" });
     const checkpointId = controller.snapshot().chat.checkpoint?.id as string;
     const current = (controller as unknown as { conversations: ConversationCoordinator })
       .conversations.current;
@@ -5262,7 +5330,7 @@ describe("orchestrated workers over ACP", {
         }),
     );
     let result: unknown;
-    const undo = controller
+    const undo = controller.chats
       .orchestrationChatAction({ type: "undo-request", id, checkpointId, replacesDraft: false })
       .then((value) => {
         result = value;
@@ -5303,7 +5371,7 @@ describe("orchestrated workers over ACP", {
   it("retains worker memory rewind boundaries after a fallible rewind loses execution ownership", async () => {
     const { call, scope } = await setup();
     const id = controller.snapshot().chat.run?.id as string;
-    await controller.orchestrationChatAction({ type: "send", id, text: "HANG discarded" });
+    await controller.chats.orchestrationChatAction({ type: "send", id, text: "HANG discarded" });
     const worker = await dispatch(call, scope, "HANG worker");
     await vi.waitFor(() => expect(session(worker)?.turnActive).toBe(true));
     const checkpointId = controller.snapshot().chat.checkpoint?.id as string;
@@ -5312,11 +5380,11 @@ describe("orchestrated workers over ACP", {
     rewind.mockRejectedValueOnce(new Error("Memory temporarily unavailable"));
     const action = { type: "undo-request" as const, id, checkpointId, replacesDraft: false };
     try {
-      await expect(controller.orchestrationChatAction(action)).rejects.toThrow(
+      await expect(controller.chats.orchestrationChatAction(action)).rejects.toThrow(
         "Memory temporarily",
       );
       expect(controller.snapshot().chat.workers).toEqual([]);
-      await expect(controller.orchestrationChatAction(action)).resolves.toMatchObject({
+      await expect(controller.chats.orchestrationChatAction(action)).resolves.toMatchObject({
         type: "rewound",
       });
       expect(rewind).toHaveBeenCalledWith(`worker:${worker}`, 0);
@@ -5328,14 +5396,14 @@ describe("orchestrated workers over ACP", {
   it("rewinds an active project request, stops only owned work and uses a fresh surviving-history provider on Send", async () => {
     const { call } = await setup();
     const id = controller.snapshot().chat.run?.id as string;
-    await controller.orchestrationChatAction({
+    await controller.chats.orchestrationChatAction({
       type: "send",
       id,
       text: "SURVIVING_PROJECT_PREFIX",
     });
     await vi.waitFor(() => expect(chatStatus()).toBe("idle"));
     const discarded = "DISCARDED_PROJECT_Z9 HANG";
-    await controller.orchestrationChatAction({ type: "send", id, text: discarded });
+    await controller.chats.orchestrationChatAction({ type: "send", id, text: discarded });
     const { scope } = (await call("code60_get_context")).body.result;
     const owned = await dispatch(call, scope, "HANG owned worker");
     const [unrelated] = await controller.start({ ...request, prompt: "HANG unrelated worker" });
@@ -5351,7 +5419,7 @@ describe("orchestrated workers over ACP", {
     const starts = agents.sessions.length;
     confirm.mockResolvedValueOnce(false);
     expect(
-      await controller.orchestrationChatAction({
+      await controller.chats.orchestrationChatAction({
         type: "undo-request",
         id,
         checkpointId,
@@ -5361,7 +5429,7 @@ describe("orchestrated workers over ACP", {
     expect(chatStatus()).toBe("running");
     expect(confirm.mock.calls.at(-1)?.[1]).toContain(discarded);
     expect(
-      await controller.orchestrationChatAction({
+      await controller.chats.orchestrationChatAction({
         type: "undo-request",
         id,
         checkpointId,
@@ -5382,7 +5450,7 @@ describe("orchestrated workers over ACP", {
     expect(controller.snapshot().chat.workers).toEqual([]);
     // The rewound worker is reported as retired, so the chat list hides it; unrelated work is not.
     expect(controller.snapshot().chat.retiredWorkers).toEqual([owned]);
-    await controller.orchestrationChatAction({
+    await controller.chats.orchestrationChatAction({
       type: "send",
       id,
       text: "Continue from the surviving prefix.",
@@ -5397,7 +5465,7 @@ describe("orchestrated workers over ACP", {
     expect(fresh?.prompts[0]).toContain("SURVIVING_PROJECT_PREFIX");
     expect(fresh?.prompts[0]).not.toContain("DISCARDED_PROJECT_Z9");
     // A restarted chat is a new conversation; it keeps the retired worker hidden too.
-    await controller.orchestrationChatAction({
+    await controller.chats.orchestrationChatAction({
       type: "restart",
       id: controller.snapshot().chat.run?.id as string,
     });
@@ -5532,7 +5600,7 @@ describe("orchestrated workers over ACP", {
     );
     expect(markdown).toContain("- [x] Implement");
     expect(markdown).not.toContain("out of");
-    await controller.orchestrationChatAction({ type: "new" });
+    await controller.chats.orchestrationChatAction({ type: "new" });
     await vi.waitFor(() => expect(chatStatus()).toBe("idle"));
     const other = caller(
       agents.specs.findIndex((spec) => spec.cwd === controller.snapshot().chat.directory),
@@ -5545,7 +5613,11 @@ describe("orchestrated workers over ACP", {
   it("queues acceptance behind a busy chat, pauses on Stop and resumes only explicitly", async () => {
     const { call } = await setup();
     const chatId = controller.snapshot().chat.run?.id as string;
-    await controller.orchestrationChatAction({ type: "send", id: chatId, text: "HANG while busy" });
+    await controller.chats.orchestrationChatAction({
+      type: "send",
+      id: chatId,
+      text: "HANG while busy",
+    });
     await vi.waitFor(() => expect(chatStatus()).toBe("running"));
     const created = await call("code60_create_plan", {
       requestId: "busy-plan",
@@ -5563,10 +5635,10 @@ describe("orchestrated workers over ACP", {
     });
     expect(controller.snapshot().chat.plans?.[0]?.state).toBe("queued");
     expect(chatPrompts()).toHaveLength(before);
-    await controller.orchestrationChatAction({ type: "cancel", id: chatId });
+    await controller.chats.orchestrationChatAction({ type: "cancel", id: chatId });
     await vi.waitFor(() => expect(chatStatus()).toBe("idle"));
     expect(controller.snapshot().chat.plans?.[0]?.state).toBe("paused");
-    await controller.orchestrationChatAction({ type: "resume-updates", id: chatId });
+    await controller.chats.orchestrationChatAction({ type: "resume-updates", id: chatId });
     expect(chatPrompts()).toHaveLength(before);
     plan = await controller.planning.readPlan({ chatId, planId: plan.id });
     await controller.planning.planAction({
@@ -5891,7 +5963,7 @@ describe("orchestrated workers over ACP", {
       });
       const { call, scope } = await setup();
       if (automatic) {
-        await controller.orchestrationChatAction({
+        await controller.chats.orchestrationChatAction({
           type: "send",
           id: controller.snapshot().chat.run?.id as string,
           text: "Change task",
@@ -6155,7 +6227,7 @@ describe("orchestrated workers over ACP", {
       expect(review.comments.at(-1)?.text).toContain("Preserve the user's current project edits.");
       expect(review.submissions.at(-1)?.revisionId).toBe(revisionId);
       const oldChat = controller.snapshot().chat.run?.id as string;
-      await controller.orchestrationChatAction({ type: "restart", id: oldChat });
+      await controller.chats.orchestrationChatAction({ type: "restart", id: oldChat });
       await expect(
         controller.reviewing.taskAction({ ...identity, type: "revise", operationId }),
       ).rejects.toThrow("Reconnect this review");
@@ -6174,12 +6246,11 @@ describe("orchestrated workers over ACP", {
       if (!operationId) throw new Error("Missing conflict preview");
       const internal = controller as unknown as {
         exclusive<T>(operation: () => Promise<T>): Promise<T>;
-        chatExclusive<T>(session: ChatSession, operation: () => Promise<T>): Promise<T>;
         stopProject(): Promise<void>;
       };
-      const chatExclusive = internal.chatExclusive.bind(internal);
+      const chatExclusive = controller.chats.chatExclusive.bind(controller.chats);
       let cleanup: Promise<void> | undefined;
-      vi.spyOn(internal, "chatExclusive").mockImplementationOnce((session, operation) => {
+      vi.spyOn(controller.chats, "chatExclusive").mockImplementationOnce((session, operation) => {
         cleanup = internal.exclusive(() => internal.stopProject());
         return chatExclusive(session, operation);
       });
@@ -6216,7 +6287,7 @@ describe("orchestrated workers over ACP", {
       }),
     });
     const chatId = controller.snapshot().chat.run?.id as string;
-    await controller.orchestrationChatAction({
+    await controller.chats.orchestrationChatAction({
       type: "send",
       id: chatId,
       text: "Implement validation",
@@ -6256,7 +6327,7 @@ describe("orchestrated workers over ACP", {
         end: 1,
       },
     });
-    await controller.orchestrationChatAction({
+    await controller.chats.orchestrationChatAction({
       type: "send",
       id: chatId,
       text: "HANG while reviewing",
@@ -6272,10 +6343,10 @@ describe("orchestrated workers over ACP", {
       revisionId: revision.id,
     });
     expect(controller.snapshot().reviews?.[0]?.submissions[0]?.state).toBe("pending");
-    await controller.orchestrationChatAction({ type: "cancel", id: chatId });
+    await controller.chats.orchestrationChatAction({ type: "cancel", id: chatId });
     await vi.waitFor(() => expect(chatStatus()).toBe("idle"));
     expect(controller.snapshot().reviews?.[0]?.submissions[0]?.state).toBe("pending");
-    await controller.orchestrationChatAction({ type: "resume-updates", id: chatId });
+    await controller.chats.orchestrationChatAction({ type: "resume-updates", id: chatId });
     await vi.waitFor(() =>
       expect(controller.snapshot().reviews?.[0]?.submissions[0]?.state).toBe("delivered"),
     );
@@ -6299,7 +6370,7 @@ describe("orchestrated workers over ACP", {
     expect(
       (await controller.reviewing.readReview({ ...identity, requestId: randomUUID() })).comments[0],
     ).toMatchObject({ state: "sent", addressed: "Changed optional fields" });
-    await controller.orchestrationChatAction({ type: "new" });
+    await controller.chats.orchestrationChatAction({ type: "new" });
     await vi.waitFor(() => expect(chatStatus()).toBe("idle"));
     const other = caller(3);
     expect((await other("code60_read_review", { reviewId: summary.id })).status).not.toBe(200);
@@ -6439,7 +6510,7 @@ describe("orchestrated workers over ACP", {
     await controller.poll(["config"]);
     const { call: firstCall, scope: firstScope } = await setup(1);
     const firstId = controller.snapshot().chat.run?.id as string;
-    await controller.orchestrationChatAction({ type: "new" });
+    await controller.chats.orchestrationChatAction({ type: "new" });
     await vi.waitFor(() => expect(chatStatus()).toBe("idle"));
     const secondCall = caller(1);
     const secondScope = (await secondCall("code60_get_context")).body.result.scope;
@@ -6489,9 +6560,9 @@ describe("orchestrated workers over ACP", {
     expect(agents.sessions[1]?.prompts[0]).toContain(secondWorker);
     expect(agents.sessions[1]?.prompts[0]).not.toContain(firstWorker);
 
-    await controller.orchestrationChatAction({ type: "select", id: firstId });
+    await controller.chats.orchestrationChatAction({ type: "select", id: firstId });
     expect((await secondCall("code60_list_agents")).status).toBe(200);
-    await controller.orchestrationChatAction({ type: "restart", id: firstId });
+    await controller.chats.orchestrationChatAction({ type: "restart", id: firstId });
     await expect(firstCall("code60_get_context")).rejects.toThrow();
     expect((await secondCall("code60_list_agents")).status).toBe(200);
   });
@@ -6527,20 +6598,20 @@ describe("orchestrated workers over ACP", {
       },
     });
     const change = { source: "config" as const, configId: "permissions", value: "ask" };
-    const pending = controller.orchestrationChatAction({ type: "set-mode", id, change });
+    const pending = controller.chats.orchestrationChatAction({ type: "set-mode", id, change });
     await vi.waitFor(() => expect(controller.snapshot().chat.run?.modeChanging).toBe(true));
     try {
       const worker = await dispatch(call, scope, "Fix this while the mode RPC waits");
       await vi.waitFor(() => expect(controller.snapshot().chat.updates.pending).toBe(1));
       expect(chatPrompts()).toHaveLength(0);
       await expect(
-        controller.orchestrationChatAction({ type: "send", id, text: "race" }),
+        controller.chats.orchestrationChatAction({ type: "send", id, text: "race" }),
       ).rejects.toThrow(/idle/);
       await expect(controller.action({ type: "set-mode", id, change })).rejects.toThrow(
         /Unknown run/,
       );
       await expect(
-        controller.orchestrationChatAction({ type: "set-mode", id: worker, change }),
+        controller.chats.orchestrationChatAction({ type: "set-mode", id: worker, change }),
       ).rejects.toThrow(/no longer/);
       expect(
         await session(worker)?.requestPermission({
@@ -6555,9 +6626,9 @@ describe("orchestrated workers over ACP", {
     }
     await vi.waitFor(() => expect(chatPrompts()).toHaveLength(1));
     expect(controller.snapshot().chat.updates.pending).toBe(0);
-    await controller.orchestrationChatAction({ type: "stop", id });
+    await controller.chats.orchestrationChatAction({ type: "stop", id });
     await expect(
-      controller.orchestrationChatAction({ type: "set-mode", id, change }),
+      controller.chats.orchestrationChatAction({ type: "set-mode", id, change }),
     ).rejects.toThrow(/idle/);
   });
 
@@ -6620,7 +6691,11 @@ describe("orchestrated workers over ACP", {
     const chat = controller.snapshot().chat.run;
     const parent = agents.sessions[0];
     if (!chat || !parent) throw new Error("Missing project chat");
-    await controller.orchestrationChatAction({ type: "send", id: chat.id, text: "HANG chat" });
+    await controller.chats.orchestrationChatAction({
+      type: "send",
+      id: chat.id,
+      text: "HANG chat",
+    });
     const workerId = await dispatch(call, scope, "HANG worker");
     await vi.waitFor(() => expect(session(workerId)?.turnActive).toBe(true));
     const worker = session(workerId);
@@ -6636,11 +6711,11 @@ describe("orchestrated workers over ACP", {
       const workerRequest = snapshot.runs.find((run) => run.record.id === workerId)?.view
         ?.pending[0];
       if (!chatRequest || !workerRequest) throw new Error("Missing pending permission");
-      await controller.orchestrationChatAction({ type: "archive", id: chat.id });
-      await controller.orchestrationChatAction({ type: "select", id: chat.id });
+      await controller.chats.orchestrationChatAction({ type: "archive", id: chat.id });
+      await controller.chats.orchestrationChatAction({ type: "select", id: chat.id });
       expect(controller.snapshot().chat.run?.pending[0]?.id).toBe(chatRequest.id);
       await expect(
-        controller.orchestrationChatAction({
+        controller.chats.orchestrationChatAction({
           type: "permission",
           id: chat.id,
           permissionId: workerRequest.id,
@@ -6648,7 +6723,7 @@ describe("orchestrated workers over ACP", {
         }),
       ).rejects.toThrow("no longer pending");
       await controller.providers.setOrchestrationAutoApproval(true);
-      await controller.orchestrationChatAction({
+      await controller.chats.orchestrationChatAction({
         type: "permission",
         id: chat.id,
         permissionId: chatRequest.id,
@@ -6752,7 +6827,11 @@ describe("orchestrated workers over ACP", {
   it("coalesces updates while the chat is busy and pauses them after Stop", async () => {
     const { call, scope } = await setup();
     const chatId = controller.snapshot().chat.run?.id as string;
-    await controller.orchestrationChatAction({ type: "send", id: chatId, text: "HANG please" });
+    await controller.chats.orchestrationChatAction({
+      type: "send",
+      id: chatId,
+      text: "HANG please",
+    });
     const one = await dispatch(call, scope, "one");
     const two = await dispatch(call, scope, "two");
     await vi.waitFor(() =>
@@ -6764,15 +6843,19 @@ describe("orchestrated workers over ACP", {
     expect(chatPrompts()[1]).toContain(`Worker ${two}`);
     await vi.waitFor(() => expect(chatStatus()).toBe("idle"));
 
-    await controller.orchestrationChatAction({ type: "send", id: chatId, text: "HANG again" });
+    await controller.chats.orchestrationChatAction({
+      type: "send",
+      id: chatId,
+      text: "HANG again",
+    });
     await call("code60_send_agent", { scope, runId: one, prompt: "more" });
     await vi.waitFor(() => expect(controller.snapshot().chat.updates.pending).toBe(1));
-    await controller.orchestrationChatAction({ type: "cancel", id: chatId });
+    await controller.chats.orchestrationChatAction({ type: "cancel", id: chatId });
     await vi.waitFor(() => expect(chatStatus()).toBe("idle"));
     await new Promise((resolve) => setTimeout(resolve, 120));
     expect(controller.snapshot().chat.updates).toEqual({ paused: true, pending: 1 });
     expect(chatPrompts()).toHaveLength(3);
-    await controller.orchestrationChatAction({ type: "resume-updates", id: chatId });
+    await controller.chats.orchestrationChatAction({ type: "resume-updates", id: chatId });
     await vi.waitFor(() => expect(chatPrompts()).toHaveLength(4));
     expect(chatPrompts()[3]).toContain(`Worker ${one} (claude): idle after turn 2`);
   });
@@ -7382,7 +7465,7 @@ describe("independent diff reads", () => {
     await controller.action({ type: "permission", id: permission?.id as string, answer: "allow" });
     expect(await answer).toBe("allow");
     await controller.action({ type: "cancel", id });
-    await controller.orchestrationChatAction({
+    await controller.chats.orchestrationChatAction({
       type: "send",
       id: controller.snapshot().chat.run?.id as string,
       text: "hello",

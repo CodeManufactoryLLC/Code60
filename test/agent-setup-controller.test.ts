@@ -91,7 +91,7 @@ it("requires setup for legacy installations and cannot bypass the gate through o
   await expect(controller.providers.setOrchestrationProvider("claude")).rejects.toThrow(
     "Use agent setup",
   );
-  await expect(controller.orchestrationChatAction({ type: "new" })).rejects.toThrow();
+  await expect(controller.chats.orchestrationChatAction({ type: "new" })).rejects.toThrow();
   expect(agents.specs).toEqual([]);
   expect(openDatabase).not.toHaveBeenCalled();
 });
@@ -239,7 +239,11 @@ it.runIf(sqliteAvailable())(
     // Existing sessions capture their script when created; keep this turn active
     // until teardown rather than relying on the timing of an already-ended turn.
     working = true;
-    await controller.orchestrationChatAction({ type: "send", id: chatId as string, text: "work" });
+    await controller.chats.orchestrationChatAction({
+      type: "send",
+      id: chatId as string,
+      text: "work",
+    });
     expect((await call("code60_browser", { action: "status" })).body.result).toMatchObject({
       mode: "headless",
       connected: false,
@@ -375,7 +379,7 @@ it("excludes Relay sends throughout a pending primary-provider write", async () 
   try {
     await vi.waitFor(() => expect(save).toHaveBeenCalledOnce());
     await expect(async () =>
-      controller.orchestrationChatAction({
+      controller.chats.orchestrationChatAction({
         type: "send",
         id,
         text: "Do not reach outgoing provider",
@@ -407,7 +411,7 @@ it("counts Relay request preparation as active work before changing a provider",
       return original.apply(this, args);
     });
   agents.script = () => "hang";
-  const send = controller.orchestrationChatAction({
+  const send = controller.chats.orchestrationChatAction({
     type: "send",
     id: controller.snapshot().chat.run!.id,
     text: "Pending preparation",
@@ -440,16 +444,16 @@ it.skipIf(!sqliteAvailable())(
     await controller.connect(database, false);
     await controller.openProject(dir, controller.snapshot().databaseEpoch);
     const projectId = controller.snapshot().projectInstanceId!;
-    await controller.orchestrationChatAction({ type: "new", projectId });
+    await controller.chats.orchestrationChatAction({ type: "new", projectId });
     await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
-    await controller.orchestrationChatAction({
+    await controller.chats.orchestrationChatAction({
       type: "rename",
       id: controller.snapshot().chat.run!.id,
       title: "Alpha",
     });
-    await controller.orchestrationChatAction({ type: "new", projectId });
+    await controller.chats.orchestrationChatAction({ type: "new", projectId });
     await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
-    await controller.orchestrationChatAction({
+    await controller.chats.orchestrationChatAction({
       type: "rename",
       id: controller.snapshot().chat.run!.id,
       title: "Beta",
