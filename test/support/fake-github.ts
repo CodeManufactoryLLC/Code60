@@ -35,13 +35,14 @@ export const json = (value: unknown, status = 200, headers: Record<string, strin
  * keyed by path without the query; an unknown path answers 404 as GitHub does.
  */
 export function fakeGithub(validToken: string, routes: Record<string, Route> = {}) {
-  const requests: { method: string; url: URL; authorization: string | null }[] = [];
+  const requests: { method: string; url: URL; authorization: string | null; headers: Headers }[] =
+    [];
   const state = { offline: false, routes };
   const network: typeof fetch = async (input, init) => {
     const url = new URL(String(input));
     const headers = new Headers(init?.headers);
     const authorization = headers.get("authorization");
-    requests.push({ method: init?.method ?? "GET", url, authorization });
+    requests.push({ method: init?.method ?? "GET", url, authorization, headers });
     if (state.offline) throw new Error("Network request failed or outcome is uncertain");
     const token = authorization?.replace(/^Bearer /, "") ?? null;
     if (token !== validToken) return json({ message: "Bad credentials" }, 401);
