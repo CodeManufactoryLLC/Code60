@@ -19,6 +19,7 @@ export function SettingsPage({
   updates,
   versions,
   memory,
+  notifications,
   pollingControls,
   autoApproval = true,
   onAutoApprovalChange,
@@ -46,6 +47,7 @@ export function SettingsPage({
   updates: ReactNode;
   versions: Versions | undefined;
   memory?: ReactNode;
+  notifications?: ReactNode;
   pollingControls: ReactNode;
   autoApproval?: boolean;
   onAutoApprovalChange?: ((enabled: boolean) => Promise<void>) | undefined;
@@ -233,6 +235,7 @@ export function SettingsPage({
           onGithubChange={onGithubAutoApprovalChange}
         />,
       )}
+      {settingsPanel("notifications", notifications)}
       {settingsPanel("rules", <RulesSettings api={rulesApi} active={section === "rules"} />)}
       {settingsPanel("text", <TextSettings textStyles={textStyles} onTextStyles={onTextStyles} />)}
       {settingsPanel("polling-settings", pollingControls)}

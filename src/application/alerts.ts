@@ -12,6 +12,8 @@ import {
   type AlertTarget,
   alertStateFileSchema,
   alertTargetSchema,
+  DEFAULT_NOTIFICATION_SETTINGS,
+  type NotificationSettings,
 } from "../bridge/index.js";
 import {
   fileCode,
@@ -104,6 +106,7 @@ export class AlertService {
   private alerts: AlertRecord[] = [];
   private dismissedKeys: string[] = [];
   private seededSchedulerHistory = false;
+  private notificationSettings: NotificationSettings = { ...DEFAULT_NOTIFICATION_SETTINGS };
   private revision = 0;
   private persisted: AlertStateFile | undefined;
   private persistenceEnabled = false;
@@ -141,6 +144,7 @@ export class AlertService {
       this.alerts = trimAlerts(parsed.data.alerts, this.maxItems);
       this.dismissedKeys = [...parsed.data.dismissedKeys].slice(-ALERT_LIMITS.maxDismissedKeys);
       this.seededSchedulerHistory = parsed.data.seededSchedulerHistory === true;
+      if (parsed.data.notifications) this.notificationSettings = { ...parsed.data.notifications };
       this.persistenceEnabled = true;
     } catch (error) {
       if (fileCode(error) === "ENOENT") {
@@ -159,7 +163,13 @@ export class AlertService {
       revision: this.revision,
       unreadCount,
       alerts,
+      notifications: { ...this.notificationSettings },
     };
+  }
+
+  /** The user's choices for operating-system notifications (`SEC-1.6.11`). */
+  get notifications(): NotificationSettings {
+    return { ...this.notificationSettings };
   }
 
   subscribe(listener: (snapshot: AlertSnapshot) => void): () => void {
@@ -203,6 +213,9 @@ export class AlertService {
     const build = (): AlertStateFile => ({
       format: ALERT_SCHEMA_VERSION,
       ...(this.seededSchedulerHistory ? { seededSchedulerHistory: true } : {}),
+      ...(isDeepStrictEqual(this.notificationSettings, DEFAULT_NOTIFICATION_SETTINGS)
+        ? {}
+        : { notifications: { ...this.notificationSettings } }),
       dismissedKeys,
       alerts,
     });
@@ -431,6 +444,15 @@ export class AlertService {
         if (changed) {
           this.alerts = remaining;
           await this.commit(true);
+        }
+        return this.snapshot();
+      }
+      case "set-notifications": {
+        if (!isDeepStrictEqual(request.settings, this.notificationSettings)) {
+          this.notificationSettings = { ...request.settings };
+          this.revision++;
+          this.emit();
+          await this.schedulePersist();
         }
         return this.snapshot();
       }
