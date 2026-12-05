@@ -30,7 +30,7 @@ tags:
 
 # ADR: GitHub Integration on Octokit Behind a Code60 Port
 
-Status: accepted 2026-12-05. Step 2 of section 2.7 is implemented; steps 3 to 5 are not.
+Status: accepted 2026-12-05. Steps 2 and 3 of section 2.7 are implemented; steps 4 and 5 are not.
 
 ## 1. Context and motivation
 
@@ -54,9 +54,9 @@ Code60 does not run `gh` for its own integration. `gh` keeps its token outside C
 
 ### 2.2 Octokit as the adapter
 
-- Use `@octokit/core`, pinned to an exact version. Add `@octokit/plugin-paginate-rest` and `@octokit/plugin-throttling`, also pinned, with the step that first needs them (section 2.7). Call endpoints by route string (`octokit.request("GET /repos/{owner}/{repo}/pulls")`) for types from `@octokit/openapi-types`; skip `@octokit/plugin-rest-endpoint-methods`.
+- Use `@octokit/core`, pinned to an exact version. Add `@octokit/plugin-paginate-rest`, also pinned, when a read first needs more than one page. Step 3 did not need `@octokit/plugin-throttling`: the rate-limit pause lives in `GithubService` (section 2.4). Call endpoints by route string (`octokit.request("GET /repos/{owner}/{repo}/pulls")`) for types from `@octokit/openapi-types`; skip `@octokit/plugin-rest-endpoint-methods`.
 - Pass the guarded fetch as `request.fetch` and the fixed origin as `baseUrl`. The guarded fetch keeps refusing redirects, bounding size and enforcing timeouts.
-- No `@octokit/plugin-retry`. The throttling callbacks may retry only reads; they MUST return false for every write.
+- No `@octokit/plugin-retry`, and no automatic retry of any request.
 - Keep zod at the adapter edge. Octokit types are compile-time only, and GitHub-authored data is untrusted and bounded by `GITHUB_LIMITS`.
 - `application` exclusively owns the `@octokit/*` packages in `PACKAGE_OWNERS`.
 
@@ -71,9 +71,11 @@ The GitHub page and the agent tools keep sharing one `GithubService`.
 
 ### 2.4 Reads and freshness
 
-- One backend poller per repository that a page or tool is using, not per browser tab. It sends `If-None-Match` with stored ETags, since a `304` does not count against the primary rate limit, and backs off on rate-limit signals.
-- Overview reads use GraphQL to fetch pull requests, checks and review state in one query instead of one REST call per pull request. GraphQL queries are `POST` requests that only read, so `SEC-4.5.4` changes from "only `GET`" to "only read operations, on a fixed list of queries".
-- A backend cache feeds the GitHub page through the existing event stream. Nothing is persisted to disk in the first release.
+- The GitHub page keeps its own polling, about once a minute while it shows. The backend shares reads instead of running its own timer: one overview read per token and repository answers every page, tab and poll while it is in flight and for 15 seconds after it ends. A caller that leaves does not cancel the read for others. No push channel is added.
+- The overview is one GraphQL query (`GITHUB_OVERVIEW_QUERY`) for open pull requests with check counts and open issues, instead of up to 12 REST calls. Check counts come from the head commit's status check rollup, so commit statuses count as well as check runs. A rollup the token cannot read leaves only that pull request without a summary. Review state waits until the page shows it.
+- REST reads send `If-None-Match` with the ETag of the last answer for the same token, and a `304`, which GitHub does not count against the rate limit, is answered from memory.
+- A rate limit pauses the token until GitHub's reset time, at most an hour; nothing is sent with it before then.
+- `SEC-4.5.4` now allows `POST` of a fixed query to `/graphql` and forbids mutations. `SEC-4.5.9` keeps shared answers, ETags and the pause in backend memory, keyed by a hash of the token and dropped when it changes or is rejected.
 
 ### 2.5 Writes
 
@@ -94,7 +96,7 @@ The GitHub page and the agent tools keep sharing one `GithubService`.
 
 1. This ADR and draft `SEC-4.5` changes.
 2. Port (`github-port.ts`) and Octokit adapter (`github-octokit.ts`) replace `github-client.ts`, same behavior, reads only. Done.
-3. Poller, ETags, GraphQL overview and cache.
+3. Shared reads, ETags, rate-limit pause and GraphQL overview. Done.
 4. Writes from the page, then from agent tools through the kernel gate.
 5. Authentication upgrade.
 

@@ -78,11 +78,13 @@ describe("AlertBellButton and AlertPopover", () => {
           onMarkAllRead: () => {},
           onDismiss: () => {},
           onClearRead: () => {},
+          onViewAll: () => {},
         }}
         onClose={() => {}}
       />,
     );
     expect(html).toContain('role="dialog"');
+    expect(html).toContain(">View all in Inbox</button>");
     expect(html).toContain(">Mark all read</button>");
     expect(html).toContain(">Clear read</button>");
     expect(html).toContain("Approval needed: Relay");
@@ -115,6 +117,7 @@ describe("AlertBellButton and AlertPopover", () => {
       />,
     );
     expect(html).toContain("No alerts.");
+    expect(html).not.toContain("View all in Inbox");
     expect(html).not.toContain("Mark all read");
     expect(html).not.toContain("Clear read");
   });

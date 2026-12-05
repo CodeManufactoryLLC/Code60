@@ -16,9 +16,15 @@ const MESSAGES: Record<GithubProblem, string> = {
   "invalid-response": "GitHub sent an unexpected response.",
 };
 
-/** A failed GitHub read. Carries a fixed reason only, never response text or the token. */
+/**
+ * A failed GitHub read. Carries a fixed reason only, never response text or the token. A rate
+ * limit carries `retryAt`, the time in milliseconds when GitHub accepts this token again.
+ */
 export class GithubError extends Error {
-  constructor(readonly problem: GithubProblem) {
+  constructor(
+    readonly problem: GithubProblem,
+    readonly retryAt: number | null = null,
+  ) {
     super(MESSAGES[problem]);
   }
 }
@@ -102,4 +108,15 @@ export interface GithubPort {
     ref: string,
     signal?: AbortSignal,
   ): Promise<{ summary: GithubChecks; runs: GithubCheckRun[] }>;
+  /**
+   * Open pull requests with check summaries, and open issues, in one read. A pull request whose
+   * checks the token cannot read has `checks: null`.
+   */
+  overview(
+    token: string,
+    repository: GithubRepository,
+    signal?: AbortSignal,
+  ): Promise<{ pullRequests: GithubPullRequest[]; issues: GithubIssue[] }>;
+  /** Drop every answer remembered for conditional requests, as when the token changes. */
+  forget(): void;
 }

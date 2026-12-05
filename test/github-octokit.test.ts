@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { octokitGithub } from "../src/application/github-octokit.js";
+import { GITHUB_OVERVIEW_QUERY, octokitGithub } from "../src/application/github-octokit.js";
 import { GithubError, parseGithubRemote, summarizeChecks } from "../src/application/github-port.js";
 import { GITHUB_REST_API_VERSION } from "../src/bridge/index.js";
 import { fakeGithub, issueFixture, json, pullFixture } from "./support/fake-github.js";
@@ -187,5 +187,210 @@ describe("octokitGithub", () => {
     });
     const error = await client.account(TOKEN, abort.signal).catch((cause: unknown) => cause);
     expect(error).not.toBeInstanceOf(GithubError);
+  });
+});
+
+describe("octokitGithub overview", () => {
+  const counts = (entries: Record<string, number>) =>
+    Object.entries(entries).map(([state, count]) => ({ state, count }));
+  const pull = (number: number, statusCheckRollup: unknown) => ({
+    number,
+    title: `Pull ${number}`,
+    isDraft: number === 2,
+    headRefName: `feature-${number}`,
+    baseRefName: "main",
+    updatedAt: "2026-11-05T15:00:00Z",
+    author: number === 3 ? null : { login: "octo" },
+    statusCheckRollup,
+    url: "https://evil.example/ignored",
+  });
+  const contexts = (
+    totalCount: number,
+    runs: Record<string, number>,
+    statuses: Record<string, number> = {},
+  ) => ({
+    contexts: {
+      totalCount,
+      checkRunCountsByState: counts(runs),
+      statusContextCountsByState: counts(statuses),
+    },
+  });
+
+  it("reads pull requests, check counts and issues in one fixed read-only query", async () => {
+    const github = fakeGithub(TOKEN, {
+      "/graphql": () =>
+        json({
+          data: {
+            repository: {
+              pullRequests: {
+                nodes: [
+                  pull(1, contexts(3, { SUCCESS: 1, SKIPPED: 1 }, { SUCCESS: 1 })),
+                  pull(2, contexts(3, { SUCCESS: 1, IN_PROGRESS: 1 }, { EXPECTED: 1 })),
+                  pull(3, contexts(4, { TIMED_OUT: 1, QUEUED: 1 }, { ERROR: 1, SUCCESS: 1 })),
+                  pull(4, null),
+                  pull(5, null),
+                ],
+              },
+              issues: {
+                nodes: [
+                  {
+                    number: 9,
+                    title: "x".repeat(400),
+                    updatedAt: "2026-11-04T15:00:00Z",
+                    author: { login: "octo" },
+                    labels: { nodes: [{ name: "bug" }, null, { name: "y".repeat(150) }] },
+                    comments: { totalCount: 4 },
+                  },
+                ],
+              },
+            },
+          },
+          // The token cannot read pull request 5's checks; the rest of the read stands.
+          errors: [
+            {
+              type: "FORBIDDEN",
+              path: ["repository", "pullRequests", "nodes", 4, "statusCheckRollup"],
+              message: "Resource not accessible SECRET-TEXT",
+            },
+          ],
+        }),
+    });
+    const { pullRequests, issues } = await octokitGithub(github.network).overview(
+      TOKEN,
+      repository,
+    );
+    expect(pullRequests.map(({ number, checks }) => [number, checks])).toEqual([
+      [1, { state: "success", total: 3, failed: 0, pending: 0 }],
+      [2, { state: "pending", total: 3, failed: 0, pending: 2 }],
+      [3, { state: "failure", total: 4, failed: 2, pending: 1 }],
+      // No checks at all, and checks the token cannot read.
+      [4, { state: "none", total: 0, failed: 0, pending: 0 }],
+      [5, null],
+    ]);
+    expect(pullRequests[1]).toEqual({
+      number: 2,
+      title: "Pull 2",
+      author: "octo",
+      draft: true,
+      branch: "feature-2",
+      base: "main",
+      updatedAt: "2026-11-05T15:00:00Z",
+      checks: { state: "pending", total: 3, failed: 0, pending: 2 },
+    });
+    expect(pullRequests[2]?.author).toBeNull();
+    expect(issues).toEqual([
+      {
+        number: 9,
+        title: "x".repeat(300),
+        author: "octo",
+        labels: ["bug", "y".repeat(100)],
+        comments: 4,
+        updatedAt: "2026-11-04T15:00:00Z",
+      },
+    ]);
+    expect(JSON.stringify({ pullRequests, issues })).not.toContain("evil.example");
+    const [request] = github.requests;
+    expect(github.requests).toHaveLength(1);
+    expect(request?.method).toBe("POST");
+    expect(request?.url.href).toBe("https://api.github.com/graphql");
+    expect(request?.authorization).toBe(`Bearer ${TOKEN}`);
+    expect(request?.headers.get("x-github-api-version")).toBe(GITHUB_REST_API_VERSION);
+    expect(JSON.parse(request?.body ?? "")).toEqual({
+      query: GITHUB_OVERVIEW_QUERY,
+      variables: { owner: "acme", name: "widgets", first: 30 },
+    });
+    expect(GITHUB_OVERVIEW_QUERY).not.toMatch(/\bmutation\b/);
+  });
+
+  it("reports GraphQL errors and malformed answers as fixed problems", async () => {
+    const cases: [Response, string][] = [
+      [json({ data: { repository: null }, errors: [{ type: "NOT_FOUND" }] }), "not-found"],
+      [json({ data: null, errors: [{ type: "FORBIDDEN", path: ["repository"] }] }), "forbidden"],
+      [json({ errors: [{ type: "RATE_LIMITED", message: "SECRET-TEXT" }] }), "rate-limited"],
+      [json({ errors: [{ message: "Parse error SECRET-TEXT" }] }), "invalid-response"],
+      [json({ data: { repository: { pullRequests: {} } } }), "invalid-response"],
+      [json(null), "invalid-response"],
+      [new Response("<html>not json</html>", { status: 200 }), "invalid-response"],
+      [json({ message: "Bad credentials SECRET-TEXT" }, 401), "unauthorized"],
+      [json({ message: "Server Error" }, 502), "network"],
+    ];
+    for (const [answer, expected] of cases) {
+      const error = await octokitGithub(async () => answer.clone())
+        .overview(TOKEN, repository)
+        .catch((cause: unknown) => cause);
+      expect(error, expected).toBeInstanceOf(GithubError);
+      expect((error as GithubError).problem, expected).toBe(expected);
+      expect((error as GithubError).message).not.toContain("SECRET-TEXT");
+    }
+  });
+});
+
+describe("octokitGithub rate limits", () => {
+  const NOW = 1_800_000_000_000;
+  const limited = async (answer: Response) => {
+    const error = await octokitGithub(
+      async () => answer,
+      () => NOW,
+    )
+      .account(TOKEN)
+      .catch((cause: unknown) => cause);
+    expect((error as GithubError).problem).toBe("rate-limited");
+    return (error as GithubError).retryAt;
+  };
+
+  it("reads when GitHub accepts the token again from its rate-limit headers", async () => {
+    expect(await limited(json({}, 429, { "retry-after": "30" }))).toBe(NOW + 30_000);
+    const reset = String(NOW / 1000 + 600);
+    expect(
+      await limited(json({}, 403, { "x-ratelimit-remaining": "0", "x-ratelimit-reset": reset })),
+    ).toBe(NOW + 600_000);
+    // No reset time: wait a minute, as GitHub asks for secondary limits.
+    expect(await limited(json({}, 429))).toBe(NOW + 60_000);
+    // A reset time far away is capped at an hour.
+    expect(await limited(json({}, 429, { "retry-after": "86400" }))).toBe(NOW + 3_600_000);
+    const graphql = await octokitGithub(
+      async () =>
+        json({ errors: [{ type: "RATE_LIMITED" }] }, 200, {
+          "x-ratelimit-remaining": "0",
+          "x-ratelimit-reset": reset,
+        }),
+      () => NOW,
+    )
+      .overview(TOKEN, repository)
+      .catch((cause: unknown) => cause);
+    expect((graphql as GithubError).retryAt).toBe(NOW + 600_000);
+  });
+});
+
+describe("octokitGithub conditional requests", () => {
+  it("answers an unchanged REST read from the 304 GitHub sends for its ETag", async () => {
+    const other = syntheticSecret("github", "pat", "client", "other");
+    let version = 1;
+    const sent: (string | null)[] = [];
+    const network: typeof fetch = async (_input, init) => {
+      const headers = new Headers(init?.headers);
+      const etag = `W/"v${version}"`;
+      sent.push(headers.get("if-none-match"));
+      if (headers.get("if-none-match") === etag)
+        return new Response(null, { status: 304, headers: { etag } });
+      return json(issueFixture(3, { title: `Issue v${version}` }), 200, { etag });
+    };
+    const client = octokitGithub(network);
+    expect((await client.issue(TOKEN, repository, 3)).title).toBe("Issue v1");
+    expect((await client.issue(TOKEN, repository, 3)).title).toBe("Issue v1");
+    version = 2;
+    expect((await client.issue(TOKEN, repository, 3)).title).toBe("Issue v2");
+    expect(sent).toEqual([null, 'W/"v1"', 'W/"v1"']);
+    // Another token never sends this token's ETag.
+    await client.issue(other, repository, 3);
+    expect(sent.at(-1)).toBeNull();
+    // Forgotten when the token changes: the next read asks without an ETag.
+    client.forget();
+    await client.issue(TOKEN, repository, 3);
+    expect(sent.at(-1)).toBeNull();
+    // A 304 without a remembered answer is not mistaken for one.
+    const stray = octokitGithub(async () => new Response(null, { status: 304 }));
+    const error = await stray.issue(TOKEN, repository, 3).catch((cause: unknown) => cause);
+    expect((error as GithubError).problem).toBe("invalid-response");
   });
 });

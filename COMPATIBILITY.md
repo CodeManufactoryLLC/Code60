@@ -25,6 +25,7 @@ Every row below has a tier. The tier says what we promise and what evidence stan
 | MCP transport: stdio | n/a | Server and client | 1 | Same as above |
 | MCP transport: Streamable HTTP | n/a | Client (connectors) | 1 | [`mcp-authentication.test.ts`](test/mcp-authentication.test.ts), [`mcp-management.e2e.ts`](test/mcp-management.e2e.ts) |
 | [GitHub REST API](https://docs.github.com/rest) | `2022-11-28` (`X-GitHub-Api-Version`), through Octokit core 7.0.8 | Client: reads pull requests, issues and checks of each open project's `github.com` repository for the GitHub page and agent tools | 1 | [`github-octokit.test.ts`](test/github-octokit.test.ts), [`github-service.test.ts`](test/github-service.test.ts) |
+| [GitHub GraphQL API](https://docs.github.com/graphql) | One fixed read-only query (GitHub does not version its GraphQL schema) | Client: reads the GitHub page's pull requests, check counts and issues in one request | 1 | [`github-octokit.test.ts`](test/github-octokit.test.ts), [`github-service.test.ts`](test/github-service.test.ts) |
 
 The supported protocol versions are defined in one place, [`src/contracts/compatibility.ts`](src/contracts/compatibility.ts). Tests read the same values, so this table and the code cannot silently drift apart.
 
