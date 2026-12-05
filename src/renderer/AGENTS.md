@@ -104,7 +104,9 @@ keyboard controls, drafts and domain ownership. Never put authentication in link
   IDs from turn-associated Memory used notes only; never retrieve or browse.
   Page all available recall turns, retain current/zero-hit turn indicators, and
   label edited/unavailable records and malformed notes. Omit introductory and
-  source-history gap copy from the tab. Read only while
+  source-history gap copy from the tab. Show turns as collapsed Carbon accordion
+  rows with their memory count; inside, quote each memory in an italic bubble
+  followed by its plain (type), and open full details in a Modal. Read only while
   selected and visible, with bounded caches/concurrency, pushed notices and full
   owner/generation stale-result rejection. No automatic opening or focus changes.
   Awareness receives only tab metadata, never recalled memory or evidence text.
