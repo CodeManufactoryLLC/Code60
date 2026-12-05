@@ -37,7 +37,7 @@ import { ChatCheckpoints } from "./chat-checkpoints.js";
 import { savedChatReferences } from "./chat-reference.js";
 import { ChatStore } from "./chat-store.js";
 import type { DesktopDialogs } from "./controller.js";
-import type { ChatSession } from "./conversation-coordinator.js";
+import { type ChatSession, chatMemoryKey } from "./conversation-coordinator.js";
 import type { DiffReads as DiffReadsType } from "./diff-reads.js";
 import type { HelperDirectory } from "./helper-directory.js";
 import type { HostChatTools } from "./host-chat-tools.js";
@@ -507,7 +507,7 @@ export class HostChats {
           this.ports.deps,
           "project",
           this.ports.projects.current.state.workspace?.dir ?? null,
-          `${directory}:branch:0`,
+          chatMemoryKey(directory),
         ),
         directory,
         provider,
@@ -695,7 +695,7 @@ export class HostChats {
           this.ports.deps,
           "project",
           this.ports.projects.current.state.workspace?.dir ?? null,
-          `${directory}:branch:${session.checkpoints?.revision ?? 0}`,
+          chatMemoryKey(directory, session.checkpoints?.revision),
         ),
         directory,
         saved.provider,
@@ -906,7 +906,7 @@ export class HostChats {
           this.ports.deps,
           "project",
           this.ports.projects.current.state.workspace?.dir ?? null,
-          `${directory}:branch:${session.checkpoints?.revision ?? 0}`,
+          chatMemoryKey(directory, session.checkpoints?.revision),
         ),
         directory,
         targetProvider,
@@ -1267,7 +1267,7 @@ export class HostChats {
           before,
           taskCount: session.tasks.length,
           title: session.title ?? null,
-          continuityKey: `${session.chatDirectory}:branch:${checkpoints.revision}`,
+          continuityKey: chatMemoryKey(session.chatDirectory ?? "", checkpoints.revision),
           workers: [...this.ports.projects.current.state.conversations.workers]
             .filter(([, worker]) => worker.generation === session.chatGeneration)
             .map(([runId]) => {

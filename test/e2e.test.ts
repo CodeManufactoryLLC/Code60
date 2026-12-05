@@ -92,7 +92,7 @@ it("serves the Code60 MCP stdio protocol from a separate process", async () => {
       annotations: { readOnlyHint: boolean; destructiveHint: boolean };
     };
     const listed: Listed[] = responses.get(2).tools;
-    expect(listed).toHaveLength(42);
+    expect(listed).toHaveLength(50);
     expect(listed.map((tool) => tool.name)).toEqual(
       expect.arrayContaining([
         "code60_github_pull_requests",
@@ -112,6 +112,14 @@ it("serves the Code60 MCP stdio protocol from a separate process", async () => {
         "code60_create_plan",
         "code60_read_plan",
         "code60_update_plan",
+        "code60_search_memories",
+        "code60_list_memories",
+        "code60_read_memory",
+        "code60_memory_status",
+        "code60_remember",
+        "code60_update_memory",
+        "code60_promote_memory",
+        "code60_forget_memory",
       ]),
     );
     const hint = (name: string) => listed.find((tool) => tool.name === name)?.annotations;
@@ -122,6 +130,19 @@ it("serves the Code60 MCP stdio protocol from a separate process", async () => {
     expect(hint("code60_codebase_index_status")).toMatchObject({
       readOnlyHint: true,
       destructiveHint: false,
+    });
+    expect(hint("code60_search_memories")).toMatchObject({
+      readOnlyHint: true,
+      destructiveHint: false,
+    });
+    expect(hint("code60_remember")).toMatchObject({
+      readOnlyHint: false,
+      destructiveHint: false,
+    });
+    // Forgetting is the one memory tool that destroys evidence (`SEC-1.3.10`).
+    expect(hint("code60_forget_memory")).toMatchObject({
+      readOnlyHint: false,
+      destructiveHint: true,
     });
     expect(hint("code60_search_messages")).toMatchObject({ readOnlyHint: true });
     expect(hint("code60_read_events")).toMatchObject({ readOnlyHint: true });

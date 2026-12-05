@@ -102,6 +102,7 @@ import { McpManagement } from "./mcp-management.js";
 import { McpOperations } from "./mcp-operations.js";
 import { McpRuntime, type McpRuntimePorts } from "./mcp-runtime.js";
 import { MemoryService } from "./memory-service.js";
+import { MemoryToolHost } from "./memory-tool-host.js";
 import { ModelDefaults } from "./model-defaults.js";
 import type { DesktopPreferences } from "./preferences.js";
 import { ProjectHost } from "./project-host.js";
@@ -977,6 +978,9 @@ export class ApplicationHost {
       snapshots: this.snapshots,
       githubService: this.githubService,
       codebase: this.codebase,
+      memoryTools: new MemoryToolHost(this.memory, (presentation, detail) =>
+        this.dialogs.confirm(presentation, detail),
+      ),
       agentSetup: this.agentSetup,
       poller: { snapshot: () => this.poller.snapshot() },
       relayMode: () => this.relay !== undefined,

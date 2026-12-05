@@ -18,6 +18,12 @@ import type { PlanStore } from "./plans.js";
 
 const message = diagnosticMessage;
 
+/**
+ * The memory conversation one project chat owns. Branching a chat (a new checkpoint revision)
+ * starts a conversation of its own, so recall never crosses a rewind.
+ */
+export const chatMemoryKey = (directory: string, revision = 0) => `${directory}:branch:${revision}`;
+
 /** A worker run dispatched by the orchestration chat. Ownership is held only in memory. */
 export interface Worker {
   taskId?: string | undefined;

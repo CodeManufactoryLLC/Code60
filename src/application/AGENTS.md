@@ -102,7 +102,13 @@ new loopback listeners.
   Cancel generators on owner disposal, provider changes, Stop all and shutdown.
 - Main validates every memory request. Confirm global promotion and forgetting
   through the confirmation port. Suppress forgotten source ranges and invalidate stale generation and
-  recall. Keep content out of diagnostics and memory capabilities out of MCP.
+  recall. Keep content out of diagnostics.
+- Explicit memory tools (`SEC-1.3.10`) reach Relay, Custom Assistants and project
+  chats, never workers. Derive their scope from the live runtime, never from tool
+  arguments. Keep the pinned rules in `MemoryStore.action` rather than in a tool
+  handler: an agent cannot forget a pinned record and cannot pin or unpin one.
+  Record agent writes as agent-reported, scrub them, and suppress their synthetic
+  source from capture so an explicit memory never re-enters extraction.
   Ordinary sends may continue without unavailable memory while context fits;
   a required but unavailable handoff must pause before dispatch.
 - `MemoryService.close()` is a permanent one-way shutdown latch reserved for

@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   DEFAULT_MEMORY_SETTINGS,
+  type MemoryCandidate,
   type MemoryGeneration,
   type MemorySource,
 } from "../bridge/index.js";
@@ -99,6 +100,21 @@ function publish(cid: string, s: MemorySource, value = generation(s)) {
   const range = store.range(cid);
   store.publish(cid, range.cursor, range.boundary, value, "fixture");
   return must(store.browse({ conversationId: cid }).records[0]);
+}
+function candidate(text: string, subject = "deploys", type: MemoryCandidate["type"] = "semantic") {
+  return { type, text, subject, condition: "", correction: false };
+}
+/** Counts rows the store exposes no reader for, to prove cleanup rather than assume it. */
+function countRows(table: "sources" | "suppressed_capture"): number {
+  store.close();
+  const sqlite = process.getBuiltinModule("node:sqlite") as typeof import("node:sqlite");
+  const database = new sqlite.DatabaseSync(join(dir, "memory", "memory.sqlite"));
+  try {
+    return Number(database.prepare(`SELECT count(*) AS n FROM ${table}`).get()?.n ?? 0);
+  } finally {
+    database.close();
+    store = new MemoryStore(join(dir, "memory"));
+  }
 }
 describe.skipIf(!sqliteFtsAvailable())("private application memory", () => {
   it.each([false, true])(
@@ -542,6 +558,139 @@ describe.skipIf(!sqliteFtsAvailable())("private application memory", () => {
         "fixture",
       ),
     ).toThrow("changed");
+  });
+  it("stores an explicit agent memory as its own evidence, outside automatic extraction", () => {
+    const c = store.register("project:explicit", "Chat", dir);
+    const stored = must(store.remember(c.id, candidate("Deploys run from main."), "fixture"));
+    expect(stored).toMatchObject({
+      evidence: "agent-reported",
+      pinned: false,
+      scope: "project",
+      state: "active",
+    });
+    // The synthetic source carries the claim, and never reaches the learning extractor.
+    expect(store.range(c.id).sources).toEqual([]);
+    expect(store.tail(c.id)).toEqual([]);
+    expect(store.detail(stored.id).sources.map((s) => s.text)).toEqual(["Deploys run from main."]);
+    expect(store.detail(stored.id).incomplete).toBe(false);
+    expect(store.eligible(c.id).map((r) => r.text)).toEqual(["Deploys run from main."]);
+  });
+  it("dedupes an identical explicit memory and leaves no orphan evidence behind", () => {
+    const c = store.register("project:explicit", "Chat", dir);
+    const first = must(store.remember(c.id, candidate("Deploys run from main."), "fixture"));
+    expect(countRows("sources")).toBe(1);
+    expect(store.remember(c.id, candidate("Deploys run from main."), "fixture")).toBeUndefined();
+    expect(store.browse({ conversationId: c.id }).records.map((r) => r.id)).toEqual([first.id]);
+    expect(countRows("sources")).toBe(1);
+    expect(countRows("suppressed_capture")).toBe(1);
+  });
+  it("disputes an explicit memory that contradicts what is already known", () => {
+    const c = store.register("project:explicit", "Chat", dir);
+    const known = publish(c.id, source(c.id));
+    const stored = must(store.remember(c.id, candidate("Use SQLite for the cache.", "cache"), "x"));
+    expect(stored.state).toBe("disputed");
+    expect(store.detail(known.id).record.state).toBe("disputed");
+  });
+  it("refuses an explicit memory while Memory is Off", () => {
+    const c = store.register("project:explicit", "Chat", dir);
+    store.configure({ ...DEFAULT_MEMORY_SETTINGS, enabled: false });
+    expect(() => store.remember(c.id, candidate("Deploys run from main."), "fixture")).toThrow(
+      "Memory is off",
+    );
+  });
+  it("records an agent edit as agent-reported and lets it neither pin nor unpin", () => {
+    const c = store.register("project:explicit", "Chat", dir);
+    const record = publish(c.id, source(c.id));
+    store.action({
+      type: "edit",
+      id: record.id,
+      revision: record.revision,
+      text: "Agent correction",
+      pinned: true,
+      actor: "agent",
+    });
+    const edited = store.detail(record.id).record;
+    expect(edited).toMatchObject({
+      text: "Agent correction",
+      evidence: "agent-reported",
+      pinned: false,
+    });
+    // A person pins it, and an agent edit cannot lift the pin.
+    store.action({
+      type: "edit",
+      id: record.id,
+      revision: edited.revision,
+      text: "Human wording",
+      pinned: true,
+    });
+    const pinned = store.detail(record.id).record;
+    expect(pinned).toMatchObject({ pinned: true, evidence: "human-edited" });
+    store.action({
+      type: "edit",
+      id: record.id,
+      revision: pinned.revision,
+      text: "Agent wording",
+      pinned: false,
+      actor: "agent",
+    });
+    expect(store.detail(record.id).record).toMatchObject({
+      pinned: true,
+      evidence: "agent-reported",
+      text: "Agent wording",
+    });
+  });
+  it("lets only a person forget a pinned memory (SEC-1.3.10)", () => {
+    const c = store.register("project:explicit", "Chat", dir);
+    const record = publish(c.id, source(c.id));
+    store.action({
+      type: "edit",
+      id: record.id,
+      revision: record.revision,
+      text: record.text,
+      pinned: true,
+    });
+    const pinned = store.detail(record.id).record;
+    expect(() =>
+      store.action({ type: "forget", id: record.id, revision: pinned.revision, actor: "agent" }),
+    ).toThrow("Pinned memories can only be forgotten by a person.");
+    // Nothing was suppressed, deleted, or stripped of its continuity checkpoint.
+    expect(store.detail(record.id).record).toEqual(pinned);
+    expect(store.detail(record.id).sources).toHaveLength(1);
+    expect(store.checkpoint(c.id)).not.toBe("");
+    // The person's own forget still works, so the Memories page is unaffected.
+    store.action({ type: "forget", id: record.id, revision: pinned.revision });
+    expect(() => store.detail(record.id)).toThrow("forgotten");
+  });
+  it("forgets an unpinned memory on an agent's behalf", () => {
+    const c = store.register("project:explicit", "Chat", dir);
+    const stored = must(store.remember(c.id, candidate("Deploys run from main."), "fixture"));
+    store.action({ type: "forget", id: stored.id, revision: stored.revision, actor: "agent" });
+    expect(() => store.detail(stored.id)).toThrow("forgotten");
+    expect(countRows("sources")).toBe(0);
+  });
+  it("shows an agent its own conversation, its project and global records only", () => {
+    const mine = store.register("project:mine", "Mine", dir);
+    const theirs = store.register("project:theirs", "Theirs", null);
+    const ours = must(store.remember(mine.id, candidate("Deploys run from main."), "fixture"));
+    const hidden = must(store.remember(theirs.id, candidate("Their note.", "notes"), "fixture"));
+    expect(store.visible(mine.id, [], {}).records.map((r) => r.id)).toEqual([ours.id]);
+    expect(store.visible(mine.id, [], { type: "lesson" }).records).toEqual([]);
+    expect(store.visible(mine.id, [], { state: "disputed" }).records).toEqual([]);
+    expect(store.scoped(mine.id, [], ours.id)?.record.id).toBe(ours.id);
+    expect(store.scoped(mine.id, [], hidden.id)).toBeUndefined();
+    // Promotion is what brings another conversation's record into scope.
+    store.action({ type: "promote", id: hidden.id, revision: hidden.revision });
+    expect(store.scoped(mine.id, [], hidden.id)?.record.scope).toBe("global");
+    // A cursor pages past what the agent has already seen.
+    const page = store.visible(mine.id, [], { cursor: hidden.id });
+    expect(page.records.map((r) => r.id)).toEqual([ours.id]);
+    expect(page.next).toBeNull();
+    expect(
+      store
+        .visible(mine.id, [], {})
+        .records.map((r) => r.id)
+        .sort(),
+    ).toEqual([ours.id, hidden.id].sort());
   });
   it("rejects linked and unsafe storage instead of resetting it", async () => {
     const linked = join(dir, "linked");

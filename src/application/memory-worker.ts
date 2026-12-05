@@ -1,6 +1,7 @@
 import type {
   MemoryAction,
   MemoryBrowse,
+  MemoryCandidate,
   MemoryGeneration,
   MemoryRecord,
   MemorySettings,
@@ -215,6 +216,12 @@ export async function memorySearch(
   ranked.length = Math.min(ranked.length, 32);
   return { records: ranked.map((r) => r.record), ...(warning ? { warning } : {}) };
 }
+/** Execution targets reach the sidecar as identities, never as project ids an agent could name. */
+function resolveProjects(database: MemoryStore, value: unknown) {
+  const targets = (value ?? []) as { cwd: string; device: bigint; inode: bigint }[];
+  if (targets.length > 256) throw new Error("Memory target limit exceeded");
+  return targets.map((target) => database.project(target.cwd, target));
+}
 async function dispatch(op: string, args: unknown[]) {
   if (op === "init") {
     const opened = await openMemoryStore(String(args[0]));
@@ -288,13 +295,34 @@ async function dispatch(op: string, args: unknown[]) {
       scheduleIndex();
       return result;
     }
-    case "search": {
-      const database = store;
-      const targets = (args[2] ?? []) as { cwd: string; device: bigint; inode: bigint }[];
-      if (targets.length > 256) throw new Error("Memory target limit exceeded");
-      const projects = targets.map((target) => database.project(target.cwd, target));
-      return memorySearch(store, String(args[0]), String(args[1]), embedder, projects);
+    case "search":
+      return memorySearch(
+        store,
+        String(args[0]),
+        String(args[1]),
+        embedder,
+        resolveProjects(store, args[2]),
+      );
+    case "remember": {
+      const stored = store.remember(
+        String(args[0]),
+        args[1] as Omit<MemoryCandidate, "citations">,
+        String(args[2]),
+      );
+      if (stored) {
+        process.send?.({ changed: true });
+        scheduleIndex();
+      }
+      return stored;
     }
+    case "visible":
+      return store.visible(
+        String(args[0]),
+        resolveProjects(store, args[1]),
+        args[2] as Parameters<MemoryStore["visible"]>[2],
+      );
+    case "scoped":
+      return store.scoped(String(args[0]), resolveProjects(store, args[1]), String(args[2]));
     case "tail":
       return store.tail(String(args[0]));
     case "checkpoint":

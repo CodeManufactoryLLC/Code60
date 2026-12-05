@@ -80,6 +80,13 @@ export const memoryBrowseSchema = z.strictObject({
   state: memoryRecordSchema.shape.state.optional(),
   cursor: id.optional(),
 });
+/**
+ * Who asked for an edit or a forget. Absent means a person, so every page and gateway caller keeps
+ * its current behaviour. `agent` carries the two rules explicit memory tools work under into
+ * storage, the one place both tool handlers pass through: an agent edit is recorded as
+ * agent-reported and cannot change `pinned`, and an agent cannot forget a pinned record at all.
+ */
+const actor = z.enum(["human", "agent"]).optional();
 export const memoryActionSchema = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("configure"), settings: memorySettingsSchema }),
   z.strictObject({
@@ -88,9 +95,10 @@ export const memoryActionSchema = z.discriminatedUnion("type", [
     revision: z.number().int().positive(),
     text: meaningfulText,
     pinned: z.boolean(),
+    actor,
   }),
   z.strictObject({ type: z.literal("promote"), id, revision: z.number().int().positive() }),
-  z.strictObject({ type: z.literal("forget"), id, revision: z.number().int().positive() }),
+  z.strictObject({ type: z.literal("forget"), id, revision: z.number().int().positive(), actor }),
   z.strictObject({ type: z.literal("resolve"), id, revision: z.number().int().positive() }),
   z.strictObject({ type: z.literal("reindex") }),
   z.strictObject({ type: z.literal("forget-scope"), projectId: id.nullable() }),
