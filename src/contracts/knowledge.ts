@@ -426,7 +426,7 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
     "Settings → Rules",
     "none",
     "human-only",
-    "One application-wide text of at most 8,000 characters. Sent at the start of each turn to Relay, Custom Assistants, project chats and their workers. A change applies from the next turn of live and future sessions. Scheduled Jobs and Workflows do not receive the rules. The rules do not show in transcripts.",
+    "One application-wide text of at most 8,000 characters. Sent at the start of each turn to Relay, Custom Assistants, project chats and their workers, Scheduled Jobs, and Workflow workers and verifiers. A change applies from the next turn of live and future sessions. The rules do not show in transcripts. The headless CLI and one-turn helpers such as chat titles do not receive the rules.",
   ),
   feature(
     "orchestration-permissions",

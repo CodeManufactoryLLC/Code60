@@ -51,7 +51,7 @@ import { ACTIVE_STATUSES, RefusedError } from "./types.js";
 
 export interface RunDeps {
   memory?: MemoryFactory;
-  /** Interactive only: the user's saved global rules, sent at the start of each turn. */
+  /** The user's saved global rules, sent at the start of each turn; absent for the CLI. */
   globalRules?: () => string;
   log?: LogSink;
   usage?: UsageSink;

@@ -299,7 +299,7 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
     "context",
     "Global rules wrapper",
     "Delimits the rules saved on Settings → Rules at the start of each agent turn.",
-    "Relay, Custom Assistants, project chats & workers",
+    "All agent turns",
     "The rules are edited on Settings → Rules; the delimiters stay fixed.",
     GLOBAL_RULES_TEMPLATE,
     ["rules"],

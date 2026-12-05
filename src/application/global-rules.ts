@@ -3,7 +3,7 @@ import type { DesktopPreferences } from "./preferences.js";
 
 /**
  * The user's global rules for agents: one application-wide text saved in desktop preferences and
- * sent at the start of each agent turn. A save applies from the next turn of every session.
+ * sent at the start of each agent turn, Scheduled Jobs and Workflows included. A save applies from the next turn of every session.
  */
 export class GlobalRules {
   private rules = "";

@@ -91,8 +91,17 @@ describe("global rules in agent turns", () => {
     }
   });
 
-  it("leaves headless runs without the rules", async () => {
-    const { orch, sent } = await setup("headless", () => "Use metric units.");
+  it("leads a headless run's one turn with the rules, as a Scheduled Job supplies them", async () => {
+    const { orch, store, sent } = await setup("headless", () => "Use metric units.");
+    expect(sent()).toEqual([`${renderGlobalRules("Use metric units.")}\n\nfix the typo`]);
+    expect(store.events.flatMap((event) => (event.type === "prompt" ? [event.text] : []))).toEqual([
+      "fix the typo",
+    ]);
+    await orch.shutdown();
+  });
+
+  it("sends a headless run unchanged when no rules are supplied, as for the CLI", async () => {
+    const { orch, sent } = await setup("headless", undefined);
     expect(sent()).toEqual(["fix the typo"]);
     await orch.shutdown();
   });

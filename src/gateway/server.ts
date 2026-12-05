@@ -445,10 +445,16 @@ export async function startGateway(options: GatewayOptions = {}) {
     return snap.directory ? [snap.directory] : [];
   };
   readAutoApproveEnabled = () => application.snapshot(true, true).orchestration.allowAll;
+  // Scheduled Jobs and Workflows read the rules the application host keeps (Settings → Rules).
+  const globalRules = () => application.providers.globalRules.text();
   const workflowBaseDeps = options.deps ?? defaultDeps(undefined, usage.sink, telemetrySink);
   const workflows = new DesktopWorkflows(
     env,
-    { ...workflowBaseDeps, agents: providerAgents(workflowBaseDeps.agents, env, openRouterKeys) },
+    {
+      ...workflowBaseDeps,
+      agents: providerAgents(workflowBaseDeps.agents, env, openRouterKeys),
+      globalRules,
+    },
     () => interactions.pick("repository"),
     (input, signal) => application.draftWorkflow(input, signal),
     {
@@ -474,6 +480,7 @@ export async function startGateway(options: GatewayOptions = {}) {
       {
         ...schedulerDeps,
         agents: providerAgents(schedulerDeps.agents, env, openRouterKeys),
+        globalRules,
       },
       {
         codeTools: (repository) => application.codebaseSessionResources(repository),

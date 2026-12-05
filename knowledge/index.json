@@ -1219,7 +1219,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/customization.md",
       "lines": 150,
-      "bytes": 8183,
+      "bytes": 8264,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"

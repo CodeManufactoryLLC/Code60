@@ -22,6 +22,7 @@ import {
   type PermissionRequest,
 } from "../agents/index.js";
 import {
+  renderGlobalRules,
   renderWorkflowTurn,
   WORKFLOW_VERDICT_REPAIR,
   type WorkflowEvent,
@@ -152,6 +153,8 @@ interface ActiveTurn {
 export interface WorkflowEngineOptions {
   /** Milliseconds per configured minute; tests shorten it. */
   minuteMs?: number;
+  /** The user's saved global rules, sent at the start of each worker and verifier turn. */
+  globalRules?: () => string;
 }
 
 interface ManagedSession {
@@ -303,6 +306,7 @@ export class WorkflowEngine {
   private readonly turns = new Map<string, ActiveTurn>();
   private readonly deadlines = new Map<string, NodeJS.Timeout>();
   private readonly minuteMs: number;
+  private readonly globalRules: (() => string) | undefined;
   private closing = false;
 
   constructor(
@@ -316,6 +320,7 @@ export class WorkflowEngine {
     options: WorkflowEngineOptions = {},
   ) {
     this.minuteMs = options.minuteMs ?? 60_000;
+    this.globalRules = options.globalRules;
     mkdirSync(stateDir, { recursive: true, mode: PRIVATE_DIRECTORY_MODE });
     this.db = new DatabaseSync(join(stateDir, "workflows.sqlite"));
     this.db.exec(`PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;
@@ -980,6 +985,8 @@ export class WorkflowEngine {
     managed: ManagedSession,
     promptText: string,
   ): Promise<string> {
+    const rules = this.globalRules?.() ?? "";
+    if (rules.trim() !== "") promptText = `${renderGlobalRules(rules)}\n\n${promptText}`;
     managed.output = "";
     managed.messageId = undefined;
     managed.sawToolCall = false;

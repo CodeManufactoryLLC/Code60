@@ -34,7 +34,7 @@ const KILL_GRACE_MS = 5_000;
 
 export interface OrchestratorDeps {
   memory?: import("./agent-memory.js").MemoryFactory;
-  /** Interactive only: the user's saved global rules, sent at the start of each turn. */
+  /** The user's saved global rules, sent at the start of each turn; absent for the CLI. */
   globalRules?: () => string;
   log?: LogSink;
   usage?: UsageSink;
@@ -161,9 +161,7 @@ export async function createOrchestrator(
   const notifyChange = () => changes.publish();
   const runDeps = {
     ...(options.mode === "interactive" && deps.memory ? { memory: deps.memory } : {}),
-    ...(options.mode === "interactive" && deps.globalRules
-      ? { globalRules: deps.globalRules }
-      : {}),
+    ...(deps.globalRules ? { globalRules: deps.globalRules } : {}),
     ...(deps.log ? { log: deps.log } : {}),
     ...(deps.usage ? { usage: deps.usage } : {}),
     agents: deps.agents,
