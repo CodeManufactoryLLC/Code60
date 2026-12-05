@@ -28,6 +28,7 @@ export {
   collectRunIncidents,
   collectSchedulerIncidents,
   collectWorkflowIncidents,
+  collectWorkflowLoop,
   INCIDENT_ORIGINS,
   type SchedulerExecutionEntry,
 } from "./incident-sources.js";

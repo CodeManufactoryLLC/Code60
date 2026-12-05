@@ -44,6 +44,7 @@ const snapshot: DebugSnapshot = {
   repairing: [],
   relayEscalation: true,
   relayReady: true,
+  loops: [],
 };
 
 beforeEach(() => {

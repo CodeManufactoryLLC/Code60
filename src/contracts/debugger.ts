@@ -40,6 +40,8 @@ export const DEBUG_LIMITS = {
   /** How often a case waiting on a person is checked again. */
   personRecheckMinutes: 15,
   questionChars: 300,
+  /** Live workflow repair loops the Debugger lists at once. */
+  loops: 50,
 } as const;
 
 const DEBUG_SUBJECT_KINDS = [
@@ -519,6 +521,34 @@ export interface DebugMetrics {
   medianMinutesToResolve: number | null;
 }
 
+/**
+ * A workflow task that is repairing or retrying right now. It is live and read-only: the
+ * workflow engine owns the loop, so it never briefs Relay or asks a person, and it leaves the
+ * list when the task is accepted or the run stops. A run that fails becomes a `workflow_failed`
+ * case instead.
+ */
+export interface DebugLoop {
+  /** The workflow record id. */
+  workflowId: string;
+  /** The workflow's name. */
+  name: string;
+  /** The active task's name. */
+  task: string;
+  taskIndex: number;
+  taskCount: number;
+  /** Who holds the task now: its worker (repairing) or its verifier (checking the repair). */
+  phase: "worker" | "verifier";
+  repairsUsed: number;
+  repairsAllowed: number;
+  retriesUsed: number;
+  retriesAllowed: number;
+  /** The latest verifier rejection or error, one line with paths removed. */
+  reason: string | null;
+  /** When this task's loop was first seen. */
+  since: string;
+  updatedAt: string;
+}
+
 export interface DebugSnapshot {
   revision: number;
   diagnosing: boolean;
@@ -535,6 +565,8 @@ export interface DebugSnapshot {
   relayEscalation: boolean;
   /** Whether Relay can take a brief right now. */
   relayReady: boolean;
+  /** Workflow tasks repairing or retrying right now; live only, never cases. */
+  loops: DebugLoop[];
   /** Set by `open`: the case the Debug action should show. */
   focusCaseId?: string;
 }

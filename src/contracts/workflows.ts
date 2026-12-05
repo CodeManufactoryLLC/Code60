@@ -46,6 +46,17 @@ export const workflowVerdictSchema = z.object({
     .max(30)
     .optional(),
 });
+/** Longest repair reason a workflow snapshot carries in its loop counters. */
+export const WORKFLOW_LOOP_REASON_MAX = 280;
+const loopCount = z.number().int().min(0).max(30);
+export const workflowLoopSchema = z.object({
+  repairsUsed: loopCount,
+  repairsAllowed: loopCount,
+  retriesUsed: loopCount,
+  retriesAllowed: loopCount,
+  lastReason: z.string().min(1).max(WORKFLOW_LOOP_REASON_MAX).optional(),
+});
+export type WorkflowLoop = z.infer<typeof workflowLoopSchema>;
 export const workflowSnapshotSchema = z.object({
   runId: id,
   provider: providerIdSchema.optional(),
@@ -96,6 +107,12 @@ export const workflowSnapshotSchema = z.object({
     })
     .optional(),
   attempts: z.array(z.string().max(65_536)).max(2_000),
+  /**
+   * The active task's repair loop while the run is unfinished: verifier-requested repairs and
+   * fresh-session retries used against the plan's limits, and the latest reason with paths and
+   * credentials removed. Absent once the run ends.
+   */
+  loop: workflowLoopSchema.optional(),
   accepted: z
     .array(
       z.object({

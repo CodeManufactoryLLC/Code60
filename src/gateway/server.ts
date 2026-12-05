@@ -21,6 +21,7 @@ import {
   collectWorkflowFailureAlert,
   collectWorkflowIncidents,
   collectWorkflowLiveAlerts,
+  collectWorkflowLoop,
   collectWorkspaceAlerts,
   DebuggerService,
   DesktopAutomations,
@@ -841,6 +842,12 @@ export async function startGateway(options: GatewayOptions = {}) {
     alerts.subscribe((snapshot) => emit("alerts-changed", snapshot)),
     workflows.subscribeChanges((recordId, workflowSnapshot) => {
       const name = workflows.workflowName(recordId) ?? "Workflow";
+      const observedAt = new Date().toISOString();
+      // A task still repairing is listed live, apart from cases, so it never escalates.
+      debuggerService.observeLoop(
+        recordId,
+        collectWorkflowLoop(recordId, name, workflowSnapshot, observedAt),
+      );
       void (async () => {
         await alerts.syncSource(
           ALERT_PREFIXES.workflowPrefix(recordId),
@@ -851,7 +858,7 @@ export async function startGateway(options: GatewayOptions = {}) {
         void debuggerService
           .observeEvents(
             INCIDENT_ORIGINS.workflow(recordId),
-            collectWorkflowIncidents(recordId, name, workflowSnapshot, new Date().toISOString()),
+            collectWorkflowIncidents(recordId, name, workflowSnapshot, observedAt),
           )
           .catch(devTelemetry().swallowed("gateway.workflow_incidents"));
       })().catch(devTelemetry().swallowed("gateway.workflow_alerts"));

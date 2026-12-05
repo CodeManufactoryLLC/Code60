@@ -18,6 +18,7 @@ import {
   parseWorkflowAgentJson,
   WorkflowEngine,
   WorkflowProviderError,
+  workflowLoopReason,
 } from "./workflow-engine.js";
 
 const until = async (check: () => void) => vi.waitFor(check, { timeout: 10_000, interval: 20 });
@@ -220,6 +221,123 @@ describe("WorkflowEngine", () => {
     const events = engine.events(started.runId, 0);
     expect(events.some((e) => e.kind === "repair_requested")).toBe(true);
     expect(events.some((e) => e.kind === "tool")).toBe(true);
+  });
+
+  it("publishes live repair counters while a task repairs, then drops them when the run ends", async () => {
+    let attempt = 0;
+    let releaseRepair: () => void = () => {};
+    const repairHeld = new Promise<void>((resolve) => {
+      releaseRepair = resolve;
+    });
+    const { agents } = createStubAgents(async ({ prompt, emit }) => {
+      if (prompt.startsWith("Implement")) {
+        attempt++;
+        if (attempt === 2) await repairHeld;
+        emit({ type: "message", text: JSON.stringify({ kind: "result", summary: "done" }) });
+        return "end_turn" as const;
+      }
+      emit({
+        type: "message",
+        text: JSON.stringify(
+          attempt === 1
+            ? {
+                kind: "verdict",
+                decision: "reject",
+                reason: `Tests fail in ${join(repo, "src", "a.ts")}\nsee /Users/someone/.cache/log`,
+              }
+            : { kind: "verdict", decision: "accept", reason: "Fixed" },
+        ),
+      });
+      return "end_turn" as const;
+    });
+    engine = new WorkflowEngine(stateDir, agents, resolveProvider);
+    const started = engine.start({
+      repository: repo,
+      provider: "kiro",
+      confirmed: true,
+      idempotencyKey: "loop-1",
+      tasks: [{ name: "Fix tests", instructions: "Fix", verify: "Verify" }],
+    });
+    expect(started.loop).toEqual({
+      repairsUsed: 0,
+      repairsAllowed: 2,
+      retriesUsed: 0,
+      retriesAllowed: 2,
+    });
+
+    await until(() => expect(engine?.status(started.runId).loop?.repairsUsed).toBe(1));
+    const repairing = engine.status(started.runId);
+    expect(repairing.tasks[0]?.state).toBe("repairing");
+    expect(repairing.loop).toEqual({
+      repairsUsed: 1,
+      repairsAllowed: 2,
+      retriesUsed: 0,
+      retriesAllowed: 2,
+      lastReason: "Tests fail in [repository]/src/a.ts see [path]",
+    });
+    expect(JSON.stringify(repairing.loop)).not.toContain(dir);
+
+    releaseRepair();
+    await until(() => expect(engine?.status(started.runId).status).toBe("completed"));
+    expect(engine.status(started.runId).loop).toBeUndefined();
+  });
+
+  it("counts a fresh-session retry once a task's repairs are used up", async () => {
+    let verdicts = 0;
+    let releaseRetry: () => void = () => {};
+    const retryHeld = new Promise<void>((resolve) => {
+      releaseRetry = resolve;
+    });
+    const { agents } = createStubAgents(async ({ prompt, emit }) => {
+      if (prompt.startsWith("Implement")) {
+        if (verdicts === 1) await retryHeld;
+        emit({ type: "message", text: JSON.stringify({ kind: "result", summary: "done" }) });
+        return "end_turn" as const;
+      }
+      verdicts++;
+      emit({
+        type: "message",
+        text: JSON.stringify(
+          verdicts === 1
+            ? { kind: "verdict", decision: "reject", reason: "Still broken" }
+            : { kind: "verdict", decision: "accept", reason: "Fixed" },
+        ),
+      });
+      return "end_turn" as const;
+    });
+    engine = new WorkflowEngine(stateDir, agents, resolveProvider);
+    const started = engine.start({
+      repository: repo,
+      provider: "kiro",
+      confirmed: true,
+      idempotencyKey: "loop-2",
+      repairs: 0,
+      retries: 1,
+      tasks: [{ name: "Fix tests", instructions: "Fix", verify: "Verify" }],
+    });
+
+    await until(() => expect(engine?.status(started.runId).loop?.retriesUsed).toBe(1));
+    expect(engine.status(started.runId).loop).toEqual({
+      repairsUsed: 0,
+      repairsAllowed: 0,
+      retriesUsed: 1,
+      retriesAllowed: 1,
+      lastReason: "Still broken",
+    });
+    releaseRetry();
+    await until(() => expect(engine?.status(started.runId).status).toBe("completed"));
+    expect(engine.status(started.runId).loop).toBeUndefined();
+  });
+
+  it("keeps a loop reason to one bounded line without paths or credentials", () => {
+    expect(workflowLoopReason("Read C:\\Users\\me\\x.txt and ~/notes", "/repo")).toBe(
+      "Read [path] and [path]",
+    );
+    expect(workflowLoopReason("token=abc123 failed", "/repo")).toBe("token=[REDACTED] failed");
+    expect(workflowLoopReason("   \n ", "/repo")).toBeUndefined();
+    const long = workflowLoopReason("x".repeat(1_000), "/repo");
+    expect(long).toHaveLength(280);
+    expect(long?.endsWith("…")).toBe(true);
   });
 
   it("leads worker and verifier turns with the global rules as they are at each turn", async () => {

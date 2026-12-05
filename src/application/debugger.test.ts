@@ -819,6 +819,58 @@ describe("Supervisor ladder", () => {
     expect(h.service.snapshot().history[0]).toMatchObject({ resolution: "relay" });
   });
 
+  it("lists a workflow's repair loop live without opening a case or briefing Relay", async () => {
+    const env = await privateEnv();
+    const h = repairHarness(env, {}, { relay: true });
+    await h.service.start();
+    const seen: DebugSnapshot[] = [];
+    h.service.subscribe((snapshot) => seen.push(snapshot));
+    const loop = {
+      workflowId: "W1",
+      name: "Ship it",
+      task: "Fix tests",
+      taskIndex: 0,
+      taskCount: 1,
+      phase: "worker" as const,
+      repairsUsed: 1,
+      repairsAllowed: 2,
+      retriesUsed: 0,
+      retriesAllowed: 2,
+      reason: "Tests fail",
+      since: "2026-12-03T10:00:00.000Z",
+      updatedAt: "2026-12-03T10:00:00.000Z",
+    };
+    const revision = h.service.snapshot().revision;
+    h.service.observeLoop("W1", loop);
+    expect(h.service.snapshot().loops).toEqual([loop]);
+    expect(seen).toHaveLength(1);
+
+    // The same loop seen later changes nothing; the next pass keeps when the loop began.
+    h.service.observeLoop("W1", { ...loop, updatedAt: "2026-12-03T10:01:00.000Z" });
+    expect(seen).toHaveLength(1);
+    h.service.observeLoop("W1", {
+      ...loop,
+      repairsUsed: 2,
+      since: "2026-12-03T10:05:00.000Z",
+      updatedAt: "2026-12-03T10:05:00.000Z",
+    });
+    expect(h.service.snapshot().loops[0]).toMatchObject({
+      repairsUsed: 2,
+      since: "2026-12-03T10:00:00.000Z",
+    });
+
+    // A loop is never a case: nothing opens, nothing reaches Relay.
+    expect(h.service.snapshot().open).toHaveLength(0);
+    expect(h.service.snapshot().revision).toBe(revision);
+    expect(h.briefs).toHaveLength(0);
+
+    h.service.observeLoop("W1", null);
+    expect(h.service.snapshot().loops).toEqual([]);
+    expect(seen).toHaveLength(3);
+    h.service.observeLoop("W1", null);
+    expect(seen).toHaveLength(3);
+  });
+
   it("goes to a person when Relay is off, unreachable or refuses the brief", async () => {
     const env = await privateEnv();
     const h = repairHarness(env, {}, { relay: false });
