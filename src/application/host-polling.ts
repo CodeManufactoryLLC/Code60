@@ -116,7 +116,8 @@ export class HostPolling {
           ),
       };
     }
-    const owner = this.ports.projects.current;
+    // Polling follows the view: the scoped project, or outside a scope the project shown.
+    const owner = this.ports.projects.scopeOrSelected;
     return {
       scope: { kind: "target", id: owner.id },
       keys: ["history", "worktrees", "files"],
@@ -233,11 +234,12 @@ export class HostPolling {
 
   async setFileContext(value: FileContext | null): Promise<void> {
     const context = parseFileContext(value);
-    const owner = context?.projectId
-      ? this.ports.projects.byId(context.projectId)
-      : this.ports.projects.current;
     if (this.ports.relayMode() && context && context.projectId === undefined)
       throw new Error("File context requires the project instance and database epoch");
+    // Only clearing the file view may omit the project: it clears the view that is shown.
+    const owner = context?.projectId
+      ? this.ports.projects.byId(context.projectId)
+      : this.ports.projects.scopeOrSelected;
     if (context?.databaseEpoch !== undefined && context.databaseEpoch !== owner.epoch)
       throw new Error("The file context database changed");
     return this.ports.projects.run(owner, async () => {
@@ -287,7 +289,7 @@ export class HostPolling {
           throw new Error("This poll needs the current project identity");
         const owner = identity.projectId
           ? this.ports.projects.byId(identity.projectId)
-          : this.ports.projects.current;
+          : this.ports.projects.implied("This poll needs the current project identity");
         this.ports.projects.assertCurrent(owner);
         if (identity.databaseEpoch !== undefined && identity.databaseEpoch !== owner.epoch)
           throw new Error("The polling database changed");

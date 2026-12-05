@@ -60,8 +60,13 @@ export class HostLibrary {
         ? this.ports.configurations().find((entry) => entry.id === request.id)
         : undefined;
       if (request.id && !existing) throw new Error("Unknown run configuration");
-      const launch = request.launchId
-        ? this.ports.projects.current.state.launches.get(request.launchId)
+      // A launch ID is unique across open projects, so the launch names its own project.
+      const launchId = request.launchId;
+      const launch = launchId
+        ? this.ports.projects
+            .all()
+            .map((owner) => owner.state.launches.get(launchId))
+            .find((entry) => entry !== undefined)
         : undefined;
       if (request.launchId && !launch) throw new Error("This launch is no longer available");
       if (launch?.saved) throw new Error("This launch was already saved as a run configuration");

@@ -697,6 +697,11 @@ export function AppPages(props: AppPagesProps) {
         <EpisodicMemoryPage
           key={scope.viewKey}
           api={api}
+          project={
+            snapshot?.projectInstanceId && snapshot.databaseEpoch !== undefined
+              ? { projectId: snapshot.projectInstanceId, databaseEpoch: snapshot.databaseEpoch }
+              : undefined
+          }
           directory={directory ?? null}
           runs={projectRuns}
           data={transcripts}

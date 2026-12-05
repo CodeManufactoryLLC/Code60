@@ -42,6 +42,9 @@ export class HostMemoryExtraction {
   async extractMemory(value: MemoryExtractionRequest): Promise<MemoryExtractionResult> {
     const request = parseMemoryExtraction(value);
     this.ports.requireEnabled(this.ports.orchestration().provider ?? "");
+    const owner = this.ports.projects.resolve(request);
+    if (owner !== this.ports.projects.scope)
+      return this.ports.projects.run(owner, () => this.extractMemory(request));
     const { done } = await this.ports.exclusive(async () => {
       if (this.ports.projects.current.state.memoryExtraction)
         throw new Error("An extraction is already running");

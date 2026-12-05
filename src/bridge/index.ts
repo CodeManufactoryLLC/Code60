@@ -138,7 +138,7 @@ export {
 } from "../contracts/index.js";
 
 import type { GitWorktree, ListedRun, RunEvent, RunView } from "../core/index.js";
-import { projectRequestFields } from "./project-identity.js";
+import { pairedProjectIdentity, projectRequestFields } from "./project-identity.js";
 import type { WebLink } from "./web-links.js";
 
 export {
@@ -897,6 +897,8 @@ const orchestrationChatActionSchema = z.discriminatedUnion("type", [
   z.strictObject({
     type: z.enum(["restart", "stop", "cancel"]),
     id: configurationIdSchema.nullable(),
+    /** The open project whose current chat a request without a chat ID addresses. */
+    projectId: z.string().uuid().optional(),
   }),
 ]);
 const stringList = (label: string, max: number) =>
@@ -1220,6 +1222,7 @@ const memoryRequestIdSchema = z.string().uuid();
 const memoryExtractionSchema = z
   .strictObject({
     requestId: memoryRequestIdSchema,
+    ...projectRequestFields,
     directory: boundedString("project path", 4096).min(1),
     prompt: boundedString("extraction prompt", 8_000).refine(
       (text) => text.trim().length > 0,
@@ -1235,6 +1238,7 @@ const memoryExtractionSchema = z
       .min(1)
       .max(10_000),
   })
+  .refine(pairedProjectIdentity, "Name the project instance with its database epoch")
   .refine(
     (request) => new Set(request.runs.map((run) => run.id)).size === request.runs.length,
     "Duplicate session IDs",

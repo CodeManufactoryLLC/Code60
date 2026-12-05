@@ -42,7 +42,7 @@ import type { DiffReads as DiffReadsType } from "./diff-reads.js";
 import type { HostChatTools } from "./host-chat-tools.js";
 import type { HostGit } from "./host-git.js";
 import type { HostPlans } from "./host-plans.js";
-import type { HostBatch, Projects } from "./host-project-state.js";
+import type { HostBatch, ProjectOwner, Projects } from "./host-project-state.js";
 import type { HostReviews } from "./host-reviews.js";
 import { logProjectId } from "./log-store.js";
 import type { McpConnectorRole } from "./mcp-configuration.js";
@@ -379,12 +379,14 @@ export class HostRuns {
 
   /** Returns only the new run IDs, or an empty list when confirmation is declined. */
   async start(request: StartRequest): Promise<string[]> {
-    if (request.projectId !== undefined) {
-      const owner = this.ports.projects.byId(request.projectId);
-      if (request.databaseEpoch !== owner.epoch) throw new Error("The launch database changed.");
-      if (owner !== this.ports.projects.current)
-        return this.ports.projects.run(owner, () => this.start(request));
-    }
+    const owner =
+      request.projectId === undefined
+        ? this.ports.projects.implied()
+        : this.ports.projects.byId(request.projectId);
+    if (request.projectId !== undefined && request.databaseEpoch !== owner.epoch)
+      throw new Error("The launch database changed.");
+    if (owner !== this.ports.projects.scope)
+      return this.ports.projects.run(owner, () => this.start(request));
     const epoch = this.ports.projects.current.state.launchEpoch;
     return this.ports.exclusive(() => {
       if (epoch !== this.ports.projects.current.state.launchEpoch)
@@ -555,9 +557,14 @@ export class HostRuns {
     const owner = this.ports.projects
       .all()
       .find((owner) => owner.state.history.some((run) => run.record.id === request.id));
-    return this.ports.projects.run(owner ?? this.ports.projects.current, () =>
-      this.readProjectDiff(request),
-    );
+    try {
+      return this.ports.projects.run(
+        owner ?? this.ports.projects.implied("The diff workspace is no longer current"),
+        () => this.readProjectDiff(request),
+      );
+    } catch (cause) {
+      return Promise.reject(cause);
+    }
   }
 
   readProjectDiff(request: DiffRequest): Promise<string> {
@@ -615,15 +622,15 @@ export class HostRuns {
   }
 
   action(action: Action): Promise<ActionResult> {
-    // Historical IDs can repeat across projects. An explicitly selected project owns
-    // its read; Relay and background-owner routing remain the fallback.
+    // Historical IDs can repeat across projects. The caller's scope, or outside one the
+    // project shown, owns its read; Relay and background-owner routing remain the fallback.
+    const shown = this.ports.projects.scopeOrSelected;
     const localRead =
-      action.type === "events" &&
-      this.ports.projects.current.state.history.some((run) => run.record.id === action.id);
+      action.type === "events" && shown.state.history.some((run) => run.record.id === action.id);
     if (!localRead && this.ports.relay?.handlesWorkerAction(action))
       return this.ports.relay.workerAction(action);
-    const owner = localRead
-      ? this.ports.projects.current
+    const found = localRead
+      ? shown
       : this.ports.projects
           .all()
           .find((owner) =>
@@ -635,7 +642,13 @@ export class HostRuns {
                 )
               : owner.state.history.some((run) => run.record.id === action.id),
           );
-    if (owner && owner !== this.ports.projects.current)
+    let owner: ProjectOwner;
+    try {
+      owner = found ?? this.ports.projects.implied("This session is no longer open");
+    } catch (cause) {
+      return Promise.reject(cause);
+    }
+    if (owner !== this.ports.projects.scope)
       return this.ports.projects.run(owner, () => this.action(action));
     if (action.type === "permission") {
       if (this.ports.closing()) return Promise.reject(new Error("The app is stopping"));
