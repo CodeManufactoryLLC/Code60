@@ -53,7 +53,7 @@ Codex installation uses non-root npm with lifecycle scripts disabled and the off
 
 After verification Code60 returns to your last available destination for that database and browser. If it is gone, Code60 opens Relay. Use **Workspace** in the header for database selection and theme. The sidebar starts with **Home**, **Search**, **Chat** (Relay and project chats) and **Assistants**, followed by groups such as **Automations** (Scheduled Jobs and Workflows), **Integrations** (GitHub, MCP Servers and Providers), **Knowledge**, **Prompts**, **System** and **Settings**. Home also links to the Apps index.
 
-Create or select a database and open a project through the host-side chooser. Project workers require Git with an initial commit. Relay can explicitly target a direct folder. Accept the displayed plan to dispatch work, inspect the automatically integrated changes, and use message Undo to restore covered files and return the request unsent. Undo does not reverse external website effects.
+Create or select a database and open a project through the host-side chooser. Project workers require Git with an initial commit. Relay can explicitly target a direct folder. Accept the displayed plan to dispatch work and inspect the changes. Each project chat merges its workers into its own Git working tree, so chats running at the same time do not collide; select **Apply to project** in the chat to copy those changes into the project folder. Use message Undo to restore covered files and return the request unsent. Undo does not reverse external website effects.
 
 ## LAN access (beta)
 

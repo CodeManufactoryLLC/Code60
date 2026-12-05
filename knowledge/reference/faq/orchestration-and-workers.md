@@ -5,9 +5,10 @@ domain: reference
 kind: reference
 status: active
 summary: Frequently asked questions on Code60 workers versus provider subagents, browser automation, MCP support, the GitHub connection, and concurrency limits.
-updated: 2026-12-03
+updated: 2026-12-04
 code_refs:
   - src/core/orchestrator.ts
+  - src/core/index.ts
   - src/core/config.ts
   - src/contracts/automation.ts
   - src/application/mcp-gateway.ts
@@ -26,7 +27,7 @@ tags:
 
 # FAQ: Orchestration, Workers, MCP, and Concurrency
 
-> **Applies to:** Code60 `v1.0.0-alpha.9` · **Last update:** `2026-12-03`
+> **Applies to:** Code60 `v1.0.0-alpha.9` · **Last update:** `2026-12-04`
 > Open **Settings → About** or run `code60 status` to check the local Code60 version.
 
 ## Orchestration and Workers
@@ -35,11 +36,22 @@ tags:
 
 In Code60's Two-Layer Architecture, Code60 subagents (workers) are full Code60 sessions that run in separate Git worktrees. An Agent Provider's internal subagents run inside that single provider's process and stay outside Code60's orchestration controls.
 
-- **Separate Git worktrees:** Each Code60 project worker edits files in its own Git worktree and run branch. Code60 integrates those edits safely and supports message-level **Undo**, whereas a provider's internal subagents typically share one working directory.
+- **Separate Git worktrees:** Each Code60 project worker edits files in its own Git worktree and run branch. Code60 merges those edits into the working tree of the project chat that dispatched the worker, and supports message-level **Undo**. A provider's internal subagents typically share one working directory.
 - **Cross-provider flexibility:** Code60 can dispatch workers using any active **Agent Provider** and apply separate model defaults for orchestrators and workers. A provider's internal subagents stay within that single provider's harness.
 - **Direct visibility and control:** Each Code60 worker has its own sidebar chat, live transcript, and diff viewer. A user can directly message, cancel, stop, or resume a worker. Provider-internal subagents usually run as internal tool calls without separate Code60 worker views.
 - **Local run records:** Code60 keeps local run records, transcripts, and process-group tracking for each worker. A user or orchestrator can inspect or continue an inactive worker later.
 - **Using both together:** Code60 does not block a provider's internal subagents. If a harness spawns its own subagents inside a worker session, they run within that worker's worktree under that provider's control.
+
+### Can I run several project chats on one project at the same time?
+
+Yes. Each project chat has its own Git working tree, so chats that run at the same time do not write to the same files.
+
+- **One working tree per chat:** At its first worker dispatch, a project chat gets a `code60/chat-*` branch and working tree. Code60 creates them from the project's saved files, including uncommitted ones.
+- **Workers merge there:** Code60 merges each settled worker into the working tree of its own chat. The project folder does not change, and later workers of that chat start from what the chat already merged.
+- **Apply to project:** A notice in the chat lists the files that are not in the project folder yet. Select **Apply to project** to copy them. Code60 applies one chat at a time.
+- **Conflicts:** When a file conflicts with the project folder, Code60 writes nothing and names the files. Select **Ask orchestrator to resolve** to have the chat's workers revise those files against the project's current contents, then apply again.
+- **Undo:** **Undo apply** takes back the latest application of that chat. Message **Undo** rewinds the chat's working tree, not an earlier application.
+- **Current limits:** A chat's working tree does not follow later edits to the project folder, and Code60 does not remove the working tree. **Relay** and **Custom Assistants** still integrate into their target automatically.
 
 ### Does Code60 use my Agent Provider's subagents?
 

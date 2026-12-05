@@ -37,7 +37,11 @@
   unpreserved changes or `discardedAt`, verified dead agent, unpinned, past
   minimum age, keeping `run.json` and `events.jsonl`). Desktop task snapshots may use internal refs.
   Authorized desktop requests automatically integrate isolated working-file edits
-  through guarded journals; message Undo requires human confirmation. Serialize
+  through guarded journals; message Undo requires human confirmation. A project
+  chat integrates into its own `code60/chat-*` working tree, created by
+  `createIntegrationWorktree` from a private snapshot of the project's saved
+  files, never into the project folder; only a human Apply writes that tree's
+  changes to the project, through the same journals. Serialize
   complete preparation/write transactions per checkout. Direct-folder preimages
   reuse guarded filesystem reads and inverse journals without requiring Git;
   desktop owns their bounded private storage and manual-edit warning.

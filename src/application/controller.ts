@@ -5,6 +5,8 @@ import { fileURLToPath } from "node:url";
 import type {
   Action,
   ActionResult,
+  ChatChangesAction,
+  ChatChangesView,
   ChatUndoResult,
   CodexSetupIdentity,
   Command,
@@ -84,6 +86,7 @@ import {
   type ProjectRequestIdentity,
   type ProjectTaskIdentity,
   parseActivityContextArgs,
+  parseChatChangesAction,
   parseDeleteCommand,
   parseDetailIdentity,
   parseDetailRequest,
@@ -150,6 +153,7 @@ import {
   type Config,
   type CoreDeps,
   commandDeps,
+  createIntegrationWorktree,
   discardRun,
   executeDiff,
   extractEpisodicMemory,
@@ -714,6 +718,7 @@ export class ApplicationHost {
       ...(session.retiredWorkers.size
         ? { retiredWorkers: [...session.retiredWorkers].slice(-10_000) }
         : {}),
+      ...(session.integration ? { integration: session.integration } : {}),
     };
     await this.chatStore.save(saved);
     session.saved = saved;
@@ -1020,6 +1025,68 @@ export class ApplicationHost {
       database ? [database, `${database}-wal`, `${database}-shm`, `${database}-journal`] : [],
     );
     return this.tasks;
+  }
+  /** Journals for the conversation's own working tree, kept apart from the project's. */
+  private integrationLoop(session: ChatSession, store: ReviewStore): TaskLoop | undefined {
+    const git = this.deps.git.tasks;
+    const integration = session.integration;
+    if (!git || !integration) return undefined;
+    return new TaskLoop(integration.path, join(store.root, integration.id), git);
+  }
+  /**
+   * The working tree this conversation merges its workers into, created from the project's saved
+   * files on first use. Each conversation has its own, so concurrent orchestrators never write to
+   * one checkout; the project folder changes only through `chatChanges`.
+   */
+  private async chatIntegration(
+    session: ChatSession,
+    store: ReviewStore,
+    workspace: Workspace,
+  ): Promise<TaskLoop | undefined> {
+    if (
+      !this.deps.git.tasks ||
+      !workspace.repo ||
+      !(await samePath(workspace.dir, workspace.repo.topLevel))
+    )
+      return undefined;
+    const existing = session.integration;
+    if (existing && !(await stat(existing.path).catch(() => null))?.isDirectory()) {
+      // The checkout was removed outside Code60. Its unapplied files went with it.
+      session.integration = undefined;
+      this.warnings.push(
+        `This conversation's working tree ${existing.path} is gone. Code60 created a new one from the project's saved files.`,
+      );
+    }
+    if (!session.integration) {
+      const database = this.database?.path;
+      const id = randomUUID();
+      const created = await createIntegrationWorktree(
+        this.deps,
+        {
+          cwd: workspace.dir,
+          env: this.env,
+          id,
+          exclude: database
+            ? [database, `${database}-wal`, `${database}-shm`, `${database}-journal`]
+            : [],
+        },
+        await this.enabledConfig(),
+      );
+      // Journals pin the canonical path, so a symlinked worktree root must not differ from it.
+      session.integration = { id, ...created, path: await realpath(created.path) };
+      session.integrationRevision++;
+      await this.saveChat(session);
+      this.poller.invalidate(["worktrees"]);
+    }
+    return this.integrationLoop(session, store);
+  }
+  /** The checkout a review's journals belong to: its conversation's working tree, else the project. */
+  private reviewLoop(store: ReviewStore, reviewId: string): TaskLoop | undefined {
+    const git = this.deps.git.tasks;
+    const integration = store.get(reviewId).integration;
+    return git && integration
+      ? new TaskLoop(integration.path, join(store.root, integration.id), git)
+      : this.taskLoop(store);
   }
   private async chatCheckpoints(session: ChatSession): Promise<ChatCheckpoints> {
     if (!session.chatDirectory) throw new Error("This chat cannot create a safe file checkpoint");
@@ -1516,7 +1583,7 @@ export class ApplicationHost {
 
   private async projectTaskAction(request: TaskAction): Promise<TaskView> {
     const store = this.reviewStore(request.project);
-    const loop = this.taskLoop(store);
+    const loop = this.reviewLoop(store, request.reviewId);
     const git = this.deps.git.tasks;
     if (!loop || !git) {
       if (request.type === "status")
@@ -1710,6 +1777,139 @@ export class ApplicationHost {
     }
   }
 
+  chatChanges(value: ChatChangesAction): Promise<ChatChangesView> {
+    const request = parseChatChangesAction(value);
+    return this.projectRequest(request, () => this.projectChatChanges(request));
+  }
+
+  /**
+   * The only path from a conversation's working tree to the project folder, and only on a human
+   * request. The whole tree is applied as one journaled, undoable operation; a conflict writes
+   * nothing. Applications of different conversations queue behind the project's task operation.
+   */
+  private async projectChatChanges(request: ChatChangesAction): Promise<ChatChangesView> {
+    const store = this.reviewStore(request.project);
+    const session = this.conversations.sessions.find(
+      (session) => session.run?.id === request.chatId,
+    );
+    if (!session) throw new Error("Unknown conversation in this project");
+    const integration = session.integration;
+    const loop = this.taskLoop(store);
+    const git = this.deps.git.tasks;
+    if (!integration || !loop || !git)
+      return {
+        available: false,
+        pending: [],
+        pendingCount: 0,
+        undoable: false,
+        conflicts: [],
+        recovery: false,
+      };
+    const interrupted = async () =>
+      (await loop.pendingOperation(integration.id)) ??
+      (await loop
+        .latest(integration.id)
+        .then((latest) =>
+          latest && ["applying", "undoing", "recovery"].includes(latest.status) ? latest : null,
+        ));
+    const view = async (applied?: number): Promise<ChatChangesView> => {
+      const state = await loop.state(integration.id);
+      const from =
+        state.appliedSources.find((source) => source.runId === integration.id)?.commit ??
+        integration.base;
+      const pending = (await this.deps.git.changedFiles(integration.path, from)).map(
+        (file) => file.path,
+      );
+      const latest = await loop.latest(integration.id);
+      return {
+        available: true,
+        worktree: integration.path,
+        branch: integration.branch,
+        pending: pending.slice(0, 200),
+        pendingCount: pending.length,
+        ...(applied === undefined ? {} : { applied }),
+        undoable: !!(await loop.lastApplied(integration.id)),
+        conflicts: latest?.status === "prepared" ? latest.conflicts.slice(0, 200) : [],
+        recovery: !!(await interrupted()),
+      };
+    };
+    if (request.type === "status") return view();
+    let finish = () => {};
+    const done = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const abort = new AbortController();
+    await this.exclusive(async () => {
+      if (store !== this.reviewStore(request.project)) throw new Error("Task project changed");
+      if (this.taskOperation || this.gitOperation || this.gitSetup?.busy)
+        throw new Error("Wait for the current task operation");
+      const workspace = this.requireWorkspace();
+      if (!workspace.repo || !(await samePath(workspace.dir, workspace.repo.topLevel)))
+        throw new Error("Open the repository root to apply conversation changes");
+      if (this.closing) throw new Error("The app is stopping");
+      this.taskOperation = { reviewId: integration.id, abort, done };
+      this.changed();
+    });
+    try {
+      const pendingOperation = await interrupted();
+      if (request.type === "recover") {
+        if (!pendingOperation) throw new Error("No interrupted operation to recover");
+        await loop.execute(integration.id, pendingOperation.id, "recover", abort.signal);
+        return await view();
+      }
+      if (pendingOperation) throw new Error("Recover the interrupted operation first");
+      if (request.type === "undo") {
+        const last = await loop.lastApplied(integration.id);
+        if (!last) throw new Error("Nothing from this conversation is applied to the project");
+        await TaskLoop.coordinate([loop.project], () =>
+          loop.execute(integration.id, last.id, "undo", abort.signal),
+        );
+        return await view();
+      }
+      if (request.type === "resolve") {
+        const latest = await loop.latest(integration.id);
+        if (latest?.status !== "prepared" || !latest.conflicts.length)
+          throw new Error("Apply again to refresh the conflicts before asking for a revision");
+        const feedback = renderPrompt(
+          "review.conflict-revision.project",
+          this.activePrompts()["review.conflict-revision.project"],
+          {
+            conflicts: latest.conflicts
+              .map(({ path, reason }) => `${JSON.stringify(path)}: ${reason}`)
+              .join("\n"),
+            project: JSON.stringify(request.project),
+          },
+        );
+        if (feedback.length > 8_000)
+          throw new Error("Too many conflicts for one request. Resolve them in smaller groups.");
+        // Send first: a rejected send must not leave a revision that a later Apply would trust.
+        await this.orchestrationChatAction({ type: "send", id: request.chatId, text: feedback });
+        await loop.requestRevision(integration.id, latest.id);
+        return await view();
+      }
+      // Wait out any merge into the conversation's tree, then hold both checkouts for the write.
+      const applied = await TaskLoop.coordinate([integration.path, loop.project], async () => {
+        const commit = await git.snapshot(integration.path, undefined, abort.signal);
+        const proposal = await loop.prepare(
+          integration.id,
+          randomUUID(),
+          [{ runId: integration.id, base: integration.base, commit }],
+          abort.signal,
+        );
+        if (proposal.conflicts.length || !proposal.changes.length) return 0;
+        await loop.execute(integration.id, proposal.id, "apply", abort.signal);
+        return proposal.changes.length;
+      });
+      return await view(applied);
+    } finally {
+      this.taskOperation = undefined;
+      finish();
+      session.integrationRevision++;
+      this.poller.invalidate(["files", "history", "worktrees"]);
+      this.changed();
+    }
+  }
+
   reviewAction(value: ReviewAction): Promise<string> {
     const request = parseReviewAction(value);
     return this.projectRequest(request, () => this.projectReviewAction(request));
@@ -1872,12 +2072,14 @@ export class ApplicationHost {
           (entry) => entry.run?.id === review.chatId,
         );
         const revision = review.revisions.at(-1);
+        // Workers merge into their conversation's own working tree, never the project folder.
+        const target = session && this.integrationLoop(session, store);
         if (
           session?.checkpoints?.latest?.phase === "active" &&
           checkpointId !== undefined &&
           session.writableReviews.has(review.id) &&
           !session.rewinding &&
-          loop &&
+          target &&
           revision?.sources?.length === review.workers.length &&
           targets.every((target) => target.settled) &&
           review.workers.every(
@@ -1907,9 +2109,9 @@ export class ApplicationHost {
           valid();
           const revisionSources = revision.sources;
           await session.checkpoints.integrate(
-            loop,
+            target,
             (availableBytes, reserve) =>
-              loop.prepare(
+              target.prepare(
                 review.id,
                 revision.id,
                 revisionSources,
@@ -1919,6 +2121,7 @@ export class ApplicationHost {
               ),
             valid,
           );
+          session.integrationRevision++;
         }
         signal.throwIfAborted();
         this.changed();
@@ -3516,6 +3719,7 @@ export class ApplicationHost {
           );
           for (const id of saved.retiredWorkers ?? []) session.retiredWorkers.add(id);
           session.taskId = saved.taskId;
+          session.integration = saved.integration;
           session.selectedAt = saved.selectedAt;
           session.restored = true;
           session.updatesPaused = true;
@@ -4101,6 +4305,7 @@ export class ApplicationHost {
       session.restored = true;
       this.memory.cancelConversation(session.run?.id ?? "");
       const restored = await checkpoints.restore(checkpoint.id, session.chatEvents.length);
+      session.integrationRevision++;
       const dispatched = [
         ...workers,
         ...this.conversations.dispatchedWorkers(session, this.workspace?.dir).keys(),
@@ -4910,6 +5115,22 @@ export class ApplicationHost {
           }
         : {}),
       generation: session.chatGeneration,
+      ...(session.integration && this.workspace
+        ? {
+            integration: {
+              project: this.workspace.dir,
+              ...(this.relay
+                ? {
+                    projectId: this.projectHost.current.id,
+                    databaseEpoch: this.projectHost.current.epoch,
+                  }
+                : {}),
+              worktree: session.integration.path,
+              branch: session.integration.branch,
+              revision: session.integrationRevision,
+            },
+          }
+        : {}),
       replies: session.replies.snapshot(),
       restored: session.restored,
       ...(session.taskId ? { taskId: session.taskId } : {}),
@@ -6892,6 +7113,7 @@ export class ApplicationHost {
           const workspace = this.workspace;
           return {
             project: workspace?.dir ?? null,
+            worktree: session.integration?.path ?? null,
             scope: workspace ? session.workerScope : null,
             gitRepository: workspace ? workspace.repo !== null : null,
             gitReadiness: workspace ? await this.checkProjectGit(workspace.dir) : null,
@@ -7129,14 +7351,26 @@ export class ApplicationHost {
             await this.saveChat(session);
           }
         }
-        const loop = reviewStore && this.taskLoop(reviewStore);
+        const loop =
+          reviewStore && review
+            ? await this.chatIntegration(session, reviewStore, workspace)
+            : undefined;
+        const integration = session.integration;
+        if (
+          reviewStore &&
+          review &&
+          loop &&
+          integration &&
+          review.integration?.id !== integration.id
+        )
+          review = await reviewStore.mutate(review.id, (review) => {
+            review.integration = { id: integration.id, path: integration.path };
+          });
+        // Capture between integrations, so the snapshot never sees a half-written merge.
         const base =
           request.base ??
-          (review &&
-          loop &&
-          workspace.repo &&
-          (await samePath(workspace.dir, workspace.repo.topLevel))
-            ? await loop.baseline(review.id)
+          (review && loop
+            ? await TaskLoop.coordinate([loop.project], () => loop.baseline(review.id))
             : undefined);
         const ids = await this.startBatch(
           {

@@ -376,12 +376,12 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
   feature(
     "apply-undo",
     "Checkpoints and message Undo",
-    "Automatically checkpoint requests and integrate isolated worker edits; Undo restores covered files and rewinds conversation context without resending.",
-    "Chat → latest user message → Undo",
+    "Automatically checkpoint requests and integrate isolated worker edits; Undo restores covered files and rewinds conversation context without resending. Each project chat merges its workers into its own Git working tree, so concurrent chats never share a checkout; Apply to project copies its changes into the project folder.",
+    "Chat → latest user message → Undo; project chat → changes notice → Apply to project, Undo apply, Ask orchestrator to resolve or Recover",
     "runtime",
     "human-only",
-    "Zero-edit requests can rewind. The request and saved-code references return unsent. Direct-folder snapshots also rewind manual edits since their checkpoint; Git metadata and Code60 state are excluded. Direct preimages and current Undo reads allow 32 MiB total regular-file contents, 10,000 entries per folder and 64 directory levels; links are unsupported. Nested children share parent coverage; adding a parent after child execution needs a new request. Checkpoints have bounded 256 MiB storage and 100 prior requests. Interrupted Undo requires explicit recovery, even without a live provider. No automatic commit or reversal of external effects.",
-    "Browser confirmation names request and targets, warns about replacing an unsent draft and direct-folder manual edits. Isolated conflicts block rather than overwrite newer edits.",
+    "Zero-edit requests can rewind. The request and saved-code references return unsent. Direct-folder snapshots also rewind manual edits since their checkpoint; Git metadata and Code60 state are excluded. Direct preimages and current Undo reads allow 32 MiB total regular-file contents, 10,000 entries per folder and 64 directory levels; links are unsupported. Nested children share parent coverage; adding a parent after child execution needs a new request. Checkpoints have bounded 256 MiB storage and 100 prior requests. Interrupted Undo requires explicit recovery, even without a live provider. No automatic commit or reversal of external effects. A project chat's working tree is a code60/chat-* branch made from the project's saved files at its first worker dispatch; it does not follow later project edits and is never removed. Apply to project is all or nothing and reports up to 200 conflicts. Message Undo rewinds the working tree; Undo apply takes back only the latest application. Relay integrates into its target automatically.",
+    "Browser confirmation names request and targets, warns about replacing an unsent draft and direct-folder manual edits. Isolated conflicts block rather than overwrite newer edits. No agent tool can apply a working tree to the project folder.",
   ),
   feature(
     "files",

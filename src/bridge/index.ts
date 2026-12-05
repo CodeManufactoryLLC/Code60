@@ -637,6 +637,10 @@ export interface ApplicationClient {
   cancelGitSetup(request: import("./git-setup.js").GitProject): Promise<void>;
   readReview(request: import("./reviews.js").ReviewRead): Promise<import("./reviews.js").Review>;
   taskAction(request: import("./tasks.js").TaskAction): Promise<import("./tasks.js").TaskView>;
+  /** Reads or applies one conversation's working-tree changes to the project folder. */
+  chatChanges(
+    request: import("./chat-changes.js").ChatChangesAction,
+  ): Promise<import("./chat-changes.js").ChatChangesView>;
   reviewAction(request: import("./reviews.js").ReviewAction): Promise<string>;
   captureReview(request: import("./reviews.js").ReviewRead): Promise<void>;
   readReviewFile(
@@ -782,6 +786,19 @@ export interface OrchestrationChat {
   generation?: number;
   /** Constant-size change hint; review collections remain explicit bounded reads. */
   reviewRevision?: number;
+  /**
+   * Set once this conversation merges its workers into its own working tree. `revision` changes
+   * whenever that tree or its application to the project folder does; details are a bounded read.
+   */
+  integration?: {
+    /** The project folder this working tree applies to, with the identity project requests need. */
+    project: string;
+    projectId?: string;
+    databaseEpoch?: number;
+    worktree: string;
+    branch: string;
+    revision: number;
+  };
   /** Constant-size unread summary, independent of transcript/detail subscriptions. */
   replies?: { count: number; lastTurn: number };
   history?: {
@@ -1322,6 +1339,11 @@ export {
   parseMcpDefinitionText,
   parseMcpManagement,
 } from "../contracts/index.js";
+export {
+  type ChatChangesAction,
+  type ChatChangesView,
+  parseChatChangesAction,
+} from "./chat-changes.js";
 export * from "./gateway.js";
 export * from "./operations.js";
 export * from "./preview.js";
