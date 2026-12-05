@@ -102,7 +102,7 @@ it("leads Relay and Custom Assistant turns with the saved global rules", async (
     expect(agents.sessions[0]?.prompts).toHaveLength(1);
     expect(host.snapshot().run?.status).toBe("idle");
   });
-  expect(agents.sessions[0]?.prompts[0]).toMatch(/You are Relay,[^]*Relay request/);
+  expect(agents.sessions[0]?.prompts[0]).toMatch(/You are Relay,[\s\S]*Relay request/);
   expect(agents.sessions[0]?.prompts[0]?.startsWith(`${rules}\n\n`)).toBe(true);
 
   // A change applies from the next turn, with no restart.
