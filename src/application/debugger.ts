@@ -19,17 +19,34 @@ import {
   type HeartbeatActionId,
   type HeartbeatPolicy,
   type HeartbeatSnapshot,
+  type IncidentBrief,
+  type IncidentEvent,
+  type IncidentTool,
+  type IncidentToolResult,
+  parseDebugState,
+  parseIncidentArgs,
   withDebugAutonomy,
 } from "../bridge/index.js";
 import {
   applyDebugObservations,
+  askPerson,
   closeDebugCase,
   type DebugObservations,
   debugMetrics,
+  deferPersonRecheck,
+  dueLadderSteps,
+  eventObservations,
+  formatRelayBrief,
+  handToRelay,
   healthObservations,
   healthRowSignature,
   heartbeatObservations,
+  incidentBrief,
+  type LadderContext,
+  nextLadderWake,
   recordDebugRepair,
+  recordRelayBrief,
+  superviseCases,
 } from "../core/index.js";
 import {
   code60Paths,
@@ -53,21 +70,40 @@ export interface DebuggerPorts {
   /** The live Heartbeat policy, which holds the autonomy switches. */
   heartbeatPolicy?(): HeartbeatPolicy;
   updateHeartbeatPolicy?(policy: HeartbeatPolicy): Promise<HeartbeatSnapshot>;
+  /**
+   * Rung 3: the built-in Relay. `brief` starts one Relay turn with the given automatic prompt
+   * and resolves true once Relay accepted it, false when it could not be delivered.
+   */
+  relay?: {
+    ready(): boolean;
+    brief(text: string): Promise<boolean>;
+  };
+  /** Runs `task` once after `delayMs` and returns a cancel function. Defaults to an unref'd timer. */
+  schedule?(task: () => void, delayMs: number): () => void;
 }
+
+const defaultSchedule = (task: () => void, delayMs: number) => {
+  const timer = setTimeout(task, delayMs);
+  timer.unref();
+  return () => clearTimeout(timer);
+};
 
 const emptyState = (): DebugPersistedState => ({
   format: DEBUG_STATE_FORMAT,
   revision: 0,
   lastHeartbeatRunId: null,
+  relayEscalation: true,
+  relayBriefs: [],
   cases: [],
 });
 
 /**
- * Universal Debugger. Keeps the case list in `$XDG_STATE_HOME/code60/debugger`, folds in what
- * Health Check and Heartbeat report (pushed by the gateway as detectors, or pulled on Diagnose
- * and Check again), and lets a person close a case. A repair runs the one Heartbeat action that
- * owns the fix, then checks the case again; the Debugger never changes anything else itself.
- * Repairs run one at a time, within a per-case budget, and only where autonomy allows.
+ * The Supervisor (ad-hoc-plans/autonomy-supervisor-design.md). Keeps the case list in
+ * `$XDG_STATE_HOME/code60/debugger`, folds in what Health Check, Heartbeat and the failure
+ * sources report, and walks every open case up one ladder: a catalog repair within its budget,
+ * then a brief to Relay, then one question for a person. A repair runs the one Heartbeat action
+ * that owns the fix and checks the case again; the Supervisor changes nothing else itself.
+ * Repairs run one at a time, and only where autonomy allows.
  */
 export class DebuggerService {
   private readonly now: () => Date;
@@ -84,11 +120,15 @@ export class DebuggerService {
   private repairs: Promise<unknown> = Promise.resolve();
   private readonly repairing = new Set<string>();
   private autonomyKey = "";
+  private ladder: Promise<void> = Promise.resolve();
+  private cancelWake: (() => void) | undefined;
+  private readonly schedule: NonNullable<DebuggerPorts["schedule"]>;
   private readonly listeners = new Set<(snapshot: DebugSnapshot) => void>();
 
   constructor(private readonly ports: DebuggerPorts) {
     this.now = ports.now ?? (() => new Date());
     this.newId = ports.newId ?? randomUUID;
+    this.schedule = ports.schedule ?? defaultSchedule;
     this.statePath = join(code60Paths(ports.env).debugger, "state.json");
   }
 
@@ -113,11 +153,15 @@ export class DebuggerService {
   async start(): Promise<void> {
     this.stopped = false;
     await this.load();
+    await this.climb();
   }
 
   async stop(): Promise<void> {
     this.stopped = true;
+    this.cancelWake?.();
+    this.cancelWake = undefined;
     await this.diagnosing?.catch(() => {});
+    await this.ladder;
     await this.repairs;
     await this.saving;
   }
@@ -130,7 +174,7 @@ export class DebuggerService {
   private async read(): Promise<void> {
     try {
       const raw = await readPrivateJson(this.statePath, DEBUG_LIMITS.stateBytes);
-      this.state = debugPersistedStateSchema.parse(raw);
+      this.state = parseDebugState(raw);
       this.diskState = raw;
       this.storageWarning = null;
     } catch (error) {
@@ -177,7 +221,150 @@ export class DebuggerService {
       storageWarning: this.storageWarning,
       autonomy: this.autonomy(),
       repairing: [...this.repairing],
+      relayEscalation: this.state.relayEscalation,
+      relayReady: this.relayReady(),
     });
+  }
+
+  private relayReady(): boolean {
+    try {
+      return this.ports.relay?.ready() === true;
+    } catch {
+      return false;
+    }
+  }
+
+  private context(): LadderContext {
+    return { now: this.now(), autonomy: this.autonomy(), relayReady: this.relayReady() };
+  }
+
+  /** Re-places every case on the ladder and saves when anything moved. */
+  private async settle(): Promise<void> {
+    const result = superviseCases(this.state, this.context());
+    if (!result.changed) return;
+    this.state = result.state;
+    await this.persist();
+    this.emit();
+  }
+
+  /**
+   * One pass up the ladder: place every case, perform the steps that are due, place again, and
+   * set the timer for the next step. Passes are queued, so two never overlap.
+   */
+  climb(): Promise<void> {
+    const pass = this.ladder.then(() => this.runLadder());
+    this.ladder = pass.catch(() => {});
+    return this.ladder;
+  }
+
+  private async runLadder(): Promise<void> {
+    if (this.stopped) return;
+    await this.load();
+    await this.settle();
+    for (const step of dueLadderSteps(this.state, this.context(), this.repairing)) {
+      if (this.stopped) return;
+      if (step.kind === "repair") {
+        // Not awaited: a repair can take a while, and its end starts the next pass.
+        void this.repair(step.caseId, "automatic").catch(() => {});
+      } else if (step.kind === "brief") {
+        await this.briefRelay(step.caseIds);
+      } else {
+        await this.recheckCase(step.caseId).catch(() => {});
+        this.state = deferPersonRecheck(this.state, step.caseId, this.now());
+        await this.persist();
+      }
+    }
+    await this.settle();
+    this.cancelWake?.();
+    this.cancelWake = undefined;
+    const wake = nextLadderWake(this.state, this.now());
+    if (wake && !this.stopped) {
+      const delay = Math.max(1_000, wake.getTime() - this.now().getTime());
+      this.cancelWake = this.schedule(() => void this.climb(), delay);
+    }
+  }
+
+  /** Rung 3: one Relay turn for the cases Code60 could not repair. */
+  private async briefRelay(caseIds: readonly string[]): Promise<void> {
+    const relay = this.ports.relay;
+    if (!relay) return;
+    const autonomy = this.autonomy();
+    const briefs = this.state.cases
+      .filter((item) => item.state === "open" && caseIds.includes(item.id))
+      .map((item) => incidentBrief({ ...item, owner: "relay" }, autonomy, this.now()));
+    if (!briefs.length) return;
+    let delivered = false;
+    try {
+      delivered = await relay.brief(formatRelayBrief(briefs));
+    } catch {
+      delivered = false;
+    }
+    if (!delivered) return;
+    this.state = recordRelayBrief(
+      this.state,
+      briefs.map((brief) => brief.id),
+      this.now(),
+    );
+    await this.persist();
+    this.emit();
+  }
+
+  /** Detector: the failures one reporter currently has. The list must be complete. */
+  async observeEvents(origin: string, events: readonly IncidentEvent[]): Promise<void> {
+    if (this.stopped) return;
+    await this.apply(eventObservations(origin, events));
+    await this.climb();
+  }
+
+  /** Relay's tools (rung 3). Every result is a fixed outcome code and redacted briefs. */
+  async tool(name: IncidentTool, args: unknown): Promise<IncidentToolResult> {
+    await this.load();
+    const brief = (id: string): { incident?: IncidentBrief } => {
+      const item = this.state.cases.find((entry) => entry.id === id);
+      return item ? { incident: incidentBrief(item, this.autonomy(), this.now()) } : {};
+    };
+    if (name === "code60_incident_list") {
+      parseIncidentArgs(name, args);
+      const autonomy = this.autonomy();
+      return {
+        outcome: "ok",
+        incidents: this.state.cases
+          .filter((item) => item.state === "open")
+          .slice(0, 25)
+          .map((item) => incidentBrief(item, autonomy, this.now())),
+      };
+    }
+    const request = parseIncidentArgs(name, args);
+    const item = this.state.cases.find((entry) => entry.id === request.id);
+    if (!item) return { outcome: "not_found" };
+    if (name === "code60_incident_get") return { outcome: "ok", ...brief(item.id) };
+    if (item.state !== "open") return { outcome: "not_open", ...brief(item.id) };
+    if (name === "code60_incident_ask") {
+      const { question } = parseIncidentArgs(name, args);
+      this.state = askPerson(this.state, item.id, diagnosticMessage(question, 300), this.now());
+      await this.persist();
+      this.emit();
+      await this.climb();
+      return { outcome: "asked", ...brief(item.id) };
+    }
+    if (name === "code60_incident_repair") {
+      const ready = debugRepairAvailability(item, this.autonomy(), this.now());
+      if (!ready.available || !this.ports.runHeartbeatActions)
+        return {
+          outcome: "repair_unavailable",
+          detail: ready.available ? "Maintenance is unavailable." : ready.reason,
+          ...brief(item.id),
+        };
+      await this.repair(item.id, "relay");
+    } else {
+      await this.recheckCase(item.id);
+    }
+    await this.climb();
+    const after = this.state.cases.find((entry) => entry.id === item.id);
+    return {
+      outcome: after && after.state !== "open" ? "resolved" : "still_failing",
+      ...brief(item.id),
+    };
   }
 
   private autonomy(): Record<DebugAutonomyDomain, boolean> | null {
@@ -207,23 +394,7 @@ export class DebuggerService {
   async observeHealth(snapshot: HealthSnapshot): Promise<void> {
     if (this.stopped) return;
     await this.apply(healthObservations(snapshot));
-    this.repairAutomatically();
-  }
-
-  /**
-   * Starts one automatic repair for each open Health Check case that has a repair, is allowed
-   * one, and has never been tried. A case Code60 already tried waits for a person or for the
-   * problem to clear, so a repair that does not help can never loop.
-   */
-  private repairAutomatically(): void {
-    if (this.stopped || !this.ports.runHeartbeatActions) return;
-    const autonomy = this.autonomy();
-    for (const item of this.state.cases) {
-      if (item.state !== "open" || item.attempts?.length || this.repairing.has(item.id)) continue;
-      if (item.symptoms[0]?.source !== "health-check") continue;
-      if (!debugRepairAvailability(item, autonomy, this.now()).available) continue;
-      void this.repair(item.id, "automatic").catch(() => {});
-    }
+    await this.climb();
   }
 
   /** Detector: Heartbeat changed; each completed sweep is read once. */
@@ -244,6 +415,7 @@ export class DebuggerService {
     await this.apply(heartbeatObservations(run));
     // Remember the sweep even when it changed no case, so it is never read twice.
     if (this.state.revision === before) await this.persist();
+    void this.climb();
   }
 
   async handle(request: DebugRequest): Promise<DebugSnapshot> {
@@ -259,6 +431,25 @@ export class DebuggerService {
         this.state = closeDebugCase(this.state, request.caseId, this.now());
         await this.persist();
         this.emit();
+        await this.climb();
+        return this.snapshot();
+      }
+      case "escalate": {
+        this.state = handToRelay(this.state, request.caseId, this.now());
+        await this.persist();
+        this.emit();
+        await this.climb();
+        return this.snapshot();
+      }
+      case "escalation": {
+        this.state = {
+          ...this.state,
+          revision: this.state.revision + 1,
+          relayEscalation: request.enabled,
+        };
+        await this.persist();
+        this.emit();
+        await this.climb();
         return this.snapshot();
       }
       case "open":
@@ -282,9 +473,8 @@ export class DebuggerService {
     );
     this.autonomyKey = JSON.stringify(debugAutonomy(updated.policy));
     this.emit();
-    const snapshot = this.snapshot();
-    if (enabled) this.repairAutomatically();
-    return snapshot;
+    await this.climb();
+    return this.snapshot();
   }
 
   /**
@@ -296,6 +486,7 @@ export class DebuggerService {
     const item = this.state.cases.find((entry) => entry.id === caseId);
     if (!item) return Promise.reject(new Error("Could not find that case. Refresh the Debugger."));
     if (this.repairing.has(caseId)) return this.repairs.then(() => {});
+    if (this.stopped) return Promise.reject(new Error("Code60 is stopping."));
     const run = this.ports.runHeartbeatActions;
     if (!run) return Promise.reject(new Error("Could not reach Maintenance. Reload the page."));
     const ready = debugRepairAvailability(item, this.autonomy(), this.now());
@@ -307,6 +498,8 @@ export class DebuggerService {
     return attempt.finally(() => {
       this.repairing.delete(caseId);
       this.emit();
+      // The attempt moved the case: wait out its backoff, or hand it up a rung.
+      if (trigger === "automatic") void this.climb();
     });
   }
 
@@ -376,6 +569,7 @@ export class DebuggerService {
         const health = await this.ports.runHealthCheck({ kind: "all", includeActive: false });
         await this.apply(healthObservations(health));
         this.lastDiagnosedAt = this.now().toISOString();
+        await this.climb();
       } finally {
         this.diagnosing = null;
         this.emit();
@@ -387,12 +581,23 @@ export class DebuggerService {
     return flight;
   }
 
-  /** Check again: re-run the probe that reported the case's latest symptom. */
+  /** Check again, for a person: re-run the probe, then let the ladder react. */
   private async recheck(caseId: string): Promise<DebugSnapshot> {
+    await this.recheckCase(caseId);
+    await this.climb();
+    return this.snapshot();
+  }
+
+  /**
+   * Re-runs the probe that reported the case's latest symptom. A failure its reporter pushes
+   * (a run, a job, a workflow) has no probe: the reporter clears it when it is gone.
+   */
+  private async recheckCase(caseId: string): Promise<void> {
     const item = this.state.cases.find((entry) => entry.id === caseId);
     if (!item) throw new Error("Could not find that case. Refresh the Debugger.");
-    if (item.state !== "open") return this.snapshot();
+    if (item.state !== "open") return;
     const latest = item.symptoms[0];
+    if (latest?.source === "event") return;
     if (latest?.source === "health-check") {
       const health = await this.ports.runHealthCheck({
         kind: "check",
@@ -403,7 +608,6 @@ export class DebuggerService {
     } else {
       await this.observeHeartbeat(await this.ports.inspectHeartbeat());
     }
-    return this.snapshot();
   }
 
   /**
@@ -421,6 +625,7 @@ export class DebuggerService {
     });
     const signature = healthRowSignature(checkId, targetId);
     const ids = await this.apply(healthObservations(health), signature);
+    await this.climb();
     const focusCaseId = ids.get(signature);
     return focusCaseId ? { ...this.snapshot(), focusCaseId } : this.snapshot();
   }

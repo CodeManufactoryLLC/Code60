@@ -32,14 +32,18 @@ const snapshot: DebugSnapshot = {
     windowDays: 7,
     open: 0,
     fixedAutomatically: 0,
+    fixedByRelay: 0,
     clearedOnRecheck: 0,
     closedByPerson: 0,
+    owners: { supervisor: 0, relay: 0, person: 0 },
     autonomousRate: null,
     medianMinutesToResolve: null,
   },
   storageWarning: null,
   autonomy: null,
   repairing: [],
+  relayEscalation: true,
+  relayReady: true,
 };
 
 beforeEach(() => {

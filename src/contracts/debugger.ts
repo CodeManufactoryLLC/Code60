@@ -12,13 +12,13 @@ import {
 z.config({ jitless: true });
 
 /**
- * Universal Debugger: one case per problem on one subject, opened by Code60's own detectors
- * (Health Check and Heartbeat) or by a person, and resolved when a later check passes, when a
- * repair or Maintenance fixes it, or when a person closes it. Phase 2 adds grade A repairs,
- * each one Heartbeat action run on demand and checked afterwards. Grants and decisions arrive
- * in later phases (ad-hoc-plans/universal-debugger-design.md).
+ * Incidents: one case per problem on one subject, opened by Code60's own detectors (Health
+ * Check, Heartbeat, and failures of runs, scheduled jobs and workflows) or by a person. Each open
+ * case climbs a fixed ladder (ad-hoc-plans/autonomy-supervisor-design.md): the Supervisor repairs
+ * it from the catalog within a budget, then briefs Relay, and only then asks a person. A case is
+ * resolved when a later check passes, when a repair fixes it, or when a person closes it.
  */
-export const DEBUG_STATE_FORMAT = 1;
+export const DEBUG_STATE_FORMAT = 2;
 export const DEBUG_LIMITS = {
   openCases: 100,
   history: 100,
@@ -29,6 +29,17 @@ export const DEBUG_LIMITS = {
   /** Repair attempts allowed per case in one budget window. */
   repairBudget: 3,
   repairBudgetMinutes: 60,
+  /** Wait before automatic repair attempt 1, 2 and 3 of a case. */
+  repairBackoffMinutes: [0, 2, 10],
+  /** Briefs Relay receives for one case before it goes to a person. */
+  relayBriefs: 2,
+  /** How long Relay has to act on one brief. */
+  relayMinutes: 20,
+  /** System-started Relay turns allowed in any 24 hours, across all cases. */
+  relayDailyBriefs: 12,
+  /** How often a case waiting on a person is checked again. */
+  personRecheckMinutes: 15,
+  questionChars: 300,
 } as const;
 
 const DEBUG_SUBJECT_KINDS = [
@@ -44,6 +55,8 @@ const DEBUG_SUBJECT_KINDS = [
   "mcp",
   "run",
   "worktree",
+  "workflow",
+  "job",
 ] as const;
 export type DebugSubjectKind = (typeof DEBUG_SUBJECT_KINDS)[number];
 
@@ -60,25 +73,26 @@ export const DEBUG_SUBJECT_LABELS: Readonly<Record<DebugSubjectKind, string>> = 
   mcp: "MCP servers",
   run: "Agent run",
   worktree: "Worktree",
+  workflow: "Workflow",
+  job: "Scheduled job",
 };
 
 /** How a problem is expected to go away: Code60 handles it, or a person follows a next step. */
 const DEBUG_REMEDIES = ["automatic", "guided"] as const;
 export type DebugRemedy = (typeof DEBUG_REMEDIES)[number];
 
-export const DEBUG_REMEDY_LABELS: Readonly<Record<DebugRemedy, string>> = {
-  automatic: "Code60 handles this",
-  guided: "Needs a person",
-};
-
 const DEBUG_CASE_STATES = ["open", "resolved", "closed"] as const;
 
-/** `automatic`: a repair or Maintenance fixed it. `cleared`: a later check passed. `person`: closed by hand. */
-const DEBUG_RESOLUTIONS = ["automatic", "cleared", "person"] as const;
+/**
+ * `automatic`: a repair or Maintenance fixed it. `relay`: it cleared while Relay owned it.
+ * `cleared`: a later check passed. `person`: closed by hand.
+ */
+const DEBUG_RESOLUTIONS = ["automatic", "relay", "cleared", "person"] as const;
 export type DebugResolution = (typeof DEBUG_RESOLUTIONS)[number];
 
 export const DEBUG_RESOLUTION_LABELS: Readonly<Record<DebugResolution, string>> = {
   automatic: "Fixed automatically",
+  relay: "Fixed by Relay",
   cleared: "Cleared on recheck",
   person: "Closed by a person",
 };
@@ -99,6 +113,11 @@ interface HealthPlaybook {
   subject: DebugSubjectKind;
   remedy: DebugRemedy;
   runbook?: DebugRunbookId;
+  /**
+   * A floor item: only a person can fix it (a sign-in, an install), so the case skips Relay and
+   * goes straight to a person with the step to take.
+   */
+  floor?: true;
 }
 
 /**
@@ -111,9 +130,9 @@ export const DEBUG_HEALTH_PLAYBOOKS: Readonly<Record<HealthCheckId, HealthPlaybo
   "mcp-gateway": { subject: "backend", remedy: "guided", runbook: "KB-OPS-006" },
   "scheduler-status": { subject: "scheduler", remedy: "guided", runbook: "KB-OPS-001" },
   "scheduler-health": { subject: "scheduler", remedy: "guided", runbook: "KB-OPS-001" },
-  "providers-installed": { subject: "provider", remedy: "guided" },
-  "providers-authenticated": { subject: "provider", remedy: "guided" },
-  "git-toolchain": { subject: "toolchain", remedy: "guided" },
+  "providers-installed": { subject: "provider", remedy: "guided", floor: true },
+  "providers-authenticated": { subject: "provider", remedy: "guided", floor: true },
+  "git-toolchain": { subject: "toolchain", remedy: "guided", floor: true },
   "relay-health": { subject: "relay", remedy: "automatic", runbook: "KB-OPS-004" },
   "database-health": { subject: "storage", remedy: "guided" },
   "storage-safety": { subject: "storage", remedy: "guided", runbook: "KB-OPS-003" },
@@ -280,7 +299,78 @@ const debugDeepLinkSchema = z.strictObject({
 });
 export type DebugDeepLink = z.infer<typeof debugDeepLinkSchema>;
 
+/**
+ * Failures reported at the moment they happen, by the part of Code60 that failed. Fixed codes
+ * only, so a case never carries a prompt, a path or provider output.
+ */
+export const DEBUG_EVENT_CODES = [
+  "run_failed",
+  "run_timed_out",
+  "run_interrupted",
+  "job_failed",
+  "job_timed_out",
+  "job_interrupted",
+  "job_blocked",
+  "workflow_failed",
+  "workflow_sign_in",
+] as const;
+export type DebugEventCode = (typeof DEBUG_EVENT_CODES)[number];
+
+/** Event codes only a person can clear, because they need a sign-in. */
+export const DEBUG_FLOOR_EVENTS: ReadonlySet<DebugEventCode> = new Set(["workflow_sign_in"]);
+
+/** Who holds an open case now. A case always has exactly one owner. */
+const DEBUG_OWNERS = ["supervisor", "relay", "person"] as const;
+export type DebugOwner = (typeof DEBUG_OWNERS)[number];
+
+export const DEBUG_OWNER_LABELS: Readonly<Record<DebugOwner, string>> = {
+  supervisor: "Code60 is repairing this",
+  relay: "Relay is working on this",
+  person: "Waiting on you",
+};
+
+/**
+ * Why a case reached a person. Every case a person owns names one, which is how "people last"
+ * is checked: a floor item, Relay asking, Relay out of budget, or Relay switched off or
+ * unreachable.
+ */
+export const DEBUG_PERSON_REASONS = [
+  "floor",
+  "relay_asked",
+  "relay_budget",
+  "relay_off",
+  "relay_unavailable",
+] as const;
+export type DebugPersonReason = (typeof DEBUG_PERSON_REASONS)[number];
+
+export const DEBUG_PERSON_REASON_LABELS: Readonly<Record<DebugPersonReason, string>> = {
+  floor: "Only you can do this step",
+  relay_asked: "Relay asks",
+  relay_budget: "Relay could not fix this",
+  relay_off: "Relay escalation is off",
+  relay_unavailable: "Relay could not be reached",
+};
+
+/** The one thing that happens next on an open case, and by when. */
+const DEBUG_NEXT_ACTIONS = ["repair", "brief_relay", "await_relay", "await_person"] as const;
+export type DebugNextAction = (typeof DEBUG_NEXT_ACTIONS)[number];
+
+export const DEBUG_NEXT_LABELS: Readonly<Record<DebugNextAction, string>> = {
+  repair: "Code60 will try a repair",
+  brief_relay: "Code60 will hand this to Relay",
+  await_relay: "Relay is looking into it",
+  await_person: "Code60 will check again",
+};
+
 const debugSymptomSchema = z.discriminatedUnion("source", [
+  z.strictObject({
+    source: z.literal("event"),
+    /** The reporter, e.g. `scheduler` or `workflow:<id>`; it alone can clear the case. */
+    origin: z.string().regex(/^[a-z][a-z0-9:-]{0,79}$/),
+    code: z.enum(DEBUG_EVENT_CODES),
+    summary,
+    observedAt: isoInstant,
+  }),
   z.strictObject({
     source: z.literal("health-check"),
     checkId: z.enum(HEALTH_CHECK_IDS),
@@ -301,7 +391,7 @@ export type DebugSymptom = z.infer<typeof debugSymptomSchema>;
 
 const debugRepairAttemptSchema = z.strictObject({
   repairId: z.enum(DEBUG_REPAIR_IDS),
-  trigger: z.enum(["automatic", "person"]),
+  trigger: z.enum(["automatic", "relay", "person"]),
   startedAt: isoInstant,
   endedAt: isoInstant,
   /** `refused`: policy switched the action off. `failed`: the repair itself errored. */
@@ -325,6 +415,27 @@ const debugCaseSchema = z.strictObject({
   symptoms: z.array(debugSymptomSchema).min(1).max(DEBUG_LIMITS.symptoms),
   /** Newest first. */
   attempts: z.array(debugRepairAttemptSchema).max(DEBUG_LIMITS.attempts).optional(),
+  /** Set while the case is open: who holds it, and what happens next by when. */
+  owner: z.enum(DEBUG_OWNERS).optional(),
+  next: z.strictObject({ action: z.enum(DEBUG_NEXT_ACTIONS), by: isoInstant }).optional(),
+  /** Only a person can fix this, so it never goes to Relay. */
+  floor: z.literal(true).optional(),
+  /** Relay's part: how often it was briefed, when, and what it last reported. */
+  relay: z
+    .strictObject({
+      briefs: z.number().int().min(0).max(DEBUG_LIMITS.relayBriefs),
+      briefedAt: isoInstant.optional(),
+      note: z.string().min(1).max(DEBUG_LIMITS.questionChars).optional(),
+    })
+    .optional(),
+  /** The one question for a person, written by Relay or by the Supervisor for a floor item. */
+  question: z
+    .strictObject({
+      text: z.string().min(1).max(DEBUG_LIMITS.questionChars),
+      reason: z.enum(DEBUG_PERSON_REASONS),
+      askedAt: isoInstant,
+    })
+    .optional(),
   openedAt: isoInstant,
   updatedAt: isoInstant,
   resolvedAt: isoInstant.optional(),
@@ -335,14 +446,34 @@ export const debugPersistedStateSchema = z.strictObject({
   format: z.literal(DEBUG_STATE_FORMAT),
   revision: z.number().int().min(0),
   lastHeartbeatRunId: z.uuid().nullable(),
+  /** Whether the Supervisor may start a Relay turn for a case it could not repair. */
+  relayEscalation: z.boolean(),
+  /** When system-started Relay turns were delivered, newest first, for the daily limit. */
+  relayBriefs: z.array(isoInstant).max(DEBUG_LIMITS.relayDailyBriefs),
   cases: z.array(debugCaseSchema).max(DEBUG_LIMITS.openCases + DEBUG_LIMITS.history),
 });
 export type DebugPersistedState = z.infer<typeof debugPersistedStateSchema>;
 
+/**
+ * Reads a saved state of this or the previous format. Format 1 had no ladder: its cases keep
+ * everything they had, and the Supervisor gives each open one an owner on its first pass.
+ */
+export function parseDebugState(raw: unknown): DebugPersistedState {
+  if (raw && typeof raw === "object" && (raw as { format?: unknown }).format === 1) {
+    return debugPersistedStateSchema.parse({
+      ...raw,
+      format: DEBUG_STATE_FORMAT,
+      relayEscalation: true,
+      relayBriefs: [],
+    });
+  }
+  return debugPersistedStateSchema.parse(raw);
+}
+
 /** The repair that fits a case's latest symptom, if any. */
 export function debugRepairFor(item: Pick<DebugCase, "symptoms">): DebugRepairId | undefined {
   const latest = item.symptoms[0];
-  if (!latest) return undefined;
+  if (!latest || latest.source === "event") return undefined;
   return latest.source === "health-check"
     ? HEALTH_REPAIRS[latest.checkId]
     : HEARTBEAT_REPAIRS[latest.actionId];
@@ -391,9 +522,12 @@ export interface DebugMetrics {
   windowDays: number;
   open: number;
   fixedAutomatically: number;
+  fixedByRelay: number;
   clearedOnRecheck: number;
   closedByPerson: number;
-  /** Share of resolved cases Code60 fixed itself, or null before anything resolved. */
+  /** Open cases by owner: the ladder at a glance. */
+  owners: Record<DebugOwner, number>;
+  /** Share of resolved cases Code60 or Relay fixed, or null before anything resolved. */
   autonomousRate: number | null;
   medianMinutesToResolve: number | null;
 }
@@ -410,6 +544,10 @@ export interface DebugSnapshot {
   autonomy: Record<DebugAutonomyDomain, boolean> | null;
   /** Cases with a repair running or queued. */
   repairing: string[];
+  /** Whether cases Code60 cannot repair are handed to Relay. */
+  relayEscalation: boolean;
+  /** Whether Relay can take a brief right now. */
+  relayReady: boolean;
   /** Set by `open`: the case the Debug action should show. */
   focusCaseId?: string;
 }
@@ -420,6 +558,9 @@ export const debugRequestSchema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("recheck"), caseId: z.uuid() }),
   z.strictObject({ action: z.literal("close"), caseId: z.uuid() }),
   z.strictObject({ action: z.literal("repair"), caseId: z.uuid() }),
+  /** Ask Relay: hand an open case to Relay now, whatever rung it is on. */
+  z.strictObject({ action: z.literal("escalate"), caseId: z.uuid() }),
+  z.strictObject({ action: z.literal("escalation"), enabled: z.boolean() }),
   z.strictObject({
     action: z.literal("autonomy"),
     domain: z.enum(DEBUG_AUTONOMY_DOMAINS),

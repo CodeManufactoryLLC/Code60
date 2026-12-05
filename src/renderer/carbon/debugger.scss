@@ -81,6 +81,34 @@
       color: var(--cds-text-secondary);
     }
 
+    .debugger-waiting {
+      display: grid;
+      gap: space.$spacing-05;
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+
+    .debugger-waiting-item {
+      display: grid;
+      gap: space.$spacing-03;
+      padding: space.$spacing-05;
+      border-inline-start: 3px solid var(--cds-support-error);
+      background: var(--cds-layer);
+
+      p {
+        margin: 0;
+      }
+
+      .debugger-row-actions {
+        justify-content: flex-start;
+      }
+    }
+
+    .debugger-waiting-title {
+      font-weight: 600;
+    }
+
     .debugger-row-actions {
       display: flex;
       flex-wrap: wrap;
