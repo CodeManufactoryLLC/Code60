@@ -596,6 +596,10 @@ export interface ApplicationClient {
   readRelayMessage(
     request: import("./relay.js").RelayMessageRead,
   ): Promise<import("./relay.js").RelayMessageSource>;
+  /** One older page of Relay's saved conversation, for scrolling back past the live one. */
+  readRelayHistory(
+    request: import("./relay.js").RelayHistoryRead,
+  ): Promise<import("./relay.js").RelayHistoryPage>;
   relayReview(
     request: import("./relay-reviews.js").RelayReviewRequest,
   ): Promise<import("./relay-reviews.js").RelayReviewResponse>;

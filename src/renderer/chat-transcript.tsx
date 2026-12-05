@@ -8,6 +8,8 @@ import { ChatSteps } from "./chat-steps.js";
 import { type SessionNotice, stepsContaining, type TimelineItem } from "./chat-timeline.js";
 import { Icon } from "./icons.js";
 import { PendingApprovals } from "./pending-approvals.js";
+import { keptScrollTop, nearTop } from "./relay-scrollback.js";
+import { SavedMessage } from "./saved-message.js";
 import { useStickToBottom } from "./stick-to-bottom.js";
 
 type PromptItem = Extract<TimelineItem, { kind: "prompt" }>;
@@ -18,6 +20,7 @@ const conversation = new Set<TimelineItem["kind"]>([
   "reply",
   "note",
   "revision",
+  "saved",
 ]);
 
 export interface ChatTranscriptProps {
@@ -29,6 +32,8 @@ export interface ChatTranscriptProps {
   /** Blocks older than the rendered window. */
   earlier?: number;
   onShowEarlier?: (() => void) | undefined;
+  /** Called when the reader scrolls to the top, to load older saved messages above. */
+  onReachTop?: (() => void) | undefined;
   /** Shown in place of an empty list. */
   empty?: ReactNode;
   openLink: ApplicationClient["openWebLink"];
@@ -64,6 +69,7 @@ export function ChatTranscript({
   items,
   earlier = 0,
   onShowEarlier,
+  onReachTop,
   empty,
   openLink,
   onCopied,
@@ -92,6 +98,49 @@ export function ChatTranscript({
     setExpanded(new Set());
   }, [scrollKey]);
   const { pin, unpin } = scroll;
+  const viewport = useRef<HTMLDivElement | null>(null);
+  const reachTop = useRef(onReachTop);
+  reachTop.current = onReachTop;
+  // Rows added above the reader keep them on the message they were reading.
+  const firstRow = items.find((item) => conversation.has(item.kind))?.id;
+  const before = useRef<{ first: string | undefined; top: number; offset: number }>({
+    first: firstRow,
+    top: 0,
+    offset: 0,
+  });
+  // Measured within the list, so the reading position does not change the answer.
+  const offsetOf = (id: string | undefined) => {
+    const row =
+      id === undefined
+        ? null
+        : list.current?.querySelector<HTMLElement>(`[data-row="${CSS.escape(id)}"]`);
+    if (!row || !list.current) return undefined;
+    return row.getBoundingClientRect().top - list.current.getBoundingClientRect().top;
+  };
+  useLayoutEffect(() => {
+    const element = viewport.current;
+    const previous = before.current;
+    if (element && active && previous.first !== firstRow) {
+      const offset = offsetOf(previous.first);
+      if (offset !== undefined && !scroll.pinned) {
+        element.scrollTop = keptScrollTop(previous, offset);
+        unpin();
+      }
+      // A short conversation cannot be scrolled, so keep reading until it fills the view. A
+      // following reader is about to be moved to the bottom, so that is where they are.
+      const top = scroll.pinned
+        ? Math.max(0, element.scrollHeight - element.clientHeight)
+        : element.scrollTop;
+      if (nearTop(top)) reachTop.current?.();
+    }
+    // Measured only when the first row changes or the reader scrolls, never per streamed render.
+    if (previous.first !== firstRow)
+      before.current = {
+        first: firstRow,
+        top: element?.scrollTop ?? 0,
+        offset: offsetOf(firstRow) ?? 0,
+      };
+  });
   useEffect(() => {
     if (follow > 0) pin();
   }, [follow, pin]);
@@ -191,6 +240,8 @@ export function ChatTranscript({
         );
       case "revision":
         return revision?.(item.id.slice("revision:".length));
+      case "saved":
+        return <SavedMessage message={item.message} openLink={openLink} />;
       case "approvals":
         return onAnswer ? <PendingApprovals requests={item.requests} onAnswer={onAnswer} /> : null;
       case "notice":
@@ -209,7 +260,19 @@ export function ChatTranscript({
     <div className="chat-transcript-frame">
       <div
         className="chat-transcript"
-        ref={scroll.viewport}
+        ref={(node) => {
+          viewport.current = node;
+          scroll.viewport(node);
+        }}
+        onScroll={(event) => {
+          const element = event.currentTarget;
+          before.current = {
+            ...before.current,
+            top: element.scrollTop,
+            offset: offsetOf(before.current.first) ?? 0,
+          };
+          if (nearTop(element.scrollTop)) reachTop.current?.();
+        }}
         role="log"
         aria-label={label}
         aria-live="off"

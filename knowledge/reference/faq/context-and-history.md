@@ -5,7 +5,7 @@ domain: reference
 kind: reference
 status: active
 summary: Frequently asked questions on context sent to agents, triggers, long conversation history, and automatic context handoff.
-updated: 2026-12-03
+updated: 2026-12-05
 code_refs:
   - src/application/memory-limits.ts
   - src/application/relay-service.ts
@@ -55,6 +55,14 @@ Code60 keeps complete transcripts on disk, bounds what the browser loads into me
 - **Paged history tables:** In **Data Viewer** and **Scheduled Jobs** history, Code60 loads older records in server-side pages with expiring cursors to keep browser memory low.
 - **Automatic context handoff:** Before a new turn crosses 70% of context capacity, Code60 summarizes recent context into a continuity checkpoint. Code60 assumes 128,000 tokens when a provider omits capacity, then opens a fresh ACP session without interrupting an active turn. Context handoff runs even when **Memory** stays off, while turning **Memory** on adds long-term recall.
 - **Restart and reconnect windows:** After a restart, **Relay** attaches up to 64,000 characters of recent history once on the first human send. Continuing an inactive project run tries ACP session restore first, then falls back to a handoff summary without replaying past tasks.
+
+### Does Relay keep its conversation after a restart?
+
+Yes. **Relay** saves every message to its private journal, so the conversation is still there after Code60 restarts.
+
+- **Scroll back:** Messages saved before the current connection appear above the live ones. Scrolling to the top loads older saved messages, 50 at a time.
+- **Display limit:** The conversation shows up to the latest 500 saved messages. Older messages stay on disk.
+- **Read only:** Saved messages have no Copy or Undo controls. Reading them sends nothing to the provider and resumes no work.
 
 ### How does Code60 interact with an Agent Provider's context compaction?
 

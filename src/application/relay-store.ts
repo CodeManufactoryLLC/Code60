@@ -45,6 +45,7 @@ type Fragment = z.output<typeof fragmentSchema>;
 const MAX_FRAME_BYTES = 132_096;
 const MAX_READ_BYTES = 2 * 1024 * 1024;
 const MAX_READ_FRAMES = 1_024;
+const MAX_HISTORY_MESSAGES = 200;
 const FOOTER_BYTES = 10;
 const journalStamp = (info: BigIntStats) =>
   [info.dev, info.ino, info.size, info.mtimeNs, info.ctimeNs].join(":");
@@ -340,9 +341,18 @@ export class RelayStore {
     });
   }
 
-  /** Opaque cursors are byte boundaries, never caller-provided filesystem paths. */
-  history(before?: number, excluded: readonly { from: number; to: number }[] = []) {
-    return this.serial(() => this.readHistory(before, excluded));
+  /**
+   * Opaque cursors are byte boundaries, never caller-provided filesystem paths. `limit` caps the
+   * page's message count below the default 200, as for display pages read while scrolling.
+   */
+  history(
+    before?: number,
+    excluded: readonly { from: number; to: number }[] = [],
+    limit = MAX_HISTORY_MESSAGES,
+  ) {
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > MAX_HISTORY_MESSAGES)
+      return Promise.reject(new Error("Invalid Relay history page size"));
+    return this.serial(() => this.readHistory(before, excluded, limit));
   }
   boundary(): Promise<number> {
     // This is the last owned append boundary, not permission to read changed history.
@@ -359,8 +369,9 @@ export class RelayStore {
       );
   }
   private async readHistory(
-    before?: number,
-    excluded: readonly { from: number; to: number }[] = [],
+    before: number | undefined,
+    excluded: readonly { from: number; to: number }[],
+    limit: number,
   ) {
     const file = await relayFile(this.journal);
     let bytesRead = 0;
@@ -438,6 +449,8 @@ export class RelayStore {
           break;
         }
         const previous = messages[0];
+        // A full page still finishes its oldest message, so pages never split one by count.
+        if (previous?.id !== fragment.id && messages.length >= limit) break;
         const candidate = messages.map((message) => ({ ...message }));
         if (previous?.id === fragment.id) {
           candidate[0] = {
@@ -468,7 +481,6 @@ export class RelayStore {
           break;
         messages.splice(0, messages.length, ...candidate);
         position -= length + FOOTER_BYTES;
-        if (messages.length >= 200) break;
       }
       this.checkJournal(await file.stat({ bigint: true }));
       this.checkJournal(await verifyRelayStorage(this.journal, false));

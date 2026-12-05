@@ -499,3 +499,24 @@ it("recovers Relay storage from a stale pre-start self-PID lock left by a crashe
   const history = await recovered.history();
   expect(history.messages.map((m) => m.text)).toContain("Recovered after crash");
 });
+
+it("reads bounded display pages that end on whole messages and chain back losslessly", async () => {
+  const store = await open();
+  const at = new Date().toISOString();
+  const texts = Array.from({ length: 7 }, (_, index) => `Message ${index}`);
+  // One message spans several frames, so a count limit must still finish it.
+  texts[2] = "😀文".repeat(20_000);
+  for (const text of texts) await store.append({ id: randomUUID(), role: "assistant", at, text });
+  const pages = [];
+  let before: number | undefined;
+  do {
+    const page = await store.history(before, [], 3);
+    expect(page.messages.length).toBeLessThanOrEqual(3);
+    expect(page.messages.some((message) => message.partial)).toBe(false);
+    pages.unshift(page);
+    before = page.cursor || undefined;
+  } while (before !== undefined);
+  expect(pages.flatMap((page) => page.messages.map((message) => message.text))).toEqual(texts);
+  for (const limit of [0, 201, 1.5])
+    await expect(store.history(undefined, [], limit)).rejects.toThrow("page size");
+});

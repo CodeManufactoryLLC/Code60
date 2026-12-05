@@ -28,6 +28,7 @@ import { errorMessage } from "./error-message.js";
 import { useOpenPage } from "./open-page.js";
 import { useOrchestratorActions } from "./orchestrator-actions.js";
 import { usePendingPrompt } from "./pending-prompt.js";
+import { scrollbackItems, useRelayScrollback } from "./relay-scrollback.js";
 import type { ReviewPreview } from "./review-actions.js";
 import { SessionInfo } from "./session-info.js";
 import { transcript } from "./transcript.js";
@@ -111,6 +112,7 @@ export function ChatPage({
   const prevAttachments = useRef({ key, count: draftState.attachments.length });
   const shown = active && !hidden;
   const echo = usePendingPrompt(events, key);
+  const scrollback = useRelayScrollback(api, relay ? chat : undefined, shown);
   const revisionFlow = useConversationRevisions({
     api,
     chat,
@@ -223,7 +225,19 @@ export function ChatPage({
     [events, status, chatId, visible, revisionKeys, hasRevisionNotes],
   );
   const earlier = history.earlier;
+  // Saved messages sit above the live conversation once all of it is shown.
+  const saved = useMemo(
+    () => (relay && earlier === 0 ? scrollbackItems(scrollback.state) : []),
+    [relay, earlier, scrollback.state],
+  );
+  const loadOlder = scrollback.loadOlder;
+  const reachTop = useMemo(
+    () =>
+      relay ? (earlier > 0 ? () => setVisible((count) => count + 300) : loadOlder) : undefined,
+    [relay, earlier, loadOlder],
+  );
   const items = [
+    ...saved,
     ...history.items,
     ...chatTail({
       events,
@@ -420,6 +434,7 @@ export function ChatPage({
           items={items}
           earlier={earlier}
           onShowEarlier={() => setVisible((count) => count + 300)}
+          onReachTop={reachTop}
           empty={
             initialized && !live ? (
               <div className="chat-empty">
