@@ -18,6 +18,7 @@ import {
   type ChatHistorySection,
   filterChatHistoryItems,
 } from "./chat-history-model.js";
+import { ProjectNewChatButton } from "./chat-history-project-action.js";
 import { DatabaseActions } from "./database-actions.js";
 import { ErrorNotice } from "./error-notice.js";
 import { Icon } from "./icons.js";
@@ -78,11 +79,15 @@ export default function CarbonChatHistory({
 
   const navOptions = stayOnPage ? { stayOnPage: true } : undefined;
 
+  const startProjectChat = (projectId: string) => {
+    onNewChatStarted?.();
+    void navigation.chatAction({ type: "new", projectId }, navOptions);
+  };
+
   const activateItem = (item: ChatHistoryItem) => {
     if (item.disabled || renamingId === item.id) return;
     if (item.target.kind === "new-session") {
-      onNewChatStarted?.();
-      void navigation.chatAction({ type: "new", projectId: item.target.projectId }, navOptions);
+      startProjectChat(item.target.projectId);
       return;
     }
     onConversationActivated?.(item);
@@ -198,23 +203,54 @@ export default function CarbonChatHistory({
                   <p className="chat-history-empty">No matching chats.</p>
                 )
               ) : (
-                sections.flatMap((section) =>
-                  section.kind === "custom-agents" ||
-                  (section.kind === "relay" && section.items.length === 1 && section.items[0])
-                    ? section.items.map(renderPanelItem)
-                    : [
-                        <HistoryPanelMenu
-                          key={section.id}
-                          title={section.title}
-                          data-history-group={section.title}
-                          data-history-section-id={section.id}
-                          expanded={!collapsedGroups.has(section.id)}
-                        >
-                          {section.kind === "project" && <Icon name="folder" slot="title-icon" />}
-                          {section.items.map(renderPanelItem)}
-                        </HistoryPanelMenu>,
-                      ],
-                )
+                sections.flatMap((section) => {
+                  if (
+                    section.kind === "custom-agents" ||
+                    (section.kind === "relay" && section.items.length === 1 && section.items[0])
+                  ) {
+                    return section.items.map(renderPanelItem);
+                  }
+                  const projectId = section.kind === "project" ? section.projectId : undefined;
+                  if (!projectId) {
+                    return [
+                      <HistoryPanelMenu
+                        key={section.id}
+                        title={section.title}
+                        data-history-group={section.title}
+                        data-history-section-id={section.id}
+                        expanded={!collapsedGroups.has(section.id)}
+                      >
+                        {section.kind === "project" && <Icon name="folder" slot="title-icon" />}
+                        {section.items.map(renderPanelItem)}
+                      </HistoryPanelMenu>,
+                    ];
+                  }
+                  // Carbon's panel menu header is a single toggle button with no action slot, so
+                  // the project's New chat action overlays the header from the wrapping list item.
+                  return [
+                    <li
+                      key={section.id}
+                      className="chat-history-project-group"
+                      data-history-project-group={section.title}
+                    >
+                      <ProjectNewChatButton
+                        projectName={section.title}
+                        disabled={navigation.pending || !database}
+                        onNewChat={() => startProjectChat(projectId)}
+                      />
+                      <HistoryPanelMenu
+                        title={section.title}
+                        role="none"
+                        data-history-group={section.title}
+                        data-history-section-id={section.id}
+                        expanded={!collapsedGroups.has(section.id)}
+                      >
+                        <Icon name="folder" slot="title-icon" />
+                        {section.items.map(renderPanelItem)}
+                      </HistoryPanelMenu>
+                    </li>,
+                  ];
+                })
               )}
             </HistoryPanelItems>
             {!searching && (
@@ -271,14 +307,7 @@ export default function CarbonChatHistory({
                             disabled={navigation.pending || !database}
                             onClick={() => {
                               setNewChatOpen(false);
-                              onNewChatStarted?.();
-                              void navigation.chatAction(
-                                {
-                                  type: "new",
-                                  projectId: project.id,
-                                },
-                                navOptions,
-                              );
+                              startProjectChat(project.id);
                             }}
                           >
                             <Icon name="add" />
