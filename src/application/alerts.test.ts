@@ -247,4 +247,42 @@ describe("AlertService", () => {
     expect(healthy).toHaveBeenCalledTimes(1);
     expect(await readFile(statePath, "utf8")).toBe(corrupt);
   });
+
+  it("saves notification settings, announces the change, and keeps defaults out of the file", async () => {
+    const root = await tempRoot();
+    const service = new AlertService(root);
+    await service.load();
+    expect(service.notifications).toEqual({
+      needsYou: true,
+      finished: false,
+      problems: true,
+      detail: "full",
+    });
+    await service.publish({
+      source: "automation",
+      severity: "error",
+      title: "Job failed",
+      target: { kind: "page", id: "automations" },
+    });
+    await service.close();
+    expect(JSON.parse(await readFile(join(root, "state.json"), "utf8"))).not.toHaveProperty(
+      "notifications",
+    );
+
+    const seen: string[] = [];
+    service.subscribe((snapshot) => seen.push(snapshot.notifications.detail));
+    const settings = { needsYou: true, finished: true, problems: false, detail: "kind" } as const;
+    const next = await service.handle({ action: "set-notifications", settings });
+    expect(next.notifications).toEqual(settings);
+    expect(seen).toEqual(["kind"]);
+    // Saving the same settings again changes nothing and announces nothing.
+    await service.handle({ action: "set-notifications", settings });
+    expect(seen).toEqual(["kind"]);
+    await service.close();
+
+    const reloaded = new AlertService(root);
+    await reloaded.load();
+    expect(reloaded.notifications).toEqual(settings);
+    expect(reloaded.snapshot().notifications).toEqual(settings);
+  });
 });

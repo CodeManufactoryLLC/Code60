@@ -24,6 +24,8 @@ export interface TrayModel {
   requirePairing: boolean | null;
   /** The update entry: its label for the current update state, and whether it can be chosen. */
   update?: { label: string; enabled: boolean };
+  /** How many alerts wait for the user (SEC-1.6.11); absent or 0 shows nothing. */
+  needsYou?: number;
 }
 
 const STATUS: Record<BackendState["kind"], string> = {
@@ -39,6 +41,16 @@ export function trayMenu(model: TrayModel): TrayItem[] {
   const ready = model.backend.kind === "ready";
   return [
     { kind: "label", label: STATUS[model.backend.kind] },
+    ...(ready && model.needsYou
+      ? [
+          {
+            kind: "action",
+            id: "open",
+            label: `${model.needsYou} ${model.needsYou === 1 ? "item needs" : "items need"} you`,
+            enabled: true,
+          } as const,
+        ]
+      : []),
     { kind: "action", id: "open", label: "Open Code60", enabled: true },
     ...(model.backend.kind === "failed"
       ? [{ kind: "action", id: "restart-backend", label: "Try again", enabled: true } as const]

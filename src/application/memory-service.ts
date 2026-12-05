@@ -166,6 +166,8 @@ export class MemoryService {
     project?: string | null,
     key?: string,
     targets?: () => readonly MemoryTarget[],
+    /** Whose memories this runtime recalls, when that outlives `key` (Relay connections). */
+    owner?: string,
   ): CoreDeps {
     if (!this.active) return deps;
     return {
@@ -177,6 +179,7 @@ export class MemoryService {
           key ?? record.id,
           project === undefined ? repository : project,
           targets,
+          owner,
         );
         this.runtimes.add(runtime);
         return runtime;
