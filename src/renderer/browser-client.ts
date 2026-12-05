@@ -233,6 +233,9 @@ export function createBrowserClient(
     onRagStatus: (listener) => {
       return events.on("rag-status", listener);
     },
+    decisionStatus: () => call("decision-status"),
+    runDecision: (request) => call("decision-run", request),
+    cancelDecision: (requestId) => call("decision-cancel", requestId),
     codebaseIndexOverview: () => call("codebase-index-overview"),
     codebaseIndexReindex: (request) => call("codebase-index-reindex", request),
     codebaseIndexAdd: () => call("codebase-index-add"),

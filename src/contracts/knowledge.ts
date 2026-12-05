@@ -469,6 +469,16 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
     "Turn on the switch, then pick a color for light mode and one for dark mode. Reset returns a mode to the theme-color shade.",
   ),
   feature(
+    "decision-model",
+    "Decision Model",
+    "Ask the bundled offline Laya decision model a question about a text and read the probability of each permitted answer: one of a set of options, a level on a scale, or yes or no.",
+    "Experiments → Decision Model",
+    "none",
+    "human-only",
+    "Manual test only: no Code60 function, agent, MCP tool or awareness reads the answers. Runs the Laya English checkpoint (ModernBERT-large encoder with a decision head, FP32 ONNX, CPU) in an offline sidecar process; nothing is sent to a provider and nothing is saved. The model never generates text. It reads at most 512 tokens for a question, its options and the text, and reports when the end of the text was not read. One question for each request on the page; 2 to 20 options or levels. The first decision loads about 1.7 GB of model files and can take a minute; the loaded model uses about 2.5 GB of memory and is released after five minutes without use. One decision runs at a time. The checkpoint is not trained on Code60 data, so answers can be wrong: read the probabilities and do not treat confidence as correctness.",
+    "Choose Decide to run one decision. Cancel stops the model process; the next decision loads the model again.",
+  ),
+  feature(
     "mission-control",
     "Mission Control",
     "Inspect live periodic line-graph telemetry for cumulative estimated token spend, host CPU utilization, disk space used, running agents, working agents, open Debugger cases, and live ACP/turn event counts (tool calls, thoughts, ACP payloads, turns started, turns ended) in the upper half alongside a newest-first live event stream in the lower half, with a left-hand Chat History sidebar that opens conversations in a docked narrow sidebar chat.",
@@ -751,6 +761,7 @@ export const PAGE_CAPABILITIES = {
   "container-preview": "container-preview",
   "mission-control": "mission-control",
   "token-vision": "token-vision",
+  "decision-model": "decision-model",
   experiments: "settings",
   workflows: "workflows",
   "system-manager": "system-manager",
@@ -943,9 +954,9 @@ export const CAPABILITY_CATEGORIES: readonly CapabilityCategory[] = [
     kbId: "KB-REF-006",
     title: "Capabilities: Providers and Network Access",
     summary:
-      "Generated capability specs for catalog coding-agent providers and Remote Access (Beta) private-LAN access and Container Preview.",
-    tags: ["capabilities", "providers", "lan", "reference"],
-    capabilities: ["providers", "web-server", "container-preview"],
+      "Generated capability specs for catalog coding-agent providers, the bundled offline Decision Model, Remote Access (Beta) private-LAN access and Container Preview.",
+    tags: ["capabilities", "providers", "models", "lan", "reference"],
+    capabilities: ["providers", "decision-model", "web-server", "container-preview"],
   },
   {
     id: "runtime",

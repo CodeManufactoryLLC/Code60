@@ -606,6 +606,11 @@ export interface ApplicationClient {
   cancelRag(requestId: string): Promise<void>;
   clearRag(request: import("./rag.js").RagIdentity): Promise<boolean>;
   onRagStatus(listener: (status: import("./rag.js").RagStatus) => void): () => void;
+  decisionStatus(): Promise<import("./decision.js").DecisionStatus>;
+  runDecision(
+    request: import("./decision.js").DecisionRequest,
+  ): Promise<import("./decision.js").DecisionResult>;
+  cancelDecision(requestId: string): Promise<void>;
   codebaseIndexOverview(): Promise<import("../contracts/index.js").CodebaseIndexOverview>;
   codebaseIndexReindex(request: { repoKey: string }): Promise<{ started: boolean }>;
   codebaseIndexAdd(): Promise<{ added: boolean; repoKey?: string }>;
@@ -1243,6 +1248,7 @@ export {
   memorySettingsSchema,
   memorySourceSchema,
 } from "../contracts/index.js";
+export * from "./decision.js";
 export * from "./memory.js";
 export * from "./rag.js";
 

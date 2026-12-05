@@ -48,6 +48,12 @@ code60 = softwareSystem "Code60" "Local browser app for orchestrating coding age
         }
     }
 
+    decisionWorker = container "Decision Worker" "Answers typed questions with the offline Laya model." "Node IPC / ONNX" "Worker" {
+        properties {
+            code_path "src/application/decision-sidecar.ts"
+        }
+    }
+
     memoryWorker = container "Memory Worker" "Runs episodic memory FTS5 and vectors." "Node IPC / ONNX" "Worker" {
         properties {
             code_path "src/application/memory-worker.ts"
@@ -80,6 +86,7 @@ code60 = softwareSystem "Code60" "Local browser app for orchestrating coding age
     recordsAndLogs = container "Run Records & Logs" "Run transcripts and 7d diagnostic logs." "Private JSONL" "Database"
     configAndMcpState = container "Config & MCP State" "config.json, mcp.json, journals, installs." "Guarded JSON" "Database"
     embeddingModel = container "Embedding Model" "Bundled offline INT8 code embeddings." "ONNX (local)" "Database"
+    decisionModel = container "Decision Model" "Bundled offline Laya FP32 decision model." "ONNX (local)" "Database"
 
     # Container-to-Container Relationships
     browserSpa -> gateway "RPCs and live events" "HTTP / SSE"
@@ -95,6 +102,7 @@ code60 = softwareSystem "Code60" "Local browser app for orchestrating coding age
     gateway -> configAndMcpState "Configs and MCP state" "Guarded FS"
     gateway -> ragWorker "Index and search jobs" "Node IPC"
     gateway -> memoryWorker "Recall and extraction" "Node IPC"
+    gateway -> decisionWorker "Decision requests" "Node IPC"
     gateway -> credentialHelper "Secret operations" "stdin / stdout"
     gateway -> code60Agent "Drives default ACP sessions" "ACP stdio"
     code60Agent -> mcpSidecar "Calls Code60 tools" "MCP stdio"
@@ -107,6 +115,7 @@ code60 = softwareSystem "Code60" "Local browser app for orchestrating coding age
     ragWorker -> embeddingModel "Computes embeddings" "ONNX CPU"
     memoryWorker -> memoryDb "Memories and vectors" "SQLite"
     memoryWorker -> embeddingModel "Computes embeddings" "ONNX CPU"
+    decisionWorker -> decisionModel "Computes answer probabilities" "ONNX CPU"
 }
 
 # Person -> Code60 & External Relationships

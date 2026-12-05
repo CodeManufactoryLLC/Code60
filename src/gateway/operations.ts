@@ -313,6 +313,9 @@ export function applicationOperations(
     "rag-retrieve": (query) => controller.ragIndex.retrieveRag(query),
     "rag-cancel": (requestId) => controller.ragIndex.cancelRag(requestId),
     "rag-clear": (identity) => controller.ragIndex.clearRag(identity),
+    "decision-status": () => controller.decisions.status(),
+    "decision-run": (request) => controller.decisions.decide(request),
+    "decision-cancel": (requestId) => controller.decisions.cancel(requestId),
     "codebase-index-overview": () => controller.codebase.overview(),
     "codebase-index-reindex": ({ repoKey }) => controller.codebase.reindexByKey(repoKey),
     "codebase-index-add": async () => {

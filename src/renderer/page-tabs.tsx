@@ -368,7 +368,13 @@ const sidebarGroups = {
     "updates",
   ],
   "Contributor Tools": ["clone-code60", "episodic-memory", "rag"],
-  Experiments: ["container-preview", "mission-control", "web-server", "token-vision"],
+  Experiments: [
+    "container-preview",
+    "decision-model",
+    "mission-control",
+    "web-server",
+    "token-vision",
+  ],
 } as const satisfies Record<string, readonly (PageId | SettingsSectionId)[]>;
 
 type NavigationGroup = keyof typeof sidebarGroups;

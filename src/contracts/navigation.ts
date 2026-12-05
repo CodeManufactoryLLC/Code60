@@ -272,6 +272,15 @@ export const pages = [
     icon: "flask",
   },
   {
+    id: "decision-model",
+    label: "Decision Model",
+    group: "advanced",
+    order: 6,
+    initialOrder: 36,
+    database: false,
+    icon: "flask",
+  },
+  {
     id: "contributor-tools",
     initialOrder: 1,
     label: "Contributor Tools",

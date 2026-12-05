@@ -163,6 +163,9 @@ async function verifyPayload(root, expected, entries, signal) {
       "README.md",
     ].map((name) => `models/jinaai/jina-embeddings-v2-base-code/${name}`),
     "models/jinaai/jina-embeddings-v2-base-code/onnx/model_quantized.onnx",
+    ...["encoder.onnx", "head.onnx", "tokenizer.json", "rl_agent_config.json"].map(
+      (name) => `models/desplega/laya-onnx/english/fp32/${name}`,
+    ),
     "node_modules/onnxruntime-node/package.json",
     "node_modules/@agentclientprotocol/sdk/package.json",
   ])

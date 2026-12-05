@@ -77,7 +77,7 @@ describe("database connection navigation", () => {
         "updates",
       ],
       ["clone-code60", "episodic-memory", "rag"],
-      ["container-preview", "mission-control", "web-server", "token-vision"],
+      ["container-preview", "decision-model", "mission-control", "web-server", "token-vision"],
     ]);
     // Destinations inside a group are alphanumeric by their visible label (UX-1.2.3).
     for (const group of groups) {
