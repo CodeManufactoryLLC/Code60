@@ -1253,7 +1253,7 @@ test("browser: resumes a verified destination per database and recovers a remove
   }
 });
 
-test("browser: inspects a search result alongside the query and recovers from no matches", async ({
+test("browser: reads a search result in place under the query and recovers from no matches", async ({
   browser,
 }) => {
   const fixture = await browserApp(browser);
@@ -1279,20 +1279,19 @@ test("browser: inspects a search result alongside the query and recovers from no
     const query = panel.getByRole("searchbox", { name: "Query", exact: true });
     await query.fill("cedar");
     await query.press("Enter");
-    const result = panel.getByRole("list", { name: "Search results" }).getByRole("button").first();
-    await result.click();
-    const detail = panel.getByRole("region", { name: "Selected record" });
-    await expect(detail).toContainText(/cedar/i);
-    await expect(detail.getByRole("button", { name: "Open source" })).toBeVisible();
+    const list = panel.getByRole("list", { name: "Search results" });
+    const result = list.getByRole("listitem").first();
+    await expect(result).toContainText(/cedar/i);
+    await expect(result.getByRole("heading", { level: 3 }).getByRole("button")).toBeVisible();
     await expect(query).toHaveValue("cedar");
-    await page.screenshot({ path: test.info().outputPath("search-selected-record.png") });
+    await page.screenshot({ path: test.info().outputPath("search-results.png") });
     await panel.getByRole("button", { name: "Clear search input", exact: true }).click();
     await expect(query).toHaveValue("");
     await expect(query).toBeFocused();
-    await expect(detail).toHaveCount(0);
+    await expect(list).toHaveCount(0);
     await query.fill("unmatched446247ceacd");
     await query.press("Enter");
-    await expect(detail).toHaveCount(0);
+    await expect(list).toHaveCount(0);
     await panel.getByRole("button", { name: "Clear search", exact: true }).click();
     await expect(query).toHaveValue("");
     let unavailable = true;

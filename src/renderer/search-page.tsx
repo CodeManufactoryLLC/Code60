@@ -1,22 +1,36 @@
-import { InlineLoading, Search } from "@carbon/react";
-import { useEffect, useRef, useState } from "react";
+import { InlineLoading, Link, Search, Tab, TabList, Tabs } from "@carbon/react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import {
-  type ApplicationClient,
   type ProjectSearchOpened,
+  type ProjectSearchResult,
   type ProjectSearchSource,
   SEARCH_QUERY_LIMIT,
+  SEARCH_SCOPES,
 } from "../bridge/index.js";
-import { randomId } from "./browser-platform.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { Select as CarbonSelect } from "./carbon/fields.js";
 import { formatDateTime } from "./date-format.js";
-import { errorMessage } from "./error-message.js";
 import { ErrorNotice } from "./error-notice.js";
 import { Icon } from "./icons.js";
-import { Modal } from "./modal.js";
+import type { SettingsSectionId } from "./navigation.js";
 import { useOpenPage } from "./open-page.js";
 import { PageTitle } from "./page-title.js";
-import { highlights, type SearchKind, searchExcerpt, summaryParts } from "./search.js";
+import {
+  citationSelection,
+  highlights,
+  matchRole,
+  previewMatches,
+  scopeLabels,
+  searchExcerpt,
+  summaryParts,
+} from "./search.js";
+import {
+  noProviderOverview,
+  type SearchApi,
+  SearchSession,
+  type SearchState,
+  type SearchView,
+} from "./search-session.js";
 
 function Highlight({ text, query }: { text: string; query: string }) {
   return (
@@ -28,37 +42,308 @@ function Highlight({ text, query }: { text: string; query: string }) {
   );
 }
 
-const typeLabels = {
-  all: "All types",
+const kindLabels = {
   file: "File",
   project: "Project",
-  run: "Run",
-  prompt: "Prompt",
-  message: "Message",
-  thought: "Thought",
-} satisfies Record<SearchKind | "all", string>;
+  run: "Conversation",
+  prompt: "Conversation",
+  message: "Conversation",
+  thought: "Thinking",
+  memory: "Memory",
+  help: "Help",
+} satisfies Record<ProjectSearchSource["kind"], string>;
 // Carbon forwards native input attributes to its search field.
 const searchInput = { type: "search", maxLength: SEARCH_QUERY_LIMIT };
-const sortLabels = { relevance: "Relevance", newest: "Newest" };
-const unappliedLabel = "Unapplied Search Changes";
+const sortLabels = { relevance: "Best match", newest: "Newest" };
+/** Conversations list this many matches before Show more. */
+const COLLAPSED_MATCHES = 2;
+/** Overviews longer than this start clamped behind Show more. */
+const OVERVIEW_CLAMP = 480;
 
-type SearchCriteria = {
+function resultTitle(result: ProjectSearchResult) {
+  return result.conversation?.title ?? result.title;
+}
+
+function plural(count: number, one: string, many = `${one}s`) {
+  return `${count} ${count === 1 ? one : many}`;
+}
+
+/** One match of a result: the snippet around the query, or the whole text when expanded. */
+function MatchText({
+  source,
+  query,
+  full,
+}: {
+  source: ProjectSearchSource;
   query: string;
-  kind: keyof typeof typeLabels;
-  sort: keyof typeof sortLabels;
-};
-type SubmittedSearch = SearchCriteria & {
-  results: ProjectSearchSource[] | null;
-  nextCursor: string | null;
-  warnings: string[];
-  error?: string;
-};
-type Overview =
-  | { status: "generating" }
-  | { status: "complete"; text: string; sources: ProjectSearchSource[] }
-  | { status: "error"; error: string };
+  full: boolean;
+}) {
+  return (
+    <span className="search-result-text" data-full={full} data-kind={source.kind}>
+      <Highlight text={full ? source.text : searchExcerpt(source.text, query)} query={query} />
+    </span>
+  );
+}
 
-const noProviderOverview = "Connect a provider on the Providers page to get an overview.";
+/** A result as a search engine shows one: where it lives, a title that opens it, then snippets. */
+function SearchResultItem({
+  result,
+  index,
+  query,
+  expanded,
+  focused,
+  opening,
+  session,
+}: {
+  result: ProjectSearchResult;
+  index: number;
+  query: string;
+  expanded: boolean;
+  focused: boolean;
+  opening: boolean;
+  session: Pick<SearchSession, "open" | "toggle">;
+}) {
+  const conversation = result.conversation;
+  const matches = previewMatches(result);
+  const shown = conversation && !expanded ? matches.slice(0, COLLAPSED_MATCHES) : matches;
+  const unloaded = conversation ? conversation.matchCount - matches.length : 0;
+  // An expanded result can always collapse, even when a citation opened a short one.
+  const expandable =
+    expanded ||
+    matches.length > shown.length ||
+    matches.some((match) => searchExcerpt(match.text, query) !== match.text);
+  const crumbs = [kindLabels[result.kind], result.project?.name, result.label].filter(Boolean);
+  return (
+    <li id={`search-result-${index}`} className="search-result" data-focused={focused}>
+      <div className="search-result-source" title={crumbs.join(" › ")}>
+        {crumbs.join(" › ")}
+      </div>
+      <h3 className="search-result-title">
+        <button
+          type="button"
+          className="search-link"
+          disabled={opening}
+          onClick={() => void session.open(matches[0] ?? result)}
+        >
+          <Highlight text={resultTitle(result)} query={query} />
+        </button>
+      </h3>
+      {conversation ? (
+        <ul className="search-result-matches" aria-label={`Matches in ${resultTitle(result)}`}>
+          {shown.map((match) => (
+            <li key={match.id}>
+              <button
+                type="button"
+                className="search-link search-match-link"
+                disabled={opening}
+                onClick={() => void session.open(match)}
+              >
+                {matchRole(match) || kindLabels[match.kind]}
+                {match.at && <time dateTime={match.at}> · {formatDateTime(match.at)}</time>}
+              </button>
+              <MatchText source={match} query={query} full={expanded} />
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="search-result-snippet">
+          {result.at && (
+            <time className="search-result-date" dateTime={result.at}>
+              {formatDateTime(result.at)} ·{" "}
+            </time>
+          )}
+          {result.kind === "file" && result.path && expanded && (
+            <span className="search-result-path">{result.path}</span>
+          )}
+          <MatchText source={result} query={query} full={expanded} />
+        </p>
+      )}
+      {expandable && (
+        <div className="search-result-actions">
+          <button
+            type="button"
+            className="search-link search-toggle"
+            aria-expanded={expanded}
+            onClick={() => session.toggle(result.id)}
+          >
+            {expanded
+              ? "Show less"
+              : conversation
+                ? `Show all ${plural(matches.length, "match", "matches")}`
+                : "Show more"}
+            <Icon name="chevron--down" />
+          </button>
+          {expanded && unloaded > 0 && (
+            <span className="search-result-note">
+              {plural(unloaded, "more match", "more matches")} in this conversation.
+            </span>
+          )}
+        </div>
+      )}
+    </li>
+  );
+}
+
+/** The overview and results for one state; stateless apart from the overview clamp, so every branch renders in tests. */
+export function SearchResultsView({
+  state,
+  session,
+  onProviders,
+  tools,
+  onClear,
+}: {
+  state: SearchState;
+  session: Pick<
+    SearchSession,
+    "overview" | "showCitation" | "clear" | "open" | "toggle" | "loadMore"
+  >;
+  onProviders?: (() => void) | undefined;
+  /** Controls for the result count row, such as sort. */
+  tools?: ReactNode;
+  /** Clears the query box as well as the results. */
+  onClear?: (() => void) | undefined;
+}) {
+  const [overviewOpen, setOverviewOpen] = useState(false);
+  const list = useRef<HTMLOListElement>(null);
+  const { submitted, overview, notice, focus } = state;
+  const results = submitted?.page?.results;
+  // A citation scrolls the page to its result, which it has already expanded.
+  useEffect(() => {
+    if (!focus || !results) return;
+    const index = results.findIndex((result) => result.id === focus.id);
+    const item = list.current?.querySelector<HTMLElement>(`#search-result-${index}`);
+    item?.scrollIntoView?.({ block: "start" });
+    item?.querySelector<HTMLElement>(".search-result-title button")?.focus({ preventScroll: true });
+  }, [focus, results]);
+  // A new overview starts clamped.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Only a new overview resets the clamp.
+  useEffect(() => {
+    setOverviewOpen(false);
+  }, [overview]);
+  const page = submitted?.page;
+  if (!submitted || !page || !results) return null;
+  const counts = page.counts;
+  const clamped =
+    overview?.status === "complete" && overview.text.length > OVERVIEW_CLAMP && !overviewOpen;
+  return (
+    <>
+      <div className="search-stats">
+        <p role="status">
+          {page.total === 0 ? "No results" : plural(page.total, "result")}
+          {page.partial && " (some sources could not be searched)"}
+        </p>
+        {tools}
+      </div>
+      <section className="search-overview" aria-labelledby="search-overview-heading">
+        <h2 id="search-overview-heading">AI overview</h2>
+        {overview?.status === "complete" ? (
+          <>
+            <div className="search-overview-text" data-clamped={clamped}>
+              {summaryParts(overview.text, overview.sources.length).map((part) => {
+                const source =
+                  part.source === undefined ? undefined : overview.sources[part.source];
+                if (source === undefined) return part.text;
+                const found = citationSelection(results, source.id);
+                return (
+                  <Link
+                    inline
+                    href={found ? `#search-result-${found.index}` : "#search-results"}
+                    className="search-citation"
+                    key={part.start}
+                    aria-label={`Source ${(part.source ?? 0) + 1}: ${source.title}${source.project ? ` (${source.project.name})` : ""}`}
+                    title={source.project?.name ?? source.label}
+                    onClick={(event) => {
+                      event.preventDefault();
+                      void session.showCitation(source);
+                    }}
+                  >
+                    {part.text}
+                  </Link>
+                );
+              })}
+            </div>
+            {overview.text.length > OVERVIEW_CLAMP && (
+              <button
+                type="button"
+                className="search-link search-toggle"
+                aria-expanded={overviewOpen}
+                onClick={() => setOverviewOpen(!overviewOpen)}
+              >
+                {overviewOpen ? "Show less" : "Show more"}
+                <Icon name="chevron--down" />
+              </button>
+            )}
+          </>
+        ) : overview?.status === "error" ? (
+          <div className="search-overview-error">
+            <ErrorNotice
+              message={overview.error}
+              link={
+                overview.error === noProviderOverview && onProviders
+                  ? { label: "Open Providers", onClick: onProviders }
+                  : undefined
+              }
+            />
+            <button type="button" className="search-link" onClick={() => void session.overview()}>
+              Retry overview
+            </button>
+          </div>
+        ) : overview?.status === "generating" ? (
+          <InlineLoading description="Writing an overview from these results…" />
+        ) : (
+          <p className="search-overview-idle">
+            Overview unavailable.{" "}
+            <button type="button" className="search-link" onClick={() => void session.overview()}>
+              Retry overview
+            </button>
+          </p>
+        )}
+      </section>
+      {notice && (
+        <p className="search-notice" role="status">
+          {notice}
+        </p>
+      )}
+      {!results.length && !state.pageLoading ? (
+        <section className="search-empty">
+          <p role="status">
+            {page.total === 0 && Object.values(counts).some(Boolean)
+              ? `No ${scopeLabels[page.scope].toLocaleLowerCase()} match. Try another type.`
+              : `Nothing matches “${submitted.query}”. Try fewer or different words.`}
+          </p>
+          <AppButton onClick={onClear ?? (() => session.clear())}>Clear search</AppButton>
+        </section>
+      ) : (
+        <>
+          <ol id="search-results" className="search-results" aria-label="Search results" ref={list}>
+            {results.map((result, index) => (
+              <SearchResultItem
+                key={result.id}
+                result={result}
+                index={index}
+                query={submitted.query}
+                expanded={state.expanded.includes(result.id)}
+                focused={focus?.id === result.id}
+                opening={state.opening}
+                session={session}
+              />
+            ))}
+          </ol>
+          {page.nextCursor && (
+            <AppButton
+              type="button"
+              className="search-more"
+              disabled={state.pageLoading}
+              onClick={() => void session.loadMore()}
+            >
+              {state.pageLoading ? "Loading…" : "More results"}
+            </AppButton>
+          )}
+        </>
+      )}
+    </>
+  );
+}
 
 export function SearchPage({
   api,
@@ -68,191 +353,56 @@ export function SearchPage({
   hasProjects,
   onProjects,
   onOpen,
+  onOpenSettings,
 }: {
-  api: Pick<
-    ApplicationClient,
-    | "searchProjects"
-    | "searchProjectsPage"
-    | "cancelProjectSearch"
-    | "openSearchSource"
-    | "summarizeSearch"
-    | "cancelSearchSummary"
-  >;
+  api: SearchApi;
   provider: string | null;
   database: string | null;
   databaseEpoch: number;
   hasProjects: boolean;
   onProjects(): void;
   onOpen(result: ProjectSearchOpened): void;
+  onOpenSettings?(section: SettingsSectionId): void;
 }) {
   const openPage = useOpenPage();
   const [query, setQuery] = useState("");
-  const [kind, setKind] = useState<SearchCriteria["kind"]>("all");
-  const [sort, setSort] = useState<SearchCriteria["sort"]>("relevance");
-  const [submitted, setSubmitted] = useState<SubmittedSearch | null>(null);
-  const [overview, setOverview] = useState<Overview | null>(null);
-  const [pageLoading, setPageLoading] = useState(false);
-  const [sourceError, setSourceError] = useState("");
-  const [opening, setOpening] = useState(false);
-  const [selectedSource, setSelectedSource] = useState<string>();
-  const [preview, setPreview] = useState<ProjectSearchSource | null>(null);
-  const active = useRef<string | undefined>(undefined);
-  const summaryActive = useRef<string | undefined>(undefined);
   const providerRef = useRef(provider);
   providerRef.current = provider;
-  const list = useRef<HTMLUListElement>(null);
-  const content = useRef<HTMLDivElement>(null);
-  const expanded = submitted !== null;
-  const loading =
-    (!submitted?.error && submitted?.results === null) || overview?.status === "generating";
-  const related =
-    submitted?.results?.length === 0 && overview?.status === "complete" ? overview.sources : [];
-  const displayed = submitted?.results?.length ? submitted.results : related;
-  const unapplied =
-    submitted !== null &&
-    (query.trim() !== submitted.query || kind !== submitted.kind || sort !== submitted.sort);
-
-  useEffect(
-    () => () => {
-      const id = active.current;
-      active.current = undefined;
-      if (id) void api.cancelProjectSearch({ requestId: id, databaseEpoch }).catch(() => {});
-      const summary = summaryActive.current;
-      summaryActive.current = undefined;
-      if (summary) void api.cancelSearchSummary(summary).catch(() => {});
-    },
+  const ports = useRef({ onOpen, openPage, onOpenSettings });
+  ports.current = { onOpen, openPage, onOpenSettings };
+  const [state, setState] = useState<SearchState>();
+  const session = useMemo(
+    () =>
+      new SearchSession(
+        {
+          api,
+          databaseEpoch,
+          provider: () => providerRef.current,
+          onOpen: (target) => ports.current.onOpen(target),
+          openPage: (page) => ports.current.openPage?.(page),
+          openSettings: (section) => ports.current.onOpenSettings?.(section),
+        },
+        setState,
+      ),
     [api, databaseEpoch],
   );
-  // biome-ignore lint/correctness/useExhaustiveDependencies: Provider changes retire only the overview; submitted literal results remain usable.
+  useEffect(() => () => session.cancel(), [session]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Provider changes retire only the overview.
+  useEffect(() => session.providerChanged(), [session, provider]);
+  const view = state ?? session.state;
+  const page = view.submitted?.page;
+  const searching = !!view.submitted && !view.submitted.error && !page;
+  const expanded = view.submitted !== null;
+  const changeView = (next: SearchView) => void session.changeView(next);
+
+  // A new search or result type starts at the top of the one scrolling column.
+  const content = useRef<HTMLDivElement>(null);
+  const queryBox = useRef<HTMLInputElement>(null);
+  // Chromium's scrollTo returns a promise, which an effect must not return.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Scroll only when a new page arrives.
   useEffect(() => {
-    setOverview(null);
-    const id = summaryActive.current;
-    summaryActive.current = undefined;
-    if (id) void api.cancelSearchSummary(id).catch(() => {});
-  }, [api, provider]);
-
-  function cancel() {
-    setSelectedSource(undefined);
-    setPreview(null);
-    setOpening(false);
-    const id = active.current;
-    active.current = undefined;
-    if (id) void api.cancelProjectSearch({ requestId: id, databaseEpoch }).catch(() => {});
-    const summary = summaryActive.current;
-    summaryActive.current = undefined;
-    if (summary) void api.cancelSearchSummary(summary).catch(() => {});
-    setPageLoading(false);
-  }
-
-  async function generate(searchId: string) {
-    if (active.current !== searchId) return;
-    const previous = summaryActive.current;
-    if (previous) void api.cancelSearchSummary(previous).catch(() => {});
-    if (!providerRef.current) {
-      setOverview({
-        status: "error",
-        error: noProviderOverview,
-      });
-      return;
-    }
-    const id = randomId();
-    summaryActive.current = id;
-    setOverview({ status: "generating" });
-    try {
-      const result = await api.summarizeSearch({ requestId: id, searchId, databaseEpoch });
-      if (active.current === searchId && summaryActive.current === id && result.requestId === id) {
-        setOverview({ status: "complete", text: result.text, sources: result.sources });
-      }
-    } catch (error) {
-      if (active.current === searchId && summaryActive.current === id)
-        setOverview({
-          status: "error",
-          error: errorMessage(error),
-        });
-    } finally {
-      if (summaryActive.current === id) summaryActive.current = undefined;
-    }
-  }
-
-  async function submit() {
-    const criteria = { query: query.trim(), kind, sort };
-    if (!database || !criteria.query) return;
-    cancel();
-    const id = randomId();
-    active.current = id;
-    setSubmitted({ ...criteria, results: null, nextCursor: null, warnings: [] });
-    setOverview(null);
-    setSourceError("");
-    content.current?.scrollTo({ top: 0, behavior: "instant" });
-    try {
-      const page = await api.searchProjects({ requestId: id, databaseEpoch, ...criteria });
-      if (active.current !== id || page.requestId !== id) return;
-      setSubmitted({
-        ...criteria,
-        results: page.results,
-        nextCursor: page.nextCursor,
-        warnings: page.warnings,
-      });
-      await generate(id);
-    } catch (error) {
-      if (active.current === id) {
-        setSubmitted({
-          ...criteria,
-          results: null,
-          nextCursor: null,
-          warnings: [],
-          error: errorMessage(error),
-        });
-      }
-    }
-  }
-  function retry() {
-    if (active.current) void generate(active.current);
-  }
-  async function loadMore() {
-    const id = active.current;
-    const cursor = submitted?.nextCursor;
-    if (!id || !cursor || pageLoading) return;
-    setPageLoading(true);
-    try {
-      const page = await api.searchProjectsPage({ requestId: id, databaseEpoch, cursor });
-      if (active.current !== id) return;
-      setSubmitted((current) => {
-        if (!current) return current;
-        const rows = current.results ?? [];
-        const seen = new Set(rows.map((row) => row.id));
-        return {
-          ...current,
-          results: [...rows, ...page.results.filter((row) => !seen.has(row.id))],
-          nextCursor: page.nextCursor,
-        };
-      });
-    } catch (error) {
-      if (active.current === id) setSourceError(errorMessage(error));
-    } finally {
-      if (active.current === id) setPageLoading(false);
-    }
-  }
-  async function openSource(source: ProjectSearchSource) {
-    const id = active.current;
-    if (!id || opening) return;
-    setOpening(true);
-    setSourceError("");
-    try {
-      const target = await api.openSearchSource({
-        requestId: id,
-        databaseEpoch,
-        sourceId: source.id,
-      });
-      if (active.current !== id || !target) return;
-      if (target.archived) setPreview(source);
-      else onOpen(target);
-    } catch (error) {
-      if (active.current === id) setSourceError(errorMessage(error));
-    } finally {
-      if (active.current === id) setOpening(false);
-    }
-  }
+    content.current?.scrollTo?.({ top: 0 });
+  }, [page?.scope, page?.sort, view.submitted?.requestId]);
 
   return (
     <main className="search-page" aria-label="Search" data-expanded={expanded}>
@@ -261,261 +411,110 @@ export function SearchPage({
         <form
           onSubmit={(event) => {
             event.preventDefault();
-            void submit();
+            if (database) void session.submit(query);
           }}
         >
-          <div className="search-query-row">
-            <div className="search-query-action">
-              <Search
-                size="lg"
-                className="search-query"
-                labelText="Query"
-                {...searchInput}
-                value={query}
-                placeholder="Search all projects"
-                onChange={(event) => {
-                  const value = event.target.value;
-                  setQuery(value);
-                  if (!value.trim()) {
-                    cancel();
-                    setSubmitted(null);
-                    setOverview(null);
-                  }
-                }}
-                onKeyDown={(event) => {
-                  if (event.key === "ArrowDown" && submitted?.results?.length) {
-                    event.preventDefault();
-                    list.current?.querySelector("button")?.focus();
-                  }
-                }}
-              />
-              <AppButton
-                className="primary search-submit"
-                type="submit"
-                disabled={!database || !hasProjects || !query.trim()}
-              >
-                <Icon name="search" />
-                Search
-              </AppButton>
-            </div>
-            <div className="search-controls">
-              <CarbonSelect
-                labelText="Record type"
-                value={kind}
-                onChange={(event) => setKind(event.target.value as SearchCriteria["kind"])}
-              >
-                {Object.entries(typeLabels).map(([value, label]) => (
-                  <option key={value} value={value}>
-                    {label}
-                  </option>
-                ))}
-              </CarbonSelect>
-              <CarbonSelect
-                labelText="Sort by"
-                value={sort}
-                onChange={(event) => setSort(event.target.value as SearchCriteria["sort"])}
-              >
-                {Object.entries(sortLabels).map(([value, label]) => (
-                  <option key={value} value={value}>
-                    {label}
-                  </option>
-                ))}
-              </CarbonSelect>
-              {unapplied && <span className="search-unapplied">{unappliedLabel}</span>}
-              <p className="sr-only" role="status">
-                {unapplied ? unappliedLabel : ""}
-              </p>
-            </div>
+          <div className="search-query-action">
+            <Search
+              size="lg"
+              ref={queryBox}
+              className="search-query"
+              labelText="Query"
+              {...searchInput}
+              value={query}
+              placeholder="Search conversations, memories, files and help"
+              onChange={(event) => {
+                setQuery(event.target.value);
+                if (!event.target.value.trim()) session.clear();
+              }}
+            />
+            <AppButton
+              className="primary search-submit"
+              type="submit"
+              aria-label="Search"
+              disabled={!database || !hasProjects || !query.trim()}
+            >
+              <Icon name="search" />
+            </AppButton>
           </div>
         </form>
+        <Tabs
+          selectedIndex={SEARCH_SCOPES.indexOf(view.view.scope)}
+          onChange={({ selectedIndex }) => {
+            const scope = SEARCH_SCOPES[selectedIndex];
+            if (scope) changeView({ ...view.view, scope });
+          }}
+        >
+          <TabList aria-label="Result type" className="search-scopes" activation="manual">
+            {SEARCH_SCOPES.map((scope) => (
+              <Tab key={scope} disabled={view.pageLoading || searching}>
+                {scopeLabels[scope]}
+                {page && <span className="search-scope-count">{page.counts[scope]}</span>}
+              </Tab>
+            ))}
+          </TabList>
+        </Tabs>
       </div>
-      <div ref={content} className="search-content" hidden={!expanded && !!database && hasProjects}>
-        {!database && <p>Connect to a database to search.</p>}
-        {database && !hasProjects && (
-          <section>
-            <h2>No projects in this database</h2>
-            <AppButton onClick={onProjects}>Open project</AppButton>
-          </section>
-        )}
-        {submitted?.error && (
-          <ErrorNotice
-            title="Could not search."
-            message={submitted.error}
-            action={{ label: "Retry search", onClick: () => void submit() }}
-          />
-        )}
-        {loading && (
-          <InlineLoading
-            description={submitted?.results === null ? "Searching…" : "Generating overview…"}
-          />
-        )}
-        {sourceError && <ErrorNotice message={sourceError} />}
-        {!!submitted?.warnings.length && (
-          <details className="search-warnings">
-            <summary>Some sources could not be searched</summary>
-            <ul>
-              {submitted.warnings.map((warning) => (
-                <li key={warning}>{warning}</li>
-              ))}
-            </ul>
-          </details>
-        )}
-
-        {submitted?.results && (
-          <div className="search-body">
-            {!loading && (
-              <section className="search-overview" aria-labelledby="search-overview-heading">
-                <div className="search-overview-heading">
-                  <h2 id="search-overview-heading">AI overview</h2>
-                  {overview?.status !== "complete" && (
-                    <AppButton type="button" onClick={retry}>
-                      Retry overview
-                    </AppButton>
-                  )}
-                </div>
-                {overview?.status === "complete" ? (
-                  <div className="search-overview-text">
-                    {summaryParts(overview.text, overview.sources.length).map((part) =>
-                      part.source === undefined ? (
-                        part.text
-                      ) : (
-                        <AppButton
-                          type="button"
-                          className="search-citation"
-                          key={part.start}
-                          aria-label={`Source ${part.source + 1}: ${overview.sources[part.source]?.title} (${overview.sources[part.source]?.project.name})`}
-                          data-tooltip={overview.sources[part.source]?.project.name}
-                          onClick={() => {
-                            const source = overview.sources[part.source as number];
-                            if (source) void openSource(source);
-                          }}
-                        >
-                          {part.text}
-                        </AppButton>
-                      ),
-                    )}
-                  </div>
-                ) : overview?.status === "error" ? (
-                  <ErrorNotice
-                    message={overview.error}
-                    link={
-                      overview.error === noProviderOverview && openPage
-                        ? { label: "Open Providers", onClick: () => openPage("providers") }
-                        : undefined
-                    }
-                  />
-                ) : (
-                  <p role="status">Overview unavailable.</p>
-                )}
-              </section>
-            )}
-            {!submitted.results.length && !loading && !sourceError && (
-              <section>
-                <p role="status">No matching results.</p>
-                <AppButton
-                  onClick={() => {
-                    cancel();
-                    setQuery("");
-                    setSubmitted(null);
-                    setOverview(null);
-                    list.current?.closest("main")?.querySelector("input")?.focus();
-                  }}
+      <div className="search-content" ref={content} hidden={!expanded && !!database && hasProjects}>
+        <div className="search-column">
+          {!database && <p>Connect to a database to search.</p>}
+          {database && !hasProjects && (
+            <section>
+              <h2>No projects in this database</h2>
+              <AppButton onClick={onProjects}>Open project</AppButton>
+            </section>
+          )}
+          {view.submitted?.error && (
+            <ErrorNotice
+              title="Could not search."
+              message={view.submitted.error}
+              action={{ label: "Retry search", onClick: () => void session.submit(query) }}
+            />
+          )}
+          {searching && <InlineLoading description="Searching…" />}
+          {view.sourceError && <ErrorNotice message={view.sourceError} />}
+          {!!page?.warnings.length && (
+            <details className="search-warnings">
+              <summary>Some sources could not be searched</summary>
+              <ul>
+                {page.warnings.map((warning) => (
+                  <li key={warning}>{warning}</li>
+                ))}
+              </ul>
+            </details>
+          )}
+          <SearchResultsView
+            state={view}
+            session={session}
+            onProviders={openPage ? () => openPage("providers") : undefined}
+            onClear={() => {
+              setQuery("");
+              session.clear();
+              queryBox.current?.focus();
+            }}
+            tools={
+              <div className="search-sort">
+                <CarbonSelect
+                  labelText="Sort by"
+                  inline
+                  size="sm"
+                  value={view.view.sort}
+                  disabled={view.pageLoading}
+                  onChange={(event) =>
+                    changeView({ ...view.view, sort: event.target.value as SearchView["sort"] })
+                  }
                 >
-                  Clear search
-                </AppButton>
-              </section>
-            )}
-            {related.length > 0 && <h2>Related sources</h2>}
-            <ul
-              className="search-results"
-              aria-label={related.length ? "Related sources" : "Search results"}
-              ref={list}
-              onKeyDown={(event) => {
-                const buttons = [
-                  ...(list.current?.querySelectorAll<HTMLButtonElement>(
-                    "button[data-result-index]",
-                  ) ?? []),
-                ];
-                const index = buttons.indexOf(event.target as HTMLButtonElement);
-                const next =
-                  event.key === "ArrowDown"
-                    ? Math.min(buttons.length - 1, index + 1)
-                    : event.key === "ArrowUp"
-                      ? Math.max(0, index - 1)
-                      : event.key === "Home"
-                        ? 0
-                        : event.key === "End"
-                          ? buttons.length - 1
-                          : undefined;
-                if (next !== undefined) {
-                  event.preventDefault();
-                  buttons[next]?.focus();
-                }
-              }}
-            >
-              {displayed.map((result, i) => {
-                const type = typeLabels[result.kind];
-                const showType = !result.title.startsWith(`${type} / `);
-                return (
-                  <li key={result.id}>
-                    {(result.project || showType || result.at) && (
-                      <div className="search-result-meta">
-                        <span>{result.project.name}</span>
-                        {showType && <span>{type}</span>}
-                        {result.at && <time dateTime={result.at}>{formatDateTime(result.at)}</time>}
-                      </div>
-                    )}
-                    <h2>
-                      <AppButton
-                        type="button"
-                        className="search-result-title"
-                        variant="quiet"
-                        data-result-index={i}
-                        aria-expanded={selectedSource === result.id}
-                        onClick={() =>
-                          setSelectedSource(selectedSource === result.id ? undefined : result.id)
-                        }
-                      >
-                        <Highlight text={result.title} query={submitted.query} />
-                      </AppButton>
-                    </h2>
-                    {selectedSource === result.id ? (
-                      <section className="search-source-detail" aria-label="Selected record">
-                        <pre>{result.text}</pre>
-                        <AppButton
-                          type="button"
-                          disabled={opening}
-                          onClick={() => void openSource(result)}
-                        >
-                          Open source
-                        </AppButton>
-                      </section>
-                    ) : (
-                      <p className="result-excerpt">
-                        <Highlight
-                          text={searchExcerpt(result.text, submitted.query)}
-                          query={submitted.query}
-                        />
-                      </p>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-            {submitted.nextCursor && (
-              <AppButton type="button" disabled={pageLoading} onClick={() => void loadMore()}>
-                {pageLoading ? "Loading…" : "Load more"}
-              </AppButton>
-            )}
-          </div>
-        )}
+                  {Object.entries(sortLabels).map(([value, label]) => (
+                    <option key={value} value={value}>
+                      {label}
+                    </option>
+                  ))}
+                </CarbonSelect>
+              </div>
+            }
+          />
+        </div>
       </div>
-      {preview && (
-        <Modal passive title={preview.title} busy={false} onClose={() => setPreview(null)}>
-          <p>{preview.project.name} (Archived conversation)</p>
-          <pre>{preview.text}</pre>
-        </Modal>
-      )}
     </main>
   );
 }

@@ -749,6 +749,10 @@ export function AppPages(props: AppPagesProps) {
           hasProjects={Boolean(snapshot?.projects.length)}
           onProjects={openProjectFolder}
           onOpen={setSearchTarget}
+          onOpenSettings={(section) => {
+            props.setSettingsSection(section);
+            setTabs((current) => updateTabs(current, { type: "open", id: "settings" }));
+          }}
         />
       </>
     ),

@@ -359,6 +359,10 @@ export class MemoryService {
   detail(id: string) {
     return this.call<MemoryDetail>("detail", id);
   }
+  /** Active memories whose text shares a keyword with the query, for the Search page. */
+  find(query: string) {
+    return this.call<MemoryRecord[]>("find", query);
+  }
   /**
    * Where an explicit memory tool may act: the live runtime's own conversation and execution
    * targets. Scope comes from the host, never from tool arguments (`SEC-1.3.10`).

@@ -10,7 +10,7 @@ import {
   parseProjectSearchQuery,
 } from "../bridge/index.js";
 import { hostPlatform } from "../platform/index.js";
-import { ProjectSearch } from "./project-search.js";
+import { type GlobalEvidenceReader, ProjectSearch } from "./project-search.js";
 import type { SearchEvidenceReader } from "./project-search-reader.js";
 import { sqliteAvailable } from "./projects.js";
 
@@ -20,7 +20,7 @@ const request = (extra: Partial<ProjectSearchQuery> = {}): ProjectSearchQuery =>
   requestId: randomUUID(),
   databaseEpoch: 1,
   query: "needle",
-  kind: "all",
+  scope: "all",
   sort: "relevance",
   ...extra,
 });
@@ -60,20 +60,23 @@ const reader: SearchEvidenceReader = async (_project, _query, _files, _signal, a
 describe.skipIf(!sqliteAvailable())("database-wide project search", () => {
   it("includes >200 projects, qualifies duplicate IDs/names and pages an immutable result set", async () => {
     const projects = await Promise.all(Array.from({ length: 205 }, (_, i) => project(`${i}/same`)));
-    const input = request({ kind: "message" });
+    const input = request({ scope: "conversations" });
     const page = await service.search(input, projects, reader, () => true);
     expect(page.total).toBe(205);
-    expect(page.results).toHaveLength(100);
-    expect(new Set(page.results.map((r) => r.id)).size).toBe(100);
-    expect(page.results.every((r) => r.project.name === r.project.path)).toBe(true);
-    const second = service.page(input, page.nextCursor ?? undefined);
-    const last = service.page(input, second.nextCursor ?? undefined);
-    expect(last.results).toHaveLength(5);
-    expect(last.nextCursor).toBeNull();
-    const all = [...page.results, ...second.results, ...last.results];
-    expect(new Set(all.map((r) => r.project.path)).size).toBe(205);
+    expect(page.results).toHaveLength(50);
+    expect(new Set(page.results.map((r) => r.id)).size).toBe(50);
+    expect(page.results.every((r) => r.project?.name === r.project?.path)).toBe(true);
+    const pages = [page];
+    for (let next = page.nextCursor; next; next = pages.at(-1)?.nextCursor ?? null)
+      pages.push(service.page(input, input, next));
+    expect(pages.map((entry) => entry.results.length)).toEqual([50, 50, 50, 50, 5]);
+    const all = pages.flatMap((entry) => entry.results);
+    expect(new Set(all.map((r) => r.project?.path)).size).toBe(205);
     expect(new Set(all.map((r) => r.id)).size).toBe(205);
-    expect(service.page(input, page.nextCursor ?? undefined)).toEqual(second);
+    expect(service.page(input, input, page.nextCursor ?? undefined)).toEqual(pages[1]);
+    expect(() =>
+      service.page(input, { scope: "files", sort: "relevance" }, page.nextCursor ?? undefined),
+    ).toThrow("cursor");
     expect(
       (await readdir(root)).filter((n) => n.startsWith("code60-project-search-")),
     ).toHaveLength(1);
@@ -94,7 +97,7 @@ describe.skipIf(!sqliteAvailable())("database-wide project search", () => {
   it("ranks globally, supports newest/type filters, limits evidence and returns captured source ownership", async () => {
     const a = await project("a");
     const b = await project("b");
-    const input = request({ query: "needle", kind: "message" });
+    const input = request({ query: "needle", scope: "conversations" });
     const read: SearchEvidenceReader = async (path, _q, _f, _s, add) => {
       for (let i = 0; i < 30; i++)
         add({
@@ -108,27 +111,29 @@ describe.skipIf(!sqliteAvailable())("database-wide project search", () => {
         });
     };
     const page = await service.search(input, [b, a], read, () => true);
-    expect(page.results[0]?.project.path).toBe(a.path);
+    expect(page.results[0]?.project?.path).toBe(a.path);
     expect(service.evidence(input).sources).toHaveLength(20);
     expect(service.evidence(input).sources.every((s) => s.text.length <= 4000)).toBe(true);
-    const source = page.results[0];
-    if (!source) throw new Error("Missing source");
+    const result = page.results[0];
+    if (!result) throw new Error("Missing source");
+    const { conversation, ...source } = result;
+    expect(conversation).toMatchObject({ title: "needle title", matchCount: 1 });
     expect(await service.source(input, source.id)).toEqual(source);
     await expect(service.source(input, "a".repeat(64))).rejects.toThrow("Unknown");
-    expect(() => service.page(input, randomUUID())).toThrow("cursor");
+    expect(() => service.page(input, input, randomUUID())).toThrow("cursor");
     await service.cancel({ requestId: randomUUID(), databaseEpoch: 1 });
-    expect(service.page(input).total).toBe(60);
-    const newest = request({ kind: "message", sort: "newest" });
-    expect((await service.search(newest, [a, b], read, () => true)).results[0]?.project.path).toBe(
+    expect(service.page(input, input).total).toBe(60);
+    const newest = request({ scope: "conversations", sort: "newest" });
+    expect((await service.search(newest, [a, b], read, () => true)).results[0]?.project?.path).toBe(
       b.path,
     );
-    expect(() => service.page(input)).toThrow(/current/);
+    expect(() => service.page(input, input)).toThrow(/current/);
   });
 
   it("uses bounded context for natural-language questions and keeps partial results usable", async () => {
     const a = await project("a");
     const missing = { path: join(root, "missing"), openedAt: "" };
-    const input = request({ query: "What is the app about?" });
+    const input = request({ query: "What is the purpose?" });
     const read: SearchEvidenceReader = async (_p, _q, _f, _s, add, issue) => {
       issue("One transcript is corrupt");
       add({
@@ -148,9 +153,80 @@ describe.skipIf(!sqliteAvailable())("database-wide project search", () => {
       kind: "file",
       project: { path: a.path },
     });
-    const identity = request({ query: "a", kind: "project" });
+    const identity = request({ query: "a", scope: "projects" });
     expect((await service.search(identity, [a], reader, () => true)).results[0]?.kind).toBe(
       "project",
+    );
+  });
+
+  it("collapses conversations, hides thinking from All, matches question keywords and adds help and memories", async () => {
+    const a = await project("a");
+    const read: SearchEvidenceReader = async (_p, _q, _f, _s, add) => {
+      add({
+        id: "r1",
+        kind: "run",
+        runId: "r1",
+        title: "Fix the gateway",
+        text: "",
+        at: "2026-02-01",
+      });
+      for (const [index, kind] of (["prompt", "message", "thought", "message"] as const).entries())
+        add({
+          id: `r1:${index}`,
+          kind,
+          runId: "r1",
+          eventIndex: index,
+          title: `${kind} / r1`,
+          text: `the gateway provider connection ${index}`,
+          at: "2026-02-01",
+        });
+    };
+    const global: GlobalEvidenceReader = async (_q, _s, add, issue) => {
+      add({
+        id: "help:providers",
+        kind: "help",
+        title: "Providers",
+        text: "Connect a provider",
+        at: "",
+        label: "Sidebar",
+      });
+      add({
+        id: "memory:1",
+        kind: "memory",
+        title: "Gateway",
+        text: "Provider needs a restart",
+        at: "2026-01-01",
+        label: "Project memory",
+      });
+      issue("Memories could not be searched");
+    };
+    const input = request({ query: "how do I connect a provider?" });
+    const page = await service.search(input, [a], read, () => true, global);
+    expect(page.counts).toEqual({
+      all: 2,
+      conversations: 1,
+      memories: 0,
+      files: 0,
+      help: 1,
+      projects: 0,
+      thinking: 1,
+    });
+    expect(page.warnings).toContain("Memories could not be searched.");
+    const conversation = page.results.find((r) => r.conversation);
+    expect(conversation?.conversation).toMatchObject({ title: "Fix the gateway", matchCount: 3 });
+    expect(conversation?.conversation?.matches.map((m) => m.eventIndex)).toEqual([0, 1, 3]);
+    expect(page.results.find((r) => r.kind === "help")).toMatchObject({
+      project: null,
+      label: "Sidebar",
+      ref: "help:providers",
+    });
+    const thinking = service.page(input, { scope: "thinking", sort: "relevance" });
+    expect(thinking.results[0]?.conversation?.matches.map((m) => m.kind)).toEqual(["thought"]);
+    const restart = request({ query: "restart" });
+    const memories = await service.search(restart, [a], read, () => true, global);
+    expect(memories.results.map((r) => r.kind)).toEqual(["memory"]);
+    await expect(service.source(restart, memories.results[0]?.id ?? "")).rejects.toThrow(
+      "without a project",
     );
   });
 
@@ -165,10 +241,10 @@ describe.skipIf(!sqliteAvailable())("database-wide project search", () => {
       "directory changed",
     );
     current = false;
-    expect(() => service.page(input)).toThrow(/current/);
+    expect(() => service.page(input, input)).toThrow(/current/);
     expect(() => service.evidence(input)).toThrow(/current/);
     await service.cancel();
-    expect(() => service.page(input)).toThrow("expired");
+    expect(() => service.page(input, input)).toThrow("expired");
     await expect(service.search(request(), [a], reader, () => false)).rejects.toThrow(
       /database changed/,
     );
@@ -216,14 +292,15 @@ it("validates narrow database-scoped query/page/source requests without paths or
     { directory: "/tmp" },
     { sources: [] },
     { databaseEpoch: -1 },
-    { kind: "invalid" },
+    { scope: "invalid" },
+    { kind: "all" },
     { query: "" },
     { query: "x".repeat(2049) },
   ])
     expect(() => parseProjectSearchQuery({ ...input, ...extra })).toThrow();
-  expect(() =>
-    parseProjectSearchPage({ requestId: input.requestId, databaseEpoch: 1, cursor: "offset:100" }),
-  ).toThrow();
+  const view = { requestId: input.requestId, databaseEpoch: 1, scope: "help", sort: "newest" };
+  expect(parseProjectSearchPage(view)).toEqual(view);
+  expect(() => parseProjectSearchPage({ ...view, cursor: "offset:100" })).toThrow();
   expect(() =>
     parseProjectSearchOpen({ requestId: input.requestId, databaseEpoch: 1, sourceId: "../other" }),
   ).toThrow();

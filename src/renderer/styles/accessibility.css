@@ -215,7 +215,7 @@
     border: 1px solid ButtonText;
   }
   .page-tab [aria-selected="true"],
-  .search-results [aria-selected="true"],
+  .search-result[data-focused="true"],
   .prompt-editor-list [aria-current="true"],
   .chat-sidebar-entry[aria-current="true"] {
     outline: 2px solid Highlight;

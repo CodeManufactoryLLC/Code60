@@ -280,6 +280,9 @@ describe.skipIf(!sqliteFtsAvailable())("private application memory", () => {
     store.action({ type: "promote", id: r.id, revision: r.revision });
     expect(store.eligible(other.id)[0]?.scope).toBe("global");
     expect(store.lexical(other.id, "Redis")).toEqual([r.id]);
+    // Search sees every active memory, whatever recall would share with a conversation.
+    expect(store.find("how is redis used?").map((record) => record.id)).toContain(r.id);
+    expect(store.find("?")).toEqual([]);
     await rename(a, `${a}-old`);
     await mkdir(a);
     expect(store.register("replacement", "Replacement", a).projectId).not.toBe(one.projectId);

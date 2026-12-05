@@ -124,17 +124,22 @@ import {
 
 export {
   asSentence,
+  CONVERSATION_KINDS,
   isSignInRequired,
   type ProjectSearchIdentity,
   type ProjectSearchOpened,
   type ProjectSearchPage,
   type ProjectSearchQuery,
+  type ProjectSearchResult,
   type ProjectSearchSource,
   parseProjectSearchIdentity,
   parseProjectSearchOpen,
   parseProjectSearchPage,
   parseProjectSearchQuery,
+  SEARCH_SCOPE_KINDS,
+  SEARCH_SCOPES,
   type SearchProject,
+  type SearchScope,
   signInRequiredMessage,
 } from "../contracts/index.js";
 

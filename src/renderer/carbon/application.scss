@@ -1748,7 +1748,9 @@
       }
     }
     .search-query-action .cds--search { flex: 1; min-inline-size: 0; }
-    .search-page mark { background: var(--cds-highlight); color: var(--cds-text-primary); }
+    /* Matched words read in bold, as on a web search page. */
+    .search-page mark { background: transparent; color: inherit; font-weight: 600; }
+    .search-submit.cds--btn { inline-size: 3rem; min-inline-size: 3rem; padding: 0; justify-content: center; }
   }
 }
 
