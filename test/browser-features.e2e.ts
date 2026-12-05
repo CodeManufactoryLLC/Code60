@@ -552,7 +552,11 @@ test("browser: Carbon application navigation, appearance controls and retained d
     ]);
     await expandNavigation(page, "Knowledge");
     const knowledgeNav = nav.getByRole("tablist", { name: "Knowledge", exact: true });
-    await expect(knowledgeNav.getByRole("tab")).toHaveText(["Codebase Index", "Memory"]);
+    await expect(knowledgeNav.getByRole("tab")).toHaveText([
+      "Codebase Index",
+      "Memory",
+      "OpenSpec",
+    ]);
     await expandNavigation(page, "Prompts");
     const promptsNav = nav.getByRole("tablist", { name: "Prompts", exact: true });
     await expect(promptsNav.getByRole("tab")).toHaveText(["Commands", "System Prompts"]);
@@ -711,6 +715,7 @@ test("browser: Carbon application navigation, appearance controls and retained d
           ["About", "settings-about"],
           ["Auto-Approve", "settings-auto-approve"],
           ["Auto-Refresh", "settings-polling-settings"],
+          ["Plugins", "settings-plugins"],
           ["Rules", "settings-rules"],
           ["Table Defaults", "settings-table-defaults"],
           ["Updates", "settings-updates"],
