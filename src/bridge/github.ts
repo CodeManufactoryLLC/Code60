@@ -11,6 +11,7 @@ export type {
   GithubRepositories,
   GithubRepository,
   GithubRepositoryTarget,
+  GithubTokenKind,
   GithubTool,
   GithubWrite,
   GithubWriteRequest,

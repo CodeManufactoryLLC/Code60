@@ -7,6 +7,7 @@ import {
   type GithubOverview,
   type GithubRepository,
   type GithubRepositoryTarget,
+  type GithubTokenKind,
   type GithubTool,
   type GithubWrite,
   type GithubWriteResult,
@@ -184,8 +185,11 @@ export class GithubService {
   private readonly tokens: ReturnType<typeof githubTokenStore> | undefined;
   private readonly client: GithubPort;
   private readonly now: () => number;
-  /** Account of the token last verified in this process; cleared whenever the token changes. */
-  private account: GithubAccount | null = null;
+  /**
+   * Account and expiry of the token last verified in this process; cleared whenever the token
+   * changes.
+   */
+  private account: (GithubAccount & { expiresAt: string | null }) | null = null;
   /**
    * Overview reads by token hash and repository: one in flight or recently finished read
    * answers every caller, so open pages and tabs do not each ask GitHub (SEC-4.5.9).
@@ -236,7 +240,13 @@ export class GithubService {
     }
     try {
       this.account ??= await this.client.account(token, signal);
-      return { status, account: this.account, problem: null };
+      const { login, name, expiresAt } = this.account;
+      return {
+        status,
+        account: { login, name },
+        problem: null,
+        token: { kind: githubTokenKind(token), expiresAt },
+      };
     } catch (error) {
       if (!(error instanceof GithubError)) throw error;
       return { status, account: null, problem: error.problem };
@@ -552,4 +562,11 @@ export function githubWriteTitle(write: GithubWrite, repository: string): string
     case "rerun-failed":
       return `GitHub: rerun the failed GitHub Actions runs of ${item} in ${repository} (${commit(write.head)})`;
   }
+}
+
+/** The kind of a personal access token, from GitHub's documented prefixes. */
+export function githubTokenKind(token: string): GithubTokenKind {
+  if (token.startsWith("github_pat_")) return "fine-grained";
+  if (token.startsWith("ghp_")) return "classic";
+  return "other";
 }

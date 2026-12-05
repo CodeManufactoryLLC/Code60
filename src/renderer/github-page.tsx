@@ -50,6 +50,7 @@ import {
   githubReadOnly,
   githubRepositoryKey,
   githubRepositoryLabel,
+  githubTokenExpiring,
   initialGithubView,
 } from "./github-model.js";
 import { Modal } from "./modal.js";
@@ -99,6 +100,10 @@ const checkIndicator: Record<
   failure: { kind: "failed", label: "Failed" },
   pending: { kind: "in-progress", label: "Running" },
 };
+
+/** GitHub's page for a new fine-grained token, which can be limited to some repositories. */
+export const githubFineGrainedTokenUrl = "https://github.com/settings/personal-access-tokens/new";
+const tokenKindText = { "fine-grained": "Fine-grained", classic: "Classic", other: undefined };
 
 /** Links are built from the validated owner, name and number, never from GitHub response URLs. */
 const link = (repository: GithubRepository, path = "") =>
@@ -194,6 +199,15 @@ function TokenForm({
         disabled={view.pending}
         onChange={(event) => setToken(event.target.value)}
       />
+      <p className="github-token-help">
+        Use a{" "}
+        <a href={githubFineGrainedTokenUrl} {...external}>
+          fine-grained token
+        </a>{" "}
+        limited to the repositories you open in Code60. Give it read access to Metadata, Pull
+        requests, Issues, Checks and Commit statuses, and write access to Pull requests, Issues,
+        Contents and Actions to make changes.
+      </p>
       {button && (
         <Button type="submit" variant="primary" disabled={view.pending || !token.trim()}>
           {githubNeedsMemory(view.connection) ? "Keep until restart" : "Connect"}
@@ -735,6 +749,7 @@ function Repository({
 /** The page without its data loading, so every state renders in a test without a browser. */
 export function GithubContent({
   view,
+  now = Date.now(),
   dialog = null,
   onConnect,
   onDisconnect,
@@ -745,6 +760,8 @@ export function GithubContent({
   onDismissNotice,
 }: {
   view: GithubView;
+  /** The time the token's expiry is compared with; a test passes a fixed one. */
+  now?: number;
   dialog?: GithubDialog;
   onConnect(token: string): Promise<boolean>;
   onDisconnect(): void;
@@ -812,8 +829,49 @@ export function GithubContent({
             fields={[
               accountText(state) ? { label: "Account", value: accountText(state) } : null,
               { label: "Token", value: storageText[state.status] },
+              state.token && tokenKindText[state.token.kind]
+                ? { label: "Token type", value: tokenKindText[state.token.kind] }
+                : null,
+              state.token
+                ? {
+                    label: "Expires",
+                    value: state.token.expiresAt
+                      ? formatDateTime(state.token.expiresAt, { invalid: "Unknown" })
+                      : "Never",
+                  }
+                : null,
             ]}
           />
+          {state.token && githubTokenExpiring(connection, now) && (
+            <Alert
+              title={`The GitHub token expires ${formatDateTime(state.token.expiresAt, { invalid: "soon" })}`}
+              subtitle={
+                readOnly
+                  ? "Change CODE60_GITHUB_TOKEN in the backend environment before then, then restart the backend."
+                  : "Replace it before then, or GitHub stops answering."
+              }
+              {...(readOnly
+                ? {}
+                : { action: "Replace Token", onAction: () => onDialog("replace") })}
+            />
+          )}
+          {state.token?.kind === "classic" && (
+            <InlineNotification
+              className="github-write-notice"
+              kind="info"
+              lowContrast
+              hideCloseButton
+              title="A classic token can reach every repository this account can"
+            >
+              <p className="github-token-help">
+                A{" "}
+                <a href={githubFineGrainedTokenUrl} {...external}>
+                  fine-grained token
+                </a>{" "}
+                can be limited to the repositories you open in Code60.
+              </p>
+            </InlineNotification>
+          )}
           {state.problem === "unauthorized" &&
             (readOnly ? (
               <Alert

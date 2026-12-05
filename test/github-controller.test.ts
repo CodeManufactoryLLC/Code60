@@ -63,6 +63,7 @@ it("connects GitHub write-only and keeps the token out of snapshots and agent pr
     status: "connected",
     account: { login: "octo", name: "Octo" },
     problem: null,
+    token: { kind: "other", expiresAt: null },
   });
   expect(keychain.secret()).toBe(TOKEN);
   expect(JSON.stringify(connected)).not.toContain(TOKEN);
@@ -94,6 +95,7 @@ it("uses a token from the backend environment read-only and keeps it from snapsh
     status: "environment",
     account: { login: "octo", name: "Octo" },
     problem: null,
+    token: { kind: "other", expiresAt: null },
   });
   expect(github.requests.map((request) => request.authorization)).toEqual([`Bearer ${TOKEN}`]);
   await expect(

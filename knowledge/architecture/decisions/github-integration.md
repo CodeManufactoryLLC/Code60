@@ -30,7 +30,7 @@ tags:
 
 # ADR: GitHub Integration on Octokit Behind a Code60 Port
 
-Status: accepted 2026-12-05. Steps 2 to 4 of section 2.7 are implemented; step 5 is not.
+Status: accepted 2026-12-05. Steps 2 to 4 of section 2.7 are implemented; step 5 is in progress.
 
 ## 1. Context and motivation
 
@@ -87,9 +87,13 @@ The GitHub page and the agent tools keep sharing one `GithubService`.
 
 ### 2.6 Authentication
 
-- A `TokenProvider` sits behind the adapter, so a token can be refreshed for each request.
-- Keep the personal access token, and prefer fine-grained tokens in the page copy.
-- Evaluate a GitHub App with device-flow user tokens for per-repository permissions and expiring tokens. Open question: whether refreshing those tokens needs a client secret that a desktop app cannot keep.
+- Keep the personal access token. The page recommends fine-grained tokens, names the token's type, and shows GitHub's expiry (`github-authentication-token-expiration`), warning a week ahead. Done.
+- The service already reads the token for every request. A `TokenProvider` arrives with the first token that refreshes, not before.
+- GitHub App sign-in, evaluated 2026-12-05:
+  - The web flow needs the client secret to exchange the code and to refresh, even with PKCE (supported since July 2025). A desktop app cannot keep a secret, so it is out.
+  - The device flow needs no secret, for sign-in or refresh. User tokens last 8 hours; refresh tokens last 6 months and rotate on each use.
+  - Costs: the publisher registers one GitHub App with device flow on; each user installs it on their repositories; sign-in and refresh go to `github.com/login/*`, a second origin (`SEC-4.5.3` change); the refresh token joins the keychain; a refresh with no answer may lose the rotated token, so the user signs in again. GitHub advises device flow only where a browser redirect is impractical, because it is easier to phish.
+  - Decision pending the owner: register the App and add device flow as a second sign-in beside the token.
 - GitHub Enterprise Server and more than one account stay out of scope. The port allows a per-connection origin later, but that needs its own change to `SEC-4.5.3`.
 
 ### 2.7 Sequence
@@ -98,7 +102,7 @@ The GitHub page and the agent tools keep sharing one `GithubService`.
 2. Port (`github-port.ts`) and Octokit adapter (`github-octokit.ts`) replace `github-client.ts`, same behavior, reads only. Done.
 3. Shared reads, ETags, rate-limit pause and GraphQL overview. Done.
 4. Writes (comment, merge at the shown head, close or reopen, rerun failed checks) from the page, then from agent tools behind Code60's own ask. Done.
-5. Authentication upgrade.
+5. Authentication upgrade: token type and expiry done; GitHub App device flow pending (section 2.6).
 
 ## 3. Tradeoffs
 

@@ -17,6 +17,7 @@ import {
   type GithubDialog,
   GithubPage,
   githubCount,
+  githubFineGrainedTokenUrl,
   githubIssueActions,
   githubIssueColumns,
   githubPullRequestActions,
@@ -183,7 +184,13 @@ it("offers write-only token entry and nothing else while not connected", () => {
   expect(html).toContain('autoComplete="new-password"');
   expect(html).toContain(">Connect<");
   // Nothing to refresh, replace or remove, and no repository, before a token exists.
-  for (const absent of ["Last checked", "Actions", "Repository", "Pull Requests", "kept in memory"])
+  for (const absent of [
+    "Last checked",
+    ">Actions<",
+    "Repository",
+    "Pull Requests",
+    "kept in memory",
+  ])
     expect(html).not.toContain(absent);
   // The page owns its layout instead of borrowing another page's classes.
   for (const borrowed of ["providers-page", "openrouter-key", "provider-row", "navigation-list"])
@@ -209,7 +216,7 @@ it("summarizes the connection and keeps Replace Token and Disconnect under Actio
   expect(html).toContain("Octo Cat (octo)");
   expect(html).toContain("Saved in the system keychain");
   expect(html).toContain("Last checked:");
-  expect(html).toContain("Actions");
+  expect(html).toContain(">Actions<");
   // The token form is not on the page once connected (UX-1.3.1); it opens from Actions.
   expect(html).not.toContain("<form");
   expect(html).not.toContain('type="password"');
@@ -665,4 +672,53 @@ it("reports a change's outcome above the lists once no dialog is open", () => {
   );
   expect(unknown).toContain('role="alert"');
   expect(unknown).toContain("cds--inline-notification--warning");
+});
+
+it("shows the token's type and expiry, warns a week ahead, and steers to fine-grained tokens", () => {
+  const now = Date.parse("2026-12-05T12:00:00Z");
+  const page = (token: NonNullable<GithubConnectionState["token"]>, status = connected.status) =>
+    renderToStaticMarkup(
+      <GithubContent
+        view={{ ...initialGithubView, connection: { ...connected, status, token } }}
+        now={now}
+        onConnect={async () => true}
+        onDisconnect={() => {}}
+        onRefresh={() => {}}
+        onSelect={() => {}}
+        onDialog={() => {}}
+      />,
+    );
+  const lasting = page({ kind: "fine-grained", expiresAt: "2027-03-01T00:00:00.000Z" });
+  expect(lasting).toContain("Token type");
+  expect(lasting).toContain("Fine-grained");
+  expect(lasting).toContain("Expires");
+  expect(lasting).not.toContain("The GitHub token expires");
+  expect(lasting).not.toContain("classic token");
+
+  const soon = page({ kind: "fine-grained", expiresAt: "2026-12-10T00:00:00.000Z" });
+  expect(soon).toContain("The GitHub token expires");
+  expect(soon).toContain("Replace it before then");
+  expect(soon).toContain(">Replace Token<");
+  // An environment token is changed where it is set, so there is no button for it.
+  const environment = page(
+    { kind: "fine-grained", expiresAt: "2026-12-10T00:00:00.000Z" },
+    "environment",
+  );
+  expect(environment).toContain("Change CODE60_GITHUB_TOKEN");
+
+  const classic = page({ kind: "classic", expiresAt: null });
+  expect(classic).toContain("Classic");
+  expect(classic).toContain(">Never<");
+  expect(classic).toContain("A classic token can reach every repository this account can");
+  expect(classic).toContain(`href="${githubFineGrainedTokenUrl}"`);
+  // A token of another kind names no type.
+  expect(page({ kind: "other", expiresAt: null })).not.toContain("Token type");
+  plain(lasting + soon + environment + classic);
+});
+
+it("explains which token to create while not connected", () => {
+  const html = render({ connection: { status: "missing", account: null, problem: null } });
+  expect(html).toContain(`href="${githubFineGrainedTokenUrl}"`);
+  expect(html).toContain("write access to Pull requests, Issues,");
+  plain(html);
 });

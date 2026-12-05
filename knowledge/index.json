@@ -771,8 +771,8 @@
       "summary": "The GitHub integration grows on Octokit behind a Code60-owned port with the guarded fetch, a backend poller, and approved writes, never on the gh CLI.",
       "updated": "2026-12-05",
       "path": "knowledge/architecture/decisions/github-integration.md",
-      "lines": 127,
-      "bytes": 9108,
+      "lines": 131,
+      "bytes": 10027,
       "code_refs": [
         "src/application/github-port.ts",
         "src/application/github-octokit.ts",
@@ -1300,7 +1300,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/connectors.md",
       "lines": 67,
-      "bytes": 10224,
+      "bytes": 10239,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"

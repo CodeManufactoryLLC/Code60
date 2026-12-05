@@ -59,7 +59,14 @@ export interface GithubConnectionState {
   /** The account GitHub reports for the stored token; null without a token or on a problem. */
   account: GithubAccount | null;
   problem: GithubProblem | null;
+  /**
+   * The working token's kind, from its prefix, and when GitHub says it expires (null: never).
+   * Absent without a working token. Never the token itself (SEC-4.5.2).
+   */
+  token?: { kind: GithubTokenKind; expiresAt: string | null };
 }
+/** Fine-grained personal access tokens can be limited to repositories and permissions. */
+export type GithubTokenKind = "fine-grained" | "classic" | "other";
 
 export interface GithubRepository {
   owner: string;

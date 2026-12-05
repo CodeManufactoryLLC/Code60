@@ -18,6 +18,7 @@ import {
   githubReadOnly,
   githubRepositoryKey,
   githubRepositoryLabel,
+  githubTokenExpiring,
   githubWriteNotice,
   initialGithubView,
   resolveGithubRepository,
@@ -766,4 +767,18 @@ it("sends one change at a time, and none without a readable connection or an ope
     "Open this repository's project in Code60 before changing it on GitHub",
   );
   expect(calls).toEqual([]);
+});
+
+it("warns about a token that expires within a week, and never about one without an expiry", () => {
+  const now = Date.parse("2026-12-05T00:00:00Z");
+  const token = (expiresAt: string | null) => ({
+    ...state("connected", { login: "octo", name: null }),
+    token: { kind: "fine-grained" as const, expiresAt },
+  });
+  expect(githubTokenExpiring(token("2026-12-12T00:00:00Z"), now)).toBe(true);
+  expect(githubTokenExpiring(token("2026-12-12T00:00:01Z"), now)).toBe(false);
+  expect(githubTokenExpiring(token(null), now)).toBe(false);
+  expect(githubTokenExpiring(token("not a time"), now)).toBe(false);
+  expect(githubTokenExpiring(state("connected"), now)).toBe(false);
+  expect(githubTokenExpiring("loading", now)).toBe(false);
 });

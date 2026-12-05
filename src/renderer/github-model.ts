@@ -66,6 +66,17 @@ export const githubProblemText: Record<GithubProblem, string> = {
   conflict: "GitHub refused this change in the item's current state",
 };
 
+/** How long before a token expires the page starts warning about it. */
+const githubExpiryWarningMs = 7 * 24 * 60 * 60 * 1000;
+
+/** True when the working token expires within `githubExpiryWarningMs` of `now`. */
+export function githubTokenExpiring(connection: GithubView["connection"], now: number): boolean {
+  const expiresAt = typeof connection === "object" ? connection.token?.expiresAt : null;
+  if (!expiresAt) return false;
+  const time = Date.parse(expiresAt);
+  return !Number.isNaN(time) && time - now <= githubExpiryWarningMs;
+}
+
 /** True when the backend holds a token, so it can be replaced, removed or rechecked. */
 export const githubHasToken = (connection: GithubView["connection"]): boolean =>
   typeof connection === "object" &&

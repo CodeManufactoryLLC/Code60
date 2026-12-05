@@ -74,6 +74,12 @@
       }
     }
 
+    .github-token-help {
+      @include type.type-style('helper-text-01');
+      color: var(--cds-text-secondary);
+      max-inline-size: 40rem;
+    }
+
     .github-item-dialog {
       display: grid;
       gap: space.$spacing-05;
