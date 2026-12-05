@@ -4878,7 +4878,12 @@ describe("app-wide orchestration chat", {
     expect(agents.sessions).toHaveLength(count);
     const directory = controller.snapshot().chat.directory as string;
     const chats = controller.snapshot().chats.length;
-    const record = await fs.readFile(join(directory, ".code60", "runs", id, "run.json"), "utf8");
+    const path = join(directory, ".code60", "runs", id, "run.json");
+    // The snapshot turns idle before the record's own idle write lands; wait for the record.
+    await vi.waitFor(async () =>
+      expect(JSON.parse(await fs.readFile(path, "utf8")).status).toBe("idle"),
+    );
+    const record = await fs.readFile(path, "utf8");
     await controller.chats.orchestrationChatAction({ type: "archive", id });
     expect(controller.snapshot().chats).toHaveLength(chats);
     expect(agents.sessions).toHaveLength(count);
@@ -4887,9 +4892,7 @@ describe("app-wide orchestration chat", {
       archived: true,
       directory,
     });
-    expect(await fs.readFile(join(directory, ".code60", "runs", id, "run.json"), "utf8")).toBe(
-      record,
-    );
+    expect(await fs.readFile(path, "utf8")).toBe(record);
     await expect(controller.chats.orchestrationChatAction({ type: "select", id })).rejects.toThrow(
       "archived",
     );
