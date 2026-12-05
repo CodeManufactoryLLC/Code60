@@ -186,7 +186,9 @@ describe("OpenSpec page", () => {
       (page.find(PageTitle) as { actionBarItems: unknown }).actionBarItems,
     ).find((node) => node.props.ariaLabel === "Refresh OpenSpec");
     expect(refresh?.props.lastCheckedAt).toEqual(expect.any(Number));
-    (refresh?.props.onRefresh as () => void)();
+    const onRefresh = refresh?.props.onRefresh as (() => void) | undefined;
+    if (!onRefresh) throw new Error("No Refresh OpenSpec action");
+    onRefresh();
     page.render();
     expect(page.api.overview).toHaveBeenCalledTimes(calls + 1);
   });
