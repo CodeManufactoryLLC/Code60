@@ -29,6 +29,7 @@ import { diagnosticMessage, samePath } from "../platform/index.js";
 import type { ChatSession } from "./conversation-coordinator.js";
 import type { DiffReads as DiffReadsType } from "./diff-reads.js";
 import { prepareUnlessAborted } from "./diff-reads.js";
+import type { HostChatChanges } from "./host-chat-changes.js";
 import type { Projects } from "./host-project-state.js";
 import type { ReviewStore } from "./reviews.js";
 import type { ScopedPoller } from "./scoped-poller.js";
@@ -45,10 +46,8 @@ export interface HostReviewsPorts {
   requireWorkspace(): Workspace;
   liveView(id: string): RunView | undefined;
   taskLoop(store: ReviewStore): TaskLoop | undefined;
-  /** The checkout a review's journals belong to: its conversation's working tree, else the project. */
-  reviewLoop(store: ReviewStore, reviewId: string): TaskLoop | undefined;
-  /** Journals for the conversation's own working tree. */
-  integrationLoop(session: ChatSession, store: ReviewStore): TaskLoop | undefined;
+  /** Where a review's journals live: its conversation's working tree, else the project. */
+  changes: Pick<HostChatChanges, "reviewLoop" | "integrationLoop">;
   /** Runs an operation in the open project instance a request addresses. */
   projectRequest<T>(
     request: ProjectRequestIdentity & { project: string },
@@ -91,7 +90,7 @@ export class HostReviews {
 
   private async projectTaskAction(request: TaskAction): Promise<TaskView> {
     const store = this.reviewStore(request.project);
-    const loop = this.ports.reviewLoop(store, request.reviewId);
+    const loop = this.ports.changes.reviewLoop(store, request.reviewId);
     const git = this.ports.deps.git.tasks;
     if (!loop || !git) {
       if (request.type === "status")
@@ -466,7 +465,7 @@ export class HostReviews {
         );
         const revision = review.revisions.at(-1);
         // Workers merge into their conversation's own working tree, never the project folder.
-        const target = session && this.ports.integrationLoop(session, store);
+        const target = session && this.ports.changes.integrationLoop(session, store);
         if (
           session?.checkpoints?.latest?.phase === "active" &&
           checkpointId !== undefined &&

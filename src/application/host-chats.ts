@@ -43,7 +43,7 @@ import type { HelperDirectory } from "./helper-directory.js";
 import type { HostChatTools } from "./host-chat-tools.js";
 import type { HostKnowledge } from "./host-knowledge.js";
 import type { HostPlans } from "./host-plans.js";
-import type { Projects } from "./host-project-state.js";
+import type { ProjectOwner, Projects } from "./host-project-state.js";
 import type { HostRag } from "./host-rag.js";
 import type { HostReviews } from "./host-reviews.js";
 import { logProjectId } from "./log-store.js";
@@ -316,7 +316,9 @@ export class HostChats {
           }
         : undefined,
     );
-    const current = this.ports.projects.current;
+    // Application-wide: every open project's chat is synchronized, and a restart applies to
+    // the caller's project or, outside a scope, the one shown.
+    const current = this.ports.projects.scopeOrSelected;
     for (const owner of this.ports.relay ? this.ports.projects.all() : [current])
       await this.ports.projects.run(owner, () =>
         this.syncProjectChat(
@@ -1081,18 +1083,21 @@ export class HostChats {
 
   orchestrationChatAction(value: OrchestrationChatAction): Promise<ChatUndoResult | undefined> {
     const request = parseOrchestrationChatAction(value);
-    const local =
-      "id" in request &&
-      request.id &&
-      !this.ports.relaySelected() &&
-      this.ports.projects.current.state.conversations.sessions.some(
-        (session) => session.run?.id === request.id,
-      );
+    const id = "id" in request && request.id ? request.id : undefined;
+    // A chat belongs to the open project that holds its session, whichever project is shown.
+    const holder = id
+      ? this.ports.projects
+          .all()
+          .find((owner) =>
+            owner.state.conversations.sessions.some((session) => session.run?.id === id),
+          )
+      : undefined;
 
     if (
       this.ports.relay &&
-      !local &&
+      !holder &&
       request.type !== "new" &&
+      !("projectId" in request && request.projectId) &&
       (this.ports.relay.owns(request.id) || (request.id === null && this.ports.relaySelected()))
     ) {
       if (request.type === "switch-provider") {
@@ -1111,25 +1116,27 @@ export class HostChats {
     }
     if (request.type === "history")
       return Promise.reject(new Error("History paging is Relay-only"));
-    const owner =
-      request.type === "new" && request.projectId
-        ? this.ports.projects.byId(request.projectId)
-        : local
-          ? this.ports.projects.current
-          : "id" in request && request.id
-            ? this.ports.projects
-                .all()
-                .find((owner) =>
-                  owner.state.conversations.sessions.some(
-                    (session) => session.run?.id === request.id,
-                  ),
-                )
-            : this.ports.projects.current;
-    if (this.ports.relay && !owner)
-      return Promise.reject(new Error("This orchestration chat is no longer current"));
-    if (owner && owner !== this.ports.projects.current)
+    // The chat's holder, the project the request names, or the caller's scope: never the
+    // selected project unless this registry serves a single project.
+    let owner: ProjectOwner | undefined;
+    try {
+      owner =
+        "projectId" in request && request.projectId
+          ? this.ports.projects.byId(request.projectId)
+          : id
+            ? (holder ?? (this.ports.relay ? undefined : this.ports.projects.implied()))
+            : this.ports.projects.implied(
+                this.ports.projects.all().some((entry) => entry.state.workspace)
+                  ? "This request needs the current project identity"
+                  : "Open a project to create or use a project chat.",
+              );
+    } catch (cause) {
+      return Promise.reject(cause);
+    }
+    if (!owner) return Promise.reject(new Error("This orchestration chat is no longer current"));
+    if (owner !== this.ports.projects.scope)
       return this.ports.projects.run(owner, () => this.orchestrationChatAction(request));
-    if (this.ports.relay && !this.ports.projects.current.state.workspace)
+    if (this.ports.relay && !owner.state.workspace)
       return Promise.reject(new Error("Open a project to create or use a project chat."));
     // A provider operation inside exclusive() may itself be waiting for this decision.
     if (request.type === "permission") {

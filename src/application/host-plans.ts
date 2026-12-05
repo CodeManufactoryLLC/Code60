@@ -52,8 +52,15 @@ export class HostPlans {
   readPlan(value: PlanRead): Promise<Plan> {
     const request = parsePlanRead(value);
     if (this.ports.relay?.owns(request.chatId)) return this.ports.relay.readPlan(request);
-    const owner = this.ports.chatOwner(request.chatId);
-    if (owner && owner !== this.ports.projects.current)
+    let owner: ProjectOwner;
+    try {
+      owner =
+        this.ports.chatOwner(request.chatId) ??
+        this.ports.projects.implied("This plan conversation is no longer available");
+    } catch (cause) {
+      return Promise.reject(cause);
+    }
+    if (owner !== this.ports.projects.scope)
       return this.ports.projects.run(owner, () => this.readPlan(request));
     return this.ports.exclusive(async () => {
       const session = this.ports.projects.current.state.conversations.sessions.find(
@@ -67,8 +74,15 @@ export class HostPlans {
   planAction(value: PlanAction): Promise<void> {
     const request = parsePlanAction(value);
     if (this.ports.relay?.owns(request.chatId)) return this.ports.relay.planAction(request);
-    const owner = this.ports.chatOwner(request.chatId);
-    if (owner && owner !== this.ports.projects.current)
+    let owner: ProjectOwner;
+    try {
+      owner =
+        this.ports.chatOwner(request.chatId) ??
+        this.ports.projects.implied("This plan conversation is no longer available");
+    } catch (cause) {
+      return Promise.reject(cause);
+    }
+    if (owner !== this.ports.projects.scope)
       return this.ports.projects.run(owner, () => this.planAction(request));
     return this.ports.exclusive(async () => {
       const session = this.ports.projects.current.state.conversations.sessions.find(

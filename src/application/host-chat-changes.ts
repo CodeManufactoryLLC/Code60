@@ -37,7 +37,6 @@ export interface HostChatChangesPorts {
   /** Path of the open project database, whose files never belong in a working tree. */
   databasePath(): string | undefined;
   reviewStore(project: string): ReviewStore;
-  taskLoop(store: ReviewStore): TaskLoop | undefined;
   saveChat(session: ChatSession): Promise<void>;
   sendToChat(action: OrchestrationChatAction): Promise<unknown>;
   /** Runs an operation in the open project instance a request addresses. */
@@ -58,6 +57,22 @@ export interface HostChatChangesPorts {
  */
 export class HostChatChanges {
   constructor(private readonly ports: HostChatChangesPorts) {}
+
+  /** Journals for the project folder itself, created once per open project. */
+  taskLoop(store: ReviewStore): TaskLoop | undefined {
+    const git = this.ports.deps.git.tasks;
+    const state = this.ports.projects.current.state;
+    if (!git || !state.workspace?.repo) return undefined;
+    const database = this.ports.databasePath();
+    state.tasks ??= new TaskLoop(
+      store.project,
+      store.root,
+      git,
+      undefined,
+      database ? [database, `${database}-wal`, `${database}-shm`, `${database}-journal`] : [],
+    );
+    return state.tasks;
+  }
 
   /** Journals for the conversation's own working tree, kept apart from the project's. */
   integrationLoop(session: ChatSession, store: ReviewStore): TaskLoop | undefined {
@@ -117,7 +132,7 @@ export class HostChatChanges {
     const integration = store.get(reviewId).integration;
     return git && integration
       ? new TaskLoop(integration.path, join(store.root, integration.id), git)
-      : this.ports.taskLoop(store);
+      : this.taskLoop(store);
   }
 
   chatChanges(value: ChatChangesAction): Promise<ChatChangesView> {
@@ -138,7 +153,7 @@ export class HostChatChanges {
     );
     if (!session) throw new Error("Unknown conversation in this project");
     const integration = session.integration;
-    const loop = this.ports.taskLoop(store);
+    const loop = this.taskLoop(store);
     const git = this.ports.deps.git.tasks;
     if (!integration || !loop || !git)
       return {

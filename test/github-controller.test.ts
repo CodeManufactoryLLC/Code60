@@ -241,16 +241,18 @@ it("reads the repository of the open project a request names, not the selected o
   });
   expect(named).toMatchObject({ state: "ready", repository: { owner: "acme", name: "widgets" } });
   expect(paths()).toEqual(["/repos/acme/widgets/pulls", "/repos/acme/widgets/issues"]);
-  // Reading another project does not change the selection, and the plain call still follows it.
+  // Reading another project does not change the selection, and a call that names no project
+  // reads none: with several projects open the selected one is never an implicit target.
   expect(controller.snapshot().projectInstanceId).toBe(api.id);
-  expect((await controller.githubPage.githubOverview()).repository).toEqual({
-    owner: "acme",
-    name: "api",
+  expect(await controller.githubPage.githubOverview()).toMatchObject({
+    state: "no-project",
+    repository: null,
   });
-  expect((await controller.githubPage.githubOverview(null)).repository).toEqual({
-    owner: "acme",
-    name: "api",
+  expect(await controller.githubPage.githubOverview(null)).toMatchObject({
+    state: "no-project",
+    repository: null,
   });
+  expect(paths()).toEqual(["/repos/acme/widgets/pulls", "/repos/acme/widgets/issues"]);
 });
 
 it("refuses an identity that is not a currently open project without asking GitHub", async () => {

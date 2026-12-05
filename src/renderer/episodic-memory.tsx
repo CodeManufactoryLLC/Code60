@@ -45,6 +45,7 @@ export function formatExtractionDuration(milliseconds: number): string {
 
 export function EpisodicMemoryPage({
   api,
+  project,
   directory,
   runs,
   data,
@@ -52,6 +53,8 @@ export function EpisodicMemoryPage({
   defaultPrompt = DEFAULT_EPISODIC_MEMORY_PROMPT,
 }: {
   api: Pick<ApplicationClient, "extractMemory" | "cancelMemoryExtraction">;
+  /** The open project instance the extraction addresses. */
+  project?: { projectId: string; databaseEpoch: number } | undefined;
   directory: string | null;
   runs: readonly DesktopRun[];
   data: Transcripts;
@@ -126,7 +129,13 @@ export function EpisodicMemoryPage({
     setStatus("Extracting…");
     const startedAt = performance.now();
     try {
-      const next = await api.extractMemory({ requestId, directory, prompt, runs: manifest });
+      const next = await api.extractMemory({
+        requestId,
+        ...project,
+        directory,
+        prompt,
+        runs: manifest,
+      });
       if (alive.current && request.current === requestId) {
         setResult(next);
         const duration = formatExtractionDuration(performance.now() - startedAt);

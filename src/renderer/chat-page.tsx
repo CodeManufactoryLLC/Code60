@@ -42,6 +42,12 @@ function feedbackAt(review: ReviewSummary, chatId: string | undefined, turn: num
   );
 }
 
+/** A chat action's target: the chat's ID, or the open project whose current chat it means. */
+function chatTarget(id: string | undefined, chat: OrchestrationChat | undefined) {
+  if (id !== undefined || chat?.projectId === undefined) return { id: id ?? null };
+  return { id: null, projectId: chat.projectId };
+}
+
 export function ChatPage({
   api,
   chat,
@@ -500,7 +506,10 @@ export function ChatPage({
                     className="small"
                     disabled={busy}
                     onClick={() =>
-                      void action({ type: "restart", id: run?.id ?? chat?.conversationId ?? null })
+                      void action({
+                        type: "restart",
+                        ...chatTarget(run?.id ?? chat?.conversationId, chat),
+                      })
                     }
                   >
                     Retry connection
@@ -595,7 +604,7 @@ export function ChatPage({
           onSend={send}
           stop={
             working && available && !busy && !run?.stopping
-              ? () => action({ type: "cancel", id: run?.id ?? null })
+              ? () => action({ type: "cancel", ...chatTarget(run?.id, chat) })
               : undefined
           }
           controls={controls}

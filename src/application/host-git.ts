@@ -242,7 +242,14 @@ export class HostGit {
   cancelGitSetup(value?: GitProject): Promise<void> {
     const request = value ? parseGitProject(value) : undefined;
     if (request) return this.ports.projectRequest(request, () => this.cancelGitSetup());
-    this.ports.projects.current.state.gitSetupEpoch++;
-    return this.ports.projects.current.state.gitSetup?.cancel() ?? Promise.resolve();
+    // Outside a scope nothing names a project: every open project's setup is cancelled.
+    const scope = this.ports.projects.scope;
+    const owners = scope ? [scope] : this.ports.projects.all();
+    return Promise.all(
+      owners.map((owner) => {
+        owner.state.gitSetupEpoch++;
+        return owner.state.gitSetup?.cancel();
+      }),
+    ).then(() => undefined);
   }
 }

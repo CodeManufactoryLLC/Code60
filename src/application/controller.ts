@@ -182,7 +182,11 @@ export class ApplicationHost {
       },
     );
   }
-  private readonly projectHost: Projects = new ProjectHost(() => this.makeProjectState());
+  private readonly projectHost: Projects = new ProjectHost(
+    () => this.makeProjectState(),
+    // With Relay several projects are open at once, so a command must name its project.
+    () => this.storage.relay === true,
+  );
   private makeProjectState(): ProjectState {
     return {
       workspace: undefined,
@@ -420,12 +424,6 @@ export class ApplicationHost {
   private set reviews(value: ReviewStore | undefined) {
     this.projectState.reviews = value;
   }
-  private get tasks(): TaskLoop | undefined {
-    return this.projectState.tasks;
-  }
-  private set tasks(value: TaskLoop | undefined) {
-    this.projectState.tasks = value;
-  }
   private get taskOperation():
     | { reviewId: string; abort: AbortController; done: Promise<void> }
     | undefined {
@@ -435,20 +433,6 @@ export class ApplicationHost {
     | { reviewId: string; abort: AbortController; done: Promise<void> }
     | undefined) {
     this.projectState.taskOperation = value;
-  }
-
-  private taskLoop(store: ReviewStore): TaskLoop | undefined {
-    const git = this.deps.git.tasks;
-    if (!git || !this.workspace?.repo) return undefined;
-    const database = this.database?.path;
-    this.tasks ??= new TaskLoop(
-      store.project,
-      store.root,
-      git,
-      undefined,
-      database ? [database, `${database}-wal`, `${database}-shm`, `${database}-journal`] : [],
-    );
-    return this.tasks;
   }
 
   private get gitState(): GitReadiness | undefined {
@@ -483,7 +467,7 @@ export class ApplicationHost {
       throw new Error("This request needs the current project identity");
     const owner = request.projectId
       ? this.projectHost.byId(request.projectId)
-      : (this.projectHost.find(request.project) ?? this.projectHost.current);
+      : (this.projectHost.find(request.project) ?? this.projectHost.implied());
     this.projectHost.assertCurrent(owner);
     if (
       (request.databaseEpoch !== undefined && request.databaseEpoch !== owner.epoch) ||
@@ -512,14 +496,9 @@ export class ApplicationHost {
       if (!known) throw new Error("This project is no longer in your recent projects");
       return path;
     }
-    if (this.relay && (!identity.projectId || identity.databaseEpoch === undefined))
+    if (this.relay && identity.databaseEpoch === undefined)
       throw new Error("This request needs the current project identity");
-    const owner = identity.projectId
-      ? this.projectHost.byId(identity.projectId)
-      : this.projectHost.current;
-    this.projectHost.assertCurrent(owner);
-    if (identity.databaseEpoch !== undefined && identity.databaseEpoch !== owner.epoch)
-      throw new Error("This project or database instance is no longer open");
+    const owner = this.projectHost.resolve(identity);
     const path = owner.key ? owner.state.workspace?.dir : undefined;
     if (!path) throw new Error("Open a project to manage its tasks");
     return path;
@@ -845,7 +824,6 @@ export class ApplicationHost {
       enabledConfig: () => this.enabledConfig(),
       databasePath: () => this.database?.path,
       reviewStore: (project) => this.reviewing.reviewStore(project),
-      taskLoop: (store) => this.taskLoop(store),
       saveChat: (session) => this.chats.saveChat(session),
       sendToChat: (action) => this.chats.orchestrationChatAction(action),
       projectRequest: (request, operation) => this.projectRequest(request, operation),
@@ -862,9 +840,8 @@ export class ApplicationHost {
       closing: () => this.closing,
       requireWorkspace: () => this.requireWorkspace(),
       liveView: (id) => this.runs.liveView(id),
-      taskLoop: (store) => this.taskLoop(store),
-      reviewLoop: (store, id) => this.changes.reviewLoop(store, id),
-      integrationLoop: (session, store) => this.changes.integrationLoop(session, store),
+      taskLoop: (store) => this.changes.taskLoop(store),
+      changes: this.changes,
       projectRequest: (request, operation) => this.projectRequest(request, operation),
       exclusive: (operation) => this.exclusive(operation),
       chatExclusive: (session, operation) => this.chats.chatExclusive(session, operation),
@@ -947,8 +924,9 @@ export class ApplicationHost {
       setOrchestration: (value) => {
         this.orchestration = value;
       },
+      // A primary provider change is application-wide; it restarts the chat that is shown.
       resetChatIdentity: () => {
-        this.chatKey = "";
+        this.projectHost.scopeOrSelected.state.chatKey = "";
       },
       syncOrchestrationChat: () => this.chats.syncOrchestrationChat(),
       beginProviderChange: () => this.relay?.beginProviderChange(),
@@ -1238,8 +1216,11 @@ export class ApplicationHost {
     );
   }
 
+  /** True while the scoped project, or the selected one outside a scope, has a live batch. */
   get active(): boolean {
-    return [...this.batches.values()].some((batch) => batch.active);
+    return [...this.projectHost.scopeOrSelected.state.batches.values()].some(
+      (batch) => batch.active,
+    );
   }
 
   get connected(): boolean {
@@ -1290,7 +1271,7 @@ export class ApplicationHost {
     );
   }
 
-  private changed(projectId: string | null = this.projectHost.current.id): void {
+  private changed(projectId: string | null = this.projectHost.scopeOrSelected.id): void {
     const owner =
       projectId === this.projectHost.fallback.id
         ? this.projectHost.fallback
@@ -1343,18 +1324,32 @@ export class ApplicationHost {
     this.queue = result.catch(() => {});
     return result;
   }
+  /**
+   * Serializes an operation with every other action. It keeps its caller's project scope and
+   * adds none: outside a scope the operation may not read project state.
+   */
   private exclusive<T>(operation: () => Promise<T>): Promise<T> {
-    const owner = this.projectHost.current;
+    const owner = this.projectHost.scope;
     return this.queueAction(() => {
       if (this.closing) throw new Error("The app is stopping");
+      if (!owner) return operation();
       this.projectHost.assertCurrent(owner);
       return this.projectHost.run(owner, operation);
     });
   }
 
+  /**
+   * Serializes an application lifecycle operation in the project shown. Restoring, connecting
+   * a database and opening a folder are what open, replace and close the selection, so the
+   * selected project is their subject and not an implicit target.
+   */
+  private lifecycle<T>(operation: () => Promise<T>): Promise<T> {
+    return this.projectHost.run(this.projectHost.scopeOrSelected, () => this.exclusive(operation));
+  }
+
   /** Reconnects to the database remembered from the previous launch, optionally initializing the default database when none is selected. */
   restore(options: { prepareDefaultDatabase?: boolean } = {}): Promise<void> {
-    return this.exclusive(async () => {
+    return this.lifecycle(async () => {
       try {
         await this.modelDefaults.load();
       } catch {
@@ -1445,7 +1440,7 @@ export class ApplicationHost {
 
   /** Private management-only setup; never replaces a connected database or invokes browser dialogs. */
   prepareInitialDatabase(): Promise<{ state: "ready" }> {
-    return this.exclusive(async () => {
+    return this.lifecycle(async () => {
       const path = await prepareSetupDatabase(
         this.env,
         this.storage.preferences,
@@ -1526,7 +1521,7 @@ export class ApplicationHost {
   ): Promise<void> {
     const operationId = randomUUID();
     const began = Date.now();
-    return this.exclusive(async () => {
+    return this.lifecycle(async () => {
       this.assertDatabaseRequest(databaseEpoch);
       await this.ragIndex.cancelRag();
       await this.search.clearSearch();
@@ -1587,7 +1582,7 @@ export class ApplicationHost {
 
   /** Opens a folder chosen by the user and adds it to the project history. */
   open(directory: string, databaseEpoch = this.projectHost.databaseEpoch): Promise<void> {
-    return this.databaseWrite(databaseEpoch, () => this.openDirectory(directory));
+    return this.lifecycleWrite(databaseEpoch, () => this.openDirectory(directory));
   }
 
   /** Read-only Git readiness inspection for pre-open confirmation summaries. */
@@ -1649,7 +1644,7 @@ export class ApplicationHost {
 
   /** Opens a folder only if it is already in the connected database's history. */
   openProject(path: string, databaseEpoch?: number): Promise<void> {
-    return this.databaseWrite(databaseEpoch, async () => {
+    return this.lifecycleWrite(databaseEpoch, async () => {
       if (!this.projects.some((project) => project.path === path))
         throw new Error("This project is not in the database's history");
       await this.openDirectory(path);
@@ -1658,7 +1653,7 @@ export class ApplicationHost {
 
   /** Removes a project from the history. Its folder and run records are not touched. */
   removeProject(path: string, databaseEpoch?: number): Promise<void> {
-    return this.databaseWrite(databaseEpoch, async () => {
+    return this.lifecycleWrite(databaseEpoch, async () => {
       const database = this.requireDatabase();
       if (!this.projects.some((project) => project.path === path))
         throw new Error("This project is not in the database's history");
@@ -1671,7 +1666,7 @@ export class ApplicationHost {
 
   /** Clears the whole project history after confirmation. Resolves false when declined. */
   clearProjects(databaseEpoch?: number): Promise<boolean> {
-    return this.databaseWrite(databaseEpoch, async () => {
+    return this.lifecycleWrite(databaseEpoch, async () => {
       const database = this.requireDatabase();
       if (this.projects.length === 0) return true;
       const confirmed = await this.dialogs.confirm(
@@ -1875,7 +1870,7 @@ export class ApplicationHost {
     }
     const owner = request.target.projectId
       ? this.projectHost.byId(request.target.projectId)
-      : this.projectHost.current;
+      : this.projectHost.implied();
     if (owner.closed) throw new Error("This project is no longer open");
     const workspace = owner.state.workspace;
     if (!workspace) throw new Error("Choose a folder first");
@@ -2019,7 +2014,7 @@ export class ApplicationHost {
     this.gitState = undefined;
     await this.runs.cancelProjectDiffReads();
     this.reviews = undefined;
-    this.tasks = undefined;
+    this.projectState.tasks = undefined;
     for (const session of this.conversations.sessions) session.reviewTask = undefined;
     this.detach();
     this.workspace = undefined;
@@ -2052,6 +2047,13 @@ export class ApplicationHost {
     )
       throw new Error("The database instance changed. Reopen this view before trying again.");
     return epoch ?? this.projectHost.databaseEpoch;
+  }
+
+  /** A database write that opens, replaces or closes the project shown: see `lifecycle`. */
+  private lifecycleWrite<T>(epoch: number | undefined, operation: () => Promise<T>): Promise<T> {
+    return this.projectHost.run(this.projectHost.scopeOrSelected, () =>
+      this.databaseWrite(epoch, operation),
+    );
   }
 
   private databaseWrite<T>(epoch: number | undefined, operation: () => Promise<T>): Promise<T> {
@@ -2117,6 +2119,10 @@ export class ApplicationHost {
         );
       return;
     }
+    return this.projectHost.run(this.projectHost.selected, () => this.stopSelectedAgents());
+  }
+
+  private async stopSelectedAgents(): Promise<void> {
     const active = this.taskOperation;
     active?.abort.abort(new Error("Task operation cancelled"));
     await active?.done;
@@ -2180,6 +2186,11 @@ export class ApplicationHost {
 
   private async shutdownAgents(force: boolean): Promise<void> {
     if (this.relay) return this.shutdownOwners(force);
+    // Without Relay the registry serves one project: the selected one is the only owner.
+    return this.projectHost.run(this.projectHost.selected, () => this.shutdownProject(force));
+  }
+
+  private async shutdownProject(force: boolean): Promise<void> {
     const active = this.taskOperation;
     active?.abort.abort(new Error("Application is stopping"));
     for (const session of this.conversations.sessions) session.titleTask?.abort.abort();
