@@ -79,10 +79,116 @@ export const alertRecordSchema = z.strictObject({
 });
 export type AlertRecord = z.infer<typeof alertRecordSchema>;
 
+/**
+ * How much of an alert an operating-system notification shows (`SEC-1.6.11`): the alert's own
+ * title and detail, only what kind of alert it is, or only how many alerts need attention.
+ */
+export const notificationDetailSchema = z.enum(["full", "kind", "count"]);
+export type NotificationDetail = z.infer<typeof notificationDetailSchema>;
+
+export const notificationSettingsSchema = z.strictObject({
+  /** Approvals, questions, plans to review and sign-ins: work that waits until the user acts. */
+  needsYou: z.boolean(),
+  /** An agent finished its turn and is waiting for the next message. */
+  finished: z.boolean(),
+  /** Failures and warnings. */
+  problems: z.boolean(),
+  detail: notificationDetailSchema,
+});
+export type NotificationSettings = z.infer<typeof notificationSettingsSchema>;
+
+/** Most tools notify with full text and notify only for work that waits on the user. */
+export const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {
+  needsYou: true,
+  finished: false,
+  problems: true,
+  detail: "full",
+};
+
+/** The dedupe-key prefix of "an agent finished its turn" alerts. */
+export const FINISHED_ALERT_PREFIX = "event:turn-finished:";
+
+export type AlertCategory = "needs-you" | "finished" | "problem" | "info";
+
+/** Which notification setting an alert falls under, from its dedupe key and severity. */
+export function alertCategory(alert: Pick<AlertRecord, "dedupeKey" | "severity">): AlertCategory {
+  const key = alert.dedupeKey ?? "";
+  if (
+    key.startsWith("live:approval:") ||
+    key.startsWith("live:plan-draft:") ||
+    key.startsWith("live:sign-in:") ||
+    (key.startsWith("live:workflow:") && key.includes(":needs-input:"))
+  )
+    return "needs-you";
+  if (key.startsWith(FINISHED_ALERT_PREFIX)) return "finished";
+  return alert.severity === "info" ? "info" : "problem";
+}
+
+const CATEGORY_TITLES: Record<Exclude<AlertCategory, "info">, string> = {
+  "needs-you": "An agent needs you",
+  finished: "An agent finished",
+  problem: "Something needs attention",
+};
+
+/** One notification the shell may show, already reduced to the user's detail level. */
+export interface AttentionNotice {
+  id: string;
+  category: Exclude<AlertCategory, "info">;
+  title: string;
+  body?: string;
+}
+
+/**
+ * What the desktop shell reads to show notifications, a badge and tray status (`SEC-1.6.11`).
+ * `notices` lists unread alerts the user chose to be notified about, newest first.
+ */
+export interface AttentionSummary {
+  needsYou: number;
+  unread: number;
+  notices: AttentionNotice[];
+}
+
+export const ATTENTION_NOTICE_LIMIT = 20;
+
+/** The attention summary for these alerts and settings; text beyond the chosen detail is dropped. */
+export function attentionSummary(
+  alerts: readonly AlertRecord[],
+  settings: NotificationSettings,
+): AttentionSummary {
+  const unread = alerts.filter((alert) => !alert.read);
+  const needsYou = unread.filter((alert) => alertCategory(alert) === "needs-you").length;
+  const wanted = {
+    "needs-you": settings.needsYou,
+    finished: settings.finished,
+    problem: settings.problems,
+  };
+  const notices: AttentionNotice[] = [];
+  for (const alert of unread) {
+    const category = alertCategory(alert);
+    if (category === "info" || !wanted[category]) continue;
+    if (notices.length >= ATTENTION_NOTICE_LIMIT) break;
+    if (settings.detail === "full")
+      notices.push({
+        id: alert.id,
+        category,
+        title: alert.title,
+        ...(alert.detail ? { body: alert.detail } : {}),
+      });
+    else
+      notices.push({
+        id: alert.id,
+        category,
+        title: settings.detail === "kind" ? CATEGORY_TITLES[category] : "New alert in Code60",
+      });
+  }
+  return { needsYou, unread: unread.length, notices };
+}
+
 export interface AlertSnapshot {
   revision: number;
   unreadCount: number;
   alerts: AlertRecord[];
+  notifications: NotificationSettings;
 }
 
 export const alertRequestSchema = z.discriminatedUnion("action", [
@@ -92,12 +198,14 @@ export const alertRequestSchema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("mark-all-read") }),
   z.strictObject({ action: z.literal("dismiss"), id: z.uuid() }),
   z.strictObject({ action: z.literal("clear-read") }),
+  z.strictObject({ action: z.literal("set-notifications"), settings: notificationSettingsSchema }),
 ]);
 export type AlertRequest = z.infer<typeof alertRequestSchema>;
 
 export const alertStateFileSchema = z.strictObject({
   format: z.literal(ALERT_SCHEMA_VERSION),
   seededSchedulerHistory: z.boolean().optional(),
+  notifications: notificationSettingsSchema.optional(),
   dismissedKeys: z.array(dedupeKeySchema).max(ALERT_LIMITS.maxDismissedKeys),
   alerts: z.array(alertRecordSchema).max(ALERT_LIMITS.maxItems),
 });

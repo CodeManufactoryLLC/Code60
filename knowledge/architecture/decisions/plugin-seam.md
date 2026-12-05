@@ -1,5 +1,5 @@
 ---
-id: KB-ARCH-015
+id: KB-ARCH-016
 title: "ADR: Build-Time Plugin Seam"
 domain: architecture
 kind: adr
