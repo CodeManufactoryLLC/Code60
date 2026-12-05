@@ -38,6 +38,7 @@ export async function summarizeSearch(
       renderSearchSummaryPrompt(query, sources, instructions),
       combined,
       {
+        promptId: "utility.search-overview",
         helperKind: "search-summary",
         outputLimit: SEARCH_SUMMARY_LIMIT,
         onOverflow: () => failure.abort(new Error("Overview response is too large")),

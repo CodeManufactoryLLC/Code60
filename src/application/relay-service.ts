@@ -30,7 +30,9 @@ import {
   parseActivityContextArgs,
   planMarkdown,
   RELAY_OPERATING_ADDENDUM,
+  renderCustomAssistantInstructions,
   renderRelayAcceptedPlanPrompt,
+  renderRelayFeedbackPrefix,
 } from "../bridge/index.js";
 import type { SessionResourceFactory } from "../core/index.js";
 import {
@@ -220,7 +222,11 @@ export class RelayService {
   }
   private knowledgeContext(): string {
     const operating = this.identity
-      ? `${instructions.replace("You are Relay,", () => `You are ${this.identity?.name},`)}\n\n--- Special instructions ---\n${this.identity.instructions}`
+      ? renderCustomAssistantInstructions(
+          instructions,
+          this.identity.name,
+          this.identity.instructions,
+        )
       : instructions;
     if (!this.knowledge) return operating;
     let context: string;
@@ -1940,7 +1946,7 @@ export class RelayService {
             this.scope = randomUUID();
             const sent = await chat.reply(
               run.id,
-              `Human feedback for originating task ${feedback.taskId}.\n\n${feedback.text}`,
+              renderRelayFeedbackPrefix(feedback.taskId, feedback.text),
               "automatic",
             );
             if (!sent) throw new Error("Relay did not send the feedback");

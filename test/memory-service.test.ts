@@ -414,7 +414,7 @@ describe.skipIf(!sqliteFtsAvailable())("scoped runtime memory and handoff", () =
     expect(
       helpers.sessions
         .flatMap((s) => s.prompts)
-        .every((prompt) => prompt.includes("Memory is off: memories must be an empty array")),
+        .every((prompt) => prompt.includes('Memory is off: return "memories":[]')),
     ).toBe(true);
     m.dispose();
   });

@@ -467,6 +467,7 @@ test("browser: Carbon application navigation, appearance controls and retained d
       "Task",
       "Utility",
       "Worker",
+      "Workflow",
     ]);
     await expect(promptPanel.locator(".prompt-editor-id-badge code")).toHaveText(
       "contract.operating",

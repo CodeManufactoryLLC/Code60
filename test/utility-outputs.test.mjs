@@ -8,8 +8,10 @@ import {
   utilityCases,
 } from "../scripts/utility-outputs.mjs";
 import * as contracts from "../src/contracts/index.js";
+import { chatTitleFromReply } from "../src/core/chat-title.js";
 
-const cases = utilityCases(contracts);
+const cases = utilityCases(contracts, chatTitleFromReply);
+const title = (reply) => gradeTitle(reply, chatTitleFromReply);
 const failed = (checks) => checks.filter((item) => !item.pass).map((item) => item.name);
 
 describe("utility output cases", () => {
@@ -41,20 +43,29 @@ describe("utility output cases", () => {
 
 describe("title grader", () => {
   it("accepts a short plain title", () => {
-    expect(failed(gradeTitle("Fix ledger rounding\n"))).toEqual([]);
+    expect(failed(title("Fix ledger rounding\n"))).toEqual([]);
+  });
+
+  it("grades the title Code60 shows: a long reply is fitted at a whole word", () => {
+    expect(failed(title("Fix ledger rounding bug"))).toEqual([]);
+    expect(failed(title('"Ledger fix"'))).toEqual([]);
   });
 
   it("reports each broken rule by name", () => {
-    expect(failed(gradeTitle("Fix ledger rounding bug"))).toEqual(["has at most 19 characters"]);
-    expect(failed(gradeTitle('"Ledger fix"'))).toEqual(["has no wrapping quotes or markup"]);
-    expect(failed(gradeTitle("**Ledger fix**"))).toEqual(["has no wrapping quotes or markup"]);
-    expect(failed(gradeTitle("Ledger\nfix"))).toEqual(["is one line"]);
-    expect(failed(gradeTitle("  "))).toContain("is not empty");
+    expect(failed(title("**Ledger fix**"))).toEqual(["shows no wrapping quotes or markup"]);
+    expect(failed(title("Ledger\nfix"))).toEqual([
+      "Code60 accepts the reply as a title",
+      "shows no wrapping quotes or markup",
+      "keeps whole words",
+    ]);
+    expect(failed(title("  "))).toContain("Code60 accepts the reply as a title");
+    // One word longer than the limit can only be cut inside the word.
+    expect(failed(title("Internationalization"))).toEqual(["keeps whole words"]);
   });
 
   it("counts characters, not UTF-16 units, and allows an apostrophe", () => {
-    expect(failed(gradeTitle("Arreglar sesión 😀😀😀"))).toEqual([]);
-    expect(failed(gradeTitle("Fix user's login"))).toEqual([]);
+    expect(failed(title("Arreglar sesión 😀😀😀"))).toEqual([]);
+    expect(failed(title("Fix user's login"))).toEqual([]);
   });
 });
 

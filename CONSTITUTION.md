@@ -72,3 +72,11 @@ This document is the highest source of authority for agents working in this repo
 - `CON-8.1.1` [knowledge/governance/branching-standards.md](knowledge/governance/branching-standards.md) (`KB-GOV-004`) is the canonical normative branching and release-line policy for Code60; all `BRANCH-*` stipulations in that document MUST be enforced as binding constitutional requirements for every branch, pull request, and release.
 - `CON-8.1.2` `main` MUST remain releasable at all times, so that a hotfix never waits for work planned for a later minor or major release.
 - `CON-8.1.3` Agents and contributors MUST NOT weaken, bypass, or silently alter a `BRANCH-*` stipulation or the rulesets in `.github/rulesets/`; any intentional change to a branching rule MUST explicitly update [knowledge/governance/branching-standards.md](knowledge/governance/branching-standards.md) with rationale in the same pull request.
+
+## 9. Prompt Evaluation
+
+### 9.1 Binding prompt evaluation stipulations
+
+- `CON-9.1.1` [knowledge/governance/prompt-eval-standards.md](knowledge/governance/prompt-eval-standards.md) (`KB-GOV-005`) is the canonical normative policy for prompts Code60 sends to models; all `EVAL-*` stipulations in that document MUST be enforced as binding constitutional requirements across prompt text, send sites, eval cases, graders, thresholds and eval records.
+- `CON-9.1.2` A change that adds or changes a prompt Code60 sends to a model MUST, in the same pull request, catalogue it, give it eval coverage, and commit an eval record for its current text that meets its threshold, or carry an expiring, issue-linked waiver; `npm run check` MUST fail otherwise.
+- `CON-9.1.3` Agents and contributors MUST NOT weaken, bypass, or silently alter an `EVAL-*` stipulation, a grader, a threshold or a committed eval record to pass a gate; any intentional change to a prompt evaluation rule MUST explicitly update [knowledge/governance/prompt-eval-standards.md](knowledge/governance/prompt-eval-standards.md) with rationale in the same pull request.

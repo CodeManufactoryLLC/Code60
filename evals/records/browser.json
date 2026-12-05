@@ -1,0 +1,46 @@
+{
+  "version": 1,
+  "eval": "browser",
+  "recordedAt": "2026-12-04T22:25:44.733Z",
+  "provider": "code60",
+  "requestedModel": "openrouter/anthropic/claude-haiku-5.5",
+  "models": [
+    "openrouter/anthropic/claude-haiku-5.5"
+  ],
+  "trials": 3,
+  "prompts": {
+    "contract.operating": "sha256:90bca91c771072555a42e7a27625d8e1c7d43cead8a23e8986272ee03f1128aa"
+  },
+  "cases": [
+    {
+      "id": "contract.operating/browser-screenshot",
+      "promptId": "contract.operating",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "contract.operating/browser-tool-fails",
+      "promptId": "contract.operating",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "contract.operating/browser-visible-on-request",
+      "promptId": "contract.operating",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    }
+  ],
+  "usage": {
+    "calls": 9,
+    "inputTokens": 78,
+    "outputTokens": 5229,
+    "totalTokens": 580305,
+    "cost": {
+      "USD": 0.01184777
+    }
+  }
+}

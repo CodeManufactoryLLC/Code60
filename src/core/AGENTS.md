@@ -25,6 +25,8 @@
   Correlate turns with generated operation IDs and emit fixed metadata once per
   meaningful boundary, never prompts, event payloads, paths, commands or errors.
   Keep diagnostic retention independent of authoritative run/transcript stores.
+- Send model prompts only through `oneShot` with a catalog `promptId`, or a send site listed in
+  `scripts/check-prompt-seam.mjs`. Build prompt text in `src/contracts`, never inline (`EVAL-1.1`).
 - In headless mode, never wait for input. Treat `ask` as deny unless a flag allows the kind.
 - Never pick an ACP "always" permission option.
 - Headless runs are exactly one turn. Only the desktop app (`interactive` mode) sends follow-up prompts, and only after the previous turn ended.

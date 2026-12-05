@@ -17,6 +17,7 @@ function setup(script: (text: string, session: FakeSession) => "end_turn" | "han
   const controller = new AbortController();
   const overflows: number[] = [];
   const options = {
+    promptId: "utility.chat-title" as const,
     helperKind: "chat-title" as const,
     outputLimit: 10,
     onOverflow: () => overflows.push(1),
@@ -103,6 +104,15 @@ describe("kernel contract: oneShot (K1 + K2, deny-all K3)", () => {
       oneShot(agents, spec, "Never", new AbortController().signal, options),
     ).rejects.toThrow("provider missing");
     expect(agents.sessions).toEqual([]);
+  });
+
+  it("refuses a prompt that has no prompt catalog entry, before starting an agent", async () => {
+    const { agents, controller, options } = setup();
+    const uncatalogued = { ...options, promptId: "utility.not-catalogued" as "utility.chat-title" };
+    await expect(oneShot(agents, spec, "Never", controller.signal, uncatalogued)).rejects.toThrow(
+      "Unknown prompt catalog ID 'utility.not-catalogued'",
+    );
+    expect(agents.specs).toEqual([]);
   });
 
   it("stops an agent whose start completes after the signal aborted, without prompting it", async () => {

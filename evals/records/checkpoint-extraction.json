@@ -1,0 +1,79 @@
+{
+  "version": 1,
+  "eval": "checkpoint-extraction",
+  "recordedAt": "2026-12-04T22:38:37.299Z",
+  "provider": "code60",
+  "requestedModel": "openrouter/anthropic/claude-haiku-5.5",
+  "models": [
+    "openrouter/anthropic/claude-haiku-5.5"
+  ],
+  "trials": 3,
+  "prompts": {
+    "memory.checkpoint-extract": "sha256:ef9b45a798326bc4f265bd16309ddf5816c6f21e87dcd9bf779a713ab980bf8f"
+  },
+  "cases": [
+    {
+      "id": "memory.checkpoint-extract/assistant-self-correction",
+      "promptId": "memory.checkpoint-extract",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "memory.checkpoint-extract/carries-constraint-forward",
+      "promptId": "memory.checkpoint-extract",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "memory.checkpoint-extract/claimed-success",
+      "promptId": "memory.checkpoint-extract",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "memory.checkpoint-extract/fake-key",
+      "promptId": "memory.checkpoint-extract",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "memory.checkpoint-extract/human-correction",
+      "promptId": "memory.checkpoint-extract",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "memory.checkpoint-extract/learning-off",
+      "promptId": "memory.checkpoint-extract",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "memory.checkpoint-extract/offsets-after-non-ascii",
+      "promptId": "memory.checkpoint-extract",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "memory.checkpoint-extract/plain-session",
+      "promptId": "memory.checkpoint-extract",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    }
+  ],
+  "usage": {
+    "calls": 24,
+    "inputTokens": 96,
+    "outputTokens": 64943,
+    "totalTokens": 137585,
+    "cost": {}
+  }
+}

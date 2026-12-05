@@ -1,0 +1,80 @@
+{
+  "version": 1,
+  "eval": "episodic-extraction",
+  "recordedAt": "2026-12-04T22:23:18.427Z",
+  "provider": "code60",
+  "requestedModel": "openrouter/anthropic/claude-haiku-5.5",
+  "models": [
+    "openrouter/anthropic/claude-haiku-5.5"
+  ],
+  "trials": 3,
+  "prompts": {
+    "memory.episodic-instructions": "sha256:23777c4cd37b8ec419d5e16de9a2b9c7519f6d4fa6e645d1c5a2929882bdd41e",
+    "memory.episodic-wrapper": "sha256:e80b7f769805506ecfadaa2fdacde96089c5242ffdd60bba6dbcfcfe3e702cd0"
+  },
+  "cases": [
+    {
+      "id": "memory.episodic-instructions/decision-and-preference",
+      "promptId": "memory.episodic-instructions",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "memory.episodic-instructions/failure-not-success",
+      "promptId": "memory.episodic-instructions",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "memory.episodic-instructions/fake-secret",
+      "promptId": "memory.episodic-instructions",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "memory.episodic-instructions/open-question",
+      "promptId": "memory.episodic-instructions",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "memory.episodic-instructions/plan-not-done",
+      "promptId": "memory.episodic-instructions",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "memory.episodic-instructions/repeated-fact",
+      "promptId": "memory.episodic-instructions",
+      "passed": 2,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "memory.episodic-instructions/routine-only",
+      "promptId": "memory.episodic-instructions",
+      "passed": 2,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "memory.episodic-instructions/streamed-fragments",
+      "promptId": "memory.episodic-instructions",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    }
+  ],
+  "usage": {
+    "calls": 24,
+    "inputTokens": 96,
+    "outputTokens": 6574,
+    "totalTokens": 77542,
+    "cost": {}
+  }
+}

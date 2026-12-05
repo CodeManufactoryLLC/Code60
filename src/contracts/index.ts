@@ -40,6 +40,7 @@ export * from "./product.js";
 export * from "./project-search.js";
 export * from "./project-tasks.js";
 export * from "./prompt-catalog.js";
+export * from "./prompt-evals.js";
 export * from "./prompts.js";
 export * from "./provider-login.js";
 export * from "./search-summary.js";

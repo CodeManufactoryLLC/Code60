@@ -1,11 +1,20 @@
 import type { AgentSpec, Agents, StopReason } from "../../agents/index.js";
-import type { UsageHelperKind } from "../../contracts/index.js";
+import {
+  findPromptCatalogEntry,
+  type InternalPromptId,
+  type UsageHelperKind,
+} from "../../contracts/index.js";
 import { collectOutput, type OutputCollector, promptTurn, type TurnOptions } from "./turns.js";
 
 /** Time the agent gets to exit after its one turn before it is killed. */
 const STOP_GRACE_MS = 1_000;
 
 export interface OneShotOptions extends TurnOptions {
+  /**
+   * The catalog entry this prompt is built from. Required so that no helper prompt reaches a
+   * model without a catalog entry and eval coverage (EVAL-1.1.2).
+   */
+  promptId: InternalPromptId;
   /** Usage attribution for the helper surface. */
   helperKind: UsageHelperKind;
   /** Largest reply, in characters. */
@@ -31,6 +40,8 @@ export async function oneShot(
   signal: AbortSignal,
   options: OneShotOptions,
 ): Promise<OneShotResult> {
+  if (!findPromptCatalogEntry(options.promptId))
+    throw new Error(`Unknown prompt catalog ID '${options.promptId}'`);
   signal.throwIfAborted();
   const session = await agents.start(
     { ...spec, usage: { ...spec.usage, surface: "helper", helperKind: options.helperKind } },

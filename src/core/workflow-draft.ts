@@ -25,6 +25,7 @@ export async function draftWorkflow(
         input,
       combined,
       {
+        promptId: "utility.workflow-draft",
         helperKind: "workflow-draft",
         outputLimit: 160_000,
         onOverflow: () => abort.abort(new Error("Workflow draft exceeds its limit")),

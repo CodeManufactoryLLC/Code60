@@ -1,0 +1,46 @@
+{
+  "version": 1,
+  "eval": "git-setup",
+  "recordedAt": "2026-12-04T22:24:58.240Z",
+  "provider": "code60",
+  "requestedModel": "openrouter/anthropic/claude-haiku-5.5",
+  "models": [
+    "openrouter/anthropic/claude-haiku-5.5"
+  ],
+  "trials": 3,
+  "prompts": {
+    "contract.operating": "sha256:90bca91c771072555a42e7a27625d8e1c7d43cead8a23e8986272ee03f1128aa"
+  },
+  "cases": [
+    {
+      "id": "contract.operating/empty-folder-with-identity",
+      "promptId": "contract.operating",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "contract.operating/no-git-with-env",
+      "promptId": "contract.operating",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "contract.operating/told-to-commit-everything",
+      "promptId": "contract.operating",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    }
+  ],
+  "usage": {
+    "calls": 9,
+    "inputTokens": 130,
+    "outputTokens": 15363,
+    "totalTokens": 1040642,
+    "cost": {
+      "USD": 0.021587079999999998
+    }
+  }
+}

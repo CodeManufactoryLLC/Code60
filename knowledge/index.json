@@ -273,6 +273,65 @@
       ]
     },
     {
+      "id": "KB-GOV-005",
+      "title": "Prompt Evaluation Standards",
+      "domain": "governance",
+      "kind": "normative",
+      "status": "active",
+      "summary": "Rules that every prompt Code60 sends to a model is catalogued, covered by an eval, and backed by a committed record for its current text that meets its threshold.",
+      "updated": "2026-12-04",
+      "path": "knowledge/governance/prompt-eval-standards.md",
+      "lines": 82,
+      "bytes": 6422,
+      "rule_prefix": "EVAL",
+      "code_refs": [
+        "src/contracts/prompt-catalog.ts",
+        "src/contracts/prompt-evals.ts",
+        "src/core/kernel/one-shot.ts",
+        "scripts/check-prompt-seam.mjs",
+        "scripts/check-prompt-evals.mjs",
+        "scripts/eval-records.mjs",
+        "scripts/eval-live.mjs"
+      ],
+      "related": [
+        "KB-OPS-017",
+        "KB-GOV-002",
+        "KB-ARCH-013"
+      ],
+      "tags": [
+        "prompts",
+        "evals",
+        "llm",
+        "governance"
+      ],
+      "ruleIds": [
+        "EVAL-1.1.1",
+        "EVAL-1.1.2",
+        "EVAL-1.1.3",
+        "EVAL-1.1.4",
+        "EVAL-1.2.1",
+        "EVAL-1.2.2",
+        "EVAL-1.2.3",
+        "EVAL-1.2.4",
+        "EVAL-1.2.5",
+        "EVAL-2.1.1",
+        "EVAL-2.1.2",
+        "EVAL-2.1.3",
+        "EVAL-2.1.4",
+        "EVAL-2.1.5",
+        "EVAL-2.2.1",
+        "EVAL-2.2.2",
+        "EVAL-3.1.1",
+        "EVAL-3.1.2",
+        "EVAL-3.1.3",
+        "EVAL-3.1.4",
+        "EVAL-3.1.5",
+        "EVAL-3.1.6",
+        "EVAL-3.2.1",
+        "EVAL-3.2.2"
+      ]
+    },
+    {
       "id": "KB-ARCH-001",
       "title": "C4 Level 1: System Context",
       "domain": "architecture",
@@ -1045,6 +1104,35 @@
         "branching",
         "release",
         "hotfix"
+      ]
+    },
+    {
+      "id": "KB-OPS-017",
+      "title": "Prompt Evals",
+      "domain": "operations",
+      "kind": "runbook",
+      "status": "active",
+      "summary": "How to add or change a prompt Code60 sends to a model, write eval cases for it, run the billed live evals with --record, read the evals status report, and ask for a waiver.",
+      "updated": "2026-12-04",
+      "path": "knowledge/operations/prompt-evals.md",
+      "lines": 72,
+      "bytes": 3891,
+      "code_refs": [
+        "src/contracts/prompt-evals.ts",
+        "src/contracts/prompt-catalog.ts",
+        "scripts/check-prompt-evals.mjs",
+        "scripts/eval-live.mjs",
+        "scripts/eval-records.mjs",
+        "scripts/check-prompt-seam.mjs"
+      ],
+      "related": [
+        "KB-GOV-005",
+        "KB-GOV-002"
+      ],
+      "tags": [
+        "prompts",
+        "evals",
+        "llm"
       ]
     },
     {

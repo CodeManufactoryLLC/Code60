@@ -21,7 +21,12 @@ import {
   type PermissionAnswer,
   type PermissionRequest,
 } from "../agents/index.js";
-import type { WorkflowEvent, WorkflowSnapshot } from "../contracts/index.js";
+import {
+  renderWorkflowTurn,
+  WORKFLOW_VERDICT_REPAIR,
+  type WorkflowEvent,
+  type WorkflowSnapshot,
+} from "../contracts/index.js";
 import { PRIVATE_DIRECTORY_MODE, PRIVATE_FILE_MODE } from "../platform/index.js";
 import { isBuiltinCodebaseSearchPermission } from "./codebase-chunker.js";
 import { type SessionResourceFactory, sessionResourceAgents } from "./session-resources.js";
@@ -1043,16 +1048,11 @@ export class WorkflowEngine {
           operatorGuidance: r.guidance.join("\n").slice(-65_536),
           ...(role === "verifier" ? { candidate: r.candidate } : {}),
         };
-        const instructions =
-          role === "worker"
-            ? 'Implement the assigned task using your normal tools in this project. Preserve prior edits, HEAD and staging. Install dependencies and run the relevant checks. Finish commands and stop temporary background services before submitting. Act on feedback from independent review. End with one line of JSON: {"kind":"result","summary":"result and executed checks"}.'
-            : 'Independently verify the candidate in the current repository against the verification prompt. Inspect and test it yourself. Leave the source unchanged. If task.checks are specified, run each command with your own harness and include a checks array in the final JSON with command (exact), passed (boolean), and evidence (observed output) for each. End with one line of JSON: {"kind":"verdict","decision":"accept" or "reject","reason":"specific evidence or actionable repair instructions"}.';
-
         this.save(r, "turn_started", { role, session: sessionId, task: task.name });
         const raw = await this.runTurn(
           r,
           managed,
-          `${instructions} Only for a genuine decision about intent or scope, end with {"kind":"question","question":"decision needed"}.\n${JSON.stringify(data)}`,
+          renderWorkflowTurn(role === "worker" ? "worker" : "verifier", JSON.stringify(data)),
         );
         if (this.closing || r.status !== "running") return;
 
@@ -1067,8 +1067,7 @@ export class WorkflowEngine {
 
         if (!reply.success && role === "verifier" && r.formatErrors < r.plan.repairs) {
           r.formatErrors++;
-          r.feedback =
-            "Your verdict could not be parsed. Return the specified JSON verdict and evidence.";
+          r.feedback = WORKFLOW_VERDICT_REPAIR;
           this.save(r, "invalid_verdict", { session: sessionId });
           continue;
         }

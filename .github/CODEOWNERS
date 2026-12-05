@@ -24,5 +24,11 @@
 /scripts/git-hooks.mjs @matthewholliday
 /scripts/scan-secrets.mjs @matthewholliday
 /test/boundaries.test.ts @matthewholliday
+
+# Prompt eval governance: thresholds, waivers, graders' evidence and committed records
+/evals/ @matthewholliday
+/src/contracts/prompt-evals.ts @matthewholliday
+/scripts/eval-records.mjs @matthewholliday
+/scripts/eval-live.mjs @matthewholliday
 /test/workflows.test.mjs @matthewholliday
 /test/security-workflow.test.mjs @matthewholliday

@@ -4,8 +4,10 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { createMcpGateway } from "../dist/application/mcp-gateway.js";
+import * as contracts from "../dist/contracts/index.js";
 import { defaultDeps, loadConfig } from "../dist/core/index.js";
 import { estimateTurnUsage } from "../dist/core/usage-estimator.js";
+import { buildRecord, caseFailures, recordPath } from "./eval-records.mjs";
 import {
   mergeUsage,
   modelChange,
@@ -18,8 +20,11 @@ import {
 
 // Shared live runner for the opt-in, billed prompt evals. Never used by the routine test suite.
 // Common flags: [--dry-run] [--trials 3] [--only <case id>] [--provider <name>]
-//               [--model <value>] [--list-models] [--concurrency 4]
+//               [--model <value>] [--list-models] [--concurrency 4] [--record]
 // Pin --model for results you intend to compare: a provider default can change between runs.
+// --record writes the committed summary to evals/records/<eval>.json after a full run; see
+// knowledge/operations/prompt-evals.md. A run passes when every case meets its threshold in
+// src/contracts/prompt-evals.ts.
 
 const CALL_TIMEOUT_MS = 90_000;
 // An orchestrator turn can make several tool calls before it replies.
@@ -41,8 +46,13 @@ export function liveOptions() {
       model: { type: "string" },
       "list-models": { type: "boolean", default: false },
       concurrency: { type: "string", default: "4" },
+      record: { type: "boolean", default: false },
     },
   });
+  if (values.record && values.only.length)
+    throw new Error("--record needs a full run: drop --only so every case is recorded");
+  if (values.record && (values["dry-run"] || values["list-models"]))
+    throw new Error("--record needs a live run: drop --dry-run and --list-models");
   const count = (name, max) => {
     const value = Number(values[name]);
     if (!Number.isInteger(value) || value < 1 || value > max)
@@ -254,6 +264,52 @@ export async function openLive(name, options) {
   };
 }
 
+const repository = fileURLToPath(new URL("../", import.meta.url));
+
+/**
+ * Applies the registry thresholds to a finished run, prints what missed them, and with --record
+ * writes the committed summary. Returns the threshold failures; the caller sets the exit code.
+ * @param run {name, options, provider, models, trials, cases: {id, promptId, passed, trials, errors}[], usage}
+ */
+export async function settleRun({ name, options, provider, models, trials, cases, usage }) {
+  const failures = caseFailures(contracts, name, cases);
+  if (failures.length) {
+    console.log("\nBelow threshold (src/contracts/prompt-evals.ts):");
+    for (const line of failures) console.log(`  ${line}`);
+  } else console.log("\nEvery case met its threshold.");
+  if (options.record) {
+    const record = buildRecord(contracts, {
+      name,
+      provider,
+      requestedModel: options.model,
+      models,
+      trials,
+      cases,
+      usage,
+      recordedAt: new Date().toISOString(),
+    });
+    const file = join(repository, recordPath(name));
+    await mkdir(join(file, ".."), { recursive: true });
+    await writeFile(file, `${JSON.stringify(record, null, 2)}\n`);
+    console.log(`Record written: ${recordPath(name)}. Commit it with the prompt change.`);
+  }
+  return failures;
+}
+
+/** Every case with its completed and passing trial counts, including cases that never ran. */
+export function caseRows(cases, summary) {
+  return cases.map(({ id, promptId }) => {
+    const row = summary.find((item) => item.id === id);
+    return {
+      id,
+      promptId,
+      passed: row?.passed ?? 0,
+      trials: row?.trials ?? 0,
+      errors: row?.errors ?? 0,
+    };
+  });
+}
+
 /** Runs `run(job, index)` over the jobs, a few at a time. `run` must not throw. */
 export async function runPool(jobs, concurrency, run) {
   let next = 0;
@@ -271,7 +327,7 @@ export async function runPool(jobs, concurrency, run) {
  * call per case and trial, each reply graded by code. A case with `turns` and `tools()` instead
  * of `prompt` is an orchestrator conversation, graded as `grade(observedTurns, after) -> checks`; its
  * `tools({cwd})` makes that conversation's canned tools.
- * Exits 1 when any trial fails a check.
+ * Exits 1 when any case misses its threshold in src/contracts/prompt-evals.ts.
  * @param name labels the results folder under test-results
  */
 export async function runCheckedEval(name, allCases) {
@@ -352,10 +408,15 @@ export async function runCheckedEval(name, allCases) {
     }
     console.log(`\n${usageLine(usage)}`);
     console.log(`Private transcripts: ${file}`);
-    if (
-      summary.some((row) => row.passed < row.trials || row.trials === 0) ||
-      summary.length < cases.length
-    )
-      process.exitCode = 1;
+    const failures = await settleRun({
+      name,
+      options,
+      provider: live.provider,
+      models,
+      trials: options.trials,
+      cases: caseRows(cases, summary),
+      usage,
+    });
+    if (failures.length) process.exitCode = 1;
   }
 }

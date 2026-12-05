@@ -54,6 +54,7 @@ function initialExpandedDomains(): Record<PromptDomain, boolean> {
     task: true,
     utility: true,
     worker: true,
+    workflow: false,
   };
 }
 
