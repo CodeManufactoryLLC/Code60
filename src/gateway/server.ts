@@ -606,7 +606,7 @@ export async function startGateway(options: GatewayOptions = {}) {
       healRuntime: (opts) => application.heartbeat.healRuntime(opts),
     },
   });
-  application.knowledge.setHeartbeatStatus(() => heartbeat.redactedStatus());
+  application.knowledgeModel.knowledge.setHeartbeatStatus(() => heartbeat.redactedStatus());
   const debuggerService = new DebuggerService({
     env,
     runHealthCheck: (scope) => healthCheck.handle({ action: "run", scope }),
@@ -625,11 +625,11 @@ export async function startGateway(options: GatewayOptions = {}) {
   const missionControl = new MissionControlService({
     readDiskUsedPercent: () => readDiskUsedPercent(stateHome(env)),
     runningAgents: () =>
-      application.runningAgentCount() +
+      application.snapshots.runningAgentCount() +
       workflows.runningAgentCount() +
       (scheduler?.scheduler.activePromptExecutionCount() ?? 0),
     workingAgents: () =>
-      application.workingAgentCount() +
+      application.snapshots.workingAgentCount() +
       workflows.runningAgentCount() +
       (scheduler?.scheduler.activePromptExecutionCount() ?? 0),
     openDebugCases: () => debuggerService.snapshot().metrics.open,
@@ -848,16 +848,16 @@ export async function startGateway(options: GatewayOptions = {}) {
     if (!isController) return;
     application.clearDetailSubscriptions();
     runDeltas.clearDetails();
-    application.knowledge.resetRenderer();
-    application.setVisibility({ visible: false, worktrees: false });
+    application.knowledgeModel.knowledge.resetRenderer();
+    application.polling.setVisibility({ visible: false, worktrees: false });
     automations.reset();
     healthCheck.cancel();
     await Promise.allSettled([
       workflows.reset(),
-      application.cancelDiffReads(),
-      application.cancelGitSetup(),
-      application.cancelAgentSetup(),
-      application.clearSearch(),
+      application.runs.cancelDiffReads(),
+      application.git.cancelGitSetup(),
+      application.providers.cancelAgentSetup(),
+      application.search.clearSearch(),
     ]);
   };
   const saveSettings = (patch: {

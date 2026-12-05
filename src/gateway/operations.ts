@@ -92,7 +92,7 @@ export function applicationOperations(
     const result = await interactions.confirmProject(canonical, context, "open-project");
     if (!result.accepted) return false;
     if (result.disableAutoApprove) {
-      await controller.setOrchestrationAutoApproval(false);
+      await controller.providers.setOrchestrationAutoApproval(false);
     }
     return true;
   };
@@ -166,12 +166,12 @@ export function applicationOperations(
     "terminal-close": (request) => controller.terminals.close(request),
     "terminal-list": () => controller.terminals.list(),
 
-    "model-default": (action) => controller.modelDefault(action),
+    "model-default": (action) => controller.runs.modelDefault(action),
     "openrouter-key": (action) => controller.openRouterKey(action),
-    "github-connection": (action) => controller.github(action),
-    "github-overview": (request) => controller.githubOverview(request),
-    "github-repositories": () => controller.githubRepositories(),
-    "custom-agent": (value) => controller.customAgent(value),
+    "github-connection": (action) => controller.githubPage.github(action),
+    "github-overview": (request) => controller.githubPage.githubOverview(request),
+    "github-repositories": () => controller.githubPage.githubRepositories(),
+    "custom-agent": (value) => controller.chats.customAgent(value),
 
     "logs-query": (query) => {
       const directory = controller.snapshot().directory;
@@ -215,8 +215,8 @@ export function applicationOperations(
       controller.unsubscribeDetails(identity);
     },
     "relay-files": (value) => controller.setRelayFileContext(value),
-    "knowledge-renderer": () => controller.knowledge.rendererIdentity(),
-    "knowledge-report": (value) => controller.knowledge.report(value),
+    "knowledge-renderer": () => controller.knowledgeModel.knowledge.rendererIdentity(),
+    "knowledge-report": (value) => controller.knowledgeModel.knowledge.report(value),
 
     database: async ({ request: mode, databaseEpoch }) => {
       const epoch = controller.assertDatabaseRequest(databaseEpoch);
@@ -233,7 +233,7 @@ export function applicationOperations(
       controller.assertDatabaseRequest(epoch);
       if (!picked) return false;
       if (picked.disableAutoApprove) {
-        await controller.setOrchestrationAutoApproval(false);
+        await controller.providers.setOrchestrationAutoApproval(false);
       }
       await controller.open(picked.path, epoch);
       interactions.rememberFolderParent(picked.path);
@@ -247,54 +247,55 @@ export function applicationOperations(
     "project-remove": ({ request: path, databaseEpoch }) =>
       controller.removeProject(path, databaseEpoch),
     "project-clear": ({ databaseEpoch }) => controller.clearProjects(databaseEpoch),
-    files: (context) => controller.setFileContext(context),
-    poll: ({ keys, ...identity }) => controller.poll(keys, identity),
-    "poll-settings": (settings) => controller.setPollSettings(settings),
-    "poll-paused": (paused) => controller.setPollingPaused(paused),
-    visibility: (visibility) => controller.setVisibility(visibility),
+    files: (context) => controller.polling.setFileContext(context),
+    poll: ({ keys, ...identity }) => controller.polling.poll(keys, identity),
+    "poll-settings": (settings) => controller.polling.setPollSettings(settings),
+    "poll-paused": (paused) => controller.polling.setPollingPaused(paused),
+    visibility: (visibility) => controller.polling.setVisibility(visibility),
 
-    "orchestration-chat": (action) => controller.orchestrationChatAction(action),
-    "provider-action": (action) => controller.providerAction(action),
-    "setup-begin": (request) => controller.beginAgentSetup(request),
-    "setup-attempt": (request) => controller.attemptAgentSetup(request),
+    "orchestration-chat": (action) => controller.chats.orchestrationChatAction(action),
+    "provider-action": (action) => controller.providers.providerAction(action),
+    "setup-begin": (request) => controller.providers.beginAgentSetup(request),
+    "setup-attempt": (request) => controller.providers.attemptAgentSetup(request),
     "setup-provider-install": (request) =>
-      controller.startProviderSetup(request, interactions.currentOwner(), true),
+      controller.providers.startProviderSetup(request, interactions.currentOwner(), true),
     "setup-provider-login": (request) =>
-      controller.startProviderSetup(request, interactions.currentOwner(), false),
+      controller.providers.startProviderSetup(request, interactions.currentOwner(), false),
     "setup-provider-read": (identity) =>
-      controller.readProviderSetup(identity, interactions.currentOwner()),
+      controller.providers.readProviderSetup(identity, interactions.currentOwner()),
     "setup-provider-submit": (submission) =>
-      controller.submitProviderSetup(submission, interactions.currentOwner()),
+      controller.providers.submitProviderSetup(submission, interactions.currentOwner()),
     "setup-provider-cancel": (identity) =>
-      controller.cancelProviderSetup(identity, interactions.currentOwner()),
+      controller.providers.cancelProviderSetup(identity, interactions.currentOwner()),
     "setup-codex-install": (session) =>
-      controller.startCodexSetup(session, interactions.currentOwner(), true),
+      controller.providers.startCodexSetup(session, interactions.currentOwner(), true),
     "setup-codex-login": (session) =>
-      controller.startCodexSetup(session, interactions.currentOwner(), false),
+      controller.providers.startCodexSetup(session, interactions.currentOwner(), false),
     "setup-codex-read": (identity) =>
-      controller.readCodexSetup(identity, interactions.currentOwner()),
+      controller.providers.readCodexSetup(identity, interactions.currentOwner()),
     "setup-codex-cancel": (identity) =>
-      controller.cancelCodexSetup(identity, interactions.currentOwner()),
-    "setup-cancel": (session) => controller.cancelAgentSetup(session),
-    "setup-finish": (session) => controller.finishAgentSetup(session),
-    "setup-abandon": (session) => controller.abandonAgentSetup(session),
-    "orchestration-auto-approval": (enabled) => controller.setOrchestrationAutoApproval(enabled),
-    "orchestration-provider": (provider) => controller.setOrchestrationProvider(provider),
-    "orchestration-test": () => controller.testOrchestrationProvider(),
-    "orchestration-test-cancel": () => controller.cancelOrchestrationTest(),
+      controller.providers.cancelCodexSetup(identity, interactions.currentOwner()),
+    "setup-cancel": (session) => controller.providers.cancelAgentSetup(session),
+    "setup-finish": (session) => controller.providers.finishAgentSetup(session),
+    "setup-abandon": (session) => controller.providers.abandonAgentSetup(session),
+    "orchestration-auto-approval": (enabled) =>
+      controller.providers.setOrchestrationAutoApproval(enabled),
+    "orchestration-provider": (provider) => controller.providers.setOrchestrationProvider(provider),
+    "orchestration-test": () => controller.providers.testOrchestrationProvider(),
+    "orchestration-test-cancel": () => controller.providers.cancelOrchestrationTest(),
 
-    "memory-extract": (request) => controller.extractMemory(request),
-    "memory-cancel": (requestId) => controller.cancelMemoryExtraction(requestId),
+    "memory-extract": (request) => controller.memoryExtractions.extractMemory(request),
+    "memory-cancel": (requestId) => controller.memoryExtractions.cancelMemoryExtraction(requestId),
     "memory-snapshot": () => controller.memory.snapshot(),
     "memory-browse": (request) => controller.memory.browse(request),
     "memory-detail": ({ id }) => controller.memory.detail(id),
     "memory-action": (action) =>
       controller.memory.action(action, (title, detail) => interactions.confirm(title, detail)),
     "rag-status": () => controller.rag.status(),
-    "rag-rebuild": (identity) => controller.rebuildRag(identity),
-    "rag-retrieve": (query) => controller.retrieveRag(query),
-    "rag-cancel": (requestId) => controller.cancelRag(requestId),
-    "rag-clear": (identity) => controller.clearRag(identity),
+    "rag-rebuild": (identity) => controller.ragIndex.rebuildRag(identity),
+    "rag-retrieve": (query) => controller.ragIndex.retrieveRag(query),
+    "rag-cancel": (requestId) => controller.ragIndex.cancelRag(requestId),
+    "rag-clear": (identity) => controller.ragIndex.clearRag(identity),
     "codebase-index-overview": () => controller.codebase.overview(),
     "codebase-index-reindex": ({ repoKey }) => controller.codebase.reindexByKey(repoKey),
     "codebase-index-add": async () => {
@@ -315,36 +316,39 @@ export function applicationOperations(
     "codebase-index-search": ({ repoKey, ...searchArgs }) =>
       controller.codebase.searchByKey(repoKey, searchArgs),
 
-    "project-search": (value) => controller.searchProjects(value),
-    "project-search-page": (value) => controller.searchProjectsPage(value),
-    "project-search-cancel": (value) => controller.cancelProjectSearch(value),
+    "project-search": (value) => controller.search.searchProjects(value),
+    "project-search-page": (value) => controller.search.searchProjectsPage(value),
+    "project-search-cancel": (value) => controller.search.cancelProjectSearch(value),
     "project-search-open": async (value) => {
-      const opened = await controller.openSearchSource(value, (path) => confirmProjectOpen(path));
+      const opened = await controller.search.openSearchSource(value, (path) =>
+        confirmProjectOpen(path),
+      );
       if (opened?.source.project.path) {
         interactions.rememberFolderParent(opened.source.project.path);
       }
       return opened;
     },
-    "search-summary": (request) => controller.summarizeSearch(request),
-    "search-summary-cancel": (requestId) => controller.cancelSearchSummary(requestId),
+    "search-summary": (request) => controller.search.summarizeSearch(request),
+    "search-summary-cancel": (requestId) => controller.search.cancelSearchSummary(requestId),
 
-    start: (request) => controller.start(request),
+    start: (request) => controller.runs.start(request),
     "configuration-save": ({ request, databaseEpoch }) =>
-      controller.saveConfiguration(request, databaseEpoch),
+      controller.library.saveConfiguration(request, databaseEpoch),
     "configuration-delete": ({ request: id, databaseEpoch }) =>
-      controller.deleteConfiguration(id, databaseEpoch),
+      controller.library.deleteConfiguration(id, databaseEpoch),
     "prompt-save": ({ request, databaseEpoch }) =>
-      controller.savePromptTemplate(request, databaseEpoch),
+      controller.library.savePromptTemplate(request, databaseEpoch),
     "prompt-reset": ({ request: id, databaseEpoch }) =>
-      controller.resetPromptTemplate(id, databaseEpoch),
-    "command-save": ({ request, databaseEpoch }) => controller.saveCommand(request, databaseEpoch),
+      controller.library.resetPromptTemplate(id, databaseEpoch),
+    "command-save": ({ request, databaseEpoch }) =>
+      controller.library.saveCommand(request, databaseEpoch),
     "command-delete": ({ request, databaseEpoch }) =>
-      controller.deleteCommand(request, databaseEpoch),
+      controller.library.deleteCommand(request, databaseEpoch),
     "project-tasks-list": async (request) => controller.projectTasks.list(request),
     "project-task-save": (request) => controller.projectTasks.save(request),
     "project-task-place": (request) => controller.projectTasks.place(request),
     "project-task-delete": (request) => controller.projectTasks.delete(request),
-    action: (action) => controller.action(action),
+    action: (action) => controller.runs.action(action),
     "stop-all": async () => {
       if (
         await interactions.confirm(
@@ -355,23 +359,23 @@ export function applicationOperations(
         await controller.stopAll();
     },
 
-    "git-check": (project) => controller.checkGit(project),
-    "git-begin": (project) => controller.beginGitSetup(project),
-    "git-file": (request) => controller.previewGitSetupFile(request),
-    "git-initialize": (identity) => controller.initializeGit(identity),
-    "git-commit": (commit) => controller.commitGitSetup(commit),
-    "git-cancel": (project) => controller.cancelGitSetup(project),
-    "diff-read": (request) => controller.readDiff(request),
-    "diff-cancel": (identity) => controller.cancelDiff(identity),
-    "plan-read": (request) => controller.readPlan(request),
-    "plan-action": (action) => controller.planAction(action),
+    "git-check": (project) => controller.git.checkGit(project),
+    "git-begin": (project) => controller.git.beginGitSetup(project),
+    "git-file": (request) => controller.git.previewGitSetupFile(request),
+    "git-initialize": (identity) => controller.git.initializeGit(identity),
+    "git-commit": (commit) => controller.git.commitGitSetup(commit),
+    "git-cancel": (project) => controller.git.cancelGitSetup(project),
+    "diff-read": (request) => controller.runs.readDiff(request),
+    "diff-cancel": (identity) => controller.runs.cancelDiff(identity),
+    "plan-read": (request) => controller.planning.readPlan(request),
+    "plan-action": (action) => controller.planning.planAction(action),
     "relay-message": (value) => controller.readRelayMessage(value),
     "relay-review": (value) => controller.relayReview(value),
-    "task-action": (action) => controller.taskAction(action),
-    "review-action": (action) => controller.reviewAction(action),
-    "review-read": (request) => controller.readReview(request),
-    "review-capture": (request) => controller.captureReview(request),
-    "review-file": (request) => controller.readReviewFile(request),
+    "task-action": (action) => controller.reviewing.taskAction(action),
+    "review-action": (action) => controller.reviewing.reviewAction(action),
+    "review-read": (request) => controller.reviewing.readReview(request),
+    "review-capture": (request) => controller.reviewing.captureReview(request),
+    "review-file": (request) => controller.reviewing.readReviewFile(request),
 
     "web-link": ({ url }) => interactions.confirm("open-link", url),
   };

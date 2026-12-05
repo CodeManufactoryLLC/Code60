@@ -72,12 +72,12 @@ it("manages the OpenRouter key write-only and injects it only into the Code60 Ag
   expect(JSON.stringify(controller.snapshot())).not.toContain(KEY);
 
   // Setup offers key entry for Code60 Agent, and its connection probe receives the key.
-  await controller.beginAgentSetup({ mode: "primary" });
+  await controller.providers.beginAgentSetup({ mode: "primary" });
   const providers = controller.snapshot().agentSetup?.providers ?? [];
   expect(providers.find((provider) => provider.id === "code60")?.loginMethods).toEqual(["api-key"]);
   const sessionId = controller.snapshot().agentSetup?.session?.id ?? "";
-  await controller.attemptAgentSetup({ sessionId, provider: "code60" });
-  await controller.attemptAgentSetup({ sessionId, provider: "claude" }).catch(() => {});
+  await controller.providers.attemptAgentSetup({ sessionId, provider: "code60" });
+  await controller.providers.attemptAgentSetup({ sessionId, provider: "claude" }).catch(() => {});
   const code60 = agents.specs.find((spec) => spec.name === "code60");
   expect(code60?.env?.OPENROUTER_API_KEY).toBe(KEY);
   expect(
@@ -133,10 +133,10 @@ it("treats a key from the backend environment as read-only and gives it only to 
   expect(JSON.stringify(controller.snapshot())).not.toContain(KEY);
 
   // The setup probe of Code60 Agent receives the operator's key; no other provider does.
-  await controller.beginAgentSetup({ mode: "primary" });
+  await controller.providers.beginAgentSetup({ mode: "primary" });
   const sessionId = controller.snapshot().agentSetup?.session?.id ?? "";
-  await controller.attemptAgentSetup({ sessionId, provider: "code60" });
-  await controller.attemptAgentSetup({ sessionId, provider: "claude" }).catch(() => {});
+  await controller.providers.attemptAgentSetup({ sessionId, provider: "code60" });
+  await controller.providers.attemptAgentSetup({ sessionId, provider: "claude" }).catch(() => {});
   expect(agents.specs.find((spec) => spec.name === "code60")?.env?.OPENROUTER_API_KEY).toBe(KEY);
   expect(
     agents.specs
