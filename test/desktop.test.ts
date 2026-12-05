@@ -689,6 +689,32 @@ describe("retained project runtimes", {
     expect(controller.snapshot().openProjects).toEqual([]);
   });
 
+  it("removes a confirmed project from open and recent projects but keeps its folder", async () => {
+    await prepareRelay();
+    const database = controller.snapshot().database as string;
+    const a = await project("remove-a");
+    const b = await project("remove-b");
+    const recent = () => controller.snapshot().projects.map((entry) => entry.path);
+    expect(recent()).toEqual(expect.arrayContaining([a.path, b.path]));
+    confirm.mockResolvedValueOnce(false);
+    await controller.projectAction({ type: "remove", projectId: a.id });
+    expect(confirm).toHaveBeenLastCalledWith(
+      "remove-project",
+      expect.stringContaining(`Close ${a.path}`),
+    );
+    expect(controller.snapshot().openProjects?.map((entry) => entry.path)).toEqual([
+      a.path,
+      b.path,
+    ]);
+    expect(recent()).toContain(a.path);
+    await controller.projectAction({ type: "remove", projectId: a.id });
+    expect(controller.snapshot().openProjects?.map((entry) => entry.path)).toEqual([b.path]);
+    expect(recent()).not.toContain(a.path);
+    expect(recent()).toContain(b.path);
+    expect(await new ProjectSessionStore(database).load()).toEqual([b.path]);
+    expect((await fs.stat(a.path)).isDirectory()).toBe(true);
+  });
+
   it("warns on missing projects without erasing the saved set or blocking other projects", async () => {
     await prepareRelay();
     const a = await project("missing-a");

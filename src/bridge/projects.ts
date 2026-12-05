@@ -2,7 +2,7 @@ import { z } from "zod";
 import { parseValue } from "../contracts/index.js";
 
 const projectActionSchema = z.strictObject({
-  type: z.enum(["select", "close", "stop-folder"]),
+  type: z.enum(["select", "close", "remove", "stop-folder"]),
   projectId: z.string().uuid(),
 });
 export type ProjectAction = z.infer<typeof projectActionSchema>;

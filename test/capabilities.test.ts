@@ -433,7 +433,7 @@ describe("browser capability catalog", () => {
     expect(projects).toMatchObject({
       prerequisite: "database",
       access: expect.stringContaining(
-        "Chat History → New chat (Open Project Folder, New Session, Close Project)",
+        "Chat History → New chat (Open Project Folder, New Session, Close Project, Remove Project)",
       ),
       confirmation: expect.stringContaining("Select a folder and choose it"),
       limitations: expect.stringContaining(

@@ -46,6 +46,7 @@ export const confirmationPresentation = {
     danger: true,
   },
   "close-project": { title: "Close project?", action: "Close project", danger: true },
+  "remove-project": { title: "Remove project?", action: "Remove project", danger: true },
   "stop-folder": { title: "Stop folder?", action: "Stop folder", danger: true },
   "delete-configuration": {
     title: "Delete run configuration?",
