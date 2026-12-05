@@ -15,7 +15,6 @@ import type {
   DiffRequest,
   FileContext,
   FileSnapshot,
-  McpTable,
   MemoryExtractionResult,
   OpenRouterKeyAction,
   OpenRouterKeyState,
@@ -41,17 +40,10 @@ import {
   emitLog,
   expandCommand,
   type GitReadiness,
-  isActivityTool,
-  isCodebaseSearchTool,
-  isGithubTool,
-  isKnowledgeTool,
-  isMcpControlTool,
-  type McpControlTool,
   type Plan,
   type ProjectAction,
   type ProjectRequestIdentity,
   type ProjectTaskIdentity,
-  parseActivityContextArgs,
   parseDetailIdentity,
   parseDetailRequest,
   parseDiffIdentity,
@@ -67,8 +59,6 @@ import {
   parseRelayReview,
   parseRunSettings,
   parseTerminalOpen,
-  planMarkdown,
-  type Review,
   renderPrompt,
   type SavedChat,
   type TerminalSessionInfo,
@@ -114,7 +104,6 @@ import {
 import { probeAgent } from "./agent-connection.js";
 import { AgentSetup } from "./agent-setup.js";
 import { ApplicationAgents } from "./application-agents.js";
-import { BrowserAutomation } from "./browser-automation.js";
 import { ChatCheckpoints } from "./chat-checkpoints.js";
 import { savedChatReferences } from "./chat-reference.js";
 import { ChatStore } from "./chat-store.js";
@@ -129,11 +118,7 @@ import {
   composeSessionResources,
 } from "./codebase-service.js";
 import { createCodexProvider } from "./codex-provider.js";
-import {
-  type ChatSession,
-  ConversationCoordinator,
-  type Worker,
-} from "./conversation-coordinator.js";
+import { type ChatSession, ConversationCoordinator } from "./conversation-coordinator.js";
 import { ConversationReplies } from "./conversation-replies.js";
 import { DetailSubscriptions } from "./detail-subscriptions.js";
 import { DiffReads } from "./diff-reads.js";
@@ -142,6 +127,7 @@ import { readFiles } from "./files.js";
 import type { GitSetup } from "./git-setup.js";
 import { type GithubEnvironmentToken, GithubService } from "./github.js";
 import { HelperDirectory } from "./helper-directory.js";
+import { HostChatTools } from "./host-chat-tools.js";
 import { HostGit } from "./host-git.js";
 import { HostGithub } from "./host-github.js";
 import { HostHealth } from "./host-health.js";
@@ -160,17 +146,11 @@ import { HostSnapshots } from "./host-snapshots.js";
 import { logProjectId } from "./log-store.js";
 import { McpAuthentication, type McpAuthenticationPorts } from "./mcp-authentication.js";
 import type { McpConnectorRole } from "./mcp-configuration.js";
-import {
-  type ControlArgs,
-  formatWorkerUpdate,
-  parseControlArgs,
-  workerTranscript,
-} from "./mcp-control.js";
+import { formatWorkerUpdate } from "./mcp-control.js";
 import { createMcpGateway } from "./mcp-gateway.js";
 import { McpManagement } from "./mcp-management.js";
 import { McpOperations } from "./mcp-operations.js";
 import { McpRuntime, type McpRuntimePorts } from "./mcp-runtime.js";
-import { type McpTableRow, readMcpTool } from "./mcp-tables.js";
 import { MemoryService } from "./memory-service.js";
 import { ModelDefaults } from "./model-defaults.js";
 import { PlanStore } from "./plans.js";
@@ -222,69 +202,6 @@ export interface DesktopStorage {
 }
 
 const message = diagnosticMessage;
-function mcpSessionMetrics(events: readonly RunEvent[], now: number) {
-  const completed: number[] = [];
-  let prompt: { at: number; turn: number } | undefined;
-  const statuses: { status: string; at: number }[] = [];
-  const buckets = Array<number>(10).fill(0);
-  const bucketStart = now - 5 * 60_000;
-  for (const event of events) {
-    const at = Date.parse(event.at);
-    if (!Number.isFinite(at)) continue;
-    if (event.type === "prompt") prompt = { at, turn: event.turn };
-    else if (event.type === "status") {
-      if (!["running", "waiting"].includes(event.status) && prompt && at >= prompt.at) {
-        completed.push((at - prompt.at) / 1000);
-        prompt = undefined;
-      }
-      statuses.push({ status: event.status, at });
-    }
-    // Raw ACP copies and turn-end records would double-count the activity they describe.
-    if (
-      event.type !== "status" &&
-      event.type !== "acp" &&
-      event.type !== "sessionState" &&
-      event.type !== "turnEnd" &&
-      at >= bucketStart &&
-      at < now
-    ) {
-      const index = Math.floor((at - bucketStart) / 30_000);
-      if (index >= 0 && index < buckets.length) buckets[index] = (buckets[index] ?? 0) + 1;
-    }
-  }
-  const recent = completed.slice(-6);
-  const spans: string[] = [];
-  for (let index = 0; index < statuses.length; index++) {
-    const current = statuses[index];
-    if (!current) continue;
-    const start = Math.max(now - 120_000, current.at);
-    const end = Math.min(now, statuses[index + 1]?.at ?? now);
-    if (end <= start) continue;
-    spans.push(`${current.status} ${Math.round((end - start) / 1000)}s`);
-  }
-  return {
-    turnTime: recent.length
-      ? `Last ${recent.length} completed turns (seconds): ${recent.map(Math.round).join(", ")}`
-      : "Turn time unavailable",
-    events5m:
-      events.length > 0
-        ? `Events in ten 30-second buckets, oldest first: ${buckets.join(", ")}`
-        : "Events unavailable",
-    last2m: spans.length ? spans.join(", ") : "Unavailable",
-  };
-}
-
-const pollSourceLabels: Record<PollKey, string> = {
-  history: "Run history",
-  config: "Agent config",
-  configurations: "Run configurations",
-  worktrees: "Worktrees",
-  files: "Files",
-};
-
-const timeSetting = (milliseconds: number | null) =>
-  milliseconds === null ? "Off" : `${milliseconds / 1000}s`;
-
 /** Owns one workspace and independent batches. All history mutations are serialized. */
 export class ApplicationHost {
   readonly mcp: McpManagement;
@@ -386,6 +303,8 @@ export class ApplicationHost {
   };
   /** Human-only per-project tasks in the connected database. */
   readonly projectTasks: HostProjectTasks;
+  /** Worker dispatch and control tools of project chats. */
+  readonly chatTools: HostChatTools;
   /** Application snapshots and scoped detail sources. */
   readonly snapshots: HostSnapshots;
   /** Derived, read-only application knowledge. */
@@ -1286,6 +1205,44 @@ export class ApplicationHost {
       revision: () => this.revision,
       changed: () => this.changed(),
     });
+    this.chatTools = new HostChatTools({
+      deps: this.deps,
+      env: this.env,
+      projects: this.projectHost,
+      git: this.git,
+      planning: this.planning,
+      reviewing: this.reviewing,
+      library: this.library,
+      knowledgeModel: this.knowledgeModel,
+      snapshots: this.snapshots,
+      githubService: this.githubService,
+      codebase: this.codebase,
+      agentSetup: this.agentSetup,
+      poller: { snapshot: () => this.poller.snapshot() },
+      relayMode: () => this.relay !== undefined,
+      orchestrationAutoApproval: this.orchestrationAutoApproval,
+      orchestration: () => this.orchestration,
+      config: () => this.config,
+      readConfig: () => this.readConfig(),
+      reloadConfig: () => this.reloadConfig(),
+      enabledConfig: () => this.enabledConfig(),
+      requireEnabled: (provider) => this.requireEnabled(provider),
+      database: () => this.database,
+      configurations: () => this.configurations,
+      requireWorkspace: () => this.requireWorkspace(),
+      requireScope: (scope, session) => this.requireScope(scope, session),
+      assertCapacity: (session, ownReservation) => this.assertCapacity(session, ownReservation),
+      liveView: (id) => this.liveView(id),
+      liveBatch: (id) => this.liveBatch(id),
+      taskLoop: (store) => this.taskLoop(store),
+      mergedEvents: (workspace, runId, live) => this.mergedEvents(workspace, runId, live),
+      startBatch: (request, registerWorkers) => this.startBatch(request, registerWorkers),
+      continueRun: (workspace, id, text) => this.continueRun(workspace, id, text),
+      saveChat: (session) => this.saveChat(session),
+      persistChatSoon: (session) => this.persistChatSoon(session),
+      chatExclusive: (session, operation) => this.chatExclusive(session, operation),
+      changed: () => this.changed(),
+    });
     this.poller = new ScopedPoller(
       (key) => this.pollOwner(key),
       (scope) => this.changed(scope?.kind === "target" ? scope.id : null),
@@ -1584,7 +1541,7 @@ export class ApplicationHost {
           this.projectHost.assertCurrent(owner);
           if (this.closing) throw new Error("Code60 is shutting down");
           if (session.revoked) throw new Error("This orchestration chat is no longer current");
-          const result = await this.callChatTool(name, args, session, signal);
+          const result = await this.chatTools.callChatTool(name, args, session, signal);
           this.projectHost.assertCurrent(owner);
           return result;
         }),
@@ -1603,74 +1560,6 @@ export class ApplicationHost {
     ];
   }
 
-  private async callChatTool(
-    name: string,
-    args: unknown,
-    session: ChatSession,
-    signal?: AbortSignal,
-  ): Promise<unknown> {
-    this.conversations.assertCurrent(session);
-    if (name === "code60_browser") {
-      const run = session.chat?.runs()[0];
-      if (
-        !run ||
-        !session.browserTurn ||
-        session.browserTurn !== run.turns ||
-        run.stopping ||
-        !["running", "waiting"].includes(run.status)
-      )
-        throw new Error("Browser actions require an active chat request.");
-      if (!session.chatDirectory) throw new Error("This chat's browser workspace is unavailable.");
-      session.browser ??= new BrowserAutomation(session.chatDirectory, this.env);
-      session.browserChat = session.chat;
-      return session.browser.call(args, signal);
-    }
-    if (isCodebaseSearchTool(name)) {
-      if (!this.workspace?.dir) throw new Error("Open a Git project before searching the codebase");
-      const readiness = await this.git.checkProjectGit(this.workspace.dir);
-      if (readiness.status !== "ready") {
-        if (readiness.status === "not_repository" || readiness.status === "no_commits") {
-          throw new Error(
-            `Set up Git to enable vector codebase search. ${readiness.message} Call code60_get_context and code60_setup_git with action 'inspect' to inspect existing files and Git author identity and guide the user through Git setup.`,
-          );
-        }
-        throw new Error(`Set up Git to enable vector codebase search. ${readiness.message}`);
-      }
-      return this.codebase.callTool("bound", name, args, this.workspace.dir, signal);
-    }
-    if (isKnowledgeTool(name))
-      return this.knowledgeModel.knowledge.call(
-        name,
-        args,
-        this.knowledgeModel.knowledgeCaller(session),
-      );
-    if (isGithubTool(name))
-      return this.githubService.tool(name, args, this.workspace?.dir ?? null, signal);
-    if (isActivityTool(name)) {
-      const run = session.chat?.runs()[0];
-      if (!run || run.stopping || !["running", "waiting"].includes(run.status))
-        session.activity.invalidate();
-      if (name === "code60_get_activity_context") {
-        parseActivityContextArgs(args);
-        return session.activity.context();
-      }
-      return session.activity.report(args);
-    }
-    const done =
-      name === "code60_dispatch_agent"
-        ? session.activity.beginOperation("dispatching")
-        : name === "code60_send_agent"
-          ? session.activity.beginOperation("sending")
-          : () => {};
-    try {
-      return await (isMcpControlTool(name)
-        ? this.controlTool(name, args, session)
-        : readMcpTool(name, args, (table) => this.readMcpTable(table)));
-    } finally {
-      done();
-    }
-  }
-
   private async closeMcpGateway(session: ChatSession): Promise<void> {
     session.browserTurn = undefined;
     session.activity.invalidate();
@@ -1684,182 +1573,6 @@ export class ApplicationHost {
       session.browserChat = undefined;
     }
     if (session.mcpGateway === gateway) session.mcpGateway = undefined;
-  }
-
-  private async readMcpTable(table: McpTable): Promise<readonly McpTableRow[]> {
-    const snapshot = this.snapshots.currentSnapshot(false);
-    if (table === "sessions" || table === "messages" || table === "events") {
-      const workspace = this.workspace;
-      if (!workspace) return [];
-      const runs = snapshot.runs.filter((run) => !run.relay);
-      const events: [string, RunEvent[]][] = [];
-      const live = [...this.events];
-      // Limit filesystem concurrency just as the UI transcript reader does.
-      for (let offset = 0; offset < runs.length; offset += 4) {
-        events.push(
-          ...(await Promise.all(
-            runs
-              .slice(offset, offset + 4)
-              .map(
-                async (run): Promise<[string, RunEvent[]]> => [
-                  run.record.id,
-                  await this.mergedEvents(workspace, run.record.id, live),
-                ],
-              ),
-          )),
-        );
-      }
-      if (this.workspace !== workspace)
-        throw new Error("Code60 project changed; retry the table read");
-      const eventsByRun = new Map(events);
-      if (table === "events") {
-        return runs.flatMap(({ record }) =>
-          (eventsByRun.get(record.id) ?? []).map((event, index) => {
-            const { runId: _, at, type, ...details } = event;
-            return {
-              id: `${record.id}:${index}`,
-              at,
-              agent: record.agent,
-              session: record.id,
-              type,
-              status:
-                event.type === "status" || event.type === "toolCall"
-                  ? event.status
-                  : event.type === "permission"
-                    ? event.decision
-                    : event.type === "turnEnd"
-                      ? event.stopReason
-                      : "",
-              update: event.type === "acp" ? event.update : "",
-              kind: "kind" in event ? (event.kind ?? "") : "",
-              toolCallId: "toolCallId" in event ? event.toolCallId : "",
-              // Raw ACP updates keep their own JSON text; MCP clips long text with a marker.
-              details:
-                event.type === "acp"
-                  ? `${event.payload}${event.truncated ? `… [truncated; ${event.size} bytes in full]` : ""}`
-                  : JSON.stringify(details),
-              ...(event.type === "acp" ? { size: event.size } : {}),
-            };
-          }),
-        );
-      }
-      if (table === "messages") {
-        const rows: McpTableRow[] = [];
-        for (const run of runs) {
-          let open: McpTableRow | undefined;
-          for (const [index, event] of (eventsByRun.get(run.record.id) ?? []).entries()) {
-            if (event.type === "message" || event.type === "thought") {
-              const kind = event.type === "message" ? "Message" : "Thought";
-              if (open?.kind === kind) {
-                open.text = `${String(open.text)}${event.text}`;
-              } else {
-                open = {
-                  id: `${run.record.id}:${index}`,
-                  at: event.at,
-                  agent: run.record.agent,
-                  session: run.record.id.slice(-6),
-                  kind,
-                  text: event.text,
-                };
-                rows.push(open);
-              }
-              continue;
-            }
-            open = undefined;
-            if (event.type === "prompt") {
-              rows.push({
-                id: `${run.record.id}:${index}`,
-                at: event.at,
-                agent: run.record.agent,
-                session: run.record.id.slice(-6),
-                kind: "Prompt",
-                text: event.text,
-              });
-            }
-          }
-        }
-        return rows.toSorted((a, b) => String(b.at).localeCompare(String(a.at)));
-      }
-      return runs.map((run) => {
-        const view = run.view;
-        return {
-          agent: run.record.agent,
-          status: view?.status ?? run.record.status,
-          turns: view?.turns ?? run.record.turns,
-          approvals: view?.pending.length ?? 0,
-          id: run.record.id,
-          shortId: run.record.id.slice(-6),
-          pid: run.record.agentPid ?? null,
-          branch: run.record.branch ?? "none",
-          startedAt: run.record.startedAt,
-          discarded: run.record.discardedAt !== undefined,
-          ...mcpSessionMetrics(
-            eventsByRun.get(run.record.id) ?? [],
-            this.deps.clock.now().getTime(),
-          ),
-        };
-      });
-    }
-    if (table === "configurations") {
-      return this.configurations
-        .map((entry) => ({
-          name: entry.name,
-          provider: [...new Set(entry.settings.agents)].join(", "),
-          agents:
-            entry.settings.agents.length === 1
-              ? Number(entry.settings.parallel ?? 1)
-              : entry.settings.agents.length,
-          uses: entry.uses,
-          lastUsed: entry.lastUsed ?? "Never",
-        }))
-        .toSorted((a, b) => a.name.localeCompare(b.name));
-    }
-    if (table === "worktrees") {
-      const listing = this.worktrees;
-      if (this.workspace && !listing)
-        throw new Error(
-          "Worktrees have not been loaded. Refresh the Worktrees table in Code60 first.",
-        );
-      if (!listing?.repository) return [];
-      return listing.worktrees.map((worktree) => ({
-        path: worktree.path,
-        branch: worktree.branch ?? "Detached HEAD",
-        createdAt: worktree.createdAt ?? "Unknown",
-        repository: listing.repository ?? "",
-        sizeBytes: worktree.sizeBytes,
-      }));
-    }
-    return this.poller.snapshot().sources.flatMap((source) => {
-      const settings = `${timeSetting(source.setting.intervalMs)} and ${timeSetting(source.setting.idleIntervalMs)}`;
-      const latest = source.history.at(-1);
-      const sourceRow: McpTableRow = {
-        rowType: "source",
-        source: pollSourceLabels[source.key],
-        status: source.status.charAt(0).toUpperCase() + source.status.slice(1),
-        effectiveInterval: timeSetting(source.effectiveIntervalMs),
-        settings,
-        lastAttempt: source.polledAt ?? "Never",
-        lastSuccess: source.succeededAt ?? "Never",
-        nextPoll: source.nextAt ?? "Not scheduled",
-        failures: source.failures,
-        lastResult: latest
-          ? `${latest.ok ? "Success" : "Failed"}, ${latest.trigger}, ${latest.durationMs} ms`
-          : "None yet",
-        recentDurationMs: latest?.durationMs ?? null,
-      };
-      const resultRows = source.history.toReversed().map(
-        (result): McpTableRow => ({
-          rowType: "result",
-          source: pollSourceLabels[source.key],
-          status: result.ok ? "Success" : "Failed",
-          trigger: result.trigger,
-          at: result.at,
-          durationMs: result.durationMs,
-          error: result.error ?? "",
-        }),
-      );
-      return [sourceRow, ...resultRows];
-    });
   }
 
   /** Recorded events plus live events not yet written to the event log. */
@@ -3899,7 +3612,7 @@ export class ApplicationHost {
         run.record,
         this.env,
         {},
-        this.workerOverrides(id),
+        this.chatTools.workerOverrides(id),
         enabledConfig,
         this.modelDefaults.selections(run.record.agent, "worker"),
         composeSessionResources(
@@ -3960,7 +3673,7 @@ export class ApplicationHost {
       run.record,
       this.env,
       saved,
-      this.workerOverrides(id),
+      this.chatTools.workerOverrides(id),
       enabledConfig,
       this.modelDefaults.selections(run.record.agent, "worker"),
       composeSessionResources(
@@ -4335,13 +4048,6 @@ export class ApplicationHost {
     });
   }
 
-  /** Orchestrated workers keep their live orchestration approval policy through restore and handoff. */
-  private workerOverrides(id: string) {
-    return this.conversations.workers.has(id)
-      ? { orchestrationAutoApproval: this.orchestrationAutoApproval }
-      : undefined;
-  }
-
   private liveBatch(id: string): Orchestrator | undefined {
     return [...this.batches.entries()]
       .reverse()
@@ -4366,49 +4072,6 @@ export class ApplicationHost {
     this.conversations.assertCapacity(session, config.maxParallel, ownReservation);
   }
 
-  private workerInfo(id: string) {
-    const worker = this.conversations.workers.get(id) as Worker;
-    const listed = this.history.find((run) => run.record.id === id);
-    const view = this.liveView(id);
-    const status = view?.status ?? listed?.record.status ?? "queued";
-    const live = view !== undefined && ACTIVE_STATUSES.has(status) && !view.stopping;
-    const agentAlive = listed?.agentAlive === true;
-    const discarded = listed?.record.discardedAt !== undefined;
-    const canPrompt = listed?.record.base !== null && this.gitState?.status === "ready";
-    const actions = live
-      ? status === "idle"
-        ? canPrompt
-          ? ["send", "finish", "stop"]
-          : ["finish", "stop"]
-        : status === "queued"
-          ? ["stop"]
-          : ["cancel", "stop"]
-      : view?.stopping
-        ? []
-        : agentAlive
-          ? ["stop"]
-          : discarded || !canPrompt
-            ? []
-            : ["resume"];
-    const reason = view?.reason ?? listed?.record.reason;
-    const stopReason = view?.lastStopReason ?? listed?.record.lastStopReason;
-    return {
-      runId: id,
-      provider: worker.provider,
-      status,
-      ...(reason === undefined ? {} : { reason }),
-      turns: view?.turns ?? listed?.record.turns ?? 0,
-      ...(stopReason === undefined ? {} : { lastStopReason: stopReason }),
-      stopping: view?.stopping === true,
-      branch: listed?.record.branch ?? view?.branch ?? null,
-      worktree: listed?.record.worktree ?? view?.worktree ?? "",
-      startedAt: listed?.record.startedAt ?? null,
-      agentAlive,
-      discarded,
-      actions,
-    };
-  }
-
   /** Runs one worker tool for the current chat. Every change is serialized and scope-checked. */
   private chatExclusive<T>(session: ChatSession, operation: () => Promise<T>): Promise<T> {
     return this.exclusive(async () => {
@@ -4417,483 +4080,6 @@ export class ApplicationHost {
     });
   }
 
-  private controlTool(name: McpControlTool, args: unknown, session: ChatSession): Promise<unknown> {
-    switch (name) {
-      case "code60_create_command": {
-        const request = parseControlArgs(name, args);
-        return this.chatExclusive(session, async () => this.library.storeCommand(request));
-      }
-      case "code60_create_plan": {
-        const request = parseControlArgs(name, args);
-        return this.chatExclusive(session, async () => {
-          const plan = await (await this.planning.plans(session)).create(
-            request,
-            this.workspace?.dir ?? null,
-          );
-          const task = session.tasks.find((task) => task.id === session.taskId);
-          if (task && !task.planIds.includes(plan.id)) {
-            task.planIds.push(plan.id);
-            await this.saveChat(session);
-          }
-          this.changed();
-          return { ...plan, markdown: planMarkdown(plan) };
-        });
-      }
-      case "code60_read_plan": {
-        const request = parseControlArgs(name, args);
-        return this.chatExclusive(session, async () => {
-          const plan = (await this.planning.plans(session)).get(request.planId);
-          return { ...plan, markdown: planMarkdown(plan) };
-        });
-      }
-      case "code60_update_plan": {
-        const request = parseControlArgs(name, args);
-        return this.chatExclusive(session, async () => {
-          const store = await this.planning.plans(session);
-          if (store.get(request.planId).project !== (this.workspace?.dir ?? null))
-            throw new Error("This plan belongs to another project");
-          if (request.operation === "progress") {
-            this.planning.assertPlanWork(session);
-            for (const id of request.workerIds ?? []) this.conversations.ownedWorker(id, session);
-          }
-          const plan = await store.update(request);
-          this.changed();
-          return { ...plan, markdown: planMarkdown(plan) };
-        });
-      }
-      case "code60_read_review":
-      case "code60_address_feedback": {
-        const request = parseControlArgs(name, args);
-        return this.chatExclusive(session, async () => {
-          const store = this.reviewing.reviewStore(this.requireWorkspace().dir);
-          const review = store.get(request.reviewId);
-          if (review.chatId !== session.chat?.runs()[0]?.id)
-            throw new Error("This review is not attached to this conversation");
-          if ("scope" in request) {
-            this.requireScope(request.scope, session);
-            await store.mutate(review.id, (review) => {
-              const comment = review.comments.find(
-                (comment) => comment.id === request.commentId && comment.state === "sent",
-              );
-              if (!comment) throw new Error("Unknown sent feedback");
-              comment.addressed = request.note;
-            });
-            this.changed();
-          }
-          const current = store.get(review.id);
-          const sent = current.comments.filter((comment) => comment.state !== "draft");
-          const latest = current.revisions.at(-1);
-          return {
-            id: current.id,
-            title: current.title,
-            workers: current.workers,
-            comments: sent.slice(-100),
-            revisions: current.revisions.map(({ id, at }) => ({ id, at })),
-            latest: latest
-              ? {
-                  id: latest.id,
-                  at: latest.at,
-                  errors: latest.errors,
-                  files: latest.files.slice(0, 200),
-                }
-              : null,
-            truncated: sent.length > 100 || (latest?.files.length ?? 0) > 200,
-          };
-        });
-      }
-      case "code60_get_context":
-        parseControlArgs(name, args);
-        return this.chatExclusive(session, async () => {
-          const config = this.config ?? (await this.readConfig());
-          const workspace = this.workspace;
-          return {
-            project: workspace?.dir ?? null,
-            scope: workspace ? session.workerScope : null,
-            gitRepository: workspace ? workspace.repo !== null : null,
-            gitReadiness: workspace ? await this.git.checkProjectGit(workspace.dir) : null,
-            providers: this.agentSetup.complete ? this.agentSetup.enabled : [],
-            defaultProvider: this.orchestration.provider,
-            turnTimeout: config.turnTimeout,
-            maxParallel: config.maxParallel,
-            liveWorkers: this.conversations.liveWorkerCount(session),
-            updatesPaused: session.updatesPaused,
-            activeReviewId: session.reviewTask?.reviewId ?? null,
-            plans: session.plans?.list() ?? [],
-            knowledge: this.knowledgeModel.knowledgeHint(session),
-          };
-        });
-      case "code60_setup_git":
-        return this.setupProjectGit(parseControlArgs(name, args), session);
-      case "code60_dispatch_agent":
-        return this.dispatchWorker(parseControlArgs(name, args), session);
-      case "code60_list_agents":
-        parseControlArgs(name, args);
-        return this.chatExclusive(session, async () => {
-          const directory = this.workspace?.dir;
-          return {
-            project: directory ?? null,
-            workers: [...this.conversations.workers]
-              .filter(
-                ([, worker]) =>
-                  worker.generation === session.chatGeneration && worker.directory === directory,
-              )
-              .reverse()
-              .map(([id]) => this.workerInfo(id)),
-          };
-        });
-      case "code60_read_agent": {
-        const request = parseControlArgs(name, args);
-        return this.chatExclusive(session, async () => {
-          this.conversations.ownedWorker(request.runId, session);
-          const workspace = this.requireWorkspace();
-          const entries = workerTranscript(await this.mergedEvents(workspace, request.runId));
-          const limit = request.limit ?? 50;
-          const cursor = request.tail
-            ? Math.max(0, entries.length - limit)
-            : Math.min(request.cursor ?? 0, entries.length);
-          const page = entries.slice(cursor, cursor + limit);
-          return {
-            worker: this.workerInfo(request.runId),
-            cursor,
-            total: entries.length,
-            nextCursor: cursor + page.length < entries.length ? cursor + page.length : null,
-            entries: page,
-          };
-        });
-      }
-      default:
-        return this.controlWorker(name, parseControlArgs(name, args), session);
-    }
-  }
-
-  private async setupProjectGit(
-    request: ControlArgs<"code60_setup_git">,
-    session: ChatSession,
-  ): Promise<unknown> {
-    const { project, readiness, excludedDbPaths } = await this.chatExclusive(session, async () => {
-      const workspace = this.requireScope(request.scope, session);
-      const state = await this.git.checkProjectGit(workspace.dir);
-      const database = this.database?.path;
-      return {
-        project: workspace.dir,
-        readiness: state,
-        excludedDbPaths: database
-          ? [database, `${database}-wal`, `${database}-shm`, `${database}-journal`]
-          : [],
-      };
-    });
-    if (readiness.status === "ready") {
-      return request.action === "inspect"
-        ? {
-            project,
-            readiness,
-            alreadyReady: true,
-            files: [],
-            totalFiles: 0,
-            truncated: false,
-            excluded: [],
-          }
-        : {
-            project,
-            readiness,
-            alreadyReady: true,
-            note: "Git repository is already ready with an initial commit.",
-          };
-    }
-    if (!["not_repository", "no_commits"].includes(readiness.status)) {
-      if (request.action === "inspect") {
-        return {
-          project,
-          readiness,
-          alreadyReady: false,
-          files: [],
-          totalFiles: 0,
-          truncated: false,
-          excluded: [],
-        };
-      }
-      throw new Error(readiness.message);
-    }
-    const gitOps = this.deps.git.setup;
-    if (!gitOps) throw new Error("Guided Git setup is unavailable");
-    if (request.action === "inspect") {
-      const preview = await gitOps.preview(project, undefined, excludedDbPaths);
-      return {
-        project,
-        readiness: preview.readiness,
-        alreadyReady: false,
-        files: preview.files.slice(0, 200).map(({ path, size }) => ({ path, size })),
-        totalFiles: preview.files.length,
-        truncated: preview.files.length > 200,
-        excluded: preview.excluded.slice(0, 50),
-        author: preview.author,
-        defaultBranch: preview.defaultBranch ?? "main",
-      };
-    }
-    return this.git.gitWork(project, async () => {
-      this.conversations.assertCurrent(session);
-      this.requireScope(request.scope, session);
-      const preview = await gitOps.preview(project, undefined, excludedDbPaths);
-      const excludeMatchers = (request.excludePaths ?? [])
-        .map((entry) => entry.replaceAll("\\", "/").replace(/^\.\//, "").replace(/\/+$/, ""))
-        .filter(Boolean);
-      const isExcluded = (filePath: string) => {
-        const normalized = filePath.replaceAll("\\", "/").replace(/^\.\//, "");
-        return excludeMatchers.some(
-          (pattern) => normalized === pattern || normalized.startsWith(`${pattern}/`),
-        );
-      };
-      const filesToCommit = request.commitEmpty
-        ? []
-        : preview.files.filter((file) => !isExcluded(file.path));
-      const authorName = request.authorName ?? (preview.author.name || "Code60");
-      const authorEmail = request.authorEmail ?? (preview.author.email || "code60@local");
-      const overrideAuthor = Boolean(request.authorName || request.authorEmail);
-      const requestedScope = request.saveIdentity ?? "local";
-      let identityScope: "local" | "global" = requestedScope;
-      let identityWarning: string | undefined;
-      await gitOps.initialize(project, undefined, { defaultBranch: request.defaultBranch });
-      await gitOps.commit(
-        project,
-        filesToCommit,
-        { name: authorName, email: authorEmail },
-        undefined,
-        {
-          commitMessage: request.commitMessage,
-          saveIdentity: requestedScope,
-          overrideAuthor,
-          onIdentityFallback: (reason) => {
-            identityScope = "local";
-            identityWarning = `Could not save global Git identity (${reason}); saved in this repository instead.`;
-          },
-        },
-      );
-      const latest = await gitOps.readiness(project);
-      return {
-        project,
-        readiness: latest,
-        alreadyReady: false,
-        committedFiles: filesToCommit.length,
-        commitEmpty: filesToCommit.length === 0,
-        excludedCount: preview.files.length - filesToCommit.length,
-        author: { name: authorName, email: authorEmail },
-        identityScope,
-        ...(identityWarning ? { identityWarning } : {}),
-      };
-    });
-  }
-
-  private dispatchWorker(
-    request: ControlArgs<"code60_dispatch_agent">,
-    session: ChatSession,
-  ): Promise<unknown> {
-    const { requestId, ...settings } = request;
-    const key = JSON.stringify(settings);
-    return this.conversations.deduplicate(session, requestId, key, () => {
-      const reserved = this.relay ? 1 : 0;
-      if (reserved) {
-        this.requireScope(request.scope, session);
-        if (!session.taskId) throw new Error("Send a human task before dispatching workers.");
-        this.conversations.assertCapacity(session, this.config?.maxParallel ?? 4);
-        session.reservations++;
-      }
-      return this.chatExclusive(session, async () => {
-        this.requireScope(request.scope, session);
-        if (!session.taskId) {
-          const task = captureTask(
-            session.reviewTask?.title ?? request.prompt,
-            session.reviewTask?.turn ?? 0,
-            this.workspace?.dir ?? null,
-          );
-          session.tasks.push(task);
-          session.taskId = task.id;
-          await this.saveChat(session);
-        }
-        const assignment = this.planning.planTask(session, request.planTaskId);
-        await this.git.requireGitRun();
-        const workspace = this.requireWorkspace();
-        const config = await this.reloadConfig();
-        const provider = request.provider ?? this.orchestration.provider;
-        this.requireEnabled(provider ?? "");
-        if (!provider || !Object.hasOwn(config.agents, provider))
-          throw new Error(
-            `Unknown provider '${provider}' (configured: ${Object.keys(config.agents).join(", ")})`,
-          );
-        await this.assertCapacity(session, reserved);
-        const reviewStore = this.reviews;
-        let review: Review | undefined;
-        if (reviewStore) {
-          const id = request.reviewId ?? session.reviewTask?.reviewId;
-          if (id) {
-            review = reviewStore.get(id);
-            if (!session.writableReviews.has(id))
-              throw new Error("Earlier saved changes are read-only. Start a new request instead.");
-            if (review.chatId !== session.chat?.runs()[0]?.id)
-              throw new Error("This review belongs to another conversation");
-          } else {
-            review = await reviewStore.create(
-              session.chat?.runs()[0]?.id ?? null,
-              session.reviewTask?.turn ?? 0,
-              session.reviewTask?.title ?? request.prompt,
-            );
-            session.writableReviews.add(review.id);
-          }
-          session.reviewTask = { title: review.title, turn: review.turn, reviewId: review.id };
-          const task = session.tasks.find((task) => task.id === session.taskId);
-          if (task) {
-            task.reviewId = review.id;
-            await this.saveChat(session);
-          }
-        }
-        const loop = reviewStore && this.taskLoop(reviewStore);
-        const base =
-          request.base ??
-          (review &&
-          loop &&
-          workspace.repo &&
-          (await samePath(workspace.dir, workspace.repo.topLevel))
-            ? await loop.baseline(review.id)
-            : undefined);
-        const ids = await this.startBatch(
-          {
-            agents: [provider],
-            allow: [],
-            allowAll: this.orchestration.allowAll,
-            prompt: request.prompt,
-            ...(base === undefined ? {} : { base }),
-            ...(request.turnTimeout === undefined ? {} : { turnTimeout: request.turnTimeout }),
-          },
-          (started, target) => {
-            for (const id of started) {
-              this.conversations.register(id, session, target.dir, provider, request.label);
-              if (assignment)
-                Object.assign(this.conversations.workers.get(id) as Worker, assignment);
-            }
-          },
-        );
-        const [runId] = ids;
-        if (runId === undefined || workspace !== this.workspace)
-          throw new Error("Worker launch did not complete in the current project");
-        try {
-          await this.planning.associatePlanWorker(session, runId, assignment);
-        } catch {
-          this.warnings.push(
-            "The worker started, but its plan association failed. Do not dispatch it again.",
-          );
-        }
-        try {
-          await this.saveChat(session);
-        } catch {
-          this.warnings.push(
-            "The worker started, but its task context could not be saved. Inspect it before continuing; do not dispatch it again.",
-          );
-        }
-        if (reviewStore && review) {
-          try {
-            await reviewStore.addWorker(
-              review.id,
-              runId,
-              request.label ?? `${provider} ${review.workers.length + 1}`,
-            );
-            this.reviewing.scheduleReviewCapture(review.id);
-          } catch (cause) {
-            this.warnings.push(
-              `Worker ${runId} started, but review association failed: ${message(cause)}. Open its review from Sessions; do not dispatch it again.`,
-            );
-          }
-          this.changed();
-        }
-        return {
-          ...this.workerInfo(runId),
-          reviewId: review?.id ?? null,
-          note: "The worker is running. Code60 sends an automatic update when its turn ends.",
-        };
-      }).finally(() => {
-        session.reservations -= reserved;
-      });
-    });
-  }
-
-  private controlWorker(
-    name: Exclude<
-      McpControlTool,
-      | "code60_create_command"
-      | "code60_create_plan"
-      | "code60_read_plan"
-      | "code60_update_plan"
-      | "code60_get_context"
-      | "code60_setup_git"
-      | "code60_dispatch_agent"
-      | "code60_list_agents"
-      | "code60_read_agent"
-      | "code60_read_review"
-      | "code60_address_feedback"
-    >,
-    request: { scope: string; runId: string; prompt?: string; planTaskId?: string | undefined },
-    session: ChatSession,
-  ): Promise<unknown> {
-    return this.chatExclusive(session, async () => {
-      const workspace = this.requireScope(request.scope, session);
-      const worker = this.conversations.ownedWorker(request.runId, session);
-      const assignment =
-        name === "code60_send_agent" || name === "code60_resume_agent"
-          ? this.planning.planTask(session, request.planTaskId, request.runId)
-          : undefined;
-      const id = request.runId;
-      const batch = this.liveBatch(id);
-      const view = batch?.runs().find((run) => run.id === id);
-      const live = view !== undefined && ACTIVE_STATUSES.has(view.status);
-      if (name === "code60_resume_agent") {
-        if (live) throw new Error(`Worker ${id} is ${view.status}; resume only ended workers`);
-        await this.assertCapacity(session);
-        const previous = worker.taskId;
-        worker.taskId = session.taskId;
-        let result: RecoveryActionResult;
-        try {
-          result = await this.continueRun(workspace, id, request.prompt as string);
-        } catch (cause) {
-          worker.taskId = previous;
-          throw cause;
-        }
-        await this.planning.associatePlanWorker(session, id, assignment);
-        this.persistChatSoon(session);
-        return { ...this.workerInfo(id), recovery: result.type };
-      }
-      if (name === "code60_stop_agent") {
-        if (batch && live) {
-          void batch.shutdown().catch((error: unknown) => {
-            this.warnings.push(message(error));
-            this.changed();
-          });
-          this.changed();
-          return { ...this.workerInfo(id), note: "The worker is stopping." };
-        }
-        const stopped = await stopRun(commandDeps(this.deps, workspace), id);
-        this.history = await listRuns(commandDeps(this.deps, workspace));
-        this.changed();
-        return { ...this.workerInfo(id), note: stopped.message };
-      }
-      if (!batch || !live) throw new Error(`Worker ${id} has ended; resume it with a new prompt`);
-      if (name === "code60_send_agent") {
-        await this.git.requireGitRun(id);
-        await this.enabledConfig();
-        this.requireEnabled(this.conversations.workers.get(id)?.provider ?? "");
-        const previous = worker.taskId;
-        worker.taskId = session.taskId;
-        try {
-          batch.reply(id, request.prompt as string);
-        } catch (cause) {
-          worker.taskId = previous;
-          throw cause;
-        }
-        await this.planning.associatePlanWorker(session, id, assignment);
-        this.persistChatSoon(session);
-      } else if (name === "code60_finish_agent") batch.finish(id);
-      else if (!batch.cancelTurn(id)) throw new Error(`Worker ${id} has no turn in progress`);
-      this.changed();
-      return this.workerInfo(id);
-    });
-  }
   async stopAll(): Promise<void> {
     const results = await Promise.allSettled([
       this.memory.stop(),
