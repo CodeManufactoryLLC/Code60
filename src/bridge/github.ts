@@ -15,6 +15,7 @@ export type {
 } from "../contracts/index.js";
 export {
   GITHUB_LIMITS,
+  GITHUB_REST_API_VERSION,
   isGithubTool,
   parseGithubConnectionAction,
   parseGithubOverviewRequest,

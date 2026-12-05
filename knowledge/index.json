@@ -763,6 +763,41 @@
       ]
     },
     {
+      "id": "KB-ARCH-015",
+      "title": "ADR: GitHub Integration on Octokit Behind a Code60 Port",
+      "domain": "architecture",
+      "kind": "adr",
+      "status": "active",
+      "summary": "The GitHub integration grows on Octokit behind a Code60-owned port with the guarded fetch, a backend poller, and approved writes, never on the gh CLI.",
+      "updated": "2026-12-05",
+      "path": "knowledge/architecture/decisions/github-integration.md",
+      "lines": 125,
+      "bytes": 8114,
+      "code_refs": [
+        "src/application/github-port.ts",
+        "src/application/github-octokit.ts",
+        "src/application/github.ts",
+        "src/application/host-github.ts",
+        "src/application/host-chat-tools.ts",
+        "src/contracts/github.ts",
+        "SECURITY.md",
+        "COMPATIBILITY.md",
+        "test/boundaries.test.ts"
+      ],
+      "related": [
+        "KB-ARCH-003",
+        "KB-ARCH-012",
+        "KB-ARCH-013",
+        "KB-REF-005"
+      ],
+      "tags": [
+        "adr",
+        "github",
+        "integration",
+        "security"
+      ]
+    },
+    {
       "id": "KB-OPS-001",
       "title": "Backend and Scheduled Jobs Recovery",
       "domain": "operations",
