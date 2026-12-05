@@ -10,9 +10,54 @@ export const OPENSPEC_VIEW_LABELS = {
 
 /** One row of the list beside the details pane. */
 export interface OpenSpecItem {
+  /** The folder name, which the backend reads the item by. */
   name: string;
+  /** What the row shows: the folder name without an archive date prefix. */
+  label: string;
   /** Second line: task progress, requirement count or archive date. */
   detail: string;
+}
+
+const MONTHS = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+] as const;
+
+const ordinal = (day: number) => {
+  const tens = day % 100;
+  if (tens >= 11 && tens <= 13) return `${day}th`;
+  return `${day}${{ 1: "st", 2: "nd", 3: "rd" }[day % 10] ?? "th"}`;
+};
+
+/**
+ * A calendar date from an archive folder name, as "November 2nd, 2026" (UX-3.2.3). The date has
+ * no time or zone, so it is read as written rather than converted.
+ */
+export function formatDay(isoDay: string): string | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDay);
+  const month = MONTHS[Number(match?.[2]) - 1];
+  const day = Number(match?.[3]);
+  if (!match || !month || day < 1 || day > 31) return null;
+  return `${month} ${ordinal(day)}, ${match[1]}`;
+}
+
+/** Splits `2026-11-02-add-sign-in` into its change name and the day it was archived. */
+function archivedItem(name: string): OpenSpecItem {
+  const match = /^(\d{4}-\d{2}-\d{2})-(.+)$/.exec(name);
+  const day = match?.[1] && formatDay(match[1]);
+  return match?.[2] && day
+    ? { name, label: match[2], detail: `Archived ${day}` }
+    : { name, label: name, detail: "Archived" };
 }
 
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
@@ -24,16 +69,18 @@ export function taskProgress({ done, total }: { done: number; total: number }): 
 
 export function openSpecItems(overview: OpenSpecOverview, view: OpenSpecView): OpenSpecItem[] {
   if (view === "changes")
-    return overview.changes.map((change) => ({ name: change.name, detail: taskProgress(change) }));
+    return overview.changes.map((change) => ({
+      name: change.name,
+      label: change.name,
+      detail: taskProgress(change),
+    }));
   if (view === "specs")
     return overview.specs.map((spec) => ({
       name: spec.name,
+      label: spec.name,
       detail: plural(spec.requirements, "requirement"),
     }));
-  return overview.archived.map((change) => ({
-    name: change.name,
-    detail: /^\d{4}-\d{2}-\d{2}/.exec(change.name)?.[0] ?? "Archived",
-  }));
+  return overview.archived.map((change) => archivedItem(change.name));
 }
 
 /** The chosen item while it is listed, otherwise the first. */
@@ -57,11 +104,12 @@ export function taskSections(
   return sections;
 }
 
-export const DELTA_LABELS = {
-  added: { text: "Added", type: "green" },
-  modified: { text: "Modified", type: "blue" },
-  removed: { text: "Removed", type: "red" },
-  renamed: { text: "Renamed", type: "purple" },
+/** Spec changes are grouped under these headings, as OpenSpec's own delta files are. */
+export const DELTA_HEADINGS = {
+  added: "Added requirements",
+  modified: "Modified requirements",
+  removed: "Removed requirements",
+  renamed: "Renamed requirements",
 } as const;
 
 /** Stable React keys from names, numbering repeats ("Sign in", "Sign in#1") instead of positions. */

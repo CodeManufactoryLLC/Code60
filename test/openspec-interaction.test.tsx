@@ -162,8 +162,11 @@ describe("OpenSpec page", () => {
       archived: true,
     });
     const calls = vi.mocked(page.api.overview).mock.calls.length;
-    const title = page.find(PageTitle) as { primaryAction: { run(): void } };
-    title.primaryAction.run();
+    const refresh = elements(
+      (page.find(PageTitle) as { actionBarItems: unknown }).actionBarItems,
+    ).find((node) => node.props.ariaLabel === "Refresh OpenSpec");
+    expect(refresh?.props.lastCheckedAt).toEqual(expect.any(Number));
+    (refresh?.props.onRefresh as () => void)();
     page.render();
     expect(page.api.overview).toHaveBeenCalledTimes(calls + 1);
   });
