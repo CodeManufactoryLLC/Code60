@@ -187,6 +187,12 @@ describe("mission-control-chart geometry and formatting", () => {
     expect(multi.yGridlines.at(-1)).toBe(multi.plotTop);
     expect(multi.xTicks.every((t) => /\b(AM|PM)\b/i.test(t.label))).toBe(true);
     expect(multi.series).toHaveLength(5);
+    // Narrow workbench panels get fewer time labels so they never overlap.
+    const narrow = computePlotGeometry(snap, new Set<MissionControlMetricId>(["cpu-utilization"]), {
+      width: 280,
+      height: 200,
+    });
+    expect(narrow.xTicks.length).toBeLessThanOrEqual(3);
 
     // Pre-startup null buckets must not be plotted into pointsByIndex.
     const cpu = multi.series.find((s) => s.series.id === "cpu-utilization");
@@ -338,7 +344,7 @@ describe("mission-control-chart geometry and formatting", () => {
 });
 
 describe("MissionControlPage", () => {
-  it("renders full-screen chart with dropdown window selector, settings trigger, and right metrics sidebar", () => {
+  it("renders the header and the default workbench of tabbed panel groups", () => {
     const html = renderToStaticMarkup(
       <MissionControlPage
         api={{
@@ -350,30 +356,36 @@ describe("MissionControlPage", () => {
 
     expect(html).not.toContain('<span class="page-title-text">Mission Control</span>');
     expect(html).toContain(">MISSION CONTROL<");
-    expect(html).toContain('<h2 class="mission-control-graph-title">TRENDS</h2>');
-    expect(html).not.toContain("Live · 5s");
     expect(html).toContain('data-fullscreen="false"');
     expect(html).toContain('id="mission-control-fullscreen"');
     expect(html).toContain("Full screen");
     expect(html).toContain('id="mission-control-window-select"');
     expect(html).toContain("Last 15m");
     expect(html).toContain("Pause");
-    expect(html).toContain('id="mission-control-settings-trigger"');
-    expect(html).toContain("Settings");
-    expect(html).toContain('id="mission-control-metrics-toggle"');
-    expect(html).toContain("Hide heartbeat sidebar");
+    expect(html).toContain('id="mission-control-add-panel"');
+    expect(html).toContain("Add panel");
+    expect(html).toContain('id="mission-control-layout-menu"');
+    expect(html).toContain('aria-label="Mission Control workbench"');
+    expect(html.match(/role="tablist"/g)).toHaveLength(5);
+    for (const title of ["Trends", "Workflows", "Events", "Terminal", "Heartbeat"]) {
+      expect(html).toContain(`>${title}</button>`);
+    }
+    expect(html.match(/role="tabpanel"/g)).toHaveLength(5);
+    expect(html).toContain('id="trends-1-settings-trigger"');
+    expect(html).toContain('id="trends-1-window"');
     expect(html).toContain("Mission Control telemetry graph");
     expect(html).toContain('aria-label="Live event stream"');
     expect(html).toContain("Waiting for live events…");
     expect(html).toContain('aria-label="Workspace terminal"');
+    expect(html).toContain("Terminal is unavailable in this session.");
     expect(html).toContain('aria-label="Workflows"');
     expect(html).toContain("No workflows yet");
-    expect(html).toContain('id="mission-control-metrics-sidebar"');
     expect(html).toContain('aria-label="Heartbeat"');
     expect(html).toContain('id="mission-control-heartbeat-run"');
     expect(html).toContain("Run now");
     expect(html).toContain("No heartbeats yet");
     expect(html).not.toContain('aria-label="Tracked metrics"');
+    expect(html).not.toContain("mission-control-metrics-toggle");
 
     const activeTerminalHtml = renderToStaticMarkup(
       <MissionControlPage

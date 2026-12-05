@@ -58,7 +58,6 @@ export function MissionControlEventStream({
       data-paused={paused ? "true" : "false"}
     >
       <div className="mission-control-events-header">
-        <span className="mission-control-events-title">Events</span>
         <fieldset className="mission-control-events-filters" aria-label="Filter events">
           {FILTER_OPTIONS.map((option) => (
             <button

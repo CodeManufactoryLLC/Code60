@@ -88,11 +88,7 @@ export function MissionControlHeartbeatSidebar({
   };
 
   return (
-    <aside
-      id="mission-control-metrics-sidebar"
-      className="mission-control-sidebar"
-      aria-label="Heartbeat"
-    >
+    <section className="mission-control-sidebar" aria-label="Heartbeat">
       <div className="mission-control-sidebar-header">
         <span className="mission-control-sidebar-title">Heartbeat</span>
         <Button
@@ -186,6 +182,6 @@ export function MissionControlHeartbeatSidebar({
           </ul>
         )}
       </div>
-    </aside>
+    </section>
   );
 }

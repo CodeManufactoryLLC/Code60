@@ -44,7 +44,7 @@ Place collection logic in the module allowed by [test/boundaries.test.ts](../../
 
 ## 5. Style & Format in the Renderer
 
-[mission-control-page.tsx](../../../src/renderer/mission-control-page.tsx) renders the right-hand `Metrics` sidebar rows (checkbox toggle, swatch, peak, live value, click-to-solo) and SVG lines/tooltips automatically from `snapshot.series`.
+[mission-control-trends-panel.tsx](../../../src/renderer/mission-control-trends-panel.tsx) renders each Trends panel's metric rows in its Chart settings (checkbox toggle, swatch, peak, live value, click-to-solo) and the SVG lines/tooltips automatically from `snapshot.series`.
 
 1. Edit [mission-control-chart.ts](../../../src/renderer/mission-control-chart.ts):
    - Add an entry to `SERIES_STYLE` with a distinct CSS custom property (e.g., `var(--mc-series-<name>, <fallback>)`).
@@ -59,7 +59,7 @@ Place collection logic in the module allowed by [test/boundaries.test.ts](../../
    - Platform/core unit tests for any new probe or query.
    - [application/mission-control.test.ts](../../../src/application/mission-control.test.ts): verify sampling, bucketing/downsampling across `5m`/`15m`/`1h`/`24h`, and honest `null` pre-startup gaps.
    - [gateway/mission-control.test.ts](../../../src/gateway/mission-control.test.ts): verify the new metric ID appears in the live gateway RPC response.
-   - [renderer/mission-control-page.test.tsx](../../../src/renderer/mission-control-page.test.tsx): verify normalization, solo native Y-axis scaling, and value formatting.
+   - [renderer/mission-control-page.test.tsx](../../../src/renderer/mission-control-page.test.tsx) and [renderer/mission-control-workbench.test.tsx](../../../src/renderer/mission-control-workbench.test.tsx): verify normalization, solo native Y-axis scaling, value formatting, and the Trends panel.
 
 ## 7. Verify
 
