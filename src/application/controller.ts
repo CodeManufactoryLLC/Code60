@@ -35,8 +35,6 @@ import type {
   SequencedEvent,
   Snapshot,
   StartRequest,
-  TaskAction,
-  TaskView,
   WorktreeListing,
 } from "../bridge/index.js";
 import {
@@ -46,11 +44,7 @@ import {
   DEFAULT_PROMPT_TEMPLATES,
   emitLog,
   expandCommand,
-  type GitProject,
   type GitReadiness,
-  type GitSetupCommit,
-  type GitSetupFileRequest,
-  type GitSetupIdentity,
   isActivityTool,
   isCodebaseSearchTool,
   isGithubTool,
@@ -60,8 +54,6 @@ import {
   MCP_PROTOCOL_VERSION,
   type McpControlTool,
   type Plan,
-  type PlanAction,
-  type PlanRead,
   type ProjectAction,
   type ProjectRequestIdentity,
   type ProjectTaskIdentity,
@@ -71,13 +63,7 @@ import {
   parseDiffIdentity,
   parseDiffRequest,
   parseFileContext,
-  parseGitProject,
-  parseGitSetupCommit,
-  parseGitSetupFile,
-  parseGitSetupIdentity,
   parseOrchestrationChatAction,
-  parsePlanAction,
-  parsePlanRead,
   parsePollKeys,
   parsePollSettings,
   parsePollVisibility,
@@ -85,18 +71,10 @@ import {
   parseRelayFileContext,
   parseRelayMessageRead,
   parseRelayReview,
-  parseReviewAction,
-  parseReviewFileRead,
-  parseReviewRead,
   parseRunSettings,
-  parseTaskAction,
   parseTerminalOpen,
   planMarkdown,
   type Review,
-  type ReviewAction,
-  type ReviewContent,
-  type ReviewFileRead,
-  type ReviewRead,
   renderPrompt,
   type SavedChat,
   summarizeReview,
@@ -132,8 +110,6 @@ import {
   listWorktrees as readWorktrees,
   stopRun,
   TaskLoop,
-  type TaskProposal,
-  type TaskSource,
   WorkflowProviderError,
   type Workspace,
 } from "../core/index.js";
@@ -170,21 +146,24 @@ import {
 } from "./conversation-coordinator.js";
 import { ConversationReplies } from "./conversation-replies.js";
 import { DetailSubscriptions } from "./detail-subscriptions.js";
-import { DiffReads, prepareUnlessAborted } from "./diff-reads.js";
+import { DiffReads } from "./diff-reads.js";
 import { desktopPath } from "./environment.js";
 import { readFiles } from "./files.js";
-import { GitSetup } from "./git-setup.js";
+import type { GitSetup } from "./git-setup.js";
 import { type GithubEnvironmentToken, GithubService } from "./github.js";
 import { HelperDirectory } from "./helper-directory.js";
+import { HostGit } from "./host-git.js";
 import { HostGithub } from "./host-github.js";
 import { HostHealth } from "./host-health.js";
 import { HostHeartbeat } from "./host-heartbeat.js";
 import { HostLibrary } from "./host-library.js";
 import { HostMemoryExtraction } from "./host-memory-extraction.js";
+import { HostPlans } from "./host-plans.js";
 import type { HostBatch, ProjectState, Projects } from "./host-project-state.js";
 import { HostProjectTasks } from "./host-project-tasks.js";
 import { HostProviders } from "./host-providers.js";
 import { HostRag } from "./host-rag.js";
+import { HostReviews } from "./host-reviews.js";
 import { HostSearch } from "./host-search.js";
 import { INFERENCE_VERSIONS } from "./inference-versions.js";
 import {
@@ -494,6 +473,12 @@ export class ApplicationHost {
   };
   /** Human-only per-project tasks in the connected database. */
   readonly projectTasks: HostProjectTasks;
+  /** Git readiness checks and guided Git setup. */
+  readonly git: HostGit;
+  /** Plan reads, human plan actions and queued plan delivery. */
+  readonly planning: HostPlans;
+  /** Task acceptance, structured review capture and review feedback delivery. */
+  readonly reviewing: HostReviews;
   /** Manual conversation index (RAG) operations. */
   readonly ragIndex: HostRag;
   /** Run configurations, commands and prompt template edits saved in the database. */
@@ -858,158 +843,6 @@ export class ApplicationHost {
     this.projectState.gitSetupEpoch = value;
   }
 
-  private async probeGit(directory: string): Promise<GitReadiness> {
-    if (this.deps.git.setup) return this.deps.git.setup.readiness(directory);
-    const repo = await this.deps.git.repoInfo(directory).catch(() => null);
-    if (!repo) return { status: "not_repository", message: "This folder is not a Git repository." };
-    try {
-      await this.deps.git.resolveCommit(repo.topLevel, "HEAD");
-      return { status: "ready", root: repo.topLevel, message: "Ready for isolated workers" };
-    } catch {
-      return {
-        status: "no_commits",
-        root: repo.topLevel,
-        message: "This repository needs an initial commit.",
-      };
-    }
-  }
-  private gitProject(project: string): Workspace {
-    this.projectHost.assertCurrent(this.projectHost.current);
-    const workspace = this.requireWorkspace();
-    if (this.closing || workspace.dir !== project)
-      throw new Error("This Git setup project is no longer open");
-    return workspace;
-  }
-  async checkGit(value: GitProject): Promise<GitReadiness> {
-    const request = parseGitProject(value);
-    return this.projectRequest(request, () => this.checkProjectGit(request.project));
-  }
-  private async checkProjectGit(project: string): Promise<GitReadiness> {
-    const workspace = this.gitProject(project);
-    const result = await this.probeGit(project);
-    this.projectHost.assertCurrent(this.projectHost.current);
-    if (workspace !== this.workspace) throw new Error("Project changed");
-    this.gitState = result;
-    this.changed();
-    return result;
-  }
-  private async requireGitRun(id?: string): Promise<void> {
-    if (this.taskOperation) throw new Error("Wait for the task operation to finish");
-    if (this.gitOperation || this.gitSetup?.busy)
-      throw new Error("Finish Git setup before starting workers");
-    const workspace = this.requireWorkspace();
-    if (id && (await workspace.store.read(id)).base === null)
-      throw new Error(
-        "No baseline was captured for this run. Start a new isolated worker after setting up Git.",
-      );
-    const state = await this.checkProjectGit(workspace.dir);
-    if (state.status !== "ready")
-      throw new Error(`Set up Git to enable workers and change review. ${state.message}`);
-    if (!workspace.repo) {
-      this.workspace = await openWorkspace(this.deps, workspace.dir, this.env, true);
-      this.history = await listRuns(commandDeps(this.deps, this.workspace));
-    }
-  }
-  private async setupAllowed(project: string): Promise<GitSetup> {
-    const workspace = this.gitProject(project);
-    if (this.taskOperation) throw new Error("Wait for the task operation to finish");
-    if (this.gitOperation || this.gitSetup?.busy)
-      throw new Error("Git setup is already in progress");
-    if (this.active)
-      throw new Error("Stop project workers before setting up Git. Chat can stay open.");
-    for (const session of this.conversations.sessions) {
-      const run = session.chat?.runs()[0];
-      if (run && ACTIVE_STATUSES.has(run.status) && (await samePath(run.worktree, project)))
-        throw new Error("This folder is in use by Chat. Open your project folder to set up Git.");
-    }
-    const history = await listRuns(commandDeps(this.deps, workspace));
-    if (history.some((run) => run.agentAlive || ACTIVE_STATUSES.has(run.record.status)))
-      throw new Error("Stop project workers and leftover agents before setting up Git.");
-    if (!this.deps.git.setup) throw new Error("Guided Git setup is unavailable");
-    if (!this.gitSetup) {
-      const database = this.database?.path;
-      this.gitSetup = new GitSetup(
-        this.deps.git.setup,
-        database ? [database, `${database}-wal`, `${database}-shm`, `${database}-journal`] : [],
-      );
-    }
-    return this.gitSetup;
-  }
-  private async gitWork<T>(project: string, work: (setup: GitSetup) => Promise<T>): Promise<T> {
-    const epoch = this.gitSetupEpoch;
-    const admitted = await this.exclusive(async () => {
-      if (epoch !== this.gitSetupEpoch) throw new Error("Git setup cancelled");
-      const setup = await this.setupAllowed(project);
-      if (epoch !== this.gitSetupEpoch) throw new Error("Git setup cancelled");
-      this.gitOperation = true;
-      return { setup, workspace: this.workspace };
-    });
-    try {
-      if (this.closing || epoch !== this.gitSetupEpoch || this.workspace !== admitted.workspace)
-        throw new Error("Git setup context changed");
-      return await work(admitted.setup);
-    } finally {
-      let state: GitReadiness | undefined;
-      let workspace: Workspace | undefined;
-      let history: DesktopRun[] | undefined;
-      try {
-        // Rechecking Git/storage can be slow too. Only publication belongs in the control queue.
-        if (!this.closing && this.workspace === admitted.workspace) {
-          state = await this.probeGit(project);
-          if (state.status === "ready" || state.status === "no_commits") {
-            workspace = await openWorkspace(this.deps, project, this.env, true);
-            history = await listRuns(commandDeps(this.deps, workspace));
-          }
-        }
-      } finally {
-        await this.exclusive(async () => {
-          if (!this.closing && this.workspace === admitted.workspace && state) {
-            this.gitState = state;
-            if (workspace && history) {
-              this.workspace = workspace;
-              this.history = history;
-              this.poller.invalidate(["history", "worktrees", "files"]);
-            }
-            if (state.status === "ready") this.codebase.trackRepository(project);
-          }
-          this.gitOperation = false;
-          this.changed();
-        });
-      }
-    }
-  }
-  beginGitSetup(value: GitProject) {
-    const request = parseGitProject(value);
-    return this.projectRequest(request, () =>
-      this.gitWork(request.project, (setup) => setup.begin(request.project)),
-    );
-  }
-  previewGitSetupFile(value: GitSetupFileRequest): ReturnType<GitSetup["previewFile"]> {
-    const request = parseGitSetupFile(value);
-    return this.projectRequest(request, async () => {
-      this.gitProject(request.project);
-      if (!this.gitSetup) throw new Error("Open Git setup first");
-      return this.gitSetup.previewFile(request);
-    });
-  }
-  initializeGit(value: GitSetupIdentity) {
-    const request = parseGitSetupIdentity(value);
-    return this.projectRequest(request, () =>
-      this.gitWork(request.project, (setup) => setup.initialize(request)),
-    );
-  }
-  commitGitSetup(value: GitSetupCommit) {
-    const request = parseGitSetupCommit(value);
-    return this.projectRequest(request, () =>
-      this.gitWork(request.project, (setup) => setup.commit(request)),
-    );
-  }
-  cancelGitSetup(value?: GitProject): Promise<void> {
-    const request = value ? parseGitProject(value) : undefined;
-    if (request) return this.projectRequest(request, () => this.cancelGitSetup());
-    this.gitSetupEpoch++;
-    return this.gitSetup?.cancel() ?? Promise.resolve();
-  }
   private get feedbackScheduled(): boolean {
     return this.projectState.feedbackScheduled;
   }
@@ -1035,15 +868,6 @@ export class ApplicationHost {
     this.projectState.planDeliveryChanged = value;
   }
 
-  private async plans(session: ChatSession): Promise<PlanStore> {
-    this.projectHost.assertCurrent(this.projectHost.current);
-    this.conversations.assertCurrent(session);
-    const id = session.run?.id;
-    if (!id || !session.chatDirectory) throw new Error("No orchestration session is available");
-    session.plans ??= await this.openPlanStore(session.chatDirectory, id);
-    return session.plans;
-  }
-
   readRelayMessage(value: unknown) {
     const request = parseRelayMessageRead(value);
     if (!this.relay) return Promise.reject(new Error("Relay history is unavailable"));
@@ -1055,211 +879,11 @@ export class ApplicationHost {
     return this.relay.reviewRequest(request);
   }
 
-  readPlan(value: PlanRead): Promise<Plan> {
-    const request = parsePlanRead(value);
-    if (this.relay?.owns(request.chatId)) return this.relay.readPlan(request);
-    const owner = this.chatOwner(request.chatId);
-    if (owner && owner !== this.projectHost.current)
-      return this.projectHost.run(owner, () => this.readPlan(request));
-    return this.exclusive(async () => {
-      const session = this.conversations.sessions.find((item) => item.run?.id === request.chatId);
-      if (!session) throw new Error("This plan conversation is no longer available");
-      return (await this.plans(session)).get(request.planId);
-    });
-  }
-
-  planAction(value: PlanAction): Promise<void> {
-    const request = parsePlanAction(value);
-    if (this.relay?.owns(request.chatId)) return this.relay.planAction(request);
-    const owner = this.chatOwner(request.chatId);
-    if (owner && owner !== this.projectHost.current)
-      return this.projectHost.run(owner, () => this.planAction(request));
-    return this.exclusive(async () => {
-      const session = this.conversations.sessions.find((item) => item.run?.id === request.chatId);
-      if (!session) throw new Error("This plan conversation is no longer available");
-      const store = await this.plans(session);
-      const plan = store.get(request.planId);
-      if (request.type === "accept" && plan.acceptedRevision === request.revision) return;
-      if (request.type !== "dismiss") {
-        if (plan.project !== (this.workspace?.dir ?? null))
-          throw new Error("Open this plan's project before continuing");
-        const run = session.chat?.runs()[0];
-        if (!run || !ACTIVE_STATUSES.has(run.status) || run.stopping)
-          throw new Error("This plan's conversation has ended");
-      }
-      await store.action(request);
-      if (request.type !== "dismiss") {
-        session.planScope = session.workerScope;
-        this.conversations.resume(session);
-        this.schedulePlans();
-      } else {
-        this.conversations.scheduleUpdates();
-        this.scheduleFeedback();
-      }
-      this.changed();
-    });
-  }
-
-  private assertPlanWork(session: ChatSession): void {
-    const plan = session.plans?.active();
-    if (!plan) return;
-    if (plan.state !== "running")
-      throw new Error("Accept or resume the plan before starting worker work");
-    if (
-      session.updatesPaused ||
-      session.planScope !== session.workerScope ||
-      plan.project !== (this.workspace?.dir ?? null)
-    )
-      throw new Error("Plan execution is paused or its project changed");
-  }
-
-  private planTask(session: ChatSession, requested?: string, workerId?: string) {
-    this.assertPlanWork(session);
-    const plan = session.plans?.active();
-    if (!plan) {
-      if (requested) throw new Error("No accepted plan is active");
-      return undefined;
-    }
-    const worker = workerId ? this.conversations.workers.get(workerId) : undefined;
-    const id = requested ?? (worker?.planId === plan.id ? worker.planTaskId : undefined);
-    const task = plan.tasks.find((task) => task.id === id && task.state !== "completed");
-    if (!task) throw new Error("Supply planTaskId for an unfinished task in the accepted plan");
-    return { planId: plan.id, planTaskId: task.id };
-  }
-
-  private async associatePlanWorker(
-    session: ChatSession,
-    runId: string,
-    assignment: { planId: string; planTaskId: string } | undefined,
-  ) {
-    if (!assignment) return;
-    const worker = this.conversations.workers.get(runId);
-    if (worker) Object.assign(worker, assignment);
-    try {
-      await session.plans?.mutate(assignment.planId, (plan) => {
-        const task = plan.tasks.find((task) => task.id === assignment.planTaskId);
-        if (task && !task.workerIds.includes(runId)) task.workerIds.push(runId);
-      });
-    } catch (cause) {
-      this.warnings.push(
-        `Worker started but plan association could not be saved: ${message(cause)}. Inspect the worker before retrying.`,
-      );
-    }
-    this.changed();
-  }
-
-  private async pausePlan(session: ChatSession, reason: string): Promise<void> {
-    const plan = session.plans?.active();
-    if (!plan || !["queued", "running"].includes(plan.state)) return;
-    await session.plans?.mutate(plan.id, (current) => {
-      current.state = "paused";
-      current.error = reason;
-    });
-  }
-
-  private schedulePlans(): void {
-    if (this.closing) return;
-    if (this.planDeliveryScheduled) {
-      this.planDeliveryChanged = true;
-      return;
-    }
-    this.planDeliveryScheduled = true;
-    void this.exclusive(async () => {
-      for (const session of this.conversations.sessions) {
-        const store = session.plans;
-        const plan = store?.active();
-        if (!store || !plan || plan.state !== "queued" || session.revoked || session.updatesPaused)
-          continue;
-        if (
-          session.planScope !== session.workerScope ||
-          plan.project !== (this.workspace?.dir ?? null)
-        ) {
-          await this.pausePlan(session, "Project changed. Inspect previous work before resuming.");
-          continue;
-        }
-        const run = session.chat?.runs()[0];
-        if (
-          run &&
-          (["queued", "running", "waiting"].includes(run.status) ||
-            run.stopping ||
-            run.modeChanging)
-        )
-          continue;
-        let deliveryAttempted = false;
-        try {
-          if (run?.status !== "idle") throw new Error("The plan conversation is unavailable");
-          // Persist before dispatch. A crash cannot replay this message on reopening.
-          await store.mutate(plan.id, (current) => {
-            current.state = "running";
-            delete current.error;
-          });
-          deliveryAttempted = true;
-          const { dispatched } = await this.sendTask(
-            session,
-            renderPrompt("plan.accepted.project", this.activePrompts()["plan.accepted.project"], {
-              planId: plan.id,
-            }),
-            "automatic",
-            session.tasks.find((task) => task.planIds.includes(plan.id))?.id ?? null,
-          );
-          void dispatched
-            .then(async (sent) => {
-              if (sent) return;
-              await this.exclusive(async () => {
-                this.conversations.pause(session);
-                session.planScope = undefined;
-                await store.mutate(plan.id, (current) => {
-                  if (current.state !== "running") return;
-                  current.state = "failed";
-                  current.error =
-                    "The plan was not sent because memory preparation or a context handoff failed. Resolve the memory warning, then resume.";
-                });
-              });
-            })
-            .catch((cause) => {
-              this.warnings.push(`Could not save plan delivery failure: ${message(cause)}`);
-            })
-            .finally(() => this.changed());
-        } catch (cause) {
-          this.conversations.pause(session);
-          session.planScope = undefined;
-          await store.mutate(plan.id, (current) => {
-            current.state = "failed";
-            current.error =
-              `${deliveryAttempted ? "Delivery may have completed. Inspect the conversation before resuming. " : ""}${message(cause)}`.slice(
-                0,
-                2_000,
-              );
-          });
-        }
-      }
-      this.changed();
-    })
-      .catch((cause: unknown) => {
-        this.warnings.push(`Could not deliver plan: ${message(cause)}`);
-        this.changed();
-      })
-      .finally(() => {
-        this.planDeliveryScheduled = false;
-        if (this.planDeliveryChanged) {
-          this.planDeliveryChanged = false;
-          this.schedulePlans();
-        }
-      });
-  }
-
   private get reviewCaptures(): Map<string, boolean> {
     return this.projectState.reviewCaptures;
   }
   private set reviewCaptures(value: Map<string, boolean>) {
     this.projectState.reviewCaptures = value;
-  }
-
-  private reviewStore(project: string): ReviewStore {
-    this.projectHost.assertCurrent(this.projectHost.current);
-    if (this.closing || !this.reviews || this.workspace?.dir !== project)
-      throw new Error("This review project is no longer open");
-    return this.reviews;
   }
 
   private async projectRequest<T>(
@@ -1310,604 +934,6 @@ export class ApplicationHost {
     const path = owner.key ? owner.state.workspace?.dir : undefined;
     if (!path) throw new Error("Open a project to manage its tasks");
     return path;
-  }
-
-  async taskAction(value: TaskAction): Promise<TaskView> {
-    const request = parseTaskAction(value);
-    return this.projectRequest(request, () => this.projectTaskAction(request));
-  }
-
-  private async projectTaskAction(request: TaskAction): Promise<TaskView> {
-    const store = this.reviewStore(request.project);
-    const loop = this.taskLoop(store);
-    const git = this.deps.git.tasks;
-    if (!loop || !git) {
-      if (request.type === "status")
-        return { available: false, canPrepare: false, source: "Selected Git revision" };
-      throw new Error("Task application is unavailable");
-    }
-    let review = store.get(request.reviewId);
-    const view = async (proposal?: TaskProposal | null): Promise<TaskView> => {
-      const state = await loop.state(review.id);
-      const pending = await loop.pendingOperation(review.id);
-      const operation = pending ?? proposal ?? (await loop.latest(review.id));
-      const undo = await loop.lastApplied(review.id);
-      const current = store.get(request.reviewId);
-      const sources = current.revisions.at(-1)?.sources;
-      return {
-        available: true,
-        canPrepare:
-          !current.error &&
-          !!sources?.length &&
-          current.workers.every((worker) =>
-            sources.some((source) => source.runId === worker.runId),
-          ),
-        source: state.baseline ? "Current saved files" : "Selected Git revision",
-        ...(undo ? { undoId: undo.id } : {}),
-        ...(operation
-          ? {
-              operation: {
-                id: operation.id,
-                revisionId: operation.revisionId,
-                status: pending ? "recovery" : operation.status,
-                changes: operation.changes.map(({ id, path }) => ({ id, path })),
-                conflicts: operation.conflicts,
-                ...(operation.error ? { error: operation.error } : {}),
-              },
-            }
-          : {}),
-      };
-    };
-    if (request.type === "cancel") {
-      const active = this.taskOperation;
-      if (active?.reviewId === review.id) {
-        active.abort.abort(new Error("Task operation cancelled"));
-        await active.done;
-      }
-      return view();
-    }
-    if (request.type === "status") return view();
-    if (request.type === "file") {
-      const proposal = await loop.proposal(review.id, request.operationId);
-      const file = proposal.changes.find((file) => file.id === request.fileId);
-      if (!file) throw new Error("Unknown proposal file");
-      const before = Buffer.from(file.before?.data ?? "", "base64");
-      const after = Buffer.from(file.after?.data ?? "", "base64");
-      const limited = [before, after].some(
-        (data) =>
-          data.length > 1_048_576 ||
-          data.includes(0) ||
-          !Buffer.from(data.toString("utf8")).equals(data),
-      );
-      return {
-        ...(await view(proposal)),
-        file: {
-          path: file.path,
-          original: limited ? "" : before.toString("utf8"),
-          modified: limited ? "" : after.toString("utf8"),
-          ...(limited
-            ? { limitation: "Binary or large file; complete contents will be applied" }
-            : {}),
-        },
-      };
-    }
-    let finish = () => {};
-    const done = new Promise<void>((resolve) => {
-      finish = resolve;
-    });
-    const abort = new AbortController();
-    await this.exclusive(async () => {
-      if (store !== this.reviewStore(request.project)) throw new Error("Task project changed");
-      if (this.taskOperation || this.gitOperation || this.gitSetup?.busy)
-        throw new Error("Wait for the current task operation");
-      const workspace = this.requireWorkspace();
-      if (!workspace.repo || !(await samePath(workspace.dir, workspace.repo.topLevel)))
-        throw new Error("Open the repository root to apply task changes");
-      review = store.get(request.reviewId);
-      const history = await listRuns(commandDeps(this.deps, this.requireWorkspace()));
-      for (const worker of review.workers) {
-        const run = history.find((run) => run.record.id === worker.runId);
-        const status = this.liveView(worker.runId)?.status ?? run?.record.status;
-        if (!run && !status && ["undo", "recover"].includes(request.type)) continue;
-        if (
-          !run ||
-          !status ||
-          ["queued", "running", "waiting"].includes(status) ||
-          this.liveView(worker.runId)?.stopping ||
-          (run.agentAlive && status !== "idle")
-        )
-          throw new Error("Wait for task workers to finish their turns and stop leftover agents");
-      }
-      if (this.closing) throw new Error("The app is stopping");
-      this.taskOperation = { reviewId: review.id, abort, done };
-      this.changed();
-    });
-    try {
-      await this.diffReads.cancel(undefined, `capture:${review.id}`);
-      abort.signal.throwIfAborted();
-      review = store.get(request.reviewId);
-      if (request.type === "prepare") {
-        if (review.revisions.at(-1)?.id !== request.revisionId)
-          throw new Error("Review the latest changes before applying");
-        const sources = review.revisions.at(-1)?.sources;
-        if (
-          !sources?.length ||
-          review.error ||
-          !review.workers.every((worker) =>
-            sources?.some((source) => source.runId === worker.runId),
-          )
-        )
-          throw new Error("Refresh the incomplete review before applying");
-        return view(await loop.prepare(review.id, request.revisionId, sources, abort.signal));
-      }
-      const proposal = await loop.proposal(review.id, request.operationId);
-      if (request.type === "revise") {
-        if (
-          proposal.status !== "prepared" ||
-          !proposal.conflicts.length ||
-          review.revisions.at(-1)?.id !== proposal.revisionId
-        )
-          throw new Error("Refresh the conflict preview before asking for a revision");
-        const session = this.conversations.sessions.find(
-          (session) => session.chat?.runs()[0]?.id === review.chatId && !session.revoked,
-        );
-        if (!session) throw new Error("Reconnect this review to a current conversation first");
-        for (const source of proposal.sources)
-          this.conversations.ownedWorker(source.runId, session);
-        const conflicts = proposal.conflicts.map(
-          ({ path, reason }) => `${JSON.stringify(path)}: ${reason}`,
-        );
-        const feedback = renderPrompt(
-          "review.conflict-revision.project",
-          this.activePrompts()["review.conflict-revision.project"],
-          { conflicts: conflicts.join("\n"), project: JSON.stringify(request.project) },
-        );
-        if (feedback.length > 8_000)
-          throw new Error("Too many conflicts for one request. Send feedback in smaller groups.");
-        await loop.requestRevision(review.id, proposal.id);
-        abort.signal.throwIfAborted();
-        await prepareUnlessAborted(
-          this.chatExclusive(session, () => {
-            abort.signal.throwIfAborted();
-            return store.requestRevision(review.id, proposal.revisionId, feedback);
-          }),
-          abort.signal,
-        );
-        return view(proposal);
-      }
-      if (request.type === "apply" && proposal.status !== "applied") {
-        if (
-          review.error ||
-          review.revisions.at(-1)?.id !== proposal.revisionId ||
-          !review.workers.every((worker) =>
-            proposal.sources.some((source) => source.runId === worker.runId),
-          )
-        )
-          throw new Error("New changes are available. Refresh the application preview.");
-        for (const source of proposal.sources) {
-          const target = await prepareDiff(
-            commandDeps(this.deps, this.requireWorkspace()),
-            source.runId,
-          );
-          const current = await git.snapshot(target.worktree, undefined, abort.signal);
-          if (current !== source.commit)
-            throw new Error("Worker files changed. Refresh changes before applying.");
-        }
-      }
-      if (
-        request.type === "undo" &&
-        (await loop.lastApplied(review.id))?.id !== proposal.id &&
-        proposal.status !== "undone"
-      )
-        throw new Error("Undo the most recent application first");
-      const result = await loop.execute(review.id, proposal.id, request.type, abort.signal);
-      this.poller.invalidate(["files", "history", "worktrees"]);
-      return view(result);
-    } finally {
-      this.taskOperation = undefined;
-      finish();
-      this.changed();
-      this.scheduleReviewCapture(review.id);
-      if (request.type === "revise") this.scheduleFeedback();
-      this.changed();
-    }
-  }
-
-  reviewAction(value: ReviewAction): Promise<string> {
-    const request = parseReviewAction(value);
-    return this.projectRequest(request, () => this.projectReviewAction(request));
-  }
-
-  private projectReviewAction(request: ReviewAction): Promise<string> {
-    return this.exclusive(async () => {
-      const store = this.reviewStore(request.project);
-      if (request.type === "open-run") {
-        const run = this.history.find((run) => run.record.id === request.runId);
-        if (!run) throw new Error("Unknown run in this project");
-        let review = store
-          .list()
-          .find((review) => review.workers.some((worker) => worker.runId === request.runId));
-        if (!review) {
-          review = await store.create(
-            this.conversations.current.chat?.runs()[0]?.id ?? null,
-            0,
-            `${run.record.agent} changes`,
-          );
-          await store.addWorker(review.id, request.runId, run.record.agent);
-        }
-        this.scheduleReviewCapture(review.id);
-        this.changed();
-        return review.id;
-      }
-      if (request.type === "reconnect" && this.taskOperation)
-        throw new Error("Wait for the task operation to finish");
-      const review = store.get(request.reviewId);
-      const session = this.conversations.sessions.find(
-        (session) =>
-          session.chat?.runs()[0]?.id ===
-          (request.type === "reconnect" ? request.chatId : review.chatId),
-      );
-      if (["submit", "retry", "reconnect"].includes(request.type)) {
-        if (!session) throw new Error("Reconnect this review to a current conversation first");
-        this.conversations.assertCurrent(session);
-      }
-      await store.action(request);
-      this.scheduleFeedback();
-      this.changed();
-      return review.id;
-    });
-  }
-
-  captureReview(value: ReviewRead): Promise<void> {
-    const request = parseReviewRead(value);
-    return this.projectRequest(request, () => this.captureProjectReview(request));
-  }
-
-  private captureProjectReview(request: ReviewRead): Promise<void> {
-    if (this.taskOperation)
-      return Promise.reject(new Error("Wait for the task operation to finish"));
-    const store = this.reviewStore(request.project);
-    const checkpointId = this.conversations.sessions.find(
-      (session) => session.run?.id === store.get(request.reviewId).chatId,
-    )?.checkpoints?.latest?.id;
-    return this.diffReads.read(
-      { requestId: request.requestId, id: `capture:${request.reviewId}` },
-      (signal) =>
-        this.exclusive(async () => {
-          signal.throwIfAborted();
-          if (this.taskOperation) throw new Error("Wait for the task operation to finish");
-          if (store !== this.reviewStore(request.project))
-            throw new Error("Review context changed");
-          const targets = [];
-          for (const worker of store.get(request.reviewId).workers) {
-            const view = this.liveView(worker.runId);
-            const settled =
-              !view ||
-              !(
-                view.stopping ||
-                view.modeChanging ||
-                (ACTIVE_STATUSES.has(view.status) && view.status !== "idle")
-              );
-            const turn =
-              view?.turns ??
-              this.history.find((run) => run.record.id === worker.runId)?.record.turns;
-            const status =
-              (view?.status === "idle" ? (view.lastOutcome ?? view.status) : view?.status) ??
-              this.history.find((run) => run.record.id === worker.runId)?.record.status;
-            try {
-              targets.push({
-                runId: worker.runId,
-                turn,
-                settled,
-                status,
-                target: await prepareDiff(
-                  commandDeps(this.deps, this.requireWorkspace()),
-                  worker.runId,
-                ),
-              });
-            } catch (cause) {
-              targets.push({ runId: worker.runId, turn, settled, status, error: message(cause) });
-            }
-          }
-          return targets;
-        }),
-      async (targets, signal) => {
-        const results = [];
-        const loop = this.taskLoop(store);
-        const git = loop ? this.deps.git.tasks : undefined;
-        const sources: TaskSource[] = [];
-        let fileCount = 0;
-        let contentBytes = 0;
-        for (const target of targets) {
-          signal.throwIfAborted();
-          try {
-            if (!target.target) {
-              results.push(target);
-              continue;
-            }
-            if (!this.deps.git.reviewSnapshot) throw new Error("Structured review is unavailable");
-            const captured = git
-              ? await git.snapshot(target.target.worktree, undefined, signal)
-              : undefined;
-            const snapshot = await this.deps.git.reviewSnapshot(
-              target.target.worktree,
-              target.target.base,
-              signal,
-              captured,
-            );
-            if (captured)
-              sources.push({ runId: target.runId, base: target.target.base, commit: captured });
-            const files = snapshot.files.slice(0, Math.max(0, 2_000 - fileCount)).map((file) => {
-              const size = Buffer.byteLength(file.original) + Buffer.byteLength(file.modified);
-              if (contentBytes + size > 8_388_608)
-                return {
-                  ...file,
-                  original: "",
-                  modified: "",
-                  limitation: "Review content limit reached",
-                };
-              contentBytes += size;
-              return file;
-            });
-            fileCount += files.length;
-            results.push({
-              runId: target.runId,
-              files,
-              ...(snapshot.truncated || files.length < snapshot.files.length
-                ? { error: "File listing is partial (1,000 per worker; 2,000 per review)" }
-                : {}),
-            });
-          } catch (cause) {
-            signal.throwIfAborted();
-            results.push({ runId: target.runId, error: message(cause) });
-          }
-        }
-        signal.throwIfAborted();
-        if (store !== this.reviewStore(request.project)) throw new Error("Review context changed");
-        await store.capture(
-          request.reviewId,
-          results,
-          sources.length ? sources : undefined,
-          targets.flatMap(({ runId, status }) => (status ? [{ runId, status }] : [])),
-        );
-        const review = store.get(request.reviewId);
-        const session = this.conversations.sessions.find(
-          (entry) => entry.run?.id === review.chatId,
-        );
-        const revision = review.revisions.at(-1);
-        if (
-          session?.checkpoints?.latest?.phase === "active" &&
-          checkpointId !== undefined &&
-          session.writableReviews.has(review.id) &&
-          !session.rewinding &&
-          loop &&
-          revision?.sources?.length === review.workers.length &&
-          targets.every((target) => target.settled) &&
-          review.workers.every(
-            (worker) =>
-              this.conversations.workers.get(worker.runId)?.generation === session.chatGeneration,
-          )
-        ) {
-          const valid = () => {
-            signal.throwIfAborted();
-            this.conversations.assertCurrent(session);
-            if (this.reviews !== store) throw new Error("The working target changed");
-            for (const target of targets) {
-              const view = this.liveView(target.runId);
-              const turn =
-                view?.turns ??
-                this.history.find((run) => run.record.id === target.runId)?.record.turns;
-              if (
-                turn !== target.turn ||
-                (view &&
-                  (view.stopping ||
-                    view.modeChanging ||
-                    (ACTIVE_STATUSES.has(view.status) && view.status !== "idle")))
-              )
-                throw new Error("Worker turn changed. Wait for a settled capture.");
-            }
-          };
-          valid();
-          const revisionSources = revision.sources;
-          await session.checkpoints.integrate(
-            loop,
-            (availableBytes, reserve) =>
-              loop.prepare(
-                review.id,
-                revision.id,
-                revisionSources,
-                signal,
-                availableBytes,
-                reserve,
-              ),
-            valid,
-          );
-        }
-        signal.throwIfAborted();
-        this.changed();
-      },
-      this.projectHost.current.id,
-    );
-  }
-
-  readReviewFile(value: ReviewFileRead): Promise<ReviewContent> {
-    const request = parseReviewFileRead(value);
-    return this.projectRequest(request, () => this.readProjectReviewFile(request));
-  }
-
-  private readProjectReviewFile(request: ReviewFileRead): Promise<ReviewContent> {
-    const store = this.reviewStore(request.project);
-    return this.diffReads.read(
-      { requestId: request.requestId, id: request.reviewId },
-      async () => store,
-      async (store, signal) => {
-        const content = await store.content(request.reviewId, request.revisionId, request.fileKey);
-        signal.throwIfAborted();
-        if (store !== this.reviewStore(request.project)) throw new Error("Review context changed");
-        return content;
-      },
-      this.projectHost.current.id,
-    );
-  }
-
-  async readReview(value: ReviewRead): Promise<Review> {
-    const request = parseReviewRead(value);
-    return this.projectRequest(request, async () => {
-      const review = await this.readProjectReview(request);
-      return this.relay
-        ? {
-            ...review,
-            projectId: this.projectHost.current.id,
-            databaseEpoch: this.projectHost.current.epoch,
-          }
-        : review;
-    });
-  }
-
-  private async readProjectReview(request: ReviewRead): Promise<Review> {
-    const store = this.reviewStore(request.project);
-    if (!request.revisionId) return structuredClone(store.get(request.reviewId));
-    const review = await store.withLineStats(request.reviewId, request.revisionId);
-    if (store !== this.reviewStore(request.project)) throw new Error("Review context changed");
-    return review;
-  }
-
-  private scheduleReviewCapture(id: string): void {
-    const store = this.reviews;
-    if (!store || this.closing) return;
-    if (this.taskOperation) {
-      void this.taskOperation.done.then(() => {
-        if (this.reviews === store) this.scheduleReviewCapture(id);
-      });
-      return;
-    }
-    if (this.reviewCaptures.has(id)) {
-      this.reviewCaptures.set(id, true);
-      return;
-    }
-    this.reviewCaptures.set(id, false);
-    void this.captureReview({
-      project: store.project,
-      projectId: this.projectHost.current.id,
-      databaseEpoch: this.projectHost.current.epoch,
-      reviewId: id,
-      requestId: randomUUID(),
-    })
-      .catch(async (cause) => {
-        if (this.reviews === store && !this.closing && !this.taskOperation)
-          await store.fail(id, cause);
-      })
-      .catch((cause) => {
-        this.warnings.push(`Could not save review: ${message(cause)}`);
-      })
-      .finally(() => {
-        const changedDuringRead = this.reviewCaptures.get(id);
-        this.reviewCaptures.delete(id);
-        if (changedDuringRead && this.reviews === store && !this.closing)
-          this.scheduleReviewCapture(id);
-        this.changed();
-      });
-  }
-
-  private scheduleFeedback(): void {
-    if (this.closing) return;
-    if (this.feedbackScheduled) {
-      this.feedbackChanged = true;
-      return;
-    }
-    this.feedbackScheduled = true;
-    void this.exclusive(async () => {
-      const store = this.reviews;
-      if (!store) return;
-      for (const review of store.list()) {
-        const batch = review.submissions.find((batch) => batch.state === "pending");
-        if (!batch) continue;
-        const session = this.conversations.sessions.find(
-          (session) => !session.revoked && session.chat?.runs()[0]?.id === review.chatId,
-        );
-        const run = session?.chat?.runs()[0];
-        if (
-          session &&
-          run &&
-          (run.status === "running" ||
-            run.status === "waiting" ||
-            run.status === "queued" ||
-            run.stopping ||
-            run.modeChanging ||
-            session.updatesPaused)
-        )
-          continue;
-        let delivered = false;
-        try {
-          if (!session || !run || run.status !== "idle")
-            throw new Error("Reconnect or restart the conversation, then retry feedback");
-          const text = await store.feedback(review.id, batch.id);
-          await store.mutate(review.id, (current) => {
-            const item = current.submissions.find((item) => item.id === batch.id);
-            if (item) item.state = "delivering";
-          });
-          const { dispatched } = await this.sendTask(
-            session,
-            text,
-            undefined,
-            session.tasks.find((task) => task.reviewId === review.id)?.id ?? null,
-          );
-          delivered = true;
-          session.reviewTask = { title: review.title, turn: review.turn, reviewId: review.id };
-          // Memory preparation can still refuse dispatch; record the receipt only once sent.
-          void dispatched
-            .then((sent) =>
-              this.exclusive(() =>
-                store.mutate(review.id, (current) => {
-                  const item = current.submissions.find((item) => item.id === batch.id);
-                  if (item?.state !== "delivering") return;
-                  if (!sent) {
-                    item.state = "failed";
-                    item.error =
-                      "Feedback was not sent because memory preparation or a context handoff failed. Resolve the memory warning, then retry.";
-                    return;
-                  }
-                  item.state = "delivered";
-                  item.deliveredTurn = session.chat?.runs()[0]?.turns ?? 1;
-                  item.deliveredChatId = run.id;
-                  for (const comment of current.comments)
-                    if (batch.commentIds.includes(comment.id)) comment.state = "sent";
-                }),
-              ),
-            )
-            .catch((cause) => {
-              this.warnings.push(`Could not save review feedback receipt: ${message(cause)}`);
-            })
-            .finally(() => this.changed());
-        } catch (cause) {
-          await store.mutate(review.id, (current) => {
-            const item = current.submissions.find((item) => item.id === batch.id);
-            if (item) {
-              item.error =
-                `${delivered ? "Feedback was delivered but its receipt could not be saved. Check the conversation before retrying. " : ""}${message(cause)}`.slice(
-                  0,
-                  2_000,
-                );
-              item.state = "failed";
-            }
-          });
-        }
-      }
-      this.changed();
-    })
-      .catch((cause) => {
-        this.warnings.push(`Could not deliver review feedback: ${message(cause)}`);
-        this.changed();
-      })
-      .finally(() => {
-        this.feedbackScheduled = false;
-        // A storage failure may leave a batch pending. Do not spin or automatically
-        // retry a potentially delivered prompt; a fresh user action/idle event schedules work.
-        if (this.feedbackChanged) {
-          this.feedbackChanged = false;
-          this.scheduleFeedback();
-        }
-      });
   }
 
   private readonly deps: CoreDeps;
@@ -2100,7 +1126,7 @@ export class ApplicationHost {
       summary: () => this.snapshot(false, true),
       providerCommand: (id) => this.config?.agents[id]?.command,
       savedCommands: () => this.agentSetup.record?.commands,
-      probeGit: (directory) => this.probeGit(directory),
+      probeGit: (directory) => this.git.probeGit(directory),
       ragModelRoot: storage.ragModelRoot ?? "",
       providers: {
         refreshPath: refreshPathForHealth,
@@ -2162,6 +1188,49 @@ export class ApplicationHost {
       },
       changed: () => this.changed(),
       canChangePrimary: () => !this.hasActiveWork,
+    });
+    this.git = new HostGit({
+      deps: this.deps,
+      env: this.env,
+      projects: this.projectHost,
+      poller: { invalidate: (keys) => this.poller.invalidate(keys) },
+      codebase: this.codebase,
+      closing: () => this.closing,
+      active: () => this.active,
+      database: () => this.database,
+      requireWorkspace: () => this.requireWorkspace(),
+      projectRequest: (request, operation) => this.projectRequest(request, operation),
+      exclusive: (operation) => this.exclusive(operation),
+      changed: () => this.changed(),
+    });
+    this.reviewing = new HostReviews({
+      deps: this.deps,
+      projects: this.projectHost,
+      diffReads: this.diffReads,
+      poller: { invalidate: (keys) => this.poller.invalidate(keys) },
+      relayMode: () => this.relay !== undefined,
+      closing: () => this.closing,
+      requireWorkspace: () => this.requireWorkspace(),
+      liveView: (id) => this.liveView(id),
+      taskLoop: (store) => this.taskLoop(store),
+      projectRequest: (request, operation) => this.projectRequest(request, operation),
+      exclusive: (operation) => this.exclusive(operation),
+      chatExclusive: (session, operation) => this.chatExclusive(session, operation),
+      sendTask: (session, text, origin, taskId) => this.sendTask(session, text, origin, taskId),
+      activePrompts: () => this.activePrompts(),
+      changed: () => this.changed(),
+    });
+    this.planning = new HostPlans({
+      projects: this.projectHost,
+      relay: this.relay,
+      closing: () => this.closing,
+      chatOwner: (id) => this.chatOwner(id),
+      openPlanStore: (root, chatId) => this.openPlanStore(root, chatId),
+      exclusive: (operation) => this.exclusive(operation),
+      sendTask: (session, text, origin, taskId) => this.sendTask(session, text, origin, taskId),
+      activePrompts: () => this.activePrompts(),
+      scheduleFeedback: () => this.reviewing.scheduleFeedback(),
+      changed: () => this.changed(),
     });
     this.ragIndex = new HostRag({
       rag: this.rag,
@@ -2598,7 +1667,7 @@ export class ApplicationHost {
     }
     if (isCodebaseSearchTool(name)) {
       if (!this.workspace?.dir) throw new Error("Open a Git project before searching the codebase");
-      const readiness = await this.checkProjectGit(this.workspace.dir);
+      const readiness = await this.git.checkProjectGit(this.workspace.dir);
       if (readiness.status !== "ready") {
         if (readiness.status === "not_repository" || readiness.status === "no_commits") {
           throw new Error(
@@ -3109,7 +2178,7 @@ export class ApplicationHost {
           ) {
             this.conversations.pause(session);
             void this.exclusive(async () => {
-              await this.pausePlan(session, "The plan conversation stopped or failed.");
+              await this.planning.pausePlan(session, "The plan conversation stopped or failed.");
               this.changed();
             }).catch((cause: unknown) => {
               session.chatError = message(cause);
@@ -3127,8 +2196,8 @@ export class ApplicationHost {
           )
             this.persistChatSoon(session);
           if (event.type === "status" && event.status === "idle") {
-            this.schedulePlans();
-            this.scheduleFeedback();
+            this.planning.schedulePlans();
+            this.reviewing.scheduleFeedback();
             this.conversations.scheduleUpdates();
           }
         }),
@@ -3684,8 +2753,8 @@ export class ApplicationHost {
         if (session.restored || !session.chat)
           throw new Error("Continue the stopped chat explicitly first");
         this.conversations.resume(session);
-        this.schedulePlans();
-        this.scheduleFeedback();
+        this.planning.schedulePlans();
+        this.reviewing.scheduleFeedback();
       } else if (request.type === "restart") {
         if (!this.database) throw new Error("Connect to a database first");
         if (!this.orchestration.provider) throw new Error("Select an orchestration provider");
@@ -3720,7 +2789,7 @@ export class ApplicationHost {
           deliveredText =
             (deliveredText ?? request.text) +
             (await savedChatReferences(request.references, (id) => {
-              const store = this.reviewStore(this.requireWorkspace().dir);
+              const store = this.reviewing.reviewStore(this.requireWorkspace().dir);
               if (store.get(id).chatId !== run.id)
                 throw new Error("The reference belongs to another chat");
               return store;
@@ -3780,11 +2849,11 @@ export class ApplicationHost {
         if (!session.chat.cancelTurn(run.id)) throw new Error("No turn is in progress");
         this.conversations.pause(session);
         await session.browser?.cancel();
-        await this.pausePlan(session, "Stopped. Inspect previous work before resuming.");
+        await this.planning.pausePlan(session, "Stopped. Inspect previous work before resuming.");
       } else {
         session.browserTurn = undefined;
         this.conversations.pause(session);
-        await this.pausePlan(session, "Conversation stopped.");
+        await this.planning.pausePlan(session, "Conversation stopped.");
         const results = await Promise.allSettled([
           this.closeMcpGateway(session),
           session.chat.shutdown(),
@@ -4798,7 +3867,7 @@ export class ApplicationHost {
         throw new Error(`Could not remember the database: ${message(error)}`);
       }
       await this.cancelDiffReads();
-      await this.cancelGitSetup();
+      await this.git.cancelGitSetup();
       const previous = this.database;
       try {
         this.attach(database);
@@ -4844,7 +3913,7 @@ export class ApplicationHost {
 
   /** Read-only Git readiness inspection for pre-open confirmation summaries. */
   inspectGitReadiness(directory: string): Promise<GitReadiness> {
-    return this.probeGit(directory);
+    return this.git.probeGit(directory);
   }
 
   private async connectRetainedDatabase(path: string, create: boolean): Promise<void> {
@@ -4962,7 +4031,7 @@ export class ApplicationHost {
     await this.clearWorkspace();
     this.workspace = workspace;
     this.codebase.trackRepository(workspace.dir);
-    this.gitState = await this.probeGit(workspace.dir);
+    this.gitState = await this.git.probeGit(workspace.dir);
     try {
       this.reviews = await ReviewStore.open(
         join(
@@ -5056,7 +4125,7 @@ export class ApplicationHost {
       this.workspace = workspace;
       this.codebase.trackRepository(dir);
       this.history = history;
-      this.gitState = await this.probeGit(dir);
+      this.gitState = await this.git.probeGit(dir);
       try {
         this.reviews = await ReviewStore.open(
           join(
@@ -5233,12 +4302,12 @@ export class ApplicationHost {
     const results = await Promise.allSettled([
       operation?.done,
       this.memoryExtractions.stopMemoryExtraction(),
-      this.cancelGitSetup(),
+      this.git.cancelGitSetup(),
       this.cancelProjectDiffReads(),
       this.shutdownBatches(force),
       ...this.conversations.sessions.map((session) => session.titleTask?.done),
       ...this.conversations.sessions.map((session) =>
-        this.pausePlan(session, "Project work stopped."),
+        this.planning.pausePlan(session, "Project work stopped."),
       ),
       ...this.conversations.sessions.map((session) => this.closeMcpGateway(session)),
     ]);
@@ -5266,7 +4335,7 @@ export class ApplicationHost {
 
   private async clearWorkspace(): Promise<void> {
     if (this.taskOperation) throw new Error("Wait for the task operation to finish");
-    await this.cancelGitSetup();
+    await this.git.cancelGitSetup();
     this.gitSetup = undefined;
     this.gitState = undefined;
     await this.cancelProjectDiffReads();
@@ -5277,7 +4346,10 @@ export class ApplicationHost {
     this.workspace = undefined;
     this.conversations.rotateScopes();
     for (const session of this.conversations.sessions)
-      await this.pausePlan(session, "Project changed. Inspect previous work before resuming.");
+      await this.planning.pausePlan(
+        session,
+        "Project changed. Inspect previous work before resuming.",
+      );
     this.worktrees = null;
     this.fileContext = null;
     this.files = null;
@@ -5349,7 +4421,7 @@ export class ApplicationHost {
       if (session && worker?.planId === session.plans?.active()?.id && worker?.planId) {
         this.conversations.pause(session);
         void this.exclusive(async () => {
-          await this.pausePlan(
+          await this.planning.pausePlan(
             session,
             "A plan worker stopped or failed. Inspect its result before resuming.",
           );
@@ -5370,7 +4442,7 @@ export class ApplicationHost {
     ) {
       for (const review of this.reviews?.list() ?? [])
         if (review.workers.some((worker) => worker.runId === event.runId))
-          this.scheduleReviewCapture(review.id);
+          this.reviewing.scheduleReviewCapture(review.id);
     }
   }
 
@@ -5445,7 +4517,7 @@ export class ApplicationHost {
     id: string,
     text: string,
   ): Promise<RecoveryActionResult> {
-    await this.requireGitRun(id);
+    await this.git.requireGitRun(id);
     const restored = await this.resumeRun(workspace, id);
     if (restored.type === "handoff-required")
       return this.handoffRun(workspace, id, text, restored.reason);
@@ -5598,7 +4670,7 @@ export class ApplicationHost {
     registerWorkers?: (ids: string[], workspace: Workspace) => void,
   ): Promise<string[]> {
     const launchEpoch = this.projectState.launchEpoch;
-    await this.requireGitRun();
+    await this.git.requireGitRun();
     if (launchEpoch !== this.projectState.launchEpoch)
       throw new Error("Project launch was cancelled.");
     const workspace = this.requireWorkspace();
@@ -5745,7 +4817,7 @@ export class ApplicationHost {
       await completion;
     } finally {
       this.conversations.scheduleUpdates();
-      this.scheduleFeedback();
+      this.reviewing.scheduleFeedback();
       this.changed();
     }
   }
@@ -5901,7 +4973,7 @@ export class ApplicationHost {
           if (!orchestrator?.runs().some((run) => run.id === action.id))
             throw new Error("This run is not controlled by this app");
           if (action.type === "reply") {
-            await this.requireGitRun(action.id);
+            await this.git.requireGitRun(action.id);
             await this.enabledConfig();
             this.requireEnabled(
               this.history.find((run) => run.record.id === action.id)?.record.agent ?? "",
@@ -6005,7 +5077,7 @@ export class ApplicationHost {
       case "code60_create_plan": {
         const request = parseControlArgs(name, args);
         return this.chatExclusive(session, async () => {
-          const plan = await (await this.plans(session)).create(
+          const plan = await (await this.planning.plans(session)).create(
             request,
             this.workspace?.dir ?? null,
           );
@@ -6021,18 +5093,18 @@ export class ApplicationHost {
       case "code60_read_plan": {
         const request = parseControlArgs(name, args);
         return this.chatExclusive(session, async () => {
-          const plan = (await this.plans(session)).get(request.planId);
+          const plan = (await this.planning.plans(session)).get(request.planId);
           return { ...plan, markdown: planMarkdown(plan) };
         });
       }
       case "code60_update_plan": {
         const request = parseControlArgs(name, args);
         return this.chatExclusive(session, async () => {
-          const store = await this.plans(session);
+          const store = await this.planning.plans(session);
           if (store.get(request.planId).project !== (this.workspace?.dir ?? null))
             throw new Error("This plan belongs to another project");
           if (request.operation === "progress") {
-            this.assertPlanWork(session);
+            this.planning.assertPlanWork(session);
             for (const id of request.workerIds ?? []) this.conversations.ownedWorker(id, session);
           }
           const plan = await store.update(request);
@@ -6044,7 +5116,7 @@ export class ApplicationHost {
       case "code60_address_feedback": {
         const request = parseControlArgs(name, args);
         return this.chatExclusive(session, async () => {
-          const store = this.reviewStore(this.requireWorkspace().dir);
+          const store = this.reviewing.reviewStore(this.requireWorkspace().dir);
           const review = store.get(request.reviewId);
           if (review.chatId !== session.chat?.runs()[0]?.id)
             throw new Error("This review is not attached to this conversation");
@@ -6089,7 +5161,7 @@ export class ApplicationHost {
             project: workspace?.dir ?? null,
             scope: workspace ? session.workerScope : null,
             gitRepository: workspace ? workspace.repo !== null : null,
-            gitReadiness: workspace ? await this.checkProjectGit(workspace.dir) : null,
+            gitReadiness: workspace ? await this.git.checkProjectGit(workspace.dir) : null,
             providers: this.agentSetup.complete ? this.agentSetup.enabled : [],
             defaultProvider: this.orchestration.provider,
             turnTimeout: config.turnTimeout,
@@ -6151,7 +5223,7 @@ export class ApplicationHost {
   ): Promise<unknown> {
     const { project, readiness, excludedDbPaths } = await this.chatExclusive(session, async () => {
       const workspace = this.requireScope(request.scope, session);
-      const state = await this.checkProjectGit(workspace.dir);
+      const state = await this.git.checkProjectGit(workspace.dir);
       const database = this.database?.path;
       return {
         project: workspace.dir,
@@ -6209,7 +5281,7 @@ export class ApplicationHost {
         defaultBranch: preview.defaultBranch ?? "main",
       };
     }
-    return this.gitWork(project, async () => {
+    return this.git.gitWork(project, async () => {
       this.conversations.assertCurrent(session);
       this.requireScope(request.scope, session);
       const preview = await gitOps.preview(project, undefined, excludedDbPaths);
@@ -6288,8 +5360,8 @@ export class ApplicationHost {
           session.taskId = task.id;
           await this.saveChat(session);
         }
-        const assignment = this.planTask(session, request.planTaskId);
-        await this.requireGitRun();
+        const assignment = this.planning.planTask(session, request.planTaskId);
+        await this.git.requireGitRun();
         const workspace = this.requireWorkspace();
         const config = await this.reloadConfig();
         const provider = request.provider ?? this.orchestration.provider;
@@ -6354,7 +5426,7 @@ export class ApplicationHost {
         if (runId === undefined || workspace !== this.workspace)
           throw new Error("Worker launch did not complete in the current project");
         try {
-          await this.associatePlanWorker(session, runId, assignment);
+          await this.planning.associatePlanWorker(session, runId, assignment);
         } catch {
           this.warnings.push(
             "The worker started, but its plan association failed. Do not dispatch it again.",
@@ -6374,7 +5446,7 @@ export class ApplicationHost {
               runId,
               request.label ?? `${provider} ${review.workers.length + 1}`,
             );
-            this.scheduleReviewCapture(review.id);
+            this.reviewing.scheduleReviewCapture(review.id);
           } catch (cause) {
             this.warnings.push(
               `Worker ${runId} started, but review association failed: ${message(cause)}. Open its review from Sessions; do not dispatch it again.`,
@@ -6416,7 +5488,7 @@ export class ApplicationHost {
       const worker = this.conversations.ownedWorker(request.runId, session);
       const assignment =
         name === "code60_send_agent" || name === "code60_resume_agent"
-          ? this.planTask(session, request.planTaskId, request.runId)
+          ? this.planning.planTask(session, request.planTaskId, request.runId)
           : undefined;
       const id = request.runId;
       const batch = this.liveBatch(id);
@@ -6434,7 +5506,7 @@ export class ApplicationHost {
           worker.taskId = previous;
           throw cause;
         }
-        await this.associatePlanWorker(session, id, assignment);
+        await this.planning.associatePlanWorker(session, id, assignment);
         this.persistChatSoon(session);
         return { ...this.workerInfo(id), recovery: result.type };
       }
@@ -6454,7 +5526,7 @@ export class ApplicationHost {
       }
       if (!batch || !live) throw new Error(`Worker ${id} has ended; resume it with a new prompt`);
       if (name === "code60_send_agent") {
-        await this.requireGitRun(id);
+        await this.git.requireGitRun(id);
         await this.enabledConfig();
         this.requireEnabled(this.conversations.workers.get(id)?.provider ?? "");
         const previous = worker.taskId;
@@ -6465,7 +5537,7 @@ export class ApplicationHost {
           worker.taskId = previous;
           throw cause;
         }
-        await this.associatePlanWorker(session, id, assignment);
+        await this.planning.associatePlanWorker(session, id, assignment);
         this.persistChatSoon(session);
       } else if (name === "code60_finish_agent") batch.finish(id);
       else if (!batch.cancelTurn(id)) throw new Error(`Worker ${id} has no turn in progress`);
@@ -6514,7 +5586,7 @@ export class ApplicationHost {
         ...this.conversations.sessions.map((session) => this.closeMcpGateway(session)),
         ...this.conversations.sessions.map((session) => session.titleTask?.done),
         ...this.conversations.sessions.map((session) =>
-          this.pausePlan(session, "Stopped. Inspect previous work before resuming."),
+          this.planning.pausePlan(session, "Stopped. Inspect previous work before resuming."),
         ),
         this.memoryExtractions.stopMemoryExtraction(),
         this.search.stopSearchSummary(),
@@ -6577,7 +5649,7 @@ export class ApplicationHost {
     const preparation = await Promise.allSettled([
       active?.done,
       ...this.conversations.sessions.map((session) => session.titleTask?.done),
-      this.cancelGitSetup(),
+      this.git.cancelGitSetup(),
       this.cancelDiffReads(),
       this.agentSetup.cancel(),
       this.providers.cancelOrchestrationTest(),

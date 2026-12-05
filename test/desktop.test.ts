@@ -1529,7 +1529,7 @@ describe("retained project runtimes", {
       await blocked(signal);
       return "B diff";
     });
-    const capture = controller.captureReview(identity).catch((error: unknown) => error);
+    const capture = controller.reviewing.captureReview(identity).catch((error: unknown) => error);
     await vi.waitFor(() => expect(signals).toHaveLength(1));
     const diff = controller
       .readDiff({ requestId: randomUUID(), id: other as string })
@@ -1879,8 +1879,12 @@ describe("retained project runtimes", {
       await gate;
       return content(...args);
     });
-    const reading = controller.readReview({ ...identity, revisionId, requestId: randomUUID() });
-    const readingFile = controller.readReviewFile({
+    const reading = controller.reviewing.readReview({
+      ...identity,
+      revisionId,
+      requestId: randomUUID(),
+    });
+    const readingFile = controller.reviewing.readReviewFile({
       ...identity,
       revisionId,
       requestId: randomUUID(),
@@ -1914,51 +1918,57 @@ describe("retained project runtimes", {
     };
     expect(controller.snapshot().reviews?.[0]).toMatchObject(identity);
     const requests = (scope: ProjectRequestIdentity & { project: string }) => [
-      () => controller.readReview({ ...scope, reviewId: review.id, requestId: randomUUID() }),
       () =>
-        controller.readReviewFile({
+        controller.reviewing.readReview({ ...scope, reviewId: review.id, requestId: randomUUID() }),
+      () =>
+        controller.reviewing.readReviewFile({
           ...scope,
           reviewId: review.id,
           revisionId: randomUUID(),
           requestId: randomUUID(),
           fileKey: "worker:a.txt",
         }),
-      () => controller.captureReview({ ...scope, reviewId: review.id, requestId: randomUUID() }),
-      () => controller.reviewAction({ ...scope, type: "open-run", runId: "worker" }),
       () =>
-        controller.reviewAction({
+        controller.reviewing.captureReview({
+          ...scope,
+          reviewId: review.id,
+          requestId: randomUUID(),
+        }),
+      () => controller.reviewing.reviewAction({ ...scope, type: "open-run", runId: "worker" }),
+      () =>
+        controller.reviewing.reviewAction({
           ...scope,
           type: "delete-comment",
           reviewId: review.id,
           id: randomUUID(),
         }),
-      () => controller.taskAction({ ...scope, type: "status", reviewId: review.id }),
-      () => controller.taskAction({ ...scope, type: "cancel", reviewId: review.id }),
+      () => controller.reviewing.taskAction({ ...scope, type: "status", reviewId: review.id }),
+      () => controller.reviewing.taskAction({ ...scope, type: "cancel", reviewId: review.id }),
       () =>
-        controller.taskAction({
+        controller.reviewing.taskAction({
           ...scope,
           type: "apply",
           reviewId: review.id,
           operationId: randomUUID(),
         }),
-      () => controller.checkGit(scope),
-      () => controller.beginGitSetup(scope),
+      () => controller.git.checkGit(scope),
+      () => controller.git.beginGitSetup(scope),
       () =>
-        controller.previewGitSetupFile({
+        controller.git.previewGitSetupFile({
           ...scope,
           sessionId: randomUUID(),
           fileId: randomUUID(),
         }),
-      () => controller.initializeGit({ ...scope, sessionId: randomUUID() }),
+      () => controller.git.initializeGit({ ...scope, sessionId: randomUUID() }),
       () =>
-        controller.commitGitSetup({
+        controller.git.commitGitSetup({
           ...scope,
           sessionId: randomUUID(),
           fileIds: [],
           name: "Test",
           email: "test@example.invalid",
         }),
-      () => controller.cancelGitSetup(scope),
+      () => controller.git.cancelGitSetup(scope),
     ];
     for (const bad of [
       { ...identity, databaseEpoch: identity.databaseEpoch + 1 },
@@ -1975,7 +1985,7 @@ describe("retained project runtimes", {
     for (const operation of requests(identity))
       await expect(operation()).rejects.toThrow("no longer open");
     expect(
-      await controller.readReview({
+      await controller.reviewing.readReview({
         ...identity,
         projectId: reopened,
         reviewId: review.id,
@@ -2009,7 +2019,7 @@ describe("retained project runtimes", {
       await gate;
       return original(...args);
     });
-    const reading = controller.readReview({
+    const reading = controller.reviewing.readReview({
       ...identity,
       reviewId: review.id,
       revisionId,
@@ -2041,7 +2051,7 @@ describe("retained project runtimes", {
       await gate;
       throw new Error("Not a Git repository");
     });
-    const checking = controller.checkGit(identity);
+    const checking = controller.git.checkGit(identity);
     await vi.waitFor(() => expect(read).toHaveBeenCalled());
     await controller.projectAction({ type: "select", projectId: b.id });
     release();
@@ -2761,30 +2771,31 @@ describe("retained project runtimes", {
       projectId: a.id,
       databaseEpoch: controller.snapshot().databaseEpoch as number,
     };
-    const reviewId = await controller.reviewAction({
+    const reviewId = await controller.reviewing.reviewAction({
       type: "open-run",
       ...identity,
       runId: worker as string,
     });
-    await controller.captureReview({ ...identity, reviewId, requestId: randomUUID() });
+    await controller.reviewing.captureReview({ ...identity, reviewId, requestId: randomUUID() });
     const b = await project("b");
     expect(
-      (await controller.readPlan({ chatId: chat.run?.id as string, planId: plan.id })).title,
+      (await controller.planning.readPlan({ chatId: chat.run?.id as string, planId: plan.id }))
+        .title,
     ).toBe("A plan");
-    await controller.planAction({
+    await controller.planning.planAction({
       type: "dismiss",
       chatId: chat.run?.id as string,
       planId: plan.id,
       revision: plan.revision,
     });
-    const review = await controller.readReview({
+    const review = await controller.reviewing.readReview({
       ...identity,
       reviewId,
       requestId: randomUUID(),
     });
     const revision = review.revisions.at(-1);
     if (!revision) throw new Error("Missing revision");
-    const content = await controller.readReviewFile({
+    const content = await controller.reviewing.readReviewFile({
       ...identity,
       reviewId,
       requestId: randomUUID(),
@@ -2792,21 +2803,27 @@ describe("retained project runtimes", {
       fileKey: `${worker}:a.txt`,
     });
     expect(content.modified).toBe("A after");
-    await controller.reviewAction({ type: "open-run", ...identity, runId: worker as string });
-    expect(await controller.taskAction({ type: "status", ...identity, reviewId })).toMatchObject({
+    await controller.reviewing.reviewAction({
+      type: "open-run",
+      ...identity,
+      runId: worker as string,
+    });
+    expect(
+      await controller.reviewing.taskAction({ type: "status", ...identity, reviewId }),
+    ).toMatchObject({
       available: false,
     });
     expect(await controller.readDiff({ requestId: randomUUID(), id: worker as string })).toBeTypeOf(
       "string",
     );
-    expect((await controller.checkGit(identity)).status).toBe("ready");
+    expect((await controller.git.checkGit(identity)).status).toBe("ready");
     expect(controller.snapshot().directory).toBe(b.path);
     await controller.projectAction({ type: "close", projectId: a.id });
     await expect(
-      controller.readPlan({ chatId: chat.run?.id as string, planId: plan.id }),
+      controller.planning.readPlan({ chatId: chat.run?.id as string, planId: plan.id }),
     ).rejects.toThrow("no longer available");
     await expect(
-      controller.readReview({ ...identity, reviewId, requestId: randomUUID() }),
+      controller.reviewing.readReview({ ...identity, reviewId, requestId: randomUUID() }),
     ).rejects.toThrow("no longer open");
   });
 });
@@ -5022,22 +5039,22 @@ it("cancels queued and active Git setup without blocking ordinary Chat", async (
   });
   await controller.open(directory);
   const project = controller.snapshot().directory as string;
-  const queued = controller.beginGitSetup({ project });
+  const queued = controller.git.beginGitSetup({ project });
   const queuedRejection = expect(queued).rejects.toThrow("cancelled");
-  await controller.cancelGitSetup({ project });
+  await controller.git.cancelGitSetup({ project });
   await queuedRejection;
   expect(preview).not.toHaveBeenCalled();
-  const pending = controller.beginGitSetup({ project });
+  const pending = controller.git.beginGitSetup({ project });
   const rejected = expect(pending).rejects.toThrow("cancelled");
   await vi.waitFor(() => expect(preview).toHaveBeenCalledTimes(1));
-  await expect(controller.beginGitSetup({ project })).rejects.toThrow("already in progress");
+  await expect(controller.git.beginGitSetup({ project })).rejects.toThrow("already in progress");
   await expect(controller.start(request)).rejects.toThrow("Finish Git setup");
   await controller.orchestrationChatAction({
     type: "send",
     id: controller.snapshot().chat.run?.id as string,
     text: "Talk while preview waits",
   });
-  await controller.cancelGitSetup({ project });
+  await controller.git.cancelGitSetup({ project });
   await rejected;
   expect(controller.snapshot().runs).toHaveLength(0);
 });
@@ -5065,7 +5082,9 @@ it("keeps Chat responsive during the post-setup readiness check", async () => {
       }),
     },
   });
-  const pending = controller.beginGitSetup({ project: controller.snapshot().directory as string });
+  const pending = controller.git.beginGitSetup({
+    project: controller.snapshot().directory as string,
+  });
   try {
     await vi.waitFor(() => expect(readiness).toHaveBeenCalled());
     await controller.orchestrationChatAction({
@@ -5084,7 +5103,7 @@ it("refuses Git setup while project workers are still owned", async () => {
   const preview = vi.fn();
   Object.assign(git, { setup: { ...defaultDeps().git.setup, preview } });
   await expect(
-    controller.beginGitSetup({ project: controller.snapshot().directory as string }),
+    controller.git.beginGitSetup({ project: controller.snapshot().directory as string }),
   ).rejects.toThrow("Stop project workers");
   expect(preview).not.toHaveBeenCalled();
 });
@@ -5458,12 +5477,20 @@ describe("orchestrated workers over ACP", {
     });
     expect(revised.status).toBe(200);
     await expect(
-      controller.planAction({ type: "accept", chatId, planId: plan.id, revision: plan.revision }),
+      controller.planning.planAction({
+        type: "accept",
+        chatId,
+        planId: plan.id,
+        revision: plan.revision,
+      }),
     ).rejects.toThrow("changed");
     plan = revised.body.result as unknown as Plan;
     const action = { type: "accept" as const, chatId, planId: plan.id, revision: plan.revision };
     const before = chatPrompts().length;
-    await Promise.all([controller.planAction(action), controller.planAction(action)]);
+    await Promise.all([
+      controller.planning.planAction(action),
+      controller.planning.planAction(action),
+    ]);
     await vi.waitFor(() => expect(chatPrompts()).toHaveLength(before + 1));
     await vi.waitFor(() => expect(chatStatus()).toBe("idle"));
     expect(
@@ -5478,7 +5505,7 @@ describe("orchestrated workers over ACP", {
     });
     expect(worker.status).toBe(200);
     await vi.waitFor(() => expect(session(worker.body.result.runId)?.prompts).toHaveLength(1));
-    plan = await controller.readPlan({ chatId, planId: plan.id });
+    plan = await controller.planning.readPlan({ chatId, planId: plan.id });
     expect(plan.tasks[0]?.workerIds).toContain(worker.body.result.runId);
     const progress = await call("code60_update_plan", {
       operation: "progress",
@@ -5524,7 +5551,7 @@ describe("orchestrated workers over ACP", {
     });
     let plan = created.body.result as unknown as Plan;
     const before = chatPrompts().length;
-    await controller.planAction({
+    await controller.planning.planAction({
       type: "accept",
       chatId,
       planId: plan.id,
@@ -5537,8 +5564,8 @@ describe("orchestrated workers over ACP", {
     expect(controller.snapshot().chat.plans?.[0]?.state).toBe("paused");
     await controller.orchestrationChatAction({ type: "resume-updates", id: chatId });
     expect(chatPrompts()).toHaveLength(before);
-    plan = await controller.readPlan({ chatId, planId: plan.id });
-    await controller.planAction({
+    plan = await controller.planning.readPlan({ chatId, planId: plan.id });
+    await controller.planning.planAction({
       type: "resume",
       chatId,
       planId: plan.id,
@@ -5557,7 +5584,7 @@ describe("orchestrated workers over ACP", {
       tasks: [{ text: "Work" }],
     });
     let plan = result.body.result as unknown as Plan;
-    await controller.planAction({
+    await controller.planning.planAction({
       type: "accept",
       chatId,
       planId: plan.id,
@@ -5568,12 +5595,17 @@ describe("orchestrated workers over ACP", {
     const other = join(directory, "another-project");
     await fs.mkdir(other);
     await controller.open(other);
-    plan = await controller.readPlan({ chatId, planId: plan.id });
+    plan = await controller.planning.readPlan({ chatId, planId: plan.id });
     expect(plan.state).toBe("paused");
     await expect(
-      controller.planAction({ type: "resume", chatId, planId: plan.id, revision: plan.revision }),
+      controller.planning.planAction({
+        type: "resume",
+        chatId,
+        planId: plan.id,
+        revision: plan.revision,
+      }),
     ).rejects.toThrow("project");
-    await controller.planAction({
+    await controller.planning.planAction({
       type: "dismiss",
       chatId,
       planId: plan.id,
@@ -5587,7 +5619,7 @@ describe("orchestrated workers over ACP", {
     });
     expect(result.status).toBe(200);
     plan = result.body.result as unknown as Plan;
-    await controller.planAction({
+    await controller.planning.planAction({
       type: "dismiss",
       chatId,
       planId: plan.id,
@@ -5615,7 +5647,7 @@ describe("orchestrated workers over ACP", {
       tasks: [{ text: "Work" }],
     });
     const plan = created.body.result as unknown as Plan;
-    await controller.planAction({
+    await controller.planning.planAction({
       type: "accept",
       chatId,
       planId: plan.id,
@@ -5871,8 +5903,11 @@ describe("orchestrated workers over ACP", {
       const reviewId = controller.snapshot().reviews?.[0]?.id;
       if (!reviewId) throw new Error("Missing task review");
       const identity = { project, reviewId };
-      await controller.captureReview({ ...identity, requestId: randomUUID() });
-      const review = await controller.readReview({ ...identity, requestId: randomUUID() });
+      await controller.reviewing.captureReview({ ...identity, requestId: randomUUID() });
+      const review = await controller.reviewing.readReview({
+        ...identity,
+        requestId: randomUUID(),
+      });
       const revisionId = review.revisions.at(-1)?.id;
       if (!revisionId) throw new Error("Missing task revision");
       return { identity, revisionId, tasks, call, scope, worker };
@@ -5883,7 +5918,7 @@ describe("orchestrated workers over ACP", {
       expect(await fs.readFile(join(identity.project, "task.txt"), "utf8")).toBe("before\n");
       const sibling = await dispatch(call, scope, "settled sibling", "sibling");
       await vi.waitFor(() => expect(session(sibling)?.turnActive).toBe(false));
-      await controller.captureReview({ ...identity, requestId: randomUUID() });
+      await controller.reviewing.captureReview({ ...identity, requestId: randomUUID() });
       expect(await fs.readFile(join(identity.project, "task.txt"), "utf8")).toBe("before\n");
       session(worker)?.endTurn("end_turn");
       // Integration writes several private journals; each is a native helper launch on Windows.
@@ -5896,20 +5931,24 @@ describe("orchestrated workers over ACP", {
 
     it("prepares, previews, applies and undoes through the real controller and task store", async () => {
       const { identity, revisionId, tasks } = await taskFixture();
-      expect(await controller.taskAction({ ...identity, type: "status" })).toMatchObject({
+      expect(await controller.reviewing.taskAction({ ...identity, type: "status" })).toMatchObject({
         available: true,
         canPrepare: true,
         source: "Current saved files",
       });
-      const prepared = await controller.taskAction({ ...identity, type: "prepare", revisionId });
+      const prepared = await controller.reviewing.taskAction({
+        ...identity,
+        type: "prepare",
+        revisionId,
+      });
       const operationId = prepared.operation?.id;
       const fileId = prepared.operation?.changes[0]?.id;
       if (!operationId || !fileId) throw new Error("Missing application preview");
       expect(
-        await controller.taskAction({ ...identity, type: "file", operationId, fileId }),
+        await controller.reviewing.taskAction({ ...identity, type: "file", operationId, fileId }),
       ).toMatchObject({ file: { path: "task.txt", original: "before\n", modified: "after\n" } });
       await expect(
-        controller.taskAction({
+        controller.reviewing.taskAction({
           ...identity,
           type: "file",
           operationId,
@@ -5917,28 +5956,34 @@ describe("orchestrated workers over ACP", {
         }),
       ).rejects.toThrow("Unknown proposal file");
       await expect(
-        controller.taskAction({
+        controller.reviewing.taskAction({
           ...identity,
           type: "revise",
           operationId,
         }),
       ).rejects.toThrow("Refresh the conflict preview");
-      const applied = await controller.taskAction({ ...identity, type: "apply", operationId });
+      const applied = await controller.reviewing.taskAction({
+        ...identity,
+        type: "apply",
+        operationId,
+      });
       expect(applied).toMatchObject({ undoId: operationId, operation: { status: "applied" } });
       expect(await fs.readFile(join(identity.project, "task.txt"), "utf8")).toBe("after\n");
       expect(
-        (await controller.taskAction({ ...identity, type: "apply", operationId })).operation
-          ?.status,
+        (await controller.reviewing.taskAction({ ...identity, type: "apply", operationId }))
+          .operation?.status,
       ).toBe("applied");
       expect(
-        (await controller.taskAction({ ...identity, type: "undo", operationId })).operation?.status,
+        (await controller.reviewing.taskAction({ ...identity, type: "undo", operationId }))
+          .operation?.status,
       ).toBe("undone");
       expect(await fs.readFile(join(identity.project, "task.txt"), "utf8")).toBe("before\n");
       expect(
-        (await controller.taskAction({ ...identity, type: "undo", operationId })).operation?.status,
+        (await controller.reviewing.taskAction({ ...identity, type: "undo", operationId }))
+          .operation?.status,
       ).toBe("undone");
       await expect(
-        controller.taskAction({
+        controller.reviewing.taskAction({
           ...identity,
           type: "recover",
           operationId,
@@ -5953,12 +5998,16 @@ describe("orchestrated workers over ACP", {
       "marks binary, invalid UTF-8 and oversized application previews as limited",
       async (content) => {
         const { identity, revisionId } = await taskFixture(content);
-        const prepared = await controller.taskAction({ ...identity, type: "prepare", revisionId });
+        const prepared = await controller.reviewing.taskAction({
+          ...identity,
+          type: "prepare",
+          revisionId,
+        });
         const operationId = prepared.operation?.id;
         const fileId = prepared.operation?.changes[0]?.id;
         if (!operationId || !fileId) throw new Error("Missing binary preview");
         expect(
-          await controller.taskAction({ ...identity, type: "file", operationId, fileId }),
+          await controller.reviewing.taskAction({ ...identity, type: "file", operationId, fileId }),
         ).toMatchObject({ file: { original: "", modified: "", limitation: expect.any(String) } });
       },
     );
@@ -5966,13 +6015,17 @@ describe("orchestrated workers over ACP", {
     it("rejects stale revisions, changed worker snapshots and incomplete captures", async () => {
       const { identity, revisionId, tasks } = await taskFixture();
       await expect(
-        controller.taskAction({
+        controller.reviewing.taskAction({
           ...identity,
           type: "prepare",
           revisionId: randomUUID(),
         }),
       ).rejects.toThrow("Review the latest changes");
-      const prepared = await controller.taskAction({ ...identity, type: "prepare", revisionId });
+      const prepared = await controller.reviewing.taskAction({
+        ...identity,
+        type: "prepare",
+        revisionId,
+      });
       const operationId = prepared.operation?.id;
       if (!operationId) throw new Error("Missing application");
       // Prepare schedules a refresh. Finish that unchanged capture before simulating file drift.
@@ -5982,21 +6035,26 @@ describe("orchestrated workers over ACP", {
       });
       tasks.snapshot.mockResolvedValue("c".repeat(40));
       await expect(
-        controller.taskAction({ ...identity, type: "apply", operationId }),
+        controller.reviewing.taskAction({ ...identity, type: "apply", operationId }),
       ).rejects.toThrow("Worker files changed");
       expect(await fs.readFile(join(identity.project, "task.txt"), "utf8")).toBe("before\n");
-      await controller.captureReview({ ...identity, requestId: randomUUID() });
+      await controller.reviewing.captureReview({ ...identity, requestId: randomUUID() });
       await expect(
-        controller.taskAction({ ...identity, type: "apply", operationId }),
+        controller.reviewing.taskAction({ ...identity, type: "apply", operationId }),
       ).rejects.toThrow("New changes are available");
       tasks.snapshot.mockRejectedValue(new Error("Worker snapshot unavailable"));
-      await controller.captureReview({ ...identity, requestId: randomUUID() });
-      const incomplete = await controller.readReview({ ...identity, requestId: randomUUID() });
+      await controller.reviewing.captureReview({ ...identity, requestId: randomUUID() });
+      const incomplete = await controller.reviewing.readReview({
+        ...identity,
+        requestId: randomUUID(),
+      });
       const latest = incomplete.revisions.at(-1)?.id;
       if (!latest) throw new Error("Missing incomplete revision");
-      expect((await controller.taskAction({ ...identity, type: "status" })).canPrepare).toBe(false);
+      expect(
+        (await controller.reviewing.taskAction({ ...identity, type: "status" })).canPrepare,
+      ).toBe(false);
       await expect(
-        controller.taskAction({ ...identity, type: "prepare", revisionId: latest }),
+        controller.reviewing.taskAction({ ...identity, type: "prepare", revisionId: latest }),
       ).rejects.toThrow("Refresh the incomplete review");
     });
 
@@ -6014,7 +6072,11 @@ describe("orchestrated workers over ACP", {
           await gate;
           return "unchanged-head-and-index";
         });
-        const pending = controller.taskAction({ ...identity, type: "prepare", revisionId });
+        const pending = controller.reviewing.taskAction({
+          ...identity,
+          type: "prepare",
+          revisionId,
+        });
         const settled = pending.then(
           () => ({ error: undefined }),
           (error: unknown) => ({ error }),
@@ -6022,10 +6084,10 @@ describe("orchestrated workers over ACP", {
         try {
           await vi.waitFor(() => expect(entered).toBe(true));
           await expect(
-            controller.captureReview({ ...identity, requestId: randomUUID() }),
+            controller.reviewing.captureReview({ ...identity, requestId: randomUUID() }),
           ).rejects.toThrow("Wait for the task operation");
           await expect(
-            controller.taskAction({ ...identity, type: "prepare", revisionId }),
+            controller.reviewing.taskAction({ ...identity, type: "prepare", revisionId }),
           ).rejects.toThrow("Wait for the current task operation");
           await expect(controller.connect(join(directory, "other.sqlite"), true)).rejects.toThrow(
             "Wait for the task operation",
@@ -6034,14 +6096,14 @@ describe("orchestrated workers over ACP", {
             "Finish or stop all runs before switching folders",
           );
           await expect(controller.start(request)).rejects.toThrow("Wait for the task operation");
-          await expect(controller.beginGitSetup({ project: identity.project })).rejects.toThrow(
+          await expect(controller.git.beginGitSetup({ project: identity.project })).rejects.toThrow(
             "Wait for the task operation",
           );
           await expect(controller.action({ type: "discard", id: worker })).rejects.toThrow(
             "Wait for the task operation",
           );
           await expect(
-            controller.reviewAction({
+            controller.reviewing.reviewAction({
               ...identity,
               type: "reconnect",
               chatId: controller.snapshot().chat.run?.id as string,
@@ -6049,7 +6111,7 @@ describe("orchestrated workers over ACP", {
           ).rejects.toThrow("Wait for the task operation");
           const stopping =
             method === "cancel"
-              ? controller.taskAction({ ...identity, type: "cancel" })
+              ? controller.reviewing.taskAction({ ...identity, type: "cancel" })
               : controller[method]();
           release();
           await expect(settled).resolves.toMatchObject({
@@ -6059,9 +6121,9 @@ describe("orchestrated workers over ACP", {
           });
           await stopping;
           if (method !== "shutdown")
-            expect((await controller.taskAction({ ...identity, type: "cancel" })).available).toBe(
-              true,
-            );
+            expect(
+              (await controller.reviewing.taskAction({ ...identity, type: "cancel" })).available,
+            ).toBe(true);
         } finally {
           release();
           await settled;
@@ -6073,18 +6135,25 @@ describe("orchestrated workers over ACP", {
       const { identity, revisionId, tasks } = await taskFixture();
       await fs.writeFile(join(identity.project, "task.txt"), "human edit\n");
       tasks.merge.mockResolvedValue(null);
-      const prepared = await controller.taskAction({ ...identity, type: "prepare", revisionId });
+      const prepared = await controller.reviewing.taskAction({
+        ...identity,
+        type: "prepare",
+        revisionId,
+      });
       const operationId = prepared.operation?.id;
       if (!operationId) throw new Error("Missing conflict preview");
       expect(prepared.operation?.conflicts).toHaveLength(1);
-      await controller.taskAction({ ...identity, type: "revise", operationId });
-      const review = await controller.readReview({ ...identity, requestId: randomUUID() });
+      await controller.reviewing.taskAction({ ...identity, type: "revise", operationId });
+      const review = await controller.reviewing.readReview({
+        ...identity,
+        requestId: randomUUID(),
+      });
       expect(review.comments.at(-1)?.text).toContain("Preserve the user's current project edits.");
       expect(review.submissions.at(-1)?.revisionId).toBe(revisionId);
       const oldChat = controller.snapshot().chat.run?.id as string;
       await controller.orchestrationChatAction({ type: "restart", id: oldChat });
       await expect(
-        controller.taskAction({ ...identity, type: "revise", operationId }),
+        controller.reviewing.taskAction({ ...identity, type: "revise", operationId }),
       ).rejects.toThrow("Reconnect this review");
       expect(await fs.readFile(join(identity.project, "task.txt"), "utf8")).toBe("human edit\n");
     });
@@ -6092,7 +6161,11 @@ describe("orchestrated workers over ACP", {
       const { identity, revisionId, tasks } = await taskFixture();
       await fs.writeFile(join(identity.project, "task.txt"), "human edit\n");
       tasks.merge.mockResolvedValue(null);
-      const prepared = await controller.taskAction({ ...identity, type: "prepare", revisionId });
+      const prepared = await controller.reviewing.taskAction({
+        ...identity,
+        type: "prepare",
+        revisionId,
+      });
       const operationId = prepared.operation?.id;
       if (!operationId) throw new Error("Missing conflict preview");
       const internal = controller as unknown as {
@@ -6107,11 +6180,14 @@ describe("orchestrated workers over ACP", {
         return chatExclusive(session, operation);
       });
       await expect(
-        controller.taskAction({ ...identity, type: "revise", operationId }),
+        controller.reviewing.taskAction({ ...identity, type: "revise", operationId }),
       ).rejects.toThrow("stopping");
       expect(cleanup).toBeDefined();
       await cleanup;
-      const review = await controller.readReview({ ...identity, requestId: randomUUID() });
+      const review = await controller.reviewing.readReview({
+        ...identity,
+        requestId: randomUUID(),
+      });
       expect(review.comments).toEqual([]);
       expect(review.submissions).toEqual([]);
       expect(await fs.readFile(join(identity.project, "task.txt"), "utf8")).toBe("human edit\n");
@@ -6158,11 +6234,11 @@ describe("orchestrated workers over ACP", {
     expect(summary.title).toBe("Implement validation");
     const project = controller.snapshot().directory as string;
     const identity = { project, reviewId: summary.id };
-    const review = await controller.readReview({ ...identity, requestId: randomUUID() });
+    const review = await controller.reviewing.readReview({ ...identity, requestId: randomUUID() });
     const revision = review.revisions.at(-1);
     if (!revision) throw new Error("Missing revision");
     const commentId = randomUUID();
-    await controller.reviewAction({
+    await controller.reviewing.reviewAction({
       type: "comment",
       ...identity,
       id: commentId,
@@ -6185,7 +6261,7 @@ describe("orchestrated workers over ACP", {
       (await call("code60_read_review", { reviewId: summary.id })).body.result.comments,
     ).toEqual([]);
     const batchId = randomUUID();
-    await controller.reviewAction({
+    await controller.reviewing.reviewAction({
       type: "submit",
       ...identity,
       id: batchId,
@@ -6199,7 +6275,7 @@ describe("orchestrated workers over ACP", {
     await vi.waitFor(() =>
       expect(controller.snapshot().reviews?.[0]?.submissions[0]?.state).toBe("delivered"),
     );
-    await controller.reviewAction({
+    await controller.reviewing.reviewAction({
       type: "submit",
       ...identity,
       id: batchId,
@@ -6217,13 +6293,13 @@ describe("orchestrated workers over ACP", {
       ).status,
     ).toBe(200);
     expect(
-      (await controller.readReview({ ...identity, requestId: randomUUID() })).comments[0],
+      (await controller.reviewing.readReview({ ...identity, requestId: randomUUID() })).comments[0],
     ).toMatchObject({ state: "sent", addressed: "Changed optional fields" });
     await controller.orchestrationChatAction({ type: "new" });
     await vi.waitFor(() => expect(chatStatus()).toBe("idle"));
     const other = caller(3);
     expect((await other("code60_read_review", { reviewId: summary.id })).status).not.toBe(200);
-    await controller.reviewAction({
+    await controller.reviewing.reviewAction({
       type: "reconnect",
       ...identity,
       chatId: controller.snapshot().chat.run?.id as string,

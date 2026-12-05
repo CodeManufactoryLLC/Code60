@@ -855,7 +855,7 @@ export async function startGateway(options: GatewayOptions = {}) {
     await Promise.allSettled([
       workflows.reset(),
       application.cancelDiffReads(),
-      application.cancelGitSetup(),
+      application.git.cancelGitSetup(),
       application.providers.cancelAgentSetup(),
       application.search.clearSearch(),
     ]);
