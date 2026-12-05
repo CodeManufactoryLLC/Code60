@@ -28,10 +28,10 @@ import {
   type RunEvent,
   type RunView,
   stopRun,
-  type TaskLoop,
+  TaskLoop,
   type Workspace,
 } from "../core/index.js";
-import { diagnosticMessage, samePath } from "../platform/index.js";
+import { diagnosticMessage } from "../platform/index.js";
 import type { AgentSetup } from "./agent-setup.js";
 import { BrowserAutomation } from "./browser-automation.js";
 import type { CodebaseIndexService } from "./codebase-service.js";
@@ -146,7 +146,12 @@ export interface HostChatToolsPorts {
   assertCapacity(session: ChatSession, ownReservation?: number): Promise<void>;
   liveView(id: string): RunView | undefined;
   liveBatch(id: string): Orchestrator | undefined;
-  taskLoop(store: ReviewStore): TaskLoop | undefined;
+  /** The conversation's working tree, created on first use. */
+  chatIntegration(
+    session: ChatSession,
+    store: ReviewStore,
+    workspace: Workspace,
+  ): Promise<TaskLoop | undefined>;
   /** Saved events of a run merged with the live window. */
   mergedEvents(
     workspace: Workspace,
@@ -578,6 +583,7 @@ export class HostChatTools {
           const workspace = this.ports.projects.current.state.workspace;
           return {
             project: workspace?.dir ?? null,
+            worktree: session.integration?.path ?? null,
             scope: workspace ? session.workerScope : null,
             gitRepository: workspace ? workspace.repo !== null : null,
             gitReadiness: workspace ? await this.ports.git.checkProjectGit(workspace.dir) : null,
@@ -828,14 +834,26 @@ export class HostChatTools {
                 await this.ports.saveChat(session);
               }
             }
-            const loop = reviewStore && this.ports.taskLoop(reviewStore);
+            const loop =
+              reviewStore && review
+                ? await this.ports.chatIntegration(session, reviewStore, workspace)
+                : undefined;
+            const integration = session.integration;
+            if (
+              reviewStore &&
+              review &&
+              loop &&
+              integration &&
+              review.integration?.id !== integration.id
+            )
+              review = await reviewStore.mutate(review.id, (review) => {
+                review.integration = { id: integration.id, path: integration.path };
+              });
+            // Capture between integrations, so the snapshot never sees a half-written merge.
             const base =
               request.base ??
-              (review &&
-              loop &&
-              workspace.repo &&
-              (await samePath(workspace.dir, workspace.repo.topLevel))
-                ? await loop.baseline(review.id)
+              (review && loop
+                ? await TaskLoop.coordinate([loop.project], () => loop.baseline(review.id))
                 : undefined);
             const ids = await this.ports.startBatch(
               {

@@ -28,6 +28,16 @@ export const taskContextSchema = z.strictObject({
 });
 export type TaskContext = z.infer<typeof taskContextSchema>;
 
+/** The private checkout one conversation integrates its workers into. */
+const chatIntegrationSchema = z.strictObject({
+  /** Also the task identity of this conversation's applications to the project folder. */
+  id: z.string().uuid(),
+  path: z.string().min(1).max(32_768),
+  branch: z.string().min(1).max(256),
+  base: z.string().regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/),
+});
+export type ChatIntegration = z.infer<typeof chatIntegrationSchema>;
+
 export const savedChatSchema = z.strictObject({
   format: z.literal(1),
   directoryId: z.string().uuid(),
@@ -42,5 +52,7 @@ export const savedChatSchema = z.strictObject({
   taskId: z.string().uuid().optional(),
   /** Workers this chat dispatched and later gave up. Presentation only; absent in older records. */
   retiredWorkers: z.array(runIdSchema).max(10_000).optional(),
+  /** Absent in chats saved before conversations had their own working tree. */
+  integration: chatIntegrationSchema.optional(),
 });
 export type SavedChat = z.infer<typeof savedChatSchema>;

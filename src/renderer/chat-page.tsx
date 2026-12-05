@@ -10,6 +10,7 @@ import {
 } from "../bridge/index.js";
 import type { RunEvent } from "../core/index.js";
 import { Button } from "./carbon/button.js";
+import { useChatChanges } from "./chat-changes.js";
 import { ChatComposer } from "./chat-composer.js";
 import { chatDraftKey, useChatDraft } from "./chat-draft.js";
 import {
@@ -118,6 +119,7 @@ export function ChatPage({
     active: shown,
     onPreview: onRevisionPreview,
   });
+  const changes = useChatChanges(api, relay ? undefined : chat, shown);
   const working = (run?.status === "running" || run?.status === "waiting") && run.turns > 0;
   const connecting = run?.status === "queued" || (run?.status === "running" && run.turns === 0);
   const ready =
@@ -185,6 +187,7 @@ export function ChatPage({
           },
         ]
       : []),
+    ...changes.notices,
     ...(draftPlan && run
       ? [
           {
@@ -521,6 +524,46 @@ export function ChatPage({
                 onClick={() => void undoRequest()}
               >
                 Resume Undo
+              </Button>
+            ) : item.id === "changes-pending" || item.id === "changes-conflict" ? (
+              <>
+                {item.id === "changes-conflict" && (
+                  <Button
+                    type="button"
+                    className="small"
+                    disabled={changes.state.busy || busy || !ready}
+                    onClick={() => void changes.run("resolve")}
+                  >
+                    Ask orchestrator to resolve
+                  </Button>
+                )}
+                <Button
+                  variant={item.id === "changes-pending" ? "primary" : "neutral"}
+                  type="button"
+                  className="small"
+                  disabled={changes.state.busy}
+                  onClick={() => void changes.run("apply")}
+                >
+                  Apply to project
+                </Button>
+              </>
+            ) : item.id === "changes-applied" ? (
+              <Button
+                type="button"
+                className="small"
+                disabled={changes.state.busy}
+                onClick={() => void changes.run("undo")}
+              >
+                Undo apply
+              </Button>
+            ) : item.id === "changes-recover" ? (
+              <Button
+                type="button"
+                className="small"
+                disabled={changes.state.busy}
+                onClick={() => void changes.run("recover")}
+              >
+                Recover
               </Button>
             ) : item.id === "plan" ? (
               <Button

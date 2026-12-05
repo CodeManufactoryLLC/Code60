@@ -206,7 +206,7 @@ new loopback listeners.
 ApplicationHost composes focused facades rather than growing more public methods:
 `mcpOperations` (`McpOperations`, Apps → MCP Servers human operations), `health`
 (`HostHealth`, Health Check ports) and `heartbeat` (`HostHeartbeat`, Heartbeat ports).
-Feature behavior lives in `host-*.ts`: `chats`, `chatTools`, `runs`, `reviewing`,
+Feature behavior lives in `host-*.ts`: `chats`, `chatTools`, `changes`, `runs`, `reviewing`,
 `planning`, `git`, `polling`, `snapshots`, `knowledgeModel`, `search`, `ragIndex`,
 `library`, `providers`, `githubPage`, `memoryExtractions` and `projectTasks`. The host
 keeps composition, the action queue, change publication and project, database and

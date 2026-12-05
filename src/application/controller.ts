@@ -74,6 +74,7 @@ import { desktopPath } from "./environment.js";
 import type { GitSetup } from "./git-setup.js";
 import { type GithubEnvironmentToken, GithubService } from "./github.js";
 import { HelperDirectory } from "./helper-directory.js";
+import { HostChatChanges } from "./host-chat-changes.js";
 import { HostChatTools } from "./host-chat-tools.js";
 import { HostChats } from "./host-chats.js";
 import { HostGit } from "./host-git.js";
@@ -269,6 +270,8 @@ export class ApplicationHost {
   readonly planning: HostPlans;
   /** Task acceptance, structured review capture and review feedback delivery. */
   readonly reviewing: HostReviews;
+  /** Conversation working trees and their application to the project folder. */
+  readonly changes: HostChatChanges;
   /** Manual conversation index (RAG) operations. */
   readonly ragIndex: HostRag;
   /** Run configurations, commands and prompt template edits saved in the database. */
@@ -421,12 +424,6 @@ export class ApplicationHost {
   private set reviews(value: ReviewStore | undefined) {
     this.projectState.reviews = value;
   }
-  private get tasks(): TaskLoop | undefined {
-    return this.projectState.tasks;
-  }
-  private set tasks(value: TaskLoop | undefined) {
-    this.projectState.tasks = value;
-  }
   private get taskOperation():
     | { reviewId: string; abort: AbortController; done: Promise<void> }
     | undefined {
@@ -436,20 +433,6 @@ export class ApplicationHost {
     | { reviewId: string; abort: AbortController; done: Promise<void> }
     | undefined) {
     this.projectState.taskOperation = value;
-  }
-
-  private taskLoop(store: ReviewStore): TaskLoop | undefined {
-    const git = this.deps.git.tasks;
-    if (!git || !this.workspace?.repo) return undefined;
-    const database = this.database?.path;
-    this.tasks ??= new TaskLoop(
-      store.project,
-      store.root,
-      git,
-      undefined,
-      database ? [database, `${database}-wal`, `${database}-shm`, `${database}-journal`] : [],
-    );
-    return this.tasks;
   }
 
   private get gitState(): GitReadiness | undefined {
@@ -831,6 +814,23 @@ export class ApplicationHost {
       exclusive: (operation) => this.exclusive(operation),
       changed: () => this.changed(),
     });
+    this.changes = new HostChatChanges({
+      deps: this.deps,
+      env: this.env,
+      projects: this.projectHost,
+      poller: { invalidate: (keys) => this.poller.invalidate(keys) },
+      closing: () => this.closing,
+      requireWorkspace: () => this.requireWorkspace(),
+      enabledConfig: () => this.enabledConfig(),
+      databasePath: () => this.database?.path,
+      reviewStore: (project) => this.reviewing.reviewStore(project),
+      saveChat: (session) => this.chats.saveChat(session),
+      sendToChat: (action) => this.chats.orchestrationChatAction(action),
+      projectRequest: (request, operation) => this.projectRequest(request, operation),
+      exclusive: (operation) => this.exclusive(operation),
+      activePrompts: () => this.activePrompts(),
+      changed: () => this.changed(),
+    });
     this.reviewing = new HostReviews({
       deps: this.deps,
       projects: this.projectHost,
@@ -840,7 +840,8 @@ export class ApplicationHost {
       closing: () => this.closing,
       requireWorkspace: () => this.requireWorkspace(),
       liveView: (id) => this.runs.liveView(id),
-      taskLoop: (store) => this.taskLoop(store),
+      taskLoop: (store) => this.changes.taskLoop(store),
+      changes: this.changes,
       projectRequest: (request, operation) => this.projectRequest(request, operation),
       exclusive: (operation) => this.exclusive(operation),
       chatExclusive: (session, operation) => this.chats.chatExclusive(session, operation),
@@ -987,7 +988,8 @@ export class ApplicationHost {
         this.chats.assertCapacity(session, ownReservation),
       liveView: (id) => this.runs.liveView(id),
       liveBatch: (id) => this.runs.liveBatch(id),
-      taskLoop: (store) => this.taskLoop(store),
+      chatIntegration: (session, store, workspace) =>
+        this.changes.chatIntegration(session, store, workspace),
       mergedEvents: (workspace, runId, live) => this.runs.mergedEvents(workspace, runId, live),
       startBatch: (request, registerWorkers) => this.runs.startBatch(request, registerWorkers),
       continueRun: (workspace, id, text) => this.runs.continueRun(workspace, id, text),
@@ -2012,7 +2014,7 @@ export class ApplicationHost {
     this.gitState = undefined;
     await this.runs.cancelProjectDiffReads();
     this.reviews = undefined;
-    this.tasks = undefined;
+    this.projectState.tasks = undefined;
     for (const session of this.conversations.sessions) session.reviewTask = undefined;
     this.detach();
     this.workspace = undefined;

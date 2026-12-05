@@ -148,6 +148,7 @@ export class HostChats {
       ...(session.retiredWorkers.size
         ? { retiredWorkers: [...session.retiredWorkers].slice(-10_000) }
         : {}),
+      ...(session.integration ? { integration: session.integration } : {}),
     };
     await this.ports.projects.current.state.chatStore.save(saved);
     session.saved = saved;
@@ -397,6 +398,7 @@ export class HostChats {
           );
           for (const id of saved.retiredWorkers ?? []) session.retiredWorkers.add(id);
           session.taskId = saved.taskId;
+          session.integration = saved.integration;
           session.selectedAt = saved.selectedAt;
           session.restored = true;
           session.updatesPaused = true;
@@ -1023,6 +1025,7 @@ export class HostChats {
       session.restored = true;
       this.ports.memory.cancelConversation(session.run?.id ?? "");
       const restored = await checkpoints.restore(checkpoint.id, session.chatEvents.length);
+      session.integrationRevision++;
       const dispatched = [
         ...workers,
         ...this.ports.projects.current.state.conversations

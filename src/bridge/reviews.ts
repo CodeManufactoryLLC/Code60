@@ -122,6 +122,8 @@ export const reviewSchema = z.strictObject({
   reviewed: z.record(key, z.string().max(160)),
   error: z.string().max(2_000).optional(),
   relay: relayProvenanceSchema.optional(),
+  /** The conversation working tree this review's workers merge into; absent means the project. */
+  integration: z.strictObject({ id: uuid, path: z.string().min(1).max(32_768) }).optional(),
 });
 export type Review = z.infer<typeof reviewSchema> & ProjectRequestIdentity;
 export type ReviewSummary = Pick<
