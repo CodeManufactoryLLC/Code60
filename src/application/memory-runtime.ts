@@ -47,6 +47,7 @@ export class MemoryRuntime implements RunMemory {
     private readonly key: string,
     private readonly project: string | null,
     private readonly targets?: () => readonly MemoryTarget[],
+    private readonly owner?: string,
   ) {}
 
   restore(context: string) {
@@ -80,6 +81,7 @@ export class MemoryRuntime implements RunMemory {
         `${this.role}:${this.key}`,
         `${this.role}: ${this.key}`,
         this.project,
+        this.owner === undefined ? undefined : `${this.role}:${this.owner}`,
       )
       .then((value) => {
         this.capturedId = value.id;

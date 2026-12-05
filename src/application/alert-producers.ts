@@ -7,7 +7,12 @@ import type {
   Snapshot,
   WorkflowSnapshot,
 } from "../bridge/index.js";
-import { isSignInRequired, pages, settingsSections } from "../bridge/index.js";
+import {
+  FINISHED_ALERT_PREFIX,
+  isSignInRequired,
+  pages,
+  settingsSections,
+} from "../bridge/index.js";
 import type { AlertInput } from "./alerts.js";
 
 const PAGE_ID_SET = new Set<string>(pages.map((page) => page.id));
@@ -129,6 +134,56 @@ export function collectDraftPlanAlerts(snapshot: Snapshot): AlertInput[] {
     }
   }
   return alerts;
+}
+
+/**
+ * Which chats finished a turn while this backend watched, and are still waiting for the user.
+ * `statuses` is each chat run's last seen status; `waiting` maps a run to the turn it finished.
+ */
+export interface FinishedTurns {
+  statuses: ReadonlyMap<string, string>;
+  waiting: ReadonlyMap<string, number>;
+}
+
+export const NO_FINISHED_TURNS: FinishedTurns = { statuses: new Map(), waiting: new Map() };
+
+const ACTIVE_RUN = new Set(["queued", "running"]);
+const RESTING_RUN = new Set(["idle", "finished"]);
+
+/**
+ * Tracks chats whose agent finished a turn and now waits for the next message. Only a change
+ * seen from working to resting counts, so chats already resting at startup raise nothing, and
+ * the alert clears once the chat works again, closes, or asks for approval.
+ */
+export function collectFinishedAlerts(
+  previous: FinishedTurns,
+  snapshot: Snapshot,
+): { state: FinishedTurns; alerts: AlertInput[] } {
+  const statuses = new Map<string, string>();
+  const waiting = new Map<string, number>();
+  const alerts: AlertInput[] = [];
+  for (const chat of snapshot.chats) {
+    const run = chat.run;
+    const target = chatAlertTarget(chat);
+    if (!run || !target) continue;
+    statuses.set(run.id, run.status);
+    const resting = RESTING_RUN.has(run.status) && run.pending.length === 0;
+    if (!resting) continue;
+    const before = previous.statuses.get(run.id);
+    const turn =
+      before !== undefined && ACTIVE_RUN.has(before) ? run.turns : previous.waiting.get(run.id);
+    if (turn === undefined) continue;
+    waiting.set(run.id, turn);
+    alerts.push({
+      dedupeKey: `${FINISHED_ALERT_PREFIX}${run.id}:${turn}`,
+      source: "chat",
+      severity: "info",
+      title: `Finished: ${chatDisplayLabel(chat)}`,
+      detail: "Waiting for your next message.",
+      target,
+    });
+  }
+  return { state: { statuses, waiting }, alerts };
 }
 
 export function collectFailedPlanAlerts(snapshot: Snapshot): AlertInput[] {

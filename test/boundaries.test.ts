@@ -30,6 +30,8 @@ const PACKAGE_OWNERS: Readonly<Record<string, string | readonly string[]>> = {
   "@earendil-works/pi-coding-agent": "commuter",
   "@modelcontextprotocol/sdk": "agents",
   "@napi-rs/keyring": "platform",
+  // KB-ARCH-015: Octokit stays behind the GitHub port in application.
+  "@octokit/core": "application",
   react: "renderer",
   "react-dom": "renderer",
   "react-markdown": "renderer",

@@ -256,6 +256,7 @@ async function dispatch(op: string, args: unknown[]) {
         String(args[0]),
         String(args[1]),
         args[2] == null ? null : String(args[2]),
+        args[3] == null ? undefined : String(args[3]),
       );
       process.send?.({ changed: true });
       return registered;

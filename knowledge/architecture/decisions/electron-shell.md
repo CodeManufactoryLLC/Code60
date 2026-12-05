@@ -73,6 +73,7 @@ The shell owns desktop concerns only:
 - login item registration, opt-in under `SEC-1.2.7`
 - update download and installation (see `KB-ARCH-011`)
 - local management actions that the CLI performs today, such as the pairing policy switch (`SEC-1.2.8`)
+- system notifications, the Dock badge and tray status for alerts, read from the backend's `attention` management action at the detail the user chose (`SEC-1.6.11`, added 2026-12-05)
 
 The shell holds no project, run, provider or credential logic.
 

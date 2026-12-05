@@ -332,6 +332,51 @@ it("rewinds worker memory only for the request's Relay generation", async () => 
     await memory.close();
   }
 });
+it("keeps one memory owner for Relay across connections", async () => {
+  const memory = new MemoryService(
+    join(root, "memory"),
+    join(root, "models"),
+    defaultDeps(),
+    () => null,
+    false,
+  );
+  const attach = vi.spyOn(memory, "attach");
+  relay = create(undefined, vi.fn(), async () => true, memory);
+  try {
+    await connect();
+    await relay.action({ type: "stop", id: required(relay.snapshot().run).id });
+    await relay.action({ type: "restart", id: required(relay.snapshot().conversationId) });
+    await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+    const sessions = attach.mock.calls.filter((call) => call[1] === "relay");
+    expect(sessions).toHaveLength(2);
+    // Each connection captures turns under its own key, so Undo stays within it...
+    expect(sessions[0]?.[3]).not.toBe(sessions[1]?.[3]);
+    // ...while recall follows the Relay itself.
+    const conversationId = required(relay.snapshot().conversationId);
+    expect(sessions.map((call) => call[5])).toEqual([conversationId, conversationId]);
+    // Recall widens only to the live connection's current task targets.
+    const [earlier, live] = sessions.map((call) => required(call[4]));
+    expect(required(live)()).toEqual([]);
+    await relay.action({
+      type: "send",
+      id: required(relay.snapshot().run).id,
+      text: "Use the target",
+    });
+    await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+    const context = await tool("code60_get_context");
+    await tool("code60_dispatch_agent", {
+      scope: context.scope,
+      requestId: "memory-target",
+      cwd: join(root, "target"),
+      workspaceMode: "direct",
+      prompt: "Inspect the target",
+    });
+    expect(required(live)().map((target) => target.cwd)).toEqual([join(root, "target")]);
+    expect(required(earlier)()).toEqual([]);
+  } finally {
+    await memory.close();
+  }
+});
 it.each(["removed", "replaced", "symlink"])(
   "refuses a %s workspace on in-process Retry",
   async (kind) => {
