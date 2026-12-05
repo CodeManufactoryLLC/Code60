@@ -1,0 +1,105 @@
+import type {
+  GithubAccount,
+  GithubChecks,
+  GithubIssue,
+  GithubProblem,
+  GithubPullRequest,
+  GithubRepository,
+} from "../bridge/index.js";
+
+const MESSAGES: Record<GithubProblem, string> = {
+  unauthorized: "GitHub rejected the token. Connect again with a valid token.",
+  forbidden: "The GitHub token does not have permission for this request.",
+  "not-found": "GitHub could not find this, or the token cannot read it.",
+  "rate-limited": "GitHub rate limit reached. Try again later.",
+  network: "Could not reach GitHub.",
+  "invalid-response": "GitHub sent an unexpected response.",
+};
+
+/** A failed GitHub read. Carries a fixed reason only, never response text or the token. */
+export class GithubError extends Error {
+  constructor(readonly problem: GithubProblem) {
+    super(MESSAGES[problem]);
+  }
+}
+
+const OWNER = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
+const NAME = /^[A-Za-z0-9._-]{1,100}$/;
+
+/**
+ * The github.com repository an origin URL names, or null for any other host or shape. Only the
+ * owner and name leave this function, so credentials embedded in a remote URL are dropped.
+ */
+export function parseGithubRemote(url: string): GithubRepository | null {
+  const match =
+    /^(?:https?:\/\/(?:[^@/\s]+@)?github\.com\/|ssh:\/\/git@github\.com(?::\d+)?\/|git@github\.com:)([^/\s]+)\/([^/\s]+?)(?:\.git)?\/?$/i.exec(
+      url.trim(),
+    );
+  const owner = match?.[1];
+  const name = match?.[2];
+  if (!owner || !name || !OWNER.test(owner) || !NAME.test(name) || name === "." || name === "..")
+    return null;
+  return { owner, name };
+}
+
+export interface GithubCheckRun {
+  name: string;
+  status: string;
+  conclusion: string | null;
+}
+interface GithubPullRequestDetail extends GithubPullRequest {
+  head: string;
+  body: string;
+  bodyTruncated: boolean;
+}
+interface GithubIssueDetail extends GithubIssue {
+  body: string;
+  bodyTruncated: boolean;
+}
+
+const FAILED = new Set(["failure", "timed_out", "cancelled", "action_required", "startup_failure"]);
+export function summarizeChecks(runs: readonly GithubCheckRun[], total: number): GithubChecks {
+  const failed = runs.filter((run) => run.conclusion && FAILED.has(run.conclusion)).length;
+  const pending = runs.filter((run) => run.status !== "completed").length;
+  return {
+    state: failed ? "failure" : pending ? "pending" : total ? "success" : "none",
+    total,
+    failed,
+    pending,
+  };
+}
+
+/**
+ * What Code60 does on GitHub, named for Code60 rather than for the API (KB-ARCH-015). Results
+ * are bounded Code60 shapes; failures are `GithubError`, except that a caller's cancellation
+ * passes through. Only the adapter knows HTTP or the library behind it.
+ */
+export interface GithubPort {
+  account(token: string, signal?: AbortSignal): Promise<GithubAccount>;
+  /** Open pull requests, most recently updated first; `head` is the head commit. */
+  pullRequests(
+    token: string,
+    repository: GithubRepository,
+    signal?: AbortSignal,
+  ): Promise<(GithubPullRequest & { head: string })[]>;
+  pullRequest(
+    token: string,
+    repository: GithubRepository,
+    number: number,
+    signal?: AbortSignal,
+  ): Promise<GithubPullRequestDetail>;
+  /** Open issues, most recently updated first. GitHub lists pull requests as issues too; those are left out. */
+  issues(token: string, repository: GithubRepository, signal?: AbortSignal): Promise<GithubIssue[]>;
+  issue(
+    token: string,
+    repository: GithubRepository,
+    number: number,
+    signal?: AbortSignal,
+  ): Promise<GithubIssueDetail>;
+  checkRuns(
+    token: string,
+    repository: GithubRepository,
+    ref: string,
+    signal?: AbortSignal,
+  ): Promise<{ summary: GithubChecks; runs: GithubCheckRun[] }>;
+}
