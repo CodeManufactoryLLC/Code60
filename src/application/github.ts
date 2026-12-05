@@ -11,12 +11,8 @@ import {
   parseGithubTool,
 } from "../bridge/index.js";
 import type { CredentialStorePort } from "../platform/index.js";
-import {
-  type GithubClient,
-  GithubError,
-  githubClient,
-  parseGithubRemote,
-} from "./github-client.js";
+import { octokitGithub } from "./github-octokit.js";
+import { GithubError, type GithubPort, parseGithubRemote } from "./github-port.js";
 
 /** Fixed keychain address of the GitHub token (SEC-4.5.1). */
 const address = {
@@ -160,12 +156,13 @@ const NOT_CONNECTED =
   "GitHub is not connected. Ask the user to connect it on Integrations → GitHub.";
 
 /**
- * The backend-owned GitHub integration: one stored token, read-only REST calls to the open
- * project's `origin` repository, for the GitHub page and the read-only agent tools.
+ * The backend-owned GitHub integration: one stored token, read-only calls through the GitHub
+ * port to the open project's `origin` repository, for the GitHub page and the read-only agent
+ * tools.
  */
 export class GithubService {
   private readonly tokens: ReturnType<typeof githubTokenStore> | undefined;
-  private readonly client: GithubClient;
+  private readonly client: GithubPort;
   private readonly now: () => number;
   /** Account of the token last verified in this process; cleared whenever the token changes. */
   private account: GithubAccount | null = null;
@@ -177,7 +174,7 @@ export class GithubService {
       options.credentials || environment
         ? githubTokenStore(options.credentials, environment)
         : undefined;
-    this.client = githubClient(options.fetch);
+    this.client = octokitGithub(options.fetch);
     this.now = options.now ?? Date.now;
   }
 

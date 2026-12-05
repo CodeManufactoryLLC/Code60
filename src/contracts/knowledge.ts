@@ -579,7 +579,7 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
   feature(
     "debugger",
     "Debugger",
-    "See every problem, open and resolved, as one case per problem in one Problems table answering five questions: which problem was detected and by which check, who it was escalated to (Code60, then Relay, then you) and who holds it now, whether it was handled, what is scheduled next, and how many repairs and Relay briefs were used and are left. Filter to Waiting on you, In progress or Resolved; expand a case for its fix, runbook and timeline. Code60 repairs what its catalog covers, with retries and backoff; what it cannot repair it hands to Relay with a short brief; only what neither can fix reaches you, as one question in the table and in the Relay conversation. Cases come from Health Check, Maintenance, failed scheduled jobs, failed workflows and failed agent runs. Diagnose everything runs the passive Health Check probes; each open case's menu offers Check again (re-runs its check), Ask Relay (hands it to Relay now) and Repair now (runs the one Maintenance action that owns a fix).",
+    "One Problems table lists every case, open and resolved, and answers five questions for each: what was detected and by which check, who it was escalated to (Code60, then Relay, then you) and who holds it, whether it was handled, what is scheduled next, and the repairs and Relay briefs used and left. Filter to Waiting on you, In progress or Resolved; expand a case for its fix, runbook and timeline. Code60 repairs what its catalog covers, with retries and backoff; what it cannot repair goes to Relay with a short brief; only what neither can fix reaches you, as one question. Cases come from Health Check, Maintenance, failed scheduled jobs, workflows and agent runs. Diagnose everything runs the passive Health Check probes; each open case's menu offers Check again, Ask Relay and Repair now (the one Maintenance action that owns its fix).",
     "System → Debugger (also Apps → Debugger)",
     "none",
     "existing-tools",
@@ -710,11 +710,11 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
   feature(
     "alerts",
     "Alerts",
-    "Surface app-wide items needing human attention in the upper-right header bell, with an unread count badge, clickable internal navigation links, and read/unread management.",
-    "Header → Alerts bell",
+    "Surface items needing human attention in the header bell with unread count, links and read/unread management; the desktop app also shows them as system notifications while its window is in the background, plus a Dock badge and tray entry.",
+    "Header → Alerts bell; Settings → Notifications",
     "none",
     "human-only",
-    "Database-independent and persisted privately in local backend state. Links target only validated internal Code60 destinations; never stores prompts, transcripts, credentials or arbitrary paths, and never exposed to agents, MCP or awareness.",
+    "Database-independent, persisted privately in backend state; links target only internal destinations; never stores prompts, transcripts, credentials or paths, and never exposed to agents, MCP or awareness. Notifications are desktop-only; the backend reduces them to the chosen detail (full, kind, count) before the shell reads them (SEC-1.6.11).",
     "None.",
   ),
   feature(
@@ -798,6 +798,7 @@ export const SETTINGS_CAPABILITIES = {
   "table-defaults": "settings",
   text: "settings",
   "polling-settings": "settings",
+  notifications: "alerts",
   rules: "global-rules",
   updates: "updates",
   about: "settings",
