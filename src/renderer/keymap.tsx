@@ -138,7 +138,7 @@ const currentNavigator = (): NavigatorLike | undefined =>
 /** macOS reads Mod as Cmd; every other system reads it as Ctrl. */
 export function shortcutPlatform(source = currentNavigator()): KeyPlatform {
   const name = source?.userAgentData?.platform ?? source?.platform ?? "";
-  return /^mac|iphone|ipad/i.test(name) ? "mac" : "other";
+  return /^(mac|iphone|ipad)/i.test(name) ? "mac" : "other";
 }
 
 /** The Electron shell keeps Electron's token in the user agent; browsers never send it. */

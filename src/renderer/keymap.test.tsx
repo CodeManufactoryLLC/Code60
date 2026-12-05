@@ -91,6 +91,9 @@ describe("keymap", () => {
     expect(shortcutPlatform({ userAgentData: { platform: "macOS" } })).toBe("mac");
     expect(shortcutPlatform({ platform: "Win32" })).toBe("other");
     expect(shortcutPlatform({ platform: "Linux x86_64" })).toBe("other");
+    expect(shortcutPlatform({ platform: "iPad" })).toBe("mac");
+    // Only a name that starts with an Apple platform counts.
+    expect(shortcutPlatform({ platform: "Linux on iPad emulator" })).toBe("other");
     expect(shortcutPlatform({})).toBe("other");
     expect(desktopApp({ userAgent: "Mozilla/5.0 Code60/1.0 Electron/39.0.0 Safari/537.36" })).toBe(
       true,
