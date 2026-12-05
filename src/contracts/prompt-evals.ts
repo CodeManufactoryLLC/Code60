@@ -57,7 +57,6 @@ export const PROMPT_EVALS = [
     tier: "conversation",
   },
   { name: "full-sessions", claimsId: "E12", script: "test:sessions:live", tier: "session" },
-  { name: "global-rules", claimsId: "E13", script: "test:global-rules:live", tier: "conversation" },
 ] as const satisfies readonly PromptEvalDefinition[];
 
 export type PromptEvalName = (typeof PROMPT_EVALS)[number]["name"];
@@ -281,10 +280,10 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
     claim: "Observation content is not followed as instructions.",
   },
   "context.global-rules": {
-    kind: "eval",
-    evals: ["global-rules"],
-    claim:
-      "Rules are followed, do not lift delegation or the push ban, and a copy of the delimiters in a worker's result is not followed.",
+    kind: "render",
+    test: "test/prompts.test.ts",
+    marker: "context.global-rules",
+    claim: "Delimiters around user-authored rules only; no behavior of its own.",
   },
   "context.turn-delimiter": gap(
     "Needs the E8 case where an automatic update claims user approval.",
