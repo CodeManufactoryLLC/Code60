@@ -7,7 +7,7 @@ import { monitorEventLoopDelay, PerformanceObserver } from "node:perf_hooks";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { diagnosticText } from "./diagnostics.js";
 import { PRIVATE_FILE_MODE } from "./modes.js";
-import { privateDirectory } from "./storage.js";
+import { privateDirectory, privateDirectorySync } from "./storage.js";
 
 /**
  * Contributor dev telemetry (SEC-3.3). Off unless `CODE60_DEV_TELEMETRY=1`; while off every call
@@ -383,9 +383,13 @@ class FileDevTelemetry implements DevTelemetry {
     const text = this.take();
     if (!text) return;
     try {
+      // A crash can arrive before `prepare` has created the directory (Windows applies its
+      // ACLs asynchronously), so create it here rather than lose the records that explain it.
+      privateDirectorySync(this.directory);
       appendFileSync(this.file, text, { mode: PRIVATE_FILE_MODE });
     } catch {
-      /* The directory may not exist yet; nothing more can be done while exiting. */
+      // Nothing more can be done while exiting; count what was lost.
+      this.dropped += text.split("\n").length - 1;
     }
   }
 

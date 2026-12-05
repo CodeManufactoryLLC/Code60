@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, rmSync } from "node:fs";
 import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -232,6 +232,10 @@ describe("dev telemetry", () => {
   it("records unhandled rejections and still lets Node crash when nothing else listens", async () => {
     const others = process.listeners("unhandledRejection");
     start({ probes: true });
+    // A crash can come before the directory exists (Windows creates it asynchronously);
+    // remove it so the crash hooks must create it again rather than lose their records.
+    await devTelemetry().flush();
+    rmSync(directory, { recursive: true, force: true });
     const ours = process.listeners("unhandledRejection").at(-1) as (reason: unknown) => void;
     const reason = new Error("nobody caught me");
     // Vitest listens too, so the recorder only records here.
