@@ -621,6 +621,7 @@ export async function startGateway(options: GatewayOptions = {}) {
   });
   application.escalation.attach({ call: (name, args) => debuggerService.tool(name, args) });
   const supervisorStartedAt = new Date().toISOString();
+  let lastFailedRunsKey = "[]";
   const missionControl = new MissionControlService({
     readDiskUsedPercent: () => readDiskUsedPercent(stateHome(env)),
     runningAgents: () =>
@@ -727,9 +728,14 @@ export async function startGateway(options: GatewayOptions = {}) {
           for (const failed of collectFailedPlanAlerts(current)) {
             await alerts.publish(failed);
           }
-          await debuggerService
-            .observeEvents(INCIDENT_ORIGINS.runs, collectRunIncidents(current, supervisorStartedAt))
-            .catch(() => {});
+          // Not awaited, and skipped while nothing changed: the Supervisor must never slow or
+          // reorder the alert sync that shares this loop.
+          const failedRuns = collectRunIncidents(current, supervisorStartedAt);
+          const failedRunsKey = JSON.stringify(failedRuns);
+          if (failedRunsKey !== lastFailedRunsKey) {
+            lastFailedRunsKey = failedRunsKey;
+            void debuggerService.observeEvents(INCIDENT_ORIGINS.runs, failedRuns).catch(() => {});
+          }
         }
       } finally {
         appAlertSyncInFlight = false;
@@ -808,10 +814,12 @@ export async function startGateway(options: GatewayOptions = {}) {
         );
         const failure = collectWorkflowFailureAlert(recordId, name, workflowSnapshot);
         if (failure) await alerts.publish(failure);
-        await debuggerService.observeEvents(
-          INCIDENT_ORIGINS.workflow(recordId),
-          collectWorkflowIncidents(recordId, name, workflowSnapshot, new Date().toISOString()),
-        );
+        void debuggerService
+          .observeEvents(
+            INCIDENT_ORIGINS.workflow(recordId),
+            collectWorkflowIncidents(recordId, name, workflowSnapshot, new Date().toISOString()),
+          )
+          .catch(() => {});
       })().catch(() => {});
     }),
     scheduler?.subscribe(() => syncSchedulerAlerts()) ?? (() => {}),
