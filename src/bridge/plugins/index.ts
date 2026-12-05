@@ -13,7 +13,7 @@ export * from "./tasks.js";
 // biome-ignore lint/suspicious/noExplicitAny: the table holds methods of every input and output type.
 type AnyMethod = PluginMethod<any, any, any>;
 
-/** Every plugin's methods, keyed by plugin id (KB-ARCH-015). */
+/** Every plugin's methods, keyed by plugin id (KB-ARCH-016). */
 const PLUGIN_METHODS = {
   tasks: TASKS_METHODS,
 } as const satisfies Record<PluginId, Record<string, AnyMethod>>;

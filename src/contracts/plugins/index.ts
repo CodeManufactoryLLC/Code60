@@ -3,7 +3,7 @@ import { TASKS_PLUGIN } from "./tasks.js";
 export type { PluginManifest } from "./plugin.js";
 export * from "./tasks.js";
 
-/** Every first-party plugin, in catalog order (KB-ARCH-015). */
+/** Every first-party plugin, in catalog order (KB-ARCH-016). */
 export const PLUGINS = [TASKS_PLUGIN] as const;
 export type PluginId = (typeof PLUGINS)[number]["id"];
 export const PLUGIN_IDS: readonly PluginId[] = PLUGINS.map((plugin) => plugin.id);

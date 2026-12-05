@@ -14,12 +14,13 @@ describe("Settings home", () => {
         "About",
         "Advanced",
         "Auto-Approve",
+        "Notifications",
         "Plugins",
         "Rules",
         "Table Defaults",
         "Text",
       ]);
-      expect(html.match(/class="navigation-list-row"/g)).toHaveLength(7);
+      expect(html.match(/class="navigation-list-row"/g)).toHaveLength(8);
       expect(html).not.toContain("disabled");
       expect(html).not.toContain("home-card-description");
       expect(html).not.toContain('data-feature="rag"');
@@ -42,6 +43,7 @@ describe("Settings home", () => {
       "about",
       "advanced",
       "auto-approve",
+      "notifications",
       "plugins",
       "rules",
       "table-defaults",

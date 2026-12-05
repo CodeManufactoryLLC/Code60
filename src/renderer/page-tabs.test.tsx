@@ -73,6 +73,7 @@ describe("database connection navigation", () => {
         "appearance",
         "auto-approve",
         "polling-settings",
+        "notifications",
         "plugins",
         "rules",
         "table-defaults",

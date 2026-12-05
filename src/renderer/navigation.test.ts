@@ -36,6 +36,7 @@ describe("navigation registry", () => {
       "about",
       "advanced",
       "auto-approve",
+      "notifications",
       "plugins",
       "rules",
       "table-defaults",

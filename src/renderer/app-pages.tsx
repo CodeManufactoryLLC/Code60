@@ -42,6 +42,7 @@ import {
 } from "./navigation.js";
 import { NavigationHomePage } from "./navigation-home-page.js";
 import { staticChildren } from "./navigation-tree.js";
+import { NotificationSettingsSection } from "./notification-settings.js";
 import { PagePanelContent } from "./page-panel-content.js";
 import { PageTitle, PageTitleNavigationContext } from "./page-title.js";
 import { usePageTransition } from "./page-transition.js";
@@ -447,6 +448,12 @@ export function AppPages(props: AppPagesProps) {
               onManage={() =>
                 setTabs((current) => updateTabs(current, { type: "select", id: "memories" }))
               }
+            />
+          }
+          notifications={
+            <NotificationSettingsSection
+              api={api}
+              active={!splash && tabs.active === "settings" && settingsSection === "notifications"}
             />
           }
           updates={<UpdatesSection updates={updates} />}

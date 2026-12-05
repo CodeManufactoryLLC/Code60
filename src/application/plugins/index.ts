@@ -66,7 +66,7 @@ export function preferenceSwitches(preferences: {
 }
 
 /**
- * Routes `plugin-call` to plugin hosts (KB-ARCH-015). Input is parsed with the method's bridge
+ * Routes `plugin-call` to plugin hosts (KB-ARCH-016). Input is parsed with the method's bridge
  * schema before a host sees it, and results are checked before they leave the backend.
  */
 export class HostPlugins {

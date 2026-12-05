@@ -287,6 +287,50 @@ describe.skipIf(!sqliteFtsAvailable())("private application memory", () => {
     await mkdir(a);
     expect(store.register("replacement", "Replacement", a).projectId).not.toBe(one.projectId);
   });
+  it("recalls a Relay's own memories in every later session, and only that Relay's", () => {
+    const first = store.register("relay:a:session:1", "Relay", null, "relay:a");
+    const learned = publish(first.id, source(first.id));
+    const second = store.register("relay:a:session:2", "Relay", null, "relay:a");
+    const other = store.register("relay:b:session:3", "Assistant", null, "relay:b");
+    expect(learned.scope).toBe("conversation");
+    expect(store.eligible(second.id).map((r) => r.id)).toEqual([learned.id]);
+    expect(store.lexical(second.id, "Redis")).toEqual([learned.id]);
+    expect(store.visible(second.id, []).records.map((r) => r.id)).toEqual([learned.id]);
+    expect(store.scoped(second.id, [], learned.id)?.record.id).toBe(learned.id);
+    expect(store.eligible(other.id)).toEqual([]);
+    expect(store.scoped(other.id, [], learned.id)).toBeUndefined();
+    // A later session learning the same fact again does not store a second copy.
+    const again = source(second.id);
+    store.append(second.id, randomUUID(), [again], true);
+    const range = store.range(second.id);
+    store.publish(second.id, range.cursor, range.boundary, generation(again), "fixture");
+    expect(store.browse({}).records.map((r) => r.id)).toEqual([learned.id]);
+    // Undo in one session leaves what an earlier session learned.
+    store.rewind("relay:a:session:2", 0);
+    expect(store.eligible(second.id).map((r) => r.id)).toEqual([learned.id]);
+  });
+  it("gives memories stranded in earlier Relay sessions back to their Relay on upgrade", () => {
+    const old = store.register(`relay:a:session:${randomUUID()}`, "Relay", null);
+    const learned = publish(old.id, source(old.id));
+    const chat = store.register(`project:x:session:${randomUUID()}`, "Chat", null);
+    const local = publish(chat.id, source(chat.id, "Chat-only context."));
+    store.close();
+    const sqlite = process.getBuiltinModule("node:sqlite") as typeof import("node:sqlite");
+    const db = new sqlite.DatabaseSync(join(dir, "memory", "memory.sqlite"));
+    try {
+      db.exec(
+        "DROP INDEX conversations_owner; ALTER TABLE conversations DROP COLUMN owner; PRAGMA user_version=2;",
+      );
+    } finally {
+      db.close();
+    }
+    store = new MemoryStore(join(dir, "memory"));
+    const next = store.register(`relay:a:session:${randomUUID()}`, "Relay", null, "relay:a");
+    expect(store.eligible(next.id).map((r) => r.id)).toEqual([learned.id]);
+    const sibling = store.register(`project:x:session:${randomUUID()}`, "Chat", null);
+    expect(store.eligible(sibling.id)).toEqual([]);
+    expect(store.eligible(chat.id).map((r) => r.id)).toEqual([local.id]);
+  });
   it("keeps incomplete turns uncommitted and publishes checkpoints/cursors atomically", () => {
     const c = store.register("c", "Chat", null);
     const s = source(c.id);

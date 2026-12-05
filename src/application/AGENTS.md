@@ -215,7 +215,7 @@ ApplicationHost composes focused facades rather than growing more public methods
 Feature behavior lives in `host-*.ts`: `chats`, `chatTools`, `changes`, `runs`, `reviewing`,
 `planning`, `git`, `polling`, `snapshots`, `knowledgeModel`, `search`, `ragIndex`,
 `library`, `providers`, `githubPage` and `memoryExtractions`; first-party plugins
-(`KB-ARCH-015`) sit behind `plugins` (`HostPlugins` in `plugins/index.ts`). The host
+(`KB-ARCH-016`) sit behind `plugins` (`HostPlugins` in `plugins/index.ts`). The host
 keeps composition, the action queue, change publication and project, database and
 shutdown lifecycle. Facades reach per-project state through the `projects` registry
 port (`ProjectState` in `host-project-state.ts`); `test/application-host-budget.test.ts`
