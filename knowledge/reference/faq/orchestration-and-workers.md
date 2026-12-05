@@ -5,7 +5,7 @@ domain: reference
 kind: reference
 status: active
 summary: Frequently asked questions on Code60 workers versus provider subagents, browser automation, MCP support, the GitHub connection, and concurrency limits.
-updated: 2026-12-04
+updated: 2026-12-05
 code_refs:
   - src/core/orchestrator.ts
   - src/core/index.ts
@@ -84,7 +84,7 @@ Yes. Code60 supports MCP for both its own orchestration tools and external tool 
 Yes. Code60 has a built-in, read-only GitHub connection for the `github.com` repositories of open projects.
 
 - **Connecting:** Open **Integrations → GitHub**, paste a personal access token, and select **Connect**. Code60 checks the token with GitHub before it saves the token. **Actions** holds **Replace Token** and **Disconnect**.
-- **What Code60 shows:** The **GitHub** page lists up to **30** open pull requests and **30** open issues for one repository. With several projects open, a **Repository** list switches between them. The **10** newest pull requests show check counts.
+- **What Code60 shows:** The **GitHub** page lists up to **30** open pull requests and **30** open issues for one repository. With several projects open, a **Repository** list switches between them. Every listed pull request shows its check counts, including commit statuses.
 - **What agents can do:** The orchestrator of a project chat can read pull requests, issues, and check runs with three read-only tools. **Relay** and workers do not get these tools. Code60 marks text from GitHub as untrusted data.
 - **Token permissions:** A fine-grained token needs read access to **Metadata**, **Pull requests**, **Issues**, and **Checks**. A classic token needs the `repo` scope for private repositories.
 - **Token from the environment:** An operator can instead set `CODE60_GITHUB_TOKEN` in the backend environment, for example in a container. Code60 keeps that token in memory only, and the **GitHub** page shows the token as read-only.

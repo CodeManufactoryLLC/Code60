@@ -20,7 +20,13 @@ import {
   openProject,
 } from "./fixtures/browser-app.js";
 import { commitFixture } from "./fixtures/git-repository.js";
-import { fakeGithub, issueFixture, json, pullFixture } from "./support/fake-github.js";
+import {
+  fakeGithub,
+  issueFixture,
+  json,
+  pullFixture,
+  readOnlyRequest,
+} from "./support/fake-github.js";
 import { syntheticSecret } from "./support/synthetic-secrets.js";
 
 test("browser: skips pairing by default and can require or skip it again without restarting work", async ({
@@ -1612,15 +1618,11 @@ test("browser: GitHub page switches between the open projects' repositories", as
       "https://github.com/acme/alpha",
     );
     const read = github.requests.slice(before);
-    expect(read.map((request) => request.url.pathname).sort()).toEqual([
-      "/repos/acme/alpha/commits/sha1/check-runs",
-      "/repos/acme/alpha/commits/sha2/check-runs",
-      "/repos/acme/alpha/issues",
-      "/repos/acme/alpha/pulls",
-    ]);
+    // One GraphQL read covers pull requests, their checks and issues.
+    expect(read.map((request) => request.url.pathname)).toEqual(["/graphql"]);
     // SEC-4.5.3 and SEC-4.5.4: read-only requests to api.github.com, and the token only there.
     for (const request of github.requests) {
-      expect(request.method).toBe("GET");
+      expect(readOnlyRequest(request)).toBe(true);
       expect(request.url.origin).toBe("https://api.github.com");
     }
     expect(await page.content()).not.toContain(token);

@@ -132,7 +132,10 @@ async function projectsFixture() {
       return json([]);
     },
     "/repos/acme/widgets/issues": () => json([]),
-    "/repos/acme/api/pulls": () => json([]),
+    "/repos/acme/api/pulls": async () => {
+      await gate;
+      return json([]);
+    },
     "/repos/acme/api/issues": () => json([]),
   });
   const git = new FakeGit();
@@ -240,7 +243,7 @@ it("reads the repository of the open project a request names, not the selected o
     databaseEpoch,
   });
   expect(named).toMatchObject({ state: "ready", repository: { owner: "acme", name: "widgets" } });
-  expect(paths()).toEqual(["/repos/acme/widgets/pulls", "/repos/acme/widgets/issues"]);
+  expect(paths()).toEqual(["/graphql"]);
   // Reading another project does not change the selection, and a call that names no project
   // reads none: with several projects open the selected one is never an implicit target.
   expect(controller.snapshot().projectInstanceId).toBe(api.id);
@@ -252,7 +255,7 @@ it("reads the repository of the open project a request names, not the selected o
     state: "no-project",
     repository: null,
   });
-  expect(paths()).toEqual(["/repos/acme/widgets/pulls", "/repos/acme/widgets/issues"]);
+  expect(paths()).toEqual(["/graphql"]);
 });
 
 it("refuses an identity that is not a currently open project without asking GitHub", async () => {
@@ -295,7 +298,8 @@ it("discards a read whose project closes or whose database is replaced before it
   release();
   await closed;
 
-  const again = await open("widgets-again", "git@github.com:acme/widgets.git");
+  // Another repository: a second read of acme/widgets would share the first one's answer.
+  const again = await open("api", "https://github.com/acme/api.git");
   release = hold();
   const replacing = controller.githubPage.githubOverview({ projectId: again.id, databaseEpoch });
   const replaced = expect(replacing).rejects.toThrow("no longer open");
