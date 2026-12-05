@@ -68,6 +68,7 @@ import {
 import { CodebaseIndexService, type CodebaseWorkerClient } from "./codebase-service.js";
 import { createCodexProvider } from "./codex-provider.js";
 import { ConversationCoordinator } from "./conversation-coordinator.js";
+import { type DecisionExecutor, DecisionService } from "./decision-service.js";
 import { DetailSubscriptions } from "./detail-subscriptions.js";
 import { DiffReads } from "./diff-reads.js";
 import { desktopPath } from "./environment.js";
@@ -134,6 +135,7 @@ export interface DesktopStorage {
   relay?: boolean;
   ragModelRoot?: string;
   ragExecutor?: RagExecutor;
+  decisionExecutor?: DecisionExecutor;
   codebaseWorker?: CodebaseWorkerClient;
   /** Enable the application-owned memory integration for this desktop host. */
   memory?: boolean;
@@ -232,6 +234,8 @@ export class ApplicationHost {
   private projectSessionPaths: string[] = [];
   private projectSessionWarnings: string[] = [];
   readonly rag: RagService;
+  /** The bundled Laya decision model. No product function reads its answers yet. */
+  readonly decisions: DecisionService;
   private readonly helpers = new HelperDirectory();
   readonly memory: MemoryService;
   readonly modelDefaults: ModelDefaults;
@@ -651,10 +655,8 @@ export class ApplicationHost {
           (cwd) => this.codebaseSessionResources(cwd),
         )
       : undefined;
-    this.rag = new RagService(
-      storage.ragModelRoot ?? fileURLToPath(new URL("../../models/", import.meta.url)),
-      storage.ragExecutor,
-    );
+    this.rag = new RagService(modelRoot, storage.ragExecutor);
+    this.decisions = new DecisionService(modelRoot, storage.decisionExecutor);
     const codexProvider = createCodexProvider(this.env);
     const providers = createProviderRuntime(this.env, {
       fetch: storage.providerFetch,
@@ -2091,6 +2093,7 @@ export class ApplicationHost {
       this.memory.stop(),
       this.search.clearSearch(),
       this.ragIndex.cancelRag(),
+      this.decisions.cancel(),
       this.stopAllAgents(),
     ]);
     if (results.some((result) => result.status === "rejected"))
@@ -2158,6 +2161,7 @@ export class ApplicationHost {
       this.helpers.remove(),
       this.search.clearSearch(),
       this.ragIndex.cancelRag(),
+      Promise.resolve().then(() => this.decisions.close()),
       this.shutdownAgents(force),
     ]);
     if (results.some((result) => result.status === "rejected"))

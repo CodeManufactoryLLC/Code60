@@ -84,6 +84,7 @@ describe("navigation tree", () => {
       "clone-code60",
       "container-preview",
       "contributor-tools",
+      "decision-model",
       "experiments",
       "mission-control",
       "web-server",

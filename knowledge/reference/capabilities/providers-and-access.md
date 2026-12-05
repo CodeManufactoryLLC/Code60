@@ -4,7 +4,7 @@ title: "Capabilities: Providers and Network Access"
 domain: reference
 kind: reference
 status: active
-summary: Generated capability specs for catalog coding-agent providers and Remote Access (Beta) private-LAN access and Container Preview.
+summary: Generated capability specs for catalog coding-agent providers, the bundled offline Decision Model, Remote Access (Beta) private-LAN access and Container Preview.
 updated: 2026-11-30
 code_refs:
   - src/contracts/knowledge.ts
@@ -12,6 +12,7 @@ code_refs:
 tags:
   - capabilities
   - providers
+  - models
   - lan
   - reference
 ---
@@ -33,6 +34,20 @@ Schema version: 1
 - Confirmation: Installation and login are explicit human-only setup actions. Install [provider] and sign in authorizes the fixed release installation and continuation into browser login; authorization happens on the official provider website.
 - Limits: Database-independent. Add Provider verifies catalog connectors. Code60 Agent is built in (no installation) and is listed first; Enter OpenRouter API key stores the key write-only in the OS keychain (or, with explicit consent when no keychain is usable, in backend memory until restart) and injects it as OPENROUTER_API_KEY only into that agent, whose default model is openrouter/anthropic/claude-haiku-5.5; the Providers page can replace or remove the key and shows only its status. A key supplied to the backend as OPENROUTER_API_KEY (the way to keep the agent ready across Docker container restarts) takes precedence: the backend removes it from its own environment at startup, keeps it only in memory, never stores it, the Providers page shows it as set in the backend environment and read-only, and changing it means recreating the container. After connection, choose Close or Add another provider. Standard Codex setup offers explicit installation of pinned @openai/codex@0.171.0 and device-code sign-in. The standard Claude and Codex commands launch exact ACP adapter releases (@agentclientprotocol/claude-agent-acp@0.110.1 and @agentclientprotocol/codex-acp@2.12.0); saved unpinned commands from earlier releases are migrated. A non-root backend user is required; Codex and the Claude ACP adapter require npm. The controlling setup dialog alone receives temporary codes and official HTTPS sign-in links; authorization-code paste-back and the fixed Copilot private-file storage confirmation are ephemeral. Login requires enabled ChatGPT device-code authentication, then a fresh ACP probe and automatic save. Closing, reload, takeover or shutdown cancels setup without logout. Other standard harnesses offer fixed pinned installations and browser sign-in: Antigravity with code paste-back, Claude subscription or Anthropic Console with code paste-back, Copilot and Kiro device codes, Droid device pairing, and OpenCode ChatGPT or GitHub Copilot OAuth. Custom launch commands and enterprise endpoints use manual setup. Credentials and managed tools persist in the backend user's home, including the container home volume. No account switching, logout, API-key entry for other providers, or management MCP tools. Set as Primary preserves other memberships and uses saved command verification; Disconnect removes only Code60 membership and retains model defaults, history and external login. Both actions require stopped interactive agent work and no setup transaction. The primary cannot disconnect until another provider is primary, except when it is the only connected provider: disconnecting it leaves no provider, keeps its saved key, and Add Provider reconnects it through first-run setup. Verified membership is not live connection health.
 - Pages: `providers`
+- Settings sections: none
+- Tools: none
+
+## Decision Model
+
+- ID: `decision-model`
+- Status: shipped
+- Purpose: Ask the bundled offline Laya decision model a question about a text and read the probability of each permitted answer: one of a set of options, a level on a scale, or yes or no.
+- Access: Experiments → Decision Model
+- Prerequisite: none
+- Agent access: human-only
+- Confirmation: Choose Decide to run one decision. Cancel stops the model process; the next decision loads the model again.
+- Limits: Manual test only: no Code60 function, agent, MCP tool or awareness reads the answers. Runs the Laya English checkpoint (ModernBERT-large encoder with a decision head, FP32 ONNX, CPU) in an offline sidecar process; nothing is sent to a provider and nothing is saved. The model never generates text. It reads at most 512 tokens for a question, its options and the text, and reports when the end of the text was not read. One question for each request on the page; 2 to 20 options or levels. The first decision loads about 1.7 GB of model files and can take a minute; the loaded model uses about 2.5 GB of memory and is released after five minutes without use. One decision runs at a time. The checkpoint is not trained on Code60 data, so answers can be wrong: read the probabilities and do not treat confidence as correctness.
+- Pages: `decision-model`
 - Settings sections: none
 - Tools: none
 

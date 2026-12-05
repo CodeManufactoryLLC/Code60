@@ -4,7 +4,7 @@ Code60 is a local browser application for orchestrating coding agents in paralle
 
 - Source repository: https://github.com/CodeManufactoryLLC/code60
 - License: Apache-2.0
-- Architecture: `linux/amd64` (Debian 12 / Node 24 with bundled offline Jina INT8 CPU embeddings)
+- Architecture: `linux/amd64` (Debian 12 / Node 24 with bundled offline Jina INT8 CPU embeddings and the Laya FP32 decision model)
 
 ## Quick start
 
