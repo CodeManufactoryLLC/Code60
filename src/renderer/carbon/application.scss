@@ -1387,6 +1387,11 @@
   .carbon-app .alert-item-menu {
     z-index: 9000;
   }
+  .carbon-app .alert-popover-footer {
+    flex-shrink: 0;
+    padding: space.$spacing-02 space.$spacing-03;
+    border-block-start: 1px solid var(--cds-border-subtle-01);
+  }
   .carbon-app .product-navigation {
     background:var(--cds-layer-01);
     --nav-step: 1rem; --nav-action-width: 1.5rem; --nav-row-height: 2rem; --nav-action-height:1.5rem;

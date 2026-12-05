@@ -71,6 +71,7 @@ describe("navigation registry", () => {
     ]);
     expect(pagesInGroup("primary")).toEqual([
       "home",
+      "inbox",
       "assistants",
       "custom-agents",
       "providers",
@@ -114,8 +115,14 @@ describe("navigation registry", () => {
   it("lists palette pages conceptually first, then alphabetically, each with its sidebar icon", () => {
     const commands = pageCommands("home", null, () => {}, "Ctrl+,");
     const labels = commands.map((command) => command.label);
-    expect(labels.slice(0, 4)).toEqual(["Home", "Projects", "Search", "Custom Assistants"]);
-    const rest = labels.slice(4);
+    expect(labels.slice(0, 5)).toEqual([
+      "Home",
+      "Inbox",
+      "Projects",
+      "Search",
+      "Custom Assistants",
+    ]);
+    const rest = labels.slice(5);
     expect(rest).toEqual([...rest].sort((a, b) => a.localeCompare(b)));
     const icon = (id: string) => commands.find((command) => command.id === id)?.icon;
     expect(icon("home")).toBe("home");

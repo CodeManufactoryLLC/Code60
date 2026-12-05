@@ -4,6 +4,7 @@ import { pageIcon, sidebarGroups, topLevelIcons } from "./page-icons.js";
 describe("page icons", () => {
   it("uses a primary page's own icon", () => {
     expect(pageIcon("home")).toBe("home");
+    expect(pageIcon("inbox")).toBe("email");
     expect(pageIcon("projects")).toBe("folder");
     expect(pageIcon("custom-agents")).toBe("ai-agent");
   });
