@@ -15,6 +15,7 @@ export { ErrorNotice } from "./error-notice.js";
 export { Icon } from "./icons.js";
 export { Modal } from "./modal.js";
 export { PageTitle } from "./page-title.js";
+export { RefreshAction } from "./refresh-action.js";
 export type { RowDensity, TableLines } from "./table-preferences.js";
 export type { Rectangle } from "./table-types.js";
 export { parseView } from "./table-view.js";

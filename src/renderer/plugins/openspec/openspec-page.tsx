@@ -1,13 +1,4 @@
-import {
-  ContentSwitcher,
-  Switch,
-  Tab,
-  TabList,
-  TabPanel,
-  TabPanels,
-  Tabs,
-  Tag,
-} from "@carbon/react";
+import { ContentSwitcher, Switch, Tab, TabList, TabPanel, TabPanels, Tabs } from "@carbon/react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type {
   OpenSpecChange,
@@ -22,9 +13,11 @@ import type {
 import {
   Button as AppButton,
   ChatMarkdown,
+  DropdownMenu,
   ErrorNotice,
   errorMessage,
   PageTitle,
+  RefreshAction,
 } from "../../kit.js";
 import {
   ProjectPicker,
@@ -36,21 +29,20 @@ import {
 import { cliNote, NewChangeDialog, ValidationResults } from "./openspec-actions.js";
 import type { OpenSpecApi } from "./openspec-api.js";
 import {
-  DELTA_LABELS,
+  DELTA_HEADINGS,
   keyed,
   OPENSPEC_VIEW_LABELS,
   OPENSPEC_VIEWS,
   type OpenSpecView,
   openSpecItems,
   selectedItem,
-  taskProgress,
   taskSections,
 } from "./openspec-model.js";
 
 type Loaded<T> =
   | { state: "loading" }
   | { state: "failed"; error: string }
-  | { state: "ready"; value: T };
+  | { state: "ready"; value: T; at: number };
 type Details = { kind: "change"; change: OpenSpecChange } | { kind: "spec"; spec: OpenSpecSpec };
 
 /** Loads `load()` whenever `key` changes, dropping answers that arrive after a newer request. */
@@ -62,7 +54,7 @@ function useLoaded<T>(key: string | undefined, load: () => Promise<T>, failure: 
     let current = true;
     setLoaded({ state: "loading" });
     load().then(
-      (value) => current && setLoaded({ state: "ready", value }),
+      (value) => current && setLoaded({ state: "ready", value, at: Date.now() }),
       (cause: unknown) =>
         current &&
         setLoaded({ state: "failed", error: `${failure} ${errorMessage(cause, "Try again.")}` }),
@@ -238,6 +230,12 @@ export function OpenSpecPage({
           />
         ))}
       </ContentSwitcher>
+      <RefreshAction
+        ariaLabel="Refresh OpenSpec"
+        lastCheckedAt={overview.state === "ready" ? overview.at : null}
+        busy={overview.state === "loading"}
+        onRefresh={() => setRefreshes((count) => count + 1)}
+      />
     </div>
   );
   return (
@@ -257,12 +255,6 @@ export function OpenSpecPage({
             },
           }}
           actions={[
-            {
-              id: "openspec-refresh",
-              label: "Refresh",
-              disabled: overview.state === "loading",
-              run: () => setRefreshes((count) => count + 1),
-            },
             {
               id: "openspec-validate",
               label: "Validate all",
@@ -323,54 +315,57 @@ export function OpenSpecPage({
               ) : (
                 <ul>
                   {items.map((entry) => (
-                    <li key={entry.name}>
+                    <li key={entry.name} className="openspec-row">
                       <button
                         type="button"
                         className="openspec-item"
                         aria-current={entry.name === selected?.name ? "true" : undefined}
                         onClick={() => setItem(entry.name)}
                       >
-                        <span className="openspec-item-name">{entry.name}</span>
+                        <span className="openspec-item-name">{entry.label}</span>
                         <span className="openspec-item-detail">{entry.detail}</span>
                       </button>
+                      {view === "changes" && (
+                        // Item actions live on their row (UX-1.3.6).
+                        <DropdownMenu
+                          iconOnly
+                          label={`More actions for ${entry.label}`}
+                          active={active}
+                          disabled={!ready || busy !== null}
+                          groups={[
+                            [
+                              {
+                                id: "openspec-validate-change",
+                                label: "Validate",
+                                reason: note ?? undefined,
+                                run: () => void validate(entry.name),
+                              },
+                            ],
+                            [
+                              {
+                                id: "openspec-archive-change",
+                                label: "Archive",
+                                reason: note ?? undefined,
+                                run: () => void archive(entry.name),
+                              },
+                            ],
+                          ]}
+                        />
+                      )}
                     </li>
                   ))}
                 </ul>
               )}
             </nav>
             {selected && (
-              <section className="openspec-details" aria-label={selected.name}>
+              <section className="openspec-details" aria-label={selected.label}>
                 {details.state === "loading" && <p className="empty">Reading {selected.name}…</p>}
                 {details.state === "failed" && <ErrorNotice message={details.error} />}
                 {details.state === "ready" &&
                   (details.value.kind === "spec" ? (
                     <SpecDetails spec={details.value.spec} markdown={markdown} />
                   ) : (
-                    <>
-                      {view === "changes" && (
-                        <div className="openspec-actions">
-                          <AppButton
-                            type="button"
-                            variant="secondary"
-                            disabled={!ready || busy !== null}
-                            title={note ?? undefined}
-                            onClick={() => void validate(selected.name)}
-                          >
-                            Validate
-                          </AppButton>
-                          <AppButton
-                            type="button"
-                            variant="secondary"
-                            disabled={!ready || busy !== null}
-                            title={note ?? undefined}
-                            onClick={() => void archive(selected.name)}
-                          >
-                            Archive
-                          </AppButton>
-                        </div>
-                      )}
-                      <ChangeDetails change={details.value.change} markdown={markdown} />
-                    </>
+                    <ChangeDetails change={details.value.change} markdown={markdown} />
                   ))}
               </section>
             )}
@@ -405,14 +400,14 @@ export function ChangeDetails({
       content: change.deltas.map((delta) => (
         <section key={delta.capability} className="openspec-delta">
           <h3>{delta.capability}</h3>
-          <DocumentView document={delta.document} markdown={markdown} />
+          <DocumentView document={delta.document} markdown={markdown} level={4} />
         </section>
       )),
     });
   return (
     <>
-      <h2 className="openspec-details-title">{change.name}</h2>
-      {change.tasks && <p className="openspec-note">{taskProgress(change.tasks)}</p>}
+      {/* The list beside the details already shows the name and task progress. */}
+      <h2 className="cds--visually-hidden">{change.name}</h2>
       {change.skipped.length > 0 && (
         <p className="openspec-note">
           Too large to show here: {change.skipped.join(", ")}. Open them in an editor.
@@ -441,8 +436,10 @@ export function ChangeDetails({
 export function SpecDetails({ spec, markdown }: { spec: OpenSpecSpec; markdown: Markdown }) {
   return (
     <>
-      <h2 className="openspec-details-title">{spec.document.title || spec.name}</h2>
-      <DocumentView document={spec.document} markdown={markdown} />
+      <h2 className="cds--visually-hidden">{spec.document.title || spec.name}</h2>
+      <div className="openspec-document">
+        <DocumentView document={spec.document} markdown={markdown} level={3} />
+      </div>
     </>
   );
 }
@@ -467,22 +464,34 @@ function TaskList({ list }: { list: OpenSpecTaskList }) {
   );
 }
 
-function DocumentView({ document, markdown }: { document: OpenSpecDocument; markdown: Markdown }) {
+type HeadingLevel = 3 | 4 | 5;
+const headingTag = (level: HeadingLevel) => `h${level}` as const;
+
+/**
+ * A spec or one capability's spec changes. Requirements take heading `level`; spec changes are
+ * grouped under an "Added requirements"-style heading at `level`, as OpenSpec's delta files are.
+ */
+function DocumentView({
+  document,
+  markdown,
+  level,
+}: {
+  document: OpenSpecDocument;
+  markdown: Markdown;
+  level: 3 | 4;
+}) {
+  const Group = headingTag(level);
   return (
     <>
       {document.preamble && markdown(document.preamble)}
       {keyed(document.requirements, (requirement) => requirement.name).map(
         ({ key, item: requirement }) => (
-          <Requirement key={key} requirement={requirement} markdown={markdown} />
+          <Requirement key={key} requirement={requirement} markdown={markdown} level={level} />
         ),
       )}
       {keyed(document.deltas, (delta) => delta.operation).map(({ key, item: delta }) => (
         <section key={key} className="openspec-delta-section">
-          {delta.requirements.length === 0 && (
-            <Tag type={DELTA_LABELS[delta.operation].type} size="sm">
-              {DELTA_LABELS[delta.operation].text}
-            </Tag>
-          )}
+          <Group className="openspec-delta-heading">{DELTA_HEADINGS[delta.operation]}</Group>
           {delta.text && markdown(delta.text)}
           {keyed(delta.requirements, (requirement) => requirement.name).map(
             ({ key: id, item: requirement }) => (
@@ -490,7 +499,7 @@ function DocumentView({ document, markdown }: { document: OpenSpecDocument; mark
                 key={id}
                 requirement={requirement}
                 markdown={markdown}
-                operation={delta.operation}
+                level={(level + 1) as HeadingLevel}
               />
             ),
           )}
@@ -503,26 +512,20 @@ function DocumentView({ document, markdown }: { document: OpenSpecDocument; mark
 function Requirement({
   requirement,
   markdown,
-  operation,
+  level,
 }: {
   requirement: OpenSpecDocument["requirements"][number];
   markdown: Markdown;
-  operation?: keyof typeof DELTA_LABELS;
+  level: HeadingLevel;
 }) {
+  const Name = headingTag(level);
   return (
     <article className="openspec-requirement">
-      <h4>
-        {operation && (
-          <Tag type={DELTA_LABELS[operation].type} size="sm">
-            {DELTA_LABELS[operation].text}
-          </Tag>
-        )}
-        {requirement.name}
-      </h4>
+      <Name className="openspec-requirement-name">{requirement.name}</Name>
       {requirement.text && markdown(requirement.text)}
       {keyed(requirement.scenarios, (scenario) => scenario.name).map(({ key, item: scenario }) => (
-        <section key={key} className="openspec-scenario">
-          <h5>Scenario: {scenario.name}</h5>
+        <section key={key} className="openspec-scenario" aria-label={`Scenario: ${scenario.name}`}>
+          <p className="openspec-scenario-name">Scenario: {scenario.name}</p>
           {markdown(scenario.body)}
         </section>
       ))}

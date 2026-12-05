@@ -112,15 +112,15 @@ function setup(result: Partial<OpenSpecApi> = {}) {
   };
   const find = (type: unknown) => tree.find((node) => node.type === type)?.props as Props;
   const items = () => tree.filter((node) => node.props.className === "openspec-item");
-  /** The click handler of the button whose text is `label`. */
-  const button = (label: string) => {
-    const node = tree.find(
-      (entry) => text(entry) === label && typeof entry.props.onClick === "function",
-    );
-    if (!node) throw new Error(`No ${label} button`);
-    return node.props.onClick as () => void;
+  /** Runs `action` from the More actions menu on the row for change `name`. */
+  const rowAction = (name: string, action: string) => {
+    const menu = tree.find((node) => node.props.label === `More actions for ${name}`);
+    const groups = (menu?.props.groups ?? []) as { label: string; run(): void }[][];
+    const item = groups.flat().find((entry) => entry.label === action);
+    if (!item) throw new Error(`No ${action} for ${name}`);
+    return item.run;
   };
-  return { api, render, find, items, button };
+  return { api, render, find, items, rowAction };
 }
 
 describe("OpenSpec page", () => {
@@ -182,8 +182,11 @@ describe("OpenSpec page", () => {
       archived: true,
     });
     const calls = vi.mocked(page.api.overview).mock.calls.length;
-    const title = page.find(PageTitle) as { actions: { id: string; run(): void }[] };
-    title.actions.find((action) => action.id === "openspec-refresh")?.run();
+    const refresh = elements(
+      (page.find(PageTitle) as { actionBarItems: unknown }).actionBarItems,
+    ).find((node) => node.props.ariaLabel === "Refresh OpenSpec");
+    expect(refresh?.props.lastCheckedAt).toEqual(expect.any(Number));
+    (refresh?.props.onRefresh as () => void)();
     page.render();
     expect(page.api.overview).toHaveBeenCalledTimes(calls + 1);
   });
@@ -260,7 +263,7 @@ describe("OpenSpec page", () => {
     expect(page.api.validate).toHaveBeenCalledWith({ projectId, databaseEpoch: 3 });
     expect(page.find(ValidationResults)).toMatchObject({ result: { items: [] } });
     // Validate and archive the selected change.
-    page.button("Validate")();
+    page.rowAction("add-two-factor", "Validate")();
     await rendered();
     expect(page.api.validate).toHaveBeenLastCalledWith({
       projectId,
@@ -268,7 +271,7 @@ describe("OpenSpec page", () => {
       name: "add-two-factor",
     });
     const reads = vi.mocked(page.api.overview).mock.calls.length;
-    page.button("Archive")();
+    page.rowAction("add-two-factor", "Archive")();
     await rendered();
     expect(page.api.archive).toHaveBeenCalledWith({
       projectId,
@@ -280,7 +283,7 @@ describe("OpenSpec page", () => {
     expect(page.find(ValidationResults)).toBeUndefined();
     // New change, after validating again.
     await load();
-    page.button("Validate")();
+    page.rowAction("add-two-factor", "Validate")();
     await rendered();
     expect(page.find(ValidationResults)).toBeDefined();
     title().primaryAction.run();
