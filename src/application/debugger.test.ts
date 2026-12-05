@@ -13,7 +13,9 @@ import {
   type HeartbeatPolicy,
   type HeartbeatRunRecord,
   type HeartbeatSnapshot,
+  type IncidentEvent,
 } from "../bridge/index.js";
+import { ladderViolations } from "../core/index.js";
 import { code60Paths, privateDirectory } from "../platform/index.js";
 import { DebuggerService } from "./debugger.js";
 
@@ -112,11 +114,18 @@ function harness(env: NodeJS.ProcessEnv) {
   let latestSweep: HeartbeatRunRecord | null = sweep(RUN_A, true);
   const scopes: HealthRunScope[] = [];
   let inspections = 0;
+  let wake: (() => void) | undefined;
   const service = new DebuggerService({
     env,
     now: () => {
-      clock += 60_000;
+      clock += 1_000;
       return new Date(clock);
+    },
+    schedule: (task) => {
+      wake = task;
+      return () => {
+        wake = undefined;
+      };
     },
     runHealthCheck: async (scope) => {
       scopes.push(scope);
@@ -131,6 +140,10 @@ function harness(env: NodeJS.ProcessEnv) {
     service,
     scopes,
     inspections: () => inspections,
+    advance(minutes: number) {
+      clock += minutes * 60_000;
+    },
+    hasWake: () => wake !== undefined,
     setHealth(next: HealthSnapshot) {
       current = next;
     },
@@ -315,7 +328,11 @@ const RELAY_OK = () =>
   health([check({ id: "relay-health", title: "Relay", status: "healthy", summary: "Connected." })]);
 
 /** A Debugger wired to a fake Maintenance that runs one action and may fix the Relay. */
-function repairHarness(env: NodeJS.ProcessEnv, policyOverrides: Partial<HeartbeatPolicy> = {}) {
+function repairHarness(
+  env: NodeJS.ProcessEnv,
+  policyOverrides: Partial<HeartbeatPolicy> = {},
+  options: { relay?: boolean } = {},
+) {
   let clock = T0;
   let policy: HeartbeatPolicy = { ...DEFAULT_HEARTBEAT_POLICY, ...policyOverrides };
   let current = RELAY_DOWN();
@@ -325,11 +342,33 @@ function repairHarness(env: NodeJS.ProcessEnv, policyOverrides: Partial<Heartbea
   let runs = 0;
   const ran: HeartbeatActionId[][] = [];
   const policies: HeartbeatPolicy[] = [];
+  const briefs: string[] = [];
+  let relayReady = options.relay ?? false;
+  let relayAccepts = true;
+  let wake: (() => void) | undefined;
   const service = new DebuggerService({
+    ...(options.relay === undefined
+      ? {}
+      : {
+          relay: {
+            ready: () => relayReady,
+            brief: async (text: string) => {
+              if (!relayAccepts) return false;
+              briefs.push(text);
+              return true;
+            },
+          },
+        }),
     env,
     now: () => {
-      clock += 60_000;
+      clock += 1_000;
       return new Date(clock);
+    },
+    schedule: (task) => {
+      wake = task;
+      return () => {
+        wake = undefined;
+      };
     },
     runHealthCheck: async () => current,
     inspectHeartbeat: async () => heartbeat(null),
@@ -371,6 +410,22 @@ function repairHarness(env: NodeJS.ProcessEnv, policyOverrides: Partial<Heartbea
     service,
     ran,
     policies,
+    briefs,
+    /** Moves the clock, then runs the ladder pass its timer would have started. */
+    async advance(minutes: number) {
+      clock += minutes * 60_000;
+      await service.climb();
+      await settled(service);
+      await service.climb();
+    },
+    setRelay(ready: boolean, accepts = true) {
+      relayReady = ready;
+      relayAccepts = accepts;
+    },
+    setHealth(next: HealthSnapshot) {
+      current = next;
+    },
+    hasWake: () => wake !== undefined,
     fixOnRepair() {
       fixes = true;
     },
@@ -514,5 +569,324 @@ describe("DebuggerService repairs", () => {
     await expect(
       service.handle({ action: "autonomy", domain: "disk", enabled: true }),
     ).rejects.toThrow("Could not reach Maintenance. Reload the page.");
+  });
+});
+
+const SIGNED_OUT = () =>
+  health([
+    check({
+      id: "providers-authenticated",
+      group: "providers",
+      title: "Providers signed in",
+      status: "error",
+      summary: "Sign-in expired.",
+      deepLink: { kind: "page", id: "providers", label: "Providers" },
+    }),
+  ]);
+
+const JOB_FAILED: IncidentEvent = {
+  key: "job:55555555-5555-4555-8555-555555555555",
+  subject: { kind: "job", id: "55555555-5555-4555-8555-555555555555" },
+  code: "job_failed",
+  title: "Scheduled job: Nightly",
+  summary: "The last run of this scheduled job failed.",
+  observedAt: new Date(T0).toISOString(),
+  link: { kind: "page", id: "automations", label: "Scheduled Jobs" },
+};
+
+/** Both ladder invariants hold for everything the service currently has on record. */
+function expectSound(service: DebuggerService) {
+  const snapshot = service.snapshot();
+  expect(
+    ladderViolations({
+      format: 2,
+      revision: snapshot.revision,
+      lastHeartbeatRunId: null,
+      relayEscalation: snapshot.relayEscalation,
+      relayBriefs: [],
+      cases: [...snapshot.open, ...snapshot.history],
+    }),
+  ).toEqual([]);
+}
+
+describe("Supervisor ladder", () => {
+  it("retries a repair within its budget and backoff, briefs Relay twice, then asks a person", async () => {
+    const env = await privateEnv();
+    const h = repairHarness(env, {}, { relay: true });
+    await h.service.start();
+    await h.service.observeHealth(RELAY_DOWN());
+    await vi.waitFor(() => expect(h.service.snapshot().open[0]?.attempts).toHaveLength(1));
+    await settled(h.service);
+    await h.service.climb();
+    expect(h.service.snapshot().open[0]).toMatchObject({
+      owner: "supervisor",
+      next: { action: "repair" },
+    });
+    expect(h.hasWake()).toBe(true);
+    expectSound(h.service);
+
+    // Attempt 2 waits two minutes and attempt 3 ten; then the hourly budget is spent.
+    await h.advance(1);
+    expect(h.ran).toHaveLength(1);
+    await h.advance(2);
+    expect(h.ran).toHaveLength(2);
+    expect(h.briefs).toHaveLength(0);
+    // The third attempt spends the budget, so the same pass hands the case to Relay.
+    await h.advance(11);
+    expect(h.ran).toHaveLength(3);
+    expect(h.briefs).toHaveLength(1);
+    const briefed = h.service.snapshot().open[0];
+    expect(briefed).toMatchObject({
+      owner: "relay",
+      next: { action: "await_relay" },
+      relay: { briefs: 1 },
+    });
+    expect(h.briefs[0]).toContain(briefed?.id);
+    expect(h.briefs[0]).toContain("code60_incident_repair");
+    expect(h.briefs[0]).toContain("relay-health:");
+    // A brief carries codes and summaries, never a host path.
+    expect(h.briefs[0]).not.toContain(env.HOME);
+    expectSound(h.service);
+
+    // Relay gets one more brief when its window passes, and after that a person is asked.
+    await h.advance(21);
+    expect(h.briefs).toHaveLength(2);
+    await h.advance(21);
+    expect(h.briefs).toHaveLength(2);
+    const asked = h.service.snapshot();
+    expect(asked.open[0]).toMatchObject({
+      owner: "person",
+      next: { action: "await_person" },
+      question: { reason: "relay_budget" },
+    });
+    expect(asked.metrics.owners).toEqual({ supervisor: 0, relay: 0, person: 1 });
+    expectSound(h.service);
+    // The question stays with the person even after the repair budget refills.
+    await h.advance(70);
+    expect(h.ran).toHaveLength(3);
+    expect(h.service.snapshot().open[0]?.owner).toBe("person");
+    await h.service.stop();
+    expect(h.hasWake()).toBe(false);
+  });
+
+  it("gives Relay tools that probe, repair, ask and close, and nothing outside the catalog", async () => {
+    const env = await privateEnv();
+    const h = repairHarness(env, { autoHealSidecars: false }, { relay: true });
+    await h.service.start();
+    await h.service.observeHealth(RELAY_DOWN());
+    await h.service.climb();
+    // With the repair switched off there is nothing for Code60 to try, so Relay is briefed.
+    expect(h.briefs).toHaveLength(1);
+    const id = h.service.snapshot().open[0]?.id ?? "";
+
+    const listed = await h.service.tool("code60_incident_list", {});
+    expect(listed.incidents).toEqual([
+      expect.objectContaining({
+        id,
+        owner: "relay",
+        subject: "relay",
+        floor: false,
+        briefsLeft: 1,
+        repair: {
+          id: "heal-relay-and-sidecars",
+          label: "Recover Relay and sidecars",
+          available: false,
+          reason: "Turn on Restart sidecars to let Code60 repair this.",
+        },
+      }),
+    ]);
+    expect(await h.service.tool("code60_incident_get", { id })).toMatchObject({ outcome: "ok" });
+    expect(await h.service.tool("code60_incident_probe", { id })).toMatchObject({
+      outcome: "still_failing",
+    });
+    expect(await h.service.tool("code60_incident_repair", { id })).toMatchObject({
+      outcome: "repair_unavailable",
+      detail: "Turn on Restart sidecars to let Code60 repair this.",
+    });
+    expect(h.ran).toHaveLength(0);
+    await expect(h.service.tool("code60_incident_repair", { id, action: "rm" })).rejects.toThrow(
+      "Invalid incident request",
+    );
+    expect(
+      await h.service.tool("code60_incident_get", { id: "00000000-0000-4000-8000-000000000000" }),
+    ).toEqual({ outcome: "not_found" });
+
+    // Ask: the case goes to the person with Relay's words, credentials redacted.
+    const asked = await h.service.tool("code60_incident_ask", {
+      id,
+      question: "Turn on Restart sidecars. token=abc123",
+    });
+    expect(asked.outcome).toBe("asked");
+    const waiting = h.service.snapshot().open[0];
+    expect(waiting).toMatchObject({ owner: "person", question: { reason: "relay_asked" } });
+    expect(waiting?.question?.text).toContain("Turn on Restart sidecars.");
+    expect(waiting?.question?.text).not.toContain("abc123");
+    expectSound(h.service);
+
+    // A person hands it back; Relay gets a fresh budget and a new brief.
+    const handed = await h.service.handle({ action: "escalate", caseId: id });
+    expect(handed.open[0]).toMatchObject({ owner: "relay", relay: { briefs: 1 } });
+    expect(handed.open[0]?.question).toBeUndefined();
+    expect(h.briefs).toHaveLength(2);
+
+    // With the switch on, Relay's repair runs the catalog action and the fix is Relay's.
+    await h.service.handle({ action: "autonomy", domain: "sidecars", enabled: true });
+    await settled(h.service);
+    h.fixOnRepair();
+    const repaired = await h.service.tool("code60_incident_repair", { id });
+    expect(repaired.outcome).toBe("resolved");
+    const [done] = h.service.snapshot().history;
+    expect(done).toMatchObject({ state: "resolved" });
+    expect(done?.owner).toBeUndefined();
+    expect(done?.attempts?.[0]).toMatchObject({ trigger: "relay", outcome: "resolved" });
+    expect(await h.service.tool("code60_incident_close", { id })).toMatchObject({
+      outcome: "not_open",
+    });
+    expectSound(h.service);
+  });
+
+  it("closes a case for Relay only when its check passes, and credits Relay", async () => {
+    const env = await privateEnv();
+    const h = repairHarness(env, { autoHealSidecars: false }, { relay: true });
+    await h.service.start();
+    await h.service.observeHealth(RELAY_DOWN());
+    await h.service.climb();
+    const id = h.service.snapshot().open[0]?.id ?? "";
+    expect(await h.service.tool("code60_incident_close", { id })).toMatchObject({
+      outcome: "still_failing",
+    });
+    h.setHealth(RELAY_OK());
+    expect(await h.service.tool("code60_incident_close", { id })).toMatchObject({
+      outcome: "resolved",
+    });
+    expect(h.service.snapshot().history[0]).toMatchObject({ resolution: "relay" });
+    expect(h.service.snapshot().metrics).toMatchObject({ fixedByRelay: 1, autonomousRate: 1 });
+  });
+
+  it("sends a floor item straight to a person and checks it again by itself", async () => {
+    const env = await privateEnv();
+    const h = repairHarness(env, {}, { relay: true });
+    h.setHealth(SIGNED_OUT());
+    await h.service.start();
+    await h.service.observeHealth(SIGNED_OUT());
+    const item = h.service.snapshot().open[0];
+    expect(item).toMatchObject({
+      floor: true,
+      owner: "person",
+      question: { reason: "floor", text: "Only you can do this step. Open Providers." },
+    });
+    expect(h.briefs).toHaveLength(0);
+    await expect(h.service.handle({ action: "escalate", caseId: item?.id ?? "" })).rejects.toThrow(
+      "Relay cannot do this step. Follow the next step shown.",
+    );
+    expectSound(h.service);
+
+    // Still signed out at the next look: the case stays and the next look moves on.
+    const firstLook = item?.next?.by ?? "";
+    await h.advance(16);
+    expect(h.service.snapshot().open[0]?.next?.by.localeCompare(firstLook)).toBe(1);
+    // The person signs in. Nobody presses anything; the next look closes the case.
+    h.setHealth(health([check({ id: "providers-authenticated", status: "healthy" })]));
+    await h.advance(16);
+    expect(h.service.snapshot().open).toHaveLength(0);
+    expect(h.service.snapshot().history[0]).toMatchObject({ resolution: "cleared" });
+  });
+
+  it("opens a case for a failure its reporter pushes, and clears it when the reporter drops it", async () => {
+    const env = await privateEnv();
+    const h = repairHarness(env, {}, { relay: true });
+    await h.service.start();
+    await h.service.observeEvents("scheduler", [JOB_FAILED]);
+    const item = h.service.snapshot().open[0];
+    expect(item).toMatchObject({
+      title: "Scheduled job: Nightly",
+      subject: { kind: "job" },
+      owner: "relay",
+      relay: { briefs: 1 },
+    });
+    expect(h.briefs[0]).toContain("job_failed");
+    // The same failure again changes nothing, and another reporter cannot clear it.
+    const revision = h.service.snapshot().revision;
+    await h.service.observeEvents("scheduler", [JOB_FAILED]);
+    await h.service.observeEvents("runs", []);
+    expect(h.service.snapshot().revision).toBe(revision);
+    expect(await h.service.tool("code60_incident_probe", { id: item?.id })).toMatchObject({
+      outcome: "still_failing",
+    });
+
+    await h.service.observeEvents("scheduler", []);
+    expect(h.service.snapshot().open).toHaveLength(0);
+    expect(h.service.snapshot().history[0]).toMatchObject({ resolution: "relay" });
+  });
+
+  it("goes to a person when Relay is off, unreachable or refuses the brief", async () => {
+    const env = await privateEnv();
+    const h = repairHarness(env, {}, { relay: false });
+    await h.service.start();
+    await h.service.observeEvents("scheduler", [JOB_FAILED]);
+    expect(h.service.snapshot()).toMatchObject({ relayEscalation: true, relayReady: false });
+    expect(h.service.snapshot().open[0]).toMatchObject({
+      owner: "relay",
+      next: { action: "brief_relay" },
+    });
+    // Ready but not accepting (a person's work came first): the brief is offered again later.
+    h.setRelay(true, false);
+    await h.advance(5);
+    expect(h.service.snapshot().open[0]?.next?.action).toBe("brief_relay");
+    h.setRelay(false);
+    await h.advance(21);
+    expect(h.service.snapshot().open[0]).toMatchObject({
+      owner: "person",
+      question: {
+        reason: "relay_unavailable",
+        text: "Code60 could not repair this, and Relay could not be reached. Open Scheduled Jobs.",
+      },
+    });
+    expect(h.briefs).toHaveLength(0);
+    expectSound(h.service);
+
+    // Switched off: a new failure never waits for Relay, and the setting survives a restart.
+    h.setRelay(true);
+    const off = await h.service.handle({ action: "escalation", enabled: false });
+    expect(off.relayEscalation).toBe(false);
+    await h.service.observeEvents("workflow:w1", [
+      { ...JOB_FAILED, key: "workflow:w1", subject: { kind: "workflow" }, code: "workflow_failed" },
+    ]);
+    const workflow = h.service.snapshot().open.find((entry) => entry.subject.kind === "workflow");
+    expect(workflow).toMatchObject({ owner: "person", question: { reason: "relay_off" } });
+    await expect(
+      h.service.handle({ action: "escalate", caseId: workflow?.id ?? "" }),
+    ).rejects.toThrow("Turn on Relay escalation to hand this to Relay.");
+    expect(h.briefs).toHaveLength(0);
+    await h.service.stop();
+
+    const again = repairHarness(env, {}, { relay: true });
+    await again.service.start();
+    expect(again.service.snapshot().relayEscalation).toBe(false);
+    expectSound(again.service);
+  });
+
+  it("reads a format 1 state and puts its open cases on the ladder", async () => {
+    const env = await privateEnv();
+    const first = repairHarness(env, { autoHealSidecars: false });
+    await first.service.start();
+    await first.service.observeHealth(RELAY_DOWN());
+    await first.service.stop();
+    const saved = JSON.parse(await readFile(statePath(env), "utf8"));
+    const { relayEscalation: _on, relayBriefs: _briefs, ...legacy } = saved;
+    legacy.format = 1;
+    legacy.cases = legacy.cases.map(
+      ({ owner: _owner, next: _next, ...item }: Record<string, unknown>) => item,
+    );
+    await writeFile(statePath(env), JSON.stringify(legacy));
+
+    const second = repairHarness(env, { autoHealSidecars: false }, { relay: true });
+    await second.service.start();
+    const restored = second.service.snapshot();
+    expect(restored.storageWarning).toBeNull();
+    expect(restored.open).toHaveLength(1);
+    expect(restored.open[0]?.owner).toBe("relay");
+    expectSound(second.service);
+    expect(JSON.parse(await readFile(statePath(env), "utf8")).format).toBe(2);
   });
 });

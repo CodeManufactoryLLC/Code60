@@ -23,8 +23,10 @@ import type {
 import {
   assembleOperatingContract,
   DEFAULT_PROMPT_TEMPLATES,
+  type IncidentTool,
   isActivityTool,
   isCodebaseSearchTool,
+  isIncidentTool,
   isKnowledgeTool,
   isMcpControlTool,
   parseActivityContextArgs,
@@ -152,6 +154,13 @@ export class RelayService {
   private readonly replies = new Map<string, string>();
   private readonly reported = new Map<string, number>();
   private paused = true;
+  /**
+   * The system lane: incident briefs from the Supervisor. Unlike worker updates it needs no
+   * earlier human request, but a person's Stop holds it until they send or resume.
+   */
+  private readonly systemInbox: { text: string; settle: (delivered: boolean) => void }[] = [];
+  private systemHeld = false;
+  private incidents: { call(name: IncidentTool, args: unknown): Promise<unknown> } | undefined;
   private delivery: ReturnType<typeof setTimeout> | undefined;
   private turns: Promise<unknown> = Promise.resolve();
   private closing = false;
@@ -213,12 +222,69 @@ export class RelayService {
       },
     });
   }
+  /** Gives the built-in Relay the Supervisor's incident tools. Custom Assistants never get them. */
+  attachIncidents(incidents: NonNullable<typeof this.incidents>): void {
+    if (!this.identity) this.incidents = incidents;
+  }
+
+  /** Whether an incident brief could start a Relay turn right now. */
+  systemReady(): boolean {
+    const run = this.chat?.runs()[0];
+    return (
+      !this.identity &&
+      !this.closing &&
+      !this.systemHeld &&
+      !this.storageFailed &&
+      !this.systemInbox.length &&
+      !!this.incidents &&
+      run?.status === "idle" &&
+      !run.stopping &&
+      !run.modeChanging
+    );
+  }
+
+  /**
+   * Starts one Relay turn with an automatic incident brief. Resolves true once Relay accepted
+   * the prompt and false when it could not be delivered; a brief is never queued behind other
+   * work or sent twice.
+   */
+  systemBrief(text: string): Promise<boolean> {
+    if (!this.systemReady()) return Promise.resolve(false);
+    return new Promise((settle) => {
+      this.systemInbox.push({ text, settle });
+      this.scheduleDelivery();
+    });
+  }
+
+  private dropSystemBriefs(): void {
+    for (const brief of this.systemInbox.splice(0)) brief.settle(false);
+  }
+
+  /** Delivers the waiting incident brief. Its failure never pauses worker updates. */
+  private async deliverSystem(run: { id: string }): Promise<void> {
+    const brief = this.systemInbox.shift();
+    if (!brief) return;
+    let sent = false;
+    try {
+      sent = !this.systemHeld && !!(await this.chat?.reply(run.id, brief.text, "automatic"));
+    } catch {
+      sent = false;
+    }
+    brief.settle(sent);
+    if (sent) this.changed();
+  }
+
   attachKnowledge(knowledge: Pick<DesktopKnowledge, "call" | "context" | "hint">): void {
     this.knowledge = knowledge;
   }
   private knowledgeCaller(): KnowledgeCaller {
     if (!this.store) throw new Error("Relay is unavailable");
-    return { kind: "relay", conversationId: this.store.id, generation: this.generation };
+    return {
+      kind: "relay",
+      conversationId: this.store.id,
+      generation: this.generation,
+      ...(this.identity ? { assistant: true as const } : {}),
+    };
   }
   private knowledgeContext(): string {
     const operating = this.identity
@@ -598,6 +664,7 @@ export class RelayService {
   }
 
   private async stopChat(force = false): Promise<void> {
+    this.dropSystemBriefs();
     this.browserTurn = undefined;
     const epoch = ++this.connectionEpoch;
     this.paused = true;
@@ -848,7 +915,7 @@ export class RelayService {
               command: process.execPath,
               args: [fileURLToPath(new URL("./mcp-server.js", import.meta.url))],
               env: [
-                { name: "CODE60_MCP_ROLE", value: "relay" },
+                { name: "CODE60_MCP_ROLE", value: this.identity ? "assistant" : "relay" },
                 { name: "CODE60_MCP_GATEWAY_URL", value: gateway.url },
                 { name: "CODE60_MCP_GATEWAY_TOKEN", value: gateway.token },
               ],
@@ -1066,7 +1133,10 @@ export class RelayService {
     }
     const result = this.turns.then(async () => {
       if (this.closing) throw new Error("Relay is stopping");
-      if (request.type === "restart") return this.connect();
+      if (request.type === "restart") {
+        this.systemHeld = false;
+        return this.connect();
+      }
       if (request.type === "select") return;
       if (request.type === "history") {
         if (!this.store) throw new Error("Relay history is unavailable");
@@ -1098,6 +1168,8 @@ export class RelayService {
       if (request.type === "stop" || request.type === "cancel") {
         this.browserTurn = undefined;
         this.paused = true;
+        this.systemHeld = true;
+        this.dropSystemBriefs();
         if (request.type === "cancel") chat.cancelTurn(run.id);
         else await this.stopChat();
         if (request.type === "cancel") await this.browser?.cancel();
@@ -1105,6 +1177,7 @@ export class RelayService {
         if (this.storageFailed) throw new Error("Retry the Relay connection before resuming.");
         if (!this.task) throw new Error("Send a human request before resuming worker updates");
         this.paused = false;
+        this.systemHeld = false;
         this.scheduleDelivery();
       } else if (request.type === "send") {
         if (this.storageFailed)
@@ -1200,6 +1273,7 @@ export class RelayService {
             }
           });
           this.paused = false;
+          this.systemHeld = false;
           if (this.checkpoints.rewound) await this.checkpoints.continued();
         } catch (cause) {
           this.tasks.delete(this.task.taskId);
@@ -1409,7 +1483,7 @@ export class RelayService {
               command: process.execPath,
               args: [fileURLToPath(new URL("./mcp-server.js", import.meta.url))],
               env: [
-                { name: "CODE60_MCP_ROLE", value: "relay" },
+                { name: "CODE60_MCP_ROLE", value: this.identity ? "assistant" : "relay" },
                 { name: "CODE60_MCP_GATEWAY_URL", value: gateway.url },
                 { name: "CODE60_MCP_GATEWAY_TOKEN", value: gateway.token },
               ],
@@ -1622,6 +1696,11 @@ export class RelayService {
     if (isCodebaseSearchTool(name)) {
       if (!this.codebase) throw new Error("Vector codebase search is unavailable");
       return this.codebase.callTool("relay", name, args, undefined, signal);
+    }
+    if (isIncidentTool(name)) {
+      // Offered to the built-in Relay alone; a Custom Assistant that names one is refused.
+      if (!this.incidents || this.identity) throw new Error("Incident tools are unavailable");
+      return this.incidents.call(name, args);
     }
     if (isKnowledgeTool(name)) {
       if (!this.knowledge) throw new Error("Code60 awareness is unavailable");
@@ -1872,13 +1951,12 @@ export class RelayService {
     });
   }
   private scheduleDelivery(): void {
-    if (
-      this.delivery ||
-      this.closing ||
-      this.paused ||
-      (!this.inbox.length && !this.feedback.length && this.plans?.active()?.state !== "queued")
-    )
-      return;
+    const workerLanes =
+      !this.paused &&
+      (this.inbox.length > 0 ||
+        this.feedback.length > 0 ||
+        this.plans?.active()?.state === "queued");
+    if (this.delivery || this.closing || (!workerLanes && !this.systemInbox.length)) return;
     this.delivery = setTimeout(() => {
       this.delivery = undefined;
       const deliveryEpoch = this.connectionEpoch;
@@ -1887,7 +1965,6 @@ export class RelayService {
         this.deliveries.add(operation);
         const run = this.chat?.runs()[0];
         if (
-          this.paused ||
           deliveryEpoch !== this.connectionEpoch ||
           this.closing ||
           this.storageFailed ||
@@ -1896,8 +1973,13 @@ export class RelayService {
           run.modeChanging ||
           !this.chat
         )
-          return;
+          return this.dropSystemBriefs();
+        // Worker lanes wait for a human request; the system lane does not.
+        if (this.paused) return this.deliverSystem(run);
         const pending = this.plans?.pending();
+        if (!pending && !this.feedback.length && !this.inbox.length) return this.deliverSystem(run);
+        // Human work goes first; the Supervisor offers its brief again on its next pass.
+        this.dropSystemBriefs();
         if (pending) {
           const plans = this.plans;
           const chat = this.chat;
@@ -2016,6 +2098,8 @@ export class RelayService {
   }
   async stopAll(force = false): Promise<void> {
     this.paused = true;
+    this.systemHeld = true;
+    this.dropSystemBriefs();
     const results = await Promise.allSettled([this.stopChat(force), ...this.connections]);
     if (this.orphans.size) await this.stopChat(force);
     if (results.some((result) => result.status === "rejected"))

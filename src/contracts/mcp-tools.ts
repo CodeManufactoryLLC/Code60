@@ -6,10 +6,16 @@ import {
   type McpCodebaseToolDefinition,
 } from "./codebase-search.js";
 import { MCP_GITHUB_TOOL_DEFINITIONS } from "./github.js";
+import { MCP_INCIDENT_TOOL_DEFINITIONS } from "./incidents.js";
 import { MCP_KNOWLEDGE_TOOL_DEFINITIONS } from "./knowledge.js";
 
-export function mcpToolsForRole(role: "relay" | "project") {
-  if (role !== "relay") return MCP_TOOL_DEFINITIONS;
+/**
+ * The tools each kind of orchestrator is offered. Incident tools go to the built-in Relay alone
+ * (`SEC-1.3.8`): a Custom Assistant (`assistant`) gets Relay's other tools, and a project chat
+ * gets everything except them.
+ */
+export function mcpToolsForRole(role: "relay" | "assistant" | "project") {
+  if (role === "project") return MCP_TOOL_DEFINITIONS.filter((tool) => tool.kind !== "incident");
   const relayCodebase = new Map(
     codebaseSearchToolsForRole("relay").map((tool) => [tool.name, tool]),
   );
@@ -30,6 +36,7 @@ export function mcpToolsForRole(role: "relay" | "project") {
     "code60_get_activity_context",
     "code60_report_activity",
     "code60_browser",
+    ...(role === "relay" ? MCP_INCIDENT_TOOL_DEFINITIONS.map((tool) => tool.name) : []),
   ]);
   return MCP_TOOL_DEFINITIONS.filter((tool) => allowed.has(tool.name)).map((tool) => {
     const codebaseTool = relayCodebase.get(tool.name as McpCodebaseToolDefinition["name"]);
@@ -177,6 +184,7 @@ export type McpToolDefinition =
   | McpCodebaseToolDefinition
   | (typeof MCP_KNOWLEDGE_TOOL_DEFINITIONS)[number]
   | (typeof MCP_GITHUB_TOOL_DEFINITIONS)[number]
+  | (typeof MCP_INCIDENT_TOOL_DEFINITIONS)[number]
   | McpTableToolDefinition
   | McpControlToolDefinition
   | McpActivityToolDefinition;
@@ -748,6 +756,7 @@ export const MCP_TOOL_DEFINITIONS: readonly McpToolDefinition[] = [
   ...MCP_KNOWLEDGE_TOOL_DEFINITIONS,
   ...MCP_ACTIVITY_TOOL_DEFINITIONS,
   ...MCP_GITHUB_TOOL_DEFINITIONS,
+  ...MCP_INCIDENT_TOOL_DEFINITIONS,
   ...MCP_TABLE_TOOL_DEFINITIONS,
   ...MCP_CONTROL_TOOL_DEFINITIONS,
 ];

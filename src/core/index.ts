@@ -73,6 +73,7 @@ export {
   closeDebugCase,
   type DebugObservations,
   debugMetrics,
+  eventObservations,
   healthObservations,
   healthRowSignature,
   heartbeatObservations,
@@ -101,6 +102,19 @@ export type {
   SessionResourceControls,
   SessionResourceFactory,
 } from "./session-resources.js";
+export {
+  askPerson,
+  deferPersonRecheck,
+  dueLadderSteps,
+  formatRelayBrief,
+  handToRelay,
+  incidentBrief,
+  type LadderContext,
+  ladderViolations,
+  nextLadderWake,
+  recordRelayBrief,
+  superviseCases,
+} from "./supervisor.js";
 export { TaskLoop, type TaskProposal, type TaskSource } from "./task-loop.js";
 export type * from "./types.js";
 export { ACTIVE_STATUSES, RefusedError, UsageError } from "./types.js";

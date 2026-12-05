@@ -17,7 +17,7 @@ import {
 } from "../bridge/index.js";
 
 export type KnowledgeCaller =
-  | { kind: "relay"; conversationId: string; generation: number }
+  | { kind: "relay"; conversationId: string; generation: number; assistant?: true }
   | {
       kind: "project";
       projectId: string;
@@ -381,7 +381,11 @@ export class DesktopKnowledge {
         "Availability depends on the specific target, saved evidence or platform runtime; inspect that feature.";
     }
     const references = capabilityReferences(cap.id);
-    const callable = new Set(mcpToolsForRole(caller.kind).map((tool) => tool.name));
+    const callable = new Set(
+      mcpToolsForRole(caller.kind === "relay" && caller.assistant ? "assistant" : caller.kind).map(
+        (tool) => tool.name,
+      ),
+    );
     return {
       ...cap,
       ...references,

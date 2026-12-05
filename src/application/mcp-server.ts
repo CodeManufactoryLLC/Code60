@@ -7,8 +7,10 @@ import { diagnosticText } from "../platform/index.js";
 const MAX_LINE_LENGTH = 1_048_576;
 const cancellations = new Map<unknown, { abort: AbortController; browser: boolean }>();
 
-const toolDefinitions = () =>
-  mcpToolsForRole(process.env.CODE60_MCP_ROLE === "relay" ? "relay" : "project");
+const toolDefinitions = () => {
+  const role = process.env.CODE60_MCP_ROLE;
+  return mcpToolsForRole(role === "relay" || role === "assistant" ? role : "project");
+};
 
 interface RpcRequest {
   jsonrpc?: unknown;

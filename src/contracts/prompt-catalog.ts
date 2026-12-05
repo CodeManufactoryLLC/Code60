@@ -9,6 +9,7 @@
 import { BUILTIN_COMMANDS } from "./commands.js";
 import {
   CHAT_TITLE_GUARDRAIL,
+  INCIDENT_BRIEF_TEMPLATE,
   PROMPT_FIELDS,
   type PromptId,
   RELAY_FEEDBACK_PREFIX_TEMPLATE,
@@ -46,6 +47,7 @@ export const READONLY_PROMPT_IDS = [
   "context.desktop-awareness",
   "context.turn-delimiter",
   "context.relay-history",
+  "context.incident-brief",
   "context.code-references",
   "context.command-expansion",
   "task.context",
@@ -254,6 +256,16 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
       "{{request}}",
     ].join("\n"),
     ["role", "at", "text", "request"],
+  ),
+  readOnlyEntry(
+    "context.incident-brief",
+    "context",
+    "Relay incident brief",
+    "Sent automatically to the built-in Relay when Code60 could not repair a problem by itself. Starts a turn no person asked for.",
+    "Relay",
+    RELAY_REASON,
+    INCIDENT_BRIEF_TEMPLATE,
+    ["incidents"],
   ),
   readOnlyEntry(
     "context.code-references",

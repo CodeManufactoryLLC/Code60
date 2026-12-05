@@ -49,6 +49,8 @@ Non-sandbox boundary: these safeguards do not sandbox agent processes. Agents ru
 - `SEC-1.3.5` Newly created run directories and files MUST use restrictive filesystem permissions (see [3.1 Run records and transcripts](#31-run-records-and-transcripts)).
 - `SEC-1.3.6` Users SHOULD read these non-sandbox limitations before granting an agent access to sensitive repositories.
 - `SEC-1.3.7` Users SHOULD review agent changes themselves; a `finished` run indicates only that the agent ended its turn normally, not that its changes were verified.
+- `SEC-1.3.8` Incident tools (`code60_incident_*`) MUST be offered only to the built-in Relay, never to Custom Assistants, project chats or workers. They MUST run only the catalog repair Code60 itself selected for a case, under the same Maintenance switches and hourly budget, and MUST NOT accept an action, command, path or target from the agent. Incident briefs and tool results MUST carry only fixed codes, counts and redacted summaries; a question Relay writes for a person MUST be length-limited and credential-redacted before it is stored or shown.
+- `SEC-1.3.9` A Relay turn that Code60 starts for an incident MUST be limited per incident and per day, MUST be switchable off by the person, MUST NOT start while a person's Stop or Stop all is in effect, MUST yield to human requests and worker updates, and MUST NOT be queued or delivered twice. Such a turn MUST NOT grant worker, plan or task authority.
 
 ### 1.4 Remote Access (Beta) private-LAN access
 
