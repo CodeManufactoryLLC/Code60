@@ -534,8 +534,7 @@ async function setProvider(provider: string | null) {
     orchestrationProvider = null;
     // biome-ignore lint/complexity/useLiteralKeys: Seed isolated post-setup lifecycle fixtures without exposing a production bypass.
     await controller["stopMemoryExtraction"]();
-    // biome-ignore lint/complexity/useLiteralKeys: Seed isolated post-setup lifecycle fixtures without exposing a production bypass.
-    await controller["stopSearchSummary"]();
+    await controller.search.stopSearchSummary();
     await controller.restore();
   } else {
     // biome-ignore lint/complexity/useLiteralKeys: Seed isolated post-setup lifecycle fixtures without exposing a production bypass.
@@ -806,7 +805,7 @@ describe("retained project runtimes", {
       const searchId = randomUUID();
       const databaseEpoch = controller.snapshot().databaseEpoch ?? 0;
       if (kind === "search")
-        await controller.searchProjects({
+        await controller.search.searchProjects({
           requestId: searchId,
           databaseEpoch,
           query: "evidence",
@@ -816,7 +815,7 @@ describe("retained project runtimes", {
       agents.script = () => "hang";
       const pending =
         kind === "search"
-          ? controller.summarizeSearch({ requestId, searchId, databaseEpoch })
+          ? controller.search.summarizeSearch({ requestId, searchId, databaseEpoch })
           : controller.extractMemory({
               requestId,
               directory: a.path,
@@ -827,7 +826,7 @@ describe("retained project runtimes", {
       await vi.waitFor(() => expect(agents.sessions.at(-1)?.turnActive).toBe(true));
       const helper = agents.sessions.at(-1);
       const b = await project("b");
-      if (kind === "search") await controller.cancelSearchSummary(requestId);
+      if (kind === "search") await controller.search.cancelSearchSummary(requestId);
       else await controller.cancelMemoryExtraction(requestId);
       expect(helper?.turnActive).toBe(false);
       await rejected;
@@ -6923,7 +6922,7 @@ describe.skipIf(!sqliteAvailable())("registered-project Search navigation", () =
     );
     const initial = controller.snapshot();
     const starts = agents.sessions.length;
-    const result = await controller.searchProjects({
+    const result = await controller.search.searchProjects({
       ...identity,
       query: "needle",
       kind: "all",
@@ -6947,7 +6946,7 @@ describe.skipIf(!sqliteAvailable())("registered-project Search navigation", () =
   });
   it("builds one globally attributed overview and preserves literal evidence when its provider changes or fails", async () => {
     const { identity, roots } = await fixture();
-    const result = await controller.searchProjects({
+    const result = await controller.search.searchProjects({
       ...identity,
       query: "needle",
       kind: "file",
@@ -6962,7 +6961,7 @@ describe.skipIf(!sqliteAvailable())("registered-project Search navigation", () =
       return "end_turn";
     };
     const starts = agents.sessions.length;
-    const summary = await controller.summarizeSearch({
+    const summary = await controller.search.summarizeSearch({
       requestId: randomUUID(),
       searchId: identity.requestId,
       databaseEpoch: identity.databaseEpoch,
@@ -6976,14 +6975,14 @@ describe.skipIf(!sqliteAvailable())("registered-project Search navigation", () =
       throw new Error("Provider unavailable");
     };
     await expect(
-      controller.summarizeSearch({
+      controller.search.summarizeSearch({
         requestId: randomUUID(),
         searchId: identity.requestId,
         databaseEpoch: identity.databaseEpoch,
       }),
     ).rejects.toThrow(/setup|provider/i);
     expect(
-      await controller.openSearchSource(
+      await controller.search.openSearchSource(
         { ...identity, sourceId: result.results[0]?.id },
         async () => false,
       ),
@@ -6993,24 +6992,24 @@ describe.skipIf(!sqliteAvailable())("registered-project Search navigation", () =
     "retires a query cancelled during initialization: %s",
     async (mode) => {
       const { identity } = await fixture();
-      const pending = controller.searchProjects({
+      const pending = controller.search.searchProjects({
         ...identity,
         query: "needle",
         kind: "all",
         sort: "relevance",
       });
       const stopped = expect(pending).rejects.toThrow(/cancelled/);
-      if (mode === "clear") await controller.clearSearch();
-      else await controller.cancelProjectSearch(identity);
+      if (mode === "clear") await controller.search.clearSearch();
+      else await controller.search.cancelProjectSearch(identity);
       await stopped;
       await expect(
-        controller.openSearchSource({ ...identity, sourceId: "a".repeat(64) }),
+        controller.search.openSearchSource({ ...identity, sourceId: "a".repeat(64) }),
       ).rejects.toThrow(/expired/);
     },
   );
   it("confirms a closed source before changing navigation, reuses its owner and reads duplicate IDs in that owner", async () => {
     const { roots, identity } = await fixture();
-    const result = await controller.searchProjects({
+    const result = await controller.search.searchProjects({
       ...identity,
       query: "needle",
       kind: "message",
@@ -7022,13 +7021,13 @@ describe.skipIf(!sqliteAvailable())("registered-project Search navigation", () =
     const denied = vi.fn(async () => false);
     const initial = controller.snapshot();
     expect(
-      await controller.openSearchSource({ ...identity, sourceId: first.id }, denied),
+      await controller.search.openSearchSource({ ...identity, sourceId: first.id }, denied),
     ).toBeNull();
     expect(denied).toHaveBeenCalledWith(roots[0]);
     expect(controller.snapshot().openProjects).toEqual(initial.openProjects);
     const accept = vi.fn(async () => true);
     for (const source of [first, second, first]) {
-      const target = await controller.openSearchSource(
+      const target = await controller.search.openSearchSource(
         { ...identity, sourceId: source.id },
         accept,
       );
@@ -7049,18 +7048,18 @@ describe.skipIf(!sqliteAvailable())("registered-project Search navigation", () =
       kind: "file" as const,
       sort: "relevance" as const,
     };
-    const result = await controller.searchProjects(request);
+    const result = await controller.search.searchProjects(request);
     const added = join(directory, "new");
     await fs.mkdir(added);
     await fs.writeFile(join(added, "README.md"), "needle new member");
     databases.get(database)?.entries.set(await realOf(added), "2026-01-02");
-    const next = await controller.searchProjects({ ...request, requestId: randomUUID() });
+    const next = await controller.search.searchProjects({ ...request, requestId: randomUUID() });
     expect(result.results).toHaveLength(2);
     expect(next.results).toHaveLength(3);
     const source = next.results[0];
     if (!source) throw new Error("Missing captured source");
     await expect(
-      controller.openSearchSource(
+      controller.search.openSearchSource(
         { ...identity, requestId: next.requestId, sourceId: source.id },
         async () => {
           await controller.connect(
@@ -7087,7 +7086,7 @@ describe.skipIf(!sqliteAvailable())("database-scoped search overview helpers", (
     );
     const searchId = randomUUID();
     const databaseEpoch = controller.snapshot().databaseEpoch ?? 0;
-    await controller.searchProjects({
+    await controller.search.searchProjects({
       requestId: searchId,
       databaseEpoch,
       query,
@@ -7107,7 +7106,7 @@ describe.skipIf(!sqliteAvailable())("database-scoped search overview helpers", (
       session.update({ type: "message", text: "Parser fixed. [1]" });
       return "end_turn";
     };
-    const result = await controller.summarizeSearch(input);
+    const result = await controller.search.summarizeSearch(input);
     expect(result.requestId).toBe(input.requestId);
     expect(result.text).toBe("Parser fixed. [1]");
     expect(result.sources[0]).toMatchObject({
@@ -7134,7 +7133,7 @@ describe.skipIf(!sqliteAvailable())("database-scoped search overview helpers", (
       session.update({ type: "message", text: "It builds accessible color palettes. [1]" });
       return "end_turn";
     };
-    const result = await controller.summarizeSearch(input);
+    const result = await controller.search.summarizeSearch(input);
     expect(result.text).toContain("color palettes");
     expect(result.sources[0]).toMatchObject({ kind: "file", path: "README.md" });
     expect(controller.snapshot().runs).toHaveLength(0);
@@ -7143,19 +7142,19 @@ describe.skipIf(!sqliteAvailable())("database-scoped search overview helpers", (
   it("rejects stale database/query identities and renderer-supplied evidence or paths", async () => {
     const input = await summaryRequest();
     await expect(
-      controller.summarizeSearch({ ...input, databaseEpoch: input.databaseEpoch + 1 }),
+      controller.search.summarizeSearch({ ...input, databaseEpoch: input.databaseEpoch + 1 }),
     ).rejects.toThrow(/database/i);
-    await expect(controller.summarizeSearch({ ...input, searchId: randomUUID() })).rejects.toThrow(
-      /current/i,
-    );
+    await expect(
+      controller.search.summarizeSearch({ ...input, searchId: randomUUID() }),
+    ).rejects.toThrow(/current/i);
     for (const extra of [{ directory: "/elsewhere" }, { sources: [] }, { query: "injected" }])
-      await expect(controller.summarizeSearch({ ...input, ...extra })).rejects.toThrow();
+      await expect(controller.search.summarizeSearch({ ...input, ...extra })).rejects.toThrow();
   });
 
   it("fully stops a superseded worker before starting its replacement and ignores stale cancellation", async () => {
     const input = await summaryRequest();
     agents.script = () => "hang";
-    const first = controller.summarizeSearch(input);
+    const first = controller.search.summarizeSearch(input);
     const rejected = expect(first).rejects.toThrow("cancelled");
     await vi.waitFor(() => expect(agents.sessions.at(-1)?.turnActive).toBe(true));
     const oldSession = agents.sessions.at(-1);
@@ -7165,13 +7164,13 @@ describe.skipIf(!sqliteAvailable())("database-scoped search overview helpers", (
       session.update({ type: "message", text: "Replacement. [1]" });
       return "end_turn";
     };
-    expect((await controller.summarizeSearch({ ...input, requestId: randomUUID() })).text).toBe(
-      "Replacement. [1]",
-    );
+    expect(
+      (await controller.search.summarizeSearch({ ...input, requestId: randomUUID() })).text,
+    ).toBe("Replacement. [1]");
     await rejected;
     expect(agents.specs.at(-1)?.cwd).toBe(oldDirectory);
     expect(await fs.readdir(oldDirectory)).toEqual([]);
-    await controller.cancelSearchSummary(input.requestId);
+    await controller.search.cancelSearchSummary(input.requestId);
   });
 
   it.each(["cancel", "reload", "provider", "database", "stop-all", "shutdown"])(
@@ -7179,13 +7178,13 @@ describe.skipIf(!sqliteAvailable())("database-scoped search overview helpers", (
     async (mode) => {
       const input = await summaryRequest();
       agents.script = () => "hang";
-      const pending = controller.summarizeSearch(input);
+      const pending = controller.search.summarizeSearch(input);
       const rejected = expect(pending).rejects.toThrow("cancelled");
       await vi.waitFor(() => expect(agents.sessions.at(-1)?.turnActive).toBe(true));
       const worker = agents.sessions.at(-1);
       const cwd = agents.specs.at(-1)?.cwd as string;
-      if (mode === "cancel") await controller.cancelSearchSummary(input.requestId);
-      else if (mode === "reload") await controller.clearSearch();
+      if (mode === "cancel") await controller.search.cancelSearchSummary(input.requestId);
+      else if (mode === "reload") await controller.search.clearSearch();
       else if (mode === "provider") await setProvider(null);
       else if (mode === "database") await controller.connect(join(directory, "next.sqlite"), true);
       else if (mode === "stop-all") await controller.stopAll();
@@ -7200,7 +7199,7 @@ describe.skipIf(!sqliteAvailable())("database-scoped search overview helpers", (
   it("keeps the query and overview alive across project selection", async () => {
     const input = await summaryRequest();
     agents.script = () => "hang";
-    const pending = controller.summarizeSearch(input);
+    const pending = controller.search.summarizeSearch(input);
     const rejected = expect(pending).rejects.toThrow("cancelled");
     await vi.waitFor(() => expect(agents.sessions.at(-1)?.turnActive).toBe(true));
     const helper = agents.sessions.at(-1);
@@ -7208,10 +7207,10 @@ describe.skipIf(!sqliteAvailable())("database-scoped search overview helpers", (
     await fs.mkdir(next);
     await controller.open(next);
     expect(helper?.turnActive).toBe(true);
-    await controller.cancelSearchSummary(input.requestId);
+    await controller.search.cancelSearchSummary(input.requestId);
     await rejected;
     await expect(
-      controller.openSearchSource({
+      controller.search.openSearchSource({
         requestId: input.searchId,
         databaseEpoch: input.databaseEpoch,
         sourceId: "a".repeat(64),
@@ -7222,12 +7221,12 @@ describe.skipIf(!sqliteAvailable())("database-scoped search overview helpers", (
   it("does not cancel the active worker for another request ID", async () => {
     const input = await summaryRequest();
     agents.script = () => "hang";
-    const pending = controller.summarizeSearch(input);
+    const pending = controller.search.summarizeSearch(input);
     const rejected = expect(pending).rejects.toThrow("cancelled");
     await vi.waitFor(() => expect(agents.sessions.at(-1)?.turnActive).toBe(true));
-    await controller.cancelSearchSummary(randomUUID());
+    await controller.search.cancelSearchSummary(randomUUID());
     expect(agents.sessions.at(-1)?.turnActive).toBe(true);
-    await controller.cancelSearchSummary(input.requestId);
+    await controller.search.cancelSearchSummary(input.requestId);
     await rejected;
   });
 });

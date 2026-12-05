@@ -857,7 +857,7 @@ export async function startGateway(options: GatewayOptions = {}) {
       application.cancelDiffReads(),
       application.cancelGitSetup(),
       application.cancelAgentSetup(),
-      application.clearSearch(),
+      application.search.clearSearch(),
     ]);
   };
   const saveSettings = (patch: {

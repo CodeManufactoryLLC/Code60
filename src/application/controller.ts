@@ -45,8 +45,6 @@ import type {
   SaveCommand,
   SaveConfiguration,
   SavePromptTemplate,
-  SearchSummaryRequest,
-  SearchSummaryResult,
   SequencedEvent,
   SetupAttempt,
   SetupBegin,
@@ -104,10 +102,6 @@ import {
   parsePollSettings,
   parsePollVisibility,
   parseProjectAction,
-  parseProjectSearchIdentity,
-  parseProjectSearchOpen,
-  parseProjectSearchPage,
-  parseProjectSearchQuery,
   parsePromptTemplateId,
   parseProviderAction,
   parseRagCancel,
@@ -123,8 +117,6 @@ import {
   parseSaveCommand,
   parseSaveConfiguration,
   parseSavePromptTemplate,
-  parseSearchSummary,
-  parseSearchSummaryRequestId,
   parseTaskAction,
   parseTerminalOpen,
   planMarkdown,
@@ -170,7 +162,6 @@ import {
   readOrchestrationChat,
   listWorktrees as readWorktrees,
   stopRun,
-  summarizeSearch,
   TaskLoop,
   type TaskProposal,
   type TaskSource,
@@ -218,7 +209,9 @@ import { type GithubEnvironmentToken, GithubService } from "./github.js";
 import { HelperDirectory } from "./helper-directory.js";
 import { HostHealth } from "./host-health.js";
 import { HostHeartbeat } from "./host-heartbeat.js";
+import type { HostBatch, ProjectState, Projects } from "./host-project-state.js";
 import { HostProjectTasks } from "./host-project-tasks.js";
+import { HostSearch } from "./host-search.js";
 import { INFERENCE_VERSIONS } from "./inference-versions.js";
 import {
   type Customization,
@@ -245,11 +238,8 @@ import { ModelDefaults } from "./model-defaults.js";
 import { PlanStore } from "./plans.js";
 import type { DesktopPreferences } from "./preferences.js";
 import { ProjectHost } from "./project-host.js";
-import { ProjectSearch } from "./project-search.js";
 import {
   projectChatRoot,
-  projectEvidenceReader,
-  type SearchLiveHistory,
 } from "./project-search-reader.js";
 import { ProjectSessionStore } from "./project-session.js";
 import { type OpenProjectDatabase, type ProjectDatabase, SCHEMA } from "./projects.js";
@@ -363,11 +353,6 @@ const pollSourceLabels: Record<PollKey, string> = {
 const timeSetting = (milliseconds: number | null) =>
   milliseconds === null ? "Off" : `${milliseconds / 1000}s`;
 
-interface Batch {
-  active: boolean;
-  disposers: (() => void)[];
-}
-
 /** Owns one workspace and independent batches. All history mutations are serialized. */
 export class ApplicationHost {
   readonly mcp: McpManagement;
@@ -474,40 +459,36 @@ export class ApplicationHost {
       },
     );
   }
-  private readonly projectHost = new ProjectHost(() => this.makeProjectState());
-  private makeProjectState() {
+  private readonly projectHost: Projects = new ProjectHost(() => this.makeProjectState());
+  private makeProjectState(): ProjectState {
     return {
-      workspace: undefined as Workspace | undefined,
-      batches: new Map() as Map<Orchestrator, Batch>,
-      history: [] as DesktopRun[],
-      events: [] as SequencedEvent[],
-      pending: [] as SequencedEvent[],
-      replies: new Map<string, ConversationReplies>(),
-      warnings: [] as string[],
-      launches: new Map() as Map<string, { settings: RunSettings; at: string; saved: boolean }>,
-      worktrees: null as WorktreeListing | null,
-      fileContext: null as FileContext | null,
-      files: null as FileSnapshot | null,
-      memoryExtraction: undefined as
-        | { requestId: string; abort: AbortController; done: Promise<MemoryExtractionResult> }
-        | undefined,
-      chatKey: "" as string,
-      chatStore: undefined as ChatStore | undefined,
-      chatRegistryLoaded: false as boolean,
-      reviews: undefined as ReviewStore | undefined,
-      tasks: undefined as TaskLoop | undefined,
-      taskOperation: undefined as
-        | { reviewId: string; abort: AbortController; done: Promise<void> }
-        | undefined,
-      gitState: undefined as GitReadiness | undefined,
-      gitSetup: undefined as GitSetup | undefined,
-      gitOperation: false as boolean,
-      gitSetupEpoch: 0 as number,
-      feedbackScheduled: false as boolean,
-      feedbackChanged: false as boolean,
-      planDeliveryScheduled: false as boolean,
-      planDeliveryChanged: false as boolean,
-      reviewCaptures: new Map() as Map<string, boolean>,
+      workspace: undefined,
+      batches: new Map(),
+      history: [],
+      events: [],
+      pending: [],
+      replies: new Map(),
+      warnings: [],
+      launches: new Map(),
+      worktrees: null,
+      fileContext: null,
+      files: null,
+      memoryExtraction: undefined,
+      chatKey: "",
+      chatStore: undefined,
+      chatRegistryLoaded: false,
+      reviews: undefined,
+      tasks: undefined,
+      taskOperation: undefined,
+      gitState: undefined,
+      gitSetup: undefined,
+      gitOperation: false,
+      gitSetupEpoch: 0,
+      feedbackScheduled: false,
+      feedbackChanged: false,
+      planDeliveryScheduled: false,
+      planDeliveryChanged: false,
+      reviewCaptures: new Map(),
       conversations: this.createConversations(),
       launchEpoch: 0,
       detailRevision: 0,
@@ -545,6 +526,8 @@ export class ApplicationHost {
   };
   /** Human-only per-project tasks in the connected database. */
   readonly projectTasks: HostProjectTasks;
+  /** Database-wide Search and its provider overview. */
+  readonly search: HostSearch;
   private readonly diffReads = new DiffReads();
   private get workspace(): Workspace | undefined {
     return this.projectState.workspace;
@@ -552,10 +535,10 @@ export class ApplicationHost {
   private set workspace(value: Workspace | undefined) {
     this.projectState.workspace = value;
   }
-  private get batches(): Map<Orchestrator, Batch> {
+  private get batches(): Map<Orchestrator, HostBatch> {
     return this.projectState.batches;
   }
-  private set batches(value: Map<Orchestrator, Batch>) {
+  private set batches(value: Map<Orchestrator, HostBatch>) {
     this.projectState.batches = value;
   }
   private get history(): DesktopRun[] {
@@ -657,18 +640,6 @@ export class ApplicationHost {
     | undefined) {
     this.projectState.memoryExtraction = value;
   }
-  private readonly projectSearch = new ProjectSearch();
-  private searchSubmission = 0;
-  private searchRequestId: string | undefined;
-  private searchSummaryQueue: Promise<void> = Promise.resolve();
-  private searchSummary:
-    | {
-        requestId: string;
-        searchId: string;
-        abort: AbortController;
-        done: Promise<SearchSummaryResult>;
-      }
-    | undefined;
   private connectionTest: { abort: AbortController; done: Promise<void> } | undefined;
   private get chatKey(): string {
     return this.projectState.chatKey;
@@ -2313,6 +2284,30 @@ export class ApplicationHost {
         },
       },
     });
+    this.search = new HostSearch({
+      deps: this.deps,
+      env: this.env,
+      dialogs: this.dialogs,
+      helpers: this.helpers,
+      projects: this.projectHost,
+      closing: () => this.closing,
+      database: () => this.database,
+      requireDatabase: () => this.requireDatabase(),
+      assertDatabaseRequest: (epoch) => this.assertDatabaseRequest(epoch),
+      databaseWrite: (epoch, operation) => this.databaseWrite(epoch, operation),
+      openDirectory: (directory) => this.openDirectory(directory),
+      selectProject: (id) => this.selectProject(id),
+      showProjects: () => {
+        this.relaySelected = false;
+      },
+      loadChatHistory: (session) => this.loadChatHistory(session),
+      requireEnabled: (provider) => this.requireEnabled(provider),
+      orchestration: () => this.orchestration,
+      config: () => this.config,
+      activePrompts: () => this.activePrompts(),
+      revision: () => this.revision,
+      changed: () => this.changed(),
+    });
     this.projectTasks = new HostProjectTasks({
       project: (identity) => this.taskProject(identity),
       assertDatabase: (epoch) => {
@@ -2474,7 +2469,7 @@ export class ApplicationHost {
           ) {
             await this.cancelOrchestrationTest();
             await this.stopAllMemoryExtractions();
-            await this.cancelSearchSummary();
+            await this.search.cancelSearchSummary();
             this.orchestration = { ...this.orchestration, connection: "idle", error: null };
           }
           await this.setConfig(config);
@@ -2642,7 +2637,7 @@ export class ApplicationHost {
         // A null record means the only provider was disconnected, so there is no primary left.
         if (request.type === "set-primary" || record === null) {
           await this.stopAllMemoryExtractions();
-          await this.cancelSearchSummary();
+          await this.search.cancelSearchSummary();
           this.chatKey = "";
           this.orchestration = {
             ...this.orchestration,
@@ -2719,7 +2714,7 @@ export class ApplicationHost {
       const record = await this.agentSetup.finish(request);
       if (mode === "primary") {
         await this.stopAllMemoryExtractions();
-        await this.cancelSearchSummary();
+        await this.search.cancelSearchSummary();
         this.chatKey = "";
       }
       this.orchestration = {
@@ -2753,7 +2748,7 @@ export class ApplicationHost {
         throw new Error(`Unavailable provider: ${provider}`);
       await this.cancelOrchestrationTest();
       await this.stopAllMemoryExtractions();
-      await this.cancelSearchSummary();
+      await this.search.cancelSearchSummary();
       // Nothing to save: agent setup's primary is the orchestration provider.
       this.orchestration = { ...this.orchestration, provider, connection: "idle", error: null };
       await this.syncOrchestrationChat();
@@ -2809,133 +2804,6 @@ export class ApplicationHost {
     await test?.done;
   }
 
-  async searchProjects(value: unknown) {
-    const request = parseProjectSearchQuery(value);
-    this.assertDatabaseRequest(request.databaseEpoch);
-    const database = this.requireDatabase();
-    const submission = ++this.searchSubmission;
-    this.searchRequestId = request.requestId;
-    const cancelled = this.projectSearch.cancel();
-    void cancelled.catch(() => {});
-    const projects = database.all();
-    const membership = new Set(projects.map((project) => project.path));
-    const live = new Map<string, SearchLiveHistory[]>();
-    for (const owner of this.projectHost.all()) {
-      const directory = owner.state.workspace?.dir;
-      if (!directory || !membership.has(directory)) continue;
-      const histories: SearchLiveHistory[] = owner.state.history.map(({ record }) => ({
-        runId: record.id,
-        events: owner.state.events
-          .filter((entry) => entry.event.runId === record.id)
-          .map((entry) => ({ ...entry.event })),
-      }));
-      for (const session of owner.state.conversations.sessions) {
-        if (session.run)
-          histories.push({
-            runId: session.run.id,
-            title: session.title,
-            events: session.chatEvents.map((entry) => ({ ...entry.event })),
-          });
-      }
-      live.set(directory, histories);
-    }
-    await this.cancelSearchSummary();
-    await cancelled;
-    this.assertDatabaseRequest(request.databaseEpoch);
-    if (this.searchSubmission !== submission) throw new Error("Search cancelled");
-    return this.projectSearch.search(
-      request,
-      projects,
-      projectEvidenceReader(this.deps, this.env, database.path, live),
-      () => {
-        if (
-          this.closing ||
-          this.searchSubmission !== submission ||
-          this.database !== database ||
-          this.projectHost.databaseEpoch !== request.databaseEpoch
-        )
-          return false;
-        const current = new Set(database.all().map((project) => project.path));
-        // Additions participate in the next submitted search; removals retire captured sources.
-        return [...membership].every((path) => current.has(path));
-      },
-    );
-  }
-
-  searchProjectsPage(value: unknown) {
-    const request = parseProjectSearchPage(value);
-    this.assertDatabaseRequest(request.databaseEpoch);
-    return this.projectSearch.page(request, request.cursor);
-  }
-
-  async cancelProjectSearch(value: unknown) {
-    const request = parseProjectSearchIdentity(value);
-    this.assertDatabaseRequest(request.databaseEpoch);
-    if (this.searchRequestId === request.requestId) {
-      this.searchRequestId = undefined;
-      this.searchSubmission++;
-    }
-    const cancelled = this.projectSearch.cancel(request);
-    void cancelled.catch(() => {});
-    await this.searchSummaryQueue;
-    await this.stopSearchSummary(undefined, request.requestId);
-    await cancelled;
-  }
-
-  async clearSearch(): Promise<void> {
-    this.searchSubmission++;
-    this.searchRequestId = undefined;
-    const cancelled = this.projectSearch.cancel();
-    void cancelled.catch(() => {});
-    await this.searchSummaryQueue;
-    await this.stopSearchSummary();
-    await cancelled;
-  }
-
-  async openSearchSource(
-    value: unknown,
-    confirm?: (path: string) => Promise<boolean>,
-  ): Promise<import("../bridge/index.js").ProjectSearchOpened | null> {
-    const request = parseProjectSearchOpen(value);
-    this.assertDatabaseRequest(request.databaseEpoch);
-    const source = await this.projectSearch.source(request, request.sourceId);
-    if (!this.projectHost.find(source.project.path)) {
-      const accepted = await (confirm
-        ? confirm(source.project.path)
-        : this.dialogs.confirm("open-search-project", source.project.path));
-      this.assertDatabaseRequest(request.databaseEpoch);
-      await this.projectSearch.source(request, request.sourceId);
-      if (!accepted) return null;
-    }
-    return this.databaseWrite(request.databaseEpoch, async () => {
-      await this.projectSearch.source(request, request.sourceId);
-      if (!this.projectHost.find(source.project.path))
-        await this.openDirectory(source.project.path);
-      const owner = this.projectHost.find(source.project.path);
-      if (!owner) throw new Error("The project could not be opened");
-      await this.selectProject(owner.id);
-      const session = owner.state.conversations.sessions.find(
-        (entry) => entry.run?.id === source.runId,
-      );
-      if (session && !session.archived) {
-        await this.projectHost.run(owner, async () => {
-          this.conversations.current = session;
-          this.relaySelected = false;
-          await this.loadChatHistory(session);
-          this.changed();
-        });
-      }
-      return {
-        revision: this.revision,
-        projectId: owner.id,
-        databaseEpoch: request.databaseEpoch,
-        source,
-        conversation: !!session,
-        archived: session?.archived ?? false,
-      };
-    });
-  }
-
   async draftWorkflow(input: string, signal: AbortSignal) {
     const provider = this.agentSetup.record?.primary;
     this.requireEnabled(provider ?? "");
@@ -2957,98 +2825,6 @@ export class ApplicationHost {
     )
       throw new Error("Drafting provider changed. Generate the draft again.");
     return result;
-  }
-
-  async summarizeSearch(value: SearchSummaryRequest): Promise<SearchSummaryResult> {
-    const request = parseSearchSummary(value);
-    this.assertDatabaseRequest(request.databaseEpoch);
-    this.requireEnabled(this.orchestration.provider ?? "");
-    const database = this.requireDatabase();
-    const provider = this.orchestration.provider;
-    const agent =
-      provider && this.config && Object.hasOwn(this.config.agents, provider)
-        ? this.config.agents[provider]
-        : undefined;
-    if (!provider || !agent) throw new Error("Connect a provider on the Providers page first");
-    const evidence = this.projectSearch.evidence({
-      requestId: request.searchId,
-      databaseEpoch: request.databaseEpoch,
-    });
-    const prepared = this.searchSummaryQueue.then(async () => {
-      await this.stopSearchSummary();
-      this.assertDatabaseRequest(request.databaseEpoch);
-      if (
-        this.orchestration.provider !== provider ||
-        JSON.stringify(this.config?.agents[provider]?.command) !== JSON.stringify(agent.command)
-      )
-        throw new Error("Overview cancelled");
-      this.projectSearch.evidence({
-        requestId: request.searchId,
-        databaseEpoch: request.databaseEpoch,
-      });
-      const abort = new AbortController();
-      const operation = async (): Promise<SearchSummaryResult> => {
-        const cwd = await this.helpers.use();
-        abort.signal.throwIfAborted();
-        const text = await summarizeSearch(
-          this.deps.agents,
-          { name: provider, command: agent.command, cwd },
-          evidence.query,
-          evidence.sources,
-          abort.signal,
-          undefined,
-          this.activePrompts()["utility.search-overview"],
-        );
-        abort.signal.throwIfAborted();
-        if (this.database !== database) throw new Error("The database changed. Search again.");
-        this.projectSearch.evidence({
-          requestId: request.searchId,
-          databaseEpoch: request.databaseEpoch,
-        });
-        return { requestId: request.requestId, text, sources: evidence.sources };
-      };
-      const task = {
-        requestId: request.requestId,
-        searchId: request.searchId,
-        abort,
-        done: Promise.resolve({} as SearchSummaryResult),
-      };
-      const done = operation()
-        .catch((error: unknown) => {
-          if (abort.signal.aborted) throw new Error("Overview cancelled");
-          throw error;
-        })
-        .finally(() => {
-          if (this.searchSummary === task) this.searchSummary = undefined;
-        });
-      task.done = done;
-      this.searchSummary = task;
-      void done.catch(() => {});
-      return { done };
-    });
-    this.searchSummaryQueue = prepared.then(
-      () => {},
-      () => {},
-    );
-    return (await prepared).done;
-  }
-
-  async cancelSearchSummary(requestId?: string): Promise<void> {
-    const id = requestId === undefined ? undefined : parseSearchSummaryRequestId(requestId);
-    await this.searchSummaryQueue;
-    await this.stopSearchSummary(id);
-  }
-
-  private async stopSearchSummary(requestId?: string, searchId?: string): Promise<void> {
-    const task = this.searchSummary;
-    if (
-      !task ||
-      (requestId !== undefined && task.requestId !== requestId) ||
-      (searchId !== undefined && task.searchId !== searchId)
-    )
-      return;
-    task.abort.abort();
-    await task.done.catch(() => {});
   }
 
   async extractMemory(value: MemoryExtractionRequest): Promise<MemoryExtractionResult> {
@@ -5370,13 +5146,13 @@ export class ApplicationHost {
     return this.exclusive(async () => {
       this.assertDatabaseRequest(databaseEpoch);
       await this.cancelRag();
-      await this.clearSearch();
+      await this.search.clearSearch();
       if (this.relay) return this.connectRetainedDatabase(path, create);
       if (this.taskOperation) throw new Error("Wait for the task operation to finish");
       if (this.active) throw new Error("Finish or stop all runs before switching databases");
       await this.cancelOrchestrationTest();
       await this.stopAllMemoryExtractions();
-      await this.stopSearchSummary();
+      await this.search.stopSearchSummary();
       this.orchestration = { ...this.orchestration, connection: "idle", error: null };
       const config = await this.readConfig();
       const database = this.storage.openDatabase(path, create);
@@ -5503,7 +5279,7 @@ export class ApplicationHost {
       const database = this.requireDatabase();
       if (!this.projects.some((project) => project.path === path))
         throw new Error("This project is not in the database's history");
-      await this.clearSearch();
+      await this.search.clearSearch();
       database.remove(path);
       this.projects = database.list();
       this.changed();
@@ -5520,7 +5296,7 @@ export class ApplicationHost {
         `This removes all ${this.projects.length} projects from ${database.path}. Project folders and their runs are not affected.`,
       );
       if (!confirmed) return false;
-      await this.clearSearch();
+      await this.search.clearSearch();
       database.clear();
       this.projects = database.list();
       this.changed();
@@ -6126,7 +5902,7 @@ export class ApplicationHost {
   }
 
   private activateBatch(orchestrator: Orchestrator, workspace: Workspace): void {
-    const batch: Batch = {
+    const batch: HostBatch = {
       active: true,
       disposers: [
         orchestrator.onEvent(this.projectHost.bind((event) => this.publishEvent(event))),
@@ -7281,7 +7057,7 @@ export class ApplicationHost {
   async stopAll(): Promise<void> {
     const results = await Promise.allSettled([
       this.memory.stop(),
-      this.clearSearch(),
+      this.search.clearSearch(),
       this.cancelRag(),
       this.stopAllAgents(),
     ]);
@@ -7322,7 +7098,7 @@ export class ApplicationHost {
           this.pausePlan(session, "Stopped. Inspect previous work before resuming."),
         ),
         this.stopMemoryExtraction(),
-        this.stopSearchSummary(),
+        this.search.stopSearchSummary(),
         this.shutdownBatches(),
         this.relay?.stopAll(),
       ]);
@@ -7344,7 +7120,7 @@ export class ApplicationHost {
       this.memory.close(),
       this.codebase.close(),
       this.helpers.remove(),
-      this.clearSearch(),
+      this.search.clearSearch(),
       this.cancelRag(),
       this.shutdownAgents(force),
     ]);
@@ -7387,7 +7163,7 @@ export class ApplicationHost {
       this.agentSetup.cancel(),
       this.cancelOrchestrationTest(),
       this.stopMemoryExtraction(),
-      this.stopSearchSummary(),
+      this.search.stopSearchSummary(),
       this.shutdownBatches(this.forceClosing),
     ]);
     await this.queue;

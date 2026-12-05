@@ -315,18 +315,20 @@ export function applicationOperations(
     "codebase-index-search": ({ repoKey, ...searchArgs }) =>
       controller.codebase.searchByKey(repoKey, searchArgs),
 
-    "project-search": (value) => controller.searchProjects(value),
-    "project-search-page": (value) => controller.searchProjectsPage(value),
-    "project-search-cancel": (value) => controller.cancelProjectSearch(value),
+    "project-search": (value) => controller.search.searchProjects(value),
+    "project-search-page": (value) => controller.search.searchProjectsPage(value),
+    "project-search-cancel": (value) => controller.search.cancelProjectSearch(value),
     "project-search-open": async (value) => {
-      const opened = await controller.openSearchSource(value, (path) => confirmProjectOpen(path));
+      const opened = await controller.search.openSearchSource(value, (path) =>
+        confirmProjectOpen(path),
+      );
       if (opened?.source.project.path) {
         interactions.rememberFolderParent(opened.source.project.path);
       }
       return opened;
     },
-    "search-summary": (request) => controller.summarizeSearch(request),
-    "search-summary-cancel": (requestId) => controller.cancelSearchSummary(requestId),
+    "search-summary": (request) => controller.search.summarizeSearch(request),
+    "search-summary-cancel": (requestId) => controller.search.cancelSearchSummary(requestId),
 
     start: (request) => controller.start(request),
     "configuration-save": ({ request, databaseEpoch }) =>
