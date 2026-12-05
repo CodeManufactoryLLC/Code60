@@ -10,6 +10,43 @@ import { useReviewFile } from "./review-content.js";
 
 const MonacoDiff = lazy(() => import("./monaco-diff.js"));
 
+export type DiffSelection = { side: "original" | "modified"; start: number; end: number };
+export type AttachmentNotice = { text: string; tone: "status" | "error" };
+
+/** Attaches an exact review/revision/file line range to the owning chat's draft. */
+export function attachDiffSelection(
+  review: Pick<Review, "id" | "chatId" | "relay">,
+  revisionId: string,
+  file: { key: string; path: string },
+  selection: DiffSelection,
+): AttachmentNotice {
+  const chatKey = review.relay
+    ? `code60.orchestrationDraft:${review.relay.conversationId}`
+    : `code60.orchestrationDraft:${review.chatId}`;
+  const result = attachToChat(chatKey, {
+    reference: {
+      reviewId: review.id,
+      revisionId,
+      fileKey: file.key,
+      side: selection.side,
+      start: selection.start,
+      end: selection.end,
+    },
+    label: `${file.path}:${selection.start}-${selection.end} (${selection.side})`,
+  });
+  if (result.ok)
+    return {
+      text: result.duplicate ? "Already attached to chat." : "Added to chat.",
+      tone: "status",
+    };
+  if (result.reason === "limit-reached")
+    return {
+      text: `Attachment limit reached (${result.limit ?? MAX_CHAT_ATTACHMENTS} max). Remove an attached reference in the composer before adding another.`,
+      tone: "error",
+    };
+  return { text: "Open the owning chat to attach this code reference.", tone: "error" };
+}
+
 export function ReviewPanel({
   api,
   review,
@@ -29,10 +66,7 @@ export function ReviewPanel({
   const storageKey = `code60.review:${project}:${owner}${review.id}:${revisionId}`;
   const [fileKey, setFileKey] = useState(() => sessionStorage.getItem(`${storageKey}:file`) ?? "");
   const [fileFilter, setFileFilter] = useState("");
-  const [attachmentNotice, setAttachmentNotice] = useState<{
-    text: string;
-    tone: "status" | "error";
-  } | null>(null);
+  const [attachmentNotice, setAttachmentNotice] = useState<AttachmentNotice | null>(null);
   const revision = review.revisions.find((item) => item.id === revisionId);
   useEffect(() => {
     sessionStorage.setItem(`${storageKey}:file`, fileKey);
@@ -142,38 +176,9 @@ export function ReviewPanel({
                   path={content.content.file.path}
                   original={content.content.original}
                   modified={content.content.modified}
-                  onAddToChat={(selection) => {
-                    const chatKey = review.relay
-                      ? `code60.orchestrationDraft:${review.relay.conversationId}`
-                      : `code60.orchestrationDraft:${review.chatId}`;
-                    const result = attachToChat(chatKey, {
-                      reference: {
-                        reviewId: review.id,
-                        revisionId,
-                        fileKey: file.key,
-                        side: selection.side,
-                        start: selection.start,
-                        end: selection.end,
-                      },
-                      label: `${file.path}:${selection.start}-${selection.end} (${selection.side})`,
-                    });
-                    if (result.ok) {
-                      setAttachmentNotice({
-                        text: result.duplicate ? "Already attached to chat." : "Added to chat.",
-                        tone: "status",
-                      });
-                    } else if (result.reason === "limit-reached") {
-                      setAttachmentNotice({
-                        text: `Attachment limit reached (${result.limit ?? MAX_CHAT_ATTACHMENTS} max). Remove an attached reference in the composer before adding another.`,
-                        tone: "error",
-                      });
-                    } else {
-                      setAttachmentNotice({
-                        text: "Open the owning chat to attach this code reference.",
-                        tone: "error",
-                      });
-                    }
-                  }}
+                  onAddToChat={(selection) =>
+                    setAttachmentNotice(attachDiffSelection(review, revisionId, file, selection))
+                  }
                 />
               </Suspense>
             )}

@@ -6,10 +6,10 @@ import type {
   ReviewSummary,
 } from "../bridge/index.js";
 import { Button as AppButton } from "./carbon/button.js";
-import { formatDateTime } from "./date-format.js";
+import { ChangedFilesStore } from "./changed-files.js";
+import { ChangedFiles } from "./changed-files-view.js";
 import { type FileTabAction, type FileTabs, fileMainViews, fileTabLabel } from "./file-tabs.js";
 import { type FileBrowser, FileInspector, FilesPage } from "./files.js";
-import { Icon } from "./icons.js";
 import { useKnowledgePanel } from "./knowledge-report.js";
 import { MemoryRecall, type RecallSource } from "./memory-recall.js";
 import type { PreviewViewState } from "./monaco-preview.js";
@@ -20,67 +20,6 @@ import { ReviewPanelLoader } from "./review-panel.js";
 import { ReviewPreviewPanel } from "./review-preview.js";
 import { TerminalPanel } from "./terminal-panel.js";
 import type { TerminalSource } from "./terminal-source.js";
-
-function revisionTime(at: string): string {
-  return formatDateTime(at, { invalid: at });
-}
-
-export function RevisionList({
-  reviews,
-  open = new Set(),
-  onOpen,
-}: {
-  reviews: ReviewSummary[];
-  open?: ReadonlySet<string>;
-  onOpen(action: Extract<FileTabAction, { type: "revision" }>): void;
-}) {
-  if (reviews.length === 0) return <p className="file-panel-empty">No changes yet.</p>;
-  return (
-    <nav className="revision-list" aria-label="Task revisions">
-      {reviews.map((review) => (
-        <section key={review.id} aria-label={review.title}>
-          <h3 className="revision-task" title={review.title}>
-            <Icon name="task--tools" />
-            <span>{review.title}</span>
-            <span className="revision-count" aria-hidden="true">
-              {review.revisions.length}
-            </span>
-          </h3>
-          <ul>
-            {review.revisions.map((revision, index) => (
-              <li key={revision.id}>
-                <AppButton
-                  type="button"
-                  className="revision-item"
-                  title={formatDateTime(revision.at)}
-                  data-open={open.has(`${review.id}:${revision.id}`) || undefined}
-                  onClick={() =>
-                    onOpen({
-                      type: "revision",
-                      reviewId: review.id,
-                      revisionId: revision.id,
-                      title: `Revision ${index + 1}: ${review.title}`,
-                    })
-                  }
-                >
-                  <Icon name="file--diff" />
-                  <span>Revision {index + 1}</span>
-                  {index === review.revisions.length - 1 && (
-                    <span className="revision-latest">Latest</span>
-                  )}
-                  {open.has(`${review.id}:${revision.id}`) && (
-                    <span className="sr-only">(open)</span>
-                  )}
-                  <time dateTime={revision.at}>{revisionTime(revision.at)}</time>
-                </AppButton>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ))}
-    </nav>
-  );
-}
 
 export function FilePanel({
   tabs,
@@ -151,15 +90,8 @@ export function FilePanel({
     selected?.kind === "revision"
       ? reviews.find((review) => review.id === selected.reviewId)
       : undefined;
-  const openRevisions = useMemo(
-    () =>
-      new Set(
-        tabs.entries.flatMap((tab) =>
-          tab.kind === "revision" ? [`${tab.reviewId}:${tab.revisionId}`] : [],
-        ),
-      ),
-    [tabs.entries],
-  );
+  const changedFiles = useMemo(() => (api ? new ChangedFilesStore(api) : undefined), [api]);
+  useEffect(() => () => changedFiles?.dispose(), [changedFiles]);
   if (selected?.kind === "file" && !views.current.has(selected.id))
     views.current.set(selected.id, { current: null });
   useEffect(() => {
@@ -345,15 +277,16 @@ export function FilePanel({
               <p role="status">Plan conversation unavailable.</p>
             )
           ) : selected.kind === "changes" ? (
-            changesContent ? null : (
-              <RevisionList
+            changesContent ? null : api && changedFiles ? (
+              <ChangedFiles
+                api={api}
+                store={changedFiles}
                 reviews={reviews}
-                open={openRevisions}
-                onOpen={(action) => {
-                  focusActiveTab();
-                  act(action);
-                }}
+                project={project}
+                active={active && open && visible}
               />
+            ) : reviews.length ? null : (
+              <p className="file-panel-empty">No changes yet.</p>
             )
           ) : selected.kind === "application" ? (
             api && active && open && visible ? (

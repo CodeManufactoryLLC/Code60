@@ -477,71 +477,71 @@ button.file-open-link {
   gap: 8px;
 }
 
-.revision-task,
-.revision-item {
+/* Changes: one collapsed row per changed path; its diff mounts only while open. */
+.changed-files {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-self: stretch;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  scrollbar-gutter: stable;
+  padding: 8px;
+  gap: 8px;
+  background: var(--chat-neutral);
+}
+
+.changed-file-heading {
   display: flex;
   align-items: center;
-  gap: 8px;
-  min-height: 30px;
+  gap: 12px;
   min-width: 0;
-  padding: 0 12px;
 }
 
-.revision-task {
-  margin: 0;
-  font-size: inherit;
-  font-weight: inherit;
-}
-
-.revision-task > span:first-of-type,
-.revision-item > span:first-of-type {
+.changed-file-path {
   flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font-family: var(--mono);
+  text-transform: none;
 }
 
-.revision-count,
-.revision-item time {
+.changed-file-directory {
+  color: var(--muted);
+}
+
+.changed-file-stats {
+  display: flex;
   flex-shrink: 0;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+}
+
+.changed-file-added {
+  color: var(--cds-support-success, var(--success));
+}
+
+.changed-file-removed {
+  color: var(--cds-support-error, var(--danger));
+}
+
+.changed-file-uncounted {
+  color: var(--muted);
+}
+
+.changed-file-change + .changed-file-change {
+  margin-top: 12px;
+}
+
+.changed-file-source {
+  margin: 0 0 4px;
   color: var(--muted);
   font-size: 12px;
-  font-variant-numeric: tabular-nums;
-}
-
-.revision-list ul {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-
-.revision-item {
-  --letter-spacing: normal;
-  width: 100%;
-  padding-left: 36px;
-  border: 0;
-  background: transparent;
-  text-align: left;
-  text-transform: none;
-  font-family: var(--font);
-}
-
-.revision-item:hover:not([data-open]) {
-  background: var(--hover-bg);
-}
-
-.revision-item[data-open] {
-  background: var(--accent-bg);
-}
-
-.revision-latest {
-  flex-shrink: 0;
-  padding: 0 6px;
-  border: 1px solid var(--border);
-  color: var(--muted);
-  font-size: 11px;
-  line-height: 16px;
 }
 
 .review-panel {

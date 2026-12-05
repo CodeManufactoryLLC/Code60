@@ -968,6 +968,9 @@
     .memory-heading, .memory-prompt, .memory-statements { padding-inline: 0; }
     /* The narrow recall panel needs its width for memory bubbles, not Carbon's 25% reading inset. */
     .memory-recall-turn .cds--accordion__content { padding-inline-end: space.$spacing-05; }
+    /* Changes rows hold full-width diffs and a path that ellipsizes beside its line counts. */
+    .changed-file .cds--accordion__content { padding-inline: space.$spacing-03; }
+    .changed-file .cds--accordion__title { min-width: 0; margin-inline-end: 0; }
     .settings-card {margin-inline:0; width:min(100%,46rem); border:0; background:transparent; padding-inline:0;}
     .settings-card-title { @include type.type-style('heading-03'); }
     .workflows-page {padding:0 0 space.$spacing-07;}
