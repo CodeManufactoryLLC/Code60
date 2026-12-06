@@ -4,6 +4,7 @@ import {
   GithubEnvironmentTokenError,
   GithubKeychainError,
   GithubService,
+  githubTokenKind,
   githubWriteTitle,
   takeGithubEnvironmentToken,
 } from "../src/application/github.js";
@@ -58,6 +59,8 @@ function fixture(
     fetch: github.network,
     originUrl: async () => origin.url,
     now: () => 1_000,
+    // The registered app is covered in github-sign-in.test.ts; these tests offer no sign-in.
+    app: null,
   });
   return { service, keychain, github, origin };
 }
@@ -96,6 +99,7 @@ describe("GitHub token from the backend environment", () => {
       status: "environment",
       account: { login: "octo", name: null },
       problem: null,
+      token: { kind: "other", expiresAt: null },
     });
     expect(JSON.stringify(state)).not.toContain(TOKEN);
     const overview = await service.overview("/repo");
@@ -309,6 +313,7 @@ describe("GithubService connection", () => {
       status: "connected",
       account: { login: "octo", name: null },
       problem: null,
+      token: { kind: "other", expiresAt: null },
     });
     expect(JSON.stringify(connected)).not.toContain(TOKEN);
     expect(keychain.secret()).toBe(TOKEN);
@@ -420,6 +425,7 @@ describe("GithubService connection", () => {
       credentials: keychain.port,
       fetch: github.network,
       originUrl: async () => "https://github.com/acme/widgets",
+      app: null,
     });
     github.state.offline = true;
     expect(await restarted.connection({ action: "status" })).toEqual({
@@ -858,4 +864,11 @@ describe("GithubService agent writes", () => {
     ).rejects.toThrow("origin remote changed during the approval");
     expect(changes()).toHaveLength(0);
   });
+});
+
+it("tells fine-grained and classic personal access tokens apart by their prefix", () => {
+  // Short stand-ins: the prefix is all that is read.
+  expect(githubTokenKind("github_pat_x")).toBe("fine-grained");
+  expect(githubTokenKind("ghp_x")).toBe("classic");
+  for (const token of ["gho_x", "ghu_x", "x"]) expect(githubTokenKind(token)).toBe("other");
 });
