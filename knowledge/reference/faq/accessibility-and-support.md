@@ -5,7 +5,7 @@ domain: reference
 kind: reference
 status: active
 summary: Frequently asked questions on accessibility support, programming languages, troubleshooting with the Debugger, bug reports, security disclosures, and feature requests.
-updated: 2026-12-03
+updated: 2026-12-05
 code_refs:
   - src/renderer/app.tsx
   - src/renderer/debugger.tsx
@@ -21,7 +21,7 @@ tags:
 
 # FAQ: Accessibility, Architecture, and Support
 
-> **Applies to:** Code60 `v1.0.0-alpha.9` · **Last update:** `2026-12-03`
+> **Applies to:** Code60 `v1.0.0-alpha.10` · **Last update:** `2026-12-05`
 > Open **Settings → About** or run `code60 status` to check the local Code60 version.
 
 ## Accessibility
@@ -31,6 +31,7 @@ tags:
 Code60 includes broad keyboard, screen-reader, contrast, and motion accessibility support, though formal accessibility certification remains future work on the [Code60 roadmap](https://github.com/CodeManufactoryLLC/code60/issues/79).
 
 - **Keyboard and focus:** Code60 uses IBM Carbon Design System components and includes a **Skip to main content** link. Menus, tables, trees, dialogs, and the command palette (`Cmd+K` or `Ctrl+K`) support full keyboard navigation. Closing overlays restores focus to the trigger control.
+- **Custom shortcuts:** **Settings → Keyboard Shortcuts** changes, removes, or resets any app shortcut and imports or exports them as JSON. `Mod+/` or `?` lists every shortcut, and `Mod` means `Cmd` on macOS and `Ctrl` elsewhere.
 - **Screen readers and status cues:** Controls include accessible labels, Accessible Rich Internet Applications (ARIA) states, and polite or alert status announcements. Status indicators include text labels alongside color.
 - **Themes, text, and system preferences:** **Personalize** settings offer **Light**, **Dark**, and **System** themes, a customizable accent color, adjustable interface text size, and optional signal colors. The interface also respects operating-system `forced-colors` (high-contrast) and `prefers-reduced-motion` settings by switching to system colors and turning off animations.
 - **Current compliance status:** Code60 makes no formal Web Content Accessibility Guidelines (WCAG) compliance claim today. Full accessibility readiness sits under the `v0.12.0` milestone in the [Code60 roadmap](https://github.com/CodeManufactoryLLC/code60/issues/79).
@@ -49,11 +50,14 @@ Code60 uses **TypeScript** for both Code60 Gateway (its local Node.js 24 backend
 
 ### What should I do when something in Code60 stops working?
 
-Open **System → Debugger** first. It lists each problem that Code60's checks find, the next step for each one, and how recent problems ended.
+Open **System → Debugger** first. Its **Problems** table lists every case, including cases that ended. Each row shows the problem, the check that found it, and the current owner of the case.
 
-- **Repairs by Code60:** For some problems, Code60 runs one Maintenance action and then checks again. It tries once by itself, and **Repair now** lets a person try up to three times an hour.
-- **Automatic repairs:** Four switches on the Debugger page turn each kind of repair on or off. The **Maintenance** page shows the same switches.
-- **Problems that need a person:** The case details give the next step and, where one exists, an operations runbook. **Close case** records that a person solved the problem.
+- **Escalation order:** Code60 repairs the problems its catalog covers. It hands other problems to **Relay**, and only problems that neither can fix reach a person.
+- **Repairs by Code60:** Each repair runs one Maintenance action. Code60 tries at most three times per case per hour and waits 2 minutes, then 10 minutes, between tries.
+- **Briefs to Relay:** **Relay** gets at most two short briefs per case and 12 a day, and only while it is idle. Sign-ins and installs always go to a person.
+- **Automatic repairs:** The **Hand unrepaired problems to Relay** switch turns Relay briefs on or off. Other switches on the Debugger and **Maintenance** pages turn each kind of repair on or off.
+- **Sources of cases:** Health Check and Maintenance findings open cases. Scheduled Jobs, Workflows, and agent runs that fail also open cases.
+- **Case details and actions:** Filters show **Waiting on you**, **In progress**, or **Resolved**. A case shows its fix, runbook, and timeline, and its menu offers **Check again**, **Ask Relay**, **Repair now**, and **Close case**.
 - **Health Check rows:** The **Debug** action on a failing row opens the matching Debugger case.
 
 If the problem continues, report a bug as the next answer describes.

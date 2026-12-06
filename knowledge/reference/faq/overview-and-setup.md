@@ -5,7 +5,7 @@ domain: reference
 kind: reference
 status: active
 summary: Frequently asked questions on what Code60 is, supported platforms, system and software requirements, Docker, CLI, and app format.
-updated: 2026-12-03
+updated: 2026-12-05
 code_refs:
   - src/management/cli.ts
   - src/gateway/server.ts
@@ -21,7 +21,7 @@ tags:
 
 # FAQ: Overview, Requirements, and Setup
 
-> **Applies to:** Code60 `v1.0.0-alpha.9` · **Last update:** `2026-12-03`
+> **Applies to:** Code60 `v1.0.0-alpha.10` · **Last update:** `2026-12-05`
 > Open **Settings → About** to check the local Code60 version.
 
 ## Overview
@@ -96,6 +96,7 @@ Each GitHub pre-release attaches the app for macOS Apple Silicon, Windows (`x64`
 - **Unsigned:** The operating system warns before opening a package.
 - **Updates:** The app does not update itself yet. To update, install a newer package over the old one. Your data is kept.
 - **Background work:** Closing or refreshing the browser keeps active agents, **Scheduled Jobs**, and **Workflows** running in the background.
+- **Notifications:** While the window is in the background or not open, the app shows system notifications for items that need a person. It also shows a Dock badge and tray entry. **Settings → Notifications** chooses the events and the detail they show.
 
 Desktop apps for macOS, Windows, and Linux are the planned way to install Code60. See [desktop packages](../../operations/distribution/desktop.md).
 

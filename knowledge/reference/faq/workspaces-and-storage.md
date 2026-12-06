@@ -5,7 +5,7 @@ domain: reference
 kind: reference
 status: active
 summary: Frequently asked questions on repository setup, Git worktree lifecycle, local storage locations, and disk usage.
-updated: 2026-12-03
+updated: 2026-12-05
 code_refs:
   - src/git/tasks.ts
   - src/application/health-check.ts
@@ -24,7 +24,7 @@ tags:
 
 # FAQ: Workspaces, Worktrees, Data, and Storage
 
-> **Applies to:** Code60 `v1.0.0-alpha.9` · **Last update:** `2026-12-03`
+> **Applies to:** Code60 `v1.0.0-alpha.10` · **Last update:** `2026-12-05`
 > Open **Settings → About** or run `code60 status` to check the local Code60 version.
 
 ## Workspaces and Worktrees
@@ -69,22 +69,23 @@ Code60 keeps all application data locally on the host machine. New run directori
 
 ### How much disk space does a Code60 installation use?
 
-A base installation typically uses about **400 MB to 1 GB**, depending on platform and private provider installs. Total usage grows over time with Git worktrees and local transcripts.
+A base installation typically uses about **2.1 GB to 2.7 GB**, depending on platform and private provider installs. Total usage grows over time with Git worktrees and local transcripts.
 
 | Component | Typical size or limit | Notes |
 | --- | --- | --- |
-| **Typical base total** | **About 400 MB to 1 GB** | Covers app files, local embeddings, and optional private providers. |
+| **Typical base total** | **About 2.1 GB to 2.7 GB** | Covers app files, local models, and optional private providers. |
 | Local embedding model | About 164 MB | Local INT8 weights for offline embeddings. |
-| Embedding runtime dependencies | About 125 MB (macOS Apple Silicon) | Total with model is about 290 MB before other app files. |
+| Laya decision model | About 1.7 GB | Model files for **Experiments**. |
+| Embedding runtime dependencies | About 125 MB (macOS Apple Silicon) | Total with model: about 290 MB. |
 | Private provider installs | Varies by provider | Lives under `~/.local/share/code60/providers/`, or `%LOCALAPPDATA%\code60\providers\` on Windows. |
-| Git worktrees | Varies by repository | **Heartbeat** prunes empty `code60/*` worktrees after 24 hours while keeping every worktree with edits. |
+| Git worktrees | Varies by repository | **Heartbeat** prunes empty `code60/*` worktrees after 24 hours. |
 | Heartbeat history | Up to 512 KiB | Keeps the latest 50 sweeps in `$XDG_STATE_HOME/code60/heartbeat/state.json`. |
 | Debugger cases | Up to 512 KiB | Keeps up to 100 open and 100 recent cases in `$XDG_STATE_HOME/code60/debugger/state.json`. |
 | Conversation transcripts | No automatic limit | Local `events.jsonl` and **Relay** journals never expire automatically. |
 | Request checkpoints | Up to 256 MiB per chat | Keeps up to 100 prior requests per chat. |
 | Workflow history | Up to 16 MiB | Keeps up to 1,000 workflow records. |
-| Diagnostic logs | Up to 20 MiB | Automatically expires after 7 days or 20 MiB. |
-| Usage history | Up to 90 days or 500,000 turns | Local `usage.sqlite` stores numeric counts and opaque IDs only. |
+| Diagnostic logs | Up to 20 MiB | Expires after 7 days. |
+| Usage history | Up to 90 days or 500,000 turns | Numeric counts and opaque IDs only. |
 | **Scheduled Jobs** free-space guard | At least 2 GiB free | **Scheduled Jobs** refuse to start below 2 GiB free. |
 
 Size figures reflect macOS Apple Silicon measurements from Code60 `v0.4.1` on `2026-11-25`. See [Low disk space](../../operations/runbooks/low-disk.md) for storage recovery guidance.

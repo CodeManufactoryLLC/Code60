@@ -5,7 +5,7 @@ domain: reference
 kind: reference
 status: active
 summary: Frequently asked questions on Code60 Plans versus Workflows, provider planning modes, and Scheduled Jobs execution and recovery.
-updated: 2026-12-04
+updated: 2026-12-05
 code_refs:
   - src/core/workflow-engine.ts
   - src/application/plans.ts
@@ -22,7 +22,7 @@ tags:
 
 # FAQ: Plans, Workflows, and Scheduled Jobs
 
-> **Applies to:** Code60 `v1.0.0-alpha.9` · **Last update:** `2026-12-04`
+> **Applies to:** Code60 `v1.0.0-alpha.10` · **Last update:** `2026-12-05`
 > Open **Settings → About** or run `code60 status` to check the local Code60 version.
 
 ## Plans and Workflows
@@ -81,3 +81,5 @@ Future occurrences resume when Code60 Gateway is running again, while incomplete
 No. **Scheduled Jobs** never retry occurrences that fail, time out, or overlap with another active job.
 
 Single-prompt jobs run one headless turn, while workflow jobs still apply their own in-run verification, repair passes, and fresh-session retries within that single run. Concurrency lanes enforce per-type limits and allow at most one active job per repository checkout. Code60 records every outcome in **Execution history** so a user can review results and click **Run** manually when ready.
+
+A job that fails also opens a **Debugger** case.

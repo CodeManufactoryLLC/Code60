@@ -5,7 +5,7 @@ domain: reference
 kind: reference
 status: active
 summary: Per-provider ACP authentication steps and credential boundaries for Code60 Agent, Antigravity, Claude, Codex, Copilot, Droid, Kiro, OpenCode, and Cursor.
-updated: 2026-12-03
+updated: 2026-12-05
 code_refs:
   - src/application/provider-catalog.ts
   - src/application/code60-provider.ts
@@ -23,7 +23,7 @@ tags:
 
 # FAQ: Provider Authentication
 
-> **Applies to:** Code60 `v1.0.0-alpha.9` · **Last update:** `2026-12-03`
+> **Applies to:** Code60 `v1.0.0-alpha.10` · **Last update:** `2026-12-05`
 > Open **Settings → About** or run `code60 status` to check the local Code60 version.
 
 ## Code60 Agent
@@ -117,3 +117,13 @@ Code60 connects to OpenCode through ACP (`opencode acp`). It never asks for pass
 Cursor is currently absent from Code60's standard provider catalog. That catalog covers **Antigravity, Claude, Codex, Copilot, Droid, Kiro, and OpenCode**.
 
 Code60 offers no in-app installation or sign-in flow for custom or external ACP launch commands. Users must authenticate those tools outside Code60 through each tool's own CLI.
+
+## Signing In Again
+
+### How do I sign in to a provider again?
+
+Open **Integrations → Providers**, open **More actions** beside the provider, and choose **Sign in again**. Setup opens at that provider's sign-in step, and Code60 needs no restart.
+
+- **Failure or cancel:** A sign-in that fails or stops returns to the same step.
+- **Success:** Code60 checks the provider again and keeps the primary provider, every connection, and their order.
+- **Limits:** **Sign in again** works only while no interactive agent work runs and no other setup is in progress. Custom launch commands do not offer it, and **Code60 Agent** uses its OpenRouter key row instead.
