@@ -5,6 +5,7 @@ import type {
   OrchestrationChat,
 } from "../bridge/index.js";
 import { type Conversation, conversationId, conversations } from "./chats.js";
+import type { ItemSource } from "./item-commands.js";
 import type { NavigationTarget } from "./navigation-tree.js";
 import { projectConversations } from "./navigation-tree.js";
 import { pathLabel } from "./path-label.js";
@@ -247,4 +248,54 @@ export function filterChatHistoryItems(
     }
   }
   return matches;
+}
+
+/**
+ * The conversation rows as keyboard items: letters on a focused row, the palette's item group and
+ * previous or next conversation all read these actions
+ * (ad-hoc-plans/keyboard-shortcut-system-plan.md, sections 4.3 and 4.4).
+ */
+export function conversationItemSource(
+  sections: () => readonly ChatHistorySection[],
+  pending: () => boolean,
+  handlers: {
+    rename(item: ChatHistoryItem): void;
+    archive(item: ChatHistoryItem): void;
+    open(item: ChatHistoryItem): void;
+  },
+): ItemSource {
+  const items = () =>
+    sections().flatMap((section) =>
+      section.items.filter((item) => item.kind !== "new-project-session" && !item.disabled),
+    );
+  return {
+    kind: "conversation",
+    describe: (itemId) => {
+      const item = items().find((entry) => entry.id === itemId);
+      if (!item) return undefined;
+      const reason = pending() ? "Wait for the current action to finish" : undefined;
+      const action = (command: string, label: string, run: (item: ChatHistoryItem) => void) => ({
+        command,
+        label,
+        disabled: reason !== undefined,
+        reason,
+        run: () => run(item),
+      });
+      return {
+        title: item.rawLabel,
+        actions: item.canManage
+          ? [
+              action("conversation.rename", "Rename", handlers.rename),
+              action("conversation.archive", "Archive", handlers.archive),
+            ]
+          : [],
+      };
+    },
+    order: () =>
+      items().map((item) => ({
+        id: item.id,
+        selected: item.selected,
+        open: () => handlers.open(item),
+      })),
+  };
 }

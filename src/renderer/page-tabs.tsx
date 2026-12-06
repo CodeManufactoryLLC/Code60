@@ -22,6 +22,7 @@ import type { Theme } from "./appearance.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { Select as CarbonSelect } from "./carbon/fields.js";
 import { Icon, type IconName } from "./icons.js";
+import { shortcutAria, shortcutTitle, useKeymap } from "./keymap.js";
 import { Modal } from "./modal.js";
 import {
   isSettingsSection,
@@ -105,6 +106,8 @@ export function PageTabBar({
   canGoForward = false,
   onBack = () => {},
   onForward = () => {},
+  navigationOpen: controlledNavigationOpen,
+  onNavigationOpenChange,
 }: {
   appVersion?: string | undefined;
   alerts?: HeaderAlertsProps | undefined;
@@ -124,8 +127,14 @@ export function PageTabBar({
   onSettingsSectionSelect(id: SettingsSectionId | null): void;
   navigation: Pick<NavigationActions, "busy">;
   database: string | null;
+  /** Lets the app open and close the product navigation, for its keyboard shortcut. */
+  navigationOpen?: boolean | undefined;
+  onNavigationOpenChange?: ((open: boolean) => void) | undefined;
 }) {
-  const [navigationOpen, setNavigationOpen] = useState(false);
+  const [ownNavigationOpen, setOwnNavigationOpen] = useState(false);
+  const navigationOpen = controlledNavigationOpen ?? ownNavigationOpen;
+  const setNavigationOpen = onNavigationOpenChange ?? setOwnNavigationOpen;
+  const keymap = useKeymap();
   const [utilities, setUtilities] = useState(false);
   const [alertsOpen, setAlertsOpen] = useState(false);
   const alertTriggerRef = useRef<HTMLButtonElement>(null);
@@ -157,6 +166,7 @@ export function PageTabBar({
           isCollapsible
           aria-expanded={navigationOpen}
           aria-controls="navigation-sidebar"
+          aria-keyshortcuts={shortcutAria(keymap, "navigation.toggle")}
           id={navigationMenuButtonId}
           onClick={() => setNavigationOpen(!navigationOpen)}
         />
@@ -191,12 +201,8 @@ export function PageTabBar({
             kind="ghost"
             onClick={commands}
             aria-haspopup="dialog"
-            aria-keyshortcuts="Control+K Meta+K"
-            title={
-              typeof navigator !== "undefined" && navigator.platform.startsWith("Mac")
-                ? "Commands (⌘K)"
-                : "Commands (Ctrl+K)"
-            }
+            aria-keyshortcuts={shortcutAria(keymap, "palette.open")}
+            title={shortcutTitle(keymap, "Commands", "palette.open")}
             aria-label="Commands"
           >
             <Icon name="terminal" className="commands-icon" />
@@ -296,6 +302,7 @@ function HistoryControls({
   onBack(): void;
   onForward(): void;
 }) {
+  const keymap = useKeymap();
   const back = useRef<HTMLButtonElement>(null);
   const forward = useRef<HTMLButtonElement>(null);
   // The browser drops focus as soon as a button becomes disabled, so remember which one the
@@ -325,6 +332,7 @@ function HistoryControls({
         type="button"
         className="icon-button"
         aria-label="Back"
+        aria-keyshortcuts={shortcutAria(keymap, "history.back")}
         disabled={!canGoBack}
         onClick={press("back", onBack)}
       >
@@ -335,6 +343,7 @@ function HistoryControls({
         type="button"
         className="icon-button"
         aria-label="Forward"
+        aria-keyshortcuts={shortcutAria(keymap, "history.forward")}
         disabled={!canGoForward}
         onClick={press("forward", onForward)}
       >

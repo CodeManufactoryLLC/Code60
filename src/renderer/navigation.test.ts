@@ -36,6 +36,7 @@ describe("navigation registry", () => {
       "about",
       "advanced",
       "auto-approve",
+      "keyboard-shortcuts",
       "notifications",
       "plugins",
       "rules",
@@ -92,12 +93,12 @@ describe("navigation registry", () => {
   it("uses the same availability for palette and sidebar, including database-free Logs", () => {
     for (const database of [null, "/db"]) {
       const navigate = vi.fn();
-      const commands = pageCommands("chat", database, navigate, "Ctrl+,");
-      expect(commands.find((command) => command.id === "automations")?.label).toBe(
+      const commands = pageCommands("chat", database, navigate);
+      expect(commands.find((command) => command.id === "page.automations")?.label).toBe(
         "Scheduled Jobs",
       );
       for (const command of commands) {
-        const id = command.id as keyof typeof pageDefinitions;
+        const id = command.id.slice("page.".length) as keyof typeof pageDefinitions;
         expect(command.disabled).toBe(!pageAvailable(id, database));
         command.run();
         if (command.disabled) expect(navigate).not.toHaveBeenCalledWith(id);
@@ -119,15 +120,15 @@ describe("navigation registry", () => {
 
 describe("switched-off plugins", () => {
   it("hides a switched-off plugin's page from navigation and Commands until it is switched on", () => {
-    const ids = () => pageCommands("chat", "/db", () => {}, "Ctrl+,").map(({ id }) => id);
+    const ids = () => pageCommands("chat", "/db", () => {}).map(({ id }) => id);
     try {
       showPlugins({ tasks: false });
       expect(pageHidden("projects")).toBe(true);
       expect(pageAvailable("projects", "/db")).toBe(false);
-      expect(ids()).not.toContain("projects");
+      expect(ids()).not.toContain("page.projects");
       showPlugins({ tasks: true });
       expect(pageAvailable("projects", "/db")).toBe(true);
-      expect(ids()).toContain("projects");
+      expect(ids()).toContain("page.projects");
       showPlugins({ tasks: false });
       // A snapshot without switches (an older backend) shows every plugin again.
       showPlugins(undefined);

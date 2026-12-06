@@ -6,6 +6,7 @@ import { AgentLogo } from "./agent-logo.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { Icon } from "./icons.js";
 import { menuAnchorMoved } from "./menu-anchor.js";
+import { chooseByNumber, numberedLabel } from "./picker-keys.js";
 
 export function contextUsage(usage: SessionState["usage"]): string {
   if (!usage) return "N/A";
@@ -330,6 +331,11 @@ export function SessionOptionPicker({
             trigger.current?.getBoundingClientRect().bottom ?? 0,
           ]}
           onKeyDownCapture={(event) => {
+            if (chooseByNumber(menu.current, event)) {
+              event.preventDefault();
+              event.stopPropagation();
+              return;
+            }
             if (event.key !== "Home" && event.key !== "End") return;
             const items = menu.current?.querySelectorAll<HTMLElement>('[role^="menuitem"]');
             const item = event.key === "Home" ? items?.[0] : items?.[items.length - 1];
@@ -340,17 +346,23 @@ export function SessionOptionPicker({
             }
           }}
         >
-          {controls.map((control) => (
+          {controls.map((control, controlIndex) => (
             <MenuItemRadioGroup
               key={control.id}
               label={control.name}
               items={control.options.map((option) => option.value)}
               selectedItem={confirmed ? control.currentValue : null}
               itemToString={(value) => {
-                const option = control.options.find((option) => option.value === value);
-                return option
+                const at = control.options.findIndex((option) => option.value === value);
+                const option = control.options[at];
+                const label = option
                   ? [option.group, option.name].filter(Boolean).join(" / ")
                   : String(value);
+                // Number keys choose options in shown order, across every group of the menu.
+                const before = controls
+                  .slice(0, controlIndex)
+                  .reduce((count, previous) => count + previous.options.length, 0);
+                return at < 0 ? label : numberedLabel(label, before + at);
               }}
               onChange={(value) => {
                 close();
