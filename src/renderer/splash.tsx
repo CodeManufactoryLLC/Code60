@@ -83,8 +83,9 @@ export function Splash({
           )}
           <div className="splash-logo">
             <div className="splash-lockup">
-              <h1 id={`${id}-title`} className="wordmark splash-title">
-                Code60
+              {/* The badge is inline-block, which would make browsers name the heading "Code 60". */}
+              <h1 id={`${id}-title`} className="wordmark splash-title" aria-label="Code60">
+                Code<b>60</b>
               </h1>
               <p id={`${id}-subtitle`} className="splash-subtitle">
                 {configured ? "Workspace setup" : "Connect a provider to start working"}
@@ -92,11 +93,6 @@ export function Splash({
               {ready && (
                 <>
                   {error && <ErrorNotice message={error} />}
-                  {!configured && onOpenWebServer && (
-                    <AppButton type="button" disabled={busy} onClick={onOpenWebServer}>
-                      {pageDefinitions["web-server"].label}
-                    </AppButton>
-                  )}
                   {configured ? (
                     <AppButton
                       type="button"
@@ -115,6 +111,18 @@ export function Splash({
                       onClick={enter}
                     >
                       Set up agents
+                    </AppButton>
+                  )}
+                  {/* The secondary route sits beneath the one action that starts the app. */}
+                  {!configured && onOpenWebServer && (
+                    <AppButton
+                      type="button"
+                      variant="quiet"
+                      className="splash-secondary"
+                      disabled={busy}
+                      onClick={onOpenWebServer}
+                    >
+                      {pageDefinitions["web-server"].label}
                     </AppButton>
                   )}
                 </>

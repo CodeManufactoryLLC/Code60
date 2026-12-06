@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { pageCommandId } from "./command-registry.js";
 import {
   groups,
   pageAvailable,
@@ -116,6 +117,26 @@ describe("navigation registry", () => {
     expect(pageAvailable("settings", null)).toBe(true);
     expect(pageAvailable("apps", null)).toBe(true);
     expect(pageAvailable("sessions", null)).toBe(false);
+  });
+  it("lists palette pages conceptually first, then alphabetically, each with its sidebar icon", () => {
+    const commands = pageCommands("home", null, () => {});
+    const labels = commands.map((command) => command.label);
+    expect(labels.slice(0, 5)).toEqual([
+      "Home",
+      "Inbox",
+      "Projects",
+      "Search",
+      "Custom Assistants",
+    ]);
+    const rest = labels.slice(5);
+    expect(rest).toEqual([...rest].sort((a, b) => a.localeCompare(b)));
+    const icon = (id: string) => commands.find((command) => command.id === pageCommandId(id))?.icon;
+    expect(icon("home")).toBe("home");
+    expect(icon("mcp-servers")).toBe("plug");
+    expect(icon("debugger")).toBe("chip");
+    expect(icon("logs")).toBe("database");
+    expect(icon("settings")).toBe("settings");
+    expect(commands.filter((command) => command.icon === "document")).toEqual([]);
   });
 });
 

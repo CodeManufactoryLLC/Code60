@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { errorMessage } from "./error-message.js";
 import { pageAvailable, pageDefinitions } from "./navigation.js";
 import { NavigationHomePage } from "./navigation-home-page.js";
+import { pageIcon } from "./page-icons.js";
 
 export function HomePage({
   page = "home",
@@ -47,6 +48,7 @@ export function HomePage({
         sessions: "Inspect a worker run",
       }[id],
       icon: def.icon,
+      carbonIcon: pageIcon(id),
       available: pageAvailable(id, database) && !pending,
       reason: !pageAvailable(id, database)
         ? "Connect to a database first"
@@ -60,6 +62,7 @@ export function HomePage({
       label: "Relay",
       task: "Direct work across projects",
       icon: "app-steering-wheel" as const,
+      carbonIcon: "chat" as const,
       available: relayAvailable && !pending,
       reason: pending ? "Opening Relay" : "Relay is unavailable",
       action: () => void openRelay(),
@@ -74,6 +77,7 @@ export function HomePage({
             label: "Open Project",
             task: "Add or switch a project folder",
             icon: "app-folder" as const,
+            carbonIcon: pageIcon("projects"),
             available: Boolean(database && onOpenProject) && !pending,
             reason: !database
               ? "Connect to a database first"
