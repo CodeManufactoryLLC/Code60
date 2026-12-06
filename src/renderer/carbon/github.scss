@@ -74,6 +74,16 @@
       }
     }
 
+    .github-item-dialog {
+      display: grid;
+      gap: space.$spacing-05;
+    }
+
+    .github-item-title {
+      @include type.type-style('heading-compact-01');
+      overflow-wrap: anywhere;
+    }
+
     .github-alert {
       margin-block-end: space.$spacing-05;
 
@@ -189,6 +199,19 @@
     .github-cell-number {
       text-align: end;
       font-variant-numeric: tabular-nums;
+    }
+
+    // The row's menu of changes on GitHub: as narrow as its button.
+    .github-cell-actions {
+      inline-size: 1%;
+      text-align: end;
+      white-space: nowrap;
+    }
+
+    .github-write-notice {
+      max-inline-size: none;
+      inline-size: 100%;
+      margin-block-end: space.$spacing-05;
     }
 
     .github-checks {

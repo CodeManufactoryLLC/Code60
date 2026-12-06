@@ -648,6 +648,63 @@ describe("permissions", () => {
     await orch.shutdown();
   });
 
+  it("asks only the user about Code60's own actions, never a rule or auto-approval", async () => {
+    const { orch, store, status } = await setup({
+      mode: "interactive",
+      prompt: "",
+      overrides: { allowAll: true, orchestrationAutoApproval: () => true },
+      allowPermission: () => true,
+    });
+    orch.start();
+    await flush();
+    const request = {
+      toolCallId: "code60-github-1",
+      title: "GitHub: merge #4",
+      kind: "other" as const,
+    };
+    const decision = orch.askUser("r1", request, new AbortController().signal);
+    await flush();
+    expect(status("r1")).toBe("waiting");
+    const pending = orch.runs()[0]?.pending[0];
+    expect(pending).toMatchObject({ runId: "r1", ...request });
+    if (!pending) throw new Error("Missing request");
+    expect(orch.answerPermission(pending.id, "allow")).toBe(true);
+    expect(await decision).toBe("allow");
+    expect(status("r1")).toBe("idle");
+
+    // An ask the caller stops waiting for is withdrawn and denied; a late answer finds nothing.
+    const abort = new AbortController();
+    const withdrawn = orch.askUser("r1", request, abort.signal);
+    await flush();
+    const stale = orch.runs()[0]?.pending[0];
+    abort.abort();
+    expect(await withdrawn).toBe("deny");
+    expect(orch.answerPermission(stale?.id ?? "", "allow")).toBe(false);
+    expect(status("r1")).toBe("idle");
+    expect(await orch.askUser("r1", request, abort.signal)).toBe("deny");
+    expect(store.events.filter((e) => e.type === "permission")).toMatchObject([
+      { decision: "allowed", by: "user", title: "GitHub: merge #4" },
+    ]);
+    await orch.shutdown();
+  });
+
+  it("denies Code60's own asks when nobody can answer", async () => {
+    const { orch, store } = await setup({ prompt: "", allowPermission: () => true });
+    orch.start();
+    await flush();
+    const request = {
+      toolCallId: "code60-github-2",
+      title: "GitHub: close #4",
+      kind: "other" as const,
+    };
+    expect(await orch.askUser("r1", request, new AbortController().signal)).toBe("deny");
+    expect(orch.runs()[0]?.pending).toEqual([]);
+    expect(store.events.filter((e) => e.type === "permission")).toMatchObject([
+      { decision: "denied", by: "policy" },
+    ]);
+    await orch.shutdown();
+  });
+
   it("keeps startup permission requests waiting until answered", async () => {
     const { orch, agents, processes, status } = await setup({ mode: "interactive", prompt: "" });
     let release!: (value: string) => void;

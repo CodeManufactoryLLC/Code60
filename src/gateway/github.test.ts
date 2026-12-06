@@ -121,6 +121,51 @@ it("serves the GitHub operations to the controlling page and validates their inp
       ["github-overview", { projectId, databaseEpoch: 0, repository: "other/repo" }],
       // Well formed, but it names no open project.
       ["github-overview", { projectId, databaseEpoch: 0 }],
+      // SEC-4.5.4: only the fixed changes, to an open project named by opaque identity.
+      ["github-write", { projectId, databaseEpoch: 0, write: { action: "delete-repo" } }],
+      ["github-write", { projectId, databaseEpoch: 0, write: { action: "merge", number: 1 } }],
+      [
+        "github-write",
+        {
+          projectId,
+          databaseEpoch: 0,
+          write: { action: "merge", number: 1, method: "merge", head: "main" },
+        },
+      ],
+      [
+        "github-write",
+        {
+          projectId,
+          databaseEpoch: 0,
+          write: { action: "comment", target: "pull", number: 1, body: "   " },
+        },
+      ],
+      [
+        "github-write",
+        {
+          projectId,
+          databaseEpoch: 0,
+          repository: "other/repo",
+          write: { action: "comment", target: "issue", number: 1, body: "hi" },
+        },
+      ],
+      [
+        "github-write",
+        {
+          projectId,
+          databaseEpoch: 0,
+          write: { action: "comment", target: "issue", number: 1, body: "x".repeat(65_537) },
+        },
+      ],
+      // Well formed, but it names no open project.
+      [
+        "github-write",
+        {
+          projectId,
+          databaseEpoch: 0,
+          write: { action: "comment", target: "issue", number: 1, body: "hi" },
+        },
+      ],
       ["github-repositories", {}],
       ["github-repositories", { projectId, databaseEpoch: 0 }],
     ] as const)

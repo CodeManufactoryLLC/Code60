@@ -7,6 +7,7 @@ import type {
   GithubOverview,
   GithubPullRequest,
   GithubRepositories,
+  GithubWrite,
 } from "../bridge/index.js";
 import { type GithubView, initialGithubView } from "./github-model.js";
 import {
@@ -16,7 +17,9 @@ import {
   type GithubDialog,
   GithubPage,
   githubCount,
+  githubIssueActions,
   githubIssueColumns,
+  githubPullRequestActions,
   githubPullRequestColumns,
   sortGithubRows,
 } from "./github-page.js";
@@ -35,6 +38,7 @@ const pulls: GithubPullRequest[] = [
     branch: "feature",
     base: "main",
     updatedAt: "2026-11-05T15:00:00Z",
+    head: "0000000000000000000000000000000000000001",
     checks: { state: "failure", total: 12, failed: 2, pending: 1 },
   },
   {
@@ -45,6 +49,7 @@ const pulls: GithubPullRequest[] = [
     branch: "other",
     base: "main",
     updatedAt: "2026-11-05T15:00:00Z",
+    head: "0000000000000000000000000000000000000002",
     checks: null,
   },
   {
@@ -55,6 +60,7 @@ const pulls: GithubPullRequest[] = [
     branch: "green",
     base: "release",
     updatedAt: "2026-11-05T15:00:00Z",
+    head: "0000000000000000000000000000000000000003",
     checks: { state: "success", total: 4, failed: 0, pending: 0 },
   },
   {
@@ -65,6 +71,7 @@ const pulls: GithubPullRequest[] = [
     branch: "slow",
     base: "main",
     updatedAt: "",
+    head: "0000000000000000000000000000000000000004",
     checks: { state: "pending", total: 5, failed: 0, pending: 3 },
   },
   {
@@ -75,6 +82,7 @@ const pulls: GithubPullRequest[] = [
     branch: "docs",
     base: "main",
     updatedAt: "not a date",
+    head: "0000000000000000000000000000000000000005",
     checks: { state: "none", total: 0, failed: 0, pending: 0 },
   },
 ];
@@ -129,7 +137,7 @@ const several: GithubRepositories = {
   ],
   otherProjects: 1,
 };
-const render = (view: Partial<GithubView>, dialog: GithubDialog = null) =>
+const render = (view: Partial<GithubView>, dialog: GithubDialog = null, writes = false) =>
   renderToStaticMarkup(
     <GithubContent
       view={{ ...initialGithubView, ...view }}
@@ -139,12 +147,14 @@ const render = (view: Partial<GithubView>, dialog: GithubDialog = null) =>
       onRefresh={() => {}}
       onSelect={() => {}}
       onDialog={() => {}}
+      {...(writes ? { onWrite: async () => null, onDismissNotice: () => {} } : {})}
     />,
   );
-const shown = (view: Partial<GithubView> = {}, dialog: GithubDialog = null) =>
+const shown = (view: Partial<GithubView> = {}, dialog: GithubDialog = null, writes = false) =>
   render(
     { connection: connected, repositories: one, selected: "acme/widgets", overview, ...view },
     dialog,
+    writes,
   );
 /** UX-3.2.1: no em dashes or middle dots in application prose. */
 const plain = (html: string) => expect(html).not.toMatch(/[—·]/);
@@ -520,4 +530,139 @@ it("replaces the token from a dialog and confirms a disconnect with where the to
     "Could not remove the GitHub token",
   );
   plain(replace + disconnect);
+});
+
+it("offers changes on each row only when the backend can make them", () => {
+  expect(shown()).not.toContain("Actions for #7");
+  const html = shown({}, null, true);
+  expect(html).toContain('aria-label="Actions for #7"');
+  expect(html).toContain('aria-label="Actions for #9"');
+  expect(html).toContain('class="cds--visually-hidden">Actions<');
+  // Busy while a change is under way or the connection is changing.
+  expect(shown({ writing: true }, null, true)).toContain("Sending the change to GitHub…");
+  plain(html);
+});
+
+it("lets each pull request and issue be commented on, merged, rerun or closed, as it allows", () => {
+  const dialogs: unknown[] = [];
+  const writes: GithubWrite[] = [];
+  const onWrite = async (write: GithubWrite) => {
+    writes.push(write);
+    return null;
+  };
+  const [draft, unread] = pulls as [GithubPullRequest, GithubPullRequest];
+  const actions = githubPullRequestActions(draft, false, (dialog) => dialogs.push(dialog), onWrite);
+  expect(actions.map((action) => action.label)).toEqual([
+    "Comment",
+    "Merge",
+    "Rerun Failed Checks",
+    "Close",
+  ]);
+  const byId = (id: string, list = actions) => list.find((action) => action.id === id);
+  expect(byId("merge")).toMatchObject({
+    disabled: true,
+    reason: "A draft pull request cannot be merged",
+  });
+  expect(byId("close")?.danger).toBe(true);
+  // A rerun is one click on the head commit the list showed; nothing else is sent.
+  byId("rerun-failed")?.run();
+  expect(writes).toEqual([{ action: "rerun-failed", number: 7, head: draft.head }]);
+  byId("comment")?.run();
+  byId("close")?.run();
+  expect(dialogs).toEqual([
+    { kind: "comment", target: "pull", number: 7, title: draft.title },
+    { kind: "close", target: "pull", number: 7, title: draft.title },
+  ]);
+
+  const other = githubPullRequestActions(unread, false, (dialog) => dialogs.push(dialog), onWrite);
+  expect(byId("rerun-failed", other)).toMatchObject({
+    disabled: true,
+    reason: "No check has failed",
+  });
+  byId("merge", other)?.run();
+  expect(dialogs.at(-1)).toEqual({
+    kind: "merge",
+    number: 8,
+    title: unread.title,
+    head: unread.head,
+    branch: "other",
+    base: "main",
+  });
+  const busy = githubPullRequestActions(unread, true, () => {}, onWrite);
+  expect(busy.every((action) => action.disabled)).toBe(true);
+
+  const issue = issues[0] as GithubIssue;
+  const issueActions = githubIssueActions(issue, false, (dialog) => dialogs.push(dialog));
+  expect(issueActions.map((action) => action.label)).toEqual(["Comment", "Close"]);
+  byId("close", issueActions)?.run();
+  expect(dialogs.at(-1)).toEqual({
+    kind: "close",
+    target: "issue",
+    number: issue.number,
+    title: issue.title,
+  });
+});
+
+it("finishes a comment and confirms a merge or close in a dialog that names the item", () => {
+  const comment = shown(
+    {},
+    { kind: "comment", target: "issue", number: 20, title: "Broken <i>thing</i>" },
+    true,
+  );
+  expect(comment).toContain("Comment on Issue #20");
+  expect(comment).toContain("Broken &lt;i&gt;thing&lt;/i&gt;");
+  expect(comment).toContain("<textarea");
+  expect(comment).toContain("Posted on GitHub as the connected account.");
+  // Nothing typed yet: the submit waits for text.
+  expect(comment).toMatch(/<button[^>]*disabled=""[^>]*>Comment<\/button>/);
+
+  const merge = shown(
+    {},
+    {
+      kind: "merge",
+      number: 8,
+      title: "No checks read",
+      head: "0000000000000000000000000000000000000002",
+      branch: "other",
+      base: "main",
+    },
+    true,
+  );
+  expect(merge).toContain("Merge Pull Request #8?");
+  expect(merge).toContain("Merges other into main at commit 0000000.");
+  expect(merge).toContain("Squash and merge");
+  expect(merge).toContain(">Merge<");
+
+  const close = shown(
+    {
+      writeNotice: {
+        kind: "error",
+        text: "Could not close pull request #8: Could not reach GitHub",
+      },
+    },
+    { kind: "close", target: "pull", number: 8, title: "No checks read" },
+    true,
+  );
+  expect(close).toContain("Close Pull Request #8?");
+  expect(close).toContain("cds--btn--danger");
+  // A refusal shows in the open dialog, not twice.
+  expect(close.match(/Could not close pull request #8/g)).toHaveLength(1);
+  plain(comment + merge + close);
+});
+
+it("reports a change's outcome above the lists once no dialog is open", () => {
+  const done = shown(
+    { writeNotice: { kind: "success", text: "Merged pull request #8" } },
+    null,
+    true,
+  );
+  expect(done).toContain("Merged pull request #8");
+  expect(done).toContain('role="status"');
+  const unknown = shown(
+    { writeNotice: { kind: "warning", text: "No answer came back from GitHub" } },
+    null,
+    true,
+  );
+  expect(unknown).toContain('role="alert"');
+  expect(unknown).toContain("cds--inline-notification--warning");
 });

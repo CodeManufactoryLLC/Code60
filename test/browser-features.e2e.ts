@@ -20,7 +20,13 @@ import {
   openProject,
 } from "./fixtures/browser-app.js";
 import { commitFixture } from "./fixtures/git-repository.js";
-import { fakeGithub, issueFixture, json, pullFixture } from "./support/fake-github.js";
+import {
+  fakeGithub,
+  issueFixture,
+  json,
+  pullFixture,
+  readOnlyRequest,
+} from "./support/fake-github.js";
 import { syntheticSecret } from "./support/synthetic-secrets.js";
 
 test("browser: skips pairing by default and can require or skip it again without restarting work", async ({
@@ -545,6 +551,7 @@ test("browser: Carbon application navigation, appearance controls and retained d
     const primary = nav.getByRole("tablist", { name: "Primary", exact: true });
     await expect(primary.getByRole("tab")).toHaveText([
       "Home",
+      "Inbox",
       "Projects",
       "Search",
       "Chat",
@@ -1553,7 +1560,24 @@ test("browser: GitHub page switches between the open projects' repositories", as
       "Author",
       "Checks",
       "Updated",
+      // The row menu's column, named for screen readers only.
+      "Actions",
     ]);
+    // Each row's changes sit in its own menu; a passed pull request has nothing to rerun.
+    await pulls.getByRole("button", { name: "Actions for #4", exact: true }).click();
+    const menu = page.getByRole("menu");
+    await expect(menu.getByRole("menuitem")).toHaveText([
+      "Comment",
+      "Merge",
+      "Rerun Failed Checks",
+      "Close",
+    ]);
+    await expect(menu.getByRole("menuitem", { name: "Rerun Failed Checks" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    await page.keyboard.press("Escape");
+    await expect(menu).toHaveCount(0);
     // The number is its own column; the title is the link.
     await expect(pulls.getByRole("row").nth(1).getByRole("cell").first()).toHaveText("#4");
     const link = pulls.getByRole("link", { name: "beta pull 4", exact: true });
@@ -1616,15 +1640,11 @@ test("browser: GitHub page switches between the open projects' repositories", as
       "https://github.com/acme/alpha",
     );
     const read = github.requests.slice(before);
-    expect(read.map((request) => request.url.pathname).sort()).toEqual([
-      "/repos/acme/alpha/commits/sha1/check-runs",
-      "/repos/acme/alpha/commits/sha2/check-runs",
-      "/repos/acme/alpha/issues",
-      "/repos/acme/alpha/pulls",
-    ]);
+    // One GraphQL read covers pull requests, their checks and issues.
+    expect(read.map((request) => request.url.pathname)).toEqual(["/graphql"]);
     // SEC-4.5.3 and SEC-4.5.4: read-only requests to api.github.com, and the token only there.
     for (const request of github.requests) {
-      expect(request.method).toBe("GET");
+      expect(readOnlyRequest(request)).toBe(true);
       expect(request.url.origin).toBe("https://api.github.com");
     }
     expect(await page.content()).not.toContain(token);
@@ -2468,10 +2488,11 @@ test("browser: top-level Chat button opens Relay with Carbon Chat History at the
 
     const sidebar = page.locator("#navigation-sidebar");
     await openNavigation(page);
-    // Left nav has top-level Home, Projects (the task page), Search, Chat and Assistants rows,
-    // no Develop or Chat sections, and no projects tree node.
+    // Left nav has top-level Home, Inbox, Projects (the task page), Search, Chat and Assistants
+    // rows, no Develop or Chat sections, and no projects tree node.
     await expect(sidebar.locator(".product-nav-primary [role=tab]")).toHaveText([
       "Home",
+      "Inbox",
       "Projects",
       "Search",
       "Chat",

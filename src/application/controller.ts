@@ -371,6 +371,7 @@ export class ApplicationHost {
   private orchestration: OrchestrationProvider = {
     provider: null,
     allowAll: true,
+    githubAutoApproval: false,
     connection: "idle",
     error: null,
   };
@@ -782,8 +783,7 @@ export class ApplicationHost {
       database: () => this.database,
       databaseError: () => this.databaseError,
       projectEntries: () => this.projects,
-      pluginRevisions: () => this.plugins.revisions(),
-      plugins: () => this.plugins.states(),
+      plugins: () => this.plugins,
       configurations: () => this.configurations,
       commands: () => this.commands,
       config: () => this.config,
@@ -1372,6 +1372,7 @@ export class ApplicationHost {
         this.orchestration = {
           provider: this.agentSetup.record?.primary ?? null,
           allowAll: this.orchestration.allowAll,
+          githubAutoApproval: this.orchestration.githubAutoApproval ?? false,
           connection: "idle",
           error: null,
         };

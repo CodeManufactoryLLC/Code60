@@ -63,6 +63,15 @@ export class HostProviders {
       );
     }
     try {
+      orchestration.githubAutoApproval =
+        (await this.ports.preferences.githubAutoApproval?.()) ?? false;
+    } catch {
+      orchestration.githubAutoApproval = false;
+      warnings.push(
+        "Could not read GitHub auto-approval. Code60 will ask before each GitHub change an agent makes.",
+      );
+    }
+    try {
       await this.globalRules.load();
     } catch {
       warnings.push(
@@ -196,6 +205,23 @@ export class HostProviders {
       this.ports.setOrchestration({ ...this.ports.orchestration(), allowAll: enabled });
       this.ports.changed();
     });
+  }
+
+  /** Settings → Auto-Approve: agents' changes on GitHub, which `allowAll` never covers. */
+  setGithubAutoApproval(enabled: boolean): Promise<void> {
+    return this.ports.exclusive(async () => {
+      if (!this.ports.preferences.setGithubAutoApproval)
+        throw new Error("GitHub auto-approval cannot be saved");
+      await this.ports.preferences.setGithubAutoApproval(enabled);
+      this.ports.setOrchestration({ ...this.ports.orchestration(), githubAutoApproval: enabled });
+      this.ports.changed();
+    });
+  }
+
+  /** The project trust dialog's choice: every auto-approval off, so each action asks. */
+  async disableAutoApproval(): Promise<void> {
+    await this.setOrchestrationAutoApproval(false);
+    if (this.ports.orchestration().githubAutoApproval) await this.setGithubAutoApproval(false);
   }
 
   setOrchestrationProvider(value: string | null): Promise<void> {
