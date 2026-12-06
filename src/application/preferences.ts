@@ -42,6 +42,9 @@ export interface DesktopPreferences {
   setPolling?(settings: PollSettingsPatch): Promise<void>;
   orchestrationAutoApproval?(): Promise<boolean>;
   setOrchestrationAutoApproval?(enabled: boolean): Promise<void>;
+  /** Whether agents' GitHub changes go ahead without asking; off unless saved on. */
+  githubAutoApproval?(): Promise<boolean>;
+  setGithubAutoApproval?(enabled: boolean): Promise<void>;
   /** The user's global rules for agents; empty when none are saved. */
   globalRules?(): Promise<string>;
   setGlobalRules?(rules: string): Promise<void>;
@@ -181,6 +184,13 @@ export function filePreferences(file: string): DesktopPreferences & {
     },
     setOrchestrationAutoApproval(enabled) {
       return update({ orchestrationAutoApproval: parseBoolean(enabled) });
+    },
+    async githubAutoApproval() {
+      const value = (await load(true)).githubAutoApproval;
+      return value === undefined ? false : parseBoolean(value);
+    },
+    setGithubAutoApproval(enabled) {
+      return update({ githubAutoApproval: parseBoolean(enabled) });
     },
     async globalRules() {
       const value = (await load(true)).globalRules;

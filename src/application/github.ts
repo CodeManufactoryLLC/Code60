@@ -8,6 +8,8 @@ import {
   type GithubRepository,
   type GithubRepositoryTarget,
   type GithubTool,
+  type GithubWrite,
+  type GithubWriteResult,
   parseGithubTool,
 } from "../bridge/index.js";
 import type { CredentialStorePort } from "../platform/index.js";
@@ -388,20 +390,106 @@ export class GithubService {
     }
   }
 
-  /** Read-only agent tools (SEC-4.5.5). Errors carry fixed messages only. */
+  /** The token and the project's github.com repository, or a fixed error saying what is missing. */
+  private async target(
+    directory: string | null,
+    signal?: AbortSignal,
+  ): Promise<{ token: string; repository: GithubRepository }> {
+    const token = await this.token(signal);
+    if (!token) throw new Error(NOT_CONNECTED);
+    if (!directory) throw new Error("Open a Git project before using GitHub.");
+    const repository = await this.repository(directory, signal);
+    if (repository === "no-remote") throw new Error("This project has no origin remote.");
+    if (repository === "not-github")
+      throw new Error("This project's origin remote is not a github.com repository.");
+    return { token, repository };
+  }
+
+  /**
+   * One change from the fixed list (SEC-4.5.4) to the project's repository, sent once. The
+   * shared overview of that repository is dropped afterwards, so the next read shows the change.
+   */
+  async write(
+    directory: string | null,
+    write: GithubWrite,
+    signal?: AbortSignal,
+  ): Promise<GithubWriteResult> {
+    const { token, repository } = await this.target(directory, signal);
+    return this.send(token, repository, write, signal);
+  }
+
+  /**
+   * One change an agent asked for (SEC-4.5.7). The repository is resolved first, so a missing
+   * connection or remote fails before anyone is asked. `approve` then gets a title naming the
+   * change and the repository, and nothing is sent unless it resolves true. After approval the
+   * repository is resolved again and must still be the one approved. Failures are fixed text.
+   */
+  async agentWrite(
+    directory: string | null,
+    write: GithubWrite,
+    approve: (title: string) => Promise<boolean>,
+  ): Promise<{ repository: string; done: true; rerun?: number }> {
+    const approved = await this.target(directory);
+    const name = `${approved.repository.owner}/${approved.repository.name}`;
+    if (!(await approve(githubWriteTitle(write, name))))
+      throw new Error("The user did not allow this GitHub change. Nothing was sent.");
+    // The approved change is sent even if the agent stops waiting: once allowed, it is the user's.
+    const { token, repository } = await this.target(directory);
+    if (`${repository.owner}/${repository.name}`.toLowerCase() !== name.toLowerCase())
+      throw new Error(
+        "This project's origin remote changed during the approval. Nothing was sent.",
+      );
+    const result = await this.send(token, repository, write);
+    if (result.done)
+      return {
+        repository: name,
+        done: true,
+        ...(result.rerun === undefined ? {} : { rerun: result.rerun }),
+      };
+    if (result.uncertain)
+      throw new Error(
+        "GitHub did not answer, so this change may or may not have happened. Read the item again before trying again.",
+      );
+    throw new GithubError(result.problem ?? "invalid-response");
+  }
+
+  private async send(
+    token: string,
+    repository: GithubRepository,
+    write: GithubWrite,
+    signal?: AbortSignal,
+  ): Promise<GithubWriteResult> {
+    const changed = () => {
+      const suffix = `:${repository.owner}/${repository.name}`.toLowerCase();
+      for (const key of [...this.overviews.keys()])
+        if (key.endsWith(suffix)) this.overviews.delete(key);
+    };
+    try {
+      const { rerun } = await this.call(token, () =>
+        this.client.write(token, repository, write, signal),
+      );
+      changed();
+      return {
+        done: true,
+        problem: null,
+        uncertain: false,
+        ...(rerun === undefined ? {} : { rerun }),
+      };
+    } catch (error) {
+      if (!(error instanceof GithubError)) throw error;
+      if (error.uncertain) changed();
+      return { done: false, problem: error.problem, uncertain: error.uncertain };
+    }
+  }
+
+  /** Read agent tools (SEC-4.5.7). Errors carry fixed messages only. */
   async tool(
     name: GithubTool,
     args: unknown,
     directory: string | null,
     signal?: AbortSignal,
   ): Promise<unknown> {
-    const token = await this.token(signal);
-    if (!token) throw new Error(NOT_CONNECTED);
-    if (!directory) throw new Error("Open a Git project before reading GitHub.");
-    const repository = await this.repository(directory, signal);
-    if (repository === "no-remote") throw new Error("This project has no origin remote.");
-    if (repository === "not-github")
-      throw new Error("This project's origin remote is not a github.com repository.");
+    const { token, repository } = await this.target(directory, signal);
     const base = { repository: `${repository.owner}/${repository.name}`, notice: NOTICE };
     if (name === "code60_github_checks") {
       const { ref } = parseGithubTool(name, args);
@@ -441,5 +529,27 @@ export class GithubService {
       this.client.checkRuns(token, repository, pull.head, signal),
     );
     return { ...base, pullRequest: { ...pull, checks: checks.summary } };
+  }
+}
+
+const COMMENT_PREVIEW = 2_000;
+/** What the user is asked to allow: the change, the item and the repository, in plain words. */
+export function githubWriteTitle(write: GithubWrite, repository: string): string {
+  const item = `${"target" in write && write.target === "issue" ? "issue" : "pull request"} #${write.number}`;
+  const commit = (head: string) => `head commit ${head.slice(0, 7)}`;
+  switch (write.action) {
+    case "comment": {
+      const body =
+        write.body.length > COMMENT_PREVIEW
+          ? `${write.body.slice(0, COMMENT_PREVIEW)}…`
+          : write.body;
+      return `GitHub: comment on ${item} in ${repository} as the connected account:\n\n${body}`;
+    }
+    case "merge":
+      return `GitHub: merge ${item} in ${repository} (${write.method}, ${commit(write.head)})`;
+    case "set-state":
+      return `GitHub: ${write.state === "closed" ? "close" : "reopen"} ${item} in ${repository}`;
+    case "rerun-failed":
+      return `GitHub: rerun the failed GitHub Actions runs of ${item} in ${repository} (${commit(write.head)})`;
   }
 }

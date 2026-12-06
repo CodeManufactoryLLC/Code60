@@ -59,7 +59,7 @@ const body = (value: string | null | undefined) => {
     bodyTruncated: text.length > GITHUB_LIMITS.body,
   };
 };
-const pull = (value: z.infer<typeof pullRequest>): GithubPullRequest & { head: string } => ({
+const pull = (value: z.infer<typeof pullRequest>): GithubPullRequest => ({
   number: value.number,
   title: value.title,
   author: value.user?.login ?? null,
@@ -125,6 +125,34 @@ function problem(error: unknown, now: number): GithubError {
   return new GithubError(status >= 500 ? "network" : "invalid-response");
 }
 
+/**
+ * The fixed problem for a failed write. GitHub answers a change it refuses because of the item's
+ * state with 405, 409 or 422. A transport failure or a server error may have applied the change,
+ * so it is marked uncertain and never sent again (SEC-4.3.6).
+ */
+function writeProblem(error: unknown, now: number): GithubError {
+  const status = (error as { status?: unknown }).status;
+  if (
+    error instanceof Error &&
+    error.name === "HttpError" &&
+    [405, 409, 422].includes(status as number)
+  )
+    return new GithubError("conflict");
+  const read = problem(error, now);
+  return read.problem === "network" ? new GithubError("network", null, true) : read;
+}
+
+const FAILED_CONCLUSIONS = new Set(["failure", "timed_out", "cancelled", "startup_failure"]);
+const workflowRuns = z.object({
+  workflow_runs: z.array(
+    z.object({
+      id: z.number().int().positive(),
+      head_sha: z.string().max(100),
+      conclusion: z.string().max(40).nullable(),
+    }),
+  ),
+});
+
 /** Octokit reports a 304 Not Modified as an `HttpError` too. */
 const notModified = (error: unknown) =>
   error instanceof Error &&
@@ -189,6 +217,7 @@ export const GITHUB_OVERVIEW_QUERY = `query Code60Overview($owner: String!, $nam
         title
         isDraft
         headRefName
+        headRefOid
         baseRefName
         updatedAt
         author { login }
@@ -224,6 +253,7 @@ const overviewData = z.object({
           title: clip(GITHUB_LIMITS.title),
           isDraft: z.boolean(),
           headRefName: z.string().max(300),
+          headRefOid: z.string().max(100),
           baseRefName: z.string().max(300),
           updatedAt: z.string().max(40),
           author,
@@ -404,6 +434,84 @@ export function octokitGithub(network: typeof fetch, now: () => number = Date.no
     forget() {
       remembered.clear();
     },
+    async write(token, { owner, name }, write, signal) {
+      const send = async (
+        route: `${"POST" | "PATCH" | "PUT"} /${string}`,
+        parameters: Record<string, unknown>,
+      ): Promise<unknown> => {
+        try {
+          return (
+            await octokit.request(route, {
+              ...parameters,
+              headers: headers(token),
+              request: signal ? { signal } : {},
+            })
+          ).data;
+        } catch (error) {
+          if (signal?.aborted) throw error;
+          throw writeProblem(error, now());
+        }
+      };
+      const repository = { owner, repo: name };
+      if (write.action === "comment") {
+        // A pull request's conversation comments are its issue comments.
+        await send("POST /repos/{owner}/{repo}/issues/{issue_number}/comments", {
+          ...repository,
+          issue_number: write.number,
+          body: write.body,
+        });
+        return {};
+      }
+      if (write.action === "merge") {
+        const merged = z.object({ merged: z.boolean() }).safeParse(
+          await send("PUT /repos/{owner}/{repo}/pulls/{pull_number}/merge", {
+            ...repository,
+            pull_number: write.number,
+            merge_method: write.method,
+            sha: write.head,
+          }),
+        );
+        if (!merged.success) throw new GithubError("invalid-response");
+        if (!merged.data.merged) throw new GithubError("conflict");
+        return {};
+      }
+      if (write.action === "set-state") {
+        const changed = z
+          .object({ state: z.string().max(20) })
+          .safeParse(
+            await send(
+              write.target === "pull"
+                ? "PATCH /repos/{owner}/{repo}/pulls/{number}"
+                : "PATCH /repos/{owner}/{repo}/issues/{number}",
+              { ...repository, number: write.number, state: write.state },
+            ),
+          );
+        if (!changed.success) throw new GithubError("invalid-response");
+        if (changed.data.state !== write.state) throw new GithubError("conflict");
+        return {};
+      }
+      const { workflow_runs: runs } = await get(
+        token,
+        "GET /repos/{owner}/{repo}/actions/runs",
+        { ...repository, head_sha: write.head, per_page: GITHUB_LIMITS.workflowRuns },
+        workflowRuns,
+        signal,
+      );
+      // Only runs of the commit that was shown, whatever GitHub's filter returned.
+      const failed = runs.filter(
+        (run) =>
+          run.head_sha === write.head && run.conclusion && FAILED_CONCLUSIONS.has(run.conclusion),
+      );
+      let rerun = 0;
+      for (const run of failed) {
+        await send("POST /repos/{owner}/{repo}/actions/runs/{run_id}/rerun-failed-jobs", {
+          ...repository,
+          run_id: run.id,
+        });
+        rerun += 1;
+      }
+      return { rerun };
+    },
     async overview(token, { owner, name }, signal) {
       let data: unknown;
       let responseHeaders: Headers;
@@ -455,6 +563,7 @@ export function octokitGithub(network: typeof fetch, now: () => number = Date.no
           branch: pull.headRefName,
           base: pull.baseRefName,
           updatedAt: pull.updatedAt,
+          head: pull.headRefOid,
           checks: unreadable.has(index) ? null : summarizeRollup(pull.statusCheckRollup),
         })),
         issues: issues.nodes.slice(0, GITHUB_LIMITS.list).map((issue) => ({

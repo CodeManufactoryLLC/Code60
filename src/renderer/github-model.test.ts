@@ -5,6 +5,9 @@ import type {
   GithubOverview,
   GithubOverviewRequest,
   GithubRepositories,
+  GithubWrite,
+  GithubWriteRequest,
+  GithubWriteResult,
 } from "../bridge/index.js";
 import {
   createGithubModel,
@@ -15,6 +18,7 @@ import {
   githubReadOnly,
   githubRepositoryKey,
   githubRepositoryLabel,
+  githubWriteNotice,
   initialGithubView,
   resolveGithubRepository,
 } from "./github-model.js";
@@ -75,6 +79,8 @@ function backend(
     repositories: options.repositories ?? twoRepositories(),
     /** Answers for the next overview reads, before the default; a function gates a reply. */
     overviews: [] as (GithubOverview | (() => Promise<GithubOverview>))[],
+    /** Answers for the next writes, before success; an Error is thrown, a function gates. */
+    writes: [] as (GithubWriteResult | Error | (() => Promise<GithubWriteResult>))[],
   };
   const stored = () =>
     world.status === "connected" || world.status === "temporary" || world.status === "environment";
@@ -114,6 +120,17 @@ function backend(
       return target
         ? ready(target.repository.owner, target.repository.name)
         : ready("acme", "selected");
+    },
+    githubWrite: async (request: GithubWriteRequest): Promise<GithubWriteResult> => {
+      calls.push({
+        write: request.write,
+        project: request.projectId,
+        epoch: request.databaseEpoch,
+      });
+      const next = world.writes.shift();
+      if (next instanceof Error) throw next;
+      if (typeof next === "function") return next();
+      return next ?? { done: true, problem: null, uncertain: false };
     },
   };
   const views: GithubView[] = [];
@@ -651,4 +668,102 @@ it("drops a poll that a newer action has superseded", async () => {
   slow.release();
   await polling;
   expect(last()).toMatchObject({ selected: "acme/api", overview: { repository: { name: "api" } } });
+});
+
+const HEAD = "0123456789abcdef0123456789abcdef01234567";
+const merge: GithubWrite = { action: "merge", number: 42, method: "squash", head: HEAD };
+
+it("says what each change did, might have done, or why GitHub refused it", () => {
+  const done = { done: true, problem: null, uncertain: false };
+  expect(
+    githubWriteNotice({ action: "comment", target: "issue", number: 3, body: "hi" }, done),
+  ).toEqual({ kind: "success", text: "Commented on issue #3" });
+  expect(githubWriteNotice(merge, done).text).toBe("Merged pull request #42");
+  expect(
+    githubWriteNotice({ action: "set-state", target: "pull", number: 5, state: "closed" }, done)
+      .text,
+  ).toBe("Closed pull request #5");
+  expect(
+    githubWriteNotice({ action: "set-state", target: "issue", number: 5, state: "open" }, done)
+      .text,
+  ).toBe("Reopened issue #5");
+  const rerun: GithubWrite = { action: "rerun-failed", number: 42, head: HEAD };
+  expect(githubWriteNotice(rerun, { ...done, rerun: 1 }).text).toBe(
+    "Started 1 failed workflow run of pull request #42 again",
+  );
+  expect(githubWriteNotice(rerun, { ...done, rerun: 3 }).text).toContain("3 failed workflow runs");
+  expect(githubWriteNotice(rerun, { ...done, rerun: 0 }).text).toBe(
+    "No failed GitHub Actions runs to start again for pull request #42",
+  );
+  const unknown = githubWriteNotice(merge, { done: false, problem: "network", uncertain: true });
+  expect(unknown.kind).toBe("warning");
+  expect(unknown.text).toContain("may or may not have happened");
+  expect(githubWriteNotice(merge, { done: false, problem: "conflict", uncertain: false })).toEqual({
+    kind: "error",
+    text: "Could not merge pull request #42: GitHub refused this change in the item's current state",
+  });
+});
+
+it("writes through the shown repository's project, then reads the list again", async () => {
+  const { model, calls, last } = backend();
+  await model.load({ selectedProjectId: HOTFIX });
+  calls.length = 0;
+  const notice = await model.write(merge);
+  expect(notice).toEqual({ kind: "success", text: "Merged pull request #42" });
+  // The sidebar's project names the repository; the list and the repository are read again.
+  expect(calls).toEqual([
+    { write: merge, project: HOTFIX, epoch: 3 },
+    "repositories",
+    { overview: HOTFIX, epoch: 3 },
+  ]);
+  expect(last()).toMatchObject({ writing: false, writeNotice: notice, selected: "acme/api" });
+  model.dismissNotice();
+  expect(last().writeNotice).toBeNull();
+});
+
+it("reads again after an unknown outcome, but not after a refusal or a failed request", async () => {
+  const { model, calls, world, last } = backend();
+  await model.load({ selectedProjectId: WIDGETS });
+  calls.length = 0;
+  world.writes.push({ done: false, problem: "network", uncertain: true });
+  expect((await model.write(merge))?.kind).toBe("warning");
+  expect(calls).toHaveLength(3);
+  calls.length = 0;
+  world.writes.push({ done: false, problem: "conflict", uncertain: false });
+  expect((await model.write(merge))?.kind).toBe("error");
+  world.writes.push(new Error("The backend stopped"));
+  expect(await model.write(merge)).toEqual({ kind: "error", text: "The backend stopped." });
+  // Each was sent once; nothing was read again or retried.
+  expect(calls).toEqual([
+    { write: merge, project: WIDGETS, epoch: 3 },
+    { write: merge, project: WIDGETS, epoch: 3 },
+  ]);
+  expect(last().writing).toBe(false);
+});
+
+it("sends one change at a time, and none without a readable connection or an open project", async () => {
+  const { model, calls, world, last } = backend();
+  expect(await model.write(merge)).toBeNull();
+  await model.load({ selectedProjectId: WIDGETS });
+  calls.length = 0;
+  const held = gate<GithubWriteResult>({ done: true, problem: null, uncertain: false });
+  world.writes.push(held.reply);
+  const first = model.write(merge);
+  await settle();
+  expect(last().writing).toBe(true);
+  expect(await model.write(merge)).toBeNull();
+  held.release();
+  await first;
+  expect(
+    calls.filter((call) => typeof call === "object" && call !== null && "write" in call),
+  ).toHaveLength(1);
+
+  // The shown repository's projects all closed: nothing is sent, and the page says why.
+  world.repositories = { databaseEpoch: 3, repositories: [], otherProjects: 0 };
+  await model.refresh();
+  calls.length = 0;
+  expect((await model.write(merge))?.text).toBe(
+    "Open this repository's project in Code60 before changing it on GitHub",
+  );
+  expect(calls).toEqual([]);
 });

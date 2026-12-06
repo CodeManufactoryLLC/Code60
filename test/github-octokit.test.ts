@@ -198,6 +198,7 @@ describe("octokitGithub overview", () => {
     title: `Pull ${number}`,
     isDraft: number === 2,
     headRefName: `feature-${number}`,
+    headRefOid: `${number}`.repeat(40),
     baseRefName: "main",
     updatedAt: "2026-11-05T15:00:00Z",
     author: number === 3 ? null : { login: "octo" },
@@ -275,6 +276,7 @@ describe("octokitGithub overview", () => {
       branch: "feature-2",
       base: "main",
       updatedAt: "2026-11-05T15:00:00Z",
+      head: "2".repeat(40),
       checks: { state: "pending", total: 3, failed: 0, pending: 2 },
     });
     expect(pullRequests[2]?.author).toBeNull();
@@ -392,5 +394,138 @@ describe("octokitGithub conditional requests", () => {
     const stray = octokitGithub(async () => new Response(null, { status: 304 }));
     const error = await stray.issue(TOKEN, repository, 3).catch((cause: unknown) => cause);
     expect((error as GithubError).problem).toBe("invalid-response");
+  });
+});
+
+describe("octokitGithub writes", () => {
+  const HEAD = "a".repeat(40);
+  const record = (answer: (path: string, method: string) => Response) => {
+    const sent: { method: string; path: string; body: unknown }[] = [];
+    const network: typeof fetch = async (input, init) => {
+      const url = new URL(String(input));
+      const method = init?.method ?? "GET";
+      sent.push({
+        method,
+        path: `${url.pathname}${url.search}`,
+        body: typeof init?.body === "string" ? JSON.parse(init.body) : null,
+      });
+      expect(new Headers(init?.headers).get("authorization")).toBe(`Bearer ${TOKEN}`);
+      return answer(url.pathname, method);
+    };
+    return { sent, client: octokitGithub(network) };
+  };
+
+  it("sends each allowed change once, to the fixed endpoint for it", async () => {
+    const { sent, client } = record((path, method) => {
+      if (path.endsWith("/merge")) return json({ merged: true, sha: "x" });
+      if (method === "PATCH") return json({ state: "closed", number: 7 });
+      if (path.endsWith("/comments")) return json({ id: 1 }, 201);
+      return json({}, 404);
+    });
+    expect(
+      await client.write(TOKEN, repository, {
+        action: "comment",
+        target: "pull",
+        number: 7,
+        body: "Looks good",
+      }),
+    ).toEqual({});
+    await client.write(TOKEN, repository, {
+      action: "merge",
+      number: 7,
+      method: "squash",
+      head: HEAD,
+    });
+    await client.write(TOKEN, repository, {
+      action: "set-state",
+      target: "issue",
+      number: 7,
+      state: "closed",
+    });
+    await client.write(TOKEN, repository, {
+      action: "set-state",
+      target: "pull",
+      number: 7,
+      state: "closed",
+    });
+    expect(sent).toEqual([
+      {
+        method: "POST",
+        path: "/repos/acme/widgets/issues/7/comments",
+        body: { body: "Looks good" },
+      },
+      {
+        method: "PUT",
+        path: "/repos/acme/widgets/pulls/7/merge",
+        body: { merge_method: "squash", sha: HEAD },
+      },
+      { method: "PATCH", path: "/repos/acme/widgets/issues/7", body: { state: "closed" } },
+      { method: "PATCH", path: "/repos/acme/widgets/pulls/7", body: { state: "closed" } },
+    ]);
+  });
+
+  it("reruns only the failed GitHub Actions runs of the commit that was shown", async () => {
+    const { sent, client } = record((path) =>
+      path.endsWith("/actions/runs")
+        ? json({
+            total_count: 4,
+            workflow_runs: [
+              { id: 11, head_sha: HEAD, conclusion: "failure" },
+              { id: 12, head_sha: HEAD, conclusion: "success" },
+              { id: 13, head_sha: HEAD, conclusion: "timed_out" },
+              { id: 14, head_sha: "b".repeat(40), conclusion: "failure" },
+              { id: 15, head_sha: HEAD, conclusion: null },
+            ],
+          })
+        : new Response(null, { status: 201 }),
+    );
+    expect(
+      await client.write(TOKEN, repository, { action: "rerun-failed", number: 7, head: HEAD }),
+    ).toEqual({ rerun: 2 });
+    expect(sent.map(({ method, path }) => `${method} ${path}`)).toEqual([
+      `GET /repos/acme/widgets/actions/runs?head_sha=${HEAD}&per_page=100`,
+      "POST /repos/acme/widgets/actions/runs/11/rerun-failed-jobs",
+      "POST /repos/acme/widgets/actions/runs/13/rerun-failed-jobs",
+    ]);
+  });
+
+  it("reports refusals as conflicts and never sends a failed change again", async () => {
+    const merge = { action: "merge", number: 7, method: "merge", head: HEAD } as const;
+    const cases: [Response | Error, string, boolean][] = [
+      [json({ message: "Pull Request is not mergeable SECRET-TEXT" }, 405), "conflict", false],
+      [json({ message: "Head branch was modified" }, 409), "conflict", false],
+      [json({ message: "Merge commits are not allowed" }, 422), "conflict", false],
+      [json({ merged: false }), "conflict", false],
+      [json({ message: "Not Found" }, 404), "not-found", false],
+      [json({ message: "Resource not accessible" }, 403), "forbidden", false],
+      [json({}, 429, { "retry-after": "10" }), "rate-limited", false],
+      // No answer, or a server error: the merge may have happened.
+      [json({ message: "Server Error" }, 502), "network", true],
+      [new Error("Network request failed or outcome is uncertain"), "network", true],
+      [json({ unexpected: true }), "invalid-response", false],
+    ];
+    for (const [answer, expected, uncertain] of cases) {
+      let calls = 0;
+      const client = octokitGithub(async () => {
+        calls++;
+        if (answer instanceof Error) throw answer;
+        return answer.clone();
+      });
+      const error = await client.write(TOKEN, repository, merge).catch((cause: unknown) => cause);
+      expect(calls, expected).toBe(1);
+      expect((error as GithubError).problem, expected).toBe(expected);
+      expect((error as GithubError).uncertain, expected).toBe(uncertain);
+      expect((error as GithubError).message).not.toContain("SECRET-TEXT");
+    }
+    // A state change GitHub did not make is not reported as done.
+    const unchanged = await octokitGithub(async () => json({ state: "open" }))
+      .write(TOKEN, repository, {
+        action: "set-state",
+        target: "issue",
+        number: 7,
+        state: "closed",
+      })
+      .catch((cause: unknown) => cause);
+    expect((unchanged as GithubError).problem).toBe("conflict");
   });
 });

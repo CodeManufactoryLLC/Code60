@@ -30,7 +30,7 @@ tags:
 
 # ADR: GitHub Integration on Octokit Behind a Code60 Port
 
-Status: accepted 2026-12-05. Steps 2 and 3 of section 2.7 are implemented; steps 4 and 5 are not.
+Status: accepted 2026-12-05. Steps 2 to 4 of section 2.7 are implemented; step 5 is not.
 
 ## 1. Context and motivation
 
@@ -81,7 +81,7 @@ The GitHub page and the agent tools keep sharing one `GithubService`.
 
 - Every write is a named port operation on an allowlist; there is no general request passthrough.
 - A write from the GitHub page is the user's own click; merge and close also ask for confirmation in the page.
-- A write from an agent tool is a permission ask through the kernel gate (K3, `KB-ARCH-013`): once-only option (`SEC-2.2.1`), denied when headless, and kept on the run record. Tools stay on project chat orchestrators only (`SEC-4.5.7`).
+- A write from an agent tool is an ask that Code60 itself adds to the run's pending approvals (`Run.askUser`), so the user is asked whatever the agent or provider decides. Only the user answers it: no provider rule and not the general auto-approval. A separate "Auto-approve GitHub changes by agents" setting, off by default, skips it. Denied when headless or when the tool call is withdrawn, and kept on the run record. Tools stay on project chat orchestrators only (`SEC-4.5.7`).
 - Writes are never retried automatically. After a network failure the result is reported as unknown and the next read shows what happened.
 - Git pushes stay out of the integration: the token is never given to Git (`SEC-4.5.3` unchanged).
 
@@ -97,7 +97,7 @@ The GitHub page and the agent tools keep sharing one `GithubService`.
 1. This ADR and draft `SEC-4.5` changes.
 2. Port (`github-port.ts`) and Octokit adapter (`github-octokit.ts`) replace `github-client.ts`, same behavior, reads only. Done.
 3. Shared reads, ETags, rate-limit pause and GraphQL overview. Done.
-4. Writes from the page, then from agent tools through the kernel gate.
+4. Writes (comment, merge at the shown head, close or reopen, rerun failed checks) from the page, then from agent tools behind Code60's own ask. Done.
 5. Authentication upgrade.
 
 ## 3. Tradeoffs

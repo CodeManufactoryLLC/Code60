@@ -323,12 +323,6 @@ export const DEBUG_FLOOR_EVENTS: ReadonlySet<DebugEventCode> = new Set(["workflo
 const DEBUG_OWNERS = ["supervisor", "relay", "person"] as const;
 export type DebugOwner = (typeof DEBUG_OWNERS)[number];
 
-export const DEBUG_OWNER_LABELS: Readonly<Record<DebugOwner, string>> = {
-  supervisor: "Code60 is repairing this",
-  relay: "Relay is working on this",
-  person: "Waiting on you",
-};
-
 /**
  * Why a case reached a person. Every case a person owns names one, which is how "people last"
  * is checked: a floor item, Relay asking, Relay out of budget, or Relay switched off or
@@ -354,13 +348,6 @@ export const DEBUG_PERSON_REASON_LABELS: Readonly<Record<DebugPersonReason, stri
 /** The one thing that happens next on an open case, and by when. */
 const DEBUG_NEXT_ACTIONS = ["repair", "brief_relay", "await_relay", "await_person"] as const;
 export type DebugNextAction = (typeof DEBUG_NEXT_ACTIONS)[number];
-
-export const DEBUG_NEXT_LABELS: Readonly<Record<DebugNextAction, string>> = {
-  repair: "Code60 will try a repair",
-  brief_relay: "Code60 will hand this to Relay",
-  await_relay: "Relay is looking into it",
-  await_person: "Code60 will check again",
-};
 
 const debugSymptomSchema = z.discriminatedUnion("source", [
   z.strictObject({
