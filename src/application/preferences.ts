@@ -10,6 +10,8 @@ import {
   parseGlobalRules,
   parseModelDefaults,
   parsePollSettings,
+  parseUserKeymap,
+  type UserKeymap,
 } from "../bridge/index.js";
 import {
   atomicReplace,
@@ -46,6 +48,9 @@ export interface DesktopPreferences {
   /** The user's global rules for agents; empty when none are saved. */
   globalRules?(): Promise<string>;
   setGlobalRules?(rules: string): Promise<void>;
+  /** The user's keyboard shortcut changes; empty when none are saved. */
+  keybindings?(): Promise<UserKeymap>;
+  setKeybindings?(keymap: UserKeymap): Promise<void>;
 }
 
 export function filePreferences(file: string): DesktopPreferences & {
@@ -193,6 +198,13 @@ export function filePreferences(file: string): DesktopPreferences & {
     },
     setGlobalRules(rules) {
       return update({ globalRules: parseGlobalRules(rules) });
+    },
+    async keybindings() {
+      const value = (await load(true)).keybindings;
+      return value === undefined ? { version: 1, bindings: [] } : parseUserKeymap(value);
+    },
+    setKeybindings(keymap) {
+      return update({ keybindings: parseUserKeymap(keymap) });
     },
   };
 }
