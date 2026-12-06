@@ -83,7 +83,11 @@ describe("octokitGithub", () => {
         }),
     });
     const client = octokitGithub(github.network);
-    expect(await client.account(TOKEN)).toEqual({ login: "octo", name: "Octo Cat" });
+    expect(await client.account(TOKEN)).toEqual({
+      login: "octo",
+      name: "Octo Cat",
+      expiresAt: null,
+    });
     expect(await client.pullRequests(TOKEN, repository)).toEqual([
       {
         number: 7,
@@ -527,5 +531,29 @@ describe("octokitGithub writes", () => {
       })
       .catch((cause: unknown) => cause);
     expect((unchanged as GithubError).problem).toBe("conflict");
+  });
+});
+
+describe("token expiry", () => {
+  const read = async (headers: Record<string, string>) => {
+    const github = fakeGithub(TOKEN, {
+      "/user": () => json({ login: "octo", name: null }, 200, headers),
+    });
+    return (await octokitGithub(github.network).account(TOKEN)).expiresAt;
+  };
+
+  it("reads when GitHub says the token expires, in UTC or with an offset", async () => {
+    expect(
+      await read({ "github-authentication-token-expiration": "2026-12-31 23:59:59 UTC" }),
+    ).toBe("2026-12-31T23:59:59.000Z");
+    expect(
+      await read({ "github-authentication-token-expiration": "2027-01-01 00:59:59 +0100" }),
+    ).toBe("2026-12-31T23:59:59.000Z");
+  });
+
+  it("reports no expiry when the header is absent or in another shape", async () => {
+    expect(await read({})).toBeNull();
+    for (const value of ["tomorrow", "2026-12-31", "2026-13-45 99:99:99 UTC", "x".repeat(50)])
+      expect(await read({ "github-authentication-token-expiration": value }), value).toBeNull();
   });
 });
