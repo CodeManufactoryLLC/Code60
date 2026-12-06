@@ -24,7 +24,7 @@ describe("parsePlaceProjectTask", () => {
   it("rejects bad indexes, statuses, revisions, identities and extra fields", () => {
     for (const index of [-1, 0.5, PROJECT_TASK_LIMIT + 1, "1", null, undefined])
       expect(() => parsePlaceProjectTask({ ...request, index })).toThrow();
-    expect(() => parsePlaceProjectTask({ ...request, status: "archived" })).toThrow();
+    expect(() => parsePlaceProjectTask({ ...request, status: "Archived" })).toThrow();
     expect(() => parsePlaceProjectTask({ ...request, revision: 0 })).toThrow();
     expect(() => parsePlaceProjectTask({ ...request, id: "not-a-uuid" })).toThrow();
     expect(() => parsePlaceProjectTask({ ...request, databaseEpoch: undefined })).toThrow();

@@ -1718,6 +1718,7 @@ describe("retained project runtimes", {
     await prepareRelay();
     const tasks = <M extends "list" | "save" | "place" | "delete">(method: M, input: unknown) =>
       controller.plugins.invoke("tasks", method, input);
+    const taskList = async (input: unknown) => (await tasks("list", input)).tasks;
     const epoch = controller.snapshot().databaseEpoch as number;
     // Relay mode requires the paired project identity on every task request.
     await expect(tasks("save", { name: "No project", status: "backlog" })).rejects.toThrow(
@@ -1727,7 +1728,9 @@ describe("retained project runtimes", {
     const b = await project("tasks-b");
     const identity = { projectId: a.id, databaseEpoch: epoch };
     const before = controller.snapshot().pluginRevisions?.tasks ?? 0;
-    const [created] = await tasks("save", {
+    const {
+      tasks: [created],
+    } = await tasks("save", {
       ...identity,
       name: "Write docs",
       status: "backlog",
@@ -1735,8 +1738,10 @@ describe("retained project runtimes", {
     if (!created) throw new Error("Task was not created");
     expect(created).toMatchObject({ name: "Write docs", description: "", revision: 1 });
     expect(controller.snapshot().pluginRevisions?.tasks).toBe(before + 1);
-    expect(await tasks("list", { projectId: b.id, databaseEpoch: epoch })).toEqual([]);
-    const [edited] = await tasks("save", {
+    expect(await taskList({ projectId: b.id, databaseEpoch: epoch })).toEqual([]);
+    const {
+      tasks: [edited],
+    } = await tasks("save", {
       ...identity,
       id: created.id,
       revision: 1,
@@ -1745,7 +1750,9 @@ describe("retained project runtimes", {
       status: "ready",
     });
     expect(edited).toMatchObject({ name: "Write the docs", status: "ready", revision: 2 });
-    const [moved] = await tasks("place", {
+    const {
+      tasks: [moved],
+    } = await tasks("place", {
       ...identity,
       id: created.id,
       status: "done",
@@ -1778,8 +1785,8 @@ describe("retained project runtimes", {
       expect.stringContaining('Delete "Write the docs"? This cannot be undone.'),
     );
     await controller.removeProject(a.path, epoch);
-    expect(await tasks("list", identity)).toHaveLength(1);
-    expect(await tasks("delete", { ...identity, id: created.id })).toEqual([]);
+    expect(await taskList(identity)).toHaveLength(1);
+    expect((await tasks("delete", { ...identity, id: created.id }))?.tasks).toEqual([]);
     await expect(tasks("delete", { ...identity, id: created.id })).rejects.toThrow(
       "This task no longer exists",
     );
@@ -1790,13 +1797,15 @@ describe("retained project runtimes", {
     // A closed project stays reachable by path while it is a recent project of this database.
     const recent = { projectPath: b.path, databaseEpoch: epoch };
     expect(controller.snapshot().projects.map((entry) => entry.path)).toContain(b.path);
-    const [later] = await tasks("save", {
+    const {
+      tasks: [later],
+    } = await tasks("save", {
       ...recent,
       name: "Later",
       status: "ready",
     });
     expect(later).toMatchObject({ name: "Later", status: "ready" });
-    expect(await tasks("list", recent)).toEqual([later]);
+    expect(await taskList(recent)).toEqual([later]);
     await expect(
       tasks("list", {
         projectPath: join(b.path, "elsewhere"),

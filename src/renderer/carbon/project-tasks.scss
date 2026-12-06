@@ -117,11 +117,11 @@
     }
   }
 
-  // Four columns that scroll sideways on narrow windows instead of squeezing cards.
+  // The project's columns, then New column; the board scrolls sideways instead of squeezing cards.
   .project-task-board {
     display: grid;
     flex: 1;
-    grid-template-columns: repeat(4, minmax(14rem, 1fr));
+    grid-template-columns: repeat(var(--project-task-columns, 4), minmax(14rem, 1fr)) max-content;
     gap: space.$spacing-05;
     min-height: 0;
     overflow: auto;
@@ -138,9 +138,57 @@
     border: 1px solid var(--cds-border-subtle-01);
   }
 
+  .project-task-column-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: space.$spacing-03;
+  }
+
   .project-task-column-title {
     @include type.type-style('heading-compact-01');
+    flex: 1;
+    min-width: 0;
     margin: 0;
+    padding-block-start: space.$spacing-02;
+    overflow-wrap: anywhere;
+  }
+
+  // New column sits after the last column at its natural width.
+  .project-task-column-add {
+    align-self: start;
+  }
+
+  .project-task-card-tags,
+  .project-task-details-tags,
+  .project-task-dialog-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: space.$spacing-02;
+    margin: space.$spacing-03 0 0;
+    padding: 0;
+    list-style: none;
+
+    .cds--tag {
+      max-inline-size: 12rem;
+      margin: 0;
+    }
+  }
+
+  .project-task-details-tags {
+    margin: 0;
+  }
+
+  .project-task-tags-field {
+    margin-block-start: space.$spacing-05;
+  }
+
+  .project-task-tag-input {
+    max-inline-size: 24rem;
+  }
+
+  .project-task-column-name {
+    max-inline-size: 20rem;
   }
 
   .project-task-count {

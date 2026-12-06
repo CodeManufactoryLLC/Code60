@@ -1242,11 +1242,11 @@
       "domain": "reference",
       "kind": "reference",
       "status": "active",
-      "summary": "Generated capability specs for Relay, Assistants, Custom Assistants, Projects, Workers, auto-approval, and activity display.",
+      "summary": "Generated capability specs for Relay, Assistants, Custom Assistants, Projects, Workers, auto-approval, and activity display. Project Tasks is under Plugins (KB-REF-020).",
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/orchestration.md",
-      "lines": 136,
-      "bytes": 10232,
+      "lines": 122,
+      "bytes": 8711,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
@@ -1722,11 +1722,11 @@
       "domain": "reference",
       "kind": "reference",
       "status": "active",
-      "summary": "Generated capability specs for Settings → Plugins, which switches first-party plugins on and off (KB-ARCH-016), and the OpenSpec plugin.",
+      "summary": "Generated capability specs for Settings → Plugins, which switches first-party plugins on and off (KB-ARCH-016), and the Project Tasks and OpenSpec plugins.",
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/plugins.md",
-      "lines": 52,
-      "bytes": 2931,
+      "lines": 66,
+      "bytes": 5024,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"

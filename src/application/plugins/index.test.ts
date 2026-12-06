@@ -4,6 +4,7 @@ import type { PluginSwitches } from "../../bridge/index.js";
 import {
   HostPlugins,
   migratePlugins,
+  PLUGIN_MIGRATIONS,
   type PluginHostPorts,
   pluginsBehind,
   preferenceSwitches,
@@ -80,14 +81,7 @@ function memorySwitches(saved: PluginSwitches = {}) {
 describe("HostPlugins", () => {
   function host(overrides: Partial<PluginHostPorts> = {}, switches = memorySwitches()) {
     const store = memoryStore();
-    migratePlugins(store, [
-      {
-        plugin: "tasks",
-        scripts: [
-          "CREATE TABLE code60_project_tasks (id TEXT PRIMARY KEY, project_path TEXT NOT NULL, name TEXT NOT NULL, description TEXT NOT NULL, status TEXT NOT NULL, position INTEGER NOT NULL, revision INTEGER NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)",
-        ],
-      },
-    ]);
+    migratePlugins(store, PLUGIN_MIGRATIONS);
     const changed = vi.fn();
     const plugins = new HostPlugins({
       project: () => "/repo",
@@ -107,16 +101,19 @@ describe("HostPlugins", () => {
   it("parses input, counts revisions per plugin and publishes each write", async () => {
     const { plugins, changed } = host();
     expect(plugins.revisions()).toEqual({});
-    const [task] = await plugins.invoke("tasks", "save", {
+    const {
+      tasks: [task],
+      columns,
+    } = await plugins.invoke("tasks", "save", {
       ...identity,
       name: "Write docs",
       status: "backlog",
     });
-    expect(task).toMatchObject({ name: "Write docs", description: "", revision: 1 });
+    expect(task).toMatchObject({ name: "Write docs", description: "", tags: [], revision: 1 });
     expect(plugins.revisions()).toEqual({ tasks: 1 });
     // Once when the saved switches are read, once for the write.
     expect(changed).toHaveBeenCalledTimes(2);
-    expect(await plugins.invoke("tasks", "list", identity)).toEqual([task]);
+    expect(await plugins.invoke("tasks", "list", identity)).toEqual({ columns, tasks: [task] });
     expect(plugins.revisions()).toEqual({ tasks: 1 });
   });
 
@@ -130,15 +127,76 @@ describe("HostPlugins", () => {
     ).rejects.toThrow();
     // A row the result schema rejects never leaves the backend.
     store.run(
-      "INSERT INTO code60_project_tasks VALUES (?, '/repo', '', '', 'backlog', 0, 1, 'a', 'a')",
+      "INSERT INTO code60_project_tasks VALUES (?, '/repo', '', '', 'backlog', '[]', 0, 1, 'a', 'a')",
       randomUUID(),
     );
     await expect(plugins.invoke("tasks", "list", identity)).rejects.toThrow();
   });
 
+  it("adds, renames, moves and deletes columns, confirming deletes with where tasks go", async () => {
+    const messages: string[] = [];
+    let answer = true;
+    const { plugins } = host({
+      confirm: async (_id, message) => {
+        messages.push(message);
+        return answer;
+      },
+    });
+    const added = await plugins.invoke("tasks", "saveColumn", { ...identity, name: "Review" });
+    const review = added.columns.at(-1);
+    if (!review) throw new Error("Column was not added");
+    expect(added.columns.map((column) => column.name)).toEqual([
+      "Backlog",
+      "Ready",
+      "In-Progress",
+      "Done",
+      "Review",
+    ]);
+    await plugins.invoke("tasks", "saveColumn", { ...identity, id: review.id, name: "QA" });
+    const moved = await plugins.invoke("tasks", "placeColumn", {
+      ...identity,
+      id: review.id,
+      index: 0,
+    });
+    expect(moved.columns.map((column) => column.name)).toEqual([
+      "QA",
+      "Backlog",
+      "Ready",
+      "In-Progress",
+      "Done",
+    ]);
+    await plugins.invoke("tasks", "save", {
+      ...identity,
+      name: "Check",
+      status: review.id,
+      tags: ["ui"],
+    });
+    answer = false;
+    expect(
+      await plugins.invoke("tasks", "deleteColumn", { ...identity, id: review.id }),
+    ).toBeNull();
+    answer = true;
+    const deleted = await plugins.invoke("tasks", "deleteColumn", { ...identity, id: review.id });
+    expect(messages).toEqual([
+      'Delete "QA"? Its 1 task will move to "Backlog".',
+      'Delete "QA"? Its 1 task will move to "Backlog".',
+    ]);
+    expect(deleted?.columns.map((column) => column.id)).toEqual([
+      "backlog",
+      "ready",
+      "in-progress",
+      "done",
+    ]);
+    expect(deleted?.tasks).toMatchObject([{ name: "Check", status: "backlog", tags: ["ui"] }]);
+    await plugins.invoke("tasks", "deleteColumn", { ...identity, id: "done" });
+    expect(messages.at(-1)).toBe('Delete "Done"?');
+  });
+
   it("returns null without publishing when a deletion is declined", async () => {
     const { plugins, changed } = host({ confirm: async () => false });
-    const [task] = await plugins.invoke("tasks", "save", {
+    const {
+      tasks: [task],
+    } = await plugins.invoke("tasks", "save", {
       ...identity,
       name: "Keep",
       status: "ready",
@@ -157,7 +215,7 @@ describe("HostPlugins", () => {
     expect(plugins.states()).toEqual({ tasks: false, openspec: true });
     await plugins.setEnabled({ plugin: "tasks", enabled: true });
     expect(switches.current).toEqual({ tasks: true });
-    expect(await plugins.invoke("tasks", "list", identity)).toEqual([]);
+    expect((await plugins.invoke("tasks", "list", identity)).tasks).toEqual([]);
   });
 
   it("serializes switch writes and keeps the last choice when a write fails", async () => {
@@ -176,7 +234,7 @@ describe("HostPlugins", () => {
     const switches = memorySwitches();
     switches.read.mockRejectedValueOnce(new Error("unreadable"));
     const { plugins } = host({}, switches);
-    expect(await plugins.invoke("tasks", "list", identity)).toEqual([]);
+    expect((await plugins.invoke("tasks", "list", identity)).tasks).toEqual([]);
     expect(plugins.states()).toEqual({ tasks: true, openspec: true });
   });
 });

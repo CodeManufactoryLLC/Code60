@@ -1,15 +1,13 @@
-import { Fragment, useEffect, useId, useRef, useState } from "react";
-import {
-  PROJECT_TASK_STATUS_LABELS,
-  PROJECT_TASK_STATUSES,
-  type ProjectTask,
-  type ProjectTaskStatus,
-} from "../../../bridge/index.js";
-import { DropdownMenu } from "../../kit.js";
+import { Tag } from "@carbon/react";
+import { type CSSProperties, Fragment, useEffect, useId, useRef, useState } from "react";
+import type { ProjectTask, ProjectTaskColumn, ProjectTaskStatus } from "../../../bridge/index.js";
+import { Button as AppButton, DropdownMenu, Icon } from "../../kit.js";
 import {
   CARD_CONTROL_SELECTOR,
   type CardRect,
   cardClickOpens,
+  columnName,
+  columnTasks,
   dropIndex,
   droppedTask,
   keyboardPlace,
@@ -17,8 +15,25 @@ import {
   TASK_DRAG_TYPE,
   type TaskAction,
   type TaskPlace,
+  tagColor,
   tasksByStatus,
 } from "./project-tasks-model.js";
+
+/** A task's custom tags, in the order they were added. */
+export function TaskTags({ tags, className }: { tags: readonly string[]; className: string }) {
+  if (!tags.length) return null;
+  return (
+    <ul className={className} aria-label="Tags">
+      {tags.map((tag) => (
+        <li key={tag}>
+          <Tag size="sm" type={tagColor(tag)} title={tag}>
+            {tag}
+          </Tag>
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 const cardRects = (column: HTMLElement): CardRect[] =>
   [...column.querySelectorAll<HTMLElement>("[data-task-id]")].map((card) => {
@@ -27,30 +42,39 @@ const cardRects = (column: HTMLElement): CardRect[] =>
   });
 
 /**
- * Four status columns. A card opens its details on click or Enter. Cards move to an exact
- * position by drag and drop, Alt+Arrow keys while the card or its More actions button has
- * focus, or the More actions menu, which also edits and deletes.
+ * The project's columns, then New column. A card opens its details on click or Enter. Cards
+ * move to an exact position by drag and drop, Alt+Arrow keys while the card or its More
+ * actions button has focus, or the More actions menu, which also edits and deletes. Each
+ * column's More actions renames, moves or deletes it.
  */
 export function ProjectTaskBoard({
+  columns,
   tasks,
   active,
   busy,
   actions,
+  columnActions,
+  addColumnDisabled,
+  onAddColumn,
   onPlace,
   onOpen,
 }: {
+  columns: readonly ProjectTaskColumn[];
   tasks: readonly ProjectTask[];
   active: boolean;
   busy: boolean;
   /** Grouped menu actions for a card, given the cards of its column. */
   actions(task: ProjectTask, column: readonly ProjectTask[]): readonly (readonly TaskAction[])[];
+  columnActions(column: ProjectTaskColumn): readonly (readonly TaskAction[])[];
+  addColumnDisabled: boolean;
+  onAddColumn(): void;
   onPlace(task: ProjectTask, status: ProjectTaskStatus, index: number): void;
   /** `keyboard` is true after Enter, so the panel can take focus. */
   onOpen(task: ProjectTask, keyboard: boolean): void;
 }) {
   const id = useId();
   const board = useRef<HTMLDivElement>(null);
-  const columns = tasksByStatus(tasks);
+  const grouped = tasksByStatus(tasks, columns);
   const [dragging, setDragging] = useState<string>();
   const [target, setTarget] = useState<TaskPlace>();
   const [dragHeight, setDragHeight] = useState<number>();
@@ -79,10 +103,15 @@ export function ProjectTaskBoard({
     if (!busy) setFocusId(undefined);
   }, [focusId, tasks, busy]);
   return (
-    <div className="project-task-board" ref={board}>
-      {PROJECT_TASK_STATUSES.map((status) => {
+    <div
+      className="project-task-board"
+      ref={board}
+      style={{ "--project-task-columns": columns.length } as CSSProperties}
+    >
+      {columns.map((column) => {
+        const status = column.id;
         const heading = `${id}-${status}`;
-        const entries = columns[status];
+        const entries = columnTasks(grouped, status);
         const slot = placeholderSlot(entries, status, target, dragged);
         // A dotted outline the size of the dragged card shows where it will land.
         const placeholder = (
@@ -118,10 +147,18 @@ export function ProjectTaskBoard({
               onPlace(task, status, index);
             }}
           >
-            <h2 id={heading} className="project-task-column-title">
-              {PROJECT_TASK_STATUS_LABELS[status]}{" "}
-              <span className="project-task-count">({entries.length})</span>
-            </h2>
+            <div className="project-task-column-header">
+              <h2 id={heading} className="project-task-column-title">
+                {column.name} <span className="project-task-count">({entries.length})</span>
+              </h2>
+              <DropdownMenu
+                iconOnly
+                label={`More actions for column ${column.name}`}
+                active={active}
+                disabled={busy}
+                groups={columnActions(column)}
+              />
+            </div>
             {entries.length || slot !== undefined ? (
               <ul className="project-task-cards">
                 {entries.map((task, index) => (
@@ -132,7 +169,7 @@ export function ProjectTaskBoard({
                       data-task-id={task.id}
                       // biome-ignore lint/a11y/noNoninteractiveTabindex: a card is a focusable item that opens its details and moves with Alt+Arrow keys.
                       tabIndex={0}
-                      aria-label={`${task.name}, ${PROJECT_TASK_STATUS_LABELS[task.status]}`}
+                      aria-label={[task.name, columnName(columns, status), ...task.tags].join(", ")}
                       draggable={!busy}
                       onPointerDown={() => {
                         dragStarted.current = false;
@@ -167,7 +204,7 @@ export function ProjectTaskBoard({
                         if (busy || !event.altKey || !event.key.startsWith("Arrow")) return;
                         // Alt+Arrow at an edge leaves the card where it is.
                         event.preventDefault();
-                        const next = keyboardPlace(entries, task, event);
+                        const next = keyboardPlace(entries, { ...task, status }, event, columns);
                         if (next) place(task, next.status, next.index);
                       }}
                     >
@@ -196,6 +233,7 @@ export function ProjectTaskBoard({
                       {task.description && (
                         <p className="project-task-card-description">{task.description}</p>
                       )}
+                      <TaskTags tags={task.tags} className="project-task-card-tags" />
                     </li>
                   </Fragment>
                 ))}
@@ -207,6 +245,17 @@ export function ProjectTaskBoard({
           </section>
         );
       })}
+      <div className="project-task-column-add">
+        <AppButton
+          type="button"
+          variant="quiet"
+          disabled={busy || addColumnDisabled}
+          onClick={onAddColumn}
+        >
+          <Icon name="add" />
+          New column
+        </AppButton>
+      </div>
     </div>
   );
 }

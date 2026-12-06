@@ -1,7 +1,13 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { PROJECT_TASK_LIMIT, type ProjectTask, type Snapshot } from "../../../bridge/index.js";
+import {
+  DEFAULT_PROJECT_TASK_COLUMNS,
+  PROJECT_TASK_LIMIT,
+  type ProjectTask,
+  type Snapshot,
+} from "../../../bridge/index.js";
 import { defaultTextStyles } from "../../kit.js";
+import { ProjectTaskColumnDialog } from "./project-task-column-dialog.js";
 import { ProjectTaskDialog } from "./project-task-dialog.js";
 import { projectTaskColumns, projectTaskRow } from "./project-task-list.js";
 import { detailsTask, taskDetails } from "./project-tasks-model.js";
@@ -14,6 +20,7 @@ const task = (overrides: Partial<ProjectTask> = {}): ProjectTask => ({
   name: "Write docs",
   description: "First line\n\nsecond <b>line</b>",
   status: "backlog",
+  tags: [],
   position: 0,
   revision: 1,
   createdAt: "2026-12-01T00:00:00.000Z",
@@ -98,21 +105,35 @@ describe("Project task dialog and list", () => {
     const create = renderToStaticMarkup(
       <ProjectTaskDialog
         editing={false}
-        initial={{ name: "", description: "", status: "ready" }}
+        initial={{ name: "", description: "", status: "ready", tags: [] }}
+        columns={DEFAULT_PROJECT_TASK_COLUMNS}
+        knownTags={["api"]}
         busy={false}
         error=""
         onSave={vi.fn()}
         onClose={vi.fn()}
       />,
     );
-    for (const text of ["New task", "Name", "Status", "Description", "Cancel", "Create task"])
+    for (const text of [
+      "New task",
+      "Name",
+      "Column",
+      "Tags",
+      "Description",
+      "Cancel",
+      "Create task",
+    ])
       expect(create).toContain(text);
+    expect(create).toContain('placeholder="Add a tag and press Enter"');
+    expect(create).toMatch(/<datalist[^>]*><option value="api"><\/option><\/datalist>/);
     expect(create).toContain('value="ready" selected=""');
     expect(create).not.toContain('aria-invalid="true"');
     const edit = renderToStaticMarkup(
       <ProjectTaskDialog
         editing
-        initial={{ name: "Docs", description: "", status: "done" }}
+        initial={{ name: "Docs", description: "", status: "qa", tags: ["UI", "bug"] }}
+        columns={[...DEFAULT_PROJECT_TASK_COLUMNS, { id: "qa", name: "QA" }]}
+        knownTags={["UI", "api"]}
         busy={false}
         error="Could not save task. Disk is full."
         onSave={vi.fn()}
@@ -122,26 +143,61 @@ describe("Project task dialog and list", () => {
     expect(edit).toContain("Edit task");
     expect(edit).toContain(">Save<");
     expect(edit).toContain("Disk is full.");
+    expect(edit).toContain('value="qa" selected=""');
+    expect(edit).toContain('<ul class="project-task-dialog-tags" aria-label="Tags on this task">');
+    expect(edit).toContain(">UI</");
+    // Tags already on the task are not suggested again.
+    expect(edit).toMatch(/<datalist[^>]*><option value="api"><\/option><\/datalist>/);
+  });
+
+  it("names new and renamed columns", () => {
+    const dialog = (column?: { id: string; name: string }) =>
+      renderToStaticMarkup(
+        <ProjectTaskColumnDialog
+          column={column}
+          columns={DEFAULT_PROJECT_TASK_COLUMNS}
+          busy={false}
+          error=""
+          onSave={vi.fn()}
+          onClose={vi.fn()}
+        />,
+      );
+    const create = dialog();
+    expect(create).toContain("New column");
+    expect(create).toContain(">Add column<");
+    expect(create).toContain('value=""');
+    const rename = dialog({ id: "ready", name: "Ready" });
+    expect(rename).toContain("Rename column");
+    expect(rename).toContain('value="Ready"');
+    expect(rename).toContain(">Save<");
+    expect(rename).not.toContain('aria-invalid="true"');
   });
 
   it("flattens descriptions and labels statuses for list rows", () => {
     expect(projectTaskColumns.map((column) => column.title)).toEqual([
       "Name",
-      "Status",
+      "Column",
+      "Tags",
       "Description",
       "Updated",
     ]);
-    expect(projectTaskRow(task({ status: "in-progress" }))).toEqual({
+    expect(
+      projectTaskRow(task({ status: "in-progress", tags: ["UI", "bug"] }), {
+        name: "In-Progress",
+        index: 2,
+      }),
+    ).toEqual({
       id: uuid(1),
       name: "Write docs",
       status: "In-Progress",
+      tags: "UI, bug",
       description: "First line second <b>line</b>",
       updated: "2026-12-02T00:00:00.000Z",
       order: 2 * (PROJECT_TASK_LIMIT + 1),
     });
-    expect(projectTaskRow(task({ status: "done", position: 9 }), 2).order).toBe(
-      3 * (PROJECT_TASK_LIMIT + 1) + 2,
-    );
+    expect(
+      projectTaskRow(task({ status: "done", position: 9 }), { name: "Done", index: 3 }, 2).order,
+    ).toBe(3 * (PROJECT_TASK_LIMIT + 1) + 2);
   });
 });
 

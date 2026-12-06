@@ -1,7 +1,7 @@
-import { Tag } from "@carbon/react";
 import { useEffect, useId, useRef } from "react";
-import { PROJECT_TASK_STATUS_LABELS, type ProjectTask } from "../../../bridge/index.js";
+import type { ProjectTask } from "../../../bridge/index.js";
 import { Button as AppButton, Icon } from "../../kit.js";
+import { TaskTags } from "./project-task-board.js";
 
 /** Escape closes the details panel. */
 export const closesDetails = (event: { key: string }): boolean => event.key === "Escape";
@@ -23,16 +23,19 @@ export function DetailsCloseButton({ onClose }: { onClose(): void }) {
 
 /**
  * Read-only task details beside the board or list, after Carbon's non-modal side panel: the
- * name, status and full description, with Edit for the existing editor. Escape or Close
- * closes it; the page returns focus to the task that opened it.
+ * name, column, tags and full description, with Edit for the existing editor. Escape or
+ * Close closes it; the page returns focus to the task that opened it.
  */
 export function ProjectTaskDetails({
   task,
+  column,
   focusOnOpen = false,
   onEdit,
   onClose,
 }: {
   task: ProjectTask;
+  /** The name of the task's column. */
+  column: string;
   /** Moves focus into the panel when it opens or switches task, as after Enter on a card. */
   focusOnOpen?: boolean;
   onEdit(task: ProjectTask): void;
@@ -62,11 +65,15 @@ export function ProjectTaskDetails({
         <DetailsCloseButton onClose={onClose} />
       </header>
       <dl className="project-task-details-fields">
-        <dt>Status</dt>
-        <dd>
-          <Tag size="sm" type="gray">
-            {PROJECT_TASK_STATUS_LABELS[task.status]}
-          </Tag>
+        <dt>Column</dt>
+        <dd>{column}</dd>
+        <dt>Tags</dt>
+        <dd className={task.tags.length ? undefined : "project-task-details-empty"}>
+          {task.tags.length ? (
+            <TaskTags tags={task.tags} className="project-task-details-tags" />
+          ) : (
+            "No tags"
+          )}
         </dd>
         <dt>Description</dt>
         <dd
