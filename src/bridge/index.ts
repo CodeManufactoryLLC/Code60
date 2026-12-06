@@ -2,9 +2,11 @@ import { type ChatUndoResult, chatReferenceSchema } from "./chat-context.js";
 
 export {
   APPLICATION_CAPABILITIES,
+  ariaKeys,
   type BoundCodebaseSearchArgs,
   type BrowserMode,
   type Capability,
+  type Chord,
   CODEBASE_SEARCH_SERVER_NAME,
   type CodebaseFetchStatus,
   type CodebaseIndexedRepository,
@@ -16,13 +18,24 @@ export {
   type CodebaseSearchResult,
   capabilityReference,
   capabilityReferences,
+  chordMatches,
   codebaseSearchToolsForRole,
+  commandChord,
+  commandIdSchema,
+  type DefaultBinding,
   defaultableSelections,
+  emptyUserKeymap,
+  formatChord,
+  formatKeys,
   type Group,
   isAllowedBrowserTool,
   isCodebaseSearchTool,
   isKnowledgeRelativePath,
   isKnowledgeTool,
+  type KeyConflict,
+  type KeyPlatform,
+  type KeyPress,
+  type KeyScope,
   KNOWLEDGE_LIMITS,
   KNOWLEDGE_SCHEMA_VERSION,
   type KnowledgeNavigation,
@@ -30,6 +43,7 @@ export {
   type KnowledgePanel,
   type KnowledgeReport,
   type KnowledgeTool,
+  keysText,
   knowledgeReportSchema,
   MCP_TEXT_LIMITS,
   type McpConnectorConfigurationStatus,
@@ -47,10 +61,18 @@ export {
   parseCodebaseSearchArgs,
   parseCodebaseStatusArgs,
   parseCodebaseUiSearchRequest,
+  parseKeys,
   parseKnowledge,
   parseMcpConnectorDocument,
+  parseUserKeymap,
+  pressedChord,
+  type ResolvedBinding,
+  resolveKeymap,
+  SEQUENCE_TIMEOUT_MS,
   settingsSections,
+  type UserKeymap,
   validateMcpConnectorText,
+  withCommandKeys,
 } from "../contracts/index.js";
 export * from "./alerts.js";
 export * from "./automation.js";
@@ -737,6 +759,9 @@ export interface ApplicationClient {
   /** Settings → Rules: the natural-language rules sent to every agent. */
   readGlobalRules(): Promise<GlobalRulesState>;
   saveGlobalRules(rules: string): Promise<void>;
+  /** Settings → Keyboard Shortcuts: the user's changes to the default keymap. */
+  readKeybindings(): Promise<import("../contracts/index.js").UserKeymap>;
+  saveKeybindings(keymap: import("../contracts/index.js").UserKeymap): Promise<void>;
   setOrchestrationProvider(provider: string | null): Promise<void>;
   testOrchestrationProvider(): Promise<void>;
   cancelOrchestrationTest(): Promise<void>;

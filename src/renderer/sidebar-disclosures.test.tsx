@@ -60,6 +60,8 @@ vi.mock("react", async (original) => ({
     slot.dependencies = dependencies;
   },
   useEffect: () => {},
+  // No provider is mounted, so each context gives its default value.
+  useContext: (context: { _currentValue: unknown }) => context._currentValue,
 }));
 
 function mount<Props>(component: (props: Props) => ReactNode, initial: Props) {

@@ -1,7 +1,9 @@
 import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { availableCommands, type Command } from "../bridge/index.js";
 import { Button } from "./carbon/button.js";
+import { savedCommandId } from "./command-registry.js";
 import { Icon } from "./icons.js";
+import { useItemSource } from "./item-commands.js";
 
 /** Commands offered while the caret is inside a leading `/` or `$` token. */
 export function matchingCommands(commands: readonly Command[], text: string, cursor: number) {
@@ -158,6 +160,24 @@ export function ChatComposer({
     setDismissed(true);
     onEdit(next.text);
   };
+  // A shortcut bound to a saved Command inserts it here, in the chat on screen, as choosing it
+  // from the list does; nothing is sent until Enter.
+  useItemSource({
+    kind: "composer",
+    describe: () => {
+      const element = root.current;
+      if (!commands || disabled || !field || !active || !element) return undefined;
+      if (element.closest("[hidden], [inert]")) return undefined;
+      return {
+        title: label,
+        actions: availableCommands(commands).map((command) => ({
+          command: savedCommandId(command.id),
+          label: `$${command.name}`,
+          run: () => insert(command),
+        })),
+      };
+    },
+  });
   const submit = async () => {
     const text = value.trim();
     if (!canSend || !text || sending !== null) return;
