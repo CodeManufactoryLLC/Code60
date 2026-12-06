@@ -7,7 +7,6 @@ import {
   debugEscalateAvailability,
   debugMetricTiles,
   describeDebugAttempt,
-  describeDebugLadder,
   describeDebugSymptom,
   formatDebugMinutes,
 } from "./debugger.js";
@@ -178,7 +177,9 @@ describe("Debugger formatting", () => {
       outcome: "refused",
       summary: "Disabled by Heartbeat policy.",
     });
-    expect(text).toMatch(/, started by a person: Switched off\. Disabled by Heartbeat policy\.$/);
+    expect(text).toMatch(
+      /, Repair started by a person: Switched off\. Disabled by Heartbeat policy\.$/,
+    );
     const attempt = {
       repairId: "heal-relay-and-sidecars" as const,
       startedAt: "2026-12-03T10:00:00.000Z",
@@ -194,61 +195,10 @@ describe("Debugger formatting", () => {
     );
   });
 
-  it("says who holds a case and the one thing that happens next", () => {
-    expect(describeDebugLadder(openCase, false)).toEqual({
-      owner: "Waiting on you",
-      tone: "red",
-      next: "Only you can do this step: Only you can do this step. Sign in to Claude again from Providers.",
+  it("keeps the Relay hand-off rule and symptom wording available to the page", () => {
+    expect(debugEscalateAvailability(relayCase, { relayEscalation: true })).toEqual({
+      available: true,
     });
-    expect(describeDebugLadder(relayCase, false)).toMatchObject({
-      owner: "Code60 is repairing this",
-      tone: "green",
-    });
-    expect(describeDebugLadder(relayCase, false).next).toMatch(
-      /^Code60 will try a repair by .+\.$/,
-    );
-    expect(describeDebugLadder(relayCase, true)).toEqual({
-      owner: "Repairing",
-      tone: "blue",
-      next: "Code60 is running a repair.",
-    });
-    const withRelay = {
-      ...relayCase,
-      owner: "relay" as const,
-      next: { action: "await_relay" as const, by: "2026-12-03T10:20:00.000Z" },
-    };
-    expect(describeDebugLadder(withRelay, false)).toMatchObject({
-      owner: "Relay is working on this",
-      tone: "purple",
-    });
-    expect(describeDebugLadder(withRelay, false).next).toMatch(/^Relay is looking into it by /);
-    // A case read from an older file has no place on the ladder until the next pass.
-    const unplaced = { ...relayCase, owner: undefined, next: undefined };
-    expect(describeDebugLadder(unplaced, false).next).toBe(
-      "Code60 will place this on its next pass.",
-    );
-    const bare = { ...openCase, question: undefined, howToFix: undefined };
-    expect(describeDebugLadder(bare, false).next).toBe("Open the details for the next step.");
-  });
-
-  it("explains when a person can hand a case to Relay", () => {
-    const on = { relayEscalation: true };
-    expect(debugEscalateAvailability(relayCase, on)).toEqual({ available: true });
-    expect(debugEscalateAvailability(openCase, on)).toEqual({
-      available: false,
-      reason: "Relay cannot do this step for you.",
-    });
-    expect(debugEscalateAvailability(relayCase, { relayEscalation: false })).toEqual({
-      available: false,
-      reason: "Turn on Relay escalation to hand this to Relay.",
-    });
-    expect(debugEscalateAvailability({ ...relayCase, owner: "relay" }, on)).toEqual({
-      available: false,
-      reason: "Relay already has this.",
-    });
-  });
-
-  it("describes symptoms by where they came from", () => {
     expect(describeDebugSymptom(openCase.symptoms[0] as DebugCase["symptoms"][number])).toBe(
       "Health Check: Action needed. Sign-in expired.",
     );
@@ -278,28 +228,53 @@ describe("Debugger formatting", () => {
 });
 
 describe("DebuggerView", () => {
-  it("shows measures, open problems with their next step, and resolved history", () => {
+  it("answers the five questions for open and resolved cases in one table", () => {
     const html = view();
-    expect(html).toContain("Open problems");
-    expect(html).toContain("Providers signed in: Claude");
-    expect(html).toContain("Agent provider");
-    expect(html).toContain("Waiting on you");
+    expect(html).toContain(">Problems</h2>");
+    for (const header of [
+      "Detected problem",
+      "Escalated to",
+      "Handled",
+      "Scheduled next",
+      "Retries",
+    ])
+      expect(html).toContain(`>${header}<div`);
+    // Both cases share one table, waiting on you first.
+    expect(html.match(/<table/g)).toHaveLength(1);
+    expect(html.indexOf("Providers signed in: Claude")).toBeLessThan(
+      html.indexOf("Relay reconnected"),
+    );
+    expect(html).toContain("All (2)");
+    expect(html).toContain("Waiting on you (1)");
+    expect(html).toContain("In progress (0)");
+    expect(html).toContain("Resolved (1)");
+    // 1. Detected.
+    expect(html).toContain("Agent provider. Detected by Health Check, ");
+    // 2. Escalated to.
+    expect(html).toContain('aria-current="step">You</li>');
+    expect(html).toContain("Now with You. Only you can do this step.");
+    expect(html).toContain("Nobody holds it now.");
+    // 3. Handled, with the way to act one click away.
+    expect(html).toContain("No, waiting on you");
     expect(html).toContain("Only you can do this step. Sign in to Claude again from Providers.");
-    expect(html).toContain("I fixed it, check again");
+    expect(html).toContain('aria-label="Open Providers for Providers signed in: Claude"');
     // A floor item was never Relay's, so the way out is the page that fixes it, not Relay.
     expect(html).not.toContain("Open Relay");
-    expect(html).toMatch(/aria-label="Ask Relay: Providers signed in: Claude"[^>]*disabled=""/);
-    expect(html).toContain("Check again");
-    expect(html).toContain("Open Providers");
-    expect(html).toContain("Close case");
-    expect(html).toContain("Recently resolved");
-    expect(html).toContain("Fixed automatically");
-    expect(html).toContain("2 h 5 min");
+    expect(html).toContain("Yes, fixed by Code60");
+    // 4. Scheduled.
+    expect(html).toContain("Code60 checks whether it is fixed");
+    expect(html).toContain("Nothing, it is resolved");
+    // 5. Retries.
+    expect(html).toContain("No automatic repair exists");
+    expect(html).toContain("Relay skipped, only you can do this");
+    // Row actions sit in one menu per open row.
+    expect(html).toContain('aria-label="Actions for Providers signed in: Claude"');
+    expect(html).not.toContain('aria-label="Actions for Relay reconnected"');
     // Details stay collapsed until asked for.
     expect(html).not.toContain("KB-OPS-006");
   });
 
-  it("puts Relay's question first, with Relay one click away", () => {
+  it("shows Relay's question with Relay one click away, and Relay's readiness", () => {
     const asked: DebugCase = {
       ...relayCase,
       owner: "person",
@@ -316,34 +291,28 @@ describe("DebuggerView", () => {
       focusCaseId: asked.id,
     });
     expect(html).toContain("Relay asks: Restart Code60 to reconnect me.");
-    expect(html).toContain('aria-label="Open Relay about Relay connection"');
-    expect(html).toContain("Relay was briefed 2 times, last ");
-    expect(html).toMatch(/aria-label="Ask Relay: Relay connection"(?![^>]*disabled)/);
+    expect(html).toContain('aria-label="Open Relay for Relay connection"');
+    expect(html).toContain("Handed to Relay (brief 2 of 2).");
+    expect(html).toContain("2 of 2 Relay briefs used, 0 left");
     expect(html).toContain("Hand unrepaired problems to Relay");
     expect(html).toContain("Relay is ready.");
 
-    const once = view({
-      snapshot: {
-        ...snapshot,
-        open: [{ ...asked, relay: { briefs: 1 } }],
-        autonomy: allOn,
-        relayReady: false,
-      },
-      focusCaseId: asked.id,
+    const busy = view({
+      snapshot: { ...snapshot, open: [asked], autonomy: allOn, relayReady: false },
     });
-    expect(once).toContain("Relay was briefed once.");
-    expect(once).toContain("Relay is busy, stopped or not connected right now.");
+    expect(busy).toContain("Relay is busy, stopped or not connected right now.");
   });
 
-  it("expands the case a Debug action focused, with its fix, runbook and symptoms", () => {
+  it("expands the case a Debug action focused, with its fix, runbook and timeline", () => {
     const html = view({ focusCaseId: openCase.id });
     expect(html).toContain("debugger-focus-row");
     expect(html).toContain("Sign in to Claude again from Providers.");
     expect(html).toContain(
       "MCP Connection, Authentication, and Troubleshooting Recovery (KB-OPS-006)",
     );
+    expect(html).toContain('aria-label="What happened"');
+    expect(html).toContain("Detected by Health Check.");
     expect(html).toContain("Health Check: Action needed. Sign-in expired.");
-    expect(html).toContain("Code60&#x27;s checks");
   });
 
   it("explains automatic cases instead of asking a person to act", () => {
@@ -353,21 +322,19 @@ describe("DebuggerView", () => {
       focusCaseId: automatic.id,
     });
     expect(html).toContain("Code60 repairs this automatically during Maintenance.");
-    expect(html).toContain("by a person");
-    expect(html).toContain("No resolved problems yet.");
-    // No repair exists for a sign-in problem, so none is offered.
-    expect(html).not.toContain("Repair now");
+    expect(html).toContain("Detected by You, from Health Check");
+    expect(html).toContain("Resolved (0)");
   });
 
-  it("offers Repair now with what it runs, shows attempts, and explains when it cannot run", () => {
+  it("shows repair budgets, attempts, and why a repair cannot run", () => {
     const tried = {
       ...relayCase,
       attempts: [
         {
           repairId: "heal-relay-and-sidecars" as const,
           trigger: "automatic" as const,
-          startedAt: "2026-12-03T10:01:00.000Z",
-          endedAt: "2026-12-03T10:02:00.000Z",
+          startedAt: new Date(Date.now() - 5 * 60_000).toISOString(),
+          endedAt: new Date(Date.now() - 4 * 60_000).toISOString(),
           outcome: "unresolved" as const,
           summary: "Recover Relay and sidecars: the problem is still there.",
         },
@@ -377,12 +344,14 @@ describe("DebuggerView", () => {
       snapshot: { ...snapshot, open: [tried], autonomy: allOn },
       focusCaseId: tried.id,
     });
-    expect(ready).toContain('aria-label="Repair now: Relay connection"');
+    expect(ready).toContain("Not yet, the last repair did not fix it");
+    expect(ready).toContain("Repair attempt 2 of 3");
+    expect(ready).toContain("1 of 3 repairs used this hour, 2 left");
     expect(ready).toContain(
       "Repair: Recover Relay and sidecars. Repair now runs it and checks again.",
     );
     expect(ready).toContain(
-      "Did not fix it. Recover Relay and sidecars: the problem is still there.",
+      "Repair started by Code60: Did not fix it. Recover Relay and sidecars: the problem is still there.",
     );
     expect(ready).toContain("Automatic repairs");
     expect(ready).toContain("Remove clean worktrees");
@@ -392,13 +361,14 @@ describe("DebuggerView", () => {
       focusCaseId: tried.id,
     });
     expect(off).toContain("Turn on Restart sidecars to let Code60 repair this.");
-    expect(off).toMatch(/aria-label="Repair now: Relay connection"[^>]*disabled=""/);
+    expect(off).toContain("Repairs switched off, 1 repair tried");
 
     const running = view({
       snapshot: { ...snapshot, open: [tried], autonomy: allOn, repairing: [tried.id] },
     });
-    expect(running).toContain("Repairing…");
-    expect(running).toContain("Repairing</");
+    expect(running).toContain("Code60 is running a repair now");
+    expect(running).toContain("Repair running now");
+    expect(running).toContain("In progress (1)");
   });
 
   it("shows empty, loading, failure and storage states", () => {
@@ -406,6 +376,7 @@ describe("DebuggerView", () => {
     expect(view({ snapshot: quiet })).toContain(
       "Nothing needs attention. Diagnose everything checks again now.",
     );
+    expect(view({ snapshot: quiet })).not.toContain("Show problems");
     expect(view({ snapshot: quiet })).toContain("Could not save Debugger cases.");
     expect(view({ snapshot: null, loading: true })).toContain("Loading problems…");
     expect(view({ failure: { message: "Could not load the Debugger." } })).toContain(
