@@ -44,23 +44,6 @@ it("keeps Relay and every outer page in the content track without feature-sheet 
   expect(placements).toEqual([{ file: "layout.css", selector: ".page-panel", column: "2" }]);
 });
 
-it("uses smaller constant-width navigation cards, smaller contents and wider gaps", () => {
-  const cards = rule("home", ".home-cards");
-  expect(cards).toContain("--navigation-card-width: 224px");
-  expect(cards).toContain("repeat(auto-fit, var(--navigation-card-width))");
-  expect(cards).toContain("justify-content: safe center");
-  expect(cards).not.toContain("1fr");
-  expect(cards).toContain("gap: 32px");
-  expect(cards).toContain("max-width: 736px");
-  expect(rule("home", ".home-card-art")).toContain("min-height: 72px");
-  const art = rule("home", ".home-card-art .navigation-icon");
-  expect(art).toContain("width: calc(36px * var(--nav-icon-scale))");
-  expect(art).toContain("height: calc(36px * var(--nav-icon-scale))");
-  expect(rule("home", ".home-card-name")).toContain(
-    "max(8px, calc(var(--card-size, 22px) * 9 / 11))",
-  );
-});
-
 it("keeps unrelated controls square while Card primitives own migrated surfaces", () => {
   expect(sheet("tokens")).toContain("--button-radius: 0px");
   expect(sheet("tokens")).toContain("--chat-radius: 0px");
@@ -264,19 +247,6 @@ it("positions global history and utilities inside the Carbon product header", ()
   expect(css).toMatch(/\.product-utilities\s*\{[^}]*margin-inline-start:\s*auto/);
 });
 
-it("shares outlined card geometry with creation cards and a centered label", () => {
-  const create = rule("home", ".home-card-create");
-  expect(rule("home", ".home-card")).toContain("border: 0");
-  expect(rule("home", ".home-card")).toContain("background: transparent");
-  expect(create).toContain("align-items: center");
-  expect(create).toContain("justify-content: center");
-  expect(create).toContain("min-height: 160px");
-  expect(create).not.toContain("gradient");
-  expect(rule("home", ".home-card")).toContain("border-radius: inherit");
-  expect(rule("home", ".home-card-create .home-card-name")).toContain("text-align: center");
-  expect(rule("home", ".home-card-create .carbon-icon")).toContain("width: 1em");
-});
-
 it("keeps sidebar backgrounds separate from sharp controls and outlined composers", () => {
   expect(rule("navigation", ".sidebar")).toContain("background: transparent");
   expect(rule("navigation", ".sidebar")).toContain("--control-fill: transparent");
@@ -309,10 +279,7 @@ it("centers page artwork with wrapping titles while keeping action controls sepa
   expect(rule("layout", ".content-page-heading")).toContain("gap: 12px");
 });
 
-it("centers the Home welcome above its cards without clipping on short windows", () => {
-  expect(rule("home", ".home-welcome")).toContain("margin: auto auto 24px");
-  expect(rule("home", ".home-welcome")).toContain("flex-shrink: 0");
-  expect(rule("home", ".home-welcome + .home-cards")).toContain("margin-top: 0");
+it("scrolls Home's destination rows without clipping on short windows", () => {
   expect(rule("home", ".home-content")).toContain("overflow: auto");
 });
 

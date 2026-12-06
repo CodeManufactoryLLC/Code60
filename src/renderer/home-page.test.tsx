@@ -108,12 +108,19 @@ describe("Home destinations", () => {
         )?.[0];
         expect(card).not.toContain(`data-icon="${icon}"`);
         expect(card).not.toContain("<img");
+        // Each row leads with the same Carbon icon the sidebar uses for that page.
+        expect(card).toMatch(
+          /class="navigation-destination-icon" aria-hidden="true"><svg class="carbon-icon"/,
+        );
         expect(card?.includes('disabled=""')).toBe(!available);
         if (!available)
           expect(card).toContain(
             id === "relay" ? 'title="Relay is unavailable"' : 'title="Connect to a database first"',
           );
       }
+      expect(
+        forwarded.view?.cards.map((card) => (card as Card & { carbonIcon?: string }).carbonIcon),
+      ).toEqual(["chat", "ai-agent", "search", "folder", "grid", "database"]);
       const projectsCard = forwarded.view?.cards.find((card) => card.id === "projects");
       expect(projectsCard?.available).toBe(Boolean(database));
       if (projectsCard) forwarded.view?.onOpen(projectsCard);

@@ -239,7 +239,7 @@
     .navigation-list-row { display: flex; align-items: center; border-block-end: 1px solid var(--cds-border-subtle-01); min-inline-size: 0; }
     .navigation-list-row > .navigation-destination { flex: 1; max-inline-size: none; justify-content: flex-start; gap: 1rem; text-align: start; min-inline-size: 0; }
     .navigation-destination > .carbon-icon:last-child { margin-inline-start: auto; }
-    .navigation-destination-icon { display: inline-flex; align-items: center; justify-content: center; inline-size: 2rem; block-size: 2rem; flex-shrink: 0; }
+    .navigation-destination-icon { display: inline-flex; align-items: center; justify-content: center; inline-size: 2rem; block-size: 2rem; flex-shrink: 0; --icon-size: 1.25rem; }
     .navigation-destination-icon :is(.navigation-icon, .agent-logo) { inline-size: 2rem; block-size: 2rem; position: static; transform: none; }
     .provider-row { padding-block: space.$spacing-03; border-block-end: 1px solid var(--cds-border-subtle-01); }
     .provider-row-header { display: flex; align-items: center; gap: space.$spacing-04; }
@@ -1162,8 +1162,28 @@
       color:var(--cds-support-success);
       &[data-connected='false'] { color:var(--cds-support-error); }
     }
+    // Healthy is the usual state, so it reads as a quiet dot; only reconnecting earns a glyph.
+    .backend-status-dot {
+      inline-size:.5rem;
+      block-size:.5rem;
+      border-radius:50%;
+      background:currentColor;
+      // High-contrast themes drop backgrounds; keep the dot painted in the forced text color.
+      forced-color-adjust:none;
+    }
     .product-utilities {display:flex;align-items:center;margin-inline-start:auto;}
     .product-utilities .commands-icon {display:none;}
+    .product-utilities .commands-kbd {
+      margin-inline-start:space.$spacing-03;
+      padding:0 space.$spacing-02;
+      border:1px solid var(--cds-border-strong-01);
+      border-radius:2px;
+      background:transparent;
+      color:var(--cds-text-secondary);
+      font-family:var(--mono);
+      font-size:.75rem;
+      line-height:1.25rem;
+    }
     .product-utilities .alert-bell-trigger {
       position: relative;
       inline-size: 2.5rem;
@@ -1532,6 +1552,7 @@
   }
   @media(max-width:42rem) {
     .product-header .product-utilities button {min-width:0;padding-inline:.5rem;}
+    .carbon-app .product-header .product-utilities .commands-kbd {display:none;}
     .app[data-product-screen] .chat-history-rail {
       flex: 0 0 auto;
       inline-size: 100%;
