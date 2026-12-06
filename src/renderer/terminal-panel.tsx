@@ -4,10 +4,12 @@ import { useEffect, useRef, useState } from "react";
 import {
   type ApplicationClient,
   abbreviateTerminalPath,
+  type KeyPress,
   type TerminalTarget,
 } from "../bridge/index.js";
 import { errorMessage } from "./error-message.js";
 import { Icon } from "./icons.js";
+import { isAppShortcut, shortcutPlatform, useKeymap } from "./keymap.js";
 
 function readTerminalTheme(): ITheme {
   const root = document.documentElement;
@@ -100,16 +102,19 @@ type TerminalPhase =
   | { state: "error"; message: string };
 
 /**
- * Custom xterm.js key handler: lets global Code60 shortcuts bubble, handles copy/paste
+ * Custom xterm.js key handler: lets Code60 app shortcuts bubble, handles copy/paste
  * without double-pasting on macOS (where Cmd+V triggers the browser's native paste event).
  */
 export function handleTerminalKeyEvent(
   event: Pick<
     KeyboardEvent,
     "type" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey" | "key" | "preventDefault"
-  >,
+  > &
+    Partial<Pick<KeyboardEvent, "code">>,
   options: {
     mac: boolean;
+    /** Whether the keymap binds this key to an app command that works in the terminal. */
+    isAppShortcut?(event: KeyPress): boolean;
     hasSelection(): boolean;
     getSelection(): string;
     paste(text: string): void;
@@ -119,11 +124,8 @@ export function handleTerminalKeyEvent(
 ): boolean {
   if (event.type !== "keydown") return true;
   const { mac, clipboard } = options;
-  const mod = mac ? event.metaKey : event.ctrlKey;
-  // Let Code60 global shortcuts bubble out of the terminal.
-  if (mod && !event.altKey && (event.key.toLowerCase() === "k" || event.key === ",")) {
-    return false;
-  }
+  // Let Code60 app shortcuts bubble out of the terminal.
+  if (options.isAppShortcut?.({ ...event, code: event.code ?? "" })) return false;
   const isCopy = mac
     ? event.metaKey && !event.ctrlKey && event.key.toLowerCase() === "c"
     : event.ctrlKey && event.shiftKey && event.key.toLowerCase() === "c";
@@ -171,6 +173,9 @@ export function TerminalPanel({
   const fitRef = useRef<FitAddon | null>(null);
   const sessionIdRef = useRef<string | null>(null);
   const lastSizeRef = useRef<{ cols: number; rows: number }>({ cols: 80, rows: 24 });
+  const keymap = useKeymap();
+  const keymapRef = useRef(keymap);
+  keymapRef.current = keymap;
   const [generation, setGeneration] = useState(0);
   const [phase, setPhase] = useState<TerminalPhase>({ state: "connecting" });
 
@@ -211,11 +216,11 @@ export function TerminalPanel({
     termRef.current = terminal;
     fitRef.current = fitAddon;
 
-    const mac =
-      typeof navigator !== "undefined" && navigator.platform.toLowerCase().includes("mac");
+    const mac = shortcutPlatform() === "mac";
     terminal.attachCustomKeyEventHandler((event) =>
       handleTerminalKeyEvent(event, {
         mac,
+        isAppShortcut: (press) => isAppShortcut(keymapRef.current, press),
         hasSelection: () => terminal.hasSelection(),
         getSelection: () => terminal.getSelection(),
         paste: (text) => terminal.paste(text),
