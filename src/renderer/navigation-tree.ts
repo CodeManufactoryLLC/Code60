@@ -5,6 +5,7 @@ import {
   type ParentPageId,
   pageAvailable,
   pageDefinitions,
+  pageHidden,
   pages,
   parentPageIds,
   type SettingsSectionId,
@@ -47,7 +48,10 @@ export function navigationParent(id: PageId): ParentPageId | undefined {
 
 export function staticChildren(parent: ParentPageId, database: string | null): NavigationNode[] {
   const nodes: NavigationNode[] = pages
-    .filter(({ id }) => !pageDefinitions[id].internal && navigationParent(id) === parent)
+    .filter(
+      ({ id }) =>
+        !pageDefinitions[id].internal && !pageHidden(id) && navigationParent(id) === parent,
+    )
     .map(({ id }) => ({
       id,
       label: pageDefinitions[id].label,

@@ -18,5 +18,5 @@ Start here to locate canonical Code60 documentation without reading full specifi
 | `ARCH` | [Architecture](architecture/INDEX.md) | 16 | System architecture, module boundaries, and architectural decision records |
 | `SUB` | [Subsystems](subsystems/INDEX.md) | 0 | Canonical specifications per runtime subsystem |
 | `OPS` | [Operations](operations/INDEX.md) | 14 | Operational runbooks, installation, distribution, updates, and recovery |
-| `REF` | [Reference](reference/INDEX.md) | 19 | Machine-synced or generated technical references |
+| `REF` | [Reference](reference/INDEX.md) | 20 | Machine-synced or generated technical references |
 <!-- END:KB_INDEX -->

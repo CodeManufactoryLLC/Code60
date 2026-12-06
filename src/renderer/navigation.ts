@@ -1,6 +1,8 @@
 import {
   type Group,
   type ParentPageId,
+  PLUGINS,
+  type PluginId,
   pages,
   parentPageIds,
   type PageDefinition as SharedPageDefinition,
@@ -62,8 +64,22 @@ export function pageGroup(id: PageId | SettingsSectionId) {
   const group = pageDefinitions[id].group;
   return group === "experiments" ? "advanced" : group;
 }
+let switchedOff: ReadonlySet<PageId> = new Set();
+/**
+ * Records which plugins are on, from each snapshot (Settings → Plugins). Pages of switched-off
+ * plugins leave the sidebar, Home and Commands until they are switched on again.
+ */
+export function showPlugins(states: Partial<Record<PluginId, boolean>> | undefined): void {
+  switchedOff = new Set(
+    PLUGINS.filter((plugin) => states?.[plugin.id] === false).map((plugin) => plugin.page.id),
+  );
+}
+/** True for the page of a switched-off plugin. */
+export function pageHidden(id: PageId): boolean {
+  return switchedOff.has(id);
+}
 export function pageAvailable(id: PageId, database: string | null) {
-  return !pageDefinitions[id].database || database !== null;
+  return !pageHidden(id) && (!pageDefinitions[id].database || database !== null);
 }
 export function resolvePage(id: PageId): RenderedPageId {
   return id === "files" ? "chat" : id;
@@ -74,7 +90,7 @@ export function pageCommands(
   navigate: (id: PageId) => void,
 ): Command[] {
   return pages
-    .filter(({ id }) => !pageDefinitions[id].internal)
+    .filter(({ id }) => !pageDefinitions[id].internal && !pageHidden(id))
     .map(({ id }): Command => {
       const page = pageDefinitions[id];
       const disabled = !pageAvailable(id, database);

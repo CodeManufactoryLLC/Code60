@@ -1714,6 +1714,28 @@
         "providers",
         "authentication"
       ]
+    },
+    {
+      "id": "KB-REF-020",
+      "title": "Capabilities: Plugins",
+      "domain": "reference",
+      "kind": "reference",
+      "status": "active",
+      "summary": "Generated capability specs for Settings → Plugins, which switches first-party plugins on and off (KB-ARCH-016).",
+      "updated": "2026-11-30",
+      "path": "knowledge/reference/capabilities/plugins.md",
+      "lines": 38,
+      "bytes": 1350,
+      "code_refs": [
+        "src/contracts/knowledge.ts",
+        "src/contracts/navigation.ts"
+      ],
+      "tags": [
+        "capabilities",
+        "plugins",
+        "settings",
+        "reference"
+      ]
     }
   ]
 }

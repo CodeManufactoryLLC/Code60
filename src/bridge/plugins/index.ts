@@ -1,5 +1,10 @@
 import { z } from "zod";
-import { PLUGIN_IDS, type PluginId, parseValue } from "../../contracts/index.js";
+import {
+  PLUGIN_IDS,
+  type PluginId,
+  type PluginSwitches,
+  parseValue,
+} from "../../contracts/index.js";
 import type { PluginMethod } from "./method.js";
 import { TASKS_METHODS } from "./tasks.js";
 
@@ -41,6 +46,23 @@ const callSchema = z
 
 /** Checks the plugin and method names; the plugin host parses `input` with the method's schema. */
 export const parsePluginCall = (value: unknown): PluginCall => parseValue(callSchema, value);
+
+export interface PluginEnabled {
+  plugin: PluginId;
+  enabled: boolean;
+}
+const enabledSchema = z.strictObject({
+  plugin: z.enum(PLUGIN_IDS as [PluginId, ...PluginId[]]),
+  enabled: z.boolean(),
+});
+/** Settings → Plugins: turns one plugin on or off. */
+export const parsePluginEnabled = (value: unknown): PluginEnabled =>
+  parseValue(enabledSchema, value);
+
+const switchesSchema = z.record(z.string().min(1).max(64), z.boolean());
+/** Saved on/off choices from the desktop preferences; ids of removed plugins are kept. */
+export const parsePluginSwitches = (value: unknown): PluginSwitches =>
+  parseValue(switchesSchema, value);
 
 /** The method definition a parsed call names. */
 export function pluginMethodOf(call: PluginCall): AnyMethod {

@@ -434,6 +434,7 @@ export const settingsSections = [
   },
   { id: "memory", label: "Memory", icon: "app-bookshelf", parent: "apps" },
   { id: "notifications", label: "Notifications", icon: "app-notification", parent: "settings" },
+  { id: "plugins", label: "Plugins", icon: "app-plugins", parent: "settings" },
   { id: "polling-settings", label: "Auto-Refresh", icon: "app-heart-rate", parent: "apps" },
   { id: "rules", label: "Rules", icon: "app-rules", parent: "settings" },
   { id: "table-defaults", label: "Table Defaults", icon: "app-table", parent: "settings" },
