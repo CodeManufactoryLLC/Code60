@@ -106,9 +106,7 @@ export function applicationOperations(
     };
     const result = await interactions.confirmProject(canonical, context, "open-project");
     if (!result.accepted) return false;
-    if (result.disableAutoApprove) {
-      await controller.providers.setOrchestrationAutoApproval(false);
-    }
+    if (result.disableAutoApprove) await controller.providers.disableAutoApproval();
     return true;
   };
   return {
@@ -186,6 +184,7 @@ export function applicationOperations(
     "github-connection": (action) => controller.githubPage.github(action),
     "github-overview": (request) => controller.githubPage.githubOverview(request),
     "github-repositories": () => controller.githubPage.githubRepositories(),
+    "github-write": (request) => controller.githubPage.githubWrite(request),
     "custom-agent": (value) => controller.chats.customAgent(value),
 
     "logs-query": (query) => {
@@ -247,9 +246,7 @@ export function applicationOperations(
       const picked = await interactions.pickFolder();
       controller.assertDatabaseRequest(epoch);
       if (!picked) return false;
-      if (picked.disableAutoApprove) {
-        await controller.providers.setOrchestrationAutoApproval(false);
-      }
+      if (picked.disableAutoApprove) await controller.providers.disableAutoApproval();
       await controller.open(picked.path, epoch);
       interactions.rememberFolderParent(picked.path);
       return true;
@@ -295,8 +292,11 @@ export function applicationOperations(
     "setup-abandon": (session) => controller.providers.abandonAgentSetup(session),
     "orchestration-auto-approval": (enabled) =>
       controller.providers.setOrchestrationAutoApproval(enabled),
+    "github-auto-approval": (enabled) => controller.providers.setGithubAutoApproval(enabled),
     "global-rules-read": async () => ({ rules: controller.providers.globalRules.text() }),
     "global-rules-save": (rules) => controller.providers.globalRules.save(rules),
+    "keybindings-read": async () => controller.providers.keybindings.current(),
+    "keybindings-save": (keymap) => controller.providers.keybindings.save(keymap),
     "orchestration-provider": (provider) => controller.providers.setOrchestrationProvider(provider),
     "orchestration-test": () => controller.providers.testOrchestrationProvider(),
     "orchestration-test-cancel": () => controller.providers.cancelOrchestrationTest(),
@@ -364,10 +364,7 @@ export function applicationOperations(
       controller.library.saveCommand(request, databaseEpoch),
     "command-delete": ({ request, databaseEpoch }) =>
       controller.library.deleteCommand(request, databaseEpoch),
-    "project-tasks-list": async (request) => controller.projectTasks.list(request),
-    "project-task-save": (request) => controller.projectTasks.save(request),
-    "project-task-place": (request) => controller.projectTasks.place(request),
-    "project-task-delete": (request) => controller.projectTasks.delete(request),
+    "plugin-call": (request) => controller.plugins.call(request),
     action: (action) => controller.runs.action(action),
     "stop-all": async () => {
       if (

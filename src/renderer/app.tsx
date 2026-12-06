@@ -7,7 +7,15 @@ import {
   useRef,
   useState,
 } from "react";
-import type { Action, AlertRecord, ApplicationClient, DesktopRun } from "../bridge/index.js";
+import {
+  type Action,
+  type AlertRecord,
+  type ApplicationClient,
+  availableCommands,
+  type DesktopRun,
+  emptyUserKeymap,
+  type UserKeymap,
+} from "../bridge/index.js";
 import { AgentSetupWizard } from "./agent-setup.js";
 import { useAlertLink, useAlerts } from "./alerts.js";
 import { useAppActions } from "./app-actions.js";
@@ -19,17 +27,29 @@ import { useErrorToast, withNotification } from "./app-notifications.js";
 import { AppPages } from "./app-pages.js";
 import type { useAppPreferences } from "./app-preferences.js";
 import { builtinRelayId, conversationId } from "./chats.js";
+import { definitionMap } from "./command-registry.js";
 import { bindDatabaseWrites } from "./database-api.js";
 import { DatabaseNotice } from "./database-notice.js";
 import { useDesktopSnapshot } from "./desktop-snapshot.js";
 import { errorMessage } from "./error-message.js";
 import { useHistoryNavigation } from "./history-navigation.js";
+import { focusedItem, ItemCommandRegistry, ItemCommandsContext } from "./item-commands.js";
+import {
+  buildKeymap,
+  desktopApp,
+  KeymapContext,
+  KeymapStoreContext,
+  PendingShortcut,
+  shortcutPlatform,
+  useKeyboardShortcuts,
+} from "./keymap.js";
 import { useKnowledgeNavigation } from "./knowledge-report.js";
 import { pageAvailable, type RenderedPageId } from "./navigation.js";
 import { useNavigationActions } from "./navigation-actions.js";
 import { focusNavigation } from "./navigation-focus.js";
 import { isNavigationHome, sidebarPageElementId } from "./navigation-tree.js";
 import { OpenPageContext } from "./open-page.js";
+import type { Command } from "./overlays.js";
 import { CommandPalette, type ToastMessage, Toasts, type ToastTone, Tooltips } from "./overlays.js";
 import { PageTabBar } from "./page-tabs.js";
 import { usePressFeedback } from "./press-feedback.js";
@@ -40,6 +60,24 @@ import { useResumeDestination } from "./resume-destination.js";
 import { useScopeLifetime } from "./scope-lifetime.js";
 import { useScopedDetails } from "./scoped-details.js";
 import { createSessionCommands } from "./session-commands.js";
+import {
+  shortcutCommands,
+  visibleComposerInput,
+  visibleStopButton,
+  withShortcutLabels,
+} from "./shortcut-commands.js";
+import { ShortcutReference } from "./shortcut-reference.js";
+import {
+  createKeymapStore,
+  createShortcutRunner,
+  keymapDefinitions,
+  keymapReadFailed,
+  paletteCommandList,
+  savedCommandsKey,
+  shortcutScopes,
+  toggleNavigation,
+  watchKeymap,
+} from "./shortcut-runner.js";
 import { hasOrchestrationProvider } from "./snapshot-state.js";
 import { Splash } from "./splash.js";
 import { useSplashEntry } from "./splash-entry.js";
@@ -72,6 +110,7 @@ export function App({
     !isNavigationHome(tabs.active) && !projectNavigationPending.current,
   );
   const snapshot = state?.snapshot;
+  const backendReady = snapshot !== undefined;
   const updates = useUpdates(transport, snapshot?.versions.code60);
   const api = useMemo(
     () => bindDatabaseWrites(transport, snapshot?.databaseEpoch),
@@ -84,6 +123,39 @@ export function App({
     null,
   );
   const [palette, setPalette] = useState(false);
+  /** The item that had focus when the palette opened; its actions come first (plan 4.3). */
+  const [paletteItem, setPaletteItem] = useState<{ kind: string; id: string }>();
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [navigationOpen, setNavigationOpen] = useState(false);
+  const [userKeymap, setUserKeymap] = useState<UserKeymap>(emptyUserKeymap);
+  const [keymapRead, setKeymapRead] = useState<{ loaded: boolean; error: string | null }>({
+    loaded: false,
+    error: null,
+  });
+  const [keymapAttempt, setKeymapAttempt] = useState(0);
+  const keyEnvironment = useMemo(
+    () => ({ platform: shortcutPlatform(), desktop: desktopApp() }),
+    [],
+  );
+  // Saved Commands are bindable too. Snapshots arrive often, so the definitions follow the
+  // commands' identity, not each snapshot object.
+  const savedKey = savedCommandsKey(availableCommands(snapshot?.commands ?? []));
+  const definitions = useMemo(() => keymapDefinitions(savedKey), [savedKey]);
+  const keymap = useMemo(
+    () => buildKeymap(definitions, userKeymap, keyEnvironment.platform, keyEnvironment.desktop),
+    [definitions, userKeymap, keyEnvironment],
+  );
+  const itemCommands = useMemo(() => new ItemCommandRegistry(), []);
+  const keymapStore = useMemo(
+    () =>
+      createKeymapStore(
+        keymapRead,
+        (user) => transport.saveKeybindings(user),
+        setUserKeymap,
+        () => setKeymapAttempt((count) => count + 1),
+      ),
+    [keymapRead, transport],
+  );
   const [notifications, setNotifications] = useState<ToastMessage[]>([]);
   const notificationId = useRef(0);
   const notify = (text: string, tone: ToastTone = "success", action?: ToastMessage["action"]) =>
@@ -248,26 +320,21 @@ export function App({
     );
   }, [tabs.active, settingsSection, splash]);
 
+  // The keymap is shared by every window; reading it again on focus picks up another window's
+  // changes. `keymapAttempt` retries after a failed read.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: keymapAttempt is a retry trigger
   useEffect(() => {
-    const keydown = (event: KeyboardEvent) => {
-      // Dialogs keep their own state, so the shortcut waits until none is open.
-      if (splash || document.querySelector("dialog[open]")) return;
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
-        event.preventDefault();
-        setMenu(undefined);
-        setWorktreeMenu(undefined);
-        setPalette(true);
-      } else if ((event.metaKey || event.ctrlKey) && event.key === ",") {
-        event.preventDefault();
-        setMenu(undefined);
-        setWorktreeMenu(undefined);
-        setSettingsSection(null);
-        setTabs((current) => updateTabs(current, { type: "open", id: "settings" }));
-      }
-    };
-    window.addEventListener("keydown", keydown);
-    return () => window.removeEventListener("keydown", keydown);
-  }, [splash, setMenu, setWorktreeMenu]);
+    if (!backendReady) return;
+    return watchKeymap({
+      read: () => transport.readKeybindings(),
+      target: window,
+      loaded: (keymap) => {
+        setUserKeymap(keymap);
+        setKeymapRead({ loaded: true, error: null });
+      },
+      failed: () => setKeymapRead(keymapReadFailed),
+    });
+  }, [backendReady, transport, keymapAttempt]);
 
   const projectAttempt = (operation: () => Promise<unknown>) => attempt(operation, scope.capture());
   const databaseAttempt = (operation: () => Promise<unknown>) =>
@@ -296,7 +363,7 @@ export function App({
       resume,
       setSelected,
     });
-  const commands = appCommands({
+  const baseCommands = appCommands({
     api,
     busy,
     tabs,
@@ -315,6 +382,72 @@ export function App({
     setSetup,
     setExplorerOpen,
     terminalSource: selectedTerminalSource(state, workerId),
+  });
+  const closeMenus = () => {
+    setMenu(undefined);
+    setWorktreeMenu(undefined);
+  };
+  const openPalette = (focused: Element | null) => {
+    closeMenus();
+    setPaletteItem(focusedItem(focused));
+    setPalette(true);
+  };
+  const focusComposer = () => {
+    const focus = () => visibleComposerInput(document)?.focus();
+    if (tabs.active === "chat") focus();
+    else {
+      selectPage("chat");
+      requestAnimationFrame(() => requestAnimationFrame(focus));
+    }
+  };
+  const toggleNavigationPanel = () =>
+    toggleNavigation(navigationOpen, setNavigationOpen, document, requestAnimationFrame);
+  const commands: Command[] = withShortcutLabels(
+    [
+      ...baseCommands,
+      ...shortcutCommands({
+        canGoBack: history.canGoBack,
+        canGoForward: history.canGoForward,
+        back: history.back,
+        forward: history.forward,
+        toggleNavigation: toggleNavigationPanel,
+        filePanelReason:
+          tabs.active !== "chat" || !directory ? "Open a project chat first" : undefined,
+        toggleFilePanel: () => setExplorerOpen(!project.explorerOpen),
+        stepConversation: (direction) => itemCommands.step("conversation", direction),
+        openChat: () => selectPage("chat"),
+        focusComposer,
+        stopTurn: () => {
+          const stop = visibleStopButton(document);
+          stop?.click();
+          return stop !== undefined;
+        },
+        showShortcuts: () => {
+          closeMenus();
+          setShortcutsOpen(true);
+        },
+        notify: (text) => notify(text, "info"),
+      }),
+    ],
+    keymap,
+  );
+  const definitionsById = useMemo(() => definitionMap(keymap.definitions), [keymap.definitions]);
+  const paletteItemDetails = paletteItem && itemCommands.describe(paletteItem.kind, paletteItem.id);
+  // Saved Commands are offered while a chat's message box is on screen.
+  const composerDetails = palette ? itemCommands.describe("composer", "active") : undefined;
+  const paletteCommands = paletteCommandList(paletteItemDetails, commands, composerDetails, keymap);
+  const pendingShortcut = useKeyboardShortcuts({
+    keymap,
+    enabled: !splash,
+    scopes: (focused) => shortcutScopes(focused, tabs.active),
+    run: createShortcutRunner({
+      commands,
+      scopeOf: (command) => definitionsById.get(command)?.scope,
+      items: itemCommands,
+      openPalette,
+      closeMenus,
+      notify: (text) => notify(text, "info"),
+    }),
   });
 
   const openRelay = async () => {
@@ -408,7 +541,26 @@ export function App({
         setSettingsSection={setSettingsSection}
         sessionCommands={sessionCommands}
       />
-      {palette && <CommandPalette commands={commands} onClose={() => setPalette(false)} />}
+      {palette && (
+        <CommandPalette
+          commands={paletteCommands}
+          onClose={() => {
+            setPalette(false);
+            setPaletteItem(undefined);
+          }}
+        />
+      )}
+      {shortcutsOpen && (
+        <ShortcutReference
+          keymap={keymap}
+          onClose={() => setShortcutsOpen(false)}
+          onCustomize={() => {
+            setSettingsSection("keyboard-shortcuts");
+            setTabs((current) => updateTabs(current, { type: "open", id: "settings" }));
+          }}
+        />
+      )}
+      <PendingShortcut chord={pendingShortcut} platform={keymap.platform} />
       {splash && (
         <Splash
           onSetupChange={setSetupOpen}
@@ -454,7 +606,9 @@ export function App({
               onClearRead: () => void alerts.clearRead(),
               onViewAll: () => selectPage("inbox"),
             }}
-            commands={() => setPalette(true)}
+            commands={() => openPalette(null)}
+            navigationOpen={navigationOpen}
+            onNavigationOpenChange={setNavigationOpen}
             workspace={(close) => (
               <>
                 {footer(close)}
@@ -550,5 +704,13 @@ export function App({
       />
     </div>
   );
-  return <OpenPageContext.Provider value={openPage}>{content}</OpenPageContext.Provider>;
+  return (
+    <KeymapContext.Provider value={keymap}>
+      <KeymapStoreContext.Provider value={keymapStore}>
+        <ItemCommandsContext.Provider value={itemCommands}>
+          <OpenPageContext.Provider value={openPage}>{content}</OpenPageContext.Provider>
+        </ItemCommandsContext.Provider>
+      </KeymapStoreContext.Provider>
+    </KeymapContext.Provider>
+  );
 }

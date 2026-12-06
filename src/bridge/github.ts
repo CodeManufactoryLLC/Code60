@@ -11,13 +11,23 @@ export type {
   GithubRepositories,
   GithubRepository,
   GithubRepositoryTarget,
+  GithubSignIn,
+  GithubTokenKind,
   GithubTool,
+  GithubWrite,
+  GithubWriteRequest,
+  GithubWriteResult,
 } from "../contracts/index.js";
 export {
+  GITHUB_APP,
+  GITHUB_DEVICE_URL,
   GITHUB_LIMITS,
   GITHUB_REST_API_VERSION,
   isGithubTool,
+  isGithubWriteTool,
   parseGithubConnectionAction,
   parseGithubOverviewRequest,
   parseGithubTool,
+  parseGithubWriteRequest,
+  parseGithubWriteTool,
 } from "../contracts/index.js";

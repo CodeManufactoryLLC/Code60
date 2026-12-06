@@ -56,6 +56,8 @@ it("connects GitHub write-only and keeps the token out of snapshots and agent pr
     status: "missing",
     account: null,
     problem: null,
+    // The build offers sign-in through the registered Code60 GitHub App.
+    app: { slug: "code60-github-plugin" },
   });
   expect((await controller.githubPage.githubOverview()).state).toBe("not-connected");
   const connected = await controller.githubPage.github({ action: "connect", token: TOKEN });
@@ -63,6 +65,8 @@ it("connects GitHub write-only and keeps the token out of snapshots and agent pr
     status: "connected",
     account: { login: "octo", name: "Octo" },
     problem: null,
+    token: { kind: "other", expiresAt: null },
+    app: { slug: "code60-github-plugin" },
   });
   expect(keychain.secret()).toBe(TOKEN);
   expect(JSON.stringify(connected)).not.toContain(TOKEN);
@@ -94,6 +98,7 @@ it("uses a token from the backend environment read-only and keeps it from snapsh
     status: "environment",
     account: { login: "octo", name: "Octo" },
     problem: null,
+    token: { kind: "other", expiresAt: null },
   });
   expect(github.requests.map((request) => request.authorization)).toEqual([`Bearer ${TOKEN}`]);
   await expect(
@@ -132,7 +137,11 @@ async function projectsFixture() {
       return json([]);
     },
     "/repos/acme/widgets/issues": () => json([]),
-    "/repos/acme/api/pulls": () => json([]),
+    "/repos/acme/widgets/issues/3/comments": () => json({ id: 1 }, 201),
+    "/repos/acme/api/pulls": async () => {
+      await gate;
+      return json([]);
+    },
     "/repos/acme/api/issues": () => json([]),
   });
   const git = new FakeGit();
@@ -240,7 +249,7 @@ it("reads the repository of the open project a request names, not the selected o
     databaseEpoch,
   });
   expect(named).toMatchObject({ state: "ready", repository: { owner: "acme", name: "widgets" } });
-  expect(paths()).toEqual(["/repos/acme/widgets/pulls", "/repos/acme/widgets/issues"]);
+  expect(paths()).toEqual(["/graphql"]);
   // Reading another project does not change the selection, and a call that names no project
   // reads none: with several projects open the selected one is never an implicit target.
   expect(controller.snapshot().projectInstanceId).toBe(api.id);
@@ -252,7 +261,7 @@ it("reads the repository of the open project a request names, not the selected o
     state: "no-project",
     repository: null,
   });
-  expect(paths()).toEqual(["/repos/acme/widgets/pulls", "/repos/acme/widgets/issues"]);
+  expect(paths()).toEqual(["/graphql"]);
 });
 
 it("refuses an identity that is not a currently open project without asking GitHub", async () => {
@@ -295,7 +304,8 @@ it("discards a read whose project closes or whose database is replaced before it
   release();
   await closed;
 
-  const again = await open("widgets-again", "git@github.com:acme/widgets.git");
+  // Another repository: a second read of acme/widgets would share the first one's answer.
+  const again = await open("api", "https://github.com/acme/api.git");
   release = hold();
   const replacing = controller.githubPage.githubOverview({ projectId: again.id, databaseEpoch });
   const replaced = expect(replacing).rejects.toThrow("no longer open");
@@ -311,4 +321,27 @@ it("discards a read whose project closes or whose database is replaced before it
     repositories: [],
     otherProjects: 0,
   });
+});
+
+it("writes to the repository of the open project a request names, and refuses any other", async () => {
+  const { controller, open, paths } = await projectsFixture();
+  const widgets = await open("widgets", "git@github.com:acme/widgets.git");
+  await open("api", "https://github.com/acme/api.git");
+  const databaseEpoch = controller.snapshot().databaseEpoch as number;
+  const write = { action: "comment", target: "issue", number: 3, body: "Thanks" } as const;
+  expect(
+    await controller.githubPage.githubWrite({ projectId: widgets.id, databaseEpoch, write }),
+  ).toEqual({ done: true, problem: null, uncertain: false });
+  expect(paths()).toEqual(["/repos/acme/widgets/issues/3/comments"]);
+  await expect(
+    controller.githubPage.githubWrite({ projectId: crypto.randomUUID(), databaseEpoch, write }),
+  ).rejects.toThrow("no longer open");
+  await expect(
+    controller.githubPage.githubWrite({
+      projectId: widgets.id,
+      databaseEpoch: databaseEpoch + 1,
+      write,
+    }),
+  ).rejects.toThrow("no longer open");
+  expect(paths()).toHaveLength(1);
 });

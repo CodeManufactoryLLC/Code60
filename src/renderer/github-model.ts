@@ -7,6 +7,8 @@ import type {
   GithubRepositories,
   GithubRepository,
   GithubRepositoryTarget,
+  GithubWrite,
+  GithubWriteResult,
 } from "../bridge/index.js";
 import { errorMessage } from "./error-message.js";
 
@@ -28,9 +30,19 @@ export interface GithubView {
   listError: string;
   /** Why the last connect or disconnect failed. */
   changeError: string;
+  /** A change on GitHub is in progress. */
+  writing: boolean;
+  /** What the last change on GitHub did; null once dismissed. */
+  writeNotice: GithubWriteNotice | null;
+}
+export interface GithubWriteNotice {
+  kind: "success" | "warning" | "error";
+  text: string;
 }
 /** How often the page reads the open project's repository again while it is showing. */
 export const githubPollIntervalMs = 60_000;
+/** How often the page reads the connection while a sign-in waits for the user on GitHub. */
+export const githubSignInPollMs = 5_000;
 
 export const initialGithubView: GithubView = {
   connection: "loading",
@@ -42,6 +54,8 @@ export const initialGithubView: GithubView = {
   error: "",
   listError: "",
   changeError: "",
+  writing: false,
+  writeNotice: null,
 };
 
 export const githubProblemText: Record<GithubProblem, string> = {
@@ -51,7 +65,19 @@ export const githubProblemText: Record<GithubProblem, string> = {
   "rate-limited": "GitHub rate limit reached",
   network: "Could not reach GitHub",
   "invalid-response": "GitHub sent an unexpected response",
+  conflict: "GitHub refused this change in the item's current state",
 };
+
+/** How long before a token expires the page starts warning about it. */
+const githubExpiryWarningMs = 7 * 24 * 60 * 60 * 1000;
+
+/** True when the working token expires within `githubExpiryWarningMs` of `now`. */
+export function githubTokenExpiring(connection: GithubView["connection"], now: number): boolean {
+  const expiresAt = typeof connection === "object" ? connection.token?.expiresAt : null;
+  if (!expiresAt) return false;
+  const time = Date.parse(expiresAt);
+  return !Number.isNaN(time) && time - now <= githubExpiryWarningMs;
+}
 
 /** True when the backend holds a token, so it can be replaced, removed or rechecked. */
 export const githubHasToken = (connection: GithubView["connection"]): boolean =>
@@ -113,7 +139,47 @@ export function resolveGithubRepository(
   );
 }
 
-type Api = Pick<ApplicationClient, "github" | "githubOverview" | "githubRepositories">;
+const item = (write: GithubWrite) =>
+  `${"target" in write && write.target === "issue" ? "issue" : "pull request"} #${write.number}`;
+const verb: Record<GithubWrite["action"], string> = {
+  comment: "comment on",
+  merge: "merge",
+  "set-state": "change",
+  "rerun-failed": "rerun the failed checks of",
+};
+
+/** What the page says after a change on GitHub, from the backend's fixed result. */
+export function githubWriteNotice(
+  write: GithubWrite,
+  result: GithubWriteResult,
+): GithubWriteNotice {
+  const name = item(write);
+  if (result.done) {
+    const text =
+      write.action === "comment"
+        ? `Commented on ${name}`
+        : write.action === "merge"
+          ? `Merged ${name}`
+          : write.action === "set-state"
+            ? `${write.state === "closed" ? "Closed" : "Reopened"} ${name}`
+            : result.rerun
+              ? `Started ${result.rerun} failed ${result.rerun === 1 ? "workflow run" : "workflow runs"} of ${name} again`
+              : `No failed GitHub Actions runs to start again for ${name}`;
+    return { kind: "success", text };
+  }
+  if (result.uncertain)
+    return {
+      kind: "warning",
+      text: `No answer came back from GitHub, so the change to ${name} may or may not have happened. Check the list before trying again.`,
+    };
+  const reason = result.problem ? githubProblemText[result.problem] : "GitHub refused the change";
+  return { kind: "error", text: `Could not ${verb[write.action]} ${name}: ${reason}` };
+}
+
+type Api = Pick<
+  ApplicationClient,
+  "github" | "githubOverview" | "githubRepositories" | "githubWrite"
+>;
 
 /** The GitHub page's behavior without React, so every path can be tested without a browser. */
 export function createGithubModel(api: Api, publish: (view: GithubView) => void) {
@@ -358,6 +424,61 @@ export function createGithubModel(api: Api, publish: (view: GithubView) => void)
       });
     },
     disconnect: () => change({ action: "disconnect" }),
+    /** Start GitHub sign-in; the backend then waits for the user to enter the code on GitHub. */
+    signIn: () =>
+      change({
+        action: "sign-in",
+        ...(githubNeedsMemory(view.connection) ? { temporary: true } : {}),
+      }),
+    cancelSignIn: () => change({ action: "cancel-sign-in" }),
+    /**
+     * Read the connection again while a sign-in waits, for a timer: the backend connects once
+     * the user has entered the code on GitHub, and the page then reads the repository.
+     */
+    watchSignIn: async () => {
+      if (!live || !loaded || view.pending || typeof view.connection !== "object") return;
+      if (view.connection.signIn?.state !== "waiting") return;
+      const token = ++sequence;
+      if (await status(token)) await read(token);
+    },
+    /**
+     * Make one change on the shown repository, through the project it was listed for. It is the
+     * user's own click: nothing is sent while another change is under way, and nothing is sent
+     * again. Resolves the notice it showed. The list is read again afterwards, also when the
+     * outcome is unknown, so the page shows what happened.
+     */
+    write: async (write: GithubWrite): Promise<GithubWriteNotice | null> => {
+      if (!api.githubWrite || view.writing || view.pending || !githubCanRead(view.connection))
+        return null;
+      const repositories = view.repositories;
+      const target = repositories?.repositories.find(
+        (entry) => githubRepositoryKey(entry.repository) === view.selected,
+      );
+      const request = repositories && target ? identity(repositories, target) : undefined;
+      if (!request) {
+        const notice: GithubWriteNotice = {
+          kind: "error",
+          text: "Open this repository's project in Code60 before changing it on GitHub",
+        };
+        set({ writeNotice: notice });
+        return notice;
+      }
+      set({ writing: true, writeNotice: null });
+      let notice: GithubWriteNotice;
+      let changed = false;
+      try {
+        const result = await api.githubWrite({ ...request, write });
+        notice = githubWriteNotice(write, result);
+        changed = result.done || result.uncertain;
+      } catch (cause) {
+        notice = { kind: "error", text: message(cause, "Could not send the change to GitHub.") };
+      }
+      // The outcome stands even if the page was hidden meanwhile; only the read is skipped.
+      set({ writing: false, writeNotice: notice });
+      if (changed && live && !view.pending) await read(++sequence);
+      return notice;
+    },
+    dismissNotice: () => set({ writeNotice: null }),
     /** Stop publishing and drop replies in flight, for example after the page is hidden. */
     dispose: () => {
       live = false;

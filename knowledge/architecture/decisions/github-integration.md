@@ -9,6 +9,7 @@ updated: 2026-12-05
 code_refs:
   - src/application/github-port.ts
   - src/application/github-octokit.ts
+  - src/application/github-device.ts
   - src/application/github.ts
   - src/application/host-github.ts
   - src/application/host-chat-tools.ts
@@ -30,7 +31,7 @@ tags:
 
 # ADR: GitHub Integration on Octokit Behind a Code60 Port
 
-Status: accepted 2026-12-05. Step 2 of section 2.7 is implemented; steps 3 to 5 are not.
+Status: accepted 2026-12-05. Steps 2 to 5 of section 2.7 are implemented.
 
 ## 1. Context and motivation
 
@@ -54,9 +55,9 @@ Code60 does not run `gh` for its own integration. `gh` keeps its token outside C
 
 ### 2.2 Octokit as the adapter
 
-- Use `@octokit/core`, pinned to an exact version. Add `@octokit/plugin-paginate-rest` and `@octokit/plugin-throttling`, also pinned, with the step that first needs them (section 2.7). Call endpoints by route string (`octokit.request("GET /repos/{owner}/{repo}/pulls")`) for types from `@octokit/openapi-types`; skip `@octokit/plugin-rest-endpoint-methods`.
+- Use `@octokit/core`, pinned to an exact version. Add `@octokit/plugin-paginate-rest`, also pinned, when a read first needs more than one page. Step 3 did not need `@octokit/plugin-throttling`: the rate-limit pause lives in `GithubService` (section 2.4). Call endpoints by route string (`octokit.request("GET /repos/{owner}/{repo}/pulls")`) for types from `@octokit/openapi-types`; skip `@octokit/plugin-rest-endpoint-methods`.
 - Pass the guarded fetch as `request.fetch` and the fixed origin as `baseUrl`. The guarded fetch keeps refusing redirects, bounding size and enforcing timeouts.
-- No `@octokit/plugin-retry`. The throttling callbacks may retry only reads; they MUST return false for every write.
+- No `@octokit/plugin-retry`, and no automatic retry of any request.
 - Keep zod at the adapter edge. Octokit types are compile-time only, and GitHub-authored data is untrusted and bounded by `GITHUB_LIMITS`.
 - `application` exclusively owns the `@octokit/*` packages in `PACKAGE_OWNERS`.
 
@@ -71,32 +72,39 @@ The GitHub page and the agent tools keep sharing one `GithubService`.
 
 ### 2.4 Reads and freshness
 
-- One backend poller per repository that a page or tool is using, not per browser tab. It sends `If-None-Match` with stored ETags, since a `304` does not count against the primary rate limit, and backs off on rate-limit signals.
-- Overview reads use GraphQL to fetch pull requests, checks and review state in one query instead of one REST call per pull request. GraphQL queries are `POST` requests that only read, so `SEC-4.5.4` changes from "only `GET`" to "only read operations, on a fixed list of queries".
-- A backend cache feeds the GitHub page through the existing event stream. Nothing is persisted to disk in the first release.
+- The GitHub page keeps its own polling, about once a minute while it shows. The backend shares reads instead of running its own timer: one overview read per token and repository answers every page, tab and poll while it is in flight and for 15 seconds after it ends. A caller that leaves does not cancel the read for others. No push channel is added.
+- The overview is one GraphQL query (`GITHUB_OVERVIEW_QUERY`) for open pull requests with check counts and open issues, instead of up to 12 REST calls. Check counts come from the head commit's status check rollup, so commit statuses count as well as check runs. A rollup the token cannot read leaves only that pull request without a summary. Review state waits until the page shows it.
+- REST reads send `If-None-Match` with the ETag of the last answer for the same token, and a `304`, which GitHub does not count against the rate limit, is answered from memory.
+- A rate limit pauses the token until GitHub's reset time, at most an hour; nothing is sent with it before then.
+- `SEC-4.5.4` now allows `POST` of a fixed query to `/graphql` and forbids mutations. `SEC-4.5.9` keeps shared answers, ETags and the pause in backend memory, keyed by a hash of the token and dropped when it changes or is rejected.
 
 ### 2.5 Writes
 
 - Every write is a named port operation on an allowlist; there is no general request passthrough.
 - A write from the GitHub page is the user's own click; merge and close also ask for confirmation in the page.
-- A write from an agent tool is a permission ask through the kernel gate (K3, `KB-ARCH-013`): once-only option (`SEC-2.2.1`), denied when headless, and kept on the run record. Tools stay on project chat orchestrators only (`SEC-4.5.7`).
+- A write from an agent tool is an ask that Code60 itself adds to the run's pending approvals (`Run.askUser`), so the user is asked whatever the agent or provider decides. Only the user answers it: no provider rule and not the general auto-approval. A separate "Auto-approve GitHub changes by agents" setting, off by default, skips it. Denied when headless or when the tool call is withdrawn, and kept on the run record. Tools stay on project chat orchestrators only (`SEC-4.5.7`).
 - Writes are never retried automatically. After a network failure the result is reported as unknown and the next read shows what happened.
 - Git pushes stay out of the integration: the token is never given to Git (`SEC-4.5.3` unchanged).
 
 ### 2.6 Authentication
 
-- A `TokenProvider` sits behind the adapter, so a token can be refreshed for each request.
-- Keep the personal access token, and prefer fine-grained tokens in the page copy.
-- Evaluate a GitHub App with device-flow user tokens for per-repository permissions and expiring tokens. Open question: whether refreshing those tokens needs a client secret that a desktop app cannot keep.
+- Keep the personal access token. The page recommends fine-grained tokens, names the token's type, and shows GitHub's expiry (`github-authentication-token-expiration`), warning a week ahead. Done.
+- The service reads the credential for every request and renews a sign-in there; no separate `TokenProvider` was needed.
+- GitHub App sign-in, evaluated 2026-12-05:
+  - The web flow needs the client secret to exchange the code and to refresh, even with PKCE (supported since July 2025). A desktop app cannot keep a secret, so it is out.
+  - The device flow needs no secret, for sign-in or refresh. User tokens last 8 hours; refresh tokens last 6 months and rotate on each use.
+  - Costs: one registered GitHub App that each user installs; a second origin, `github.com/login/*`; the refresh token in the keychain; a renewal with no answer may spend the refresh token, so the user signs in again. Device flow is easier to phish than a redirect.
+  - Decided 2026-12-05: device flow beside the token, in `github-device.ts`. `GITHUB_APP` holds the public Client ID and slug of the Code60 GitHub Plugin app (`SEC-4.5.10`).
+  - The keychain entry holds the token or the sign-in. The service renews about five minutes before expiry, once for all callers, and stores the rotated pair first.
 - GitHub Enterprise Server and more than one account stay out of scope. The port allows a per-connection origin later, but that needs its own change to `SEC-4.5.3`.
 
 ### 2.7 Sequence
 
 1. This ADR and draft `SEC-4.5` changes.
 2. Port (`github-port.ts`) and Octokit adapter (`github-octokit.ts`) replace `github-client.ts`, same behavior, reads only. Done.
-3. Poller, ETags, GraphQL overview and cache.
-4. Writes from the page, then from agent tools through the kernel gate.
-5. Authentication upgrade.
+3. Shared reads, ETags, rate-limit pause and GraphQL overview. Done.
+4. Writes (comment, merge at the shown head, close or reopen, rerun failed checks) from the page, then from agent tools behind Code60's own ask. Done.
+5. Authentication upgrade: token type and expiry, and GitHub App device-flow sign-in with renewal (section 2.6). Done.
 
 ## 3. Tradeoffs
 

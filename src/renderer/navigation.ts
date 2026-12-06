@@ -6,6 +6,7 @@ import {
   type PageDefinition as SharedPageDefinition,
   settingsSections,
 } from "../bridge/index.js";
+import { pageCommandId } from "./command-registry.js";
 import type { IconName } from "./icons.js";
 import type { NavigationIconName } from "./navigation-icons.js";
 import type { Command } from "./overlays.js";
@@ -72,7 +73,6 @@ export function pageCommands(
   active: PageId,
   database: string | null,
   navigate: (id: PageId) => void,
-  settingsShortcut: string,
 ): Command[] {
   // Primary pages first in the sidebar's conceptual order, then the rest alphabetically
   // (UX-1.2.4).
@@ -89,14 +89,13 @@ export function pageCommands(
       const page = pageDefinitions[id];
       const disabled = !pageAvailable(id, database);
       return {
-        id,
+        id: pageCommandId(id),
         label: label(id),
         group: "Pages",
         icon: page.commandIcon ?? pageIcon(id),
         checked: active === id,
         disabled,
         ...(disabled ? { reason: "Connect to a database first" } : {}),
-        ...(id === "settings" ? { keys: settingsShortcut } : {}),
         run: () => {
           if (!disabled) navigate(id);
         },

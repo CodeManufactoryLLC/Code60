@@ -1,9 +1,33 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { emptyUserKeymap, type UserKeymap } from "../bridge/index.js";
+import { commandDefinitions } from "./command-registry.js";
+import { buildKeymap, KeymapContext } from "./keymap.js";
 import { BackendStatus, escapeClosesNavigation, PageTabBar } from "./page-tabs.js";
 import { initialTabs, type SettingsSectionId } from "./tabs.js";
 
 afterEach(() => vi.unstubAllGlobals());
+
+/** The header under an explicit keymap, so the shortcut badge never depends on the host. */
+function headerWithKeymap(platform: "mac" | "other", user: UserKeymap = emptyUserKeymap) {
+  vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
+  return renderToStaticMarkup(
+    <KeymapContext.Provider value={buildKeymap(commandDefinitions, user, platform, false)}>
+      <PageTabBar
+        connected
+        theme="system"
+        onThemeChange={() => {}}
+        tabs={initialTabs}
+        settingsSection={null}
+        database={null}
+        onSelect={() => {}}
+        onOpenChat={() => {}}
+        onSettingsSectionSelect={() => {}}
+        navigation={{ busy: false }}
+      />
+    </KeymapContext.Provider>,
+  );
+}
 
 function navigation(
   database: string | null,
@@ -173,22 +197,7 @@ describe("database connection navigation", () => {
       expect(html.includes("<svg")).toBe(!connected);
       expect(html.includes('class="backend-status-dot"')).toBe(connected);
     }
-    vi.stubGlobal("navigator", { platform: "Linux x86_64" });
-    vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
-    const header = renderToStaticMarkup(
-      <PageTabBar
-        connected
-        theme="system"
-        onThemeChange={() => {}}
-        tabs={initialTabs}
-        settingsSection={null}
-        database={null}
-        onSelect={() => {}}
-        onOpenChat={() => {}}
-        onSettingsSectionSelect={() => {}}
-        navigation={{ busy: false }}
-      />,
-    );
+    const header = headerWithKeymap("other");
     expect(header).toMatch(
       /class="product-header-center"><span role="status" class="backend-status"/,
     );
@@ -199,24 +208,21 @@ describe("database connection navigation", () => {
       /<span class="commands-label">Commands<\/span><kbd class="commands-kbd">Ctrl\+K<\/kbd>/,
     );
   });
-  it("shows ⌘K on the Commands button on a Mac", () => {
-    vi.stubGlobal("navigator", { platform: "MacIntel" });
-    vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
-    const header = renderToStaticMarkup(
-      <PageTabBar
-        theme="system"
-        onThemeChange={() => {}}
-        tabs={initialTabs}
-        settingsSection={null}
-        database={null}
-        onSelect={() => {}}
-        onOpenChat={() => {}}
-        onSettingsSectionSelect={() => {}}
-        navigation={{ busy: false }}
-      />,
-    );
-    expect(header).toContain('title="Commands (⌘K)"');
-    expect(header).toContain('<kbd class="commands-kbd">⌘K</kbd>');
+  it("shows the Commands shortcut from the user's keymap, and no badge once it is cleared", () => {
+    const mac = headerWithKeymap("mac");
+    expect(mac).toContain('title="Commands (⌘K)"');
+    expect(mac).toContain('<kbd class="commands-kbd">⌘K</kbd>');
+    const rebound = headerWithKeymap("mac", {
+      version: 1,
+      bindings: [{ command: "palette.open", keys: ["Mod+P"] }],
+    });
+    expect(rebound).toContain('<kbd class="commands-kbd">⌘P</kbd>');
+    const cleared = headerWithKeymap("mac", {
+      version: 1,
+      bindings: [{ command: "palette.open", keys: [] }],
+    });
+    expect(cleared).not.toContain("commands-kbd");
+    expect(cleared).toContain('title="Commands"');
   });
   it("puts a Carbon icon left of each primary page and each group heading", () => {
     const html = navigation(null);

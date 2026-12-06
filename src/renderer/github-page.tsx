@@ -1,5 +1,5 @@
 import {
-  ActionableNotification,
+  Button as CarbonButton,
   preview__IconIndicator as IconIndicator,
   InlineLoading,
   InlineNotification,
@@ -22,6 +22,7 @@ import {
 import { type ComponentProps, type ReactNode, useEffect, useId, useMemo, useState } from "react";
 import {
   type ApplicationClient,
+  GITHUB_DEVICE_URL,
   GITHUB_LIMITS,
   type GithubChecks,
   type GithubConnectionState,
@@ -29,15 +30,20 @@ import {
   type GithubOverview,
   type GithubPullRequest,
   type GithubRepository,
+  type GithubWrite,
 } from "../bridge/index.js";
 import { Button } from "./carbon/button.js";
+import { DropdownMenu } from "./carbon/dropdown-menu.js";
 import { Select, TextInput } from "./carbon/fields.js";
+import { Textarea } from "./carbon/textarea.js";
+import type { PageAction } from "./content-page-header.js";
 import { formatDateTime } from "./date-format.js";
 import { EntityMetadataCard } from "./entity-metadata-card.js";
 import { ErrorNotice } from "./error-notice.js";
 import {
   createGithubModel,
   type GithubView,
+  type GithubWriteNotice,
   githubCanRead,
   githubHasToken,
   githubNeedsMemory,
@@ -46,6 +52,8 @@ import {
   githubReadOnly,
   githubRepositoryKey,
   githubRepositoryLabel,
+  githubSignInPollMs,
+  githubTokenExpiring,
   initialGithubView,
 } from "./github-model.js";
 import { Modal } from "./modal.js";
@@ -53,8 +61,22 @@ import { PageTitle } from "./page-title.js";
 import { RefreshAction } from "./refresh-action.js";
 import { observeServiceStatusPolling } from "./service-status-polling.js";
 
-/** Which dialog is open; both act on the stored token. */
-export type GithubDialog = "replace" | "disconnect" | null;
+/** A change to one listed item that the user finishes or confirms in a dialog. */
+export type GithubItemDialog =
+  | { kind: "comment"; target: "pull" | "issue"; number: number; title: string }
+  | {
+      kind: "merge";
+      number: number;
+      title: string;
+      head: string;
+      branch: string;
+      base: string;
+    }
+  | { kind: "close"; target: "pull" | "issue"; number: number; title: string };
+/** Which dialog is open: the stored token's two, or a change to one item on GitHub. */
+export type GithubDialog = "replace" | "disconnect" | GithubItemDialog | null;
+/** Sends one change and resolves the notice the page showed for it. */
+type OnWrite = (write: GithubWrite) => Promise<GithubWriteNotice | null>;
 
 const storageText: Partial<Record<GithubConnectionState["status"], string>> = {
   connected: "Saved in the system keychain",
@@ -80,6 +102,23 @@ const checkIndicator: Record<
   success: { kind: "succeeded", label: "Passed" },
   failure: { kind: "failed", label: "Failed" },
   pending: { kind: "in-progress", label: "Running" },
+};
+
+/** GitHub's page for a new fine-grained token, which can be limited to some repositories. */
+export const githubFineGrainedTokenUrl = "https://github.com/settings/personal-access-tokens/new";
+const tokenKindText = {
+  "fine-grained": "Fine-grained",
+  classic: "Classic",
+  app: "GitHub sign-in",
+  other: undefined,
+};
+/** Where the user picks the repositories the Code60 GitHub App, and so Code60, can reach. */
+export const githubAppInstallUrl = (slug: string) =>
+  `https://github.com/apps/${encodeURIComponent(slug)}/installations/new`;
+const signInFailedText = {
+  denied: "GitHub sign-in was cancelled on GitHub",
+  expired: "The sign-in code expired before it was entered",
+  failed: "GitHub sign-in did not finish",
 };
 
 /** Links are built from the validated owner, name and number, never from GitHub response URLs. */
@@ -130,6 +169,80 @@ function accountText(connection: GithubConnectionState): string | null {
   return name ? `${name} (${login})` : login;
 }
 
+/**
+ * GitHub sign-in through the Code60 GitHub App: a button, or while it waits, the code to enter
+ * on GitHub. The link is fixed (`GITHUB_DEVICE_URL`), never a URL from a GitHub response.
+ */
+function SignIn({
+  state,
+  view,
+  button,
+  onSignIn,
+  onCancelSignIn,
+}: {
+  state: GithubConnectionState;
+  view: GithubView;
+  /** Offer the sign-in button; a connected page only shows a sign-in already under way. */
+  button: boolean;
+  onSignIn?: (() => void) | undefined;
+  onCancelSignIn?: (() => void) | undefined;
+}) {
+  const { app, signIn } = state;
+  if (!app || !onSignIn) return null;
+  if (signIn?.state === "waiting")
+    return (
+      <section className="github-sign-in" aria-label="GitHub sign-in">
+        <p>Enter this code on GitHub to let Code60 use your account:</p>
+        <code className="github-sign-in-code">{signIn.userCode}</code>
+        <p className="github-token-help">
+          The code expires {formatDateTime(signIn.expiresAt, { invalid: "soon" })}. This page
+          connects once you approve Code60 on GitHub.
+        </p>
+        <div className="github-sign-in-actions">
+          <CarbonButton
+            kind="primary"
+            size="lg"
+            href={GITHUB_DEVICE_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Open GitHub
+          </CarbonButton>
+          {onCancelSignIn && (
+            <Button
+              variant="secondary"
+              type="button"
+              disabled={view.pending}
+              onClick={onCancelSignIn}
+            >
+              Cancel
+            </Button>
+          )}
+        </div>
+      </section>
+    );
+  return (
+    <>
+      {signIn?.state === "failed" && <Alert title={signInFailedText[signIn.reason]} />}
+      {button && (
+        <section className="github-sign-in" aria-label="GitHub sign-in">
+          <Button type="button" variant="primary" disabled={view.pending} onClick={onSignIn}>
+            Sign In with GitHub
+          </Button>
+          <p className="github-token-help">
+            GitHub shows a code to enter, then asks you to approve Code60. Code60 can reach only the
+            repositories where you{" "}
+            <a href={githubAppInstallUrl(app.slug)} {...external}>
+              install the Code60 app
+            </a>
+            . Or connect with a personal access token instead.
+          </p>
+        </section>
+      )}
+    </>
+  );
+}
+
 /** Token entry. The token is write-only: it is never shown again and the field is cleared. */
 function TokenForm({
   formId,
@@ -176,6 +289,15 @@ function TokenForm({
         disabled={view.pending}
         onChange={(event) => setToken(event.target.value)}
       />
+      <p className="github-token-help">
+        Use a{" "}
+        <a href={githubFineGrainedTokenUrl} {...external}>
+          fine-grained token
+        </a>{" "}
+        limited to the repositories you open in Code60. Give it read access to Metadata, Pull
+        requests, Issues, Checks and Commit statuses, and write access to Pull requests, Issues,
+        Contents and Actions to make changes.
+      </p>
       {button && (
         <Button type="submit" variant="primary" disabled={view.pending || !token.trim()}>
           {githubNeedsMemory(view.connection) ? "Keep until restart" : "Connect"}
@@ -262,6 +384,7 @@ function ListTable<Row extends { number: number }>({
   query,
   onQuery,
   cells,
+  actions,
 }: {
   label: string;
   filterLabel: string;
@@ -274,6 +397,8 @@ function ListTable<Row extends { number: number }>({
   query: string;
   onQuery(value: string): void;
   cells(row: Row): ReactNode;
+  /** The row's menu of changes on GitHub; the column is left out without it. */
+  actions?: ((row: Row) => PageAction[]) | undefined;
 }) {
   // Unsorted is the order GitHub returns: most recently updated first.
   const [sort, setSort] = useState<GithubSort | null>(null);
@@ -321,17 +446,34 @@ function ListTable<Row extends { number: number }>({
                   {column.header}
                 </TableHeader>
               ))}
+              {actions && (
+                <TableHeader scope="col" className="github-cell-actions">
+                  <span className="cds--visually-hidden">Actions</span>
+                </TableHeader>
+              )}
             </TableRow>
           </TableHead>
           <TableBody>
             {rows.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={columns.length} className="github-table-empty">
+                <TableCell
+                  colSpan={columns.length + (actions ? 1 : 0)}
+                  className="github-table-empty"
+                >
                   {total === 0 ? empty : noMatch}
                 </TableCell>
               </TableRow>
             ) : (
-              sorted.map((row) => <TableRow key={row.number}>{cells(row)}</TableRow>)
+              sorted.map((row) => (
+                <TableRow key={row.number}>
+                  {cells(row)}
+                  {actions && (
+                    <TableCell className="github-cell-actions">
+                      <RowActions label={`Actions for #${row.number}`} items={actions(row)} />
+                    </TableCell>
+                  )}
+                </TableRow>
+              ))
             )}
           </TableBody>
         </Table>
@@ -369,11 +511,101 @@ export const githubIssueColumns: readonly GithubColumn<GithubIssue>[] = [
   { header: "Updated", value: (issue) => updated(issue.updatedAt) },
 ];
 
+const RowActions = ({ label, items }: { label: string; items: PageAction[] }) => (
+  <DropdownMenu
+    iconOnly
+    label={label}
+    active
+    disabled={items.every((item) => item.disabled)}
+    items={items}
+  />
+);
+
+/** What can be changed on an open pull request, each through the user's click. */
+export function githubPullRequestActions(
+  pull: GithubPullRequest,
+  busy: boolean,
+  onDialog: (dialog: GithubItemDialog) => void,
+  onWrite: OnWrite,
+): PageAction[] {
+  const failed = pull.checks?.failed ?? 0;
+  return [
+    {
+      id: "comment",
+      label: "Comment",
+      disabled: busy,
+      run: () =>
+        onDialog({ kind: "comment", target: "pull", number: pull.number, title: pull.title }),
+    },
+    {
+      id: "merge",
+      label: "Merge",
+      disabled: busy || pull.draft,
+      reason: pull.draft ? "A draft pull request cannot be merged" : undefined,
+      run: () =>
+        onDialog({
+          kind: "merge",
+          number: pull.number,
+          title: pull.title,
+          head: pull.head,
+          branch: pull.branch,
+          base: pull.base,
+        }),
+    },
+    {
+      id: "rerun-failed",
+      label: "Rerun Failed Checks",
+      disabled: busy || failed === 0,
+      reason: failed === 0 ? "No check has failed" : undefined,
+      run: () => void onWrite({ action: "rerun-failed", number: pull.number, head: pull.head }),
+    },
+    {
+      id: "close",
+      label: "Close",
+      danger: true,
+      disabled: busy,
+      run: () =>
+        onDialog({ kind: "close", target: "pull", number: pull.number, title: pull.title }),
+    },
+  ];
+}
+
+/** What can be changed on an open issue, each through the user's click. */
+export function githubIssueActions(
+  issue: GithubIssue,
+  busy: boolean,
+  onDialog: (dialog: GithubItemDialog) => void,
+): PageAction[] {
+  return [
+    {
+      id: "comment",
+      label: "Comment",
+      disabled: busy,
+      run: () =>
+        onDialog({ kind: "comment", target: "issue", number: issue.number, title: issue.title }),
+    },
+    {
+      id: "close",
+      label: "Close",
+      danger: true,
+      disabled: busy,
+      run: () =>
+        onDialog({ kind: "close", target: "issue", number: issue.number, title: issue.title }),
+    },
+  ];
+}
+
 /** Pull requests and issues of one repository. Remounted per repository, so filters start empty. */
 function RepositoryLists({
   overview,
+  busy,
+  onDialog,
+  onWrite,
 }: {
   overview: GithubOverview & { repository: GithubRepository };
+  busy: boolean;
+  onDialog?: ((dialog: GithubItemDialog) => void) | undefined;
+  onWrite?: OnWrite | undefined;
 }) {
   const [tab, setTab] = useState(0);
   const [pullQuery, setPullQuery] = useState("");
@@ -398,6 +630,11 @@ function RepositoryLists({
             noMatch="No pull requests match the filter"
             query={pullQuery}
             onQuery={setPullQuery}
+            actions={
+              onDialog && onWrite
+                ? (pull) => githubPullRequestActions(pull, busy, onDialog, onWrite)
+                : undefined
+            }
             cells={(pull) => (
               <>
                 <TableCell className="github-cell-id">#{pull.number}</TableCell>
@@ -435,6 +672,7 @@ function RepositoryLists({
             noMatch="No issues match the filter"
             query={issueQuery}
             onQuery={setIssueQuery}
+            actions={onDialog ? (issue) => githubIssueActions(issue, busy, onDialog) : undefined}
             cells={(issue) => (
               <>
                 <TableCell className="github-cell-id">#{issue.number}</TableCell>
@@ -481,12 +719,21 @@ const Alert = ({
 /** The repository switcher and the selected repository's lists, for a token that works. */
 function Repository({
   view,
+  notice,
   onSelect,
   onRefresh,
+  onDialog,
+  onWrite,
+  onDismissNotice,
 }: {
   view: GithubView;
+  /** False while a dialog shows the notice instead. */
+  notice: boolean;
   onSelect(key: string): void;
   onRefresh(): void;
+  onDialog?: ((dialog: GithubItemDialog) => void) | undefined;
+  onWrite?: OnWrite | undefined;
+  onDismissNotice?: (() => void) | undefined;
 }) {
   const { overview, repositories } = view;
   const targets = repositories?.repositories ?? [];
@@ -564,10 +811,25 @@ function Repository({
           onAction={onRefresh}
         />
       )}
+      {view.writing && <InlineLoading description="Sending the change to GitHub…" />}
+      {notice && view.writeNotice && (
+        <InlineNotification
+          className="github-write-notice"
+          role={view.writeNotice.kind === "success" ? "status" : "alert"}
+          kind={view.writeNotice.kind}
+          lowContrast
+          title={view.writeNotice.text}
+          hideCloseButton={!onDismissNotice}
+          onCloseButtonClick={() => onDismissNotice?.()}
+        />
+      )}
       {overview?.state === "ready" && overview.repository && (
         <RepositoryLists
           key={githubRepositoryKey(overview.repository)}
           overview={{ ...overview, repository: overview.repository }}
+          busy={view.writing || view.pending}
+          onDialog={onDialog}
+          onWrite={onWrite}
         />
       )}
     </div>
@@ -577,20 +839,33 @@ function Repository({
 /** The page without its data loading, so every state renders in a test without a browser. */
 export function GithubContent({
   view,
+  now = Date.now(),
   dialog = null,
   onConnect,
   onDisconnect,
+  onSignIn,
+  onCancelSignIn,
   onRefresh,
   onSelect,
   onDialog,
+  onWrite,
+  onDismissNotice,
 }: {
   view: GithubView;
+  /** The time the token's expiry is compared with; a test passes a fixed one. */
+  now?: number;
   dialog?: GithubDialog;
   onConnect(token: string): Promise<boolean>;
   onDisconnect(): void;
+  /** Absent when the backend cannot sign in: only a token connects. */
+  onSignIn?: (() => void) | undefined;
+  onCancelSignIn?: (() => void) | undefined;
   onRefresh(): void;
   onSelect(key: string): void;
   onDialog(dialog: GithubDialog): void;
+  /** Absent when the backend cannot change anything on GitHub: the lists stay read-only. */
+  onWrite?: OnWrite | undefined;
+  onDismissNotice?: (() => void) | undefined;
 }) {
   const pageForm = useId();
   const replaceForm = useId();
@@ -639,6 +914,15 @@ export function GithubContent({
       {connection === "failed" && (
         <Alert title="Could not read the GitHub connection" action="Retry" onAction={onRefresh} />
       )}
+      {state && (
+        <SignIn
+          state={state}
+          view={view}
+          button={!stored}
+          onSignIn={readOnly ? undefined : onSignIn}
+          onCancelSignIn={onCancelSignIn}
+        />
+      )}
       {state && !stored && <TokenForm formId={pageForm} view={view} button onConnect={onConnect} />}
       {state && stored && (
         <>
@@ -649,8 +933,65 @@ export function GithubContent({
             fields={[
               accountText(state) ? { label: "Account", value: accountText(state) } : null,
               { label: "Token", value: storageText[state.status] },
+              state.token && tokenKindText[state.token.kind]
+                ? { label: "Token type", value: tokenKindText[state.token.kind] }
+                : null,
+              state.token
+                ? {
+                    label: "Expires",
+                    value: state.token.expiresAt
+                      ? formatDateTime(state.token.expiresAt, { invalid: "Unknown" })
+                      : "Never",
+                  }
+                : null,
             ]}
           />
+          {state.token?.kind === "app" && state.app && (
+            <p className="github-token-help">
+              Code60 can reach only the repositories where the Code60 app is installed.{" "}
+              <a href={githubAppInstallUrl(state.app.slug)} {...external}>
+                Choose repositories
+              </a>
+            </p>
+          )}
+          {state.token?.kind === "app" && githubTokenExpiring(connection, now) && onSignIn && (
+            <Alert
+              title={`The GitHub sign-in ends ${formatDateTime(state.token.expiresAt, { invalid: "soon" })}`}
+              subtitle="Sign in again before then, or GitHub stops answering."
+              action="Sign In Again"
+              onAction={onSignIn}
+            />
+          )}
+          {state.token && state.token.kind !== "app" && githubTokenExpiring(connection, now) && (
+            <Alert
+              title={`The GitHub token expires ${formatDateTime(state.token.expiresAt, { invalid: "soon" })}`}
+              subtitle={
+                readOnly
+                  ? "Change CODE60_GITHUB_TOKEN in the backend environment before then, then restart the backend."
+                  : "Replace it before then, or GitHub stops answering."
+              }
+              {...(readOnly
+                ? {}
+                : { action: "Replace Token", onAction: () => onDialog("replace") })}
+            />
+          )}
+          {state.token?.kind === "classic" && (
+            <InlineNotification
+              className="github-write-notice"
+              kind="info"
+              lowContrast
+              hideCloseButton
+              title="A classic token can reach every repository this account can"
+            >
+              <p className="github-token-help">
+                A{" "}
+                <a href={githubFineGrainedTokenUrl} {...external}>
+                  fine-grained token
+                </a>{" "}
+                can be limited to the repositories you open in Code60.
+              </p>
+            </InlineNotification>
+          )}
           {state.problem === "unauthorized" &&
             (readOnly ? (
               <Alert
@@ -660,8 +1001,9 @@ export function GithubContent({
             ) : (
               <Alert
                 title={githubProblemText.unauthorized}
-                action="Replace Token"
-                onAction={() => onDialog("replace")}
+                {...(state.app && onSignIn
+                  ? { action: "Sign In Again", onAction: onSignIn }
+                  : { action: "Replace Token", onAction: () => onDialog("replace") })}
               />
             ))}
           {state.problem && state.problem !== "unauthorized" && (
@@ -670,7 +1012,15 @@ export function GithubContent({
           {/* A change made from a dialog reports there; this covers a failed disconnect. */}
           {view.changeError && dialog === null && <Alert title={view.changeError} />}
           {githubCanRead(connection) && (
-            <Repository view={view} onSelect={onSelect} onRefresh={onRefresh} />
+            <Repository
+              view={view}
+              notice={typeof dialog !== "object" || dialog === null}
+              onSelect={onSelect}
+              onRefresh={onRefresh}
+              onDialog={onWrite ? onDialog : undefined}
+              onWrite={onWrite}
+              onDismissNotice={onDismissNotice}
+            />
           )}
         </>
       )}
@@ -742,7 +1092,132 @@ export function GithubContent({
           </p>
         </Modal>
       )}
+      {typeof dialog === "object" && dialog !== null && onWrite && (
+        <ItemDialog dialog={dialog} view={view} onClose={() => onDialog(null)} onWrite={onWrite} />
+      )}
     </main>
+  );
+}
+
+const methodText = {
+  merge: "Create a merge commit",
+  squash: "Squash and merge",
+  rebase: "Rebase and merge",
+};
+
+/**
+ * Finishes or confirms one change. It stays open, with the reason, when GitHub refuses; it
+ * closes once the change is done or its outcome is unknown, which the page then reports.
+ */
+function ItemDialog({
+  dialog,
+  view,
+  onClose,
+  onWrite,
+}: {
+  dialog: GithubItemDialog;
+  view: GithubView;
+  onClose(): void;
+  onWrite: OnWrite;
+}) {
+  const formId = useId();
+  const [body, setBody] = useState("");
+  const [method, setMethod] = useState<keyof typeof methodText>("merge");
+  const busy = view.writing;
+  const issue = dialog.kind !== "merge" && dialog.target === "issue";
+  const name = `${issue ? "Issue" : "Pull Request"} #${dialog.number}`;
+  const tooLong = body.trim().length > GITHUB_LIMITS.comment;
+  const ready = dialog.kind !== "comment" || (body.trim().length > 0 && !tooLong);
+  const write: GithubWrite =
+    dialog.kind === "comment"
+      ? { action: "comment", target: dialog.target, number: dialog.number, body }
+      : dialog.kind === "merge"
+        ? { action: "merge", number: dialog.number, method, head: dialog.head }
+        : { action: "set-state", target: dialog.target, number: dialog.number, state: "closed" };
+  const submit = async () => {
+    if (busy || !ready) return;
+    const notice = await onWrite(write);
+    if (notice && notice.kind !== "error") onClose();
+  };
+  const error = view.writeNotice?.kind === "error" ? view.writeNotice.text : "";
+  const title =
+    dialog.kind === "comment"
+      ? `Comment on ${name}`
+      : dialog.kind === "merge"
+        ? `Merge ${name}?`
+        : `Close ${name}?`;
+  const action =
+    dialog.kind === "comment" ? "Comment" : dialog.kind === "merge" ? "Merge" : "Close";
+  return (
+    <Modal
+      size="sm"
+      title={title}
+      busy={busy}
+      onClose={onClose}
+      footer={
+        <>
+          <Button variant="secondary" type="button" disabled={busy} onClick={onClose}>
+            Cancel
+          </Button>
+          <Button
+            type="submit"
+            form={formId}
+            disabled={busy || !ready}
+            {...(dialog.kind === "close"
+              ? { className: "destructive" }
+              : { variant: "primary" as const })}
+          >
+            {action}
+          </Button>
+        </>
+      }
+    >
+      <form
+        id={formId}
+        className="github-item-dialog"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void submit();
+        }}
+      >
+        <p className="github-item-title">{dialog.title}</p>
+        {dialog.kind === "comment" && (
+          <Textarea
+            labelText="Comment"
+            hideLabel={false}
+            rows={6}
+            value={body}
+            disabled={busy}
+            invalid={tooLong}
+            invalidText={`A comment can be at most ${GITHUB_LIMITS.comment.toLocaleString("en")} characters`}
+            helperText="Posted on GitHub as the connected account."
+            onChange={(event) => setBody(event.target.value)}
+          />
+        )}
+        {dialog.kind === "merge" && (
+          <>
+            <p>
+              Merges {dialog.branch} into {dialog.base} at commit {dialog.head.slice(0, 7)}. If the
+              branch has moved since the list was read, GitHub refuses the merge.
+            </p>
+            <Select
+              labelText="Merge method"
+              value={method}
+              disabled={busy}
+              onChange={(event) => setMethod(event.target.value as keyof typeof methodText)}
+            >
+              {Object.entries(methodText).map(([value, text]) => (
+                <option key={value} value={value}>
+                  {text}
+                </option>
+              ))}
+            </Select>
+          </>
+        )}
+        {dialog.kind === "close" && <p>It stays on GitHub and can be reopened there.</p>}
+        {error && <Alert title={error} />}
+      </form>
+    </Modal>
   );
 }
 
@@ -776,15 +1251,30 @@ export function GithubPage({
     if (!active || pollingPaused) return;
     return observeServiceStatusPolling(model.poll, () => githubPollIntervalMs);
   }, [model, active, pollingPaused]);
+  // While a sign-in waits for the user on GitHub, watch for it to connect.
+  const signingIn =
+    typeof view.connection === "object" && view.connection.signIn?.state === "waiting";
+  useEffect(() => {
+    if (!active || !signingIn) return;
+    return observeServiceStatusPolling(model.watchSignIn, () => githubSignInPollMs);
+  }, [model, active, signingIn]);
   return (
     <GithubContent
       view={view}
       dialog={dialog}
       onConnect={model.connect}
       onDisconnect={() => void model.disconnect()}
+      onSignIn={() => void model.signIn()}
+      onCancelSignIn={() => void model.cancelSignIn()}
       onRefresh={() => void model.refresh()}
       onSelect={(key) => void model.select(key)}
-      onDialog={setDialog}
+      onDialog={(next) => {
+        // A dialog for a change starts without the last change's outcome.
+        if (typeof next === "object" && next !== null) model.dismissNotice();
+        setDialog(next);
+      }}
+      onWrite={api.githubWrite ? model.write : undefined}
+      onDismissNotice={model.dismissNotice}
     />
   );
 }

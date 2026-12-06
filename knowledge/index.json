@@ -338,10 +338,10 @@
       "kind": "subsystem",
       "status": "active",
       "summary": "Actors, external systems, and trust boundaries surrounding Code60 in Structurizr view code60-context.",
-      "updated": "2026-11-30",
+      "updated": "2026-12-05",
       "path": "knowledge/architecture/c4/context.md",
       "lines": 49,
-      "bytes": 3489,
+      "bytes": 3669,
       "code_refs": [
         "architecture/structurizr/model/people-and-external.dsl",
         "architecture/structurizr/views/context-and-containers.dsl",
@@ -395,8 +395,8 @@
       "summary": "Gateway internal components and the 13-module import dependency rules enforced by test/boundaries.test.ts.",
       "updated": "2026-12-04",
       "path": "knowledge/architecture/c4/components-backend.md",
-      "lines": 55,
-      "bytes": 3013,
+      "lines": 56,
+      "bytes": 3421,
       "code_refs": [
         "architecture/structurizr/model/components-gateway.dsl",
         "test/boundaries.test.ts"
@@ -475,10 +475,10 @@
       "kind": "subsystem",
       "status": "active",
       "summary": "Deployment topologies for a host running from source, the mjholliday/code60 Docker image, and the unsigned desktop package.",
-      "updated": "2026-12-01",
+      "updated": "2026-12-05",
       "path": "knowledge/architecture/c4/deployment.md",
       "lines": 58,
-      "bytes": 4738,
+      "bytes": 4728,
       "code_refs": [
         "architecture/structurizr/model/deployment.dsl",
         "docker/Dockerfile",
@@ -771,11 +771,12 @@
       "summary": "The GitHub integration grows on Octokit behind a Code60-owned port with the guarded fetch, a backend poller, and approved writes, never on the gh CLI.",
       "updated": "2026-12-05",
       "path": "knowledge/architecture/decisions/github-integration.md",
-      "lines": 125,
-      "bytes": 8114,
+      "lines": 133,
+      "bytes": 10121,
       "code_refs": [
         "src/application/github-port.ts",
         "src/application/github-octokit.ts",
+        "src/application/github-device.ts",
         "src/application/github.ts",
         "src/application/host-github.ts",
         "src/application/host-chat-tools.ts",
@@ -813,7 +814,7 @@
         "src/contracts/knowledge.ts",
         "src/bridge/operations.ts",
         "src/application/controller.ts",
-        "src/application/host-project-tasks.ts",
+        "src/application/plugins/tasks/host.ts",
         "src/renderer/app-pages.tsx",
         "test/boundaries.test.ts"
       ],
@@ -1027,10 +1028,10 @@
       "kind": "runbook",
       "status": "active",
       "summary": "Run, configure, build, test, and publish the optional linux/amd64 Code60 Docker image (mjholliday/code60).",
-      "updated": "2026-11-29",
+      "updated": "2026-12-05",
       "path": "knowledge/operations/distribution/docker.md",
       "lines": 89,
-      "bytes": 8089,
+      "bytes": 8079,
       "code_refs": [
         "docker/Dockerfile",
         "docker/compose.yaml",
@@ -1244,7 +1245,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/orchestration.md",
       "lines": 136,
-      "bytes": 10121,
+      "bytes": 10232,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
@@ -1288,7 +1289,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/customization.md",
       "lines": 150,
-      "bytes": 9311,
+      "bytes": 9913,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
@@ -1329,11 +1330,11 @@
       "domain": "reference",
       "kind": "reference",
       "status": "active",
-      "summary": "Generated capability specs for backend-owned MCP server management, conversational Playwright browser automation, and the read-only GitHub integration.",
+      "summary": "Generated capability specs for backend-owned MCP server management, conversational Playwright browser automation, and the GitHub integration.",
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/connectors.md",
       "lines": 67,
-      "bytes": 9464,
+      "bytes": 10222,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
@@ -1379,7 +1380,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/runtime.md",
       "lines": 123,
-      "bytes": 10231,
+      "bytes": 10230,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
@@ -1456,7 +1457,7 @@
         "src/application/health-check.ts",
         "src/application/log-store.ts",
         "src/contracts/usage.ts",
-        "src/application/host-project-tasks.ts"
+        "src/application/plugins/tasks/host.ts"
       ],
       "related": [
         "KB-REF-009",
@@ -1555,10 +1556,10 @@
       "kind": "reference",
       "status": "active",
       "summary": "Frequently asked questions on Code60 workers versus provider subagents, browser automation, MCP support, the GitHub connection, and concurrency limits.",
-      "updated": "2026-12-04",
+      "updated": "2026-12-05",
       "path": "knowledge/reference/faq/orchestration-and-workers.md",
-      "lines": 104,
-      "bytes": 9415,
+      "lines": 105,
+      "bytes": 9492,
       "code_refs": [
         "src/core/orchestrator.ts",
         "src/core/index.ts",

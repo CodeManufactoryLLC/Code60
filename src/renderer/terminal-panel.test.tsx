@@ -114,6 +114,7 @@ describe("TerminalPanel", () => {
       },
       {
         mac: true,
+        isAppShortcut: (press) => press.metaKey && press.key === "k",
         hasSelection: () => false,
         getSelection: () => "",
         paste: vi.fn(),

@@ -1,3 +1,5 @@
+import { pluginPages } from "./plugins/index.js";
+
 export type Group =
   | "chat"
   | "primary"
@@ -362,15 +364,7 @@ export const pages = [
     database: false,
     icon: "app-table",
   },
-  {
-    id: "projects",
-    initialOrder: 37,
-    label: "Projects",
-    group: "primary",
-    order: 3,
-    database: true,
-    icon: "app-folder",
-  },
+  ...pluginPages,
   {
     id: "search",
     initialOrder: 7,
@@ -432,6 +426,12 @@ export const settingsSections = [
   { id: "about", label: "About", icon: "app-info", parent: "settings" },
   { id: "appearance", label: "Appearance", icon: "app-color-palette", parent: "apps" },
   { id: "auto-approve", label: "Auto-Approve", icon: "app-security", parent: "settings" },
+  {
+    id: "keyboard-shortcuts",
+    label: "Keyboard Shortcuts",
+    icon: "app-keyboard",
+    parent: "settings",
+  },
   { id: "memory", label: "Memory", icon: "app-bookshelf", parent: "apps" },
   { id: "notifications", label: "Notifications", icon: "app-notification", parent: "settings" },
   { id: "polling-settings", label: "Auto-Refresh", icon: "app-heart-rate", parent: "apps" },

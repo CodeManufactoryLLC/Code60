@@ -16,12 +16,14 @@ import { Button as AppButton } from "./carbon/button.js";
 import {
   type ChatHistoryItem,
   type ChatHistorySection,
+  conversationItemSource,
   filterChatHistoryItems,
 } from "./chat-history-model.js";
 import { ProjectNewChatButton } from "./chat-history-project-action.js";
 import { DatabaseActions } from "./database-actions.js";
 import { ErrorNotice } from "./error-notice.js";
 import { Icon } from "./icons.js";
+import { itemAttributes, useItemSource } from "./item-commands.js";
 import { Modal } from "./modal.js";
 import type { NavigationActions } from "./navigation-actions.js";
 import { pathLabel } from "./path-label.js";
@@ -94,6 +96,23 @@ export default function CarbonChatHistory({
     void navigation.open(item.target, navOptions);
   };
 
+  const renameItem = (item: ChatHistoryItem) => setRenamingId(item.id);
+  const archiveItem = (item: ChatHistoryItem) => {
+    setRenamingId(null);
+    void navigation.chatAction({ type: "archive", id: item.id }, navOptions);
+  };
+  useItemSource(
+    conversationItemSource(
+      () => sections,
+      () => navigation.pending,
+      {
+        rename: renameItem,
+        archive: archiveItem,
+        open: activateItem,
+      },
+    ),
+  );
+
   const renderPanelItem = (item: ChatHistoryItem) => {
     const actions = item.canManage
       ? [
@@ -122,6 +141,7 @@ export default function CarbonChatHistory({
         key={item.id}
         id={elementId}
         data-conversation-id={item.id}
+        {...(item.kind === "new-project-session" ? {} : itemAttributes("conversation", item.id))}
         {...agentLogoPartProps(item.agent)}
         data-working={item.working ? "" : undefined}
         name={renamingId === item.id ? item.rawLabel : item.label}
@@ -132,12 +152,8 @@ export default function CarbonChatHistory({
         onSelected={() => activateItem(item)}
         onMenuAction={(event: Event) => {
           const detail = (event as CustomEvent<{ action?: string }>).detail;
-          if (detail?.action === "Rename") {
-            setRenamingId(item.id);
-          } else if (detail?.action === "Archive") {
-            setRenamingId(null);
-            void navigation.chatAction({ type: "archive", id: item.id }, navOptions);
-          }
+          if (detail?.action === "Rename") renameItem(item);
+          else if (detail?.action === "Archive") archiveItem(item);
         }}
         onRenameSave={(event: Event) => {
           const newName = (event as CustomEvent<{ newName?: string }>).detail?.newName?.trim();

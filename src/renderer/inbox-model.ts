@@ -8,7 +8,7 @@ import type {
 } from "../bridge/index.js";
 import type { PendingPermission } from "../core/index.js";
 import { errorMessage } from "./error-message.js";
-import { projectLabel } from "./project-tasks-model.js";
+import { pathLabel } from "./path-label.js";
 
 /**
  * Key prefixes the alert producers give live alerts. The renderer reads them only to sort an
@@ -184,7 +184,7 @@ export function buildInbox(
   snapshot: InboxSnapshot | undefined,
 ): InboxSection[] {
   const labels = new Map(
-    (snapshot?.openProjects ?? []).map((project) => [project.id, projectLabel(project.path)]),
+    (snapshot?.openProjects ?? []).map((project) => [project.id, pathLabel(project.path)]),
   );
   const sections: InboxSection[] = [];
   for (const bucket of ["needs-you", "for-info"] as const) {

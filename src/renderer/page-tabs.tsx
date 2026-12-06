@@ -22,6 +22,7 @@ import type { Theme } from "./appearance.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { Select as CarbonSelect } from "./carbon/fields.js";
 import { Icon } from "./icons.js";
+import { shortcutAria, shortcutLabel, shortcutTitle, useKeymap } from "./keymap.js";
 import { Modal } from "./modal.js";
 import {
   isSettingsSection,
@@ -109,6 +110,8 @@ export function PageTabBar({
   canGoForward = false,
   onBack = () => {},
   onForward = () => {},
+  navigationOpen: controlledNavigationOpen,
+  onNavigationOpenChange,
 }: {
   appVersion?: string | undefined;
   alerts?: HeaderAlertsProps | undefined;
@@ -128,8 +131,14 @@ export function PageTabBar({
   onSettingsSectionSelect(id: SettingsSectionId | null): void;
   navigation: Pick<NavigationActions, "busy">;
   database: string | null;
+  /** Lets the app open and close the product navigation, for its keyboard shortcut. */
+  navigationOpen?: boolean | undefined;
+  onNavigationOpenChange?: ((open: boolean) => void) | undefined;
 }) {
-  const [navigationOpen, setNavigationOpen] = useState(false);
+  const [ownNavigationOpen, setOwnNavigationOpen] = useState(false);
+  const navigationOpen = controlledNavigationOpen ?? ownNavigationOpen;
+  const setNavigationOpen = onNavigationOpenChange ?? setOwnNavigationOpen;
+  const keymap = useKeymap();
   const [utilities, setUtilities] = useState(false);
   const [alertsOpen, setAlertsOpen] = useState(false);
   const alertTriggerRef = useRef<HTMLButtonElement>(null);
@@ -141,8 +150,8 @@ export function PageTabBar({
     document.getElementById(navigationMenuButtonId)?.focus();
   };
   const titleBar = useWindowControlsOverlay();
-  const commandsShortcut =
-    typeof navigator !== "undefined" && navigator.platform.startsWith("Mac") ? "⌘K" : "Ctrl+K";
+  // The badge follows the user's keymap, so a rebound or cleared shortcut shows as it is.
+  const commandsShortcut = shortcutLabel(keymap, "palette.open");
   return (
     <>
       <Header
@@ -163,6 +172,7 @@ export function PageTabBar({
           isCollapsible
           aria-expanded={navigationOpen}
           aria-controls="navigation-sidebar"
+          aria-keyshortcuts={shortcutAria(keymap, "navigation.toggle")}
           id={navigationMenuButtonId}
           onClick={() => setNavigationOpen(!navigationOpen)}
         />
@@ -199,14 +209,14 @@ export function PageTabBar({
             kind="ghost"
             onClick={commands}
             aria-haspopup="dialog"
-            aria-keyshortcuts="Control+K Meta+K"
-            title={`Commands (${commandsShortcut})`}
+            aria-keyshortcuts={shortcutAria(keymap, "palette.open")}
+            title={shortcutTitle(keymap, "Commands", "palette.open")}
             aria-label="Commands"
           >
             <Icon name="terminal" className="commands-icon" />
             <span className="commands-label">Commands</span>
             {/* aria-label and aria-keyshortcuts name the button; the badge is for sighted users. */}
-            <kbd className="commands-kbd">{commandsShortcut}</kbd>
+            {commandsShortcut && <kbd className="commands-kbd">{commandsShortcut}</kbd>}
           </Button>
           <Button size="md" kind="ghost" aria-haspopup="dialog" onClick={() => setUtilities(true)}>
             Workspace
@@ -302,6 +312,7 @@ function HistoryControls({
   onBack(): void;
   onForward(): void;
 }) {
+  const keymap = useKeymap();
   const back = useRef<HTMLButtonElement>(null);
   const forward = useRef<HTMLButtonElement>(null);
   // The browser drops focus as soon as a button becomes disabled, so remember which one the
@@ -331,6 +342,7 @@ function HistoryControls({
         type="button"
         className="icon-button"
         aria-label="Back"
+        aria-keyshortcuts={shortcutAria(keymap, "history.back")}
         disabled={!canGoBack}
         onClick={press("back", onBack)}
       >
@@ -341,6 +353,7 @@ function HistoryControls({
         type="button"
         className="icon-button"
         aria-label="Forward"
+        aria-keyshortcuts={shortcutAria(keymap, "history.forward")}
         disabled={!canGoForward}
         onClick={press("forward", onForward)}
       >

@@ -5,7 +5,7 @@ domain: architecture
 kind: subsystem
 status: active
 summary: Deployment topologies for a host running from source, the mjholliday/code60 Docker image, and the unsigned desktop package.
-updated: 2026-12-01
+updated: 2026-12-05
 code_refs:
   - architecture/structurizr/model/deployment.dsl
   - docker/Dockerfile
@@ -44,7 +44,7 @@ Structurizr views: `deploy-native`, `deploy-docker` and `deploy-desktop` ([deplo
 - **Persistence:** Named volume `code60-home:/home/node` preserves databases, Relay state, MCP configs, and provider logins; host project folders bind-mount to `/workspaces`.
 - **Health & pairing:** Container `HEALTHCHECK` runs the gateway `health` command through absolute paths with `OPENROUTER_API_KEY` and `CODE60_GITHUB_TOKEN` removed; operators enable/manage pairing via `docker exec ... code60 pairing ...`.
 - **Code60 Agent key:** Optional `OPENROUTER_API_KEY` in the container environment. Only `serve` receives it: the backend takes it out of its environment at startup, holds it in memory, and injects it only into the catalog `code60` command, which in turn removes it from its own environment before starting tools or MCP servers. Every other launcher and the health check drop it. It is never written to the `code60-home` volume, and changing it requires recreating the container (`SEC-4.2.18` to `SEC-4.2.20`).
-- **GitHub token:** Optional `CODE60_GITHUB_TOKEN` in the container environment, handled the same way: only `serve` receives it, the backend holds it in memory for the read-only GitHub integration and sends it only to `api.github.com`, and it is never written to the volume (`SEC-4.5.1` to `SEC-4.5.3`).
+- **GitHub token:** Optional `CODE60_GITHUB_TOKEN` in the container environment, handled the same way: only `serve` receives it, the backend holds it in memory for the GitHub integration and sends it only to `api.github.com`, and it is never written to the volume (`SEC-4.5.1` to `SEC-4.5.3`).
 
 ## 3. `DesktopPackage`: macOS arm64, Linux x64 and Linux arm64 (unsigned, not released)
 

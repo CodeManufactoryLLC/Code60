@@ -103,6 +103,7 @@ it("hands a token from the backend environment to the GitHub integration and rem
     status: "environment",
     account: { login: "octo", name: "Octo" },
     problem: null,
+    token: { kind: "other", expiresAt: null },
   });
   expect(github.requests.map((request) => request.authorization)).toEqual([`Bearer ${TOKEN}`]);
 

@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { pageCommandId } from "./command-registry.js";
 import {
   groups,
   pageAvailable,
@@ -34,6 +35,7 @@ describe("navigation registry", () => {
       "about",
       "advanced",
       "auto-approve",
+      "keyboard-shortcuts",
       "notifications",
       "rules",
       "table-defaults",
@@ -89,12 +91,12 @@ describe("navigation registry", () => {
   it("uses the same availability for palette and sidebar, including database-free Logs", () => {
     for (const database of [null, "/db"]) {
       const navigate = vi.fn();
-      const commands = pageCommands("chat", database, navigate, "Ctrl+,");
-      expect(commands.find((command) => command.id === "automations")?.label).toBe(
+      const commands = pageCommands("chat", database, navigate);
+      expect(commands.find((command) => command.id === "page.automations")?.label).toBe(
         "Scheduled Jobs",
       );
       for (const command of commands) {
-        const id = command.id as keyof typeof pageDefinitions;
+        const id = command.id.slice("page.".length) as keyof typeof pageDefinitions;
         expect(command.disabled).toBe(!pageAvailable(id, database));
         command.run();
         if (command.disabled) expect(navigate).not.toHaveBeenCalledWith(id);
@@ -113,7 +115,7 @@ describe("navigation registry", () => {
     expect(pageAvailable("sessions", null)).toBe(false);
   });
   it("lists palette pages conceptually first, then alphabetically, each with its sidebar icon", () => {
-    const commands = pageCommands("home", null, () => {}, "Ctrl+,");
+    const commands = pageCommands("home", null, () => {});
     const labels = commands.map((command) => command.label);
     expect(labels.slice(0, 5)).toEqual([
       "Home",
@@ -124,7 +126,7 @@ describe("navigation registry", () => {
     ]);
     const rest = labels.slice(5);
     expect(rest).toEqual([...rest].sort((a, b) => a.localeCompare(b)));
-    const icon = (id: string) => commands.find((command) => command.id === id)?.icon;
+    const icon = (id: string) => commands.find((command) => command.id === pageCommandId(id))?.icon;
     expect(icon("home")).toBe("home");
     expect(icon("mcp-servers")).toBe("plug");
     expect(icon("debugger")).toBe("chip");

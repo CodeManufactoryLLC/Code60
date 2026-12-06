@@ -40,6 +40,29 @@
       }
     }
 
+    // Sign-in: the code is the one thing to read, so it is large and never wraps.
+    .github-sign-in {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: space.$spacing-04;
+      max-inline-size: 44rem;
+      margin-block-end: space.$spacing-07;
+    }
+
+    .github-sign-in-code {
+      @include type.type-style('productive-heading-04');
+      font-family: var(--mono);
+      letter-spacing: 0.1em;
+      white-space: nowrap;
+    }
+
+    .github-sign-in-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: space.$spacing-05;
+    }
+
     // The card hugs its two facts instead of stretching, and neither wraps mid-word.
     .github-connection {
       inline-size: fit-content;
@@ -72,6 +95,22 @@
         outline: 1px solid var(--cds-focus);
         text-decoration: underline;
       }
+    }
+
+    .github-token-help {
+      @include type.type-style('helper-text-01');
+      color: var(--cds-text-secondary);
+      max-inline-size: 40rem;
+    }
+
+    .github-item-dialog {
+      display: grid;
+      gap: space.$spacing-05;
+    }
+
+    .github-item-title {
+      @include type.type-style('heading-compact-01');
+      overflow-wrap: anywhere;
     }
 
     .github-alert {
@@ -189,6 +228,19 @@
     .github-cell-number {
       text-align: end;
       font-variant-numeric: tabular-nums;
+    }
+
+    // The row's menu of changes on GitHub: as narrow as its button.
+    .github-cell-actions {
+      inline-size: 1%;
+      text-align: end;
+      white-space: nowrap;
+    }
+
+    .github-write-notice {
+      max-inline-size: none;
+      inline-size: 100%;
+      margin-block-end: space.$spacing-05;
     }
 
     .github-checks {

@@ -5,6 +5,7 @@ import type {
   GithubProblem,
   GithubPullRequest,
   GithubRepository,
+  GithubWrite,
 } from "../bridge/index.js";
 
 const MESSAGES: Record<GithubProblem, string> = {
@@ -14,11 +15,20 @@ const MESSAGES: Record<GithubProblem, string> = {
   "rate-limited": "GitHub rate limit reached. Try again later.",
   network: "Could not reach GitHub.",
   "invalid-response": "GitHub sent an unexpected response.",
+  conflict: "GitHub refused this change in the item's current state.",
 };
 
-/** A failed GitHub read. Carries a fixed reason only, never response text or the token. */
+/**
+ * A failed GitHub read. Carries a fixed reason only, never response text or the token. A rate
+ * limit carries `retryAt`, the time in milliseconds when GitHub accepts this token again.
+ */
 export class GithubError extends Error {
-  constructor(readonly problem: GithubProblem) {
+  constructor(
+    readonly problem: GithubProblem,
+    readonly retryAt: number | null = null,
+    /** A write may have reached GitHub although no answer came back. */
+    readonly uncertain = false,
+  ) {
     super(MESSAGES[problem]);
   }
 }
@@ -48,7 +58,6 @@ export interface GithubCheckRun {
   conclusion: string | null;
 }
 interface GithubPullRequestDetail extends GithubPullRequest {
-  head: string;
   body: string;
   bodyTruncated: boolean;
 }
@@ -75,13 +84,17 @@ export function summarizeChecks(runs: readonly GithubCheckRun[], total: number):
  * passes through. Only the adapter knows HTTP or the library behind it.
  */
 export interface GithubPort {
-  account(token: string, signal?: AbortSignal): Promise<GithubAccount>;
-  /** Open pull requests, most recently updated first; `head` is the head commit. */
+  /** The token's account, and when GitHub says the token expires (null: no expiry). */
+  account(
+    token: string,
+    signal?: AbortSignal,
+  ): Promise<GithubAccount & { expiresAt: string | null }>;
+  /** Open pull requests, most recently updated first. */
   pullRequests(
     token: string,
     repository: GithubRepository,
     signal?: AbortSignal,
-  ): Promise<(GithubPullRequest & { head: string })[]>;
+  ): Promise<GithubPullRequest[]>;
   pullRequest(
     token: string,
     repository: GithubRepository,
@@ -102,4 +115,26 @@ export interface GithubPort {
     ref: string,
     signal?: AbortSignal,
   ): Promise<{ summary: GithubChecks; runs: GithubCheckRun[] }>;
+  /**
+   * Open pull requests with check summaries, and open issues, in one read. A pull request whose
+   * checks the token cannot read has `checks: null`.
+   */
+  overview(
+    token: string,
+    repository: GithubRepository,
+    signal?: AbortSignal,
+  ): Promise<{ pullRequests: GithubPullRequest[]; issues: GithubIssue[] }>;
+  /**
+   * One change from the fixed list (SEC-4.5.4), sent once and never retried. A failure that may
+   * have reached GitHub is a `GithubError` marked `uncertain`. A rerun reports how many failed
+   * GitHub Actions runs it started again.
+   */
+  write(
+    token: string,
+    repository: GithubRepository,
+    write: GithubWrite,
+    signal?: AbortSignal,
+  ): Promise<{ rerun?: number }>;
+  /** Drop every answer remembered for conditional requests, as when the token changes. */
+  forget(): void;
 }

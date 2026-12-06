@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { ProjectSearchOpened } from "../bridge/index.js";
 import type { AppPagesProps } from "./app-page-props.js";
 import { AppsPage } from "./apps-page.js";
-import { autoApprovalSaver } from "./auto-approve-settings.js";
+import { autoApprovalSaver, githubAutoApprovalSaver } from "./auto-approve-settings.js";
 import { AutomationsPage } from "./automations.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { Surface as Card } from "./carbon/surfaces.js";
@@ -47,8 +47,8 @@ import { NotificationSettingsSection } from "./notification-settings.js";
 import { PagePanelContent } from "./page-panel-content.js";
 import { PageTitle, PageTitleNavigationContext } from "./page-title.js";
 import { usePageTransition } from "./page-transition.js";
+import { ProjectTasksPage, projectTasksApi } from "./plugins/index.js";
 import { PollingControls, PollingPage } from "./polling.js";
-import { ProjectTasksPage } from "./project-tasks-page.js";
 import { PromptEditorPage } from "./prompt-editor.js";
 import { ProvidersPage } from "./providers-page.js";
 import { RagPage } from "./rag.js";
@@ -476,6 +476,8 @@ export function AppPages(props: AppPagesProps) {
           }
           autoApproval={snapshot?.orchestration.allowAll ?? true}
           onAutoApprovalChange={autoApprovalSaver(api, Boolean(snapshot))}
+          githubAutoApproval={snapshot?.orchestration.githubAutoApproval ?? false}
+          onGithubAutoApprovalChange={githubAutoApprovalSaver(api, Boolean(snapshot))}
           rulesApi={snapshot ? api : undefined}
           theme={theme}
           onTheme={setTheme}
@@ -563,7 +565,7 @@ export function AppPages(props: AppPagesProps) {
       database && snapshot ? (
         <ProjectTasksPage
           key={databaseKey}
-          api={api}
+          api={projectTasksApi(api)}
           snapshot={snapshot}
           active={!splash && tabs.active === "projects"}
           onOpenProject={() => void openProjectFolder()}

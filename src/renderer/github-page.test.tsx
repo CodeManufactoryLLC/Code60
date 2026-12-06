@@ -7,6 +7,7 @@ import type {
   GithubOverview,
   GithubPullRequest,
   GithubRepositories,
+  GithubWrite,
 } from "../bridge/index.js";
 import { type GithubView, initialGithubView } from "./github-model.js";
 import {
@@ -15,8 +16,12 @@ import {
   GithubContent,
   type GithubDialog,
   GithubPage,
+  githubAppInstallUrl,
   githubCount,
+  githubFineGrainedTokenUrl,
+  githubIssueActions,
   githubIssueColumns,
+  githubPullRequestActions,
   githubPullRequestColumns,
   sortGithubRows,
 } from "./github-page.js";
@@ -35,6 +40,7 @@ const pulls: GithubPullRequest[] = [
     branch: "feature",
     base: "main",
     updatedAt: "2026-11-05T15:00:00Z",
+    head: "0000000000000000000000000000000000000001",
     checks: { state: "failure", total: 12, failed: 2, pending: 1 },
   },
   {
@@ -45,6 +51,7 @@ const pulls: GithubPullRequest[] = [
     branch: "other",
     base: "main",
     updatedAt: "2026-11-05T15:00:00Z",
+    head: "0000000000000000000000000000000000000002",
     checks: null,
   },
   {
@@ -55,6 +62,7 @@ const pulls: GithubPullRequest[] = [
     branch: "green",
     base: "release",
     updatedAt: "2026-11-05T15:00:00Z",
+    head: "0000000000000000000000000000000000000003",
     checks: { state: "success", total: 4, failed: 0, pending: 0 },
   },
   {
@@ -65,6 +73,7 @@ const pulls: GithubPullRequest[] = [
     branch: "slow",
     base: "main",
     updatedAt: "",
+    head: "0000000000000000000000000000000000000004",
     checks: { state: "pending", total: 5, failed: 0, pending: 3 },
   },
   {
@@ -75,6 +84,7 @@ const pulls: GithubPullRequest[] = [
     branch: "docs",
     base: "main",
     updatedAt: "not a date",
+    head: "0000000000000000000000000000000000000005",
     checks: { state: "none", total: 0, failed: 0, pending: 0 },
   },
 ];
@@ -129,7 +139,7 @@ const several: GithubRepositories = {
   ],
   otherProjects: 1,
 };
-const render = (view: Partial<GithubView>, dialog: GithubDialog = null) =>
+const render = (view: Partial<GithubView>, dialog: GithubDialog = null, writes = false) =>
   renderToStaticMarkup(
     <GithubContent
       view={{ ...initialGithubView, ...view }}
@@ -139,12 +149,14 @@ const render = (view: Partial<GithubView>, dialog: GithubDialog = null) =>
       onRefresh={() => {}}
       onSelect={() => {}}
       onDialog={() => {}}
+      {...(writes ? { onWrite: async () => null, onDismissNotice: () => {} } : {})}
     />,
   );
-const shown = (view: Partial<GithubView> = {}, dialog: GithubDialog = null) =>
+const shown = (view: Partial<GithubView> = {}, dialog: GithubDialog = null, writes = false) =>
   render(
     { connection: connected, repositories: one, selected: "acme/widgets", overview, ...view },
     dialog,
+    writes,
   );
 /** UX-3.2.1: no em dashes or middle dots in application prose. */
 const plain = (html: string) => expect(html).not.toMatch(/[—·]/);
@@ -173,7 +185,13 @@ it("offers write-only token entry and nothing else while not connected", () => {
   expect(html).toContain('autoComplete="new-password"');
   expect(html).toContain(">Connect<");
   // Nothing to refresh, replace or remove, and no repository, before a token exists.
-  for (const absent of ["Last checked", "Actions", "Repository", "Pull Requests", "kept in memory"])
+  for (const absent of [
+    "Last checked",
+    ">Actions<",
+    "Repository",
+    "Pull Requests",
+    "kept in memory",
+  ])
     expect(html).not.toContain(absent);
   // The page owns its layout instead of borrowing another page's classes.
   for (const borrowed of ["providers-page", "openrouter-key", "provider-row", "navigation-list"])
@@ -199,7 +217,7 @@ it("summarizes the connection and keeps Replace Token and Disconnect under Actio
   expect(html).toContain("Octo Cat (octo)");
   expect(html).toContain("Saved in the system keychain");
   expect(html).toContain("Last checked:");
-  expect(html).toContain("Actions");
+  expect(html).toContain(">Actions<");
   // The token form is not on the page once connected (UX-1.3.1); it opens from Actions.
   expect(html).not.toContain("<form");
   expect(html).not.toContain('type="password"');
@@ -520,4 +538,251 @@ it("replaces the token from a dialog and confirms a disconnect with where the to
     "Could not remove the GitHub token",
   );
   plain(replace + disconnect);
+});
+
+it("offers changes on each row only when the backend can make them", () => {
+  expect(shown()).not.toContain("Actions for #7");
+  const html = shown({}, null, true);
+  expect(html).toContain('aria-label="Actions for #7"');
+  expect(html).toContain('aria-label="Actions for #9"');
+  expect(html).toContain('class="cds--visually-hidden">Actions<');
+  // Busy while a change is under way or the connection is changing.
+  expect(shown({ writing: true }, null, true)).toContain("Sending the change to GitHub…");
+  plain(html);
+});
+
+it("lets each pull request and issue be commented on, merged, rerun or closed, as it allows", () => {
+  const dialogs: unknown[] = [];
+  const writes: GithubWrite[] = [];
+  const onWrite = async (write: GithubWrite) => {
+    writes.push(write);
+    return null;
+  };
+  const [draft, unread] = pulls as [GithubPullRequest, GithubPullRequest];
+  const actions = githubPullRequestActions(draft, false, (dialog) => dialogs.push(dialog), onWrite);
+  expect(actions.map((action) => action.label)).toEqual([
+    "Comment",
+    "Merge",
+    "Rerun Failed Checks",
+    "Close",
+  ]);
+  const byId = (id: string, list = actions) => list.find((action) => action.id === id);
+  expect(byId("merge")).toMatchObject({
+    disabled: true,
+    reason: "A draft pull request cannot be merged",
+  });
+  expect(byId("close")?.danger).toBe(true);
+  // A rerun is one click on the head commit the list showed; nothing else is sent.
+  byId("rerun-failed")?.run();
+  expect(writes).toEqual([{ action: "rerun-failed", number: 7, head: draft.head }]);
+  byId("comment")?.run();
+  byId("close")?.run();
+  expect(dialogs).toEqual([
+    { kind: "comment", target: "pull", number: 7, title: draft.title },
+    { kind: "close", target: "pull", number: 7, title: draft.title },
+  ]);
+
+  const other = githubPullRequestActions(unread, false, (dialog) => dialogs.push(dialog), onWrite);
+  expect(byId("rerun-failed", other)).toMatchObject({
+    disabled: true,
+    reason: "No check has failed",
+  });
+  byId("merge", other)?.run();
+  expect(dialogs.at(-1)).toEqual({
+    kind: "merge",
+    number: 8,
+    title: unread.title,
+    head: unread.head,
+    branch: "other",
+    base: "main",
+  });
+  const busy = githubPullRequestActions(unread, true, () => {}, onWrite);
+  expect(busy.every((action) => action.disabled)).toBe(true);
+
+  const issue = issues[0] as GithubIssue;
+  const issueActions = githubIssueActions(issue, false, (dialog) => dialogs.push(dialog));
+  expect(issueActions.map((action) => action.label)).toEqual(["Comment", "Close"]);
+  byId("close", issueActions)?.run();
+  expect(dialogs.at(-1)).toEqual({
+    kind: "close",
+    target: "issue",
+    number: issue.number,
+    title: issue.title,
+  });
+});
+
+it("finishes a comment and confirms a merge or close in a dialog that names the item", () => {
+  const comment = shown(
+    {},
+    { kind: "comment", target: "issue", number: 20, title: "Broken <i>thing</i>" },
+    true,
+  );
+  expect(comment).toContain("Comment on Issue #20");
+  expect(comment).toContain("Broken &lt;i&gt;thing&lt;/i&gt;");
+  expect(comment).toContain("<textarea");
+  expect(comment).toContain("Posted on GitHub as the connected account.");
+  // Nothing typed yet: the submit waits for text.
+  expect(comment).toMatch(/<button[^>]*disabled=""[^>]*>Comment<\/button>/);
+
+  const merge = shown(
+    {},
+    {
+      kind: "merge",
+      number: 8,
+      title: "No checks read",
+      head: "0000000000000000000000000000000000000002",
+      branch: "other",
+      base: "main",
+    },
+    true,
+  );
+  expect(merge).toContain("Merge Pull Request #8?");
+  expect(merge).toContain("Merges other into main at commit 0000000.");
+  expect(merge).toContain("Squash and merge");
+  expect(merge).toContain(">Merge<");
+
+  const close = shown(
+    {
+      writeNotice: {
+        kind: "error",
+        text: "Could not close pull request #8: Could not reach GitHub",
+      },
+    },
+    { kind: "close", target: "pull", number: 8, title: "No checks read" },
+    true,
+  );
+  expect(close).toContain("Close Pull Request #8?");
+  expect(close).toContain("cds--btn--danger");
+  // A refusal shows in the open dialog, not twice.
+  expect(close.match(/Could not close pull request #8/g)).toHaveLength(1);
+  plain(comment + merge + close);
+});
+
+it("reports a change's outcome above the lists once no dialog is open", () => {
+  const done = shown(
+    { writeNotice: { kind: "success", text: "Merged pull request #8" } },
+    null,
+    true,
+  );
+  expect(done).toContain("Merged pull request #8");
+  expect(done).toContain('role="status"');
+  const unknown = shown(
+    { writeNotice: { kind: "warning", text: "No answer came back from GitHub" } },
+    null,
+    true,
+  );
+  expect(unknown).toContain('role="alert"');
+  expect(unknown).toContain("cds--inline-notification--warning");
+});
+
+it("shows the token's type and expiry, warns a week ahead, and steers to fine-grained tokens", () => {
+  const now = Date.parse("2026-12-05T12:00:00Z");
+  const page = (token: NonNullable<GithubConnectionState["token"]>, status = connected.status) =>
+    renderToStaticMarkup(
+      <GithubContent
+        view={{ ...initialGithubView, connection: { ...connected, status, token } }}
+        now={now}
+        onConnect={async () => true}
+        onDisconnect={() => {}}
+        onRefresh={() => {}}
+        onSelect={() => {}}
+        onDialog={() => {}}
+      />,
+    );
+  const lasting = page({ kind: "fine-grained", expiresAt: "2027-03-01T00:00:00.000Z" });
+  expect(lasting).toContain("Token type");
+  expect(lasting).toContain("Fine-grained");
+  expect(lasting).toContain("Expires");
+  expect(lasting).not.toContain("The GitHub token expires");
+  expect(lasting).not.toContain("classic token");
+
+  const soon = page({ kind: "fine-grained", expiresAt: "2026-12-10T00:00:00.000Z" });
+  expect(soon).toContain("The GitHub token expires");
+  expect(soon).toContain("Replace it before then");
+  expect(soon).toContain(">Replace Token<");
+  // An environment token is changed where it is set, so there is no button for it.
+  const environment = page(
+    { kind: "fine-grained", expiresAt: "2026-12-10T00:00:00.000Z" },
+    "environment",
+  );
+  expect(environment).toContain("Change CODE60_GITHUB_TOKEN");
+
+  const classic = page({ kind: "classic", expiresAt: null });
+  expect(classic).toContain("Classic");
+  expect(classic).toContain(">Never<");
+  expect(classic).toContain("A classic token can reach every repository this account can");
+  expect(classic).toContain(`href="${githubFineGrainedTokenUrl}"`);
+  // A token of another kind names no type.
+  expect(page({ kind: "other", expiresAt: null })).not.toContain("Token type");
+  plain(lasting + soon + environment + classic);
+});
+
+it("explains which token to create while not connected", () => {
+  const html = render({ connection: { status: "missing", account: null, problem: null } });
+  expect(html).toContain(`href="${githubFineGrainedTokenUrl}"`);
+  expect(html).toContain("write access to Pull requests, Issues,");
+  plain(html);
+});
+
+it("offers GitHub sign-in only when the backend has the Code60 app, then shows the code to enter", () => {
+  const signInPage = (
+    connection: GithubConnectionState,
+    handlers: { onSignIn?: () => void; onCancelSignIn?: () => void } = {
+      onSignIn: () => {},
+      onCancelSignIn: () => {},
+    },
+  ) =>
+    renderToStaticMarkup(
+      <GithubContent
+        view={{ ...initialGithubView, connection }}
+        now={Date.parse("2026-12-05T12:00:00Z")}
+        onConnect={async () => true}
+        onDisconnect={() => {}}
+        onRefresh={() => {}}
+        onSelect={() => {}}
+        onDialog={() => {}}
+        {...handlers}
+      />,
+    );
+  const missing = { status: "missing", account: null, problem: null } as const;
+  const app = { slug: "code60" };
+  // Without the app, or without a backend that can sign in, only the token form shows.
+  expect(signInPage(missing)).not.toContain("Sign In with GitHub");
+  expect(signInPage({ ...missing, app }, {})).not.toContain("Sign In with GitHub");
+
+  const offer = signInPage({ ...missing, app });
+  expect(offer).toContain(">Sign In with GitHub<");
+  expect(offer).toContain(`href="${githubAppInstallUrl("code60")}"`);
+  expect(offer).toContain('aria-label="GitHub token"');
+
+  const waiting = signInPage({
+    ...missing,
+    app,
+    signIn: { state: "waiting", userCode: "WDJB-MJHT", expiresAt: "2026-12-05T12:15:00.000Z" },
+  });
+  expect(waiting).toContain(">WDJB-MJHT<");
+  expect(waiting).toContain('href="https://github.com/login/device"');
+  expect(waiting).toContain(">Open GitHub<");
+  expect(waiting).toContain(">Cancel<");
+  expect(waiting).not.toContain("Sign In with GitHub");
+
+  const denied = signInPage({ ...missing, app, signIn: { state: "failed", reason: "denied" } });
+  expect(denied).toContain("GitHub sign-in was cancelled on GitHub");
+  expect(denied).toContain(">Sign In with GitHub<");
+
+  const signedIn = signInPage({
+    ...connected,
+    app,
+    token: { kind: "app", expiresAt: "2026-12-08T00:00:00.000Z" },
+  });
+  expect(signedIn).toContain("GitHub sign-in");
+  expect(signedIn).toContain(">Choose repositories<");
+  expect(signedIn).toContain("The GitHub sign-in ends");
+  expect(signedIn).toContain(">Sign In Again<");
+  expect(signedIn).not.toContain(">Sign In with GitHub<");
+  expect(signedIn).not.toContain("The GitHub token expires");
+
+  const rejected = signInPage({ ...connected, account: null, problem: "unauthorized", app });
+  expect(rejected).toContain(">Sign In Again<");
+  plain(offer + waiting + denied + signedIn + rejected);
 });

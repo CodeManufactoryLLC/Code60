@@ -2,6 +2,7 @@ import { z } from "zod";
 import { BUILTIN_COMMANDS } from "./commands.js";
 import { pinnedAdapterCommand } from "./compatibility.js";
 import { pages, settingsSections } from "./navigation.js";
+import { PLUGINS } from "./plugins/index.js";
 
 z.config({ jitless: true });
 
@@ -325,16 +326,7 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
     "Opening or selecting a project is a human action; opening never initializes Git. Manually opening a project with no existing chats starts and selects its first project session (startup restore does not auto-start chats). Archiving the last displayed project chat returns to Relay without creating a replacement. New Session explicitly creates an additional chat. Project chat auto-names are limited to 19 characters. Manual names and existing titles are unchanged. Close Project invokes Stop Folder: it stops project work and Relay workers in that folder, pauses replacement for that task/target and keeps the project open. Other folders continue. Remove Project closes the project (stopping its project-owned work and closing its terminals) and removes it from recent projects; its folder, saved chats and runs are kept, and Add Project brings it back. Every Open or Add Project control opens the host folder tree directly, including during active runs. Recent projects appear in Commands, newest first, as Open recent and Remove from recent, with Clear recent projects behind a confirmation. Relay, Custom Assistant chats, project chats, and workers are listed in Carbon's Chat History panel beside the navigation sidebar, alongside a Projects header with Add Project.",
     "Open database… and New database… open the host chooser directly, at the default Code60 databases directory when contained in configured roots. The authenticated host folder chooser is a standard Carbon tree view. It opens at the remembered parent folder of the last opened project (or the sole healthy workspace root) with that location expanded; workspace roots are its top-level entries, folders load when opened, and a long folder offers Show more. Select a folder and choose it (or select a database file to open it), and use New folder to create a folder inside the selected one; dotfolders are hidden for folder selection. Repository choosers (Workflows, Scheduled Jobs and Codebase Index) use the same tree but choose only Git repository roots; any other folder shows Not a Git repository. Directory symlinks within configured roots traverse safely with TOCTOU checks; out-of-root symlinks and unavailable roots appear disabled with the reason as a tooltip. Code60 internal state/data directories and .git folders are hard-blocked; choosing $HOME, /, or sensitive credential/system folders asks for explicit confirmation before opening. OS EPERM/EACCES errors surface the actionable macOS Privacy & Security or POSIX guidance. Opening a closed project from Search shows a confirmation with the exact path, Git worktree readiness, non-sandbox execution notice, .mcp.json presence, and an option to turn off auto-approve before opening. Close Project requires the existing Stop folder confirmation; cancelling leaves work running. Remove Project asks for its own Remove project confirmation naming the folder; cancelling keeps the project open and listed.",
   ),
-  feature(
-    "project-tasks",
-    "Project Tasks",
-    "Track tasks for each open or recent project with a name, description and status (Backlog, Ready, In-Progress or Done) in a kanban board or a list.",
-    "Sidebar → Projects; New task; click a task card or row (or press Enter on a card) for its details panel; task card or row → More actions → Edit, Move up, Move down, Move to top, Move to bottom (board only), Move to <status> or Delete; drag a card to a position in any column; Alt+Arrow keys on a focused card",
-    "database",
-    "human-only",
-    "Stored in the connected database and keyed by project path, so tasks remain when a project is closed or removed from recent projects. Up to 500 tasks per project, 200-character single-line names and 10,000-character descriptions. Shows the active project's tasks. When there is more than one project, a picker lists open projects, then recent projects that are not open; a recent project's tasks can be edited without opening it, and a project removed from recent projects is hidden until it is opened again. The Kanban or List choice is remembered in this browser. Each column's order is saved; new tasks and tasks moved to another column by menu, keyboard or edit go to the top. The List view sorts by column, then by that order. The details panel is read-only, with Edit for the editor. Stale edits are refused. No agent or MCP access.",
-    "Deleting a task requires browser confirmation.",
-  ),
+  ...PLUGINS.map((plugin) => plugin.capability),
   feature(
     "workers",
     "Workers",
@@ -431,11 +423,11 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
   feature(
     "orchestration-permissions",
     "Code60 auto-approval",
-    "Choose whether to review each permission request from Relay, Custom Assistants, project chats and their workers.",
+    "Choose whether to review each permission request from Relay, Custom Assistants, project chats and their workers, and separately agents' GitHub changes.",
     "Settings → Auto-Approve",
     "none",
     "human-only",
-    "Defaults on. Changes apply to new ACP requests in live and future sessions. Pending requests still need an answer. Manual runs and scheduled automations have separate policies.",
+    "Defaults on. Changes apply to new ACP requests in live and future sessions. Pending requests still need an answer. Manual runs and scheduled automations have separate policies. A GitHub switch defaults off; the trust prompt's opt-out sets both off.",
     "When off, choose Allow once or Deny in the requesting conversation. The Workspace approval count opens a waiting conversation, including archived project chats with a pending request.",
   ),
   feature(
@@ -491,12 +483,12 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
   feature(
     "github",
     "GitHub",
-    "Connect Code60 to GitHub with a personal access token, then read the open pull requests, open issues and CI check summaries of one open project's github.com repository at a time.",
-    "Integrations → GitHub → Personal access token → Connect; Repository (when several repositories are open); Actions → Replace Token; Actions → Disconnect; or set CODE60_GITHUB_TOKEN in the backend environment; project chat → code60_github_pull_requests, code60_github_issues, code60_github_checks",
+    "Connect Code60 to GitHub by signing in or with a personal access token, then read the open pull requests, open issues and CI check summaries of one open project's github.com repository at a time, and comment on, merge or close them and rerun failed checks.",
+    "Integrations → GitHub → Sign In with GitHub or Personal access token → Connect; Repository (when several repositories are open); a row's actions menu → Comment, Merge, Rerun Failed Checks or Close; Actions → Replace Token; Actions → Disconnect; or set CODE60_GITHUB_TOKEN in the backend environment; project chat → code60_github_pull_requests, code60_github_issues, code60_github_checks, code60_github_comment, code60_github_merge, code60_github_set_state, code60_github_rerun_failed",
     "none",
-    "read",
-    "Database- and provider-independent. Read-only: Code60 cannot push, create, comment on, merge or close anything on GitHub, and cannot rerun checks or read check logs. Supports github.com only; each repository is an open project's origin remote, read locally. The page shows one repository at a time and starts on the selected project's; with several open, a Repository list switches between them, and projects that share a repository are one entry. While the page is showing and the application is not paused, it reads the open project again about every minute (at most 12 GitHub requests per read) and when the tab becomes visible, without a progress indicator; a failed background read leaves what is on screen, and Refresh reads at once. The browser names a project only by an opaque identifier, never a path. Agent tools read their own chat's project. The token is verified with GitHub before it is stored, is stored write-only in the OS keychain (or, with explicit consent when no keychain is usable, in backend memory until restart), is sent only to api.github.com, and is never given to agents, providers, terminals or MCP connectors. An operator can instead supply the token as CODE60_GITHUB_TOKEN in the backend environment (the path for containers, which have no keychain): the backend takes it out of its environment at startup, holds it only in memory, prefers it over a stored token, and the GitHub page then shows it as read-only with no Connect or Disconnect; change it in the environment and recreate the container or restart a native backend. A fine-grained token needs read access to Metadata, Pull requests, Issues and Checks of the repository; a classic token needs the repo scope for private repositories. One read returns at most 30 open pull requests and 30 open issues, newest first, with check summaries for the 10 most recently updated pull requests; pull requests without readable checks show no summary. Agent tools return at most 8000 characters of a body and 100 check runs, and mark GitHub text as untrusted. The agent tools are available in project chats, not in Relay or workers. No OAuth sign-in, GitHub Enterprise Server, multiple accounts, webhooks or background polling.",
-    "Connecting and disconnecting are explicit human-only actions; Disconnect asks for confirmation and removes the stored token. Agent tools are read-only and need no confirmation.",
+    "existing-tools",
+    "Database- and provider-independent. Changes from the page: comment; merge only at the head commit shown; close; rerun the failed GitHub Actions runs of the head commit. Each is sent once; an unanswered change is reported as unknown and the list is read again. Project chat agents can make the same changes; Code60 asks in the chat before each one unless GitHub auto-approval is on in Settings → Auto-Approve (default off). Code60 cannot push, create, review, label or read check logs. Supports github.com only; each repository is an open project's origin remote, read locally. The page shows one repository at a time, starting with the selected project's. While showing and not paused, the page reads again about every minute and when the tab becomes visible, quietly in one GitHub request; reads of a repository are shared for 15 seconds; a failed background read keeps what is shown. The browser names a project only by an opaque identifier, never a path. Agent tools are offered only in project chats, never Relay or workers, and use their own chat's project. The token is verified with GitHub before it is stored, is stored write-only in the OS keychain (or, with explicit consent when no keychain is usable, in backend memory until restart), is sent only to api.github.com, and never reaches agents, providers, terminals or MCP connectors. An operator can instead supply the token as CODE60_GITHUB_TOKEN in the backend environment (for containers): the backend takes it out of its environment at startup, holds it only in memory and prefers it over a stored token; the page shows it read-only. A fine-grained token needs read access to Metadata, Pull requests, Issues, Checks and Commit statuses of the repository, and to change them write access to Pull requests, Issues, Contents (merge) and Actions (rerun); a classic token needs the repo scope for private repositories. The page shows the token type and expiry and warns a week ahead. Where offered, Sign In with GitHub shows a code to enter on GitHub; Code60 then reaches only repositories with its app installed. One read returns at most 30 open pull requests and 30 open issues; each pull request's check summary counts check runs and commit statuses. When GitHub rate-limits the token, Code60 sends nothing with it until the reset time (at most an hour); unchanged agent tool reads use GitHub's 304 Not Modified, which does not count. Agent tools return at most 8000 characters of a body and 100 check runs, and mark GitHub text as untrusted. No GitHub Enterprise Server, multiple accounts, webhooks or background polling.",
+    "Connecting and disconnecting are human-only; Disconnect asks for confirmation. Merge and Close ask in the page. An agent change asks in the chat unless GitHub auto-approval is on.",
   ),
   feature(
     "providers",
@@ -579,7 +571,7 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
   feature(
     "debugger",
     "Debugger",
-    "See every open problem as one case per problem with one owner (Code60, Relay or you), the next step and when it happens. Code60 repairs what its catalog covers, with retries and backoff; what it cannot repair it hands to Relay with a short brief; only what neither can fix reaches you, as one question under Waiting on you and in the Relay conversation. Cases come from Health Check, Maintenance, failed scheduled jobs, failed workflows and failed agent runs. Diagnose everything runs the passive Health Check probes; Check again re-runs the check behind one case; Ask Relay hands a case to Relay now; Repair now runs the one Maintenance action that owns a fix.",
+    "One Problems table lists every case, open and resolved, with five answers each: what was detected and by which check, who it was escalated to (Code60, then Relay, then you), whether it was handled, what is scheduled next, and the repairs and Relay briefs used and left. Filter by status; expand a case for its fix, runbook and timeline. Code60 repairs what its catalog covers; what it cannot repair goes to Relay; only what neither can fix reaches you. Cases come from Health Check, Maintenance, failed jobs, workflows and agent runs. Diagnose everything runs the passive Health Check probes; each open case's menu offers Check again, Ask Relay and Repair now.",
     "System → Debugger (also Apps → Debugger)",
     "none",
     "existing-tools",
@@ -618,11 +610,11 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
   feature(
     "settings",
     "Settings",
-    "Choose Light, Dark or System, interface text size, signal colors and table defaults. Table defaults start at Low density (Carbon 64px rows), with row, column and heading lines off. Saved table settings retain their column order, visibility and density. Apply saves the draft, including a Reset to defaults. Cancel or Escape discards it. Browser-native window management is outside Code60.",
-    "Settings → About, Appearance, Auto-Approve, Auto-Refresh, Table Defaults or Text, Workspace → Color theme",
+    "Choose Light, Dark or System, interface text size, signal colors, table defaults and keyboard shortcuts. Table defaults start at Low density (Carbon 64px rows), with row, column and heading lines off. Saved table settings retain their column order, visibility and density. Apply saves the draft, including a Reset to defaults. Cancel or Escape discards it. Browser-native window management is outside Code60.",
+    "Settings → About, Appearance, Auto-Approve, Auto-Refresh, Keyboard Shortcuts, Table Defaults or Text, Workspace → Color theme; Mod+/ or ? lists every shortcut",
     "none",
     "human-only",
-    "Navigation groups expand or collapse independently. Project and conversation disclosures retain their own state. System follows the operating system. In Appearance, use the Accent color picker to change the default verdigris or reset it. This browser remembers the accent across light and dark themes. Legacy decorative preferences remain stored.",
+    "Navigation groups expand or collapse independently. Project and conversation disclosures retain their own state. System follows the operating system. In Appearance, use the Accent color picker to change the default verdigris or reset it. This browser remembers the accent across light and dark themes. Legacy decorative preferences remain stored. Keyboard Shortcuts rebinds, removes or resets any app shortcut (Change, then press keys; a clash offers Replace) and imports or exports them as JSON; the keymap is saved in desktop preferences and shared by the browser and desktop app. Mod is Cmd on macOS and Ctrl elsewhere; pages open with G then a letter within one second; plain letters never act while typing in a field, editor or terminal; keys a browser keeps, such as Mod+N, work only in the desktop app; Enter, arrows and Escape cannot be rebound.",
   ),
   feature(
     "updates",
@@ -796,6 +788,7 @@ export const SETTINGS_CAPABILITIES = {
   memory: "memory",
   appearance: "settings",
   "auto-approve": "orchestration-permissions",
+  "keyboard-shortcuts": "settings",
   "table-defaults": "settings",
   text: "settings",
   "polling-settings": "settings",
@@ -819,6 +812,10 @@ export const TOOL_CAPABILITIES: Record<string, string> = {
   code60_github_pull_requests: "github",
   code60_github_issues: "github",
   code60_github_checks: "github",
+  code60_github_comment: "github",
+  code60_github_merge: "github",
+  code60_github_set_state: "github",
+  code60_github_rerun_failed: "github",
   code60_search_memories: "memory",
   code60_list_memories: "memory",
   code60_read_memory: "memory",
@@ -956,7 +953,7 @@ export const CAPABILITY_CATEGORIES: readonly CapabilityCategory[] = [
     kbId: "KB-REF-005",
     title: "Capabilities: MCP Servers, Browser Automation, and GitHub",
     summary:
-      "Generated capability specs for backend-owned MCP server management, conversational Playwright browser automation, and the read-only GitHub integration.",
+      "Generated capability specs for backend-owned MCP server management, conversational Playwright browser automation, and the GitHub integration.",
     tags: ["capabilities", "mcp", "browser", "github", "reference"],
     capabilities: ["mcp-servers", "browser", "github"],
   },

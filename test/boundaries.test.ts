@@ -42,13 +42,30 @@ const PACKAGE_OWNERS: Readonly<Record<string, string | readonly string[]>> = {
   "@xterm/addon-fit": "renderer",
 };
 
+interface SubmoduleRule {
+  /** Other modules it may import, each through its index.js. */
+  readonly modules: readonly string[];
+  /** Packages it may import besides Node.js built-ins. */
+  readonly packages?: readonly string[];
+  /** Files of its own module it may import, relative to src. */
+  readonly files?: readonly string[];
+}
+
 /**
- * Folders inside a module with a narrower rule: they may import only these modules and
+ * Folders inside a module with a narrower rule: they may import only what their rule lists and
  * themselves, and the rest of their module reaches them only through their index.js.
  */
-const SUBMODULES: Readonly<Record<string, readonly string[]>> = {
+const SUBMODULES: Readonly<Record<string, SubmoduleRule>> = {
   // KB-ARCH-013: the execution kernel knows no product concept.
-  "core/kernel": ["agents", "git", "contracts", "platform"],
+  "core/kernel": { modules: ["agents", "git", "contracts", "platform"] },
+  // KB-ARCH-016: plugin hosts reach the application only through PluginHostPorts.
+  "application/plugins": { modules: ["bridge", "platform"] },
+  // KB-ARCH-016: plugin views reach the rest of the renderer only through its kit.
+  "renderer/plugins": {
+    modules: ["bridge", "core"],
+    packages: ["react", "react-dom", "@carbon/react"],
+    files: ["renderer/kit.js"],
+  },
 };
 
 const IMPORT_RE =
@@ -98,12 +115,16 @@ function findViolations(files: readonly SourceFile[]): string[] {
         continue;
       }
       if (!spec.startsWith(".")) {
+        const subPackages = fromSub === undefined ? [] : (SUBMODULES[fromSub]?.packages ?? []);
         if (
           fromSub !== undefined &&
           !spec.startsWith("node:") &&
-          !(spec === "vitest" && file.path.endsWith(".test.ts"))
+          !subPackages.some((p) => spec === p || spec.startsWith(`${p}/`)) &&
+          !(spec === "vitest" && /\.test\.tsx?$/.test(file.path))
         ) {
-          violations.push(`${where}: ${fromSub} may import only Node.js built-ins`);
+          violations.push(
+            `${where}: ${fromSub} may import only Node.js built-ins${subPackages.length ? ` and ${subPackages.join(", ")}` : ""}`,
+          );
         }
         if (
           from === "contracts" &&
@@ -130,9 +151,14 @@ function findViolations(files: readonly SourceFile[]): string[] {
       const to = moduleOf(target);
       const toSub = submoduleOf(target);
       if (fromSub !== undefined && toSub !== fromSub) {
-        const allowed = SUBMODULES[fromSub] ?? [];
+        const rule = SUBMODULES[fromSub];
+        const allowed = rule?.modules ?? [];
+        const files = (rule?.files ?? []).map((path) => join(SRC, path));
+        if (files.includes(target)) continue;
         if (to === from || to === undefined || !allowed.includes(to)) {
-          violations.push(`${where}: ${fromSub} may import only ${allowed.join(", ")} and itself`);
+          violations.push(
+            `${where}: ${fromSub} may import only ${[...allowed, ...(rule?.files ?? [])].join(", ")} and itself`,
+          );
         } else if (target !== join(SRC, to, "index.js")) {
           violations.push(`${where}: import ${to} through its index.js`);
         }
@@ -299,6 +325,54 @@ describe("module boundaries", () => {
       'core/kernel/x.ts imports "../../agents/acp-client.js": import agents through its index.js',
       'core/kernel/x.ts imports "zod": core/kernel may import only Node.js built-ins',
       'core/x.ts imports "./kernel/clock.js": import core/kernel through its index.js',
+    ]);
+  });
+
+  it("keeps plugin hosts behind their ports and plugin views behind the renderer kit (KB-ARCH-016)", () => {
+    const host = (text: string, name = "x.ts") => ({
+      path: join(SRC, "application", "plugins", "tasks", name),
+      text,
+    });
+    const view = (text: string, name = "x.tsx") => ({
+      path: join(SRC, "renderer", "plugins", "tasks", name),
+      text,
+    });
+    const application = (text: string) => ({ path: join(SRC, "application", "x.ts"), text });
+    expect(
+      findViolations([
+        host('import { parseValue } from "../../../bridge/index.js";'),
+        host('import { hostPlatform } from "../../../platform/index.js";'),
+        host('import type { PluginHostPorts } from "../ports.js";'),
+        host('import { DatabaseSync } from "node:sqlite";'),
+        host('import { it } from "vitest";', "x.test.ts"),
+        view('import type { Snapshot } from "../../../bridge/index.js";'),
+        view('import { Button } from "../../kit.js";'),
+        view('import { useState } from "react";'),
+        view('import { renderToStaticMarkup } from "react-dom/server";', "x.test.tsx"),
+        view('import { Tag } from "@carbon/react";'),
+        view('import { it } from "vitest";', "x.test.tsx"),
+        application('import { HostPlugins } from "./plugins/index.js";'),
+      ]),
+    ).toEqual([]);
+    expect(
+      findViolations([
+        host('import { ApplicationHost } from "../../controller.js";'),
+        host('import { x } from "../../../core/index.js";'),
+        host('import { z } from "zod";'),
+        view('import { Modal } from "../../modal.js";'),
+        view('import { x } from "../../../core/run.js";'),
+        view('import * as monaco from "monaco-editor";'),
+        application('import { HostProjectTasks } from "./plugins/tasks/host.js";'),
+      ]),
+    ).toEqual([
+      'application/plugins/tasks/x.ts imports "../../controller.js": application/plugins may import only bridge, platform and itself',
+      'application/plugins/tasks/x.ts imports "../../../core/index.js": application/plugins may import only bridge, platform and itself',
+      'application/plugins/tasks/x.ts imports "zod": application/plugins may import only Node.js built-ins',
+      'renderer/plugins/tasks/x.tsx imports "../../modal.js": renderer/plugins may import only bridge, core, renderer/kit.js and itself',
+      'renderer/plugins/tasks/x.tsx imports "../../../core/run.js": core imports must be type-only',
+      'renderer/plugins/tasks/x.tsx imports "../../../core/run.js": import core through its index.js',
+      'renderer/plugins/tasks/x.tsx imports "monaco-editor": renderer/plugins may import only Node.js built-ins and react, react-dom, @carbon/react',
+      'application/x.ts imports "./plugins/tasks/host.js": import application/plugins through its index.js',
     ]);
   });
 

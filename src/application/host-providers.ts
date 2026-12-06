@@ -16,6 +16,7 @@ import { diagnosticMessage } from "../platform/index.js";
 import { probeAgent } from "./agent-connection.js";
 import type { AgentSetup } from "./agent-setup.js";
 import { GlobalRules } from "./global-rules.js";
+import { Keybindings } from "./keybindings.js";
 import type { DesktopPreferences } from "./preferences.js";
 
 /** What provider management reads from the application host that owns it. */
@@ -46,9 +47,12 @@ export interface HostProvidersPorts {
 export class HostProviders {
   /** Settings → Rules: the user's rules sent to every agent session this host starts. */
   readonly globalRules: GlobalRules;
+  /** Settings → Keyboard Shortcuts: the user's keymap, shared by every window. */
+  readonly keybindings: Keybindings;
 
   constructor(private readonly ports: HostProvidersPorts) {
     this.globalRules = new GlobalRules(ports.preferences);
+    this.keybindings = new Keybindings(ports.preferences);
   }
 
   /** Reads saved auto-approval and global rules at startup; a failed read becomes a warning. */
@@ -63,10 +67,26 @@ export class HostProviders {
       );
     }
     try {
+      orchestration.githubAutoApproval =
+        (await this.ports.preferences.githubAutoApproval?.()) ?? false;
+    } catch {
+      orchestration.githubAutoApproval = false;
+      warnings.push(
+        "Could not read GitHub auto-approval. Code60 will ask before each GitHub change an agent makes.",
+      );
+    }
+    try {
       await this.globalRules.load();
     } catch {
       warnings.push(
         "Could not read the saved global rules, so agents do not receive them. The saved file was preserved.",
+      );
+    }
+    try {
+      await this.keybindings.load();
+    } catch {
+      warnings.push(
+        "Could not read the saved keyboard shortcuts, so the defaults apply. The saved file was preserved.",
       );
     }
   }
@@ -196,6 +216,23 @@ export class HostProviders {
       this.ports.setOrchestration({ ...this.ports.orchestration(), allowAll: enabled });
       this.ports.changed();
     });
+  }
+
+  /** Settings → Auto-Approve: agents' changes on GitHub, which `allowAll` never covers. */
+  setGithubAutoApproval(enabled: boolean): Promise<void> {
+    return this.ports.exclusive(async () => {
+      if (!this.ports.preferences.setGithubAutoApproval)
+        throw new Error("GitHub auto-approval cannot be saved");
+      await this.ports.preferences.setGithubAutoApproval(enabled);
+      this.ports.setOrchestration({ ...this.ports.orchestration(), githubAutoApproval: enabled });
+      this.ports.changed();
+    });
+  }
+
+  /** The project trust dialog's choice: every auto-approval off, so each action asks. */
+  async disableAutoApproval(): Promise<void> {
+    await this.setOrchestrationAutoApproval(false);
+    if (this.ports.orchestration().githubAutoApproval) await this.setGithubAutoApproval(false);
   }
 
   setOrchestrationProvider(value: string | null): Promise<void> {

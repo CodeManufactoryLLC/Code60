@@ -50,7 +50,6 @@ export function appCommands({
   terminalSource,
 }: CommandContext): Command[] {
   const { theme, setTheme, signals, setSignals, charts, setCharts } = preferences;
-  const settingsShortcut = navigator.platform.startsWith("Mac") ? "⌘," : "Ctrl+,";
   const waitBusy = "Wait for the current action to finish";
   const newReason = busy
     ? waitBusy
@@ -78,21 +77,16 @@ export function appCommands({
         : undefined;
   const stopAllReason = busy ? waitBusy : !snapshot?.active ? "No active runs" : undefined;
   return [
-    ...pageCommands(
-      tabs.active,
-      database,
-      (id) => {
-        if (id === "settings") setSettingsSection(null);
-        if (id === "files") {
-          fileAction({ type: "browse" });
-          setExplorerOpen(true);
-        }
-        setTabs((current) => updateTabs(current, { type: "open", id }));
-      },
-      settingsShortcut,
-    ),
+    ...pageCommands(tabs.active, database, (id) => {
+      if (id === "settings") setSettingsSection(null);
+      if (id === "files") {
+        fileAction({ type: "browse" });
+        setExplorerOpen(true);
+      }
+      setTabs((current) => updateTabs(current, { type: "open", id }));
+    }),
     {
-      id: "new",
+      id: "session.new",
       label: "New agent session",
       group: "Project",
       icon: "add",
@@ -101,7 +95,7 @@ export function appCommands({
       run: () => setSetup(true),
     },
     {
-      id: "open-terminal",
+      id: "terminal.open",
       label: "Open terminal",
       group: "Project",
       icon: "terminal",
@@ -119,7 +113,7 @@ export function appCommands({
       },
     },
     {
-      id: "project",
+      id: "project.open",
       label: "Open project",
       group: "Project",
       icon: "document",
@@ -165,7 +159,7 @@ export function appCommands({
         ]
       : []),
     {
-      id: "database-open",
+      id: "database.open",
       label: "Open database…",
       group: "Project",
       icon: "database",
@@ -174,7 +168,7 @@ export function appCommands({
       run: () => connection.connectDatabase("open"),
     },
     {
-      id: "database-create",
+      id: "database.create",
       label: "New database…",
       group: "Project",
       icon: "database",
@@ -183,7 +177,7 @@ export function appCommands({
       run: () => connection.connectDatabase("create"),
     },
     {
-      id: "refresh",
+      id: "project.poll",
       label: "Poll project data",
       group: "Project",
       icon: "renew",
@@ -200,7 +194,7 @@ export function appCommands({
         }),
     },
     {
-      id: "stop-all",
+      id: "runs.stop-all",
       label: "Stop all runs",
       group: "Project",
       icon: "stop",
@@ -217,7 +211,7 @@ export function appCommands({
       ] as const
     ).map(
       ([id, label]): Command => ({
-        id: `theme-${id}`,
+        id: `theme.${id}`,
         label: `Theme: ${label}`,
         group: "Appearance",
         icon: "light",
@@ -226,7 +220,7 @@ export function appCommands({
       }),
     ),
     {
-      id: "signals",
+      id: "appearance.signals",
       label: "Signal colors",
       group: "Appearance",
       icon: "light",
@@ -234,7 +228,7 @@ export function appCommands({
       run: () => setSignals((value) => !value),
     },
     {
-      id: "charts",
+      id: "appearance.charts",
       label: "Inline charts in the sessions table",
       group: "Appearance",
       icon: "view",

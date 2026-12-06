@@ -4,6 +4,8 @@ import {
   GithubEnvironmentTokenError,
   GithubKeychainError,
   GithubService,
+  githubTokenKind,
+  githubWriteTitle,
   takeGithubEnvironmentToken,
 } from "../src/application/github.js";
 import { credentialRequestSchema } from "../src/platform/credential-protocol.js";
@@ -13,6 +15,7 @@ import {
   issueFixture,
   json,
   pullFixture,
+  readOnlyRequest,
 } from "./support/fake-github.js";
 import { syntheticSecret } from "./support/synthetic-secrets.js";
 
@@ -56,6 +59,8 @@ function fixture(
     fetch: github.network,
     originUrl: async () => origin.url,
     now: () => 1_000,
+    // The registered app is covered in github-sign-in.test.ts; these tests offer no sign-in.
+    app: null,
   });
   return { service, keychain, github, origin };
 }
@@ -94,6 +99,7 @@ describe("GitHub token from the backend environment", () => {
       status: "environment",
       account: { login: "octo", name: null },
       problem: null,
+      token: { kind: "other", expiresAt: null },
     });
     expect(JSON.stringify(state)).not.toContain(TOKEN);
     const overview = await service.overview("/repo");
@@ -104,7 +110,7 @@ describe("GitHub token from the backend environment", () => {
     });
     expect(github.requests.length).toBeGreaterThan(0);
     for (const request of github.requests) {
-      expect(request.method).toBe("GET");
+      expect(readOnlyRequest(request)).toBe(true);
       expect(request.url.origin).toBe("https://api.github.com");
       expect(request.authorization).toBe(`Bearer ${TOKEN}`);
     }
@@ -307,6 +313,7 @@ describe("GithubService connection", () => {
       status: "connected",
       account: { login: "octo", name: null },
       problem: null,
+      token: { kind: "other", expiresAt: null },
     });
     expect(JSON.stringify(connected)).not.toContain(TOKEN);
     expect(keychain.secret()).toBe(TOKEN);
@@ -418,6 +425,7 @@ describe("GithubService connection", () => {
       credentials: keychain.port,
       fetch: github.network,
       originUrl: async () => "https://github.com/acme/widgets",
+      app: null,
     });
     github.state.offline = true;
     expect(await restarted.connection({ action: "status" })).toEqual({
@@ -459,6 +467,7 @@ describe("GithubService overview", () => {
           branch: "feature-1",
           base: "main",
           updatedAt: "2026-11-05T15:00:00Z",
+          head: "sha1",
           checks: { state: "success", total: 1, failed: 0, pending: 0 },
         },
         // The token cannot read this pull request's checks: listed, without a summary.
@@ -468,7 +477,12 @@ describe("GithubService overview", () => {
     });
     expect(JSON.stringify(overview)).not.toContain(TOKEN);
     expect(JSON.stringify(overview)).not.toContain("evil.example");
-    expect(github.requests.every((request) => request.method === "GET")).toBe(true);
+    // One request reads the whole overview (SEC-4.5.4: the fixed read-only query).
+    expect(github.requests.map(({ method, url }) => `${method} ${url.pathname}`)).toEqual([
+      "GET /user",
+      "POST /graphql",
+    ]);
+    expect(github.requests.every(readOnlyRequest)).toBe(true);
   });
 
   it("explains a missing project, a missing remote and a remote that is not github.com", async () => {
@@ -560,4 +574,301 @@ describe("GithubService agent tools", () => {
       "not a github.com repository",
     );
   });
+});
+
+describe("GithubService shared reads and rate limits", () => {
+  function clocked() {
+    const clock = { now: 1_800_000_000_000 };
+    const github = fakeGithub(TOKEN, routes());
+    let gate: Promise<void> | undefined;
+    const pulls = github.state.routes["/repos/acme/widgets/pulls"];
+    github.state.routes["/repos/acme/widgets/pulls"] = async (request) => {
+      await gate;
+      return pulls?.(request) ?? json([]);
+    };
+    const service = new GithubService({
+      environmentToken: { token: TOKEN },
+      fetch: github.network,
+      originUrl: async () => "https://github.com/acme/widgets",
+      now: () => clock.now,
+    });
+    const reads = () => github.requests.filter((request) => request.url.pathname === "/graphql");
+    const hold = () => {
+      let release = () => {};
+      gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return release;
+    };
+    return { clock, github, service, reads, hold };
+  }
+
+  it("answers every page and tab from one read for fifteen seconds", async () => {
+    const { clock, service, reads, hold } = clocked();
+    const release = hold();
+    const first = service.overview("/repo");
+    const second = service.overview("/repo");
+    release();
+    const [one, two] = await Promise.all([first, second]);
+    expect(one).toEqual(two);
+    expect(one.state).toBe("ready");
+    expect(reads()).toHaveLength(1);
+    clock.now += 14_000;
+    // Still fresh: the answer and its time are the first read's.
+    expect(await service.overview("/repo")).toEqual(one);
+    expect(reads()).toHaveLength(1);
+    clock.now += 1_000;
+    expect((await service.overview("/repo")).checkedAt).toBe(clock.now);
+    expect(reads()).toHaveLength(2);
+  });
+
+  it("does not share a failed read", async () => {
+    const { github, service, reads } = clocked();
+    github.state.offline = true;
+    expect((await service.overview("/repo")).problem).toBe("network");
+    github.state.offline = false;
+    expect((await service.overview("/repo")).state).toBe("ready");
+    expect(reads()).toHaveLength(2);
+  });
+
+  it("lets one caller leave without cancelling the read another caller waits for", async () => {
+    const { service, reads, hold } = clocked();
+    const release = hold();
+    const leaving = new AbortController();
+    const left = service.overview("/repo", leaving.signal);
+    const staying = service.overview("/repo");
+    leaving.abort();
+    await expect(left).rejects.toThrow();
+    release();
+    expect((await staying).state).toBe("ready");
+    expect(reads()).toHaveLength(1);
+  });
+
+  it("sends nothing with a rate-limited token until GitHub's reset time", async () => {
+    const { clock, github, service } = clocked();
+    const reset = clock.now + 120_000;
+    github.state.routes["/graphql"] = () =>
+      json({ message: "API rate limit exceeded" }, 403, {
+        "x-ratelimit-remaining": "0",
+        "x-ratelimit-reset": String(reset / 1000),
+      });
+    expect((await service.overview("/repo")).problem).toBe("rate-limited");
+    const sent = github.requests.length;
+    clock.now += 60_000;
+    expect((await service.overview("/repo")).problem).toBe("rate-limited");
+    await expect(service.tool("code60_github_issues", {}, "/repo")).rejects.toThrow("rate limit");
+    expect(github.requests).toHaveLength(sent);
+    delete github.state.routes["/graphql"];
+    clock.now = reset;
+    expect((await service.overview("/repo")).state).toBe("ready");
+  });
+
+  it("forgets the pause and shared reads when the token is replaced", async () => {
+    const keychain = fakeKeychain();
+    const github = fakeGithub(TOKEN, routes());
+    const service = new GithubService({
+      credentials: keychain.port,
+      fetch: github.network,
+      originUrl: async () => "https://github.com/acme/widgets",
+      now: () => 1_800_000_000_000,
+    });
+    await service.connection({ action: "connect", token: TOKEN });
+    github.state.routes["/graphql"] = () => json({}, 429, { "retry-after": "600" });
+    expect((await service.overview("/repo")).problem).toBe("rate-limited");
+    delete github.state.routes["/graphql"];
+    await service.connection({ action: "connect", token: TOKEN });
+    expect((await service.overview("/repo")).state).toBe("ready");
+  });
+});
+
+describe("GithubService writes", () => {
+  const HEAD = "a".repeat(40);
+  function writable() {
+    const github = fakeGithub(TOKEN, {
+      ...routes(),
+      "/repos/acme/widgets/issues/5/comments": () => json({ id: 1 }, 201),
+      "/repos/acme/widgets/pulls/1/merge": () => json({ merged: true }),
+    });
+    const service = new GithubService({
+      environmentToken: { token: TOKEN },
+      fetch: github.network,
+      originUrl: async () => "https://github.com/acme/widgets",
+      now: () => 1_800_000_000_000,
+    });
+    const reads = () => github.requests.filter((request) => request.url.pathname === "/graphql");
+    return { github, service, reads };
+  }
+
+  it("makes the change once and drops the shared read so the next one shows it", async () => {
+    const { github, service, reads } = writable();
+    expect((await service.overview("/repo")).state).toBe("ready");
+    expect(
+      await service.write("/repo", {
+        action: "comment",
+        target: "issue",
+        number: 5,
+        body: "Thanks",
+      }),
+    ).toEqual({ done: true, problem: null, uncertain: false });
+    expect(
+      github.requests.filter(
+        (request) => request.method !== "GET" && request.url.pathname !== "/graphql",
+      ),
+    ).toHaveLength(1);
+    await service.overview("/repo");
+    expect(reads()).toHaveLength(2);
+  });
+
+  it("reports a refused change, and an uncertain one without sending it again", async () => {
+    const { github, service, reads } = writable();
+    github.state.routes["/repos/acme/widgets/pulls/1/merge"] = () =>
+      json({ message: "Pull Request is not mergeable" }, 405);
+    const merge = { action: "merge", number: 1, method: "squash", head: HEAD } as const;
+    expect(await service.write("/repo", merge)).toEqual({
+      done: false,
+      problem: "conflict",
+      uncertain: false,
+    });
+    await service.overview("/repo");
+    github.state.offline = true;
+    const sent = github.requests.length;
+    expect(await service.write("/repo", merge)).toEqual({
+      done: false,
+      problem: "network",
+      uncertain: true,
+    });
+    expect(github.requests).toHaveLength(sent + 1);
+    // An uncertain change also drops the shared read: the next one shows whether it happened.
+    github.state.offline = false;
+    await service.overview("/repo");
+    expect(reads()).toHaveLength(2);
+  });
+
+  it("refuses without a token or a github.com repository, before any request", async () => {
+    const github = fakeGithub(TOKEN, routes());
+    const origin = { url: "https://gitlab.com/acme/widgets" as string | null };
+    const service = new GithubService({
+      credentials: fakeKeychain().port,
+      fetch: github.network,
+      originUrl: async () => origin.url,
+    });
+    const comment = { action: "comment", target: "issue", number: 5, body: "Hi" } as const;
+    await expect(service.write("/repo", comment)).rejects.toThrow("not connected");
+    await service.connection({ action: "connect", token: TOKEN });
+    const sent = github.requests.length;
+    await expect(service.write(null, comment)).rejects.toThrow("Open a Git project");
+    await expect(service.write("/repo", comment)).rejects.toThrow("not a github.com repository");
+    origin.url = null;
+    await expect(service.write("/repo", comment)).rejects.toThrow("no origin remote");
+    expect(github.requests).toHaveLength(sent);
+  });
+});
+
+describe("GithubService agent writes", () => {
+  const HEAD = "0123456789abcdef0123456789abcdef01234567";
+  const merge = { action: "merge", number: 1, method: "squash", head: HEAD } as const;
+  function writable(origin = { url: "https://github.com/acme/widgets" as string | null }) {
+    const github = fakeGithub(TOKEN, {
+      ...routes(),
+      "/repos/acme/widgets/pulls/1/merge": () => json({ merged: true }),
+    });
+    const service = new GithubService({
+      environmentToken: { token: TOKEN },
+      fetch: github.network,
+      originUrl: async () => origin.url,
+      now: () => 1_800_000_000_000,
+    });
+    const changes = () => github.requests.filter((request) => !readOnlyRequest(request));
+    return { github, service, changes, origin };
+  }
+
+  it("names the change, the item and the repository in what the user is asked", () => {
+    expect(githubWriteTitle(merge, "acme/widgets")).toBe(
+      "GitHub: merge pull request #1 in acme/widgets (squash, head commit 0123456)",
+    );
+    expect(
+      githubWriteTitle(
+        { action: "set-state", target: "issue", number: 3, state: "closed" },
+        "acme/widgets",
+      ),
+    ).toBe("GitHub: close issue #3 in acme/widgets");
+    expect(
+      githubWriteTitle({ action: "set-state", target: "pull", number: 3, state: "open" }, "a/b"),
+    ).toBe("GitHub: reopen pull request #3 in a/b");
+    expect(githubWriteTitle({ action: "rerun-failed", number: 2, head: HEAD }, "a/b")).toBe(
+      "GitHub: rerun the failed GitHub Actions runs of pull request #2 in a/b (head commit 0123456)",
+    );
+    const comment = githubWriteTitle(
+      { action: "comment", target: "issue", number: 3, body: "x".repeat(2_500) },
+      "a/b",
+    );
+    expect(comment).toMatch(
+      /^GitHub: comment on issue #3 in a\/b as the connected account:\n\nx+…$/,
+    );
+    expect(comment.length).toBeLessThan(2_100);
+  });
+
+  it("sends nothing unless approved, and sends an approved change once", async () => {
+    const { service, changes } = writable();
+    const titles: string[] = [];
+    await expect(
+      service.agentWrite("/repo", merge, async (title) => {
+        titles.push(title);
+        return false;
+      }),
+    ).rejects.toThrow("The user did not allow this GitHub change. Nothing was sent.");
+    expect(changes()).toHaveLength(0);
+    expect(titles).toEqual([
+      "GitHub: merge pull request #1 in acme/widgets (squash, head commit 0123456)",
+    ]);
+    expect(await service.agentWrite("/repo", merge, async () => true)).toEqual({
+      repository: "acme/widgets",
+      done: true,
+    });
+    expect(changes()).toHaveLength(1);
+  });
+
+  it("asks nobody when the change cannot be made, and reports refusals in fixed text", async () => {
+    const { github, service, changes, origin } = writable();
+    let asked = 0;
+    const approve = async () => {
+      asked += 1;
+      return true;
+    };
+    origin.url = null;
+    await expect(service.agentWrite("/repo", merge, approve)).rejects.toThrow("no origin remote");
+    await expect(service.agentWrite(null, merge, approve)).rejects.toThrow("Open a Git project");
+    expect(asked).toBe(0);
+    origin.url = "https://github.com/acme/widgets";
+    github.state.routes["/repos/acme/widgets/pulls/1/merge"] = () =>
+      json({ message: "Head branch was modified" }, 409);
+    await expect(service.agentWrite("/repo", merge, approve)).rejects.toThrow(
+      "GitHub refused this change in the item's current state.",
+    );
+    github.state.offline = true;
+    await expect(service.agentWrite("/repo", merge, approve)).rejects.toThrow(
+      "may or may not have happened",
+    );
+    // Each approved change went out once; nothing was retried.
+    expect(changes()).toHaveLength(2);
+    expect(asked).toBe(2);
+  });
+
+  it("sends nothing when the remote changed while the user was deciding", async () => {
+    const { service, changes, origin } = writable();
+    await expect(
+      service.agentWrite("/repo", merge, async () => {
+        origin.url = "https://github.com/acme/other";
+        return true;
+      }),
+    ).rejects.toThrow("origin remote changed during the approval");
+    expect(changes()).toHaveLength(0);
+  });
+});
+
+it("tells fine-grained and classic personal access tokens apart by their prefix", () => {
+  // Short stand-ins: the prefix is all that is read.
+  expect(githubTokenKind("github_pat_x")).toBe("fine-grained");
+  expect(githubTokenKind("ghp_x")).toBe("classic");
+  for (const token of ["gho_x", "ghu_x", "x"]) expect(githubTokenKind(token)).toBe("other");
 });

@@ -1,0 +1,179 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it, vi } from "vitest";
+import { PROJECT_TASK_LIMIT, type ProjectTask, type Snapshot } from "../../../bridge/index.js";
+import { defaultTextStyles } from "../../kit.js";
+import { ProjectTaskDialog } from "./project-task-dialog.js";
+import { projectTaskColumns, projectTaskRow } from "./project-task-list.js";
+import { detailsTask, taskDetails } from "./project-tasks-model.js";
+import { ProjectTasksPage } from "./project-tasks-page.js";
+import type { ProjectTasksApi } from "./project-tasks-session.js";
+
+const uuid = (n: number) => `01900000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const task = (overrides: Partial<ProjectTask> = {}): ProjectTask => ({
+  id: uuid(1),
+  name: "Write docs",
+  description: "First line\n\nsecond <b>line</b>",
+  status: "backlog",
+  position: 0,
+  revision: 1,
+  createdAt: "2026-12-01T00:00:00.000Z",
+  updatedAt: "2026-12-02T00:00:00.000Z",
+  ...overrides,
+});
+const project = (id: number, path: string, active = false) => ({
+  id: uuid(id),
+  path,
+  active,
+  chatIds: [],
+  workerIds: [],
+});
+const page = (snapshot: Partial<Snapshot>) =>
+  renderToStaticMarkup(
+    <ProjectTasksPage
+      api={{} as ProjectTasksApi}
+      snapshot={{ databaseEpoch: 1, projectTasksRevision: 0, ...snapshot } as Snapshot}
+      active
+      onOpenProject={() => {}}
+      lines={{ horizontal: true, vertical: false, heading: true }}
+      density="medium"
+      fit={false}
+      textStyles={defaultTextStyles}
+    />,
+  );
+
+describe("Projects page", () => {
+  it("asks for a project when none is open", () => {
+    const html = page({ openProjects: [] });
+    expect(html).toContain("Open a project to track its tasks.");
+    expect(html).toContain(">Open Project</button>");
+    expect(html).not.toContain("New task");
+  });
+
+  it("shows the kanban view, project picker and view switcher for open projects", () => {
+    const html = page({
+      openProjects: [project(10, "/code/app", true), project(11, "/code/api")],
+    });
+    expect(html).toContain("New task");
+    expect(html).toContain('aria-label="Task view"');
+    expect(html).toContain(">Kanban<");
+    expect(html).toContain(">List<");
+    expect(html).toContain(">Project<");
+    expect(html).toContain(">app<");
+    expect(html).toContain(">api<");
+    expect(html).toContain('role="status"');
+    expect(html).toContain("Loading tasks");
+  });
+
+  it("groups open and recent projects in the picker and shows tasks of a recent project", () => {
+    const both = page({
+      openProjects: [project(10, "/code/app", true)],
+      projects: [
+        { path: "/code/app", openedAt: "2026-12-02T00:00:00.000Z" },
+        { path: "/code/old", openedAt: "2026-12-01T00:00:00.000Z" },
+      ],
+    });
+    expect(both).toContain('label="Open"');
+    expect(both).toContain('label="Recent"');
+    expect(both).toContain(">old<");
+    expect(both.match(/>app</g)).toHaveLength(1);
+
+    const recentOnly = page({
+      openProjects: [],
+      projects: [{ path: "/code/old", openedAt: "2026-12-01T00:00:00.000Z" }],
+    });
+    expect(recentOnly).toContain("New task");
+    expect(recentOnly).not.toContain(">Open Project</button>");
+    expect(recentOnly).toContain('class="project-tasks-path" title="/code/old">old</p>');
+  });
+
+  it("hides the project picker with one open project", () => {
+    const html = page({ openProjects: [project(10, "/code/app", true)] });
+    expect(html).not.toContain(">Project<");
+    expect(html).toContain('class="project-tasks-path" title="/code/app">app</p>');
+  });
+});
+
+describe("Project task dialog and list", () => {
+  it("labels the create and edit dialogs", () => {
+    const create = renderToStaticMarkup(
+      <ProjectTaskDialog
+        editing={false}
+        initial={{ name: "", description: "", status: "ready" }}
+        busy={false}
+        error=""
+        onSave={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    for (const text of ["New task", "Name", "Status", "Description", "Cancel", "Create task"])
+      expect(create).toContain(text);
+    expect(create).toContain('value="ready" selected=""');
+    expect(create).not.toContain('aria-invalid="true"');
+    const edit = renderToStaticMarkup(
+      <ProjectTaskDialog
+        editing
+        initial={{ name: "Docs", description: "", status: "done" }}
+        busy={false}
+        error="Could not save task. Disk is full."
+        onSave={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(edit).toContain("Edit task");
+    expect(edit).toContain(">Save<");
+    expect(edit).toContain("Disk is full.");
+  });
+
+  it("flattens descriptions and labels statuses for list rows", () => {
+    expect(projectTaskColumns.map((column) => column.title)).toEqual([
+      "Name",
+      "Status",
+      "Description",
+      "Updated",
+    ]);
+    expect(projectTaskRow(task({ status: "in-progress" }))).toEqual({
+      id: uuid(1),
+      name: "Write docs",
+      status: "In-Progress",
+      description: "First line second <b>line</b>",
+      updated: "2026-12-02T00:00:00.000Z",
+      order: 2 * (PROJECT_TASK_LIMIT + 1),
+    });
+    expect(projectTaskRow(task({ status: "done", position: 9 }), 2).order).toBe(
+      3 * (PROJECT_TASK_LIMIT + 1) + 2,
+    );
+  });
+});
+
+describe("Task details on the Projects page", () => {
+  const a = task({ id: uuid(1), name: "A" });
+  const b = task({ id: uuid(2), name: "B" });
+  const open = (entry: ProjectTask, focus = false) =>
+    ({ type: "open", task: entry, focus }) as const;
+
+  it("opens a clicked task, switches to another one and closes on request", () => {
+    let state = taskDetails(undefined, open(a));
+    expect(state).toEqual({ id: uuid(1), focus: false });
+    state = taskDetails(state, open(b, true));
+    expect(state).toEqual({ id: uuid(2), focus: true });
+    expect(taskDetails(state, { type: "close" })).toBeUndefined();
+  });
+
+  it("follows changes to the shown task and closes when it is deleted or the project changes", () => {
+    const state = taskDetails(undefined, open(a));
+    const moved = { ...a, status: "done" as const, position: 3, name: "A renamed" };
+    expect(taskDetails(state, { type: "tasks", tasks: [moved, b], loaded: true })).toBe(state);
+    expect(detailsTask([moved, b], state?.id)).toMatchObject({ name: "A renamed", status: "done" });
+    expect(taskDetails(state, { type: "tasks", tasks: [b], loaded: true })).toBeUndefined();
+    // While a list is loading the panel stays open.
+    expect(taskDetails(state, { type: "tasks", tasks: [], loaded: false })).toBe(state);
+    expect(taskDetails(state, { type: "project" })).toBeUndefined();
+    expect(taskDetails(undefined, { type: "tasks", tasks: [], loaded: true })).toBeUndefined();
+  });
+
+  it("keeps the board and list in a layout without the panel until a task is opened", () => {
+    const html = page({ openProjects: [project(10, "/code/app", true)] });
+    expect(html).not.toContain("project-task-details");
+    expect(html).not.toContain("project-tasks-body-details");
+  });
+});
