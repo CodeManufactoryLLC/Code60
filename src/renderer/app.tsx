@@ -462,6 +462,7 @@ export function App({
               onMarkAllRead: () => void alerts.markAllRead(),
               onDismiss: (id) => void alerts.dismiss(id),
               onClearRead: () => void alerts.clearRead(),
+              onViewAll: () => selectPage("inbox"),
             }}
             commands={() => setPalette(true)}
             workspace={(close) => (
@@ -526,6 +527,8 @@ export function App({
           act={act}
           fileAction={fileAction}
           accept={accept}
+          alerts={alerts}
+          openAlert={openAlert}
         />
       </div>
       {splash && backendControls}

@@ -23,6 +23,7 @@ import "./carbon/mission-control.scss";
 import "./carbon/vector-search.scss";
 import "./carbon/openspec.scss";
 import "./carbon/project-tasks.scss";
+import "./carbon/inbox.scss";
 
 document.documentElement.classList.add("carbon-app");
 const root = document.getElementById("root");

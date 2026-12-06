@@ -58,7 +58,11 @@ import {
   parseGitSetupFile,
   parseGitSetupIdentity,
 } from "./git-setup.js";
-import { parseGithubConnectionAction, parseGithubOverviewRequest } from "./github.js";
+import {
+  parseGithubConnectionAction,
+  parseGithubOverviewRequest,
+  parseGithubWriteRequest,
+} from "./github.js";
 import { parseHealthCheckRequest } from "./health-check.js";
 import { parseHeartbeatRequest } from "./heartbeat.js";
 import type * as Bridge from "./index.js";
@@ -239,6 +243,7 @@ export const OPERATIONS = {
   "github-overview": op(parseGithubOverviewRequest)
     .returns<Bridge.GithubOverview>()
     .accepts<Bridge.GithubOverviewRequest | undefined>(),
+  "github-write": op(parseGithubWriteRequest).returns<Bridge.GithubWriteResult>(),
   "github-repositories": op(
     none("Invalid GitHub repositories request.", { allowNull: true }),
   ).returns<Bridge.GithubRepositories>(),
@@ -296,6 +301,7 @@ export const OPERATIONS = {
   "setup-finish": op(parseSetupSession).returns<void>(),
   "setup-abandon": op(parseSetupSession).returns<void>(),
   "orchestration-auto-approval": op((value) => parseBoolean(value)).returns<void>(),
+  "github-auto-approval": op((value) => parseBoolean(value)).returns<void>(),
   "global-rules-read": op(none("Invalid request")).returns<Bridge.GlobalRulesState>(),
   "global-rules-save": op(parseGlobalRules).returns<void>(),
   "orchestration-provider": op((value) => parseOrchestrationProvider(value)).returns<void>(),

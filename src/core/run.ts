@@ -1349,6 +1349,25 @@ export class Run {
       this.emitPermission(request, answer, "policy");
       return Promise.resolve(answer);
     }
+    return this.waitForUser(request, signal);
+  }
+
+  /**
+   * Asks the user about something Code60 itself does for the agent, such as a GitHub change made
+   * with Code60's own token. No rule, `allowPermission` or auto-approval answers it: only the
+   * user, through the same pending approvals as a provider's request. Denied when nobody can
+   * answer (headless), when the turn is ending, or when `signal` aborts first; the decision is
+   * recorded either way.
+   */
+  askUser(request: PermissionRequest, signal: AbortSignal): Promise<PermissionAnswer> {
+    if (this.settings.mode === "headless") {
+      this.emitPermission(request, "deny", "policy");
+      return Promise.resolve("deny");
+    }
+    return this.waitForUser(request, signal);
+  }
+
+  private waitForUser(request: PermissionRequest, signal: AbortSignal): Promise<PermissionAnswer> {
     if (signal.aborted || this.cancelCause !== undefined || this.ending) {
       return Promise.resolve("deny");
     }
