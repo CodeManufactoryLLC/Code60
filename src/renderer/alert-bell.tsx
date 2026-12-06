@@ -17,9 +17,11 @@ export interface HeaderAlertsProps {
   onMarkAllRead(): void;
   onDismiss(id: string): void;
   onClearRead(): void;
+  /** Opens the Inbox page, which lists every alert with inline actions. */
+  onViewAll?(): void;
 }
 
-function severityIcon(severity: AlertSeverity): IconName {
+export function severityIcon(severity: AlertSeverity): IconName {
   switch (severity) {
     case "error":
       return "error";
@@ -253,6 +255,21 @@ export function AlertPopover({
             );
           })}
         </ul>
+      )}
+      {alerts.onViewAll && (
+        <div className="alert-popover-footer">
+          <Button
+            size="sm"
+            kind="ghost"
+            onClick={() => {
+              setRowMenu(null);
+              onClose();
+              alerts.onViewAll?.();
+            }}
+          >
+            View all in Inbox
+          </Button>
+        </div>
       )}
       {rowMenu && activeMenuAlert && (
         <AnchoredMenu

@@ -120,6 +120,15 @@ export const pages = [
     icon: "app-home2",
   },
   {
+    id: "inbox",
+    initialOrder: 38,
+    label: "Inbox",
+    group: "primary",
+    order: -1,
+    database: false,
+    icon: "app-inbox",
+  },
+  {
     id: "automations",
     initialOrder: 16,
     label: "Scheduled Jobs",
