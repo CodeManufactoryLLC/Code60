@@ -87,7 +87,7 @@ export interface DecisionStatus {
   model: string;
   source: string;
   license: string;
-  /** False when the bundled model files are missing from this installation. */
+  /** False when the decision model files are not installed (packages never include them). */
   available: boolean;
   /** True while the model stays loaded in its sidecar process. */
   loaded: boolean;

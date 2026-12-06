@@ -3,6 +3,30 @@ import { builtinModules } from "node:module";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { sha256 } from "./acquire.mjs";
 
+/** The checkout's files and folders that every payload carries next to its runtime packages. */
+const APPLICATION_FILES = [
+  "dist",
+  "models",
+  "mcp.default.json",
+  "LICENSE",
+  "NOTICE",
+  "TRADEMARKS.md",
+];
+
+/**
+ * Copies the application files from a checkout into a payload's application folder. The Laya
+ * decision model under `models/desplega` (1.7 GB) is for source checkouts only, so no payload
+ * carries it.
+ */
+export async function copyApplication(root, application) {
+  const decisionModel = join(root, "models", "desplega");
+  for (const name of APPLICATION_FILES)
+    await cp(join(root, name), join(application, name), {
+      recursive: true,
+      filter: (source) => source !== decisionModel && !source.startsWith(decisionModel + sep),
+    });
+}
+
 export function nativeAllowed(path, os, arch) {
   const onnx = /(?:^|\/)onnxruntime-node\/bin\/napi-v\d+\/([^/]+)\/([^/]+)/.exec(path);
   if (onnx && (onnx[1] !== os || onnx[2] !== arch)) return false;

@@ -69,13 +69,12 @@ Code60 keeps all application data locally on the host machine. New run directori
 
 ### How much disk space does a Code60 installation use?
 
-A base installation typically uses about **2.1 GB to 2.7 GB**, depending on platform and private provider installs. Total usage grows over time with Git worktrees and local transcripts.
+A base installation typically uses about **400 MB to 1 GB**, depending on platform and private provider installs. Total usage grows over time with Git worktrees and local transcripts.
 
 | Component | Typical size or limit | Notes |
 | --- | --- | --- |
-| **Typical base total** | **About 2.1 GB to 2.7 GB** | Covers app files, local models, and optional private providers. |
+| **Typical base total** | **About 400 MB to 1 GB** | Covers app files, local embeddings, and optional private providers. |
 | Local embedding model | About 164 MB | Local INT8 weights for offline embeddings. |
-| Laya decision model | About 1.7 GB | Model files for **Experiments**. |
 | Embedding runtime dependencies | About 125 MB (macOS Apple Silicon) | Total with model: about 290 MB. |
 | Private provider installs | Varies by provider | Lives under `~/.local/share/code60/providers/`, or `%LOCALAPPDATA%\code60\providers\` on Windows. |
 | Git worktrees | Varies by repository | **Heartbeat** prunes empty `code60/*` worktrees after 24 hours. |

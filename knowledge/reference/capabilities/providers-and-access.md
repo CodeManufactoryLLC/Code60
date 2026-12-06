@@ -4,7 +4,7 @@ title: "Capabilities: Providers and Network Access"
 domain: reference
 kind: reference
 status: active
-summary: Generated capability specs for catalog coding-agent providers, the bundled offline Decision Model, Remote Access (Beta) private-LAN access and Container Preview.
+summary: Generated capability specs for catalog coding-agent providers, the offline Decision Model, Remote Access (Beta) private-LAN access and Container Preview.
 updated: 2026-11-30
 code_refs:
   - src/contracts/knowledge.ts
@@ -41,12 +41,12 @@ Schema version: 1
 
 - ID: `decision-model`
 - Status: shipped
-- Purpose: Ask the bundled offline Laya decision model a question about a text and read the probability of each permitted answer: one of a set of options, a level on a scale, or yes or no.
+- Purpose: Ask the offline Laya decision model a question about a text and read the probability of each permitted answer: one of a set of options, a level on a scale, or yes or no.
 - Access: Experiments → Decision Model
 - Prerequisite: none
 - Agent access: human-only
 - Confirmation: Choose Decide to run one decision. Cancel stops the model process; the next decision loads the model again.
-- Limits: Manual test only: no Code60 function, agent, MCP tool or awareness reads the answers. Runs the Laya English checkpoint (ModernBERT-large encoder with a decision head, FP32 ONNX, CPU) in an offline sidecar process; nothing is sent to a provider and nothing is saved. The model never generates text. It reads at most 512 tokens for a question, its options and the text, and reports when the end of the text was not read. One question for each request on the page; 2 to 20 options or levels. The first decision loads about 1.7 GB of model files and can take a minute; the loaded model uses about 2.5 GB of memory and is released after five minutes without use. One decision runs at a time. The checkpoint is not trained on Code60 data, so answers can be wrong: read the probabilities and do not treat confidence as correctness.
+- Limits: Manual test only: no Code60 function, agent, MCP tool or awareness reads the answers. Runs the Laya English checkpoint (ModernBERT-large encoder with a decision head, FP32 ONNX, CPU) in an offline sidecar process; nothing is sent to a provider and nothing is saved. The model never generates text. It reads at most 512 tokens for a question, its options and the text, and reports when the end of the text was not read. One question for each request on the page; 2 to 20 options or levels. Source checkouts only: packages leave out the 1.7 GB model, and npm run prepare:decision-model downloads it, otherwise the page shows Not installed. The first decision loads the model files and can take a minute; the loaded model uses about 2.5 GB of memory and is released after five minutes without use. One decision runs at a time. The checkpoint is not trained on Code60 data, so answers can be wrong: read the probabilities and do not treat confidence as correctness.
 - Pages: `decision-model`
 - Settings sections: none
 - Tools: none

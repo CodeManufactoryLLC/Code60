@@ -28,13 +28,6 @@ await cp(
   "models/jinaai/jina-embeddings-v2-base-code/README.md",
   join(output, "models/JINA-MODEL-CARD.md"),
 );
-// The decision model's card names its authors (Convai Innovations) and the ONNX export's
-// (Desplega Labs); its manifest records the upstream revision. Both are Apache-2.0.
-await cp("models/desplega/laya-onnx/README.md", join(output, "models/LAYA-ONNX-MODEL-CARD.md"));
-await cp(
-  "models/desplega/laya-onnx/english/fp32/manifest.json",
-  join(output, "models/LAYA-ONNX-MANIFEST.json"),
-);
 await cp("LICENSE", join(output, "models/Apache-2.0.txt"));
 // Include only production dependency notices; development tooling is not shipped.
 const command = await resolveCommand(["npm", "ls", "--omit=dev", "--all", "--parseable"]);

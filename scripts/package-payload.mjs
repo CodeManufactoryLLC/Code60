@@ -12,6 +12,7 @@ import { descriptor, limits, nodeRange, platform } from "./distribution/descript
 import {
   backendImports,
   checkoutNotices,
+  copyApplication,
   inventory,
   inventoryDirectories,
   lockedRuntimePackages,
@@ -118,17 +119,7 @@ export async function packagePayload(root, { signal } = {}) {
     // The payload carries the project's own manifest and lockfile, as it always has.
     for (const name of ["package.json", "package-lock.json"])
       await cp(join(root, name), join(application, name));
-    await timed("copy the application and models", async () => {
-      for (const name of [
-        "dist",
-        "models",
-        "mcp.default.json",
-        "LICENSE",
-        "NOTICE",
-        "TRADEMARKS.md",
-      ])
-        await cp(join(root, name), join(application, name), { recursive: true });
-    });
+    await timed("copy the application and models", () => copyApplication(root, application));
     // Notices come from the packages just installed, and for the interface's libraries from the
     // checkout's install, each held to the version the lockfile pins.
     await rm(join(application, "dist/licenses/dependencies"), { recursive: true, force: true });
