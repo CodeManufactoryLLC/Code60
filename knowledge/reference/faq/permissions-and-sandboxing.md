@@ -5,7 +5,7 @@ domain: reference
 kind: reference
 status: active
 summary: Frequently asked questions on Code60 auto-approval, agent sandboxing boundaries, and Agent Provider sandbox controls.
-updated: 2026-12-04
+updated: 2026-12-05
 code_refs:
   - src/core/config.ts
   - src/core/orchestrator.ts
@@ -22,7 +22,7 @@ tags:
 
 # FAQ: Permissions and Sandboxing
 
-> **Applies to:** Code60 `v1.0.0-alpha.9` · **Last update:** `2026-12-04`
+> **Applies to:** Code60 `v1.0.0-alpha.10` · **Last update:** `2026-12-05`
 > Open **Settings → About** or run `code60 status` to check the local Code60 version.
 
 ## Security and Permissions
@@ -32,7 +32,7 @@ tags:
 **Code60 auto-approval** sets one application-wide permission policy across both layers of Code60's Two-Layer Architecture. It covers orchestrators (**Relay**, **Custom Assistants**, and project chats) and their workers. The **Auto-approve permission requests** switch on **Settings → Auto-Approve** starts on and keeps its setting across restarts.
 
 - **When on:** Code60 answers each new ACP permission request with a once-only allow option and never grants an always-allow rule. If the agent offers no matching once-only option, Code60 cancels the request.
-- **When off:** Each new ACP request waits in the requesting conversation for a human to choose **Allow once** or **Deny**. The **Workspace** approval count opens a waiting conversation, including a project chat in the archive.
+- **When off:** Each new ACP request waits in the requesting conversation for a human to choose **Allow once** or **Deny**. The **Workspace** approval count opens a waiting conversation, including a project chat in the archive. **Inbox** also lists each waiting request and answers it once with **Allow once** or **Deny**.
 - **Live changes:** The toggle remains available during a turn and applies to new ACP requests in live and future sessions. Any request already waiting for review still needs a human answer after switching auto-approval back on.
 - **Harness mode:** **Code60 auto-approval** operates separately from **Harness mode**. Choosing an Ask mode on a provider harness leaves **Code60 auto-approval** on. Any sandboxing depends on that provider harness.
 - **Other run types and limits:** Manual runs, **Scheduled Jobs**, and **Workflows** keep separate permission policies. Single-prompt jobs use an explicit deny-by-default tool allowlist, while workflow jobs expose the workflow `autoApprove` toggle, which also answers only with once-only options. ACP permissions do not create an operating-system sandbox and cannot block actions an agent takes without requesting approval.
