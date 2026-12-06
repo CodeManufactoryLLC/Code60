@@ -86,7 +86,7 @@ code60 = softwareSystem "Code60" "Local browser app for orchestrating coding age
     recordsAndLogs = container "Run Records & Logs" "Run transcripts and 7d diagnostic logs." "Private JSONL" "Database"
     configAndMcpState = container "Config & MCP State" "config.json, mcp.json, journals, installs." "Guarded JSON" "Database"
     embeddingModel = container "Embedding Model" "Bundled offline INT8 code embeddings." "ONNX (local)" "Database"
-    decisionModel = container "Decision Model" "Bundled offline Laya FP32 decision model." "ONNX (local)" "Database"
+    decisionModel = container "Decision Model" "Optional offline Laya FP32 decision model; source checkouts only." "ONNX (local)" "Database"
 
     # Container-to-Container Relationships
     browserSpa -> gateway "RPCs and live events" "HTTP / SSE"

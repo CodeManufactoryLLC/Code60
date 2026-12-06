@@ -20,7 +20,8 @@
   "scripts": {
     "prepare:models": "node scripts/prepare-models.mjs",
     "test:rag:model": "node scripts/prepare-models.mjs --verify && npm run build && node scripts/test-rag-model.mjs",
-    "test:decision:model": "node scripts/prepare-models.mjs --verify && npm run build && node scripts/test-decision-model.mjs",
+    "prepare:decision-model": "node scripts/prepare-models.mjs --decision",
+    "test:decision:model": "node scripts/prepare-models.mjs --verify --decision && npm run build && node scripts/test-decision-model.mjs",
     "build": "node scripts/build.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "pretest": "node scripts/build-native.mjs",

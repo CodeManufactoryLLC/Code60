@@ -93,9 +93,6 @@ async function fixture(os = "linux", arch = "x64") {
     "dist/licenses/models/provenance.json",
     "models/provenance.json",
     "models/jinaai/jina-embeddings-v2-base-code/onnx/model_quantized.onnx",
-    ...["encoder.onnx", "head.onnx", "tokenizer.json", "rl_agent_config.json"].map(
-      (name) => `models/desplega/laya-onnx/english/fp32/${name}`,
-    ),
     "node_modules/onnxruntime-node/package.json",
     "node_modules/@agentclientprotocol/sdk/package.json",
     "package-lock.json",

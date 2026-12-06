@@ -127,7 +127,11 @@ export async function packagePayload(root, { signal } = {}) {
         "NOTICE",
         "TRADEMARKS.md",
       ])
-        await cp(join(root, name), join(application, name), { recursive: true });
+        await cp(join(root, name), join(application, name), {
+          recursive: true,
+          // The Laya decision model (1.7 GB) is for source checkouts only.
+          filter: (source) => !source.startsWith(join(root, "models", "desplega")),
+        });
     });
     // Notices come from the packages just installed, and for the interface's libraries from the
     // checkout's install, each held to the version the lockfile pins.

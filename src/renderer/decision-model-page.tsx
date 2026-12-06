@@ -215,7 +215,7 @@ export function DecisionModelPage({
                 <dt>State</dt>
                 <dd>
                   {!status.available
-                    ? "Model files are missing"
+                    ? "Not installed. In a source checkout, run npm run prepare:decision-model."
                     : status.loaded
                       ? "Loaded in memory"
                       : "Not loaded. The first decision loads the model, which can take a minute."}

@@ -136,7 +136,9 @@ export class DecisionService {
     this.active = task;
     const done = (async () => {
       if (!(await this.available()))
-        throw new Error("The bundled decision model files are missing from this installation.");
+        throw new Error(
+          "The decision model is not installed. In a source checkout, run npm run prepare:decision-model.",
+        );
       if (this.active !== task) throw new Error("Decision cancelled.");
       return this.executor.run({ modelRoot: this.modelRoot, request });
     })();

@@ -48,7 +48,6 @@ deploymentEnvironment "DockerContainer" {
             containerInstance code60.memoryWorker
             containerInstance code60.ptyHelper
             containerInstance code60.embeddingModel
-            containerInstance code60.decisionModel
         }
         deploymentNode "Volume: code60-home" "Persistent /home/node state." "Docker Volume" {
             containerInstance code60.projectDb
@@ -77,7 +76,6 @@ deploymentEnvironment "DesktopPackage" {
             containerInstance code60.credentialHelper
             containerInstance code60.ptyHelper
             containerInstance code60.embeddingModel
-            containerInstance code60.decisionModel
         }
         deploymentNode "Private Local Storage" "Mode 0700/0600 XDG directories." "APFS / ext4" {
             containerInstance code60.projectDb

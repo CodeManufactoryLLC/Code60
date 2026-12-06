@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import { expandNavigation } from "./fixtures/browser-actions.js";
 import { browserApp, onboard } from "./fixtures/browser-app.js";
@@ -8,6 +9,12 @@ import {
 
 // The first decision loads 1.7 GB of model files from a cold disk.
 test.describe.configure({ timeout: DECISION_MODEL_JOURNEY_BUDGET_MS });
+// Packages and the default `prepare:models` leave the decision model out; only a checkout that ran
+// `npm run prepare:decision-model` has it.
+test.skip(
+  !existsSync("models/desplega/laya-onnx/english/fp32/encoder.onnx"),
+  "Run npm run prepare:decision-model to test the Decision Model page with the real model.",
+);
 
 test("browser: the Decision Model page answers a question with the bundled model", async ({
   browser,

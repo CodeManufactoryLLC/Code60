@@ -72,9 +72,12 @@ export const decisionAssets = [
     "a617f183bea68956cdacf80e970eee72865fea32a181a111be292614155e4b9b",
   ],
 ];
+// The decision model stays out of packages: only `--decision` (npm run prepare:decision-model)
+// downloads or verifies it, for the Experiments page in a source checkout.
+const decision = process.argv.includes("--decision");
 const bundles = [
   { model, assets },
-  { model: decisionModel, assets: decisionAssets },
+  ...(decision ? [{ model: decisionModel, assets: decisionAssets }] : []),
 ];
 const root = fileURLToPath(new URL("../models/", import.meta.url));
 async function verified(path, size, hash) {
@@ -124,7 +127,7 @@ for (const [source, name, size, hash] of pinned) {
 }
 await writeFile(
   resolve(root, "provenance.json"),
-  `${JSON.stringify({ model, assets, decisionModel, decisionAssets }, null, 2)}\n`,
+  `${JSON.stringify({ model, assets }, null, 2)}\n`,
 );
 console.log(
   `Verified offline model assets (${pinned.reduce((sum, item) => sum + item[2], 0)} bytes)`,

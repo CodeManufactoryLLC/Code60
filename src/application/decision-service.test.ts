@@ -79,7 +79,7 @@ describe("decision service", () => {
       loaded: false,
       operation: null,
     });
-    await expect(service.decide(request())).rejects.toThrow("model files are missing");
+    await expect(service.decide(request())).rejects.toThrow("decision model is not installed");
     expect(fake.run).not.toHaveBeenCalled();
     expect((await service.status()).operation).toBeNull();
   });

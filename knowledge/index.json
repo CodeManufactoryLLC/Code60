@@ -367,7 +367,7 @@
       "updated": "2026-12-05",
       "path": "knowledge/architecture/c4/containers.md",
       "lines": 57,
-      "bytes": 4972,
+      "bytes": 5073,
       "code_refs": [
         "architecture/structurizr/model/containers.dsl",
         "src/gateway/main.ts",
@@ -1354,11 +1354,11 @@
       "domain": "reference",
       "kind": "reference",
       "status": "active",
-      "summary": "Generated capability specs for catalog coding-agent providers, the bundled offline Decision Model, Remote Access (Beta) private-LAN access and Container Preview.",
+      "summary": "Generated capability specs for catalog coding-agent providers, the offline Decision Model, Remote Access (Beta) private-LAN access and Container Preview.",
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/providers-and-access.md",
       "lines": 81,
-      "bytes": 8749,
+      "bytes": 8870,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
@@ -1451,8 +1451,8 @@
       "summary": "Frequently asked questions on repository setup, Git worktree lifecycle, local storage locations, and disk usage.",
       "updated": "2026-12-05",
       "path": "knowledge/reference/faq/workspaces-and-storage.md",
-      "lines": 92,
-      "bytes": 7414,
+      "lines": 91,
+      "bytes": 7340,
       "code_refs": [
         "src/git/tasks.ts",
         "src/application/health-check.ts",
