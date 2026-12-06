@@ -718,6 +718,7 @@ test("browser: Carbon application navigation, appearance controls and retained d
           ["About", "settings-about"],
           ["Auto-Approve", "settings-auto-approve"],
           ["Auto-Refresh", "settings-polling-settings"],
+          ["Plugins", "settings-plugins"],
           ["Rules", "settings-rules"],
           ["Table Defaults", "settings-table-defaults"],
           ["Updates", "settings-updates"],

@@ -337,6 +337,7 @@ export function createBrowserClient(
     savePromptTemplate: (request, databaseEpoch) => call("prompt-save", { request, databaseEpoch }),
     saveCommand: (request, databaseEpoch) => call("command-save", { request, databaseEpoch }),
     deleteCommand: (request, databaseEpoch) => call("command-delete", { request, databaseEpoch }),
+    setPluginEnabled: (request) => call("plugin-enabled", request),
     pluginCall: (plugin, method, input) => call("plugin-call", { plugin, method, input }) as never,
     resetPromptTemplate: (request, databaseEpoch) =>
       call("prompt-reset", { request, databaseEpoch }),

@@ -1,5 +1,5 @@
 import { type ReactNode, useId } from "react";
-import type { Versions } from "../bridge/index.js";
+import type { PluginEnabled, PluginId, Versions } from "../bridge/index.js";
 import { AboutSection } from "./about-section.js";
 import { defaultAccentColor, parseTheme, type Theme } from "./appearance.js";
 import { AutoApproveSettings } from "./auto-approve-settings.js";
@@ -10,6 +10,7 @@ import { Switch as CarbonSwitch } from "./carbon/switch.js";
 import { KeyboardShortcutsSettings } from "./keyboard-shortcuts-settings.js";
 import { type SettingsSectionId, settingsLabels } from "./navigation.js";
 import { ControlDescription } from "./overlays.js";
+import { PluginsSettings } from "./plugins-settings.js";
 import { type RulesApi, RulesSettings } from "./rules-settings.js";
 import { SettingsCard, SettingsHeader } from "./settings-layout.js";
 import { type RowDensity, rowDensities, type TableLines } from "./table-preferences.js";
@@ -27,6 +28,8 @@ export function SettingsPage({
   githubAutoApproval = false,
   onGithubAutoApprovalChange,
   rulesApi,
+  plugins,
+  onPluginChange,
   theme,
   onTheme,
   accentColor,
@@ -56,6 +59,8 @@ export function SettingsPage({
   onGithubAutoApprovalChange?: ((enabled: boolean) => Promise<void>) | undefined;
   /** Absent until the backend snapshot arrives; Settings → Rules stays disabled until then. */
   rulesApi?: RulesApi | undefined;
+  plugins?: Partial<Record<PluginId, boolean>> | undefined;
+  onPluginChange?: ((request: PluginEnabled) => Promise<void>) | undefined;
   signals: boolean;
   onSignals(on: boolean): void;
   charts: boolean;
@@ -239,6 +244,7 @@ export function SettingsPage({
       {settingsPanel("notifications", notifications)}
       {settingsPanel("keyboard-shortcuts", <KeyboardShortcutsSettings />)}
       {settingsPanel("rules", <RulesSettings api={rulesApi} active={section === "rules"} />)}
+      {settingsPanel("plugins", <PluginsSettings states={plugins} onChange={onPluginChange} />)}
       {settingsPanel("text", <TextSettings textStyles={textStyles} onTextStyles={onTextStyles} />)}
       {settingsPanel("polling-settings", pollingControls)}
       {settingsPanel("updates", updates)}

@@ -61,7 +61,11 @@ export interface HostSnapshotsPorts {
   databaseError(): string | null;
   /** Recent projects of the connected database. */
   projectEntries(): ProjectEntry[];
-  pluginRevisions(): Partial<Record<PluginId, number>>;
+  /** The plugin host: which plugins are on, and each plugin's data revision. */
+  plugins(): {
+    revisions(): Partial<Record<PluginId, number>>;
+    states(): Record<PluginId, boolean>;
+  };
   configurations(): RunConfiguration[];
   commands(): Command[];
   config(): Config | undefined;
@@ -508,7 +512,8 @@ export class HostSnapshots {
       projects: [...this.ports.projectEntries()],
       configurations: structuredClone(this.ports.configurations()),
       commands: this.ports.database() ? structuredClone(this.ports.commands()) : [],
-      ...(this.ports.database() ? { pluginRevisions: this.ports.pluginRevisions() } : {}),
+      plugins: this.ports.plugins().states(),
+      ...(this.ports.database() ? { pluginRevisions: this.ports.plugins().revisions() } : {}),
       agents: this.ports.agentSetup.complete ? this.ports.agentSetup.enabled : [],
       defaultAgent: this.ports.agentSetup.record?.primary ?? "",
       maxParallel: this.ports.config()?.maxParallel ?? 4,

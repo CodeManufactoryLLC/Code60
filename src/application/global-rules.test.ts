@@ -62,6 +62,16 @@ describe("global rules", () => {
     expect(await readFile(file, "utf8")).toBe("not json");
   });
 
+  it("keeps plugin switches beside the rules and drops switches it cannot read", async () => {
+    const preferences = filePreferences(file);
+    expect(await preferences.plugins?.()).toEqual({});
+    await preferences.setPlugins?.({ tasks: false });
+    await new GlobalRules(preferences).save("Be brief.");
+    expect(await filePreferences(file).plugins?.()).toEqual({ tasks: false });
+    await writeFile(file, JSON.stringify({ plugins: { tasks: "off" } }));
+    await expect(filePreferences(file).plugins?.()).rejects.toThrow();
+  });
+
   it("reports that rules cannot be saved without a preferences store", async () => {
     const rules = new GlobalRules({ read: async () => undefined, write: async () => {} });
     await rules.load();
