@@ -1,9 +1,15 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { PROJECT_TASK_LIMIT, type ProjectTask } from "../../../bridge/index.js";
+import {
+  DEFAULT_PROJECT_TASK_COLUMNS,
+  PROJECT_TASK_LIMIT,
+  type ProjectTask,
+} from "../../../bridge/index.js";
 import { defaultTextStyles, orderedRows, parseView } from "../../kit.js";
 import { ProjectTaskList, projectTaskRow } from "./project-task-list.js";
-import { tasksByStatus } from "./project-tasks-model.js";
+import { columnTasks, tasksByStatus } from "./project-tasks-model.js";
+
+const columns = DEFAULT_PROJECT_TASK_COLUMNS;
 
 const uuid = (n: number) => `01900000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const task = (n: number, status: ProjectTask["status"], position: number): ProjectTask => ({
@@ -11,6 +17,7 @@ const task = (n: number, status: ProjectTask["status"], position: number): Proje
   name: `Task ${n}`,
   description: "",
   status,
+  tags: n === 1 ? ["UI", "bug"] : [],
   position,
   revision: 1,
   createdAt: "2026-12-01T00:00:00.000Z",
@@ -27,8 +34,11 @@ describe("Project task list", () => {
       task(4, "backlog", 3),
       task(5, "in-progress", 0),
     ];
-    const rows = Object.values(tasksByStatus(tasks)).flatMap((column) =>
-      column.map((entry, rank) => projectTaskRow(entry, rank)),
+    const grouped = tasksByStatus(tasks, columns);
+    const rows = columns.flatMap((column, index) =>
+      columnTasks(grouped, column.id).map((entry, rank) =>
+        projectTaskRow(entry, { name: column.name, index }, rank),
+      ),
     );
     const sorted = orderedRows(rows, { key: "order", desc: false }, () => true);
     expect(sorted.map((row) => row.name)).toEqual([
@@ -39,6 +49,10 @@ describe("Project task list", () => {
       "Task 1",
     ]);
     expect(Math.max(...rows.map((row) => row.order))).toBeLessThan(4 * (PROJECT_TASK_LIMIT + 1));
+    expect(rows.find((row) => row.id === uuid(1))).toMatchObject({
+      status: "Done",
+      tags: "UI, bug",
+    });
   });
 
   it("is not overridden by a saved table view, which keeps no sort", () => {
@@ -55,6 +69,7 @@ describe("Project task list", () => {
       <ProjectTaskList
         tableId="projects"
         workspace="/code/app"
+        columns={[{ id: "backlog", name: "Todo" }, ...columns.slice(1)]}
         tasks={[task(1, "ready", 0), task(2, "backlog", 0)]}
         lines={{ horizontal: true, vertical: false, heading: true }}
         density="medium"
@@ -70,7 +85,9 @@ describe("Project task list", () => {
     );
     for (const n of [1, 2])
       expect(html).toMatch(new RegExp(`<tr[^>]*data-row-id="${uuid(n)}"[^>]*tabindex="0"`));
-    // Board order by default: the Backlog task's row comes first.
+    expect(html).toContain(">Todo<");
+    expect(html).toContain(">UI, bug<");
+    // Board order by default: the first column's task row comes first.
     expect(html.indexOf(`data-row-id="${uuid(2)}"`)).toBeLessThan(
       html.indexOf(`data-row-id="${uuid(1)}"`),
     );

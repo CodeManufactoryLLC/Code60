@@ -1,18 +1,18 @@
 import { useMemo } from "react";
 import {
   PROJECT_TASK_LIMIT,
-  PROJECT_TASK_STATUS_LABELS,
-  PROJECT_TASK_STATUSES,
   type ProjectTask,
+  type ProjectTaskColumn,
 } from "../../../bridge/index.js";
 import type { Rectangle } from "../../kit.js";
 import { DataTable, formatDateTime, type TableOptions } from "../../kit.js";
-import { tasksByStatus } from "./project-tasks-model.js";
+import { columnTasks, tasksByStatus } from "./project-tasks-model.js";
 
 export interface ProjectTaskRow {
   id: string;
   name: string;
   status: string;
+  tags: string;
   description: string;
   updated: string;
   /** Board order: the column, then the position in it. Sorts the list; not a visible column. */
@@ -21,7 +21,8 @@ export interface ProjectTaskRow {
 
 export const projectTaskColumns = [
   { key: "name", title: "Name", width: 280 },
-  { key: "status", title: "Status", width: 140, filter: "text" },
+  { key: "status", title: "Column", width: 140, filter: "text" },
+  { key: "tags", title: "Tags", width: 200, filter: "text" },
   { key: "description", title: "Description", width: 360 },
   { key: "updated", title: "Updated", width: 220, filter: "date" },
 ] satisfies {
@@ -32,17 +33,23 @@ export const projectTaskColumns = [
 }[];
 
 /**
- * `rank` is the task's index in its column. It defaults to the saved position, which can be
- * larger for tasks saved before positions were renumbered, so lists pass the rank.
+ * `column` is the task's column and its index on the board. `rank` is the task's index in its
+ * column. It defaults to the saved position, which can be larger for tasks saved before
+ * positions were renumbered, so lists pass the rank.
  */
-export const projectTaskRow = (task: ProjectTask, rank = task.position): ProjectTaskRow => ({
+export const projectTaskRow = (
+  task: ProjectTask,
+  column: { name: string; index: number },
+  rank = task.position,
+): ProjectTaskRow => ({
   id: task.id,
   name: task.name,
-  status: PROJECT_TASK_STATUS_LABELS[task.status],
+  status: column.name,
+  tags: task.tags.join(", "),
   // One line per row; the full text is in the edit dialog.
   description: task.description.replace(/\s+/g, " ").trim(),
   updated: task.updatedAt,
-  order: PROJECT_TASK_STATUSES.indexOf(task.status) * (PROJECT_TASK_LIMIT + 1) + rank,
+  order: column.index * (PROJECT_TASK_LIMIT + 1) + rank,
 });
 
 const display = (row: ProjectTaskRow, key: keyof ProjectTaskRow) =>
@@ -50,9 +57,11 @@ const display = (row: ProjectTaskRow, key: keyof ProjectTaskRow) =>
 
 /** Every task of the project in one sortable, filterable table, in board order by default. */
 export function ProjectTaskList({
+  columns,
   tasks,
   ...options
 }: TableOptions & {
+  columns: readonly ProjectTaskColumn[];
   tasks: readonly ProjectTask[];
   onAdd(): void;
   addDisabled: boolean;
@@ -60,13 +69,14 @@ export function ProjectTaskList({
   /** Enter on a focused row; opens that task's details. */
   onActivate(id: string): void;
 }) {
-  const rows = useMemo(
-    () =>
-      Object.values(tasksByStatus(tasks)).flatMap((column) =>
-        column.map((task, rank) => projectTaskRow(task, rank)),
+  const rows = useMemo(() => {
+    const grouped = tasksByStatus(tasks, columns);
+    return columns.flatMap((column, index) =>
+      columnTasks(grouped, column.id).map((task, rank) =>
+        projectTaskRow(task, { name: column.name, index }, rank),
       ),
-    [tasks],
-  );
+    );
+  }, [tasks, columns]);
   return (
     <DataTable
       {...options}

@@ -1,8 +1,12 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import type { ProjectTask } from "../../../bridge/index.js";
+import {
+  DEFAULT_PROJECT_TASK_COLUMNS,
+  type ProjectTask,
+  type ProjectTaskColumn,
+} from "../../../bridge/index.js";
 import { ProjectTaskBoard } from "./project-task-board.js";
-import { taskActions } from "./project-tasks-model.js";
+import { columnActions, taskActions } from "./project-tasks-model.js";
 
 const uuid = (n: number) => `01900000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const task = (overrides: Partial<ProjectTask> = {}): ProjectTask => ({
@@ -10,21 +14,38 @@ const task = (overrides: Partial<ProjectTask> = {}): ProjectTask => ({
   name: "Write docs",
   description: "First line\n\nsecond <b>line</b>",
   status: "backlog",
+  tags: [],
   position: 0,
   revision: 1,
   createdAt: "2026-12-01T00:00:00.000Z",
   updatedAt: "2026-12-02T00:00:00.000Z",
   ...overrides,
 });
-const board = (tasks: ProjectTask[], busy = false) =>
+const handlers = { rename() {}, place() {}, remove() {} };
+const board = (
+  tasks: ProjectTask[],
+  busy = false,
+  columns: readonly ProjectTaskColumn[] = DEFAULT_PROJECT_TASK_COLUMNS,
+  addColumnDisabled = false,
+) =>
   renderToStaticMarkup(
     <ProjectTaskBoard
+      columns={columns}
       tasks={tasks}
       active
       busy={busy}
       actions={(entry, column) =>
-        taskActions(entry, busy, { close() {}, edit() {}, place() {}, remove() {} }, column)
+        taskActions(
+          entry,
+          busy,
+          { close() {}, edit() {}, place() {}, remove() {} },
+          columns,
+          column,
+        )
       }
+      columnActions={(column) => columnActions(column, columns, busy, handlers)}
+      addColumnDisabled={addColumnDisabled}
+      onAddColumn={vi.fn()}
       onPlace={vi.fn()}
       onOpen={vi.fn()}
     />,
@@ -66,5 +87,32 @@ describe("Project task board", () => {
     const html = board([task()], true);
     expect(html).toContain('draggable="false"');
     expect(html).toMatch(/aria-label="More actions for Write docs"[^>]*disabled=""/);
+    expect(html).toMatch(/aria-label="More actions for column Backlog"[^>]*disabled=""/);
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>.*New column<\/button>/);
+  });
+
+  it("renders custom columns with their own menus, then New column", () => {
+    const columns = [
+      { id: uuid(70), name: "Todo" },
+      { id: "done", name: "Shipped" },
+    ];
+    const html = board(
+      [task({ status: uuid(70), tags: ["UI", "bug"] }), task({ id: uuid(2), status: "done" })],
+      false,
+      columns,
+    );
+    expect(html).toContain('style="--project-task-columns:2"');
+    expect(html).toContain('Todo <span class="project-task-count">(1)</span>');
+    expect(html).toContain('Shipped <span class="project-task-count">(1)</span>');
+    expect(html).not.toContain("Backlog");
+    expect(html).toContain('aria-label="More actions for column Todo"');
+    expect(html).toContain('aria-label="More actions for column Shipped"');
+    expect(html).toContain('aria-label="Write docs, Todo, UI, bug"');
+    expect(html).toContain('<ul class="project-task-card-tags" aria-label="Tags">');
+    expect(html).toContain(">UI</");
+    expect(html.indexOf("Shipped")).toBeLessThan(html.indexOf("New column"));
+    expect(board([], false, columns, true)).toMatch(
+      /<button[^>]*disabled=""[^>]*>.*New column<\/button>/,
+    );
   });
 });

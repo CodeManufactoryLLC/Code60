@@ -43,6 +43,9 @@ function tasksHandlers(ports: PluginHostPorts): Handlers<"tasks"> {
     save: (input) => host.save(input),
     place: (input) => host.place(input),
     delete: (input) => host.delete(input),
+    saveColumn: (input) => host.saveColumn(input),
+    placeColumn: (input) => host.placeColumn(input),
+    deleteColumn: (input) => host.deleteColumn(input),
   };
 }
 

@@ -4,7 +4,7 @@ title: "Capabilities: Orchestration and Chat"
 domain: reference
 kind: reference
 status: active
-summary: Generated capability specs for Relay, Assistants, Custom Assistants, Projects, Workers, auto-approval, and activity display.
+summary: Generated capability specs for Relay, Assistants, Custom Assistants, Projects, Workers, auto-approval, and activity display. Project Tasks is under Plugins (KB-REF-020).
 updated: 2026-11-30
 code_refs:
   - src/contracts/knowledge.ts
@@ -75,20 +75,6 @@ Schema version: 1
 - Confirmation: Open database… and New database… open the host chooser directly, at the default Code60 databases directory when contained in configured roots. The authenticated host folder chooser is a standard Carbon tree view. It opens at the remembered parent folder of the last opened project (or the sole healthy workspace root) with that location expanded; workspace roots are its top-level entries, folders load when opened, and a long folder offers Show more. Select a folder and choose it (or select a database file to open it), and use New folder to create a folder inside the selected one; dotfolders are hidden for folder selection. Repository choosers (Workflows, Scheduled Jobs and Codebase Index) use the same tree but choose only Git repository roots; any other folder shows Not a Git repository. Directory symlinks within configured roots traverse safely with TOCTOU checks; out-of-root symlinks and unavailable roots appear disabled with the reason as a tooltip. Code60 internal state/data directories and .git folders are hard-blocked; choosing $HOME, /, or sensitive credential/system folders asks for explicit confirmation before opening. OS EPERM/EACCES errors surface the actionable macOS Privacy & Security or POSIX guidance. Opening a closed project from Search shows a confirmation with the exact path, Git worktree readiness, non-sandbox execution notice, .mcp.json presence, and an option to turn off auto-approve before opening. Close Project requires the existing Stop folder confirmation; cancelling leaves work running. Remove Project asks for its own Remove project confirmation naming the folder; cancelling keeps the project open and listed.
 - Limits: Opening or selecting a project is a human action; opening never initializes Git. Manually opening a project with no existing chats starts and selects its first project session (startup restore does not auto-start chats). Archiving the last displayed project chat returns to Relay without creating a replacement. New Session explicitly creates an additional chat. Project chat auto-names are limited to 19 characters. Manual names and existing titles are unchanged. Close Project invokes Stop Folder: it stops project work and Relay workers in that folder, pauses replacement for that task/target and keeps the project open. Other folders continue. Remove Project closes the project (stopping its project-owned work and closing its terminals) and removes it from recent projects; its folder, saved chats and runs are kept, and Add Project brings it back. Every Open or Add Project control opens the host folder tree directly, including during active runs. Recent projects appear in Commands, newest first, as Open recent and Remove from recent, with Clear recent projects behind a confirmation. Relay, Custom Assistant chats, project chats, and workers are listed in Carbon's Chat History panel beside the navigation sidebar, alongside a Projects header with Add Project.
 - Pages: `chat`
-- Settings sections: none
-- Tools: none
-
-## Project Tasks
-
-- ID: `project-tasks`
-- Status: shipped
-- Purpose: Track tasks for each open or recent project with a name, description and status (Backlog, Ready, In-Progress or Done) in a kanban board or a list.
-- Access: Sidebar → Projects; New task; click a task card or row (or press Enter on a card) for its details panel; task card or row → More actions → Edit, Move up, Move down, Move to top, Move to bottom (board only), Move to <status> or Delete; drag a card to a position in any column; Alt+Arrow keys on a focused card
-- Prerequisite: database
-- Agent access: human-only
-- Confirmation: Deleting a task requires browser confirmation.
-- Limits: Stored in the connected database and keyed by project path, so tasks remain when a project is closed or removed from recent projects. Up to 500 tasks per project, 200-character single-line names and 10,000-character descriptions. Shows the active project's tasks. When there is more than one project, a picker lists open projects, then recent projects that are not open; a recent project's tasks can be edited without opening it, and a project removed from recent projects is hidden until it is opened again. The Kanban or List choice is remembered in this browser. Each column's order is saved; new tasks and tasks moved to another column by menu, keyboard or edit go to the top. The List view sorts by column, then by that order. The details panel is read-only, with Edit for the editor. Stale edits are refused. No agent or MCP access.
-- Pages: `projects`
 - Settings sections: none
 - Tools: none
 

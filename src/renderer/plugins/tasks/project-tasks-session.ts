@@ -1,15 +1,23 @@
-import type {
-  ApplicationClient,
-  DeleteProjectTask,
-  PlaceProjectTask,
-  ProjectTask,
-  ProjectTaskIdentity,
-  ProjectTaskStatus,
-  SaveProjectTask,
+import {
+  type ApplicationClient,
+  DEFAULT_PROJECT_TASK_COLUMNS,
+  type DeleteProjectTask,
+  type DeleteProjectTaskColumn,
+  type PlaceProjectTask,
+  type PlaceProjectTaskColumn,
+  type ProjectTask,
+  type ProjectTaskBoard,
+  type ProjectTaskColumn,
+  type ProjectTaskIdentity,
+  type ProjectTaskStatus,
+  type SaveProjectTask,
+  type SaveProjectTaskColumn,
 } from "../../../bridge/index.js";
 import { errorMessage } from "../../kit.js";
 import {
   columnIndex,
+  columnName,
+  columnTasks,
   optimisticPlace,
   placeAnnouncement,
   samePlace,
@@ -18,13 +26,17 @@ import {
   tasksByStatus,
 } from "./project-tasks-model.js";
 
-/** The Project Tasks plugin's methods, as the page calls them. */
+/** The Project Tasks plugin's methods, as the page calls them. Each returns the board. */
 export interface ProjectTasksApi {
-  projectTasks(request: ProjectTaskIdentity): Promise<ProjectTask[]>;
-  saveProjectTask(request: SaveProjectTask): Promise<ProjectTask[]>;
-  placeProjectTask(request: PlaceProjectTask): Promise<ProjectTask[]>;
+  projectTasks(request: ProjectTaskIdentity): Promise<ProjectTaskBoard>;
+  saveProjectTask(request: SaveProjectTask): Promise<ProjectTaskBoard>;
+  placeProjectTask(request: PlaceProjectTask): Promise<ProjectTaskBoard>;
   /** Asks for confirmation; null when declined. */
-  deleteProjectTask(request: DeleteProjectTask): Promise<ProjectTask[] | null>;
+  deleteProjectTask(request: DeleteProjectTask): Promise<ProjectTaskBoard | null>;
+  saveProjectTaskColumn(request: SaveProjectTaskColumn): Promise<ProjectTaskBoard>;
+  placeProjectTaskColumn(request: PlaceProjectTaskColumn): Promise<ProjectTaskBoard>;
+  /** Asks for confirmation; null when declined. */
+  deleteProjectTaskColumn(request: DeleteProjectTaskColumn): Promise<ProjectTaskBoard | null>;
 }
 
 const adapters = new WeakMap<object, ProjectTasksApi>();
@@ -38,6 +50,9 @@ export function projectTasksApi(client: Pick<ApplicationClient, "pluginCall">): 
       saveProjectTask: (request) => client.pluginCall("tasks", "save", request),
       placeProjectTask: (request) => client.pluginCall("tasks", "place", request),
       deleteProjectTask: (request) => client.pluginCall("tasks", "delete", request),
+      saveProjectTaskColumn: (request) => client.pluginCall("tasks", "saveColumn", request),
+      placeProjectTaskColumn: (request) => client.pluginCall("tasks", "placeColumn", request),
+      deleteProjectTaskColumn: (request) => client.pluginCall("tasks", "deleteColumn", request),
     };
     adapters.set(client, api);
   }
@@ -50,11 +65,15 @@ const failureText = (failure: string, cause: unknown) =>
 const identityKey = (identity: ProjectTaskIdentity) =>
   `${identity.projectId ?? ""}:${identity.projectPath ?? ""}:${identity.databaseEpoch ?? ""}`;
 
+const defaultColumns = (): ProjectTaskColumn[] =>
+  DEFAULT_PROJECT_TASK_COLUMNS.map((column) => ({ ...column }));
+
 /**
- * Owns one Projects page's task list and requests. A result is applied only while the page
- * still shows the project and database instance it was requested for.
+ * Owns one Projects page's columns, task list and requests. A result is applied only while the
+ * page still shows the project and database instance it was requested for.
  */
 export class ProjectTasksSession {
+  columns: ProjectTaskColumn[] = defaultColumns();
   tasks: ProjectTask[] = [];
   loaded = false;
   busy = false;
@@ -75,6 +94,7 @@ export class ProjectTasksSession {
     if (key === this.key) return;
     this.key = key;
     this.generation++;
+    this.columns = defaultColumns();
     this.tasks = [];
     this.loaded = false;
     this.busy = false;
@@ -87,9 +107,9 @@ export class ProjectTasksSession {
     this.show(identity);
     const current = this.capture();
     try {
-      const tasks = await this.api.projectTasks(identity);
+      const board = await this.api.projectTasks(identity);
       if (!current()) return;
-      this.tasks = tasks;
+      this.apply(board);
       this.loaded = true;
       this.error = "";
     } catch (cause) {
@@ -120,11 +140,16 @@ export class ProjectTasksSession {
     if (
       this.busy ||
       identityKey(identity) !== this.key ||
-      samePlace(tasksByStatus(this.tasks)[live.status], live, status, index)
+      samePlace(
+        columnTasks(tasksByStatus(this.tasks, this.columns), live.status),
+        live,
+        status,
+        index,
+      )
     )
       return false;
-    const previous = this.tasks;
-    this.tasks = optimisticPlace(previous, live.id, status, index);
+    const previous: ProjectTaskBoard = { columns: this.columns, tasks: this.tasks };
+    this.tasks = optimisticPlace(previous.tasks, this.columns, live.id, status, index);
     const placed = await this.mutate(
       identity,
       "Could not move task.",
@@ -139,10 +164,15 @@ export class ProjectTasksSession {
       previous,
     );
     if (placed) {
-      const column = tasksByStatus(this.tasks)[status];
+      const column = columnTasks(tasksByStatus(this.tasks, this.columns), status);
       const position = columnIndex(column, live);
       if (position >= 0) {
-        this.announcement = placeAnnouncement(live, position, column.length, status);
+        this.announcement = placeAnnouncement(
+          live,
+          position,
+          column.length,
+          columnName(this.columns, status),
+        );
         this.publish();
       }
     }
@@ -152,6 +182,47 @@ export class ProjectTasksSession {
   remove(identity: ProjectTaskIdentity, task: ProjectTask): Promise<boolean> {
     return this.mutate(identity, "Could not delete task.", () =>
       this.api.deleteProjectTask({ ...identity, id: task.id }),
+    );
+  }
+
+  /** Adds a column at the end (no column given) or renames one; true when saved. */
+  saveColumn(identity: ProjectTaskIdentity, name: string, column?: ProjectTaskColumn) {
+    return this.mutate(
+      identity,
+      column ? "Could not rename column." : "Could not add column.",
+      () =>
+        this.api.saveProjectTaskColumn({
+          ...identity,
+          name: name.trim(),
+          ...(column ? { id: column.id } : {}),
+        }),
+    );
+  }
+
+  /** Moves a column to `index`, showing the new order at once and restoring it on failure. */
+  placeColumn(identity: ProjectTaskIdentity, column: ProjectTaskColumn, index: number) {
+    if (this.busy || identityKey(identity) !== this.key) return Promise.resolve(false);
+    const previous: ProjectTaskBoard = { columns: this.columns, tasks: this.tasks };
+    const others = this.columns.filter((entry) => entry.id !== column.id);
+    const position = Math.min(Math.max(0, index), others.length);
+    this.columns = others.toSpliced(position, 0, column);
+    return this.mutate(
+      identity,
+      "Could not move column.",
+      () => this.api.placeProjectTaskColumn({ ...identity, id: column.id, index: position }),
+      previous,
+    ).then((placed) => {
+      if (placed) {
+        this.announcement = `Moved column ${column.name} to position ${position + 1} of ${this.columns.length}.`;
+        this.publish();
+      }
+      return placed;
+    });
+  }
+
+  removeColumn(identity: ProjectTaskIdentity, column: ProjectTaskColumn): Promise<boolean> {
+    return this.mutate(identity, "Could not delete column.", () =>
+      this.api.deleteProjectTaskColumn({ ...identity, id: column.id }),
     );
   }
 
@@ -165,11 +236,16 @@ export class ProjectTasksSession {
     return () => !this.disposed && generation === this.generation;
   }
 
+  private apply(board: ProjectTaskBoard): void {
+    this.columns = board.columns;
+    this.tasks = board.tasks;
+  }
+
   private async mutate(
     identity: ProjectTaskIdentity,
     failure: string,
-    request: () => Promise<ProjectTask[] | null>,
-    restore?: ProjectTask[],
+    request: () => Promise<ProjectTaskBoard | null>,
+    restore?: ProjectTaskBoard,
   ): Promise<boolean> {
     if (this.busy || identityKey(identity) !== this.key) return false;
     const current = this.capture();
@@ -177,14 +253,14 @@ export class ProjectTasksSession {
     this.error = "";
     this.publish();
     try {
-      const tasks = await request();
+      const board = await request();
       if (!current()) return false;
-      if (tasks) this.tasks = tasks;
-      else if (restore) this.tasks = restore;
-      return tasks !== null;
+      if (board) this.apply(board);
+      else if (restore) this.apply(restore);
+      return board !== null;
     } catch (cause) {
       if (!current()) return false;
-      if (restore) this.tasks = restore;
+      if (restore) this.apply(restore);
       this.error = failureText(failure, cause);
       return false;
     } finally {

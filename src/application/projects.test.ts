@@ -6,10 +6,12 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   COMMAND_LIMIT,
   DEFAULT_OPERATING_CONTRACT_CLAUSES,
+  DEFAULT_PROJECT_TASK_COLUMNS,
+  PROJECT_TASK_COLUMN_LIMIT,
   PROJECT_TASK_LIMIT,
 } from "../bridge/index.js";
 import { hostPlatform, privateDirectory } from "../platform/index.js";
-import { projectTaskStore } from "./plugins/index.js";
+import { PLUGIN_MIGRATIONS, projectTaskStore } from "./plugins/index.js";
 import { filePreferences } from "./preferences.js";
 import { openProjectDatabase, type ProjectDatabase, SCHEMA, sqliteAvailable } from "./projects.js";
 
@@ -465,7 +467,7 @@ describe.skipIf(!sqliteAvailable())("project tasks", () => {
     const check = new (sqlite().DatabaseSync)(path);
     expect(
       check.prepare("SELECT key, value FROM code60_meta WHERE key LIKE 'plugin:%'").all(),
-    ).toEqual([{ key: "plugin:tasks:schema", value: "1" }]);
+    ).toEqual([{ key: "plugin:tasks:schema", value: "2" }]);
     expect(check.prepare("SELECT value FROM code60_meta WHERE key = 'schema'").get()).toEqual({
       value: String(SCHEMA),
     });
@@ -476,7 +478,7 @@ describe.skipIf(!sqliteAvailable())("project tasks", () => {
     const path = join(directory, "newer-plugin.sqlite");
     openProjectDatabase(path, true).close();
     const raw = new (sqlite().DatabaseSync)(path);
-    raw.exec("UPDATE code60_meta SET value = '2' WHERE key = 'plugin:tasks:schema'");
+    raw.exec("UPDATE code60_meta SET value = '3' WHERE key = 'plugin:tasks:schema'");
     raw.close();
     expect(() => openProjectDatabase(path, false)).toThrow(
       "The tasks plugin data was saved by a newer version of Code60",
@@ -484,7 +486,7 @@ describe.skipIf(!sqliteAvailable())("project tasks", () => {
     const check = new (sqlite().DatabaseSync)(path);
     expect(
       check.prepare("SELECT value FROM code60_meta WHERE key = 'plugin:tasks:schema'").get(),
-    ).toEqual({ value: "2" });
+    ).toEqual({ value: "3" });
     check.close();
   });
 
@@ -702,6 +704,120 @@ describe.skipIf(!sqliteAvailable())("project tasks", () => {
     expect(taskStore(reopened).deleteProjectTask("/one", mine.id)).toBe(true);
     expect(taskStore(reopened).projectTasks("/one")).toEqual([]);
     reopened.close();
+  });
+
+  it("upgrades version 1 task tables to custom columns and tags, keeping every task", () => {
+    const path = join(directory, "tasks-v1.sqlite");
+    openProjectDatabase(path, true).close();
+    const raw = new (sqlite().DatabaseSync)(path);
+    const id = randomUUID();
+    raw.exec(
+      "DROP TABLE code60_project_task_columns; DROP TABLE code60_project_tasks;" +
+        `${PLUGIN_MIGRATIONS.find((entry) => entry.plugin === "tasks")?.scripts[0]};` +
+        "UPDATE code60_meta SET value = '1' WHERE key = 'plugin:tasks:schema'",
+    );
+    raw
+      .prepare(
+        "INSERT INTO code60_project_tasks VALUES (?, '/repo', 'Old', 'Kept', 'ready', 0, 3, 'a', 'b')",
+      )
+      .run(id);
+    raw.close();
+    const db = openProjectDatabase(path, false);
+    const tasks = taskStore(db);
+    expect(tasks.projectTasks("/repo")).toEqual([
+      expect.objectContaining({ id, name: "Old", description: "Kept", status: "ready", tags: [] }),
+    ]);
+    expect(tasks.projectColumns("/repo")).toEqual(DEFAULT_PROJECT_TASK_COLUMNS);
+    const review = { id: randomUUID(), name: "Review" };
+    tasks.createProjectColumn("/repo", review);
+    tasks.placeProjectTask("/repo", { id, revision: 3, status: review.id, index: 0 }, "c");
+    expect(tasks.projectTasks("/repo")[0]).toMatchObject({ status: review.id, revision: 4 });
+    db.close();
+  });
+
+  it("saves tags and keeps them when an edit leaves them out", () => {
+    const db = openProjectDatabase(join(directory, "tags.sqlite"), true);
+    const entry = { ...task("Tagged"), tags: ["UI", "bug"] };
+    taskStore(db).createProjectTask("/repo", entry, "a");
+    expect(taskStore(db).projectTasks("/repo")[0]?.tags).toEqual(["UI", "bug"]);
+    taskStore(db).updateProjectTask(
+      "/repo",
+      { id: entry.id, revision: 1, status: "backlog", name: "Renamed" },
+      "b",
+    );
+    expect(taskStore(db).projectTasks("/repo")[0]).toMatchObject({
+      name: "Renamed",
+      tags: ["UI", "bug"],
+    });
+    taskStore(db).updateProjectTask(
+      "/repo",
+      { id: entry.id, revision: 2, status: "backlog", tags: [] },
+      "c",
+    );
+    expect(taskStore(db).projectTasks("/repo")[0]?.tags).toEqual([]);
+    expect(() =>
+      taskStore(db).createProjectTask("/repo", { ...task("Twice"), tags: ["a", "A"] }, "d"),
+    ).toThrow();
+    db.close();
+  });
+
+  it("adds, renames, moves and deletes columns per project", () => {
+    const db = openProjectDatabase(join(directory, "columns.sqlite"), true);
+    const tasks = taskStore(db);
+    const names = (project = "/repo") => tasks.projectColumns(project).map((column) => column.name);
+    const review = { id: randomUUID(), name: "Review" };
+    tasks.createProjectColumn("/repo", review);
+    expect(names()).toEqual(["Backlog", "Ready", "In-Progress", "Done", "Review"]);
+    // Other projects keep the default columns.
+    expect(names("/other")).toEqual(["Backlog", "Ready", "In-Progress", "Done"]);
+    expect(() => tasks.createProjectColumn("/repo", { id: randomUUID(), name: "review" })).toThrow(
+      'A column named "review" already exists',
+    );
+    tasks.renameProjectColumn("/repo", review.id, "QA");
+    expect(() => tasks.renameProjectColumn("/repo", review.id, "done")).toThrow(
+      'A column named "done" already exists',
+    );
+    expect(() => tasks.renameProjectColumn("/repo", randomUUID(), "Gone")).toThrow(
+      "This column no longer exists",
+    );
+    tasks.placeProjectColumn("/repo", review.id, 3);
+    expect(names()).toEqual(["Backlog", "Ready", "In-Progress", "QA", "Done"]);
+    tasks.placeProjectColumn("/repo", "backlog", 99);
+    expect(names()).toEqual(["Ready", "In-Progress", "QA", "Done", "Backlog"]);
+    expect(() =>
+      tasks.createProjectTask("/repo", { ...task("Nowhere"), status: "gone" }, "a"),
+    ).toThrow("This column no longer exists");
+
+    // Deleting a column moves its tasks, in order, under the column before it.
+    const kept = task("Kept", "in-progress");
+    const first = { ...task("First"), status: review.id };
+    const second = { ...task("Second"), status: review.id };
+    for (const entry of [kept, second, first]) tasks.createProjectTask("/repo", entry, "a");
+    expect(tasks.fallbackColumn("/repo", review.id)?.name).toBe("In-Progress");
+    expect(tasks.fallbackColumn("/repo", "ready")?.name).toBe("In-Progress");
+    tasks.deleteProjectColumn("/repo", review.id, "b");
+    expect(names()).toEqual(["Ready", "In-Progress", "Done", "Backlog"]);
+    expect(
+      tasks
+        .projectTasks("/repo")
+        .filter((entry) => entry.status === "in-progress")
+        .map((entry) => [entry.name, entry.position, entry.revision]),
+    ).toEqual([
+      ["Kept", 0, 1],
+      ["First", 1, 2],
+      ["Second", 2, 2],
+    ]);
+    for (const id of ["ready", "in-progress", "done"]) tasks.deleteProjectColumn("/repo", id, "c");
+    expect(() => tasks.deleteProjectColumn("/repo", "backlog", "d")).toThrow(
+      "A project needs at least one column",
+    );
+    expect(tasks.projectTasks("/repo")).toHaveLength(3);
+    for (let index = names().length; index < PROJECT_TASK_COLUMN_LIMIT; index++)
+      tasks.createProjectColumn("/repo", { id: randomUUID(), name: `Column ${index}` });
+    expect(() => tasks.createProjectColumn("/repo", { id: randomUUID(), name: "Extra" })).toThrow(
+      `A project can have at most ${PROJECT_TASK_COLUMN_LIMIT} columns`,
+    );
+    db.close();
   });
 
   it("limits the number of tasks per project", () => {

@@ -1,7 +1,7 @@
 import { ContentSwitcher, Switch } from "@carbon/react";
 import { useEffect, useMemo, useReducer, useRef, useState } from "react";
-import type { ProjectTask, Snapshot } from "../../../bridge/index.js";
-import { PROJECT_TASK_LIMIT } from "../../../bridge/index.js";
+import type { ProjectTask, ProjectTaskColumn, Snapshot } from "../../../bridge/index.js";
+import { PROJECT_TASK_COLUMN_LIMIT, PROJECT_TASK_LIMIT } from "../../../bridge/index.js";
 import type { Rectangle, RowDensity, TableLines, TextStyles } from "../../kit.js";
 import { AnchoredMenu, Button as AppButton, ErrorNotice, PageTitle } from "../../kit.js";
 import {
@@ -12,12 +12,16 @@ import {
   selectedPluginProject,
 } from "../projects.js";
 import { ProjectTaskBoard } from "./project-task-board.js";
+import { ProjectTaskColumnDialog } from "./project-task-column-dialog.js";
 import { ProjectTaskDetails } from "./project-task-details.js";
 import { ProjectTaskDialog } from "./project-task-dialog.js";
 import { ProjectTaskList } from "./project-task-list.js";
 import {
+  columnActions,
+  columnName,
   detailsTask,
   emptyTaskDraft,
+  projectTags,
   readTaskView,
   type TaskView,
   taskActions,
@@ -61,6 +65,7 @@ export function ProjectTasksPage({
   const [view, setView] = useState<TaskView>(() => readTaskView(storage()));
   const [chosen, setChosen] = useState<string>();
   const [editor, setEditor] = useState<{ task?: ProjectTask } | undefined>();
+  const [columnEditor, setColumnEditor] = useState<{ column?: ProjectTaskColumn } | undefined>();
   const [menu, setMenu] = useState<{ id: string; bounds: Rectangle }>();
   const [selected, setSelected] = useState<string>();
   const [details, changeDetails] = useReducer(taskDetails, undefined);
@@ -95,7 +100,7 @@ export function ProjectTasksPage({
   // biome-ignore lint/correctness/useExhaustiveDependencies: shownKey is the close signal.
   useEffect(() => changeDetails({ type: "project" }), [shownKey]);
 
-  const { tasks, busy, loaded } = session;
+  const { columns, tasks, busy, loaded } = session;
   const shown = detailsTask(tasks, details?.id);
   // A deleted task closes its panel; moves and edits show through the live lookup.
   useEffect(() => changeDetails({ type: "tasks", tasks, loaded }), [tasks, loaded]);
@@ -123,6 +128,17 @@ export function ProjectTasksPage({
     setMenu(undefined);
     setEditor(task ? { task } : {});
   };
+  const openColumnEditor = (column?: ProjectTaskColumn) => {
+    session.error = "";
+    setColumnEditor(column ? { column } : {});
+  };
+  const columnLimit = columns.length >= PROJECT_TASK_COLUMN_LIMIT;
+  const columnMenu = (column: ProjectTaskColumn) =>
+    columnActions(column, columns, busy, {
+      rename: openColumnEditor,
+      place: (entry, index) => identity && void session.placeColumn(identity, entry, index),
+      remove: (entry) => identity && void session.removeColumn(identity, entry),
+    });
   const place = (entry: ProjectTask, status: ProjectTask["status"], index: number) =>
     identity && void session.place(identity, entry, status, index);
   // The board passes the card's column, which adds the reorder group; the list leaves it out.
@@ -136,6 +152,7 @@ export function ProjectTasksPage({
         place,
         remove: (entry) => identity && void session.remove(identity, entry),
       },
+      columns,
       column,
     );
   const changeView = (next: TaskView) => {
@@ -174,6 +191,7 @@ export function ProjectTasksPage({
   const panel = shown && (
     <ProjectTaskDetails
       task={shown}
+      column={columnName(columns, shown.status)}
       focusOnOpen={details?.focus ?? false}
       onEdit={openEditor}
       onClose={closeDetails}
@@ -208,14 +226,18 @@ export function ProjectTasksPage({
               </p>
             )}
           </header>
-          {session.error && !editor && <ErrorNotice message={session.error} />}
+          {session.error && !editor && !columnEditor && <ErrorNotice message={session.error} />}
           {loaded || session.error ? (
             <div className={`project-tasks-body${shown ? " project-tasks-body-details" : ""}`}>
               <ProjectTaskBoard
+                columns={columns}
                 tasks={tasks}
                 active={active}
                 busy={busy}
                 actions={actions}
+                columnActions={columnMenu}
+                addColumnDisabled={columnLimit}
+                onAddColumn={() => openColumnEditor()}
                 onPlace={place}
                 onOpen={openDetails}
               />
@@ -227,12 +249,13 @@ export function ProjectTasksPage({
         </>
       ) : (
         <>
-          {session.error && !editor && <ErrorNotice message={session.error} />}
+          {session.error && !editor && !columnEditor && <ErrorNotice message={session.error} />}
           <div className={`project-tasks-body${shown ? " project-tasks-body-details" : ""}`}>
             <ProjectTaskList
               tableId="projects"
               workspace={project.path}
               pageActionBar={controls}
+              columns={columns}
               tasks={tasks}
               lines={lines}
               density={density}
@@ -272,7 +295,9 @@ export function ProjectTasksPage({
       {editor && identity && (
         <ProjectTaskDialog
           editing={!!editor.task}
-          initial={editor.task ? taskDraft(editor.task) : emptyTaskDraft()}
+          initial={editor.task ? taskDraft(editor.task) : emptyTaskDraft(columns[0]?.id)}
+          columns={columns}
+          knownTags={projectTags(tasks)}
           busy={busy}
           error={session.error}
           onClose={() => {
@@ -281,6 +306,22 @@ export function ProjectTasksPage({
           onSave={(draft) =>
             void session.save(identity, draft, editor.task).then((saved) => {
               if (saved) setEditor(undefined);
+            })
+          }
+        />
+      )}
+      {columnEditor && identity && (
+        <ProjectTaskColumnDialog
+          column={columnEditor.column}
+          columns={columns}
+          busy={busy}
+          error={session.error}
+          onClose={() => {
+            if (!busy) setColumnEditor(undefined);
+          }}
+          onSave={(name) =>
+            void session.saveColumn(identity, name, columnEditor.column).then((saved) => {
+              if (saved) setColumnEditor(undefined);
             })
           }
         />

@@ -899,14 +899,13 @@ export const CAPABILITY_CATEGORIES: readonly CapabilityCategory[] = [
     kbId: "KB-REF-001",
     title: "Capabilities: Orchestration and Chat",
     summary:
-      "Generated capability specs for Relay, Assistants, Custom Assistants, Projects, Workers, auto-approval, and activity display.",
+      "Generated capability specs for Relay, Assistants, Custom Assistants, Projects, Workers, auto-approval, and activity display. Project Tasks is under Plugins (KB-REF-020).",
     tags: ["capabilities", "orchestration", "chat", "reference"],
     capabilities: [
       "relay",
       "assistants",
       "custom-agents",
       "projects",
-      "project-tasks",
       "workers",
       "orchestration-permissions",
       "activity",
@@ -1018,9 +1017,9 @@ export const CAPABILITY_CATEGORIES: readonly CapabilityCategory[] = [
     kbId: "KB-REF-020",
     title: "Capabilities: Plugins",
     summary:
-      "Generated capability specs for Settings → Plugins, which switches first-party plugins on and off (KB-ARCH-016), and the OpenSpec plugin.",
+      "Generated capability specs for Settings → Plugins, which switches first-party plugins on and off (KB-ARCH-016), and the Project Tasks and OpenSpec plugins.",
     tags: ["capabilities", "plugins", "settings", "reference"],
-    capabilities: ["plugins", "openspec"],
+    capabilities: ["plugins", "project-tasks", "openspec"],
   },
 ];
 

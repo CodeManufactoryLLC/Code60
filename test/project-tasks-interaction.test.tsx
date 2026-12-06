@@ -1,5 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ProjectTask, Snapshot } from "../src/bridge/index.js";
+import {
+  DEFAULT_PROJECT_TASK_COLUMNS,
+  type ProjectTask,
+  type Snapshot,
+} from "../src/bridge/index.js";
 
 const runtime = vi.hoisted(() => ({
   current: undefined as
@@ -26,13 +30,17 @@ import { AnchoredMenu } from "../src/renderer/anchored-menu.js";
 import { DropdownMenu } from "../src/renderer/carbon/dropdown-menu.js";
 import { DataTable } from "../src/renderer/data-table.js";
 import { ProjectTaskBoard } from "../src/renderer/plugins/tasks/project-task-board.js";
+import { ProjectTaskColumnDialog } from "../src/renderer/plugins/tasks/project-task-column-dialog.js";
 import { ProjectTaskDetails } from "../src/renderer/plugins/tasks/project-task-details.js";
 import { ProjectTaskDialog } from "../src/renderer/plugins/tasks/project-task-dialog.js";
 import { ProjectTaskList } from "../src/renderer/plugins/tasks/project-task-list.js";
 import {
+  columnActions,
+  emptyTaskDraft,
   TASK_DRAG_TYPE,
   TASK_VIEW_STORAGE_KEY,
   type TaskAction,
+  type TaskDraft,
   taskActions,
 } from "../src/renderer/plugins/tasks/project-tasks-model.js";
 import { ProjectTasksPage } from "../src/renderer/plugins/tasks/project-tasks-page.js";
@@ -93,12 +101,14 @@ const task = (overrides: Partial<ProjectTask> = {}): ProjectTask => ({
   name: "Write docs",
   description: "",
   status: "backlog",
+  tags: [],
   position: 0,
   revision: 1,
   createdAt: "2026-12-01T00:00:00.000Z",
   updatedAt: "2026-12-02T00:00:00.000Z",
   ...overrides,
 });
+const columns = DEFAULT_PROJECT_TASK_COLUMNS;
 const event = (extra: Props = {}) => ({
   preventDefault: vi.fn(),
   stopPropagation: vi.fn(),
@@ -153,6 +163,7 @@ describe("board interaction", () => {
       tree = harness().render(
         () =>
           ProjectTaskBoard({
+            columns,
             tasks,
             active: true,
             busy: state.busy,
@@ -161,8 +172,17 @@ describe("board interaction", () => {
                 entry,
                 state.busy,
                 { close() {}, edit, place: onPlace, remove() {} },
+                columns,
                 column,
               ),
+            columnActions: (column) =>
+              columnActions(column, columns, state.busy, {
+                rename() {},
+                place() {},
+                remove() {},
+              }),
+            addColumnDisabled: false,
+            onAddColumn() {},
             onPlace,
             onOpen,
           }),
@@ -424,7 +444,7 @@ describe("details panel interaction", () => {
     const title = new FakeElement();
     const shown = task({ description: "Notes" });
     const tree = harness().render(
-      () => ProjectTaskDetails({ task: shown, focusOnOpen, onEdit, onClose }),
+      () => ProjectTaskDetails({ task: shown, column: "Backlog", focusOnOpen, onEdit, onClose }),
       (output) => {
         const heading = elements(output).find((node) => node.type === "h2");
         (heading?.props.ref as { current: unknown }).current = title;
@@ -454,6 +474,89 @@ describe("details panel interaction", () => {
     const edit = panel.tree.find((node) => node.props.children === "Edit");
     call(edit?.props as Props, "onClick");
     expect(panel.onEdit).toHaveBeenCalledWith(panel.shown);
+  });
+});
+
+describe("task dialog tags", () => {
+  function setup(initial: TaskDraft = { ...emptyTaskDraft(), name: "Docs" }) {
+    const onSave = vi.fn();
+    let tree: Node[] = [];
+    const render = () => {
+      tree = elements(
+        harness().render(() =>
+          ProjectTaskDialog({
+            editing: false,
+            initial,
+            columns,
+            knownTags: ["api"],
+            busy: false,
+            error: "",
+            onSave,
+            onClose() {},
+          }),
+        ),
+      );
+      return tree;
+    };
+    render();
+    const input = () => {
+      const props = tree.find((node) => node.props.labelText === "Tags")?.props;
+      if (!props) throw new Error("Missing tag field");
+      return props;
+    };
+    const tags = () =>
+      tree
+        .filter((node) => typeof node.props.dismissTooltipLabel === "string")
+        .map((node) => node.props.text);
+    // Command or Control with Enter saves from anywhere in the dialog.
+    const save = () => {
+      const modal = tree.find((node) => node.props.footer !== undefined);
+      call(modal?.props as Props, "onKeyDown", event({ key: "Enter", metaKey: true }));
+    };
+    return { render, input, tags, save, onSave, tree: () => tree };
+  }
+
+  it("adds tags on Enter and comma, removes them, and saves text left in the field", () => {
+    const dialog = setup();
+    call(dialog.input(), "onChange", { target: { value: "UI" } });
+    dialog.render();
+    const enter = event({ key: "Enter" });
+    call(dialog.input(), "onKeyDown", enter);
+    expect(enter.preventDefault).toHaveBeenCalled();
+    dialog.render();
+    expect(dialog.tags()).toEqual(["UI"]);
+    expect(dialog.input().value).toBe("");
+    // A comma ends a tag; a repeat in another case is dropped.
+    call(dialog.input(), "onChange", { target: { value: "ui, bug," } });
+    dialog.render();
+    expect(dialog.tags()).toEqual(["UI", "bug"]);
+    // Backspace in an empty field removes the last tag; a tag's dismiss button removes it.
+    call(dialog.input(), "onKeyDown", event({ key: "Backspace" }));
+    dialog.render();
+    expect(dialog.tags()).toEqual(["UI"]);
+    const dismiss = dialog.tree().find((node) => node.props.text === "UI");
+    call(dismiss?.props as Props, "onClose");
+    dialog.render();
+    expect(dialog.tags()).toEqual([]);
+    // Text still in the field when saving becomes a tag.
+    call(dialog.input(), "onChange", { target: { value: "api" } });
+    dialog.render();
+    dialog.save();
+    expect(dialog.onSave).toHaveBeenCalledWith(expect.objectContaining({ tags: ["api"] }));
+  });
+
+  it("keeps a tag that is too long in the field with its error and does not save", () => {
+    const dialog = setup();
+    call(dialog.input(), "onChange", { target: { value: "x".repeat(33) } });
+    dialog.render();
+    dialog.save();
+    dialog.render();
+    expect(dialog.onSave).not.toHaveBeenCalled();
+    expect(dialog.input()).toMatchObject({
+      value: "x".repeat(33),
+      invalid: true,
+      invalidText: "Use at most 32 characters per tag",
+    });
   });
 });
 
@@ -555,11 +658,18 @@ describe("page details wiring", () => {
   const second = task({ id: uuid(2), name: "Ship", position: 1 });
   function setup(view: "board" | "list") {
     stored[TASK_VIEW_STORAGE_KEY] = view;
+    const board = { columns: [...columns], tasks: [first, second] };
     const api = {
-      projectTasks: vi.fn(async () => [first, second]),
+      projectTasks: vi.fn(async () => board),
       placeProjectTask: vi.fn(async () => undefined),
       saveProjectTask: vi.fn(),
       deleteProjectTask: vi.fn(async () => undefined),
+      saveProjectTaskColumn: vi.fn(async () => ({
+        ...board,
+        columns: [...columns, { id: uuid(70), name: "QA" }],
+      })),
+      placeProjectTaskColumn: vi.fn(async () => board),
+      deleteProjectTaskColumn: vi.fn(async () => board),
     };
     const snapshot = {
       databaseEpoch: 1,
@@ -674,5 +784,55 @@ describe("page details wiring", () => {
     call(list(), "onAdd");
     page.render();
     expect(page.find(ProjectTaskDialog)).toBeDefined();
+  });
+
+  it("adds and renames columns from the board and moves or deletes them from a column menu", async () => {
+    const page = setup("board");
+    page.render();
+    await settle();
+    page.render();
+    call(page.find(ProjectTaskBoard), "onAddColumn");
+    page.render();
+    const dialog = () => page.find(ProjectTaskColumnDialog);
+    expect(dialog()).toMatchObject({ column: undefined });
+    call(dialog(), "onSave", "QA");
+    expect(page.api.saveProjectTaskColumn).toHaveBeenCalledWith(
+      expect.objectContaining({ name: "QA" }),
+    );
+    await settle();
+    page.render();
+    expect(dialog()).toBeUndefined();
+    expect(page.find(ProjectTaskBoard).columns).toHaveLength(5);
+
+    const menu = (name: string) => {
+      const column = (page.find(ProjectTaskBoard).columns as { name: string }[]).find(
+        (entry) => entry.name === name,
+      );
+      return (call(page.find(ProjectTaskBoard), "columnActions", column) as TaskAction[][]).flat();
+    };
+    menu("Ready")
+      .find((action) => action.label === "Rename")
+      ?.run();
+    page.render();
+    expect(dialog()).toMatchObject({ column: { id: "ready", name: "Ready" } });
+    call(dialog(), "onClose");
+    page.render();
+    expect(dialog()).toBeUndefined();
+
+    menu("Ready")
+      .find((action) => action.label === "Move right")
+      ?.run();
+    expect(page.api.placeProjectTaskColumn).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "ready", index: 2 }),
+    );
+    await settle();
+    page.render();
+    menu("Done")
+      .find((action) => action.label === "Delete")
+      ?.run();
+    expect(page.api.deleteProjectTaskColumn).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "done" }),
+    );
+    await settle();
   });
 });
