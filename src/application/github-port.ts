@@ -84,7 +84,11 @@ export function summarizeChecks(runs: readonly GithubCheckRun[], total: number):
  * passes through. Only the adapter knows HTTP or the library behind it.
  */
 export interface GithubPort {
-  account(token: string, signal?: AbortSignal): Promise<GithubAccount>;
+  /** The token's account, and when GitHub says the token expires (null: no expiry). */
+  account(
+    token: string,
+    signal?: AbortSignal,
+  ): Promise<GithubAccount & { expiresAt: string | null }>;
   /** Open pull requests, most recently updated first. */
   pullRequests(
     token: string,

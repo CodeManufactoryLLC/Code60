@@ -1,18 +1,29 @@
 import { createHash } from "node:crypto";
+import { setTimeout as delay } from "node:timers/promises";
+import { z } from "zod";
 import {
+  GITHUB_APP,
   GITHUB_LIMITS,
   type GithubAccount,
   type GithubConnectionAction,
   type GithubConnectionState,
   type GithubOverview,
+  type GithubProblem,
   type GithubRepository,
   type GithubRepositoryTarget,
+  type GithubSignIn,
+  type GithubTokenKind,
   type GithubTool,
   type GithubWrite,
   type GithubWriteResult,
   parseGithubTool,
 } from "../bridge/index.js";
 import type { CredentialStorePort } from "../platform/index.js";
+import {
+  type GithubAppCredential,
+  type GithubDeviceCode,
+  githubDeviceLogin,
+} from "./github-device.js";
 import { octokitGithub } from "./github-octokit.js";
 import { GithubError, type GithubPort, parseGithubRemote } from "./github-port.js";
 
@@ -66,17 +77,45 @@ export class GithubKeychainError extends Error {
 
 type Stored = GithubConnectionState["status"];
 
+/** What the store holds: a personal access token, or a sign-in through the Code60 GitHub App. */
+type GithubCredential = { kind: "token"; token: string } | GithubAppCredential;
+
+/** A stored sign-in starts with this; a token cannot, since tokens have no spaces. */
+const APP_PREFIX = "code60-app ";
+const storedApp = z.strictObject({
+  kind: z.literal("app"),
+  accessToken: z.string().min(1).max(GITHUB_LIMITS.token).regex(TOKEN_PATTERN),
+  expiresAt: z.number().nullable(),
+  refreshToken: z.string().min(1).max(GITHUB_LIMITS.token).regex(TOKEN_PATTERN).nullable(),
+  refreshExpiresAt: z.number().nullable(),
+});
+const serialize = (credential: GithubCredential): string =>
+  credential.kind === "token" ? credential.token : APP_PREFIX + JSON.stringify(credential);
+function deserialize(secret: string): GithubCredential | null {
+  if (!secret.startsWith(APP_PREFIX)) return { kind: "token", token: secret };
+  try {
+    const parsed = storedApp.safeParse(JSON.parse(secret.slice(APP_PREFIX.length)));
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
+/** The token a request sends. */
+const bearer = (credential: GithubCredential): string =>
+  credential.kind === "token" ? credential.token : credential.accessToken;
+
 /**
- * Write-only GitHub token storage in the OS keychain, with an explicitly accepted backend-RAM
- * fallback for hosts without one (SEC-4.5.1). The token is never returned outside the backend.
- * An `environment` token taken from the backend environment is read-only, held only in RAM, never
- * copied to the keychain, and takes precedence over a stored token.
+ * Write-only GitHub credential storage in the OS keychain, with an explicitly accepted
+ * backend-RAM fallback for hosts without one (SEC-4.5.1). Nothing stored is returned outside the
+ * backend. An `environment` token taken from the backend environment is read-only, held only in
+ * RAM, never copied to the keychain, and takes precedence over a stored credential. A RAM copy
+ * takes precedence over the keychain: it is newer whenever both exist.
  */
 function githubTokenStore(
   credentials: CredentialStorePort | undefined,
   environment: GithubEnvironmentToken | null,
 ) {
-  let temporary: string | null = null;
+  let temporary: GithubCredential | null = null;
   const keychain = async (signal?: AbortSignal) => {
     if (!credentials) return { status: "unavailable" as const };
     try {
@@ -86,14 +125,20 @@ function githubTokenStore(
     }
   };
   return {
-    async read(signal?: AbortSignal): Promise<{ token: string | null; status: Stored }> {
-      if (environment) return { token: environment.token, status: "environment" };
+    async read(
+      signal?: AbortSignal,
+    ): Promise<{ credential: GithubCredential | null; status: Stored }> {
+      if (environment)
+        return {
+          credential: environment.token ? { kind: "token", token: environment.token } : null,
+          status: "environment",
+        };
+      if (temporary) return { credential: temporary, status: "temporary" };
       const result = await keychain(signal);
       if (result.status === "available" && result.secret)
-        return { token: result.secret, status: "connected" };
-      if (temporary) return { token: temporary, status: "temporary" };
+        return { credential: deserialize(result.secret), status: "connected" };
       return {
-        token: null,
+        credential: null,
         status:
           result.status === "available"
             ? "missing"
@@ -106,12 +151,18 @@ function githubTokenStore(
     assertEditable(): void {
       if (environment) throw new GithubEnvironmentTokenError();
     },
-    async write(token: string, acceptTemporary: boolean, signal?: AbortSignal): Promise<void> {
+    async write(
+      credential: GithubCredential,
+      acceptTemporary: boolean,
+      signal?: AbortSignal,
+    ): Promise<void> {
       if (environment) throw new GithubEnvironmentTokenError();
       let status: "available" | "locked" | "unavailable" | "uncertain" = "unavailable";
       try {
         if (credentials)
-          status = (await credentials({ action: "set", ...address, secret: token }, signal)).status;
+          status = (
+            await credentials({ action: "set", ...address, secret: serialize(credential) }, signal)
+          ).status;
       } catch {
         status = "unavailable";
       }
@@ -121,7 +172,7 @@ function githubTokenStore(
       }
       if (!acceptTemporary)
         throw new GithubKeychainError(status === "locked" ? "locked" : "unavailable");
-      temporary = token;
+      temporary = credential;
     },
     async clear(signal?: AbortSignal): Promise<void> {
       if (environment) throw new GithubEnvironmentTokenError();
@@ -150,7 +201,15 @@ export interface GithubServiceOptions {
   /** URL of the project's `origin` remote, or null. */
   originUrl(directory: string, signal?: AbortSignal): Promise<string | null>;
   now?: () => number;
+  /** The GitHub App sign-in goes through; defaults to `GITHUB_APP`, null offers no sign-in. */
+  app?: { clientId: string; slug: string } | null;
+  /** Waits between sign-in polls; tests replace it. */
+  sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
 }
+
+/** A GitHub App token is renewed when it has less than this left. */
+const RENEW_BEFORE_MS = 5 * 60_000;
+const iso = (time: number | null) => (time === null ? null : new Date(time).toISOString());
 
 /** How long a finished overview read answers every page, tab and poll of the same repository. */
 const OVERVIEW_FRESH_MS = 15_000;
@@ -184,8 +243,11 @@ export class GithubService {
   private readonly tokens: ReturnType<typeof githubTokenStore> | undefined;
   private readonly client: GithubPort;
   private readonly now: () => number;
-  /** Account of the token last verified in this process; cleared whenever the token changes. */
-  private account: GithubAccount | null = null;
+  /**
+   * Account and expiry of the token last verified in this process; cleared whenever the token
+   * changes.
+   */
+  private account: (GithubAccount & { expiresAt: string | null }) | null = null;
   /**
    * Overview reads by token hash and repository: one in flight or recently finished read
    * answers every caller, so open pages and tabs do not each ask GitHub (SEC-4.5.9).
@@ -196,6 +258,15 @@ export class GithubService {
   >();
   /** A rate limit GitHub reported for one token: no request is sent with it before `until`. */
   private paused: { token: string; until: number } | null = null;
+  private readonly app: { clientId: string; slug: string } | null;
+  private readonly login: ReturnType<typeof githubDeviceLogin> | null;
+  private readonly sleep: (ms: number, signal: AbortSignal) => Promise<void>;
+  /** A sign-in waiting for the user (with what stops it), or how the last one ended. */
+  private signIn: { view: GithubSignIn; stop?: AbortController } | null = null;
+  /** The one renewal of a GitHub App token in flight; every caller waits for it. */
+  private renewing: Promise<GithubAppCredential> | null = null;
+  /** Counts connection changes, so a renewal or sign-in that a change overtook stores nothing. */
+  private generation = 0;
 
   constructor(private readonly options: GithubServiceOptions) {
     const environment = options.environmentToken ?? null;
@@ -206,6 +277,9 @@ export class GithubService {
         : undefined;
     this.now = options.now ?? Date.now;
     this.client = octokitGithub(options.fetch, this.now);
+    this.app = options.app === undefined ? GITHUB_APP : options.app;
+    this.login = this.app ? githubDeviceLogin(options.fetch, this.app.clientId, this.now) : null;
+    this.sleep = options.sleep ?? ((ms, signal) => delay(ms, undefined, { signal }));
   }
 
   async connection(
@@ -216,35 +290,186 @@ export class GithubService {
     if (!tokens) return { status: "unavailable", account: null, problem: null };
     if (action.action !== "status") {
       tokens.assertEditable();
+      // Any change ends a sign-in that is waiting, and forgets how the last one ended.
+      this.signIn?.stop?.abort();
+      this.signIn = null;
+    }
+    if (action.action === "connect" || action.action === "disconnect") {
+      this.generation++;
       this.forget();
     }
     if (action.action === "connect") {
       // Verify before storing, so a rejected token never replaces a working one.
       const account = await this.client.account(action.token, signal);
-      await tokens.write(action.token, action.temporary === true, signal);
+      await tokens.write({ kind: "token", token: action.token }, action.temporary === true, signal);
       this.account = account;
     }
     if (action.action === "disconnect") {
       this.account = null;
       await tokens.clear(signal);
     }
-    const { token, status } = await tokens.read(signal);
-    if (!token) {
+    if (action.action === "sign-in") await this.startSignIn(action.temporary === true, signal);
+    // An operator-supplied token cannot be replaced from the browser, so no sign-in is offered.
+    const extra = {
+      ...(this.app && !this.options.environmentToken ? { app: { slug: this.app.slug } } : {}),
+      ...(this.signIn ? { signIn: this.signIn.view } : {}),
+    };
+    const { credential, status, problem } = await this.current(signal);
+    if (!credential) {
       this.account = null;
-      // A malformed environment token is never sent; report it as one GitHub would reject.
-      return { status, account: null, problem: status === "environment" ? "unauthorized" : null };
+      return { status, account: null, problem, ...extra };
     }
     try {
-      this.account ??= await this.client.account(token, signal);
-      return { status, account: this.account, problem: null };
+      this.account ??= await this.client.account(bearer(credential), signal);
+      const { login, name, expiresAt } = this.account;
+      return {
+        status,
+        account: { login, name },
+        problem: null,
+        // A sign-in lasts until its refresh token expires; Code60 renews the token until then.
+        token:
+          credential.kind === "app"
+            ? { kind: "app", expiresAt: iso(credential.refreshExpiresAt) }
+            : { kind: githubTokenKind(credential.token), expiresAt },
+        ...extra,
+      };
     } catch (error) {
       if (!(error instanceof GithubError)) throw error;
-      return { status, account: null, problem: error.problem };
+      return { status, account: null, problem: error.problem, ...extra };
     }
   }
 
+  /**
+   * Start a sign-in through the Code60 GitHub App (device flow): GitHub gives a code the user
+   * enters on github.com, and the backend asks GitHub at the interval it sets until the user
+   * has answered or the code expires. The device code never leaves the backend.
+   */
+  private async startSignIn(temporary: boolean, signal?: AbortSignal): Promise<void> {
+    const tokens = this.tokens;
+    if (!this.login || !tokens)
+      throw new Error("GitHub sign-in is not available. Connect with a personal access token.");
+    // Refuse before GitHub is asked when the keychain could not keep the result.
+    if (!temporary) {
+      const { status } = await tokens.read(signal);
+      if (status === "locked" || status === "unavailable") throw new GithubKeychainError(status);
+    }
+    const code = await this.login.start(signal);
+    const stop = new AbortController();
+    this.signIn = {
+      view: { state: "waiting", userCode: code.userCode, expiresAt: iso(code.expiresAt) ?? "" },
+      stop,
+    };
+    void this.waitForSignIn(code, temporary, stop.signal);
+  }
+
+  private async waitForSignIn(
+    code: GithubDeviceCode,
+    temporary: boolean,
+    signal: AbortSignal,
+  ): Promise<void> {
+    const login = this.login;
+    const tokens = this.tokens;
+    const end = (view: GithubSignIn | null) => {
+      if (!signal.aborted) this.signIn = view ? { view } : null;
+    };
+    if (!login || !tokens) return;
+    let interval = code.interval;
+    try {
+      while (this.now() < code.expiresAt) {
+        await this.sleep(interval * 1000, signal);
+        let answer: Awaited<ReturnType<typeof login.poll>>;
+        try {
+          answer = await login.poll(code.deviceCode, signal);
+        } catch (error) {
+          // Asking again is the protocol; an unanswered poll is asked again at the next interval.
+          if (error instanceof GithubError && error.problem === "network") continue;
+          throw error;
+        }
+        if (answer.state === "pending") continue;
+        if (answer.state === "slow-down") {
+          interval = answer.interval;
+          continue;
+        }
+        if (answer.state !== "done") return end({ state: "failed", reason: answer.state });
+        const account = await this.client.account(answer.credential.accessToken, signal);
+        signal.throwIfAborted();
+        await tokens.write(answer.credential, temporary);
+        this.generation++;
+        this.forget();
+        this.account = account;
+        return end(null);
+      }
+      end({ state: "failed", reason: "expired" });
+    } catch {
+      end({ state: "failed", reason: "failed" });
+    }
+  }
+
+  /**
+   * The stored credential, with a GitHub App token renewed first when it is about to expire. A
+   * renewal that fails leaves the old token in use while it lasts; after that the problem is
+   * reported, and `unauthorized` asks the user to sign in again.
+   */
+  private async current(signal?: AbortSignal): Promise<{
+    credential: GithubCredential | null;
+    status: Stored;
+    problem: GithubProblem | null;
+  }> {
+    const tokens = this.tokens;
+    if (!tokens) return { credential: null, status: "unavailable", problem: null };
+    const { credential, status } = await tokens.read(signal);
+    // A malformed environment token or stored sign-in is never sent; report it as rejected.
+    if (!credential)
+      return {
+        credential: null,
+        status,
+        problem: status === "environment" || status === "connected" ? "unauthorized" : null,
+      };
+    if (credential.kind === "token" || credential.expiresAt === null) {
+      return { credential, status, problem: null };
+    }
+    if (credential.expiresAt - this.now() > RENEW_BEFORE_MS)
+      return { credential, status, problem: null };
+    try {
+      const renewed = await untilAborted(this.renew(credential), signal);
+      return { credential: renewed, status: (await tokens.read(signal)).status, problem: null };
+    } catch (error) {
+      if (!(error instanceof GithubError)) throw error;
+      if (this.now() < credential.expiresAt) return { credential, status, problem: null };
+      return { credential: null, status, problem: error.problem };
+    }
+  }
+
+  /**
+   * Renew a GitHub App token once for every caller. GitHub spends the old refresh token, so the
+   * new pair is stored even when only backend memory can keep it, and the request is never sent
+   * twice: if no answer comes back, the next read tries the old refresh token once more and,
+   * when GitHub refuses it, the user signs in again.
+   */
+  private renew(credential: GithubAppCredential): Promise<GithubAppCredential> {
+    const generation = this.generation;
+    this.renewing ??= (async () => {
+      try {
+        const expired =
+          credential.refreshExpiresAt !== null && credential.refreshExpiresAt <= this.now();
+        if (!this.login || !this.tokens || !credential.refreshToken || expired)
+          throw new GithubError("unauthorized");
+        const renewed = await this.login.refresh(credential.refreshToken);
+        // A connection change while renewing wins: the renewed sign-in is dropped.
+        if (generation !== this.generation) throw new GithubError("unauthorized");
+        await this.tokens.write(renewed, true);
+        return renewed;
+      } finally {
+        this.renewing = null;
+      }
+    })();
+    return this.renewing;
+  }
+
+  /** The token to send, or null when none works; the connection says why. */
   private async token(signal?: AbortSignal): Promise<string | null> {
-    return (await this.tokens?.read(signal))?.token ?? null;
+    const { credential } = await this.current(signal);
+    return credential ? bearer(credential) : null;
   }
 
   /** Drop every remembered read and pause, as when the token changes. */
@@ -552,4 +777,11 @@ export function githubWriteTitle(write: GithubWrite, repository: string): string
     case "rerun-failed":
       return `GitHub: rerun the failed GitHub Actions runs of ${item} in ${repository} (${commit(write.head)})`;
   }
+}
+
+/** The kind of a personal access token, from GitHub's documented prefixes. */
+export function githubTokenKind(token: string): GithubTokenKind {
+  if (token.startsWith("github_pat_")) return "fine-grained";
+  if (token.startsWith("ghp_")) return "classic";
+  return "other";
 }

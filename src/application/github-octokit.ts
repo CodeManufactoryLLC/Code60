@@ -302,6 +302,20 @@ const GRAPHQL_PROBLEMS: Record<string, GithubProblem> = {
 
 const silent = { debug() {}, info() {}, warn() {}, error() {} };
 
+/**
+ * When GitHub says the token stops working, from its `github-authentication-token-expiration`
+ * header ("2026-12-31 23:59:59 UTC" or with a "+0100" style offset), as an ISO time; null for a
+ * token without an expiry or a value in any other shape.
+ */
+function tokenExpiry(value: unknown): string | null {
+  if (typeof value !== "string" || value.length > 40) return null;
+  const match = /^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2}) (UTC|[+-]\d{4})$/.exec(value.trim());
+  if (!match) return null;
+  const zone = match[3] === "UTC" ? "Z" : `${match[3]?.slice(0, 3)}:${match[3]?.slice(3)}`;
+  const time = Date.parse(`${match[1]}T${match[2]}${zone}`);
+  return Number.isNaN(time) ? null : new Date(time).toISOString();
+}
+
 /** REST responses remembered for conditional requests; oldest dropped first. */
 const REMEMBERED = 128;
 
@@ -367,9 +381,29 @@ export function octokitGithub(network: typeof fetch, now: () => number = Date.no
   };
   const listed = { state: "open", sort: "updated", direction: "desc" };
   return {
+    // Not conditional: the expiry is in the headers, and a 304 would not carry it.
     async account(token, signal) {
-      const value = await get(token, "GET /user", {}, account, signal);
-      return { login: value.login, name: value.name ?? null };
+      let data: unknown;
+      let expiration: unknown;
+      try {
+        ({
+          data,
+          headers: { "github-authentication-token-expiration": expiration },
+        } = await octokit.request("GET /user", {
+          headers: headers(token),
+          request: signal ? { signal } : {},
+        }));
+      } catch (error) {
+        if (signal?.aborted) throw error;
+        throw problem(error, now());
+      }
+      const value = account.safeParse(data);
+      if (!value.success) throw new GithubError("invalid-response");
+      return {
+        login: value.data.login,
+        name: value.data.name ?? null,
+        expiresAt: tokenExpiry(expiration),
+      };
     },
     async pullRequests(token, { owner, name }, signal) {
       const values = await get(
