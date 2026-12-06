@@ -10,15 +10,34 @@ import {
 // The first decision loads 1.7 GB of model files from a cold disk.
 test.describe.configure({ timeout: DECISION_MODEL_JOURNEY_BUDGET_MS });
 // Packages and the default `prepare:models` leave the decision model out; only a checkout that ran
-// `npm run prepare:decision-model` has it.
-test.skip(
-  !existsSync("models/desplega/laya-onnx/english/fp32/encoder.onnx"),
-  "Run npm run prepare:decision-model to test the Decision Model page with the real model.",
-);
+// `npm run prepare:decision-model` has it. CI tests the page without it, as packages show it.
+const installed = existsSync("models/desplega/laya-onnx/english/fp32/encoder.onnx");
 
-test("browser: the Decision Model page answers a question with the bundled model", async ({
+test("browser: the Decision Model page says the model is not installed", async ({ browser }) => {
+  test.skip(installed, "This checkout has the decision model; the next test covers it.");
+  const fixture = await browserApp(browser, [], false);
+  const errors: string[] = [];
+  try {
+    const { page } = await fixture.open();
+    page.on("pageerror", (error) => errors.push(error.message));
+    await onboard(page);
+    await expandNavigation(page, "Experiments");
+    await page.locator("#tab-decision-model").click();
+    const main = page.getByRole("main", { name: "Decision Model", exact: true });
+    await expect(main.locator(".decision-summary").first()).toContainText(
+      "Not installed. In a source checkout, run npm run prepare:decision-model.",
+    );
+    await expect(main.getByRole("button", { name: "Decide", exact: true })).toBeDisabled();
+    expect(errors).toEqual([]);
+  } finally {
+    await fixture.close();
+  }
+});
+
+test("browser: the Decision Model page answers a question with the real model", async ({
   browser,
 }) => {
+  test.skip(!installed, "Run npm run prepare:decision-model to test with the real model.");
   const fixture = await browserApp(browser, [], false);
   const errors: string[] = [];
   try {

@@ -44,6 +44,15 @@ const lines = (text: string) =>
     .filter(Boolean);
 
 /** Builds the one question of the form, or explains what the form still needs. */
+/** The State line of the model summary. Packages leave the model out, so most installs show Not installed. */
+export function decisionStateLabel(status: Pick<DecisionStatus, "available" | "loaded">) {
+  if (!status.available)
+    return "Not installed. In a source checkout, run npm run prepare:decision-model.";
+  return status.loaded
+    ? "Loaded in memory"
+    : "Not loaded. The first decision loads the model, which can take a minute.";
+}
+
 export function decisionQuestion(
   type: QuestionType,
   instructions: string,
@@ -213,13 +222,7 @@ export function DecisionModelPage({
               </div>
               <div>
                 <dt>State</dt>
-                <dd>
-                  {!status.available
-                    ? "Not installed. In a source checkout, run npm run prepare:decision-model."
-                    : status.loaded
-                      ? "Loaded in memory"
-                      : "Not loaded. The first decision loads the model, which can take a minute."}
-                </dd>
+                <dd>{decisionStateLabel(status)}</dd>
               </div>
             </>
           )}

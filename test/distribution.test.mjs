@@ -28,6 +28,7 @@ import {
 import {
   backendImports,
   checkoutNotices,
+  copyApplication,
   importedPackages,
   inventory,
   inventoryDirectories,
@@ -266,6 +267,39 @@ describe("distribution identities", () => {
     expect(nativeAllowed("sharp/lib/index.js", "linux", "x64")).toBe(true);
   });
 });
+describe("application files", () => {
+  it("copies the application and embedding model but never the Laya decision model", async () => {
+    const root = await temp();
+    const application = join(await temp(), "application");
+    for (const path of [
+      "dist/gateway/main.js",
+      "models/provenance.json",
+      "models/jinaai/jina-embeddings-v2-base-code/onnx/model_quantized.onnx",
+      "models/desplega/laya-onnx/english/fp32/encoder.onnx",
+      "models/desplega-other/kept.json",
+      "mcp.default.json",
+      "LICENSE",
+      "NOTICE",
+      "TRADEMARKS.md",
+    ]) {
+      await mkdir(dirname(join(root, path)), { recursive: true });
+      await writeFile(join(root, path), "fixture");
+    }
+    await copyApplication(root, application);
+    expect((await inventory(application)).map((entry) => entry.path).sort()).toEqual([
+      "LICENSE",
+      "NOTICE",
+      "TRADEMARKS.md",
+      "dist/gateway/main.js",
+      "mcp.default.json",
+      "models/desplega-other/kept.json",
+      "models/jinaai/jina-embeddings-v2-base-code/onnx/model_quantized.onnx",
+      "models/provenance.json",
+    ]);
+    await expect(stat(join(application, "models/desplega"))).rejects.toThrow();
+  });
+});
+
 describe("runtime-only dependencies", () => {
   async function staged() {
     const root = await temp();

@@ -127,7 +127,7 @@ for (const [source, name, size, hash] of pinned) {
 }
 await writeFile(
   resolve(root, "provenance.json"),
-  `${JSON.stringify({ model, assets }, null, 2)}\n`,
+  `${JSON.stringify({ model, assets, ...(decision ? { decisionModel, decisionAssets } : {}) }, null, 2)}\n`,
 );
 console.log(
   `Verified offline model assets (${pinned.reduce((sum, item) => sum + item[2], 0)} bytes)`,

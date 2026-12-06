@@ -4,6 +4,7 @@ import {
   DecisionAnswerView,
   DecisionModelPage,
   decisionQuestion,
+  decisionStateLabel,
   requestDecision,
 } from "./decision-model-page.js";
 
@@ -178,4 +179,12 @@ it("does not call the model for an incomplete form and reports a failed decision
   expect(await requestDecision(api, "id", form)).toEqual({
     error: "Wait for the current decision or cancel it.",
   });
+});
+
+it("says the model is not installed and names the script that adds it", () => {
+  expect(decisionStateLabel({ available: false, loaded: false })).toBe(
+    "Not installed. In a source checkout, run npm run prepare:decision-model.",
+  );
+  expect(decisionStateLabel({ available: true, loaded: false })).toMatch(/^Not loaded\./);
+  expect(decisionStateLabel({ available: true, loaded: true })).toBe("Loaded in memory");
 });
