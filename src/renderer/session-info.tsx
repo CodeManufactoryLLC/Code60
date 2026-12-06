@@ -1,5 +1,5 @@
 import { Menu, MenuItem, MenuItemRadioGroup } from "@carbon/react";
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { defaultableSelections } from "../bridge/index.js";
 import type { ModeChange, SessionState } from "../core/index.js";
 import { AgentLogo } from "./agent-logo.js";
@@ -389,7 +389,10 @@ export function SessionInfo({
   providerEditable = editable,
   switchingProvider = false,
   onSwitchProvider,
+  leading,
 }: {
+  /** Composer actions shown first, at the bottom left of the message area. */
+  leading?: ReactNode;
   harness?: string | undefined;
   state: SessionState | undefined;
   ended: boolean;
@@ -432,6 +435,7 @@ export function SessionInfo({
     !!onSaveDefault && defaultableSelections(state).some((c) => c.category === "model");
   return (
     <section className="chat-prompt-controls" aria-label="Session information">
+      {leading}
       {onSwitchProvider && providers && providers.length > 0 ? (
         <ProviderPicker
           harness={harness}

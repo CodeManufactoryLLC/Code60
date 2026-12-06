@@ -4,7 +4,7 @@ title: "Capabilities: Orchestration and Chat"
 domain: reference
 kind: reference
 status: active
-summary: Generated capability specs for Relay, Assistants, Custom Assistants, Projects, Workers, auto-approval, and activity display.
+summary: Generated capability specs for Relay, Assistants, Custom Assistants, Projects, Workers, auto-approval, activity display, and file attachments.
 updated: 2026-11-27
 code_refs:
   - src/contracts/knowledge.ts
@@ -119,3 +119,17 @@ Schema version: 1
 - Pages: none
 - Settings sections: none
 - Tools: `code60_get_activity_context`, `code60_report_activity`
+
+## Chat file attachments
+
+- ID: `chat-attachments`
+- Status: shipped
+- Purpose: Attach local text or code files to a project chat or Relay message; their text is delivered as labeled untrusted file content.
+- Access: Chat composer → bottom left → Attach files (paperclip)
+- Prerequisite: runtime
+- Agent access: human-only
+- Confirmation: Existing permissions apply.
+- Limits: UTF-8 text only (no images or binary). At most eight attachments per message, files and saved code references combined, and 8,000 characters per file; larger, empty or non-text files are refused by name, never truncated. Text is read once when chosen and kept with the draft until Send, Remove or app restart. Only the file name and text are sent; local paths never leave the picker. History shows attached file names. Undo returns attached files unsent.
+- Pages: none
+- Settings sections: none
+- Tools: none

@@ -745,11 +745,11 @@
       "domain": "reference",
       "kind": "reference",
       "status": "active",
-      "summary": "Generated capability specs for Relay, Assistants, Custom Assistants, Projects, Workers, auto-approval, and activity display.",
+      "summary": "Generated capability specs for Relay, Assistants, Custom Assistants, Projects, Workers, auto-approval, activity display, and file attachments.",
       "updated": "2026-11-27",
       "path": "knowledge/reference/capabilities/orchestration.md",
-      "lines": 122,
-      "bytes": 6841,
+      "lines": 136,
+      "bytes": 7750,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
@@ -771,7 +771,7 @@
       "updated": "2026-11-27",
       "path": "knowledge/reference/capabilities/workspace.md",
       "lines": 136,
-      "bytes": 8463,
+      "bytes": 8479,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
@@ -1090,7 +1090,7 @@
       "updated": "2026-11-28",
       "path": "knowledge/reference/faq/context-and-history.md",
       "lines": 75,
-      "bytes": 7230,
+      "bytes": 7356,
       "code_refs": [
         "src/application/memory-limits.ts",
         "src/application/relay-service.ts",

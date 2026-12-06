@@ -213,7 +213,7 @@ import { AgentSetup } from "./agent-setup.js";
 import { ApplicationAgents } from "./application-agents.js";
 import { BrowserAutomation } from "./browser-automation.js";
 import { ChatCheckpoints } from "./chat-checkpoints.js";
-import { savedChatReferences } from "./chat-reference.js";
+import { attachedChatFiles, displayedChatText, savedChatReferences } from "./chat-reference.js";
 import { ChatStore } from "./chat-store.js";
 import {
   CodebaseIndexService,
@@ -4503,6 +4503,7 @@ export class ApplicationHost {
         checkpointId: checkpoint.id,
         text: restored.text,
         ...(restored.references.length ? { references: restored.references } : {}),
+        ...(restored.files.length ? { files: restored.files } : {}),
       };
     } finally {
       session.rewinding = false;
@@ -4689,11 +4690,19 @@ export class ApplicationHost {
                 throw new Error("The reference belongs to another chat");
               return store;
             }));
+        if (request.files?.length)
+          deliveredText = (deliveredText ?? request.text) + attachedChatFiles(request.files);
+        const shownText = displayedChatText(
+          request.text,
+          request.files,
+          request.references?.length,
+        );
         await checkpoints.begin({
           runId: run.id,
           turn: run.turns + 1,
           text: request.text,
           references: request.references ?? [],
+          files: request.files ?? [],
           before: session.chatEvents.length,
           taskCount: session.tasks.length,
           title: session.title ?? null,
@@ -4717,7 +4726,7 @@ export class ApplicationHost {
         });
         const task = captureTask(
           session.tactic,
-          request.text,
+          shownText,
           run.turns + 1,
           this.workspace?.dir ?? null,
         );
@@ -4728,8 +4737,8 @@ export class ApplicationHost {
         try {
           await this.saveChat(session);
           if (session.restored || !ACTIVE_STATUSES.has(run.status))
-            await this.continueChat(session, request.text, undefined, deliveredText, task.id);
-          else this.conversations.send(session, request.text, undefined, deliveredText, task.id);
+            await this.continueChat(session, shownText, undefined, deliveredText, task.id);
+          else this.conversations.send(session, shownText, undefined, deliveredText, task.id);
         } catch (cause) {
           session.tasks = session.tasks.filter((entry) => entry !== task);
           session.taskId = previous;

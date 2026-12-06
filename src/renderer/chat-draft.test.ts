@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { OrchestrationChat } from "../bridge/index.js";
-import { ChatDraft, chatDraftKey } from "./chat-draft.js";
+import { attachmentKey, attachmentLabel, ChatDraft, chatDraftKey } from "./chat-draft.js";
 
 const attachment = {
   reference: {
@@ -155,7 +155,7 @@ describe("conversation drafts", () => {
     const saved = storage();
     const draft = new ChatDraft("key", saved);
     expect(draft.restore(draft.sent(), "Original correction", [attachment.reference])).toBe(true);
-    expect(draft.snapshot().attachments[0]?.reference).toEqual(attachment.reference);
+    expect(draft.snapshot().attachments[0]).toMatchObject({ reference: attachment.reference });
     expect(new ChatDraft("key", saved).snapshot().attachments).toEqual(
       draft.snapshot().attachments,
     );
@@ -221,5 +221,60 @@ describe("conversation drafts", () => {
     saved.setItem("key", "newer external value");
     draft.clear(sent);
     expect(saved.getItem("key")).toBe("newer external value");
+  });
+  it("keeps attached files with references under one limit across reload, Remove and Send", () => {
+    const saved = storage();
+    const draft = new ChatDraft("key", saved);
+    const file = { kind: "file" as const, name: "notes.md", text: "body" };
+    expect(draft.attach(file)).toEqual({ ok: true });
+    expect(draft.attach({ ...file })).toEqual({ ok: true, duplicate: true });
+    expect(draft.attach(attachment)).toEqual({ ok: true });
+    expect(draft.room()).toBe(6);
+    expect(attachmentLabel(file)).toBe("notes.md");
+    expect(attachmentLabel(attachment)).toBe(attachment.label);
+    expect(attachmentKey(file)).not.toBe(attachmentKey({ ...file, text: "other" }));
+    for (let i = 0; i < 6; i++) draft.attach({ ...file, name: `${i}.md` });
+    expect(draft.room()).toBe(0);
+    expect(draft.attach({ ...file, name: "9.md" })).toEqual({
+      ok: false,
+      reason: "limit-reached",
+      limit: 8,
+    });
+    expect(new ChatDraft("key", saved).snapshot().attachments).toEqual(
+      draft.snapshot().attachments,
+    );
+    draft.remove(0);
+    expect(new ChatDraft("key", saved).snapshot().attachments).not.toContainEqual(file);
+    const sent = draft.sent();
+    draft.clear(sent);
+    expect(saved.getItem("key:references")).toBeNull();
+  });
+  it("loads legacy saved references and drops invalid saved files without losing text", () => {
+    const saved = storage();
+    saved.setItem("key", "Keep this.");
+    saved.setItem("key:references", JSON.stringify([attachment]));
+    expect(new ChatDraft("key", saved).snapshot().attachments).toEqual([attachment]);
+    for (const bad of [
+      { kind: "file", name: "a/b.md", text: "x" },
+      { kind: "file", name: "a.md", text: "" },
+      { kind: "other", ...attachment },
+    ]) {
+      saved.setItem("key:references", JSON.stringify([bad]));
+      expect(new ChatDraft("key", saved).snapshot()).toMatchObject({
+        text: "Keep this.",
+        attachments: [],
+        storageError: expect.stringContaining("Draft could not be saved"),
+      });
+    }
+  });
+  it("restores attached files from an undone request", () => {
+    const saved = storage();
+    const draft = new ChatDraft("key", saved);
+    const files = [{ name: "a.md", text: "a" }];
+    expect(draft.restore(draft.sent(), "", [attachment.reference], files)).toBe(true);
+    expect(draft.snapshot().attachments).toEqual([
+      expect.objectContaining({ reference: attachment.reference }),
+      { kind: "file", name: "a.md", text: "a" },
+    ]);
   });
 });

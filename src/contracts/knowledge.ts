@@ -363,13 +363,22 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
     "At most eight removable references per message. Corrections use normal chat. Historical evidence does not restore worker ownership; partial changes do not imply success.",
   ),
   feature(
+    "chat-attachments",
+    "Chat file attachments",
+    "Attach local text or code files to a project chat or Relay message; their text is delivered as labeled untrusted file content.",
+    "Chat composer → bottom left → Attach files (paperclip)",
+    "runtime",
+    "human-only",
+    "UTF-8 text only (no images or binary). At most eight attachments per message, files and saved code references combined, and 8,000 characters per file; larger, empty or non-text files are refused by name, never truncated. Text is read once when chosen and kept with the draft until Send, Remove or app restart. Only the file name and text are sent; local paths never leave the picker. History shows attached file names. Undo returns attached files unsent.",
+  ),
+  feature(
     "apply-undo",
     "Checkpoints and message Undo",
     "Automatically checkpoint requests and integrate isolated worker edits; Undo restores covered files and rewinds conversation context without resending.",
     "Chat → latest user message → Undo",
     "runtime",
     "human-only",
-    "Zero-edit requests can rewind. The request and saved-code references return unsent. Direct-folder snapshots also rewind manual edits since their checkpoint; Git metadata and Code60 state are excluded. Direct preimages and current Undo reads allow 32 MiB total regular-file contents, 10,000 entries per folder and 64 directory levels; links are unsupported. Nested children share parent coverage; adding a parent after child execution needs a new request. Checkpoints have bounded 256 MiB storage and 100 prior requests. Interrupted Undo requires explicit recovery, even without a live provider. No automatic commit or reversal of external effects.",
+    "Zero-edit requests can rewind. The request, saved-code references and attached files return unsent. Direct-folder snapshots also rewind manual edits since their checkpoint; Git metadata and Code60 state are excluded. Direct preimages and current Undo reads allow 32 MiB total regular-file contents, 10,000 entries per folder and 64 directory levels; links are unsupported. Nested children share parent coverage; adding a parent after child execution needs a new request. Checkpoints have bounded 256 MiB storage and 100 prior requests. Interrupted Undo requires explicit recovery, even without a live provider. No automatic commit or reversal of external effects.",
     "Browser confirmation names request and targets, warns about replacing an unsent draft and direct-folder manual edits. Isolated conflicts block rather than overwrite newer edits.",
   ),
   feature(
@@ -801,7 +810,7 @@ export const CAPABILITY_CATEGORIES: readonly CapabilityCategory[] = [
     kbId: "KB-REF-001",
     title: "Capabilities: Orchestration and Chat",
     summary:
-      "Generated capability specs for Relay, Assistants, Custom Assistants, Projects, Workers, auto-approval, and activity display.",
+      "Generated capability specs for Relay, Assistants, Custom Assistants, Projects, Workers, auto-approval, activity display, and file attachments.",
     tags: ["capabilities", "orchestration", "chat", "reference"],
     capabilities: [
       "relay",
@@ -811,6 +820,7 @@ export const CAPABILITY_CATEGORIES: readonly CapabilityCategory[] = [
       "workers",
       "orchestration-permissions",
       "activity",
+      "chat-attachments",
     ],
   },
   {
