@@ -41,6 +41,8 @@ export interface GithubWriteNotice {
 }
 /** How often the page reads the open project's repository again while it is showing. */
 export const githubPollIntervalMs = 60_000;
+/** How often the page reads the connection while a sign-in waits for the user on GitHub. */
+export const githubSignInPollMs = 5_000;
 
 export const initialGithubView: GithubView = {
   connection: "loading",
@@ -65,6 +67,17 @@ export const githubProblemText: Record<GithubProblem, string> = {
   "invalid-response": "GitHub sent an unexpected response",
   conflict: "GitHub refused this change in the item's current state",
 };
+
+/** How long before a token expires the page starts warning about it. */
+const githubExpiryWarningMs = 7 * 24 * 60 * 60 * 1000;
+
+/** True when the working token expires within `githubExpiryWarningMs` of `now`. */
+export function githubTokenExpiring(connection: GithubView["connection"], now: number): boolean {
+  const expiresAt = typeof connection === "object" ? connection.token?.expiresAt : null;
+  if (!expiresAt) return false;
+  const time = Date.parse(expiresAt);
+  return !Number.isNaN(time) && time - now <= githubExpiryWarningMs;
+}
 
 /** True when the backend holds a token, so it can be replaced, removed or rechecked. */
 export const githubHasToken = (connection: GithubView["connection"]): boolean =>
@@ -411,6 +424,23 @@ export function createGithubModel(api: Api, publish: (view: GithubView) => void)
       });
     },
     disconnect: () => change({ action: "disconnect" }),
+    /** Start GitHub sign-in; the backend then waits for the user to enter the code on GitHub. */
+    signIn: () =>
+      change({
+        action: "sign-in",
+        ...(githubNeedsMemory(view.connection) ? { temporary: true } : {}),
+      }),
+    cancelSignIn: () => change({ action: "cancel-sign-in" }),
+    /**
+     * Read the connection again while a sign-in waits, for a timer: the backend connects once
+     * the user has entered the code on GitHub, and the page then reads the repository.
+     */
+    watchSignIn: async () => {
+      if (!live || !loaded || view.pending || typeof view.connection !== "object") return;
+      if (view.connection.signIn?.state !== "waiting") return;
+      const token = ++sequence;
+      if (await status(token)) await read(token);
+    },
     /**
      * Make one change on the shown repository, through the project it was listed for. It is the
      * user's own click: nothing is sent while another change is under way, and nothing is sent

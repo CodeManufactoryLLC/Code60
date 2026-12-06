@@ -9,6 +9,7 @@ updated: 2026-12-05
 code_refs:
   - src/application/github-port.ts
   - src/application/github-octokit.ts
+  - src/application/github-device.ts
   - src/application/github.ts
   - src/application/host-github.ts
   - src/application/host-chat-tools.ts
@@ -30,7 +31,7 @@ tags:
 
 # ADR: GitHub Integration on Octokit Behind a Code60 Port
 
-Status: accepted 2026-12-05. Steps 2 to 4 of section 2.7 are implemented; step 5 is not.
+Status: accepted 2026-12-05. Steps 2 to 5 of section 2.7 are implemented.
 
 ## 1. Context and motivation
 
@@ -87,9 +88,14 @@ The GitHub page and the agent tools keep sharing one `GithubService`.
 
 ### 2.6 Authentication
 
-- A `TokenProvider` sits behind the adapter, so a token can be refreshed for each request.
-- Keep the personal access token, and prefer fine-grained tokens in the page copy.
-- Evaluate a GitHub App with device-flow user tokens for per-repository permissions and expiring tokens. Open question: whether refreshing those tokens needs a client secret that a desktop app cannot keep.
+- Keep the personal access token. The page recommends fine-grained tokens, names the token's type, and shows GitHub's expiry (`github-authentication-token-expiration`), warning a week ahead. Done.
+- The service reads the credential for every request and renews a sign-in there; no separate `TokenProvider` was needed.
+- GitHub App sign-in, evaluated 2026-12-05:
+  - The web flow needs the client secret to exchange the code and to refresh, even with PKCE (supported since July 2025). A desktop app cannot keep a secret, so it is out.
+  - The device flow needs no secret, for sign-in or refresh. User tokens last 8 hours; refresh tokens last 6 months and rotate on each use.
+  - Costs: one registered GitHub App that each user installs; a second origin, `github.com/login/*`; the refresh token in the keychain; a renewal with no answer may spend the refresh token, so the user signs in again. Device flow is easier to phish than a redirect.
+  - Decided 2026-12-05: device flow beside the token, in `github-device.ts`. `GITHUB_APP` holds the public Client ID and slug of the Code60 GitHub Plugin app (`SEC-4.5.10`).
+  - The keychain entry holds the token or the sign-in. The service renews about five minutes before expiry, once for all callers, and stores the rotated pair first.
 - GitHub Enterprise Server and more than one account stay out of scope. The port allows a per-connection origin later, but that needs its own change to `SEC-4.5.3`.
 
 ### 2.7 Sequence
@@ -98,7 +104,7 @@ The GitHub page and the agent tools keep sharing one `GithubService`.
 2. Port (`github-port.ts`) and Octokit adapter (`github-octokit.ts`) replace `github-client.ts`, same behavior, reads only. Done.
 3. Shared reads, ETags, rate-limit pause and GraphQL overview. Done.
 4. Writes (comment, merge at the shown head, close or reopen, rerun failed checks) from the page, then from agent tools behind Code60's own ask. Done.
-5. Authentication upgrade.
+5. Authentication upgrade: token type and expiry, and GitHub App device-flow sign-in with renewal (section 2.6). Done.
 
 ## 3. Tradeoffs
 
