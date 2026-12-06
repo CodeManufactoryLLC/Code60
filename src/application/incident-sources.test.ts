@@ -4,6 +4,7 @@ import {
   collectRunIncidents,
   collectSchedulerIncidents,
   collectWorkflowIncidents,
+  collectWorkflowLoop,
   INCIDENT_ORIGINS,
   type SchedulerExecutionEntry,
 } from "./incident-sources.js";
@@ -97,6 +98,68 @@ describe("workflow incidents", () => {
       expect(event.howToFix).toBe(
         "Sign in to the provider on Providers, then resume the workflow.",
       );
+  });
+});
+
+describe("workflow loops", () => {
+  const at = "2026-12-03T10:00:00.000Z";
+  const looping = (overrides: Partial<WorkflowSnapshot> = {}): WorkflowSnapshot => ({
+    runId: "00000000-0000-4000-8000-000000000009",
+    status: "running",
+    tasks: [
+      { index: 0, name: "Add API", state: "accepted" },
+      { index: 1, name: "Fix tests", state: "repairing" },
+    ],
+    activeTaskIndex: 1,
+    eventCursor: 9,
+    phase: "worker",
+    attempts: ["Tests fail"],
+    loop: {
+      repairsUsed: 1,
+      repairsAllowed: 2,
+      retriesUsed: 0,
+      retriesAllowed: 2,
+      lastReason: "Tests fail",
+    },
+    accepted: [],
+    ...overrides,
+  });
+
+  it("lists a running task that is repairing or retrying with its counters", () => {
+    expect(collectWorkflowLoop("W1", "Ship it", looping(), at)).toEqual({
+      workflowId: "W1",
+      name: "Ship it",
+      task: "Fix tests",
+      taskIndex: 1,
+      taskCount: 2,
+      phase: "worker",
+      repairsUsed: 1,
+      repairsAllowed: 2,
+      retriesUsed: 0,
+      retriesAllowed: 2,
+      reason: "Tests fail",
+      since: at,
+      updatedAt: at,
+    });
+    const retry = collectWorkflowLoop(
+      "W1",
+      "Ship it",
+      looping({
+        phase: "verifier",
+        loop: { repairsUsed: 0, repairsAllowed: 2, retriesUsed: 1, retriesAllowed: 2 },
+      }),
+      at,
+    );
+    expect(retry).toMatchObject({ phase: "verifier", retriesUsed: 1, reason: null });
+  });
+
+  it("leaves out a first attempt, a pause, a question and an ended run", () => {
+    const fresh = { repairsUsed: 0, repairsAllowed: 2, retriesUsed: 0, retriesAllowed: 2 };
+    expect(collectWorkflowLoop("W1", "Ship it", looping({ loop: fresh }), at)).toBeNull();
+    for (const status of ["paused", "needs_input", "failed", "completed"] as const)
+      expect(collectWorkflowLoop("W1", "Ship it", looping({ status }), at)).toBeNull();
+    const { loop: _loop, ...withoutLoop } = looping();
+    expect(collectWorkflowLoop("W1", "Ship it", withoutLoop, at)).toBeNull();
   });
 });
 

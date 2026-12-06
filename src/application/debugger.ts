@@ -6,6 +6,7 @@ import {
   DEBUG_STATE_FORMAT,
   type DebugAutonomyDomain,
   type DebugCase,
+  type DebugLoop,
   type DebugPersistedState,
   type DebugRepairAttempt,
   type DebugRequest,
@@ -97,6 +98,11 @@ const emptyState = (): DebugPersistedState => ({
   cases: [],
 });
 
+/** Whether two loop rows show the same thing; the update time alone is no change. */
+function sameLoop(a: DebugLoop, b: DebugLoop): boolean {
+  return JSON.stringify({ ...a, updatedAt: "" }) === JSON.stringify({ ...b, updatedAt: "" });
+}
+
 /**
  * The Supervisor (ad-hoc-plans/autonomy-supervisor-design.md). Keeps the case list in
  * `$XDG_STATE_HOME/code60/debugger`, folds in what Health Check, Heartbeat and the failure
@@ -124,6 +130,8 @@ export class DebuggerService {
   private cancelWake: (() => void) | undefined;
   private readonly schedule: NonNullable<DebuggerPorts["schedule"]>;
   private readonly listeners = new Set<(snapshot: DebugSnapshot) => void>();
+  /** Live workflow repair loops by workflow record id; never persisted, never cases. */
+  private readonly loops = new Map<string, DebugLoop>();
 
   constructor(private readonly ports: DebuggerPorts) {
     this.now = ports.now ?? (() => new Date());
@@ -223,6 +231,7 @@ export class DebuggerService {
       repairing: [...this.repairing],
       relayEscalation: this.state.relayEscalation,
       relayReady: this.relayReady(),
+      loops: [...this.loops.values()].sort((a, b) => a.since.localeCompare(b.since)),
     });
   }
 
@@ -306,6 +315,24 @@ export class DebuggerService {
       this.now(),
     );
     await this.persist();
+    this.emit();
+  }
+
+  /**
+   * A workflow's live repair loop, or null when it has none. Read-only: it changes the list the
+   * Debugger shows and nothing else, so a loop never climbs the ladder.
+   */
+  observeLoop(workflowId: string, loop: DebugLoop | null): void {
+    const previous = this.loops.get(workflowId);
+    if (!loop) {
+      if (previous && this.loops.delete(workflowId)) this.emit();
+      return;
+    }
+    if (!previous && this.loops.size >= DEBUG_LIMITS.loops) return;
+    const since = previous && previous.taskIndex === loop.taskIndex ? previous.since : loop.since;
+    const next = { ...loop, since };
+    if (previous && sameLoop(previous, next)) return;
+    this.loops.set(workflowId, next);
     this.emit();
   }
 

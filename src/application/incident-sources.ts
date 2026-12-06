@@ -1,4 +1,5 @@
 import {
+  type DebugLoop,
   type IncidentEvent,
   isSignInRequired,
   type Snapshot,
@@ -116,6 +117,41 @@ export function collectWorkflowIncidents(
       link: { kind: "page", id: "workflows", label: "Workflows" },
     },
   ];
+}
+
+/**
+ * A workflow task that is repairing or retrying right now, for the Debugger's live list. Only a
+ * running task that has used a repair or a fresh-session retry counts; a paused run, a question
+ * for a person and an ended run return null, so the row leaves the list. It is never a case:
+ * the engine is still handling it, so nothing briefs Relay or asks a person.
+ */
+export function collectWorkflowLoop(
+  recordId: string,
+  name: string,
+  snapshot: WorkflowSnapshot,
+  observedAt: string,
+): DebugLoop | null {
+  const loop = snapshot.loop;
+  const index = snapshot.activeTaskIndex;
+  if (snapshot.status !== "running" || !loop || index === null) return null;
+  if (loop.repairsUsed === 0 && loop.retriesUsed === 0) return null;
+  const task = snapshot.tasks[index];
+  if (!task) return null;
+  return {
+    workflowId: recordId,
+    name,
+    task: task.name,
+    taskIndex: index,
+    taskCount: snapshot.tasks.length,
+    phase: snapshot.phase ?? "worker",
+    repairsUsed: loop.repairsUsed,
+    repairsAllowed: loop.repairsAllowed,
+    retriesUsed: loop.retriesUsed,
+    retriesAllowed: loop.retriesAllowed,
+    reason: loop.lastReason ?? null,
+    since: observedAt,
+    updatedAt: observedAt,
+  };
 }
 
 const RUN_CODES = {

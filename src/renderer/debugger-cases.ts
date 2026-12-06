@@ -7,6 +7,7 @@ import {
   type DebugAutonomyDomain,
   type DebugCase,
   type DebugDeepLink,
+  type DebugLoop,
   type DebugRepairAttempt,
   type DebugSnapshot,
   type DebugSymptom,
@@ -43,12 +44,14 @@ export function formatDebugDue(at: string, now: Date): string {
   return `in ${formatDebugMinutes(minutes)}`;
 }
 
-/** Who has held a case, in ladder order. */
-export type DebugHolder = "code60" | "relay" | "person";
+/** Who has held a problem: the ladder's rungs in order, or a workflow's own agents. */
+export type DebugHolder = "code60" | "relay" | "person" | "worker" | "verifier";
 export const DEBUG_HOLDER_LABELS: Readonly<Record<DebugHolder, string>> = {
   code60: "Code60",
   relay: "Relay",
   person: "You",
+  worker: "Workflow worker",
+  verifier: "Workflow verifier",
 };
 
 export type DebugCaseFilter = "all" | "waiting" | "active" | "resolved";
@@ -62,21 +65,39 @@ export const DEBUG_CASE_FILTERS: readonly { id: DebugCaseFilter; label: string }
 /** How far a case got: fixed, closed by a person, being worked on, not yet, or waiting on you. */
 export type DebugHandledStatus = "fixed" | "closed" | "working" | "pending" | "waiting";
 
-export interface DebugCaseRow {
-  item: DebugCase;
+/** The five answers every row gives, whatever kind of problem it is. */
+interface DebugRowAnswers {
+  id: string;
+  title: string;
   open: boolean;
   bucket: Exclude<DebugCaseFilter, "all">;
+  /** When the row last changed; rows sort newest first within a bucket. */
+  sortAt: string;
   /** 1. Which problem was detected, by which check, and when. */
-  detected: { area: string; by: string; at: string; summary: string };
-  /** 2. Everyone the case was escalated to so far, and who holds it now. */
-  escalation: { trail: DebugHolder[]; current: DebugHolder | null; why?: string };
+  detected: { area: string; by: string; at: string; summary: string; detail?: string };
+  /** 2. Everyone the problem was escalated to so far, and who holds it now. */
+  escalation: { trail: DebugHolder[]; current: DebugHolder | null; why?: string; note?: string };
   /** 3. Whether the holder handled it. */
   handled: { status: DebugHandledStatus; text: string; at?: string; question?: string };
-  /** 4. The one step scheduled next, and when. */
-  scheduled: { text: string; at?: string; due?: string };
-  /** 5. Repairs and Relay briefs used and left. */
+  /** 4. The one step scheduled next, and when or what follows. */
+  scheduled: { text: string; at?: string; due?: string; detail?: string };
+  /** 5. Repairs and Relay briefs (or a workflow's repairs and retries) used and left. */
   retries: { repairs: string; relay: string };
 }
+
+/** A Supervisor case. */
+export interface DebugCaseRow extends DebugRowAnswers {
+  kind: "case";
+  item: DebugCase;
+}
+
+/** A workflow task repairing or retrying right now. Live, never escalated, never a case. */
+export interface DebugLoopRow extends DebugRowAnswers {
+  kind: "loop";
+  loop: DebugLoop;
+}
+
+export type DebugProblemRow = DebugCaseRow | DebugLoopRow;
 
 const ATTEMPT_OUTCOMES: Readonly<Record<DebugRepairAttempt["outcome"], string>> = {
   resolved: "Fixed",
@@ -285,8 +306,12 @@ export function debugCaseRow(
   const open = item.state === "open";
   const inRepair = open && snapshot.repairing.includes(item.id);
   return {
+    kind: "case",
     item,
+    id: item.id,
+    title: item.title,
     open,
+    sortAt: item.resolvedAt ?? item.updatedAt,
     bucket: !open ? "resolved" : item.owner === "person" && !inRepair ? "waiting" : "active",
     detected: {
       area: DEBUG_SUBJECT_LABELS[item.subject.kind],
@@ -304,6 +329,75 @@ export function debugCaseRow(
   };
 }
 
+const WORKFLOWS_LINK: DebugDeepLink = { kind: "page", id: "workflows", label: "Workflows" };
+
+/** What the workflow engine does if the verifier rejects the current attempt. */
+function nextLoopStep(loop: DebugLoop): string {
+  if (loop.repairsUsed < loop.repairsAllowed)
+    return `repair pass ${loop.repairsUsed + 1} of ${loop.repairsAllowed}`;
+  if (loop.retriesUsed < loop.retriesAllowed)
+    return `fresh-session retry ${loop.retriesUsed + 1} of ${loop.retriesAllowed}`;
+  return "the workflow fails and comes here as a problem";
+}
+
+/** One live workflow repair loop as the same five answers a case gives. */
+export function debugLoopRow(loop: DebugLoop): DebugLoopRow {
+  const retrying = loop.repairsUsed === 0;
+  const attempt = retrying
+    ? `fresh-session retry ${loop.retriesUsed} of ${loop.retriesAllowed}`
+    : `repair pass ${loop.repairsUsed} of ${loop.repairsAllowed}`;
+  const verifying = loop.phase === "verifier";
+  const repairsLeft = Math.max(0, loop.repairsAllowed - loop.repairsUsed);
+  const retriesLeft = Math.max(0, loop.retriesAllowed - loop.retriesUsed);
+  return {
+    kind: "loop",
+    loop,
+    id: `loop:${loop.workflowId}`,
+    title: `Workflow: ${loop.name}`,
+    open: true,
+    bucket: "active",
+    sortAt: loop.updatedAt,
+    detected: {
+      area: DEBUG_SUBJECT_LABELS.workflow,
+      by: "the workflow engine",
+      at: loop.since,
+      summary: loop.reason ?? "A task was sent back for another attempt.",
+      detail: `Task ${loop.taskIndex + 1} of ${loop.taskCount}: ${loop.task}. ${
+        loop.reason ? `Latest reason: ${loop.reason}` : "No reason was given."
+      }`,
+    },
+    escalation: {
+      trail: verifying ? ["worker", "verifier"] : ["worker"],
+      current: verifying ? "verifier" : "worker",
+      note: "Not escalated while repairs or retries are left.",
+    },
+    handled: {
+      status: "working",
+      text: verifying
+        ? `Not yet, the verifier is checking ${attempt}`
+        : `Not yet, the worker is on ${attempt}`,
+      at: loop.since,
+    },
+    scheduled: verifying
+      ? { text: "Verifier's verdict", detail: `If it rejects: ${nextLoopStep(loop)}.` }
+      : {
+          text: `Verifier checks ${attempt}`,
+          detail: `If it rejects: ${nextLoopStep(loop)}.`,
+        },
+    retries: {
+      repairs: `Repair ${loop.repairsUsed} of ${loop.repairsAllowed}, retry ${loop.retriesUsed} of ${loop.retriesAllowed}`,
+      relay: `${plural(repairsLeft, "repair")} and ${plural(retriesLeft, "retry", "retries")} left`,
+    },
+  };
+}
+
+/** Actions a live loop offers: only the way to its workflow. */
+export function debugLoopActions(options: { canNavigate: boolean }): DebugCaseAction[] {
+  return options.canNavigate
+    ? [{ id: "link", label: "Open Workflows", disabled: false, link: WORKFLOWS_LINK }]
+    : [];
+}
+
 const BUCKET_ORDER: Readonly<Record<DebugCaseRow["bucket"], number>> = {
   waiting: 0,
   active: 1,
@@ -318,17 +412,38 @@ export function debugCaseRows(
   snapshot: Pick<DebugSnapshot, "open" | "history" | "autonomy" | "repairing" | "relayEscalation">,
   now: Date,
 ): DebugCaseRow[] {
-  const sortKey = (row: DebugCaseRow) => row.item.resolvedAt ?? row.item.updatedAt;
-  return [...snapshot.open, ...snapshot.history]
-    .map((item) => debugCaseRow(item, snapshot, now))
-    .sort(
-      (a, b) =>
-        BUCKET_ORDER[a.bucket] - BUCKET_ORDER[b.bucket] || sortKey(b).localeCompare(sortKey(a)),
-    );
+  return sortRows(
+    [...snapshot.open, ...snapshot.history].map((i) => debugCaseRow(i, snapshot, now)),
+  );
+}
+
+function sortRows<T extends DebugProblemRow>(rows: T[]): T[] {
+  return rows.sort(
+    (a, b) => BUCKET_ORDER[a.bucket] - BUCKET_ORDER[b.bucket] || b.sortAt.localeCompare(a.sortAt),
+  );
+}
+
+/**
+ * Every problem in one list: the cases, and the workflow tasks repairing right now (in
+ * progress). A snapshot from before loops existed has none.
+ */
+export function debugProblemRows(
+  snapshot: Pick<
+    DebugSnapshot,
+    "open" | "history" | "autonomy" | "repairing" | "relayEscalation" | "loops"
+  >,
+  now: Date,
+): DebugProblemRow[] {
+  return sortRows<DebugProblemRow>([
+    ...debugCaseRows(snapshot, now),
+    ...(snapshot.loops ?? []).map(debugLoopRow),
+  ]);
 }
 
 /** How many rows each filter shows. */
-export function debugFilterCounts(rows: readonly DebugCaseRow[]): Record<DebugCaseFilter, number> {
+export function debugFilterCounts(
+  rows: readonly Pick<DebugProblemRow, "bucket">[],
+): Record<DebugCaseFilter, number> {
   const counts: Record<DebugCaseFilter, number> = {
     all: rows.length,
     waiting: 0,
@@ -339,10 +454,10 @@ export function debugFilterCounts(rows: readonly DebugCaseRow[]): Record<DebugCa
   return counts;
 }
 
-export function filterDebugRows(
-  rows: readonly DebugCaseRow[],
+export function filterDebugRows<T extends Pick<DebugProblemRow, "bucket">>(
+  rows: readonly T[],
   filter: DebugCaseFilter,
-): DebugCaseRow[] {
+): T[] {
   return filter === "all" ? [...rows] : rows.filter((row) => row.bucket === filter);
 }
 

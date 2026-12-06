@@ -24,11 +24,13 @@ import {
 import {
   renderGlobalRules,
   renderWorkflowTurn,
+  WORKFLOW_LOOP_REASON_MAX,
   WORKFLOW_VERDICT_REPAIR,
   type WorkflowEvent,
+  type WorkflowLoop,
   type WorkflowSnapshot,
 } from "../contracts/index.js";
-import { PRIVATE_DIRECTORY_MODE, PRIVATE_FILE_MODE } from "../platform/index.js";
+import { diagnosticText, PRIVATE_DIRECTORY_MODE, PRIVATE_FILE_MODE } from "../platform/index.js";
 import { isBuiltinCodebaseSearchPermission } from "./codebase-chunker.js";
 import { type SessionResourceFactory, sessionResourceAgents } from "./session-resources.js";
 import {
@@ -271,6 +273,37 @@ export function parseWorkflowAgentJson(raw: string): unknown {
     }
   }
   return undefined;
+}
+
+const ABSOLUTE_PATH = /(^|[\s'"`([=:,])(?:~|[A-Za-z]:)?[\\/][^\s'"`)\],;]+/g;
+
+/**
+ * A repair reason fit for the Debugger: one line, credentials and absolute paths removed, and
+ * bounded. The reason is the verifier's verdict or an error message, never a prompt.
+ */
+export function workflowLoopReason(reason: string, repository: string): string | undefined {
+  const line = diagnosticText(reason.split(repository).join("[repository]"), 4_096)
+    .replace(ABSOLUTE_PATH, "$1[path]")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!line) return undefined;
+  return line.length <= WORKFLOW_LOOP_REASON_MAX
+    ? line
+    : `${line.slice(0, WORKFLOW_LOOP_REASON_MAX - 1)}…`;
+}
+
+function loopCounters(run: StoredRun): WorkflowLoop | undefined {
+  if (isTerminal(run.status)) return undefined;
+  const looping = run.repairsUsed > 0 || run.generation > 0;
+  const last = looping ? run.attempts.at(-1) : undefined;
+  const lastReason = last ? workflowLoopReason(last, run.plan.repository) : undefined;
+  return {
+    repairsUsed: run.repairsUsed,
+    repairsAllowed: run.plan.repairs,
+    retriesUsed: run.generation,
+    retriesAllowed: run.plan.retries,
+    ...(lastReason ? { lastReason } : {}),
+  };
 }
 
 function taskState(run: StoredRun, index: number): TaskState {
@@ -542,6 +575,7 @@ export class WorkflowEngine {
     if (!row) throw new Error("Unknown workflow.");
     const r = JSON.parse(String(row.body)) as StoredRun;
     const lastAccepted = r.accepted.at(-1);
+    const loop = loopCounters(r);
     return {
       runId: id,
       provider: r.plan.provider,
@@ -560,6 +594,7 @@ export class WorkflowEngine {
       ...(r.question ? { decision: r.question } : {}),
       ...(r.failure ? { reason: r.failure } : {}),
       attempts: r.attempts,
+      ...(loop ? { loop } : {}),
       ...(r.status === "completed" && lastAccepted
         ? { result: lastAccepted.result, verdict: lastAccepted.verdict }
         : {}),

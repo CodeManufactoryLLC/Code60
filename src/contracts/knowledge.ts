@@ -579,7 +579,7 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
   feature(
     "debugger",
     "Debugger",
-    "One Problems table lists every case, open and resolved, with five answers each: what was detected and by which check, who it was escalated to (Code60, then Relay, then you), whether it was handled, what is scheduled next, and the repairs and Relay briefs used and left. Filter by status; expand a case for its fix, runbook and timeline. Code60 repairs what its catalog covers; what it cannot repair goes to Relay; only what neither can fix reaches you. Cases come from Health Check, Maintenance, failed jobs, workflows and agent runs. Diagnose everything runs the passive Health Check probes; each open case's menu offers Check again, Ask Relay and Repair now.",
+    "One Problems table lists every case, open and resolved, with five answers each: what was detected and by which check, who it was escalated to (Code60, then Relay, then you), whether it was handled, what is scheduled next, and the repairs and Relay briefs used and left. Filter by status; expand a row for details. Code60 repairs what its catalog covers; what it cannot repair goes to Relay; only what neither can fix reaches you. Cases come from Health Check, Maintenance, failed jobs, workflows and agent runs; repairing workflows show live. Diagnose everything runs the passive Health Check probes; each open case's menu offers Check again, Ask Relay and Repair now.",
     "System → Debugger (also Apps → Debugger)",
     "none",
     "existing-tools",

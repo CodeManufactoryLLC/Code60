@@ -1379,7 +1379,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/runtime.md",
       "lines": 123,
-      "bytes": 10230,
+      "bytes": 10238,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
