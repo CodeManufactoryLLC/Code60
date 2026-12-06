@@ -808,7 +808,7 @@
       "updated": "2026-12-05",
       "path": "knowledge/architecture/decisions/plugin-seam.md",
       "lines": 115,
-      "bytes": 6479,
+      "bytes": 6440,
       "code_refs": [
         "src/contracts/navigation.ts",
         "src/contracts/knowledge.ts",
@@ -1726,7 +1726,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/plugins.md",
       "lines": 52,
-      "bytes": 2409,
+      "bytes": 2931,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"

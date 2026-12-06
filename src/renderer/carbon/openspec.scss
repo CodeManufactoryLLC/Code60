@@ -220,4 +220,74 @@
     flex: none;
     color: var(--cds-text-secondary);
   }
+
+  // A row: the item, then its More actions menu on changes.
+  .openspec-row {
+    display: flex;
+    align-items: center;
+    border-block-end: 1px solid var(--cds-border-subtle-01);
+    background: var(--cds-layer-01);
+
+    &:last-child {
+      border-block-end: 0;
+    }
+
+    > .openspec-item {
+      flex: 1;
+      min-inline-size: 0;
+      border-block-end: 0;
+    }
+  }
+
+  .openspec-validation {
+    margin-block-end: space.$spacing-05;
+    padding: space.$spacing-04;
+    border: 1px solid var(--cds-border-subtle-01);
+    background: var(--cds-layer-01);
+
+    > header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: space.$spacing-03;
+    }
+
+    h2 {
+      @include type.type-style('heading-02');
+      margin: 0;
+    }
+
+    h3 {
+      @include type.type-style('heading-01');
+      margin: space.$spacing-04 0 space.$spacing-02;
+      overflow-wrap: anywhere;
+    }
+
+    ul {
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+
+    li {
+      padding-block: space.$spacing-02;
+      overflow-wrap: anywhere;
+    }
+
+    code {
+      margin-inline-end: space.$spacing-02;
+    }
+  }
+
+  .openspec-issue {
+    @include type.type-style('label-01');
+    display: inline-block;
+    min-inline-size: 4rem;
+    color: var(--cds-text-secondary);
+  }
+
+  .openspec-issue-error {
+    color: var(--cds-text-error);
+  }
 }

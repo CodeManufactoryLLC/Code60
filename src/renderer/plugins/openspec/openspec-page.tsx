@@ -2,15 +2,18 @@ import { ContentSwitcher, Switch, Tab, TabList, TabPanel, TabPanels, Tabs } from
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type {
   OpenSpecChange,
+  OpenSpecCli,
   OpenSpecDocument,
   OpenSpecOverview,
   OpenSpecSpec,
   OpenSpecTaskList,
+  OpenSpecValidation,
   Snapshot,
 } from "../../../bridge/index.js";
 import {
   Button as AppButton,
   ChatMarkdown,
+  DropdownMenu,
   ErrorNotice,
   errorMessage,
   PageTitle,
@@ -23,6 +26,7 @@ import {
   projectLabel,
   selectedPluginProject,
 } from "../projects.js";
+import { cliNote, NewChangeDialog, ValidationResults } from "./openspec-actions.js";
 import type { OpenSpecApi } from "./openspec-api.js";
 import {
   DELTA_HEADINGS,
@@ -87,7 +91,73 @@ export function OpenSpecPage({
   const projects = pluginProjects(snapshot.openProjects ?? [], snapshot.projects ?? []);
   const project = selectedPluginProject(projects, chosen);
   const identity = pluginProjectIdentity(project, snapshot.databaseEpoch);
-  const identityKey = identity && JSON.stringify(identity);
+  // A command action in any window bumps the plugin's revision, so every OpenSpec page re-reads.
+  const revision = snapshot.pluginRevisions?.openspec ?? 0;
+  const identityKey = identity && `${JSON.stringify(identity)}:${revision}`;
+  const cli = useLoaded<OpenSpecCli>(
+    `cli:${refreshes}`,
+    () => api.cli(),
+    "Could not check for the openspec command.",
+  );
+  const [busy, setBusy] = useState<string | null>(null);
+  const [actionError, setActionError] = useState("");
+  const [validation, setValidation] = useState<OpenSpecValidation | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [createError, setCreateError] = useState("");
+  const ready = cli.state === "ready" && cli.value.installed;
+  /** Runs one command action at a time and reports its failure above the list. */
+  async function act(name: string, action: () => Promise<void>, failure: string) {
+    if (busy) return;
+    setBusy(name);
+    setActionError("");
+    try {
+      await action();
+    } catch (cause) {
+      setActionError(`${failure} ${errorMessage(cause, "Try again.")}`);
+    } finally {
+      setBusy(null);
+    }
+  }
+  const validate = (name?: string) =>
+    act(
+      "validate",
+      async () => {
+        if (!identity) return;
+        setValidation(await api.validate(name ? { ...identity, name } : identity));
+      },
+      "Could not validate.",
+    );
+  const archive = (name: string) =>
+    act(
+      "archive",
+      async () => {
+        if (!identity) return;
+        const archived = await api.archive({ ...identity, name });
+        if (!archived) return;
+        // Earlier results describe the folder before the archive.
+        setValidation(null);
+        setItem(undefined);
+        setRefreshes((count) => count + 1);
+      },
+      `Could not archive ${name}.`,
+    );
+  async function create(request: { name: string; description?: string }) {
+    if (!identity || busy) return;
+    setBusy("create");
+    setCreateError("");
+    try {
+      const created = await api.create({ ...identity, ...request });
+      setCreating(false);
+      setValidation(null);
+      setView("changes");
+      setItem(created.name);
+      setRefreshes((count) => count + 1);
+    } catch (cause) {
+      setCreateError(`Could not create ${request.name}. ${errorMessage(cause, "Try again.")}`);
+    } finally {
+      setBusy(null);
+    }
+  }
   const overview = useLoaded<OpenSpecOverview>(
     identityKey && `${identityKey}:${refreshes}`,
     () => (identity ? api.overview(identity) : Promise.reject(new Error("Choose a project"))),
@@ -112,6 +182,9 @@ export function OpenSpecPage({
     },
     "Could not read it.",
   );
+  const found = overview.state === "ready" && overview.value.found;
+  const note =
+    cli.state === "failed" ? cli.error : cliNote(cli.state === "ready" ? cli.value : undefined);
   const markdown = (text: string) => <ChatMarkdown text={text} openLink={api.openWebLink} />;
 
   if (!project)
@@ -168,7 +241,30 @@ export function OpenSpecPage({
   return (
     <main className="openspec-page" aria-label="OpenSpec">
       <header className="table-controls">
-        <PageTitle page="openspec" className="table-title" actionBarItems={controls} />
+        <PageTitle
+          page="openspec"
+          className="table-title"
+          primaryAction={{
+            id: "openspec-new-change",
+            label: "New change",
+            disabled: !ready || busy !== null || !found,
+            reason: !found ? "This project has no openspec folder" : (note ?? undefined),
+            run: () => {
+              setCreateError("");
+              setCreating(true);
+            },
+          }}
+          actions={[
+            {
+              id: "openspec-validate",
+              label: "Validate all",
+              disabled: !ready || busy !== null || !found,
+              reason: note ?? undefined,
+              run: () => void validate(),
+            },
+          ]}
+          actionBarItems={controls}
+        />
         {projects.length === 1 && (
           <p className="openspec-path" title={project.path}>
             {projectLabel(project.path)}
@@ -176,6 +272,22 @@ export function OpenSpecPage({
         )}
       </header>
       {overview.state === "failed" && <ErrorNotice message={overview.error} />}
+      {found && note && <p className="openspec-note">{note}</p>}
+      {actionError && <ErrorNotice message={actionError} />}
+      {busy === "validate" && <p className="openspec-note">Running openspec validate…</p>}
+      {busy === "archive" && <p className="openspec-note">Running openspec archive…</p>}
+      {validation && <ValidationResults result={validation} onClose={() => setValidation(null)} />}
+      {creating && (
+        <NewChangeDialog
+          taken={
+            overview.state === "ready" ? overview.value.changes.map((change) => change.name) : []
+          }
+          busy={busy === "create"}
+          error={createError}
+          onCreate={(request) => void create(request)}
+          onClose={() => setCreating(false)}
+        />
+      )}
       {overview.state === "loading" && <p className="empty">Reading the openspec folder…</p>}
       {overview.state === "ready" && !overview.value.found && (
         <section className="welcome">
@@ -203,7 +315,7 @@ export function OpenSpecPage({
               ) : (
                 <ul>
                   {items.map((entry) => (
-                    <li key={entry.name}>
+                    <li key={entry.name} className="openspec-row">
                       <button
                         type="button"
                         className="openspec-item"
@@ -213,6 +325,33 @@ export function OpenSpecPage({
                         <span className="openspec-item-name">{entry.label}</span>
                         <span className="openspec-item-detail">{entry.detail}</span>
                       </button>
+                      {view === "changes" && (
+                        // Item actions live on their row (UX-1.3.6).
+                        <DropdownMenu
+                          iconOnly
+                          label={`More actions for ${entry.label}`}
+                          active={active}
+                          disabled={!ready || busy !== null}
+                          groups={[
+                            [
+                              {
+                                id: "openspec-validate-change",
+                                label: "Validate",
+                                reason: note ?? undefined,
+                                run: () => void validate(entry.name),
+                              },
+                            ],
+                            [
+                              {
+                                id: "openspec-archive-change",
+                                label: "Archive",
+                                reason: note ?? undefined,
+                                run: () => void archive(entry.name),
+                              },
+                            ],
+                          ]}
+                        />
+                      )}
                     </li>
                   ))}
                 </ul>

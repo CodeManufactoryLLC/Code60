@@ -102,6 +102,15 @@ These are configured in [`mcp.default.json`](mcp.default.json).
 | `@upstash/context7-mcp` | `4.5.1` | 2 |
 | Any MCP server you add | Not pinned | 3 |
 
+## Plugin tools
+
+Commands that first-party plugins run from your own installation. Code60 never installs them; it finds them on your `PATH`.
+
+| Tool | Tested release | Used by | Tier | Evidence |
+|---|---|---|---|---|
+| [OpenSpec](https://github.com/Fission-AI/OpenSpec) (`openspec`, npm package `@fission-ai/openspec`) | `1.14.2` | OpenSpec plugin: validate, archive and new change. Browsing reads the files and needs no command. | 2 | [`cli.test.ts`](src/application/plugins/openspec/cli.test.ts) runs a fake `openspec` that prints the JSON 1.14.2 prints; the real 1.14.2 was checked by hand. |
+| Other `openspec` releases | Not tested | Same | 3 | A release with a different major version shows a note on the OpenSpec page. |
+
 ## Version policy
 
 - **Providers and adapters:** Code60 supports the exact pinned release, not a range. Updating a pin is a code change that goes through CI like any other.
@@ -114,7 +123,7 @@ Keeping this page current is required by section 7 of [CONSTITUTION.md](CONSTITU
 
 Change the code first, then this page, in the same pull request:
 
-1. Protocol versions and ACP adapter pins: [`src/contracts/compatibility.ts`](src/contracts/compatibility.ts).
+1. Protocol versions, ACP adapter pins and tested plugin tools: [`src/contracts/compatibility.ts`](src/contracts/compatibility.ts).
 2. Provider release pins: [`src/application/provider-artifacts.ts`](src/application/provider-artifacts.ts). Update each integrity hash together with its version.
 3. Docker base image: [`docker/Dockerfile`](docker/Dockerfile).
 4. Run `npm run generate:capabilities && npm run kb:check`, then `npm run check`.

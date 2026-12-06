@@ -52,6 +52,10 @@ function openSpecHandlers(ports: PluginHostPorts): Handlers<"openspec"> {
     overview: (input) => host.overview(input),
     change: (input) => host.change(input),
     spec: (input) => host.spec(input),
+    cli: () => host.cli(),
+    validate: (input) => host.validate(input),
+    archive: (input) => host.archive(input),
+    create: (input) => host.create(input),
   };
 }
 
