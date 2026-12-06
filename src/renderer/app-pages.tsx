@@ -47,7 +47,7 @@ import { NotificationSettingsSection } from "./notification-settings.js";
 import { PagePanelContent } from "./page-panel-content.js";
 import { PageTitle, PageTitleNavigationContext } from "./page-title.js";
 import { usePageTransition } from "./page-transition.js";
-import { ProjectTasksPage, projectTasksApi } from "./plugins/index.js";
+import { OpenSpecPage, openSpecApi, ProjectTasksPage, projectTasksApi } from "./plugins/index.js";
 import { pluginSaver } from "./plugins-settings.js";
 import { PollingControls, PollingPage } from "./polling.js";
 import { PromptEditorPage } from "./prompt-editor.js";
@@ -564,6 +564,21 @@ export function AppPages(props: AppPagesProps) {
         )}
       </>
     ),
+    openspec:
+      database && snapshot ? (
+        <OpenSpecPage
+          key={databaseKey}
+          api={openSpecApi(api)}
+          snapshot={snapshot}
+          active={!splash && tabs.active === "openspec"}
+          onOpenProject={() => void openProjectFolder()}
+        />
+      ) : (
+        <section className="welcome">
+          <p>Connect to a database to browse OpenSpec in your projects.</p>
+          <DatabaseActions disabled={busy || !snapshot} onConnect={connectDatabase} />
+        </section>
+      ),
     projects:
       database && snapshot ? (
         <ProjectTasksPage

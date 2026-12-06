@@ -43,7 +43,11 @@ test("browser: Knowledge → Codebase Index lists indexed repos, sizes, expandab
     // Open Knowledge -> Codebase Index without needing a database.
     await expandNavigation(local.page, "Knowledge");
     const knowledgeNav = local.page.getByRole("tablist", { name: "Knowledge", exact: true });
-    await expect(knowledgeNav.getByRole("tab")).toHaveText(["Codebase Index", "Memory"]);
+    await expect(knowledgeNav.getByRole("tab")).toHaveText([
+      "Codebase Index",
+      "Memory",
+      "OpenSpec",
+    ]);
     await local.page.locator("#tab-vector-search").click();
 
     const section = local.page.locator("section.vector-search-page");

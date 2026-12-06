@@ -12,6 +12,7 @@ code_refs:
   - src/bridge/operations.ts
   - src/application/controller.ts
   - src/application/plugins/tasks/host.ts
+  - src/application/plugins/openspec/host.ts
   - src/renderer/app-pages.tsx
   - test/boundaries.test.ts
 related:
@@ -28,7 +29,7 @@ tags:
 
 # ADR: Build-Time Plugin Seam
 
-Status: active, accepted 2026-12-05. Being implemented; Project Tasks moves first, then a new OpenSpec plugin.
+Status: active, accepted 2026-12-05. Implemented: Project Tasks and OpenSpec use the seam.
 
 ## 1. Context and motivation
 
@@ -67,8 +68,9 @@ Code60's governance assumes everything it can do is known at build time:
 
 ### 2.3 Plugins reach the application only through ports
 
-- Host code gets one `PluginHostPorts` object: resolve an open project, epoch-checked database writes, a store for the plugin's own tables, confirmations, the clock, change notification, contained project file reads, and running a command through `src/platform`.
-- `test/boundaries.test.ts` gives `application/plugins` and `renderer/plugins` narrower submodule rules, like `core/kernel` (`KB-ARCH-013`). Plugin host code may import only `bridge` and `platform`. Plugin views may import only `bridge`, type-only `core`, and a small `renderer/kit` of shared components.
+- Host code gets one `PluginHostPorts` object: resolve an open or recent project, epoch-checked database writes, a store for the plugin's own tables, confirmations, the clock, and change notification.
+- A plugin that reads project files or runs a command does so itself, with Node.js built-ins and `src/platform`, and only below the project path the `project` port returns. It must not follow links out of that path.
+- `test/boundaries.test.ts` gives `application/plugins` and `renderer/plugins` narrower submodule rules, like `core/kernel` (`KB-ARCH-013`). Plugin host code may import only `bridge`, `platform` and Node.js built-ins. Plugin views may import only `bridge`, type-only `core`, and a small `renderer/kit` of shared components.
 
 ### 2.4 One generic operation and one revision map
 

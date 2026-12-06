@@ -63,6 +63,7 @@ describe("navigation tree", () => {
       "heartbeat",
       "mcp-servers",
       "memory",
+      "openspec",
       "automations",
       "system-manager",
       "prompts",

@@ -47,6 +47,7 @@ describe("page tabs", () => {
         "decision-model",
         "projects",
         "inbox",
+        "openspec",
       ],
       active: "chat",
     });

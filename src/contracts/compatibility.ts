@@ -50,3 +50,9 @@ export function migrateLegacyAdapterCommand(
     ? pinnedAdapterCommand(id as PinnedAdapter)
     : command;
 }
+
+/**
+ * The `openspec` command release the OpenSpec plugin was tested with. Code60 never installs it;
+ * it runs the user's own copy, so other releases may work but are not tested.
+ */
+export const OPENSPEC_TESTED_VERSION = "1.14.2";

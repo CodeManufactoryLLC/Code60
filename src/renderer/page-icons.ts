@@ -17,7 +17,7 @@ export const primaryItems = [
 export const sidebarGroups = {
   Automations: ["automations", "workflows"],
   Integrations: ["github", "mcp-servers", "providers"],
-  Knowledge: ["vector-search", "memory"],
+  Knowledge: ["vector-search", "memory", "openspec"],
   Prompts: ["commands", "prompts"],
   System: ["tables", "debugger", "health-check", "heartbeat", "system-manager", "usage"],
   Settings: [
