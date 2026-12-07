@@ -254,11 +254,14 @@ export function createCode60Agent(options: Code60Options = {}): Code60AgentApp {
   ): Promise<Code60Session> {
     const live = sessions.get(sessionId);
     if (live) return live;
+    const directory = sessionDirectoryFor(cwd, agentDir);
     const path = options.inMemorySessions
       ? undefined
-      : SessionManager.findById(cwd, sessionId, sessionDirectoryFor(cwd, agentDir));
+      : SessionManager.findById(cwd, sessionId, directory);
     if (!path) throw acp.RequestError.sessionNotFound(sessionId);
-    return open(cwd, SessionManager.open(path), client, mcpServers);
+    // Name the directory: without it pi puts sessions started from this one (/new, /fork) in its
+    // default directory, which a long working directory cannot hold.
+    return open(cwd, SessionManager.open(path, directory), client, mcpServers);
   }
 
   /** Send the command list and initial usage right after the session response. */

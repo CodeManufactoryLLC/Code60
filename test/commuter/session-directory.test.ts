@@ -28,6 +28,16 @@ async function longDirectory(length: number): Promise<string> {
   return path;
 }
 
+/** Write a user and an assistant message, which makes pi write the session file. */
+function exchange(manager: SessionManager): void {
+  manager.appendMessage({ role: "user", content: [{ type: "text", text: "hello" }], timestamp: 1 });
+  manager.appendMessage({
+    role: "assistant",
+    content: [{ type: "text", text: "hi" }],
+    timestamp: 2,
+  } as never);
+}
+
 describe("session directory for a working directory", () => {
   it("keeps pi's default for an ordinary path", () => {
     expect(sessionDirectoryFor("/work/project", AGENT)).toBeUndefined();
@@ -63,23 +73,17 @@ describe("session directory for a working directory", () => {
     directories.push(agentDir);
 
     // The failure this guards against: pi's own default directory name is too long to create.
-    expect(
-      () => SessionManager.create(cwd, join(agentDir, "sessions", `--${encoded(cwd)}--`)),
+    // pi creates the directory when it writes the first session file, so the write fails.
+    expect(() =>
+      exchange(SessionManager.create(cwd, join(agentDir, "sessions", `--${encoded(cwd)}--`))),
+    ).toThrow(
       // Windows reports a name it cannot hold as a path it cannot find.
-    ).toThrow(process.platform === "win32" ? /ENOENT/ : /ENAMETOOLONG/);
+      process.platform === "win32" ? /ENOENT/ : /ENAMETOOLONG/,
+    );
 
     const directory = sessionDirectoryFor(cwd, agentDir) as string;
     const manager = SessionManager.create(cwd, directory);
-    manager.appendMessage({
-      role: "user",
-      content: [{ type: "text", text: "hello" }],
-      timestamp: 1,
-    });
-    manager.appendMessage({
-      role: "assistant",
-      content: [{ type: "text", text: "hi" }],
-      timestamp: 2,
-    } as never);
+    exchange(manager);
     const id = manager.getSessionId();
     expect(await readdir(directory)).toHaveLength(1);
     expect(SessionManager.findById(cwd, id, directory)).toBeTruthy();
@@ -88,5 +92,15 @@ describe("session directory for a working directory", () => {
     const other = await longDirectory(330);
     expect(sessionDirectoryFor(other, agentDir)).not.toBe(directory);
     expect(SessionManager.findById(other, id, sessionDirectoryFor(other, agentDir))).toBeFalsy();
+
+    // A reopened session given the directory starts its next session there too.
+    const reopened = SessionManager.open(
+      SessionManager.findById(cwd, id, directory) as string,
+      directory,
+    );
+    reopened.newSession();
+    exchange(reopened);
+    expect(reopened.getSessionDir()).toBe(directory);
+    expect(await readdir(directory)).toHaveLength(2);
   });
 });
