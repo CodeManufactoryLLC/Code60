@@ -209,22 +209,6 @@ export function SpecsPage({
             className="table-title"
             actionBarItems={
               <>
-                <ProjectPicker projects={projects} project={project} onChoose={setChosen} />
-                {specs.length > 0 && (
-                  <Select
-                    id="specs-picker"
-                    labelText="Spec"
-                    inline
-                    size="sm"
-                    value={composing ? NEW : (target ?? "")}
-                    onChange={(event) => setSelectedId(event.target.value)}
-                  >
-                    {composing && <SelectItem value={NEW} text="New spec" />}
-                    {specs.map((entry) => (
-                      <SelectItem key={entry.id} value={entry.id} text={entry.title} />
-                    ))}
-                  </Select>
-                )}
                 {chatProject && chat && (
                   <AppButton
                     variant="primary"
@@ -242,12 +226,57 @@ export function SpecsPage({
               </>
             }
           />
-          {projects.length === 1 && (
-            <p className="specs-path" title={project.path}>
-              {projectLabel(project.path)}
-            </p>
-          )}
         </header>
+        {/* The project and spec in view, aligned with the spec; actions on the open spec sit at
+            the row's end, beside the picker that names it (UX-1.3.6). */}
+        <div className="specs-selectors">
+          <div className="specs-selectors-fields">
+            <ProjectPicker projects={projects} project={project} onChoose={setChosen} />
+            {projects.length === 1 && (
+              <p className="specs-path" title={project.path}>
+                {projectLabel(project.path)}
+              </p>
+            )}
+            {specs.length > 0 && (
+              <Select
+                id="specs-picker"
+                labelText="Spec"
+                inline
+                size="sm"
+                value={composing ? NEW : (target ?? "")}
+                onChange={(event) => setSelectedId(event.target.value)}
+              >
+                {composing && <SelectItem value={NEW} text="New spec" />}
+                {specs.map((entry) => (
+                  <SelectItem key={entry.id} value={entry.id} text={entry.title} />
+                ))}
+              </Select>
+            )}
+          </div>
+          {!newSpec && spec && (
+            <DropdownMenu
+              iconOnly
+              label={`More actions for ${spec.title}`}
+              active={active}
+              disabled={busy}
+              groups={[
+                [
+                  {
+                    id: "specs-delete",
+                    label: "Delete",
+                    danger: true,
+                    run: () =>
+                      void act(`Could not delete ${spec.title}.`, async () => {
+                        if (!identity) return;
+                        const deleted = await api.delete({ ...identity, id: spec.id });
+                        if (deleted && spec.id === selectedId) setSelectedId(undefined);
+                      }),
+                  },
+                ],
+              ]}
+            />
+          )}
+        </div>
         {list.state === "failed" && <ErrorNotice message={list.error} />}
         {actionError && <ErrorNotice message={actionError} />}
         {list.state === "loading" && <p className="empty">Reading specs…</p>}
@@ -271,30 +300,6 @@ export function SpecsPage({
                 busy={busy}
                 openLink={api.openWebLink}
                 request={request(spec.id)}
-                menu={
-                  // Actions on the open spec sit with its title (UX-1.3.6).
-                  <DropdownMenu
-                    iconOnly
-                    label={`More actions for ${spec.title}`}
-                    active={active}
-                    disabled={busy}
-                    groups={[
-                      [
-                        {
-                          id: "specs-delete",
-                          label: "Delete",
-                          danger: true,
-                          run: () =>
-                            void act(`Could not delete ${spec.title}.`, async () => {
-                              if (!identity) return;
-                              const deleted = await api.delete({ ...identity, id: spec.id });
-                              if (deleted && spec.id === selectedId) setSelectedId(undefined);
-                            }),
-                        },
-                      ],
-                    ]}
-                  />
-                }
                 onApprove={(step) =>
                   void act(
                     `Could not approve ${SPEC_STEP_LABELS[step].toLowerCase()}.`,
@@ -371,14 +376,12 @@ export function SpecView({
   openLink,
   onApprove,
   request,
-  menu,
 }: {
   spec: Spec;
   busy: boolean;
   openLink: SpecsApi["openWebLink"];
   onApprove(step: SpecStep): void;
   request?: ChatRequest | undefined;
-  menu?: ReactNode;
 }) {
   // The person's choice holds until the spec changes. A chat write or an approval moves the view
   // to the step that now waits, so the person sees what the chat just wrote.
@@ -405,10 +408,6 @@ export function SpecView({
   const waiting = busy || request?.status !== "ready";
   return (
     <article className="specs-spec">
-      <div className="specs-title-row">
-        <h2 className="specs-title">{spec.title}</h2>
-        {menu}
-      </div>
       <div className="specs-tracker" role="tablist" aria-label="Spec steps">
         {steps.map((entry) => (
           <button

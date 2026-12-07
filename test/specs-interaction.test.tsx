@@ -152,15 +152,17 @@ function setup(
     return render();
   };
   const find = (type: unknown) => tree.find((node) => node.type === type)?.props;
-  /** The page title's action bar: the pickers and New spec. */
+  /** The page title's action bar: New spec. */
   const actions = () =>
     elements(tree.find((node) => "actionBarItems" in node.props)?.props.actionBarItems);
-  const picker = () => actions().find((node) => node.props.id === "specs-picker")?.props;
+  /** The spec picker sits in the row above the spec, not in the page title. */
+  const picker = () => tree.find((node) => node.props.id === "specs-picker")?.props;
   const button = (label: string) =>
     [...actions(), ...tree].find((node) => text(node) === label && "onClick" in node.props)?.props;
   const specAction = (title: string, action: string) => {
-    const menu = find(SpecView)?.menu as Node | undefined;
-    if (menu?.props.label !== `More actions for ${title}`) throw new Error(`No menu for ${title}`);
+    // The open spec's actions sit at the end of the picker row.
+    const menu = tree.find((node) => node.props.label === `More actions for ${title}`);
+    if (!menu) throw new Error(`No menu for ${title}`);
     const groups = (menu.props.groups ?? []) as { label: string; run(): void }[][];
     const item = groups.flat().find((entry) => entry.label === action);
     if (!item) throw new Error(`No ${action} for ${title}`);
@@ -239,7 +241,7 @@ describe("Specs page", () => {
     });
   });
 
-  it("deletes a spec from the menu beside its title", async () => {
+  it("deletes a spec from the menu beside the spec picker", async () => {
     const page = setup();
     await page.load();
     invoke(page.picker()?.onChange, { target: { value: first.id } });

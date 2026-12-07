@@ -139,12 +139,26 @@
     }
   }
 
-  .specs-title-row {
+  // The project and spec pickers, flush with the spec's left edge; the open spec's actions at
+  // the end of the row.
+  .specs-selectors {
     display: flex;
-    align-items: flex-start;
+    align-items: center;
     justify-content: space-between;
-    gap: space.$spacing-03;
-    margin-block-end: space.$spacing-04;
+    gap: space.$spacing-05;
+    margin-block-end: space.$spacing-05;
+  }
+
+  .specs-selectors-fields {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: space.$spacing-05;
+    min-inline-size: 0;
+
+    .specs-path {
+      margin: 0;
+    }
   }
 
   .specs-panel-actions {

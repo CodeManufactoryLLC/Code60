@@ -182,7 +182,8 @@ describe("Spec view", () => {
 
   it("opens on the step that needs review, with Approve and its design", () => {
     const html = render(spec);
-    expect(html).toContain('<h2 class="specs-title">Inbox and desktop alerts</h2>');
+    // The spec picker names the spec; the view repeats no title.
+    expect(html).not.toContain("Inbox and desktop alerts");
     expect(html).not.toContain("steps approved");
     // The tab names the step; the panel repeats no heading.
     expect(html).not.toContain("<h3");
