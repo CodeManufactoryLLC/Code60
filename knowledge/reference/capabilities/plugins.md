@@ -4,7 +4,7 @@ title: "Capabilities: Plugins"
 domain: reference
 kind: reference
 status: active
-summary: Generated capability specs for Settings → Plugins, which switches first-party plugins on and off (KB-ARCH-016), and the Project Tasks and OpenSpec plugins.
+summary: Generated capability specs for Settings → Plugins, which switches first-party plugins on and off (KB-ARCH-016), and the Project Tasks, OpenSpec and Specs plugins.
 updated: 2026-11-30
 code_refs:
   - src/contracts/knowledge.ts
@@ -31,7 +31,7 @@ Schema version: 1
 - Prerequisite: none
 - Agent access: human-only
 - Confirmation: Existing permissions apply.
-- Limits: Lists every plugin that ships with this version of Code60 (Project Tasks, OpenSpec); Code60 does not install plugins from anywhere else. Choices are saved in the desktop preferences, not the database, so they apply to every database. A switched-off plugin's page leaves the sidebar, Home and Commands, and its requests are refused; its saved data stays in the database and returns when it is switched on again. No agent or MCP access.
+- Limits: Lists every plugin that ships with this version of Code60 (Project Tasks, OpenSpec, Specs); Code60 does not install plugins from anywhere else. Choices are saved in the desktop preferences, not the database, so they apply to every database. A switched-off plugin's page leaves the sidebar, Home and Commands, and its requests are refused; its saved data stays in the database and returns when it is switched on again. No agent or MCP access.
 - Pages: none
 - Settings sections: `plugins`
 - Tools: none
@@ -63,3 +63,17 @@ Schema version: 1
 - Pages: `openspec`
 - Settings sections: none
 - Tools: none
+
+## Specs
+
+- ID: `specs`
+- Status: experimental
+- Purpose: Write a spec with a project chat in four steps: intent (the goal), requirements in EARS form, the technical design, and a plan of tasks in stages and lanes. The chat writes each step; you approve it on the Specs page before the chat writes the next one.
+- Access: Ask a project chat to write a spec; Sidebar → Apps → Specs; choose a spec; choose Intent, Requirements, Design or Plan in the step tracker; Approve on a draft step; More actions → Delete
+- Prerequisite: database
+- Agent access: existing-tools
+- Confirmation: Deleting a spec requires browser confirmation.
+- Limits: Stored in the connected database and keyed by project path. Up to 200 specs per project, 120-character titles and a 2,000-character intent. Up to 100 requirements, 40 design sections, and 100 plan tasks in up to 12 stages and 12 lanes; a task can only need tasks from earlier stages, because tasks in one stage run at the same time. Design sections and plan tasks can only name requirements the spec has. Project chats can create, list, read and update specs in their own project; Relay, Custom Assistants and workers cannot. A chat can write a step only after every earlier step is approved, and no agent can approve a step. Changing a step returns it and every later approved step to draft. Running an approved plan is not part of Specs yet.
+- Pages: `specs`
+- Settings sections: none
+- Tools: `code60_create_spec`, `code60_list_specs`, `code60_read_spec`, `code60_update_spec`

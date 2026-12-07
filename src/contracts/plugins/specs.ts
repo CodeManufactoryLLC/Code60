@@ -1,0 +1,254 @@
+import { z } from "zod";
+import type { PluginManifest } from "./plugin.js";
+
+z.config({ jitless: true });
+
+/**
+ * Specs: a chat writes a spec one step at a time (intent, requirements, design, plan), and the
+ * person approves each step on the Specs page before the chat writes the next (KB-ARCH-016).
+ */
+export const SPEC_STEPS = ["intent", "requirements", "design", "plan"] as const;
+export type SpecStep = (typeof SPEC_STEPS)[number];
+export const SPEC_STEP_LABELS = {
+  intent: "Intent",
+  requirements: "Requirements",
+  design: "Design",
+  plan: "Plan",
+} as const satisfies Record<SpecStep, string>;
+
+/** Empty: nothing written yet. Draft: written and waiting for approval. Approved: by a person. */
+export const SPEC_STEP_STATUSES = ["empty", "draft", "approved"] as const;
+export type SpecStepStatus = (typeof SPEC_STEP_STATUSES)[number];
+
+export const SPEC_LIMITS = {
+  specs: 200,
+  title: 120,
+  intent: 2_000,
+  id: 32,
+  requirements: 100,
+  requirementTitle: 160,
+  section: 60,
+  requirementText: 1_000,
+  designSummary: 20_000,
+  designSections: 40,
+  designSectionBody: 20_000,
+  stages: 12,
+  stageName: 80,
+  tasksPerStage: 12,
+  tasks: 100,
+  lanes: 12,
+  lane: 40,
+  taskTitle: 160,
+  taskDetails: 4_000,
+  needs: 20,
+} as const;
+
+const singleLine = (text: string): boolean =>
+  text.trim().length > 0 &&
+  [...text].every((character) => {
+    const code = character.charCodeAt(0);
+    return code >= 32 && code !== 127 && code !== 0x2028 && code !== 0x2029;
+  });
+const line = (max: number) =>
+  z
+    .string()
+    .max(max, `Use at most ${max} characters`)
+    .refine(singleLine, "Enter a single line of text")
+    .refine((text) => text === text.trim(), "Remove spaces at the start and end");
+const text = (max: number) => z.string().max(max, `Use at most ${max} characters`);
+
+/** A requirement or task id such as REQ-1.2 or T3. */
+export const specItemIdSchema = z
+  .string()
+  .max(SPEC_LIMITS.id)
+  .regex(/^[A-Za-z][A-Za-z0-9]*(?:[-.][A-Za-z0-9]+)*$/, "Use an id such as REQ-1.2 or T3");
+
+export const specTitleSchema = line(SPEC_LIMITS.title);
+export const specIntentSchema = text(SPEC_LIMITS.intent).refine(
+  (value) => value.trim().length > 0,
+  "Write the intent",
+);
+
+export const specRequirementSchema = z.strictObject({
+  id: specItemIdSchema,
+  title: line(SPEC_LIMITS.requirementTitle),
+  section: line(SPEC_LIMITS.section),
+  /** The requirement in EARS form, for example "When [event], the app shall [response]." */
+  text: text(SPEC_LIMITS.requirementText).refine((value) => value.trim().length > 0, "Required"),
+});
+export type SpecRequirement = z.infer<typeof specRequirementSchema>;
+
+const unique = (ids: readonly string[]) => new Set(ids).size === ids.length;
+
+export const specRequirementsSchema = z
+  .array(specRequirementSchema)
+  .min(1, "Write at least one requirement")
+  .max(SPEC_LIMITS.requirements)
+  .refine((items) => unique(items.map((item) => item.id)), "Each requirement id must be unique");
+
+const requirementIds = z.array(specItemIdSchema).max(SPEC_LIMITS.requirements);
+
+export const specDesignSectionSchema = z.strictObject({
+  title: line(SPEC_LIMITS.requirementTitle),
+  requirementIds,
+  body: text(SPEC_LIMITS.designSectionBody),
+});
+export const specDesignSchema = z.strictObject({
+  summary: text(SPEC_LIMITS.designSummary).refine(
+    (value) => value.trim().length > 0,
+    "Write a summary",
+  ),
+  sections: z.array(specDesignSectionSchema).max(SPEC_LIMITS.designSections),
+});
+export type SpecDesign = z.infer<typeof specDesignSchema>;
+
+export const specPlanTaskSchema = z.strictObject({
+  id: specItemIdSchema,
+  title: line(SPEC_LIMITS.taskTitle),
+  /** The area of work the task belongs to; a lane keeps one owner across stages. */
+  lane: line(SPEC_LIMITS.lane),
+  requirementIds,
+  /** Ids of tasks in earlier stages that must finish first. */
+  needs: z.array(specItemIdSchema).max(SPEC_LIMITS.needs),
+  details: text(SPEC_LIMITS.taskDetails),
+});
+export type SpecPlanTask = z.infer<typeof specPlanTaskSchema>;
+
+export const specPlanStageSchema = z.strictObject({
+  name: line(SPEC_LIMITS.stageName),
+  tasks: z.array(specPlanTaskSchema).min(1).max(SPEC_LIMITS.tasksPerStage),
+});
+export type SpecPlanStage = z.infer<typeof specPlanStageSchema>;
+
+/** Problems with a plan's own structure; references to requirements are checked separately. */
+export function specPlanProblems(stages: readonly SpecPlanStage[]): string[] {
+  const problems: string[] = [];
+  const tasks = stages.flatMap((stage) => stage.tasks);
+  if (tasks.length > SPEC_LIMITS.tasks)
+    problems.push(`A plan can have at most ${SPEC_LIMITS.tasks} tasks`);
+  if (!unique(tasks.map((task) => task.id))) problems.push("Each task id must be unique");
+  if (new Set(tasks.map((task) => task.lane)).size > SPEC_LIMITS.lanes)
+    problems.push(`A plan can have at most ${SPEC_LIMITS.lanes} lanes`);
+  const earlier = new Set<string>();
+  for (const stage of stages) {
+    for (const task of stage.tasks)
+      for (const need of task.needs)
+        if (!earlier.has(need))
+          problems.push(
+            `${task.id} needs ${need}, which must be a task in an earlier stage. Tasks in one stage run at the same time.`,
+          );
+    for (const task of stage.tasks) earlier.add(task.id);
+  }
+  return problems;
+}
+
+export const specPlanSchema = z
+  .strictObject({
+    stages: z.array(specPlanStageSchema).min(1).max(SPEC_LIMITS.stages),
+  })
+  .superRefine((plan, context) => {
+    for (const message of specPlanProblems(plan.stages))
+      context.addIssue({ code: "custom", message });
+  });
+export type SpecPlan = z.infer<typeof specPlanSchema>;
+
+/** Requirement ids a design or plan names that the requirements do not contain. */
+export function unknownRequirementIds(
+  requirements: readonly SpecRequirement[],
+  named: readonly string[],
+): string[] {
+  const known = new Set(requirements.map((requirement) => requirement.id));
+  return [...new Set(named.filter((id) => !known.has(id)))];
+}
+
+const timestamp = z.string().max(64);
+export const specStepStateSchema = z.strictObject({
+  status: z.enum(SPEC_STEP_STATUSES),
+  approvedAt: timestamp.optional(),
+});
+export type SpecStepState = z.infer<typeof specStepStateSchema>;
+export const specStepsSchema = z.strictObject({
+  intent: specStepStateSchema,
+  requirements: specStepStateSchema,
+  design: specStepStateSchema,
+  plan: specStepStateSchema,
+});
+export type SpecSteps = z.infer<typeof specStepsSchema>;
+
+const counter = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
+
+/** A spec as saved. Steps after the first unapproved step may hold drafts from earlier rounds. */
+export const specSchema = z.strictObject({
+  id: z.string().uuid(),
+  title: specTitleSchema,
+  intent: text(SPEC_LIMITS.intent),
+  requirements: z.array(specRequirementSchema).max(SPEC_LIMITS.requirements),
+  design: specDesignSchema.nullable(),
+  plan: specPlanSchema.nullable(),
+  steps: specStepsSchema,
+  revision: counter,
+  createdAt: timestamp,
+  updatedAt: timestamp,
+});
+export type Spec = z.infer<typeof specSchema>;
+
+export const specSummarySchema = specSchema.pick({
+  id: true,
+  title: true,
+  steps: true,
+  revision: true,
+  updatedAt: true,
+});
+export type SpecSummary = z.infer<typeof specSummarySchema>;
+
+export const specListSchema = z.strictObject({
+  specs: z.array(specSummarySchema).max(SPEC_LIMITS.specs),
+});
+export type SpecList = z.infer<typeof specListSchema>;
+
+/** The step to work on next: the first one a person has not approved, or null when all are. */
+export function currentSpecStep(steps: SpecSteps): SpecStep | null {
+  return SPEC_STEPS.find((step) => steps[step].status !== "approved") ?? null;
+}
+
+/** A step can be written once every step before it is approved. */
+export function canWriteSpecStep(steps: SpecSteps, step: SpecStep): boolean {
+  return SPEC_STEPS.slice(0, SPEC_STEPS.indexOf(step)).every(
+    (earlier) => steps[earlier].status === "approved",
+  );
+}
+
+/** A person can approve a draft step once every step before it is approved. */
+export function canApproveSpecStep(steps: SpecSteps, step: SpecStep): boolean {
+  return steps[step].status === "draft" && canWriteSpecStep(steps, step);
+}
+
+export const SPECS_PLUGIN = {
+  id: "specs",
+  label: "Specs",
+  defaultEnabled: true,
+  page: {
+    id: "specs",
+    initialOrder: 39,
+    label: "Specs",
+    group: "apps",
+    parent: "apps",
+    order: 7,
+    database: true,
+    icon: "app-specs",
+  },
+  capability: {
+    id: "specs",
+    label: "Specs",
+    purpose:
+      "Write a spec with a project chat in four steps: intent (the goal), requirements in EARS form, the technical design, and a plan of tasks in stages and lanes. The chat writes each step; you approve it on the Specs page before the chat writes the next one.",
+    access:
+      "Ask a project chat to write a spec; Sidebar → Apps → Specs; choose a spec; choose Intent, Requirements, Design or Plan in the step tracker; Approve on a draft step; More actions → Delete",
+    prerequisite: "database",
+    agentAccess: "existing-tools",
+    limitations:
+      "Stored in the connected database and keyed by project path. Up to 200 specs per project, 120-character titles and a 2,000-character intent. Up to 100 requirements, 40 design sections, and 100 plan tasks in up to 12 stages and 12 lanes; a task can only need tasks from earlier stages, because tasks in one stage run at the same time. Design sections and plan tasks can only name requirements the spec has. Project chats can create, list, read and update specs in their own project; Relay, Custom Assistants and workers cannot. A chat can write a step only after every earlier step is approved, and no agent can approve a step. Changing a step returns it and every later approved step to draft. Running an approved plan is not part of Specs yet.",
+    confirmation: "Deleting a spec requires browser confirmation.",
+    status: "experimental",
+  },
+} as const satisfies PluginManifest;

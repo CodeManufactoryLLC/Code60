@@ -563,6 +563,7 @@ test("browser: Carbon application navigation, appearance controls and retained d
       "Codebase Index",
       "Memory",
       "OpenSpec",
+      "Specs",
     ]);
     await expandNavigation(page, "Prompts");
     const promptsNav = nav.getByRole("tablist", { name: "Prompts", exact: true });

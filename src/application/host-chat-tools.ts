@@ -6,6 +6,7 @@ import type {
   RecoveryActionResult,
   RunConfiguration,
   SequencedEvent,
+  SpecTool,
   StartRequest,
 } from "../bridge/index.js";
 import {
@@ -15,6 +16,7 @@ import {
   isGithubWriteTool,
   isKnowledgeTool,
   isMcpControlTool,
+  isSpecTool,
   type McpControlTool,
   parseActivityContextArgs,
   parseGithubWriteTool,
@@ -170,6 +172,12 @@ export interface HostChatToolsPorts {
   persistChatSoon(session: ChatSession): void;
   /** Serializes and rechecks that the chat is still current. */
   chatExclusive<T>(session: ChatSession, operation: () => Promise<T>): Promise<T>;
+  /** A spec tool call in the chat's own open project and its database (KB-ARCH-016 Specs). */
+  specTool(
+    name: SpecTool,
+    args: unknown,
+    scope: { project: string; epoch: number },
+  ): Promise<unknown>;
   /** Publishes a new snapshot. */
   changed(): void;
 }
@@ -257,6 +265,14 @@ export class HostChatTools {
         this.ports.projects.current.state.workspace?.dir ?? null,
         signal,
       );
+    if (isSpecTool(name)) {
+      const project = this.ports.projects.current.state.workspace?.dir;
+      if (!project) throw new Error("Open a project before working on a spec");
+      // Relay mode refuses a write without the epoch, so pass the open database's. Spec writes
+      // already queue through the database write, so holding the chat queue here would deadlock.
+      const scope = { project, epoch: this.ports.projects.databaseEpoch };
+      return this.ports.specTool(name, args, scope);
+    }
     if (isActivityTool(name)) {
       const run = session.chat?.runs()[0];
       if (!run || run.stopping || !["running", "waiting"].includes(run.status))

@@ -60,6 +60,7 @@ export const confirmationPresentation = {
     action: "Delete column",
     danger: true,
   },
+  "delete-spec": { title: "Delete spec?", action: "Delete spec", danger: true },
   "archive-openspec-change": {
     title: "Archive OpenSpec change?",
     action: "Archive change",

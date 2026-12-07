@@ -22,6 +22,7 @@ import "./carbon/usage.scss";
 import "./carbon/mission-control.scss";
 import "./carbon/vector-search.scss";
 import "./carbon/openspec.scss";
+import "./carbon/specs.scss";
 import "./carbon/project-tasks.scss";
 import "./carbon/inbox.scss";
 

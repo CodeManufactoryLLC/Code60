@@ -212,7 +212,7 @@ describe("HostPlugins", () => {
     await expect(plugins.invoke("tasks", "list", identity)).rejects.toThrow(
       "Project Tasks is turned off. Turn it on in Settings → Plugins.",
     );
-    expect(plugins.states()).toEqual({ tasks: false, openspec: true });
+    expect(plugins.states()).toEqual({ tasks: false, openspec: true, specs: true });
     await plugins.setEnabled({ plugin: "tasks", enabled: true });
     expect(switches.current).toEqual({ tasks: true });
     expect((await plugins.invoke("tasks", "list", identity)).tasks).toEqual([]);
@@ -226,7 +226,7 @@ describe("HostPlugins", () => {
     const saved = plugins.setEnabled({ plugin: "tasks", enabled: false });
     await expect(failed).rejects.toThrow("disk is full");
     await saved;
-    expect(plugins.states()).toEqual({ tasks: false, openspec: true });
+    expect(plugins.states()).toEqual({ tasks: false, openspec: true, specs: true });
     expect(switches.write).toHaveBeenCalledTimes(2);
   });
 
@@ -235,7 +235,7 @@ describe("HostPlugins", () => {
     switches.read.mockRejectedValueOnce(new Error("unreadable"));
     const { plugins } = host({}, switches);
     expect((await plugins.invoke("tasks", "list", identity)).tasks).toEqual([]);
-    expect(plugins.states()).toEqual({ tasks: true, openspec: true });
+    expect(plugins.states()).toEqual({ tasks: true, openspec: true, specs: true });
   });
 });
 

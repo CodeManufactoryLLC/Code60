@@ -1,0 +1,134 @@
+import {
+  parseValue,
+  SPEC_LIMITS,
+  type Spec,
+  type SpecSummary,
+  specSchema,
+} from "../../../bridge/index.js";
+import type { PluginMigrations, PluginStore } from "../store.js";
+
+/** One row per spec. Step content and step states are one JSON document, checked on every read. */
+export const SPECS_MIGRATIONS: PluginMigrations = {
+  plugin: "specs",
+  scripts: [
+    "CREATE TABLE IF NOT EXISTS code60_specs (" +
+      "id TEXT PRIMARY KEY, project_path TEXT NOT NULL, title TEXT NOT NULL, content TEXT NOT NULL, " +
+      "revision INTEGER NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);" +
+      "CREATE INDEX IF NOT EXISTS code60_specs_project ON code60_specs (project_path, updated_at)",
+  ],
+};
+
+type SpecContent = Pick<Spec, "intent" | "requirements" | "design" | "plan" | "steps">;
+
+/** Specs in the connected database, keyed by project path. */
+export interface SpecStore {
+  /** The project's specs, most recently changed first. */
+  list(project: string): SpecSummary[];
+  /** Throws when the spec is missing or belongs to another project. */
+  get(project: string, id: string): Spec;
+  create(project: string, spec: Spec): void;
+  /** Saves `spec` when the stored revision is `spec.revision - 1`; throws when it is stale. */
+  save(project: string, spec: Spec): void;
+  delete(project: string, id: string): boolean;
+}
+
+const columns = "id, title, content, revision, created_at AS createdAt, updated_at AS updatedAt";
+
+function readSpec(row: Record<string, unknown>): Spec {
+  let content: unknown;
+  try {
+    content = JSON.parse(String(row.content));
+  } catch {
+    throw new Error("This spec is unreadable");
+  }
+  return parseValue(specSchema, {
+    ...(content as SpecContent),
+    id: row.id,
+    title: row.title,
+    revision: row.revision,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  });
+}
+
+const contentOf = (spec: Spec): string =>
+  JSON.stringify({
+    intent: spec.intent,
+    requirements: spec.requirements,
+    design: spec.design,
+    plan: spec.plan,
+    steps: spec.steps,
+  } satisfies SpecContent);
+
+export function specStore(store: PluginStore): SpecStore {
+  return {
+    list: (project) =>
+      store
+        .all(
+          `SELECT ${columns} FROM code60_specs WHERE project_path = ? ORDER BY updated_at DESC, id`,
+          project,
+        )
+        .flatMap((row) => {
+          // One damaged row should not hide the project's other specs.
+          try {
+            const spec = readSpec(row);
+            return [
+              {
+                id: spec.id,
+                title: spec.title,
+                steps: spec.steps,
+                revision: spec.revision,
+                updatedAt: spec.updatedAt,
+              },
+            ];
+          } catch {
+            return [];
+          }
+        }),
+    get: (project, id) => {
+      const row = store.get(
+        `SELECT ${columns} FROM code60_specs WHERE project_path = ? AND id = ?`,
+        project,
+        id,
+      );
+      if (!row) throw new Error("This spec no longer exists");
+      return readSpec(row);
+    },
+    create: (project, spec) => {
+      const count = store.get(
+        "SELECT COUNT(*) AS count FROM code60_specs WHERE project_path = ?",
+        project,
+      );
+      if (Number(count?.count ?? 0) >= SPEC_LIMITS.specs)
+        throw new Error(`A project can have at most ${SPEC_LIMITS.specs} specs`);
+      store.run(
+        "INSERT INTO code60_specs (id, project_path, title, content, revision, created_at, updated_at) " +
+          "VALUES (?, ?, ?, ?, ?, ?, ?)",
+        spec.id,
+        project,
+        spec.title,
+        contentOf(spec),
+        spec.revision,
+        spec.createdAt,
+        spec.updatedAt,
+      );
+    },
+    save: (project, spec) => {
+      const changed = store.run(
+        "UPDATE code60_specs SET title = ?, content = ?, revision = ?, updated_at = ? " +
+          "WHERE project_path = ? AND id = ? AND revision = ?",
+        spec.title,
+        contentOf(spec),
+        spec.revision,
+        spec.updatedAt,
+        project,
+        spec.id,
+        spec.revision - 1,
+      );
+      if (changed === 0)
+        throw new Error("This spec changed since it was read. Read it again and retry.");
+    },
+    delete: (project, id) =>
+      store.run("DELETE FROM code60_specs WHERE project_path = ? AND id = ?", project, id) > 0,
+  };
+}

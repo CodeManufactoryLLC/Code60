@@ -47,6 +47,7 @@ test("browser: Knowledge → Codebase Index lists indexed repos, sizes, expandab
       "Codebase Index",
       "Memory",
       "OpenSpec",
+      "Specs",
     ]);
     await local.page.locator("#tab-vector-search").click();
 

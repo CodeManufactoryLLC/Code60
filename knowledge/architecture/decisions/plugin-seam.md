@@ -5,7 +5,7 @@ domain: architecture
 kind: adr
 status: active
 summary: Features can be packaged as first-party plugins that live in this repository and register through manifests known at build time; Code60 does not load outside plugin code at runtime.
-updated: 2026-12-05
+updated: 2026-12-06
 code_refs:
   - src/contracts/navigation.ts
   - src/contracts/knowledge.ts
@@ -13,6 +13,7 @@ code_refs:
   - src/application/controller.ts
   - src/application/plugins/tasks/host.ts
   - src/application/plugins/openspec/host.ts
+  - src/application/plugins/specs/host.ts
   - src/renderer/app-pages.tsx
   - test/boundaries.test.ts
 related:
@@ -29,7 +30,7 @@ tags:
 
 # ADR: Build-Time Plugin Seam
 
-Status: active, accepted 2026-12-05. Implemented: Project Tasks and OpenSpec use the seam.
+Status: active, accepted 2026-12-05. Implemented: Project Tasks, OpenSpec and Specs use the seam.
 
 ## 1. Context and motivation
 
@@ -112,3 +113,4 @@ Code60's governance assumes everything it can do is known at build time:
 
 - **Project Tasks** moves first with no change in behaviour. Its existing tests are the regression proof, and an existing database with tasks must open with every task kept.
 - **OpenSpec** follows as a new plugin. It reads a project's `openspec/` folder and calls the user's own `openspec` command for validate, archive and new change. It exercises reading from the repository and running an outside command, which Project Tasks does not.
+- **Specs** adds chat tools to a plugin. Project chats write each spec step through `code60_*_spec` MCP tools, and only a person approves a step, through the plugin's `approve` method on the Specs page. The host routes those tools to `HostPlugins.specTool`, which refuses them while the plugin is off.

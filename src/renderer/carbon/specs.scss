@@ -1,0 +1,389 @@
+@use '@carbon/react/scss/type';
+@use '@carbon/react/scss/spacing' as space;
+
+@layer carbon-app {
+  .specs-page {
+    @include type.type-style('body-01');
+    box-sizing: border-box;
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    width: 100%;
+    color: var(--cds-text-primary);
+    background: var(--cds-background);
+
+    > .table-controls {
+      padding: 0;
+      margin: 0 0 space.$spacing-05;
+    }
+
+    > .cds--inline-notification {
+      margin-block-end: space.$spacing-05;
+    }
+  }
+
+  .specs-path,
+  .specs-note,
+  .specs-progress,
+  .specs-covers {
+    @include type.type-style('label-01');
+    margin: 0;
+    color: var(--cds-text-secondary);
+  }
+
+  .specs-path {
+    margin: space.$spacing-02 0 space.$spacing-03;
+  }
+
+  // The list of specs, with the selected one beside it. One page scroll.
+  .specs-body {
+    display: grid;
+    grid-template-columns: minmax(12rem, 18rem) minmax(0, 1fr);
+    gap: space.$spacing-05;
+    align-items: start;
+
+    @media (max-width: 66rem) {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  .specs-list ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    border: 1px solid var(--cds-border-subtle-01);
+  }
+
+  .specs-row {
+    display: flex;
+    align-items: stretch;
+    border-block-end: 1px solid var(--cds-border-subtle-01);
+    background: var(--cds-layer-01);
+
+    &:last-child {
+      border-block-end: 0;
+    }
+  }
+
+  .specs-item {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: space.$spacing-01;
+    min-width: 0;
+    padding: space.$spacing-03 space.$spacing-05;
+    border: 0;
+    color: var(--cds-text-primary);
+    background: transparent;
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+
+    &:hover {
+      background: var(--cds-layer-hover-01);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--cds-focus);
+      outline-offset: -2px;
+    }
+
+    &[aria-current='true'] {
+      background: var(--cds-layer-selected-01);
+      box-shadow: inset 3px 0 0 var(--cds-border-interactive);
+    }
+  }
+
+  .specs-item-name {
+    @include type.type-style('body-compact-01');
+    overflow-wrap: anywhere;
+  }
+
+  .specs-item-detail {
+    @include type.type-style('label-01');
+    color: var(--cds-text-secondary);
+  }
+
+  .specs-details {
+    min-width: 0;
+  }
+
+  .specs-title {
+    @include type.type-style('heading-04');
+    margin: 0 0 space.$spacing-02;
+    overflow-wrap: anywhere;
+  }
+
+  .specs-progress {
+    margin-block-end: space.$spacing-05;
+  }
+
+  // The step tracker: one bar per step, filled for approved steps, half filled for the current one.
+  .specs-tracker {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: space.$spacing-02;
+  }
+
+  .specs-tab {
+    display: flex;
+    flex-direction: column;
+    // The shared button style centres its content, which shrinks the empty bar to nothing.
+    align-items: stretch;
+    min-width: 0;
+    margin-block-end: -1px;
+    padding: 0;
+    border: 1px solid var(--cds-border-subtle-01);
+    color: var(--cds-text-secondary);
+    background: var(--cds-layer-02);
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+
+    &:hover {
+      background: var(--cds-layer-hover-01);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--cds-focus);
+      outline-offset: -2px;
+    }
+
+    &[aria-selected='true'] {
+      position: relative;
+      color: var(--cds-text-primary);
+      background: var(--cds-layer-01);
+      border-block-end-color: var(--cds-layer-01);
+
+      .specs-tab-label {
+        font-weight: 600;
+      }
+    }
+  }
+
+  .specs-tab-bar {
+    display: block;
+    block-size: space.$spacing-03;
+    background: var(--cds-border-subtle-01);
+  }
+
+  .specs-tab--approved .specs-tab-bar {
+    background: var(--cds-interactive);
+  }
+
+  .specs-tab--current .specs-tab-bar {
+    background: linear-gradient(to right, var(--cds-interactive) 50%, var(--cds-highlight) 50%);
+  }
+
+  .specs-tab-label {
+    @include type.type-style('body-compact-02');
+    display: flex;
+    align-items: center;
+    gap: space.$spacing-04;
+    padding: space.$spacing-04 space.$spacing-05;
+    overflow-wrap: anywhere;
+  }
+
+  .specs-tab-number {
+    @include type.type-style('heading-compact-01');
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    inline-size: space.$spacing-07;
+    block-size: space.$spacing-07;
+    color: var(--cds-text-secondary);
+    background: var(--cds-layer-accent-01);
+  }
+
+  .specs-tab--approved .specs-tab-number {
+    color: var(--cds-text-on-color);
+    background: var(--cds-interactive);
+  }
+
+  .specs-tab--current .specs-tab-number {
+    color: var(--cds-link-primary);
+    background: var(--cds-layer-01);
+    box-shadow: inset 0 0 0 2px var(--cds-interactive);
+  }
+
+  .specs-panel {
+    display: flex;
+    flex-direction: column;
+    gap: space.$spacing-06;
+    padding: space.$spacing-07;
+    border: 1px solid var(--cds-border-subtle-01);
+    background: var(--cds-layer-01);
+  }
+
+  .specs-panel-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: space.$spacing-05;
+
+    h3 {
+      @include type.type-style('heading-03');
+      margin: 0;
+    }
+  }
+
+  .specs-intent {
+    @include type.type-style('body-02');
+    margin: 0;
+    max-inline-size: 60ch;
+    font-style: italic;
+    font-weight: 300;
+    overflow-wrap: anywhere;
+
+    &::before {
+      content: '\201C';
+    }
+
+    &::after {
+      content: '\201D';
+    }
+  }
+
+  .specs-table {
+    inline-size: 100%;
+    border-collapse: collapse;
+
+    th {
+      @include type.type-style('heading-compact-01');
+      block-size: space.$spacing-09;
+      padding: 0 space.$spacing-05;
+      text-align: start;
+      background: var(--cds-layer-accent-01);
+    }
+
+    td {
+      @include type.type-style('body-compact-01');
+      padding: space.$spacing-04 space.$spacing-05;
+      vertical-align: top;
+      border-block-end: 1px solid var(--cds-border-subtle-01);
+      overflow-wrap: anywhere;
+    }
+  }
+
+  .specs-id {
+    @include type.type-style('code-01');
+    white-space: nowrap;
+  }
+
+  .specs-requirement-title {
+    display: block;
+  }
+
+  .specs-requirement-text {
+    @include type.type-style('label-01');
+    display: block;
+    margin-block-start: space.$spacing-02;
+    color: var(--cds-text-secondary);
+  }
+
+  .specs-design {
+    display: flex;
+    flex-direction: column;
+    gap: space.$spacing-05;
+    max-inline-size: 80ch;
+  }
+
+  .specs-design-section h4 {
+    @include type.type-style('heading-compact-02');
+    margin: 0 0 space.$spacing-02;
+  }
+
+  // Lanes against stages; it scrolls sideways inside its own frame on narrow windows.
+  .specs-plan {
+    overflow-x: auto;
+    border: 1px solid var(--cds-border-subtle-01);
+  }
+
+  .specs-plan-grid {
+    inline-size: 100%;
+    border-collapse: collapse;
+    text-align: start;
+
+    th,
+    td {
+      vertical-align: top;
+      text-align: start;
+    }
+
+    tbody tr {
+      border-block-start: 1px solid var(--cds-border-subtle-01);
+    }
+  }
+
+  .specs-plan-head {
+    background: var(--cds-layer-accent-01);
+  }
+
+  .specs-plan-lane {
+    @include type.type-style('heading-compact-01');
+    inline-size: 10rem;
+    min-inline-size: 10rem;
+    padding: space.$spacing-04 space.$spacing-05;
+    overflow-wrap: anywhere;
+  }
+
+  .specs-plan-stage {
+    min-inline-size: 12rem;
+    padding: space.$spacing-04 space.$spacing-05;
+  }
+
+  .specs-plan-stage-name {
+    @include type.type-style('heading-compact-01');
+    display: block;
+    margin-block-end: space.$spacing-02;
+  }
+
+  .specs-plan-stage-count {
+    @include type.type-style('label-01');
+    display: flex;
+    align-items: center;
+    gap: space.$spacing-03;
+    color: var(--cds-text-secondary);
+  }
+
+  .specs-plan-dots {
+    display: flex;
+    gap: 3px;
+
+    span {
+      inline-size: space.$spacing-03;
+      block-size: space.$spacing-03;
+      background: var(--cds-interactive);
+    }
+  }
+
+  .specs-plan-cell {
+    min-inline-size: 12rem;
+    padding: space.$spacing-02;
+  }
+
+  .specs-plan-task {
+    display: flex;
+    flex-direction: column;
+    gap: space.$spacing-02;
+    margin-block-end: space.$spacing-02;
+    padding: space.$spacing-03 space.$spacing-04;
+    border: 1px solid var(--cds-border-subtle-02);
+    background: var(--cds-layer-01);
+  }
+
+  .specs-plan-task-title {
+    @include type.type-style('body-compact-01');
+    overflow-wrap: anywhere;
+  }
+
+  .specs-plan-task-needs {
+    @include type.type-style('label-01');
+    color: var(--cds-text-secondary);
+  }
+}
