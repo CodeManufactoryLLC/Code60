@@ -1,9 +1,13 @@
 import { constants } from "node:fs";
 import { access, lstat, mkdtemp, readFile, realpath, rename, rm, stat } from "node:fs/promises";
-import { delimiter, join } from "node:path";
+import { delimiter, isAbsolute, join, posix, win32 } from "node:path";
 import type { CodexChallenge } from "../bridge/index.js";
 import type { CoreDeps } from "../core/index.js";
 import {
+  code60DataChain,
+  code60Paths,
+  type HostOs,
+  hostPlatform,
   type OwnedProcess,
   privateDirectory,
   spawnOwnedProcess,
@@ -58,15 +62,47 @@ export function codexProviderAgents(
   };
 }
 export function managedCodexDirectory(env: NodeJS.ProcessEnv): string {
-  return join(
-    userHome(env),
-    ".local",
-    "share",
-    "code60",
-    "providers",
-    "codex",
-    MANAGED_CODEX_VERSION,
+  return join(code60Paths(env).providers, "codex", MANAGED_CODEX_VERSION);
+}
+
+/**
+ * Where `npm install --global --prefix <directory>` puts the Codex CLI on `os`, as path segments
+ * below that directory. POSIX npm writes `bin/codex` and `lib/node_modules`; Windows npm writes
+ * the `codex.cmd` shim and `node_modules` at the prefix itself. `commands` are the file names a
+ * search-path lookup accepts, in the order the system itself tries them.
+ */
+export function managedCodexLayout(os: HostOs) {
+  const windows = os === "win32";
+  const modules = windows ? ["node_modules"] : ["lib", "node_modules"];
+  return {
+    bin: windows ? [] : ["bin"],
+    executable: windows ? ["codex.cmd"] : ["bin", "codex"],
+    packageJson: [...modules, "@openai", "codex", "package.json"],
+    commands: windows ? ["codex.exe", "codex.cmd"] : ["codex"],
+  };
+}
+
+/** Whether `path` lies strictly inside `parent`, in `os`'s path syntax. */
+export function containedIn(os: HostOs, parent: string, path: string): boolean {
+  const flavor = os === "win32" ? win32 : posix;
+  const rest = flavor.relative(parent, path);
+  return (
+    rest !== "" && rest !== ".." && !rest.startsWith(`..${flavor.sep}`) && !flavor.isAbsolute(rest)
   );
+}
+
+/**
+ * The search path in `env`. Windows names variables case-insensitively, so a copied environment
+ * may spell it `Path`; every other spelling is dropped so only the returned one is inherited.
+ */
+function searchPath(os: HostOs, env: NodeJS.ProcessEnv) {
+  if (os !== "win32") return { rest: { ...env }, value: env.PATH ?? "" };
+  const keys = Object.keys(env).filter((key) => key.toUpperCase() === "PATH");
+  const key = keys.includes("PATH") ? "PATH" : keys.at(-1);
+  return {
+    rest: Object.fromEntries(Object.entries(env).filter(([name]) => !keys.includes(name))),
+    value: (key === undefined ? undefined : env[key]) ?? "",
+  };
 }
 
 /** Private provider policy. Browser callers cannot select a package, command or location. */
@@ -96,61 +132,70 @@ export function createCodexProvider(
     }
   };
   const directory = managedCodexDirectory(env);
+  const os = hostPlatform().os;
+  const layout = managedCodexLayout(os);
+  const binDirectory = join(directory, ...layout.bin);
+  /** The pinned package's executable inside `root`, or null when the layout there is not valid. */
+  const verifiedExecutable = async (root: string) => {
+    const pkg = JSON.parse(await readFile(join(root, ...layout.packageJson), "utf8"));
+    if (pkg.name !== "@openai/codex" || pkg.version !== MANAGED_CODEX_VERSION) return null;
+    const file = join(root, ...layout.executable);
+    const target = await realpath(file);
+    if (!containedIn(os, await realpath(root), target) || !(await stat(target)).isFile())
+      return null;
+    await access(file, constants.X_OK);
+    return file;
+  };
   const validManaged = async () => {
     try {
       await verifyPrivatePath(directory, true);
-      const bin = join(directory, "bin", "codex");
-      const target = await realpath(bin);
-      if (!target.startsWith(`${await realpath(directory)}/`) || !(await stat(target)).isFile())
-        return false;
-      await access(bin, constants.X_OK);
-      const pkg = JSON.parse(
-        await readFile(join(directory, "lib/node_modules/@openai/codex/package.json"), "utf8"),
-      );
-      return pkg.name === "@openai/codex" && pkg.version === MANAGED_CODEX_VERSION;
+      return (await verifiedExecutable(directory)) !== null;
     } catch {
       return false;
     }
   };
   const environment = async (): Promise<NodeJS.ProcessEnv> => {
-    const base = {
-      ...env,
-      PATH: (env.PATH ?? "")
-        .split(delimiter)
-        .filter((path) => path !== join(directory, "bin"))
-        .join(delimiter),
-    };
-    if (!(await validManaged())) return base;
-    return { ...base, PATH: [join(directory, "bin"), base.PATH].join(delimiter) };
+    const { rest, value } = searchPath(os, env);
+    const PATH = value
+      .split(delimiter)
+      .filter((path) => path !== binDirectory)
+      .join(delimiter);
+    if (!(await validManaged())) return { ...rest, PATH };
+    return { ...rest, PATH: [binDirectory, PATH].join(delimiter) };
   };
   const executable = async (): Promise<{ file: string; env: NodeJS.ProcessEnv }> => {
     const current = await environment();
-    for (const path of (current.PATH ?? "")
-      .split(delimiter)
-      .filter((path) => path.startsWith("/"))) {
-      const file = join(path, "codex");
-      try {
-        if ((await stat(file)).isFile()) {
-          await access(file, constants.X_OK);
-          return { file, env: current };
-        }
-      } catch {}
+    for (const path of (current.PATH ?? "").split(delimiter).filter((path) => isAbsolute(path))) {
+      for (const name of layout.commands) {
+        const file = join(path, name);
+        try {
+          if ((await stat(file)).isFile()) {
+            await access(file, constants.X_OK);
+            return { file, env: current };
+          }
+        } catch {}
+      }
     }
     throw new CodexSetupError("missing");
   };
   const install = async (signal: AbortSignal) => {
     await cleanup();
     signal.throwIfAborted();
-    if (process.getuid?.() === 0) throw new CodexSetupError("install");
+    if (hostPlatform().isSuperuser()) throw new CodexSetupError("install");
     if (await validManaged()) return;
     const parent = join(directory, "..");
     // Check each private managed component; never redirect installation through a symlink.
-    let path = userHome(env);
-    for (const component of [".local", "share", "code60", "providers", "codex"]) {
+    const chain = code60DataChain(env, "providers", "codex");
+    let path = chain.anchor;
+    for (const component of chain.components) {
       path = join(path, component);
       await privateDirectory(path);
       const info = await lstat(path);
-      if (!info.isDirectory() || info.isSymbolicLink() || info.uid !== (process.getuid?.() ?? -1))
+      if (
+        !info.isDirectory() ||
+        info.isSymbolicLink() ||
+        !hostPlatform().ownedByCurrentUser(path, info)
+      )
         throw new CodexSetupError("install");
     }
     await verifyPrivatePath(parent, true);
@@ -209,18 +254,7 @@ export function createCodexProvider(
       }
       combined.throwIfAborted();
       // Verify staged layout before publishing; never overwrite a pre-existing installation.
-      const pkg = JSON.parse(
-        await readFile(join(staging, "lib/node_modules/@openai/codex/package.json"), "utf8"),
-      );
-      const bin = await realpath(join(staging, "bin/codex"));
-      if (
-        pkg.name !== "@openai/codex" ||
-        pkg.version !== MANAGED_CODEX_VERSION ||
-        !bin.startsWith(`${await realpath(staging)}/`)
-      )
-        throw new CodexSetupError("install");
-      await access(bin, constants.X_OK);
-      if (!(await stat(bin)).isFile()) throw new CodexSetupError("install");
+      if ((await verifiedExecutable(staging)) === null) throw new CodexSetupError("install");
       combined.throwIfAborted();
       try {
         await rename(staging, directory);

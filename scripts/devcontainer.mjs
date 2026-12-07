@@ -356,7 +356,14 @@ export async function manageContainer(directory, action, args = [], ports = {}) 
           },
         );
       write("Preparing container dependencies and offline models…\n");
-      await executeInContainer(["npm", "ci"]);
+      // Reinstall only when the lockfile, Node version, or platform changed; see ensure-dependencies.
+      // The host's explicit, non-secret override is passed as an argument: the container does not
+      // inherit host environment variables.
+      await executeInContainer([
+        "node",
+        "scripts/ensure-dependencies.mjs",
+        ...(process.env.CODE60_FORCE_INSTALL === "1" ? ["--force"] : []),
+      ]);
       await executeInContainer(["npm", "run", "prepare:models"]);
       const running = (
         await invoke("docker", [

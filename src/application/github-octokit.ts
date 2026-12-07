@@ -1,0 +1,616 @@
+import { createHash } from "node:crypto";
+import { Octokit } from "@octokit/core";
+import { z } from "zod";
+import {
+  GITHUB_LIMITS,
+  GITHUB_REST_API_VERSION,
+  type GithubChecks,
+  type GithubIssue,
+  type GithubProblem,
+  type GithubPullRequest,
+} from "../bridge/index.js";
+import { GithubError, type GithubPort, summarizeChecks } from "./github-port.js";
+
+/** The only origin the GitHub integration ever sends the token to (SEC-4.5.3). */
+const API = "https://api.github.com";
+
+const clip = (limit: number) => z.string().transform((value) => value.slice(0, limit));
+const user = z.object({ login: z.string().min(1).max(100) }).nullable();
+const account = z.object({
+  login: z.string().min(1).max(100),
+  name: z.string().max(300).nullable().optional(),
+});
+const branch = z.object({ ref: z.string().max(300), sha: z.string().max(100) });
+const pullRequest = z.object({
+  number: z.number().int().positive(),
+  title: clip(GITHUB_LIMITS.title),
+  user,
+  draft: z.boolean().optional(),
+  head: branch,
+  base: branch,
+  updated_at: z.string().max(40),
+  body: z.string().nullable().optional(),
+});
+const issue = z.object({
+  number: z.number().int().positive(),
+  title: clip(GITHUB_LIMITS.title),
+  user,
+  labels: z.array(z.union([z.string(), z.object({ name: z.string().optional() })])),
+  comments: z.number().int().nonnegative(),
+  updated_at: z.string().max(40),
+  body: z.string().nullable().optional(),
+  pull_request: z.unknown().optional(),
+});
+const checkRuns = z.object({
+  total_count: z.number().int().nonnegative(),
+  check_runs: z.array(
+    z.object({
+      name: clip(GITHUB_LIMITS.title),
+      status: z.string().max(40),
+      conclusion: z.string().max(40).nullable(),
+    }),
+  ),
+});
+
+const body = (value: string | null | undefined) => {
+  const text = value ?? "";
+  return {
+    body: text.slice(0, GITHUB_LIMITS.body),
+    bodyTruncated: text.length > GITHUB_LIMITS.body,
+  };
+};
+const pull = (value: z.infer<typeof pullRequest>): GithubPullRequest => ({
+  number: value.number,
+  title: value.title,
+  author: value.user?.login ?? null,
+  draft: value.draft ?? false,
+  branch: value.head.ref,
+  base: value.base.ref,
+  updatedAt: value.updated_at,
+  checks: null,
+  head: value.head.sha,
+});
+const toIssue = (value: z.infer<typeof issue>): GithubIssue => ({
+  number: value.number,
+  title: value.title,
+  author: value.user?.login ?? null,
+  labels: value.labels
+    .map((label) => (typeof label === "string" ? label : (label.name ?? "")))
+    .filter(Boolean)
+    .slice(0, 20)
+    .map((label) => label.slice(0, 100)),
+  comments: value.comments,
+  updatedAt: value.updated_at,
+});
+
+/** Longest pause a rate limit imposes, so a wrong reset time cannot stop reads for long. */
+const MAX_PAUSE_MS = 60 * 60 * 1000;
+/** Pause after a rate limit that names no reset time, as GitHub asks for secondary limits. */
+const DEFAULT_PAUSE_MS = 60 * 1000;
+
+type Headers = Record<string, unknown>;
+
+/** When GitHub accepts this token again, from the rate-limit headers of a limited response. */
+function retryAt(headers: Headers, now: number): number {
+  const after = Number(headers["retry-after"]);
+  const reset = Number(headers["x-ratelimit-reset"]) * 1000;
+  const at =
+    Number.isFinite(after) && after >= 0
+      ? now + after * 1000
+      : headers["x-ratelimit-remaining"] === "0" && Number.isFinite(reset) && reset > now
+        ? reset
+        : now + DEFAULT_PAUSE_MS;
+  return Math.min(at, now + MAX_PAUSE_MS);
+}
+
+/**
+ * The fixed problem for an Octokit failure. Octokit reports an HTTP status as `HttpError` and a
+ * transport failure as status 500 without a response; its message may carry response text, so
+ * only the status and the rate-limit headers are read.
+ */
+function problem(error: unknown, now: number): GithubError {
+  const failure = error as { name?: unknown; status?: unknown; response?: { headers?: unknown } };
+  const status =
+    error instanceof Error && failure.name === "HttpError" && typeof failure.status === "number"
+      ? failure.status
+      : 500;
+  const headers = (failure.response?.headers ?? {}) as Headers;
+  const limited =
+    status === 429 ||
+    (status === 403 && (headers["x-ratelimit-remaining"] === "0" || "retry-after" in headers));
+  if (limited) return new GithubError("rate-limited", retryAt(headers, now));
+  if (status === 401) return new GithubError("unauthorized");
+  if (status === 403) return new GithubError("forbidden");
+  if (status === 404) return new GithubError("not-found");
+  return new GithubError(status >= 500 ? "network" : "invalid-response");
+}
+
+/**
+ * The fixed problem for a failed write. GitHub answers a change it refuses because of the item's
+ * state with 405, 409 or 422. A transport failure or a server error may have applied the change,
+ * so it is marked uncertain and never sent again (SEC-4.3.6).
+ */
+function writeProblem(error: unknown, now: number): GithubError {
+  const status = (error as { status?: unknown }).status;
+  if (
+    error instanceof Error &&
+    error.name === "HttpError" &&
+    [405, 409, 422].includes(status as number)
+  )
+    return new GithubError("conflict");
+  const read = problem(error, now);
+  return read.problem === "network" ? new GithubError("network", null, true) : read;
+}
+
+const FAILED_CONCLUSIONS = new Set(["failure", "timed_out", "cancelled", "startup_failure"]);
+const workflowRuns = z.object({
+  workflow_runs: z.array(
+    z.object({
+      id: z.number().int().positive(),
+      head_sha: z.string().max(100),
+      conclusion: z.string().max(40).nullable(),
+    }),
+  ),
+});
+
+/** Octokit reports a 304 Not Modified as an `HttpError` too. */
+const notModified = (error: unknown) =>
+  error instanceof Error &&
+  error.name === "HttpError" &&
+  (error as { status?: unknown }).status === 304;
+
+const FAILED_RUNS = new Set([
+  "FAILURE",
+  "TIMED_OUT",
+  "CANCELLED",
+  "ACTION_REQUIRED",
+  "STARTUP_FAILURE",
+]);
+const PENDING_RUNS = new Set(["QUEUED", "IN_PROGRESS", "PENDING", "WAITING", "REQUESTED"]);
+const FAILED_STATUSES = new Set(["ERROR", "FAILURE"]);
+const PENDING_STATUSES = new Set(["PENDING", "EXPECTED"]);
+
+const stateCounts = z
+  .array(z.object({ state: z.string().max(40), count: z.number().int().nonnegative() }))
+  .max(40)
+  .nullable()
+  .optional();
+const rollup = z
+  .object({
+    contexts: z.object({
+      totalCount: z.number().int().nonnegative(),
+      checkRunCountsByState: stateCounts,
+      statusContextCountsByState: stateCounts,
+    }),
+  })
+  .nullable();
+
+/** Check runs and commit statuses of a pull request's head, counted as the REST summary counts runs. */
+function summarizeRollup(value: z.infer<typeof rollup>): GithubChecks {
+  if (!value) return { state: "none", total: 0, failed: 0, pending: 0 };
+  const count = (counts: z.infer<typeof stateCounts>, states: ReadonlySet<string>): number =>
+    (counts ?? []).reduce((sum, { state, count }) => sum + (states.has(state) ? count : 0), 0);
+  const {
+    totalCount,
+    checkRunCountsByState: runs,
+    statusContextCountsByState: statuses,
+  } = value.contexts;
+  const failed = count(runs, FAILED_RUNS) + count(statuses, FAILED_STATUSES);
+  const pending = count(runs, PENDING_RUNS) + count(statuses, PENDING_STATUSES);
+  return {
+    state: failed ? "failure" : pending ? "pending" : totalCount ? "success" : "none",
+    total: totalCount,
+    failed,
+    pending,
+  };
+}
+
+/**
+ * The only GraphQL document Code60 sends (SEC-4.5.4): a read of one repository's open pull
+ * requests with check counts, and its open issues. It holds no mutation.
+ */
+export const GITHUB_OVERVIEW_QUERY = `query Code60Overview($owner: String!, $name: String!, $first: Int!) {
+  repository(owner: $owner, name: $name) {
+    pullRequests(states: OPEN, first: $first, orderBy: {field: UPDATED_AT, direction: DESC}) {
+      nodes {
+        number
+        title
+        isDraft
+        headRefName
+        headRefOid
+        baseRefName
+        updatedAt
+        author { login }
+        statusCheckRollup {
+          contexts {
+            totalCount
+            checkRunCountsByState { state count }
+            statusContextCountsByState { state count }
+          }
+        }
+      }
+    }
+    issues(states: OPEN, first: $first, orderBy: {field: UPDATED_AT, direction: DESC}) {
+      nodes {
+        number
+        title
+        updatedAt
+        author { login }
+        labels(first: 20) { nodes { name } }
+        comments { totalCount }
+      }
+    }
+  }
+}`;
+
+const author = z.object({ login: z.string().min(1).max(100) }).nullable();
+const overviewData = z.object({
+  repository: z.object({
+    pullRequests: z.object({
+      nodes: z.array(
+        z.object({
+          number: z.number().int().positive(),
+          title: clip(GITHUB_LIMITS.title),
+          isDraft: z.boolean(),
+          headRefName: z.string().max(300),
+          headRefOid: z.string().max(100),
+          baseRefName: z.string().max(300),
+          updatedAt: z.string().max(40),
+          author,
+          statusCheckRollup: rollup,
+        }),
+      ),
+    }),
+    issues: z.object({
+      nodes: z.array(
+        z.object({
+          number: z.number().int().positive(),
+          title: clip(GITHUB_LIMITS.title),
+          updatedAt: z.string().max(40),
+          author,
+          labels: z
+            .object({ nodes: z.array(z.object({ name: z.string() }).nullable()) })
+            .nullable(),
+          comments: z.object({ totalCount: z.number().int().nonnegative() }),
+        }),
+      ),
+    }),
+  }),
+});
+const graphqlResponse = z.object({
+  data: z.unknown().optional(),
+  errors: z
+    .array(
+      z.object({
+        type: z.string().max(100).optional(),
+        path: z
+          .array(z.union([z.string().max(100), z.number()]))
+          .max(20)
+          .optional(),
+      }),
+    )
+    .max(100)
+    .optional(),
+});
+
+/** The fixed problem for a GraphQL error GitHub reports with HTTP 200. */
+const GRAPHQL_PROBLEMS: Record<string, GithubProblem> = {
+  NOT_FOUND: "not-found",
+  FORBIDDEN: "forbidden",
+  RATE_LIMITED: "rate-limited",
+};
+
+const silent = { debug() {}, info() {}, warn() {}, error() {} };
+
+/**
+ * When GitHub says the token stops working, from its `github-authentication-token-expiration`
+ * header ("2026-12-31 23:59:59 UTC" or with a "+0100" style offset), as an ISO time; null for a
+ * token without an expiry or a value in any other shape.
+ */
+function tokenExpiry(value: unknown): string | null {
+  if (typeof value !== "string" || value.length > 40) return null;
+  const match = /^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2}) (UTC|[+-]\d{4})$/.exec(value.trim());
+  if (!match) return null;
+  const zone = match[3] === "UTC" ? "Z" : `${match[3]?.slice(0, 3)}:${match[3]?.slice(3)}`;
+  const time = Date.parse(`${match[1]}T${match[2]}${zone}`);
+  return Number.isNaN(time) ? null : new Date(time).toISOString();
+}
+
+/** REST responses remembered for conditional requests; oldest dropped first. */
+const REMEMBERED = 128;
+
+/**
+ * Read-only GitHub adapter on Octokit (KB-ARCH-015). Every request is a REST `GET`, or a `POST`
+ * of the fixed overview query to `/graphql`, to the fixed API origin through the injected fetch,
+ * which is the guarded network boundary (SEC-4.3.6) and the only seam tests replace. Octokit
+ * retries nothing, and its log stays silent because its messages can carry GitHub response text.
+ *
+ * REST reads send the ETag of the last answer to the same request with the same token, so an
+ * unchanged answer is a 304 that GitHub does not count against the rate limit. Those answers
+ * stay in this process's memory, keyed by a hash of the token (SEC-4.5.9).
+ */
+export function octokitGithub(network: typeof fetch, now: () => number = Date.now): GithubPort {
+  const octokit = new Octokit({ baseUrl: API, log: silent, request: { fetch: network } });
+  const remembered = new Map<string, { etag: string; value: unknown }>();
+  const headers = (token: string) => ({
+    accept: "application/vnd.github+json",
+    authorization: `Bearer ${token}`,
+    "user-agent": "Code60",
+    "x-github-api-version": GITHUB_REST_API_VERSION,
+  });
+  const get = async <T>(
+    token: string,
+    route: `GET /${string}`,
+    parameters: Record<string, string | number>,
+    schema: z.ZodType<T>,
+    signal?: AbortSignal,
+  ): Promise<T> => {
+    const key = createHash("sha256")
+      .update(JSON.stringify([token, route, parameters]))
+      .digest("hex");
+    const known = remembered.get(key);
+    let data: unknown;
+    let etag: unknown;
+    try {
+      ({
+        data,
+        headers: { etag },
+      } = await octokit.request(route, {
+        ...parameters,
+        headers: { ...headers(token), ...(known ? { "if-none-match": known.etag } : {}) },
+        request: signal ? { signal } : {},
+      }));
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      if (known && notModified(error)) {
+        // Most recently used last, so the oldest answer is dropped first.
+        remembered.delete(key);
+        remembered.set(key, known);
+        return known.value as T;
+      }
+      throw problem(error, now());
+    }
+    const parsed = schema.safeParse(data);
+    if (!parsed.success) throw new GithubError("invalid-response");
+    remembered.delete(key);
+    if (typeof etag === "string" && etag.length <= 200) {
+      remembered.set(key, { etag, value: parsed.data });
+      if (remembered.size > REMEMBERED) remembered.delete(remembered.keys().next().value as string);
+    }
+    return parsed.data;
+  };
+  const listed = { state: "open", sort: "updated", direction: "desc" };
+  return {
+    // Not conditional: the expiry is in the headers, and a 304 would not carry it.
+    async account(token, signal) {
+      let data: unknown;
+      let expiration: unknown;
+      try {
+        ({
+          data,
+          headers: { "github-authentication-token-expiration": expiration },
+        } = await octokit.request("GET /user", {
+          headers: headers(token),
+          request: signal ? { signal } : {},
+        }));
+      } catch (error) {
+        if (signal?.aborted) throw error;
+        throw problem(error, now());
+      }
+      const value = account.safeParse(data);
+      if (!value.success) throw new GithubError("invalid-response");
+      return {
+        login: value.data.login,
+        name: value.data.name ?? null,
+        expiresAt: tokenExpiry(expiration),
+      };
+    },
+    async pullRequests(token, { owner, name }, signal) {
+      const values = await get(
+        token,
+        "GET /repos/{owner}/{repo}/pulls",
+        { owner, repo: name, ...listed, per_page: GITHUB_LIMITS.list },
+        z.array(pullRequest),
+        signal,
+      );
+      return values.slice(0, GITHUB_LIMITS.list).map(pull);
+    },
+    async pullRequest(token, { owner, name }, number, signal) {
+      const value = await get(
+        token,
+        "GET /repos/{owner}/{repo}/pulls/{pull_number}",
+        { owner, repo: name, pull_number: number },
+        pullRequest,
+        signal,
+      );
+      return { ...pull(value), ...body(value.body) };
+    },
+    async issues(token, { owner, name }, signal) {
+      const values = await get(
+        token,
+        "GET /repos/{owner}/{repo}/issues",
+        { owner, repo: name, ...listed, per_page: 100 },
+        z.array(issue),
+        signal,
+      );
+      return values
+        .filter((value) => value.pull_request === undefined)
+        .slice(0, GITHUB_LIMITS.list)
+        .map(toIssue);
+    },
+    async issue(token, { owner, name }, number, signal) {
+      const value = await get(
+        token,
+        "GET /repos/{owner}/{repo}/issues/{issue_number}",
+        { owner, repo: name, issue_number: number },
+        issue,
+        signal,
+      );
+      return { ...toIssue(value), ...body(value.body) };
+    },
+    async checkRuns(token, { owner, name }, ref, signal) {
+      // `{+ref}` keeps the slashes of a branch name; each segment is encoded here instead.
+      const value = await get(
+        token,
+        "GET /repos/{owner}/{repo}/commits/{+ref}/check-runs",
+        {
+          owner,
+          repo: name,
+          ref: ref.split("/").map(encodeURIComponent).join("/"),
+          per_page: GITHUB_LIMITS.checkRuns,
+        },
+        checkRuns,
+        signal,
+      );
+      const runs = value.check_runs.slice(0, GITHUB_LIMITS.checkRuns);
+      return { summary: summarizeChecks(runs, Math.max(value.total_count, runs.length)), runs };
+    },
+    forget() {
+      remembered.clear();
+    },
+    async write(token, { owner, name }, write, signal) {
+      const send = async (
+        route: `${"POST" | "PATCH" | "PUT"} /${string}`,
+        parameters: Record<string, unknown>,
+      ): Promise<unknown> => {
+        try {
+          return (
+            await octokit.request(route, {
+              ...parameters,
+              headers: headers(token),
+              request: signal ? { signal } : {},
+            })
+          ).data;
+        } catch (error) {
+          if (signal?.aborted) throw error;
+          throw writeProblem(error, now());
+        }
+      };
+      const repository = { owner, repo: name };
+      if (write.action === "comment") {
+        // A pull request's conversation comments are its issue comments.
+        await send("POST /repos/{owner}/{repo}/issues/{issue_number}/comments", {
+          ...repository,
+          issue_number: write.number,
+          body: write.body,
+        });
+        return {};
+      }
+      if (write.action === "merge") {
+        const merged = z.object({ merged: z.boolean() }).safeParse(
+          await send("PUT /repos/{owner}/{repo}/pulls/{pull_number}/merge", {
+            ...repository,
+            pull_number: write.number,
+            merge_method: write.method,
+            sha: write.head,
+          }),
+        );
+        if (!merged.success) throw new GithubError("invalid-response");
+        if (!merged.data.merged) throw new GithubError("conflict");
+        return {};
+      }
+      if (write.action === "set-state") {
+        const changed = z
+          .object({ state: z.string().max(20) })
+          .safeParse(
+            await send(
+              write.target === "pull"
+                ? "PATCH /repos/{owner}/{repo}/pulls/{number}"
+                : "PATCH /repos/{owner}/{repo}/issues/{number}",
+              { ...repository, number: write.number, state: write.state },
+            ),
+          );
+        if (!changed.success) throw new GithubError("invalid-response");
+        if (changed.data.state !== write.state) throw new GithubError("conflict");
+        return {};
+      }
+      const { workflow_runs: runs } = await get(
+        token,
+        "GET /repos/{owner}/{repo}/actions/runs",
+        { ...repository, head_sha: write.head, per_page: GITHUB_LIMITS.workflowRuns },
+        workflowRuns,
+        signal,
+      );
+      // Only runs of the commit that was shown, whatever GitHub's filter returned.
+      const failed = runs.filter(
+        (run) =>
+          run.head_sha === write.head && run.conclusion && FAILED_CONCLUSIONS.has(run.conclusion),
+      );
+      let rerun = 0;
+      for (const run of failed) {
+        await send("POST /repos/{owner}/{repo}/actions/runs/{run_id}/rerun-failed-jobs", {
+          ...repository,
+          run_id: run.id,
+        });
+        rerun += 1;
+      }
+      return { rerun };
+    },
+    async overview(token, { owner, name }, signal) {
+      let data: unknown;
+      let responseHeaders: Headers;
+      try {
+        ({ data, headers: responseHeaders } = await octokit.request("POST /graphql", {
+          query: GITHUB_OVERVIEW_QUERY,
+          variables: { owner, name, first: GITHUB_LIMITS.list },
+          headers: headers(token),
+          request: signal ? { signal } : {},
+        }));
+      } catch (error) {
+        if (signal?.aborted) throw error;
+        throw problem(error, now());
+      }
+      const response = graphqlResponse.safeParse(data);
+      if (!response.success) throw new GithubError("invalid-response");
+      const errors = response.data.errors ?? [];
+      // A token that cannot read a pull request's checks still lists it: GitHub answers with that
+      // rollup null and an error at its path. Any other error fails the whole read.
+      const unreadable = new Set<number>();
+      for (const error of errors) {
+        const [repository, pulls, nodes, index, field] = error.path ?? [];
+        if (
+          error.path?.length === 5 &&
+          repository === "repository" &&
+          pulls === "pullRequests" &&
+          nodes === "nodes" &&
+          typeof index === "number" &&
+          field === "statusCheckRollup"
+        ) {
+          unreadable.add(index);
+          continue;
+        }
+        const failure = GRAPHQL_PROBLEMS[error.type ?? ""] ?? "invalid-response";
+        throw new GithubError(
+          failure,
+          failure === "rate-limited" ? retryAt(responseHeaders, now()) : null,
+        );
+      }
+      const parsed = overviewData.safeParse(response.data.data);
+      if (!parsed.success) throw new GithubError("invalid-response");
+      const { pullRequests, issues } = parsed.data.repository;
+      return {
+        pullRequests: pullRequests.nodes.slice(0, GITHUB_LIMITS.list).map((pull, index) => ({
+          number: pull.number,
+          title: pull.title,
+          author: pull.author?.login ?? null,
+          draft: pull.isDraft,
+          branch: pull.headRefName,
+          base: pull.baseRefName,
+          updatedAt: pull.updatedAt,
+          head: pull.headRefOid,
+          checks: unreadable.has(index) ? null : summarizeRollup(pull.statusCheckRollup),
+        })),
+        issues: issues.nodes.slice(0, GITHUB_LIMITS.list).map((issue) => ({
+          number: issue.number,
+          title: issue.title,
+          author: issue.author?.login ?? null,
+          labels: (issue.labels?.nodes ?? [])
+            .flatMap((label) => (label?.name ? [label.name.slice(0, 100)] : []))
+            .slice(0, 20),
+          comments: issue.comments.totalCount,
+          updatedAt: issue.updatedAt,
+        })),
+      };
+    },
+  };
+}

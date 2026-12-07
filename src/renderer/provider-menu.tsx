@@ -55,6 +55,17 @@ export function ProviderMenu({
           label={`${name} actions`}
           onClose={() => setPosition(undefined)}
           items={[
+            // The built-in Code60 Agent's OpenRouter key has its own row on the Providers page.
+            ...(provider === "code60"
+              ? []
+              : [
+                  {
+                    label: "Sign in again",
+                    disabled: Boolean(reasons.signIn),
+                    reason: reasons.signIn ?? undefined,
+                    run: () => management.signIn(provider),
+                  },
+                ]),
             {
               label: "Set as Primary",
               disabled: Boolean(reasons.primary),
@@ -102,6 +113,12 @@ export function ProviderMenu({
           }
         >
           <p>Disconnect {name} from Code60?</p>
+          {setup?.enabled.length === 1 && (
+            <p>
+              {name} is your only provider. Code60 will have no agent until you reconnect one with
+              Add Provider. Your saved key and chat history are kept.
+            </p>
+          )}
         </Modal>
       )}
     </>

@@ -1,10 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
+import { pageCommandId } from "./command-registry.js";
 import {
   groups,
   pageAvailable,
   pageCommands,
   pageDefinitions,
   pageGroup,
+  pageHidden,
   pages,
   pagesInGroup,
   renderedPages,
@@ -12,6 +14,7 @@ import {
   settingsIcons,
   settingsParents,
   settingsSectionIds,
+  showPlugins,
 } from "./navigation.js";
 import { staticChildren } from "./navigation-tree.js";
 
@@ -33,6 +36,11 @@ describe("navigation registry", () => {
     expect(staticChildren("settings", "/db").map(({ target }) => target.id)).toEqual([
       "about",
       "advanced",
+      "auto-approve",
+      "keyboard-shortcuts",
+      "notifications",
+      "plugins",
+      "rules",
       "table-defaults",
       "text",
     ]);
@@ -59,35 +67,40 @@ describe("navigation registry", () => {
       "system-manager",
       "health-check",
       "heartbeat",
+      "debugger",
       "workflows",
       "usage",
       "mcp-servers",
       "vector-search",
+      "github",
+      "openspec",
     ]);
     expect(pagesInGroup("primary")).toEqual([
       "home",
+      "inbox",
       "assistants",
       "custom-agents",
       "providers",
       "apps",
       "search",
+      "projects",
     ]);
     expect(pageGroup("automations")).toBe("apps");
     expect(pageDefinitions.automations.label).toBe("Scheduled Jobs");
     expect(pageGroup("system-manager")).toBe("apps");
-    expect(pageDefinitions["system-manager"].label).toBe("System Manager");
+    expect(pageDefinitions["system-manager"].label).toBe("Services");
     expect(pageGroup("health-check")).toBe("apps");
     expect(pageDefinitions["health-check"].label).toBe("Health Check");
   });
   it("uses the same availability for palette and sidebar, including database-free Logs", () => {
     for (const database of [null, "/db"]) {
       const navigate = vi.fn();
-      const commands = pageCommands("chat", database, navigate, "Ctrl+,");
-      expect(commands.find((command) => command.id === "automations")?.label).toBe(
+      const commands = pageCommands("chat", database, navigate);
+      expect(commands.find((command) => command.id === "page.automations")?.label).toBe(
         "Scheduled Jobs",
       );
       for (const command of commands) {
-        const id = command.id as keyof typeof pageDefinitions;
+        const id = command.id.slice("page.".length) as keyof typeof pageDefinitions;
         expect(command.disabled).toBe(!pageAvailable(id, database));
         command.run();
         if (command.disabled) expect(navigate).not.toHaveBeenCalledWith(id);
@@ -104,5 +117,46 @@ describe("navigation registry", () => {
     expect(pageAvailable("settings", null)).toBe(true);
     expect(pageAvailable("apps", null)).toBe(true);
     expect(pageAvailable("sessions", null)).toBe(false);
+  });
+  it("lists palette pages conceptually first, then alphabetically, each with its sidebar icon", () => {
+    const commands = pageCommands("home", null, () => {});
+    const labels = commands.map((command) => command.label);
+    expect(labels.slice(0, 5)).toEqual([
+      "Home",
+      "Inbox",
+      "Projects",
+      "Search",
+      "Custom Assistants",
+    ]);
+    const rest = labels.slice(5);
+    expect(rest).toEqual([...rest].sort((a, b) => a.localeCompare(b)));
+    const icon = (id: string) => commands.find((command) => command.id === pageCommandId(id))?.icon;
+    expect(icon("home")).toBe("home");
+    expect(icon("mcp-servers")).toBe("plug");
+    expect(icon("debugger")).toBe("chip");
+    expect(icon("logs")).toBe("database");
+    expect(icon("settings")).toBe("settings");
+    expect(commands.filter((command) => command.icon === "document")).toEqual([]);
+  });
+});
+
+describe("switched-off plugins", () => {
+  it("hides a switched-off plugin's page from navigation and Commands until it is switched on", () => {
+    const ids = () => pageCommands("chat", "/db", () => {}).map(({ id }) => id);
+    try {
+      showPlugins({ tasks: false });
+      expect(pageHidden("projects")).toBe(true);
+      expect(pageAvailable("projects", "/db")).toBe(false);
+      expect(ids()).not.toContain("page.projects");
+      showPlugins({ tasks: true });
+      expect(pageAvailable("projects", "/db")).toBe(true);
+      expect(ids()).toContain("page.projects");
+      showPlugins({ tasks: false });
+      // A snapshot without switches (an older backend) shows every plugin again.
+      showPlugins(undefined);
+      expect(pageHidden("projects")).toBe(false);
+    } finally {
+      showPlugins(undefined);
+    }
   });
 });

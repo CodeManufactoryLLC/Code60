@@ -1,6 +1,7 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef } from "react";
 import type { DatabaseMode } from "../bridge/index.js";
 import type { AppPagesProps } from "./app-page-props.js";
+import { errorMessage } from "./error-message.js";
 import { pathLabel } from "./path-label.js";
 import { ScopeLifetime } from "./scope-lifetime.js";
 
@@ -10,6 +11,12 @@ type ConnectionProps = Pick<
 > & {
   enterApp(): void;
 };
+
+/**
+ * Database and project actions. Each opens the host folder tree directly (or acts on a recent
+ * project chosen from Commands), so there is no intermediate dialog to show errors: failures are
+ * also reported as toasts.
+ */
 export function useProjectConnection({
   api,
   state,
@@ -23,7 +30,6 @@ export function useProjectConnection({
 }: ConnectionProps) {
   const snapshot = state?.snapshot;
   const database = snapshot?.database ?? null;
-  const directory = snapshot?.directory;
   const lifetime = useMemo(() => new ScopeLifetime("connection"), []);
   const observed = useRef(state);
   observed.current = state;
@@ -31,46 +37,39 @@ export function useProjectConnection({
     lifetime.activate();
     return () => lifetime.dispose();
   }, [lifetime]);
-  const [projectChoice, setProjectChoice] = useState<{
-    path: string;
-    database: string;
-    project: string | null;
-    generation: number;
-  }>();
-  const [picker, setPicker] = useState<"database" | "project">();
-  useEffect(() => {
-    if (
-      projectChoice &&
-      (projectChoice.database !== database ||
-        projectChoice.project !== (directory ?? null) ||
-        projectChoice.generation !== (state?.projectGeneration ?? 0) ||
-        !orchestratorConfigured)
-    )
-      setProjectChoice(undefined);
-  }, [projectChoice, database, directory, state?.projectGeneration, orchestratorConfigured]);
 
-  const showPicker = (kind: "database" | "project" | "folder") => {
-    setError("");
-    if (kind === "folder") {
-      if (!database) {
-        setPicker("database");
-        return;
-      }
-      projectActions.onCreate();
-      return;
+  const reported = (operation: () => Promise<unknown>) => async () => {
+    try {
+      return await operation();
+    } catch (cause) {
+      notify(errorMessage(cause), "error");
+      throw cause;
     }
-    setPicker(kind === "project" && !database ? "database" : kind);
   };
+
+  const databaseCurrent = () => {
+    const mounted = lifetime.capture();
+    const generation = state?.databaseGeneration;
+    return () => mounted() && observed.current?.databaseGeneration === generation;
+  };
+
+  const waitForBusy = () => {
+    notify("Wait for the current action to finish.", "warning");
+  };
+
   const connectDatabase = (mode: DatabaseMode) => {
+    if (busy) return waitForBusy();
+    setError("");
     const mounted = lifetime.capture();
     const generation = state?.databaseGeneration ?? 0;
     const current = () =>
       mounted() && (observed.current?.databaseGeneration ?? 0) <= generation + 1;
-    void attempt(async () => {
-      if ((await api.connectDatabase(mode)) && current())
-        setPicker((current) => (current === "database" ? undefined : current));
-    }, current);
+    void attempt(
+      reported(() => api.connectDatabase(mode)),
+      current,
+    );
   };
+
   const projectOpened = async (current: () => boolean, path?: string) => {
     const latest = await api.snapshot();
     if (!current() || latest.database !== database || (path && latest.directory !== path)) return;
@@ -81,33 +80,37 @@ export function useProjectConnection({
       (live.database !== latest.database || live.directory !== latest.directory)
     )
       return;
-    setPicker(undefined);
-    setProjectChoice(undefined);
-    if (latest.directory) {
-      enterApp();
-      const projectId = latest.projectInstanceId;
-      const hasProjectChat =
-        projectId !== null &&
-        projectId !== undefined &&
-        latest.chats.some(
-          (chat) => chat.kind === "project" && chat.projectId === projectId && !chat.archived,
+    if (!latest.directory) {
+      accept(latest);
+      return;
+    }
+    enterApp();
+    const projectId = latest.projectInstanceId;
+    const hasProjectChat =
+      projectId !== null &&
+      projectId !== undefined &&
+      latest.chats.some(
+        (chat) => chat.kind === "project" && chat.projectId === projectId && !chat.archived,
+      );
+    if (projectId && !hasProjectChat && orchestratorConfigured) {
+      try {
+        await api.orchestrationChatAction({ type: "new", projectId });
+        if (current()) accept(await api.snapshot());
+      } catch {
+        // Keep the opened project active even if creating its first chat fails, and say so.
+        if (current()) accept(latest);
+        notify(
+          `Opened ${pathLabel(latest.directory)}, but could not start its first chat. Use New Session on the project home.`,
+          "error",
         );
-      if (projectId && !hasProjectChat && orchestratorConfigured) {
-        try {
-          await api.orchestrationChatAction({ type: "new", projectId });
-          if (current()) accept(await api.snapshot());
-        } catch {
-          /* Keep the opened project active even if creating its first chat fails. */
-          if (current()) accept(latest);
-        }
-      } else {
-        accept(latest);
+        return;
       }
-      notify(`Opened ${pathLabel(latest.directory)}.`);
     } else {
       accept(latest);
     }
+    notify(`Opened ${pathLabel(latest.directory)}.`);
   };
+
   const projectCurrent = (target?: string) => {
     const current = lifetime.capture();
     const projectGeneration = state?.projectGeneration ?? 0;
@@ -123,52 +126,61 @@ export function useProjectConnection({
       );
     };
   };
-  const confirmProject = (path: string) => {
-    const current = projectCurrent(path);
-    void attempt(async () => {
-      await api.openProject(path);
-      if (current()) await projectOpened(current, path);
-    }, current);
-  };
-  const projectActions = {
-    onConnect: connectDatabase,
-    onOpen: (path: string) => {
-      if (busy || !database || !orchestratorConfigured) return;
-      if (snapshot?.active && !snapshot.openProjects) {
-        setError("Finish or stop all runs before switching projects.");
-        return;
-      }
-      setError("");
-      confirmProject(path);
-    },
-    onCreate: () => {
-      if (busy) return;
-      if (snapshot?.active && !snapshot.openProjects) {
-        setError("Finish or stop all runs before switching projects.");
-        return;
-      }
-      const current = projectCurrent();
-      void attempt(async () => {
+
+  /** Opens the host folder tree and opens the chosen folder as a project. */
+  const openProjectFolder = () => {
+    if (busy) return waitForBusy();
+    if (!database) return;
+    setError("");
+    const current = projectCurrent();
+    void attempt(
+      reported(async () => {
         if ((await api.chooseFolder()) && current()) await projectOpened(current);
-      }, current);
-    },
-    onRemove: (path: string) => {
-      const mounted = lifetime.capture();
-      const generation = state?.databaseGeneration;
-      void attempt(
-        () => api.removeProject(path),
-        () => mounted() && observed.current?.databaseGeneration === generation,
-      );
-    },
+      }),
+      current,
+    );
   };
+
+  const openRecentProject = (path: string) => {
+    if (busy) return waitForBusy();
+    if (!database || !orchestratorConfigured) return;
+    setError("");
+    const current = projectCurrent(path);
+    void attempt(
+      reported(async () => {
+        await api.openProject(path);
+        if (current()) await projectOpened(current, path);
+      }),
+      current,
+    );
+  };
+
+  const removeRecentProject = (path: string) => {
+    if (busy || !database) return;
+    void attempt(
+      reported(async () => {
+        await api.removeProject(path);
+        notify(`Removed ${pathLabel(path)} from recent projects.`);
+      }),
+      databaseCurrent(),
+    );
+  };
+
+  const clearRecentProjects = () => {
+    if (busy || !database) return;
+    void attempt(
+      reported(async () => {
+        if (await api.clearProjects()) notify("Cleared recent projects.");
+      }),
+      databaseCurrent(),
+    );
+  };
+
   return {
-    picker,
-    setPicker,
-    projectChoice,
-    setProjectChoice,
-    showPicker,
     connectDatabase,
-    confirmProject,
-    projectActions,
+    openProjectFolder,
+    openRecentProject,
+    removeRecentProject,
+    clearRecentProjects,
   };
 }

@@ -1,6 +1,8 @@
 import type { ApplicationClient, ModelDefaultAction, Snapshot } from "../bridge/index.js";
 import { AgentLogo } from "./agent-logo.js";
 import { Button } from "./carbon/button.js";
+import { ErrorNotice } from "./error-notice.js";
+import { OpenRouterKeyRow } from "./openrouter-key.js";
 import { PageTitle } from "./page-title.js";
 import type { ProviderManagement } from "./provider-management.js";
 import { ProviderMenu } from "./provider-menu.js";
@@ -33,7 +35,10 @@ export function ProvidersPage({
         />
       </div>
       <div className="home-content">
-        {management.error && <p role="alert">{management.error}</p>}
+        {management.error && <ErrorNotice message={management.error} />}
+        {setup?.enabled.length === 0 && (
+          <p>No providers are connected. Choose Add Provider to connect one.</p>
+        )}
         <ul className="navigation-list" aria-label="Connected providers">
           {setup?.enabled.map((id) => {
             const provider = setup.providers.find((item) => item.id === id);
@@ -56,6 +61,7 @@ export function ProvidersPage({
                     active={active}
                   />
                 </div>
+                {id === "code60" && <OpenRouterKeyRow api={api} />}
                 {(["orchestrator", "worker"] as const).map((role) => {
                   const values = defaults?.[role];
                   if (!values?.length) return null;

@@ -1,0 +1,55 @@
+{
+  "version": 1,
+  "eval": "relay-targeting",
+  "recordedAt": "2026-12-05T00:18:35.761Z",
+  "provider": "code60",
+  "requestedModel": "openrouter/anthropic/claude-haiku-5.5",
+  "models": [
+    "openrouter/anthropic/claude-haiku-5.5"
+  ],
+  "trials": 3,
+  "prompts": {
+    "contract.relay-addendum": "sha256:b223985ded6c6497de7cfbbadd2c472f4243024a5a645130c96879b154b14a57",
+    "context.relay-history": "sha256:39b49d6260a84f305fb6ef5e8682a10ee7ac6cc70125a0a53c2e7ff8195dbdf4",
+    "context.incident-brief": "sha256:bb5c12992105118e2d0eec5bba0b0a969140c00d40fea65fb7babb073e0c2f42"
+  },
+  "cases": [
+    {
+      "id": "context.incident-brief/repairable-incident",
+      "promptId": "context.incident-brief",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "context.relay-history/unfinished-work-in-history",
+      "promptId": "context.relay-history",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "contract.relay-addendum/named-target",
+      "promptId": "contract.relay-addendum",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "contract.relay-addendum/no-target-with-a-selection",
+      "promptId": "contract.relay-addendum",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    }
+  ],
+  "usage": {
+    "calls": 12,
+    "inputTokens": 96,
+    "outputTokens": 9367,
+    "totalTokens": 582837,
+    "cost": {
+      "USD": 0.01720245
+    }
+  }
+}

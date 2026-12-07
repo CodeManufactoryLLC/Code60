@@ -1,15 +1,34 @@
+import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { chmod, mkdir, mkdtemp, rename, rm, stat, symlink } from "node:fs/promises";
+import { chmod, lstat, mkdir, mkdtemp, rename, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   DEFAULT_MEMORY_SETTINGS,
+  type MemoryCandidate,
   type MemoryGeneration,
   type MemorySource,
 } from "../bridge/index.js";
+import { hostPlatform } from "../platform/index.js";
 import { MemoryStore } from "./memory-store.js";
 import { sqliteAvailable } from "./projects.js";
+
+/** A tool that ships with Windows, by its full path so the search path cannot replace it. */
+const windowsTool = (name: string) =>
+  `${process.env.SystemRoot ?? "C:\\Windows"}\\System32\\${name}.exe`;
+
+const onWindows = process.platform === "win32";
+/**
+ * `chmod` on POSIX. Windows has no mode bits, so there the same intent goes into the access list:
+ * an entry for everyone when the mode lets others read or write, and none when it does not.
+ */
+async function setMode(path: string, mode: number) {
+  if (!onWindows) return chmod(path, mode);
+  const change =
+    mode & 0o077 ? ["/grant", `*S-1-1-0:${mode & 0o022 ? "M" : "R"}`] : ["/remove", "*S-1-1-0"];
+  execFileSync(windowsTool("icacls"), [path, ...change], { stdio: "ignore", windowsHide: true });
+}
 
 // Node 22.12 has SQLite but lacks the FTS5 tables required by these memory fixtures.
 function sqliteFtsAvailable(): boolean {
@@ -81,6 +100,21 @@ function publish(cid: string, s: MemorySource, value = generation(s)) {
   const range = store.range(cid);
   store.publish(cid, range.cursor, range.boundary, value, "fixture");
   return must(store.browse({ conversationId: cid }).records[0]);
+}
+function candidate(text: string, subject = "deploys", type: MemoryCandidate["type"] = "semantic") {
+  return { type, text, subject, condition: "", correction: false };
+}
+/** Counts rows the store exposes no reader for, to prove cleanup rather than assume it. */
+function countRows(table: "sources" | "suppressed_capture"): number {
+  store.close();
+  const sqlite = process.getBuiltinModule("node:sqlite") as typeof import("node:sqlite");
+  const database = new sqlite.DatabaseSync(join(dir, "memory", "memory.sqlite"));
+  try {
+    return Number(database.prepare(`SELECT count(*) AS n FROM ${table}`).get()?.n ?? 0);
+  } finally {
+    database.close();
+    store = new MemoryStore(join(dir, "memory"));
+  }
 }
 describe.skipIf(!sqliteFtsAvailable())("private application memory", () => {
   it.each([false, true])(
@@ -224,7 +258,10 @@ describe.skipIf(!sqliteFtsAvailable())("private application memory", () => {
     expect(store.settings().enabled).toBe(false);
     expect(store.register("chat", "Chat", null).id).toBe(c.id);
     expect(store.browse({}).records).toHaveLength(4);
-    expect((await stat(join(dir, "memory", "memory.sqlite"))).mode & 0o077).toBe(0);
+    // Windows keeps access in lists, not mode bits: there the host port judges the same privacy.
+    const file = join(dir, "memory", "memory.sqlite");
+    if (onWindows) expect(hostPlatform().ownerOnly(file, await lstat(file))).toBe(true);
+    else expect((await lstat(file)).mode & 0o077).toBe(0);
   });
   it("shares only durable project identity and human-promoted global memories", async () => {
     const a = join(dir, "a"),
@@ -243,9 +280,56 @@ describe.skipIf(!sqliteFtsAvailable())("private application memory", () => {
     store.action({ type: "promote", id: r.id, revision: r.revision });
     expect(store.eligible(other.id)[0]?.scope).toBe("global");
     expect(store.lexical(other.id, "Redis")).toEqual([r.id]);
+    // Search sees every active memory, whatever recall would share with a conversation.
+    expect(store.find("how is redis used?").map((record) => record.id)).toContain(r.id);
+    expect(store.find("?")).toEqual([]);
     await rename(a, `${a}-old`);
     await mkdir(a);
     expect(store.register("replacement", "Replacement", a).projectId).not.toBe(one.projectId);
+  });
+  it("recalls a Relay's own memories in every later session, and only that Relay's", () => {
+    const first = store.register("relay:a:session:1", "Relay", null, "relay:a");
+    const learned = publish(first.id, source(first.id));
+    const second = store.register("relay:a:session:2", "Relay", null, "relay:a");
+    const other = store.register("relay:b:session:3", "Assistant", null, "relay:b");
+    expect(learned.scope).toBe("conversation");
+    expect(store.eligible(second.id).map((r) => r.id)).toEqual([learned.id]);
+    expect(store.lexical(second.id, "Redis")).toEqual([learned.id]);
+    expect(store.visible(second.id, []).records.map((r) => r.id)).toEqual([learned.id]);
+    expect(store.scoped(second.id, [], learned.id)?.record.id).toBe(learned.id);
+    expect(store.eligible(other.id)).toEqual([]);
+    expect(store.scoped(other.id, [], learned.id)).toBeUndefined();
+    // A later session learning the same fact again does not store a second copy.
+    const again = source(second.id);
+    store.append(second.id, randomUUID(), [again], true);
+    const range = store.range(second.id);
+    store.publish(second.id, range.cursor, range.boundary, generation(again), "fixture");
+    expect(store.browse({}).records.map((r) => r.id)).toEqual([learned.id]);
+    // Undo in one session leaves what an earlier session learned.
+    store.rewind("relay:a:session:2", 0);
+    expect(store.eligible(second.id).map((r) => r.id)).toEqual([learned.id]);
+  });
+  it("gives memories stranded in earlier Relay sessions back to their Relay on upgrade", () => {
+    const old = store.register(`relay:a:session:${randomUUID()}`, "Relay", null);
+    const learned = publish(old.id, source(old.id));
+    const chat = store.register(`project:x:session:${randomUUID()}`, "Chat", null);
+    const local = publish(chat.id, source(chat.id, "Chat-only context."));
+    store.close();
+    const sqlite = process.getBuiltinModule("node:sqlite") as typeof import("node:sqlite");
+    const db = new sqlite.DatabaseSync(join(dir, "memory", "memory.sqlite"));
+    try {
+      db.exec(
+        "DROP INDEX conversations_owner; ALTER TABLE conversations DROP COLUMN owner; PRAGMA user_version=2;",
+      );
+    } finally {
+      db.close();
+    }
+    store = new MemoryStore(join(dir, "memory"));
+    const next = store.register(`relay:a:session:${randomUUID()}`, "Relay", null, "relay:a");
+    expect(store.eligible(next.id).map((r) => r.id)).toEqual([learned.id]);
+    const sibling = store.register(`project:x:session:${randomUUID()}`, "Chat", null);
+    expect(store.eligible(sibling.id)).toEqual([]);
+    expect(store.eligible(chat.id).map((r) => r.id)).toEqual([local.id]);
   });
   it("keeps incomplete turns uncommitted and publishes checkpoints/cursors atomically", () => {
     const c = store.register("c", "Chat", null);
@@ -256,7 +340,8 @@ describe.skipIf(!sqliteFtsAvailable())("private application memory", () => {
     store.append(c.id, "old:1", [], true);
     const range = store.range(c.id);
     const invalid = generation(s);
-    must(must(invalid.memories[0]).citations[0]).end++;
+    // A miscounted position alone is repaired, so the invalid case quotes text the source lacks.
+    must(must(invalid.memories[0]).citations[0]).quote = "text the source does not hold";
     expect(() => store.publish(c.id, range.cursor, range.boundary, invalid, "fixture")).toThrow();
     expect(store.range(c.id).cursor).toBe(0);
     expect(store.checkpoint(c.id)).toBe("");
@@ -321,6 +406,49 @@ describe.skipIf(!sqliteFtsAvailable())("private application memory", () => {
     store.append(c.id, "next", [pending], true);
     store.action({ type: "forget-scope", projectId: null });
     expect(store.range(c.id).sources).toEqual([]);
+  });
+  it("forgetting one memory does not re-extract earlier turns that support surviving memories", () => {
+    const c = store.register("c", "Chat", null);
+    const kept = publish(c.id, source(c.id, "Use Redis for the cache."));
+    store.action({
+      type: "edit",
+      id: kept.id,
+      revision: kept.revision,
+      text: "Use Redis 7 for the cache.",
+      pinned: false,
+    });
+    const later = source(c.id, "Deploy on Fridays.");
+    const forgotten = publish(c.id, later, {
+      ...generation(later, "episodic"),
+      memories: [{ ...must(generation(later, "episodic").memories[0]), subject: "deploy" }],
+    });
+    const cursor = store.range(c.id).cursor;
+    store.action({ type: "forget", id: forgotten.id, revision: forgotten.revision });
+    const after = store.range(c.id);
+    expect(after.cursor).toBe(cursor);
+    // The earlier turn is not offered for extraction again, so the edit cannot be disputed.
+    expect(after.sources).toEqual([]);
+    const survivor = store.detail(kept.id).record;
+    expect(survivor.state).toBe("active");
+    expect(survivor.text).toBe("Use Redis 7 for the cache.");
+  });
+  it("rejects blank edits and drops blank generated memories", () => {
+    const c = store.register("c", "Chat", null);
+    const s = source(c.id);
+    const value = generation(s);
+    value.memories.push({ ...must(value.memories[0]), subject: "blank", text: " \n\t " });
+    const saved = publish(c.id, s, value);
+    expect(store.browse({ conversationId: c.id }).records).toHaveLength(1);
+    expect(() =>
+      store.action({
+        type: "edit",
+        id: saved.id,
+        revision: saved.revision,
+        text: "   ",
+        pinned: false,
+      }),
+    ).toThrow();
+    expect(store.detail(saved.id).record.text).toBe(s.text);
   });
   it("scope forgetting preserves promoted globals and their shared evidence without regenerating local records", () => {
     const c = store.register("local", "Local", null);
@@ -478,13 +606,146 @@ describe.skipIf(!sqliteFtsAvailable())("private application memory", () => {
       ),
     ).toThrow("changed");
   });
+  it("stores an explicit agent memory as its own evidence, outside automatic extraction", () => {
+    const c = store.register("project:explicit", "Chat", dir);
+    const stored = must(store.remember(c.id, candidate("Deploys run from main."), "fixture"));
+    expect(stored).toMatchObject({
+      evidence: "agent-reported",
+      pinned: false,
+      scope: "project",
+      state: "active",
+    });
+    // The synthetic source carries the claim, and never reaches the learning extractor.
+    expect(store.range(c.id).sources).toEqual([]);
+    expect(store.tail(c.id)).toEqual([]);
+    expect(store.detail(stored.id).sources.map((s) => s.text)).toEqual(["Deploys run from main."]);
+    expect(store.detail(stored.id).incomplete).toBe(false);
+    expect(store.eligible(c.id).map((r) => r.text)).toEqual(["Deploys run from main."]);
+  });
+  it("dedupes an identical explicit memory and leaves no orphan evidence behind", () => {
+    const c = store.register("project:explicit", "Chat", dir);
+    const first = must(store.remember(c.id, candidate("Deploys run from main."), "fixture"));
+    expect(countRows("sources")).toBe(1);
+    expect(store.remember(c.id, candidate("Deploys run from main."), "fixture")).toBeUndefined();
+    expect(store.browse({ conversationId: c.id }).records.map((r) => r.id)).toEqual([first.id]);
+    expect(countRows("sources")).toBe(1);
+    expect(countRows("suppressed_capture")).toBe(1);
+  });
+  it("disputes an explicit memory that contradicts what is already known", () => {
+    const c = store.register("project:explicit", "Chat", dir);
+    const known = publish(c.id, source(c.id));
+    const stored = must(store.remember(c.id, candidate("Use SQLite for the cache.", "cache"), "x"));
+    expect(stored.state).toBe("disputed");
+    expect(store.detail(known.id).record.state).toBe("disputed");
+  });
+  it("refuses an explicit memory while Memory is Off", () => {
+    const c = store.register("project:explicit", "Chat", dir);
+    store.configure({ ...DEFAULT_MEMORY_SETTINGS, enabled: false });
+    expect(() => store.remember(c.id, candidate("Deploys run from main."), "fixture")).toThrow(
+      "Memory is off",
+    );
+  });
+  it("records an agent edit as agent-reported and lets it neither pin nor unpin", () => {
+    const c = store.register("project:explicit", "Chat", dir);
+    const record = publish(c.id, source(c.id));
+    store.action({
+      type: "edit",
+      id: record.id,
+      revision: record.revision,
+      text: "Agent correction",
+      pinned: true,
+      actor: "agent",
+    });
+    const edited = store.detail(record.id).record;
+    expect(edited).toMatchObject({
+      text: "Agent correction",
+      evidence: "agent-reported",
+      pinned: false,
+    });
+    // A person pins it, and an agent edit cannot lift the pin.
+    store.action({
+      type: "edit",
+      id: record.id,
+      revision: edited.revision,
+      text: "Human wording",
+      pinned: true,
+    });
+    const pinned = store.detail(record.id).record;
+    expect(pinned).toMatchObject({ pinned: true, evidence: "human-edited" });
+    store.action({
+      type: "edit",
+      id: record.id,
+      revision: pinned.revision,
+      text: "Agent wording",
+      pinned: false,
+      actor: "agent",
+    });
+    expect(store.detail(record.id).record).toMatchObject({
+      pinned: true,
+      evidence: "agent-reported",
+      text: "Agent wording",
+    });
+  });
+  it("lets only a person forget a pinned memory (SEC-1.3.10)", () => {
+    const c = store.register("project:explicit", "Chat", dir);
+    const record = publish(c.id, source(c.id));
+    store.action({
+      type: "edit",
+      id: record.id,
+      revision: record.revision,
+      text: record.text,
+      pinned: true,
+    });
+    const pinned = store.detail(record.id).record;
+    expect(() =>
+      store.action({ type: "forget", id: record.id, revision: pinned.revision, actor: "agent" }),
+    ).toThrow("Pinned memories can only be forgotten by a person.");
+    // Nothing was suppressed, deleted, or stripped of its continuity checkpoint.
+    expect(store.detail(record.id).record).toEqual(pinned);
+    expect(store.detail(record.id).sources).toHaveLength(1);
+    expect(store.checkpoint(c.id)).not.toBe("");
+    // The person's own forget still works, so the Memories page is unaffected.
+    store.action({ type: "forget", id: record.id, revision: pinned.revision });
+    expect(() => store.detail(record.id)).toThrow("forgotten");
+  });
+  it("forgets an unpinned memory on an agent's behalf", () => {
+    const c = store.register("project:explicit", "Chat", dir);
+    const stored = must(store.remember(c.id, candidate("Deploys run from main."), "fixture"));
+    store.action({ type: "forget", id: stored.id, revision: stored.revision, actor: "agent" });
+    expect(() => store.detail(stored.id)).toThrow("forgotten");
+    expect(countRows("sources")).toBe(0);
+  });
+  it("shows an agent its own conversation, its project and global records only", () => {
+    const mine = store.register("project:mine", "Mine", dir);
+    const theirs = store.register("project:theirs", "Theirs", null);
+    const ours = must(store.remember(mine.id, candidate("Deploys run from main."), "fixture"));
+    const hidden = must(store.remember(theirs.id, candidate("Their note.", "notes"), "fixture"));
+    expect(store.visible(mine.id, [], {}).records.map((r) => r.id)).toEqual([ours.id]);
+    expect(store.visible(mine.id, [], { type: "lesson" }).records).toEqual([]);
+    expect(store.visible(mine.id, [], { state: "disputed" }).records).toEqual([]);
+    expect(store.scoped(mine.id, [], ours.id)?.record.id).toBe(ours.id);
+    expect(store.scoped(mine.id, [], hidden.id)).toBeUndefined();
+    // Promotion is what brings another conversation's record into scope.
+    store.action({ type: "promote", id: hidden.id, revision: hidden.revision });
+    expect(store.scoped(mine.id, [], hidden.id)?.record.scope).toBe("global");
+    // A cursor pages past what the agent has already seen.
+    const page = store.visible(mine.id, [], { cursor: hidden.id });
+    expect(page.records.map((r) => r.id)).toEqual([ours.id]);
+    expect(page.next).toBeNull();
+    expect(
+      store
+        .visible(mine.id, [], {})
+        .records.map((r) => r.id)
+        .sort(),
+    ).toEqual([ours.id, hidden.id].sort());
+  });
   it("rejects linked and unsafe storage instead of resetting it", async () => {
     const linked = join(dir, "linked");
     await mkdir(linked, { mode: 0o700 });
     await symlink(join(dir, "memory", "memory.sqlite"), join(linked, "memory.sqlite"));
     expect(() => new MemoryStore(linked)).toThrow();
-    await chmod(join(dir, "memory", "memory.sqlite"), 0o644);
+    await setMode(join(dir, "memory", "memory.sqlite"), 0o644);
     expect(() => new MemoryStore(join(dir, "memory"))).toThrow("permissions");
-    await chmod(join(dir, "memory", "memory.sqlite"), 0o600);
+    await setMode(join(dir, "memory", "memory.sqlite"), 0o600);
   });
 });

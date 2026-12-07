@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
+import type { ProjectSearchResult } from "../bridge/index.js";
 import {
+  citationSelection,
+  matchRole,
+  previewMatches,
   type SearchResult,
+  scopeLabels,
   searchContext,
+  searchDestination,
   sourceResult,
   summaryParts,
   summarySources,
@@ -62,5 +68,65 @@ describe("overview evidence and references", () => {
     expect(summaryParts("[999999999999999999999]", 20)).toEqual([
       { text: "[999999999999999999999]" },
     ]);
+  });
+});
+
+const source = (id: string, extra: Partial<ProjectSearchResult> = {}): ProjectSearchResult => ({
+  id,
+  kind: "message",
+  title: id,
+  text: "",
+  at: "",
+  project: null,
+  ...extra,
+});
+describe("search results, preview and destinations", () => {
+  it("previews a conversation's matches and finds citations inside them", () => {
+    const conversation = source("c", {
+      conversation: {
+        title: "Fix it",
+        matchCount: 2,
+        matches: [source("m1", { kind: "prompt" }), source("m2")],
+      },
+    });
+    const results = [source("file", { kind: "file" }), conversation];
+    expect(previewMatches(conversation).map((match) => match.id)).toEqual(["m1", "m2"]);
+    expect(previewMatches(results[0] as ProjectSearchResult)).toEqual([results[0]]);
+    expect(citationSelection(results, "m2")).toEqual({ index: 1, match: 1 });
+    expect(citationSelection(results, "file")).toEqual({ index: 0, match: 0 });
+    expect(citationSelection(results, "c")).toEqual({ index: 1, match: 0 });
+    expect(citationSelection(results, "missing")).toBeNull();
+    expect(
+      ["prompt", "message", "thought", "run", "file"].map((kind) =>
+        matchRole({ kind: kind as ProjectSearchResult["kind"] }),
+      ),
+    ).toEqual(["You", "Agent", "Thinking", "Session", ""]);
+    expect(scopeLabels.thinking).toBe("Thinking");
+  });
+  it("opens help on its page or Settings section and memories on Memories", () => {
+    expect(searchDestination({ ref: "help:search" })).toEqual({ type: "page", page: "search" });
+    expect(searchDestination({ ref: "help:memory" })).toEqual({ type: "page", page: "memories" });
+    expect(searchDestination({ ref: "help:orchestration-permissions" })).toEqual({
+      type: "settings",
+      section: "auto-approve",
+    });
+    expect(searchDestination({ ref: "help:page-navigation" })).toBeNull();
+    expect(searchDestination({ ref: "memory:abc" })).toEqual({ type: "page", page: "memories" });
+    expect(searchDestination({ ref: "other:abc" })).toBeNull();
+    expect(searchDestination({})).toEqual({ type: "source" });
+  });
+});
+
+describe("question highlighting", () => {
+  it("highlights a question's meaningful words, not its stop words", async () => {
+    const { highlights, searchExcerpt } = await import("./search.js");
+    expect(
+      highlights("Add a provider in Integrations", "how do I add a provider?")
+        .filter((part) => part.match)
+        .map((part) => part.text),
+    ).toEqual(["Add", "provider"]);
+    expect(searchExcerpt("intro\nthe provider list", "what is the provider?")).toBe(
+      "the provider list",
+    );
   });
 });

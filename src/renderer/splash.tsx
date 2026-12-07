@@ -4,6 +4,7 @@ import { AgentSetupWizard } from "./agent-setup.js";
 import type { Theme } from "./appearance.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { DatabaseNotice } from "./database-notice.js";
+import { ErrorNotice } from "./error-notice.js";
 import { pageDefinitions } from "./navigation.js";
 import { hasOrchestrationProvider } from "./snapshot-state.js";
 
@@ -31,7 +32,7 @@ export function Splash({
   theme: Theme;
   onThemeChange(theme: Theme): void;
   onEnter(): void;
-  onConnectDatabase(): void;
+  onConnectDatabase(mode: import("../bridge/index.js").DatabaseMode): void;
   onOpenWebServer?(): void;
 }) {
   const screen = useRef<HTMLElement>(null);
@@ -82,24 +83,16 @@ export function Splash({
           )}
           <div className="splash-logo">
             <div className="splash-lockup">
-              <h1 id={`${id}-title`} className="wordmark splash-title">
-                Code60
+              {/* The badge is inline-block, which would make browsers name the heading "Code 60". */}
+              <h1 id={`${id}-title`} className="wordmark splash-title" aria-label="Code60">
+                Code<b>60</b>
               </h1>
               <p id={`${id}-subtitle`} className="splash-subtitle">
                 {configured ? "Workspace setup" : "Connect a provider to start working"}
               </p>
               {ready && (
                 <>
-                  {error && (
-                    <p className="error-banner" role="alert">
-                      {error}
-                    </p>
-                  )}
-                  {!configured && onOpenWebServer && (
-                    <AppButton type="button" disabled={busy} onClick={onOpenWebServer}>
-                      {pageDefinitions["web-server"].label}
-                    </AppButton>
-                  )}
+                  {error && <ErrorNotice message={error} />}
                   {configured ? (
                     <AppButton
                       type="button"
@@ -118,6 +111,18 @@ export function Splash({
                       onClick={enter}
                     >
                       Set up agents
+                    </AppButton>
+                  )}
+                  {/* The secondary route sits beneath the one action that starts the app. */}
+                  {!configured && onOpenWebServer && (
+                    <AppButton
+                      type="button"
+                      variant="quiet"
+                      className="splash-secondary"
+                      disabled={busy}
+                      onClick={onOpenWebServer}
+                    >
+                      {pageDefinitions["web-server"].label}
                     </AppButton>
                   )}
                 </>

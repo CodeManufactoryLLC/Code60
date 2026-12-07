@@ -17,7 +17,7 @@ const installed: ServiceStatus = {
   block: null,
   activeExecutionId: null,
 };
-let status: SchedulerStatus = { installed: false, nativeState: "stopped", service: null };
+let status: SchedulerStatus = { nativeState: "stopped", service: null };
 const listeners = new Set<() => void>();
 const reads: (() => void)[] = [];
 const actions: (() => void)[] = [];
@@ -29,8 +29,8 @@ const fixture = {
   publish(next: Partial<ServiceStatus> | null = {}, notify = true) {
     status =
       next === null
-        ? { installed: false, nativeState: "stopped", service: null }
-        : { installed: true, nativeState: "running", service: { ...installed, ...next } };
+        ? { nativeState: "stopped", service: null }
+        : { nativeState: "running", service: { ...installed, ...next } };
     if (notify) for (const listener of listeners) listener();
   },
   setStatus(next: SchedulerStatus, notify = true) {
@@ -61,15 +61,9 @@ const api = {
     }
     if (fixture.holdActions) await new Promise<void>((resolve) => actions.push(resolve));
     if (fixture.failAction) throw new Error("Service action refused");
-    if (request.action === "scheduler")
-      status =
-        request.control === "uninstall"
-          ? { installed: false, nativeState: "stopped", service: null }
-          : request.control === "stop"
-            ? { installed: true, nativeState: "stopped", service: null }
-            : { installed: true, nativeState: "running", service: { ...installed } };
-    else if (request.action === "resumeAll" || request.action === "resolveBlock")
-      status = { installed: true, nativeState: "running", service: { ...installed } };
+    if (request.action === "scheduler") throw new Error("Unexpected service request");
+    if (request.action === "resumeAll" || request.action === "resolveBlock")
+      status = { nativeState: "running", service: { ...installed } };
     else throw new Error("Unexpected service request");
     return null;
   },

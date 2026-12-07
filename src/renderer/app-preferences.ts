@@ -4,7 +4,9 @@ import {
   observeColorScheme,
   parseAccentColor,
   parseTheme,
+  parseTokenVisionColors,
   type Theme,
+  type TokenVisionColors,
 } from "./appearance.js";
 import {
   parseFitColumns,
@@ -57,12 +59,27 @@ export function useAppPreferences() {
     localStorage.setItem("code60.textStyles", JSON.stringify(saved));
     setStoredText(saved);
   };
-  const [showRelayDot, setShowRelayDot] = useState(
-    () => localStorage.getItem("code60.showRelayDot") === "on",
+  const [tokenVision, setTokenVision] = useState(
+    () => localStorage.getItem("code60.tokenVision") === "on",
   );
   useEffect(() => {
-    localStorage.setItem("code60.showRelayDot", showRelayDot ? "on" : "off");
-  }, [showRelayDot]);
+    document.documentElement.dataset.tokenVision = tokenVision ? "on" : "off";
+    localStorage.setItem("code60.tokenVision", tokenVision ? "on" : "off");
+  }, [tokenVision]);
+  const [tokenVisionColors, setTokenVisionColors] = useState<TokenVisionColors>(() =>
+    parseTokenVisionColors(localStorage.getItem("code60.tokenVisionColors")),
+  );
+  useLayoutEffect(() => {
+    const root = document.documentElement.style;
+    for (const mode of ["light", "dark"] as const) {
+      const color = tokenVisionColors[mode];
+      if (color) root.setProperty(`--token-vision-${mode}`, color);
+      else root.removeProperty(`--token-vision-${mode}`);
+    }
+    localStorage.setItem("code60.tokenVisionColors", JSON.stringify(tokenVisionColors));
+  }, [tokenVisionColors]);
+  const setTokenVisionColor = (mode: "light" | "dark", color: string | null) =>
+    setTokenVisionColors((current) => ({ ...current, [mode]: color }));
   const [signals, setSignals] = useState(() => localStorage.getItem("code60.signals") === "on");
   const [charts, setCharts] = useState(() => localStorage.getItem("code60.gridCharts") !== "off");
   const [lines, setLines] = useState<TableLines>(() =>
@@ -121,8 +138,10 @@ export function useAppPreferences() {
     setAccentColor,
     textStyles,
     setTextStyles,
-    showRelayDot,
-    setShowRelayDot,
+    tokenVision,
+    setTokenVision,
+    tokenVisionColors,
+    setTokenVisionColor,
     signals,
     setSignals,
     charts,

@@ -28,15 +28,6 @@ dynamic code60 "flow-mcp-oauth" "External MCP OAuth and capability-leased adapte
     autoLayout lr
 }
 
-dynamic code60 "flow-cli-lifecycle" "CLI setup, update, or state-preserving uninstall." {
-    developer -> code60.managementCli "1. Runs setup/update/uninstall"
-    code60.managementCli -> registries "2. Verifies SHA-256 payload"
-    code60.managementCli -> code60.gateway "3. Checks idle / shuts down"
-    code60.managementCli -> osSupervisor "4. Registers/stops service"
-    code60.managementCli -> code60.configAndMcpState "5. Writes activation receipt"
-    autoLayout lr
-}
-
 dynamic code60 "flow-scheduled-job" "In-process scheduler executing recurring jobs." {
     code60.gateway -> code60.opsStores "1. Polls jobs and locks lane"
     code60.gateway -> localGit "2. Branches isolated worktree"
@@ -45,7 +36,7 @@ dynamic code60 "flow-scheduled-job" "In-process scheduler executing recurring jo
     autoLayout lr
 }
 
-dynamic code60 "flow-lan-pairing" "Web Server (Beta) private-LAN pairing." {
+dynamic code60 "flow-lan-pairing" "Remote Access (Beta) private-LAN pairing." {
     developer -> code60.browserSpa "1. Enables LAN & creates code"
     code60.browserSpa -> code60.gateway "2. Binds RFC1918 + 60s code"
     lanUser -> code60.browserSpa "3. Opens LAN URL + enters code"

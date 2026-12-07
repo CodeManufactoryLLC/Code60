@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_OPERATING_CONTRACT_CLAUSES } from "../contracts/index.js";
+import {
+  DEFAULT_OPERATING_CONTRACT_CLAUSES,
+  LEGACY_ADAPTER_COMMANDS,
+  pinnedAdapterCommand,
+} from "../contracts/index.js";
 import { loadConfig, parseConfig } from "./config.js";
 import { UsageError } from "./types.js";
 
@@ -53,5 +57,29 @@ describe("dedicated MCP configuration", () => {
     await expect(
       loadConfig({ readFile: async () => `{ "mcpServers": "${secret}" broken }` }, {}),
     ).rejects.toThrow(/invalid JSON$/);
+  });
+});
+
+describe("agent launch commands", () => {
+  it("defaults the Claude and Codex adapters to exact pinned releases", () => {
+    const { agents } = parseConfig({});
+    expect(agents.claude?.command).toEqual([
+      "npx",
+      "-y",
+      "@agentclientprotocol/claude-agent-acp@0.110.1",
+    ]);
+    expect(agents.codex?.command).toEqual(["npx", "-y", "@agentclientprotocol/codex-acp@2.12.0"]);
+  });
+  it("migrates saved unpinned standard adapter commands and leaves custom commands alone", () => {
+    const { agents } = parseConfig({
+      agents: {
+        claude: { command: [...LEGACY_ADAPTER_COMMANDS.claude] },
+        codex: { command: ["npx", "-y", "@agentclientprotocol/codex-acp@2.0.0"] },
+        droid: { command: [...LEGACY_ADAPTER_COMMANDS.codex] },
+      },
+    });
+    expect(agents.claude?.command).toEqual(pinnedAdapterCommand("claude"));
+    expect(agents.codex?.command).toEqual(["npx", "-y", "@agentclientprotocol/codex-acp@2.0.0"]);
+    expect(agents.droid?.command).toEqual(LEGACY_ADAPTER_COMMANDS.codex);
   });
 });

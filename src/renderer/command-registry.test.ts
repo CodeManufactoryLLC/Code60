@@ -1,0 +1,108 @@
+import { describe, expect, it } from "vitest";
+import {
+  commandIdSchema,
+  emptyUserKeymap,
+  parseKeys,
+  parseUserKeymap,
+  resolveKeymap,
+} from "../bridge/index.js";
+import {
+  bindingsFor,
+  commandDefinitions,
+  commandGroups,
+  definitionMap,
+  desktopOnly,
+  pageCommandId,
+  savedCommandDefinitions,
+  savedCommandId,
+  scopeLabel,
+  widgetKeys,
+} from "./command-registry.js";
+import { pageCommands } from "./navigation.js";
+
+describe("command registry", () => {
+  it("gives every command a valid unique id, parseable keys and a known group", () => {
+    const ids = commandDefinitions.map((definition) => definition.command);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const definition of commandDefinitions) {
+      expect(commandIdSchema.safeParse(definition.command).success, definition.command).toBe(true);
+      expect(commandGroups).toContain(definition.group);
+      for (const keys of definition.keys) expect(parseKeys(keys), keys).toBeDefined();
+    }
+  });
+
+  it("ships a default keymap with no clashes", () => {
+    expect(resolveKeymap(commandDefinitions, emptyUserKeymap).conflicts).toEqual([]);
+  });
+
+  it("opens pages with G sequences and keeps Settings on Mod+,", () => {
+    const keys = (command: string) => definitionMap(commandDefinitions).get(command)?.keys;
+    expect(keys("page.chat")).toEqual(["G C"]);
+    expect(definitionMap(commandDefinitions).get("page.chat")?.group).toBe("Chat");
+    expect(keys("page.automations")).toEqual(["G J"]);
+    expect(keys("page.settings")).toEqual(["Mod+,"]);
+    expect(keys("page.logs")).toEqual([]);
+    expect(pageCommandId("chat")).toBe("page.chat");
+  });
+
+  it("titles page commands as the palette labels them", () => {
+    const definitions = definitionMap(commandDefinitions);
+    for (const command of pageCommands("home", "/db", () => {}))
+      expect(definitions.get(command.id)?.title, command.id).toBe(command.label);
+  });
+
+  it("works in every browser by default, with desktop-only extras", () => {
+    for (const definition of commandDefinitions) {
+      if (!definition.keys.length) continue;
+      expect(
+        definition.keys.some((keys) => !desktopOnly(keys)),
+        definition.command,
+      ).toBe(true);
+    }
+    expect(desktopOnly("Mod+N")).toBe(true);
+    expect(desktopOnly("Ctrl+1")).toBe(true);
+    expect(desktopOnly("Ctrl+Tab")).toBe(true);
+    expect(desktopOnly("Mod+K")).toBe(false);
+    expect(desktopOnly("G C")).toBe(false);
+    expect(desktopOnly("Mod+")).toBe(false);
+  });
+
+  it("makes saved Commands bindable in chats, unbound by default", () => {
+    const [definition] = savedCommandDefinitions([
+      { id: "3F2A0000-0000-4000-8000-000000000001", name: "review", title: "Review the diff" },
+    ]);
+    expect(definition).toEqual({
+      command: "prompt.3f2a0000-0000-4000-8000-000000000001",
+      title: "$review: Review the diff",
+      group: "Saved commands",
+      scope: "chat",
+      keys: [],
+    });
+    expect(
+      commandIdSchema.safeParse(savedCommandId("00000000-0000-4000-8000-000000000001")).success,
+    ).toBe(true);
+    expect(
+      parseUserKeymap({
+        version: 1,
+        bindings: [{ command: definition?.command, keys: ["Mod+Shift+R"] }],
+      }).bindings,
+    ).toHaveLength(1);
+  });
+
+  it("names scopes and lists widget keys", () => {
+    expect(scopeLabel("global")).toBe("Everywhere");
+    expect(scopeLabel("chat")).toBe("In a chat");
+    expect(scopeLabel("item:conversation")).toBe("On a focused conversation");
+    expect(scopeLabel("page:mission-control")).toBe("On Mission Control");
+    expect(scopeLabel("page:unknown")).toBe("On unknown");
+    expect(widgetKeys.map((entry) => entry.keys)).toContain("Shift+Enter");
+  });
+
+  it("finds a command's bindings in order", () => {
+    const { bindings } = resolveKeymap(commandDefinitions, emptyUserKeymap);
+    expect(bindingsFor(bindings, "shortcuts.show").map((binding) => binding.keys)).toEqual([
+      "Mod+/",
+      "?",
+    ]);
+  });
+});

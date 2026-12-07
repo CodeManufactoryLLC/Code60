@@ -21,6 +21,7 @@
     --mc-series-disk: #ee5396;
     --mc-series-agents: #8a3ffc;
     --mc-series-working: #198038;
+    --mc-series-debug: #da1e28;
     --mc-series-tool-calls: #ff832b;
     --mc-series-thoughts: #1192e8;
     --mc-series-acp-payloads: #9f1853;
@@ -109,144 +110,6 @@
         inset-inline-start: space.$spacing-02;
         inset-block-start: space.$spacing-02;
       }
-
-      .orchestration-chat-body {
-        --chat-inline-inset: 0px;
-        --chat-message-inset: 0px;
-      }
-
-      .orchestration-chat-body .event {
-        margin: 0;
-        padding: space.$spacing-02 space.$spacing-04;
-        width: 100%;
-        max-width: 100%;
-        box-sizing: border-box;
-      }
-
-      .orchestration-chat-body .event.message {
-        margin: 0;
-        padding: space.$spacing-02 space.$spacing-04 space.$spacing-03;
-      }
-
-      .orchestration-chat-body .event.prompt:not(.automatic) {
-        width: 100%;
-        max-width: 100%;
-        margin: 0;
-        padding: space.$spacing-03 space.$spacing-04;
-      }
-
-      .transcript-content[data-variant='human'] {
-        background: transparent;
-        border: 0;
-        border-radius: 0;
-        width: 100%;
-        max-width: 100%;
-      }
-
-      .event.prompt:where(:not(.automatic)) pre {
-        padding: 0;
-        margin: 0;
-        white-space: pre-wrap;
-        overflow-wrap: anywhere;
-      }
-
-      .orchestration-chat-body .event.message > .agent-message-bubble {
-        width: 100%;
-        max-width: 100%;
-        padding: 0;
-      }
-
-      .chat-turn-history {
-        margin: 0;
-        padding: 0;
-      }
-
-      .chat-turn-content:has(> .chat-turn-history) .event.message {
-        padding-block-end: space.$spacing-02;
-      }
-
-      .turn-timer,
-      button.turn-timer.activity-history-toggle {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: space.$spacing-02;
-        inline-size: 100%;
-        max-inline-size: 100%;
-        min-height: 0;
-        min-block-size: 0;
-        block-size: auto;
-        margin: 0;
-        padding: 0.25rem space.$spacing-04;
-        font-size: 0.75rem;
-        line-height: 1.25rem;
-        color: var(--cds-text-secondary);
-        border: 0;
-        border-radius: 0;
-        text-decoration: none;
-      }
-
-      .chat-turn-content > .chat-message-layout + .chat-turn-history .turn-timer {
-        border-block-start: 1px solid var(--cds-border-subtle-01);
-      }
-
-      button.turn-timer.activity-history-toggle:hover {
-        background: var(--cds-layer-hover-01);
-        text-decoration: none;
-      }
-
-      .turn-timer-text {
-        display: inline-block;
-        text-box: normal;
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-      }
-
-      .turn-timer-chevron {
-        flex: 0 0 auto;
-        color: var(--cds-icon-secondary);
-        transition: transform 140ms ease;
-      }
-
-      button.turn-timer.activity-history-toggle[aria-expanded='true'] .turn-timer-chevron {
-        transform: rotate(180deg);
-      }
-
-      .activity-details {
-        margin: 0;
-        padding: 0;
-      }
-
-      .activity-details-content {
-        margin: 0;
-        padding: space.$spacing-02 space.$spacing-04;
-        border-left: 0;
-        border-block-start: 1px solid var(--cds-border-subtle-01);
-        background: var(--cds-layer-01);
-      }
-
-      .activity-details .event {
-        margin: 0;
-        padding: space.$spacing-02 0;
-      }
-
-      .composer {
-        padding-inline: space.$spacing-03;
-
-        &:empty {
-          display: none;
-        }
-      }
-
-      .embedded-chat cds-aichat-container::part(prompt-container) {
-        min-block-size: 0;
-        background-color: var(--cds-field-01);
-        border: 1px solid var(--cds-border-subtle-01);
-        border-block-end: 0;
-        border-end-start-radius: 0;
-        border-end-end-radius: 0;
-      }
     }
 
     .mission-control-chat-drawer-actions {
@@ -293,51 +156,37 @@
       background: var(--cds-background);
     }
 
-    .mission-control-body {
-      display: flex;
-      flex-direction: row;
-      flex: 1 1 auto;
-      min-block-size: 0;
-      min-inline-size: 0;
-    }
-
-    .mission-control-split {
+    .mission-control-graph-pane,
+    .mission-control-monaco-pane {
       display: flex;
       flex-direction: column;
-      flex: 1 1 auto;
-      min-block-size: 0;
-      min-inline-size: 0;
-    }
-
-    .mission-control-top-row {
-      display: flex;
-      flex-direction: row;
-      flex: 1 1 50%;
-      min-block-size: 0;
-      min-inline-size: 0;
-    }
-
-    .mission-control-graph-pane {
-      display: flex;
-      flex-direction: column;
-      flex: 1 1 50%;
+      block-size: 100%;
       min-block-size: 0;
       min-inline-size: 0;
       overflow: hidden;
     }
 
+    .mission-control-graph-controls {
+      display: flex;
+      align-items: center;
+      gap: space.$spacing-02;
+    }
+
+    .mission-control-monaco {
+      flex: 1 1 auto;
+      min-block-size: 0;
+    }
+
     .mission-control-workflows-pane {
       display: flex;
       flex-direction: column;
-      flex: 1 1 50%;
+      block-size: 100%;
       min-block-size: 0;
       min-inline-size: 0;
-      border-inline-start: 1px solid var(--cds-border-subtle-01);
       background: var(--cds-background);
     }
 
     .mission-control-graph-header,
-    .mission-control-workflows-header,
     .mission-control-sidebar-header {
       display: flex;
       align-items: center;
@@ -349,13 +198,6 @@
       background: var(--cds-layer-01);
       border-block-end: 1px solid var(--cds-border-subtle-01);
       flex: 0 0 auto;
-    }
-
-    .mission-control-graph-title,
-    .mission-control-workflows-title {
-      @include type.type-style('heading-compact-01');
-      margin: 0;
-      color: var(--cds-text-primary);
     }
 
     .mission-control-workflows-body {
@@ -492,19 +334,10 @@
       }
     }
 
-    .mission-control-bottom-row {
-      display: flex;
-      flex-direction: row;
-      flex: 1 1 50%;
-      min-block-size: 0;
-      min-inline-size: 0;
-      border-block-start: 1px solid var(--cds-border-subtle-01);
-    }
-
     .mission-control-events-pane {
       display: flex;
       flex-direction: column;
-      flex: 1 1 50%;
+      block-size: 100%;
       min-block-size: 0;
       min-inline-size: 0;
       background: var(--cds-background);
@@ -513,10 +346,9 @@
     .mission-control-terminal-pane {
       display: flex;
       flex-direction: column;
-      flex: 1 1 50%;
+      block-size: 100%;
       min-block-size: 0;
       min-inline-size: 0;
-      border-inline-start: 1px solid var(--cds-border-subtle-01);
       background: var(--cds-layer-01);
       overflow: hidden;
 
@@ -534,27 +366,10 @@
 
     .mission-control-terminal-placeholder {
       display: flex;
-      flex-direction: column;
       flex: 1 1 auto;
-      min-block-size: 0;
-    }
-
-    .mission-control-terminal-placeholder-header {
-      padding: space.$spacing-02 space.$spacing-04;
-      min-block-size: 2.125rem;
-      display: flex;
-      align-items: center;
-      background: var(--cds-layer-01);
-      border-block-end: 1px solid var(--cds-border-subtle-01);
-      @include type.type-style('heading-compact-01');
-      color: var(--cds-text-primary);
-    }
-
-    .mission-control-terminal-placeholder-body {
-      flex: 1 1 auto;
-      display: flex;
       align-items: center;
       justify-content: center;
+      min-block-size: 0;
       padding: space.$spacing-05;
       @include type.type-style('body-compact-01');
       color: var(--cds-text-secondary);
@@ -570,11 +385,6 @@
       background: var(--cds-layer-01);
       border-block-end: 1px solid var(--cds-border-subtle-01);
       flex: 0 0 auto;
-    }
-
-    .mission-control-events-title {
-      @include type.type-style('heading-compact-01');
-      color: var(--cds-text-primary);
     }
 
     .mission-control-events-filters {
@@ -695,6 +505,249 @@
       align-items: center;
       gap: space.$spacing-02;
       min-inline-size: 0;
+    }
+
+    // Workbench: groups, tabs and panels are absolutely placed from computed geometry so panels
+    // never remount when they move between groups. Monaco's sashes sit on the group borders.
+    .mission-control-workbench-viewport {
+      position: relative;
+      flex: 1 1 auto;
+      min-block-size: 0;
+      min-inline-size: 0;
+      overflow-x: hidden;
+      overflow-y: auto;
+    }
+
+    .mission-control-workbench {
+      --vscode-sash-size: 6px;
+      --vscode-sash-hover-size: 2px;
+      --vscode-sash-hoverBorder: var(--cds-border-interactive);
+
+      position: relative;
+      inline-size: 100%;
+      min-block-size: 100%;
+      overflow: hidden;
+
+      .monaco-sash {
+        z-index: 6;
+
+        &:focus-visible {
+          outline: 2px solid var(--cds-focus);
+          outline-offset: -2px;
+
+          &::before {
+            background: var(--cds-focus);
+          }
+        }
+      }
+    }
+
+    // Tabs follow the folder-tab model: the selected tab shares its panel's surface and outline,
+    // so the two read as one sheet; unselected tabs sit unfilled on a contrasting strip. Panels,
+    // the terminal and Monaco all paint --cds-layer-01. Groups are separated by a 1px gutter of
+    // page background rather than drawn rules.
+    .mission-control-group-header {
+      position: absolute;
+      box-sizing: border-box;
+      display: flex;
+      align-items: stretch;
+      background: var(--cds-layer-accent-01);
+      box-shadow:
+        inset 1px 0 0 var(--cds-background),
+        inset 0 1px 0 var(--cds-background);
+    }
+
+    .mission-control-tabs {
+      display: flex;
+      flex: 1 1 auto;
+      min-inline-size: 0;
+      padding-block-start: 1px;
+      padding-inline-start: 1px;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+
+    .mission-control-tab {
+      position: relative;
+      display: flex;
+      align-items: center;
+      flex: 0 0 auto;
+      max-inline-size: 14rem;
+      background: transparent;
+      color: var(--cds-text-secondary);
+      cursor: grab;
+
+      &:hover {
+        background: var(--cds-layer-accent-hover-01);
+        color: var(--cds-text-primary);
+      }
+
+      &[data-selected='true'] {
+        background: var(--cds-layer-01);
+        color: var(--cds-text-primary);
+      }
+
+      &:hover .mission-control-tab-close,
+      &[data-selected='true'] .mission-control-tab-close {
+        opacity: 1;
+      }
+    }
+
+    // The focused group's selected tab carries the accent along its top edge.
+    .mission-control-group-header[data-active='true'] .mission-control-tab[data-selected='true'] {
+      box-shadow: inset 0 2px 0 var(--cds-border-interactive);
+    }
+
+    .mission-control-tab-button {
+      @include type.type-style('body-compact-01');
+      overflow: hidden;
+      block-size: 100%;
+      padding: 0 space.$spacing-02 0 space.$spacing-04;
+      border: 0;
+      background: transparent;
+      color: inherit;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+      cursor: inherit;
+
+      &:focus-visible {
+        outline: 2px solid var(--cds-focus);
+        outline-offset: -2px;
+      }
+    }
+
+    .mission-control-tab-close {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      inline-size: 1.5rem;
+      block-size: 1.5rem;
+      margin-inline-end: space.$spacing-02;
+      padding: 0;
+      border: 0;
+      background: transparent;
+      color: var(--cds-icon-secondary);
+      cursor: pointer;
+      opacity: 0;
+
+      &:hover {
+        background: var(--cds-layer-hover-01);
+        color: var(--cds-icon-primary);
+      }
+    }
+
+    .mission-control-group-actions {
+      display: flex;
+      align-items: center;
+      flex: 0 0 auto;
+
+      .cds--btn--sm.cds--btn--icon-only,
+      .cds--overflow-menu--sm {
+        block-size: 1.75rem;
+        min-block-size: 1.75rem;
+        inline-size: 1.75rem;
+      }
+    }
+
+    .mission-control-panel {
+      position: absolute;
+      box-sizing: border-box;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      background: var(--cds-layer-01);
+      border-inline-start: 1px solid var(--cds-background);
+
+      &[hidden] {
+        display: none;
+      }
+
+      > * {
+        flex: 1 1 auto;
+        min-block-size: 0;
+      }
+    }
+
+    // Inside a panel, panes and their toolbars take the panel's surface with no rule beneath, so
+    // nothing comes between a tab and the content it opens.
+    .mission-control-panel {
+      .mission-control-chart-panel,
+      .mission-control-workflows-pane,
+      .mission-control-events-pane,
+      .mission-control-terminal-pane,
+      .mission-control-sidebar,
+      .mission-control-graph-header,
+      .mission-control-sidebar-header,
+      .mission-control-events-header,
+      .terminal-header {
+        background: transparent;
+      }
+
+      .mission-control-graph-header,
+      .mission-control-sidebar-header,
+      .mission-control-events-header,
+      .terminal-header {
+        border-block-end: 0;
+      }
+    }
+
+    .mission-control-drop-target {
+      position: absolute;
+      z-index: 8;
+    }
+
+    .mission-control-drop-preview {
+      position: absolute;
+      z-index: 9;
+      box-sizing: border-box;
+      background: color-mix(in srgb, var(--cds-interactive) 18%, transparent);
+      border: 2px solid var(--cds-interactive);
+      pointer-events: none;
+      transition:
+        left 0.08s ease-out,
+        top 0.08s ease-out,
+        width 0.08s ease-out,
+        height 0.08s ease-out;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .mission-control-drop-preview {
+        transition: none;
+      }
+    }
+
+    // Forced colours drop fills, so draw the shared outline instead: the selected tab is boxed on
+    // three sides and open at the bottom, where the strip's rule stops and its panel begins.
+    @media (forced-colors: active) {
+      .mission-control-group-header {
+        border-block-end: 1px solid CanvasText;
+      }
+
+      .mission-control-tab[data-selected='true'] {
+        margin-block-end: -1px;
+        border: 1px solid CanvasText;
+        border-block-end-color: Canvas;
+        background: Canvas;
+        color: CanvasText;
+      }
+
+      .mission-control-group-header[data-active='true'] .mission-control-tab[data-selected='true'] {
+        border-color: Highlight;
+        border-block-end-color: Canvas;
+      }
+
+      .mission-control-panel {
+        border-inline: 1px solid CanvasText;
+      }
+
+      .mission-control-drop-preview {
+        background: transparent;
+        border-color: Highlight;
+      }
+
+      .mission-control-workbench .monaco-sash::before {
+        background: CanvasText;
+      }
     }
 
     .mission-control-chart-header {
@@ -975,13 +1028,11 @@
     }
 
     .mission-control-sidebar {
-      flex: 0 0 18.5rem;
-      inline-size: 18.5rem;
+      block-size: 100%;
       min-block-size: 0;
       display: flex;
       flex-direction: column;
       background: var(--cds-layer-01);
-      border-inline-start: 1px solid var(--cds-border-subtle-01);
       overflow: hidden;
     }
 
@@ -1332,20 +1383,8 @@
 
   @media (max-width: 52rem) {
     .mission-control-page {
-      .mission-control-layout,
-      .mission-control-body {
+      .mission-control-layout {
         flex-direction: column;
-      }
-
-      .mission-control-top-row,
-      .mission-control-bottom-row {
-        flex-direction: column;
-      }
-
-      .mission-control-workflows-pane,
-      .mission-control-terminal-pane {
-        border-inline-start: 0;
-        border-block-start: 1px solid var(--cds-border-subtle-01);
       }
 
       .mission-control-chat-drawer {
@@ -1355,14 +1394,6 @@
         max-block-size: 48dvh;
         border-inline-end: 0;
         border-block-end: 1px solid var(--cds-border-subtle-01);
-      }
-
-      .mission-control-sidebar {
-        flex: 0 0 auto;
-        inline-size: 100%;
-        max-block-size: 40dvh;
-        border-inline-start: 0;
-        border-block-start: 1px solid var(--cds-border-subtle-01);
       }
 
       .mission-control-settings-body {
@@ -1384,6 +1415,7 @@
     --mc-series-disk: #ff7eb6;
     --mc-series-agents: #a56eff;
     --mc-series-working: #42be65;
+    --mc-series-debug: #fa4d56;
     --mc-series-tool-calls: #ff832b;
     --mc-series-thoughts: #33b1ff;
     --mc-series-acp-payloads: #ee5396;
@@ -1398,6 +1430,7 @@
       --mc-series-disk: #ff7eb6;
       --mc-series-agents: #a56eff;
       --mc-series-working: #42be65;
+      --mc-series-debug: #fa4d56;
       --mc-series-tool-calls: #ff832b;
       --mc-series-thoughts: #33b1ff;
       --mc-series-acp-payloads: #ee5396;

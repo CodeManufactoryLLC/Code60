@@ -5,6 +5,7 @@ import { Checkbox as CarbonCheckbox } from "./carbon/choices.js";
 import { Select as CarbonSelect, TextInput as CarbonTextInput } from "./carbon/fields.js";
 import { Textarea as CarbonTextArea } from "./carbon/textarea.js";
 import { agentCount, providers } from "./configurations.js";
+import { ErrorNotice } from "./error-notice.js";
 import { Icon } from "./icons.js";
 import { Modal } from "./modal.js";
 
@@ -181,11 +182,7 @@ export function LaunchConfirmation({
               />
             </div>
           )}
-          {error && (
-            <div className="error-banner" role="alert">
-              {error}
-            </div>
-          )}
+          {error && <ErrorNotice message={error} />}
         </form>
       )}
     </Modal>
@@ -271,16 +268,11 @@ export function NewRun({
         }}
       >
         {unavailable.length > 0 && (
-          <p role="alert" className="error-banner">
-            Unavailable providers: {[...new Set(unavailable.map((agent) => agent.name))].join(", ")}
-            . Choose available providers before continuing.
-          </p>
+          <ErrorNotice
+            message={`Unavailable providers: ${[...new Set(unavailable.map((agent) => agent.name))].join(", ")}. Choose available providers before continuing.`}
+          />
         )}
-        {error && (
-          <div className="error-banner" role="alert">
-            {error}
-          </div>
-        )}
+        {error && <ErrorNotice message={error} />}
         <fieldset disabled={busy}>
           {editing && (
             <div>

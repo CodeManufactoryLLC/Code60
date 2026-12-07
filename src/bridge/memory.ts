@@ -1,5 +1,28 @@
 import { z } from "zod";
-import { memoryActionSchema, memoryBrowseSchema, parseValue } from "../contracts/index.js";
+import {
+  isMemoryTool,
+  type MemoryTool,
+  type MemoryToolRead,
+  type MemoryToolRecords,
+  type MemoryToolStatus,
+  type MemoryToolWrite,
+  memoryActionSchema,
+  memoryBrowseSchema,
+  memoryToolRecord,
+  parseMemoryToolArgs,
+  parseValue,
+} from "../contracts/index.js";
+
+export {
+  isMemoryTool,
+  type MemoryTool,
+  type MemoryToolRead,
+  type MemoryToolRecords,
+  type MemoryToolStatus,
+  type MemoryToolWrite,
+  memoryToolRecord,
+  parseMemoryToolArgs,
+};
 
 export const parseMemoryAction = (value: unknown) => parseValue(memoryActionSchema, value);
 export const parseMemoryBrowse = (value: unknown) => parseValue(memoryBrowseSchema, value);

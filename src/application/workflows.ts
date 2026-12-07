@@ -24,14 +24,13 @@ import {
 import {
   type CoreDeps,
   type SessionResourceFactory,
-  stateHome,
   WorkflowEngine,
   WorkflowProviderError,
   type WorkflowProviderResolver,
 } from "../core/index.js";
 import {
+  code60Paths,
   fileCode,
-  installationDirectory,
   lockPrivateState,
   readPrivateJson,
   writePrivateJson,
@@ -69,111 +68,6 @@ const ended = (record: WorkflowRecord) =>
   (!record.stopPending &&
     record.snapshot &&
     ["completed", "failed", "cancelled"].includes(record.snapshot.status));
-
-/** Saved-work inspection only: never launches agents or acquires a writer lock. */
-export async function inspectWorkflowRecordsForUninstall(env: Readonly<NodeJS.ProcessEnv>) {
-  return inspectWorkflowRecordRoot(join(stateHome(env), "code60", "workflows"));
-}
-
-async function readWorkflowRemovalRecords(root: string): Promise<WorkflowRecord[]> {
-  const exists = await lstat(root).catch((error: unknown) => {
-    if (fileCode(error) !== "ENOENT") throw error;
-    return null;
-  });
-  if (!exists) return [];
-  await installationDirectory(root, false, true);
-  const raw = await readPrivateJson(join(root, "registry.json"), maximum).catch(
-    (error: unknown) => {
-      if (fileCode(error) !== "ENOENT")
-        throw Error("Workflow history is unavailable; preserve state before uninstalling");
-      return undefined;
-    },
-  );
-  if (raw === undefined) return [];
-  const parsed = registrySchema.safeParse(raw);
-  if (!parsed.success)
-    throw Error("Workflow history is invalid; preserve state and recover it before uninstalling");
-  const records = parsed.data.entries;
-  if (
-    new Set(records.map((record) => record.id)).size !== records.length ||
-    new Set(records.map((record) => record.key)).size !== records.length
-  )
-    throw Error("Workflow history has duplicate ownership; preserve state before uninstalling");
-  return records as WorkflowRecord[];
-}
-
-async function inspectWorkflowRecordRoot(root: string) {
-  return workflowRemovalCounts(await readWorkflowRemovalRecords(root));
-}
-
-function workflowRemovalCounts(records: readonly WorkflowRecord[]) {
-  const counts = { completed: 0, active: 0, uncertain: 0 };
-  for (const record of records) {
-    const snapshot = record.snapshot;
-    if (
-      record.stopPending ||
-      ["preparing", "starting", "uncertain"].includes(record.state) ||
-      (record.state === "preparation_failed" && snapshot) ||
-      (record.state === "submitted" && !snapshot)
-    ) {
-      counts.uncertain++;
-      continue;
-    }
-    if (record.state === "preparation_failed") {
-      counts.completed++;
-      continue;
-    }
-    if (!snapshot) {
-      counts.uncertain++;
-      continue;
-    }
-    const terminal = ["completed", "failed", "cancelled"].includes(snapshot.status);
-    if (
-      terminal !== (snapshot.activeTaskIndex === null) ||
-      snapshot.tasks.length !== record.definition.tasks.length ||
-      snapshot.tasks.some(
-        (task, index) => task.index !== index || task.name !== record.definition.tasks[index]?.name,
-      ) ||
-      (snapshot.activeTaskIndex !== null && snapshot.activeTaskIndex >= snapshot.tasks.length) ||
-      snapshot.accepted.length > snapshot.tasks.length ||
-      (snapshot.status === "completed" && snapshot.accepted.length !== snapshot.tasks.length) ||
-      snapshot.accepted.some(
-        (task, index) =>
-          task.name !== record.definition.tasks[index]?.name ||
-          snapshot.tasks[index]?.state !== "accepted",
-      )
-    )
-      counts.uncertain++;
-    else if (terminal) counts.completed++;
-    else counts.active++;
-  }
-  return counts;
-}
-
-/** Verifies offline workflow history is idle before uninstalling the backend. */
-export async function verifyOfflineWorkflowsIdleForUninstall(
-  env: Readonly<NodeJS.ProcessEnv>,
-  signal: AbortSignal,
-): Promise<void> {
-  signal.throwIfAborted();
-  const root = join(stateHome(env), "code60", "workflows");
-  const exists = await lstat(root).catch((error: unknown) => {
-    if (fileCode(error) !== "ENOENT") throw error;
-    return null;
-  });
-  if (!exists) return;
-  await installationDirectory(root, false, true);
-  const release = await lockPrivateState(root, { reclaimStale: false });
-  try {
-    const records = await readWorkflowRemovalRecords(root);
-    const counts = workflowRemovalCounts(records);
-    if (counts.active || counts.uncertain) {
-      throw Error("Workflows are active or uncertain; resolve them before uninstalling");
-    }
-  } finally {
-    await release();
-  }
-}
 
 export interface WorkflowProviderPorts {
   list(): { providers: WorkflowProviderOption[]; defaultProvider: string | null };
@@ -240,7 +134,6 @@ export class DesktopWorkflows {
   private saveChain: Promise<unknown> = Promise.resolve();
   private queuedActions = 0;
   private pendingDrafts = 0;
-  private removalReservation: symbol | null = null;
   private generation = 0;
   private closed = false;
   private startup = new AbortController();
@@ -257,7 +150,7 @@ export class DesktopWorkflows {
       trackRepository?(repository: string): void;
     },
   ) {
-    this.root = join(stateHome(env), "code60", "workflows");
+    this.root = code60Paths(env).workflows;
   }
 
   /** Worktrees currently owned by workflow records so maintenance never prunes them. */
@@ -281,6 +174,7 @@ export class DesktopWorkflows {
         this.deps.agents,
         (providerId, cwd) => this.providers.resolve(providerId, cwd),
         (repository) => this.codebaseTools?.sessionResources(repository),
+        this.deps.globalRules ? { globalRules: this.deps.globalRules } : {},
       );
       this.unwatchEngine = this.engine.onRunChange((snapshot) => {
         this.handleEngineSnapshot(snapshot);
@@ -358,7 +252,7 @@ export class DesktopWorkflows {
 
   /** Resumes persisted unfinished workflows on startup without creating workflows/ on fresh installs. */
   async reconcileOnStartup(): Promise<void> {
-    if (this.closed || this.removalReservation) return;
+    if (this.closed) return;
     const registryExists = await lstat(join(this.root, "registry.json"))
       .then(() => true)
       .catch((error: unknown) => {
@@ -367,7 +261,7 @@ export class DesktopWorkflows {
       });
     if (!registryExists) return;
     await this.queueAction(async () => {
-      if (this.closed || this.removalReservation) return;
+      if (this.closed) return;
       await this.load(true);
       await this.syncActiveFromEngine();
     });
@@ -411,9 +305,9 @@ export class DesktopWorkflows {
   }
 
   async startScheduled(input: ScheduledWorkflowStartInput): Promise<WorkflowRecord> {
-    if (this.closed || this.removalReservation) throw new Error("Workflows is closing");
+    if (this.closed) throw new Error("Workflows is closing");
     return this.queueAction(async () => {
-      if (this.closed || this.removalReservation) throw new Error("Workflows is closing");
+      if (this.closed) throw new Error("Workflows is closing");
       await this.load();
       await this.syncActiveFromEngine();
       if (this.entries.length >= WORKFLOW_HISTORY_LIMIT)
@@ -592,51 +486,6 @@ export class DesktopWorkflows {
     return result;
   }
 
-  async reserveIdleForUninstall(signal?: AbortSignal): Promise<() => Promise<void>> {
-    signal?.throwIfAborted();
-    if (this.queuedActions)
-      throw Error("Workflow preparation is pending; finish it before uninstalling.");
-    const run = this.queueAction(async () => {
-      signal?.throwIfAborted();
-      if (this.closed || this.removalReservation || this.pendingDrafts || this.drafts.size)
-        throw Error("Workflow preparation is active or closing; finish it before uninstalling.");
-      const token = Symbol("uninstall reservation");
-      this.removalReservation = token;
-      try {
-        await this.loading;
-        await this.syncActiveFromEngine();
-        await this.saveChain.catch(() => {});
-        const writer = await lstat(join(this.root, ".writer")).catch((error: unknown) => {
-          if (fileCode(error) !== "ENOENT") throw error;
-          return null;
-        });
-        if (writer && !this.release)
-          throw Error("Workflow writer ownership is uncertain; inspect it before uninstalling.");
-        const counts = await inspectWorkflowRecordRoot(this.root);
-        signal?.throwIfAborted();
-        if (this.closed || counts.active || counts.uncertain)
-          throw Error(
-            "Workflows are active or their ownership is uncertain; resolve them before uninstalling.",
-          );
-        let released = false;
-        return () => {
-          const done = this.queueAction(async () => {
-            if (released) return;
-            if (this.removalReservation !== token)
-              throw Error("Workflow uninstall reservation changed.");
-            this.removalReservation = null;
-            released = true;
-          });
-          return done;
-        };
-      } catch (error) {
-        if (this.removalReservation === token) this.removalReservation = null;
-        throw error;
-      }
-    });
-    return run;
-  }
-
   private async load(reconcileEngine = true) {
     this.loading ??= (async () => {
       this.release = await lockPrivateState(this.root);
@@ -781,6 +630,8 @@ export class DesktopWorkflows {
         repairs: record.definition.repairs,
         retries: record.definition.retries,
         autoApprove: record.definition.autoApprove,
+        turnTimeoutMinutes: record.definition.turnTimeoutMinutes ?? 0,
+        workflowTimeoutMinutes: record.definition.workflowTimeoutMinutes ?? 0,
       });
       this.snapshot(record, result);
       await this.save();
@@ -801,7 +652,7 @@ export class DesktopWorkflows {
 
   async request(value: unknown): Promise<unknown> {
     const request = parseWorkflowRequest(value);
-    if (this.closed || this.removalReservation) throw new Error("Workflows is closing");
+    if (this.closed) throw new Error("Workflows is closing");
     if (request.action === "disposeForm") {
       const draft = this.drafts.get(request.formId);
       draft?.abort.abort();
@@ -850,8 +701,7 @@ export class DesktopWorkflows {
     }
     const generation = this.generation;
     const run = this.queueAction(async () => {
-      if (generation !== this.generation || this.closed || this.removalReservation)
-        throw new Error("Workflow view changed");
+      if (generation !== this.generation || this.closed) throw new Error("Workflow view changed");
       await this.load();
       return this.handle(request, generation);
     });

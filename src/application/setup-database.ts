@@ -1,23 +1,25 @@
 import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
-import { link, lstat, open } from "node:fs/promises";
+import { link, lstat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import {
   absoluteInstallationPath,
+  code60Paths,
   createInstallationParents,
+  hasSpecialBits,
+  hostPlatform,
   installationDirectory,
   installationFileCode,
+  PRIVATE_FILE_MODE,
   removeOwnedInstallationFile,
   syncInstallationDirectory,
-  userHome,
 } from "../platform/index.js";
 import type { DesktopPreferences } from "./preferences.js";
 import { openProjectDatabase, SCHEMA } from "./projects.js";
 
 export function setupDatabasePath(env: NodeJS.ProcessEnv) {
-  const base = absoluteInstallationPath(env.XDG_DATA_HOME || join(userHome(env), ".local/share"));
-  return join(base, "code60/databases/default.sqlite");
+  return code60Paths(env).defaultDatabase;
 }
 /** A read-only inspection: never initializes empty SQLite files or migrates schemas. */
 export async function inspectSetupDatabase(path: string) {
@@ -27,8 +29,9 @@ export async function inspectSetupDatabase(path: string) {
   if (
     !before.isFile() ||
     before.nlink !== 1n ||
-    before.uid !== BigInt(process.getuid?.() ?? -1) ||
-    before.mode & 0o7022n
+    !hostPlatform().ownedByCurrentUser(path, before) ||
+    hasSpecialBits(before.mode) ||
+    hostPlatform().othersCanWrite(path, before)
   )
     throw Error("Unsafe database file; existing data preserved");
   const db = new DatabaseSync(path, { readOnly: true });
@@ -49,6 +52,7 @@ export async function inspectSetupDatabase(path: string) {
       "code60_commands",
       "code60_run_configurations",
       "code60_prompt_templates",
+      "code60_project_tasks",
     ])
       if (table === "code60_projects" || schema === SCHEMA)
         db.prepare(`SELECT * FROM ${table} LIMIT 0`).all();
@@ -80,10 +84,10 @@ export async function prepareSetupDatabase(
     });
     if (!exists) {
       const temporary = join(dirname(path), `.code60-database-${randomUUID()}.sqlite`);
-      const file = await open(
+      const file = await hostPlatform().openNoFollow(
         temporary,
-        constants.O_RDWR | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW,
-        0o600,
+        constants.O_RDWR | constants.O_CREAT | constants.O_EXCL,
+        { mode: PRIVATE_FILE_MODE },
       );
       const owned = await file.stat({ bigint: true });
       try {

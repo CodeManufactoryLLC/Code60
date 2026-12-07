@@ -18,6 +18,7 @@ import {
   modeChangeSchema,
   type PromptTemplates,
   parseValue,
+  renderGlobalRules,
   renderPrompt,
   supportsModeChange,
   type UsageAttribution,
@@ -30,6 +31,7 @@ import type { Clock } from "./clock.js";
 import { type Processes, recordedAgentAlive } from "./processes.js";
 import type { RecordStore } from "./records.js";
 import { buildHandoffPrompt, HANDOFF_PROMPT_LIMIT } from "./recovery.js";
+import { RunTelemetry } from "./run-telemetry.js";
 import { type SessionResourceFactory, sessionResourceAgents } from "./session-resources.js";
 import type {
   FinalRunStatus,
@@ -49,6 +51,8 @@ import { ACTIVE_STATUSES, RefusedError } from "./types.js";
 
 export interface RunDeps {
   memory?: MemoryFactory;
+  /** The user's saved global rules, sent at the start of each turn; absent for the CLI. */
+  globalRules?: () => string;
   log?: LogSink;
   usage?: UsageSink;
   agents: Agents;
@@ -149,6 +153,7 @@ let permissionSequence = 0;
 /** One agent session, in its own worktree or directly in a directory, driven through the run lifecycle. */
 export class Run {
   private readonly memory: RunMemory | undefined;
+  private readonly telemetry: RunTelemetry;
   private readonly agents: Agents;
   private readonly lifecycleOperation = randomUUID();
   private turnOperation = this.lifecycleOperation;
@@ -206,6 +211,7 @@ export class Run {
     );
     this.memory =
       settings.mode === "interactive" ? deps.memory?.(record, settings.repoDir) : undefined;
+    this.telemetry = new RunTelemetry(record.id, record.agent);
     this.finished = new Promise((resolve) => {
       this.resolveFinished = resolve;
     });
@@ -1158,6 +1164,9 @@ export class Run {
         if (this.cancelCause || this.shutdownRequested)
           return await this.notSent(statusSaved, "Cancelled before this message was sent.", text);
       }
+      // User-authored rules lead every delivered turn; the recorded prompt keeps the typed text.
+      const rules = this.deps.globalRules?.() ?? "";
+      if (rules.trim() !== "") sent = `${renderGlobalRules(rules)}\n\n${sent}`;
       if (this.memory) {
         const abort = new AbortController();
         this.preparationAbort = abort;
@@ -1340,6 +1349,25 @@ export class Run {
       this.emitPermission(request, answer, "policy");
       return Promise.resolve(answer);
     }
+    return this.waitForUser(request, signal);
+  }
+
+  /**
+   * Asks the user about something Code60 itself does for the agent, such as a GitHub change made
+   * with Code60's own token. No rule, `allowPermission` or auto-approval answers it: only the
+   * user, through the same pending approvals as a provider's request. Denied when nobody can
+   * answer (headless), when the turn is ending, or when `signal` aborts first; the decision is
+   * recorded either way.
+   */
+  askUser(request: PermissionRequest, signal: AbortSignal): Promise<PermissionAnswer> {
+    if (this.settings.mode === "headless") {
+      this.emitPermission(request, "deny", "policy");
+      return Promise.resolve("deny");
+    }
+    return this.waitForUser(request, signal);
+  }
+
+  private waitForUser(request: PermissionRequest, signal: AbortSignal): Promise<PermissionAnswer> {
     if (signal.aborted || this.cancelCause !== undefined || this.ending) {
       return Promise.resolve("deny");
     }
@@ -1471,6 +1499,11 @@ export class Run {
       this.deps.warn(`could not write events for run ${this.id}: ${message(error)}`);
     });
     this.deps.onEvent(event);
+    try {
+      this.telemetry.observe(event);
+    } catch {
+      /* Contributor telemetry is best effort. */
+    }
     try {
       this.memory?.event(event);
     } catch {

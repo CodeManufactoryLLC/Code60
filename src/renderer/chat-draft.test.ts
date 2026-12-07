@@ -1,6 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 import type { OrchestrationChat } from "../bridge/index.js";
-import { attachmentKey, attachmentLabel, ChatDraft, chatDraftKey } from "./chat-draft.js";
+import {
+  attachmentKey,
+  attachmentLabel,
+  ChatDraft,
+  chatDraftKey,
+  MAX_SAVED_ATTACHMENTS_LENGTH,
+} from "./chat-draft.js";
 
 const attachment = {
   reference: {
@@ -163,6 +169,27 @@ describe("conversation drafts", () => {
     draft.attach({ ...attachment, reference: { ...attachment.reference, start: 1 } });
     expect(draft.restore(sent, "Stale", [])).toBe(false);
     expect(draft.snapshot().attachments).toHaveLength(2);
+  });
+  it("reloads a full list of worst-case escaped files and fields at their limits", () => {
+    const saved = storage();
+    const draft = new ChatDraft("key", saved);
+    const label = "\u001b".repeat(8192);
+    draft.attach({ label, reference: { ...attachment.reference, fileKey: label } });
+    for (let index = 1; index < 8; index++)
+      draft.attach({ kind: "file", name: `${index}.log`, text: "\u001b".repeat(8000) });
+    expect(draft.snapshot().storageError).toBe("");
+    const loaded = new ChatDraft("key", saved).snapshot();
+    expect(loaded.storageError).toBe("");
+    expect(loaded.attachments).toEqual(draft.snapshot().attachments);
+  });
+  it("warns when attachments are saved, not after reload, if reload would refuse them", () => {
+    const saved = storage();
+    saved.setItem("key:references", "stale");
+    const draft = new ChatDraft("key", saved);
+    draft.attach({ ...attachment, label: "x".repeat(MAX_SAVED_ATTACHMENTS_LENGTH) });
+    expect(draft.snapshot().storageError).toContain("could not be saved");
+    expect(draft.snapshot().attachments).toHaveLength(1);
+    expect(saved.getItem("key:references")).toBeNull();
   });
   it("does not clear later edits, even if they return to the submitted text", () => {
     const draft = new ChatDraft("key", storage());

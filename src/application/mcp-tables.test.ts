@@ -33,9 +33,12 @@ describe("Code60 table tools", () => {
     );
     expect(MCP_TOOL_DEFINITIONS).toHaveLength(
       13 +
+        MCP_TOOL_DEFINITIONS.filter((tool) => tool.kind === "github").length +
         MCP_CONTROL_TOOL_DEFINITIONS.length +
         MCP_ACTIVITY_TOOL_DEFINITIONS.length +
         MCP_TOOL_DEFINITIONS.filter((tool) => tool.kind === "codebase").length +
+        MCP_TOOL_DEFINITIONS.filter((tool) => tool.kind === "incident").length +
+        MCP_TOOL_DEFINITIONS.filter((tool) => tool.kind === "memory").length +
         MCP_TOOL_DEFINITIONS.filter((tool) => tool.kind === "knowledge").length,
     );
     expect(MCP_TOOL_DEFINITIONS.filter((tool) => tool.kind === "codebase")).toHaveLength(2);

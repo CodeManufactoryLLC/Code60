@@ -135,13 +135,23 @@ describe("splash entry", () => {
     expect(html).toContain("Set up agents");
     expect(html).not.toContain("Recent projects");
     expect(html).not.toContain(">Start<");
-    expect(html).toContain(">Web Server (Beta)</button>");
+    expect(html).toContain(">Remote Access (Beta)</button>");
+    // The one action that starts the app comes first; Remote Access is a quiet route below it.
+    expect(html.indexOf(">Set up agents<")).toBeLessThan(html.indexOf(">Remote Access (Beta)<"));
+    expect(html).toMatch(/<button[^>]*class="splash-secondary[^"]*cds--btn--ghost/);
+  });
+
+  it("draws the wordmark with its 60 badge", () => {
+    expect(render()).toContain(
+      'class="wordmark splash-title" aria-label="Code60">Code<b>60</b></h1>',
+    );
   });
 
   it("preserves the database warning and permits entry without a database", () => {
     const html = render({ database: null });
     expect(html).toContain("Database connection required");
-    expect(html).toContain("Connect to database");
+    expect(html).toContain("Open database…");
+    expect(html).toContain("New database…");
     expect(html).not.toContain("/projects/recent");
     expect(html.match(/<button[^>]*class="splash-enter[^"]*"[^>]*>/)?.[0]).not.toContain(
       "disabled",
@@ -150,7 +160,7 @@ describe("splash entry", () => {
 
   it("retains errors and allows Start while runs are active", () => {
     const html = render({ active: true }, true, "Connection unavailable");
-    expect(html).toContain('role="alert">Connection unavailable</p>');
+    expect(html).toMatch(/role="alert"[\s\S]*Connection unavailable/);
     expect(html).not.toContain("Finish or stop all runs before switching projects.");
     expect(html.match(/<button[^>]*class="splash-enter[^"]*"[^>]*>/)?.[0]).not.toContain(
       "disabled",

@@ -80,7 +80,7 @@ it("serves the Code60 MCP stdio protocol from a separate process", async () => {
         .split("\n")
         .map((line) => {
           const response = JSON.parse(line);
-          return [response.id, response.result] as const;
+          return [response.id, response.result ?? { error: response.error }] as const;
         }),
     );
     expect(responses.get(1)).toMatchObject({
@@ -92,9 +92,16 @@ it("serves the Code60 MCP stdio protocol from a separate process", async () => {
       annotations: { readOnlyHint: boolean; destructiveHint: boolean };
     };
     const listed: Listed[] = responses.get(2).tools;
-    expect(listed).toHaveLength(39);
+    expect(listed).toHaveLength(54);
     expect(listed.map((tool) => tool.name)).toEqual(
       expect.arrayContaining([
+        "code60_github_pull_requests",
+        "code60_github_issues",
+        "code60_github_checks",
+        "code60_github_comment",
+        "code60_github_merge",
+        "code60_github_set_state",
+        "code60_github_rerun_failed",
         "code60_get_capabilities",
         "code60_get_app_state",
         "code60_list_customizations",
@@ -109,9 +116,21 @@ it("serves the Code60 MCP stdio protocol from a separate process", async () => {
         "code60_create_plan",
         "code60_read_plan",
         "code60_update_plan",
+        "code60_search_memories",
+        "code60_list_memories",
+        "code60_read_memory",
+        "code60_memory_status",
+        "code60_remember",
+        "code60_update_memory",
+        "code60_promote_memory",
+        "code60_forget_memory",
       ]),
     );
     const hint = (name: string) => listed.find((tool) => tool.name === name)?.annotations;
+    expect(hint("code60_github_merge")).toMatchObject({
+      readOnlyHint: false,
+      destructiveHint: true,
+    });
     expect(hint("code60_search_codebase")).toMatchObject({
       readOnlyHint: true,
       destructiveHint: false,
@@ -119,6 +138,19 @@ it("serves the Code60 MCP stdio protocol from a separate process", async () => {
     expect(hint("code60_codebase_index_status")).toMatchObject({
       readOnlyHint: true,
       destructiveHint: false,
+    });
+    expect(hint("code60_search_memories")).toMatchObject({
+      readOnlyHint: true,
+      destructiveHint: false,
+    });
+    expect(hint("code60_remember")).toMatchObject({
+      readOnlyHint: false,
+      destructiveHint: false,
+    });
+    // Forgetting is the one memory tool that destroys evidence (`SEC-1.3.10`).
+    expect(hint("code60_forget_memory")).toMatchObject({
+      readOnlyHint: false,
+      destructiveHint: true,
     });
     expect(hint("code60_search_messages")).toMatchObject({ readOnlyHint: true });
     expect(hint("code60_read_events")).toMatchObject({ readOnlyHint: true });
@@ -151,7 +183,7 @@ it("serves the Code60 MCP stdio protocol from a separate process", async () => {
       total: 1,
       rows: [{ id: "one", text: "Hello Code60" }],
     });
-    expect(responses.get(4).isError).toBe(true);
+    expect(responses.get(4)).toEqual({ error: { code: -32602, message: "Unknown tool" } });
   } finally {
     child.kill();
     await gateway.close();

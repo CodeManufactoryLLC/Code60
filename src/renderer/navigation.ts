@@ -1,14 +1,18 @@
 import {
   type Group,
   type ParentPageId,
+  PLUGINS,
+  type PluginId,
   pages,
   parentPageIds,
   type PageDefinition as SharedPageDefinition,
   settingsSections,
 } from "../bridge/index.js";
+import { pageCommandId } from "./command-registry.js";
 import type { IconName } from "./icons.js";
 import type { NavigationIconName } from "./navigation-icons.js";
 import type { Command } from "./overlays.js";
+import { pageIcon, primaryItems } from "./page-icons.js";
 
 export { type ParentPageId, pages, parentPageIds };
 
@@ -61,8 +65,22 @@ export function pageGroup(id: PageId | SettingsSectionId) {
   const group = pageDefinitions[id].group;
   return group === "experiments" ? "advanced" : group;
 }
+let switchedOff: ReadonlySet<PageId> = new Set();
+/**
+ * Records which plugins are on, from each snapshot (Settings → Plugins). Pages of switched-off
+ * plugins leave the sidebar, Home and Commands until they are switched on again.
+ */
+export function showPlugins(states: Partial<Record<PluginId, boolean>> | undefined): void {
+  switchedOff = new Set(
+    PLUGINS.filter((plugin) => states?.[plugin.id] === false).map((plugin) => plugin.page.id),
+  );
+}
+/** True for the page of a switched-off plugin. */
+export function pageHidden(id: PageId): boolean {
+  return switchedOff.has(id);
+}
 export function pageAvailable(id: PageId, database: string | null) {
-  return !pageDefinitions[id].database || database !== null;
+  return !pageHidden(id) && (!pageDefinitions[id].database || database !== null);
 }
 export function resolvePage(id: PageId): RenderedPageId {
   return id === "files" ? "chat" : id;
@@ -71,22 +89,29 @@ export function pageCommands(
   active: PageId,
   database: string | null,
   navigate: (id: PageId) => void,
-  settingsShortcut: string,
 ): Command[] {
+  // Primary pages first in the sidebar's conceptual order, then the rest alphabetically
+  // (UX-1.2.4).
+  const rank = (id: PageId) => {
+    const index = (primaryItems as readonly string[]).indexOf(id);
+    return index < 0 ? primaryItems.length : index;
+  };
+  const label = (id: PageId) => pageDefinitions[id].paletteLabel ?? pageDefinitions[id].label;
   return pages
-    .filter(({ id }) => !pageDefinitions[id].internal)
-    .map(({ id }): Command => {
+    .filter(({ id }) => !pageDefinitions[id].internal && !pageHidden(id))
+    .map(({ id }) => id)
+    .sort((a, b) => rank(a) - rank(b) || label(a).localeCompare(label(b)))
+    .map((id): Command => {
       const page = pageDefinitions[id];
       const disabled = !pageAvailable(id, database);
       return {
-        id,
-        label: page.paletteLabel ?? page.label,
+        id: pageCommandId(id),
+        label: label(id),
         group: "Pages",
-        icon: page.commandIcon ?? "document",
+        icon: page.commandIcon ?? pageIcon(id),
         checked: active === id,
         disabled,
         ...(disabled ? { reason: "Connect to a database first" } : {}),
-        ...(id === "settings" ? { keys: settingsShortcut } : {}),
         run: () => {
           if (!disabled) navigate(id);
         },

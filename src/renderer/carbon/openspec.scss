@@ -1,0 +1,293 @@
+@use '@carbon/react/scss/type';
+@use '@carbon/react/scss/spacing' as space;
+
+@layer carbon-app {
+  .openspec-page {
+    @include type.type-style('body-01');
+    box-sizing: border-box;
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    width: 100%;
+    color: var(--cds-text-primary);
+    background: var(--cds-background);
+
+    > .table-controls {
+      padding: 0;
+      margin: 0 0 space.$spacing-05;
+    }
+
+    > .cds--inline-notification {
+      margin-block-end: space.$spacing-05;
+    }
+  }
+
+  .openspec-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: space.$spacing-05;
+
+    .openspec-view {
+      inline-size: 22rem;
+    }
+  }
+
+  .openspec-path,
+  .openspec-note {
+    @include type.type-style('label-01');
+    margin: space.$spacing-02 0 space.$spacing-03;
+    color: var(--cds-text-secondary);
+  }
+
+  // The list of changes or specs, with the selected one's details beside it. One page scroll.
+  .openspec-body {
+    display: grid;
+    grid-template-columns: minmax(12rem, 18rem) minmax(0, 1fr);
+    gap: space.$spacing-05;
+    align-items: start;
+
+    @media (max-width: 66rem) {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  .openspec-list ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    border: 1px solid var(--cds-border-subtle-01);
+  }
+
+  .openspec-item {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: flex-start;
+    gap: space.$spacing-01;
+    box-sizing: border-box;
+    inline-size: 100%;
+    padding: space.$spacing-03 space.$spacing-05;
+    border: 0;
+    border-block-end: 1px solid var(--cds-border-subtle-01);
+    color: var(--cds-text-primary);
+    background: var(--cds-layer-01);
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+
+    &:hover {
+      background: var(--cds-layer-hover-01);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--cds-focus);
+      outline-offset: -2px;
+    }
+
+    &[aria-current='true'] {
+      background: var(--cds-layer-selected-01);
+      box-shadow: inset 3px 0 0 var(--cds-border-interactive);
+    }
+  }
+
+  .openspec-list li:last-child .openspec-item {
+    border-block-end: 0;
+  }
+
+  .openspec-item-name {
+    @include type.type-style('body-compact-01');
+    overflow-wrap: anywhere;
+  }
+
+  .openspec-item-detail {
+    @include type.type-style('label-01');
+    color: var(--cds-text-secondary);
+  }
+
+  .openspec-details {
+    min-width: 0;
+
+    // Every document tab gets the same width at every window size; Carbon's own full-width
+    // option only applies from its large breakpoint.
+    .cds--tabs.cds--tabs--contained .cds--tab--list {
+      inline-size: 100%;
+    }
+
+    .cds--tabs.cds--tabs--contained .cds--tabs__nav-item {
+      flex: 1 1 0;
+      min-inline-size: 0;
+    }
+
+    .cds--tab-content {
+      padding: space.$spacing-05;
+      background: var(--cds-layer-01);
+    }
+  }
+
+  // A spec reads in the same panel a change's documents do.
+  .openspec-document {
+    padding: space.$spacing-05;
+    background: var(--cds-layer-01);
+  }
+
+  .openspec-delta + .openspec-delta {
+    margin-block-start: space.$spacing-07;
+  }
+
+  .openspec-delta > h3 {
+    @include type.type-style('heading-03');
+    margin: 0 0 space.$spacing-03;
+    overflow-wrap: anywhere;
+  }
+
+  .openspec-delta-heading {
+    @include type.type-style('heading-compact-01');
+    margin: space.$spacing-06 0 0;
+    color: var(--cds-text-secondary);
+  }
+
+  .openspec-delta-section:first-of-type .openspec-delta-heading {
+    margin-block-start: space.$spacing-03;
+  }
+
+  .openspec-requirement {
+    padding-block: space.$spacing-04;
+    border-block-end: 1px solid var(--cds-border-subtle-01);
+
+    &:last-child {
+      border-block-end: 0;
+    }
+
+    p {
+      margin: 0 0 space.$spacing-03;
+    }
+  }
+
+  .openspec-requirement-name {
+    @include type.type-style('heading-compact-02');
+    margin: 0 0 space.$spacing-02;
+    overflow-wrap: anywhere;
+  }
+
+  .openspec-scenario {
+    margin-block-start: space.$spacing-03;
+    padding-inline-start: space.$spacing-04;
+    border-inline-start: 2px solid var(--cds-border-subtle-01);
+  }
+
+  .openspec-scenario-name {
+    @include type.type-style('label-01');
+    margin: 0 0 space.$spacing-01;
+    color: var(--cds-text-secondary);
+  }
+
+  .openspec-tasks + .openspec-tasks {
+    margin-block-start: space.$spacing-05;
+  }
+
+  .openspec-tasks h3 {
+    @include type.type-style('heading-compact-01');
+    margin: 0 0 space.$spacing-02;
+  }
+
+  .openspec-tasks ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+
+    li {
+      display: flex;
+      gap: space.$spacing-03;
+      padding-block: space.$spacing-02;
+    }
+
+    li.done > span:last-child {
+      color: var(--cds-text-secondary);
+    }
+  }
+
+  .openspec-task-state {
+    @include type.type-style('label-01');
+    flex: none;
+    inline-size: 3.5rem;
+    color: var(--cds-text-secondary);
+  }
+
+  .openspec-task-number {
+    flex: none;
+    color: var(--cds-text-secondary);
+  }
+
+  // A row: the item, then its More actions menu on changes.
+  .openspec-row {
+    display: flex;
+    align-items: center;
+    border-block-end: 1px solid var(--cds-border-subtle-01);
+    background: var(--cds-layer-01);
+
+    &:last-child {
+      border-block-end: 0;
+    }
+
+    > .openspec-item {
+      flex: 1;
+      min-inline-size: 0;
+      border-block-end: 0;
+    }
+  }
+
+  .openspec-validation {
+    margin-block-end: space.$spacing-05;
+    padding: space.$spacing-04;
+    border: 1px solid var(--cds-border-subtle-01);
+    background: var(--cds-layer-01);
+
+    > header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: space.$spacing-03;
+    }
+
+    h2 {
+      @include type.type-style('heading-02');
+      margin: 0;
+    }
+
+    h3 {
+      @include type.type-style('heading-01');
+      margin: space.$spacing-04 0 space.$spacing-02;
+      overflow-wrap: anywhere;
+    }
+
+    ul {
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+
+    li {
+      padding-block: space.$spacing-02;
+      overflow-wrap: anywhere;
+    }
+
+    code {
+      margin-inline-end: space.$spacing-02;
+    }
+  }
+
+  .openspec-issue {
+    @include type.type-style('label-01');
+    display: inline-block;
+    min-inline-size: 4rem;
+    color: var(--cds-text-secondary);
+  }
+
+  .openspec-issue-error {
+    color: var(--cds-text-error);
+  }
+}

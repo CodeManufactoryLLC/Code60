@@ -10,7 +10,6 @@ const config = JSON.parse(await readFile(join(root, "knip.json"), "utf8"));
 describe("unused-code gate entry points", () => {
   it("models launched sidecars, preload, fixtures and manual assets tooling without including generated output", () => {
     for (const path of [
-      "src/automation/main.ts",
       "src/gateway/main.ts",
       "src/application/mcp-server.ts",
       "scripts/generate-icon.mjs",

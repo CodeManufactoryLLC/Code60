@@ -13,7 +13,8 @@ import type { GeneratedMemory, MemoryService, MemoryTarget } from "./memory-serv
 type Registered = { id: string; projectId: string | null };
 const secret =
   /-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*?(?:-----END [^-]*PRIVATE KEY-----|$)|(?:sk-[A-Za-z0-9_-]{16,})|(?:\b(?:api[_-]?key|password|secret|access[_-]?token)\s*[:=]\s*["']?)[^\s"',;]+/gi;
-const scrub = (text: string) => text.replace(secret, "[REDACTED]");
+/** Keys, tokens and passwords never reach storage, a recall query or an explicit memory. */
+export const scrub = (text: string) => text.replace(secret, "[REDACTED]");
 
 /** Live continuity is bounded and ephemeral; only completed On-mode turns enter learning. */
 export class MemoryRuntime implements RunMemory {
@@ -46,6 +47,7 @@ export class MemoryRuntime implements RunMemory {
     private readonly key: string,
     private readonly project: string | null,
     private readonly targets?: () => readonly MemoryTarget[],
+    private readonly owner?: string,
   ) {}
 
   restore(context: string) {
@@ -55,6 +57,18 @@ export class MemoryRuntime implements RunMemory {
   }
   matches(key: string): boolean {
     return `${this.role}:${this.key}` === key;
+  }
+  /**
+   * The conversation and execution targets an explicit memory tool acts within. Derived from the
+   * host, never from tool arguments, so an agent cannot reach another conversation's memory.
+   */
+  async toolScope(): Promise<{ cid: string; projectId: string | null; targets: MemoryTarget[] }> {
+    const registered = await this.register();
+    return {
+      cid: registered.id,
+      projectId: registered.projectId,
+      targets: this.targets?.().map((target) => ({ ...target })) ?? [],
+    };
   }
   resumeLearning() {
     if (!this.stopped && this.capturedId && this.service.learning)
@@ -67,6 +81,7 @@ export class MemoryRuntime implements RunMemory {
         `${this.role}:${this.key}`,
         `${this.role}: ${this.key}`,
         this.project,
+        this.owner === undefined ? undefined : `${this.role}:${this.owner}`,
       )
       .then((value) => {
         this.capturedId = value.id;

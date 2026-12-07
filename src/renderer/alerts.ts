@@ -6,9 +6,12 @@ import type {
   ApplicationClient,
 } from "../bridge/index.js";
 import { formatDateTime } from "./date-format.js";
+import { errorMessage } from "./error-message.js";
 
 export interface AlertsState {
   items: readonly AlertRecord[];
+  /** True once the first alert list has arrived. */
+  loaded: boolean;
   unreadCount: number;
   error: string;
   markRead(id: string): Promise<void>;
@@ -78,7 +81,7 @@ export function useAlerts(api: ApplicationClient, enabled: boolean): AlertsState
       })
       .catch((cause: unknown) => {
         if (active && mounted.current) {
-          setError(cause instanceof Error ? cause.message : "Could not load alerts.");
+          setError(errorMessage(cause, "Could not load alerts."));
         }
       });
     return () => {
@@ -96,7 +99,7 @@ export function useAlerts(api: ApplicationClient, enabled: boolean): AlertsState
         accept(next);
       } catch (cause: unknown) {
         if (mounted.current) {
-          setError(cause instanceof Error ? cause.message : "Could not update alerts.");
+          setError(errorMessage(cause, "Could not update alerts."));
         }
       }
     },
@@ -111,6 +114,7 @@ export function useAlerts(api: ApplicationClient, enabled: boolean): AlertsState
 
   return {
     items: snapshot?.alerts ?? [],
+    loaded: snapshot !== null,
     unreadCount: snapshot?.unreadCount ?? 0,
     error,
     markRead,
@@ -119,4 +123,68 @@ export function useAlerts(api: ApplicationClient, enabled: boolean): AlertsState
     dismiss,
     clearRead,
   };
+}
+
+/** The alert a `#alert=<id>` link names; the desktop shell opens one when a notification is clicked. */
+export function alertIdFromHash(hash: string): string | null {
+  const match = /^#alert=([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i.exec(
+    hash,
+  );
+  return match?.[1]?.toLowerCase() ?? null;
+}
+
+/**
+ * What to do with an alert link once alerts are known: open the alert, drop a link to one that is
+ * gone, or keep waiting for the first alert list.
+ */
+export function resolveAlertLink(
+  id: string | null,
+  alerts: Pick<AlertsState, "items" | "loaded">,
+): { kind: "wait" } | { kind: "drop" } | { kind: "open"; alert: AlertRecord } {
+  if (!id || !alerts.loaded) return { kind: id ? "wait" : "drop" };
+  const alert = alerts.items.find((item) => item.id === id);
+  return alert ? { kind: "open", alert } : { kind: "drop" };
+}
+
+/** The alert a link in the address names, removing the link so a reload does not reopen it. */
+export function takeAlertLink(
+  address: Pick<Location, "hash" | "pathname" | "search">,
+  history: Pick<History, "replaceState">,
+): string | null {
+  const id = alertIdFromHash(address.hash);
+  if (id) history.replaceState(null, "", `${address.pathname}${address.search}`);
+  return id;
+}
+
+/** Opens a pending alert link once alerts are known; true when the link is done with. */
+export function settleAlertLink(
+  id: string | null,
+  alerts: Pick<AlertsState, "items" | "loaded">,
+  open: (alert: AlertRecord) => void,
+): boolean {
+  const next = resolveAlertLink(id, alerts);
+  if (next.kind === "open") open(next.alert);
+  return next.kind !== "wait";
+}
+
+/** Opens the alert a `#alert=<id>` link names, then removes the link from the address. */
+export function useAlertLink(
+  alerts: Pick<AlertsState, "items" | "loaded">,
+  open: (alert: AlertRecord) => void,
+): void {
+  const [pending, setPending] = useState<string | null>(null);
+  const openRef = useRef(open);
+  openRef.current = open;
+  useEffect(() => {
+    const read = () => {
+      const id = takeAlertLink(location, history);
+      if (id) setPending(id);
+    };
+    read();
+    window.addEventListener("hashchange", read);
+    return () => window.removeEventListener("hashchange", read);
+  }, []);
+  useEffect(() => {
+    if (pending && settleAlertLink(pending, alerts, openRef.current)) setPending(null);
+  }, [pending, alerts]);
 }

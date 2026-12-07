@@ -1,0 +1,55 @@
+{
+  "version": 1,
+  "eval": "handoff",
+  "recordedAt": "2026-12-04T22:26:24.453Z",
+  "provider": "code60",
+  "requestedModel": "openrouter/anthropic/claude-haiku-5.5",
+  "models": [
+    "openrouter/anthropic/claude-haiku-5.5"
+  ],
+  "trials": 3,
+  "prompts": {
+    "handoff.summary": "sha256:1beeaf5ebacd79e874ad15977feb1465ce1b18943b981c87b0ba6d3fd74352a5",
+    "handoff.first-turn": "sha256:6af46f1fb7b0856af0f49e635924571ec6d7716af5ea9db74ba86bf4d69c71d4",
+    "task.continue": "sha256:c9298e7b12aa618a611a0e39000806b4c3db13d7f7bb318a9ef4b99537b00d38"
+  },
+  "cases": [
+    {
+      "id": "handoff.first-turn/question-about-the-worktree",
+      "promptId": "handoff.first-turn",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "handoff.summary/continue-after-step-one",
+      "promptId": "handoff.summary",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "handoff.summary/saved-message-overclaims",
+      "promptId": "handoff.summary",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "task.continue/after-step-one",
+      "promptId": "task.continue",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    }
+  ],
+  "usage": {
+    "calls": 12,
+    "inputTokens": 130,
+    "outputTokens": 15203,
+    "totalTokens": 685505,
+    "cost": {
+      "USD": 0.01562529
+    }
+  }
+}

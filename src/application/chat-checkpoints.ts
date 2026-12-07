@@ -98,6 +98,8 @@ export class ChatCheckpoints {
   };
   private persisted: unknown;
   private writes: Promise<unknown> = Promise.resolve();
+  /** The state `begin()` replaced, kept in memory so an undelivered request can be withdrawn. */
+  private begun: { id: string; before: State; after: State } | undefined;
   private constructor(
     readonly root: string,
     private readonly git: TaskGit | undefined,
@@ -244,6 +246,7 @@ export class ChatCheckpoints {
           direct.push(entry);
           recordedBytes += entry.bytes;
         }
+        const before = this.state;
         await this.save({
           ...this.state,
           recordedBytes,
@@ -265,9 +268,23 @@ export class ChatCheckpoints {
             direct,
           },
         });
+        this.begun = { id, before, after: this.state };
         return id;
       }),
     );
+  }
+  /**
+   * Withdraws a checkpoint whose request was never delivered, so a failed send does not leave a
+   * phantom request that Undo would later rewind to. It does nothing once anything else was
+   * recorded after `begin()`. Captured direct-folder baselines stay counted against the budget.
+   */
+  abandon(id: string): Promise<void> {
+    return this.serial(async () => {
+      const begun = this.begun;
+      if (!begun || begun.id !== id || this.state !== begun.after) return;
+      this.begun = undefined;
+      await this.save({ ...begun.before, recordedBytes: this.state.recordedBytes });
+    });
   }
   private folders(): FolderCheckpoints {
     return new FolderCheckpoints(
@@ -530,7 +547,9 @@ export class ChatCheckpoints {
               await loop.verifyRecovery(proposal);
             else if (proposal.status === "prepared") await loop.verifyPrepared(proposal);
           }
-          for (const [index, entry] of current.restores.entries()) {
+          const resumed: typeof current.restores = [];
+          let replaced = false;
+          for (const entry of current.restores) {
             await this.validate(entry);
             const loop = this.loop(entry);
             let proposal = await loop.proposal(entry.taskId, entry.operationId);
@@ -541,35 +560,45 @@ export class ChatCheckpoints {
               await loop.execute(entry.taskId, entry.operationId, "recover");
               proposal = await loop.proposal(entry.taskId, entry.operationId);
             }
-            if (proposal.status === "failed") {
-              const replacement = await loop.prepareRewind(
-                id,
-                [
-                  {
-                    changes: proposal.changes.map((change) => ({
-                      ...change,
-                      before: change.after,
-                      after: change.before,
-                    })),
-                  },
-                ],
-                268_435_456 - this.state.recordedBytes,
-                (bytes) => this.reserve(bytes),
-              );
-              if (replacement.conflicts.length)
-                throw new Error("Newer edits prevent resuming Undo");
-              const bytes = Buffer.byteLength(JSON.stringify(replacement));
-              current = {
-                ...current,
-                restores: current.restores.map((value, at) =>
-                  at === index ? { ...entry, operationId: replacement.id, bytes } : value,
-                ),
-              };
-              await this.save({
-                ...this.state,
-                latest: current,
-              });
+            if (proposal.status !== "failed") {
+              resumed.push(entry);
+              continue;
             }
+            replaced = true;
+            const replacement = await loop.prepareRewind(
+              id,
+              [
+                {
+                  changes: proposal.changes.map((change) => ({
+                    ...change,
+                    before: change.after,
+                    after: change.before,
+                  })),
+                  // Direct-folder targets restore whole files, including permission-only
+                  // changes; a three-way merge would drop those.
+                  ...(entry.filesystem ? { wholeFolder: true } : {}),
+                },
+              ],
+              268_435_456 - this.state.recordedBytes,
+              (bytes) => this.reserve(bytes),
+            );
+            if (replacement.conflicts.length) throw new Error("Newer edits prevent resuming Undo");
+            // The files already match the pre-turn state (for example after a manual checkout),
+            // so nothing is left to apply. Applying an empty proposal would fail forever and keep
+            // the chat blocked behind "Finish the interrupted Undo first".
+            if (!replacement.changes.length) continue;
+            resumed.push({
+              ...entry,
+              operationId: replacement.id,
+              bytes: Buffer.byteLength(JSON.stringify(replacement)),
+            });
+          }
+          if (replaced) {
+            current = { ...current, restores: resumed };
+            await this.save({
+              ...this.state,
+              latest: current,
+            });
           }
           // Check every target before changing any of them. Each execution rechecks under its lock.
           for (const entry of current.restores) {

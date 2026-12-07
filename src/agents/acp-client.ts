@@ -10,15 +10,18 @@ import {
   type Stream,
 } from "@agentclientprotocol/sdk";
 import {
+  ACP_PROTOCOL_VERSIONS,
   emitMissionControlEvent,
   emitUsage,
   type MissionControlEventSink,
   type ModeChange,
   type SessionState,
+  signInRequiredMessage,
   supportsModeChange,
   type UsageAttribution,
   type UsageSink,
 } from "../contracts/index.js";
+import { devTelemetry, telemetryPreview } from "../platform/index.js";
 import { SessionStateTracker } from "./session-state.js";
 import type { AgentMcpServer } from "./types.js";
 import {
@@ -33,6 +36,13 @@ import {
 import { SessionUsageCollector } from "./usage-collector.js";
 
 const AUTH_REQUIRED = -32000;
+/** Still unstable in ACP, so the stable SDK entry point types neither the method nor its capability. */
+const AUTH_STATUS = "auth/status";
+
+function advertisesAuthStatus(capabilities: unknown): boolean {
+  const auth = (capabilities as { auth?: { status?: unknown } | null } | null | undefined)?.auth;
+  return auth?.status != null;
+}
 
 export interface AcpSession {
   readonly restoreSupported: boolean;
@@ -65,6 +75,21 @@ export interface OpenSessionOptions {
 
 export interface RestoreSessionOptions extends OpenSessionOptions {
   sessionId: string;
+}
+
+/**
+ * Whether a provider error reports the operating system's "file name too long" code. Agents that
+ * store sessions under a name derived from the working directory fail this way on a long path.
+ * Only the fixed code is read; the rest of the error, which can hold private paths, is discarded.
+ */
+function nameTooLong(error: unknown): boolean {
+  try {
+    const text =
+      error instanceof Error ? `${error.message} ${JSON.stringify(error)}` : JSON.stringify(error);
+    return typeof text === "string" && text.includes("ENAMETOOLONG");
+  } catch {
+    return false;
+  }
 }
 
 export class AcpError extends Error {
@@ -226,7 +251,7 @@ function isAuthError(error: unknown): boolean {
 }
 
 function authMessage(agentName: string): string {
-  return `agent '${agentName}' requires authentication; log in through ${agentName}'s own CLI, then try again`;
+  return signInRequiredMessage(agentName);
 }
 
 const CANCELLED = { outcome: { outcome: "cancelled" as const } };
@@ -449,6 +474,25 @@ async function connectSession(
 
   const connection = app.connect(target as Stream);
   const ctx = connection.agent;
+  // Contributor dev telemetry (SEC-3.3): each ACP request with its parameters and result.
+  // Every argument (including request options with an abort signal) passes through unchanged.
+  const request = ((method: string, params: unknown, ...rest: unknown[]) => {
+    const pending = (
+      ctx.request as (method: string, params: unknown, ...rest: unknown[]) => Promise<unknown>
+    ).call(ctx, method, params, ...rest);
+    const telemetry = devTelemetry();
+    if (!telemetry.enabled) return pending;
+    const span = telemetry.span(
+      "acp.request",
+      { agent: options.agentName, method, params: telemetryPreview(params, 64 * 1024) },
+      sessionId ? { sessionId } : undefined,
+    );
+    pending.then(
+      (result) => span.end({ result: telemetryPreview(result, 64 * 1024) }),
+      (error: unknown) => span.fail(error),
+    );
+    return pending;
+  }) as typeof ctx.request;
   const terminated = new Promise<never>((_, reject) => {
     options.terminated?.then(reject);
     connection.closed.then(
@@ -463,6 +507,8 @@ async function connectSession(
     try {
       return await Promise.race([promise, terminated, startupAuth]);
     } catch (error) {
+      // The user sees a fixed message below; the contributor's agent sees the original error.
+      devTelemetry().error("acp.request_failed", error, { agent: options.agentName });
       if (isAuthError(error)) throw new AcpError(authMessage(options.agentName), true);
       if (error instanceof AcpError) throw error;
       // Keep the SDK's fixed closure diagnostic and our own numeric process-exit context.
@@ -470,7 +516,12 @@ async function connectSession(
         throw new AcpError("the ACP connection closed");
       if (error instanceof Error && /^agent exited with code \d+$/.test(error.message))
         throw new AcpError(error.message);
-      // Provider errors can echo private prompts, tool payloads, or credentials.
+      // Provider errors can echo private prompts, tool payloads, or credentials, so only a fixed
+      // message is reported. The one cause named here is recognized by its error code alone.
+      if (nameTooLong(error))
+        throw new AcpError(
+          `agent '${options.agentName}' could not use this working folder because its path is too long; move the project or Code60's data folder to a shorter path`,
+        );
       throw new AcpError("ACP request failed; check the agent's connection and configuration");
     }
   };
@@ -478,7 +529,7 @@ async function connectSession(
   let restoreSupported = false;
   try {
     const init = await call(
-      ctx.request(methods.agent.initialize, {
+      request(methods.agent.initialize, {
         protocolVersion: PROTOCOL_VERSION,
         clientCapabilities: {
           fs: { readTextFile: false, writeTextFile: false },
@@ -490,8 +541,11 @@ async function connectSession(
           : { clientInfo: { name: "code60", version: options.clientVersion } }),
       }),
     );
-    if (init.protocolVersion !== PROTOCOL_VERSION) {
-      throw new AcpError(`agent uses unsupported ACP protocol version ${init.protocolVersion}`);
+    if (!ACP_PROTOCOL_VERSIONS.includes(init.protocolVersion)) {
+      // Per ACP, the agent answers with the requested version when it supports it.
+      throw new AcpError(
+        `agent '${options.agentName}' answered ACP protocol version ${Number(init.protocolVersion)}; Code60 supports ${ACP_PROTOCOL_VERSIONS.join(", ")}. Update Code60 or use a provider release that supports ACP v${PROTOCOL_VERSION}.`,
+      );
     }
     restoreSupported = restoreMethod(init.agentCapabilities ?? {}) !== undefined;
     for (const server of options.mcpServers ?? []) {
@@ -504,9 +558,16 @@ async function connectSession(
         );
       }
     }
+    // Some adapters open a session while signed out and refuse only the first prompt, so a
+    // connection check would pass. Trust the structured state they advertise instead.
+    if (advertisesAuthStatus(init.agentCapabilities)) {
+      const status = await call(request<{ state?: unknown } | null>(AUTH_STATUS, {}));
+      if (status?.state === "unauthenticated")
+        throw new AcpError(authMessage(options.agentName), true);
+    }
     if (restoreId === undefined) {
       const session = await call(
-        ctx.request(methods.agent.session.new, {
+        request(methods.agent.session.new, {
           cwd: options.cwd,
           mcpServers: acpMcpServers(options.mcpServers),
         }),
@@ -531,7 +592,7 @@ async function connectSession(
       sessionId = restoreId;
       if (method === "resume") {
         const response = await call(
-          ctx.request(methods.agent.session.resume, {
+          request(methods.agent.session.resume, {
             sessionId: restoreId,
             cwd: options.cwd,
             mcpServers: acpMcpServers(options.mcpServers),
@@ -544,7 +605,7 @@ async function connectSession(
         suppressUpdates = true;
         try {
           const response = await call(
-            ctx.request(methods.agent.session.load, {
+            request(methods.agent.session.load, {
               sessionId: restoreId,
               cwd: options.cwd,
               mcpServers: acpMcpServers(options.mcpServers),
@@ -584,7 +645,7 @@ async function connectSession(
         const requestOptions = { cancellationSignal: controller.signal, stopWaitingOnCancel: true };
         if (change.source === "config") {
           const response = await call(
-            ctx.request(
+            request(
               methods.agent.session.setConfigOption,
               {
                 sessionId: id,
@@ -599,7 +660,7 @@ async function connectSession(
           publishState(previous);
         } else {
           await call(
-            ctx.request(
+            request(
               methods.agent.session.setMode,
               { sessionId: id, modeId: change.value },
               requestOptions,
@@ -643,7 +704,7 @@ async function connectSession(
       let rawResponse: unknown;
       try {
         const response = await call(
-          ctx.request(methods.agent.session.prompt, {
+          request(methods.agent.session.prompt, {
             sessionId: id,
             prompt: [{ type: "text", text }],
           }),

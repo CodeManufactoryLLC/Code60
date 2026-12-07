@@ -4,9 +4,48 @@ import { randomId } from "./browser-platform.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { TextInput as CarbonTextInput } from "./carbon/fields.js";
 import { attachToChat, MAX_CHAT_ATTACHMENTS } from "./chat-draft.js";
+import { errorMessage } from "./error-message.js";
+import { ErrorNotice } from "./error-notice.js";
 import { useReviewFile } from "./review-content.js";
 
 const MonacoDiff = lazy(() => import("./monaco-diff.js"));
+
+export type DiffSelection = { side: "original" | "modified"; start: number; end: number };
+export type AttachmentNotice = { text: string; tone: "status" | "error" };
+
+/** Attaches an exact review/revision/file line range to the owning chat's draft. */
+export function attachDiffSelection(
+  review: Pick<Review, "id" | "chatId" | "relay">,
+  revisionId: string,
+  file: { key: string; path: string },
+  selection: DiffSelection,
+): AttachmentNotice {
+  const chatKey = review.relay
+    ? `code60.orchestrationDraft:${review.relay.conversationId}`
+    : `code60.orchestrationDraft:${review.chatId}`;
+  const result = attachToChat(chatKey, {
+    reference: {
+      reviewId: review.id,
+      revisionId,
+      fileKey: file.key,
+      side: selection.side,
+      start: selection.start,
+      end: selection.end,
+    },
+    label: `${file.path}:${selection.start}-${selection.end} (${selection.side})`,
+  });
+  if (result.ok)
+    return {
+      text: result.duplicate ? "Already attached to chat." : "Added to chat.",
+      tone: "status",
+    };
+  if (result.reason === "limit-reached")
+    return {
+      text: `Attachment limit reached (${result.limit ?? MAX_CHAT_ATTACHMENTS} max). Remove an attached reference in the composer before adding another.`,
+      tone: "error",
+    };
+  return { text: "Open the owning chat to attach this code reference.", tone: "error" };
+}
 
 export function ReviewPanel({
   api,
@@ -27,10 +66,7 @@ export function ReviewPanel({
   const storageKey = `code60.review:${project}:${owner}${review.id}:${revisionId}`;
   const [fileKey, setFileKey] = useState(() => sessionStorage.getItem(`${storageKey}:file`) ?? "");
   const [fileFilter, setFileFilter] = useState("");
-  const [attachmentNotice, setAttachmentNotice] = useState<{
-    text: string;
-    tone: "status" | "error";
-  } | null>(null);
+  const [attachmentNotice, setAttachmentNotice] = useState<AttachmentNotice | null>(null);
   const revision = review.revisions.find((item) => item.id === revisionId);
   useEffect(() => {
     sessionStorage.setItem(`${storageKey}:file`, fileKey);
@@ -79,11 +115,13 @@ export function ReviewPanel({
   return (
     <section className="review-panel" aria-label="Revision diff">
       {!revision && <p role="status">Revision unavailable.</p>}
-      {review.error && <p role="alert">{review.error}</p>}
+      {review.error && <ErrorNotice message={review.error} />}
       {revision?.errors.map((entry) => (
-        <p role="alert" key={entry.runId}>
-          {label(entry.runId)}: Diff unavailable: {entry.message}
-        </p>
+        <ErrorNotice
+          key={entry.runId}
+          title={`${label(entry.runId)}: Diff unavailable.`}
+          message={entry.message}
+        />
       ))}
       {file && (
         <div className="review-workspace">
@@ -123,12 +161,10 @@ export function ReviewPanel({
               </p>
             )}
             {content.error ? (
-              <div role="alert">
-                {content.error}
-                <AppButton type="button" onClick={content.retry}>
-                  Retry file
-                </AppButton>
-              </div>
+              <ErrorNotice
+                message={content.error}
+                action={{ label: "Retry file", onClick: content.retry }}
+              />
             ) : !content.content ? (
               <p role="status">Loading file…</p>
             ) : content.content.file.limitation ? (
@@ -140,38 +176,9 @@ export function ReviewPanel({
                   path={content.content.file.path}
                   original={content.content.original}
                   modified={content.content.modified}
-                  onAddToChat={(selection) => {
-                    const chatKey = review.relay
-                      ? `code60.orchestrationDraft:${review.relay.conversationId}`
-                      : `code60.orchestrationDraft:${review.chatId}`;
-                    const result = attachToChat(chatKey, {
-                      reference: {
-                        reviewId: review.id,
-                        revisionId,
-                        fileKey: file.key,
-                        side: selection.side,
-                        start: selection.start,
-                        end: selection.end,
-                      },
-                      label: `${file.path}:${selection.start}-${selection.end} (${selection.side})`,
-                    });
-                    if (result.ok) {
-                      setAttachmentNotice({
-                        text: result.duplicate ? "Already attached to chat." : "Added to chat.",
-                        tone: "status",
-                      });
-                    } else if (result.reason === "limit-reached") {
-                      setAttachmentNotice({
-                        text: `Attachment limit reached (${result.limit ?? MAX_CHAT_ATTACHMENTS} max). Remove an attached reference in the composer before adding another.`,
-                        tone: "error",
-                      });
-                    } else {
-                      setAttachmentNotice({
-                        text: "Open the owning chat to attach this code reference.",
-                        tone: "error",
-                      });
-                    }
-                  }}
+                  onAddToChat={(selection) =>
+                    setAttachmentNotice(attachDiffSelection(review, revisionId, file, selection))
+                  }
                 />
               </Suspense>
             )}
@@ -207,7 +214,7 @@ export function ReviewPanelLoader({
           if (current) setReview(review);
         },
         (cause: unknown) => {
-          if (current) setError(cause instanceof Error ? cause.message : String(cause));
+          if (current) setError(errorMessage(cause));
         },
       );
     return () => {
@@ -216,12 +223,10 @@ export function ReviewPanelLoader({
   }, [props.api, props.project, summary.projectId, summary.databaseEpoch, summary.id, version]);
   if (error)
     return (
-      <div role="alert">
-        {error}
-        <AppButton type="button" onClick={() => setAttempt((value) => value + 1)}>
-          Retry review
-        </AppButton>
-      </div>
+      <ErrorNotice
+        message={error}
+        action={{ label: "Retry review", onClick: () => setAttempt((value) => value + 1) }}
+      />
     );
   if (
     !review ||

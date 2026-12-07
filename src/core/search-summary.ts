@@ -7,6 +7,7 @@ import {
   SEARCH_SUMMARY_LIMIT,
   type SearchSummarySource,
 } from "../contracts/index.js";
+import { oneShot } from "./kernel/index.js";
 
 /** One background ACP turn; no run records, worktrees, gateway, or conversation state. */
 export async function summarizeSearch(
@@ -30,46 +31,24 @@ export async function summarizeSearch(
     timeoutMs,
   );
   const combined = AbortSignal.any([signal, failure.signal]);
-  let onAbort = () => {};
   try {
-    combined.throwIfAborted();
-    const session = await agents.start(
-      { ...spec, usage: { ...spec.usage, surface: "helper", helperKind: "search-summary" } },
+    const { stopReason, text } = await oneShot(
+      agents,
+      spec,
+      renderSearchSummaryPrompt(query, sources, instructions),
       combined,
+      {
+        promptId: "utility.search-overview",
+        helperKind: "search-summary",
+        outputLimit: SEARCH_SUMMARY_LIMIT,
+        onOverflow: () => failure.abort(new Error("Overview response is too large")),
+        exitError: () => new Error("Overview worker exited unexpectedly"),
+      },
     );
-    let dispose = () => {};
-    try {
-      combined.throwIfAborted();
-      session.onPermission(async () => "deny");
-      let response = "";
-      dispose = session.onUpdate((update) => {
-        if (update.type !== "message") return;
-        if (response.length + update.text.length > SEARCH_SUMMARY_LIMIT)
-          failure.abort(new Error("Overview response is too large"));
-        else response += update.text;
-      });
-      const aborted = new Promise<never>((_, reject) => {
-        onAbort = () => reject(combined.reason);
-        combined.addEventListener("abort", onAbort, { once: true });
-        if (combined.aborted) onAbort();
-      });
-      const reason = await Promise.race([
-        session.prompt(renderSearchSummaryPrompt(query, sources, instructions)),
-        aborted,
-        session.exited.then(() => {
-          throw new Error("Overview worker exited unexpectedly");
-        }),
-      ]);
-      combined.throwIfAborted();
-      if (reason !== "end_turn")
-        throw new Error(`Overview ended without a complete result (${reason})`);
-      if (!response.trim()) throw new Error("The provider returned an empty overview");
-      return response.trim();
-    } finally {
-      dispose();
-      combined.removeEventListener("abort", onAbort);
-      await session.stop(1_000);
-    }
+    if (stopReason !== "end_turn")
+      throw new Error(`Overview ended without a complete result (${stopReason})`);
+    if (!text.trim()) throw new Error("The provider returned an empty overview");
+    return text.trim();
   } catch (error) {
     if (signal.aborted) throw new Error("Overview cancelled");
     if (failure.signal.aborted) throw failure.signal.reason;

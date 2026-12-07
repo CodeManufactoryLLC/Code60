@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
+  type ChatIntegration,
   MCP_CONTROL_LIMITS,
   type SavedChat,
   type SequencedEvent,
@@ -14,9 +15,14 @@ import { ConversationReplies } from "./conversation-replies.js";
 import type { WorkerUpdate } from "./mcp-control.js";
 import type { McpGateway } from "./mcp-gateway.js";
 import type { PlanStore } from "./plans.js";
-import { taskDelivery } from "./tactic-context.js";
 
 const message = diagnosticMessage;
+
+/**
+ * The memory conversation one project chat owns. Branching a chat (a new checkpoint revision)
+ * starts a conversation of its own, so recall never crosses a rewind.
+ */
+export const chatMemoryKey = (directory: string, revision = 0) => `${directory}:branch:${revision}`;
 
 /** A worker run dispatched by the orchestration chat. Ownership is held only in memory. */
 export interface Worker {
@@ -41,13 +47,18 @@ const UPDATE_BATCH = 20;
 /** All mutable state and capabilities belong to one orchestration conversation. */
 export class ChatSession {
   checkpoints: ChatCheckpoints | undefined;
+  /** This conversation's own working tree; its workers merge here, never into the project. */
+  integration: ChatIntegration | undefined;
+  /** Bumped when that working tree or its application to the project folder changes. */
+  integrationRevision = 0;
   rewinding = false;
   readonly writableReviews = new Set<string>();
   readonly replies = new ConversationReplies();
   reservations = 0;
-  tactic: string | null | undefined;
   tasks: TaskContext[] = [];
   taskId: string | undefined;
+  /** Workers this chat dispatched and gave up by a rewind or restart. Presentation only. */
+  readonly retiredWorkers = new Set<string>();
   saved: SavedChat | undefined;
   historyRun: RunView | undefined;
   historyLoaded = false;
@@ -135,10 +146,16 @@ export class ConversationCoordinator {
     return session;
   }
 
-  replace(previous?: ChatSession): ChatSession {
+  /** A restarted chat keeps the workers of the chat it replaces as retired, so they stay hidden. */
+  replace(previous?: ChatSession, directory?: string): ChatSession {
     const session = new ChatSession(++this.generation, this.deps.changed);
-    if (previous) this.sessions.splice(this.sessions.indexOf(previous), 1, session);
-    else this.sessions = [session];
+    if (previous) {
+      this.retire(session, [
+        ...previous.retiredWorkers,
+        ...this.dispatchedWorkers(previous, directory).keys(),
+      ]);
+      this.sessions.splice(this.sessions.indexOf(previous), 1, session);
+    } else this.sessions = [session];
     this.current = session;
     return session;
   }
@@ -249,18 +266,7 @@ export class ConversationCoordinator {
       };
     let dispatched: Promise<boolean>;
     try {
-      dispatched = this.deps.deliver(
-        session,
-        text,
-        origin,
-        task
-          ? taskDelivery(
-              task,
-              deliveredText ?? text,
-              session.tasks.some((task) => !!task.tactic),
-            )
-          : deliveredText,
-      );
+      dispatched = this.deps.deliver(session, text, origin, deliveredText);
     } catch (cause) {
       session.taskId = previous;
       session.reviewTask = previousReview;
@@ -293,6 +299,48 @@ export class ConversationCoordinator {
     session.inbox = [];
     session.dispatches.clear();
   }
+  /**
+   * Workers this chat dispatched, in dispatch order, with their role labels. A live registration
+   * wins; otherwise the chat's saved tasks keep ownership of workers dispatched in an earlier
+   * launch, so they stay nested under it after a restart. This is for presentation only: control
+   * still requires a live registration through `ownedWorker`.
+   */
+  dispatchedWorkers(
+    session: ChatSession,
+    directory: string | undefined,
+  ): Map<string, string | undefined> {
+    const result = new Map<string, string | undefined>();
+    for (const task of session.tasks)
+      for (const entry of task.workers)
+        if (!this.registry.has(entry.runId))
+          result.set(entry.runId, entry.label ?? result.get(entry.runId));
+    for (const [id, worker] of this.registry)
+      if (worker.generation === session.chatGeneration && worker.directory === directory)
+        result.set(id, worker.label);
+    return result;
+  }
+
+  /** The chat that dispatched a worker, by the same rules as `dispatchedWorkers`. */
+  workerOwner(id: string, directory: string | undefined): ChatSession | undefined {
+    const worker = this.registry.get(id);
+    if (worker)
+      return worker.directory === directory
+        ? this.sessions.find((session) => session.chatGeneration === worker.generation)
+        : undefined;
+    return this.sessions.find((session) =>
+      session.tasks.some((task) => task.workers.some((entry) => entry.runId === id)),
+    );
+  }
+
+  /**
+   * Record workers this chat no longer owns, skipping any it still does. Call after the chat's
+   * tasks and registrations have been cut back.
+   */
+  retire(session: ChatSession, ids: Iterable<string>, directory?: string): void {
+    const owned = this.dispatchedWorkers(session, directory);
+    for (const id of ids) if (!owned.has(id)) session.retiredWorkers.add(id);
+  }
+
   forgetWorkers(session: ChatSession): void {
     for (const [id, worker] of this.registry)
       if (worker.generation === session.chatGeneration) this.registry.delete(id);

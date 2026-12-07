@@ -3,7 +3,7 @@ import { realpathSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { z } from "zod";
 import { TaskLoop, type TaskProposal } from "../core/index.js";
-import { containedPath, privateDirectory } from "../platform/index.js";
+import { containedPath, privateDirectory, SHARED_FILE_MODE } from "../platform/index.js";
 import { readRelayState, storageCode, writeRelayState } from "./relay-storage.js";
 
 function canonicalizePath(path: string): string {
@@ -76,7 +76,12 @@ export class FolderCheckpoints {
     for (const [path, value] of files) {
       const hash = digest(value.data);
       rawBytes += Buffer.byteLength(value.data, "base64");
-      records.push({ path, hash, mode: value.mode, permissions: value.permissions ?? 0o644 });
+      records.push({
+        path,
+        hash,
+        mode: value.mode,
+        permissions: value.permissions ?? SHARED_FILE_MODE,
+      });
       try {
         const saved = blob.parse(await readRelayState(join(this.root, `${hash}.json`), blobLimit));
         if (digest(saved.data) !== hash) throw new Error("Direct checkpoint content changed");

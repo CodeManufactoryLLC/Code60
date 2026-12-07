@@ -21,7 +21,14 @@ import {
   type PermissionAnswer,
   type PermissionRequest,
 } from "../agents/index.js";
-import type { WorkflowEvent, WorkflowSnapshot } from "../contracts/index.js";
+import {
+  renderGlobalRules,
+  renderWorkflowTurn,
+  WORKFLOW_VERDICT_REPAIR,
+  type WorkflowEvent,
+  type WorkflowSnapshot,
+} from "../contracts/index.js";
+import { PRIVATE_DIRECTORY_MODE, PRIVATE_FILE_MODE } from "../platform/index.js";
 import { isBuiltinCodebaseSearchPermission } from "./codebase-chunker.js";
 import { type SessionResourceFactory, sessionResourceAgents } from "./session-resources.js";
 import {
@@ -56,6 +63,10 @@ const planSchema = z.strictObject({
   repairs: z.number().int().min(0).max(30).default(2),
   retries: z.number().int().min(0).max(30).default(2),
   autoApprove: z.boolean().default(true),
+  /** Minutes one worker or verifier turn may run; 0 means no limit. */
+  turnTimeoutMinutes: z.number().int().min(0).max(1_440).default(0),
+  /** Minutes of active running time for the whole workflow; 0 means no limit. */
+  workflowTimeoutMinutes: z.number().int().min(0).max(10_080).default(0),
 });
 type WorkflowEnginePlan = z.output<typeof planSchema>;
 export type WorkflowEnginePlanInput = z.input<typeof planSchema>;
@@ -108,6 +119,42 @@ interface StoredRun {
   lastAnswer?: { id: string; answer: string };
   failure?: string;
   attempts: string[];
+  /** Milliseconds spent running, excluding pauses and waits for operator input. */
+  activeMs?: number;
+}
+
+/**
+ * Accumulates a run's active time. It advances only while the run is driven
+ * and running, so pauses, questions and permission waits never count.
+ */
+class ActiveClock {
+  private since: number | null = null;
+  constructor(private spent: number) {}
+  get elapsed(): number {
+    return this.spent + (this.since === null ? 0 : Date.now() - this.since);
+  }
+  get running(): boolean {
+    return this.since !== null;
+  }
+  set(running: boolean): void {
+    if (running && this.since === null) this.since = Date.now();
+    if (!running && this.since !== null) {
+      this.spent += Date.now() - this.since;
+      this.since = null;
+    }
+  }
+}
+
+interface ActiveTurn {
+  startedAt: number;
+  controller: AbortController;
+}
+
+export interface WorkflowEngineOptions {
+  /** Milliseconds per configured minute; tests shorten it. */
+  minuteMs?: number;
+  /** The user's saved global rules, sent at the start of each worker and verifier turn. */
+  globalRules?: () => string;
 }
 
 interface ManagedSession {
@@ -126,6 +173,10 @@ interface RunSessions {
 type PendingDecision = { id: string; resolve: (value: string | undefined) => void };
 
 export type WorkflowProviderResolver = (providerId: string, cwd: string) => AgentSpec;
+
+const noTimeLimits = { turnTimeoutMinutes: 0, workflowTimeoutMinutes: 0 } as const;
+
+const minutes = (count: number) => `${count} minute${count === 1 ? "" : "s"}`;
 
 const isTerminal = (status: Status): boolean =>
   status === "completed" || status === "failed" || status === "cancelled";
@@ -251,6 +302,11 @@ export class WorkflowEngine {
   private readonly settling = new Set<string>();
   private readonly listeners = new Set<(snapshot: WorkflowSnapshot) => void>();
   private readonly shutdown = new AbortController();
+  private readonly clocks = new Map<string, ActiveClock>();
+  private readonly turns = new Map<string, ActiveTurn>();
+  private readonly deadlines = new Map<string, NodeJS.Timeout>();
+  private readonly minuteMs: number;
+  private readonly globalRules: (() => string) | undefined;
   private closing = false;
 
   constructor(
@@ -261,8 +317,11 @@ export class WorkflowEngine {
       repository: string,
       role: "worker" | "verifier",
     ) => SessionResourceFactory | undefined,
+    options: WorkflowEngineOptions = {},
   ) {
-    mkdirSync(stateDir, { recursive: true, mode: 0o700 });
+    this.minuteMs = options.minuteMs ?? 60_000;
+    this.globalRules = options.globalRules;
+    mkdirSync(stateDir, { recursive: true, mode: PRIVATE_DIRECTORY_MODE });
     this.db = new DatabaseSync(join(stateDir, "workflows.sqlite"));
     this.db.exec(`PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;
       CREATE TABLE IF NOT EXISTS runs(id TEXT PRIMARY KEY, caller_key TEXT UNIQUE NOT NULL, body TEXT NOT NULL);
@@ -270,6 +329,9 @@ export class WorkflowEngine {
       CREATE INDEX IF NOT EXISTS by_run ON events(run,sequence);`);
     for (const row of this.db.prepare("SELECT body FROM runs").all()) {
       const r = JSON.parse(String(row.body)) as StoredRun;
+      // Runs saved before time limits existed keep running without them.
+      r.plan = { ...noTimeLimits, ...r.plan };
+      if (r.initialPlan) r.initialPlan = { ...noTimeLimits, ...r.initialPlan };
       this.runs.set(r.id, r);
       if (isTerminal(r.status)) continue;
       if (r.status === "pausing" || r.status === "paused") {
@@ -331,7 +393,58 @@ export class WorkflowEngine {
     }
   }
 
+  private clock(r: StoredRun): ActiveClock {
+    let clock = this.clocks.get(r.id);
+    if (!clock) {
+      clock = new ActiveClock(r.activeMs ?? 0);
+      this.clocks.set(r.id, clock);
+    }
+    return clock;
+  }
+
+  /** Start or stop the run's clock to match its state, then re-arm its time limits. */
+  private track(r: StoredRun): void {
+    const clock = this.clock(r);
+    clock.set(!this.closing && r.status === "running" && this.pumps.has(r.id));
+    r.activeMs = clock.elapsed;
+    clearTimeout(this.deadlines.get(r.id));
+    this.deadlines.delete(r.id);
+    if (!clock.running) return;
+    const remaining: number[] = [];
+    const workflowLimit = r.plan.workflowTimeoutMinutes * this.minuteMs;
+    if (workflowLimit > 0) remaining.push(workflowLimit - clock.elapsed);
+    const turn = this.turns.get(r.id);
+    const turnLimit = r.plan.turnTimeoutMinutes * this.minuteMs;
+    if (turn && turnLimit > 0) remaining.push(turnLimit - (clock.elapsed - turn.startedAt));
+    if (!remaining.length) return;
+    const timer = setTimeout(() => this.enforceLimits(r), Math.max(0, Math.min(...remaining)));
+    timer.unref?.();
+    this.deadlines.set(r.id, timer);
+  }
+
+  private enforceLimits(r: StoredRun): void {
+    this.deadlines.delete(r.id);
+    if (this.closing || r.status !== "running") return;
+    const clock = this.clock(r);
+    const workflowMinutes = r.plan.workflowTimeoutMinutes;
+    if (workflowMinutes > 0 && clock.elapsed >= workflowMinutes * this.minuteMs) {
+      this.failFatal(r, `Workflow time limit of ${minutes(workflowMinutes)} reached.`);
+      void this.dispose(r).catch(() => {});
+      return;
+    }
+    const turn = this.turns.get(r.id);
+    const turnMinutes = r.plan.turnTimeoutMinutes;
+    if (turn && turnMinutes > 0 && clock.elapsed - turn.startedAt >= turnMinutes * this.minuteMs) {
+      turn.controller.abort(
+        new Error(`Agent turn exceeded its time limit of ${minutes(turnMinutes)}.`),
+      );
+      return;
+    }
+    this.track(r);
+  }
+
   private save(r: StoredRun, kind: string, detail: object = {}): void {
+    this.track(r);
     this.db.exec("BEGIN IMMEDIATE");
     try {
       this.db
@@ -597,6 +710,8 @@ export class WorkflowEngine {
     this.closing = true;
     this.listeners.clear();
     this.shutdown.abort();
+    for (const timer of this.deadlines.values()) clearTimeout(timer);
+    this.deadlines.clear();
     await Promise.all([...this.runs.values()].map((r) => this.dispose(r).catch(() => {})));
     await Promise.all([...this.pumps.values()].map((p) => p.catch(() => {})));
     await Promise.all([...this.pauses.values()].map((p) => p.catch(() => {})));
@@ -654,9 +769,11 @@ export class WorkflowEngine {
       .then(() => this.drive(r))
       .finally(() => {
         this.pumps.delete(r.id);
+        this.track(r);
         this.wake(r);
       });
     this.pumps.set(r.id, work);
+    this.track(r);
   }
 
   private failFatal(r: StoredRun, reason: string): void {
@@ -776,30 +893,39 @@ export class WorkflowEngine {
           return "deny";
         }
         const options = request.options ?? [];
+        // Only once-only options are ever offered or selected (SEC-2.2.1).
+        const allowOnce = options.find((o) => o.kind === "allow_once");
+        const rejectOnce = options.find((o) => o.kind === "reject_once");
+        if (options.length > 0 && !allowOnce) {
+          // Allowing is impossible without an allow_once option, so nobody is asked.
+          // The ACP client answers "allow" as cancelled when no allow_once option
+          // exists (SEC-2.2.2), as it does for every other run.
+          this.event(r, "permission", {
+            session: session.sessionId,
+            selected: "cancelled",
+            reason: "no allow_once option",
+          });
+          return "allow";
+        }
         if (r.plan.autoApprove || isBuiltinCodebaseSearchPermission(request)) {
-          const approved =
-            options.find((o) => o.kind === "allow_once") ??
-            options.find((o) => o.kind === "allow_always");
-          if (approved) {
-            this.event(r, "permission", {
-              session: session.sessionId,
-              selected: approved.optionId,
-            });
-            return { optionId: approved.optionId };
-          }
-          if (options.length === 0) {
-            this.event(r, "permission", {
-              session: session.sessionId,
-              selected: "allow",
-            });
-            return "allow";
-          }
+          this.event(r, "permission", {
+            session: session.sessionId,
+            selected: allowOnce?.optionId ?? "allow",
+          });
+          return allowOnce ? { optionId: allowOnce.optionId } : "allow";
         }
         const question: Question = {
           id: randomUUID(),
           text: request.title || "Choose an agent permission.",
-          ...(options.length > 0
-            ? { options: options.map((o) => ({ id: o.optionId, name: o.name })) }
+          ...(allowOnce
+            ? {
+                options: [
+                  { id: allowOnce.optionId, name: allowOnce.name },
+                  rejectOnce
+                    ? { id: rejectOnce.optionId, name: rejectOnce.name }
+                    : { id: "deny", name: "Deny" },
+                ],
+              }
             : {}),
         };
         this.ask(r, question, "permission");
@@ -828,8 +954,9 @@ export class WorkflowEngine {
           });
         });
         if (!selected) return "deny";
-        if (options.some((o) => o.optionId === selected)) {
-          return { optionId: selected };
+        if (allowOnce) {
+          if (selected === allowOnce.optionId) return { optionId: allowOnce.optionId };
+          return rejectOnce ? { optionId: rejectOnce.optionId } : "deny";
         }
         return selected === "allow" ? "allow" : "deny";
       },
@@ -853,20 +980,49 @@ export class WorkflowEngine {
     return managed;
   }
 
-  private async runTurn(managed: ManagedSession, promptText: string): Promise<string> {
+  private async runTurn(
+    r: StoredRun,
+    managed: ManagedSession,
+    promptText: string,
+  ): Promise<string> {
+    const rules = this.globalRules?.() ?? "";
+    if (rules.trim() !== "") promptText = `${renderGlobalRules(rules)}\n\n${promptText}`;
     managed.output = "";
     managed.messageId = undefined;
     managed.sawToolCall = false;
-    const stopReason = await Promise.race([
-      managed.session.prompt(promptText),
-      managed.session.exited.then(() => {
-        throw new Error("Agent process exited unexpectedly.");
-      }),
-    ]);
-    if (stopReason !== "end_turn") {
-      throw new Error(`Agent stopped: ${stopReason}`);
+    const turn: ActiveTurn = {
+      startedAt: this.clock(r).elapsed,
+      controller: new AbortController(),
+    };
+    this.turns.set(r.id, turn);
+    this.track(r);
+    const expired = new Promise<never>((_, reject) => {
+      turn.controller.signal.addEventListener(
+        "abort",
+        () => {
+          void managed.session.cancel().catch(() => {});
+          reject(turn.controller.signal.reason);
+        },
+        { once: true },
+      );
+    });
+    expired.catch(() => {});
+    try {
+      const stopReason = await Promise.race([
+        managed.session.prompt(promptText),
+        managed.session.exited.then(() => {
+          throw new Error("Agent process exited unexpectedly.");
+        }),
+        expired,
+      ]);
+      if (stopReason !== "end_turn") {
+        throw new Error(`Agent stopped: ${stopReason}`);
+      }
+      return managed.output;
+    } finally {
+      if (this.turns.get(r.id) === turn) this.turns.delete(r.id);
+      this.track(r);
     }
-    return managed.output;
   }
 
   private async drive(r: StoredRun): Promise<void> {
@@ -899,15 +1055,11 @@ export class WorkflowEngine {
           operatorGuidance: r.guidance.join("\n").slice(-65_536),
           ...(role === "verifier" ? { candidate: r.candidate } : {}),
         };
-        const instructions =
-          role === "worker"
-            ? 'Implement the assigned task using your normal tools in this project. Preserve prior edits, HEAD and staging. Install dependencies and run the relevant checks. Finish commands and stop temporary background services before submitting. Act on feedback from independent review. End with one line of JSON: {"kind":"result","summary":"result and executed checks"}.'
-            : 'Independently verify the candidate in the current repository against the verification prompt. Inspect and test it yourself. Leave the source unchanged. If task.checks are specified, run each command with your own harness and include a checks array in the final JSON with command (exact), passed (boolean), and evidence (observed output) for each. End with one line of JSON: {"kind":"verdict","decision":"accept" or "reject","reason":"specific evidence or actionable repair instructions"}.';
-
         this.save(r, "turn_started", { role, session: sessionId, task: task.name });
         const raw = await this.runTurn(
+          r,
           managed,
-          `${instructions} Only for a genuine decision about intent or scope, end with {"kind":"question","question":"decision needed"}.\n${JSON.stringify(data)}`,
+          renderWorkflowTurn(role === "worker" ? "worker" : "verifier", JSON.stringify(data)),
         );
         if (this.closing || r.status !== "running") return;
 
@@ -922,8 +1074,7 @@ export class WorkflowEngine {
 
         if (!reply.success && role === "verifier" && r.formatErrors < r.plan.repairs) {
           r.formatErrors++;
-          r.feedback =
-            "Your verdict could not be parsed. Return the specified JSON verdict and evidence.";
+          r.feedback = WORKFLOW_VERDICT_REPAIR;
           this.save(r, "invalid_verdict", { session: sessionId });
           continue;
         }
@@ -1015,7 +1166,7 @@ export class WorkflowEngine {
         };
         const patchPath = join(this.runDir(r), `${revision}.patch`);
         const tmpPath = `${patchPath}.tmp`;
-        const fd = openSync(tmpPath, "w", 0o600);
+        const fd = openSync(tmpPath, "w", PRIVATE_FILE_MODE);
         try {
           try {
             writeWorkflowPatch(r.plan.repository, this.runDir(r), r.baseline, revision, fd);

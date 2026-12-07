@@ -1,25 +1,18 @@
+import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
 import {
-  type ReactNode,
-  useContext,
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
-import type {
-  ApplicationClient,
-  Command,
-  DesktopRun,
-  OrchestrationChat,
-  ReviewSummary,
+  type ApplicationClient,
+  asSentence,
+  type Command,
+  type DesktopRun,
+  isSignInRequired,
+  type OrchestrationChat,
+  type ReviewSummary,
 } from "../bridge/index.js";
 import type { RunEvent } from "../core/index.js";
-import { ActivityDisplay } from "./activity-display.js";
 import { AttachButton } from "./attach-button.js";
 import { Button } from "./carbon/button.js";
-import { Surface as Card } from "./carbon/surfaces.js";
+import { useChatChanges } from "./chat-changes.js";
+import { ChatComposer } from "./chat-composer.js";
 import {
   attachmentKey,
   attachmentLabel,
@@ -28,28 +21,25 @@ import {
   useChatDraft,
 } from "./chat-draft.js";
 import { readChatFiles } from "./chat-files.js";
-import { ChatMessage } from "./chat-message.js";
-import { ChatMessageLayout } from "./chat-message-layout.js";
 import {
   chatFailureReason,
   delegatedActivity,
-  isLiveMessage,
-  turnTimings,
+  latestActivityEvent,
+  liveStatus,
 } from "./chat-presentation.js";
-import { useChatScroll, whenChatEventAppears } from "./chat-scroll.js";
+import { chatHistory, chatTail, type SessionNotice } from "./chat-timeline.js";
+import { ChatTranscript } from "./chat-transcript.js";
 import type { OpenChat } from "./chats.js";
 import { CommandMessage, invokedCommand } from "./command-composer.js";
-import { revisionSlot, useConversationRevisions } from "./conversation-revisions.js";
-import { ChatTurn, EmbeddedChat } from "./embedded-chat.js";
-import { TurnTimer } from "./message-controls.js";
+import { useConversationRevisions } from "./conversation-revisions.js";
+import { errorMessage } from "./error-message.js";
+import { useOpenPage } from "./open-page.js";
 import { useOrchestratorActions } from "./orchestrator-actions.js";
-import { PendingApprovals } from "./pending-approvals.js";
-import { RelayInputFocus } from "./relay-pulse.js";
+import { usePendingPrompt } from "./pending-prompt.js";
+import { scrollbackItems, useRelayScrollback } from "./relay-scrollback.js";
 import type { ReviewPreview } from "./review-actions.js";
 import { SessionInfo } from "./session-info.js";
-import { statusSpec } from "./session-presentation.js";
-import { type Block, transcript } from "./transcript.js";
-import { useTransitionTimes } from "./transition-times.js";
+import { transcript } from "./transcript.js";
 
 /** Splits draft attachments into the send request's saved references and attached file text. */
 export function attachmentFields(attachments: readonly ChatAttachment[]) {
@@ -63,13 +53,6 @@ export function attachmentFields(attachments: readonly ChatAttachment[]) {
   };
 }
 
-function isActivityBlock(block: Block): boolean {
-  if (block.type === "note" && block.kind === "handoff") return false;
-  return (
-    block.automatic === true || ["thought", "toolCall", "permission", "note"].includes(block.type)
-  );
-}
-
 function feedbackAt(review: ReviewSummary, chatId: string | undefined, turn: number) {
   return (
     review.chatId === chatId &&
@@ -80,13 +63,18 @@ function feedbackAt(review: ReviewSummary, chatId: string | undefined, turn: num
   );
 }
 
+/** A chat action's target: the chat's ID, or the open project whose current chat it means. */
+function chatTarget(id: string | undefined, chat: OrchestrationChat | undefined) {
+  if (id !== undefined || chat?.projectId === undefined) return { id: id ?? null };
+  return { id: null, projectId: chat.projectId };
+}
+
 export function ChatPage({
   api,
   chat,
   hidden = false,
   events,
   database,
-  project = null,
   active,
   runs,
   reviews = [],
@@ -107,7 +95,6 @@ export function ChatPage({
   compact?: boolean;
   events: readonly RunEvent[];
   database: string | null;
-  project?: string | null;
   active: boolean;
   runs: readonly DesktopRun[];
   reviews?: ReviewSummary[];
@@ -116,19 +103,18 @@ export function ChatPage({
   onReview?(id: string): void;
   onRevisionPreview?(preview: ReviewPreview): void;
   onCopied?: (() => void) | undefined;
+  /** A project requirement, read with the session's other notices. */
   notice?: ReactNode;
   request?: OpenChat | undefined;
 }) {
-  const reportRelayFocus = useContext(RelayInputFocus);
+  const openPage = useOpenPage();
   const id = useId();
   const run = chat?.run;
   const relay = chat?.kind === "relay";
   const available = !!database || relay;
   const key = chatDraftKey(chat);
-  const currentKey = useRef(key);
-  currentKey.current = key;
   const draftState = useChatDraft(key, run?.id, chat?.conversationId);
-  const { draft, edit } = draftState;
+  const { draft } = draftState;
   const {
     pending,
     error: actionError,
@@ -138,23 +124,16 @@ export function ChatPage({
   const busy = pending !== null;
   const error = actionError || draftState.storageError;
   const [visible, setVisible] = useState(300);
-  const [expandedActivities, setExpandedActivities] = useState<Set<string>>(() => new Set());
   const [queuedSend, setQueuedSend] = useState<string | null>(null);
   const [composerFocus, setComposerFocus] = useState(0);
   const [planAccepting, setPlanAccepting] = useState(false);
+  const [follow, setFollow] = useState(0);
   const [fileNotices, setFileNotices] = useState<readonly string[]>([]);
   const lastFocusedKey = useRef("");
   const prevAttachments = useRef({ key, count: draftState.attachments.length });
-  const { activityDetails: detailsDuration } = useTransitionTimes();
-  const {
-    scroll,
-    onViewport,
-    pause,
-    resume,
-    reveal: revealActivity,
-  } = useChatScroll(active && !hidden, key);
-  const frame = useRef<HTMLDivElement>(null);
   const shown = active && !hidden;
+  const echo = usePendingPrompt(events, key);
+  const scrollback = useRelayScrollback(api, relay ? chat : undefined, shown);
   const revisionFlow = useConversationRevisions({
     api,
     chat,
@@ -163,14 +142,7 @@ export function ChatPage({
     active: shown,
     onPreview: onRevisionPreview,
   });
-  const visibility = useRef({ key, shown, since: Date.now() });
-  if (visibility.current.key !== key || visibility.current.shown !== shown)
-    visibility.current = { key, shown, since: Date.now() };
-  const receivedEvents = useRef({ key, count: events.length });
-  if (receivedEvents.current.key !== key) receivedEvents.current = { key, count: events.length };
-  useLayoutEffect(() => {
-    receivedEvents.current = { key, count: events.length };
-  }, [key, events.length]);
+  const changes = useChatChanges(api, relay ? undefined : chat, shown);
   const working = (run?.status === "running" || run?.status === "waiting") && run.turns > 0;
   const connecting = run?.status === "queued" || (run?.status === "running" && run.turns === 0);
   const ready =
@@ -187,208 +159,119 @@ export function ChatPage({
     available && run && (run.turns > 0 || run.status === "idle" || chat?.restored || ended),
   );
   const target = request?.id === run?.id ? request : undefined;
-  const matched = useRef("");
   const blocks = useMemo(() => transcript(events), [events]);
-  const latestRequest = blocks.findLast((block) => block.type === "prompt" && !block.automatic);
-  const timings = useMemo(
-    () => turnTimings(events, run?.status ?? "interrupted"),
-    [events, run?.status],
-  );
-  const delegated = delegatedActivity(chat?.workers ?? [], runs);
-  const items = useMemo(() => {
-    const result: { key: string; activity: boolean; blocks: Block[] }[] = [];
-    for (const block of blocks.slice(-visible)) {
-      const activity = isActivityBlock(block);
-      const previous = result.at(-1);
-      if (
-        activity &&
-        previous?.activity &&
-        block.type !== "prompt" &&
-        !previous.blocks.some((item) => item.type === "prompt")
-      )
-        previous.blocks.push(block);
-      else result.push({ key: block.key, activity, blocks: [block] });
-    }
-    return result;
-  }, [blocks, visible]);
-  const revisionSlots = new Map<number, ReactNode[]>();
-  for (const card of revisionFlow.cards) {
-    const slot = revisionSlot(
-      card.at,
-      card.summary.originChatId,
-      run?.id,
-      items.map((item) => events[Number(item.blocks[0]?.key)]?.at),
-    );
-    revisionSlots.set(slot, [...(revisionSlots.get(slot) ?? []), card.content]);
-  }
-  const activityTurns = useMemo(() => {
-    const groups = new Map<string, Block[]>();
-    const included = new Set(blocks.slice(-visible).map((block) => block.key));
-    let current = blocks.find((block) => block.type === "prompt")?.key ?? "session";
-    for (const block of blocks) {
-      if (block.type === "prompt") current = block.key;
-      if (!included.has(block.key) || !isActivityBlock(block)) continue;
-      const group = groups.get(current) ?? [];
-      group.push(block);
-      groups.set(current, group);
-    }
-    return { groups, current };
-  }, [blocks, visible]);
-  const liveActivity = !!(
-    working ||
-    connecting ||
-    run?.stopping ||
-    (pending && ["send", "cancel", "stop", "restart", "switch-provider"].includes(pending)) ||
-    (chat?.activity && chat.activity.state !== "idle")
-  );
-  const liveTurn = liveActivity ? activityTurns.current : null;
+  const blockCount = blocks.length;
+  const targetBlock =
+    target?.eventIndex === undefined
+      ? -1
+      : blocks.findIndex((block) => block.key === String(target.eventIndex));
   useEffect(() => {
-    if (!shown || target?.eventIndex === undefined || matched.current === `${key}:${target.serial}`)
-      return;
-    const blockIndex = blocks.findIndex((block) => block.key === String(target.eventIndex));
-    if (blockIndex < 0) return;
-    if (blocks.length - blockIndex > visible) {
-      setVisible(blocks.length - blockIndex);
-      return;
-    }
-    const group = [...activityTurns.groups].find(([, blocks]) =>
-      blocks.some((block) => block.key === String(target.eventIndex)),
-    )?.[0];
-    if (group && !expandedActivities.has(group)) {
-      setExpandedActivities((current) => new Set([...current, group]));
-      return;
-    }
-    return whenChatEventAppears(frame.current, target.eventIndex, (element) => {
-      const viewport = scroll.current;
-      if (!viewport) return;
-      pause();
-      const top =
-        viewport.scrollTop +
-        element.getBoundingClientRect().top -
-        viewport.getBoundingClientRect().top -
-        viewport.clientHeight / 3;
-      revealActivity(top, group ? detailsDuration : 0, () => element.isConnected);
-      element.focus({ preventScroll: true });
-      matched.current = `${key}:${target.serial}`;
-    });
-  }, [
-    shown,
-    target,
-    key,
-    blocks,
-    visible,
-    activityTurns,
-    expandedActivities,
-    scroll,
-    pause,
-    revealActivity,
-    detailsDuration,
-  ]);
-  const detailsId = (turn: string) => `${id}-activity-details-${turn}`;
-  const historyId = (turn: string) => `${id}-activity-history-${turn}`;
-  const toggleActivity = (turn: string) => {
-    const expanding = !expandedActivities.has(turn);
-    const live = liveTurn === turn;
-    if (!live) pause();
-    setExpandedActivities((current) => {
-      const next = new Set(current);
-      if (next.has(turn)) next.delete(turn);
-      else next.add(turn);
-      return next;
-    });
-    if (expanding && !live) {
-      requestAnimationFrame(() => {
-        const viewport = scroll.current;
-        const details = document.getElementById(detailsId(turn));
-        const trigger = document.getElementById(historyId(turn));
-        if (currentKey.current !== key || !viewport || !details || details.inert || !trigger)
-          return;
-        const bounds = viewport.getBoundingClientRect();
-        const height = details.querySelector(".activity-details-content")?.scrollHeight ?? 0;
-        if (height + details.getBoundingClientRect().top > bounds.bottom) {
-          const destination = viewport.scrollTop + trigger.getBoundingClientRect().top - bounds.top;
-          // The scroll range grows with the dropdown. Reveal its beginning as it opens.
-          revealActivity(
-            destination,
-            detailsDuration,
-            () => currentKey.current === key && details.isConnected && !details.inert,
-          );
-        }
-      });
-    }
-  };
-  const activityDetails = (turn: string) => (
-    <section
-      id={detailsId(turn)}
-      className="activity-details"
-      aria-label="Activity details"
-      aria-live="off"
-      data-expanded={expandedActivities.has(turn)}
-      aria-hidden={!expandedActivities.has(turn)}
-      inert={!expandedActivities.has(turn)}
-      onKeyDown={(event) => {
-        if (event.key !== "Escape") return;
-        event.preventDefault();
-        pause();
-        setExpandedActivities((current) => new Set([...current].filter((key) => key !== turn)));
-        document
-          .getElementById(liveTurn === turn ? `${id}-live-activity` : historyId(turn))
-          ?.focus();
-      }}
-    >
-      <div className="activity-details-clip">
-        <div className="activity-details-content">
-          {activityTurns.groups
-            .get(turn)
-            ?.map((block) => (
-              <ChatMessage
-                key={block.key}
-                block={block}
-                openLink={api.openWebLink}
-                eventIndex={block.key}
-                className={target?.eventIndex === Number(block.key) ? "search-match" : ""}
-                {...(target?.eventIndex === Number(block.key) ? { tabIndex: -1 } : {})}
-              />
-            )) ?? <p>No activity yet.</p>}
-        </div>
-      </div>
-    </section>
+    // A search result outside the rendered window widens it before the reveal.
+    if (shown && targetBlock >= 0 && blockCount - targetBlock > visible)
+      setVisible(blockCount - targetBlock);
+  }, [shown, targetBlock, blockCount, visible]);
+  const latestRequest = events.findLastIndex(
+    (event) => event.type === "prompt" && event.origin !== "automatic",
   );
-  const latest = events.findLast(
-    (event) =>
-      event.type !== "status" &&
-      event.type !== "turnEnd" &&
-      event.type !== "acp" &&
-      event.type !== "sessionState",
-  );
-  const progress =
-    run?.stopping || pending === "cancel" || pending === "stop"
-      ? "Stopping"
-      : pending === "switch-provider"
-        ? "Switching provider"
-        : connecting || pending === "restart"
-          ? "Connecting"
-          : run?.status === "waiting"
-            ? "Waiting for approval"
-            : working
-              ? latest?.type === "message"
-                ? "Responding"
-                : latest?.type === "toolCall" || latest?.type === "permission"
-                  ? "Working"
-                  : "Thinking"
-              : pending === "send"
-                ? "Sending"
-                : "";
   const failed = run && ["failed", "timed_out", "interrupted"].includes(run.status);
-  const failure =
-    error || chatFailureReason(run?.status, chat?.error || (failed ? run.reason : undefined));
-  const opening = progress === "Connecting" && !failure;
+  // The run's own failure and a failed action in this chat are separate notices, so a failed
+  // save never hides why the session stopped.
+  const failure = asSentence(
+    chatFailureReason(run?.status, chat?.error || (failed ? run.reason : undefined)) ?? "",
+  );
   const draftPlan = !relay ? chat?.plans?.find((plan) => plan.state === "draft") : undefined;
+  const undoing = chat?.checkpoint?.phase === "undoing";
+  const live = liveStatus({
+    run,
+    activity: chat?.activity,
+    pending,
+    latest: latestActivityEvent(events),
+    delegated: delegatedActivity(chat?.workers ?? [], runs),
+  });
+  const notices: SessionNotice[] = [
+    ...(notice ? [{ id: "project", tone: "warning" as const, text: "" }] : []),
+    ...(failure ? [{ id: "failure", tone: "error" as const, text: failure }] : []),
+    ...(error ? [{ id: "action-error", tone: "error" as const, text: error }] : []),
+    ...(relay && chat?.historySaving === "unavailable"
+      ? [
+          {
+            id: "history",
+            tone: "warning" as const,
+            text: "History isn’t being saved. Recent messages may be unavailable after restart.",
+          },
+        ]
+      : []),
+    ...(undoing
+      ? [
+          {
+            id: "undo",
+            tone: "error" as const,
+            text: "Undo needs recovery before another request can start.",
+          },
+        ]
+      : []),
+    ...changes.notices,
+    ...(draftPlan && run
+      ? [
+          {
+            id: "plan",
+            tone: "info" as const,
+            text: `Plan ready for review: ${draftPlan.title}`,
+          },
+        ]
+      : []),
+  ];
+  const cards = revisionFlow.cards;
+  const revisionKeys = JSON.stringify(
+    cards.map((card) => [card.key, card.at, card.summary.originChatId]),
+  );
+  const hasRevisionNotes = revisionFlow.footer !== null;
+  const status = run?.status ?? "interrupted";
+  const chatId = run?.id;
+  // The record is only re-read when it changes; current state is appended each render.
+  const history = useMemo(
+    () =>
+      chatHistory({
+        events,
+        status,
+        visible,
+        revisions: [
+          ...(JSON.parse(revisionKeys) as [string, string, string | null][]).map(
+            ([key, at, origin]) => ({ id: key, at, here: origin === chatId }),
+          ),
+          // Capture failures and partial results follow the cards they describe.
+          ...(hasRevisionNotes ? [{ id: "footer", at: "", here: false }] : []),
+        ],
+      }),
+    [events, status, chatId, visible, revisionKeys, hasRevisionNotes],
+  );
+  const earlier = history.earlier;
+  // Saved messages sit above the live conversation once all of it is shown.
+  const saved = useMemo(
+    () => (relay && earlier === 0 ? scrollbackItems(scrollback.state) : []),
+    [relay, earlier, scrollback.state],
+  );
+  const loadOlder = scrollback.loadOlder;
+  const reachTop = useMemo(
+    () =>
+      relay ? (earlier > 0 ? () => setVisible((count) => count + 300) : loadOlder) : undefined,
+    [relay, earlier, loadOlder],
+  );
+  const items = [
+    ...saved,
+    ...history.items,
+    ...chatTail({
+      events,
+      live,
+      pendingPrompt: echo.pending,
+      approvals: run?.pending ?? [],
+      notices,
+    }),
+  ];
   useEffect(() => {
     void key;
     setError("");
     setVisible(300);
-    setExpandedActivities(new Set());
     setQueuedSend(null);
     setFileNotices([]);
   }, [setError, key]);
@@ -430,21 +313,21 @@ export function ChatPage({
     const sent = draftState.sent();
     const text = sent.text.trim() === submitted ? sent.text : submitted;
     const command = relay ? undefined : invokedCommand(commands, text);
-    if (
-      await action({
-        type: "send",
-        id: run.id,
-        text,
-        ...attachmentFields(sent.attachments),
-        ...(command ? { command: command.name } : {}),
-      })
-    ) {
+    echo.begin(text);
+    setFollow((count) => count + 1);
+    const accepted = await action({
+      type: "send",
+      id: run.id,
+      text,
+      ...attachmentFields(sent.attachments),
+      ...(command ? { command: command.name } : {}),
+    });
+    echo.settle(accepted);
+    if (accepted) {
       draftState.clear(sent);
       setFileNotices([]);
-      resume();
-      return true;
     }
-    return false;
+    return accepted;
   }
   const sendRef = useRef(send);
   sendRef.current = send;
@@ -466,7 +349,7 @@ export function ChatPage({
         revision: draftPlan.revision,
       });
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+      setError(errorMessage(cause));
     } finally {
       setPlanAccepting(false);
     }
@@ -488,63 +371,10 @@ export function ChatPage({
       },
     );
   }
-  const label = connecting
-    ? "Connecting"
-    : ready
-      ? "Ready"
-      : run
-        ? statusSpec[run.status].label
-        : "Not connected";
-  const hasLiveDetails = liveTurn !== null && activityTurns.groups.has(liveTurn);
-  const liveOverride =
-    run?.stopping || pending === "cancel" || pending === "stop"
-      ? "Stopping"
-      : pending === "switch-provider"
-        ? "Switching provider"
-        : pending === "send"
-          ? "Sending"
-          : undefined;
-  const responding = chat?.activity?.state === "responding" && !liveOverride;
-  const liveAnchor = items.find((item) => item.key === liveTurn);
-  // Activity belongs to its prompt. Giving the status or its collapsed details
-  // their own Carbon messages creates empty assistant bubbles and announcements.
-  const liveContent = !opening && liveTurn !== null && (
-    <>
-      {responding ? (
-        hasLiveDetails && (
-          <Button
-            variant="quiet"
-            type="button"
-            className="activity-history-toggle"
-            id={`${id}-live-activity`}
-            aria-expanded={expandedActivities.has(liveTurn)}
-            aria-controls={detailsId(liveTurn)}
-            onClick={() => toggleActivity(liveTurn)}
-          >
-            Activity details
-          </Button>
-        )
-      ) : (
-        <ActivityDisplay
-          id={`${id}-live-activity`}
-          controls={detailsId(liveTurn)}
-          expanded={expandedActivities.has(liveTurn)}
-          onToggle={() => toggleActivity(liveTurn)}
-          activity={chat?.activity?.state === "connecting" ? undefined : chat?.activity}
-          fallback={progress || label}
-          delegated={delegated}
-          hidden={hidden}
-          override={liveOverride}
-        />
-      )}
-      {(!responding || hasLiveDetails) && activityDetails(liveTurn)}
-    </>
-  );
   const switchTargetId = run?.id ?? (relay ? chat?.conversationId : undefined);
   const providerEditable =
-    !busy &&
-    (ready || (relay && !run && !!chat?.conversationId && chat?.checkpoint?.phase !== "undoing"));
-  const promptControls = (
+    !busy && (ready || (relay && !run && !!chat?.conversationId && !undoing));
+  const controls = (
     <SessionInfo
       leading={
         <AttachButton
@@ -579,48 +409,21 @@ export function ChatPage({
       }}
     />
   );
-  const hasFooterContent =
-    Boolean(connecting && !chat?.restored) ||
-    Boolean(draftPlan && run) ||
-    chat?.checkpoint?.phase === "undoing" ||
-    draftState.attachments.length > 0 ||
-    fileNotices.length > 0 ||
-    (!relay && /^\$\S+/.test(draft) && !invokedCommand(commands, draft));
-  const footer =
-    !compact || hasFooterContent ? (
-      <Card as="section" className="composer" aria-label="Chat composer">
-        {connecting && !chat?.restored && (
+  const unknownCommand = !relay && /^\$\S+/.test(draft) && !invokedCommand(commands, draft);
+  // Everything about the draft itself sits with the draft, above the text.
+  const tray =
+    queuedSend || draftState.attachments.length > 0 || fileNotices.length > 0 || unknownCommand ? (
+      <>
+        {queuedSend && (
           <p className="composer-connecting-status" role="status">
-            {queuedSend ? (
-              <>
-                Connecting… your message will send automatically once ready.{" "}
-                <Button variant="quiet" type="button" onClick={() => setQueuedSend(null)}>
-                  Cancel queued send
-                </Button>
-              </>
-            ) : (
-              "Connecting… you can draft your message now."
-            )}
-          </p>
-        )}
-        {draftPlan && run && (
-          <div className="plan-draft-banner" role="status">
-            <span>Plan ready for review: {draftPlan.title}</span>
+            Your message will send once connected.{" "}
             <Button
-              variant="primary"
+              variant="quiet"
               type="button"
-              disabled={planAccepting || busy}
-              onClick={() => void acceptDraftPlan()}
+              className="small"
+              onClick={() => setQueuedSend(null)}
             >
-              Accept plan
-            </Button>
-          </div>
-        )}
-        {chat?.checkpoint?.phase === "undoing" && (
-          <p role="alert">
-            Undo needs recovery before another request can start.
-            <Button type="button" disabled={busy} onClick={() => void undoRequest()}>
-              Resume Undo
+              Cancel queued send
             </Button>
           </p>
         )}
@@ -637,6 +440,7 @@ export function ChatPage({
                 <Button
                   variant="quiet"
                   type="button"
+                  className="small"
                   disabled={busy}
                   aria-label={`Remove ${attachmentLabel(attachment)}`}
                   onClick={() => draftState.remove(index)}
@@ -657,13 +461,14 @@ export function ChatPage({
             Send attachments
           </Button>
         )}
-        {!relay && /^\$\S+/.test(draft) && !invokedCommand(commands, draft) && (
+        {unknownCommand && (
           <p className="command-plain-text muted" role="status">
             No matching command. This message will be sent as plain text.
           </p>
         )}
-      </Card>
-    ) : null;
+      </>
+    ) : undefined;
+  const session = JSON.stringify([key, chat?.conversationId, chat?.generation]);
   return (
     <main
       className="orchestration-chat-page"
@@ -677,289 +482,205 @@ export function ChatPage({
       <h1 id={id} className="sr-only">
         {chat?.title ?? (relay ? "Relay" : "Chat")}
       </h1>
-      {!liveAnchor && liveContent}
-      {notice}
-      {failure && (
-        <div className="error-banner" role="alert">
-          {failure}
-          {available && (!run || ended) && (
-            <Button
-              type="button"
-              disabled={busy}
-              onClick={() =>
-                void action({
-                  type: "restart",
-                  id: run?.id ?? chat?.conversationId ?? null,
-                })
-              }
-            >
-              Retry connection
-            </Button>
-          )}
-        </div>
-      )}
-      {relay && chat?.historySaving === "unavailable" && (
-        <div className="warning-banner" role="status">
-          History isn’t being saved. Recent messages may be unavailable after restart.
-        </div>
-      )}
-      <div className="orchestration-chat-body">
-        <div className="chat-connection-frame" ref={frame}>
-          <ActivityDisplay
-            key={run?.id ?? "empty"}
-            presentation="connecting"
-            activity={undefined}
-            fallback="Connecting"
-            delegated=""
-            override={opening ? "Connecting" : undefined}
-            hidden={
-              hidden ||
-              !active ||
-              !!failure ||
-              working ||
-              pending === "send" ||
-              progress === "Stopping"
-            }
-          />
-          <EmbeddedChat
-            footer={footer}
-            promptControls={promptControls}
-            compact={compact}
-            key={JSON.stringify([key, chat?.conversationId, chat?.generation])}
-            active={shown}
-            onInputFocusChange={relay && !chat?.customAgentId ? reportRelayFocus : undefined}
-            label="Message to orchestrator"
-            draft={draft}
-            focus={composerFocus || undefined}
-            canSend={
-              !!available && !!run && !busy && (!!ready || (!!connecting && !chat?.restored))
-            }
-            disabled={!available || !run || pending === "undo-request"}
-            commands={relay ? undefined : commands}
-            onEdit={edit}
-            onSend={send}
-            stop={
-              working && available && !busy && !run?.stopping
-                ? () => action({ type: "cancel", id: run?.id ?? null })
-                : undefined
-            }
-            onViewport={onViewport}
-          >
-            {blocks.length === 0 && initialized && (
+      <div className="chat-surface" data-compact={compact || undefined}>
+        <ChatTranscript
+          scrollKey={session}
+          active={shown}
+          label={chat?.title ?? (relay ? "Relay" : "Chat")}
+          items={items}
+          earlier={earlier}
+          onShowEarlier={() => setVisible((count) => count + 300)}
+          onReachTop={reachTop}
+          empty={
+            initialized && !live ? (
               <div className="chat-empty">
                 <h2>Give Code60 a task.</h2>
               </div>
-            )}
-            {blocks.length > visible && (
+            ) : undefined
+          }
+          openLink={api.openWebLink}
+          onCopied={onCopied}
+          target={
+            target?.eventIndex === undefined
+              ? undefined
+              : { eventIndex: target.eventIndex, serial: target.serial }
+          }
+          promptContent={
+            relay ? undefined : (text) => <CommandMessage text={text} commands={commands} />
+          }
+          promptActions={(item) =>
+            item.index === latestRequest &&
+            chat?.checkpoint && (
               <Button
                 variant="quiet"
+                className="message-undo"
                 type="button"
-                onClick={() => {
-                  pause();
-                  setVisible((count) => count + 300);
-                }}
+                disabled={busy}
+                onClick={() => void undoRequest()}
               >
-                Show earlier activity
+                Undo
               </Button>
-            )}
-            {items.map((item, index) => {
-              if (
-                item.activity &&
-                item !== liveAnchor &&
-                !revisionSlots.has(index) &&
-                !item.blocks.some((block) => {
-                  const timing = timings.get(block.key);
-                  return timing && !timing.active;
-                })
-              )
-                return null;
-              const first = item.blocks[0];
-              return (
-                <ChatTurn
-                  key={item.key}
-                  at={events[Number(first?.key)]?.at}
-                  from={first?.type === "prompt" && !first.automatic ? "user" : "assistant"}
+            )
+          }
+          promptReplacement={(item) => {
+            const turn = item.turn;
+            const feedback =
+              turn === undefined
+                ? undefined
+                : revisionFlow.summaries.find((review) => feedbackAt(review, run?.id, turn));
+            if (!feedback) return undefined;
+            const matched = target?.eventIndex === item.index;
+            return (
+              <article
+                className={`event prompt${matched ? " search-match" : ""}`}
+                data-event-index={item.index}
+                tabIndex={-1}
+                aria-label="Your review feedback"
+              >
+                <p>Feedback on {feedback.title}</p>
+                <Button
+                  variant="quiet"
+                  type="button"
+                  className="small"
+                  onClick={() => {
+                    const batch = feedback.submissions.find(
+                      (batch) =>
+                        (batch.deliveredChatId ?? feedback.originChatId) === run?.id &&
+                        batch.deliveredTurn === turn,
+                    );
+                    if (batch && revisionFlow.showFeedback(feedback.id, batch.revisionId)) return;
+                    if (!relay) onReview?.(feedback.id);
+                  }}
                 >
-                  <div className="chat-turn-content">
-                    {revisionSlots.get(index)}
-                    {!item.activity &&
-                      (() => {
-                        const block = item.blocks[0] as Block;
-                        const event = events[Number(block.key)];
-                        const feedback =
-                          event?.type === "prompt"
-                            ? revisionFlow.summaries.find((review) =>
-                                feedbackAt(review, run?.id, event.turn),
-                              )
-                            : undefined;
-                        const fresh =
-                          Number(block.key) >= receivedEvents.current.count &&
-                          isLiveMessage(event?.at, visibility.current.since) &&
-                          !chat?.restored &&
-                          active &&
-                          !hidden;
-                        const message =
-                          block.type === "note" && block.kind === "handoff" ? (
-                            <article
-                              className={`event note handoff-notice${target?.eventIndex === Number(block.key) ? " search-match" : ""}`}
-                              data-event-index={block.key}
-                              tabIndex={target?.eventIndex === Number(block.key) ? -1 : undefined}
-                              aria-label="Provider handoff"
-                            >
-                              <div className="handoff-notice-body">
-                                <p className="handoff-notice-text">{block.text}</p>
-                                {block.detail && (
-                                  <details className="handoff-summary-details">
-                                    <summary>Handoff summary</summary>
-                                    <pre>{block.detail}</pre>
-                                  </details>
-                                )}
-                              </div>
-                            </article>
-                          ) : feedback ? (
-                            <article
-                              className={`event prompt${target?.eventIndex === Number(block.key) ? " search-match" : ""}`}
-                              data-event-index={block.key}
-                              tabIndex={-1}
-                              aria-label="Your review feedback"
-                            >
-                              <div className="chat-message-speaker">You</div>
-                              <p>Feedback on {feedback.title}</p>
-                              <Button
-                                variant="quiet"
-                                type="button"
-                                onClick={() => {
-                                  const batch = feedback.submissions.find(
-                                    (batch) =>
-                                      (batch.deliveredChatId ?? feedback.originChatId) ===
-                                        run?.id &&
-                                      batch.deliveredTurn ===
-                                        (event?.type === "prompt" ? event.turn : undefined),
-                                  );
-                                  if (
-                                    batch &&
-                                    revisionFlow.showFeedback(feedback.id, batch.revisionId)
-                                  )
-                                    return;
-                                  if (!relay) onReview?.(feedback.id);
-                                }}
-                              >
-                                View submitted feedback
-                              </Button>
-                            </article>
-                          ) : (
-                            <ChatMessage
-                              key={item.key}
-                              block={block}
-                              eventIndex={block.key}
-                              className={
-                                target?.eventIndex === Number(block.key) ? "search-match" : ""
-                              }
-                              {...(target?.eventIndex === Number(block.key)
-                                ? { tabIndex: -1 }
-                                : {})}
-                              at={events[Number(block.key)]?.at}
-                              prompt={
-                                relay ? (
-                                  block.text
-                                ) : (
-                                  <CommandMessage text={block.text} commands={commands} />
-                                )
-                              }
-                              openLink={api.openWebLink}
-                              incoming={block.type === "message" && fresh}
-                              visible={active && !hidden}
-                              onCopied={onCopied}
-                              actions={
-                                block === latestRequest &&
-                                chat?.checkpoint && (
-                                  <Button
-                                    variant="quiet"
-                                    className="message-undo"
-                                    type="button"
-                                    disabled={busy}
-                                    onClick={() => void undoRequest()}
-                                  >
-                                    Undo
-                                  </Button>
-                                )
-                              }
-                            />
-                          );
-                        return block.type === "message" || block.type === "prompt" ? (
-                          <ChatMessageLayout incoming={fresh} active={active && !hidden}>
-                            {message}
-                          </ChatMessageLayout>
-                        ) : (
-                          message
-                        );
-                      })()}
-                    {item.blocks.map((block) => {
-                      const timing = timings.get(block.key);
-                      return timing && !timing.active ? (
-                        <div className="chat-turn-history" key={block.key}>
-                          <TurnTimer
-                            timing={timing}
-                            visible={active}
-                            compact={compact}
-                            disclosure={
-                              liveTurn !== block.key && activityTurns.groups.has(block.key)
-                                ? {
-                                    id: historyId(block.key),
-                                    controls: detailsId(block.key),
-                                    expanded: expandedActivities.has(block.key),
-                                    toggle: () => toggleActivity(block.key),
-                                  }
-                                : undefined
-                            }
-                          />
-                          {liveTurn !== block.key &&
-                            activityTurns.groups.has(block.key) &&
-                            activityDetails(block.key)}
-                        </div>
-                      ) : null;
-                    })}
-                    {item === liveAnchor && liveContent}
-                  </div>
-                </ChatTurn>
-              );
-            })}
-            {revisionSlots.get(items.length)}
-            {revisionFlow.footer}
-            {liveTurn === null &&
-              activityTurns.current === "session" &&
-              activityTurns.groups.has("session") && (
-                <>
-                  <Button
-                    variant="quiet"
-                    type="button"
-                    className="activity-history-toggle"
-                    id={historyId("session")}
-                    aria-expanded={expandedActivities.has("session")}
-                    aria-controls={detailsId("session")}
-                    onClick={() => toggleActivity("session")}
-                  >
-                    Session details
+                  View submitted feedback
+                </Button>
+              </article>
+            );
+          }}
+          revision={(revisionId) =>
+            revisionId === "footer"
+              ? revisionFlow.footer
+              : cards.find((card) => card.key === revisionId)?.content
+          }
+          noticeContent={(item) => (item.id === "project" ? notice : undefined)}
+          noticeActions={(item) =>
+            item.id === "failure" ? (
+              <>
+                {isSignInRequired(item.text) && openPage && (
+                  <Button type="button" className="small" onClick={() => openPage("providers")}>
+                    Open Providers
                   </Button>
-                  {activityDetails("session")}
-                </>
-              )}
-            {run && run.pending.length > 0 && (
-              <PendingApprovals
-                requests={run.pending}
-                key={`approval-${run.id}`}
-                onAnswer={(permissionId, answer) =>
+                )}
+                {available && (!run || ended) && (
+                  <Button
+                    type="button"
+                    className="small"
+                    disabled={busy}
+                    onClick={() =>
+                      void action({
+                        type: "restart",
+                        ...chatTarget(run?.id ?? chat?.conversationId, chat),
+                      })
+                    }
+                  >
+                    Retry connection
+                  </Button>
+                )}
+              </>
+            ) : item.id === "undo" ? (
+              <Button
+                type="button"
+                className="small"
+                disabled={busy}
+                onClick={() => void undoRequest()}
+              >
+                Resume Undo
+              </Button>
+            ) : item.id === "changes-pending" || item.id === "changes-conflict" ? (
+              <>
+                {item.id === "changes-conflict" && (
+                  <Button
+                    type="button"
+                    className="small"
+                    disabled={changes.state.busy || busy || !ready}
+                    onClick={() => void changes.run("resolve")}
+                  >
+                    Ask orchestrator to resolve
+                  </Button>
+                )}
+                <Button
+                  variant={item.id === "changes-pending" ? "primary" : "neutral"}
+                  type="button"
+                  className="small"
+                  disabled={changes.state.busy}
+                  onClick={() => void changes.run("apply")}
+                >
+                  Apply to project
+                </Button>
+              </>
+            ) : item.id === "changes-applied" ? (
+              <Button
+                type="button"
+                className="small"
+                disabled={changes.state.busy}
+                onClick={() => void changes.run("undo")}
+              >
+                Undo apply
+              </Button>
+            ) : item.id === "changes-recover" ? (
+              <Button
+                type="button"
+                className="small"
+                disabled={changes.state.busy}
+                onClick={() => void changes.run("recover")}
+              >
+                Recover
+              </Button>
+            ) : item.id === "plan" ? (
+              <Button
+                variant="primary"
+                type="button"
+                className="small"
+                disabled={planAccepting || busy}
+                onClick={() => void acceptDraftPlan()}
+              >
+                Accept plan
+              </Button>
+            ) : null
+          }
+          onAnswer={
+            run
+              ? (permissionId, answer) =>
                   api.orchestrationChatAction({
                     type: "permission",
                     id: run.id,
                     permissionId,
                     answer,
                   })
-                }
-              />
-            )}
-          </EmbeddedChat>
-        </div>
+              : undefined
+          }
+          follow={follow}
+        />
+        <ChatComposer
+          key={session}
+          active={shown}
+          present={!hidden}
+          label="Message to orchestrator"
+          draft={draft}
+          focus={composerFocus || undefined}
+          canSend={!!available && !!run && !busy && (!!ready || (!!connecting && !chat?.restored))}
+          disabled={!available || !run || pending === "undo-request"}
+          commands={relay ? undefined : commands}
+          onEdit={draftState.edit}
+          onSend={send}
+          stop={
+            working && available && !busy && !run?.stopping
+              ? () => action({ type: "cancel", ...chatTarget(run?.id, chat) })
+              : undefined
+          }
+          controls={controls}
+          tray={tray}
+        />
       </div>
     </main>
   );

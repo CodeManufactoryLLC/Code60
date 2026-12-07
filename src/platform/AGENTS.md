@@ -4,33 +4,71 @@ Node-only leaf module for native process ownership, executable resolution, path
 identity and private storage. Import no application modules or Electron. Export
 through `index.ts`. Bridge, renderer and contracts must never import this module.
 
+- `HostPlatform` (`host.ts`) is the host platform port (`KB-ARCH-009`). `host-darwin.ts` and
+  `host-linux.ts` hold only what differs between the two; `host-posix.ts` holds what they share
+  (signals, process groups, user identity). `open-no-follow.ts` holds the POSIX and Windows ways
+  to open a file without following a final link. `host-fake.ts` is the in-memory fake:
+  fixed properties come from the real adapter, effects are simulated and recorded.
+  Add an operating-system difference as a port member, implement it in every adapter and the
+  fake, and add a case to `test/support/host-contract.ts`. Never branch on `process.platform`
+  in another module; `npm run check:platform-seam` fails it.
+- `host-win32.ts` is the Windows adapter, and Windows is a supported host. Where Windows has no
+  equivalent the adapter fails closed, and a contract case checks that it does; never return a
+  permissive answer. `permissionModes` is false there: judge a recorded mode only where it is true.
+- Open files outside this module through `hostPlatform().openNoFollow`, never with an open flag:
+  Windows has no flag that refuses a final link.
+- `win32-helper.ts` runs the Windows host helper (`native/windows/code60-host.cpp`), a standalone
+  executable for what Node cannot ask Windows, such as an object's owner and access list. Each
+  call is one short-lived process with an argument array. Add an operation to the helper only
+  in the change that uses it, and keep its answers small and strictly parsed.
+  `scripts/build-native.mjs` builds it, or the POSIX PTY helper, into `dist/platform`.
+- `modes.ts` names every file mode and mode test. Other modules use these names, never an octal
+  literal. A host without POSIX modes will ignore them and protect private data in its adapter.
+- Private storage is private by its directory. Make directories through `storage.ts` (which
+  calls the port's `makePrivateDirectory`), never with `mkdir` and a mode: on Windows only the
+  helper gives a directory the access list its files inherit. Replace files through
+  `atomicReplace` (the port's `replaceFile`), which rides out Windows sharing violations.
+- `runningAdapter()` (`host.ts`) is the adapter for the machine this process runs on, Windows
+  included. Only this module uses it, for its own storage primitives; never export it.
+- Judge "safe from other users" through the port, never with mode bits: `ownedByCurrentUser`,
+  `ownerOnly` and `othersCanWrite` take the path, so Windows can answer from the access list.
+  POSIX-only ideas with no Windows meaning (the sticky bit, set-id bits) may still be tested on
+  the mode, because Windows never reports them.
+- The private-state lock's liveness endpoint is a socket file in `.live` on POSIX and a named pipe
+  (`\\.\pipe\code60-live-<name>`) on Windows; a Windows owner record also carries its process's
+  creation stamp. The lock protocol is the same on both, so `WriterLock.tla` still models it.
+- On Windows `spawnOwnedProcess` runs the program through the helper's `run`, in a kill-on-close
+  Job Object only the helper holds; stopping the helper ends the tree. Never run a `.cmd` or
+  `.bat` file: `resolveCommand` runs an npm shim's script on Node and refuses the rest, because
+  `cmd.exe` cannot be quoted safely.
+- The credential helper reaches Keychain, Secret Service or Windows Credential Manager. Give it
+  only `credentialHelperEnvironment` (names matched case-insensitively on Windows), never the
+  backend's whole environment.
+- Terminals: `pty.ts` runs the POSIX `code60-pty` helper or the Windows host helper's `pty`
+  mode (ConPTY). Both speak one protocol; change them together.
 - Payload archive, descriptor and acquisition implementations are shared source
-  ES modules, consumed by both the installed runtime and independent host tools.
-  Keep them Node-only, include them in both builds and validate them with the same
-  archive attack tests. Registry bootstrap metadata is data, never executable
-  update logic. Production registry/release origins have no public override.
+  ES modules, consumed by the host packaging tools that build the Docker image.
+  Keep them Node-only and validate them with the archive attack tests.
   When payload metadata declares directories, verify the complete unique list
   against actual extracted directory entries. Preserve acceptance of older
-  descriptors without that field; never infer ownership of additional empty dirs.
+  descriptors without that field.
+- There is no installer, updater, uninstaller, service registration or runtime process
+  adoption in this module (`KB-ARCH-011`). `runtimeProcessExists` is a portable existence
+  check only; it does not establish ownership.
 
 - Never use blanket `shell: true` or unverified PID kills.
-- Native runtime process adoption follows supported targets: macOS
-  Apple Silicon and Linux x64. Verify the canonical Node text mapping, exact argv, UID and
-  stable start identity. macOS uses fixed system inspection commands; Linux uses
-  bounded kernel procfs reads, exact NUL-separated argv, executable device/inode
-  and boot/start ticks. All four UID fields must match for attributed processes
-  and descendants. Unrelated mixed-UID services do not become family members;
-  file-holder enumeration covers the caller's effective UID and refuses mixed
-  credentials within that scope. Permission or identity uncertainty refuses removal;
-  do not fall back to argv alone under emulation. Return hashes,
-  never raw argv. Portable PID-existence/exit checks do not establish ownership;
-  callers must first prove it through their service, gateway or owned-child boundary.
-- Reject unsupported hosts before process launch; macOS and Linux are the only supported operating systems.
+- Reject unsupported hosts before process launch; macOS, Linux and Windows are the only supported operating systems.
 - Enforce finite startup/cleanup deadlines.
 - Preserve POSIX process groups and grace periods.
 - Retry failed cleanup verification without resending termination signals to
   a potentially stale process-group identifier.
 - Fail closed when native identity, privacy or file containment cannot be verified.
+- `lockPrivateState` is modeled in `architecture/tla/WriterLock.tla`. Keep its post-write
+  sole-owner check; a change to the lock protocol must update the model and its regression
+  tests in `private-state-race.test.ts`, and pass `npm run tla:check`.
+- Derive per-user Code60 locations from `code60Paths` (`code60-paths.ts`); never join
+  `XDG_*_HOME` or `~/.local` paths elsewhere. Relative or unsafe XDG values fall back to the
+  default.
 - Guarded configuration files use bounded same-handle byte reads and full-precision
   native identities. Reject linked/foreign/writable-by-others managed paths; retain
   fixed roots across awaits. Stage exclusively, sync, recheck, rename and sync the
@@ -39,9 +77,6 @@ through `index.ts`. Bridge, renderer and contracts must never import this module
   editors. Checkpoint injection is a test I/O port, not diagnostic capture.
   Check cancellation immediately before rename/unlink; once publication starts,
   finish verification/sync so application can retain a safely recordable outcome.
-- Native service inspection uses bounded fixed launchd/systemd commands and reports
-  running/stopped/unavailable separately. Never treat supervisor failure as stopped,
-  follow service-definition symlinks or mutate registration during status reads.
 - Use the diagnostic utility for best-effort credential redaction before clipping errors and bounded stderr. It is not a transcript scrubber or a PII anonymizer.
 
 ## MCP production connections (phase 5)
@@ -94,35 +129,3 @@ Network policy failures carry only allowlisted native error codes for phase 7
 network/TLS/deadline guidance; discard raw causes and payloads. Protocol consumers
 must not infer authority or retry from these codes. Keep DNS/socket/redirect and
 HTTPS policy unchanged.
-
-- Installation ownership uses its dedicated non-reclaiming lock. Do not reuse
-  lockPrivateState's stale-owner cleanup for distribution. Preserve uncertain
-  locks and possibly published activations. Validate private receipts, directory
-  containment and file identities; never repair by chmod/chown or sudo.
-  Removal may coordinate with backend service operations only through the
-  compatible private-state lock with reclaimStale:false. Never use its default
-  stale-writer reclamation as distribution ownership. Release checks pin both
-  the lock directory and unique owner-file identities; preserve changed locks.
-  Removal callers must establish receipt ownership before capturing an inventory.
-  Compare the complete remainder before deletion, then recheck each entry and its
-  parent identities. Missing entries may represent prior cleanup; new or changed
-  contents never become owned just because they are in a managed directory.
-  Inventory reads may inspect four siblings concurrently; drain them on failure
-  and retain deterministic tree order. Deletion stays sequential with a fresh
-  root-first physical/receipted ancestor proof, same-handle hash and per-entry sync.
-  Never cache parent proofs across mutations or weaken checks to meet a test budget.
-  Removal service proofs retain the original runtime, private registration file
-  identity and observed PID set. Under the compatible operation lock, recheck
-  installed:false, native absence and process exit before file cleanup. Proofs
-  authorize no termination, registration repair or new environment-selected scope.
-  Cleanup must also hold the original gateway runtime writer with reclaimStale:false,
-  preventing a direct foreground backend from starting during deletion. Preserve
-  any existing/uncertain writer; never treat service absence alone as runtime ownership.
-  File publication keeps its ordinary 1 MiB bound. Large private removal receipts
-  must request the explicit bounded limit (at most 64 MiB), including CAS reads
-  and the final identity snapshot; reject oversized content before publication.
-
-- `index.bootstrap.ts` is the Node-only distribution variant of the public index.
-  Keep its installation/removal-recovery closure free of credential schemas, native keyring
-  loading and application initialization. The distribution compiler selects it
-  via module suffixes and publishes it as index.js; retain closure verification.

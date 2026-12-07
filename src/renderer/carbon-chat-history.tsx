@@ -9,17 +9,21 @@ import {
   HistoryShell,
   HistoryToolbar,
 } from "@carbon/ai-chat-components/es/react/history/index.js";
-import Archive16 from "@carbon/icons/es/archive/16.js";
-import Edit16 from "@carbon/icons/es/edit/16.js";
 import { useMemo, useState } from "react";
 import type { OpenProject } from "../bridge/index.js";
+import { agentLogoPartProps } from "./agent-logo.js";
 import { Button as AppButton } from "./carbon/button.js";
 import {
   type ChatHistoryItem,
   type ChatHistorySection,
+  conversationItemSource,
   filterChatHistoryItems,
 } from "./chat-history-model.js";
+import { ProjectNewChatButton } from "./chat-history-project-action.js";
+import { DatabaseActions } from "./database-actions.js";
+import { ErrorNotice } from "./error-notice.js";
 import { Icon } from "./icons.js";
+import { itemAttributes, useItemSource } from "./item-commands.js";
 import { Modal } from "./modal.js";
 import type { NavigationActions } from "./navigation-actions.js";
 import { pathLabel } from "./path-label.js";
@@ -29,11 +33,12 @@ export interface CarbonChatHistoryProps {
   collapsedGroups: ReadonlySet<string>;
   openProjects: readonly OpenProject[];
   database: string | null;
-  recentProjectsCount?: number | undefined;
+  /** An app action is running; project and database actions wait for it. */
+  busy?: boolean | undefined;
   navigation: NavigationActions;
   onClose(): void;
   onOpenProject(): void;
-  onBrowseFolder?: (() => void) | undefined;
+  onConnectDatabase(mode: import("../bridge/index.js").DatabaseMode): void;
   stayOnPage?: boolean | undefined;
   idPrefix?: string | undefined;
   onConversationActivated?: ((item: ChatHistoryItem) => void) | undefined;
@@ -45,11 +50,11 @@ export default function CarbonChatHistory({
   collapsedGroups,
   openProjects,
   database,
-  recentProjectsCount,
+  busy = false,
   navigation,
   onClose,
   onOpenProject,
-  onBrowseFolder,
+  onConnectDatabase,
   stayOnPage = false,
   idPrefix = "",
   onConversationActivated,
@@ -76,29 +81,48 @@ export default function CarbonChatHistory({
 
   const navOptions = stayOnPage ? { stayOnPage: true } : undefined;
 
+  const startProjectChat = (projectId: string) => {
+    onNewChatStarted?.();
+    void navigation.chatAction({ type: "new", projectId }, navOptions);
+  };
+
   const activateItem = (item: ChatHistoryItem) => {
     if (item.disabled || renamingId === item.id) return;
     if (item.target.kind === "new-session") {
-      onNewChatStarted?.();
-      void navigation.chatAction({ type: "new", projectId: item.target.projectId }, navOptions);
+      startProjectChat(item.target.projectId);
       return;
     }
     onConversationActivated?.(item);
     void navigation.open(item.target, navOptions);
   };
 
+  const renameItem = (item: ChatHistoryItem) => setRenamingId(item.id);
+  const archiveItem = (item: ChatHistoryItem) => {
+    setRenamingId(null);
+    void navigation.chatAction({ type: "archive", id: item.id }, navOptions);
+  };
+  useItemSource(
+    conversationItemSource(
+      () => sections,
+      () => navigation.pending,
+      {
+        rename: renameItem,
+        archive: archiveItem,
+        open: activateItem,
+      },
+    ),
+  );
+
   const renderPanelItem = (item: ChatHistoryItem) => {
     const actions = item.canManage
       ? [
           {
             text: "Rename",
-            icon: Edit16,
             disabled: navigation.pending,
             onClick: () => {},
           },
           {
             text: "Archive",
-            icon: Archive16,
             delete: true,
             disabled: navigation.pending,
             onClick: () => {},
@@ -117,6 +141,9 @@ export default function CarbonChatHistory({
         key={item.id}
         id={elementId}
         data-conversation-id={item.id}
+        {...(item.kind === "new-project-session" ? {} : itemAttributes("conversation", item.id))}
+        {...agentLogoPartProps(item.agent)}
+        data-working={item.working ? "" : undefined}
         name={renamingId === item.id ? item.rawLabel : item.label}
         selected={item.selected}
         rename={renamingId === item.id}
@@ -125,12 +152,8 @@ export default function CarbonChatHistory({
         onSelected={() => activateItem(item)}
         onMenuAction={(event: Event) => {
           const detail = (event as CustomEvent<{ action?: string }>).detail;
-          if (detail?.action === "Rename") {
-            setRenamingId(item.id);
-          } else if (detail?.action === "Archive") {
-            setRenamingId(null);
-            void navigation.chatAction({ type: "archive", id: item.id }, navOptions);
-          }
+          if (detail?.action === "Rename") renameItem(item);
+          else if (detail?.action === "Archive") archiveItem(item);
         }}
         onRenameSave={(event: Event) => {
           const newName = (event as CustomEvent<{ newName?: string }>).detail?.newName?.trim();
@@ -163,12 +186,8 @@ export default function CarbonChatHistory({
             setQuery(typeof detail?.value === "string" ? detail.value : "");
           }}
           onNewChatClick={() => {
-            if (openProjects.length === 0) {
-              if (database && (recentProjectsCount ?? 0) === 0 && onBrowseFolder) {
-                onBrowseFolder();
-              } else {
-                onOpenProject();
-              }
+            if (openProjects.length === 0 && database && !busy) {
+              onOpenProject();
               return;
             }
             setNewChatOpen(true);
@@ -179,9 +198,7 @@ export default function CarbonChatHistory({
           resultsCount={searching ? searchMatches.length : undefined}
         >
           {navigation.error && (
-            <p className="error-banner chat-history-error" role="alert">
-              {navigation.error}
-            </p>
+            <ErrorNotice message={navigation.error} className="chat-history-error" />
           )}
           <HistoryPanel expanded isNotChildOfHeader>
             <HistoryPanelItems>
@@ -191,6 +208,8 @@ export default function CarbonChatHistory({
                     <HistorySearchItem
                       key={item.id}
                       id={idPrefix ? `${idPrefix}${item.id}` : item.id}
+                      {...agentLogoPartProps(item.agent)}
+                      data-working={item.working ? "" : undefined}
                       name={item.label}
                       date={item.groupLabel}
                       onSelected={() => activateItem(item)}
@@ -200,25 +219,79 @@ export default function CarbonChatHistory({
                   <p className="chat-history-empty">No matching chats.</p>
                 )
               ) : (
-                sections.flatMap((section) =>
-                  section.kind === "custom-agents" ||
-                  (section.kind === "relay" && section.items.length === 1 && section.items[0])
-                    ? section.items.map(renderPanelItem)
-                    : [
-                        <HistoryPanelMenu
-                          key={section.id}
-                          title={section.title}
-                          data-history-group={section.title}
-                          data-history-section-id={section.id}
-                          expanded={!collapsedGroups.has(section.id)}
-                        >
-                          {section.kind === "project" && <Icon name="folder" slot="title-icon" />}
-                          {section.items.map(renderPanelItem)}
-                        </HistoryPanelMenu>,
-                      ],
-                )
+                sections.flatMap((section) => {
+                  if (
+                    section.kind === "custom-agents" ||
+                    (section.kind === "relay" && section.items.length === 1 && section.items[0])
+                  ) {
+                    return section.items.map(renderPanelItem);
+                  }
+                  const projectId = section.kind === "project" ? section.projectId : undefined;
+                  if (!projectId) {
+                    return [
+                      <HistoryPanelMenu
+                        key={section.id}
+                        title={section.title}
+                        data-history-group={section.title}
+                        data-history-section-id={section.id}
+                        expanded={!collapsedGroups.has(section.id)}
+                      >
+                        {section.kind === "project" && <Icon name="folder" slot="title-icon" />}
+                        {section.items.map(renderPanelItem)}
+                      </HistoryPanelMenu>,
+                    ];
+                  }
+                  // Carbon's panel menu header is a single toggle button with no action slot, so
+                  // the project's New chat action overlays the header from the wrapping list item.
+                  return [
+                    <li
+                      key={section.id}
+                      className="chat-history-project-group"
+                      data-history-project-group={section.title}
+                    >
+                      <ProjectNewChatButton
+                        projectName={section.title}
+                        disabled={navigation.pending || !database}
+                        onNewChat={() => startProjectChat(projectId)}
+                      />
+                      <HistoryPanelMenu
+                        title={section.title}
+                        role="none"
+                        data-history-group={section.title}
+                        data-history-section-id={section.id}
+                        expanded={!collapsedGroups.has(section.id)}
+                      >
+                        <Icon name="folder" slot="title-icon" />
+                        {section.items.map(renderPanelItem)}
+                      </HistoryPanelMenu>
+                    </li>,
+                  ];
+                })
               )}
             </HistoryPanelItems>
+            {!searching && (
+              <section className="chat-history-projects-bar" aria-label="Projects">
+                <div className="chat-history-projects-header">
+                  <AppButton
+                    type="button"
+                    variant="quiet"
+                    className="chat-history-add-project"
+                    disabled={navigation.pending || busy || !database}
+                    onClick={onOpenProject}
+                  >
+                    <Icon name="add" />
+                    Add Project
+                  </AppButton>
+                </div>
+                {openProjects.length === 0 && (
+                  <p className="chat-history-projects-empty">
+                    {database
+                      ? "No projects open yet."
+                      : "Connect to a database to open a project."}
+                  </p>
+                )}
+              </section>
+            )}
           </HistoryPanel>
         </HistoryContent>
       </HistoryShell>
@@ -250,14 +323,7 @@ export default function CarbonChatHistory({
                             disabled={navigation.pending || !database}
                             onClick={() => {
                               setNewChatOpen(false);
-                              onNewChatStarted?.();
-                              void navigation.chatAction(
-                                {
-                                  type: "new",
-                                  projectId: project.id,
-                                },
-                                navOptions,
-                              );
+                              startProjectChat(project.id);
                             }}
                           >
                             <Icon name="add" />
@@ -279,6 +345,24 @@ export default function CarbonChatHistory({
                           >
                             Close Project
                           </AppButton>
+                          <AppButton
+                            type="button"
+                            variant="quiet"
+                            className="destructive"
+                            disabled={navigation.pending}
+                            aria-label={`Remove Project ${name}`}
+                            title="Close the project and remove it from recent projects. Its folder, chats and runs are kept."
+                            onClick={() => {
+                              setNewChatOpen(false);
+                              void navigation.projectAction({
+                                type: "remove",
+                                projectId: project.id,
+                              });
+                            }}
+                          >
+                            <Icon name="trash-can" />
+                            Remove Project
+                          </AppButton>
                         </div>
                       </li>
                     );
@@ -293,22 +377,28 @@ export default function CarbonChatHistory({
               </p>
             )}
             <div className="chat-history-modal-footer">
-              <AppButton
-                type="button"
-                className="primary"
-                disabled={navigation.pending}
-                onClick={() => {
-                  setNewChatOpen(false);
-                  if (database && (recentProjectsCount ?? 0) === 0 && onBrowseFolder) {
-                    onBrowseFolder();
-                  } else {
+              {database ? (
+                <AppButton
+                  type="button"
+                  className="primary"
+                  disabled={navigation.pending || busy}
+                  onClick={() => {
+                    setNewChatOpen(false);
                     onOpenProject();
-                  }
-                }}
-              >
-                <Icon name="folder" />
-                {database ? "Open Project Folder" : "Connect to database"}
-              </AppButton>
+                  }}
+                >
+                  <Icon name="folder" />
+                  Open Project Folder
+                </AppButton>
+              ) : (
+                <DatabaseActions
+                  disabled={navigation.pending || busy}
+                  onConnect={(mode) => {
+                    setNewChatOpen(false);
+                    onConnectDatabase(mode);
+                  }}
+                />
+              )}
             </div>
           </div>
         </Modal>

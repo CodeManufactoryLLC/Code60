@@ -1,0 +1,455 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it, vi } from "vitest";
+import type {
+  ProjectSearchOpened,
+  ProjectSearchPage,
+  ProjectSearchResult,
+  ProjectSearchSource,
+} from "../bridge/index.js";
+import { SearchPage, SearchResultsView } from "./search-page.js";
+import {
+  archivedNotice,
+  initialSearchState,
+  noProviderOverview,
+  type SearchApi,
+  SearchSession,
+  type SearchState,
+} from "./search-session.js";
+
+const project = { id: "p", name: "app", path: "/app" };
+const message = (id: string, extra: Partial<ProjectSearchSource> = {}): ProjectSearchSource => ({
+  id,
+  kind: "message",
+  title: `Message / ${id}`,
+  text: `the parser is fixed in ${id}`,
+  at: "2026-01-01T00:00:00.000Z",
+  project,
+  runId: "run",
+  ...extra,
+});
+const conversation: ProjectSearchResult = {
+  ...message("m1"),
+  conversation: {
+    title: "Fix the parser",
+    matchCount: 3,
+    matches: [message("m1", { kind: "prompt" }), message("m2")],
+  },
+};
+const help: ProjectSearchResult = {
+  id: "h",
+  kind: "help",
+  title: "Search",
+  text: "Search all projects",
+  at: "",
+  project: null,
+  label: "Sidebar → Search",
+  ref: "help:search",
+};
+const counts = {
+  all: 2,
+  conversations: 1,
+  memories: 0,
+  files: 0,
+  help: 1,
+  projects: 0,
+  thinking: 0,
+};
+const page = (extra: Partial<ProjectSearchPage> = {}): ProjectSearchPage => ({
+  requestId: "",
+  scope: "all",
+  sort: "relevance",
+  results: [conversation, help],
+  nextCursor: null,
+  total: 2,
+  counts,
+  partial: false,
+  warnings: [],
+  ...extra,
+});
+
+function fakeApi(overrides: Partial<SearchApi> = {}) {
+  const api = {
+    searchProjects: vi.fn(async (request) => page({ requestId: request.requestId })),
+    searchProjectsPage: vi.fn(async (request) =>
+      page({ requestId: request.requestId, scope: request.scope, sort: request.sort }),
+    ),
+    cancelProjectSearch: vi.fn(async () => {}),
+    openSearchSource: vi.fn(
+      async (request): Promise<ProjectSearchOpened | null> => ({
+        revision: 1,
+        projectId: "p",
+        databaseEpoch: request.databaseEpoch,
+        source: { ...message("m2"), project },
+        conversation: true,
+        archived: false,
+      }),
+    ),
+    summarizeSearch: vi.fn(async (request) => ({
+      requestId: request.requestId,
+      text: "Fixed [1].",
+      sources: [message("m2")],
+    })),
+    cancelSearchSummary: vi.fn(async () => {}),
+    ...overrides,
+  } satisfies SearchApi;
+  return api;
+}
+
+function create(api: SearchApi = fakeApi(), provider: string | null = "claude") {
+  const states: SearchState[] = [];
+  const onOpen = vi.fn();
+  const openPage = vi.fn();
+  const openSettings = vi.fn();
+  const session = new SearchSession(
+    { api, databaseEpoch: 3, provider: () => provider, onOpen, openPage, openSettings },
+    (state) => states.push(state),
+  );
+  return { session, states, onOpen, openPage, openSettings };
+}
+
+describe("SearchSession", () => {
+  it("submits, writes an overview and expands the result a citation names", async () => {
+    const api = fakeApi();
+    const { session, onOpen } = create(api);
+    await session.submit("  parser ");
+    expect(api.searchProjects).toHaveBeenCalledWith(
+      expect.objectContaining({
+        query: "parser",
+        scope: "all",
+        sort: "relevance",
+        databaseEpoch: 3,
+      }),
+    );
+    expect(session.state).toMatchObject({ expanded: [], focus: null });
+    expect(session.state.overview).toMatchObject({ status: "complete", text: "Fixed [1]." });
+    await session.showCitation(message("m2"));
+    expect(session.state).toMatchObject({ expanded: ["m1"], focus: { id: "m1", seq: 1 } });
+    await session.showCitation(message("m2"));
+    expect(session.state).toMatchObject({ expanded: ["m1"], focus: { id: "m1", seq: 2 } });
+    await session.showCitation(message("elsewhere"));
+    expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ projectId: "p" }));
+    await session.submit("   ");
+    expect(api.searchProjects).toHaveBeenCalledTimes(1);
+  });
+
+  it("expands and collapses results in place, and a new view collapses them", async () => {
+    const { session } = create();
+    await session.submit("parser");
+    session.toggle("m1");
+    session.toggle("h");
+    expect(session.state.expanded).toEqual(["m1", "h"]);
+    session.toggle("m1");
+    expect(session.state.expanded).toEqual(["h"]);
+    await session.changeView({ scope: "help", sort: "relevance" });
+    expect(session.state.expanded).toEqual([]);
+    session.toggle("h");
+    session.clear();
+    expect(session.state.expanded).toEqual([]);
+  });
+
+  it("changes scope and sort without rescanning, and pages more results", async () => {
+    const more = message("m9");
+    const api = fakeApi({
+      searchProjectsPage: vi.fn(async (request) =>
+        request.cursor
+          ? page({ requestId: request.requestId, results: [help, more], nextCursor: null })
+          : page({
+              requestId: request.requestId,
+              scope: request.scope,
+              sort: request.sort,
+              nextCursor: "00000000-0000-4000-8000-000000000000",
+            }),
+      ),
+    });
+    const { session } = create(api);
+    await session.changeView({ scope: "help", sort: "relevance" });
+    expect(api.searchProjectsPage).not.toHaveBeenCalled();
+    expect(session.state.view.scope).toBe("help");
+    await session.submit("parser");
+    await session.changeView({ scope: "conversations", sort: "newest" });
+    expect(api.searchProjects).toHaveBeenCalledTimes(1);
+    expect(session.state.submitted?.page).toMatchObject({ scope: "conversations", sort: "newest" });
+    expect(session.state.pageLoading).toBe(false);
+    await session.loadMore();
+    expect(session.state.submitted?.page?.results.map((row) => row.id)).toEqual(["m1", "h", "m9"]);
+    await session.loadMore();
+    expect(api.searchProjectsPage).toHaveBeenCalledTimes(2);
+  });
+
+  it("reports search, page and open failures where they happened", async () => {
+    const failing = fakeApi({
+      searchProjects: vi.fn(async () => {
+        throw new Error("disk gone");
+      }),
+    });
+    const first = create(failing);
+    await first.session.submit("parser");
+    expect(first.session.state.submitted).toMatchObject({
+      error: expect.stringMatching(/disk gone/i),
+      page: null,
+    });
+
+    const api = fakeApi({
+      searchProjectsPage: vi.fn(async () => {
+        throw new Error("expired");
+      }),
+      openSearchSource: vi.fn(async () => {
+        throw new Error("moved");
+      }),
+      summarizeSearch: vi.fn(async () => {
+        throw new Error("provider down");
+      }),
+    });
+    const { session } = create(api);
+    await session.submit("parser");
+    expect(session.state.overview).toMatchObject({
+      status: "error",
+      error: expect.stringMatching(/provider down/i),
+    });
+    await session.changeView({ scope: "files", sort: "relevance" });
+    expect(session.state.sourceError).toMatch(/expired/i);
+    await session.open(conversation);
+    expect(session.state.sourceError).toMatch(/moved/i);
+    expect(session.state.opening).toBe(false);
+  });
+
+  it("opens conversations through the backend and explains archived ones in place", async () => {
+    const archived = fakeApi({
+      openSearchSource: vi.fn(async (request) => ({
+        revision: 1,
+        projectId: "p",
+        databaseEpoch: request.databaseEpoch,
+        source: { ...message("m2"), project },
+        conversation: true,
+        archived: true,
+      })),
+    });
+    const { session, onOpen } = create(archived);
+    await session.submit("parser");
+    await session.open(message("m2"));
+    expect(archived.openSearchSource).toHaveBeenCalledWith(
+      expect.objectContaining({ sourceId: "m2" }),
+    );
+    expect(onOpen).not.toHaveBeenCalled();
+    expect(session.state.notice).toBe(archivedNotice);
+
+    const open = create();
+    await open.session.submit("parser");
+    await open.session.open(conversation);
+    expect(open.onOpen).toHaveBeenCalledWith(expect.objectContaining({ projectId: "p" }));
+  });
+
+  it("opens help and memories locally", async () => {
+    const api = fakeApi();
+    const { session, openPage, openSettings } = create(api);
+    await session.open({ ...help, ref: "help:search" });
+    expect(openPage).toHaveBeenCalledWith("search");
+    await session.open({ ...help, ref: "help:orchestration-permissions" });
+    expect(openSettings).toHaveBeenCalledWith("auto-approve");
+    await session.open({ ...help, kind: "memory", ref: "memory:1" });
+    expect(openPage).toHaveBeenCalledWith("memories");
+    await session.open({ ...help, ref: "help:page-navigation" });
+    expect(api.openSearchSource).not.toHaveBeenCalled();
+  });
+
+  it("explains a missing provider, retires overviews on provider change and clears", async () => {
+    const api = fakeApi();
+    const { session } = create(api, null);
+    await session.overview();
+    expect(api.summarizeSearch).not.toHaveBeenCalled();
+    await session.submit("parser");
+    expect(session.state.overview).toEqual({ status: "error", error: noProviderOverview });
+    session.providerChanged();
+    expect(session.state.overview).toBeNull();
+    session.clear();
+    expect(session.state).toMatchObject({ submitted: null, focus: null, overview: null });
+    expect(api.cancelProjectSearch).toHaveBeenCalled();
+  });
+
+  it("drops answers for a retired submission", async () => {
+    let release: (value: ProjectSearchPage) => void = () => {};
+    const api = fakeApi({
+      searchProjects: vi.fn(
+        (request) =>
+          new Promise<ProjectSearchPage>((resolve) => {
+            release = (value) => resolve({ ...value, requestId: request.requestId });
+          }),
+      ),
+    });
+    const { session } = create(api);
+    const pending = session.submit("parser");
+    session.clear();
+    release(page());
+    await pending;
+    expect(session.state.submitted).toBeNull();
+  });
+});
+
+describe("SearchResultsView", () => {
+  const noop = {
+    overview: async () => {},
+    showCitation: async () => {},
+    clear: () => {},
+    open: async () => {},
+    toggle: () => {},
+    loadMore: async () => {},
+  };
+  const render = (state: Partial<SearchState>) =>
+    renderToStaticMarkup(
+      <SearchResultsView
+        state={{ ...initialSearchState, ...state }}
+        session={noop}
+        onProviders={() => {}}
+      />,
+    );
+  const submitted = { requestId: "r", query: "parser", page: page() };
+
+  it("renders nothing before results arrive", () => {
+    expect(render({})).toBe("");
+    expect(render({ submitted: { ...submitted, page: null } })).toBe("");
+  });
+
+  it("renders one column of results with site-link matches and inline citations", () => {
+    const markup = render({
+      submitted: { ...submitted, page: page({ nextCursor: "c" }) },
+      expanded: ["m1"],
+      focus: { id: "m1", seq: 1 },
+      overview: {
+        status: "complete",
+        text: `It was fixed [1] and [9]. ${"More detail. ".repeat(50)}`,
+        sources: [message("m2"), { ...message("x"), project: null }],
+      },
+      notice: archivedNotice,
+    });
+    expect(markup).toContain("2 results");
+    expect(markup).toContain("Conversation › app");
+    expect(markup).toContain("Fix the parser");
+    expect(markup).toContain("1 more match in this conversation.");
+    expect(markup).toContain("Show less");
+    expect(markup).toContain('data-focused="true"');
+    expect(markup).toContain("Source 1: Message / m2 (app)");
+    expect(markup).toMatch(/<a[^>]*href="#search-result-0"[^>]*>\[1\]<\/a>/);
+    expect(markup).toContain('id="search-result-0"');
+    expect(markup).toContain("[9]");
+    expect(markup).toContain('data-clamped="true"');
+    expect(markup).toContain("More results");
+    expect(markup).toContain(archivedNotice);
+    expect(markup).toContain("<mark>parser</mark>");
+    expect(markup).not.toContain("overflow");
+  });
+
+  it("collapses long text to snippets with Show more", () => {
+    const long = `${"Intro words. ".repeat(40)}the parser broke here. ${"Tail words. ".repeat(40)}`;
+    const file: ProjectSearchResult = {
+      ...message("f"),
+      kind: "file",
+      title: "README.md",
+      path: "docs/README.md",
+      text: long,
+    };
+    const chat: ProjectSearchResult = {
+      ...conversation,
+      id: "c",
+      conversation: {
+        title: "Long chat",
+        matchCount: 3,
+        matches: [message("a"), message("b"), message("c")],
+      },
+    };
+    const results = [file, chat];
+    const collapsed = render({
+      submitted: { ...submitted, page: page({ results, partial: true }) },
+    });
+    expect(collapsed).toContain("Show more");
+    expect(collapsed).toContain("Show all 3 matches");
+    expect(collapsed).toContain("(some sources could not be searched)");
+    expect(collapsed).not.toContain("docs/README.md");
+    const open = render({
+      submitted: { ...submitted, page: page({ results }) },
+      expanded: ["f"],
+    });
+    expect(open).toContain("docs/README.md");
+    expect(open).toContain('data-full="true"');
+  });
+
+  it("renders help with its destination and overview states", () => {
+    const helpMarkup = render({
+      submitted: { ...submitted, page: page({ nextCursor: "c" }) },
+      overview: { status: "generating" },
+      pageLoading: true,
+    });
+    expect(helpMarkup).toContain("Help › Sidebar → Search");
+    expect(helpMarkup).toContain("Writing an overview");
+    expect(helpMarkup).toContain("Loading…");
+    expect(
+      render({ submitted, overview: { status: "error", error: noProviderOverview } }),
+    ).toContain("Open Providers");
+    expect(render({ submitted })).toContain("Overview unavailable.");
+    expect(render({ submitted })).toContain("Retry overview");
+  });
+
+  it("explains empty scopes and empty searches", () => {
+    expect(
+      render({
+        submitted: { ...submitted, page: page({ results: [], total: 0, scope: "files" }) },
+      }),
+    ).toContain("No files match. Try another type.");
+    expect(
+      render({
+        submitted: {
+          ...submitted,
+          page: page({
+            results: [],
+            total: 0,
+            counts: Object.fromEntries(Object.keys(counts).map((key) => [key, 0])) as typeof counts,
+          }),
+        },
+      }),
+    ).toContain("Nothing matches “parser”.");
+  });
+});
+
+describe("SearchPage", () => {
+  it("renders the query and result-type tabs before any search", () => {
+    const markup = renderToStaticMarkup(
+      <SearchPage
+        api={fakeApi()}
+        provider="claude"
+        database="/db.sqlite"
+        databaseEpoch={1}
+        hasProjects
+        onProjects={() => {}}
+        onOpen={() => {}}
+      />,
+    );
+    expect(markup).toContain("Search conversations, memories, files and help");
+    for (const label of [
+      "All",
+      "Conversations",
+      "Memories",
+      "Files",
+      "Help",
+      "Projects",
+      "Thinking",
+    ])
+      expect(markup).toContain(`>${label}<`);
+    expect(markup).toContain('aria-pressed="true"');
+    expect(markup).not.toContain("Best match");
+  });
+
+  it("asks for a database or a project first", () => {
+    const props = {
+      api: fakeApi(),
+      provider: null,
+      databaseEpoch: 1,
+      onProjects: () => {},
+      onOpen: () => {},
+    };
+    expect(
+      renderToStaticMarkup(<SearchPage {...props} database={null} hasProjects={false} />),
+    ).toContain("Connect to a database to search.");
+    expect(
+      renderToStaticMarkup(<SearchPage {...props} database="/db.sqlite" hasProjects={false} />),
+    ).toContain("No projects in this database");
+  });
+});

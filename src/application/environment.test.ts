@@ -1,8 +1,9 @@
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join, normalize } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
-import { desktopPath } from "./environment.js";
+import { hostPlatform } from "../platform/index.js";
+import { adoptDesktopPath, desktopPath } from "./environment.js";
 
 let home: string;
 beforeEach(async () => {
@@ -27,7 +28,9 @@ async function fixturePid(file: string, settled: () => boolean): Promise<number>
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
 }
-const unixTest = test;
+// These fixtures are /bin/sh login shells and the expected paths are POSIX ones; Windows has
+// neither, and its own fallback is covered by the test of the running system below.
+const unixTest = test.runIf(hostPlatform().os !== "win32");
 function fallback(platform: NodeJS.Platform = "darwin") {
   return [
     "/inherited",
@@ -150,6 +153,39 @@ unixTest.each(["timeout", "abort", "success", "failure"])(
   20_000,
 );
 
+test("falls back to the inherited, home and system directories of the running system", async () => {
+  const inheritedDirectory = join(home, "inherited");
+  const expected = [
+    inheritedDirectory,
+    join(home, ".local/bin"),
+    join(home, "bin"),
+    ...hostPlatform().toolDirectories(home),
+  ]
+    .map((entry) => normalize(entry))
+    .join(delimiter);
+  const env = { HOME: home, PATH: inheritedDirectory };
+  expect(await desktopPath({ env: { ...env, SHELL: join(home, "missing") } })).toBe(expected);
+  // An already-aborted probe never starts the platform's default shell.
+  expect(await desktopPath({ env, accountShell: () => null, signal: AbortSignal.abort() })).toBe(
+    expected,
+  );
+});
+
 test("unsupported hosts never probe a login shell", async () => {
-  await expect(desktopPath({ platform: "win32" })).rejects.toThrow("macOS and Linux only");
+  await expect(desktopPath({ platform: "freebsd" })).rejects.toThrow(
+    "macOS, Linux and Windows only",
+  );
+});
+
+unixTest("adopting the desktop PATH replaces only PATH in the given environment", async () => {
+  const executable = await shell(`export PATH='/from shell:/usr/bin'\neval "$2"`);
+  const env = { HOME: home, SHELL: executable, PATH: inherited, KEEP: "original" };
+  await adoptDesktopPath(env);
+  expect(env).toEqual({
+    HOME: home,
+    SHELL: executable,
+    PATH: await desktopPath({ env: { ...env, PATH: inherited } }),
+    KEEP: "original",
+  });
+  expect(env.PATH.split(delimiter)[0]).toBe("/from shell");
 });

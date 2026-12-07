@@ -4,6 +4,7 @@ import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "re
 import type { AlertRecord, AlertSeverity } from "../bridge/index.js";
 import { formatAlertTime } from "./alerts.js";
 import { AnchoredMenu } from "./anchored-menu.js";
+import { ErrorNotice } from "./error-notice.js";
 import { Icon, type IconName } from "./icons.js";
 
 export interface HeaderAlertsProps {
@@ -16,9 +17,11 @@ export interface HeaderAlertsProps {
   onMarkAllRead(): void;
   onDismiss(id: string): void;
   onClearRead(): void;
+  /** Opens the Inbox page, which lists every alert with inline actions. */
+  onViewAll?(): void;
 }
 
-function severityIcon(severity: AlertSeverity): IconName {
+export function severityIcon(severity: AlertSeverity): IconName {
   switch (severity) {
     case "error":
       return "error";
@@ -188,11 +191,7 @@ export function AlertPopover({
           )}
         </div>
       </div>
-      {alerts.error && (
-        <p className="alert-popover-error" role="alert">
-          {alerts.error}
-        </p>
-      )}
+      {alerts.error && <ErrorNotice message={alerts.error} />}
       {alerts.items.length === 0 ? (
         <p className="alert-empty">No alerts.</p>
       ) : (
@@ -256,6 +255,21 @@ export function AlertPopover({
             );
           })}
         </ul>
+      )}
+      {alerts.onViewAll && (
+        <div className="alert-popover-footer">
+          <Button
+            size="sm"
+            kind="ghost"
+            onClick={() => {
+              setRowMenu(null);
+              onClose();
+              alerts.onViewAll?.();
+            }}
+          >
+            View all in Inbox
+          </Button>
+        </div>
       )}
       {rowMenu && activeMenuAlert && (
         <AnchoredMenu

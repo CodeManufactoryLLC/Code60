@@ -7,6 +7,7 @@ import {
   type HeartbeatRunStatus,
   type HeartbeatSnapshot,
 } from "../bridge/index.js";
+import { ErrorNotice } from "./error-notice.js";
 
 const HEARTBEAT_STREAM_STATUS_LABELS: Readonly<Record<HeartbeatRunStatus, string>> = {
   running: "RUNNING",
@@ -87,11 +88,7 @@ export function MissionControlHeartbeatSidebar({
   };
 
   return (
-    <aside
-      id="mission-control-metrics-sidebar"
-      className="mission-control-sidebar"
-      aria-label="Heartbeat"
-    >
+    <section className="mission-control-sidebar" aria-label="Heartbeat">
       <div className="mission-control-sidebar-header">
         <span className="mission-control-sidebar-title">Heartbeat</span>
         <Button
@@ -107,11 +104,7 @@ export function MissionControlHeartbeatSidebar({
         </Button>
       </div>
 
-      {error && (
-        <div className="mission-control-heartbeat-error" role="alert">
-          {error}
-        </div>
-      )}
+      {error && <ErrorNotice message={error} />}
 
       <div className="mission-control-heartbeat-body">
         {runs.length === 0 ? (
@@ -189,6 +182,6 @@ export function MissionControlHeartbeatSidebar({
           </ul>
         )}
       </div>
-    </aside>
+    </section>
   );
 }

@@ -90,6 +90,9 @@ async function setup(
     command: () => undefined,
     saveCommand() {},
     deleteCommand() {},
+    pluginStore: () => {
+      throw new Error("No plugin storage in this test");
+    },
     saveConfiguration() {},
     deleteConfiguration() {},
     useConfiguration() {},
@@ -119,7 +122,7 @@ async function setup(
 describe("desktop ended-run recovery", () => {
   it("waits for the final record before continuing one run while another stays idle", async () => {
     const { controller, agents, deps } = await setup(false);
-    const [id, other] = await controller.start({
+    const [id, other] = await controller.runs.start({
       agents: ["claude"],
       parallel: "2",
       allow: [],
@@ -143,9 +146,9 @@ describe("desktop ended-run recovery", () => {
       await rename(from, to);
     };
     try {
-      await controller.action({ type: "finish", id: id as string });
+      await controller.runs.action({ type: "finish", id: id as string });
       await expect.poll(() => saving).toBe(true);
-      const continued = controller
+      const continued = controller.runs
         .action({ type: "continue", id: id as string, text: "Continue" })
         .then(
           (result) => ({ result }),
@@ -167,7 +170,7 @@ describe("desktop ended-run recovery", () => {
     const { controller, agents, workspace, record } = await setup(true, "finished");
 
     await expect(
-      controller.action({ type: "continue", id: record.id, text: "Add tests" }),
+      controller.runs.action({ type: "continue", id: record.id, text: "Add tests" }),
     ).resolves.toEqual({
       type: "restored",
     });
@@ -191,7 +194,7 @@ describe("desktop ended-run recovery", () => {
       if (reason === "restore failed") agents.restoreError = new Error("ACP connection failed");
 
       await expect(
-        controller.action({ type: "continue", id: record.id, text: "Add tests" }),
+        controller.runs.action({ type: "continue", id: record.id, text: "Add tests" }),
       ).resolves.toEqual({
         type: "handoff-started",
       });
@@ -227,7 +230,7 @@ describe("desktop ended-run recovery", () => {
       "handoff.summary": "Summary for {{agent}} on {{branch}}",
       "handoff.first-turn": "<<{{summary}}>> {{message}}",
     });
-    await controller.action({ type: "continue", id: record.id, text: "Add tests" });
+    await controller.runs.action({ type: "continue", id: record.id, text: "Add tests" });
     await flush();
     expect(agents.sessions[0]?.prompts).toEqual([
       "<<Summary for claude on code60/run-1>> Add tests",
@@ -242,7 +245,7 @@ describe("desktop ended-run recovery", () => {
     processes.groups.add(record.agentPid as number);
 
     await expect(
-      controller.action({ type: "continue", id: record.id, text: "Add tests" }),
+      controller.runs.action({ type: "continue", id: record.id, text: "Add tests" }),
     ).rejects.toThrow(/stop it before retrying/);
     expect(agents.restores).toHaveLength(0);
     expect(agents.specs).toHaveLength(0);

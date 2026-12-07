@@ -113,7 +113,8 @@
 }
 
 /* A small 45-degree corner cut keeps the visible side padding balanced. */
-.wordmark b {
+.wordmark b,
+b.wordmark-badge {
   --wordmark-chamfer: 0.25em;
   display: inline-block;
   margin-left: 0.1em;

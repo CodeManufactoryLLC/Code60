@@ -6,12 +6,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { executionEvidence } from "../src/automation/evidence.js";
 import { createPromptActionHandler, executionConfig } from "../src/automation/executor.js";
 import { type ActionExecutionContext, ActionRegistry } from "../src/automation/handlers.js";
-import type {
-  Automation,
-  AutomationAction,
-  AutomationActionDraft,
-  AutomationEvidence,
-  Execution,
+import {
+  type Automation,
+  type AutomationAction,
+  type AutomationActionDraft,
+  type AutomationEvidence,
+  type Execution,
+  renderGlobalRules,
+  STANDARD_AGENT_COMMANDS,
 } from "../src/contracts/index.js";
 import { type CoreDeps, DEFAULT_CONFIG, defaultDeps, openWorkspace } from "../src/core/index.js";
 import { FakeAgents, FakeGit, FakeProcesses } from "./fakes.js";
@@ -21,7 +23,7 @@ afterEach(async () => {
   for (const root of roots.splice(0)) await fs.rm(root, { recursive: true, force: true });
 });
 
-async function setup() {
+async function setup(globalRules?: () => string) {
   const root = await fs.realpath(await fs.mkdtemp(join(tmpdir(), "c60-exec-")));
   roots.push(root);
   const repository = join(root, "repo");
@@ -62,7 +64,13 @@ async function setup() {
   git.addWorktree = async (spec) => {
     await fs.mkdir(spec.path, { recursive: true });
   };
-  const deps: CoreDeps = { ...defaultDeps(), agents, git, processes: new FakeProcesses() };
+  const deps: CoreDeps = {
+    ...defaultDeps(),
+    agents,
+    git,
+    processes: new FakeProcesses(),
+    ...(globalRules ? { globalRules } : {}),
+  };
   const handler = createPromptActionHandler(deps, env);
   const registry = new ActionRegistry([handler]);
   const actionDraft: Extract<AutomationActionDraft, { type: "prompt" }> = {
@@ -177,6 +185,19 @@ describe("isolated automation execution", () => {
       }),
     ).toBe("gone");
     expect(await s.handler.inspect({ ...s.execution, status: "claimed" })).toBe("gone");
+  });
+
+  it("leads a scheduled job's turn with the saved global rules", async () => {
+    const s = await setup(() => "Use metric units.");
+    const result = await s.handler.execute(
+      s.automation,
+      s.execution,
+      s.makeCtx(new AbortController().signal, () => {}),
+    );
+    expect(result.status).toBe("finished");
+    expect(s.agents.sessions[0]?.prompts).toEqual([
+      `${renderGlobalRules("Use metric units.")}\n\nSaved prompt`,
+    ]);
   });
 
   it("overrides permissive global policy, disables MCP, pins a worktree and runs exactly one turn", async () => {
@@ -378,6 +399,23 @@ describe("isolated automation execution", () => {
       reason: "repository_replaced",
     });
     expect(s.agents.sessions).toHaveLength(0);
+  });
+
+  it("accepts every catalog agent without config.json entries and pins its standard command", async () => {
+    const s = await setup();
+    await fs.writeFile(s.config, "{}");
+    for (const [agent, command] of Object.entries(STANDARD_AGENT_COMMANDS)) {
+      const action = await s.handler.validate({
+        ...s.persistedAction,
+        repository: s.repository,
+        agent,
+      });
+      const config = executionConfig(DEFAULT_CONFIG, action);
+      expect(config.agents).toEqual({ [agent]: { command: [...command] } });
+    }
+    await expect(
+      s.handler.validate({ ...s.persistedAction, repository: s.repository, agent: "unknown" }),
+    ).rejects.toMatchObject({ reason: "provider_missing" });
   });
 
   it("never falls back to a direct directory and never starts after cancelled preparation", async () => {

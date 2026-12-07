@@ -598,6 +598,29 @@ it("cancels one target's capture after cleanup without holding another target's 
   expect(cleaned).toBe(true);
   expect(() => required(manager).assertWritableTarget(a.accepted.target)).not.toThrow();
 });
+it.each(["create", "publish"] as const)(
+  "finishes a review association whose first %s failed instead of skipping or wedging it",
+  async (stage) => {
+    const accepted = await worker();
+    // Fault injection rationale (CON-5.1.3): a full or failing disk makes the review record
+    // write or the index append reject; only that rejection is injected, once.
+    const failure = Object.assign(new Error("No space left on device"), { code: "ENOSPC" });
+    const injected =
+      stage === "create"
+        ? vi.spyOn(ReviewStore.prototype, "create").mockRejectedValueOnce(failure)
+        : vi.spyOn(reviews.index, "append").mockRejectedValueOnce(failure);
+    await expect(reviews.associate(accepted, 1)).rejects.toThrow("No space left");
+    injected.mockRestore();
+    const id = required(await reviews.associate(accepted, 1));
+    expect((await reviews.read(id)).get(id).workers.map((item) => item.runId)).toEqual([
+      accepted.id,
+    ]);
+    expect((await reviews.index.read()).entries.map((entry) => entry.id)).toEqual([id]);
+    // Later turns reuse the published review.
+    expect(await reviews.associate(accepted, 2)).toBe(id);
+    expect((await reviews.index.read()).entries).toHaveLength(1);
+  },
+);
 it("keeps explicit bases independent until the first default dispatch freezes its baseline", async () => {
   const explicit = await host.dispatch(
     owner,
@@ -1004,7 +1027,13 @@ it("retains the accepted worker's review link after an index failure without rep
     { runId: accepted.id, turn: 1 },
   ]);
   expect(await reviews.associate(accepted, 1, required(accepted.record.base))).toBe(link.reviewId);
-  expect(append).toHaveBeenCalledOnce();
+  // The retry publishes the review the failed attempt left out of the index (#366 MED-9) without
+  // adding the worker twice or dispatching it again.
+  expect(append).toHaveBeenCalledTimes(2);
+  expect((await reviews.index.read()).entries.map((entry) => entry.id)).toEqual([link.reviewId]);
+  expect((await reviews.read(link.reviewId)).get(link.reviewId).workers).toMatchObject([
+    { runId: accepted.id, turn: 1 },
+  ]);
   expect(await worker()).toBe(accepted);
   await vi.waitFor(() => expect(agents.specs).toHaveLength(1));
   expect(host.list()).toHaveLength(1);

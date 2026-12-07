@@ -1,13 +1,17 @@
 import { type ReactNode, useId } from "react";
-import type { Versions } from "../bridge/index.js";
+import type { PluginEnabled, PluginId, Versions } from "../bridge/index.js";
 import { AboutSection } from "./about-section.js";
 import { defaultAccentColor, parseTheme, type Theme } from "./appearance.js";
+import { AutoApproveSettings } from "./auto-approve-settings.js";
 import { Button } from "./carbon/button.js";
 import { RadioButton as CarbonRadioButton } from "./carbon/choices.js";
 import { Select as CarbonSelect } from "./carbon/fields.js";
 import { Switch as CarbonSwitch } from "./carbon/switch.js";
+import { KeyboardShortcutsSettings } from "./keyboard-shortcuts-settings.js";
 import { type SettingsSectionId, settingsLabels } from "./navigation.js";
 import { ControlDescription } from "./overlays.js";
+import { PluginsSettings } from "./plugins-settings.js";
+import { type RulesApi, RulesSettings } from "./rules-settings.js";
 import { SettingsCard, SettingsHeader } from "./settings-layout.js";
 import { type RowDensity, rowDensities, type TableLines } from "./table-preferences.js";
 import { TextSettings } from "./text-settings.js";
@@ -17,7 +21,15 @@ export function SettingsPage({
   updates,
   versions,
   memory,
+  notifications,
   pollingControls,
+  autoApproval = true,
+  onAutoApprovalChange,
+  githubAutoApproval = false,
+  onGithubAutoApprovalChange,
+  rulesApi,
+  plugins,
+  onPluginChange,
   theme,
   onTheme,
   accentColor,
@@ -39,7 +51,16 @@ export function SettingsPage({
   updates: ReactNode;
   versions: Versions | undefined;
   memory?: ReactNode;
+  notifications?: ReactNode;
   pollingControls: ReactNode;
+  autoApproval?: boolean;
+  onAutoApprovalChange?: ((enabled: boolean) => Promise<void>) | undefined;
+  githubAutoApproval?: boolean;
+  onGithubAutoApprovalChange?: ((enabled: boolean) => Promise<void>) | undefined;
+  /** Absent until the backend snapshot arrives; Settings → Rules stays disabled until then. */
+  rulesApi?: RulesApi | undefined;
+  plugins?: Partial<Record<PluginId, boolean>> | undefined;
+  onPluginChange?: ((request: PluginEnabled) => Promise<void>) | undefined;
   signals: boolean;
   onSignals(on: boolean): void;
   charts: boolean;
@@ -211,6 +232,19 @@ export function SettingsPage({
           </SettingsCard>
         </section>,
       )}
+      {settingsPanel(
+        "auto-approve",
+        <AutoApproveSettings
+          enabled={autoApproval}
+          onChange={onAutoApprovalChange}
+          github={githubAutoApproval}
+          onGithubChange={onGithubAutoApprovalChange}
+        />,
+      )}
+      {settingsPanel("notifications", notifications)}
+      {settingsPanel("keyboard-shortcuts", <KeyboardShortcutsSettings />)}
+      {settingsPanel("rules", <RulesSettings api={rulesApi} active={section === "rules"} />)}
+      {settingsPanel("plugins", <PluginsSettings states={plugins} onChange={onPluginChange} />)}
       {settingsPanel("text", <TextSettings textStyles={textStyles} onTextStyles={onTextStyles} />)}
       {settingsPanel("polling-settings", pollingControls)}
       {settingsPanel("updates", updates)}

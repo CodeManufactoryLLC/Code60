@@ -25,6 +25,8 @@
   Correlate turns with generated operation IDs and emit fixed metadata once per
   meaningful boundary, never prompts, event payloads, paths, commands or errors.
   Keep diagnostic retention independent of authoritative run/transcript stores.
+- Send model prompts only through `oneShot` with a catalog `promptId`, or a send site listed in
+  `scripts/check-prompt-seam.mjs`. Build prompt text in `src/contracts`, never inline (`EVAL-1.1`).
 - In headless mode, never wait for input. Treat `ask` as deny unless a flag allows the kind.
 - Never pick an ACP "always" permission option.
 - Headless runs are exactly one turn. Only the desktop app (`interactive` mode) sends follow-up prompts, and only after the previous turn ended.
@@ -35,13 +37,18 @@
   unpreserved changes or `discardedAt`, verified dead agent, unpinned, past
   minimum age, keeping `run.json` and `events.jsonl`). Desktop task snapshots may use internal refs.
   Authorized desktop requests automatically integrate isolated working-file edits
-  through guarded journals; message Undo requires human confirmation. Serialize
+  through guarded journals; message Undo requires human confirmation. A project
+  chat integrates into its own `code60/chat-*` working tree, created by
+  `createIntegrationWorktree` from a private snapshot of the project's saved
+  files, never into the project folder; only a human Apply writes that tree's
+  changes to the project, through the same journals. Serialize
   complete preparation/write transactions per checkout. Direct-folder preimages
   reuse guarded filesystem reads and inverse journals without requiring Git;
   desktop owns their bounded private storage and manual-edit warning.
 - Mark a run `interrupted` only when its owning process is gone. Never guess a different outcome.
 - Write `run.json` atomically and append to `events.jsonl`. Create both with mode `0600`.
-- Stay within the non-goals in ARCHITECTURE.md. Retries, durable queues, budgets, and automatic recovery are out of scope outside the approved Core Heartbeat bounded reconciliation and hygiene rules.
+- The kernel (`src/core/kernel/`, `KB-ARCH-013`) measures active time and enforces per-turn deadlines. Whole-run budgets, retries, repair, durable queues and automatic recovery belong to layers above it, except the approved Core Heartbeat bounded reconciliation and hygiene rules.
+- Kernel files import only `agents`, `git`, `contracts`, `platform` and other kernel files; the rest of core imports the kernel only through `kernel/index.js`. `test/boundaries.test.ts` enforces this.
 - Desktop may read saved orchestration history without starting agents, then
   explicitly restore or hand off an ended chat with trusted operating/task
   context. Retain typed transcript text separately from delivered instructions.
@@ -49,9 +56,10 @@
 
 - Preserve prompt dispatch timestamps and record actual turn completion before persistence/cleanup. Optional turnEnd outcome/completedAt and terminal status turn/completedAt metadata distinguish timeout, cancellation and transport failure without changing execution outcomes. Keep older events readable; never infer successful completion after a crash.
 
-- The search summary helper runs one evidence-only ACP turn through injected agents, with denied permission requests, bounded text and timeout, and unconditional process/listener/timer cleanup. It never creates run records or worktrees.
+- One-turn helpers (chat title, search summary, workflow draft, episodic memory, agent memory) run through the kernel's `oneShot`, which denies permission requests, bounds the reply and always stops the agent. Each helper keeps its own prompt, timeout, parsing and error wording, and none creates run records or worktrees.
 
 - Run preparation/recovery may accept an already resolved configuration from desktop so it can enforce enabled-provider policy. Without that explicit argument, retain the existing scheduler config loading and defaults; core must not depend on desktop preferences or setup state.
+- Default agents are every catalog agent in `STANDARD_AGENT_COMMANDS` (`contracts/provider-login.ts`), which the Providers catalog also reads; `config.json` agents override or add to them. Never keep a second agent list, so the CLI, scheduled jobs and the application agree.
 
 - Diff preparation owns run validation and interrupted-run reconciliation; diff execution accepts a prepared worktree/base and optional abort signal without mutating run records.
 

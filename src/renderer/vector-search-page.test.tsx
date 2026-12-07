@@ -39,7 +39,7 @@ describe("VectorSearchPage", () => {
       />,
     );
 
-    expect(markup).toContain('<span class="page-title-text">Vector Search</span>');
+    expect(markup).toContain('<span class="page-title-text">Codebase Index</span>');
     expect(markup).toContain("Repositories");
     expect(markup).toContain("Query");
     expect(markup).toContain("Refresh");

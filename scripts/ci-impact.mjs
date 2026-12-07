@@ -2,102 +2,51 @@ import { execFileSync } from "node:child_process";
 import { appendFileSync, readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
-const suites = [
-  "check",
-  "browser",
-  "package",
-  "clean-install",
-  "payload-smoke",
-  "clean-payload",
-  "setup",
-  "shell",
-  "managed",
-  "clean-setup",
-  "update",
-  "clean-update",
-  "clean-uninstall",
-  "mac-package",
-  "mac-payload",
-  "mac-setup",
-  "mac-shell",
-  "mac-update",
-  "mac-uninstall",
-  "mac-full",
-];
-const jobs = [
-  "check",
-  "browser",
-  "package",
-  "clean-install",
-  "payload",
-  "payload-acceptance",
-  "payload-clean-install",
-  "update",
-  "uninstall",
-  "mac",
-];
-const npmPackage = ["package", "clean-install", "mac-package"];
-const payload = ["payload-smoke", "clean-payload", "mac-payload"];
-const setup = ["setup", "shell", "managed", "clean-setup", "mac-setup", "mac-shell"];
-const update = ["update", "clean-update", "mac-update"];
-const uninstall = ["clean-uninstall", "mac-uninstall"];
-const acceptanceSuites = ["payload-smoke", "setup", "update", "shell"];
-const cleanPayloadSuites = ["clean-payload", "managed", "clean-setup"];
+// The merge gate is Linux: unit checks, browser journeys, and acceptance of the image built from
+// the Linux payload. The platform suite is the only one that leaves Linux (KB-ARCH-010): it runs
+// the host adapter contract on every supported operating system, and only when a change can
+// affect operating-system behavior.
+const suites = ["check", "browser", "docker"];
+const everything = [...suites, "platform"];
+// The TLA+ lock model is rechecked only when the lock, its specification or its runner changes.
+const jobs = ["check", "burn-in", "browser", "payload", "docker", "platform", "tla"];
+const order = ["instructions", ...suites, "platform", "tla"];
 
 function forPath(path) {
+  // The compatibility matrix is checked against the code by test/compatibility-matrix.test.ts.
+  if (path === "COMPATIBILITY.md") return ["check"];
+  if (/^architecture\/tla\//.test(path)) return ["tla"];
+  if (path === "scripts/tla.mjs") return ["check", "tla"];
+  if (path === "src/platform/private-state.ts") return [...everything, "tla"];
+  // Operating-system behavior: the platform module, native helpers, the desktop shell, the seam
+  // ratchet and the contract suite itself.
+  if (
+    /^(?:src\/(?:platform|shell)|native)\//.test(path) ||
+    /^scripts\/(?:build-native|check-platform-seam)\.mjs$/.test(path) ||
+    /^test\/(?:support\/host-contract\.ts|host-platform\.test\.ts|platform-seam(?:-baseline\.json|\.test\.mjs))$/.test(
+      path,
+    )
+  )
+    return everything;
   if (
     /^(?:[A-Z][A-Z0-9_-]*\.md|src\/[a-z]+\/AGENTS\.md)$/.test(path) ||
     /^(?:docs|knowledge|ad-hoc-plans|\.factory\/skills)\/.+\.md$/.test(path) ||
     /^knowledge\/(?:index|schema)\.json$/.test(path) ||
     /^architecture\/structurizr\/.+\.dsl$/.test(path) ||
-    /^(?:\.devcontainer|test\/clean-install)\/README\.md$/.test(path) ||
+    /^\.devcontainer\/README\.md$/.test(path) ||
     /^docs\/review\/.+\.(?:png|webp|jpe?g)$/.test(path)
   )
     return ["instructions"];
 
+  // Tests that pin CI itself run every suite, including the platform layer they describe.
+  if (/^test\/(?:workflows|ci-impact)\.test\./.test(path)) return everything;
+  // Tests that pin packaging and the image run what they describe.
   if (
-    /^(?:src\/(?:application|core)\/(?:rag[.-]|memory-worker\.|codebase-worker\.)|scripts\/(?:prepare-models|test-rag-model|distribution\/probe-native)|models\/)/.test(
-      path,
-    )
-  )
-    return ["check", ...npmPackage, ...payload];
-  if (
-    /^(?:src\/(?:platform\/update-registry|management\/update)|scripts\/(?:test-update|distribution\/update-fixture)|test\/(?:update[.-]|fixtures\/update-command))/.test(
-      path,
-    )
-  )
-    return ["check", ...update];
-  if (
-    /^(?:scripts\/test-(?:uninstall|concurrent-clean-install)\.mjs|test\/(?:uninstall-installed\.e2e\.ts|uninstall\.config\.ts|fixtures\/uninstall-journey\.mjs))$/.test(
-      path,
-    )
-  )
-    return ["check", ...uninstall];
-  if (/^test\/clean-install\/uninstall\.mjs$/.test(path)) return ["check", "clean-uninstall"];
-  if (
-    /^src\/(?:(?:automation|gateway)\/registration|management\/(?:install|shell-integration|shell-removal|uninstall|removal-|main\.|cli\.)|platform\/(?:installation-|user-service|process-identity|private-state))/.test(
-      path,
-    )
-  )
-    return ["check", "browser", ...setup, ...update, ...uninstall];
-  if (/^(?:src\/(?:management\/setup|application\/setup-database)|scripts\/test-setup)/.test(path))
-    return ["check", "browser", ...setup];
-  if (/^(?:scripts\/test-installation|test\/installation\.test)/.test(path))
-    return ["check", ...setup];
-  if (/^scripts\/test-package\.mjs$/.test(path)) return ["check", ...npmPackage];
-  if (/^scripts\/test-payload\.mjs$/.test(path)) return ["check", ...payload];
-  // Shared fixtures, build inputs, packaging, CI and new top-level owners default to full.
-  if (
-    /^test\/(?:workflows|ci-impact|build|release(?:-git)?|distribution|clean-install(?:-supervisor)?|concurrent-clean-install|artifact-handoff|backend-supervisor|devcontainer[^/]*)\.test\./.test(
+    /^test\/(?:build|release(?:-git)?|(?:docker-)?distribution|artifact-handoff|devcontainer[^/]*)\.test\./.test(
       path,
     )
   )
     return suites;
-  if (/^test\/clean-install\/install-payload\.mjs$/.test(path)) return ["check", "clean-payload"];
-  if (/^test\/clean-install\/install-managed\.mjs$/.test(path)) return ["check", "managed"];
-  if (/^test\/clean-install\/install-setup\.mjs$/.test(path)) return ["check", "clean-setup"];
-  if (/^test\/clean-install\/install\.mjs$/.test(path)) return ["check", ...npmPackage];
-  if (/^test\/(?:clean-install\/|fixtures\/golden-journey)/.test(path)) return suites;
   if (
     /^test\/fixtures\/(?:carbon-tables|renderer-replay|navigation-icons|system-manager|automation-transcript)/.test(
       path,
@@ -107,44 +56,46 @@ function forPath(path) {
   if (/^test\/[^/]+\.e2e\.ts$/.test(path)) return ["check", "browser"];
   if (/^test\/[^/]+\.test\.[cm]?[jt]sx?$/.test(path)) return ["check"];
   if (/^scripts\/dev(?:-backend|-ports)?\.mjs$/.test(path)) return ["check", "browser"];
+  // The interface is covered by the browser journeys; the image only serves its bundle.
   if (
-    /^src\/(?:renderer|gateway|agents|application|automation|bridge|contracts|core|git)\//.test(
-      path,
-    ) &&
+    /^src\/renderer\//.test(path) &&
     /\.(?:[cm]?[jt]sx?|css|scss|html|png|svg|woff2?)$/.test(path)
   )
     return ["check", "browser"];
-  return suites;
+  // Backend code outside the platform module reaches the operating system only through the host
+  // port (enforced by check:platform-seam), so it is validated on Linux and in the shipped image.
+  if (/^src\/[a-z]+\//.test(path)) return suites;
+  // The image and its packaging are Linux-only.
+  if (/^docker\//.test(path) || /^scripts\/(?:package|test)-(?:docker|payload)\.mjs$/.test(path))
+    return suites;
+  // Tests that pin CI, dependencies, build inputs, CI itself and unknown owners run everything.
+  return everything;
 }
 
 export function classify(paths) {
-  const selected = new Set(paths?.length ? paths.flatMap(forPath) : suites);
+  const selected = new Set(paths?.length ? paths.flatMap(forPath) : everything);
   if (selected.has("check")) selected.delete("instructions"); // npm run check includes it
-  return ["instructions", ...suites].filter((suite) => selected.has(suite));
+  return order.filter((suite) => selected.has(suite));
 }
 
 export function selectedJobs(plan) {
-  const needsAcceptance = acceptanceSuites.some((suite) => plan.includes(suite));
-  const needsCleanPayload = cleanPayloadSuites.some((suite) => plan.includes(suite));
-  const needsUpdate = plan.includes("clean-update");
-  const needsUninstall = plan.includes("clean-uninstall");
   return jobs.filter((job) => {
     if (job === "check") return plan.includes("instructions") || plan.includes("check");
-    if (job === "mac") return plan.some((suite) => suite.startsWith("mac-"));
-    if (job === "payload")
-      return needsAcceptance || needsCleanPayload || needsUpdate || needsUninstall;
-    if (job === "payload-acceptance") return needsAcceptance;
-    if (job === "payload-clean-install") return needsCleanPayload;
-    if (job === "update") return needsUpdate;
-    if (job === "uninstall") return needsUninstall;
+    // Burn-in of changed unit tests; a fast no-op when no test file changed.
+    if (job === "burn-in") return plan.includes("check");
+    // The image is built from the payload, so the two jobs are selected together.
+    if (job === "payload") return plan.includes("docker");
     return plan.includes(job);
   });
 }
 
 export function changedPaths(event, cwd) {
   const pr = event.pull_request;
-  const base = pr ? pr.base.sha : event.before;
-  const head = pr ? pr.head.sha : event.after;
+  // A merge queue entry is tested as its base plus every entry ahead of it plus its own pull
+  // request, so its changes are everything between the base it was built on and its head.
+  const group = event.merge_group;
+  const base = pr ? pr.base.sha : group ? group.base_sha : event.before;
+  const head = pr ? pr.head.sha : group ? group.head_sha : event.after;
   if (
     ![base, head].every(
       (sha) => typeof sha === "string" && /^[0-9a-f]{40}$/.test(sha) && !/^0+$/.test(sha),
@@ -195,8 +146,7 @@ function summary(paths, plan) {
     "",
     `Selected: ${plan.join(", ")}`,
     "",
-    "Skipped: " +
-      (["instructions", ...suites].filter((s) => !plan.includes(s)).join(", ") || "none"),
+    `Skipped: ${order.filter((s) => !plan.includes(s)).join(", ") || "none"}`,
     "",
     "<details><summary>Changed paths and routing</summary><pre>",
     list || "Empty or unavailable diff; full matrix selected.",

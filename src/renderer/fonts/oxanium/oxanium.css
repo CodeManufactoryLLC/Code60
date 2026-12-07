@@ -1,0 +1,15 @@
+/* Oxanium (SIL OFL 1.1, see OFL.txt), Latin subset, bundled locally because the CSP is font-src 'self'. */
+@font-face {
+  font-family: "Oxanium";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400;
+  src: url(./oxanium-latin-400-normal.woff2) format("woff2");
+}
+@font-face {
+  font-family: "Oxanium";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 600;
+  src: url(./oxanium-latin-600-normal.woff2) format("woff2");
+}

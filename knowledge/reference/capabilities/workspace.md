@@ -4,8 +4,8 @@ title: "Capabilities: Workspace Navigation and Panels"
 domain: reference
 kind: reference
 status: active
-summary: Generated capability specs for navigation, history, Files, Terminal, Memory Recall, Plans, Reviews, and Undo.
-updated: 2026-11-27
+summary: Generated capability specs for navigation, history, Files, Terminal, Memory Recall, Plans, Reviews, Undo, and Clone Code60.
+updated: 2026-11-30
 code_refs:
   - src/contracts/knowledge.ts
   - src/contracts/navigation.ts
@@ -27,11 +27,11 @@ Schema version: 1
 - ID: `page-navigation`
 - Status: shipped
 - Purpose: Open pages through the sidebar, Carbon destination lists or Back and Forward.
-- Access: Left navigation sidebar or Home / Apps / Settings lists; workspace header → Back / Forward
+- Access: Header menu button → navigation sidebar, or Home / Apps / Settings lists; workspace header → Back / Forward
 - Prerequisite: none
 - Agent access: human-only
 - Confirmation: No confirmation; navigation only.
-- Limits: Chat is a top-level navigation button opening Relay and Carbon's Chat History panel. Automate, Connect, Context, Customize, Personalize, Manage, Contributor Tools and Experiments are expandable navigation groups. Opening a destination reveals its group. Skip to main content moves keyboard focus past the navigation to the current page. Conversations keep their own actions in Chat History. Commands and Workspace are in the header. Returning browsers restore a validated view scoped to the active database, with Relay as the fallback. Restoring a view never sends a request or grants approval.
+- Limits: Home, Search, Chat and Assistants are top-level navigation buttons. Chat opens Relay and Carbon's Chat History panel. Automations, Integrations, Knowledge, Prompts, System, Settings, Contributor Tools and Experiments are expandable navigation groups. Opening a destination reveals its group. The navigation opens from the header menu button as an overlay at every window width and closes when a destination is chosen, the page behind it is clicked, or Escape is pressed. Skip to main content moves keyboard focus past the navigation to the current page. Conversations keep their own actions in Chat History. Commands and Workspace are in the header. Returning browsers restore a validated view scoped to the active database, with Relay as the fallback. Restoring a view never sends a request or grants approval.
 - Pages: none
 - Settings sections: none
 - Tools: none
@@ -82,7 +82,7 @@ Schema version: 1
 
 - ID: `memory-recall`
 - Status: shipped
-- Purpose: Inspect memories recorded as used by the displayed chat, grouped by dispatched turn.
+- Purpose: Inspect memories recorded as used by the displayed chat in a collapsed list of dispatched turns, each showing its memory count; select a memory to open its full details.
 - Access: Relay, project or worker chat → right sidebar → Files view dropdown → Memory Recall
 - Prerequisite: none
 - Agent access: human-only
@@ -124,12 +124,26 @@ Schema version: 1
 
 - ID: `apply-undo`
 - Status: shipped
-- Purpose: Automatically checkpoint requests and integrate isolated worker edits; Undo restores covered files and rewinds conversation context without resending.
-- Access: Chat → latest user message → Undo
+- Purpose: Automatically checkpoint requests and integrate isolated worker edits; Undo restores covered files and rewinds conversation context without resending. Each project chat merges its workers into its own Git working tree, so concurrent chats never share a checkout; Apply to project copies its changes into the project folder.
+- Access: Chat → latest user message → Undo; project chat → changes notice → Apply to project, Undo apply, Ask orchestrator to resolve or Recover
 - Prerequisite: runtime
 - Agent access: human-only
-- Confirmation: Browser confirmation names request and targets, warns about replacing an unsent draft and direct-folder manual edits. Isolated conflicts block rather than overwrite newer edits.
-- Limits: Zero-edit requests can rewind. The request, saved-code references and attached files return unsent. Direct-folder snapshots also rewind manual edits since their checkpoint; Git metadata and Code60 state are excluded. Direct preimages and current Undo reads allow 32 MiB total regular-file contents, 10,000 entries per folder and 64 directory levels; links are unsupported. Nested children share parent coverage; adding a parent after child execution needs a new request. Checkpoints have bounded 256 MiB storage and 100 prior requests. Interrupted Undo requires explicit recovery, even without a live provider. No automatic commit or reversal of external effects.
+- Confirmation: Browser confirmation names request and targets, warns about replacing an unsent draft and direct-folder manual edits. Isolated conflicts block rather than overwrite newer edits. No agent tool can apply a working tree to the project folder.
+- Limits: Zero-edit requests can rewind. The request, saved-code references and attached files return unsent. Direct-folder snapshots also rewind manual edits since their checkpoint; Git metadata and Code60 state are excluded. Direct preimages and current Undo reads allow 32 MiB total regular-file contents, 10,000 entries per folder and 64 directory levels; links are unsupported. Nested children share parent coverage; adding a parent after child execution needs a new request. Checkpoints have bounded 256 MiB storage and 100 prior requests. Interrupted Undo requires explicit recovery, even without a live provider. No automatic commit or reversal of external effects. A project chat's working tree is a code60/chat-* branch made from the project's saved files at its first worker dispatch; it does not follow later project edits and is never removed. Apply to project is all or nothing and reports up to 200 conflicts. Message Undo rewinds the working tree; Undo apply takes back only the latest application. Relay integrates into its target automatically.
 - Pages: none
+- Settings sections: none
+- Tools: none
+
+## Clone Code60
+
+- ID: `clone-source`
+- Status: shipped
+- Purpose: Clone the Code60 source into the container's first writable workspace root for development.
+- Access: Contributor Tools → Clone Code60
+- Prerequisite: none
+- Agent access: human-only
+- Confirmation: Choose Clone Code60 and confirm the source and destination. Cancel downloads nothing.
+- Limits: Only in the Code60 container runtimes. The fixed public repository URL and the code60 directory name cannot be changed from the browser; an existing destination is never overwritten, and failures show fixed messages, not Git output. No Git credentials are used.
+- Pages: `clone-code60`
 - Settings sections: none
 - Tools: none

@@ -16,6 +16,8 @@ export async function browserApp(
   codex = false,
   providerDownload?: typeof import("../../src/application/index.js").ProviderDownload,
   extraEnvironment: NodeJS.ProcessEnv = {},
+  /** Replaced external boundaries only, such as the GitHub network. */
+  gatewayOptions: Pick<Parameters<typeof startGateway>[0] & object, "githubFetch"> = {},
 ) {
   const directory = await realpath(await mkdtemp(join(tmpdir(), "code60-browser-")));
   const config = join(directory, "config/code60");
@@ -91,15 +93,24 @@ export async function browserApp(
     roots: [directory],
     assets: resolve("dist/renderer"),
     ...(providerDownload ? { providerDownload } : {}),
+    ...gatewayOptions,
     refreshPath: async (signal) => signal.throwIfAborted(),
   });
   const contexts = new Set<Awaited<ReturnType<Browser["newContext"]>>>();
-  async function open(options: { hasTouch?: boolean } = {}) {
+  async function open(
+    options: {
+      hasTouch?: boolean;
+      /** Runs before the first page loads, for example to add an init script. */
+      prepare?: (context: Awaited<ReturnType<Browser["newContext"]>>) => Promise<void>;
+    } = {},
+  ) {
+    const { prepare, ...contextOptions } = options;
     const context = await browser.newContext({
       viewport: { width: 1600, height: 1000 },
-      ...options,
+      ...contextOptions,
     });
     contexts.add(context);
+    await prepare?.(context);
     const page = await context.newPage();
     await page.goto(gateway.origin);
     if (gateway.requirePairing) {
@@ -123,6 +134,7 @@ export async function browserApp(
         roots: [directory],
         assets: resolve("dist/renderer"),
         ...(providerDownload ? { providerDownload } : {}),
+        ...gatewayOptions,
         refreshPath: async (signal) => signal.throwIfAborted(),
       });
     },
@@ -137,4 +149,11 @@ export async function browserApp(
   };
 }
 
-export { createDatabase, newProjectSession, onboard, openProject } from "./browser-actions.js";
+export {
+  createDatabase,
+  newProjectSession,
+  onboard,
+  openProject,
+  pickerExpand,
+  pickerLabel,
+} from "./browser-actions.js";

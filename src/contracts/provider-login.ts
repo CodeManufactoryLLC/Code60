@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { pinnedAdapterCommand } from "./compatibility.js";
 
 z.config({ jitless: true });
 
@@ -25,6 +26,7 @@ export interface CodexSetupProgress {
 }
 
 const setupProviderIdSchema = z.enum([
+  "code60",
   "antigravity",
   "claude",
   "codex",
@@ -34,8 +36,26 @@ const setupProviderIdSchema = z.enum([
   "opencode",
 ]);
 export type SetupProviderId = z.infer<typeof setupProviderIdSchema>;
+
+/**
+ * Standard launch commands for every catalog agent, in catalog order. Core configuration defaults
+ * and the Providers catalog both read this list, so the browser, scheduled jobs and the CLI agree.
+ */
+export const STANDARD_AGENT_COMMANDS: Readonly<
+  Record<SetupProviderId, readonly [string, ...string[]]>
+> = {
+  code60: ["code60-agent"],
+  antigravity: ["agy", "acp"],
+  claude: pinnedAdapterCommand("claude"),
+  codex: pinnedAdapterCommand("codex"),
+  copilot: ["copilot", "--acp", "--stdio"],
+  droid: ["droid", "exec", "--output-format", "acp"],
+  kiro: ["kiro-cli", "acp"],
+  opencode: ["opencode", "acp"],
+};
 const providerLoginMethodSchema = z.enum([
   "default",
+  "api-key",
   "claude-subscription",
   "claude-console",
   "chatgpt",
@@ -76,10 +96,11 @@ export const providerLoginChallengeSchema = z.discriminatedUnion("kind", [
       .regex(/^[A-Za-z0-9 -]+$/),
   }),
   z.strictObject({ ...challengeIdentity, kind: z.literal("code"), verificationUrl }),
+  z.strictObject({ ...challengeIdentity, kind: z.literal("api-key"), verificationUrl }),
   z.strictObject({
     ...challengeIdentity,
     kind: z.literal("confirmation"),
-    confirmation: z.literal("save-copilot-login"),
+    confirmation: z.enum(["save-copilot-login", "keep-openrouter-key-in-memory"]),
   }),
 ]);
 export type ProviderLoginChallenge = z.infer<typeof providerLoginChallengeSchema>;
@@ -96,6 +117,14 @@ const answer = z.discriminatedUnion("kind", [
         ),
       ),
   }),
+  z.strictObject({
+    kind: z.literal("api-key"),
+    key: z
+      .string()
+      .min(1)
+      .max(512)
+      .regex(/^[\x21-\x7e]+$/),
+  }),
   z.strictObject({ kind: z.literal("confirmation"), accepted: z.boolean() }),
 ]);
 export type ProviderLoginAnswer = z.infer<typeof answer>;
@@ -106,4 +135,21 @@ export interface ProviderSetupProgress {
   attemptId: string;
   phase: CodexSetupProgress["phase"];
   challenge: ProviderLoginChallenge | null;
+}
+/** Manage the built-in Code60 Agent's OpenRouter key. The key is write-only: no response carries it. */
+const openRouterKeyAction = z.discriminatedUnion("action", [
+  z.strictObject({ action: z.literal("status") }),
+  z.strictObject({
+    action: z.literal("set"),
+    key: answer.options[1].shape.key,
+    // Explicit consent to keep the key in backend RAM when no keychain is usable.
+    temporary: z.boolean().optional(),
+  }),
+  z.strictObject({ action: z.literal("clear") }),
+]);
+export type OpenRouterKeyAction = z.infer<typeof openRouterKeyAction>;
+export const parseOpenRouterKeyAction = (value: unknown) => openRouterKeyAction.parse(value);
+export interface OpenRouterKeyState {
+  /** "environment": the operator supplied the key to the backend; it cannot be changed here. */
+  status: "configured" | "temporary" | "environment" | "missing" | "locked" | "unavailable";
 }

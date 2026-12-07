@@ -14,6 +14,8 @@ import { AgentLogo } from "./agent-logo.js";
 import { copyText } from "./browser-platform.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { Select, TextInput } from "./carbon/fields.js";
+import { errorMessage } from "./error-message.js";
+import { ErrorNotice } from "./error-notice.js";
 import { Icon } from "./icons.js";
 import { Modal } from "./modal.js";
 
@@ -22,12 +24,15 @@ export function AgentSetupWizard({
   snapshot,
   api,
   mode,
+  provider,
   onClose,
 }: {
   windowControls?: ReactNode;
   snapshot: Snapshot;
   api: ApplicationClient;
   mode: SetupBegin["mode"];
+  /** The connected provider to sign in to again; used with mode "reauth". */
+  provider?: string | undefined;
   onClose(): void;
 }) {
   const codeForm = useId();
@@ -53,8 +58,14 @@ export function AgentSetupWizard({
   const starting =
     pending !== null &&
     (snapshot.revision <= pending.revision || session?.candidate !== pending.provider);
+  // Signing in again never offers other providers: it stays on the one being signed in to.
+  const reauth = (session?.mode ?? mode) === "reauth";
   const candidate = providers.find(
-    (p) => p.id === (starting ? pending?.provider : (session?.candidate ?? connected)),
+    (p) =>
+      p.id ===
+      (starting
+        ? pending?.provider
+        : (session?.candidate ?? connected ?? (mode === "reauth" ? provider : null))),
   );
   useEffect(() => {
     setMethod(candidate?.loginMethods?.[0] ?? "default");
@@ -89,12 +100,13 @@ export function AgentSetupWizard({
     session?.phase === "detecting" ||
     session?.phase === "connecting" ||
     (session?.phase === "success" && !success && !error);
-  const choosing = !busy && !success && (!session || session.phase === "select");
+  const choosing = !reauth && !busy && !success && (!session || session.phase === "select");
+  const connectingLabel = reauth ? "Signing in to:" : "Connecting to:";
   const heading = choosing
     ? setup?.complete || mode === "add"
       ? "Connect another provider"
       : "Choose your primary provider"
-    : `Connecting to: ${candidate?.name ?? "provider"}`;
+    : `${connectingLabel} ${candidate?.name ?? "provider"}`;
   const finish = useCallback(async () => {
     if (!session?.id || !session.candidate || saveInFlight.current) return;
     saveInFlight.current = true;
@@ -104,7 +116,7 @@ export function AgentSetupWizard({
       await api.finishAgentSetup({ sessionId: session.id });
       setConnected(session.candidate);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+      setError(errorMessage(cause));
     } finally {
       saveInFlight.current = false;
       setSaving(false);
@@ -119,8 +131,14 @@ export function AgentSetupWizard({
     // Only our own begin request consumes this dialog's one-time startup guard.
     if (session || started.current || closing.current || connected || saving) return;
     started.current = true;
-    void api.beginAgentSetup({ mode }).catch((cause: unknown) => setError(String(cause)));
-  }, [api, mode, session, connected, saving]);
+    const request: SetupBegin | null =
+      mode === "reauth" ? (provider ? { mode, provider } : null) : { mode };
+    if (!request) {
+      setError("Choose a connected provider to sign in to.");
+      return;
+    }
+    void api.beginAgentSetup(request).catch((cause: unknown) => setError(errorMessage(cause)));
+  }, [api, mode, provider, session, connected, saving]);
   useEffect(() => {
     if (session?.phase !== "success" || autoSaveSession.current === session.id) return;
     autoSaveSession.current = session.id;
@@ -188,7 +206,7 @@ export function AgentSetupWizard({
     try {
       await action();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+      setError(errorMessage(cause));
     }
   }
   async function close() {
@@ -214,7 +232,7 @@ export function AgentSetupWizard({
       await api.attemptAgentSetup({ sessionId: session.id, provider });
     } catch (cause) {
       setPending(null);
-      setError(cause instanceof Error ? cause.message : String(cause));
+      setError(errorMessage(cause));
     } finally {
       attemptInFlight.current = false;
     }
@@ -265,7 +283,9 @@ export function AgentSetupWizard({
         answer:
           challenge.kind === "confirmation"
             ? { kind: "confirmation", accepted: accepted === true }
-            : { kind: "code", code: authorizationCode.trim() },
+            : challenge.kind === "api-key"
+              ? { kind: "api-key", key: authorizationCode.trim() }
+              : { kind: "code", code: authorizationCode.trim() },
       });
       setAuthorizationCode("");
       setChallenge(null);
@@ -302,7 +322,9 @@ export function AgentSetupWizard({
                 disabled={submitting}
                 onClick={() => void submitLogin(false)}
               >
-                Don’t save
+                {challenge.confirmation === "keep-openrouter-key-in-memory"
+                  ? "Cancel"
+                  : "Don’t save"}
               </AppButton>
               <AppButton
                 variant="primary"
@@ -310,7 +332,9 @@ export function AgentSetupWizard({
                 disabled={submitting}
                 onClick={() => void submitLogin(true)}
               >
-                Save login
+                {challenge.confirmation === "keep-openrouter-key-in-memory"
+                  ? "Keep until restart"
+                  : "Save login"}
               </AppButton>
             </>
           ) : busy && !saving ? (
@@ -337,20 +361,21 @@ export function AgentSetupWizard({
               >
                 Cancel attempt
               </AppButton>
-              {session?.phase === "authenticating" && challenge?.kind === "code" && (
-                <AppButton
-                  variant="primary"
-                  form={codeForm}
-                  type="submit"
-                  disabled={submitting || !authorizationCode.trim()}
-                >
-                  Complete sign-in
-                </AppButton>
-              )}
+              {session?.phase === "authenticating" &&
+                (challenge?.kind === "code" || challenge?.kind === "api-key") && (
+                  <AppButton
+                    variant="primary"
+                    form={codeForm}
+                    type="submit"
+                    disabled={submitting || !authorizationCode.trim()}
+                  >
+                    {challenge?.kind === "api-key" ? "Save key" : "Complete sign-in"}
+                  </AppButton>
+                )}
             </>
           ) : success ? (
             <>
-              {!providers.every((p) => setup?.enabled.includes(p.id)) && (
+              {!reauth && !providers.every((p) => setup?.enabled.includes(p.id)) && (
                 <AppButton
                   variant="secondary"
                   type="button"
@@ -382,7 +407,9 @@ export function AgentSetupWizard({
                 >
                   {setupAction === "install"
                     ? `Install ${candidate.name} and sign in`
-                    : `Sign in to ${candidate.name}`}
+                    : candidate.loginMethods?.includes("api-key")
+                      ? "Enter OpenRouter API key"
+                      : `Sign in to ${candidate.name}`}
                 </AppButton>
               ) : (
                 <AppButton
@@ -413,7 +440,7 @@ export function AgentSetupWizard({
       titleContent={
         !choosing && candidate ? (
           <span className="agent-setup-title">
-            <span>Connecting to:</span>
+            <span>{connectingLabel}</span>
             <span className="agent-setup-title-provider">
               <AgentLogo id={candidate.logo} size={22} />
               <span>{candidate.name}</span>
@@ -432,7 +459,7 @@ export function AgentSetupWizard({
             ? ".cds--modal-footer .cds--btn--primary"
             : choosing && session
               ? ".agent-choice"
-              : challenge?.kind === "code"
+              : challenge?.kind === "code" || challenge?.kind === "api-key"
                 ? ".provider-code-login input"
                 : setupPrompt
                   ? ".cds--modal-footer .cds--btn--primary"
@@ -447,7 +474,7 @@ export function AgentSetupWizard({
             const hasScan = available.some((p) => p.installed !== undefined);
             const installedList = available.filter((p) => p.installed === true);
             const installableList = available.filter((p) => p.installed !== true);
-            const recommendedIds = new Set(["claude", "codex", "antigravity", "copilot"]);
+            const recommendedIds = new Set(["code60", "claude", "codex", "antigravity", "copilot"]);
             const groups =
               hasScan && installedList.length > 0 && installableList.length > 0
                 ? [
@@ -553,12 +580,38 @@ export function AgentSetupWizard({
                         </AppButton>
                       )}
                       <a href={challenge.verificationUrl} target="_blank" rel="noopener noreferrer">
-                        Open sign-in page
+                        {challenge.kind === "api-key"
+                          ? "Get an OpenRouter key"
+                          : "Open sign-in page"}
                       </a>
                     </div>
                   </>
                 )}
-                {challenge.kind === "code" ? (
+                {challenge.kind === "api-key" ? (
+                  <form
+                    id={codeForm}
+                    className="provider-code-login"
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      void submitLogin();
+                    }}
+                  >
+                    <TextInput
+                      labelText="OpenRouter API key"
+                      aria-label="OpenRouter API key"
+                      type="password"
+                      value={authorizationCode}
+                      onChange={(event) => setAuthorizationCode(event.target.value)}
+                      autoComplete="new-password"
+                      spellCheck={false}
+                      maxLength={512}
+                    />
+                    <p>
+                      Code60 keeps the key in your system keychain and passes it only to{" "}
+                      {candidate.name}.
+                    </p>
+                  </form>
+                ) : challenge.kind === "code" ? (
                   <form
                     id={codeForm}
                     className="provider-code-login"
@@ -582,8 +635,9 @@ export function AgentSetupWizard({
                 ) : challenge.kind === "confirmation" ? (
                   <>
                     <p>
-                      The system keychain is unavailable. Save your Copilot login in a private file
-                      on the computer running Code60?
+                      {challenge.confirmation === "keep-openrouter-key-in-memory"
+                        ? "The system keychain is unavailable on the computer running Code60. Keep the OpenRouter key in memory until the backend restarts? It is not written to disk, so you will enter it again after a restart."
+                        : "The system keychain is unavailable. Save your Copilot login in a private file on the computer running Code60?"}
                     </p>
                   </>
                 ) : (
@@ -634,7 +688,7 @@ export function AgentSetupWizard({
                 {setupPrompt ? (
                   <p className="agent-setup-prompt">{session.error}</p>
                 ) : (
-                  session.error && <p role="alert">{session.error}</p>
+                  session.error && <ErrorNotice message={session.error} />
                 )}
                 {canStartLogin && (candidate.loginMethods?.length ?? 0) > 1 && (
                   <Select
@@ -647,6 +701,7 @@ export function AgentSetupWizard({
                       <option key={item} value={item}>
                         {
                           {
+                            "api-key": "OpenRouter API key",
                             "claude-subscription": "Claude subscription",
                             "claude-console": "Anthropic Console",
                             chatgpt: "ChatGPT",
@@ -659,16 +714,18 @@ export function AgentSetupWizard({
                   </Select>
                 )}
                 <section aria-label="Connection help">
-                  <AppButton
-                    type="button"
-                    onClick={() =>
-                      void invoke(async () => {
-                        if (session) await api.cancelAgentSetup({ sessionId: session.id });
-                      })
-                    }
-                  >
-                    Choose another provider
-                  </AppButton>
+                  {!reauth && (
+                    <AppButton
+                      type="button"
+                      onClick={() =>
+                        void invoke(async () => {
+                          if (session) await api.cancelAgentSetup({ sessionId: session.id });
+                        })
+                      }
+                    >
+                      Choose another provider
+                    </AppButton>
+                  )}
                   {canStartLogin && (
                     <AppButton disabled={saving} onClick={() => void attempt(candidate.id)}>
                       Retry
@@ -679,7 +736,7 @@ export function AgentSetupWizard({
             )}
           </div>
         )}
-        {error && <p role="alert">{error}</p>}
+        {error && <ErrorNotice message={error} />}
       </div>
     </Modal>
   );

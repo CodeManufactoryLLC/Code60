@@ -13,6 +13,7 @@ const props: ComponentProps<typeof SettingsPage> = {
   updates: <SettingsHeader page="updates" />,
   versions: undefined,
   memory: <SettingsHeader page="memory" />,
+  notifications: <SettingsHeader page="notifications" />,
   pollingControls: <SettingsHeader page="polling-settings" />,
   theme: "dark",
   onTheme: unchanged,

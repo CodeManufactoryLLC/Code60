@@ -7,44 +7,77 @@ import {
   useRef,
   useState,
 } from "react";
-import type { Action, AlertRecord, ApplicationClient, DesktopRun } from "../bridge/index.js";
+import {
+  type Action,
+  type AlertRecord,
+  type ApplicationClient,
+  availableCommands,
+  type DesktopRun,
+  emptyUserKeymap,
+  type UserKeymap,
+} from "../bridge/index.js";
 import { AgentSetupWizard } from "./agent-setup.js";
-import { useAlerts } from "./alerts.js";
+import { useAlertLink, useAlerts } from "./alerts.js";
 import { useAppActions } from "./app-actions.js";
 import { appCommands } from "./app-commands.js";
 import { AppDialogs } from "./app-dialogs.js";
 import { AppFooter } from "./app-footer.js";
 import { AppMenus } from "./app-menus.js";
+import { useErrorToast, withNotification } from "./app-notifications.js";
 import { AppPages } from "./app-pages.js";
 import type { useAppPreferences } from "./app-preferences.js";
 import { builtinRelayId, conversationId } from "./chats.js";
+import { definitionMap } from "./command-registry.js";
 import { bindDatabaseWrites } from "./database-api.js";
 import { DatabaseNotice } from "./database-notice.js";
 import { useDesktopSnapshot } from "./desktop-snapshot.js";
+import { errorMessage } from "./error-message.js";
 import { useHistoryNavigation } from "./history-navigation.js";
+import { focusedItem, ItemCommandRegistry, ItemCommandsContext } from "./item-commands.js";
+import {
+  buildKeymap,
+  desktopApp,
+  KeymapContext,
+  KeymapStoreContext,
+  PendingShortcut,
+  shortcutPlatform,
+  useKeyboardShortcuts,
+} from "./keymap.js";
 import { useKnowledgeNavigation } from "./knowledge-report.js";
-import { pageAvailable } from "./navigation.js";
+import { pageAvailable, pageHidden, type RenderedPageId, showPlugins } from "./navigation.js";
 import { useNavigationActions } from "./navigation-actions.js";
 import { focusNavigation } from "./navigation-focus.js";
 import { isNavigationHome, sidebarPageElementId } from "./navigation-tree.js";
-import {
-  CommandPalette,
-  maxToasts,
-  type ToastMessage,
-  Toasts,
-  type ToastTone,
-  Tooltips,
-} from "./overlays.js";
+import { OpenPageContext } from "./open-page.js";
+import type { Command } from "./overlays.js";
+import { CommandPalette, type ToastMessage, Toasts, type ToastTone, Tooltips } from "./overlays.js";
 import { PageTabBar } from "./page-tabs.js";
 import { usePressFeedback } from "./press-feedback.js";
 import { useProjectConnection } from "./project-connection.js";
 import { useProjectWorkspace } from "./project-workspace.js";
 import { useProviderManagement } from "./provider-management.js";
-import { RelayInputFocus } from "./relay-pulse.js";
 import { useResumeDestination } from "./resume-destination.js";
 import { useScopeLifetime } from "./scope-lifetime.js";
 import { useScopedDetails } from "./scoped-details.js";
 import { createSessionCommands } from "./session-commands.js";
+import {
+  shortcutCommands,
+  visibleComposerInput,
+  visibleStopButton,
+  withShortcutLabels,
+} from "./shortcut-commands.js";
+import { ShortcutReference } from "./shortcut-reference.js";
+import {
+  createKeymapStore,
+  createShortcutRunner,
+  keymapDefinitions,
+  keymapReadFailed,
+  paletteCommandList,
+  savedCommandsKey,
+  shortcutScopes,
+  toggleNavigation,
+  watchKeymap,
+} from "./shortcut-runner.js";
 import { hasOrchestrationProvider } from "./snapshot-state.js";
 import { Splash } from "./splash.js";
 import { useSplashEntry } from "./splash-entry.js";
@@ -77,6 +110,9 @@ export function App({
     !isNavigationHome(tabs.active) && !projectNavigationPending.current,
   );
   const snapshot = state?.snapshot;
+  // Settings → Plugins: navigation reads plugin states while this render builds it.
+  showPlugins(snapshot?.plugins);
+  const backendReady = snapshot !== undefined;
   const updates = useUpdates(transport, snapshot?.versions.code60);
   const api = useMemo(
     () => bindDatabaseWrites(transport, snapshot?.databaseEpoch),
@@ -84,19 +120,50 @@ export function App({
   );
   const providerManagement = useProviderManagement(api, snapshot);
 
-  const [relayListening, setRelayListening] = useState(false);
   const [chatHistoryOpen, setChatHistoryOpen] = useState(true);
   const [requestedWorkflow, setRequestedWorkflow] = useState<{ id: string; nonce: number } | null>(
     null,
   );
   const [palette, setPalette] = useState(false);
+  /** The item that had focus when the palette opened; its actions come first (plan 4.3). */
+  const [paletteItem, setPaletteItem] = useState<{ kind: string; id: string }>();
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [navigationOpen, setNavigationOpen] = useState(false);
+  const [userKeymap, setUserKeymap] = useState<UserKeymap>(emptyUserKeymap);
+  const [keymapRead, setKeymapRead] = useState<{ loaded: boolean; error: string | null }>({
+    loaded: false,
+    error: null,
+  });
+  const [keymapAttempt, setKeymapAttempt] = useState(0);
+  const keyEnvironment = useMemo(
+    () => ({ platform: shortcutPlatform(), desktop: desktopApp() }),
+    [],
+  );
+  // Saved Commands are bindable too. Snapshots arrive often, so the definitions follow the
+  // commands' identity, not each snapshot object.
+  const savedKey = savedCommandsKey(availableCommands(snapshot?.commands ?? []));
+  const definitions = useMemo(() => keymapDefinitions(savedKey), [savedKey]);
+  const keymap = useMemo(
+    () => buildKeymap(definitions, userKeymap, keyEnvironment.platform, keyEnvironment.desktop),
+    [definitions, userKeymap, keyEnvironment],
+  );
+  const itemCommands = useMemo(() => new ItemCommandRegistry(), []);
+  const keymapStore = useMemo(
+    () =>
+      createKeymapStore(
+        keymapRead,
+        (user) => transport.saveKeybindings(user),
+        setUserKeymap,
+        () => setKeymapAttempt((count) => count + 1),
+      ),
+    [keymapRead, transport],
+  );
   const [notifications, setNotifications] = useState<ToastMessage[]>([]);
   const notificationId = useRef(0);
   const notify = (text: string, tone: ToastTone = "success", action?: ToastMessage["action"]) =>
-    setNotifications((current) => [
-      ...current.slice(-(maxToasts - 1)),
-      { id: ++notificationId.current, text, tone, action },
-    ]);
+    setNotifications((current) =>
+      withNotification(current, { id: ++notificationId.current, text, tone, action }),
+    );
   const dismissNotification = useCallback(
     (id: number) => setNotifications((current) => current.filter((item) => item.id !== id)),
     [],
@@ -108,8 +175,6 @@ export function App({
   const alerts = useAlerts(transport, !splash && connected !== false);
   const returnToSplash = () => {
     returnSplash();
-    setPicker(undefined);
-    setProjectChoice(undefined);
     setError("");
   };
   const updateNotice = useUpdateNotice(updates.state, !splash && !busy);
@@ -151,6 +216,12 @@ export function App({
     navigationPending: projectNavigationPending.current,
     onChatNavigation: (request) => history.expectChat(request),
   });
+  // App-wide failures are reported where the user is: an error toast, unless the start screen or
+  // a project dialog is showing, which display the error themselves.
+  const appDialogOpen = Boolean(
+    project.setup || project.configurationEditor || project.confirmation,
+  );
+  useErrorToast(error, setError, splash || appDialogOpen, notify);
   const {
     scope,
     selected,
@@ -161,7 +232,6 @@ export function App({
     setPollMenu,
     setMenu,
     setExplorerOpen,
-    chatRequest,
   } = project;
   const databaseLoaded = snapshot !== undefined;
   useEffect(() => {
@@ -172,6 +242,14 @@ export function App({
         : updateTabs(current, { type: "select", id: "chat" }),
     );
   }, [database, databaseLoaded]);
+  // Leave the page of a plugin that was just switched off.
+  const pluginStates = JSON.stringify(snapshot?.plugins ?? {});
+  // biome-ignore lint/correctness/useExhaustiveDependencies: pluginStates is the change signal.
+  useEffect(() => {
+    setTabs((current) =>
+      pageHidden(current.active) ? updateTabs(current, { type: "select", id: "chat" }) : current,
+    );
+  }, [pluginStates]);
   const run = snapshot?.runs.find((item) => item.record.id === selected);
   useKnowledgeNavigation(transport, {
     page: tabs.active,
@@ -252,26 +330,21 @@ export function App({
     );
   }, [tabs.active, settingsSection, splash]);
 
+  // The keymap is shared by every window; reading it again on focus picks up another window's
+  // changes. `keymapAttempt` retries after a failed read.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: keymapAttempt is a retry trigger
   useEffect(() => {
-    const keydown = (event: KeyboardEvent) => {
-      // Dialogs keep their own state, so the shortcut waits until none is open.
-      if (splash || document.querySelector("dialog[open]")) return;
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
-        event.preventDefault();
-        setMenu(undefined);
-        setWorktreeMenu(undefined);
-        setPalette(true);
-      } else if ((event.metaKey || event.ctrlKey) && event.key === ",") {
-        event.preventDefault();
-        setMenu(undefined);
-        setWorktreeMenu(undefined);
-        setSettingsSection(null);
-        setTabs((current) => updateTabs(current, { type: "open", id: "settings" }));
-      }
-    };
-    window.addEventListener("keydown", keydown);
-    return () => window.removeEventListener("keydown", keydown);
-  }, [splash, setMenu, setWorktreeMenu]);
+    if (!backendReady) return;
+    return watchKeymap({
+      read: () => transport.readKeybindings(),
+      target: window,
+      loaded: (keymap) => {
+        setUserKeymap(keymap);
+        setKeymapRead({ loaded: true, error: null });
+      },
+      failed: () => setKeymapRead(keymapReadFailed),
+    });
+  }, [backendReady, transport, keymapAttempt]);
 
   const projectAttempt = (operation: () => Promise<unknown>) => attempt(operation, scope.capture());
   const databaseAttempt = (operation: () => Promise<unknown>) =>
@@ -288,7 +361,7 @@ export function App({
     orchestratorConfigured,
     enterApp,
   });
-  const { setPicker, setProjectChoice, showPicker } = connection;
+  const { connectDatabase, openProjectFolder } = connection;
   const sessionCommands = (target: DesktopRun) =>
     createSessionCommands(target, {
       busy,
@@ -300,7 +373,7 @@ export function App({
       resume,
       setSelected,
     });
-  const commands = appCommands({
+  const baseCommands = appCommands({
     api,
     busy,
     tabs,
@@ -308,7 +381,7 @@ export function App({
     setSettingsSection,
     preferences,
     fileAction,
-    showPicker,
+    connection,
     attempt: projectAttempt,
     notify,
     snapshot,
@@ -320,17 +393,87 @@ export function App({
     setExplorerOpen,
     terminalSource: selectedTerminalSource(state, workerId),
   });
+  const closeMenus = () => {
+    setMenu(undefined);
+    setWorktreeMenu(undefined);
+  };
+  const openPalette = (focused: Element | null) => {
+    closeMenus();
+    setPaletteItem(focusedItem(focused));
+    setPalette(true);
+  };
+  const focusComposer = () => {
+    const focus = () => visibleComposerInput(document)?.focus();
+    if (tabs.active === "chat") focus();
+    else {
+      selectPage("chat");
+      requestAnimationFrame(() => requestAnimationFrame(focus));
+    }
+  };
+  const toggleNavigationPanel = () =>
+    toggleNavigation(navigationOpen, setNavigationOpen, document, requestAnimationFrame);
+  const commands: Command[] = withShortcutLabels(
+    [
+      ...baseCommands,
+      ...shortcutCommands({
+        canGoBack: history.canGoBack,
+        canGoForward: history.canGoForward,
+        back: history.back,
+        forward: history.forward,
+        toggleNavigation: toggleNavigationPanel,
+        filePanelReason:
+          tabs.active !== "chat" || !directory ? "Open a project chat first" : undefined,
+        toggleFilePanel: () => setExplorerOpen(!project.explorerOpen),
+        stepConversation: (direction) => itemCommands.step("conversation", direction),
+        openChat: () => selectPage("chat"),
+        focusComposer,
+        stopTurn: () => {
+          const stop = visibleStopButton(document);
+          stop?.click();
+          return stop !== undefined;
+        },
+        showShortcuts: () => {
+          closeMenus();
+          setShortcutsOpen(true);
+        },
+        notify: (text) => notify(text, "info"),
+      }),
+    ],
+    keymap,
+  );
+  const definitionsById = useMemo(() => definitionMap(keymap.definitions), [keymap.definitions]);
+  const paletteItemDetails = paletteItem && itemCommands.describe(paletteItem.kind, paletteItem.id);
+  // Saved Commands are offered while a chat's message box is on screen.
+  const composerDetails = palette ? itemCommands.describe("composer", "active") : undefined;
+  const paletteCommands = paletteCommandList(paletteItemDetails, commands, composerDetails, keymap);
+  const pendingShortcut = useKeyboardShortcuts({
+    keymap,
+    enabled: !splash,
+    scopes: (focused) => shortcutScopes(focused, tabs.active),
+    run: createShortcutRunner({
+      commands,
+      scopeOf: (command) => definitionsById.get(command)?.scope,
+      items: itemCommands,
+      openPalette,
+      closeMenus,
+      notify: (text) => notify(text, "info"),
+    }),
+  });
 
   const openRelay = async () => {
     setChatHistoryOpen(true);
     const id = builtinRelayId(snapshot?.chats ?? []);
     if (!id) throw new Error("Relay is unavailable. Try again shortly.");
     if (!(await navigation.open({ kind: "conversation", id })))
-      throw new Error("Unable to open Relay. Try again shortly.");
+      throw new Error("Could not open Relay. Try again shortly.");
   };
   const openWorkflow = (workflowId: string) => {
     setRequestedWorkflow({ id: workflowId, nonce: Date.now() });
     void navigation.open({ kind: "page", id: "workflows" });
+  };
+  const openPage = (page: RenderedPageId) => {
+    if (pageAvailable(page, database)) void navigation.open({ kind: "page", id: page });
+    else notify("Connect to a database first.", "error");
   };
   const openAlert = (alert: AlertRecord) => {
     if (!alert.read) void alerts.markRead(alert.id);
@@ -338,7 +481,7 @@ export function App({
     switch (target.kind) {
       case "relay":
         void openRelay().catch((cause: unknown) =>
-          notify(cause instanceof Error ? cause.message : "Unable to open Relay.", "error"),
+          notify(errorMessage(cause, "Could not open Relay."), "error"),
         );
         return;
       case "workflow":
@@ -370,6 +513,7 @@ export function App({
         return;
     }
   };
+  useAlertLink(alerts, openAlert);
   const footer = (close: () => void) => (
     <AppFooter
       api={api}
@@ -378,7 +522,7 @@ export function App({
       tabs={tabs}
       workerId={workerId}
       busy={busy}
-      showPicker={showPicker}
+      connectDatabase={connectDatabase}
       navigation={navigation}
       navigationRuns={navigationRuns}
       updates={updates}
@@ -407,7 +551,26 @@ export function App({
         setSettingsSection={setSettingsSection}
         sessionCommands={sessionCommands}
       />
-      {palette && <CommandPalette commands={commands} onClose={() => setPalette(false)} />}
+      {palette && (
+        <CommandPalette
+          commands={paletteCommands}
+          onClose={() => {
+            setPalette(false);
+            setPaletteItem(undefined);
+          }}
+        />
+      )}
+      {shortcutsOpen && (
+        <ShortcutReference
+          keymap={keymap}
+          onClose={() => setShortcutsOpen(false)}
+          onCustomize={() => {
+            setSettingsSection("keyboard-shortcuts");
+            setTabs((current) => updateTabs(current, { type: "open", id: "settings" }));
+          }}
+        />
+      )}
+      <PendingShortcut chord={pendingShortcut} platform={keymap.platform} />
       {splash && (
         <Splash
           onSetupChange={setSetupOpen}
@@ -418,7 +581,7 @@ export function App({
           error={error}
           theme={theme}
           onThemeChange={setTheme}
-          onConnectDatabase={() => showPicker("database")}
+          onConnectDatabase={connectDatabase}
           onOpenWebServer={() => {
             selectPage("web-server");
             enterApp();
@@ -430,11 +593,7 @@ export function App({
         />
       )}
       {!splash && snapshot && !database && (
-        <DatabaseNotice
-          busy={busy}
-          error={snapshot.databaseError}
-          onConnect={() => showPicker("database")}
-        />
+        <DatabaseNotice busy={busy} error={snapshot.databaseError} onConnect={connectDatabase} />
       )}
       <div
         className="app-workspace"
@@ -445,13 +604,6 @@ export function App({
         {!splash && (
           <PageTabBar
             appVersion={snapshot?.versions.code60}
-            relayListening={relayListening}
-            showRelayDot={preferences.showRelayDot}
-            onShowRelayDotChange={preferences.setShowRelayDot}
-            autoApproval={snapshot?.orchestration.allowAll ?? true}
-            onAutoApprovalChange={
-              snapshot ? (value) => api.setOrchestrationAutoApproval(value) : undefined
-            }
             alerts={{
               items: alerts.items,
               unreadCount: alerts.unreadCount,
@@ -462,8 +614,11 @@ export function App({
               onMarkAllRead: () => void alerts.markAllRead(),
               onDismiss: (id) => void alerts.dismiss(id),
               onClearRead: () => void alerts.clearRead(),
+              onViewAll: () => selectPage("inbox"),
             }}
-            commands={() => setPalette(true)}
+            commands={() => openPalette(null)}
+            navigationOpen={navigationOpen}
+            onNavigationOpenChange={setNavigationOpen}
             workspace={(close) => (
               <>
                 {footer(close)}
@@ -476,7 +631,6 @@ export function App({
             tabs={tabs}
             settingsSection={settingsSection}
             navigation={navigation}
-            chats={snapshot?.chats ?? []}
             database={database}
             onSettingsSectionSelect={setSettingsSection}
             onSelect={selectPage}
@@ -513,7 +667,8 @@ export function App({
           orchestratorConfigured={orchestratorConfigured}
           setTabs={setTabs}
           setError={setError}
-          showPicker={showPicker}
+          openProjectFolder={openProjectFolder}
+          connectDatabase={connectDatabase}
           attempt={databaseAttempt}
           notify={notify}
           openChat={openChat}
@@ -526,6 +681,8 @@ export function App({
           act={act}
           fileAction={fileAction}
           accept={accept}
+          alerts={alerts}
+          openAlert={openAlert}
         />
       </div>
       {splash && backendControls}
@@ -537,6 +694,7 @@ export function App({
             snapshot={snapshot}
             api={api}
             mode={providerManagement.mode ?? snapshot.agentSetup?.session?.mode ?? "add"}
+            provider={providerManagement.provider ?? undefined}
             onClose={providerManagement.closeSetup}
           />
         )}
@@ -551,11 +709,18 @@ export function App({
         notify={notify}
         updates={updates}
         orchestratorConfigured={orchestratorConfigured}
-        connection={connection}
         updateNotice={updateNotice}
         openUpdates={openUpdates}
       />
     </div>
   );
-  return <RelayInputFocus.Provider value={setRelayListening}>{content}</RelayInputFocus.Provider>;
+  return (
+    <KeymapContext.Provider value={keymap}>
+      <KeymapStoreContext.Provider value={keymapStore}>
+        <ItemCommandsContext.Provider value={itemCommands}>
+          <OpenPageContext.Provider value={openPage}>{content}</OpenPageContext.Provider>
+        </ItemCommandsContext.Provider>
+      </KeymapStoreContext.Provider>
+    </KeymapContext.Provider>
+  );
 }

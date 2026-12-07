@@ -1,7 +1,7 @@
 {
   "$schema": "./schema.json",
   "schemaVersion": 1,
-  "generatedAt": "2026-11-28",
+  "generatedAt": "2026-12-05",
   "limits": {
     "maxLines": 150,
     "maxBytes": 10240,
@@ -51,6 +51,7 @@
     "knowledge/INDEX.md",
     "knowledge/architecture/INDEX.md",
     "knowledge/architecture/c4/INDEX.md",
+    "knowledge/architecture/decisions/INDEX.md",
     "knowledge/governance/INDEX.md",
     "knowledge/operations/INDEX.md",
     "knowledge/operations/distribution/INDEX.md",
@@ -90,10 +91,10 @@
       "kind": "normative",
       "status": "active",
       "summary": "Normative rules for collaborator mock discipline, post-recovery liveness, multi-cycle maintenance tests, cross-subsystem seams, and fault-injected E2E journeys.",
-      "updated": "2026-11-27",
+      "updated": "2026-12-01",
       "path": "knowledge/governance/testing-standards.md",
-      "lines": 55,
-      "bytes": 3757,
+      "lines": 83,
+      "bytes": 8313,
       "rule_prefix": "TEST",
       "code_refs": [
         "src/application/controller.ts",
@@ -122,7 +123,23 @@
         "TEST-1.3.1",
         "TEST-1.3.2",
         "TEST-1.4.1",
-        "TEST-1.4.2"
+        "TEST-1.4.2",
+        "TEST-1.5.1",
+        "TEST-1.5.2",
+        "TEST-1.6.1",
+        "TEST-1.6.2",
+        "TEST-1.6.3",
+        "TEST-1.6.4",
+        "TEST-1.6.5",
+        "TEST-1.7.1",
+        "TEST-1.7.2",
+        "TEST-1.7.3",
+        "TEST-1.7.4",
+        "TEST-1.7.5",
+        "TEST-1.7.6",
+        "TEST-1.8.1",
+        "TEST-1.8.2",
+        "TEST-1.8.3"
       ]
     },
     {
@@ -131,16 +148,17 @@
       "domain": "governance",
       "kind": "normative",
       "status": "active",
-      "summary": "Normative RFC 2119 standards governing Code60's browser interface layout, interaction behavior, onboarding, chat experience, and accessibility.",
-      "updated": "2026-11-28",
+      "summary": "Normative RFC 2119 standards governing Code60's browser interface layout, interaction behavior, onboarding, chat experience, error messages, and accessibility.",
+      "updated": "2026-12-02",
       "path": "knowledge/governance/ui-ux-standards.md",
-      "lines": 103,
-      "bytes": 8868,
+      "lines": 113,
+      "bytes": 10211,
       "rule_prefix": "UX",
       "code_refs": [
         "src/renderer/app.tsx",
         "src/renderer/chat-page.tsx",
-        "src/renderer/carbon-conversation.tsx",
+        "src/renderer/chat-timeline.ts",
+        "src/renderer/chat-transcript.tsx",
         "src/renderer/agent-setup.tsx",
         "src/renderer/carbon/application.scss"
       ],
@@ -171,6 +189,15 @@
         "UX-1.3.6",
         "UX-1.3.7",
         "UX-2.1.1",
+        "UX-2.1.2",
+        "UX-2.1.3",
+        "UX-2.1.4",
+        "UX-2.1.5",
+        "UX-2.1.6",
+        "UX-2.1.7",
+        "UX-2.1.8",
+        "UX-2.2.1",
+        "UX-2.2.2",
         "UX-3.2.1",
         "UX-3.2.2",
         "UX-3.2.3",
@@ -178,6 +205,9 @@
         "UX-3.2.5",
         "UX-3.2.6",
         "UX-3.2.7",
+        "UX-3.3.1",
+        "UX-3.3.2",
+        "UX-3.3.3",
         "UX-4.1.1",
         "UX-4.1.2",
         "UX-4.1.3",
@@ -190,16 +220,128 @@
       ]
     },
     {
+      "id": "KB-GOV-004",
+      "title": "Branching and Release Line Standards",
+      "domain": "governance",
+      "kind": "normative",
+      "status": "active",
+      "summary": "Normative rules for the main release line, long-lived next/X.Y branches for the next minor or major release, task branch targets, syncing, landing, and hotfixes.",
+      "updated": "2026-12-03",
+      "path": "knowledge/governance/branching-standards.md",
+      "lines": 76,
+      "bytes": 4132,
+      "rule_prefix": "BRANCH",
+      "code_refs": [
+        ".github/rulesets/protected-branches.json",
+        ".github/rulesets/next-release-branches.json",
+        ".github/workflows/desktop.yml",
+        ".github/workflows/release-desktop.yml",
+        "scripts/release/common.mjs",
+        "test/workflows.test.mjs"
+      ],
+      "related": [
+        "KB-OPS-016",
+        "KB-OPS-013",
+        "KB-ARCH-010"
+      ],
+      "tags": [
+        "git",
+        "branching",
+        "release",
+        "hotfix",
+        "governance"
+      ],
+      "ruleIds": [
+        "BRANCH-1.1.1",
+        "BRANCH-1.1.2",
+        "BRANCH-1.1.3",
+        "BRANCH-1.2.1",
+        "BRANCH-1.2.2",
+        "BRANCH-1.2.3",
+        "BRANCH-2.1.1",
+        "BRANCH-2.1.2",
+        "BRANCH-2.1.3",
+        "BRANCH-2.2.1",
+        "BRANCH-2.2.2",
+        "BRANCH-2.2.3",
+        "BRANCH-2.3.1",
+        "BRANCH-2.3.2",
+        "BRANCH-2.3.3",
+        "BRANCH-3.1.1",
+        "BRANCH-3.1.2",
+        "BRANCH-3.1.3"
+      ]
+    },
+    {
+      "id": "KB-GOV-005",
+      "title": "Prompt Evaluation Standards",
+      "domain": "governance",
+      "kind": "normative",
+      "status": "active",
+      "summary": "Rules that every prompt Code60 sends to a model is catalogued, covered by an eval, and backed by a committed record for its current text that meets its threshold.",
+      "updated": "2026-12-04",
+      "path": "knowledge/governance/prompt-eval-standards.md",
+      "lines": 82,
+      "bytes": 6422,
+      "rule_prefix": "EVAL",
+      "code_refs": [
+        "src/contracts/prompt-catalog.ts",
+        "src/contracts/prompt-evals.ts",
+        "src/core/kernel/one-shot.ts",
+        "scripts/check-prompt-seam.mjs",
+        "scripts/check-prompt-evals.mjs",
+        "scripts/eval-records.mjs",
+        "scripts/eval-live.mjs"
+      ],
+      "related": [
+        "KB-OPS-017",
+        "KB-GOV-002",
+        "KB-ARCH-013"
+      ],
+      "tags": [
+        "prompts",
+        "evals",
+        "llm",
+        "governance"
+      ],
+      "ruleIds": [
+        "EVAL-1.1.1",
+        "EVAL-1.1.2",
+        "EVAL-1.1.3",
+        "EVAL-1.1.4",
+        "EVAL-1.2.1",
+        "EVAL-1.2.2",
+        "EVAL-1.2.3",
+        "EVAL-1.2.4",
+        "EVAL-1.2.5",
+        "EVAL-2.1.1",
+        "EVAL-2.1.2",
+        "EVAL-2.1.3",
+        "EVAL-2.1.4",
+        "EVAL-2.1.5",
+        "EVAL-2.2.1",
+        "EVAL-2.2.2",
+        "EVAL-3.1.1",
+        "EVAL-3.1.2",
+        "EVAL-3.1.3",
+        "EVAL-3.1.4",
+        "EVAL-3.1.5",
+        "EVAL-3.1.6",
+        "EVAL-3.2.1",
+        "EVAL-3.2.2"
+      ]
+    },
+    {
       "id": "KB-ARCH-001",
       "title": "C4 Level 1: System Context",
       "domain": "architecture",
       "kind": "subsystem",
       "status": "active",
       "summary": "Actors, external systems, and trust boundaries surrounding Code60 in Structurizr view code60-context.",
-      "updated": "2026-11-27",
+      "updated": "2026-12-05",
       "path": "knowledge/architecture/c4/context.md",
-      "lines": 48,
-      "bytes": 2861,
+      "lines": 49,
+      "bytes": 3669,
       "code_refs": [
         "architecture/structurizr/model/people-and-external.dsl",
         "architecture/structurizr/views/context-and-containers.dsl",
@@ -222,19 +364,21 @@
       "kind": "subsystem",
       "status": "active",
       "summary": "Executable runtime processes, sidecars, helpers, and persistent data stores in Structurizr view code60-containers.",
-      "updated": "2026-11-27",
+      "updated": "2026-12-05",
       "path": "knowledge/architecture/c4/containers.md",
-      "lines": 51,
-      "bytes": 3846,
+      "lines": 57,
+      "bytes": 5073,
       "code_refs": [
         "architecture/structurizr/model/containers.dsl",
         "src/gateway/main.ts",
-        "src/management/cli.ts"
+        "src/management/cli.ts",
+        "src/application/decision-sidecar.ts"
       ],
       "related": [
         "KB-ARCH-001",
         "KB-ARCH-003",
-        "KB-ARCH-004"
+        "KB-ARCH-004",
+        "KB-ARCH-008"
       ],
       "tags": [
         "c4",
@@ -248,18 +392,20 @@
       "domain": "architecture",
       "kind": "subsystem",
       "status": "active",
-      "summary": "Gateway internal components and the 11-module import dependency rules enforced by test/boundaries.test.ts.",
-      "updated": "2026-11-27",
+      "summary": "Gateway internal components and the 13-module import dependency rules enforced by test/boundaries.test.ts.",
+      "updated": "2026-12-04",
       "path": "knowledge/architecture/c4/components-backend.md",
-      "lines": 50,
-      "bytes": 2597,
+      "lines": 56,
+      "bytes": 3440,
       "code_refs": [
         "architecture/structurizr/model/components-gateway.dsl",
         "test/boundaries.test.ts"
       ],
       "related": [
         "KB-ARCH-002",
-        "KB-ARCH-004"
+        "KB-ARCH-004",
+        "KB-ARCH-008",
+        "KB-ARCH-009"
       ],
       "tags": [
         "c4",
@@ -275,10 +421,10 @@
       "kind": "subsystem",
       "status": "active",
       "summary": "Internal React 19 and IBM Carbon UI components and typed HTTP/SSE client inside src/renderer/.",
-      "updated": "2026-11-27",
+      "updated": "2026-12-03",
       "path": "knowledge/architecture/c4/components-renderer.md",
       "lines": 42,
-      "bytes": 2881,
+      "bytes": 3120,
       "code_refs": [
         "architecture/structurizr/model/components-renderer.dsl",
         "src/renderer/browser-client.ts",
@@ -302,10 +448,10 @@
       "kind": "subsystem",
       "status": "active",
       "summary": "End-to-end runtime interaction sequences modeled in Structurizr views/dynamic.dsl.",
-      "updated": "2026-11-27",
+      "updated": "2026-11-30",
       "path": "knowledge/architecture/c4/runtime-flows.md",
-      "lines": 46,
-      "bytes": 2962,
+      "lines": 45,
+      "bytes": 2723,
       "code_refs": [
         "architecture/structurizr/views/dynamic.dsl",
         "src/gateway/server.ts",
@@ -324,24 +470,28 @@
     },
     {
       "id": "KB-ARCH-006",
-      "title": "C4 Deployment Views: Native Host and Docker",
+      "title": "C4 Deployment Views: Source Host, Docker and Desktop",
       "domain": "architecture",
       "kind": "subsystem",
       "status": "active",
-      "summary": "Production deployment topologies for native macOS/Linux login services and the mjholliday/code60 Docker image.",
-      "updated": "2026-11-27",
+      "summary": "Deployment topologies for a host running from source, the mjholliday/code60 Docker image, and the unsigned desktop package.",
+      "updated": "2026-12-05",
       "path": "knowledge/architecture/c4/deployment.md",
-      "lines": 42,
-      "bytes": 2481,
+      "lines": 58,
+      "bytes": 4728,
       "code_refs": [
         "architecture/structurizr/model/deployment.dsl",
         "docker/Dockerfile",
         "docker/compose.yaml",
-        "src/platform/user-service.ts"
+        "src/gateway/main.ts",
+        "src/shell/main.ts",
+        "scripts/package-desktop.mjs"
       ],
       "related": [
         "KB-ARCH-001",
-        "KB-ARCH-002"
+        "KB-ARCH-002",
+        "KB-ARCH-008",
+        "KB-ARCH-011"
       ],
       "tags": [
         "c4",
@@ -377,16 +527,322 @@
       ]
     },
     {
+      "id": "KB-ARCH-008",
+      "title": "ADR: Electron Shell Around the Node Backend",
+      "domain": "architecture",
+      "kind": "adr",
+      "status": "active",
+      "summary": "Code60 ships as an Electron desktop app whose shell only hosts a window, tray and updater around the unchanged Node gateway and browser SPA.",
+      "updated": "2026-12-03",
+      "path": "knowledge/architecture/decisions/electron-shell.md",
+      "lines": 135,
+      "bytes": 7372,
+      "code_refs": [
+        "src/gateway",
+        "src/renderer",
+        "src/bridge/operations.ts",
+        "src/management",
+        "test/boundaries.test.ts"
+      ],
+      "related": [
+        "KB-ARCH-002",
+        "KB-ARCH-003",
+        "KB-ARCH-006",
+        "KB-ARCH-009",
+        "KB-ARCH-010",
+        "KB-ARCH-011"
+      ],
+      "tags": [
+        "adr",
+        "electron",
+        "desktop",
+        "shell"
+      ]
+    },
+    {
+      "id": "KB-ARCH-009",
+      "title": "ADR: Host Platform Port and OS Adapters",
+      "domain": "architecture",
+      "kind": "adr",
+      "status": "active",
+      "summary": "All OS-native behavior sits behind one HostPlatform port in src/platform with darwin, linux and win32 adapters verified by a shared contract suite.",
+      "updated": "2026-12-02",
+      "path": "knowledge/architecture/decisions/host-platform-port.md",
+      "lines": 139,
+      "bytes": 9780,
+      "code_refs": [
+        "src/platform",
+        "src/platform/support.ts",
+        "src/platform/pty.ts",
+        "src/platform/process.ts",
+        "src/platform/private-state.ts",
+        "native/posix/code60-pty.c",
+        "native/windows/code60-host.cpp",
+        "scripts/build-native.mjs",
+        "scripts/check-test-hygiene.mjs"
+      ],
+      "related": [
+        "KB-ARCH-003",
+        "KB-ARCH-008",
+        "KB-ARCH-010",
+        "KB-ARCH-011",
+        "KB-GOV-002"
+      ],
+      "tags": [
+        "adr",
+        "platform",
+        "windows",
+        "ports-and-adapters"
+      ]
+    },
+    {
+      "id": "KB-ARCH-010",
+      "title": "ADR: Layered Cross-Platform CI",
+      "domain": "architecture",
+      "kind": "adr",
+      "status": "active",
+      "summary": "Pull requests stay gated on Linux; macOS and Windows runners execute only a small platform contract layer, with packaged smoke tests nightly.",
+      "updated": "2026-12-03",
+      "path": "knowledge/architecture/decisions/cross-platform-ci.md",
+      "lines": 115,
+      "bytes": 6835,
+      "code_refs": [
+        ".github/workflows/ci.yml",
+        ".github/workflows/release.yml",
+        ".github/workflows/desktop.yml",
+        ".github/workflows/release-desktop.yml",
+        ".github/workflows/flake-hunt.yml",
+        "scripts/ci-impact.mjs",
+        "scripts/flake-ledger.mjs",
+        "test/quarantine.json",
+        "scripts/verify-artifact-handoff.mjs"
+      ],
+      "related": [
+        "KB-ARCH-008",
+        "KB-ARCH-009",
+        "KB-ARCH-011",
+        "KB-GOV-002",
+        "KB-OPS-016"
+      ],
+      "tags": [
+        "adr",
+        "ci",
+        "testing",
+        "flaky-tests"
+      ]
+    },
+    {
+      "id": "KB-ARCH-011",
+      "title": "ADR: Desktop Distribution Targets and Retired Channels",
+      "domain": "architecture",
+      "kind": "adr",
+      "status": "active",
+      "summary": "Code60 distributes signed Electron packages for five OS and architecture targets and retires the Docker image, CLI installer and login services.",
+      "updated": "2026-12-03",
+      "path": "knowledge/architecture/decisions/desktop-distribution.md",
+      "lines": 123,
+      "bytes": 6831,
+      "code_refs": [
+        "COMPATIBILITY.md",
+        "docker",
+        ".github/workflows/publish-docker.yml",
+        "src/management",
+        "src/application/provider-artifacts.ts",
+        "scripts/distribution"
+      ],
+      "related": [
+        "KB-ARCH-006",
+        "KB-ARCH-008",
+        "KB-ARCH-009",
+        "KB-ARCH-010"
+      ],
+      "tags": [
+        "adr",
+        "distribution",
+        "release",
+        "docker"
+      ]
+    },
+    {
+      "id": "KB-ARCH-012",
+      "title": "ADR: Two-Way Slack Chat Channel",
+      "domain": "architecture",
+      "kind": "adr",
+      "status": "draft",
+      "summary": "Code60 adds a two-way Slack channel over outbound Socket Mode that gives one linked Slack user full control, approvals included, in a direct message.",
+      "updated": "2026-12-03",
+      "path": "knowledge/architecture/decisions/slack-chat-channel.md",
+      "lines": 115,
+      "bytes": 6323,
+      "code_refs": [
+        "SECURITY.md",
+        "COMPATIBILITY.md",
+        "src/gateway",
+        "src/application/alerts.ts",
+        "test/boundaries.test.ts",
+        "ad-hoc-plans/slack-chat-plan.md"
+      ],
+      "related": [
+        "KB-ARCH-002",
+        "KB-ARCH-003",
+        "KB-ARCH-008",
+        "KB-ARCH-009"
+      ],
+      "tags": [
+        "adr",
+        "slack",
+        "chat",
+        "integration",
+        "security"
+      ]
+    },
+    {
+      "id": "KB-ARCH-013",
+      "title": "ADR: Execution Kernel in src/core",
+      "domain": "architecture",
+      "kind": "adr",
+      "status": "active",
+      "summary": "One kernel in src/core runs every agent session under policy and on the record; chats, workflows, helpers, automation and channels are built on it.",
+      "updated": "2026-12-04",
+      "path": "knowledge/architecture/decisions/execution-kernel.md",
+      "lines": 137,
+      "bytes": 9523,
+      "code_refs": [
+        "src/core/orchestrator.ts",
+        "src/core/run.ts",
+        "src/core/workflow-engine.ts",
+        "src/core/policy.ts",
+        "src/core/records.ts",
+        "src/core/session-resources.ts",
+        "src/agents/types.ts",
+        "test/boundaries.test.ts",
+        "ad-hoc-plans/execution-kernel-plan.md"
+      ],
+      "related": [
+        "KB-ARCH-003",
+        "KB-ARCH-005",
+        "KB-ARCH-009",
+        "KB-ARCH-012"
+      ],
+      "tags": [
+        "adr",
+        "core",
+        "kernel",
+        "orchestration",
+        "security"
+      ]
+    },
+    {
+      "id": "KB-ARCH-014",
+      "title": "ADR: One Shared Empty Folder for Background Helper Calls",
+      "domain": "architecture",
+      "kind": "adr",
+      "status": "active",
+      "summary": "Background helper calls run in one empty private temporary folder per application run, so a provider's system prompt stays identical between calls and its prompt cache can match.",
+      "updated": "2026-12-03",
+      "path": "knowledge/architecture/decisions/helper-directory.md",
+      "lines": 96,
+      "bytes": 5894,
+      "code_refs": [
+        "src/application/helper-directory.ts",
+        "src/application/helper-directory.test.ts",
+        "src/application/controller.ts",
+        "src/application/memory-service.ts",
+        "src/commuter/shared-skills.ts",
+        "test/desktop.test.ts"
+      ],
+      "related": [
+        "KB-REF-007",
+        "KB-REF-013"
+      ],
+      "tags": [
+        "adr",
+        "helpers",
+        "prompt-caching",
+        "usage"
+      ]
+    },
+    {
+      "id": "KB-ARCH-015",
+      "title": "ADR: GitHub Integration on Octokit Behind a Code60 Port",
+      "domain": "architecture",
+      "kind": "adr",
+      "status": "active",
+      "summary": "The GitHub integration grows on Octokit behind a Code60-owned port with the guarded fetch, a backend poller, and approved writes, never on the gh CLI.",
+      "updated": "2026-12-05",
+      "path": "knowledge/architecture/decisions/github-integration.md",
+      "lines": 133,
+      "bytes": 10121,
+      "code_refs": [
+        "src/application/github-port.ts",
+        "src/application/github-octokit.ts",
+        "src/application/github-device.ts",
+        "src/application/github.ts",
+        "src/application/host-github.ts",
+        "src/application/host-chat-tools.ts",
+        "src/contracts/github.ts",
+        "SECURITY.md",
+        "COMPATIBILITY.md",
+        "test/boundaries.test.ts"
+      ],
+      "related": [
+        "KB-ARCH-003",
+        "KB-ARCH-012",
+        "KB-ARCH-013",
+        "KB-REF-005"
+      ],
+      "tags": [
+        "adr",
+        "github",
+        "integration",
+        "security"
+      ]
+    },
+    {
+      "id": "KB-ARCH-016",
+      "title": "ADR: Build-Time Plugin Seam",
+      "domain": "architecture",
+      "kind": "adr",
+      "status": "active",
+      "summary": "Features can be packaged as first-party plugins that live in this repository and register through manifests known at build time; Code60 does not load outside plugin code at runtime.",
+      "updated": "2026-12-05",
+      "path": "knowledge/architecture/decisions/plugin-seam.md",
+      "lines": 115,
+      "bytes": 6440,
+      "code_refs": [
+        "src/contracts/navigation.ts",
+        "src/contracts/knowledge.ts",
+        "src/bridge/operations.ts",
+        "src/application/controller.ts",
+        "src/application/plugins/tasks/host.ts",
+        "src/application/plugins/openspec/host.ts",
+        "src/renderer/app-pages.tsx",
+        "test/boundaries.test.ts"
+      ],
+      "related": [
+        "KB-ARCH-003",
+        "KB-ARCH-004",
+        "KB-ARCH-009",
+        "KB-ARCH-013"
+      ],
+      "tags": [
+        "adr",
+        "plugins",
+        "modules",
+        "boundaries"
+      ]
+    },
+    {
       "id": "KB-OPS-001",
-      "title": "Backend Service and Scheduled Jobs Recovery",
+      "title": "Backend and Scheduled Jobs Recovery",
       "domain": "operations",
       "kind": "runbook",
       "status": "active",
-      "summary": "Diagnose and recover Code60 Backend Service registration, paused schedules, and unfinished-work blocks.",
-      "updated": "2026-11-27",
+      "summary": "Diagnose and recover the Code60 backend's in-process scheduler, paused schedules, and unfinished-work blocks.",
+      "updated": "2026-12-01",
       "path": "knowledge/operations/runbooks/scheduler.md",
-      "lines": 55,
-      "bytes": 4116,
+      "lines": 52,
+      "bytes": 3616,
       "code_refs": [
         "src/gateway/server.ts",
         "src/management/cli.ts",
@@ -400,7 +856,7 @@
       "tags": [
         "runbook",
         "scheduler",
-        "service"
+        "backend"
       ]
     },
     {
@@ -410,10 +866,10 @@
       "kind": "runbook",
       "status": "active",
       "summary": "Diagnose volume exhaustion affecting the 2 GiB scheduler floor, transcripts, databases, or diagnostics.",
-      "updated": "2026-11-27",
+      "updated": "2026-11-30",
       "path": "knowledge/operations/runbooks/low-disk.md",
       "lines": 50,
-      "bytes": 3344,
+      "bytes": 3325,
       "code_refs": [
         "src/automation/executor.ts",
         "src/application/health-check.ts"
@@ -439,7 +895,7 @@
       "updated": "2026-11-27",
       "path": "knowledge/operations/runbooks/diagnostics.md",
       "lines": 47,
-      "bytes": 2910,
+      "bytes": 2912,
       "code_refs": [
         "src/application/log-store.ts",
         "src/renderer/logs.tsx",
@@ -461,10 +917,10 @@
       "kind": "runbook",
       "status": "active",
       "summary": "Diagnose and safely recover damaged or blocked Relay storage under $XDG_STATE_HOME/code60/relay.",
-      "updated": "2026-11-27",
+      "updated": "2026-11-30",
       "path": "knowledge/operations/runbooks/relay-history.md",
       "lines": 49,
-      "bytes": 3142,
+      "bytes": 3124,
       "code_refs": [
         "src/application/relay-store.ts",
         "src/application/relay-storage.ts",
@@ -487,10 +943,10 @@
       "kind": "runbook",
       "status": "active",
       "summary": "Recover guarded User/Project mcp.json conflicts, malformed files, backups, resets, and interrupted transactions.",
-      "updated": "2026-11-27",
+      "updated": "2026-11-30",
       "path": "knowledge/operations/runbooks/mcp-storage.md",
       "lines": 57,
-      "bytes": 4325,
+      "bytes": 4300,
       "code_refs": [
         "src/application/mcp-configuration-store.ts",
         "src/application/mcp-management.ts",
@@ -516,10 +972,10 @@
       "kind": "runbook",
       "status": "active",
       "summary": "Diagnose MCP connection failures, Keychain/OAuth auth issues, cleanup verification, and safe troubleshooting reports.",
-      "updated": "2026-11-27",
+      "updated": "2026-11-30",
       "path": "knowledge/operations/runbooks/mcp-runtime-auth.md",
       "lines": 53,
-      "bytes": 4333,
+      "bytes": 4303,
       "code_refs": [
         "src/application/mcp-runtime.ts",
         "src/application/mcp-authentication.ts",
@@ -538,145 +994,32 @@
     },
     {
       "id": "KB-OPS-007",
-      "title": "Distribution Artifacts and Bootstrap Packaging",
+      "title": "Distribution Artifacts and Payload Packaging",
       "domain": "operations",
       "kind": "reference",
       "status": "active",
-      "summary": "Build, verify, and accept unpublished platform payloads and the builtins-only npm bootstrap.",
-      "updated": "2026-11-27",
+      "summary": "Build, verify, and accept the unpublished Linux x64 payload that the Docker image is made from.",
+      "updated": "2026-12-01",
       "path": "knowledge/operations/distribution/artifacts.md",
-      "lines": 70,
-      "bytes": 5921,
+      "lines": 62,
+      "bytes": 4014,
       "code_refs": [
         "scripts/package-payload.mjs",
-        "scripts/package-bootstrap.mjs",
+        "scripts/test-payload.mjs",
         "src/platform/payload-acquire.mjs",
-        "src/platform/payload-archive.mjs"
+        "src/platform/payload-archive.mjs",
+        ".github/actions/linux-payload/action.yml",
+        ".github/actions/docker-image-acceptance/action.yml"
       ],
       "related": [
-        "KB-OPS-008",
-        "KB-OPS-009"
+        "KB-OPS-012",
+        "KB-ARCH-011"
       ],
       "tags": [
         "distribution",
         "packaging",
-        "bootstrap",
+        "payload",
         "artifacts"
-      ]
-    },
-    {
-      "id": "KB-OPS-008",
-      "title": "Managed Installation Internals",
-      "domain": "operations",
-      "kind": "reference",
-      "status": "active",
-      "summary": "Managed installation layout, atomic activation, shell profile consent, and failure or uninstall recovery internals.",
-      "updated": "2026-11-27",
-      "path": "knowledge/operations/distribution/installation.md",
-      "lines": 73,
-      "bytes": 7497,
-      "code_refs": [
-        "src/management/installation.ts",
-        "src/management/install-state.ts",
-        "src/management/installed-launcher.ts",
-        "src/management/shell-integration.ts"
-      ],
-      "related": [
-        "KB-OPS-007",
-        "KB-OPS-009",
-        "KB-OPS-010",
-        "KB-OPS-011"
-      ],
-      "tags": [
-        "distribution",
-        "installation",
-        "launcher",
-        "shell"
-      ]
-    },
-    {
-      "id": "KB-OPS-009",
-      "title": "Setup and First Use",
-      "domain": "operations",
-      "kind": "runbook",
-      "status": "active",
-      "summary": "Managed setup consent, default database initialization, read-only status checks, failure handling, and validation boundaries.",
-      "updated": "2026-11-27",
-      "path": "knowledge/operations/distribution/setup.md",
-      "lines": 65,
-      "bytes": 5177,
-      "code_refs": [
-        "src/management/setup.ts",
-        "src/application/setup-database.ts",
-        "src/gateway/server.ts"
-      ],
-      "related": [
-        "KB-OPS-007",
-        "KB-OPS-008",
-        "KB-OPS-010"
-      ],
-      "tags": [
-        "distribution",
-        "setup",
-        "database",
-        "cli"
-      ]
-    },
-    {
-      "id": "KB-OPS-010",
-      "title": "Explicit Updates and Recovery",
-      "domain": "operations",
-      "kind": "runbook",
-      "status": "active",
-      "summary": "Run guarded terminal updates, inspect update state, recover interrupted activations, and respect browser read-only authority.",
-      "updated": "2026-11-27",
-      "path": "knowledge/operations/distribution/updates.md",
-      "lines": 71,
-      "bytes": 5351,
-      "code_refs": [
-        "src/management/update.ts",
-        "src/management/update-state.ts",
-        "src/platform/update-registry.ts",
-        "src/renderer/updates.tsx"
-      ],
-      "related": [
-        "KB-OPS-008",
-        "KB-OPS-009",
-        "KB-OPS-011"
-      ],
-      "tags": [
-        "distribution",
-        "updates",
-        "recovery",
-        "cli"
-      ]
-    },
-    {
-      "id": "KB-OPS-011",
-      "title": "Uninstall and Recovery",
-      "domain": "operations",
-      "kind": "runbook",
-      "status": "active",
-      "summary": "Remove managed Code60 installations safely while preserving user data, recover interrupted removals, and reinstall cleanly.",
-      "updated": "2026-11-27",
-      "path": "knowledge/operations/distribution/uninstall.md",
-      "lines": 53,
-      "bytes": 4602,
-      "code_refs": [
-        "src/management/uninstall.ts",
-        "src/management/uninstall-plan.ts",
-        "src/management/removal-state.ts"
-      ],
-      "related": [
-        "KB-OPS-008",
-        "KB-OPS-009",
-        "KB-OPS-010"
-      ],
-      "tags": [
-        "distribution",
-        "uninstall",
-        "recovery",
-        "cli"
       ]
     },
     {
@@ -686,19 +1029,19 @@
       "kind": "runbook",
       "status": "active",
       "summary": "Run, configure, build, test, and publish the optional linux/amd64 Code60 Docker image (mjholliday/code60).",
-      "updated": "2026-11-27",
+      "updated": "2026-12-05",
       "path": "knowledge/operations/distribution/docker.md",
-      "lines": 86,
-      "bytes": 5508,
+      "lines": 89,
+      "bytes": 8079,
       "code_refs": [
         "docker/Dockerfile",
         "docker/compose.yaml",
         "src/gateway/container.ts",
+        "src/gateway/preview.ts",
         "scripts/package-docker.mjs"
       ],
       "related": [
-        "KB-OPS-007",
-        "KB-OPS-009"
+        "KB-OPS-007"
       ],
       "tags": [
         "distribution",
@@ -713,24 +1056,28 @@
       "domain": "operations",
       "kind": "runbook",
       "status": "active",
-      "summary": "Release preparation checklist, tag-and-dispatch validation workflow, native and Linux acceptance gates, and Docker Hub publishing.",
-      "updated": "2026-11-27",
+      "summary": "Release checklist, version and hotfix conventions, tag-and-dispatch validation, Linux image gates, Docker Hub publishing, and attaching desktop packages to releases.",
+      "updated": "2026-12-03",
       "path": "knowledge/operations/releasing.md",
-      "lines": 71,
-      "bytes": 6499,
+      "lines": 91,
+      "bytes": 7108,
       "code_refs": [
         ".github/workflows/release.yml",
-        ".github/workflows/native-tests.yml",
+        "scripts/release/common.mjs",
+        "scripts/release/docker-tags.mjs",
+        ".github/actions/linux-payload/action.yml",
+        ".github/actions/docker-image-acceptance/action.yml",
         ".github/workflows/publish-docker.yml",
+        ".github/workflows/attach-desktop.yml",
+        "scripts/release/attach-desktop.mjs",
+        "scripts/release/desktop-assets.mjs",
         "scripts/verify-artifact-handoff.mjs"
       ],
       "related": [
         "KB-OPS-007",
-        "KB-OPS-008",
-        "KB-OPS-009",
-        "KB-OPS-010",
-        "KB-OPS-011",
-        "KB-OPS-012"
+        "KB-OPS-012",
+        "KB-OPS-016",
+        "KB-GOV-004"
       ],
       "tags": [
         "release",
@@ -740,16 +1087,166 @@
       ]
     },
     {
+      "id": "KB-OPS-014",
+      "title": "Desktop Packages",
+      "domain": "operations",
+      "kind": "reference",
+      "status": "active",
+      "summary": "Build, run and smoke-test the unsigned Electron desktop package for macOS arm64, Linux x64 and arm64, and Windows x64 and arm64.",
+      "updated": "2026-12-02",
+      "path": "knowledge/operations/distribution/desktop.md",
+      "lines": 110,
+      "bytes": 8591,
+      "code_refs": [
+        "scripts/package-desktop.mjs",
+        "scripts/test-desktop.mjs",
+        "scripts/test-shell.mjs",
+        "scripts/shell.mjs",
+        "src/shell",
+        ".github/workflows/desktop.yml"
+      ],
+      "related": [
+        "KB-OPS-007",
+        "KB-ARCH-008",
+        "KB-ARCH-010",
+        "KB-ARCH-011"
+      ],
+      "tags": [
+        "distribution",
+        "desktop",
+        "electron",
+        "packaging"
+      ]
+    },
+    {
+      "id": "KB-OPS-015",
+      "title": "Code60 on Windows",
+      "domain": "operations",
+      "kind": "runbook",
+      "status": "active",
+      "summary": "Install, start, stop, update and uninstall Code60 on Windows 10 or 11 from the unsigned per-user installer or from source, and where its data lives.",
+      "updated": "2026-12-03",
+      "path": "knowledge/operations/distribution/windows.md",
+      "lines": 92,
+      "bytes": 4980,
+      "code_refs": [
+        "scripts/package-desktop.mjs",
+        "scripts/test-desktop.mjs",
+        "src/platform/code60-paths.ts",
+        "src/shell/runtime.ts",
+        ".github/workflows/desktop.yml"
+      ],
+      "related": [
+        "KB-OPS-014",
+        "KB-ARCH-009",
+        "KB-ARCH-011"
+      ],
+      "tags": [
+        "distribution",
+        "windows",
+        "desktop",
+        "runbook"
+      ]
+    },
+    {
+      "id": "KB-OPS-016",
+      "title": "Branching Strategy",
+      "domain": "operations",
+      "kind": "runbook",
+      "status": "active",
+      "summary": "Branch types, which changes go to main versus a long-lived next/X.Y release branch, how to sync and land a release branch, and why hotfixes on main are never blocked by the next release.",
+      "updated": "2026-12-03",
+      "path": "knowledge/operations/branching.md",
+      "lines": 106,
+      "bytes": 5859,
+      "code_refs": [
+        ".github/rulesets/protected-branches.json",
+        ".github/rulesets/next-release-branches.json",
+        ".github/workflows/ci.yml",
+        "scripts/release/common.mjs"
+      ],
+      "related": [
+        "KB-GOV-004",
+        "KB-OPS-013",
+        "KB-ARCH-010"
+      ],
+      "tags": [
+        "git",
+        "branching",
+        "release",
+        "hotfix"
+      ]
+    },
+    {
+      "id": "KB-OPS-017",
+      "title": "Prompt Evals",
+      "domain": "operations",
+      "kind": "runbook",
+      "status": "active",
+      "summary": "How to add or change a prompt Code60 sends to a model, write eval cases for it, run the billed live evals with --record, read the evals status report, and ask for a waiver.",
+      "updated": "2026-12-04",
+      "path": "knowledge/operations/prompt-evals.md",
+      "lines": 72,
+      "bytes": 3891,
+      "code_refs": [
+        "src/contracts/prompt-evals.ts",
+        "src/contracts/prompt-catalog.ts",
+        "scripts/check-prompt-evals.mjs",
+        "scripts/eval-live.mjs",
+        "scripts/eval-records.mjs",
+        "scripts/check-prompt-seam.mjs"
+      ],
+      "related": [
+        "KB-GOV-005",
+        "KB-GOV-002"
+      ],
+      "tags": [
+        "prompts",
+        "evals",
+        "llm"
+      ]
+    },
+    {
+      "id": "KB-OPS-018",
+      "title": "Contributor Dev Telemetry",
+      "domain": "operations",
+      "kind": "runbook",
+      "status": "active",
+      "summary": "Turn on full-fidelity local telemetry while developing Code60, then let a coding agent read it with `npm run telemetry` to find errors, slow paths and runtime problems.",
+      "updated": "2026-12-04",
+      "path": "knowledge/operations/runbooks/dev-telemetry.md",
+      "lines": 88,
+      "bytes": 5781,
+      "code_refs": [
+        "src/platform/dev-telemetry.ts",
+        "src/contracts/dev-telemetry.ts",
+        "src/management/telemetry.ts",
+        "src/management/telemetry-analysis.ts",
+        "src/renderer/dev-telemetry.ts",
+        "src/core/run-telemetry.ts"
+      ],
+      "related": [
+        "KB-OPS-003",
+        "KB-GOV-002"
+      ],
+      "tags": [
+        "runbook",
+        "diagnostics",
+        "telemetry",
+        "performance"
+      ]
+    },
+    {
       "id": "KB-REF-001",
       "title": "Capabilities: Orchestration and Chat",
       "domain": "reference",
       "kind": "reference",
       "status": "active",
-      "summary": "Generated capability specs for Relay, Assistants, Custom Assistants, Projects, Workers, auto-approval, activity display, and file attachments.",
-      "updated": "2026-11-27",
+      "summary": "Generated capability specs for Relay, Assistants, Custom Assistants, Projects, Workers, auto-approval, activity display, and file attachments. Project Tasks is under Plugins (KB-REF-020).",
+      "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/orchestration.md",
       "lines": 136,
-      "bytes": 7750,
+      "bytes": 9620,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
@@ -767,11 +1264,11 @@
       "domain": "reference",
       "kind": "reference",
       "status": "active",
-      "summary": "Generated capability specs for navigation, history, Files, Terminal, Memory Recall, Plans, Reviews, and Undo.",
-      "updated": "2026-11-27",
+      "summary": "Generated capability specs for navigation, history, Files, Terminal, Memory Recall, Plans, Reviews, Undo, and Clone Code60.",
+      "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/workspace.md",
-      "lines": 136,
-      "bytes": 8479,
+      "lines": 150,
+      "bytes": 10235,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
@@ -789,11 +1286,11 @@
       "domain": "reference",
       "kind": "reference",
       "status": "active",
-      "summary": "Generated capability specs for Commands, Tactics, Internal Prompts, Configurations, model defaults, Memory, handoff, and Settings.",
-      "updated": "2026-11-27",
+      "summary": "Generated capability specs for Commands, System Prompts, Configurations, model defaults, Memory, handoff, and Settings.",
+      "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/customization.md",
-      "lines": 136,
-      "bytes": 7303,
+      "lines": 150,
+      "bytes": 9913,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
@@ -812,10 +1309,10 @@
       "kind": "reference",
       "status": "active",
       "summary": "Generated capability specs for recurring Scheduled Jobs, native multi-step Workflows, and Core Heartbeat maintenance inside Code60 Gateway.",
-      "updated": "2026-11-27",
+      "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/automation.md",
       "lines": 67,
-      "bytes": 6917,
+      "bytes": 7511,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
@@ -830,15 +1327,15 @@
     },
     {
       "id": "KB-REF-005",
-      "title": "Capabilities: MCP Servers and Browser Automation",
+      "title": "Capabilities: MCP Servers, Browser Automation, and GitHub",
       "domain": "reference",
       "kind": "reference",
       "status": "active",
-      "summary": "Generated capability specs for backend-owned MCP server management and conversational Playwright browser automation.",
-      "updated": "2026-11-27",
+      "summary": "Generated capability specs for backend-owned MCP server management, conversational Playwright browser automation, and the GitHub integration.",
+      "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/connectors.md",
-      "lines": 52,
-      "bytes": 6261,
+      "lines": 67,
+      "bytes": 10222,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
@@ -847,6 +1344,7 @@
         "capabilities",
         "mcp",
         "browser",
+        "github",
         "reference"
       ]
     },
@@ -856,11 +1354,11 @@
       "domain": "reference",
       "kind": "reference",
       "status": "active",
-      "summary": "Generated capability specs for catalog coding-agent providers and Web Server (Beta) private-LAN access.",
-      "updated": "2026-11-27",
+      "summary": "Generated capability specs for catalog coding-agent providers, the offline Decision Model, Remote Access (Beta) private-LAN access and Container Preview.",
+      "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/providers-and-access.md",
-      "lines": 52,
-      "bytes": 4264,
+      "lines": 81,
+      "bytes": 8870,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
@@ -868,6 +1366,7 @@
       "tags": [
         "capabilities",
         "providers",
+        "models",
         "lan",
         "reference"
       ]
@@ -878,11 +1377,11 @@
       "domain": "reference",
       "kind": "reference",
       "status": "active",
-      "summary": "Generated capability specs for browser/backend lifecycle, Updates, Uninstall, System Manager, Health Check, Usage, and Alerts.",
-      "updated": "2026-11-27",
+      "summary": "Generated capability specs for browser/backend lifecycle, Updates, Services, Health Check, Debugger, Usage, and Alerts.",
+      "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/runtime.md",
       "lines": 123,
-      "bytes": 9503,
+      "bytes": 10230,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
@@ -902,10 +1401,10 @@
       "kind": "reference",
       "status": "active",
       "summary": "Generated capability specs for Data Viewer, Search, Vector Codebase Search, Diagnostic Logs, Self-Knowledge, Retrieval Tests, Memory Tester, and Mission Control.",
-      "updated": "2026-11-27",
+      "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/inspection.md",
       "lines": 150,
-      "bytes": 8061,
+      "bytes": 9027,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
@@ -924,10 +1423,10 @@
       "kind": "reference",
       "status": "active",
       "summary": "Frequently asked questions on what Code60 is, supported platforms, system and software requirements, Docker, CLI, and app format.",
-      "updated": "2026-11-28",
+      "updated": "2026-12-05",
       "path": "knowledge/reference/faq/overview-and-setup.md",
-      "lines": 103,
-      "bytes": 6335,
+      "lines": 108,
+      "bytes": 7665,
       "code_refs": [
         "src/management/cli.ts",
         "src/gateway/server.ts",
@@ -935,7 +1434,6 @@
       ],
       "related": [
         "KB-REF-010",
-        "KB-OPS-009",
         "KB-OPS-012"
       ],
       "tags": [
@@ -951,15 +1449,16 @@
       "kind": "reference",
       "status": "active",
       "summary": "Frequently asked questions on repository setup, Git worktree lifecycle, local storage locations, and disk usage.",
-      "updated": "2026-11-28",
+      "updated": "2026-12-05",
       "path": "knowledge/reference/faq/workspaces-and-storage.md",
-      "lines": 80,
-      "bytes": 6267,
+      "lines": 91,
+      "bytes": 7340,
       "code_refs": [
         "src/git/tasks.ts",
         "src/application/health-check.ts",
         "src/application/log-store.ts",
-        "src/contracts/usage.ts"
+        "src/contracts/usage.ts",
+        "src/application/plugins/tasks/host.ts"
       ],
       "related": [
         "KB-REF-009",
@@ -979,10 +1478,10 @@
       "kind": "reference",
       "status": "active",
       "summary": "Frequently asked questions on Code60 auto-approval, agent sandboxing boundaries, and Agent Provider sandbox controls.",
-      "updated": "2026-11-28",
+      "updated": "2026-12-05",
       "path": "knowledge/reference/faq/permissions-and-sandboxing.md",
       "lines": 63,
-      "bytes": 4812,
+      "bytes": 5028,
       "code_refs": [
         "src/core/config.ts",
         "src/core/orchestrator.ts",
@@ -1006,10 +1505,10 @@
       "kind": "reference",
       "status": "active",
       "summary": "Frequently asked questions on Code60's browser, API, process, MCP, and packaging safeguards and how Code60 handles secrets.",
-      "updated": "2026-11-28",
+      "updated": "2026-12-05",
       "path": "knowledge/reference/faq/security-and-secrets.md",
-      "lines": 67,
-      "bytes": 5700,
+      "lines": 69,
+      "bytes": 6263,
       "code_refs": [
         "src/gateway/server.ts",
         "src/application/mcp-gateway.ts",
@@ -1032,10 +1531,10 @@
       "kind": "reference",
       "status": "active",
       "summary": "Frequently asked questions on Apache-2.0 commercial use, cost, token usage impact, and local usage monitoring.",
-      "updated": "2026-11-28",
+      "updated": "2026-12-05",
       "path": "knowledge/reference/faq/licensing-and-usage.md",
-      "lines": 72,
-      "bytes": 4918,
+      "lines": 73,
+      "bytes": 5113,
       "code_refs": [
         "src/contracts/usage.ts",
         "src/core/usage-store.ts",
@@ -1057,16 +1556,18 @@
       "domain": "reference",
       "kind": "reference",
       "status": "active",
-      "summary": "Frequently asked questions on Code60 workers versus provider subagents, browser automation, MCP support, and concurrency limits.",
-      "updated": "2026-11-28",
+      "summary": "Frequently asked questions on Code60 workers versus provider subagents, browser automation, MCP support, the GitHub connection, and concurrency limits.",
+      "updated": "2026-12-05",
       "path": "knowledge/reference/faq/orchestration-and-workers.md",
-      "lines": 78,
-      "bytes": 6198,
+      "lines": 105,
+      "bytes": 9493,
       "code_refs": [
         "src/core/orchestrator.ts",
+        "src/core/index.ts",
         "src/core/config.ts",
         "src/contracts/automation.ts",
-        "src/application/mcp-gateway.ts"
+        "src/application/mcp-gateway.ts",
+        "src/application/github.ts"
       ],
       "related": [
         "KB-REF-011",
@@ -1077,7 +1578,8 @@
         "faq",
         "orchestration",
         "workers",
-        "mcp"
+        "mcp",
+        "github"
       ]
     },
     {
@@ -1087,10 +1589,10 @@
       "kind": "reference",
       "status": "active",
       "summary": "Frequently asked questions on context sent to agents, triggers, long conversation history, and automatic context handoff.",
-      "updated": "2026-11-28",
+      "updated": "2026-12-05",
       "path": "knowledge/reference/faq/context-and-history.md",
-      "lines": 75,
-      "bytes": 7356,
+      "lines": 86,
+      "bytes": 8674,
       "code_refs": [
         "src/application/memory-limits.ts",
         "src/application/relay-service.ts",
@@ -1114,10 +1616,10 @@
       "kind": "reference",
       "status": "active",
       "summary": "Frequently asked questions on Code60 Plans versus Workflows, provider planning modes, and Scheduled Jobs execution and recovery.",
-      "updated": "2026-11-28",
+      "updated": "2026-12-05",
       "path": "knowledge/reference/faq/plans-workflows-and-schedules.md",
-      "lines": 84,
-      "bytes": 6784,
+      "lines": 86,
+      "bytes": 6878,
       "code_refs": [
         "src/core/workflow-engine.ts",
         "src/application/plans.ts",
@@ -1140,13 +1642,14 @@
       "domain": "reference",
       "kind": "reference",
       "status": "active",
-      "summary": "Frequently asked questions on accessibility support, programming languages, bug reports, security disclosures, and feature requests.",
-      "updated": "2026-11-28",
+      "summary": "Frequently asked questions on accessibility support, programming languages, troubleshooting with the Debugger, bug reports, security disclosures, and feature requests.",
+      "updated": "2026-12-05",
       "path": "knowledge/reference/faq/accessibility-and-support.md",
-      "lines": 70,
-      "bytes": 4850,
+      "lines": 86,
+      "bytes": 6644,
       "code_refs": [
         "src/renderer/app.tsx",
+        "src/renderer/debugger.tsx",
         "package.json"
       ],
       "related": [
@@ -1166,12 +1669,13 @@
       "kind": "reference",
       "status": "active",
       "summary": "Frequently asked questions on Code60's standard Agent Provider catalog, local model harnesses, and repository or user-level skills.",
-      "updated": "2026-11-28",
+      "updated": "2026-12-04",
       "path": "knowledge/reference/faq/provider-support.md",
-      "lines": 65,
-      "bytes": 4698,
+      "lines": 69,
+      "bytes": 5162,
       "code_refs": [
         "src/application/provider-catalog.ts",
+        "src/application/code60-provider.ts",
         "src/application/provider-setup-policy.ts"
       ],
       "related": [
@@ -1190,13 +1694,14 @@
       "domain": "reference",
       "kind": "reference",
       "status": "active",
-      "summary": "Per-provider ACP authentication steps and credential boundaries for Antigravity, Claude, Codex, Copilot, Droid, Kiro, OpenCode, and Cursor.",
-      "updated": "2026-11-28",
+      "summary": "Per-provider ACP authentication steps and credential boundaries for Code60 Agent, Antigravity, Claude, Codex, Copilot, Droid, Kiro, OpenCode, and Cursor.",
+      "updated": "2026-12-05",
       "path": "knowledge/reference/faq/provider-authentication.md",
-      "lines": 107,
-      "bytes": 7070,
+      "lines": 130,
+      "bytes": 9134,
       "code_refs": [
         "src/application/provider-catalog.ts",
+        "src/application/code60-provider.ts",
         "src/application/provider-setup-policy.ts",
         "src/application/provider-artifacts.ts",
         "src/application/codex-provider.ts"
@@ -1209,6 +1714,28 @@
         "faq",
         "providers",
         "authentication"
+      ]
+    },
+    {
+      "id": "KB-REF-020",
+      "title": "Capabilities: Plugins",
+      "domain": "reference",
+      "kind": "reference",
+      "status": "active",
+      "summary": "Generated capability specs for Settings → Plugins, which switches first-party plugins on and off (KB-ARCH-016), and the Project Tasks and OpenSpec plugins.",
+      "updated": "2026-11-30",
+      "path": "knowledge/reference/capabilities/plugins.md",
+      "lines": 66,
+      "bytes": 5024,
+      "code_refs": [
+        "src/contracts/knowledge.ts",
+        "src/contracts/navigation.ts"
+      ],
+      "tags": [
+        "capabilities",
+        "plugins",
+        "settings",
+        "reference"
       ]
     }
   ]

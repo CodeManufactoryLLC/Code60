@@ -10,16 +10,27 @@ import {
   workflowDraftReplySchema,
 } from "../bridge/index.js";
 import { randomId } from "./browser-platform.js";
-import { Button as AppButton } from "./carbon/button.js";
-import { Checkbox as CarbonCheckbox } from "./carbon/choices.js";
-import { Select as CarbonSelect, TextInput as CarbonTextInput } from "./carbon/fields.js";
-import { Textarea as CarbonTextArea } from "./carbon/textarea.js";
-import { ChatTurn, EmbeddedChat } from "./embedded-chat.js";
-import { Modal } from "./modal.js";
+import { errorMessage } from "./error-message.js";
+import { ErrorNotice } from "./error-notice.js";
 import { emptyWorkflowTask, WorkflowTaskEditor } from "./workflow-task-editor.js";
+import {
+  focusWorkflowWizardPage,
+  mergeGeneratedWorkflow,
+  type WorkflowWizardStep,
+  workflowWizardActions,
+  workflowWizardBlocker,
+} from "./workflow-wizard.js";
+import {
+  WorkflowAdvancedSettings,
+  WorkflowDescribePage,
+  type WorkflowDraftMessage,
+  WorkflowSetupPage,
+  WorkflowStartSummary,
+  WorkflowWizardNav,
+  WorkflowWizardProgress,
+} from "./workflow-wizard-pages.js";
 
-type Message = { id: string; role: "user" | "assistant"; text: string };
-const emptyTask = emptyWorkflowTask;
+/** New workflow wizard: Setup, Describe, Tasks, then Start (with optional advanced settings). */
 export function WorkflowForm({
   api,
   initialDefinition,
@@ -45,11 +56,15 @@ export function WorkflowForm({
   const revision = useRef(0);
   const alive = useRef(true);
   const generation = useRef<string | null>(null);
+  const titleOwned = useRef(!!initialDefinition?.name.trim());
+  const root = useRef<HTMLElement>(null);
+  const shown = useRef(false);
+  const [step, setStep] = useState<WorkflowWizardStep>(0);
   const [draft, setDraft] = useState<WorkflowDraft>(() => ({
     name: "",
     repositoryToken: randomId(),
     ...(defaultProvider ? { provider: defaultProvider } : {}),
-    tasks: [emptyTask()],
+    tasks: [emptyWorkflowTask()],
     repairs: 2,
     retries: 2,
     autoApprove: true,
@@ -57,9 +72,9 @@ export function WorkflowForm({
   }));
   const [repository, setRepository] = useState<WorkflowRepository | null>(null);
   const [review, setReview] = useState<WorkflowReview | null>(null);
-  const [messages, setMessages] = useState<Message[]>([]);
+  const [messages, setMessages] = useState<WorkflowDraftMessage[]>([]);
   const [prompt, setPrompt] = useState("");
-  const [chat, setChat] = useState(false);
+  const [advanced, setAdvanced] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -86,6 +101,13 @@ export function WorkflowForm({
       void api.workflow({ action: "cancelDraft", formId }).catch(() => {});
     }
   }, [active, providerReady, api, formId]);
+  // Each page change moves focus to the wizard, except the Describe page,
+  // whose prompt takes focus so the operator can start typing at once. The
+  // wizard owns this move because the clicked Next button still holds focus.
+  useEffect(() => {
+    if (shown.current) focusWorkflowWizardPage(root.current, step, providerReady);
+    shown.current = true;
+  }, [step, providerReady]);
   const change = (next: WorkflowDraft) => {
     revision.current++;
     setDraft(next);
@@ -101,8 +123,7 @@ export function WorkflowForm({
     try {
       await operation();
     } catch (cause) {
-      if (alive.current)
-        setError(cause instanceof Error ? cause.message : "Workflow action failed");
+      if (alive.current) setError(errorMessage(cause, "Could not complete the workflow action."));
     } finally {
       if (alive.current) setBusy(false);
     }
@@ -137,15 +158,13 @@ export function WorkflowForm({
           { id: randomId(), role: "assistant" as const, text: result.message },
         ].slice(-20),
       );
-      if (result.draft) {
-        change({ ...draft, ...result.draft });
-      }
+      if (result.draft) change(mergeGeneratedWorkflow(draft, result.draft, titleOwned.current));
       return true;
     } catch (cause) {
       if (alive.current && generation.current === requestId) {
         setMessages(messages);
         setPrompt((current) => current || text);
-        setError(cause instanceof Error ? cause.message : "Could not create workflow draft");
+        setError(errorMessage(cause, "Could not create workflow draft"));
       }
       return false;
     } finally {
@@ -168,216 +187,88 @@ export function WorkflowForm({
     if (!id) return "No verified provider";
     return providers.find((p) => p.id === id)?.name ?? id;
   };
-  const closeChat = () => {
-    cancelDraft();
-    setChat(false);
-  };
+  const blocker = workflowWizardBlocker(step, {
+    repositorySelected: !!repository,
+    providerSelected:
+      providerReady && readyProviders.some((provider) => provider.id === selectedProvider),
+    tasks: draft.tasks,
+  });
+  const actions = workflowWizardActions({
+    api,
+    formId,
+    draft,
+    step,
+    review,
+    revision,
+    alive,
+    generation,
+    titleOwned,
+    change,
+    cancelDraft,
+    perform,
+    setStep,
+    setError,
+    setReview,
+    setRepository,
+    setAdvanced,
+    onCreated,
+  });
+  const repositoryLabel = review?.repository ?? repository?.label;
+
   return (
-    <section className="workflow-form" aria-label="New workflow">
-      <div className="workflow-actions">
-        <AppButton type="button" disabled={busy} onClick={() => setChat(true)}>
-          Create with prompt
-        </AppButton>
-        <AppButton type="button" disabled={busy} onClick={onClose}>
-          Close form
-        </AppButton>
-      </div>
+    <section
+      ref={root}
+      tabIndex={-1}
+      className="workflow-form workflow-wizard"
+      aria-label="New workflow"
+    >
+      <WorkflowWizardProgress step={step} />
       <fieldset disabled={busy}>
-        <div>
-          <CarbonTextInput
-            labelText={<>Workflow name</>}
-            value={draft.name}
-            maxLength={160}
-            onChange={(event) => change({ ...draft, name: event.target.value })}
+        {step === 0 && (
+          <WorkflowSetupPage
+            formId={formId}
+            repositoryLabel={repository?.label}
+            providers={providers}
+            selectedProvider={selectedProvider}
+            title={draft.name}
+            actions={actions}
+            onProvider={onProvider}
           />
-        </div>
-        <div className="workflow-actions">
-          <CarbonSelect
-            id={`${formId}-provider`}
-            labelText="Provider"
-            value={selectedProvider}
-            disabled={!readyProviders.length}
-            onChange={(event) => change({ ...draft, provider: event.target.value || undefined })}
-          >
-            {!readyProviders.length && <option value="">No verified provider</option>}
-            {providers.map((provider) => (
-              <option key={provider.id} value={provider.id} disabled={!provider.ready}>
-                {provider.ready ? provider.name : `${provider.name} (connect in Providers)`}
-              </option>
-            ))}
-          </CarbonSelect>
-          {!readyProviders.length && (
-            <AppButton type="button" onClick={onProvider}>
-              Connect a provider
-            </AppButton>
-          )}
-        </div>
-        <div className="workflow-actions">
-          <AppButton
-            type="button"
-            onClick={() =>
-              void perform(async () => {
-                cancelDraft();
-                const choice = (await api.workflow({
-                  action: "pickRepository",
-                  formId,
-                })) as WorkflowRepository | null;
-                if (alive.current && choice) {
-                  setRepository(choice);
-                  change({ ...draft, repositoryToken: choice.token });
-                }
-              })
-            }
-          >
-            Choose repository
-          </AppButton>
-          <span>{repository?.label ?? "No repository selected"}</span>
-        </div>
-        <WorkflowTaskEditor tasks={draft.tasks} onChange={(tasks) => change({ ...draft, tasks })} />
-        <div className="workflow-actions">
-          <div>
-            <CarbonTextInput
-              labelText={<>Repairs per worker</>}
-              type="number"
-              min={0}
-              max={30}
-              value={draft.repairs}
-              onChange={(event) => change({ ...draft, repairs: Number(event.target.value) })}
-            />
-          </div>
-          <div>
-            <CarbonTextInput
-              labelText={<>Fresh-session retries</>}
-              type="number"
-              min={0}
-              max={30}
-              value={draft.retries}
-              onChange={(event) => change({ ...draft, retries: Number(event.target.value) })}
-            />
-          </div>
-        </div>
-        <div className="workflow-check">
-          <CarbonCheckbox
-            labelText={<>Automatically approve harness permissions</>}
-            checked={draft.autoApprove}
-            onChange={(event) => change({ ...draft, autoApprove: event.target.checked })}
+        )}
+        {step === 1 && (
+          <WorkflowDescribePage
+            active={active}
+            providerReady={providerReady}
+            messages={messages}
+            generating={generating}
+            prompt={prompt}
+            openLink={api.openWebLink}
+            onPrompt={setPrompt}
+            onSend={generate}
+            onStop={cancelDraft}
+            onProvider={onProvider}
           />
-        </div>
-        <AppButton
-          type="button"
-          disabled={!repository}
-          onClick={() =>
-            void perform(async () => {
-              const ticket = revision.current;
-              const next = (await api.workflow({
-                action: "review",
-                formId,
-                revision: ticket,
-                draft,
-              })) as WorkflowReview;
-              if (alive.current && revision.current === ticket) setReview(next);
-            })
-          }
-        >
-          Review workflow
-        </AppButton>
+        )}
+        {step === 2 && <WorkflowTaskEditor tasks={draft.tasks} onChange={actions.setTasks} />}
+        {step === 3 && (
+          <WorkflowStartSummary
+            formId={formId}
+            draft={draft}
+            repositoryLabel={repositoryLabel}
+            providerLabel={providerLabel(draft.provider)}
+          />
+        )}
       </fieldset>
-      {review && (
-        <section aria-label="Workflow approval" className="workflow-review">
-          <h3>{review.draft.name}</h3>
-          <dl>
-            <dt>Repository</dt>
-            <dd>{review.repository}</dd>
-            <dt>Baseline</dt>
-            <dd>Current saved files</dd>
-            <dt>Execution</dt>
-            <dd>Dedicated worktree; continues while the browser is closed</dd>
-            <dt>Provider</dt>
-            <dd>{providerLabel(review.draft.provider)}</dd>
-            <dt>Automatic permission approvals</dt>
-            <dd>{review.draft.autoApprove ? "Enabled" : "Disabled"}</dd>
-            <dt>Repairs / retries</dt>
-            <dd>
-              {review.draft.repairs} / {review.draft.retries}
-            </dd>
-          </dl>
-          <ol>
-            {review.draft.tasks.map((task, index) => (
-              // biome-ignore lint/suspicious/noArrayIndexKey: Reviewed task indices are immutable and task names may repeat.
-              <li key={`${formId}-review-${index}`}>
-                <strong>{task.name}</strong>
-                <pre>{task.instructions}</pre>
-                <pre>{task.verify}</pre>
-                <pre>{task.checks?.join("\n")}</pre>
-              </li>
-            ))}
-          </ol>
-          <AppButton
-            type="button"
-            disabled={busy}
-            onClick={() =>
-              void perform(async () => {
-                const record = (await api.workflow({
-                  action: "start",
-                  formId,
-                  revision: revision.current,
-                  approvalId: review.approvalId,
-                })) as WorkflowRecord;
-                if (alive.current) onCreated(record);
-              })
-            }
-          >
-            {busy ? "Starting…" : "Start workflow"}
-          </AppButton>
-        </section>
-      )}
-      {error && !chat && <p role="alert">{error}</p>}
-      {chat && active && (
-        <Modal
-          footer={
-            !providerReady && (
-              <AppButton
-                variant="primary"
-                type="button"
-                onClick={() => {
-                  closeChat();
-                  onProvider();
-                }}
-              >
-                Connect a provider
-              </AppButton>
-            )
-          }
-          title="Create with prompt"
-          busy={false}
-          onClose={closeChat}
-          closeLabel="Close chat"
-        >
-          {error && <p role="alert">{error}</p>}
-          {providerReady && (
-            <div className="workflow-draft-chat">
-              <EmbeddedChat
-                active
-                label="Describe the workflow"
-                draft={prompt}
-                onEdit={setPrompt}
-                onSend={generate}
-                canSend={!generating}
-                disabled={false}
-                focus
-                limit={16_000}
-                stop={generating ? cancelDraft : undefined}
-              >
-                {messages.map((message) => (
-                  <ChatTurn key={message.id} from={message.role}>
-                    <p>{message.text}</p>
-                  </ChatTurn>
-                ))}
-              </EmbeddedChat>
-            </div>
-          )}
-        </Modal>
-      )}
+      {error && !advanced && <ErrorNotice message={error} />}
+      {blocker && step > 0 && !error && <p className="workflow-wizard-hint">{blocker}</p>}
+      <WorkflowWizardNav
+        step={step}
+        busy={busy}
+        blocked={blocker !== null}
+        actions={actions}
+        onClose={onClose}
+      />
+      {advanced && active && <WorkflowAdvancedSettings draft={draft} actions={actions} />}
     </section>
   );
 }

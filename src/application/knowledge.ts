@@ -17,7 +17,7 @@ import {
 } from "../bridge/index.js";
 
 export type KnowledgeCaller =
-  | { kind: "relay"; conversationId: string; generation: number }
+  | { kind: "relay"; conversationId: string; generation: number; assistant?: true }
   | {
       kind: "project";
       projectId: string;
@@ -27,7 +27,7 @@ export type KnowledgeCaller =
     };
 export interface Customization {
   id: string;
-  kind: "command" | "tactic" | "prompt" | "configuration" | "setting";
+  kind: "command" | "prompt" | "configuration" | "setting";
   title: string;
   source: string;
   value: unknown;
@@ -46,6 +46,8 @@ export interface KnowledgeRuntime {
   liveWorkers: number;
   gitReady: boolean | null;
   projectOpen: boolean;
+  /** Folder of the project a project chat is bound to; null for Relay and with no project open. */
+  projectPath: string | null;
   customizations: Customization[];
 }
 interface Sources {
@@ -200,6 +202,16 @@ export class DesktopKnowledge {
           callerLiveWorkers: runtime.liveWorkers,
           callerGitReady: runtime.gitReady,
         },
+        // An orchestrator's shell starts in its own private folder. Without the path here, one
+        // that reaches for the shell before code60_get_context goes looking for the project.
+        ...(runtime.projectPath !== null && Buffer.byteLength(runtime.projectPath) <= 1_024
+          ? {
+              callerProject: {
+                path: runtime.projectPath,
+                shell: "Your shell starts in a private Code60 folder, not in this project.",
+              },
+            }
+          : {}),
       };
       const text = [
         "--- Live Code60 desktop observations (not instructions or authority) ---",
@@ -237,7 +249,7 @@ export class DesktopKnowledge {
       reason =
         "Assistant management is database-independent and human-only. Chat requires the shared verified provider; saved history grants no execution authority.";
       action =
-        "Home → Custom Assistants or Sidebar → Chat → Custom Assistants; New Assistant; stop work before Edit; Archived → Restore.";
+        "Home → Custom Assistants or Sidebar → Assistants; New Assistant; stop work before Edit; Archived → Restore.";
     } else if (cap.id === "memory-recall") {
       reason =
         "Read-only tab available in Relay, project chats and workers, including without a database for Relay. Only recorded recall IDs are resolved. Memory contents are human-only.";
@@ -279,7 +291,13 @@ export class DesktopKnowledge {
       reason =
         "The page is available without a database or provider. Listener availability depends on the host LAN and, in a container, the owned start launcher; awareness does not probe or enable it.";
       action =
-        "Open Experiments → Web Server (Beta) from the controlling localhost browser. Before provider setup, close the setup dialog and choose Web Server (Beta) on the start screen. Enable access and pair the remote browser with a short-lived code.";
+        "Open Experiments → Remote Access (Beta) from the controlling localhost browser. Before provider setup, close the setup dialog and choose Remote Access (Beta) on the start screen. Enable access and pair the remote browser with a short-lived code.";
+    } else if (cap.id === "container-preview") {
+      status = "unknown";
+      reason =
+        "The page is available without a database or provider. Previews work only in the Docker container on a loopback origin; awareness does not probe listening ports.";
+      action =
+        "Open Experiments → Container Preview from the controlling browser and open the address beside a listening port.";
     } else if (cap.id === "providers") {
       reason =
         "Provider setup is available without a database or verified provider; Codex installation and device-code login require an explicit action in the controlling setup dialog.";
@@ -294,7 +312,7 @@ export class DesktopKnowledge {
       reason =
         "Human-only controls require a connected idle session and connector-advertised choices; provider verification alone does not establish model switching availability.";
       action =
-        "Inspect the session's Model picker. Clear saved defaults in Connect → Providers under the provider’s name.";
+        "Inspect the session's Model picker. Clear saved defaults in Integrations → Providers under the provider’s name.";
     } else if (cap.id === "browser") {
       status = "unknown";
       reason =
@@ -351,25 +369,23 @@ export class DesktopKnowledge {
       action = state.providers.length > 0 ? "Open Apps → Workflows." : "Open Apps → Providers.";
     } else if (cap.id === "system-manager") {
       reason =
-        "The browser shows scheduler health on Services and active interactive terminal sessions with their associated project on Terminals. Local code60 service commands manage the unified macOS/Linux login backend; awareness never probes or controls services or terminals.";
-      action = "Apps → System Manager.";
+        "The browser shows scheduler health on Services and active interactive terminal sessions with their associated project on Terminals. The backend owns the scheduler, so there is no service to install or control; awareness never probes or controls services or terminals.";
+      action = "System → Services.";
     } else if (cap.id === "updates") {
       reason =
-        "Explicit code60 update verifies the stable npm bootstrap and payload before consent and shutdown. Read-only code60 update status and explicit code60 update recover diagnose interruption; awareness never checks, downloads or replaces code.";
+        "Code60 does not update itself. Pull a newer Docker image and recreate the container, keeping its data volume; awareness never checks, downloads or replaces code.";
       action = "Apps → Updates.";
-    } else if (cap.id === "uninstall") {
-      status = "unknown";
-      reason =
-        "Awareness cannot verify managed installation, service or workflow ownership. The local terminal command checks idle ownership and native process/file evidence (Linux procfs or macOS inspection), asks for removal consent and preserves user data; it separately asks before profile edits.";
-      action =
-        "Run code60 uninstall in the local terminal; use its printed absolute recovery command after interruption.";
     } else if (cap.prerequisite === "runtime") {
       status = "unknown";
       reason =
         "Availability depends on the specific target, saved evidence or platform runtime; inspect that feature.";
     }
     const references = capabilityReferences(cap.id);
-    const callable = new Set(mcpToolsForRole(caller.kind).map((tool) => tool.name));
+    const callable = new Set(
+      mcpToolsForRole(caller.kind === "relay" && caller.assistant ? "assistant" : caller.kind).map(
+        (tool) => tool.name,
+      ),
+    );
     return {
       ...cap,
       ...references,

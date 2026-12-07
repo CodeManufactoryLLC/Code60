@@ -1,12 +1,24 @@
 import {
+  capabilityReferences,
   type DesktopRun,
+  type ProjectSearchResult,
+  type ProjectSearchSource,
   SEARCH_SOURCE_LIMIT,
+  type SearchScope,
   type SearchSummarySource,
   searchEvidenceExcerpt,
   searchKeywords,
 } from "../bridge/index.js";
 import type { RunEvent } from "../core/index.js";
 import { messageRows } from "./messages.js";
+import {
+  type PageId,
+  pages,
+  type RenderedPageId,
+  resolvePage,
+  type SettingsSectionId,
+  settingsSectionIds,
+} from "./navigation.js";
 import { pathLabel } from "./path-label.js";
 
 export type SearchKind = "project" | "run" | "prompt" | "message" | "thought" | "file";
@@ -63,6 +75,11 @@ export function searchIndex(
 function queryTerms(query: string): string[] {
   return [...new Set(query.toLocaleLowerCase().trim().split(/\s+/).filter(Boolean))];
 }
+/** The words Search matched on: a question's meaningful words, never "a", "how" or "the". */
+function matchedTerms(query: string): string[] {
+  const words = searchKeywords(query);
+  return words.length ? words : queryTerms(query);
+}
 export function searchResults(
   index: readonly SearchResult[],
   query: string,
@@ -102,7 +119,7 @@ export function highlights(
   text: string,
   query: string,
 ): { text: string; match: boolean; start: number }[] {
-  const terms = queryTerms(query);
+  const terms = matchedTerms(query);
   const lower = text.toLocaleLowerCase();
   const ranges: [number, number][] = [];
   for (const term of terms) {
@@ -133,7 +150,7 @@ export function highlights(
 /** Show the matching line rather than repeating an entire run's metadata in each row. */
 export function searchExcerpt(text: string, query: string, limit = 220): string {
   const lower = text.toLocaleLowerCase();
-  const offsets = queryTerms(query)
+  const offsets = matchedTerms(query)
     .map((term) => lower.indexOf(term))
     .filter((offset) => offset >= 0);
   const match = offsets.length ? Math.min(...offsets) : 0;
@@ -184,7 +201,7 @@ export function searchContext(
     .map(({ row }) => row);
 }
 
-export function sourceResult(source: SearchSummarySource): SearchResult {
+export function sourceResult(source: SearchSummarySource & { kind: SearchKind }): SearchResult {
   const { runId, eventIndex, ...rest } = source;
   return {
     ...rest,
@@ -211,4 +228,71 @@ export function summaryParts(
   }
   if (end < text.length) parts.push({ text: text.slice(end) });
   return parts;
+}
+
+export const scopeLabels = {
+  all: "All",
+  conversations: "Conversations",
+  memories: "Memories",
+  files: "Files",
+  help: "Help",
+  projects: "Projects",
+  thinking: "Thinking",
+} satisfies Record<SearchScope, string>;
+
+/** Who said a matched piece of a saved conversation. */
+export function matchRole(source: Pick<ProjectSearchSource, "kind">): string {
+  return source.kind === "prompt"
+    ? "You"
+    : source.kind === "message"
+      ? "Agent"
+      : source.kind === "thought"
+        ? "Thinking"
+        : source.kind === "run"
+          ? "Session"
+          : "";
+}
+
+/** The pieces a result previews: each match of a conversation, or the result itself. */
+export function previewMatches(result: ProjectSearchResult): ProjectSearchSource[] {
+  return result.conversation?.matches.length ? result.conversation.matches : [result];
+}
+
+/** Where an overview citation lives among the loaded results, so the page can show it. */
+export function citationSelection(
+  results: readonly ProjectSearchResult[],
+  sourceId: string,
+): { index: number; match: number } | null {
+  for (const [index, result] of results.entries()) {
+    const match = previewMatches(result).findIndex((source) => source.id === sourceId);
+    if (match >= 0) return { index, match };
+    if (result.id === sourceId) return { index, match: 0 };
+  }
+  return null;
+}
+
+export type SearchDestination =
+  | { type: "page"; page: RenderedPageId }
+  | { type: "settings"; section: SettingsSectionId }
+  | { type: "source" };
+
+/**
+ * Where opening a result goes. Help opens the page or Settings section its capability names;
+ * memories open Memories; everything else opens its project through the backend.
+ */
+export function searchDestination(
+  source: Pick<ProjectSearchSource, "ref">,
+): SearchDestination | null {
+  const [type, id] = source.ref?.split(/:(.*)/s) ?? [];
+  if (type === "memory") return { type: "page", page: "memories" };
+  if (type !== "help" || !id) return source.ref ? null : { type: "source" };
+  const references = capabilityReferences(id);
+  const page = references.pages.find((entry): entry is PageId =>
+    pages.some((definition) => definition.id === entry),
+  );
+  if (page) return { type: "page", page: resolvePage(page) };
+  const section = references.settings.find((entry): entry is SettingsSectionId =>
+    (settingsSectionIds as readonly string[]).includes(entry),
+  );
+  return section ? { type: "settings", section } : null;
 }

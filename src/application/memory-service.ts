@@ -1,8 +1,5 @@
 import { type ChildProcess, fork } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { serialize } from "node:v8";
 import type { ConfirmationId } from "../bridge/index.js";
@@ -10,9 +7,11 @@ import {
   DEFAULT_MEMORY_SETTINGS,
   type MemoryAction,
   type MemoryBrowse,
+  type MemoryCandidate,
   type MemoryDetail,
   type MemoryGeneration,
   type MemoryPage,
+  type MemoryRecord,
   type MemorySettings,
   type MemorySnapshot,
   type MemorySource,
@@ -26,7 +25,8 @@ import {
   memoryGenerationPrompt,
   validateMemoryGeneration,
 } from "../core/index.js";
-import { privateDirectory } from "../platform/index.js";
+import { hostPlatform } from "../platform/index.js";
+import { HelperDirectory } from "./helper-directory.js";
 import { MEMORY_LIMITS } from "./memory-limits.js";
 import { MemoryRuntime } from "./memory-runtime.js";
 
@@ -114,6 +114,7 @@ export class MemoryService {
     private readonly deps: CoreDeps,
     private readonly provider: () => Provider | null,
     private readonly active = true,
+    private readonly helpers = new HelperDirectory(),
   ) {}
   subscribe(listener: () => void) {
     this.listeners.add(listener);
@@ -165,6 +166,8 @@ export class MemoryService {
     project?: string | null,
     key?: string,
     targets?: () => readonly MemoryTarget[],
+    /** Whose memories this runtime recalls, when that outlives `key` (Relay connections). */
+    owner?: string,
   ): CoreDeps {
     if (!this.active) return deps;
     return {
@@ -176,6 +179,7 @@ export class MemoryService {
           key ?? record.id,
           project === undefined ? repository : project,
           targets,
+          owner,
         );
         this.runtimes.add(runtime);
         return runtime;
@@ -234,6 +238,12 @@ export class MemoryService {
         this.availabilityWarning = null;
         this.scheduleMaintenance();
       })
+      .catch(async (error: unknown) => {
+        // A worker that failed `init` has no store. Keeping it would make every later
+        // `ready()` succeed while every request fails, so retire it and let the next call retry.
+        if (this.child === child) await this.retireChild(false);
+        throw error;
+      })
       .finally(() => {
         this.booting = undefined;
       });
@@ -262,7 +272,7 @@ export class MemoryService {
       };
       const timer = setTimeout(() => {
         try {
-          child.kill("SIGKILL");
+          hostPlatform().forceStop(child);
         } catch {}
       }, 1000);
       timer.unref?.();
@@ -352,6 +362,52 @@ export class MemoryService {
   detail(id: string) {
     return this.call<MemoryDetail>("detail", id);
   }
+  /** Active memories whose text shares a keyword with the query, for the Search page. */
+  find(query: string) {
+    return this.call<MemoryRecord[]>("find", query);
+  }
+  /**
+   * Where an explicit memory tool may act: the live runtime's own conversation and execution
+   * targets. Scope comes from the host, never from tool arguments (`SEC-1.3.10`).
+   */
+  async toolScope(key: string) {
+    if (!this.active) throw new Error("Memory is unavailable in this application.");
+    await this.loadSettings();
+    const runtime = [...this.runtimes].find((entry) => entry.matches(key));
+    if (!runtime) throw new Error("Memory is not attached to this conversation.");
+    return runtime.toolScope();
+  }
+  searchMemories(cid: string, query: string, targets: readonly MemoryTarget[]) {
+    return this.call<{ records: MemoryRecord[]; warning?: string }>("search", cid, query, targets);
+  }
+  visibleMemories(
+    cid: string,
+    targets: readonly MemoryTarget[],
+    query: { type?: MemoryRecord["type"]; state?: MemoryRecord["state"]; cursor?: string },
+  ) {
+    return this.call<MemoryPage>("visible", cid, targets, query);
+  }
+  scopedMemory(cid: string, targets: readonly MemoryTarget[], id: string) {
+    return this.call<MemoryDetail | undefined>("scoped", cid, targets, id);
+  }
+  /** Stores one memory an agent asked for. Resolves undefined when an identical one exists. */
+  async rememberMemory(cid: string, candidate: Omit<MemoryCandidate, "citations">) {
+    if (!this.learning)
+      throw new Error(
+        "Memory is off or changing, so nothing was stored. Ask the person to turn Memory on in Knowledge, Memory.",
+      );
+    const stored = await this.call<MemoryRecord | undefined>(
+      "remember",
+      cid,
+      candidate,
+      this.provider()?.name ?? "",
+    );
+    this.changed();
+    return stored;
+  }
+  markMemoriesUsed(ids: readonly string[]) {
+    return this.call("used", ids);
+  }
   async action(
     action: MemoryAction,
     confirm: (presentation: ConfirmationId, detail: string) => Promise<boolean>,
@@ -426,9 +482,17 @@ export class MemoryService {
     const abort = new AbortController();
     let started = false;
     let cancelQueued = () => {};
+    let entry: { abort: AbortController; done: Promise<unknown> } | undefined;
+    const forget = () => {
+      // A newer job may already use this id; only remove the entry this job created.
+      if (entry && this.jobs.get(id) === entry) this.jobs.delete(id);
+    };
     const cancelled = new Promise<T>((_resolve, reject) => {
       cancelQueued = () => {
-        if (!started) reject(new Error("Memory generation cancelled"));
+        if (started) return;
+        forget();
+        this.changed();
+        reject(new Error("Memory generation cancelled"));
       };
       abort.signal.addEventListener("abort", cancelQueued, { once: true });
     });
@@ -443,11 +507,12 @@ export class MemoryService {
     });
     const settled = job.finally(() => {
       abort.signal.removeEventListener("abort", cancelQueued);
-      this.jobs.delete(id);
+      forget();
       this.changed();
     });
     const done = Promise.race([settled, cancelled]);
-    this.jobs.set(id, { abort, done });
+    entry = { abort, done };
+    this.jobs.set(id, entry);
     this.generationQueue = settled.then(
       () => {},
       () => {},
@@ -463,27 +528,21 @@ export class MemoryService {
   ): Promise<MemoryGeneration> {
     const provider = this.provider();
     if (!provider) throw new Error("Select a verified orchestration provider to prepare context");
-    const temporary = await mkdtemp(join(tmpdir(), "code60-memory-"));
-    try {
-      const cwd = join(temporary, "private");
-      await privateDirectory(cwd);
-      const value = await generateAgentMemory(
-        this.deps.agents,
-        { name: provider.name, command: provider.command, cwd },
-        memoryGenerationPrompt(sources, previous, learning),
-        signal,
-      );
-      const result = validateMemoryGeneration(value, sources);
-      if (
-        estimateMemoryTokens(JSON.stringify({ ...result, memories: [] })) >
-        this.limits.checkpointTokens
-      )
-        throw new Error("Generated checkpoint exceeds the context budget");
-      if (!learning) result.memories = [];
-      return result;
-    } finally {
-      await rm(temporary, { recursive: true, force: true });
-    }
+    const cwd = await this.helpers.use();
+    const value = await generateAgentMemory(
+      this.deps.agents,
+      { name: provider.name, command: provider.command, cwd },
+      memoryGenerationPrompt(sources, previous, learning),
+      signal,
+    );
+    const result = validateMemoryGeneration(value, sources);
+    if (
+      estimateMemoryTokens(JSON.stringify({ ...result, memories: [] })) >
+      this.limits.checkpointTokens
+    )
+      throw new Error("Generated checkpoint exceeds the context budget");
+    if (!learning) result.memories = [];
+    return result;
   }
   summarize(sources: MemorySource[], previous: string, signal: AbortSignal) {
     const id = `continuity:${randomUUID()}`;
@@ -498,7 +557,8 @@ export class MemoryService {
   generate(cid: string): Promise<GeneratedMemory | undefined> {
     const existing = this.jobs.get(cid);
     if (existing) return existing.done as Promise<GeneratedMemory | undefined>;
-    return this.enqueue(cid, async (signal) => {
+    const startRevision = this.revision;
+    const done = this.enqueue(cid, async (signal) => {
       if (!this.learning) return;
       const revision = this.revision;
       const range = await this.call<Range>("range", cid);
@@ -520,8 +580,14 @@ export class MemoryService {
       );
       this.warning = null;
       return { result, sources: range.sources, previous: range.previous };
-    }).catch((error: unknown) => {
-      if (this.learning)
+    });
+    const abort = this.jobs.get(cid)?.abort;
+    // Close, rewind, rollover, provider changes and settings edits cancel or supersede jobs on
+    // purpose; those are not provider failures and must not leave a lasting warning.
+    const cancelledOnPurpose = () =>
+      Boolean(abort?.signal.aborted) || this.revision !== startRevision;
+    return done.catch((error: unknown) => {
+      if (this.learning && !cancelledOnPurpose())
         this.report("Learning is unavailable. Check the verified provider and available storage.");
       throw error;
     });
@@ -556,5 +622,6 @@ export class MemoryService {
     this.closed = true;
     clearTimeout(this.maintenance);
     await this.stop();
+    await this.helpers.remove();
   }
 }

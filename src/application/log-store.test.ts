@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import {
   chmod,
@@ -18,8 +19,24 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { emitLog, type LogInput, logRecordSchema, parseLogQuery } from "../bridge/index.js";
 import * as platform from "../platform/index.js";
-import { privateDirectory, writePrivateFile } from "../platform/index.js";
+import { hostPlatform, privateDirectory, writePrivateFile } from "../platform/index.js";
 import { DesktopLogStore, LOG_QUOTA, LOG_RETENTION_MS } from "./log-store.js";
+
+/** A tool that ships with Windows, by its full path so the search path cannot replace it. */
+const windowsTool = (name: string) =>
+  `${process.env.SystemRoot ?? "C:\\Windows"}\\System32\\${name}.exe`;
+
+const onWindows = process.platform === "win32";
+/**
+ * `chmod` on POSIX. Windows has no mode bits, so there the same intent goes into the access list:
+ * an entry for everyone when the mode lets others read or write, and none when it does not.
+ */
+async function setMode(path: string, mode: number) {
+  if (!onWindows) return chmod(path, mode);
+  const change =
+    mode & 0o077 ? ["/grant", `*S-1-1-0:${mode & 0o022 ? "M" : "R"}`] : ["/remove", "*S-1-1-0"];
+  execFileSync(windowsTool("icacls"), [path, ...change], { stdio: "ignore", windowsHide: true });
+}
 
 const directories: string[] = [];
 const stores: DesktopLogStore[] = [];
@@ -81,7 +98,10 @@ describe("desktop diagnostic storage", () => {
       expect(text).not.toMatch(/secret|雪|Users/);
       expect(Buffer.byteLength(text)).toBeLessThan(2048);
       expect(logRecordSchema.safeParse(JSON.parse(text)).success).toBe(true);
-      expect((await lstat(join(directory, file))).mode & 0o077).toBe(0);
+      // Windows keeps access in lists, not mode bits: there the host port judges the same privacy.
+      const entry = await lstat(join(directory, file));
+      if (onWindows) expect(hostPlatform().ownerOnly(join(directory, file), entry)).toBe(true);
+      else expect(entry.mode & 0o077).toBe(0);
     }
   });
   it("bounds queues, coalesces notices, and never calls a throwing sink into lifecycle code", async () => {
@@ -343,7 +363,7 @@ describe("desktop diagnostic storage", () => {
       ),
     ).toBe(1);
   });
-  it("rejects unsafe private directories, links, and permissions without modifying targets", async () => {
+  it("rejects unsafe private directories, links, and permissions without modifying targets (SEC-3.2.7)", async () => {
     const { root, store, directory } = await fixture();
     await privateDirectory(join(root, "code60"));
     await symlink(root, directory);
@@ -364,10 +384,12 @@ describe("desktop diagnostic storage", () => {
     await expect(store.query(parseLogQuery({}))).rejects.toThrow();
     expect(await readFile(target, "utf8")).toBe("must stay");
     await rm(join(directory, name));
-    await chmod(directory, 0o755);
+    await setMode(directory, 0o755);
     await expect(store.clear()).rejects.toThrow(/clear/);
-    expect((await stat(directory)).mode & 0o777).toBe(0o755);
-    await chmod(directory, 0o700);
+    // The refused directory is left as it was found: still open to others.
+    if (onWindows) expect(hostPlatform().ownerOnly(directory, await stat(directory))).toBe(false);
+    else expect((await stat(directory)).mode & 0o777).toBe(0o755);
+    await setMode(directory, 0o700);
   });
   it("coordinates competing instances and keeps accepted records intact", async () => {
     const { store, directory } = await fixture();

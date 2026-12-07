@@ -19,7 +19,7 @@ import { MemoryService } from "../src/application/memory-service.js";
 import { RelayService } from "../src/application/relay-service.js";
 import * as storage from "../src/application/relay-storage.js";
 import { RelayStore } from "../src/application/relay-store.js";
-import type { Plan } from "../src/bridge/index.js";
+import { type Plan, RELAY_HISTORY_PAGE_SIZE } from "../src/bridge/index.js";
 import { DEFAULT_CONFIG, defaultDeps } from "../src/core/index.js";
 import { privateDirectory } from "../src/platform/index.js";
 import { FakeAgents, FakeGit, FakeProcesses, flush } from "./fakes.js";
@@ -202,6 +202,24 @@ it("rewinds a zero-edit request, retires its provider, and sends only surviving 
   expect(agents.sessions[2]?.prompts[0]).toContain("Surviving prefix");
   expect(agents.sessions[2]?.prompts[0]).not.toContain("Discarded request marker");
 });
+it("keeps the reply summary of surviving turns after Undo reconnects Relay", async () => {
+  agents.script = (_text, session) => {
+    session.update({ type: "message", text: "Reply" });
+    return "end_turn";
+  };
+  relay = create(undefined, vi.fn(), async () => true);
+  await connect();
+  const id = required(relay.snapshot().run).id;
+  await relay.action({ type: "send", id, text: "Surviving request" });
+  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  await relay.action({ type: "send", id, text: "Discarded request" });
+  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  await vi.waitFor(() => expect(relay.snapshot().replies?.count).toBe(2));
+  const checkpointId = required(relay.snapshot().checkpoint).id;
+  await relay.action({ type: "undo-request", id, checkpointId, replacesDraft: false });
+  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  expect(relay.snapshot().replies).toEqual({ count: 1, lastTurn: 1 });
+});
 it("does not await a worker update queued behind the native Undo confirmation", async () => {
   let accept!: (value: boolean) => void;
   const confirm = vi.fn(
@@ -310,6 +328,51 @@ it("rewinds worker memory only for the request's Relay generation", async () => 
     });
     expect(rewind).toHaveBeenCalledWith(`worker:${current.runId}`, 0);
     expect(rewind).not.toHaveBeenCalledWith(`worker:${old.runId}`, expect.anything());
+  } finally {
+    await memory.close();
+  }
+});
+it("keeps one memory owner for Relay across connections", async () => {
+  const memory = new MemoryService(
+    join(root, "memory"),
+    join(root, "models"),
+    defaultDeps(),
+    () => null,
+    false,
+  );
+  const attach = vi.spyOn(memory, "attach");
+  relay = create(undefined, vi.fn(), async () => true, memory);
+  try {
+    await connect();
+    await relay.action({ type: "stop", id: required(relay.snapshot().run).id });
+    await relay.action({ type: "restart", id: required(relay.snapshot().conversationId) });
+    await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+    const sessions = attach.mock.calls.filter((call) => call[1] === "relay");
+    expect(sessions).toHaveLength(2);
+    // Each connection captures turns under its own key, so Undo stays within it...
+    expect(sessions[0]?.[3]).not.toBe(sessions[1]?.[3]);
+    // ...while recall follows the Relay itself.
+    const conversationId = required(relay.snapshot().conversationId);
+    expect(sessions.map((call) => call[5])).toEqual([conversationId, conversationId]);
+    // Recall widens only to the live connection's current task targets.
+    const [earlier, live] = sessions.map((call) => required(call[4]));
+    expect(required(live)()).toEqual([]);
+    await relay.action({
+      type: "send",
+      id: required(relay.snapshot().run).id,
+      text: "Use the target",
+    });
+    await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+    const context = await tool("code60_get_context");
+    await tool("code60_dispatch_agent", {
+      scope: context.scope,
+      requestId: "memory-target",
+      cwd: join(root, "target"),
+      workspaceMode: "direct",
+      prompt: "Inspect the target",
+    });
+    expect(required(live)().map((target) => target.cwd)).toEqual([join(root, "target")]);
+    expect(required(earlier)()).toEqual([]);
   } finally {
     await memory.close();
   }
@@ -983,6 +1046,61 @@ it("pages through bounded opaque cursors without replacing first-Send history or
   expect(agents.sessions[0]?.prompts[0]).toContain(initial.serialized);
 });
 
+it("scrolls back through the saved conversation before the live one, page by page, without repeats", async () => {
+  const store = await RelayStore.open(join(root, "state", "code60", "relay"));
+  const saved = Array.from({ length: 120 }, (_, index) => `Saved ${index}`);
+  try {
+    for (const text of saved)
+      await store.append({
+        id: randomUUID(),
+        role: "human",
+        at: new Date().toISOString(),
+        text,
+      });
+  } finally {
+    await store.close();
+  }
+  await connect();
+  const conversationId = required(relay.snapshot().conversationId);
+  const run = required(relay.snapshot().run);
+  await relay.action({ type: "send", id: run.id, text: "Live request" });
+  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  await flush(20);
+
+  const pages = [];
+  let before: string | null = null;
+  do {
+    const page = await relay.readHistoryPage({ conversationId, before });
+    expect(page.messages.length).toBeLessThanOrEqual(RELAY_HISTORY_PAGE_SIZE);
+    expect(page).toMatchObject({ incomplete: false, damaged: false });
+    pages.unshift(page);
+    before = page.cursor;
+  } while (before);
+  expect(pages).toHaveLength(Math.ceil(saved.length / RELAY_HISTORY_PAGE_SIZE));
+  // The live request is already on screen as an event, so pages end just before it.
+  expect(pages.flatMap((page) => page.messages.map((message) => message.text))).toEqual(saved);
+  expect(agents.sessions[0]?.prompts).toHaveLength(1);
+
+  await expect(relay.readHistoryPage({ conversationId, before: randomUUID() })).rejects.toThrow(
+    "expired",
+  );
+  await expect(
+    relay.readHistoryPage({ conversationId: randomUUID(), before: null }),
+  ).rejects.toThrow("unavailable");
+
+  // After a restart the live request is saved history too, and nothing is shown twice.
+  await relay.shutdown();
+  agents = new FakeAgents();
+  relay = create();
+  await connect();
+  const latest = await relay.readHistoryPage({ conversationId, before: null });
+  expect(latest.messages.map((message) => message.text).slice(-2)).toEqual([
+    "Saved 119",
+    "Live request",
+  ]);
+  expect(agents.sessions[0]?.prompts).toEqual([]);
+});
+
 it("saves thousands of streaming chunks without failing or cancelling the conversation", async () => {
   const expected = Array.from({ length: 3000 }, (_, index) => `chunk ${index} 😀\n`).join("");
   agents.script = (_text, session) => {
@@ -1282,4 +1400,84 @@ it("labels Relay chat and worker sessions without leaking full filesystem paths"
   const workerId = String(dispatched.runId);
   expect(relay.sessionLabel(workerId)).toBe("Relay worker: Parser fix (target)");
   expect(relay.sessionLabel(workerId)).not.toContain(root);
+});
+it("starts an incident turn only while idle, never queues it, and holds it after Stop", async () => {
+  const call = vi.fn(async (name: string, args: unknown) => ({ outcome: "ok", name, args }));
+  // Without incident tools attached, Relay is not a rung on the ladder.
+  expect(relay.systemReady()).toBe(false);
+  expect(await relay.systemBrief("Brief before connect")).toBe(false);
+  relay.attachIncidents({ call });
+  await connect();
+  expect(relay.systemReady()).toBe(true);
+  // No human request was ever sent: the system lane needs none.
+  const first = relay.systemBrief("Incident brief one");
+  expect(relay.systemReady()).toBe(false);
+  expect(await relay.systemBrief("Incident brief two")).toBe(false);
+  expect(await first).toBe(true);
+  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  expect(agents.sessions[0]?.prompts.filter((text) => text.includes("Incident brief"))).toEqual([
+    expect.stringContaining("Incident brief one"),
+  ]);
+  expect(await tool("code60_incident_probe", { id: randomUUID() })).toMatchObject({
+    outcome: "ok",
+    name: "code60_incident_probe",
+  });
+  // A person's Cancel holds the lane even though Relay is idle; their next Send releases it.
+  await relay.action({ type: "cancel", id: required(relay.snapshot().run).id });
+  expect(relay.systemReady()).toBe(false);
+  expect(await relay.systemBrief("Incident brief held")).toBe(false);
+  await relay.action({ type: "send", id: required(relay.snapshot().run).id, text: "Carry on" });
+  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  expect(relay.systemReady()).toBe(true);
+  expect(await relay.systemBrief("Incident brief three")).toBe(true);
+  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  const prompts = agents.sessions.flatMap((session) => session.prompts).join("\n");
+  expect(prompts).not.toContain("Incident brief held");
+  expect(prompts).not.toContain("Incident brief two");
+  // Stop disconnects Relay; the lane stays shut until the person restarts it.
+  await relay.action({ type: "stop", id: required(relay.snapshot().run).id });
+  expect(await relay.systemBrief("Incident brief stopped")).toBe(false);
+  await relay.action({ type: "restart", id: required(relay.snapshot().conversationId) });
+  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  expect(relay.systemReady()).toBe(true);
+});
+it("does not start an incident turn while Relay is working, and holds the lane after Stop all", async () => {
+  relay.attachIncidents({ call: async () => ({ outcome: "ok" }) });
+  await connect();
+  agents.script = () => "hang";
+  const id = required(relay.snapshot().run).id;
+  await relay.action({ type: "send", id, text: "Long request" });
+  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("running"));
+  expect(relay.systemReady()).toBe(false);
+  expect(await relay.systemBrief("Incident brief busy")).toBe(false);
+  await relay.stopAll();
+  expect(relay.systemReady()).toBe(false);
+  expect(await relay.systemBrief("Incident brief after stop all")).toBe(false);
+});
+it("refuses incident tools and incident turns for a Custom Assistant", async () => {
+  const deps = defaultDeps();
+  const assistant = new RelayService(
+    { ...deps, agents, git: new FakeGit(), processes: new FakeProcesses() },
+    { XDG_STATE_HOME: join(root, "assistant-state") },
+    vi.fn(),
+    { confirm: async () => false },
+    undefined,
+    { id: randomUUID(), name: "Helper", instructions: "Help.", root: join(root, "assistant") },
+  );
+  services.push(assistant);
+  const call = vi.fn(async () => ({ outcome: "ok" }));
+  assistant.attachIncidents({ call });
+  await assistant.sync("claude", {
+    ...DEFAULT_CONFIG,
+    agents: { claude: required(DEFAULT_CONFIG.agents.claude) },
+  });
+  await vi.waitFor(() => expect(assistant.snapshot().run?.status).toBe("idle"));
+  expect(assistant.systemReady()).toBe(false);
+  expect(await assistant.systemBrief("Incident brief")).toBe(false);
+  const env = agents.specs
+    .at(-1)
+    ?.mcpServers?.flatMap((server) => ("env" in server ? (server.env ?? []) : []));
+  expect(env).toContainEqual({ name: "CODE60_MCP_ROLE", value: "assistant" });
+  await expect(tool("code60_incident_list")).rejects.toThrow("Incident tools are unavailable");
+  expect(call).not.toHaveBeenCalled();
 });

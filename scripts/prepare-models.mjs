@@ -31,6 +31,54 @@ export const assets = [
     "ed45870251c9f0cf656e78aab0d37a23489066df8a222bb1c8caf8a45f2cb16d",
   ],
 ];
+/**
+ * The Laya decision model: the English checkpoint of convaiinnovations/laya, as the FP32 ONNX
+ * export in desplega/laya-onnx. `manifest.json` records the upstream revision of the export.
+ */
+export const decisionModel = {
+  id: "desplega/laya-onnx",
+  revision: "511bd780d5ab8592bee0a6298fc8c8ab386a268f",
+  checkpoint: "english/fp32",
+  upstream: "convaiinnovations/laya",
+  upstreamRevision: "55cf4c4ebb4ebe31b2550e8bdf3bd21b99753851",
+  hiddenSize: 1024,
+  license: "Apache-2.0",
+};
+export const decisionAssets = [
+  ["README.md", 5802, "db7fc6c9f2b03e9f492dc09ed267548f330962f6f22e1ed05f05f6e50dd7665f"],
+  [
+    "english/fp32/manifest.json",
+    1051,
+    "d8e00aa3267dcbf7ced725f9993a2f42d10dab2ceda3efee4b8c623a3e72caa0",
+  ],
+  [
+    "english/fp32/rl_agent_config.json",
+    745,
+    "ae287b56bbcf5f8c4f4541ae9dfd00c914c4c48b940b8398c3058af37ba92bbd",
+  ],
+  [
+    "english/fp32/tokenizer.json",
+    3583228,
+    "6c8aaa9a542084f2457eab775d4eeb51f92a70c0fd9de28d5edb0ddec3c08d30",
+  ],
+  [
+    "english/fp32/head.onnx",
+    106272385,
+    "275b74e1494dcb84a8aa4f486ba4b0d414a4143e85b9d9bb5f07af62ca70c6ee",
+  ],
+  [
+    "english/fp32/encoder.onnx",
+    1582334685,
+    "a617f183bea68956cdacf80e970eee72865fea32a181a111be292614155e4b9b",
+  ],
+];
+// The decision model stays out of packages: only `--decision` (npm run prepare:decision-model)
+// downloads or verifies it, for the Experiments page in a source checkout.
+const decision = process.argv.includes("--decision");
+const bundles = [
+  { model, assets },
+  ...(decision ? [{ model: decisionModel, assets: decisionAssets }] : []),
+];
 const root = fileURLToPath(new URL("../models/", import.meta.url));
 async function verified(path, size, hash) {
   try {
@@ -43,8 +91,9 @@ async function verified(path, size, hash) {
     throw error;
   }
 }
-for (const [name, size, hash] of assets) {
-  const path = resolve(root, model.id, name);
+const pinned = bundles.flatMap((bundle) => bundle.assets.map((asset) => [bundle.model, ...asset]));
+for (const [source, name, size, hash] of pinned) {
+  const path = resolve(root, source.id, name);
   if (await verified(path, size, hash)) continue;
   if (process.argv.includes("--verify"))
     throw new Error(`Missing or invalid bundled model: ${name}`);
@@ -52,8 +101,9 @@ for (const [name, size, hash] of assets) {
   const temporary = `${path}.${randomUUID()}.download`;
   try {
     const response = await fetch(
-      `https://huggingface.co/${model.id}/resolve/${model.revision}/${name}`,
-      { signal: AbortSignal.timeout(180_000) },
+      `https://huggingface.co/${source.id}/resolve/${source.revision}/${name}`,
+      // The budget covers the 1.6 GB decision encoder on a slow connection.
+      { signal: AbortSignal.timeout(size > 500_000_000 ? 1_800_000 : 180_000) },
     );
     if (!response.ok || !response.body)
       throw new Error(`Model download failed: ${response.status}`);
@@ -77,8 +127,8 @@ for (const [name, size, hash] of assets) {
 }
 await writeFile(
   resolve(root, "provenance.json"),
-  `${JSON.stringify({ model, assets }, null, 2)}\n`,
+  `${JSON.stringify({ model, assets, ...(decision ? { decisionModel, decisionAssets } : {}) }, null, 2)}\n`,
 );
 console.log(
-  `Verified offline model assets (${assets.reduce((sum, item) => sum + item[1], 0)} bytes)`,
+  `Verified offline model assets (${pinned.reduce((sum, item) => sum + item[2], 0)} bytes)`,
 );

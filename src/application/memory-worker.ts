@@ -1,6 +1,7 @@
 import type {
   MemoryAction,
   MemoryBrowse,
+  MemoryCandidate,
   MemoryGeneration,
   MemoryRecord,
   MemorySettings,
@@ -48,8 +49,11 @@ export async function indexMemoryBatch(db: MemoryStore, load: () => Promise<RagE
   const records = db.unindexed(MEMORY_MODEL);
   if (!records.length) return false;
   const embed = await load();
+  let indexed = 0;
   for (const record of records) {
     const spans = chunkText(record.text, embed.countTokens);
+    // Blank text has nothing to embed; reporting progress for it would reschedule forever.
+    if (!spans.length) continue;
     const vectors = [];
     for (let start = 0; start < spans.length; start += 4) {
       const batch = await embed.embedDocuments(
@@ -59,8 +63,9 @@ export async function indexMemoryBatch(db: MemoryStore, load: () => Promise<RagE
       vectors.push(...batch);
     }
     db.setVectors(record.id, MEMORY_MODEL, vectors);
+    indexed++;
   }
-  return true;
+  return indexed > 0;
 }
 let pending = Promise.resolve();
 let indexing = false;
@@ -101,7 +106,8 @@ function scheduleIndex() {
       .then(async () => {
         let more = false;
         try {
-          if (store) more = await indexMemoryBatch(store, embedder);
+          // Memory may have been switched off while this pass waited in the queue.
+          if (store?.settings().enabled) more = await indexMemoryBatch(store, embedder);
           indexAttempts = 0;
         } catch {
           model = undefined;
@@ -210,6 +216,12 @@ export async function memorySearch(
   ranked.length = Math.min(ranked.length, 32);
   return { records: ranked.map((r) => r.record), ...(warning ? { warning } : {}) };
 }
+/** Execution targets reach the sidecar as identities, never as project ids an agent could name. */
+function resolveProjects(database: MemoryStore, value: unknown) {
+  const targets = (value ?? []) as { cwd: string; device: bigint; inode: bigint }[];
+  if (targets.length > 256) throw new Error("Memory target limit exceeded");
+  return targets.map((target) => database.project(target.cwd, target));
+}
 async function dispatch(op: string, args: unknown[]) {
   if (op === "init") {
     const opened = await openMemoryStore(String(args[0]));
@@ -244,6 +256,7 @@ async function dispatch(op: string, args: unknown[]) {
         String(args[0]),
         String(args[1]),
         args[2] == null ? null : String(args[2]),
+        args[3] == null ? undefined : String(args[3]),
       );
       process.send?.({ changed: true });
       return registered;
@@ -278,18 +291,41 @@ async function dispatch(op: string, args: unknown[]) {
       return store.browse(args[0] as MemoryBrowse);
     case "detail":
       return store.detail(String(args[0]));
+    case "find":
+      return store.find(String(args[0]));
     case "action": {
       const result = store.action(args[0] as MemoryAction);
       scheduleIndex();
       return result;
     }
-    case "search": {
-      const database = store;
-      const targets = (args[2] ?? []) as { cwd: string; device: bigint; inode: bigint }[];
-      if (targets.length > 256) throw new Error("Memory target limit exceeded");
-      const projects = targets.map((target) => database.project(target.cwd, target));
-      return memorySearch(store, String(args[0]), String(args[1]), embedder, projects);
+    case "search":
+      return memorySearch(
+        store,
+        String(args[0]),
+        String(args[1]),
+        embedder,
+        resolveProjects(store, args[2]),
+      );
+    case "remember": {
+      const stored = store.remember(
+        String(args[0]),
+        args[1] as Omit<MemoryCandidate, "citations">,
+        String(args[2]),
+      );
+      if (stored) {
+        process.send?.({ changed: true });
+        scheduleIndex();
+      }
+      return stored;
     }
+    case "visible":
+      return store.visible(
+        String(args[0]),
+        resolveProjects(store, args[1]),
+        args[2] as Parameters<MemoryStore["visible"]>[2],
+      );
+    case "scoped":
+      return store.scoped(String(args[0]), resolveProjects(store, args[1]), String(args[2]));
     case "tail":
       return store.tail(String(args[0]));
     case "checkpoint":

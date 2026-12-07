@@ -35,6 +35,7 @@ function setup(overrides: Partial<KnowledgeRuntime> = {}) {
     liveWorkers: 0,
     gitReady: true,
     projectOpen: true,
+    projectPath: "/work/ledger",
     customizations: [
       {
         id: "command:1",
@@ -43,7 +44,7 @@ function setup(overrides: Partial<KnowledgeRuntime> = {}) {
         source: "database",
         value: "x".repeat(20_000),
       },
-      { id: "tactic:a", kind: "tactic", title: "A", source: "built-in", value: "tactic" },
+      { id: "prompt:a", kind: "prompt", title: "A", source: "built-in", value: "prompt" },
     ],
     ...overrides,
   };
@@ -205,13 +206,13 @@ describe("DesktopKnowledge", () => {
           id: "updates",
           availability: expect.objectContaining({
             status: "available",
-            reason: expect.stringContaining("Explicit code60 update"),
+            reason: expect.stringContaining("does not update itself"),
           }),
         }),
       ]),
     );
     const service = result(
-      await knowledge.call("code60_get_capabilities", { query: "System Manager" }, relay),
+      await knowledge.call("code60_get_capabilities", { query: "Services" }, relay),
     );
     expect(service.entries).toEqual(
       expect.arrayContaining([
@@ -219,34 +220,11 @@ describe("DesktopKnowledge", () => {
           id: "system-manager",
           availability: expect.objectContaining({
             status: "available",
-            reason: expect.stringContaining("Local code60 service commands"),
+            reason: expect.stringContaining("no service to install or control"),
           }),
         }),
       ]),
     );
-    expect(reads).toEqual([]);
-  });
-  it("describes terminal-only uninstall with unknown ownership and no service or filesystem probes", async () => {
-    const { knowledge, reads } = setup({ database: null, providers: [] });
-    const response = result(
-      await knowledge.call("code60_get_capabilities", { query: "Uninstall Code60" }, relay),
-    );
-    expect(response.entries).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          id: "uninstall",
-          prerequisite: "none",
-          agentAccess: "human-only",
-          tools: [],
-          availability: expect.objectContaining({
-            status: "unknown",
-            reason: expect.stringContaining("cannot verify managed installation"),
-            action: expect.stringContaining("local terminal"),
-          }),
-        }),
-      ]),
-    );
-    expect(JSON.stringify(response)).toContain("Linux procfs");
     expect(reads).toEqual([]);
   });
   it("exposes approval settings as human-only even without a provider or database", async () => {
@@ -260,7 +238,7 @@ describe("DesktopKnowledge", () => {
         agentAccess: "human-only",
         availability: expect.objectContaining({
           status: "available",
-          action: expect.stringContaining("Workspace header → auto-approve"),
+          action: expect.stringContaining("Settings → Auto-Approve"),
         }),
       }),
     );
@@ -279,7 +257,7 @@ describe("DesktopKnowledge", () => {
           availability: expect.objectContaining({
             status: verified ? "unknown" : "blocked",
             action: verified
-              ? expect.stringContaining("Connect → Providers")
+              ? expect.stringContaining("Integrations → Providers")
               : "Providers → Add Provider.",
           }),
         }),
@@ -328,7 +306,7 @@ describe("DesktopKnowledge", () => {
           availability: expect.objectContaining({
             status: "available",
             reason: expect.stringContaining("human-only"),
-            action: expect.stringContaining("Sidebar → Chat → Custom Assistants"),
+            action: expect.stringContaining("Sidebar → Assistants"),
           }),
         }),
       ]),
@@ -668,6 +646,21 @@ describe("DesktopKnowledge", () => {
     expect(knowledge.context(project)).toContain("awareness unavailable");
   });
 
+  it("tells a project chat where its project is and that its shell starts elsewhere", () => {
+    const envelope = (overrides = {}) => {
+      const [, json] = setup(overrides).knowledge.context(project).split("\n");
+      return JSON.parse(json ?? "{}");
+    };
+    expect(envelope().callerProject).toEqual({
+      path: "/work/ledger",
+      shell: "Your shell starts in a private Code60 folder, not in this project.",
+    });
+    // Relay and a chat with no project open have no project to point at.
+    expect(envelope({ projectPath: null })).not.toHaveProperty("callerProject");
+    // A path too long for the envelope is left to code60_get_context.
+    expect(envelope({ projectPath: `/${"p".repeat(2_000)}` })).not.toHaveProperty("callerProject");
+  });
+
   it("bounds every tool response even with large inventories", async () => {
     const big = Array.from({ length: 200 }, (_, index) => ({
       id: `run-${index}`,
@@ -721,7 +714,7 @@ describe("DesktopKnowledge", () => {
         project,
       ),
     );
-    expect(second).toMatchObject({ complete: true, entries: [{ id: "tactic:a" }] });
+    expect(second).toMatchObject({ complete: true, entries: [{ id: "prompt:a" }] });
     runtime.customizations = [...runtime.customizations.slice(0, 1)];
     await expect(
       knowledge.call("code60_list_customizations", { limit: 1, cursor: first.nextCursor }, project),
@@ -818,7 +811,7 @@ it("describes human MCP authentication prerequisites without exposing definition
 it("keeps LAN beta discoverable without probing or granting server authority", async () => {
   const { knowledge } = setup({ database: null, providers: [] });
   const capabilities = result(
-    await knowledge.call("code60_get_capabilities", { query: "Web Server (Beta)" }, relay),
+    await knowledge.call("code60_get_capabilities", { query: "Remote Access (Beta)" }, relay),
   );
   expect(capabilities.entries).toEqual([
     expect.objectContaining({

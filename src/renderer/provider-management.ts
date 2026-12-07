@@ -4,8 +4,10 @@ import type {
   ApplicationClient,
   ModelDefaultAction,
   ProviderAction,
+  SetupBegin,
   Snapshot,
 } from "../bridge/index.js";
+import { errorMessage } from "./error-message.js";
 
 export function providerActionReasons(
   setup: AgentSetupSnapshot | undefined,
@@ -20,9 +22,18 @@ export function providerActionReasons(
   const membership = setup?.enabled.includes(provider)
     ? null
     : "Connect and verify this provider first";
+  // The only connected provider is the primary; it may be disconnected to retry its connection.
+  const sole = setup?.enabled.length === 1 && setup.enabled[0] === provider;
+  const signsIn = Boolean(
+    setup?.providers.find((item) => item.id === provider)?.loginMethods?.length,
+  );
   return {
+    signIn:
+      blocked ??
+      membership ??
+      (signsIn ? null : "Sign in with this provider's own command, then start a new chat"),
     disconnect:
-      provider === setup?.primary
+      provider === setup?.primary && !sole
         ? "Set another provider as primary first"
         : (blocked ?? membership),
     primary:
@@ -33,7 +44,7 @@ export function providerActionReasons(
 }
 
 export function useProviderManagement(api: ApplicationClient, snapshot: Snapshot | undefined) {
-  const [mode, setMode] = useState<"primary" | "add" | null>(null);
+  const [request, setRequest] = useState<SetupBegin | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const inFlight = useRef(false);
@@ -55,25 +66,31 @@ export function useProviderManagement(api: ApplicationClient, snapshot: Snapshot
     try {
       await operation();
     } catch (cause) {
-      setError(
-        cause instanceof Error ? cause.message : "The provider change could not be saved. Retry.",
-      );
+      setError(errorMessage(cause, "The provider change could not be saved. Retry."));
     } finally {
       inFlight.current = false;
       setPending(false);
     }
   }
   return {
-    mode,
+    mode: request?.mode ?? null,
+    /** The connected provider a "reauth" setup signs in to again. */
+    provider: request?.mode === "reauth" ? request.provider : null,
     pending,
     error,
     addReason,
     add: () => {
       if (addReason) return;
       setError("");
-      setMode(setup?.complete ? "add" : "primary");
+      setRequest({ mode: setup?.complete ? "add" : "primary" });
     },
-    closeSetup: () => setMode(null),
+    /** Opens provider setup at the sign-in step of a connected provider. */
+    signIn: (provider: string) => {
+      if (providerActionReasons(setup, provider, inFlight.current).signIn) return;
+      setError("");
+      setRequest({ mode: "reauth", provider });
+    },
+    closeSetup: () => setRequest(null),
     act: (request: ProviderAction) => {
       const reasons = providerActionReasons(setup, request.provider, inFlight.current);
       if (request.type === "disconnect" ? reasons.disconnect : reasons.primary) return;

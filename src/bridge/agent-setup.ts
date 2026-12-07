@@ -1,4 +1,6 @@
 export type {
+  OpenRouterKeyAction,
+  OpenRouterKeyState,
   ProviderLoginAnswer,
   ProviderLoginChallenge,
   ProviderLoginMethod,
@@ -9,6 +11,7 @@ export type {
   SetupProviderId,
 } from "../contracts/index.js";
 export {
+  parseOpenRouterKeyAction,
   parseProviderSetupIdentity,
   parseProviderSetupStart,
   parseProviderSetupSubmission,
@@ -59,7 +62,11 @@ const providerAction = z.strictObject({
 });
 export type ProviderAction = z.infer<typeof providerAction>;
 export const parseProviderAction = (value: unknown): ProviderAction => providerAction.parse(value);
-const begin = z.strictObject({ mode: z.enum(["primary", "add"]) });
+/** "reauth" signs a connected provider in again without changing which providers are connected. */
+const begin = z.union([
+  z.strictObject({ mode: z.enum(["primary", "add"]) }),
+  z.strictObject({ mode: z.literal("reauth"), provider }),
+]);
 const session = z.strictObject({ sessionId: z.uuid() });
 const attempt = session.extend({ provider });
 export const parseSetupBegin = (value: unknown) => begin.parse(value);
@@ -78,7 +85,7 @@ export interface SetupProvider {
 }
 export interface AgentSetupSession {
   id: string;
-  mode: "primary" | "add";
+  mode: SetupBegin["mode"];
   role: "primary" | "additional";
   candidate: string | null;
   phase:
@@ -96,6 +103,7 @@ export interface AgentSetupSession {
     | "authentication"
     | "install"
     | "login"
+    | "keychain"
     | "unsupported"
     | "timeout"
     | "connection"

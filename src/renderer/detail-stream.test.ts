@@ -1,14 +1,18 @@
 import { describe, expect, it, vi } from "vitest";
-import type {
-  ApplicationClient,
-  DetailFrame,
-  DetailRequest,
-  OrchestrationChat,
-  Snapshot,
+import {
+  type ApplicationClient,
+  type DesktopRun,
+  type DetailFrame,
+  type DetailRequest,
+  encodeDetailRead,
+  encodeDetailUpdate,
+  type OrchestrationChat,
+  RunDeltaEncoder,
+  type Snapshot,
 } from "../bridge/index.js";
 import { mergeDetailFrame, startDetailStream } from "./detail-stream.js";
 
-const request: DetailRequest = {
+const conversationRequest: DetailRequest = {
   subscriptionId: "a0f72328-e920-4834-ae1d-8ee279826068",
   scope: {
     kind: "conversation",
@@ -18,6 +22,7 @@ const request: DetailRequest = {
     databaseEpoch: 1,
   },
 };
+const request = conversationRequest;
 const events = (revisions: number[]) =>
   revisions.map((revision) => ({
     revision,
@@ -48,7 +53,7 @@ function deferred<T>() {
   });
   return { promise, resolve, reject };
 }
-function source(hints = false) {
+function source(hints = false, request = conversationRequest) {
   const connected = deferred<void>();
   const initial = deferred<DetailFrame>();
   let receive!: (frame: DetailFrame) => void;
@@ -282,10 +287,74 @@ describe("owner-scoped detail stream", () => {
     expect(mergeDetailFrame(a, target)).toEqual(target);
   });
 
+  it("rebuilds a project's runs from live patches, rereading when one cannot be applied", async () => {
+    const projectId = "4975473d-74a9-48d7-902e-fc79d975cbd3";
+    const projectRequest: DetailRequest = {
+      subscriptionId: "0d6c8a53-3f0b-4a6e-9a55-1b0f2c7f9e21",
+      scope: { kind: "project", projectId, databaseEpoch: 1 },
+    };
+    const run = (id: string, turns = 0) =>
+      ({ agentAlive: false, record: { id, turns, firstPrompt: "p" } }) as unknown as DesktopRun;
+    const project = (
+      revision: number,
+      previous: number | null,
+      runs: DesktopRun[],
+    ): DetailFrame => ({
+      ...projectRequest,
+      revision,
+      previousRevision: previous,
+      closed: false,
+      payload: {
+        kind: "project",
+        projectId,
+        databaseEpoch: 1,
+        directory: "/a",
+        runs,
+        events: [],
+        files: null,
+        worktrees: null,
+        reviews: [],
+        liveIds: [],
+      },
+    });
+    const shown = (s: { published: DetailFrame[] }) => {
+      const last = s.published.at(-1);
+      return last && !last.closed && last.payload.kind === "project" ? last.payload : undefined;
+    };
+    const encoder = new RunDeltaEncoder("gateway", 1_000_000);
+    const s = source(false, projectRequest);
+    let runs = [run("a"), run("b")];
+    await s.ready(encodeDetailRead(encoder, project(1, null, runs)));
+    expect(shown(s)?.runs).toEqual(runs);
+
+    runs = [run("a", 1), run("b")];
+    const patch = encodeDetailUpdate(encoder, project(2, 1, runs));
+    expect(patch).toMatchObject({ payload: { runs: [] } });
+    s.push(patch);
+    expect(shown(s)?.runs).toEqual(runs);
+    expect(shown(s)).not.toHaveProperty("runDelta");
+
+    // The backend replaced its encoder: contiguous revisions no longer prove a patch applies.
+    const replaced = new RunDeltaEncoder("replaced", 1_000_000);
+    runs = [...runs, run("c")];
+    const reread = [...runs];
+    s.read.mockImplementationOnce(async () => encodeDetailRead(replaced, project(3, null, reread)));
+    s.push(encodeDetailUpdate(replaced, project(3, 2, runs)));
+    await vi.waitFor(() => expect(shown(s)?.runs).toEqual(reread));
+    expect(s.read).toHaveBeenCalledTimes(2);
+
+    runs = runs.with(1, run("b", 4));
+    s.push(encodeDetailUpdate(replaced, project(4, 3, runs)));
+    expect(shown(s)?.runs).toEqual(runs);
+    expect(s.read).toHaveBeenCalledTimes(2);
+    expect(s.fail).not.toHaveBeenCalled();
+    s.stop();
+  });
+
   it("clears a failed subscribeDetails attempt so disposal does not unsubscribe a missing stream", async () => {
     const s = source();
-    s.connected.reject(new Error("Gateway disconnected"));
-    await vi.waitFor(() => expect(s.fail).toHaveBeenCalledWith("Gateway disconnected"));
+    s.connected.reject(new Error("Gateway disconnected."));
+    await vi.waitFor(() => expect(s.fail).toHaveBeenCalledWith("Gateway disconnected."));
     expect(s.read).not.toHaveBeenCalled();
     s.stop();
     await Promise.resolve();

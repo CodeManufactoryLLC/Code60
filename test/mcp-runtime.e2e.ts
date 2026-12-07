@@ -122,7 +122,7 @@ test("MCP runtime: future enablement, test confirmation, approval, disconnect an
       .getByRole("button", { name: "Reconnect session servers", exact: true })
       .click();
     await expect(page.getByLabel("MCP connection controls")).toContainText(
-      "Reconnect requires an idle session",
+      "Could not reconnect: the session must be idle",
     );
     expect((await events()).filter((event) => event.event === "spawn")).toHaveLength(before + 1);
     const savedConfiguration = await readFile(userFile);

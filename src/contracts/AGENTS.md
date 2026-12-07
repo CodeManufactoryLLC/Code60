@@ -20,9 +20,6 @@
   locations; never parser excerpts or arbitrary keys. Do not rewrite valid text or
   silently replace malformed encoding. The phase 2 scanner remains authoritative for phase 4 editor operations.
 - Preserve input limits and strict IPC field rejection. Do not coerce untrusted values.
-- Keep bundled tactics versioned, browser-safe and side-effect-free. Compose shared
-  instructions once for both preview and trusted main-process delivery. Roles and
-  iteration limits are guidance, never runtime guarantees or extra permissions.
 - Diagnostic schemas accept versioned records with fixed event messages and bounded,
   allowlisted metadata only, never free-form content or raw errors. Keep query
   conditions bounded and reject unknown fields and filesystem paths. Initialize
@@ -37,6 +34,9 @@
   defining `code60_search_codebase` and `code60_codebase_index_status` for role-scoped
   `"bound"` (no `cwd`) and `"relay"` (explicit `cwd`) callers, rejecting path traversal
   and unbounded query limits.
+- Every prompt Code60 sends to a model is a `PROMPT_CATALOG` entry whose text is the text sent,
+  with coverage in `prompt-evals.ts` (`KB-GOV-005`). A new entry does not compile until it is covered;
+  changing a covered prompt needs fresh eval records (`npm run evals:status`).
 - The self-knowledge catalog in `knowledge.ts` must classify every page, settings
   section and MCP tool. Update descriptors with any capability-affecting change,
   then run `npm run generate:capabilities`; never hand-edit files under `knowledge/reference/capabilities/`.
@@ -49,7 +49,9 @@ Follow the Providers navigation and management section of `ARCHITECTURE.md`.
 Providers replaces the Agents settings destination. Preserve v1 verified membership,
 model defaults, histories and external logins. Set-primary/disconnect are strict
 human-only bridge actions, guarded in main against active desktop work, setup and
-overlapping writes. The primary must be replaced before disconnecting. Publish
+overlapping writes. The primary must be replaced before disconnecting, unless it is the only
+connected provider; that disconnect clears setup and returns to first-run setup
+without touching credentials. Publish
 main-owned blocking reasons; keep sidebar/gallery/details state and actions aligned.
 
 

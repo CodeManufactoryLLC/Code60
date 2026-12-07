@@ -7,9 +7,11 @@ import type {
   McpRuntimeResponse,
   McpTargetAddress,
 } from "../bridge/index.js";
-import { mcpFailureGuidance } from "../bridge/index.js";
+import { asSentence, mcpFailureGuidance } from "../bridge/index.js";
 import { randomId } from "./browser-platform.js";
 import { Button } from "./carbon/button.js";
+import { errorMessage } from "./error-message.js";
+import { ErrorNotice } from "./error-notice.js";
 import { Modal } from "./modal.js";
 
 export interface McpRuntimeActions {
@@ -119,7 +121,7 @@ export function McpRuntimePanel({
                   ...prev,
                   phase: "done",
                   kind: "error",
-                  title: "Connection failed",
+                  title: "Could not connect.",
                   subtitle: mcpFailureGuidance(result.failure!),
                 }
               : prev,
@@ -169,7 +171,7 @@ export function McpRuntimePanel({
                   ...prev,
                   phase: "done",
                   kind: "error",
-                  title: "Connection failed",
+                  title: "Could not connect.",
                   subtitle: "The server did not complete connection initialization.",
                 }
               : prev,
@@ -182,8 +184,8 @@ export function McpRuntimePanel({
     } catch (cause) {
       const detail =
         cause instanceof Error
-          ? `MCP_RUNTIME: ${cause.message} Review the captured scope and revision, then reload status. Other tools remain available; uncertain calls must not be replayed.`
-          : "MCP_RUNTIME: MCP operation failed. Reload before retrying uncertain work. Other tools remain available.";
+          ? `Could not complete the server action. ${asSentence(cause.message)} Reload the status before trying again; calls that may have run are not repeated. Other tools still work. Reference: MCP_RUNTIME.`
+          : "Could not complete the server action. Reload the status before trying again. Other tools still work. Reference: MCP_RUNTIME.";
       if (epoch.current === current) {
         if (isTest) {
           setTestDialog((prev) =>
@@ -192,7 +194,7 @@ export function McpRuntimePanel({
                   ...prev,
                   phase: "done",
                   kind: "error",
-                  title: "Connection test failed",
+                  title: "Could not test the connection.",
                   subtitle: detail,
                 }
               : prev,
@@ -223,7 +225,9 @@ export function McpRuntimePanel({
   const cancelActiveTest = () => {
     if (testDialog?.phase !== "running" || !testDialog.requestId) return;
     userCancelled.current = true;
-    void api.mcpRuntime({ action: "cancel-test", requestId: testDialog.requestId });
+    void api
+      .mcpRuntime({ action: "cancel-test", requestId: testDialog.requestId })
+      .catch(() => setError("Could not cancel the connection test."));
   };
   const preview = async (
     request: McpRuntimeRequest,
@@ -252,7 +256,7 @@ export function McpRuntimePanel({
         });
     } catch (cause) {
       setError(
-        `MCP_RUNTIME: ${cause instanceof Error ? cause.message : "Connection changed; reload status."} Review the captured session and reload status before another decision. Other tools remain available.`,
+        `Could not change the connection. ${errorMessage(cause, "The connection changed.")} Reload the status before another decision. Other tools still work. Reference: MCP_RUNTIME.`,
       );
     }
   };
@@ -286,7 +290,7 @@ export function McpRuntimePanel({
       {hasSection && (
         <section aria-label="MCP connection controls" className="mcp-details mcp-connections">
           <h2>Connections</h2>
-          {error && <p role="alert">{error}</p>}
+          {error && <ErrorNotice message={error} />}
           {retry && (
             <Button type="button" disabled={busy} onClick={() => void act(retry)}>
               Retry same operation
@@ -296,7 +300,10 @@ export function McpRuntimePanel({
             <p key={guidance}>{guidance}</p>
           ))}
           {Boolean(status?.unresolvedCleanup) && (
-            <p>MCP_CLEANUP: Cleanup is unresolved. Use Verify cleanup without starting new work.</p>
+            <p>
+              Cleanup is unresolved. Use Verify cleanup before starting new work. Reference:
+              MCP_CLEANUP.
+            </p>
           )}
           <div className="mcp-actions">
             {read.target.scope === "project" && (
@@ -345,8 +352,8 @@ export function McpRuntimePanel({
                 </legend>
                 {!session.canReconnect && (
                   <p>
-                    MCP_PROVIDER: This provider cannot load/resume the session. Start a new session
-                    to use a changed configuration. Other available tools remain usable.
+                    This provider cannot reload the session. Start a new session to use the changed
+                    configuration. Other tools still work. Reference: MCP_PROVIDER.
                   </p>
                 )}
                 {!session.idle && (

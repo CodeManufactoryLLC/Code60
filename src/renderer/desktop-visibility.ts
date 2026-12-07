@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import type { ApplicationClient } from "../bridge/index.js";
 import { useConnectionState } from "./connection-state.js";
+import { errorMessage } from "./error-message.js";
 import type { PageId } from "./navigation.js";
 
 export function useDesktopVisibility(
@@ -23,7 +24,7 @@ export function useDesktopVisibility(
           files: filesActive,
         })
         .catch((cause: unknown) => {
-          if (alive) fail(cause instanceof Error ? cause.message : String(cause));
+          if (alive) fail(errorMessage(cause));
         });
     };
     visibility();

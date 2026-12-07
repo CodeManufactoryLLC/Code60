@@ -1,9 +1,11 @@
 import { Children, isValidElement, type ReactElement, type ReactNode } from "react";
 import { beforeEach, expect, it, vi } from "vitest";
-import type { ApplicationClient } from "../bridge/index.js";
+import type { ApplicationClient, MemoryDetail } from "../bridge/index.js";
 import type { RunEvent } from "../core/index.js";
-import { MemoryRecall, RecallGroup } from "./memory-recall.js";
+import { MemoryRecall, RecallBubble, RecallGroup, RecallMemory } from "./memory-recall.js";
 import type { RecallTurn } from "./memory-recall-history.js";
+import type { RecallRecord } from "./memory-recall-model.js";
+import { Modal } from "./modal.js";
 
 const hooks = vi.hoisted(() => ({ index: 0, values: [] as unknown[] }));
 // Supporting component-state checks, not DOM or desktop workflow evidence.
@@ -51,11 +53,15 @@ function render(events: RunEvent[]) {
   hooks.index = 0;
   return MemoryRecall({ api, source: { owner: "owner", runId: "run", events } });
 }
+function find<P>(tree: ReactNode, type: unknown): ReactElement<P>[] {
+  return Children.toArray(tree).flatMap((node) => {
+    if (!isValidElement<{ children?: ReactNode }>(node)) return [];
+    if (node.type === type) return [node as ReactElement<P>];
+    return find<P>(node.props.children, type);
+  });
+}
 function groups(tree: ReturnType<typeof render>) {
-  return Children.toArray(tree.props.children).filter(
-    (node): node is ReactElement<{ turn: RecallTurn }> =>
-      isValidElement<{ turn: RecallTurn }>(node) && node.type === RecallGroup,
-  );
+  return find<{ turn: RecallTurn }>(tree, RecallGroup);
 }
 function click(tree: ReactNode, label: string): boolean {
   for (const node of Children.toArray(tree)) {
@@ -100,4 +106,43 @@ it("preserves the older-page anchor and surviving group identity after event-win
   tree = render(history.slice(4));
   expect(groups(tree).map((group) => group.props.turn.turn)).toEqual([15, 14, 13, 12, 11]);
   expect(groups(tree).map((group) => group.key)).toEqual(previous.map((group) => group.key));
+});
+
+it("opens the full details of a selected memory in a dialog and closes it again", () => {
+  const record = {
+    id,
+    type: "semantic",
+    scope: "project",
+    condition: "",
+    text: "remember this",
+    updatedAt: at,
+    citations: [],
+  } as unknown as MemoryDetail["record"];
+  const records = new Map<string, RecallRecord>([[id, { detail: { record, incomplete: false } }]]);
+  const turn: RecallTurn = {
+    key: "run:1",
+    turn: 1,
+    ids: [{ id, at }],
+    current: true,
+    malformed: false,
+  };
+  const group = () => {
+    hooks.index = 0;
+    return RecallGroup({ turn, records });
+  };
+  let tree = group();
+  expect(find(tree, Modal)).toHaveLength(0);
+  const [bubble] = find<{ onOpen(): void }>(tree, RecallBubble);
+  bubble?.props.onOpen();
+  tree = group();
+  const [dialog] = find<{ title: string; onClose(): void; children: ReactNode }>(tree, Modal);
+  expect(dialog?.props.title).toBe("Recalled Memory");
+  expect(
+    find<{ value: RecallRecord; at: string }>(dialog?.props.children, RecallMemory)[0]?.props,
+  ).toEqual({
+    value: records.get(id),
+    at,
+  });
+  dialog?.props.onClose();
+  expect(find(group(), Modal)).toHaveLength(0);
 });

@@ -1,4 +1,11 @@
-export { resolveCommand } from "./command.js";
+export {
+  type Code60Paths,
+  code60DataChain,
+  code60Paths,
+  type XdgBaseDirectory,
+  xdgHome,
+} from "./code60-paths.js";
+export { resolveCommand, searchWindowsPath } from "./command.js";
 export {
   type CpuTickTotals,
   computeCpuUtilizationPercent,
@@ -6,6 +13,24 @@ export {
 } from "./cpu-monitor.js";
 export type { CredentialStorePort } from "./credential-protocol.js";
 export { nativeCredentialStore } from "./credential-store.js";
+export {
+  DEV_TELEMETRY_CURRENT,
+  DEV_TELEMETRY_DEFAULTS,
+  DEV_TELEMETRY_ENV,
+  DEV_TELEMETRY_FILE,
+  type DevTelemetry,
+  type DevTelemetryAttributes,
+  type DevTelemetryContext,
+  type DevTelemetryErrorInfo,
+  type DevTelemetryHandle,
+  type DevTelemetryRecordInput,
+  type DevTelemetrySpan,
+  describeError,
+  devTelemetry,
+  devTelemetryRequested,
+  startDevTelemetry,
+  telemetryPreview,
+} from "./dev-telemetry.js";
 export { DiagnosticTail, diagnosticMessage, diagnosticText } from "./diagnostics.js";
 export { computeDiskUsedPercent, readDiskUsedPercent } from "./disk-monitor.js";
 export { environmentValue, mergeSearchPath, setEnvironmentPath, userHome } from "./environment.js";
@@ -37,57 +62,62 @@ export {
   type VolumeProbeResult,
 } from "./health-probes.js";
 export {
+  type AdapterOs,
+  type HostOs,
+  type HostPlatform,
+  hostAdapterFor,
+  hostPlatform,
+  hostPlatformFor,
+  type StoppableProcess,
+} from "./host.js";
+export { createFakeHost, type FakeHost, type FakeHostOptions } from "./host-fake.js";
+export {
   absoluteInstallationPath,
   createInstallationParents,
-  exclusiveInstallationLink,
-  executableInstallationFile,
   type FileIdentity,
   installationDirectory,
   installationFileCode,
-  installationLink,
   installationSnapshot,
-  installationTreeIdentity,
-  lockInstallation,
-  publishInstallationLink,
-  removeInstallationTree,
   removeOwnedInstallationFile,
   syncInstallationDirectory,
-  verifyInstallationNode,
   writeInstallationFile,
 } from "./installation-files.js";
-export { installationPrerequisite, runInstallationCommand } from "./installation-process.js";
-export {
-  type InstallationRemovalEntry,
-  type InstallationRemovalInventory,
-  type InstallationRemovalLink,
-  inventoryInstallationRemoval,
-  removeInstallationInventory,
-  removeRecordedInstallationLink,
-  snapshotRemovalLink,
-  validateInstallationRemovalInventory,
-  verifyInstallationRemovalRemainder,
-} from "./installation-removal.js";
-export {
-  captureRemovalServiceProof,
-  type RemovalServiceProof,
-  reserveRemovedBackend,
-  validateRemovalServiceProof,
-} from "./installation-removal-service.js";
 export { isPrivateIPv4, primaryPrivateIPv4 } from "./lan-address.js";
+export {
+  type LoopbackHost,
+  listLoopbackListeners,
+  parseProcNetTcp,
+} from "./loopback-listeners.js";
+export {
+  type BackendConnection,
+  readBackendConnection,
+  requestBackendManagement,
+} from "./management-client.js";
+export {
+  hasSpecialBits,
+  isExecutableMode,
+  newFilePermissions,
+  ownerWritable,
+  PERMISSION_BITS,
+  PRIVATE_DIRECTORY_MODE,
+  PRIVATE_EXECUTABLE_MODE,
+  PRIVATE_FILE_MODE,
+  permissionBits,
+  SHARED_EXECUTABLE_MODE,
+  SHARED_FILE_MODE,
+  setHandleMode,
+  setPathMode,
+  setPathModeSync,
+  sharedWithOthers,
+  withExecutable,
+  writableByOthers,
+} from "./modes.js";
 export {
   type GuardedNetworkOptions,
   guardedFetch,
   registerPrivateListener,
 } from "./network-policy.js";
 export { containedPath, samePath } from "./paths.js";
-export { acquirePayload, type PayloadTransport } from "./payload-acquire.mjs";
-export { extractArchive as extractPayloadArchive } from "./payload-archive.mjs";
-export {
-  descriptor as parsePayloadDescriptor,
-  descriptorPair as parsePayloadDescriptors,
-  type PayloadDescriptor,
-  platform as payloadPlatform,
-} from "./payload-descriptor.mjs";
 export {
   acquireLockOwnerLease,
   currentProcessLockOwner,
@@ -103,20 +133,8 @@ export {
   writePrivateJson,
 } from "./private-state.js";
 export { type OwnedProcess, spawnOwnedProcess } from "./process.js";
-export {
-  type RuntimeProcessIdentity,
-  runtimeProcessExists,
-  waitForRuntimeExit,
-} from "./process-identity.js";
+export { runtimeProcessExists } from "./process-identity.js";
 export { type OwnedPty, type SpawnPtyOptions, spawnOwnedPty } from "./pty.js";
-export {
-  findRuntimeProcesses,
-  inspectRuntimeProcess,
-  runtimeFileProcesses,
-  runtimeInspectionSupported,
-  runtimeProcessFamily,
-  verifyRuntimeInspection,
-} from "./runtime-process.js";
 export {
   appendPrivateFile,
   atomicReplace,
@@ -129,16 +147,3 @@ export {
   writePrivateFile,
 } from "./storage.js";
 export { assertSupportedPlatform } from "./support.js";
-export {
-  newerStableRelease,
-  readStableBootstrap,
-  registryTransport,
-  type StableBootstrap,
-} from "./update-registry.js";
-export {
-  controlUserService,
-  inspectUserService,
-  type ServiceRuntime,
-  userServiceDefinition,
-  userServiceSnapshot,
-} from "./user-service.js";

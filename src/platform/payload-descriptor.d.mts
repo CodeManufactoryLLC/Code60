@@ -20,7 +20,6 @@ export const limits: Readonly<{
   entries: number;
   path: number;
 }>;
-export const targets: readonly string[];
 export const nodeRange: string;
 export function platform(host?: PayloadHost): string;
 export function descriptor(value: unknown): PayloadDescriptor;

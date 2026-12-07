@@ -14,7 +14,7 @@ test("browser: Health Check runs passive checks, supports granular rechecks and 
     await local.page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
     await onboard(local.page);
 
-    await expandNavigation(local.page, "Manage");
+    await expandNavigation(local.page, "System");
     await local.page.locator("#tab-health-check").click();
 
     const panel = local.page.locator("#panel-health-check");
@@ -61,12 +61,11 @@ test("browser: Health Check runs passive checks, supports granular rechecks and 
     // Progress bar above the System Health tile shows completed count, percentage, and proportional status segments.
     const progress = page.locator(".health-progress-section");
     await expect(progress).toBeVisible();
-    await expect(progress.locator(".health-progress-numbers")).toContainText("17 of 18");
+    await expect(progress.locator(".health-progress-numbers")).toContainText("16 of 17");
     await expect(progress.locator(".health-progress-numbers")).toContainText("94%");
-    await expect(progress.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "17");
-    await expect(progress.getByRole("progressbar")).toHaveAttribute("aria-valuemax", "18");
+    await expect(progress.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "16");
+    await expect(progress.getByRole("progressbar")).toHaveAttribute("aria-valuemax", "17");
     await expect(progress.locator('[data-segment="healthy"]')).toBeVisible();
-    await expect(progress.locator('[data-segment="not_configured"]')).toBeVisible();
 
     // System Health tile displays Carbon IconIndicator status metrics, last completed timestamp, and one completion toast.
     const kpiGrid = page.getByLabel("Health status breakdown");

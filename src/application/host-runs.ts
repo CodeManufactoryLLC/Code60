@@ -1,0 +1,754 @@
+import { randomUUID } from "node:crypto";
+import type {
+  Action,
+  ActionResult,
+  DesktopRun,
+  DiffIdentity,
+  DiffRequest,
+  PromptTemplates,
+  RecoveryActionResult,
+  RunConfiguration,
+  SequencedEvent,
+  StartRequest,
+} from "../bridge/index.js";
+import { emitLog, parseDiffIdentity, parseDiffRequest, parseRunSettings } from "../bridge/index.js";
+import type { ModeChange } from "../core/index.js";
+import {
+  ACTIVE_STATUSES,
+  buildHandoffPrompt,
+  type Config,
+  type CoreDeps,
+  commandDeps,
+  discardRun,
+  executeDiff,
+  listRuns,
+  type Orchestrator,
+  prepareDiff,
+  prepareRecovery,
+  prepareRuns,
+  type RecoveryResult,
+  RefusedError,
+  type RunEvent,
+  type RunView,
+  stopRun,
+  type Workspace,
+} from "../core/index.js";
+import { diagnosticMessage } from "../platform/index.js";
+import type { ApplicationAgents as RelayRuntime } from "./application-agents.js";
+import { type CodebaseIndexService, composeSessionResources } from "./codebase-service.js";
+import type { DesktopDialogs } from "./controller.js";
+import { ConversationReplies } from "./conversation-replies.js";
+import type { DiffReads as DiffReadsType } from "./diff-reads.js";
+import type { HostChatTools } from "./host-chat-tools.js";
+import type { HostGit } from "./host-git.js";
+import type { HostPlans } from "./host-plans.js";
+import type { HostBatch, ProjectOwner, Projects } from "./host-project-state.js";
+import type { HostReviews } from "./host-reviews.js";
+import { logProjectId } from "./log-store.js";
+import type { McpConnectorRole } from "./mcp-configuration.js";
+import type { McpRuntime } from "./mcp-runtime.js";
+import type { MemoryService } from "./memory-service.js";
+import type { ModelDefaults } from "./model-defaults.js";
+import type { ProjectDatabase } from "./projects.js";
+import { effectivePrompts } from "./prompt-templates.js";
+import type { ScopedPoller } from "./scoped-poller.js";
+import type { ApplicationTerminals } from "./terminals.js";
+
+/** What project runs and batches read from the application host that owns them. */
+export interface HostRunsPorts {
+  deps: CoreDeps;
+  env: Readonly<Record<string, string | undefined>>;
+  dialogs: DesktopDialogs;
+  projects: Projects;
+  relay: RelayRuntime | undefined;
+  memory: MemoryService;
+  modelDefaults: ModelDefaults;
+  diffReads: DiffReadsType;
+  terminals: Pick<ApplicationTerminals, "closeByRun">;
+  poller: Pick<ScopedPoller, "poll" | "context">;
+  git: HostGit;
+  planning: HostPlans;
+  reviewing: HostReviews;
+  chatTools: HostChatTools;
+  closing(): boolean;
+  forceClosing(): boolean;
+  /** True while the current project has a live batch. */
+  active(): boolean;
+  readonly database: ProjectDatabase | undefined;
+  requireDatabase(): ProjectDatabase;
+  requireWorkspace(): Workspace;
+  requireEnabled(provider: string): void;
+  /** Reloads config.json and keeps only enabled providers. */
+  enabledConfig(): Promise<Config>;
+  orchestrationAutoApproval(): boolean;
+  savedPrompts(): Partial<PromptTemplates>;
+  configurations(): RunConfiguration[];
+  setConfigurations(value: RunConfiguration[]): void;
+  revision(): number;
+  /** Fresh per-session MCP connector resources for a role. */
+  connectorResources(role: McpConnectorRole, root?: string): ReturnType<McpRuntime["factory"]>;
+  codebaseSessionResources(
+    repositoryPath: string,
+  ): ReturnType<CodebaseIndexService["sessionResources"]>;
+  /** Serializes with every other lifecycle action. */
+  exclusive<T>(operation: () => Promise<T>): Promise<T>;
+  /** Publishes a new snapshot for the current project, or the one named. */
+  changed(projectId?: string | null): void;
+}
+
+/** Project worker runs: batches, event publication, recovery, handoff, diffs and human run actions. */
+export class HostRuns {
+  constructor(private readonly ports: HostRunsPorts) {}
+
+  /** Recorded events plus live events not yet written to the event log. */
+  async mergedEvents(
+    workspace: Workspace,
+    runId: string,
+    live: readonly SequencedEvent[] = this.ports.projects.current.state.events,
+  ): Promise<RunEvent[]> {
+    const disk = await workspace.store.readEvents(runId);
+    const counts = new Map<string, number>();
+    for (const event of disk) {
+      const key = JSON.stringify(event);
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    for (const entry of live) {
+      if (entry.event.runId !== runId) continue;
+      const key = JSON.stringify(entry.event);
+      const count = counts.get(key) ?? 0;
+      if (count > 0) counts.set(key, count - 1);
+      else disk.push(entry.event);
+    }
+    return disk;
+  }
+
+  publishEvent(event: RunEvent): void {
+    let replies = this.ports.projects.current.state.replies.get(event.runId);
+    if (!replies) {
+      replies = new ConversationReplies();
+      this.ports.projects.current.state.replies.set(event.runId, replies);
+    }
+    replies.event(event);
+    this.ports.changed();
+    const entry = { revision: this.ports.revision(), event };
+    this.ports.projects.current.state.events.push(entry);
+    this.ports.projects.current.state.pending.push(entry);
+    if (
+      (event.type === "status" &&
+        ["failed", "timed_out", "cancelled", "interrupted"].includes(event.status)) ||
+      (event.type === "turnEnd" && event.stopReason !== "end_turn")
+    ) {
+      const worker = this.ports.projects.current.state.conversations.workers.get(event.runId);
+      const session = this.ports.projects.current.state.conversations.sessions.find(
+        (item) => item.chatGeneration === worker?.generation,
+      );
+      if (session && worker?.planId === session.plans?.active()?.id && worker?.planId) {
+        this.ports.projects.current.state.conversations.pause(session);
+        void this.ports
+          .exclusive(async () => {
+            await this.ports.planning.pausePlan(
+              session,
+              "A plan worker stopped or failed. Inspect its result before resuming.",
+            );
+            this.ports.changed();
+          })
+          .catch((cause: unknown) => {
+            session.chatError = diagnosticMessage(cause);
+            this.ports.changed();
+          });
+      }
+    }
+    this.ports.projects.current.state.conversations.trackWorker(event);
+    if (
+      event.type === "turnEnd" ||
+      (event.type === "status" &&
+        ["idle", "failed", "timed_out", "cancelled", "finished", "interrupted"].includes(
+          event.status,
+        ))
+    ) {
+      for (const review of this.ports.projects.current.state.reviews?.list() ?? [])
+        if (review.workers.some((worker) => worker.runId === event.runId))
+          this.ports.reviewing.scheduleReviewCapture(review.id);
+    }
+  }
+
+  publishPriorEvents(runId: string, events: readonly RunEvent[]): void {
+    const existing = new Map<string, number>();
+    for (const entry of this.ports.projects.current.state.events) {
+      if (entry.event.runId !== runId) continue;
+      const key = JSON.stringify(entry.event);
+      existing.set(key, (existing.get(key) ?? 0) + 1);
+    }
+    for (const event of events) {
+      const key = JSON.stringify(event);
+      const count = existing.get(key) ?? 0;
+      if (count > 0) existing.set(key, count - 1);
+      else this.publishEvent(event);
+    }
+  }
+
+  activateBatch(orchestrator: Orchestrator, workspace: Workspace): void {
+    const batch: HostBatch = {
+      active: true,
+      disposers: [
+        orchestrator.onEvent(this.ports.projects.bind((event) => this.publishEvent(event))),
+        orchestrator.onChange(this.ports.projects.bind(() => this.ports.changed())),
+        orchestrator.onWarning(
+          this.ports.projects.bind((warning) => {
+            this.ports.projects.current.state.warnings.push(warning);
+            this.ports.changed();
+          }),
+        ),
+      ],
+    };
+    this.ports.projects.current.state.batches.set(orchestrator, batch);
+    this.ports.poller.context(this.ports.active());
+    this.ports.changed();
+    void orchestrator.done.then(() => {
+      batch.active = false;
+      this.ports.poller.context(this.ports.active());
+      for (const dispose of batch.disposers) dispose();
+      batch.disposers = [];
+      this.ports.changed();
+      if (!this.ports.closing() && this.ports.projects.current.state.workspace === workspace)
+        void this.ports.poller.poll("history", "change").catch((error: unknown) => {
+          this.ports.projects.current.state.warnings.push(diagnosticMessage(error));
+          this.ports.changed();
+        });
+    });
+  }
+
+  async recoverableRun(workspace: Workspace, id: string): Promise<DesktopRun> {
+    if (!this.ports.projects.current.state.history.some((run) => run.record.id === id))
+      throw new Error("Unknown run in this workspace");
+    const batch = this.liveBatch(id);
+    const view = batch?.runs().find((run) => run.id === id);
+    if (view && !ACTIVE_STATUSES.has(view.status)) await batch?.settled(id);
+    this.ports.projects.current.state.history = await listRuns(
+      commandDeps(this.ports.deps, workspace),
+    );
+    const run = this.ports.projects.current.state.history.find((entry) => entry.record.id === id);
+    if (!run) throw new Error("Unknown run in this workspace");
+    if (ACTIVE_STATUSES.has(run.record.status))
+      throw new Error(`run ${id} is ${run.record.status}; active runs cannot be recovered`);
+    if (run.agentAlive) {
+      throw new Error(
+        `the leftover agent for run ${id} is still alive (process group ${run.record.agentPid}); stop it before retrying`,
+      );
+    }
+    return run;
+  }
+
+  /** Restores the run's ACP session and sends the message, or hands off to a fresh session. */
+  async continueRun(workspace: Workspace, id: string, text: string): Promise<RecoveryActionResult> {
+    await this.ports.git.requireGitRun(id);
+    const restored = await this.resumeRun(workspace, id);
+    if (restored.type === "handoff-required")
+      return this.handoffRun(workspace, id, text, restored.reason);
+    restored.orchestrator.reply(id, text);
+    this.ports.changed();
+    return { type: "restored" };
+  }
+
+  async resumeRun(
+    workspace: Workspace,
+    id: string,
+  ): Promise<
+    | { type: "restored"; orchestrator: Orchestrator }
+    | Extract<RecoveryResult, { type: "handoff-required" }>
+  > {
+    const run = await this.recoverableRun(workspace, id);
+    const enabledConfig = await this.ports.enabledConfig();
+    this.ports.requireEnabled(run.record.agent);
+    if (!run.record.acpSessionId) {
+      return {
+        type: "handoff-required",
+        reason: "This run has no saved ACP session ID to restore.",
+      };
+    }
+    let prepared: Awaited<ReturnType<typeof prepareRecovery>>;
+    try {
+      prepared = await prepareRecovery(
+        this.ports.memory.attach(this.ports.deps, "worker", workspace.dir),
+        workspace,
+        run.record,
+        this.ports.env,
+        {},
+        this.ports.chatTools.workerOverrides(id),
+        enabledConfig,
+        this.ports.modelDefaults.selections(run.record.agent, "worker"),
+        composeSessionResources(
+          this.ports.connectorResources("worker", workspace.dir),
+          this.ports.codebaseSessionResources(workspace.dir),
+        ),
+      );
+    } catch (error) {
+      if (
+        error instanceof RefusedError &&
+        (error.message.includes("still alive") || error.message.includes("only ended"))
+      )
+        throw error;
+      return { type: "handoff-required", reason: diagnosticMessage(error) };
+    }
+    const priorEvents = await workspace.store.readEvents(id);
+    const emitted: RunEvent[] = [];
+    const off = prepared.orchestrator.onEvent((event) => emitted.push(event));
+    let result: RecoveryResult;
+    try {
+      result = await prepared.orchestrator.restore(id);
+    } catch (error) {
+      off();
+      throw error;
+    }
+    off();
+    if (result.type === "handoff-required") return result;
+    if (this.ports.closing()) {
+      await prepared.orchestrator.shutdown(this.ports.forceClosing());
+      throw new Error("The app is stopping");
+    }
+    this.publishPriorEvents(id, priorEvents);
+    for (const event of emitted) this.publishEvent(event);
+    this.activateBatch(prepared.orchestrator, workspace);
+    try {
+      this.ports.projects.current.state.history = await listRuns(
+        commandDeps(this.ports.deps, workspace),
+      );
+    } catch (error) {
+      this.ports.projects.current.state.warnings.push(diagnosticMessage(error));
+    }
+    this.ports.changed();
+    return { type: "restored", orchestrator: prepared.orchestrator };
+  }
+
+  async handoffRun(
+    workspace: Workspace,
+    id: string,
+    text: string,
+    reason: string,
+  ): Promise<RecoveryActionResult> {
+    const run = await this.recoverableRun(workspace, id);
+    const enabledConfig = await this.ports.enabledConfig();
+    this.ports.requireEnabled(run.record.agent);
+    const priorEvents = await workspace.store.readEvents(id);
+    const saved = { ...this.ports.savedPrompts() };
+    const prepared = await prepareRecovery(
+      this.ports.memory.attach(this.ports.deps, "worker", workspace.dir),
+      workspace,
+      run.record,
+      this.ports.env,
+      saved,
+      this.ports.chatTools.workerOverrides(id),
+      enabledConfig,
+      this.ports.modelDefaults.selections(run.record.agent, "worker"),
+      composeSessionResources(
+        this.ports.connectorResources("worker", workspace.dir),
+        this.ports.codebaseSessionResources(workspace.dir),
+      ),
+    );
+    const summary = buildHandoffPrompt(
+      run.record,
+      priorEvents,
+      effectivePrompts(prepared.config.prompts, saved)["handoff.summary"],
+    );
+    const emitted: RunEvent[] = [];
+    const off = prepared.orchestrator.onEvent((event) => emitted.push(event));
+    try {
+      await prepared.orchestrator.handoff(id, summary, text, reason);
+    } catch (error) {
+      off();
+      throw error;
+    }
+    off();
+    if (this.ports.closing()) {
+      await prepared.orchestrator.shutdown(this.ports.forceClosing());
+      throw new Error("The app is stopping");
+    }
+    this.publishPriorEvents(id, priorEvents);
+    for (const event of emitted) this.publishEvent(event);
+    this.activateBatch(prepared.orchestrator, workspace);
+    try {
+      this.ports.projects.current.state.history = await listRuns(
+        commandDeps(this.ports.deps, workspace),
+      );
+    } catch (error) {
+      this.ports.projects.current.state.warnings.push(diagnosticMessage(error));
+    }
+    this.ports.changed();
+    return { type: "handoff-started" };
+  }
+
+  /** Returns only the new run IDs, or an empty list when confirmation is declined. */
+  async start(request: StartRequest): Promise<string[]> {
+    const owner =
+      request.projectId === undefined
+        ? this.ports.projects.implied()
+        : this.ports.projects.byId(request.projectId);
+    if (request.projectId !== undefined && request.databaseEpoch !== owner.epoch)
+      throw new Error("The launch database changed.");
+    if (owner !== this.ports.projects.scope)
+      return this.ports.projects.run(owner, () => this.start(request));
+    const epoch = this.ports.projects.current.state.launchEpoch;
+    return this.ports.exclusive(() => {
+      if (epoch !== this.ports.projects.current.state.launchEpoch)
+        throw new Error("Project launch was cancelled.");
+      return this.startBatch(request);
+    });
+  }
+
+  /** `registerWorkers` sees the new run IDs before any of them starts. */
+  async startBatch(
+    request: StartRequest,
+    registerWorkers?: (ids: string[], workspace: Workspace) => void,
+  ): Promise<string[]> {
+    const launchEpoch = this.ports.projects.current.state.launchEpoch;
+    await this.ports.git.requireGitRun();
+    if (launchEpoch !== this.ports.projects.current.state.launchEpoch)
+      throw new Error("Project launch was cancelled.");
+    const workspace = this.ports.requireWorkspace();
+    const configuration = request.configurationId
+      ? this.ports.configurations().find((entry) => entry.id === request.configurationId)
+      : undefined;
+    if (request.configurationId && !configuration) throw new Error("Unknown run configuration");
+    const {
+      configurationId: _configurationId,
+      prompt: _prompt,
+      projectId: _projectId,
+      databaseEpoch: _databaseEpoch,
+      ...options
+    } = request;
+    const settings = parseRunSettings(options);
+    const enabledConfig = await this.ports.enabledConfig();
+    const prepared = await prepareRuns(
+      this.ports.memory.attach(this.ports.deps, "worker", workspace.dir),
+      {
+        ...request,
+        cwd: workspace.dir,
+        env: this.ports.env,
+        mode: "interactive",
+        requireIsolation: true,
+        sessionResources: composeSessionResources(
+          this.ports.connectorResources("worker", workspace.dir),
+          this.ports.codebaseSessionResources(workspace.dir),
+        )!,
+        ...(registerWorkers
+          ? { orchestrationAutoApproval: this.ports.orchestrationAutoApproval }
+          : {}),
+        initialSettings: (provider) => this.ports.modelDefaults.selections(provider, "worker"),
+      },
+      enabledConfig,
+    );
+    const orchestrator = prepared.orchestrator;
+    // Shutdown may have begun while preparation or the native confirmation was pending.
+    if (this.ports.closing() || launchEpoch !== this.ports.projects.current.state.launchEpoch) {
+      await orchestrator.shutdown(this.ports.forceClosing());
+      throw new Error(
+        this.ports.closing() ? "The app is stopping" : "Project launch was cancelled.",
+      );
+    }
+    let history: DesktopRun[];
+    try {
+      history = await listRuns(commandDeps(this.ports.deps, workspace));
+    } catch (error) {
+      await orchestrator.shutdown(this.ports.forceClosing());
+      throw error;
+    }
+    if (this.ports.closing() || launchEpoch !== this.ports.projects.current.state.launchEpoch) {
+      await orchestrator.shutdown(this.ports.forceClosing());
+      throw new Error(
+        this.ports.closing() ? "The app is stopping" : "Project launch was cancelled.",
+      );
+    }
+
+    this.ports.projects.current.state.history = history;
+    this.activateBatch(orchestrator, workspace);
+    registerWorkers?.(
+      orchestrator.runs().map((run) => run.id),
+      workspace,
+    );
+    orchestrator.start();
+    const ids = orchestrator.runs().map((run) => run.id);
+    const at = this.ports.deps.clock.now().toISOString();
+    if (ids[0])
+      this.ports.projects.current.state.launches.set(ids[0], {
+        settings: {
+          ...settings,
+          parallel:
+            settings.parallel ??
+            String(settings.agents.length === 1 ? 1 : prepared.config.maxParallel),
+          turnTimeout: settings.turnTimeout ?? prepared.config.turnTimeout,
+        },
+        at,
+        saved: false,
+      });
+    if (configuration) {
+      try {
+        this.ports.requireDatabase().useConfiguration(configuration.id, at);
+        this.ports.setConfigurations(this.ports.requireDatabase().configurations());
+        void this.ports.poller.poll("configurations", "change").catch(() => {});
+      } catch {
+        this.ports.projects.current.state.warnings.push(
+          "Agents started, but run configuration usage could not be saved. Do not start the batch again.",
+        );
+      }
+      this.ports.changed();
+    }
+    return ids;
+  }
+
+  changeHarnessMode(id: string, change: ModeChange, chat: boolean): Promise<void> {
+    return this.ports.projects.run(this.ports.projects.current, () =>
+      this.changeProjectHarnessMode(id, change, chat),
+    );
+  }
+
+  modelDefault(value: unknown): Promise<void> {
+    return this.ports.modelDefaults.clear(value);
+  }
+
+  saveModelDefault(id: string, chat: boolean): Promise<void> {
+    return this.ports.exclusive(async () => {
+      const owner = chat
+        ? this.ports.projects.current.state.conversations.sessions.find(
+            (session) => session.chat?.runs()[0]?.id === id,
+          )?.chat
+        : [...this.ports.projects.current.state.batches.keys()].find((batch) =>
+            batch.runs().some((run) => run.id === id),
+          );
+      const run = owner?.runs().find((run) => run.id === id);
+      if (!run) throw new Error("This session is no longer controlled by this app");
+      await this.ports.modelDefaults.save(run, chat ? "orchestrator" : "worker");
+    });
+  }
+
+  async changeProjectHarnessMode(id: string, change: ModeChange, chat: boolean): Promise<void> {
+    // Reserve the session under the controller lock, but never hold the lock across
+    // the RPC: Stop all, shutdown and other conversations must remain responsive.
+    const { completion } = await this.ports.exclusive(async () => {
+      let owner: Orchestrator | undefined;
+      if (chat) {
+        owner = this.ports.projects.current.state.conversations.sessions.find(
+          (session) => session.chat?.runs()[0]?.id === id,
+        )?.chat;
+      } else {
+        this.ports.requireWorkspace();
+        if (!this.ports.projects.current.state.history.some((run) => run.record.id === id))
+          throw new Error("Unknown run in this workspace");
+        owner = [...this.ports.projects.current.state.batches.keys()].find((batch) =>
+          batch.runs().some((run) => run.id === id),
+        );
+      }
+      if (!owner) throw new Error("This session is no longer controlled by this app");
+      const completion = owner.setMode(id, change);
+      // Attach a handler before releasing the controller queue.
+      void completion.catch(() => {});
+      return { completion };
+    });
+    try {
+      await completion;
+    } finally {
+      this.ports.projects.current.state.conversations.scheduleUpdates();
+      this.ports.reviewing.scheduleFeedback();
+      this.ports.changed();
+    }
+  }
+
+  readDiff(value: DiffRequest): Promise<string> {
+    const request = parseDiffRequest(value);
+    const owner = this.ports.projects
+      .all()
+      .find((owner) => owner.state.history.some((run) => run.record.id === request.id));
+    try {
+      return this.ports.projects.run(
+        owner ?? this.ports.projects.implied("The diff workspace is no longer current"),
+        () => this.readProjectDiff(request),
+      );
+    } catch (cause) {
+      return Promise.reject(cause);
+    }
+  }
+
+  readProjectDiff(request: DiffRequest): Promise<string> {
+    const runtime = this.ports.projects.current;
+    const workspace = this.ports.projects.current.state.workspace;
+    const database = this.ports.database;
+    const current = () => {
+      this.ports.projects.assertCurrent(runtime);
+      if (
+        this.ports.closing() ||
+        workspace !== this.ports.projects.current.state.workspace ||
+        database !== this.ports.database
+      )
+        throw new Error("The diff workspace is no longer current");
+    };
+    return this.ports.diffReads.read(
+      request,
+      (signal) =>
+        this.ports.exclusive(async () => {
+          signal.throwIfAborted();
+          current();
+          if (!workspace) throw new Error("Choose a folder first");
+          if (
+            !this.ports.projects.current.state.history.some((run) => run.record.id === request.id)
+          )
+            throw new Error("Unknown run in this workspace");
+          const target = await prepareDiff(commandDeps(this.ports.deps, workspace), request.id);
+          signal.throwIfAborted();
+          current();
+          return target;
+        }),
+      async (target, signal) => {
+        current();
+        const result = await executeDiff(this.ports.deps.git, target, signal);
+        current();
+        return result;
+      },
+      runtime.id,
+    );
+  }
+
+  cancelDiff(value: DiffIdentity): Promise<void> {
+    return this.ports.diffReads.cancel(parseDiffIdentity(value).requestId);
+  }
+
+  async cancelDiffReads(): Promise<void> {
+    await Promise.allSettled([
+      this.ports.diffReads.cancel(),
+      this.ports.relay?.cancelReviewReads(),
+    ]);
+  }
+
+  cancelProjectDiffReads(): Promise<void> {
+    return this.ports.diffReads.cancel(undefined, undefined, this.ports.projects.current.id);
+  }
+
+  action(action: Action): Promise<ActionResult> {
+    // Historical IDs can repeat across projects. The caller's scope, or outside one the
+    // project shown, owns its read; Relay and background-owner routing remain the fallback.
+    const shown = this.ports.projects.scopeOrSelected;
+    const localRead =
+      action.type === "events" && shown.state.history.some((run) => run.record.id === action.id);
+    if (!localRead && this.ports.relay?.handlesWorkerAction(action))
+      return this.ports.relay.workerAction(action);
+    const found = localRead
+      ? shown
+      : this.ports.projects
+          .all()
+          .find((owner) =>
+            action.type === "permission"
+              ? [...owner.state.batches.keys()].some((batch) =>
+                  batch
+                    .runs()
+                    .some((run) => run.pending.some((pending) => pending.id === action.id)),
+                )
+              : owner.state.history.some((run) => run.record.id === action.id),
+          );
+    let owner: ProjectOwner;
+    try {
+      owner = found ?? this.ports.projects.implied("This session is no longer open");
+    } catch (cause) {
+      return Promise.reject(cause);
+    }
+    if (owner !== this.ports.projects.scope)
+      return this.ports.projects.run(owner, () => this.action(action));
+    if (action.type === "permission") {
+      if (this.ports.closing()) return Promise.reject(new Error("The app is stopping"));
+      const answered = [...this.ports.projects.current.state.batches].some(
+        ([batch, state]) => state.active && batch.answerPermission(action.id, action.answer),
+      );
+      return answered
+        ? Promise.resolve(undefined)
+        : Promise.reject(new Error("This approval request is no longer pending"));
+    }
+    if (action.type === "diff") return this.readDiff({ requestId: randomUUID(), id: action.id });
+    if (action.type === "set-mode")
+      return this.changeHarnessMode(action.id, action.change, false).then(() => undefined);
+    if (action.type === "save-model-default")
+      return this.saveModelDefault(action.id, false).then(() => undefined);
+    return this.ports.exclusive(async () => {
+      const workspace = this.ports.requireWorkspace();
+      const cmd = commandDeps(this.ports.deps, workspace);
+      const orchestrator = [...this.ports.projects.current.state.batches.entries()]
+        .reverse()
+        .find(
+          ([batch, state]) => state.active && batch.runs().some((run) => run.id === action.id),
+        )?.[0];
+      if (!this.ports.projects.current.state.history.some((run) => run.record.id === action.id))
+        throw new Error("Unknown run in this workspace");
+      if (action.type === "continue") return this.continueRun(workspace, action.id, action.text);
+      switch (action.type) {
+        case "events":
+          return workspace.store.readEvents(action.id);
+        case "discard": {
+          if (this.ports.projects.current.state.taskOperation)
+            throw new Error("Wait for the task operation to finish");
+          await this.ports.terminals.closeByRun(action.id);
+          await this.cancelProjectDiffReads();
+          const operationId = randomUUID();
+          const began = Date.now();
+          const result = await discardRun(
+            cmd,
+            workspace.repo?.topLevel ?? workspace.dir,
+            action.id,
+            async (files, record) =>
+              this.ports.dialogs.confirm(
+                "discard-worktree",
+                `This permanently removes ${record.worktree} and ${record.branch}.\n\nFiles that will be lost:\n${files.map((file) => `${file.status} ${file.path}`).join("\n") || "(no changed files)"}`,
+              ),
+          ).catch((error: unknown) => {
+            emitLog(this.ports.deps.log, {
+              event: "worktree.remove",
+              operationId,
+              runId: action.id,
+              projectId: logProjectId(workspace.dir),
+              outcome: "failed",
+              durationMs: Date.now() - began,
+            });
+            throw error;
+          });
+          emitLog(this.ports.deps.log, {
+            event: "worktree.remove",
+            operationId,
+            runId: action.id,
+            projectId: logProjectId(workspace.dir),
+            outcome: result.discarded ? "succeeded" : "cancelled",
+            durationMs: Date.now() - began,
+          });
+          this.ports.projects.current.state.history = await listRuns(cmd);
+          break;
+        }
+        case "stop":
+          await stopRun(cmd, action.id);
+          this.ports.projects.current.state.history = await listRuns(cmd);
+          break;
+        default:
+          if (!orchestrator?.runs().some((run) => run.id === action.id))
+            throw new Error("This run is not controlled by this app");
+          if (action.type === "reply") {
+            await this.ports.git.requireGitRun(action.id);
+            await this.ports.enabledConfig();
+            this.ports.requireEnabled(
+              this.ports.projects.current.state.history.find((run) => run.record.id === action.id)
+                ?.record.agent ?? "",
+            );
+            orchestrator.reply(action.id, action.text);
+          } else if (action.type === "finish") orchestrator.finish(action.id);
+          else if (!orchestrator.cancelTurn(action.id)) throw new Error("No turn is in progress");
+      }
+      this.ports.changed();
+    });
+  }
+
+  liveBatch(id: string): Orchestrator | undefined {
+    return [...this.ports.projects.current.state.batches.entries()]
+      .reverse()
+      .find(([batch, state]) => state.active && batch.runs().some((run) => run.id === id))?.[0];
+  }
+
+  liveView(id: string): RunView | undefined {
+    for (const batch of [...this.ports.projects.current.state.batches.keys()].reverse()) {
+      const view = batch.runs().find((run) => run.id === id);
+      if (view) return view;
+    }
+    return undefined;
+  }
+}

@@ -74,6 +74,8 @@ it("generates isolated amd64 mounts and keeps root initialization away from the 
     vite: 44001,
   });
   const service = compose.services.code60;
+  // The checkout is mounted at its host path, so these are host paths: unchanged on POSIX.
+  const inCheckout = (path) => join("/source with spaces", path);
   expect(service.platform).toBe("linux/amd64");
   expect(service.user).toBe("1001:1002");
   expect(service.volumes.filter((mount) => mount.type === "bind")).toEqual([
@@ -84,12 +86,12 @@ it("generates isolated amd64 mounts and keeps root initialization away from the 
     service.volumes.filter((mount) => mount.type === "volume").map((mount) => mount.target),
   ).toEqual([
     "/home/node",
-    "/source with spaces/node_modules",
-    "/source with spaces/dist",
+    inCheckout("node_modules"),
+    inCheckout("dist"),
     "/home/node/.npm",
     "/home/node/.cache/ms-playwright",
-    "/source with spaces/models",
-    "/source with spaces/test-results/dev",
+    inCheckout("models"),
+    inCheckout("test-results/dev"),
   ]);
   expect(compose.services["cache-init"].volumes.every((mount) => mount.type === "volume")).toBe(
     true,
@@ -122,6 +124,28 @@ it("generates isolated amd64 mounts and keeps root initialization away from the 
   expect(JSON.stringify(compose)).not.toContain("docker.sock");
 });
 
+it.each([
+  [undefined, []],
+  ["1", ["--force"]],
+])(
+  "forwards an explicit CODE60_FORCE_INSTALL=%s to the in-container installer",
+  async (value, flags) => {
+    vi.stubEnv("CODE60_FORCE_INSTALL", value ?? "");
+    try {
+      const ports = control({ fresh: true });
+      ports.forward = vi.fn(async () => vi.fn());
+      await manageContainer(await checkout(), "start", [], ports);
+      const install = ports.run.mock.calls
+        .filter(([file]) => file === process.execPath)
+        .map(([, args]) => args.slice(args.indexOf("--") + 1))
+        .find((args) => args[1] === "scripts/ensure-dependencies.mjs");
+      expect(install).toEqual(["node", "scripts/ensure-dependencies.mjs", ...flags]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  },
+);
+
 it.each([false, true])(
   "starts the app with dependencies, models and browser forwarding (%s)",
   async (linked) => {
@@ -133,7 +157,7 @@ it.each([false, true])(
     const calls = ports.run.mock.calls.filter(([file]) => file === process.execPath);
     expect(calls.map(([, args]) => args.slice(args.indexOf("--") + 1))).toEqual([
       calls[0][1],
-      ["npm", "ci"],
+      ["node", "scripts/ensure-dependencies.mjs"],
       ["npm", "run", "prepare:models"],
     ]);
     expect(calls[2][2]).toMatchObject({ inherit: true, stdin: "ignore" });
@@ -205,7 +229,8 @@ it.each(["ci", "prepare:models", "forward", "dev"])(
       return closed;
     });
     ports.run = vi.fn(async (file, args, options) => {
-      if (file === process.execPath && args.at(-1) === step) {
+      const last = step === "ci" ? "scripts/ensure-dependencies.mjs" : step;
+      if (file === process.execPath && args.at(-1) === last) {
         throw new Error(`${step} failed`);
       }
       return invoke(file, args, options);

@@ -9,7 +9,10 @@ import { randomId } from "./browser-platform.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { TextInput as CarbonTextInput } from "./carbon/fields.js";
 import { Textarea as CarbonTextArea } from "./carbon/textarea.js";
+import { errorMessage } from "./error-message.js";
+import { ErrorNotice } from "./error-notice.js";
 import { pageDefinitions } from "./navigation.js";
+import { useOpenPage } from "./open-page.js";
 import { PageTitle } from "./page-title.js";
 import { TranscriptNotice, type Transcripts } from "./transcripts.js";
 
@@ -42,6 +45,7 @@ export function formatExtractionDuration(milliseconds: number): string {
 
 export function EpisodicMemoryPage({
   api,
+  project,
   directory,
   runs,
   data,
@@ -49,6 +53,8 @@ export function EpisodicMemoryPage({
   defaultPrompt = DEFAULT_EPISODIC_MEMORY_PROMPT,
 }: {
   api: Pick<ApplicationClient, "extractMemory" | "cancelMemoryExtraction">;
+  /** The open project instance the extraction addresses. */
+  project?: { projectId: string; databaseEpoch: number } | undefined;
   directory: string | null;
   runs: readonly DesktopRun[];
   data: Transcripts;
@@ -78,6 +84,7 @@ export function EpisodicMemoryPage({
   const alive = useRef(true);
   const editor = useRef<HTMLTextAreaElement>(null);
   const extractButton = useRef<HTMLButtonElement>(null);
+  const openPage = useOpenPage();
   useEffect(() => {
     alive.current = true;
     const cancelPending = () => {
@@ -111,7 +118,7 @@ export function EpisodicMemoryPage({
   const problem = !directory
     ? "Open a project to extract events."
     : !provider
-      ? "Select an orchestration provider in Settings."
+      ? "Connect a provider on the Providers page."
       : "";
   async function extract() {
     if (!directory || busy || !count || loading || unavailable || !prompt.trim() || problem) return;
@@ -122,7 +129,13 @@ export function EpisodicMemoryPage({
     setStatus("Extracting…");
     const startedAt = performance.now();
     try {
-      const next = await api.extractMemory({ requestId, directory, prompt, runs: manifest });
+      const next = await api.extractMemory({
+        requestId,
+        ...project,
+        directory,
+        prompt,
+        runs: manifest,
+      });
       if (alive.current && request.current === requestId) {
         setResult(next);
         const duration = formatExtractionDuration(performance.now() - startedAt);
@@ -134,7 +147,7 @@ export function EpisodicMemoryPage({
       }
     } catch (cause) {
       if (alive.current && request.current === requestId) {
-        const message = cause instanceof Error ? cause.message : "Extraction failed";
+        const message = errorMessage(cause, "Could not extract memories.");
         if (message.includes("Extraction cancelled")) setStatus("Extraction cancelled.");
         else {
           setError(message);
@@ -155,7 +168,7 @@ export function EpisodicMemoryPage({
     try {
       await api.cancelMemoryExtraction(id);
     } catch (cause) {
-      if (alive.current) setError(cause instanceof Error ? cause.message : "Cancellation failed");
+      if (alive.current) setError(errorMessage(cause, "Could not cancel memory extraction."));
     }
   }
   return (
@@ -261,16 +274,17 @@ export function EpisodicMemoryPage({
             </p>
           )}
           {problem && <p className="memory-notice muted">{problem}</p>}
+          {directory && !provider && openPage && (
+            <AppButton type="button" className="small ghost" onClick={() => openPage("providers")}>
+              Open Providers
+            </AppButton>
+          )}
           {status && (
             <p role="status" className="memory-notice">
               {status}
             </p>
           )}
-          {error && (
-            <p role="alert" className="error-banner">
-              {error}
-            </p>
-          )}
+          {error && <ErrorNotice message={error} />}
         </div>
         {result && result.statements.length > 0 && (
           <ul className="memory-statements" aria-label="Extracted statements">

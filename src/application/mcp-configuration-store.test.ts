@@ -1,11 +1,38 @@
+import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import * as fs from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { MCP_TEXT_LIMITS } from "../bridge/index.js";
-import type { GuardedFileIo } from "../platform/index.js";
+import { type GuardedFileIo, hostPlatform } from "../platform/index.js";
 import { McpConfigurationStore, McpStorageError } from "./index.js";
+
+/** A tool that ships with Windows, by its full path so the search path cannot replace it. */
+const windowsTool = (name: string) =>
+  `${process.env.SystemRoot ?? "C:\\Windows"}\\System32\\${name}.exe`;
+
+const onWindows = process.platform === "win32";
+/**
+ * Asserts a path's POSIX mode. On Windows a mode proves nothing, so there a private mode is
+ * checked as what it means, access for the owner alone, which the host port judges.
+ */
+async function expectMode(path: string, mode: number) {
+  const entry = await fs.stat(path);
+  if (!onWindows) expect(entry.mode & 0o777).toBe(mode);
+  else if ((mode & 0o077) === 0) expect(hostPlatform().ownerOnly(path, entry)).toBe(true);
+}
+/** Windows has no mode bits: there a file is opened to other accounts through its access list. */
+const shareOnWindows = (path: string) =>
+  execFileSync(windowsTool("icacls"), [path, "/grant", "*S-1-1-0:R"], {
+    stdio: "ignore",
+    windowsHide: true,
+  });
+/**
+ * Budget on Windows for a test of twenty or more saves. Each save checks every retained record's
+ * privacy, and on Windows each check runs the host helper, so such a test takes minutes there.
+ */
+const MANY_SAVES_WINDOWS_BUDGET_MS = 900_000;
 
 const empty = '{"version":1,"servers":{}}';
 const content = (label = "Docs") =>
@@ -77,7 +104,7 @@ describe("MCP configuration store (supporting filesystem integration)", () => {
     expect((await store.listBackups(user)).length).toBe(2);
     const bytes = await fs.readFile(join(options.userDirectory, "mcp.json"), "utf8");
     expect(bytes).toBe(`${JSON.stringify(after.document, null, 2)}\n`);
-    expect((await fs.stat(join(options.userDirectory, "mcp.json"))).mode & 0o777).toBe(0o600);
+    await expectMode(join(options.userDirectory, "mcp.json"), 0o600);
   });
   afterEach(async () => {
     try {
@@ -163,7 +190,7 @@ describe("MCP configuration store (supporting filesystem integration)", () => {
     const result = await store.save(request);
     expect(result.status).toBe("saved");
     expect(await fs.readFile(join(options.userDirectory, "mcp.json"), "utf8")).toBe(text);
-    expect((await fs.stat(join(options.userDirectory, "mcp.json"))).mode & 0o777).toBe(0o600);
+    await expectMode(join(options.userDirectory, "mcp.json"), 0o600);
     expect(await store.save(request)).toEqual(result);
     await expect(store.save({ ...request, text: empty })).rejects.toMatchObject({
       code: "conflict",
@@ -174,10 +201,15 @@ describe("MCP configuration store (supporting filesystem integration)", () => {
     if (snapshot.document?.servers.docs) snapshot.document.servers.docs.label = "local mutation";
     expect((await store.read(user)).document?.servers.docs?.label).toBe("Unicode 文😀");
     await save(store, project);
-    expect((await fs.stat(join(root, "project", ".code60", "mcp.json"))).mode & 0o777).toBe(0o644);
+    await expectMode(join(root, "project", ".code60", "mcp.json"), 0o644);
     for (const name of await fs.readdir(options.stateRoot))
-      if (name !== ".writer")
-        expect((await fs.stat(join(options.stateRoot, name))).mode & 0o077).toBe(0);
+      if (name !== ".writer") {
+        const entry = await fs.stat(join(options.stateRoot, name));
+        // On Windows the host port judges the privacy that the group and other bits show here.
+        if (onWindows)
+          expect(hostPlatform().ownerOnly(join(options.stateRoot, name), entry)).toBe(true);
+        else expect(entry.mode & 0o077).toBe(0);
+      }
     await store.close();
     const reopened = await open();
     expect(await reopened.store.save(request)).toEqual(result);
@@ -247,6 +279,7 @@ describe("MCP configuration store (supporting filesystem integration)", () => {
           kind === "oversized" ? " ".repeat(MCP_TEXT_LIMITS.bytes + 1) : empty,
           { mode: kind === "permissions" ? 0o644 : kind === "read-only" ? 0o400 : 0o600 },
         );
+      if (onWindows && kind === "permissions") shareOnWindows(path);
       const { store, user } = await open();
       if (kind === "read-only")
         await expect(save(store, user)).rejects.toMatchObject({ code: "unsafe" });
@@ -397,25 +430,53 @@ describe("MCP configuration store (supporting filesystem integration)", () => {
     },
   );
 
-  it("restores exact valid backups, retains the last twenty per target, and preserves replay receipts", {
-    timeout: 15_000,
-  }, async () => {
-    const { store, user, project } = await open();
-    for (let i = 0; i < 23; i++) await save(store, user, content(`revision-${i}`));
-    await save(store, project);
-    expect(await store.listBackups(user)).toHaveLength(20);
-    expect(await store.listBackups(project)).toHaveLength(1);
-    const backup = (await store.listBackups(user))[0];
-    if (!backup) throw new Error("Missing backup");
-    const result = await store.restore({
-      targetId: user,
-      expectedRevision: (await store.read(user)).revision,
-      backupId: backup.backupId,
-      requestId: randomUUID(),
-    });
-    expect(result.status).toBe("restored");
-    expect((await store.read(user)).text).toBe(content("revision-21"));
-    expect(await store.listBackups(user)).toHaveLength(20);
+  it(
+    "restores exact valid backups, retains the last twenty per target, and preserves replay receipts",
+    onWindows ? { timeout: MANY_SAVES_WINDOWS_BUDGET_MS } : { timeout: 15_000 },
+    async () => {
+      const { store, user, project } = await open();
+      for (let i = 0; i < 23; i++) await save(store, user, content(`revision-${i}`));
+      await save(store, project);
+      expect(await store.listBackups(user)).toHaveLength(20);
+      expect(await store.listBackups(project)).toHaveLength(1);
+      const backup = (await store.listBackups(user))[0];
+      if (!backup) throw new Error("Missing backup");
+      const result = await store.restore({
+        targetId: user,
+        expectedRevision: (await store.read(user)).revision,
+        backupId: backup.backupId,
+        requestId: randomUUID(),
+      });
+      expect(result.status).toBe("restored");
+      expect((await store.read(user)).text).toBe(content("revision-21"));
+      expect(await store.listBackups(user)).toHaveLength(20);
+    },
+  );
+
+  it("recovers from a staging file left by a crash before rename and keeps working across restarts", async () => {
+    const first = await open();
+    expect((await save(first.store, first.user)).status).toBe("saved");
+    await first.store.close();
+    stores.splice(stores.indexOf(first.store), 1);
+    // The shape `writePrivateJson` leaves when the process dies after writing its staging file.
+    const orphan = join(options.stateRoot, `${randomUUID()}.tmp`);
+    await fs.writeFile(orphan, '{"partial":', { mode: 0o600 });
+    const second = await open();
+    await expect(fs.stat(orphan)).rejects.toMatchObject({ code: "ENOENT" });
+    expect((await second.store.read(second.user)).document?.servers.docs).toBeDefined();
+    expect((await save(second.store, second.user, empty)).status).toBe("saved");
+    await second.store.close();
+    stores.splice(stores.indexOf(second.store), 1);
+    // A second crash on the next run is recovered the same way.
+    await fs.writeFile(join(options.stateRoot, `${randomUUID()}.tmp`), "", { mode: 0o600 });
+    const third = await open();
+    expect((await third.store.read(third.user)).document?.servers).toEqual({});
+    // Anything else, including a link that merely uses the staging name, stays unsafe evidence.
+    const link = join(options.stateRoot, `${randomUUID()}.tmp`);
+    await fs.symlink(join(root, "project"), link);
+    await expect(third.store.listBackups(third.user)).rejects.toMatchObject({ code: "unsafe" });
+    expect((await fs.lstat(link)).isSymbolicLink()).toBe(true);
+    await fs.unlink(link);
   });
 
   it("rejects oversized reservations, preserves pinned evidence, and does not prune corrupt artifacts", async () => {
@@ -559,18 +620,22 @@ describe("MCP configuration store (supporting filesystem integration)", () => {
     expect((await store.listBackups(user))[0]?.valid).toBe(false);
   });
 
-  it("prunes only completed backups across scopes to respect the global ceiling", async () => {
-    const { store, user, project } = await open({ budgetBytes: 70_000 });
-    for (let i = 0; i < 20; i++)
-      await save(store, i % 2 ? user : project, content(`version-${i}`).padEnd(1000));
-    expect(
-      (await store.listBackups(user)).length + (await store.listBackups(project)).length,
-    ).toBeLessThan(20);
-    let total = 0;
-    for (const name of await fs.readdir(options.stateRoot))
-      if (name !== ".writer") total += (await fs.stat(join(options.stateRoot, name))).size;
-    expect(total).toBeLessThanOrEqual(70_000);
-  });
+  it(
+    "prunes only completed backups across scopes to respect the global ceiling",
+    onWindows ? { timeout: MANY_SAVES_WINDOWS_BUDGET_MS } : {},
+    async () => {
+      const { store, user, project } = await open({ budgetBytes: 70_000 });
+      for (let i = 0; i < 20; i++)
+        await save(store, i % 2 ? user : project, content(`version-${i}`).padEnd(1000));
+      expect(
+        (await store.listBackups(user)).length + (await store.listBackups(project)).length,
+      ).toBeLessThan(20);
+      let total = 0;
+      for (const name of await fs.readdir(options.stateRoot))
+        if (name !== ".writer") total += (await fs.stat(join(options.stateRoot, name))).size;
+      expect(total).toBeLessThanOrEqual(70_000);
+    },
+  );
 
   it("cleans an uncheckpointed owned stage and recovers without orphaning temporary files", async () => {
     let journalWrites = 0;
@@ -829,7 +894,7 @@ describe("MCP configuration store (supporting filesystem integration)", () => {
               ? JSON.parse(before[1]?.toString() ?? "{}").servers
               : {},
           );
-        expect((await fs.stat(path)).mode & 0o777).toBe(index === 0 ? 0o600 : 0o644);
+        await expectMode(path, index === 0 ? 0o600 : 0o644);
       }
       expect((await store.listPendingRecovery()).length).toBe(boundary === "journal" ? 0 : 1);
     },
@@ -915,8 +980,8 @@ describe("MCP configuration store (supporting filesystem integration)", () => {
       expect(JSON.parse(await fs.readFile(userPath, "utf8")).servers).toEqual(
         boundary === "directory-sync" ? {} : JSON.parse(content()).servers,
       );
-      expect((await fs.stat(userPath)).mode & 0o777).toBe(0o600);
-      expect((await fs.stat(projectPath)).mode & 0o777).toBe(0o644);
+      await expectMode(userPath, 0o600);
+      await expectMode(projectPath, 0o644);
       expect(await store.listPendingRecovery()).toHaveLength(1);
       expect(await recover(store, requestId, [user, project], "complete")).toMatchObject({
         status: "completed",

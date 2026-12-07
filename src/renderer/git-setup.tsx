@@ -1,14 +1,18 @@
 import { useEffect, useRef, useState } from "react";
-import type {
-  ApplicationClient,
-  FilePreview,
-  GitReadiness,
-  GitSetupSession,
-  ProjectRequestIdentity,
+import {
+  type ApplicationClient,
+  type FilePreview,
+  type GitReadiness,
+  type GitSetupSession,
+  isSensitiveGitSetupPath,
+  type ProjectRequestIdentity,
 } from "../bridge/index.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { Checkbox as CarbonCheckbox } from "./carbon/choices.js";
 import { TextInput as CarbonTextInput } from "./carbon/fields.js";
+import { ChatNotice } from "./chat-notice.js";
+import { errorMessage } from "./error-message.js";
+import { ErrorNotice } from "./error-notice.js";
 import { Modal } from "./modal.js";
 
 export function GitReadinessNotice({
@@ -23,31 +27,40 @@ export function GitReadinessNotice({
   if (state.status === "ready") return null;
   const canSetup = ["not_repository", "no_commits"].includes(state.status);
   return (
-    <section className="git-readiness" aria-label="Project Git setup">
-      <div className="git-readiness-copy">
-        <p className="git-readiness-title">Set up Git to enable workers and change review</p>
-        <p className="git-readiness-detail">
-          {state.status === "missing" ? (
-            <>
-              Git is not installed. Install it (macOS: <code>xcode-select --install</code> · Linux:{" "}
-              <code>sudo apt install git</code>), then check again.
-            </>
-          ) : (
-            state.message
-          )}
-        </p>
-      </div>
-      <div className="review-actions">
-        {canSetup ? (
-          <AppButton type="button" variant="primary" onClick={onSetup}>
-            Set up Git
-          </AppButton>
-        ) : null}
-        <AppButton type="button" variant={canSetup ? "quiet" : "primary"} onClick={onCheck}>
-          Check again
+    <ChatNotice
+      tone="warning"
+      label="Project Git setup"
+      className="git-readiness"
+      text={
+        <>
+          <p className="git-readiness-title">Set up Git to enable workers and change review</p>
+          <p className="git-readiness-detail">
+            {state.status === "missing" ? (
+              <>
+                Git is not installed. Install it (macOS: <code>xcode-select --install</code>, Linux:{" "}
+                <code>sudo apt install git</code>), then check again.
+              </>
+            ) : (
+              state.message
+            )}
+          </p>
+        </>
+      }
+    >
+      {canSetup ? (
+        <AppButton type="button" variant="primary" className="small" onClick={onSetup}>
+          Set up Git
         </AppButton>
-      </div>
-    </section>
+      ) : null}
+      <AppButton
+        type="button"
+        variant={canSetup ? "quiet" : "primary"}
+        className="small"
+        onClick={onCheck}
+      >
+        Check again
+      </AppButton>
+    </ChatNotice>
   );
 }
 
@@ -96,12 +109,16 @@ export function GitSetupDialog({
         (session) => {
           if (!current) return;
           setSession(session);
-          setSelected(session.files.map((file) => file.id));
+          setSelected(
+            session.files
+              .filter((file) => !isSensitiveGitSetupPath(file.path))
+              .map((file) => file.id),
+          );
           setName(session.author.name || "Code60");
           setEmail(session.author.email || "code60@local");
         },
         (cause: unknown) => {
-          if (current) setError(cause instanceof Error ? cause.message : String(cause));
+          if (current) setError(errorMessage(cause));
         },
       )
       .finally(() => {
@@ -134,7 +151,7 @@ export function GitSetupDialog({
                 text: null,
                 size: null,
                 modifiedAt: null,
-                error: cause instanceof Error ? cause.message : String(cause),
+                error: errorMessage(cause),
               });
           },
         );
@@ -184,18 +201,20 @@ export function GitSetupDialog({
         setSelected(
           preservedIds.length > 0 || selectedPaths.size === 0
             ? preservedIds
-            : next.files.map((file) => file.id),
+            : next.files
+                .filter((file) => !isSensitiveGitSetupPath(file.path))
+                .map((file) => file.id),
         );
       }
     } catch (cause) {
-      if (mounted.current) setError(cause instanceof Error ? cause.message : String(cause));
+      if (mounted.current) setError(errorMessage(cause));
     } finally {
       if (mounted.current) setBusy(false);
     }
   }
   async function cancel() {
     await api.cancelGitSetup({ project, projectId, databaseEpoch }).catch((cause) => {
-      if (mounted.current) setError(String(cause));
+      if (mounted.current) setError(errorMessage(cause));
     });
     if (mounted.current) setBusy(false);
   }
@@ -246,11 +265,7 @@ export function GitSetupDialog({
     >
       <div className="git-setup-body">
         <p>Select files for the initial commit.</p>
-        {error && (
-          <p className="error-banner" role="alert">
-            {error}
-          </p>
-        )}
+        {error && <ErrorNotice message={error} />}
         {busy && (
           <p role="status">{session ? "Creating initial commit…" : "Checking project files…"}</p>
         )}
@@ -304,30 +319,38 @@ export function GitSetupDialog({
                           <fieldset disabled={busy}>
                             <legend>Files for the initial commit</legend>
                             {visibleFiles.length > 0 ? (
-                              visibleFiles.map((file) => (
-                                <div className="git-setup-file" key={file.id}>
-                                  <div>
-                                    <CarbonCheckbox
-                                      labelText={<>{file.path}</>}
-                                      checked={selected.includes(file.id)}
-                                      onChange={(event) =>
-                                        setSelected((ids) =>
-                                          event.target.checked
-                                            ? [...ids, file.id]
-                                            : ids.filter((id) => id !== file.id),
-                                        )
-                                      }
-                                    />
+                              visibleFiles.map((file) => {
+                                const sensitive = isSensitiveGitSetupPath(file.path);
+                                return (
+                                  <div className="git-setup-file" key={file.id}>
+                                    <div className="git-setup-file-choice">
+                                      <CarbonCheckbox
+                                        labelText={<>{file.path}</>}
+                                        checked={selected.includes(file.id)}
+                                        onChange={(event) =>
+                                          setSelected((ids) =>
+                                            event.target.checked
+                                              ? [...ids, file.id]
+                                              : ids.filter((id) => id !== file.id),
+                                          )
+                                        }
+                                      />
+                                      {sensitive && (
+                                        <span className="git-setup-sensitive">
+                                          Possible secret file: unchecked by default
+                                        </span>
+                                      )}
+                                    </div>
+                                    <AppButton
+                                      type="button"
+                                      onClick={() => setFileId(file.id)}
+                                      aria-label={`Preview ${file.path}`}
+                                    >
+                                      Preview
+                                    </AppButton>
                                   </div>
-                                  <AppButton
-                                    type="button"
-                                    onClick={() => setFileId(file.id)}
-                                    aria-label={`Preview ${file.path}`}
-                                  >
-                                    Preview
-                                  </AppButton>
-                                </div>
-                              ))
+                                );
+                              })
                             ) : (
                               <p className="muted">No matching files.</p>
                             )}

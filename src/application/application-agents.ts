@@ -5,9 +5,10 @@ import {
   type CustomAgentResponse,
   type DetailScope,
   parseCustomAgentRequest,
+  parseRelayHistoryRead,
 } from "../bridge/index.js";
 import type { SessionResourceFactory } from "../core/index.js";
-import { stateHome } from "../core/index.js";
+import { code60Paths } from "../platform/index.js";
 import type { CodebaseIndexService } from "./codebase-service.js";
 import { CustomAgentStore } from "./custom-agent-store.js";
 import type { McpConnectorRole } from "./mcp-configuration.js";
@@ -82,7 +83,7 @@ export class ApplicationAgents {
     return owner;
   }
   private load() {
-    this.opening ??= CustomAgentStore.open(join(stateHome(this.env), "code60", "custom-agents"))
+    this.opening ??= CustomAgentStore.open(code60Paths(this.env).customAgents)
       .then((store) => {
         this.store = store;
         this.error = undefined;
@@ -128,6 +129,16 @@ export class ApplicationAgents {
     return () => {
       this.providerTransition = false;
     };
+  }
+  /** The Supervisor's link to the built-in Relay: its incident tools and its system lane. */
+  attachIncidents(incidents: Parameters<RelayService["attachIncidents"]>[0]) {
+    this.relay.attachIncidents(incidents);
+  }
+  incidentRelayReady(): boolean {
+    return !this.closing && !this.suspended.has(this.relay) && this.relay.systemReady();
+  }
+  briefRelay(text: string): Promise<boolean> {
+    return this.incidentRelayReady() ? this.relay.systemBrief(text) : Promise.resolve(false);
   }
   attachKnowledge(knowledge: NonNullable<typeof this.knowledge>) {
     this.knowledge = knowledge;
@@ -285,6 +296,11 @@ export class ApplicationAgents {
   }
   readMessage(r: Request<"readMessage">) {
     return this.require(r.conversationId).readMessage(r);
+  }
+  /** Parsed here, at the routing boundary, before any owner is chosen. */
+  readHistoryPage(value: unknown) {
+    const request = parseRelayHistoryRead(value);
+    return this.require(request.conversationId).readHistoryPage(request);
   }
   reviewRequest(r: Request<"reviewRequest">) {
     return this.require(r.conversationId).reviewRequest(r);

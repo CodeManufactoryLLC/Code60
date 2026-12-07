@@ -3,6 +3,7 @@ import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { hostPlatform } from "../platform/index.js";
 import { CredentialFailure } from "./mcp-credentials.js";
 import { McpRuntime, type McpRuntimePorts, type McpRuntimeSnapshot } from "./mcp-runtime.js";
 
@@ -96,7 +97,15 @@ describe("MCP runtime ownership and policy", () => {
       cwd: "/actual/worker-worktree",
       definition: { command: "project-command" },
     });
-    expect((await stat(join(directory, "runtime/trust.json"))).mode & 0o777).toBe(0o600);
+    // Windows keeps access in lists, not mode bits: there the host port judges the same privacy.
+    if (process.platform === "win32")
+      expect(
+        hostPlatform().ownerOnly(
+          join(directory, "runtime/trust.json"),
+          await stat(join(directory, "runtime/trust.json")),
+        ),
+      ).toBe(true);
+    else expect((await stat(join(directory, "runtime/trust.json"))).mode & 0o777).toBe(0o600);
     expect(await readFile(join(directory, "runtime/trust.json"), "utf8")).not.toContain(
       "project-command",
     );
@@ -253,7 +262,7 @@ describe("MCP runtime ownership and policy", () => {
     expect(() => runtime.preview(targetId, generation, "reconnect", ["fixture"])).toThrow("idle");
     idle = true;
     expect(() => runtime.preview(targetId, generation, "reconnect", ["fixture"])).toThrow(
-      "load/resume",
+      "must be able to reload it",
     );
     supported = true;
     expect(runtime.preview(targetId, generation, "reconnect", ["fixture"]).connectors).toHaveLength(
@@ -441,6 +450,56 @@ describe("MCP runtime ownership and policy", () => {
     expect(ports.connect).toHaveBeenCalledTimes(1);
     expect(exposures).toHaveLength(0);
     expect(JSON.stringify(warn.mock.calls)).not.toMatch(/private server|private cleanup/);
+  });
+  it("keeps a failed connector reported as failed after it is closed", async () => {
+    ports.connect = async () => ({
+      tools: [{ name: "tool" }],
+      call: async () => {
+        throw Object.assign(new Error("private upstream output"), {
+          mcpFailure: { code: "network", stage: "call" },
+        });
+      },
+      close: async () => {},
+    });
+    const resources = await runtime.factory(
+      async () => snapshot(),
+      () => {},
+    )(context());
+    resources.beginTurn(Date.now() + 10_000);
+    await expect(exposures[0]!.call("tool", {}, new AbortController().signal)).rejects.toThrow();
+    await vi.waitFor(() =>
+      expect(runtime.status(targetId)[0]?.connectors[0]?.connection).toBe("failed"),
+    );
+    expect(runtime.observation(targetId, "fixture", revision)).toBe("failed");
+    await resources.close();
+    expect(runtime.observation(targetId, "fixture", revision)).toBe("failed");
+  });
+  it("forgets a closed session once verification resolves its retained cleanup", async () => {
+    let available = false;
+    ports.connect = async () => ({
+      tools: [{ name: "tool" }],
+      call: async () => ({ content: [] }),
+      close: async () => {
+        if (!available) throw new Error("unverified group");
+      },
+    });
+    const resources = await runtime.factory(
+      async () => snapshot(),
+      () => {},
+    )(context());
+    await expect(resources.close()).rejects.toThrow("cleanup remains unresolved");
+    expect(runtime.cleanupCount(targetId)).toBe(1);
+    expect(runtime.status(targetId)).toHaveLength(1);
+    available = true;
+    expect(await runtime.verifyCleanup(targetId)).toBe(0);
+    expect(runtime.status(targetId)).toEqual([]);
+    // A later session for the same target starts normally.
+    const next = await runtime.factory(
+      async () => snapshot(),
+      () => {},
+    )(context());
+    expect(runtime.status(targetId)).toHaveLength(1);
+    await next.close();
   });
   it("retains discovery-test cleanup separately and coalesces simultaneous verification", async () => {
     let available = false;

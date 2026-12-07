@@ -12,6 +12,7 @@ import { AutomationForm } from "./automation-form.js";
 import { AutomationHistory } from "./automation-history.js";
 import { AutomationJob } from "./automation-job.js";
 import { AutomationsPage } from "./automations.js";
+import { ErrorNotice } from "./error-notice.js";
 
 type Slot = {
   value?: unknown;
@@ -79,6 +80,8 @@ vi.mock("react", async (original) => ({
   useCallback: (value: unknown, dependencies: DependencyList) => memo(() => value, dependencies),
   useLayoutEffect: effect,
   useEffect: effect,
+  // Rendered outside the app shell: no page opener.
+  useContext: (context: { _currentValue: unknown }) => context._currentValue,
 }));
 vi.mock("./data-table.js", () => ({ DataTable: () => null }));
 type Element = ReactElement<Record<string, unknown>>;
@@ -207,8 +210,12 @@ it.each([false, true])(
     reject(new Error("Synthetic run rejection"));
     await action;
     await view.settle();
-    const alert = find(view.tree(), (node) => node.props.kind === "error");
-    expect(alert?.props.subtitle).toBe(hidden ? undefined : "Synthetic run rejection");
+    const alert = find(
+      view.tree(),
+      (node) =>
+        node.type === ErrorNotice && node.props.title === "Could not complete the job action.",
+    );
+    expect(alert?.props.message).toBe(hidden ? undefined : "Synthetic run rejection");
     if (!hidden) {
       const all = required(view.tree(), (node) => node.props.children === "Show all schedules");
       (all.props.onClick as () => void)();
@@ -216,7 +223,7 @@ it.each([false, true])(
       await view.settle();
       expect(view.job("b").open).toBe(true);
       expect(view.history()).toEqual([{ id: "all" }]);
-      expect(find(view.tree(), (node) => node.props.kind === "error")?.props.subtitle).toBe(
+      expect(find(view.tree(), (node) => node.type === ErrorNotice)?.props.message).toBe(
         "Synthetic run rejection",
       );
     }
@@ -308,8 +315,9 @@ it("keeps saved history visible and reports scheduler failure when Refresh fails
   (heading.props.actionBarItems as ReactElement<{ onRefresh(): void }>).props.onRefresh();
   view.render();
   await view.settle();
-  expect(find(view.tree(), (node) => node.props.kind === "error")?.props.subtitle).toContain(
-    "Scheduler unavailable",
+  const notice = find(view.tree(), (node) => node.type === ErrorNotice);
+  expect(`${notice?.props.title} ${notice?.props.message}`).toContain(
+    "Could not reach the scheduler.",
   );
   expect(view.history()).toEqual([{ id: "all" }]);
 });
@@ -329,8 +337,10 @@ it("distinguishes the initial read from empty history and lets Retry recover the
   await view.settle();
   expect(find(view.tree(), (node) => node.type === AutomationHistory)?.props.showEmpty).toBe(false);
   view.api.automation.mockImplementation(reply);
-  (required(view.tree(), (node) => node.props.children === "Retry").props.onClick as () => void)();
+  (
+    required(view.tree(), (node) => node.type === ErrorNotice).props.action as { onClick(): void }
+  ).onClick();
   await view.settle();
-  expect(find(view.tree(), (node) => node.props.kind === "error")).toBeUndefined();
+  expect(find(view.tree(), (node) => node.type === ErrorNotice)).toBeUndefined();
   expect(view.history()).toEqual([{ id: "all" }]);
 });

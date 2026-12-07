@@ -5,9 +5,10 @@ domain: reference
 kind: reference
 status: active
 summary: Frequently asked questions on Code60's standard Agent Provider catalog, local model harnesses, and repository or user-level skills.
-updated: 2026-11-28
+updated: 2026-12-04
 code_refs:
   - src/application/provider-catalog.ts
+  - src/application/code60-provider.ts
   - src/application/provider-setup-policy.ts
 related:
   - KB-REF-019
@@ -20,18 +21,20 @@ tags:
 
 # FAQ: Provider Support, Local Models, and Skills
 
-> **Applies to:** Code60 `v1.0.0-alpha.2` · **Last update:** `2026-11-28`
-> Open **Manage → About** or run `code60 status` to check the local Code60 version.
+> **Applies to:** Code60 `v1.0.0-alpha.11` · **Last update:** `2026-12-04`
+> Open **Settings → About** or run `code60 status` to check the local Code60 version.
 
 ## Provider Support
 
-Code60 connects both layers of its Two-Layer Architecture to coding-agent providers through ACP. It never asks for provider passwords and never stores API keys. Each provider keeps its own credentials in the backend user's storage.
+Code60 connects both layers of its Two-Layer Architecture to coding-agent providers through ACP. It never asks for provider passwords. Providers keep their own credentials, except **Code60 Agent**, whose OpenRouter key Code60 keeps in the system keychain.
 
-The standard provider catalog covers **Antigravity, Claude, Codex, Copilot, Droid, Kiro, and OpenCode**. Under **Connect → Providers**, a user can verify a CLI that already holds an active login. A user can also run Code60's in-app installation and browser sign-in flow.
+The standard provider catalog covers **Code60 Agent, Antigravity, Claude, Codex, Copilot, Droid, Kiro, and OpenCode**. Under **Integrations → Providers**, a user can verify a CLI that already holds an active login. A user can also run Code60's in-app installation and browser sign-in flow.
 
-In-app setup verifies release integrity before placing exact versions into private backend-user storage. It leaves existing CLIs and configuration intact. Users manage API keys, account switching, logout, enterprise endpoints, and custom launch commands outside Code60.
+In-app setup verifies release integrity before placing exact versions into private backend-user storage. It leaves existing CLIs and configuration intact. Users manage other providers' API keys, account switching, logout, enterprise endpoints, and custom launch commands outside Code60.
 
-See [FAQ: Provider Authentication](provider-authentication.md) for per-provider login steps covering Antigravity, Claude, Codex, Copilot, Droid, Kiro, OpenCode, and Cursor.
+**Code60 Agent** is built in and is the default provider. It embeds the open-source pi coding agent and needs only an OpenRouter API key.
+
+See [FAQ: Provider Authentication](provider-authentication.md) for per-provider login steps covering Code60 Agent, Antigravity, Claude, Codex, Copilot, Droid, Kiro, OpenCode, and Cursor.
 
 ### Does Code60 work with local models?
 
@@ -39,7 +42,7 @@ Yes, through any agent that supports local models. Code60 does not run local lan
 
 - **Through a harness:** A user can run local models when an ACP harness, such as **OpenCode**, points to a local model server. Code60's **Model** picker shows the models that active harness reports.
 - **External setup:** Code60's in-app setup flows cover official cloud sign-ins only. Configuring a harness to call a local model server happens outside Code60 in that harness's own configuration.
-- **Workflows:** **Workflows** support any active **Agent Provider** from **Connect → Providers**, including harnesses that call local model servers.
+- **Workflows:** **Workflows** support any active **Agent Provider** from **Integrations → Providers**, including harnesses that call local model servers.
 - **Local embeddings:** Separately from coding agents, Code60 runs its own embedding model offline on the CPU without a graphics card or external service.
 
 ### Does Code60 use my Agent Provider's existing repository skills?
@@ -51,14 +54,15 @@ Yes in the worker layer, **Scheduled Jobs**, and **Workflows**, where each **Age
 
 ### Does Code60 use my Agent Provider's existing user-level skills?
 
-Yes, through each **Agent Provider**. Code60 does not read provider skill files directly, and it does not disable user-level skills during normal sessions.
+Yes, through each **Agent Provider**, with one exception for **Code60 Agent**. Code60 does not read provider skill files directly.
 
 - **Host environment:** Code60 launches **Agent Providers** with the backend user's normal home directory (`HOME`). Both orchestrators and workers receive whatever user-level skills and configuration that provider normally loads from the user's home directory.
+- **Code60 Agent exception:** **Code60 Agent** skips the shared `~/.agents/skills` folder, which several coding tools use for user skills. It still loads skills from pi's own agent folder and from a project the user trusts.
 - **Containers and custom paths:** The optional Linux development container gives each worktree its own private provider home volume separate from the host home directory. **Workflows** use the same provider environment as interactive sessions.
 
 ### Can a user switch Agent Providers mid-chat?
 
-Yes, in **Relay**, **Custom Assistants**, and project chats when two or more providers stay active under **Connect → Providers**. Worker chats keep their original provider.
+Yes, in **Relay**, **Custom Assistants**, and project chats when two or more providers stay active under **Integrations → Providers**. Worker chats keep their original provider.
 
 - **How to switch:** Click the provider logo in the chat composer between turns and pick another active provider from the menu.
 - **Continuity and safety:** Code60 starts and checks the new provider first, transfers active workers, and posts an inline handoff notice in the transcript. On the next turn, Code60 sends a short summary of earlier turns without changing the global primary provider.

@@ -7,6 +7,14 @@ import { join } from "node:path";
 import { expect, it } from "vitest";
 import { managementRequest, startGateway } from "./server.js";
 
+const onWindows = process.platform === "win32";
+/**
+ * Where the second case keeps its state: `/tmp` on POSIX, so that a socket file inside stays
+ * within the length a socket address allows. Windows has no `/tmp` and names its liveness
+ * endpoint as a pipe, so the run's own temporary folder serves there.
+ */
+const shortTemporaryRoot = onWindows ? tmpdir() : "/tmp";
+
 it("replaces dead-owner connection metadata after a crash and preserves a live or unverifiable owner", async () => {
   const directory = await mkdtemp(join(tmpdir(), "code60-connection-recovery-"));
   const env = {
@@ -53,7 +61,7 @@ it("replaces dead-owner connection metadata after a crash and preserves a live o
 });
 
 it("recovers gateway, scheduler, and subsystem locks after a wedged legacy self-PID container crash and via ECONNREFUSED dead sockets", async () => {
-  const directory = await realpath(await mkdtemp("/tmp/c60-gw-"));
+  const directory = await realpath(await mkdtemp(join(shortTemporaryRoot, "c60-gw-")));
   const env = {
     ...process.env,
     HOME: directory,
@@ -115,7 +123,10 @@ it("recovers gateway, scheduler, and subsystem locks after a wedged legacy self-
     const liveDir = join(stateRoot, ".live");
     await mkdir(liveDir, { recursive: true, mode: 0o700 });
     const socketName = `${randomBytes(8).toString("hex")}.sock`;
-    const socketPath = join(liveDir, socketName);
+    // The owner record keeps the same name either way; on Windows it names a pipe, not a file.
+    const socketPath = onWindows
+      ? `\\\\.\\pipe\\code60-live-${socketName}`
+      : join(liveDir, socketName);
     holder = spawn(
       process.execPath,
       [
@@ -123,7 +134,7 @@ it("recovers gateway, scheduler, and subsystem locks after a wedged legacy self-
         `const net = require("node:net"); const fs = require("node:fs");
          const server = net.createServer((s) => s.end());
          server.listen(${JSON.stringify(socketPath)}, () => {
-           fs.chmodSync(${JSON.stringify(socketPath)}, 0o600);
+           if (${JSON.stringify(!onWindows)}) fs.chmodSync(${JSON.stringify(socketPath)}, 0o600);
            process.stdout.write("READY\\n");
          });
          setInterval(() => {}, 60_000);`,
@@ -148,6 +159,10 @@ it("recovers gateway, scheduler, and subsystem locks after a wedged legacy self-
         pid: process.pid,
         instance: randomUUID(),
         socket: socketName,
+        // A killed owner's pipe leaves nothing behind to refuse a connection, so Windows records
+        // when the owner was created instead: a stamp this process does not have proves that
+        // its process ID belongs to someone else now.
+        ...(onWindows ? { created: "1" } : {}),
       },
     };
     await writeFile(connectionPath, JSON.stringify(structuredConnection), { mode: 0o600 });

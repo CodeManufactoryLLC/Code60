@@ -4,14 +4,15 @@ title: "Capabilities: Providers and Network Access"
 domain: reference
 kind: reference
 status: active
-summary: Generated capability specs for catalog coding-agent providers and Web Server (Beta) private-LAN access.
-updated: 2026-11-27
+summary: Generated capability specs for catalog coding-agent providers, the offline Decision Model, Remote Access (Beta) private-LAN access and Container Preview.
+updated: 2026-11-30
 code_refs:
   - src/contracts/knowledge.ts
   - src/contracts/navigation.ts
 tags:
   - capabilities
   - providers
+  - models
   - lan
   - reference
 ---
@@ -26,26 +27,54 @@ Schema version: 1
 
 - ID: `providers`
 - Status: shipped
-- Purpose: Verify and choose coding-agent providers; inspect and clear saved per-connector orchestrator and worker model defaults.
-- Access: Connect → Providers → More actions beside a provider → Disconnect or Set as Primary
+- Purpose: Verify and choose coding-agent providers, starting with the built-in Code60 Agent (the default) connected by an OpenRouter API key; inspect and clear saved per-connector orchestrator and worker model defaults.
+- Access: Integrations → Providers → More actions beside a provider → Sign in again, Disconnect or Set as Primary; Integrations → Providers → Code60 Agent → OpenRouter API key
 - Prerequisite: none
 - Agent access: read
 - Confirmation: Installation and login are explicit human-only setup actions. Install [provider] and sign in authorizes the fixed release installation and continuation into browser login; authorization happens on the official provider website.
-- Limits: Database-independent. Add Provider verifies catalog connectors. After connection, choose Close or Add another provider. Standard Codex setup offers explicit installation of pinned @openai/codex@0.171.0 and device-code sign-in. A non-root backend user is required; Codex and the Claude ACP adapter require npm. The controlling setup dialog alone receives temporary codes and official HTTPS sign-in links; authorization-code paste-back and the fixed Copilot private-file storage confirmation are ephemeral. Login requires enabled ChatGPT device-code authentication, then a fresh ACP probe and automatic save. Closing, reload, takeover or shutdown cancels setup without logout. Other standard harnesses offer fixed pinned installations and browser sign-in: Antigravity with code paste-back, Claude subscription or Anthropic Console with code paste-back, Copilot and Kiro device codes, Droid device pairing, and OpenCode ChatGPT or GitHub Copilot OAuth. Custom launch commands and enterprise endpoints use manual setup. Credentials and managed tools persist in the backend user's home, including the container home volume. No account switching, logout, API-key entry or management MCP tools. Set as Primary preserves other memberships and uses saved command verification; Disconnect removes only Code60 membership and retains model defaults, history and external login. Both actions require stopped interactive agent work and no setup transaction. The primary cannot disconnect until another provider is primary. Verified membership is not live connection health.
+- Limits: Database-independent. Add Provider verifies catalog connectors. Code60 Agent is built in (no installation) and is listed first; Enter OpenRouter API key stores the key write-only in the OS keychain (or, with explicit consent when no keychain is usable, in backend memory until restart) and injects it as OPENROUTER_API_KEY only into that agent, whose default model is openrouter/anthropic/claude-haiku-5.5; the Providers page can replace or remove the key and shows only its status. A key supplied to the backend as OPENROUTER_API_KEY (the way to keep the agent ready across Docker container restarts) takes precedence: the backend removes it from its own environment at startup, keeps it only in memory, never stores it, the Providers page shows it as set in the backend environment and read-only, and changing it means recreating the container. After connection, choose Close or Add another provider. Standard Codex setup offers explicit installation of pinned @openai/codex@0.171.0 and device-code sign-in. The standard Claude and Codex commands launch exact ACP adapter releases (@agentclientprotocol/claude-agent-acp@0.110.1 and @agentclientprotocol/codex-acp@2.12.0); saved unpinned commands from earlier releases are migrated. A non-root backend user is required; Codex and the Claude ACP adapter require npm. The controlling setup dialog alone receives temporary codes and official HTTPS sign-in links; authorization-code paste-back and the fixed Copilot private-file storage confirmation are ephemeral. Login requires enabled ChatGPT device-code authentication, then a fresh ACP probe and automatic save. Closing, reload, takeover or shutdown cancels setup without logout. Other standard harnesses offer fixed pinned installations and browser sign-in: Antigravity with code paste-back, Claude subscription or Anthropic Console with code paste-back, Copilot and Kiro device codes, Droid device pairing, and OpenCode ChatGPT or GitHub Copilot OAuth. Custom launch commands and enterprise endpoints use manual setup. Credentials and managed tools persist in the backend user's home, including the container home volume. No account switching, logout, API-key entry for other providers, or management MCP tools. Set as Primary preserves other memberships and uses saved command verification; Disconnect removes only Code60 membership and retains model defaults, history and external login. Sign in again opens setup at a connected provider's sign-in step, for when its login expired or failed: a failed or cancelled sign-in returns to that step, and success re-verifies the provider and keeps the primary, every connection and its order. It is offered for providers Code60 signs in to (not custom launch commands or the Code60 Agent, whose key has its own row). These actions require stopped interactive agent work and no setup transaction. The primary cannot disconnect until another provider is primary, except when it is the only connected provider: disconnecting it leaves no provider, keeps its saved key, and Add Provider reconnects it through first-run setup. Verified membership is not live connection health.
 - Pages: `providers`
 - Settings sections: none
 - Tools: none
 
-## Web Server (Beta)
+## Decision Model
+
+- ID: `decision-model`
+- Status: shipped
+- Purpose: Ask the offline Laya decision model a question about a text and read the probability of each permitted answer: one of a set of options, a level on a scale, or yes or no.
+- Access: Experiments → Decision Model
+- Prerequisite: none
+- Agent access: human-only
+- Confirmation: Choose Decide to run one decision. Cancel stops the model process; the next decision loads the model again.
+- Limits: Manual test only: no Code60 function, agent, MCP tool or awareness reads the answers. Runs the Laya English checkpoint (ModernBERT-large encoder with a decision head, FP32 ONNX, CPU) in an offline sidecar process; nothing is sent to a provider and nothing is saved. The model never generates text. It reads at most 512 tokens for a question, its options and the text, and reports when the end of the text was not read. One question for each request on the page; 2 to 20 options or levels. Source checkouts only: packages leave out the 1.7 GB model, and npm run prepare:decision-model downloads it, otherwise the page shows Not installed. The first decision loads the model files and can take a minute; the loaded model uses about 2.5 GB of memory and is released after five minutes without use. One decision runs at a time. The checkpoint is not trained on Code60 data, so answers can be wrong: read the probabilities and do not treat confidence as correctness.
+- Pages: `decision-model`
+- Settings sections: none
+- Tools: none
+
+## Remote Access (Beta)
 
 - ID: `web-server`
 - Status: shipped
 - Purpose: Enable paired access to Code60 from another device on the same trusted LAN.
-- Access: Experiments → Web Server (Beta)
+- Access: Experiments → Remote Access (Beta)
 - Prerequisite: none
 - Agent access: human-only
-- Confirmation: Turning the switch on explicitly enables trusted-LAN access. Pair each remote browser using six digits displayed as 123-456 (the hyphen is optional when entering it); take control explicitly. Server administration is localhost-only. Before provider setup, close the setup dialog and choose Web Server (Beta) on the start screen.
+- Confirmation: Turning the switch on explicitly enables trusted-LAN access. Pair each remote browser using six digits displayed as 123-456 (the hyphen is optional when entering it); take control explicitly. Server administration is localhost-only. Before provider setup, close the setup dialog and choose Remote Access (Beta) on the start screen.
 - Limits: Off by default; remembers the enabled preference. Uses the current primary private IPv4 address and existing application port. Only the controlling localhost browser can toggle access or create single-use 60-second pairing codes; LAN always requires pairing, with ten attempts per minute. Paired devices use the full app with explicit single-browser control takeover. Disabling, address changes and backend restart revoke LAN sessions; approved work continues. HTTP is not encrypted. Native execution and the dev-container start launcher are supported; ordinary containers without the host controller report unavailable. LAN serves bundled assets without Vite/HMR or source maps. No custom ports, TLS, public hosting, router/firewall changes, passwords or separate service. Codes are private responses, never snapshots, diagnostics or saved storage.
 - Pages: `web-server`
+- Settings sections: none
+- Tools: none
+
+## Container Preview
+
+- ID: `container-preview`
+- Status: shipped
+- Purpose: Open a web server that an agent or you started inside the Code60 Docker container, such as a development server, in its own browser tab.
+- Access: Experiments → Container Preview
+- Prerequisite: none
+- Agent access: human-only
+- Confirmation: Click the address beside a listening port to open it in a new tab, or bookmark it. Only open servers that you or your agents started.
+- Limits: Docker container on a loopback origin only; otherwise the page reports it is not available. Lists TCP ports 1024 and above that listen on container loopback (IPv4 or IPv6), excluding Code60's own sockets. Only the controlling browser can list ports, and previews are never served over the LAN. Each preview has its own address (http://<port>.localhost:<Code60 port>/) so the previewed page cannot reach Code60. Like a development server on localhost, a preview needs no sign-in: any page open in a browser on this computer can reach it, so do not rely on it being private. It works while the server runs, can be bookmarked or typed directly, and stops when the server stops. HTTP and WebSocket traffic (hot reload) are supported. Agents cannot list or open previews.
+- Pages: `container-preview`
 - Settings sections: none
 - Tools: none

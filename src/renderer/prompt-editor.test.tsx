@@ -41,9 +41,9 @@ it("renders Carbon controls, alphabetical domain sections, canonical IDs, and 13
   expect(html).toContain("<textarea");
   expect(html.match(/<textarea/g)).toHaveLength(13);
   expect(html).toContain("contract.operating");
-  expect(html).toContain("All (44)");
+  expect(html).toContain("All (41)");
   expect(html).toContain("Editable (10)");
-  expect(html).toContain("Read-only (34)");
+  expect(html).toContain("Read-only (31)");
   let previousDomainIndex = -1;
   for (const domain of PROMPT_DOMAINS) {
     const marker = `<span>${domain.label}</span>`;
@@ -75,4 +75,22 @@ it("renders Carbon controls, alphabetical domain sections, canonical IDs, and 13
   expect(html).not.toContain("Preview with sample values");
   expect(html).not.toContain("MCP tool descriptions");
   expect(html).not.toContain("Input contract");
+});
+
+it("shows a clause's template error under that clause only, not again below the clauses", () => {
+  const first = OPERATING_CONTRACT_CLAUSE_IDS[0] as (typeof OPERATING_CONTRACT_CLAUSE_IDS)[number];
+  const broken = {
+    ...prompt,
+    template: { ...DEFAULT_OPERATING_CONTRACT_CLAUSES, [first]: "Use {{unknown" },
+  } as PromptTemplateState;
+  const html = renderToStaticMarkup(
+    <PromptEditorPage
+      prompts={[broken]}
+      busy={false}
+      onSave={async () => true}
+      onReset={async () => true}
+    />,
+  );
+  expect(html).toContain("cds--form-requirement");
+  expect(html).not.toContain("Could not render the template.");
 });

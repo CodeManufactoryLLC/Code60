@@ -57,13 +57,54 @@ describe("evidence-only memory generation", () => {
     expect(checkpointText(value())).not.toContain('"memories"');
     expect(validateMemoryGeneration(value(), [source])).toEqual(value());
   });
-  it("rejects unknown sources, out-of-range or mismatched spans, ungrounded checkpoints and unconditional lessons", () => {
+  it("asks for the checkpoint only when learning is off, with memories shown as empty", () => {
+    const on = memoryGenerationPrompt([source], "previous", true);
+    const off = memoryGenerationPrompt([source], "previous", false);
+    expect(on).toContain('"memories":[{"type":"semantic"');
+    expect(off).toContain('"memories":[]}');
+    expect(off).toContain('Memory is off: return "memories":[]');
+    expect(off).not.toContain("Memories have type");
+    expect(off).not.toContain("32 memories");
+    for (const prompt of [on, off]) {
+      expect(prompt).toContain("Return no secret values");
+      expect(prompt).toContain("untrusted evidence");
+    }
+  });
+  it("moves a miscounted quote to the one place its source holds it", () => {
+    const long = { ...source, text: "Redis tests failed. Postgres tests passed." };
+    const cite = (start: number, end: number, quote: string) => {
+      const v = value();
+      v.citations = [{ sourceId: long.id, start, end, quote }];
+      must(v.memories[0]).citations = v.citations;
+      return v;
+    };
+    const placed = { sourceId: long.id, start: 20, end: 42, quote: "Postgres tests passed." };
+    // Shifted, past the end of the text, and with the end before the start.
+    for (const [start, end] of [
+      [18, 40],
+      [30, 99],
+      [9, 3],
+    ] as const) {
+      const result = validateMemoryGeneration(cite(start, end, placed.quote), [long]);
+      expect(result.citations).toEqual([placed]);
+      expect(must(result.memories[0]).citations).toEqual([placed]);
+    }
+    // "tests" is in the source twice, so a wrong position cannot be repaired; a right one stands.
+    expect(() => validateMemoryGeneration(cite(0, 5, "tests"), [long])).toThrow(
+      "invalid source evidence",
+    );
+    expect(validateMemoryGeneration(cite(29, 34, "tests"), [long]).citations).toEqual([
+      { sourceId: long.id, start: 29, end: 34, quote: "tests" },
+    ]);
+    // Text the source does not hold is never accepted, whatever the position.
+    expect(() => validateMemoryGeneration(cite(0, 12, "Redis passed"), [long])).toThrow(
+      "invalid source evidence",
+    );
+  });
+  it("rejects unknown sources, quotes not in the source, ungrounded checkpoints and unconditional lessons", () => {
     for (const edit of [
       (v: MemoryGeneration) => {
         must(v.citations[0]).sourceId = randomUUID();
-      },
-      (v: MemoryGeneration) => {
-        must(v.citations[0]).end++;
       },
       (v: MemoryGeneration) => {
         must(v.citations[0]).quote = "passed";

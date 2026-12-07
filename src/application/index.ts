@@ -3,21 +3,36 @@ export {
   collectApprovalAlerts,
   collectDraftPlanAlerts,
   collectFailedPlanAlerts,
+  collectFinishedAlerts,
   collectHealthAlerts,
   collectSchedulerExecutionAlerts,
   collectSchedulerLiveAlerts,
+  collectSignInAlerts,
   collectWorkflowFailureAlert,
   collectWorkflowLiveAlerts,
   collectWorkspaceAlerts,
+  NO_FINISHED_TURNS,
   type SchedulerExecutionNotice,
   schedulerExecutionAlertKey,
 } from "./alert-producers.js";
 export { AlertService } from "./alerts.js";
 export { DesktopAutomations } from "./automations.js";
+export { CloneCode60Service } from "./clone-code60.js";
+export { openRouterKeyStore, takeEnvironmentKey } from "./code60-provider.js";
 export { prepareCodexEnvironment } from "./codex-provider.js";
 export { ApplicationHost } from "./controller.js";
+export { DebuggerService } from "./debugger.js";
+export { adoptDesktopPath } from "./environment.js";
+export { takeGithubEnvironmentToken } from "./github.js";
 export { HealthCheckService } from "./health-check.js";
 export { HeartbeatService } from "./heartbeat.js";
+export {
+  collectRunIncidents,
+  collectSchedulerIncidents,
+  collectWorkflowIncidents,
+  INCIDENT_ORIGINS,
+  type SchedulerExecutionEntry,
+} from "./incident-sources.js";
 export { DesktopLogStore, logProjectId } from "./log-store.js";
 export type { OAuthCallbackPort } from "./mcp-authentication.js";
 export { type McpConnectorRole, resolveMcpConnectors } from "./mcp-configuration.js";
@@ -30,7 +45,5 @@ export type { downloadProviderArtifact as ProviderDownload } from "./provider-ar
 export { providerAgents } from "./provider-runtime.js";
 export {
   DesktopWorkflows,
-  inspectWorkflowRecordsForUninstall,
-  verifyOfflineWorkflowsIdleForUninstall,
   WorkflowCheckoutBusyError,
 } from "./workflows.js";

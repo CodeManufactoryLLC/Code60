@@ -71,24 +71,27 @@ describe("Home destinations", () => {
     ["/database.sqlite", false],
     ["/database.sqlite", true],
   ] as const)(
-    "shows exactly five ordered cards with independent gating (%s, Relay %s)",
+    "shows six ordered cards including Open Project with independent gating (%s, Relay %s)",
     (database, relayAvailable) => {
+      const onOpenProject = vi.fn();
       const html = renderToStaticMarkup(
         <HomePage
           database={database}
           relayAvailable={relayAvailable}
           onOpenRelay={async () => {}}
           onOpenPage={() => {}}
+          onOpenProject={onOpenProject}
         />,
       );
       expect([...html.matchAll(/aria-label="Open ([^"]+)"/g)].map((match) => match[1])).toEqual([
         "Relay",
         "Custom Assistants",
         "Search",
+        "Open Project",
         "Apps",
         "Sessions",
       ]);
-      expect(html.match(/class="navigation-list-row"/g)).toHaveLength(5);
+      expect(html.match(/class="navigation-list-row"/g)).toHaveLength(6);
       expect(html).not.toContain("Welcome to Code60");
       expect(html).toContain('id="home-title" class="content-page-title"');
       expect(html).not.toContain("home-card-description");
@@ -96,6 +99,7 @@ describe("Home destinations", () => {
         ["relay", "app-steering-wheel", relayAvailable],
         ["custom-agents", "app-custom-agents", true],
         ["search", "app-search", Boolean(database)],
+        ["projects", "app-folder", Boolean(database)],
         ["apps", "app-apps", true],
         ["sessions", "app-table", Boolean(database)],
       ] as const) {
@@ -104,12 +108,23 @@ describe("Home destinations", () => {
         )?.[0];
         expect(card).not.toContain(`data-icon="${icon}"`);
         expect(card).not.toContain("<img");
+        // Each row leads with the same Carbon icon the sidebar uses for that page.
+        expect(card).toMatch(
+          /class="navigation-destination-icon" aria-hidden="true"><svg class="carbon-icon"/,
+        );
         expect(card?.includes('disabled=""')).toBe(!available);
         if (!available)
           expect(card).toContain(
             id === "relay" ? 'title="Relay is unavailable"' : 'title="Connect to a database first"',
           );
       }
+      expect(
+        forwarded.view?.cards.map((card) => (card as Card & { carbonIcon?: string }).carbonIcon),
+      ).toEqual(["chat", "ai-agent", "search", "folder", "grid", "database"]);
+      const projectsCard = forwarded.view?.cards.find((card) => card.id === "projects");
+      expect(projectsCard?.available).toBe(Boolean(database));
+      if (projectsCard) forwarded.view?.onOpen(projectsCard);
+      expect(onOpenProject).toHaveBeenCalledOnce();
     },
   );
 
@@ -142,8 +157,15 @@ describe("Home destinations", () => {
         }),
     );
     const onOpenPage = vi.fn();
+    const onOpenProject = vi.fn();
     renderToStaticMarkup(
-      <HomePage database="/db" relayAvailable onOpenRelay={onOpenRelay} onOpenPage={onOpenPage} />,
+      <HomePage
+        database="/db"
+        relayAvailable
+        onOpenRelay={onOpenRelay}
+        onOpenPage={onOpenPage}
+        onOpenProject={onOpenProject}
+      />,
     );
     const view = forwarded.view;
     if (!view) throw new Error("Home view was not rendered");
@@ -154,6 +176,7 @@ describe("Home destinations", () => {
       "apps",
       "sessions",
     ]);
+    expect(onOpenProject).toHaveBeenCalledOnce();
     const relay = view.cards[0];
     if (!relay) throw new Error("Relay card is missing");
     view.onOpen(relay);

@@ -1,50 +1,22 @@
-import { execFile } from "node:child_process";
-import { assertSupportedPlatform } from "../platform/index.js";
+import { type HostPlatform, hostPlatform } from "../platform/index.js";
 
 /** Process checks used for leftover detection and `stop`. */
 export interface Processes {
   isAlive(pid: number): boolean;
   /** Whether any process in the group still exists. */
   groupAlive(pgid: number): boolean;
-  /** The command line `ps` reports for `pid`, or undefined if it is gone. */
+  /** The command line the OS reports for `pid`, or undefined if it is gone. */
   commandLine(pid: number): Promise<string | undefined>;
-  signalGroup(pgid: number, signal: NodeJS.Signals): void;
+  /** Asks the agent's process group to stop, or forces it after the grace period. */
+  stopGroup(pgid: number, force: boolean): void;
 }
 
-function probe(target: number): boolean {
-  try {
-    process.kill(target, 0);
-    return true;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === "EPERM";
-  }
-}
-
-export function createProcesses(): Processes {
-  assertSupportedPlatform();
+export function createProcesses(host: HostPlatform = hostPlatform()): Processes {
   return {
-    isAlive: (pid) => pid > 0 && probe(pid),
-    groupAlive: (pgid) => pgid > 0 && probe(-pgid),
-    commandLine(pid) {
-      return new Promise((resolve) => {
-        execFile(
-          "ps",
-          ["-ww", "-o", "command=", "-p", String(pid)],
-          { timeout: 5_000, encoding: "utf8" },
-          (error, stdout) => {
-            const line = stdout.trim();
-            resolve(error !== null || line === "" ? undefined : line);
-          },
-        );
-      });
-    },
-    signalGroup(pgid, signal) {
-      try {
-        process.kill(-pgid, signal);
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
-      }
-    },
+    isAlive: (pid) => host.processExists(pid),
+    groupAlive: (pgid) => host.processGroupExists(pgid),
+    commandLine: (pid) => host.commandLine(pid),
+    stopGroup: (pgid, force) => host.stopProcessGroup(pgid, force),
   };
 }
 

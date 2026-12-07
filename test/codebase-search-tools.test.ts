@@ -12,6 +12,7 @@ import {
 } from "../src/application/codebase-service.js";
 import { CODEBASE_VECTOR_DIMENSIONS, CodebaseStore } from "../src/application/codebase-store.js";
 import {
+  type CodebaseDeletePathsInput,
   type CodebaseFinalizeInput,
   type CodebaseIndexBatchInput,
   type CodebaseWorkerSearchInput,
@@ -95,6 +96,10 @@ function createInProcessWorker(dbPath: string, embedder: RagEmbedder): CodebaseW
           return store.markSync(args[0] as Parameters<CodebaseStore["markSync"]>[0]) as T;
         case "chunkCount":
           return store.chunkCount(String(args[0])) as T;
+        case "deletePaths": {
+          const input = args[0] as CodebaseDeletePathsInput;
+          return store.deletePaths(input.repoKey, input.paths) as T;
+        }
         case "indexBatch":
           return (await indexCodebaseBatch(
             store,

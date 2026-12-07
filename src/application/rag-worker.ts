@@ -101,7 +101,7 @@ process.once("message", (work: RagWork) => {
           error.message,
         )
           ? error.message
-          : "RAG operation failed. Verify bundled model assets and readable histories, then rebuild.";
+          : "Could not update the retrieval index. Check that the bundled model files and chat histories are readable, then rebuild.";
       process.send?.({ error: text }, () => process.disconnect());
     },
   );

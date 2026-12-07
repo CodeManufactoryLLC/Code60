@@ -7,7 +7,12 @@ import type {
   Snapshot,
   WorkflowSnapshot,
 } from "../bridge/index.js";
-import { pages, settingsSections } from "../bridge/index.js";
+import {
+  FINISHED_ALERT_PREFIX,
+  isSignInRequired,
+  pages,
+  settingsSections,
+} from "../bridge/index.js";
 import type { AlertInput } from "./alerts.js";
 
 const PAGE_ID_SET = new Set<string>(pages.map((page) => page.id));
@@ -19,6 +24,7 @@ export const ALERT_PREFIXES = {
   workspace: "live:workspace:",
   automation: "live:automation:",
   health: "live:health:",
+  signIn: "live:sign-in:",
   workflowPrefix: (recordId: string) => `live:workflow:${recordId}:`,
 } as const;
 
@@ -130,6 +136,56 @@ export function collectDraftPlanAlerts(snapshot: Snapshot): AlertInput[] {
   return alerts;
 }
 
+/**
+ * Which chats finished a turn while this backend watched, and are still waiting for the user.
+ * `statuses` is each chat run's last seen status; `waiting` maps a run to the turn it finished.
+ */
+export interface FinishedTurns {
+  statuses: ReadonlyMap<string, string>;
+  waiting: ReadonlyMap<string, number>;
+}
+
+export const NO_FINISHED_TURNS: FinishedTurns = { statuses: new Map(), waiting: new Map() };
+
+const ACTIVE_RUN = new Set(["queued", "running"]);
+const RESTING_RUN = new Set(["idle", "finished"]);
+
+/**
+ * Tracks chats whose agent finished a turn and now waits for the next message. Only a change
+ * seen from working to resting counts, so chats already resting at startup raise nothing, and
+ * the alert clears once the chat works again, closes, or asks for approval.
+ */
+export function collectFinishedAlerts(
+  previous: FinishedTurns,
+  snapshot: Snapshot,
+): { state: FinishedTurns; alerts: AlertInput[] } {
+  const statuses = new Map<string, string>();
+  const waiting = new Map<string, number>();
+  const alerts: AlertInput[] = [];
+  for (const chat of snapshot.chats) {
+    const run = chat.run;
+    const target = chatAlertTarget(chat);
+    if (!run || !target) continue;
+    statuses.set(run.id, run.status);
+    const resting = RESTING_RUN.has(run.status) && run.pending.length === 0;
+    if (!resting) continue;
+    const before = previous.statuses.get(run.id);
+    const turn =
+      before !== undefined && ACTIVE_RUN.has(before) ? run.turns : previous.waiting.get(run.id);
+    if (turn === undefined) continue;
+    waiting.set(run.id, turn);
+    alerts.push({
+      dedupeKey: `${FINISHED_ALERT_PREFIX}${run.id}:${turn}`,
+      source: "chat",
+      severity: "info",
+      title: `Finished: ${chatDisplayLabel(chat)}`,
+      detail: "Waiting for your next message.",
+      target,
+    });
+  }
+  return { state: { statuses, waiting }, alerts };
+}
+
 export function collectFailedPlanAlerts(snapshot: Snapshot): AlertInput[] {
   const alerts: AlertInput[] = [];
   for (const chat of snapshot.chats) {
@@ -180,6 +236,41 @@ export function collectWorkspaceAlerts(snapshot: Snapshot): AlertInput[] {
   return alerts;
 }
 
+const FAILED_STATUSES = new Set(["failed", "timed_out", "interrupted"]);
+
+/**
+ * One alert per provider that a chat, subagent or worker could not use because it needs sign-in.
+ * It leads to Providers and clears itself once no session reports the failure.
+ */
+export function collectSignInAlerts(snapshot: Snapshot): AlertInput[] {
+  const reasons = [
+    ...snapshot.chats.map(
+      (chat) =>
+        chat.error ??
+        (chat.run && FAILED_STATUSES.has(chat.run.status) ? chat.run.reason : undefined),
+    ),
+    ...collectRunsFromSnapshot(snapshot).map((run) =>
+      FAILED_STATUSES.has(run.view?.status ?? run.record.status)
+        ? (run.view?.reason ?? run.record.reason)
+        : undefined,
+    ),
+  ];
+  const byProvider = new Map<string, string>();
+  for (const reason of reasons) {
+    if (!reason || !isSignInRequired(reason)) continue;
+    const provider = reason.slice(0, reason.indexOf(" is not signed in.")).trim() || "Provider";
+    if (!byProvider.has(provider)) byProvider.set(provider, reason);
+  }
+  return [...byProvider].map(([provider, reason]) => ({
+    dedupeKey: `${ALERT_PREFIXES.signIn}${provider}`.slice(0, 200),
+    source: "provider",
+    severity: "error",
+    title: `Sign-in needed: ${provider}`.slice(0, 160),
+    detail: reason.slice(0, 240),
+    target: { kind: "page", id: "providers" },
+  }));
+}
+
 export function collectWorkflowLiveAlerts(
   recordId: string,
   name: string,
@@ -209,7 +300,9 @@ export function collectWorkflowFailureAlert(
     dedupeKey: `event:workflow-failed:${recordId}:${snapshot.runId}`,
     source: "workflow",
     severity: "error",
-    title: `Workflow failed: ${name}`,
+    title: isSignInRequired(snapshot.reason)
+      ? `Workflow needs sign-in: ${name}`
+      : `Workflow failed: ${name}`,
     ...(snapshot.reason ? { detail: snapshot.reason } : {}),
     target: { kind: "workflow", id: recordId },
   };

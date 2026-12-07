@@ -13,10 +13,15 @@ describe("Settings home", () => {
       expect([...html.matchAll(/aria-label="Open ([^"]+)"/g)].map((match) => match[1])).toEqual([
         "About",
         "Advanced",
+        "Auto-Approve",
+        "Keyboard Shortcuts",
+        "Notifications",
+        "Plugins",
+        "Rules",
         "Table Defaults",
         "Text",
       ]);
-      expect(html.match(/class="navigation-list-row"/g)).toHaveLength(4);
+      expect(html.match(/class="navigation-list-row"/g)).toHaveLength(9);
       expect(html).not.toContain("disabled");
       expect(html).not.toContain("home-card-description");
       expect(html).not.toContain('data-feature="rag"');
@@ -38,6 +43,11 @@ describe("Settings home", () => {
     expect(onOpen.mock.calls.map(([id]) => id)).toEqual([
       "about",
       "advanced",
+      "auto-approve",
+      "keyboard-shortcuts",
+      "notifications",
+      "plugins",
+      "rules",
       "table-defaults",
       "text",
     ]);

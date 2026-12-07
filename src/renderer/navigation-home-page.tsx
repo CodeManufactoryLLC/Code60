@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { PageAction } from "./content-page-header.js";
+import { ErrorNotice } from "./error-notice.js";
 import { type NavigationCardAction, NavigationCards } from "./navigation-cards.js";
 import type { NavigationIconName } from "./navigation-icons.js";
 import { PageTitle, type PageTitleId } from "./page-title.js";
@@ -56,11 +57,7 @@ export function NavigationHomePage<
         pending={pending}
       >
         {!cards.length && <p className="empty">{empty}</p>}
-        {error && (
-          <p className="error-banner" role="alert">
-            {error}
-          </p>
-        )}
+        {error && <ErrorNotice message={error} />}
       </NavigationCards>
     </main>
   );

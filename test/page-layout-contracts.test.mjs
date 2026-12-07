@@ -30,10 +30,6 @@ it("centers one compact left-aligned blank-tab action group without stretching i
   expect(rule("files", ".file-panel-empty-actions button")).toContain("text-align: left");
 });
 
-it("uses the saved text weight for activity names", () => {
-  expect(rule("chat", ".activity-name")).toContain("font-weight: var(--text-weight, 400)");
-});
-
 it("keeps Relay and every outer page in the content track without feature-sheet overrides", () => {
   const directory = new URL("../src/renderer/styles/", import.meta.url);
   const placements = readdirSync(directory).flatMap((file) => {
@@ -48,23 +44,6 @@ it("keeps Relay and every outer page in the content track without feature-sheet 
   expect(placements).toEqual([{ file: "layout.css", selector: ".page-panel", column: "2" }]);
 });
 
-it("uses smaller constant-width navigation cards, smaller contents and wider gaps", () => {
-  const cards = rule("home", ".home-cards");
-  expect(cards).toContain("--navigation-card-width: 224px");
-  expect(cards).toContain("repeat(auto-fit, var(--navigation-card-width))");
-  expect(cards).toContain("justify-content: safe center");
-  expect(cards).not.toContain("1fr");
-  expect(cards).toContain("gap: 32px");
-  expect(cards).toContain("max-width: 736px");
-  expect(rule("home", ".home-card-art")).toContain("min-height: 72px");
-  const art = rule("home", ".home-card-art .navigation-icon");
-  expect(art).toContain("width: calc(36px * var(--nav-icon-scale))");
-  expect(art).toContain("height: calc(36px * var(--nav-icon-scale))");
-  expect(rule("home", ".home-card-name")).toContain(
-    "max(8px, calc(var(--card-size, 22px) * 9 / 11))",
-  );
-});
-
 it("keeps unrelated controls square while Card primitives own migrated surfaces", () => {
   expect(sheet("tokens")).toContain("--button-radius: 0px");
   expect(sheet("tokens")).toContain("--chat-radius: 0px");
@@ -75,10 +54,8 @@ it("keeps unrelated controls square while Card primitives own migrated surfaces"
     ["base", '[role="button"]'],
     ["base", ".button-group > button"],
     ["files", ".file-column-resize"],
-    ["chat", ".activity-display"],
   ])
     expect(rule(file, selector)).toContain("border-radius: var(--button-radius)");
-  expect(rule("chat", ".composer")).not.toContain("border-radius:");
   expect(rule("files", "#panel-chat")).toContain("border-radius: 0");
   expect(rule("files", "#panel-chat")).toContain("border: 0");
   expect(rule("layout", ".page-panel")).not.toContain("border-radius:");
@@ -120,12 +97,31 @@ it("lets the Bubble primitive own human chrome without rounding automatic prompt
   );
 });
 
-it("uses compact message spacing while preserving content and separator insets", () => {
-  expect(rule("chat", ".orchestration-chat-body .event")).toContain("margin: 0 0 14px");
-  expect(rule("chat", ".orchestration-chat-body .event.message")).toContain("margin-bottom: 1px");
-  expect(rule("chat", ".orchestration-chat-body .event.message")).toContain("padding: 0 0 8px");
-  expect(rule("chat", ".turn-timer")).toContain("margin: 2px 0 0");
-  expect(rule("chat", ".turn-separator")).toContain("margin: calc(4px - 0.15em) 0 4px");
+it("keeps every chat on one motionless surface with a fixed-height status row", () => {
+  const chat = readFileSync(new URL("../src/renderer/carbon/chat.scss", import.meta.url), "utf8");
+  // Nothing in a conversation slides, fades or eases: status and rows change in place.
+  expect(chat).not.toMatch(/^\s*(transition|animation)[a-z-]*\s*:/m);
+  expect(chat).not.toContain("@keyframes");
+  expect(chat).not.toContain("scroll-behavior: smooth");
+  expect(chat).toMatch(/\.chat-status \{[^}]*block-size: 1\.5rem/);
+  // Steps are plain rows: no frame or fill around a tool call.
+  expect(chat.match(/\.chat-step \{[^}]*\}/)?.[0]).not.toMatch(/border|background/);
+  for (const retired of [
+    ".chat-message-layout",
+    ".activity-display",
+    ".activity-details",
+    ".chat-connecting",
+    ".event.toolCall",
+    "chat-reply-enter",
+    "cds-aichat-container",
+  ])
+    expect(sheet("chat"), retired).not.toContain(retired);
+  for (const token of [
+    "--chat-reply-duration",
+    "--chat-scroll-response",
+    "--chat-activity-duration",
+  ])
+    expect(sheet("tokens")).not.toContain(token);
 });
 
 it("preserves the content header clearance with the persistent toggle in the native-control row", () => {
@@ -251,30 +247,9 @@ it("positions global history and utilities inside the Carbon product header", ()
   expect(css).toMatch(/\.product-utilities\s*\{[^}]*margin-inline-start:\s*auto/);
 });
 
-it("shares outlined card geometry with creation cards and a centered label", () => {
-  const create = rule("home", ".home-card-create");
-  expect(rule("home", ".home-card")).toContain("border: 0");
-  expect(rule("home", ".home-card")).toContain("background: transparent");
-  expect(create).toContain("align-items: center");
-  expect(create).toContain("justify-content: center");
-  expect(create).toContain("min-height: 160px");
-  expect(create).not.toContain("gradient");
-  expect(rule("home", ".home-card")).toContain("border-radius: inherit");
-  expect(rule("home", ".home-card-create .home-card-name")).toContain("text-align: center");
-  expect(rule("home", ".home-card-create .carbon-icon")).toContain("width: 1em");
-});
-
 it("keeps sidebar backgrounds separate from sharp controls and outlined composers", () => {
   expect(rule("navigation", ".sidebar")).toContain("background: transparent");
   expect(rule("navigation", ".sidebar")).toContain("--control-fill: transparent");
-  expect(rule("chat", ".composer")).toContain("--nb-card-fill: var(--composer-bg)");
-  expect(rule("chat", ".composer")).toContain("--nb-card-border: var(--control-border)");
-  expect(rule("chat", ".composer")).toContain("padding: 1px");
-  expect(rule("chat", ".composer:focus-within")).toContain(
-    "--nb-card-fill: var(--composer-focus-bg)",
-  );
-  expect(rule("chat", ".composer:focus-within")).not.toContain("border-color:");
-  expect(rule("chat", ".orchestration-chat-body .composer")).not.toContain("border:");
   for (const token of ["--composer-bg", "--composer-focus-bg"])
     expect(sheet("tokens").match(new RegExp(`${token}:`, "g"))).toHaveLength(2);
   expect(sheet("accessibility")).toContain("outline: 2px solid Highlight");
@@ -302,13 +277,9 @@ it("centers page artwork with wrapping titles while keeping action controls sepa
   expect(rule("layout", ".content-page-title")).toContain("gap: 8px");
   expect(rule("layout", ".content-page-title")).toContain("overflow-wrap: anywhere");
   expect(rule("layout", ".content-page-heading")).toContain("gap: 12px");
-  expect(rule("chat", ".orchestration-chat-status:empty")).toContain("display: none");
 });
 
-it("centers the Home welcome above its cards without clipping on short windows", () => {
-  expect(rule("home", ".home-welcome")).toContain("margin: auto auto 24px");
-  expect(rule("home", ".home-welcome")).toContain("flex-shrink: 0");
-  expect(rule("home", ".home-welcome + .home-cards")).toContain("margin-top: 0");
+it("scrolls Home's destination rows without clipping on short windows", () => {
   expect(rule("home", ".home-content")).toContain("overflow: auto");
 });
 

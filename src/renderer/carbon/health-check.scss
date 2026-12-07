@@ -137,12 +137,6 @@
       gap: space.$spacing-03;
     }
 
-    .health-summary-disconnected {
-      @include type.type-style('body-compact-01');
-      margin: space.$spacing-04 0 0;
-      color: var(--cds-text-error);
-    }
-
     .health-summary-metrics {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));

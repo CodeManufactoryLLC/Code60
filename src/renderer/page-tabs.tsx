@@ -1,3 +1,4 @@
+import { Misuse } from "@carbon/icons-react";
 import {
   Button,
   Header,
@@ -16,34 +17,83 @@ import {
   useRef,
   useState,
 } from "react";
-import type { OrchestrationChat } from "../bridge/index.js";
 import { AlertBellButton, AlertPopover, type HeaderAlertsProps } from "./alert-bell.js";
 import type { Theme } from "./appearance.js";
 import { Button as AppButton } from "./carbon/button.js";
-import { Checkbox } from "./carbon/choices.js";
 import { Select as CarbonSelect } from "./carbon/fields.js";
 import { Icon } from "./icons.js";
+import { shortcutAria, shortcutLabel, shortcutTitle, useKeymap } from "./keymap.js";
 import { Modal } from "./modal.js";
 import {
   isSettingsSection,
   pageAvailable,
   pageDefinitions,
+  pageHidden,
   settingsIcons,
   settingsLabels,
 } from "./navigation.js";
 import type { NavigationActions } from "./navigation-actions.js";
 import { NavigationIcon } from "./navigation-icons.js";
 import { sidebarPageElementId } from "./navigation-tree.js";
-import { RelayPulse } from "./relay-pulse.js";
+import { type NavigationGroup, primaryItems, sidebarGroups, topLevelIcons } from "./page-icons.js";
 import type { PageId, PageTabs, SettingsSectionId } from "./tabs.js";
+
+interface WindowControlsOverlay extends EventTarget {
+  readonly visible: boolean;
+}
+
+/**
+ * Whether the page runs under a window-controls overlay: the desktop app hides the system title
+ * bar and draws only the window controls over the header, which then stands in for the title bar.
+ */
+function useWindowControlsOverlay(): boolean {
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    const overlay = (navigator as Navigator & { windowControlsOverlay?: WindowControlsOverlay })
+      .windowControlsOverlay;
+    if (!overlay) return;
+    const update = () => setVisible(overlay.visible);
+    update();
+    overlay.addEventListener("geometrychange", update);
+    return () => overlay.removeEventListener("geometrychange", update);
+  }, []);
+  return visible;
+}
+
+/**
+ * The backend connection at the top center of the header: a small green dot while connected, so
+ * the healthy state stays quiet, and a red cross while reconnecting. The words appear on hover
+ * and reach screen readers.
+ */
+const navigationMenuButtonId = "navigation-menu-button";
+
+/**
+ * Whether a SideNav toggle is Escape asking the open overlay navigation to close. Focus leaving
+ * the navigation also toggles it, but `onSideNavBlur` already closes it then; an Escape that a
+ * dialog inside the navigation already handled leaves it open.
+ */
+export function escapeClosesNavigation(event: unknown, open: boolean | undefined): boolean {
+  if (open !== false || typeof event !== "object" || event === null) return false;
+  const { type, defaultPrevented } = event as { type?: unknown; defaultPrevented?: unknown };
+  return type === "keydown" && defaultPrevented !== true;
+}
+
+export function BackendStatus({ connected }: { connected: boolean }) {
+  const label = connected ? "Backend connected" : "Reconnecting to backend…";
+  return (
+    <span role="status" className="backend-status" data-connected={connected} data-tooltip={label}>
+      {connected ? (
+        <span className="backend-status-dot" aria-hidden="true" />
+      ) : (
+        <Misuse size={20} aria-hidden="true" focusable="false" />
+      )}
+      <span className="sr-only">{label}</span>
+    </span>
+  );
+}
 
 export function PageTabBar({
   appVersion,
-  relayListening = false,
-  showRelayDot,
-  onShowRelayDotChange,
-  autoApproval = true,
-  onAutoApprovalChange,
   alerts,
   commands,
   workspace,
@@ -56,19 +106,15 @@ export function PageTabBar({
   onOpenChat,
   onSettingsSectionSelect,
   navigation,
-  chats,
   database,
   canGoBack = false,
   canGoForward = false,
   onBack = () => {},
   onForward = () => {},
+  navigationOpen: controlledNavigationOpen,
+  onNavigationOpenChange,
 }: {
   appVersion?: string | undefined;
-  relayListening?: boolean;
-  showRelayDot: boolean;
-  onShowRelayDotChange(show: boolean): void;
-  autoApproval?: boolean;
-  onAutoApprovalChange?: ((enabled: boolean) => Promise<void>) | undefined;
   alerts?: HeaderAlertsProps | undefined;
   commands?(): void;
   workspace?(close: () => void): import("react").ReactNode;
@@ -85,28 +131,34 @@ export function PageTabBar({
   onOpenChat(): void;
   onSettingsSectionSelect(id: SettingsSectionId | null): void;
   navigation: Pick<NavigationActions, "busy">;
-  chats: readonly OrchestrationChat[];
   database: string | null;
+  /** Lets the app open and close the product navigation, for its keyboard shortcut. */
+  navigationOpen?: boolean | undefined;
+  onNavigationOpenChange?: ((open: boolean) => void) | undefined;
 }) {
-  const [mobileOpen, setMobileOpen] = useState(false);
+  const [ownNavigationOpen, setOwnNavigationOpen] = useState(false);
+  const navigationOpen = controlledNavigationOpen ?? ownNavigationOpen;
+  const setNavigationOpen = onNavigationOpenChange ?? setOwnNavigationOpen;
+  const keymap = useKeymap();
   const [utilities, setUtilities] = useState(false);
   const [alertsOpen, setAlertsOpen] = useState(false);
   const alertTriggerRef = useRef<HTMLButtonElement>(null);
   const alertPanelId = "header-alerts-panel";
-  const [autoApprovalSaving, setAutoApprovalSaving] = useState(false);
-  const [autoApprovalError, setAutoApprovalError] = useState(false);
-  const closeNavigation = () => setMobileOpen(false);
-  useEffect(() => {
-    const wide = window.matchMedia("(min-width: 66rem)");
-    const resize = () => {
-      if (wide.matches) setMobileOpen(false);
-    };
-    wide.addEventListener("change", resize);
-    return () => wide.removeEventListener("change", resize);
-  }, []);
+  const closeNavigation = () => setNavigationOpen(false);
+  // Closing the overlay hides whatever had focus inside it, so hand focus back to its menu button.
+  const dismissNavigation = () => {
+    closeNavigation();
+    document.getElementById(navigationMenuButtonId)?.focus();
+  };
+  const titleBar = useWindowControlsOverlay();
+  // The badge follows the user's keymap, so a rebound or cleared shortcut shows as it is.
+  const commandsShortcut = shortcutLabel(keymap, "palette.open");
   return (
     <>
-      <Header aria-label="Code60" className="product-header">
+      <Header
+        aria-label="Code60"
+        className={titleBar ? "product-header product-header--title-bar" : "product-header"}
+      >
         <SkipToContent
           href={`#panel-${tabs.active}`}
           onClick={(event) => {
@@ -114,85 +166,58 @@ export function PageTabBar({
             document.getElementById(`panel-${tabs.active}`)?.focus();
           }}
         />
+        {/* The navigation is an overlay at every width, so the menu button is always shown. */}
         <HeaderMenuButton
-          aria-label={mobileOpen ? "Close product navigation" : "Open product navigation"}
-          isActive={mobileOpen}
-          aria-expanded={mobileOpen}
+          aria-label={navigationOpen ? "Close product navigation" : "Open product navigation"}
+          isActive={navigationOpen}
+          isCollapsible
+          aria-expanded={navigationOpen}
           aria-controls="navigation-sidebar"
-          onClick={() => setMobileOpen(!mobileOpen)}
+          aria-keyshortcuts={shortcutAria(keymap, "navigation.toggle")}
+          id={navigationMenuButtonId}
+          onClick={() => setNavigationOpen(!navigationOpen)}
         />
-        <HeaderName
-          prefix=""
-          href="#panel-home"
-          onClick={(event) => {
-            event.preventDefault();
-            closeNavigation();
-            onSelect("home");
-          }}
-        >
-          Code60
-        </HeaderName>
+        {/* In the desktop app the header is the title bar, which carries no product name. */}
+        {!titleBar && (
+          <HeaderName
+            prefix=""
+            href="#panel-home"
+            // The badge is inline-block, which would make browsers name the link "Code 60".
+            aria-label="Code60"
+            onClick={(event) => {
+              event.preventDefault();
+              closeNavigation();
+              onSelect("home");
+            }}
+          >
+            Code<b className="wordmark-badge">60</b>
+          </HeaderName>
+        )}
         <HistoryControls
           canGoBack={canGoBack}
           canGoForward={canGoForward}
           onBack={onBack}
           onForward={onForward}
         />
-        <Checkbox
-          className="relay-dot-toggle"
-          labelText="relay animation"
-          hideLabel
-          title="relay animation"
-          checked={showRelayDot}
-          onChange={(_event, { checked }) => onShowRelayDotChange(checked)}
-        />
-        <div className="product-header-center">
-          <Checkbox
-            className="auto-approve-toggle"
-            labelText="auto-approve"
-            title="Auto-approve permission requests across all orchestration chats and their workers"
-            checked={autoApproval}
-            disabled={autoApprovalSaving || !onAutoApprovalChange}
-            onChange={async (_event, { checked }) => {
-              if (!onAutoApprovalChange) return;
-              setAutoApprovalSaving(true);
-              setAutoApprovalError(false);
-              try {
-                await onAutoApprovalChange(checked);
-              } catch {
-                setAutoApprovalError(true);
-              } finally {
-                setAutoApprovalSaving(false);
-              }
-            }}
-          />
-          {autoApprovalError && (
-            <span className="header-inline-error" role="alert">
-              Could not save auto-approve. Try again.
-            </span>
-          )}
-        </div>
+        {connected !== undefined && (
+          <div className="product-header-center">
+            <BackendStatus connected={connected} />
+          </div>
+        )}
         <div className="product-utilities">
-          {connected !== undefined && (
-            <span role="status">
-              {connected ? "Backend connected" : "Reconnecting to backend…"}
-            </span>
-          )}
           <Button
             size="md"
             kind="ghost"
             onClick={commands}
             aria-haspopup="dialog"
-            aria-keyshortcuts="Control+K Meta+K"
-            title={
-              typeof navigator !== "undefined" && navigator.platform.startsWith("Mac")
-                ? "Commands (⌘K)"
-                : "Commands (Ctrl+K)"
-            }
+            aria-keyshortcuts={shortcutAria(keymap, "palette.open")}
+            title={shortcutTitle(keymap, "Commands", "palette.open")}
             aria-label="Commands"
           >
             <Icon name="terminal" className="commands-icon" />
             <span className="commands-label">Commands</span>
+            {/* aria-label and aria-keyshortcuts name the button; the badge is for sighted users. */}
+            {commandsShortcut && <kbd className="commands-kbd">{commandsShortcut}</kbd>}
           </Button>
           <Button size="md" kind="ghost" aria-haspopup="dialog" onClick={() => setUtilities(true)}>
             Workspace
@@ -221,21 +246,18 @@ export function PageTabBar({
         aria-busy={navigation.busy || undefined}
         className="product-navigation"
         aria-label="Product navigation"
-        expanded={mobileOpen}
+        expanded={navigationOpen}
+        isPersistent={false}
         onOverlayClick={closeNavigation}
         onSideNavBlur={closeNavigation}
+        onToggle={(event: unknown, open?: boolean) => {
+          if (escapeClosesNavigation(event, open)) dismissNavigation();
+        }}
         onClick={(event) => {
-          if ((event.target as HTMLElement).closest('[role="tab"]')) closeNavigation();
+          if ((event.target as HTMLElement).closest('[role="tab"]')) dismissNavigation();
         }}
       >
         <div id="navigation-sidebar-content">
-          {showRelayDot && (
-            <RelayPulse
-              chat={chats.find((chat) => chat.kind === "relay" && !chat.customAgentId)}
-              connected={!!connected}
-              listening={relayListening}
-            />
-          )}
           <PageTabList
             tabs={tabs}
             settingsSection={settingsSection}
@@ -291,6 +313,7 @@ function HistoryControls({
   onBack(): void;
   onForward(): void;
 }) {
+  const keymap = useKeymap();
   const back = useRef<HTMLButtonElement>(null);
   const forward = useRef<HTMLButtonElement>(null);
   // The browser drops focus as soon as a button becomes disabled, so remember which one the
@@ -320,6 +343,7 @@ function HistoryControls({
         type="button"
         className="icon-button"
         aria-label="Back"
+        aria-keyshortcuts={shortcutAria(keymap, "history.back")}
         disabled={!canGoBack}
         onClick={press("back", onBack)}
       >
@@ -330,6 +354,7 @@ function HistoryControls({
         type="button"
         className="icon-button"
         aria-label="Forward"
+        aria-keyshortcuts={shortcutAria(keymap, "history.forward")}
         disabled={!canGoForward}
         onClick={press("forward", onForward)}
       >
@@ -339,31 +364,11 @@ function HistoryControls({
   );
 }
 
-const sidebarGroups = {
-  Automate: ["automations", "workflows"],
-  Connect: ["mcp-servers", "providers"],
-  Context: ["vector-search", "memory", "commands", "prompts"],
-  Customize: ["custom-agents", "customize-mcp-servers"],
-  Personalize: ["appearance", "table-defaults", "text"],
-  Manage: [
-    "about",
-    "health-check",
-    "heartbeat",
-    "polling-settings",
-    "system-manager",
-    "updates",
-    "usage",
-  ],
-  "Contributor Tools": ["episodic-memory", "rag"],
-  Experiments: ["mission-control", "web-server"],
-} as const satisfies Record<
-  string,
-  readonly (PageId | SettingsSectionId | "customize-mcp-servers")[]
->;
+// The sidebar names the concept; the page heading keeps the entity name.
+const sidebarLabels: { readonly [item: string]: string } = { "custom-agents": "Assistants" };
 
-type NavigationGroup = keyof typeof sidebarGroups;
 type GroupItem = (typeof sidebarGroups)[NavigationGroup][number];
-type SidebarItem = "chat" | GroupItem;
+type SidebarItem = (typeof primaryItems)[number] | GroupItem;
 const groupNames = Object.keys(sidebarGroups) as NavigationGroup[];
 
 function NavigationSection({
@@ -389,9 +394,13 @@ function NavigationSection({
       ref={button}
       defaultExpanded={Boolean(destination)}
       isActive={Boolean(destination)}
+      renderIcon={() => <Icon className="carbon-icon page-tab-icon" name={topLevelIcons[title]} />}
       tabIndex={0}
       onKeyDown={(event) => {
-        if (event.key === "Escape" && !event.defaultPrevented) button.current?.focus();
+        if (event.key !== "Escape" || event.defaultPrevented) return;
+        // An open group takes Escape to close itself; Escape on a closed one closes the navigation.
+        if (button.current?.getAttribute("aria-expanded") === "true") event.stopPropagation();
+        button.current?.focus();
       }}
     >
       <li
@@ -424,33 +433,17 @@ function PageTabList({
   onSettingsSectionSelect(id: SettingsSectionId | null): void;
   database: string | null;
 }) {
-  const [mcpItem, setMcpItem] = useState<"mcp-servers" | "customize-mcp-servers">("mcp-servers");
-  function activeSidebarItem() {
-    switch (tabs.active) {
-      case "mcp-servers":
-        return mcpItem;
-      case "settings":
-        return settingsSection;
-      default:
-        return tabs.active;
-    }
-  }
-  const activeItem = activeSidebarItem();
+  const activeItem = tabs.active === "settings" ? settingsSection : tabs.active;
   const destinationFor = (group: NavigationGroup) =>
     sidebarGroups[group].some((item) => item === activeItem)
       ? JSON.stringify([activeItem, tabs.active])
       : undefined;
-  const visible: SidebarItem[] = [
-    "chat",
-    ...groupNames
-      .flatMap<GroupItem>((group) => [...sidebarGroups[group]])
-      .filter(
-        (item) =>
-          item === "customize-mcp-servers" ||
-          isSettingsSection(item) ||
-          pageAvailable(item, database),
-      ),
-  ];
+  // A switched-off plugin's page leaves the sidebar entirely (Settings → Plugins).
+  const shown = (item: SidebarItem) => isSettingsSection(item) || !pageHidden(item);
+  const visible = [
+    ...primaryItems,
+    ...groupNames.flatMap<GroupItem>((group) => [...sidebarGroups[group]]),
+  ].filter((item) => isSettingsSection(item) || pageAvailable(item, database));
   function moveTo(item: SidebarItem | undefined) {
     if (!item) return;
     const row = document.querySelector(`[data-sidebar-item="${item}"]`);
@@ -464,12 +457,14 @@ function PageTabList({
     button?.focus();
   }
   function navigate(event: KeyboardEvent<HTMLButtonElement>, id: SidebarItem) {
-    if (event.key === "ArrowLeft" && id !== "chat") {
-      event.preventDefault();
-      event.currentTarget
+    if (event.key === "ArrowLeft") {
+      // Top-level rows have no group heading to return to.
+      const toggle = event.currentTarget
         .closest("li[id^=nav-group-]")
-        ?.querySelector<HTMLButtonElement>(":scope > button")
-        ?.focus();
+        ?.querySelector<HTMLButtonElement>(":scope > button");
+      if (!toggle) return;
+      event.preventDefault();
+      toggle.focus();
       return;
     }
     const index = visible.indexOf(id);
@@ -487,41 +482,38 @@ function PageTabList({
     event.preventDefault();
     moveTo(visible[next]);
   }
-  function link(item: GroupItem) {
-    const id = item === "customize-mcp-servers" ? "mcp-servers" : item;
-    const setting = isSettingsSection(id);
-    const label = setting ? settingsLabels[id] : pageDefinitions[id].label;
+  function link(item: SidebarItem) {
+    const setting = isSettingsSection(item);
+    const label =
+      sidebarLabels[item] ?? (setting ? settingsLabels[item] : pageDefinitions[item].label);
     const selected = activeItem === item;
-    const panel = setting ? `panel-settings-${id}` : `panel-${id}`;
-    const icon = setting ? settingsIcons[id] : pageDefinitions[id].icon;
+    const icon = setting ? settingsIcons[item] : pageDefinitions[item].icon;
     return (
       <div className="page-tab" data-nav-active={selected}>
         <AppButton
           type="button"
           role="tab"
-          id={
-            setting
-              ? `tab-settings-${id}`
-              : id === "mcp-servers" && item !== mcpItem
-                ? "tab-mcp-servers-alternate"
-                : sidebarPageElementId(id)
-          }
-          aria-controls={panel}
+          id={setting ? `tab-settings-${item}` : sidebarPageElementId(item)}
+          aria-controls={setting ? `panel-settings-${item}` : `panel-${item}`}
           aria-selected={selected}
-          disabled={!setting && !pageAvailable(id, database)}
+          disabled={!setting && !pageAvailable(item, database)}
           tabIndex={0}
           onClick={() => {
-            if (isSettingsSection(id)) {
-              onSettingsSectionSelect(id);
+            if (item === "chat") onOpenChat();
+            else if (isSettingsSection(item)) {
+              onSettingsSectionSelect(item);
               onSelect("settings");
-            } else {
-              if (item === "mcp-servers" || item === "customize-mcp-servers") setMcpItem(item);
-              onSelect(id);
-            }
+            } else onSelect(item);
           }}
           onKeyDown={(event: KeyboardEvent<HTMLButtonElement>) => navigate(event, item)}
         >
-          {icon && <NavigationIcon name={icon} />}
+          {icon && item !== "chat" && <NavigationIcon name={icon} />}
+          {item in topLevelIcons && (
+            <Icon
+              className="carbon-icon page-tab-icon"
+              name={topLevelIcons[item as keyof typeof topLevelIcons]}
+            />
+          )}
           <span className="page-tab-label">{label}</span>
         </AppButton>
       </div>
@@ -529,32 +521,19 @@ function PageTabList({
   }
   return (
     <SideNavItems className="page-tabs">
-      <li className="cds--side-nav__item product-nav-chat" data-sidebar-item="chat">
-        <div
-          className="page-tab"
-          role="tablist"
-          aria-label="Chat"
-          aria-orientation="vertical"
-          data-nav-active={tabs.active === "chat"}
-        >
-          <AppButton
-            type="button"
-            role="tab"
-            id="tab-chat"
-            aria-controls="panel-chat"
-            aria-selected={tabs.active === "chat"}
-            tabIndex={0}
-            onClick={onOpenChat}
-            onKeyDown={(event: KeyboardEvent<HTMLButtonElement>) => navigate(event, "chat")}
-          >
-            <span className="page-tab-label">Chat</span>
-          </AppButton>
+      <li className="cds--side-nav__item product-nav-primary">
+        <div role="tablist" aria-label="Primary" aria-orientation="vertical">
+          {primaryItems.filter(shown).map((item) => (
+            <div key={item} data-sidebar-item={item}>
+              {link(item)}
+            </div>
+          ))}
         </div>
       </li>
       {groupNames.map((group) => (
         <NavigationSection key={group} title={group} destination={destinationFor(group)}>
           <div role="tablist" aria-label={group} aria-orientation="vertical">
-            {sidebarGroups[group].map((item) => (
+            {sidebarGroups[group].filter(shown).map((item) => (
               <div key={item} data-sidebar-item={item}>
                 {link(item)}
               </div>

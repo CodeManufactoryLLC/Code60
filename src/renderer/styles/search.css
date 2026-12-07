@@ -1,12 +1,18 @@
 /* Search styles. Imported into its declared layer by style.css. */
 
+/*
+ * A web search page: the query box and result-type tabs stay put, and everything below them
+ * scrolls as one column. Nothing inside the column scrolls on its own.
+ */
 .search-page {
-  padding: 0 var(--page-padding) 20px;
-
+  display: flex;
   flex-direction: column;
-
-  min-height: 0;
   flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  padding: 0 var(--page-padding) 0;
+  /* Query, tabs and results align with the page title. */
+  padding-inline: 0;
 }
 
 .search-page > .page-breadcrumbs {
@@ -19,18 +25,18 @@
   gap: 4px;
 }
 
-.search-query-row {
+.search-entry {
   display: flex;
-  flex-wrap: wrap;
-  align-items: stretch;
+  flex-direction: column;
   gap: 8px;
+  min-width: 0;
+  max-width: 48rem;
 }
 
 .search-query-action {
   display: flex;
-  flex: 1 1 200px;
+  align-items: end;
   min-width: 0;
-  gap: 8px;
 }
 
 .search-query {
@@ -38,127 +44,313 @@
   min-width: 0;
 }
 
-.search-submit {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding-inline: 16px;
-}
-
-.search-controls {
+/* Result types as underlined text buttons in one wrapping row, as on a web search page. */
+.search-scopes {
   display: flex;
-  align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
+  border-block-end: 1px solid var(--cds-border-subtle-01);
 }
 
-.search-controls select {
-  border-radius: var(--ui-radius);
+.search-scope {
+  appearance: none;
+  min-height: 0;
+  height: auto;
+  margin: 0 0 -1px;
+  padding: 10px 12px;
+  border: 0;
+  border-block-end: 2px solid transparent;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--cds-text-secondary);
+  font: inherit;
+  font-size: 0.875rem;
+  letter-spacing: inherit;
+  text-transform: none;
 }
 
-.search-body {
-  min-width: 0;
+.search-scope:disabled {
+  cursor: default;
 }
 
-.search-overview {
-  padding-block: 4px 24px;
-  margin-bottom: 28px;
-  border-bottom: 1px solid var(--surface-edge);
+.search-scope:focus-visible {
+  outline: 2px solid var(--cds-focus);
+  outline-offset: -2px;
 }
 
-.search-overview-heading {
+.search-scope:is(:hover, :active):not(:disabled) {
+  background: var(--cds-layer-hover-01);
+  color: var(--cds-text-primary);
+}
+
+.search-scope[aria-pressed="true"] {
+  border-block-end-color: var(--cds-border-interactive);
+  background: none;
+  color: var(--cds-text-primary);
+  font-weight: 600;
+}
+
+.search-scope-count {
+  margin-inline-start: 6px;
+  color: var(--cds-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.search-content {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  padding-block-end: 48px;
+}
+
+.search-content[hidden] {
+  display: none;
+}
+
+.search-column {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  margin-bottom: 12px;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+  max-width: 48rem;
 }
 
-.search-overview h2,
-.search-results h2 {
-  font: var(--title-weight, 300) var(--title-size, 16px) var(--title-font, var(--font));
-  text-transform: var(--title-case, none);
-}
-
-.search-overview-text {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  line-height: 1.65;
-}
-
-.search-results,
-.search-skeleton {
-  list-style: none;
+.search-column > :is(p, .transcript-errors) {
   margin: 0;
-  padding: 0;
-}
-
-.search-results li,
-.search-skeleton li {
-  margin-bottom: 28px;
-  min-width: 0;
-}
-
-.search-result-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 12px;
-  color: var(--muted);
-  margin-bottom: 4px;
-}
-
-.search-result-meta > span {
-  min-width: 0;
-  overflow-wrap: anywhere;
 }
 
 .search-warnings {
-  margin-bottom: 16px;
   overflow-wrap: anywhere;
 }
 
-/* Text actions keep native button activation and visible keyboard focus. */
-.search-results .search-result-title,
-.search-overview .search-citation {
-  background: transparent;
-  border: 0;
-  box-shadow: none;
-  color: var(--human-text);
-  padding: 0;
+.search-stats {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  color: var(--cds-text-secondary);
+  font-size: 0.875rem;
+}
+
+.search-stats p {
+  margin: 0;
+}
+
+/* Text actions: native buttons that read as links, with visible keyboard focus. */
+.search-link {
+  appearance: none;
+  display: inline;
   min-height: 0;
   height: auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--cds-link-primary);
   font: inherit;
-  text-transform: inherit;
+  letter-spacing: inherit;
+  text-align: start;
+  text-transform: none;
   white-space: normal;
-  text-align: left;
-  overflow-wrap: anywhere;
+  cursor: pointer;
 }
 
-.search-results .search-result-title:hover,
-.search-overview .search-citation:hover {
+.search-link:disabled {
+  color: var(--cds-text-secondary);
+  cursor: default;
+}
+
+.search-link:focus-visible {
+  outline: 2px solid var(--cds-focus);
+  outline-offset: 2px;
+}
+
+.search-link:is(:hover, :active):not(:disabled) {
+  background: none;
+  color: var(--cds-link-primary-hover);
   text-decoration: underline;
-  background: transparent;
 }
 
-.search-overview .search-citation {
-  display: inline;
-  margin-inline: 2px;
+.search-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.875rem;
 }
 
-.result-excerpt {
-  overflow-wrap: anywhere;
+.search-toggle[aria-expanded="true"] .carbon-icon {
+  transform: rotate(180deg);
+}
+
+.search-overview {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 16px 20px;
+  background: var(--cds-layer-01);
+}
+
+.search-overview h2 {
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.search-overview-text {
   line-height: 1.6;
-  margin-top: 6px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* Long overviews start clamped behind Show more; the text is cut, never scrolled. */
+.search-overview-text[data-clamped="true"] {
   display: -webkit-box;
-  -webkit-line-clamp: 3;
+  -webkit-line-clamp: 6;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
 
-.search-page mark {
-  background: var(--primary);
-  color: var(--primary-text);
+.search-overview-error {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.search-overview-idle {
+  margin: 0;
+  color: var(--cds-text-secondary);
+}
+
+.search-notice {
+  margin: 0;
+  padding: 8px 12px;
+  background: var(--cds-layer-01);
+  border-inline-start: 3px solid var(--cds-support-info);
+}
+
+.search-results {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* The start border marks the result a citation pointed to without moving the text. */
+.search-result {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  margin-inline-start: -15px;
+  padding-inline-start: 12px;
+  border-inline-start: 3px solid transparent;
+  scroll-margin-block-start: 16px;
+}
+
+.search-result[data-focused="true"] {
+  border-inline-start-color: var(--cds-border-interactive);
+}
+
+/* One line, like a URL breadcrumb; the full trail is in its title. */
+.search-result-source {
+  overflow: hidden;
+  color: var(--cds-text-secondary);
+  font-size: 0.75rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.search-result-title {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 400;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.search-result-snippet {
+  margin: 0;
+  color: var(--cds-text-secondary);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.search-result-text[data-full="true"] {
+  display: block;
+  color: var(--cds-text-primary);
+  white-space: pre-wrap;
+}
+
+.search-result-text[data-full="true"][data-kind="file"],
+.search-result-path {
+  font-family: var(--mono);
+  font-size: 0.8125rem;
+}
+
+.search-result-path {
+  display: block;
+  color: var(--cds-text-secondary);
+}
+
+/* A conversation's matches sit under its title like site links. */
+.search-result-matches {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 4px 0 0;
+  padding: 0 0 0 16px;
+  border-inline-start: 1px solid var(--cds-border-subtle-01);
+  list-style: none;
+}
+
+.search-result-matches > li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  color: var(--cds-text-secondary);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.search-match-link {
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.search-match-link time {
+  font-weight: 400;
+}
+
+.search-result-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+  font-size: 0.875rem;
+}
+
+.search-result-note {
+  color: var(--cds-text-secondary);
+}
+
+.search-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.search-empty p {
+  margin: 0;
 }
 
 .transcript-errors {
@@ -174,81 +366,8 @@
   overflow-wrap: anywhere;
 }
 
-@media (max-width: 700px) {
-  .search-page {
-    padding-inline: 12px;
-  }
-}
-
-/* Keep query and scope aligned with the results throughout the search. */
-.search-page {
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  padding-inline: 0;
-}
-.search-entry {
-  width: min(100%, 64rem);
-  min-width: 0;
-}
-.search-query-action {
-  align-items: end;
-}
-.search-controls {
-  align-items: end;
-}
-.search-unapplied {
-  color: var(--cds-text-secondary);
-}
-.search-content {
-  grid-row: 4;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  overflow: hidden;
-  padding-top: 24px;
-  max-width: 780px;
-  width: 100%;
-  overflow-y: auto;
-  scrollbar-gutter: stable;
-}
-
-.search-content[hidden] {
-  display: none;
-}
-
-.search-content > :is(p, .transcript-errors) {
-  margin-bottom: 20px;
-}
-
-.search-pending {
-  display: flow-root;
-  flex-shrink: 0;
-  overflow: clip;
-}
-
-.search-pending[hidden] {
-  display: none;
-}
-
 @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
-  /* Keep placeholders painted as their space closes around the incoming results. */
-  .search-pending {
-    interpolate-size: allow-keywords;
-    height: auto;
-    opacity: 1;
-    transition:
-      height var(--motion) var(--ease),
-      opacity var(--motion) var(--ease),
-      display var(--motion) allow-discrete;
-  }
-
-  .search-pending[hidden] {
-    height: 0;
-    opacity: 0;
-  }
-
-  .search-body :is(.search-overview, .search-results > li) {
+  .search-column :is(.search-overview, .search-results > li) {
     animation: search-result-reveal var(--motion) ease-out both;
   }
 }
@@ -350,17 +469,6 @@
 .memory-statements li {
   padding: 1rem 0;
   border-block-start: 1px solid var(--cds-border-subtle-01);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-.search-source-detail {
-  padding: 1rem;
-  background: var(--cds-layer-01);
-}
-.search-source-detail pre {
-  max-block-size: 20rem;
-  overflow: auto;
-  scrollbar-gutter: stable;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }

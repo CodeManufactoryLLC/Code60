@@ -62,15 +62,19 @@ it("verifies npm release identities, checksums and exact contents", async () => 
   await writeFile(join(directory, "unexpected"), "x");
   await expect(verify(directory, candidate.tag, sha)).rejects.toThrow("Unexpected");
 });
-it("ships a Node 24 management executable without Electron or native installers", async () => {
+it("ships a Node 24 management executable and an Electron shell entry, with Electron as build tooling only", async () => {
   const manifest = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
   expect(manifest.bin).toEqual({ code60: "dist/management/main.js" });
-  expect(manifest.os).toEqual(["darwin", "linux"]);
-  expect(manifest.main).toBeUndefined();
+  expect(manifest.os).toEqual(["darwin", "linux", "win32"]);
+  // Electron starts the desktop shell from this entry; the backend never runs on Electron's Node.
+  expect(manifest.main).toBe("dist/shell/main.js");
   expect(manifest.engines.node).toBe(">=24 <25");
-  for (const group of [manifest.dependencies, manifest.devDependencies])
-    for (const name of ["electron", "electron-builder", "electron-updater"])
-      expect(group[name]).toBeUndefined();
-  for (const name of ["package:mac", "package:linux", "test:desktop"])
+  // The backend payload installs production dependencies only, so Electron must stay out of them.
+  for (const name of ["electron", "electron-builder", "electron-updater"])
+    expect(manifest.dependencies[name]).toBeUndefined();
+  // The update library is compiled into the shell's one file, so it is build tooling too.
+  for (const name of ["electron", "electron-builder", "electron-updater"])
+    expect(manifest.devDependencies[name]).toMatch(/^\d+\.\d+\.\d+$/);
+  for (const name of ["package:mac", "package:linux", "test:desktop:legacy"])
     expect(manifest.scripts[name]).toBeUndefined();
 });

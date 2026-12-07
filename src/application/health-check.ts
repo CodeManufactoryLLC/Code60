@@ -25,10 +25,12 @@ import {
   type SchedulerStatus,
   type Snapshot,
 } from "../bridge/index.js";
-import { CODE60_VERSION, stateHome } from "../core/index.js";
+import { CODE60_VERSION } from "../core/index.js";
 import {
   boundedDirectorySize,
+  code60Paths,
   diagnosticMessage,
+  hostPlatform,
   inspectPrivateDirectorySafety,
   type PlatformMachineInfo,
   readMachineInfo,
@@ -176,7 +178,7 @@ const CHECK_CATALOG: readonly CheckMeta[] = [
     title: "Backend server connection",
     question: "Is Code60 connected to the backend server?",
     mode: "passive",
-    deepLink: { kind: "page", id: "system-manager", label: "System Manager" },
+    deepLink: { kind: "page", id: "system-manager", label: "Services" },
   },
   {
     id: "backend-version",
@@ -200,15 +202,7 @@ const CHECK_CATALOG: readonly CheckMeta[] = [
     title: "Scheduler running & version",
     question: "Is the scheduler running, which version is it, and does the version match?",
     mode: "passive",
-    deepLink: { kind: "page", id: "system-manager", label: "System Manager" },
-  },
-  {
-    id: "scheduler-registration",
-    group: "scheduler",
-    title: "Background service registration",
-    question: "Is the OS background service installed and active?",
-    mode: "passive",
-    deepLink: { kind: "page", id: "system-manager", label: "System Manager" },
+    deepLink: { kind: "page", id: "system-manager", label: "Services" },
   },
   {
     id: "scheduler-health",
@@ -393,7 +387,9 @@ async function defaultVerifyEmbeddingAssets(
         }
       }
       present++;
-    } catch {
+    } catch (error) {
+      // A deadline or cancel is not evidence of a corrupted model file.
+      if (signal.aborted) throw error;
       mismatched.push(relativePath);
     }
   }
@@ -450,10 +446,10 @@ export class HealthCheckService {
     const versions = app.versions;
     return {
       collectedAt: this.nowIso(),
-      platform: process.platform,
-      osName: process.platform,
+      platform: hostPlatform().os,
+      osName: hostPlatform().os,
       osRelease: "",
-      arch: process.arch,
+      arch: hostPlatform().arch,
       cpuModel: "",
       cpuCores: 0,
       totalMemoryBytes: 0,
@@ -489,7 +485,7 @@ export class HealthCheckService {
         proxyConfigured: false,
         proxySummary: null,
         backendOrigin: gateway.origin,
-        stateRoot: join(stateHome(this.ports.env), "code60"),
+        stateRoot: code60Paths(this.ports.env).state,
         databaseLabel: app.database ? basename(app.database) : null,
       },
     };
@@ -499,15 +495,16 @@ export class HealthCheckService {
     const gateway = this.ports.gateway();
     const app = this.ports.appSnapshot();
     const versions = app.versions;
-    const machine = await (
-      this.ports.machineInfo ?? (() => readMachineInfo(this.ports.env))
-    )().catch(() => null);
+    const machine = await raceWithSignal(
+      (this.ports.machineInfo ?? (() => readMachineInfo(this.ports.env)))(),
+      AbortSignal.timeout(6_000),
+    ).catch(() => null);
     this.environment = {
       collectedAt: this.nowIso(),
-      platform: machine?.platform ?? process.platform,
-      osName: machine?.osName ?? process.platform,
+      platform: machine?.platform ?? hostPlatform().os,
+      osName: machine?.osName ?? hostPlatform().os,
       osRelease: machine?.osRelease ?? "",
-      arch: machine?.arch ?? process.arch,
+      arch: machine?.arch ?? hostPlatform().arch,
       cpuModel: machine?.cpuModel ?? "Unknown CPU",
       cpuCores: machine?.cpuCores ?? 0,
       totalMemoryBytes: machine?.totalMemoryBytes ?? 0,
@@ -543,7 +540,7 @@ export class HealthCheckService {
         proxyConfigured: machine?.proxyConfigured ?? false,
         proxySummary: machine?.proxySummary ?? null,
         backendOrigin: gateway.origin,
-        stateRoot: join(stateHome(this.ports.env), "code60"),
+        stateRoot: code60Paths(this.ports.env).state,
         databaseLabel: app.database ? basename(app.database) : null,
       },
     };
@@ -678,7 +675,10 @@ export class HealthCheckService {
       return;
     }
     const flightKey = targetId ? `${checkId}:${targetId}` : checkId;
-    if (this.flights.has(flightKey)) return;
+    // A full run and a single-target recheck of the same check would each write the whole
+    // target list from their own starting copy; let the one already running finish.
+    if ([...this.flights.keys()].some((key) => key === checkId || key.startsWith(`${checkId}:`)))
+      return;
     const abort = new AbortController();
     this.flights.set(flightKey, abort);
     const current = this.checks.get(checkId);
@@ -693,7 +693,12 @@ export class HealthCheckService {
     const timeoutMs = checkId === "embeddings-rag" && allowActive ? 30_000 : 6_000;
     const signal = AbortSignal.any([abort.signal, AbortSignal.timeout(timeoutMs)]);
     try {
-      const update = await this.executeCheck(checkId, targetId, allowActive, signal);
+      // Many probes cannot be cancelled; race the deadline so a hung one cannot keep this check
+      // (and any Heartbeat sweep waiting on it) running forever.
+      const update = await raceWithSignal(
+        this.executeCheck(checkId, targetId, allowActive, signal),
+        signal,
+      );
       if (abort.signal.aborted || this.disposed) return;
       const item = this.checks.get(checkId);
       if (!item) return;
@@ -716,6 +721,40 @@ export class HealthCheckService {
       if (this.flights.get(flightKey) === abort) this.flights.delete(flightKey);
       this.publish();
     }
+  }
+
+  private settleProviderAuth(item: HealthCheckItem, target: HealthCheckTarget, started: number) {
+    target.running = false;
+    target.checkedAt = this.nowIso();
+    target.durationMs = Math.max(0, Date.now() - started);
+    item.running = Boolean(item.targets?.some((entry) => entry.running));
+    const evaluated = (item.targets ?? []).filter(
+      (entry) => entry.status !== "not_checked" && entry.status !== "running",
+    );
+    const authenticatedCount = evaluated.filter(
+      (entry) => entry.status === "healthy" || entry.status === "warning",
+    ).length;
+    const enabledFailed = (item.targets ?? []).some(
+      (entry) => entry.metrics?.enabled === true && entry.status === "error",
+    );
+    const settled: HealthStatus = enabledFailed
+      ? "error"
+      : authenticatedCount > 0
+        ? "healthy"
+        : evaluated.length > 0
+          ? "warning"
+          : "not_checked";
+    // While other probes run, keep the known result instead of "running": that status change
+    // resets dismissed and read alerts.
+    item.status = item.running && settled === "not_checked" ? "running" : settled;
+    item.summary =
+      authenticatedCount > 0
+        ? `${authenticatedCount} of ${evaluated.length} probed provider(s) authenticated.`
+        : evaluated.length > 0
+          ? "No probed providers passed ACP authentication."
+          : "Run an active probe to test live authentication.";
+    item.checkedAt = this.nowIso();
+    this.publish();
   }
 
   private async runProviderAuthCheck(targetId?: string): Promise<void> {
@@ -789,8 +828,8 @@ export class HealthCheckService {
       this.publish();
       const signal = AbortSignal.any([abort.signal, AbortSignal.timeout(15_000)]);
       try {
-        await this.ports.detectProvider(provider.id, signal);
-        await this.ports.probeProvider(provider.id, signal);
+        await raceWithSignal(this.ports.detectProvider(provider.id, signal), signal);
+        await raceWithSignal(this.ports.probeProvider(provider.id, signal), signal);
         if (abort.signal.aborted || this.disposed) return;
         target.status = provider.commandDrifted ? "warning" : "healthy";
         target.summary = provider.commandDrifted
@@ -810,34 +849,8 @@ export class HealthCheckService {
         target.detail = message;
       } finally {
         if (this.flights.get(key) === abort) this.flights.delete(key);
-        target.running = false;
-        target.checkedAt = this.nowIso();
-        target.durationMs = Math.max(0, Date.now() - started);
-        item.running = Boolean(item.targets?.some((entry) => entry.running));
-        const evaluated = (item.targets ?? []).filter((entry) => entry.status !== "not_checked");
-        const authenticatedCount = evaluated.filter(
-          (entry) => entry.status === "healthy" || entry.status === "warning",
-        ).length;
-        const enabledFailed = (item.targets ?? []).some(
-          (entry) => entry.metrics?.enabled === true && entry.status === "error",
-        );
-        item.status = item.running
-          ? "running"
-          : enabledFailed
-            ? "error"
-            : authenticatedCount > 0
-              ? "healthy"
-              : evaluated.length > 0
-                ? "warning"
-                : "not_checked";
-        item.summary =
-          authenticatedCount > 0
-            ? `${authenticatedCount} of ${evaluated.length} probed provider(s) authenticated.`
-            : evaluated.length > 0
-              ? "No probed providers passed ACP authentication."
-              : "Run an active probe to test live authentication.";
-        item.checkedAt = this.nowIso();
-        this.publish();
+        // Cancel and dispose already reset this target, and a restarted probe may now own it.
+        if (!abort.signal.aborted && !this.disposed) this.settleProviderAuth(item, target, started);
       }
     };
 
@@ -867,7 +880,7 @@ export class HealthCheckService {
         return {
           status: "healthy",
           summary: `Connected to Code60 backend (PID ${gateway.pid}).`,
-          detail: `Started ${gateway.startedAt}. Pairing ${gateway.requirePairing ? "required" : "optional"}; Web Server (Beta) ${gateway.webServerEnabled ? "enabled" : "disabled"}.`,
+          detail: `Started ${gateway.startedAt}. Pairing ${gateway.requirePairing ? "required" : "optional"}; Remote Access (Beta) ${gateway.webServerEnabled ? "enabled" : "disabled"}.`,
           ...(gateway.origin ? { hostDetail: `Origin ${gateway.origin}` } : {}),
         };
       }
@@ -905,7 +918,7 @@ export class HealthCheckService {
           return {
             status: "unavailable",
             summary: "Scheduler is not running.",
-            detail: "Start the backend service with code60 service start.",
+            detail: "Restart Code60 to start the scheduler.",
           };
         }
         const versionMatches = service.appVersion === CODE60_VERSION;
@@ -916,35 +929,7 @@ export class HealthCheckService {
             : `Running v${service.appVersion}, which does not match Code60 v${CODE60_VERSION}.`,
           detail: versionMatches
             ? `Started ${service.startedAt}.`
-            : "Run code60 service repair in a terminal to align the background service with this Code60 version.",
-        };
-      }
-
-      case "scheduler-registration": {
-        const sched = await this.ports.schedulerStatus();
-        const { installed, nativeState } = sched.status;
-        if (installed && nativeState === "running") {
-          return {
-            status: "healthy",
-            summary: "OS login background service is installed and running.",
-            detail: "Managed via per-user launchd / systemd without linger.",
-          };
-        }
-        if (!installed) {
-          return {
-            status: "not_configured",
-            summary: "Login background service is not installed (running in foreground session).",
-            detail:
-              "Install with code60 service install if you want scheduled jobs after closing the terminal.",
-          };
-        }
-        return {
-          status: nativeState === "stopped" ? "warning" : "unavailable",
-          summary:
-            nativeState === "stopped"
-              ? "OS background service is installed but currently stopped."
-              : "OS background service status could not be verified.",
-          detail: "Inspect with code60 service status or repair with code60 service repair.",
+            : "Restart Code60 so the scheduler runs this Code60 version.",
         };
       }
 
@@ -965,7 +950,7 @@ export class HealthCheckService {
               service.block.reason === "leftover_agent"
                 ? "Blocked by an unfinished scheduled agent process."
                 : "Blocked by a scheduler state persistence failure.",
-            detail: "Open Apps → System Manager to inspect and recheck once resolved.",
+            detail: "Open System → Services to inspect and recheck once resolved.",
           };
         }
         if (sched.recentLowDiskCount > 0) {
@@ -979,7 +964,7 @@ export class HealthCheckService {
           return {
             status: "warning",
             summary: "All scheduled jobs are currently paused.",
-            detail: "Resume jobs in Apps → System Manager when ready.",
+            detail: "Resume jobs in System → Services when ready.",
           };
         }
         if (sched.recentFailedCount > 0) {
@@ -1050,6 +1035,8 @@ export class HealthCheckService {
                 },
               };
             } catch (error) {
+              // A deadline or cancel is not evidence that the provider is missing.
+              if (signal.aborted) throw error;
               return {
                 id: provider.id,
                 label: provider.primary ? `${provider.name} (Primary)` : provider.name,
@@ -1217,13 +1204,13 @@ export class HealthCheckService {
       case "storage-safety": {
         const app = this.ports.appSnapshot();
         const audit = this.ports.auditPrivateDir ?? inspectPrivateDirectorySafety;
-        const root = join(stateHome(this.ports.env), "code60");
+        const paths = code60Paths(this.ports.env);
         const dirs = [
-          { id: "gateway", label: "Gateway state", path: join(root, "gateway") },
-          { id: "relay", label: "Relay history", path: join(root, "relay") },
-          { id: "logs", label: "Diagnostic logs", path: join(root, "logs") },
-          { id: "automations", label: "Scheduler state", path: join(root, "automations") },
-          { id: "workflows", label: "Workflow state", path: join(root, "workflows") },
+          { id: "gateway", label: "Gateway state", path: paths.gateway },
+          { id: "relay", label: "Relay history", path: paths.relay },
+          { id: "logs", label: "Diagnostic logs", path: paths.logs },
+          { id: "automations", label: "Scheduler state", path: paths.automations },
+          { id: "workflows", label: "Workflow state", path: paths.workflows },
         ];
         const audited = await Promise.all(
           dirs.map(async (dir) => ({ ...dir, result: await audit(dir.path) })),
@@ -1378,7 +1365,7 @@ export class HealthCheckService {
           {
             id: "state",
             label: "Code60 state & home",
-            path: join(stateHome(this.ports.env), "code60"),
+            path: code60Paths(this.ports.env).state,
           },
           ...(app.database
             ? [{ id: "database", label: "Project database", path: dirname(app.database) }]
@@ -1432,33 +1419,41 @@ export class HealthCheckService {
             },
           };
         });
-        const stateVol = probed.find((vol) => vol.id === "state") ?? probed[0];
-        const worst = rollupHealthStatus(targets.map((entry) => entry.status));
+        // Rechecking one volume updates only that target. The others keep their last result so
+        // the roll-up (and the low-disk alerts derived from it) still covers every volume.
+        const previous = targetId ? (this.checks.get("disk-space")?.targets ?? []) : [];
+        const merged = previous.length
+          ? [
+              ...previous.map((entry) => targets.find((next) => next.id === entry.id) ?? entry),
+              ...targets.filter((next) => !previous.some((entry) => entry.id === next.id)),
+            ]
+          : targets;
+        const stateVol =
+          probed.find((vol) => vol.id === "state") ?? (previous.length ? undefined : probed[0]);
+        const worst = rollupHealthStatus(merged.map((entry) => entry.status));
         const summary =
           stateVol && stateVol.availableBytes !== null && stateVol.totalBytes !== null
             ? `${formatGiB(stateVol.availableBytes)} free of ${formatGiB(stateVol.totalBytes)} (${(stateVol.freePercent ?? 0).toFixed(0)}%) on primary volume.`
-            : "Disk space could not be inspected.";
+            : previous.length
+              ? (this.checks.get("disk-space")?.summary ?? "Disk space could not be inspected.")
+              : "Disk space could not be inspected.";
         const detail =
           worst === "error"
             ? "At least one volume is below the 2 GiB scheduler floor (see knowledge/operations/runbooks/low-disk.md)."
             : worst === "warning"
               ? "Disk headroom is below 10 GiB or 10% on at least one volume."
               : "Ample free space across inspected volumes (scheduler minimum: 2 GiB).";
-        return { status: worst, summary, detail, targets };
+        return { status: worst, summary, detail, targets: merged };
       }
 
       case "code60-quotas": {
         const app = this.ports.appSnapshot();
         const sizeFn = this.ports.directorySize ?? boundedDirectorySize;
-        const root = join(stateHome(this.ports.env), "code60");
-        const logsSize = await sizeFn(
-          join(root, "logs"),
-          { maxEntries: 2_000, maxDepth: 3 },
-          signal,
-        );
+        const paths = code60Paths(this.ports.env);
+        const logsSize = await sizeFn(paths.logs, { maxEntries: 2_000, maxDepth: 3 }, signal);
         const checkpointsRoot = app.database
           ? join(dirname(app.database), ".code60_workspace", "checkpoints")
-          : join(root, "relay", "checkpoints");
+          : join(paths.relay, "checkpoints");
         const checkpointsSize = await sizeFn(
           checkpointsRoot,
           { maxEntries: 4_000, maxDepth: 4 },
@@ -1495,7 +1490,7 @@ export class HealthCheckService {
           return {
             status: "warning",
             summary: `Diagnostic log capture active; ${logs.dropped} record(s) dropped under backpressure.`,
-            detail: "Open Apps → Data Viewer → Logs to inspect captured events.",
+            detail: "Open System → Data Viewer → Logs to inspect captured events.",
           };
         }
         return {

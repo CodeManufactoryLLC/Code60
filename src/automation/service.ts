@@ -1,11 +1,5 @@
-import { join } from "node:path";
-import {
-  type CoreDeps,
-  defaultDeps,
-  type SessionResourceFactory,
-  stateHome,
-} from "../core/index.js";
-import { assertSupportedPlatform } from "../platform/index.js";
+import { type CoreDeps, defaultDeps, type SessionResourceFactory } from "../core/index.js";
+import { assertSupportedPlatform, code60Paths } from "../platform/index.js";
 import { executionEvidence } from "./evidence.js";
 import { createPromptActionHandler } from "./executor.js";
 import { ActionRegistry, type AnyActionHandler } from "./handlers.js";
@@ -13,8 +7,7 @@ import { listenService, serviceRequest } from "./protocol.js";
 import { Scheduler } from "./scheduler.js";
 import { AutomationStore } from "./store.js";
 
-export const automationRoot = (env: Readonly<NodeJS.ProcessEnv>) =>
-  join(stateHome(env), "code60", "automations");
+export const automationRoot = (env: Readonly<NodeJS.ProcessEnv>) => code60Paths(env).automations;
 
 interface SchedulerRuntimeOptions {
   listen?: boolean;
@@ -102,7 +95,3 @@ export function automationClient(env: Readonly<NodeJS.ProcessEnv>) {
   return (request: Parameters<typeof serviceRequest>[1]) =>
     serviceRequest(automationRoot(env), request);
 }
-
-/** Legacy protocol adapter; the production gateway owns the runtime. */
-export const startService = (env: Readonly<NodeJS.ProcessEnv>, deps: CoreDeps = defaultDeps()) =>
-  startSchedulerRuntime(env, deps, true);

@@ -4,8 +4,8 @@ title: "Capabilities: Orchestration and Chat"
 domain: reference
 kind: reference
 status: active
-summary: Generated capability specs for Relay, Assistants, Custom Assistants, Projects, Workers, auto-approval, activity display, and file attachments.
-updated: 2026-11-27
+summary: Generated capability specs for Relay, Assistants, Custom Assistants, Projects, Workers, auto-approval, activity display, and file attachments. Project Tasks is under Plugins (KB-REF-020).
+updated: 2026-11-30
 code_refs:
   - src/contracts/knowledge.ts
   - src/contracts/navigation.ts
@@ -26,12 +26,12 @@ Schema version: 1
 
 - ID: `relay`
 - Status: shipped
-- Purpose: Application-wide orchestration across explicit targets. Select the relay animation checkbox beside Forward to show the dot above Chat. It defaults to off and remembers your choice in this browser. The dot shows Relay activity across pages: Idle, Listening, Thinking, Speaking, Complete or Attention. The embedded Carbon prompt line opens the selected Code60 thread. Enter sends and Shift+Enter adds a line. Stop targets the current turn.
+- Purpose: Application-wide orchestration across explicit targets. The embedded Carbon prompt line opens the selected Code60 thread. Enter sends and Shift+Enter adds a line. Stop targets the current turn. The conversation is preserved across restarts: scrolling up loads earlier saved messages above the live ones.
 - Access: Sidebar → Chat (also available from Home and Chat History)
 - Prerequisite: provider
 - Agent access: existing-tools
 - Confirmation: Existing permissions apply.
-- Limits: Requires explicit target and direct/worktree mode; selection and history grant no authority.
+- Limits: Requires explicit target and direct/worktree mode; selection and history grant no authority. Scroll-back reads 50 saved messages per page and shows at most the latest 500; older messages stay on disk.
 - Pages: none
 - Settings sections: none
 - Tools: none
@@ -55,7 +55,7 @@ Schema version: 1
 - ID: `custom-agents`
 - Status: shipped
 - Purpose: Create application-wide assistants with special instructions and one persistent Relay-style conversation each.
-- Access: Home → Custom Assistants or Sidebar → Customize → Custom Assistants → New Assistant; assistant row → More actions → Edit or Archive; title actions → Archived → row → More actions → Restore; Chat History
+- Access: Home → Custom Assistants or Sidebar → Assistants → New Assistant; assistant row → More actions → Edit or Archive; title actions → Archived → row → More actions → Restore; Chat History
 - Prerequisite: none
 - Agent access: human-only
 - Confirmation: Archiving requires browser confirmation, stops only the assistant and preserves history.
@@ -69,11 +69,11 @@ Schema version: 1
 - ID: `projects`
 - Status: shipped
 - Purpose: Retain independent project workspaces and conversations. New Session starts a project-bound chat.
-- Access: Chat History → New chat (Open Project Folder, New Session, Close Project) or Commands → Open project
+- Access: Chat History → Projects → Add Project, Chat History → New chat (Open Project Folder, New Session, Close Project, Remove Project), Home → Open Project, Commands → Open project, or Commands → Open recent
 - Prerequisite: database
 - Agent access: read
-- Confirmation: Select database offers Open existing database and Create database. Each opens its host picker immediately. The authenticated host folder chooser supports bounded filtering, clickable ancestor breadcrumbs, and directory creation within locally configured roots. Click to select a folder, double-click or press Enter to browse, then choose the folder to open it directly. Back, Forward and Up navigate the chooser. Close Project requires the existing Stop folder confirmation; cancelling leaves work running.
-- Limits: Opening or selecting a project is a human action; opening never initializes Git. Manually opening a project with no existing chats starts and selects its first project session (startup restore does not auto-start chats). Archiving the last displayed project chat returns to Relay without creating a replacement. New Session explicitly creates an additional chat. Project chat auto-names are limited to 19 characters. Manual names and existing titles are unchanged. Close Project invokes Stop Folder: it stops project work and Relay workers in that folder, pauses replacement for that task/target and keeps the project open. Other folders continue. Relay, Custom Assistant chats, project chats, and workers are listed in Carbon's Chat History panel beside the navigation sidebar.
+- Confirmation: Open database… and New database… open the host chooser directly, at the default Code60 databases directory when contained in configured roots. The authenticated host folder chooser is a standard Carbon tree view. It opens at the remembered parent folder of the last opened project (or the sole healthy workspace root) with that location expanded; workspace roots are its top-level entries, folders load when opened, and a long folder offers Show more. Select a folder and choose it (or select a database file to open it), and use New folder to create a folder inside the selected one; dotfolders are hidden for folder selection. Repository choosers (Workflows, Scheduled Jobs and Codebase Index) use the same tree but choose only Git repository roots; any other folder shows Not a Git repository. Directory symlinks within configured roots traverse safely with TOCTOU checks; out-of-root symlinks and unavailable roots appear disabled with the reason as a tooltip. Code60 internal state/data directories and .git folders are hard-blocked; choosing $HOME, /, or sensitive credential/system folders asks for explicit confirmation before opening. OS EPERM/EACCES errors surface the actionable macOS Privacy & Security or POSIX guidance. Opening a closed project from Search shows a confirmation with the exact path, Git worktree readiness, non-sandbox execution notice, .mcp.json presence, and an option to turn off auto-approve before opening. Close Project requires the existing Stop folder confirmation; cancelling leaves work running. Remove Project asks for its own Remove project confirmation naming the folder; cancelling keeps the project open and listed.
+- Limits: Opening or selecting a project is a human action; opening never initializes Git. Manually opening a project with no existing chats starts and selects its first project session (startup restore does not auto-start chats). Archiving the last displayed project chat returns to Relay without creating a replacement. New Session explicitly creates an additional chat. Project chat auto-names are limited to 19 characters. Manual names and existing titles are unchanged. Close Project invokes Stop Folder: it stops project work and Relay workers in that folder, pauses replacement for that task/target and keeps the project open. Other folders continue. Remove Project closes the project (stopping its project-owned work and closing its terminals) and removes it from recent projects; its folder, saved chats and runs are kept, and Add Project brings it back. Every Open or Add Project control opens the host folder tree directly, including during active runs. Recent projects appear in Commands, newest first, as Open recent and Remove from recent, with Clear recent projects behind a confirmation. Relay, Custom Assistant chats, project chats, and workers are listed in Carbon's Chat History panel beside the navigation sidebar, alongside a Projects header with Add Project.
 - Pages: `chat`
 - Settings sections: none
 - Tools: none
@@ -96,14 +96,14 @@ Schema version: 1
 
 - ID: `orchestration-permissions`
 - Status: shipped
-- Purpose: Choose whether to review each permission request from Relay, Custom Assistants, project chats and their workers.
-- Access: Workspace header → auto-approve
+- Purpose: Choose whether to review each permission request from Relay, Custom Assistants, project chats and their workers, and separately agents' GitHub changes.
+- Access: Settings → Auto-Approve
 - Prerequisite: none
 - Agent access: human-only
 - Confirmation: When off, choose Allow once or Deny in the requesting conversation. The Workspace approval count opens a waiting conversation, including archived project chats with a pending request.
-- Limits: Defaults on. Changes apply to new ACP requests in live and future sessions. Pending requests still need an answer. Manual runs and scheduled automations have separate policies.
+- Limits: Defaults on. Changes apply to new ACP requests in live and future sessions. Pending requests still need an answer. Manual runs and scheduled automations have separate policies. A GitHub switch defaults off; the trust prompt's opt-out sets both off.
 - Pages: none
-- Settings sections: none
+- Settings sections: `auto-approve`
 - Tools: none
 
 ## Activity display

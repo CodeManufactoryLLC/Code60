@@ -34,6 +34,19 @@ it("binds a single-use decision to its active page and revokes later async reque
   );
 });
 
+it("titles repository pickers so callers can tell them from project folders", async () => {
+  const interactions = new Interactions([], () => {});
+  interactions.attach("page");
+  const pending = interactions.run("page", () => interactions.pick("repository"));
+  expect(interactions.list("page")[0]).toMatchObject({
+    kind: "pick",
+    picker: "repository",
+    title: "Choose repository",
+  });
+  interactions.detach("page");
+  expect(await pending).toBeNull();
+});
+
 it("expires unanswered decisions and dismisses the browser dialog", async () => {
   vi.useFakeTimers();
   const ended = vi.fn();
@@ -95,4 +108,142 @@ it("derives private setup ownership from active asynchronous page context and re
   expect(() => interactions.run("page-b", () => interactions.currentOwner())).toThrow(
     "no longer active",
   );
+});
+
+it("refreshes chooser timeout on activity while still enforcing idle expiry, max cap, and detach revocation", async () => {
+  const { mkdir, mkdtemp, realpath, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const dir = await realpath(await mkdtemp(join(tmpdir(), "code60-int-timer-")));
+  await mkdir(join(dir, "repo"));
+  try {
+    vi.useFakeTimers();
+    const ended = vi.fn();
+    const interactions = new Interactions([dir], () => {}, ended, {
+      env: { HOME: "/nonexistent-home" },
+    });
+    interactions.attach("page");
+    const pending = interactions.run("page", () => interactions.pickFolder());
+    const id = interactions.list("page")[0]?.id as string;
+
+    // Advance 90s (< 120s), then browse: timer must reset so another 90s does NOT expire.
+    await vi.advanceTimersByTimeAsync(90_000);
+    const first = await interactions.choices("page", { id });
+    expect(first.directory).toBe(dir);
+    await vi.advanceTimersByTimeAsync(90_000);
+    const second = await interactions.choices("page", { id });
+    expect(second.directory).toBe(dir);
+    expect(ended).not.toHaveBeenCalled();
+
+    // Going idle for a full interactionMs still expires the chooser cleanly.
+    await vi.advanceTimersByTimeAsync(GATEWAY_LIMITS.interactionMs);
+    expect(await pending).toBeNull();
+    expect(ended).toHaveBeenCalledWith("page", id);
+    await expect(interactions.choices("page", { id })).rejects.toThrow("expired");
+  } finally {
+    vi.useRealTimers();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+it("supports live setRoots, remembered parent folder, disableAutoApprove, and restricted warning enforcement", async () => {
+  const { mkdir, mkdtemp, realpath, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const root = await realpath(await mkdtemp(join(tmpdir(), "code60-int-roots-")));
+  const firstRoot = join(root, "first");
+  const secondRoot = join(root, "second");
+  await mkdir(join(firstRoot, "team", "proj-1"), { recursive: true });
+  await mkdir(join(firstRoot, "team", "proj-2"), { recursive: true });
+  await mkdir(join(secondRoot, "srv-app"), { recursive: true });
+  try {
+    const interactions = new Interactions(
+      [firstRoot],
+      () => {},
+      () => {},
+      {
+        env: { HOME: "/nonexistent-home" },
+        autoApproveEnabled: () => true,
+      },
+    );
+    interactions.attach("page");
+    interactions.rememberFolderParent(join(firstRoot, "team", "proj-1"));
+
+    // Picker starts directly in remembered parent directory (team).
+    const pick1 = interactions.run("page", () => interactions.pickFolder());
+    const id1 = interactions.list("page")[0]?.id as string;
+    const listing1 = await interactions.choices("page", { id: id1 });
+    expect(listing1.directory).toBe(join(firstRoot, "team"));
+    expect(listing1.autoApproveEnabled).toBe(true);
+    const proj2 = listing1.entries.find((e) => e.name === "proj-2");
+    await interactions.answer("page", {
+      id: id1,
+      accepted: true,
+      choice: proj2?.id,
+      disableAutoApprove: true,
+    });
+    expect(await pick1).toEqual({
+      path: join(firstRoot, "team", "proj-2"),
+      disableAutoApprove: true,
+      acknowledgeWarning: false,
+    });
+
+    // Live root expansion makes secondRoot immediately visible to future pickers.
+    interactions.setRoots([firstRoot, secondRoot]);
+    expect(interactions.currentRoots()).toEqual([firstRoot, secondRoot]);
+    const pick2 = interactions.run("page", () => interactions.pickFolder());
+    const id2 = interactions.list("page")[0]?.id as string;
+    const rootsView = await interactions.choices("page", { id: id2, rootsView: true });
+    expect(rootsView.roots?.map((r) => r.path)).toEqual([firstRoot, secondRoot]);
+    interactions.detach("page");
+    expect(await pick2).toBeNull();
+
+    // Database pickers open directly in the default Code60 databases directory when inside roots.
+    const dbDir = join(firstRoot, "data", "code60", "databases");
+    await mkdir(dbDir, { recursive: true });
+    const dbInteractions = new Interactions(
+      [firstRoot],
+      () => {},
+      () => {},
+      {
+        env: { HOME: firstRoot, XDG_DATA_HOME: join(firstRoot, "data") },
+      },
+    );
+    dbInteractions.attach("page");
+    const dbPick = dbInteractions.run("page", () => dbInteractions.pick("database-open"));
+    const dbId = dbInteractions.list("page")[0]?.id as string;
+    const dbChoices = await dbInteractions.choices("page", { id: dbId });
+    expect(dbChoices.directory).toBe(dbDir);
+    dbInteractions.detach("page");
+    expect(await dbPick).toBeNull();
+
+    // Enriched confirmProject enforces acknowledgeWarning when restricted.level === "warn".
+    interactions.attach("page");
+    const confirmTask = interactions.run("page", () =>
+      interactions.confirmProject("/Users/test/.ssh", {
+        path: "/Users/test/.ssh",
+        gitStatus: "not_repository",
+        hasMcpConfig: false,
+        autoApproveEnabled: true,
+        restricted: { level: "warn", reason: "Contains SSH keys." },
+      }),
+    );
+    const confirmId = interactions.list("page")[0]?.id as string;
+    await expect(interactions.answer("page", { id: confirmId, accepted: true })).rejects.toThrow(
+      "Explicit confirmation",
+    );
+    await interactions.answer("page", {
+      id: confirmId,
+      accepted: true,
+      acknowledgeWarning: true,
+      disableAutoApprove: true,
+    });
+    expect(await confirmTask).toEqual({
+      accepted: true,
+      disableAutoApprove: true,
+      acknowledgeWarning: true,
+    });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });

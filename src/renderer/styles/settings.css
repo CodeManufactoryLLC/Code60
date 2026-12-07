@@ -354,10 +354,6 @@ button.settings-group-reset {
   pointer-events: none;
 }
 
-.transition-settings .settings-group-title {
-  padding-right: 140px;
-}
-
 .sidebar-appearance-settings {
   margin-top: var(--space-4);
 }
@@ -456,20 +452,6 @@ button.settings-group-reset {
 .transition-time-controls input[type="number"] {
   width: 100%;
   min-width: 0;
-}
-
-@media (max-width: 480px) {
-  .transition-settings .settings-group-title {
-    padding-right: 0;
-  }
-}
-
-@media (max-width: 480px) {
-  .transition-settings .settings-group-reset {
-    position: static;
-    float: right;
-    margin-bottom: 12px;
-  }
 }
 
 @media (max-width: 480px) {
@@ -713,6 +695,22 @@ button.settings-group-reset {
 .web-server-controls > a {
   overflow-wrap: anywhere;
 }
+.clone-code60-controls {
+  position: relative;
+}
+.clone-code60-done {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--cds-support-success, #24a148);
+  font-weight: 600;
+}
+.clone-code60-done svg {
+  fill: currentColor;
+}
 .web-server-pairing {
   display: flex;
   align-items: center;
@@ -723,8 +721,38 @@ button.settings-group-reset {
   font-family: monospace;
   user-select: all;
 }
-.web-server-help {
-  margin-top: 24px;
+.container-preview-page {
+  box-sizing: border-box;
+  max-width: 808px;
+  width: 100%;
+  padding: 0 var(--page-padding) var(--page-padding);
+}
+.container-preview-controls {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+}
+.container-preview-controls p {
+  margin: 0;
+}
+.container-preview-ports {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.container-preview-ports li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.container-preview-port {
+  font-variant-numeric: tabular-nums;
+}
+.container-preview-url {
+  overflow-wrap: anywhere;
 }
 
 .provider-code-login {
@@ -739,4 +767,35 @@ button.settings-group-reset {
 
 .provider-code-login > button {
   justify-self: start;
+}
+
+.openrouter-key {
+  flex-wrap: wrap;
+}
+.openrouter-key > span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 12rem;
+}
+.openrouter-key > span small {
+  color: var(--muted);
+}
+.openrouter-key .cds--form-item {
+  flex: 1 1 16rem;
+}
+.openrouter-key [role="alert"] {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+/* Settings → Rules: the label sits above a field wide enough for a line of prose. */
+.rules-settings-row {
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 8px;
+}
+.rules-settings-row .cds--form-item {
+  max-width: 48rem;
 }

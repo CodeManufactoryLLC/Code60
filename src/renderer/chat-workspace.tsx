@@ -11,6 +11,7 @@ import {
   isSelectedConversation,
   workerLabel,
 } from "./chats.js";
+import { errorMessage } from "./error-message.js";
 import { showsProjectFiles } from "./file-navigation.js";
 import { FilePanel } from "./file-panel.js";
 import { GitReadinessNotice, GitSetupDialog } from "./git-setup.js";
@@ -22,7 +23,7 @@ import { projectChatIdentity } from "./session-panel.js";
 import { selectedTerminalSource } from "./terminal-source.js";
 import { WorkerChat } from "./worker-chat.js";
 
-const message = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause));
+const message = errorMessage;
 type ChatWorkspaceProps = Pick<
   AppPagesProps,
   | "api"
@@ -34,7 +35,9 @@ type ChatWorkspaceProps = Pick<
   | "fileBrowser"
   | "transcripts"
   | "openReview"
-  | "showPicker"
+  | "busy"
+  | "openProjectFolder"
+  | "connectDatabase"
   | "notify"
   | "fileAction"
   | "setError"
@@ -53,7 +56,9 @@ export function ChatWorkspace({
   fileBrowser,
   transcripts,
   openReview,
-  showPicker,
+  busy,
+  openProjectFolder,
+  connectDatabase,
   notify,
   fileAction,
   setError,
@@ -156,8 +161,12 @@ export function ChatWorkspace({
       document.removeEventListener("visibilitychange", refresh);
     };
   }, [api, directory, gitProjectId, gitDatabaseEpoch, needsGitCheck]);
+  // Null once Git is ready, so chats add no notice row for a met requirement.
   const projectNotice =
-    snapshot?.chat.kind !== "relay" && directory && snapshot?.gitReadiness ? (
+    snapshot?.chat.kind !== "relay" &&
+    directory &&
+    snapshot?.gitReadiness &&
+    snapshot.gitReadiness.status !== "ready" ? (
       <GitReadinessNotice
         state={snapshot.gitReadiness}
         onSetup={() => setGitSetupProject(directory)}
@@ -205,11 +214,11 @@ export function ChatWorkspace({
         customAgents={snapshot?.customAgents ?? []}
         selectedId={selectedHistoryId}
         database={database}
-        recentProjectsCount={snapshot?.projects.length ?? 0}
         eventsByRun={{ ...transcripts.events, ...state?.chatEventsByRun }}
+        busy={busy}
         navigation={navigation}
-        onOpenProject={() => showPicker(database ? "project" : "database")}
-        onBrowseFolder={() => showPicker(database ? "folder" : "database")}
+        onOpenProject={openProjectFolder}
+        onConnectDatabase={connectDatabase}
       />
       <Card className="chat-conversations">
         <div id="workspace-panel-actions" />
@@ -248,14 +257,6 @@ export function ChatWorkspace({
             request={chat?.projectId === snapshot?.projectInstanceId ? chatRequest : undefined}
             database={chat?.kind === "relay" ? null : database}
             commands={chat?.kind === "relay" ? [] : (snapshot?.commands ?? [])}
-            project={
-              chat?.kind === "relay"
-                ? null
-                : (snapshot?.openProjects?.find((project) => project.id === chat?.projectId)
-                    ?.path ??
-                  directory ??
-                  null)
-            }
             runs={snapshot?.runs ?? []}
             reviews={reviewSummaries}
             providers={connectedProviders}
@@ -370,7 +371,7 @@ export function ChatWorkspace({
             open={explorerOpen}
             onToggle={() => setExplorerOpen((value) => !value)}
             active={!splash && conversationActive && projectFiles}
-            onOpenProject={() => showPicker("project")}
+            onOpenProject={openProjectFolder}
           />
         </RetainedProjectPanels>
       </section>

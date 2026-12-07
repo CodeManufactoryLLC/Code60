@@ -1,5 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
-import type { ApplicationClient, Snapshot } from "../bridge/index.js";
+import {
+  type ApplicationClient,
+  type DesktopRun,
+  encodeSnapshotRead,
+  encodeSnapshotUpdate,
+  RunDeltaEncoder,
+  type Snapshot,
+} from "../bridge/index.js";
 import { SnapshotStore } from "./desktop-snapshot.js";
 
 const frame = (revision: number, directory = "/a"): Snapshot =>
@@ -242,10 +249,10 @@ describe("snapshot startup lifecycle", () => {
     const fail = vi.fn();
     const stop = store.start(sourceApi.api, fail);
     sourceApi.push(frame(2));
-    sourceApi.initial.reject(new Error("Unavailable"));
+    sourceApi.initial.reject(new Error("Unavailable."));
     await sourceApi.initial.promise.catch(() => {});
     await Promise.resolve();
-    expect(fail).toHaveBeenCalledExactlyOnceWith("Unavailable");
+    expect(fail).toHaveBeenCalledExactlyOnceWith("Unavailable.");
     expect(sourceApi.off).toHaveBeenCalledTimes(1);
     sourceApi.push(frame(3));
     expect(store.snapshot()).toBeUndefined();
@@ -300,5 +307,47 @@ describe("snapshot startup lifecycle", () => {
       ]),
     );
     expect(store.snapshot()?.events["relay-worker"]).toHaveLength(2);
+  });
+
+  it("rebuilds complete run lists from live patches, rereading when one cannot be applied", async () => {
+    const run = (id: string, turns = 0) =>
+      ({ agentAlive: false, record: { id, turns, firstPrompt: "" } }) as unknown as DesktopRun;
+    // A backend stream: small budget, so a large change asks the page to reread.
+    const encoder = new RunDeltaEncoder("gateway", 400);
+    let revision = 1;
+    let runs = [run("a"), run("b")];
+    const current = (): Snapshot => ({ ...frame(revision), summaryOnly: true, runs });
+    const live = () =>
+      encodeSnapshotUpdate(encoder, { ...current(), previousRevision: revision - 1 });
+    const summary = vi.fn(async () => encodeSnapshotRead(encoder, current()));
+    const sourceApi = source();
+    const store = new SnapshotStore();
+    const stop = store.start({ ...sourceApi.api, appSummary: summary }, vi.fn());
+    await vi.waitFor(() => expect(store.snapshot()?.snapshot.runs).toEqual(runs));
+
+    revision = 2;
+    runs = [run("a", 1), run("b")];
+    const patch = live();
+    expect(patch.runs).toEqual([]);
+    sourceApi.push(patch);
+    expect(store.snapshot()?.snapshot).toMatchObject({ revision: 2, runs });
+    expect(store.snapshot()?.snapshot).not.toHaveProperty("runDelta");
+
+    // Revisions are contiguous, yet the backend sent a reread request instead of a large patch.
+    revision = 3;
+    runs = [...runs, ...Array.from({ length: 20 }, (_, index) => run(`new-${index}`))];
+    sourceApi.push(live());
+    await vi.waitFor(() => expect(store.snapshot()?.snapshot.runs).toEqual(runs));
+    expect(summary).toHaveBeenCalledTimes(2);
+
+    // An explicit snapshot replaces what is shown, not what the stream's patches build on.
+    store.accept({ ...frame(4), runs: [run("explicit")] });
+    expect(store.snapshot()?.snapshot.runs).toEqual([run("explicit")]);
+    revision = 5;
+    runs = runs.with(0, run("a", 2));
+    sourceApi.push(live());
+    expect(store.snapshot()?.snapshot).toMatchObject({ revision: 5, runs });
+    expect(summary).toHaveBeenCalledTimes(2);
+    stop();
   });
 });

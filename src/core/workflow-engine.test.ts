@@ -13,6 +13,7 @@ import {
   type PermissionHandler,
   type StopReason,
 } from "../agents/index.js";
+import { renderGlobalRules } from "../contracts/index.js";
 import {
   parseWorkflowAgentJson,
   WorkflowEngine,
@@ -221,20 +222,69 @@ describe("WorkflowEngine", () => {
     expect(events.some((e) => e.kind === "tool")).toBe(true);
   });
 
-  it("handles permissions (autoApprove with allow_always, and manual permission choice)", async () => {
-    const selected: unknown[] = [];
+  it("leads worker and verifier turns with the global rules as they are at each turn", async () => {
+    const prompts: string[] = [];
+    let rules = "Use metric units.";
+    const { agents } = createStubAgents(async ({ prompt, emit }) => {
+      prompts.push(prompt);
+      const worker = prompt.includes("Implement the assigned task");
+      emit({
+        type: "message",
+        text: JSON.stringify(
+          worker
+            ? { kind: "result", summary: "done" }
+            : { kind: "verdict", decision: "accept", reason: "good" },
+        ),
+      });
+      // A change saved during the worker turn reaches the verifier turn.
+      if (worker) rules = "Be brief.";
+      return "end_turn" as const;
+    });
+    engine = new WorkflowEngine(stateDir, agents, resolveProvider, undefined, {
+      globalRules: () => rules,
+    });
+    const started = engine.start({
+      repository: repo,
+      provider: "kiro",
+      confirmed: true as const,
+      idempotencyKey: "rules-1",
+      tasks: [{ name: "Build", instructions: "Write out.txt", verify: "Verify out.txt" }],
+    });
+    await until(() => expect(engine?.status(started.runId).status).toBe("completed"));
+    expect(prompts).toHaveLength(2);
+    expect(
+      prompts[0]?.startsWith(
+        `${renderGlobalRules("Use metric units.")}\n\nImplement the assigned task`,
+      ),
+    ).toBe(true);
+    expect(
+      prompts[1]?.startsWith(`${renderGlobalRules("Be brief.")}\n\nIndependently verify`),
+    ).toBe(true);
+  });
+
+  it("offers and selects only once-only permission options, and cancels without allow_once (SEC-2.2)", async () => {
+    const once = { optionId: "once-1", name: "Allow once", kind: "allow_once" } as const;
+    const always = { optionId: "always-1", name: "Allow always", kind: "allow_always" } as const;
+    const deny = { optionId: "deny-1", name: "Deny", kind: "reject_once" } as const;
+    const optionsByCase: Record<string, readonly (typeof once | typeof always | typeof deny)[]> = {
+      "case-autoonce": [always, once, deny],
+      "case-autonone": [],
+      "case-autoalways": [always, deny],
+      "case-manual": [always, once, deny],
+      "case-manualnoreject": [always, once],
+      "case-manualalways": [always, deny],
+    };
+    const selected = new Map<string, unknown>();
     const { agents } = createStubAgents(async ({ prompt, emit, askPermission }) => {
       if (prompt.startsWith("Implement")) {
+        const key = /case-[a-z]+/.exec(prompt)?.[0] ?? "unknown";
         const answer = await askPermission({
           toolCallId: "p1",
           title: "Run tests",
           kind: "execute",
-          options: [
-            { optionId: "always-1", name: "Allow always", kind: "allow_always" },
-            { optionId: "deny-1", name: "Deny", kind: "reject_once" },
-          ],
+          options: [...(optionsByCase[key] ?? [])],
         });
-        selected.push(answer);
+        selected.set(key, answer);
         emit({ type: "message", text: JSON.stringify({ kind: "result", summary: "ok" }) });
       } else {
         emit({
@@ -246,31 +296,73 @@ describe("WorkflowEngine", () => {
     });
 
     engine = new WorkflowEngine(stateDir, agents, resolveProvider);
-    const auto = engine.start({
-      repository: repo,
-      provider: "codex",
-      confirmed: true,
-      idempotencyKey: "perm-auto",
-      autoApprove: true,
-      tasks: [{ name: "T1", instructions: "I", verify: "V" }],
-    });
-    await until(() => expect(engine?.status(auto.runId).status).toBe("completed"));
-    expect(selected[0]).toEqual({ optionId: "always-1" });
+    const start = (key: string, autoApprove: boolean) =>
+      engine!.start({
+        repository: repo,
+        provider: "codex",
+        confirmed: true,
+        idempotencyKey: key,
+        autoApprove,
+        tasks: [{ name: key, instructions: key, verify: "V" }],
+      });
+    const completed = async (runId: string) =>
+      until(() => expect(engine?.status(runId).status).toBe("completed"));
+    const neverAsked = (runId: string) =>
+      expect(engine!.events(runId, 0).some((e) => e.kind === "needs_input")).toBe(false);
+    const mentionsAlways = (runId: string) =>
+      engine!.events(runId, 0).some((e) => JSON.stringify(e).includes("always-1"));
 
-    const manual = engine.start({
-      repository: repo,
-      provider: "codex",
-      confirmed: true,
-      idempotencyKey: "perm-manual",
-      autoApprove: false,
-      tasks: [{ name: "T2", instructions: "I", verify: "V" }],
-    });
+    // Auto-approve selects allow_once, even when allow_always is listed first.
+    const autoOnce = start("case-autoonce", true);
+    await completed(autoOnce.runId);
+    expect(selected.get("case-autoonce")).toEqual({ optionId: "once-1" });
+
+    // A request with no options at all is a plain allow.
+    const autoNone = start("case-autonone", true);
+    await completed(autoNone.runId);
+    expect(selected.get("case-autonone")).toBe("allow");
+
+    // No allow_once on offer: nobody is asked, and the answer is the plain "allow" that
+    // the ACP client turns into cancelled when no allow_once option exists (SEC-2.2.2).
+    for (const [key, autoApprove] of [
+      ["case-autoalways", true],
+      ["case-manualalways", false],
+    ] as const) {
+      const run = start(key, autoApprove);
+      await completed(run.runId);
+      neverAsked(run.runId);
+      expect(selected.get(key)).toBe("allow");
+      expect(
+        engine
+          .events(run.runId, 0)
+          .some((e) => e.kind === "permission" && JSON.stringify(e).includes("cancelled")),
+      ).toBe(true);
+    }
+
+    // A person is offered only allow_once and reject_once, never allow_always (SEC-2.2.1).
+    const manual = start("case-manual", false);
     await until(() => expect(engine?.status(manual.runId).status).toBe("needs_input"));
-    const decision = engine.status(manual.runId).decision;
-    expect(decision?.options?.map((o) => o.id)).toEqual(["always-1", "deny-1"]);
-    engine.answer(manual.runId, decision!.id, "always-1");
-    await until(() => expect(engine?.status(manual.runId).status).toBe("completed"));
-    expect(selected[1]).toEqual({ optionId: "always-1" });
+    const decision = engine.status(manual.runId).decision!;
+    expect(decision.options?.map((o) => o.id)).toEqual(["once-1", "deny-1"]);
+    expect(() => engine?.answer(manual.runId, decision.id, "always-1")).toThrow(
+      "Select one of the offered option IDs.",
+    );
+    engine.answer(manual.runId, decision.id, "deny-1");
+    await completed(manual.runId);
+    expect(selected.get("case-manual")).toEqual({ optionId: "deny-1" });
+
+    // Without reject_once, Deny is still offered and answers a plain "deny".
+    const noReject = start("case-manualnoreject", false);
+    await until(() => expect(engine?.status(noReject.runId).status).toBe("needs_input"));
+    const noRejectDecision = engine.status(noReject.runId).decision!;
+    expect(noRejectDecision.options?.map((o) => o.id)).toEqual(["once-1", "deny"]);
+    engine.answer(noReject.runId, noRejectDecision.id, "deny");
+    await completed(noReject.runId);
+    expect(selected.get("case-manualnoreject")).toBe("deny");
+
+    for (const run of [autoOnce, autoNone, manual, noReject]) {
+      expect(mentionsAlways(run.runId)).toBe(false);
+    }
   });
 
   it("fails fast without burning retries on AgentStartError with authRequired", async () => {
@@ -428,5 +520,138 @@ describe("WorkflowEngine", () => {
     await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
     expect(engine.status(run.runId).result).toBe("continued-after-abort");
     expect(engine.events(run.runId, 0).some((e) => e.kind === "permission_aborted")).toBe(true);
+  });
+
+  describe("time limits", () => {
+    const minuteMs = 100;
+    const accept = (emit: TurnContext["emit"]) =>
+      emit({
+        type: "message",
+        text: JSON.stringify({ kind: "verdict", decision: "accept", reason: "ok" }),
+      });
+    const hangForever = () => new Promise<never>(() => {});
+
+    it("cancels a turn that exceeds its limit and retries in a fresh session", async () => {
+      let workerTurns = 0;
+      const { agents, started } = createStubAgents(async ({ prompt, emit }) => {
+        if (!prompt.startsWith("Implement")) return accept(emit);
+        workerTurns++;
+        if (workerTurns === 1) await hangForever();
+        emit({ type: "message", text: JSON.stringify({ kind: "result", summary: "second try" }) });
+      });
+      engine = new WorkflowEngine(stateDir, agents, resolveProvider, undefined, { minuteMs });
+      const run = engine.start({
+        repository: repo,
+        provider: "claude",
+        confirmed: true,
+        idempotencyKey: "turn-limit",
+        retries: 1,
+        turnTimeoutMinutes: 1,
+        tasks: [{ name: "Slow task", instructions: "I", verify: "V" }],
+      });
+      await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+      const done = engine.status(run.runId);
+      expect(done.result).toBe("second try");
+      expect(done.attempts).toEqual(["Agent turn exceeded its time limit of 1 minute."]);
+      expect(started[0]?.stopped).toBe(true);
+    });
+
+    it("fails when timed-out turns use up the fresh-session retries", async () => {
+      const { agents } = createStubAgents(hangForever);
+      engine = new WorkflowEngine(stateDir, agents, resolveProvider, undefined, { minuteMs });
+      const run = engine.start({
+        repository: repo,
+        provider: "claude",
+        confirmed: true,
+        idempotencyKey: "turn-limit-exhausted",
+        retries: 0,
+        turnTimeoutMinutes: 1,
+        tasks: [{ name: "Stuck task", instructions: "I", verify: "V" }],
+      });
+      await until(() => expect(engine?.status(run.runId).status).toBe("failed"));
+      expect(engine.status(run.runId).reason).toBe(
+        "Agent turn exceeded its time limit of 1 minute. Fresh-session retry limit reached.",
+      );
+    });
+
+    it("fails the workflow when its active running time reaches the limit", async () => {
+      const { agents, started } = createStubAgents(hangForever);
+      engine = new WorkflowEngine(stateDir, agents, resolveProvider, undefined, { minuteMs });
+      const run = engine.start({
+        repository: repo,
+        provider: "claude",
+        confirmed: true,
+        idempotencyKey: "workflow-limit",
+        retries: 5,
+        workflowTimeoutMinutes: 2,
+        tasks: [{ name: "Endless task", instructions: "I", verify: "V" }],
+      });
+      await until(() => expect(engine?.status(run.runId).status).toBe("failed"));
+      expect(engine.status(run.runId).reason).toBe("Workflow time limit of 2 minutes reached.");
+      await until(() => expect(started.every((session) => session.stopped)).toBe(true));
+    });
+
+    it("does not count time spent waiting for a permission decision", async () => {
+      const { agents } = createStubAgents(async ({ prompt, emit, askPermission }) => {
+        if (!prompt.startsWith("Implement")) return accept(emit);
+        await askPermission({
+          toolCallId: "p1",
+          title: "Run tests",
+          kind: "execute",
+          options: [{ optionId: "once", name: "Allow once", kind: "allow_once" }],
+        });
+        emit({ type: "message", text: JSON.stringify({ kind: "result", summary: "allowed" }) });
+      });
+      engine = new WorkflowEngine(stateDir, agents, resolveProvider, undefined, { minuteMs });
+      const run = engine.start({
+        repository: repo,
+        provider: "claude",
+        confirmed: true,
+        idempotencyKey: "limit-excludes-waiting",
+        autoApprove: false,
+        turnTimeoutMinutes: 2,
+        workflowTimeoutMinutes: 3,
+        tasks: [{ name: "Ask first", instructions: "I", verify: "V" }],
+      });
+      await until(() => expect(engine?.status(run.runId).status).toBe("needs_input"));
+      const waitingSince = Date.now();
+      // Wait past both limits on a condition rather than a sleep.
+      await until(() => expect(Date.now() - waitingSince).toBeGreaterThan(5 * minuteMs));
+      const pending = engine.status(run.runId);
+      expect(pending.status).toBe("needs_input");
+      engine.answer(run.runId, pending.decision!.id, "once");
+      await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+      expect(engine.status(run.runId).attempts).toEqual([]);
+    });
+
+    it("treats runs saved without limits as unlimited after a restart", async () => {
+      const { agents } = createStubAgents(async ({ prompt, emit }) => {
+        if (!prompt.startsWith("Implement")) return accept(emit);
+        emit({ type: "message", text: JSON.stringify({ kind: "result", summary: "ok" }) });
+      });
+      engine = new WorkflowEngine(stateDir, agents, resolveProvider);
+      const plan = {
+        repository: repo,
+        provider: "claude",
+        confirmed: true as const,
+        idempotencyKey: "legacy-plan",
+        tasks: [{ name: "Old task", instructions: "I", verify: "V" }],
+      };
+      const run = engine.start(plan);
+      await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+      await engine.close();
+      // Strip the limits the way an older Code60 version stored the plan.
+      const { DatabaseSync } = await import("node:sqlite");
+      const db = new DatabaseSync(join(stateDir, "workflows.sqlite"));
+      const row = db.prepare("SELECT body FROM runs WHERE id = ?").get(run.runId);
+      const body = JSON.parse(String(row?.body));
+      delete body.plan.turnTimeoutMinutes;
+      delete body.plan.workflowTimeoutMinutes;
+      db.prepare("UPDATE runs SET body = ? WHERE id = ?").run(JSON.stringify(body), run.runId);
+      db.close();
+
+      engine = new WorkflowEngine(stateDir, agents, resolveProvider);
+      expect(engine.start(plan).runId).toBe(run.runId);
+    });
   });
 });

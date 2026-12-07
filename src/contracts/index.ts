@@ -1,7 +1,9 @@
 import { z } from "zod";
 
+export * from "./dev-telemetry.js";
 export * from "./logs.js";
 export * from "./memory.js";
+export * from "./memory-tools.js";
 export * from "./mission-control.js";
 export * from "./usage.js";
 
@@ -11,6 +13,7 @@ import { type OperatingContractClauses, type PromptId, validatePromptTemplate } 
 // triggers a CSP violation in the sandboxed renderer. Apply the same mode in Node.
 z.config({ jitless: true });
 
+export * from "./github.js";
 export * from "./knowledge.js";
 export * from "./navigation.js";
 export * from "./values.js";
@@ -28,19 +31,24 @@ export * from "./automation.js";
 export * from "./browser.js";
 export * from "./codebase-search.js";
 export * from "./commands.js";
+export * from "./compatibility.js";
+export * from "./debugger.js";
 export * from "./health-check.js";
 export * from "./heartbeat.js";
+export * from "./incidents.js";
+export * from "./keybindings.js";
 export * from "./mcp-connector-text.js";
 export * from "./mcp-connectors.js";
 export * from "./mcp-tools.js";
+export * from "./plugins/index.js";
 export * from "./product.js";
 export * from "./project-search.js";
 export * from "./prompt-catalog.js";
+export * from "./prompt-evals.js";
 export * from "./prompts.js";
 export * from "./provider-login.js";
 export * from "./search-summary.js";
 export * from "./session-state.js";
-export * from "./tactics.js";
 
 const promptTemplateSchema = (id: PromptId) =>
   z.string().superRefine((template, ctx) => {
@@ -86,4 +94,5 @@ export type {
 } from "./mcp-runtime.js";
 export { mcpRuntimeRequestSchema } from "./mcp-runtime.js";
 export * from "./mcp-troubleshooting.js";
+export * from "./messages.js";
 export * from "./workflows.js";

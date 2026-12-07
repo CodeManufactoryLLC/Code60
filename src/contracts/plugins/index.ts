@@ -1,0 +1,22 @@
+import { OPENSPEC_PLUGIN } from "./openspec.js";
+import { TASKS_PLUGIN } from "./tasks.js";
+
+export * from "./openspec.js";
+export type { PluginManifest } from "./plugin.js";
+export * from "./tasks.js";
+
+/** Every first-party plugin, in catalog order (KB-ARCH-016). */
+export const PLUGINS = [TASKS_PLUGIN, OPENSPEC_PLUGIN] as const;
+export type PluginId = (typeof PLUGINS)[number]["id"];
+export const PLUGIN_IDS: readonly PluginId[] = PLUGINS.map((plugin) => plugin.id);
+/** Saved on/off choices, keyed by plugin id; a missing entry means the plugin's default. */
+export type PluginSwitches = Partial<Record<string, boolean>>;
+
+/** Whether each plugin is on, from the saved switches and each plugin's default. */
+export function pluginStates(saved: PluginSwitches | undefined): Record<PluginId, boolean> {
+  return Object.fromEntries(
+    PLUGINS.map((plugin) => [plugin.id, saved?.[plugin.id] ?? plugin.defaultEnabled]),
+  ) as Record<PluginId, boolean>;
+}
+/** Plugin pages, spread into the navigation page list. */
+export const pluginPages = [TASKS_PLUGIN.page, OPENSPEC_PLUGIN.page] as const;

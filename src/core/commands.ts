@@ -119,7 +119,7 @@ export async function discardRun(
   }
   if (await recordedAgentAlive(deps.processes, record)) {
     throw new RefusedError(
-      `the agent for run ${id} may still be running (process group ${record.agentPid}); stop it from its owning desktop session or System Manager first`,
+      `the agent for run ${id} may still be running (process group ${record.agentPid}); stop it from its owning desktop session or System → Services first`,
     );
   }
   const files = await deps.git.changedFiles(record.worktree, base).catch(() => []);
@@ -166,7 +166,7 @@ export async function stopRun(deps: CommandDeps, id: string): Promise<StopResult
         `\n  recorded: ${record.agentCommandLine ?? "(unknown)"}\n  live:     ${live ?? "(process group leader is gone)"}`,
     );
   }
-  deps.processes.signalGroup(pid, "SIGTERM");
+  deps.processes.stopGroup(pid, false);
   for (
     let waited = 0;
     deps.processes.groupAlive(pid) && waited < STOP_GRACE_MS;
@@ -174,6 +174,6 @@ export async function stopRun(deps: CommandDeps, id: string): Promise<StopResult
   ) {
     await sleep(deps.clock, POLL_MS);
   }
-  if (deps.processes.groupAlive(pid)) deps.processes.signalGroup(pid, "SIGKILL");
+  if (deps.processes.groupAlive(pid)) deps.processes.stopGroup(pid, true);
   return { stopped: true, pid, message: `stopped the agent for run ${id} (process group ${pid})` };
 }

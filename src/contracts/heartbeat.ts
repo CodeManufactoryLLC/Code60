@@ -39,12 +39,16 @@ export const HEARTBEAT_BEHAVIOR_LABELS: Readonly<Record<HeartbeatBehavior, strin
   auto_clean: "Cleans automatically",
 };
 
-export const HEARTBEAT_SOURCE_LABELS: Readonly<Record<"manual" | "schedule", string>> = {
+const HEARTBEAT_TRIGGERS = ["schedule", "manual", "debugger"] as const;
+export type HeartbeatTrigger = (typeof HEARTBEAT_TRIGGERS)[number];
+
+export const HEARTBEAT_SOURCE_LABELS: Readonly<Record<HeartbeatTrigger, string>> = {
   manual: "Human-Triggered",
   schedule: "Scheduler-Triggered",
+  debugger: "Debugger-Triggered",
 };
 
-const HEARTBEAT_ACTION_IDS = [
+export const HEARTBEAT_ACTION_IDS = [
   "passive-health-sweep",
   "disk-pressure-guard",
   "scheduler-drift-audit",
@@ -184,7 +188,7 @@ export const HEARTBEAT_RUN_STATUS_LABELS: Readonly<Record<HeartbeatRunStatus, st
   cancelled: "Cancelled",
 };
 
-const HEARTBEAT_FINDING_CODES = [
+export const HEARTBEAT_FINDING_CODES = [
   "health_warning",
   "health_error",
   "low_disk_warning",
@@ -288,7 +292,7 @@ export type HeartbeatActionRecord = z.infer<typeof heartbeatActionRecordSchema>;
 const heartbeatRunRecordSchema = z.strictObject({
   id: z.uuid(),
   sequence: z.number().int().positive(),
-  trigger: z.enum(["schedule", "manual"]),
+  trigger: z.enum(HEARTBEAT_TRIGGERS),
   mode: z.enum(["maintain", "inspect"]),
   status: z.enum(HEARTBEAT_RUN_STATUSES),
   startedAt: isoInstant,
@@ -366,7 +370,7 @@ export interface RedactedHeartbeatStatus {
   lowDiskPausedByHeartbeat: boolean;
   nextRunAt: string | null;
   lastRun: {
-    trigger: "schedule" | "manual";
+    trigger: HeartbeatTrigger;
     mode: "maintain" | "inspect";
     status: HeartbeatRunStatus;
     startedAt: string;

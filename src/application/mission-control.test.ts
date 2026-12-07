@@ -79,6 +79,7 @@ describe("MissionControlService", () => {
       let diskReads = 0;
       let activeAgents = 2;
       let workingAgents = 1;
+      let openCases = 4;
 
       const service = new MissionControlService({
         now: () => nowMs,
@@ -89,6 +90,7 @@ describe("MissionControlService", () => {
         },
         runningAgents: () => activeAgents,
         workingAgents: () => workingAgents,
+        openDebugCases: () => openCases,
         usageTokens: (start, end, bucketMs, count) =>
           usage.cumulativeTokenSeries(start, end, bucketMs, count),
       });
@@ -105,6 +107,7 @@ describe("MissionControlService", () => {
       diskUsed = 70.0; // Should remain cached within the 30s disk probe interval.
       activeAgents = 3;
       workingAgents = 2;
+      openCases = 5;
       service.sample();
 
       // Advance another 5s with a new turn completing and more events.
@@ -117,6 +120,7 @@ describe("MissionControlService", () => {
       cpuTicks = { idle: 10_800, total: 22_000 }; // busy = 800 / 1000 = 80%
       activeAgents = 1;
       workingAgents = 1;
+      openCases = 2;
       service.sample();
 
       // Emit one more unsampled event right before snapshot() to verify immediate visibility.
@@ -136,6 +140,7 @@ describe("MissionControlService", () => {
       const disk = snap.series.find((s) => s.id === "disk-space");
       const agents = snap.series.find((s) => s.id === "running-agents");
       const working = snap.series.find((s) => s.id === "working-agents");
+      const openDebug = snap.series.find((s) => s.id === "open-debug-cases");
       const toolCalls = snap.series.find((s) => s.id === "event-tool-calls");
       const thoughts = snap.series.find((s) => s.id === "event-thoughts");
       const acpPayloads = snap.series.find((s) => s.id === "event-acp-payloads");
@@ -155,6 +160,7 @@ describe("MissionControlService", () => {
       expect(disk?.values[0]).toBeNull();
       expect(agents?.values[0]).toBeNull();
       expect(working?.values[0]).toBeNull();
+      expect(openDebug?.values[0]).toBeNull();
       expect(toolCalls?.values[0]).toBeNull();
       // Final bucket aggregates sampled ticks (mean CPU = 60%, cached disk = 62.4%, peak running = 3, peak working = 2).
       expect(cpu?.latest).toBe(60);
@@ -165,6 +171,9 @@ describe("MissionControlService", () => {
       expect(agents?.peak).toBe(3);
       expect(working?.latest).toBe(2);
       expect(working?.peak).toBe(2);
+      // Open Debugger cases are a peak count like agents.
+      expect(openDebug?.latest).toBe(5);
+      expect(openDebug?.peak).toBe(5);
       // Event metrics sum across sampled ticks plus pending in-flight delta.
       expect(toolCalls?.total).toBe(3);
       expect(thoughts?.total).toBe(2);

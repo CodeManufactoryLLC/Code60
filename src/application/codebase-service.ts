@@ -2,7 +2,7 @@ import { type ChildProcess, fork } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { realpath, stat } from "node:fs/promises";
-import { basename, join } from "node:path";
+import { basename, dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   type BoundCodebaseSearchArgs,
@@ -26,7 +26,7 @@ import {
   isIndexableCodeFile,
   type SessionResourceFactory,
 } from "../core/index.js";
-import { diagnosticText } from "../platform/index.js";
+import { diagnosticText, hostPlatform } from "../platform/index.js";
 import {
   CODEBASE_CHUNKER_IDENTITY,
   CODEBASE_MODEL_IDENTITY,
@@ -35,6 +35,7 @@ import {
   type StoredRepositorySummary,
 } from "./codebase-store.js";
 import type {
+  CodebaseDeletePathsInput,
   CodebaseFinalizeInput,
   CodebaseIndexBatchInput,
   CodebaseIndexBatchResult,
@@ -70,10 +71,42 @@ function repoKeyOf(commonDir: string): string {
   return createHash("sha256").update(commonDir).digest("hex");
 }
 
-function createSidecarClient(
+/**
+ * Returns the path to persist for a repository shared by several worktrees. Linked worktrees are
+ * often ephemeral, so prefer the primary worktree (the parent of a non-bare `.git` common dir).
+ */
+function primaryTopLevel(commonDir: string, topLevel: string): string {
+  if (basename(commonDir) === ".git") {
+    const primary = dirname(commonDir);
+    if (existsSync(primary)) return primary;
+  }
+  return topLevel;
+}
+
+function isCompatibleIndex(repo: StoredRepository): boolean {
+  return repo.modelId === CODEBASE_MODEL_IDENTITY && repo.chunkerId === CODEBASE_CHUNKER_IDENTITY;
+}
+
+function forkCodebaseWorker(): ChildProcess {
+  const workerPath = fileURLToPath(new URL("./codebase-worker.js", import.meta.url));
+  if (!existsSync(workerPath)) {
+    throw new Error("Codebase indexing sidecar is unavailable");
+  }
+  return fork(workerPath, [], {
+    execPath: process.execPath,
+    execArgv: [],
+    serialization: "advanced",
+    env: { ...process.env },
+    stdio: ["ignore", "ignore", "ignore", "ipc"],
+  });
+}
+
+/** Lazily forks and supervises the codebase sidecar. `spawnWorker` is injectable for tests. */
+export function createSidecarClient(
   stateRoot: string,
   modelRoot: string,
   idleTimeoutMs: number,
+  spawnWorker: () => ChildProcess = forkCodebaseWorker,
 ): CodebaseWorkerClient {
   let child: ChildProcess | undefined;
   let booting: Promise<void> | undefined;
@@ -98,7 +131,7 @@ function createSidecarClient(
       child = undefined;
       if (current.exitCode !== null || current.signalCode !== null) return;
       retiring = new Promise<void>((resolve) => {
-        const kill = setTimeout(() => current.kill("SIGKILL"), 1_000);
+        const kill = setTimeout(() => hostPlatform().forceStop(current), 1_000);
         current.once("exit", () => {
           clearTimeout(kill);
           resolve();
@@ -162,17 +195,7 @@ function createSidecarClient(
     if (closed) throw new Error("Codebase search service is stopping");
     if (booting) return booting;
     if (child?.connected) return;
-    const workerPath = fileURLToPath(new URL("./codebase-worker.js", import.meta.url));
-    if (!existsSync(workerPath)) {
-      throw new Error("Codebase indexing sidecar is unavailable");
-    }
-    const spawned = fork(workerPath, [], {
-      execPath: process.execPath,
-      execArgv: [],
-      serialization: "advanced",
-      env: { ...process.env },
-      stdio: ["ignore", "ignore", "ignore", "ipc"],
-    });
+    const spawned = spawnWorker();
     child = spawned;
     spawned.on("message", (message: { id?: string; error?: string; result?: unknown }) => {
       if (typeof message.id !== "string") return;
@@ -197,7 +220,15 @@ function createSidecarClient(
     spawned.once("error", failed);
     spawned.once("exit", failed);
     booting = request("init", [stateRoot, modelRoot])
-      .then(() => {})
+      .then(
+        () => {},
+        (error: unknown) => {
+          // Never cache a connected worker whose store failed to open: every later RPC would fail.
+          if (child === spawned) child = undefined;
+          if (spawned.exitCode === null && spawned.signalCode === null) spawned.kill();
+          throw error;
+        },
+      )
       .finally(() => {
         booting = undefined;
       });
@@ -221,7 +252,7 @@ function createSidecarClient(
       requests.clear();
       if (current && current.exitCode === null && current.signalCode === null) {
         await new Promise<void>((resolve) => {
-          const kill = setTimeout(() => current.kill("SIGKILL"), 1_000);
+          const kill = setTimeout(() => hostPlatform().forceStop(current), 1_000);
           current.once("exit", () => {
             clearTimeout(kill);
             resolve();
@@ -320,7 +351,8 @@ export class CodebaseIndexService {
   private readonly fetchCooldownMs: number;
   private readonly inlineWaitMs: number;
   private readonly refreshWaitMs: number;
-  private readonly tracked = new Set<string>();
+  /** Tracked repositories keyed by `repoKey`, so worktrees of one repository share one entry. */
+  private readonly tracked = new Map<string, string>();
   private readonly lastFetchAt = new Map<string, number>();
   private readonly activeJobs = new Map<string, ActiveIndexJob>();
   private readonly listeners = new Set<() => void>();
@@ -347,7 +379,7 @@ export class CodebaseIndexService {
     if (interval > 0) {
       this.refreshTimer = setInterval(() => {
         if (this.closed) return;
-        for (const repoPath of this.tracked) {
+        for (const repoPath of this.tracked.values()) {
           void this.ensureIndexed(repoPath).catch(() => {});
         }
       }, interval);
@@ -383,11 +415,19 @@ export class CodebaseIndexService {
     return this.git.codebase;
   }
 
+  private track(repoKey: string, path: string): void {
+    if (this.tracked.has(repoKey) || this.tracked.size < CODEBASE_LIMITS.maxRepositories) {
+      this.tracked.set(repoKey, path);
+    }
+  }
+
   private async resolveRepository(cwd: string): Promise<{
     repoKey: string;
     topLevel: string;
     commonDir: string;
   }> {
+    // The contract accepts both POSIX and Windows forms; only this host's own is absolute here.
+    if (!isAbsolute(cwd)) throw new Error("Target repository directory must be absolute");
     const canonical = await realpath(cwd).catch(() => {
       throw new Error("Target repository directory does not exist");
     });
@@ -401,14 +441,21 @@ export class CodebaseIndexService {
     };
   }
 
+  /** Resolves a stored repository key to a directory that still exists, preferring the primary worktree. */
+  private storedDirectory(repo: StoredRepository): string {
+    const primary = primaryTopLevel(repo.commonDir, repo.topLevel);
+    return existsSync(primary) ? primary : repo.topLevel;
+  }
+
   /** Registers a repository for background automatic indexing of its latest `main` branch. */
   trackRepository(cwd: string): void {
     if (this.closed || !this.git.codebase) return;
     void this.resolveRepository(cwd)
-      .then(({ topLevel }) => {
+      .then(({ repoKey, topLevel, commonDir }) => {
         if (this.closed) return;
-        if (this.tracked.size < CODEBASE_LIMITS.maxRepositories) this.tracked.add(topLevel);
-        return this.ensureIndexed(topLevel);
+        const path = primaryTopLevel(commonDir, topLevel);
+        this.track(repoKey, path);
+        return this.ensureIndexed(path);
       })
       .catch(() => {
         /* Non-Git directories or transient offline states never disrupt callers. */
@@ -422,7 +469,7 @@ export class CodebaseIndexService {
   ): Promise<StoredRepository> {
     if (this.closed) throw new Error("Codebase search service is closing");
     const resolved = await this.resolveRepository(cwd);
-    if (this.tracked.size < CODEBASE_LIMITS.maxRepositories) this.tracked.add(resolved.topLevel);
+    this.track(resolved.repoKey, primaryTopLevel(resolved.commonDir, resolved.topLevel));
     const existingJob = this.activeJobs.get(resolved.repoKey);
     if (existingJob) return existingJob.promise;
 
@@ -464,11 +511,22 @@ export class CodebaseIndexService {
     const lastFetch = this.lastFetchAt.get(resolved.repoKey) ?? 0;
     const shouldFetch = forceFetch || Date.now() - lastFetch >= this.fetchCooldownMs;
 
+    const existing = await this.worker.call<StoredRepository | null>(
+      "status",
+      [resolved.repoKey],
+      signal,
+    );
+    const preferredBranch =
+      existing && existing.ref === `refs/remotes/origin/${existing.branch}`
+        ? existing.branch
+        : undefined;
     const snapshot = await codebaseGit.syncMainBranch(resolved.topLevel, {
       fetch: shouldFetch,
       signal,
+      ...(preferredBranch ? { preferredBranch } : {}),
     });
     job.snapshot = snapshot;
+    const storedTopLevel = primaryTopLevel(snapshot.commonDir, snapshot.topLevel);
     if (shouldFetch && snapshot.hasOrigin) {
       this.lastFetchAt.set(resolved.repoKey, Date.now());
     }
@@ -476,17 +534,11 @@ export class CodebaseIndexService {
     const effectiveFetchStatus: CodebaseFetchStatus =
       snapshot.fetchStatus === "skipped" ? "cached" : snapshot.fetchStatus;
 
-    const existing = await this.worker.call<StoredRepository | null>(
-      "status",
-      [resolved.repoKey],
-      signal,
-    );
     if (
       existing &&
       existing.status === "ready" &&
       existing.commitSha === snapshot.commit &&
-      existing.modelId === CODEBASE_MODEL_IDENTITY &&
-      existing.chunkerId === CODEBASE_CHUNKER_IDENTITY
+      isCompatibleIndex(existing)
     ) {
       const refreshed = await this.worker.call<StoredRepository | null>(
         "markSync",
@@ -494,7 +546,7 @@ export class CodebaseIndexService {
           {
             repoKey: resolved.repoKey,
             commonDir: snapshot.commonDir,
-            topLevel: snapshot.topLevel,
+            topLevel: storedTopLevel,
             branch: snapshot.branch,
             ref: snapshot.ref,
             lastSyncAt: now,
@@ -513,7 +565,7 @@ export class CodebaseIndexService {
         {
           repoKey: resolved.repoKey,
           commonDir: snapshot.commonDir,
-          topLevel: snapshot.topLevel,
+          topLevel: storedTopLevel,
           branch: snapshot.branch,
           ref: snapshot.ref,
           lastSyncAt: now,
@@ -540,14 +592,21 @@ export class CodebaseIndexService {
       const keepPaths = new Set(eligible.map((entry) => entry.path));
       const deletedPaths = [...indexedMap.keys()].filter((path) => !keepPaths.has(path));
       const toIndex = eligible.filter((entry) => indexedMap.get(entry.path) !== entry.oid);
+      const deletePaths = (paths: readonly string[]) =>
+        this.worker.call<number>(
+          "deletePaths",
+          [{ repoKey: resolved.repoKey, paths } satisfies CodebaseDeletePathsInput],
+          signal,
+        );
 
+      // Remove deleted files before batching so their chunks never consume the chunk budget.
+      let totalChunks = await deletePaths(deletedPaths);
       job.progress = {
         filesIndexed: eligible.length - toIndex.length,
         filesTotal: eligible.length,
-        chunksIndexed: await this.worker.call<number>("chunkCount", [resolved.repoKey], signal),
+        chunksIndexed: totalChunks,
       };
 
-      let totalChunks = job.progress.chunksIndexed;
       for (let offset = 0; offset < toIndex.length; offset += FILE_BATCH_SIZE) {
         signal.throwIfAborted();
         const slice = toIndex.slice(offset, offset + FILE_BATCH_SIZE);
@@ -557,9 +616,14 @@ export class CodebaseIndexService {
           { maxBytes: CODEBASE_LIMITS.maxFileBytes, signal },
         );
         const files: CodebaseIndexFileInput[] = [];
+        const unreadable: string[] = [];
         for (const entry of slice) {
           const content = blobs.get(entry.oid);
-          if (content === undefined) continue;
+          if (content === undefined) {
+            // Became binary, non-UTF-8 or unreadable: drop chunks from its previous text version.
+            if (indexedMap.has(entry.path)) unreadable.push(entry.path);
+            continue;
+          }
           files.push({
             path: entry.path,
             oid: entry.oid,
@@ -567,26 +631,41 @@ export class CodebaseIndexService {
             content,
           });
         }
-        const remaining = CODEBASE_LIMITS.maxChunksPerRepo - totalChunks;
+        if (unreadable.length > 0) {
+          totalChunks = await deletePaths(unreadable);
+          deletedPaths.push(...unreadable);
+        }
         const batchResult = await this.worker.call<CodebaseIndexBatchResult>(
           "indexBatch",
           [
             {
               repoKey: resolved.repoKey,
               files,
-              maxRemainingChunks: remaining,
+              maxTotalChunks: CODEBASE_LIMITS.maxChunksPerRepo,
             } satisfies CodebaseIndexBatchInput,
           ],
           signal,
         );
-        totalChunks += batchResult.chunksWritten;
+        totalChunks = batchResult.totalChunks;
         job.progress = {
           filesIndexed: Math.min(eligible.length, job.progress.filesIndexed + slice.length),
           filesTotal: eligible.length,
           chunksIndexed: totalChunks,
         };
         this.notify(false);
-        if (batchResult.truncated) break;
+        if (batchResult.truncated) {
+          // The chunk cap was reached: drop outdated chunks of modified files that were not
+          // re-indexed so search never serves content from an older commit.
+          const unprocessed = [
+            ...files.slice(batchResult.filesProcessed).map((file) => file.path),
+            ...toIndex.slice(offset + FILE_BATCH_SIZE).map((entry) => entry.path),
+          ].filter((path) => indexedMap.has(path));
+          if (unprocessed.length > 0) {
+            totalChunks = await deletePaths(unprocessed);
+            deletedPaths.push(...unprocessed);
+          }
+          break;
+        }
       }
 
       const finalized = await this.worker.call<StoredRepository>(
@@ -595,7 +674,7 @@ export class CodebaseIndexService {
           {
             repoKey: resolved.repoKey,
             commonDir: snapshot.commonDir,
-            topLevel: snapshot.topLevel,
+            topLevel: storedTopLevel,
             branch: snapshot.branch,
             ref: snapshot.ref,
             commitSha: snapshot.commit,
@@ -620,14 +699,21 @@ export class CodebaseIndexService {
             {
               repoKey: resolved.repoKey,
               commonDir: snapshot.commonDir,
-              topLevel: snapshot.topLevel,
+              topLevel: storedTopLevel,
               branch: snapshot.branch,
               ref: snapshot.ref,
               lastSyncAt: now,
               lastDurationMs: Math.max(0, Date.now() - startedAt),
               fetchStatus: effectiveFetchStatus,
               fetchWarning: snapshot.fetchWarning ?? null,
-              status: existing?.status === "ready" ? "ready" : "error",
+              // Only keep `ready` when a compatible, completed index survives; an incompatible
+              // upgrade wipe leaves zero chunks and no commit, which must not look searchable.
+              status:
+                existing?.status === "ready" &&
+                isCompatibleIndex(existing) &&
+                existing.commitSha !== null
+                  ? "ready"
+                  : "error",
               lastError: message,
             },
           ])
@@ -652,8 +738,7 @@ export class CodebaseIndexService {
     );
     const hasUsableIndex =
       existing !== null &&
-      existing.modelId === CODEBASE_MODEL_IDENTITY &&
-      existing.chunkerId === CODEBASE_CHUNKER_IDENTITY &&
+      isCompatibleIndex(existing) &&
       existing.commitSha !== null &&
       (existing.status === "ready" || existing.chunkCount > 0);
     const lastFetch = this.lastFetchAt.get(resolved.repoKey) ?? 0;
@@ -690,7 +775,12 @@ export class CodebaseIndexService {
     );
     const active = this.activeJobs.get(resolved.repoKey);
 
-    if (!current || (current.chunkCount === 0 && current.status !== "ready")) {
+    if (
+      !current ||
+      !isCompatibleIndex(current) ||
+      current.commitSha === null ||
+      (current.chunkCount === 0 && current.status !== "ready")
+    ) {
       return {
         status: "indexing",
         repository: resolved.topLevel,
@@ -771,8 +861,9 @@ export class CodebaseIndexService {
         ...(active ? { progress: { ...active.progress } } : {}),
       };
     }
+    const compatible = isCompatibleIndex(stored);
     return {
-      status: active ? "indexing" : stored.status,
+      status: active ? "indexing" : compatible ? stored.status : "unindexed",
       repository: stored.topLevel,
       branch: stored.branch,
       ref: stored.ref,
@@ -781,8 +872,8 @@ export class CodebaseIndexService {
       lastSyncAt: stored.lastSyncAt,
       fetchStatus: stored.fetchStatus,
       ...(stored.fetchWarning ? { fetchWarning: stored.fetchWarning } : {}),
-      fileCount: stored.fileCount,
-      chunkCount: stored.chunkCount,
+      fileCount: compatible ? stored.fileCount : 0,
+      chunkCount: compatible ? stored.chunkCount : 0,
       model: CODEBASE_MODEL_LABEL,
       ...(active ? { progress: { ...active.progress } } : {}),
       ...(stored.lastError ? { error: stored.lastError } : {}),
@@ -886,7 +977,7 @@ export class CodebaseIndexService {
     if (this.closed) throw new Error("Codebase search service is closing");
     const stored = await this.resolveStoredByKey(repoKey, signal);
     if (this.activeJobs.has(repoKey)) return { started: false };
-    void this.ensureIndexed(stored.topLevel, { forceFetch: true }).catch(() => {});
+    void this.ensureIndexed(this.storedDirectory(stored), { forceFetch: true }).catch(() => {});
     return { started: true };
   }
 
@@ -894,7 +985,6 @@ export class CodebaseIndexService {
   async indexDirectory(cwd: string): Promise<{ repoKey: string }> {
     if (this.closed) throw new Error("Codebase search service is closing");
     const resolved = await this.resolveRepository(cwd);
-    if (this.tracked.size < CODEBASE_LIMITS.maxRepositories) this.tracked.add(resolved.topLevel);
     void this.ensureIndexed(resolved.topLevel, { forceFetch: true }).catch(() => {});
     return { repoKey: resolved.repoKey };
   }
@@ -907,10 +997,7 @@ export class CodebaseIndexService {
       active.abort.abort();
       await active.promise.catch(() => {});
     }
-    const stored = await this.worker
-      .call<StoredRepository | null>("status", [repoKey])
-      .catch(() => null);
-    if (stored) this.tracked.delete(stored.topLevel);
+    this.tracked.delete(repoKey);
     this.lastFetchAt.delete(repoKey);
     const removed = await this.worker.call<boolean>("deleteRepository", [repoKey]);
     this.notify(true);
@@ -925,7 +1012,7 @@ export class CodebaseIndexService {
   ): Promise<CodebaseSearchResult> {
     if (this.closed) throw new Error("Codebase search service is closing");
     const stored = await this.resolveStoredByKey(repoKey, signal);
-    return this.search(stored.topLevel, args, signal);
+    return this.search(this.storedDirectory(stored), args, signal);
   }
 
   /** Handles a built-in codebase MCP tool call for either Relay (explicit cwd) or bound sessions. */

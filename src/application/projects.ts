@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, lstatSync, rmSync } from "node:fs";
+import { existsSync, lstatSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import {
@@ -18,8 +18,19 @@ import {
 import {
   createPrivateFileSync,
   diagnosticMessage,
+  hasSpecialBits,
+  hostPlatform,
+  PRIVATE_FILE_MODE,
   privateDirectorySync,
+  setPathModeSync,
 } from "../platform/index.js";
+import {
+  migratePlugins,
+  PLUGIN_MIGRATIONS,
+  type PluginStore,
+  pluginsBehind,
+  sqliteStore,
+} from "./plugins/index.js";
 
 /** Saved template edits; rows that cannot be used are described in `skipped`, never applied. */
 interface SavedPromptTemplates {
@@ -47,13 +58,15 @@ export interface ProjectDatabase {
   command(name: string): Command | undefined;
   saveCommand(command: Command): void;
   deleteCommand(id: string): void;
+  /** The database as first-party plugins see it, for their own tables (KB-ARCH-016). */
+  pluginStore(): PluginStore;
   close(): void;
 }
 
 export type OpenProjectDatabase = (path: string, create: boolean) => ProjectDatabase;
 
 const APP = "code60";
-export const SCHEMA = 6;
+export const SCHEMA = 7;
 const COMMAND_TABLE =
   "CREATE TABLE code60_commands (" +
   "id TEXT PRIMARY KEY, name TEXT NOT NULL COLLATE NOCASE UNIQUE, title TEXT NOT NULL, " +
@@ -78,7 +91,10 @@ export function sqliteAvailable(): boolean {
 
 function sqlite(): typeof import("node:sqlite") {
   // Loaded lazily: Node.js 22.12 exposes node:sqlite only behind a flag, while Electron's Node.js has it.
-  if (!sqliteAvailable()) throw new Error("This runtime has no built-in SQLite support");
+  if (!sqliteAvailable())
+    throw new Error(
+      "Could not open the database: this version of Node.js has no built-in database support. Install Node.js 24 or later.",
+    );
   return process.getBuiltinModule("node:sqlite") as typeof import("node:sqlite");
 }
 
@@ -100,6 +116,7 @@ function prepare(db: DatabaseSync, path: string): void {
       const insert = db.prepare("INSERT INTO code60_meta (key, value) VALUES (?, ?)");
       insert.run("app", APP);
       insert.run("schema", String(SCHEMA));
+      migratePlugins(sqliteStore(db), PLUGIN_MIGRATIONS);
       db.exec("COMMIT");
     } catch (error) {
       db.exec("ROLLBACK");
@@ -118,7 +135,7 @@ function prepare(db: DatabaseSync, path: string): void {
     throw new Error(`${path} is not a Code60 database`);
   const schema = Number(meta.get("schema"));
   if (schema > SCHEMA) throw new Error(`${path} was created by a newer version of Code60`);
-  if (schema === 1 || schema === 2 || schema === 3 || schema === 4 || schema === 5) {
+  if (Number.isInteger(schema) && schema >= 1 && schema < SCHEMA) {
     db.exec("BEGIN");
     try {
       if (schema === 1) db.exec(CONFIG_TABLE);
@@ -130,6 +147,7 @@ function prepare(db: DatabaseSync, path: string): void {
           "DELETE FROM code60_prompt_templates WHERE id IN ('operatingContract', 'handoffSummary', 'handoffTurn', 'workerUpdates')",
         ).run();
       db.prepare("UPDATE code60_meta SET value = ? WHERE key = 'schema'").run(String(SCHEMA));
+      migratePlugins(sqliteStore(db), PLUGIN_MIGRATIONS);
       db.exec("COMMIT");
     } catch (error) {
       db.exec("ROLLBACK");
@@ -137,6 +155,10 @@ function prepare(db: DatabaseSync, path: string): void {
     }
   } else if (schema !== SCHEMA)
     throw new Error(`${path} has an unsupported Code60 database format`);
+  // A current core schema can still have plugin tables that are behind (KB-ARCH-016).
+  const store = sqliteStore(db);
+  if (pluginsBehind(store, PLUGIN_MIGRATIONS))
+    store.transaction(() => migratePlugins(store, PLUGIN_MIGRATIONS));
 }
 
 /**
@@ -149,8 +171,14 @@ export const openProjectDatabase: OpenProjectDatabase = (path, create) => {
   if (existed) {
     const info = lstatSync(path);
     if (!info.isFile()) throw new Error(`Not a database file: ${path}`);
-    if (info.nlink !== 1 || info.uid !== process.getuid?.() || info.mode & 0o7022)
-      throw new Error(`Unsafe database file: ${path}`);
+    if (info.nlink !== 1)
+      throw new Error(`Unsafe database file: ${path} (hard-linked files are not allowed)`);
+    if (!hostPlatform().ownedByCurrentUser(path, info))
+      throw new Error(`Unsafe database file: ${path} (must be owned by the current user)`);
+    if (hasSpecialBits(info.mode) || hostPlatform().othersCanWrite(path, info))
+      throw new Error(
+        `Unsafe database file: ${path} (others must not be able to write it${hostPlatform().permissionModes ? "; run chmod 600" : ""})`,
+      );
     if (!create && info.size === 0)
       throw new Error(`Existing empty file is not a Code60 database: ${path}`);
   }
@@ -163,7 +191,7 @@ export const openProjectDatabase: OpenProjectDatabase = (path, create) => {
     // not freeze cancellation and the window for the previous two-second timeout.
     db.exec("PRAGMA busy_timeout = 2000");
     prepare(db, path);
-    if (!existed) chmodSync(path, 0o600);
+    if (!existed) setPathModeSync(path, PRIVATE_FILE_MODE);
     privateDirectorySync(join(dirname(path), ".code60_workspace"));
   } catch (error) {
     db?.close();
@@ -172,6 +200,7 @@ export const openProjectDatabase: OpenProjectDatabase = (path, create) => {
     throw new Error(text.startsWith(path) ? text : `Could not open ${path}: ${text}`);
   }
   const database = db;
+  const store = sqliteStore(database);
   const list = database.prepare(
     "SELECT path, opened_at FROM code60_projects ORDER BY opened_at DESC, path LIMIT ?",
   );
@@ -238,6 +267,7 @@ export const openProjectDatabase: OpenProjectDatabase = (path, create) => {
     deleteCommand: (id) => {
       database.prepare("DELETE FROM code60_commands WHERE id = ?").run(id);
     },
+    pluginStore: () => store,
     all: () =>
       database
         .prepare("SELECT path, opened_at FROM code60_projects ORDER BY path")

@@ -4,21 +4,30 @@ import { useEffect, useMemo, useState } from "react";
 import type { ProjectSearchOpened } from "../bridge/index.js";
 import type { AppPagesProps } from "./app-page-props.js";
 import { AppsPage } from "./apps-page.js";
+import { autoApprovalSaver, githubAutoApprovalSaver } from "./auto-approve-settings.js";
 import { AutomationsPage } from "./automations.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { Surface as Card } from "./carbon/surfaces.js";
 import { chatDraftKey, prefillChatDraft } from "./chat-draft.js";
 import { ChatWorkspace } from "./chat-workspace.js";
 import { builtinRelayId, conversationId } from "./chats.js";
+import { CloneCode60Page } from "./clone-code60.js";
 import { CommandsPage } from "./commands-page.js";
 import { ConfigurationsTable } from "./configurations.js";
+import { ContainerPreviewPage } from "./container-preview.js";
 import { ContentHeaderSlot } from "./content-page-header.js";
 import { CustomAgentsPage } from "./custom-agents.js";
+import { DatabaseActions } from "./database-actions.js";
+import { DebuggerPage } from "./debugger.js";
+import { DecisionModelPage } from "./decision-model-page.js";
 import { EpisodicMemoryPage } from "./episodic-memory.js";
+import { errorMessage } from "./error-message.js";
 import { EventsPage } from "./events.js";
+import { GithubPage } from "./github-page.js";
 import { HealthCheckPage } from "./health-check.js";
 import { HeartbeatPage } from "./heartbeat.js";
 import { HomePage } from "./home-page.js";
+import { InboxPage } from "./inbox-page.js";
 import { LogsPage } from "./logs.js";
 import { McpWorkspace } from "./mcp-workspace.js";
 import { MemoriesPage } from "./memories.js";
@@ -34,8 +43,12 @@ import {
 } from "./navigation.js";
 import { NavigationHomePage } from "./navigation-home-page.js";
 import { staticChildren } from "./navigation-tree.js";
+import { NotificationSettingsSection } from "./notification-settings.js";
+import { PagePanelContent } from "./page-panel-content.js";
 import { PageTitle, PageTitleNavigationContext } from "./page-title.js";
 import { usePageTransition } from "./page-transition.js";
+import { OpenSpecPage, openSpecApi, ProjectTasksPage, projectTasksApi } from "./plugins/index.js";
+import { pluginSaver } from "./plugins-settings.js";
 import { PollingControls, PollingPage } from "./polling.js";
 import { PromptEditorPage } from "./prompt-editor.js";
 import { ProvidersPage } from "./providers-page.js";
@@ -47,6 +60,7 @@ import { SettingsHomePage } from "./settings-home-page.js";
 import { SettingsPage } from "./settings-page.js";
 import { SystemManagerPage } from "./system-manager.js";
 import { updateTabs } from "./tabs.js";
+import { TokenVisionPage } from "./token-vision-page.js";
 import { UpdatesSection } from "./updates.js";
 import { UsagePage } from "./usage-page.js";
 import { VectorSearchPage } from "./vector-search-page.js";
@@ -68,17 +82,16 @@ export function AppPages(props: AppPagesProps) {
     navigationRuns,
     splash,
     busy,
-    error,
     fileBrowser,
     transcripts,
     orchestratorConfigured,
     setTabs,
     setError,
-    showPicker,
+    openProjectFolder,
+    connectDatabase,
     attempt,
     notify,
     openChat,
-    act,
     fileAction,
     accept,
     onChatHistoryOpenChange,
@@ -138,12 +151,15 @@ export function AppPages(props: AppPagesProps) {
     setAccentColor,
     signals,
     setSignals,
+    tokenVision,
+    setTokenVision,
+    tokenVisionColors,
+    setTokenVisionColor,
     charts,
     setCharts,
     chartTickMs,
     setChartTickMs,
   } = preferences;
-  const run = snapshot?.runs.find((item) => item.record.id === selected);
   const rows = useMemo(() => sessionRows(snapshot?.runs ?? []), [snapshot?.runs]);
   const parentHome = (page: "tables" | "advanced" | "experiments") => (
     <NavigationHomePage
@@ -153,6 +169,8 @@ export function AppPages(props: AppPagesProps) {
     />
   );
   const [searchTarget, setSearchTarget] = useState<ProjectSearchOpened | null>(null);
+  // The case a Debug action asked the Debugger to show.
+  const [debugFocus, setDebugFocus] = useState<string | undefined>();
   useEffect(() => {
     if (!searchTarget) return;
     if (snapshot?.databaseEpoch !== searchTarget.databaseEpoch) {
@@ -200,15 +218,17 @@ export function AppPages(props: AppPagesProps) {
     openChat,
     onChatHistoryOpenChange,
   ]);
+  // Pages that read per-project data reload when a project opens or closes or the database changes.
+  const projectsKey = JSON.stringify([
+    snapshot?.databaseEpoch,
+    snapshot?.openProjects?.map((p) => p.id),
+  ]);
   const views = {
     "mcp-servers": (
       <McpWorkspace
         api={api}
         active={!splash && tabs.active === "mcp-servers"}
-        contextKey={JSON.stringify([
-          snapshot?.databaseEpoch,
-          snapshot?.openProjects?.map((p) => p.id),
-        ])}
+        contextKey={projectsKey}
         lines={lines}
         density={density}
         fit={fit}
@@ -241,6 +261,15 @@ export function AppPages(props: AppPagesProps) {
         active={!splash && tabs.active === "providers"}
       />
     ),
+    github: (
+      <GithubPage
+        api={api}
+        active={!splash && tabs.active === "github"}
+        contextKey={projectsKey}
+        selectedProjectId={snapshot?.projectInstanceId ?? null}
+        pollingPaused={snapshot?.polling.paused ?? false}
+      />
+    ),
     tables: parentHome("tables"),
     advanced: parentHome("advanced"),
     experiments: parentHome("experiments"),
@@ -265,6 +294,23 @@ export function AppPages(props: AppPagesProps) {
       <HealthCheckPage
         api={api}
         active={!splash && tabs.active === "health-check"}
+        onDebug={(checkId, targetId) => {
+          void (async () => {
+            try {
+              const next = await api.debugger?.({
+                action: "open",
+                checkId,
+                ...(targetId ? { targetId } : {}),
+              });
+              setDebugFocus(next?.focusCaseId);
+              if (!next?.focusCaseId)
+                notify("This check passes now, so there is nothing to debug.", "info");
+              void navigation.open({ kind: "page", id: "debugger" });
+            } catch (cause) {
+              notify(errorMessage(cause, "Could not open the Debugger."), "error");
+            }
+          })();
+        }}
         {...(snapshot?.versions?.code60 ? { clientVersion: snapshot.versions.code60 } : {})}
         onNotify={notify}
         onAskChat={(prompt) => {
@@ -312,6 +358,22 @@ export function AppPages(props: AppPagesProps) {
         }}
       />
     ),
+    debugger: (
+      <DebuggerPage
+        api={api}
+        active={!splash && tabs.active === "debugger"}
+        focusCaseId={debugFocus}
+        onNotify={notify}
+        onNavigate={(link) => {
+          if (link.kind === "relay")
+            void props.openRelay().catch(() => void navigation.open({ kind: "page", id: "chat" }));
+          else if (link.kind === "settings" && isSettingsSection(link.id))
+            void navigation.open({ kind: "settings", id: link.id });
+          else if (link.kind === "page")
+            void navigation.open({ kind: "page", id: link.id as RenderedPageId });
+        }}
+      />
+    ),
     usage: <UsagePage api={api} active={!splash && tabs.active === "usage"} onNotify={notify} />,
     "vector-search": (
       <VectorSearchPage
@@ -354,6 +416,7 @@ export function AppPages(props: AppPagesProps) {
         relayAvailable={Boolean(builtinRelayId(snapshot?.chats ?? []))}
         onOpenRelay={props.openRelay}
         onOpenPage={(id) => void navigation.open({ kind: "page", id })}
+        {...(database ? { onOpenProject: openProjectFolder } : {})}
       />
     ),
     chat: <ChatWorkspace {...props} />,
@@ -388,6 +451,12 @@ export function AppPages(props: AppPagesProps) {
               }
             />
           }
+          notifications={
+            <NotificationSettingsSection
+              api={api}
+              active={!splash && tabs.active === "settings" && settingsSection === "notifications"}
+            />
+          }
           updates={<UpdatesSection updates={updates} />}
           versions={snapshot?.versions}
           pollingControls={
@@ -406,6 +475,13 @@ export function AppPages(props: AppPagesProps) {
               </fieldset>
             )
           }
+          autoApproval={snapshot?.orchestration.allowAll ?? true}
+          onAutoApprovalChange={autoApprovalSaver(api, Boolean(snapshot))}
+          githubAutoApproval={snapshot?.orchestration.githubAutoApproval ?? false}
+          onGithubAutoApprovalChange={githubAutoApprovalSaver(api, Boolean(snapshot))}
+          rulesApi={snapshot ? api : undefined}
+          plugins={snapshot?.plugins}
+          onPluginChange={pluginSaver(api, Boolean(snapshot))}
           theme={theme}
           onTheme={setTheme}
           accentColor={accentColor}
@@ -427,11 +503,6 @@ export function AppPages(props: AppPagesProps) {
     ),
     configurations: (
       <>
-        {error && (
-          <div className="error-banner" role="alert">
-            {error}
-          </div>
-        )}
         {database && snapshot ? (
           <main className="sessions" aria-label="Configurations" data-heading-lines={lines.heading}>
             <ConfigurationsTable
@@ -459,25 +530,13 @@ export function AppPages(props: AppPagesProps) {
         ) : (
           <section className="welcome">
             <p>Connect to a database to manage run configurations.</p>
-            <AppButton
-              type="button"
-              className="primary"
-              disabled={busy || !snapshot}
-              onClick={() => showPicker("database")}
-            >
-              Connect to database
-            </AppButton>
+            <DatabaseActions disabled={busy || !snapshot} onConnect={connectDatabase} />
           </section>
         )}
       </>
     ),
     prompts: (
       <>
-        {error && (
-          <div className="error-banner" role="alert">
-            {error}
-          </div>
-        )}
         {database && snapshot ? (
           <PromptEditorPage
             key={databaseKey}
@@ -500,18 +559,45 @@ export function AppPages(props: AppPagesProps) {
         ) : (
           <section className="welcome">
             <p>Connect to a database to edit prompt templates.</p>
-            <AppButton
-              type="button"
-              className="primary"
-              disabled={busy || !snapshot}
-              onClick={() => showPicker("database")}
-            >
-              Connect to database
-            </AppButton>
+            <DatabaseActions disabled={busy || !snapshot} onConnect={connectDatabase} />
           </section>
         )}
       </>
     ),
+    openspec:
+      database && snapshot ? (
+        <OpenSpecPage
+          key={databaseKey}
+          api={openSpecApi(api)}
+          snapshot={snapshot}
+          active={!splash && tabs.active === "openspec"}
+          onOpenProject={() => void openProjectFolder()}
+        />
+      ) : (
+        <section className="welcome">
+          <p>Connect to a database to browse OpenSpec in your projects.</p>
+          <DatabaseActions disabled={busy || !snapshot} onConnect={connectDatabase} />
+        </section>
+      ),
+    projects:
+      database && snapshot ? (
+        <ProjectTasksPage
+          key={databaseKey}
+          api={projectTasksApi(api)}
+          snapshot={snapshot}
+          active={!splash && tabs.active === "projects"}
+          onOpenProject={() => void openProjectFolder()}
+          lines={lines}
+          density={density}
+          fit={fit}
+          textStyles={textStyles}
+        />
+      ) : (
+        <section className="welcome">
+          <p>Connect to a database to track project tasks.</p>
+          <DatabaseActions disabled={busy || !snapshot} onConnect={connectDatabase} />
+        </section>
+      ),
     commands: (
       <>
         {database && snapshot && (
@@ -590,7 +676,21 @@ export function AppPages(props: AppPagesProps) {
         />
       </>
     ),
+    "clone-code60": <CloneCode60Page api={api} visible={tabs.active === "clone-code60"} />,
+    "token-vision": (
+      <TokenVisionPage
+        enabled={tokenVision}
+        colors={tokenVisionColors}
+        themeColor={accentColor}
+        onEnabledChange={setTokenVision}
+        onColorChange={setTokenVisionColor}
+      />
+    ),
+    "decision-model": <DecisionModelPage api={api} />,
     "web-server": <WebServerPage api={api} visible={tabs.active === "web-server"} />,
+    "container-preview": (
+      <ContainerPreviewPage api={api} visible={tabs.active === "container-preview"} />
+    ),
     "mission-control": (
       <MissionControlPage
         api={api}
@@ -604,7 +704,9 @@ export function AppPages(props: AppPagesProps) {
           transcripts,
           workerId: props.workerId,
           splash,
-          showPicker,
+          busy,
+          openProjectFolder,
+          connectDatabase,
           notify,
           openReview: props.openReview,
           fileAction,
@@ -626,6 +728,11 @@ export function AppPages(props: AppPagesProps) {
         <EpisodicMemoryPage
           key={scope.viewKey}
           api={api}
+          project={
+            snapshot?.projectInstanceId && snapshot.databaseEpoch !== undefined
+              ? { projectId: snapshot.projectInstanceId, databaseEpoch: snapshot.databaseEpoch }
+              : undefined
+          }
           directory={directory ?? null}
           runs={projectRuns}
           data={transcripts}
@@ -659,6 +766,15 @@ export function AppPages(props: AppPagesProps) {
         />
       </>
     ),
+    inbox: (
+      <InboxPage
+        api={api}
+        snapshot={snapshot}
+        alerts={props.alerts}
+        active={!splash && tabs.active === "inbox"}
+        onOpenAlert={props.openAlert}
+      />
+    ),
     search: (
       <>
         <SearchPage
@@ -668,21 +784,17 @@ export function AppPages(props: AppPagesProps) {
           database={database}
           databaseEpoch={snapshot?.databaseEpoch ?? 0}
           hasProjects={Boolean(snapshot?.projects.length)}
-          onProjects={() => showPicker(database ? "project" : "database")}
+          onProjects={openProjectFolder}
           onOpen={setSearchTarget}
+          onOpenSettings={(section) => {
+            props.setSettingsSection(section);
+            setTabs((current) => updateTabs(current, { type: "open", id: "settings" }));
+          }}
         />
       </>
     ),
     sessions: (
       <>
-        {error && (
-          <div className="error-banner" role="alert">
-            <span>{error}</span>
-            <AppButton type="button" aria-label="Dismiss error" onClick={() => setError("")}>
-              Dismiss
-            </AppButton>
-          </div>
-        )}
         {snapshot?.databaseError && (
           <div className="warning-banner" role="status">
             {snapshot.databaseError}
@@ -740,19 +852,13 @@ export function AppPages(props: AppPagesProps) {
           </main>
         ) : (
           <section className="welcome">
-            <AppButton
-              type="button"
-              className="primary"
-              disabled={busy || !snapshot}
-              onClick={() => showPicker("database")}
-            >
-              Connect to database
-            </AppButton>
+            <DatabaseActions disabled={busy || !snapshot} onConnect={connectDatabase} />
           </section>
         )}
       </>
     ),
   } satisfies Record<RenderedPageId, ReactNode>;
+  const panelScope = JSON.stringify([databaseKey, scope.viewKey]);
   return (
     <PageTitleNavigationContext.Provider value={titleNavigation}>
       <Grid
@@ -786,16 +892,18 @@ export function AppPages(props: AppPagesProps) {
               }
               hidden={tabs.active !== id}
             >
-              {id !== "chat" && id !== "mission-control" && (
-                <ContentHeaderSlot
-                  fallback={
-                    id === "settings" && settingsSection
-                      ? settingsLabels[settingsSection]
-                      : pageDefinitions[id].label
-                  }
-                />
-              )}
-              {views[id]}
+              <PagePanelContent hidden={tabs.active !== id} scope={panelScope}>
+                {id !== "chat" && id !== "mission-control" && (
+                  <ContentHeaderSlot
+                    fallback={
+                      id === "settings" && settingsSection
+                        ? settingsLabels[settingsSection]
+                        : pageDefinitions[id].label
+                    }
+                  />
+                )}
+                {views[id]}
+              </PagePanelContent>
             </Column>
           );
         })}

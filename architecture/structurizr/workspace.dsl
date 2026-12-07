@@ -1,4 +1,4 @@
-workspace "Code60" "Local browser application for orchestrating coding agents in isolated Git worktrees on macOS and Linux." {
+workspace "Code60" "Local browser application for orchestrating coding agents in isolated Git worktrees on macOS, Linux and Windows." {
 
     !identifiers hierarchical
 

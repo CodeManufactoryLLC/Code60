@@ -7,6 +7,7 @@ import { Checkbox as CarbonCheckbox } from "./carbon/choices.js";
 import { Select as CarbonSelect } from "./carbon/fields.js";
 import { DataTable, type RetainedTableQuery, type TableOptions } from "./data-table.js";
 import { formatDateTime } from "./date-format.js";
+import { ErrorNotice } from "./error-notice.js";
 import { Icon } from "./icons.js";
 import { LogViewer } from "./log-model.js";
 import { Modal } from "./modal.js";
@@ -151,15 +152,13 @@ export function LogsPage({
         </p>
       ) : null}
       {state.error && (
-        <p role="alert">
-          {state.error}{" "}
-          <AppButton type="button" onClick={() => void viewer.retry()}>
-            Retry logs
-          </AppButton>
-        </p>
+        <ErrorNotice
+          message={state.error}
+          action={{ label: "Retry logs", onClick: () => void viewer.retry() }}
+        />
       )}
-      {clearError && <p role="alert">{clearError}</p>}
-      {filterError && <p role="alert">{filterError}</p>}
+      {clearError && <ErrorNotice message={clearError} />}
+      {filterError && <ErrorNotice message={filterError} />}
       {page?.state === "expired-cursor" && (
         <p role="status">
           This page expired after retention, clearing or an app restart.{" "}

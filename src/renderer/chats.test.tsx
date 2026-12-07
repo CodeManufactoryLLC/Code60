@@ -5,27 +5,8 @@ import type { RunEvent, RunStatus, RunView } from "../core/index.js";
 import { conversations, conversationTitle, reconcileDisclosure, workerLabel } from "./chats.js";
 import { WorkerChat } from "./worker-chat.js";
 
-const capturedInput = vi.hoisted(() => ({ disabled: false, canSend: false, canStop: false }));
-vi.mock("./embedded-chat.js", async (original) => {
-  const actual = await original<typeof import("./embedded-chat.js")>();
-  return {
-    ...actual,
-    EmbeddedChat(props: Parameters<typeof actual.EmbeddedChat>[0]) {
-      Object.assign(capturedInput, {
-        disabled: props.disabled,
-        canSend: props.canSend,
-        canStop: !!props.stop,
-      });
-      return (
-        <>
-          <div className="transcript">{props.children}</div>
-          {props.promptControls}
-          {props.footer}
-        </>
-      );
-    },
-  };
-});
+const rows = (html: string) =>
+  [...html.matchAll(/class="chat-row" data-kind="([a-z]+)"/g)].map((match) => match[1]);
 
 const view = (id: string, status: RunStatus = "idle"): RunView => ({
   id,
@@ -67,13 +48,48 @@ describe("conversation hierarchy", () => {
       conversations([a, next], [])[1]?.label,
     );
   });
-  it("uses titles and hides archived chats without hiding their recorded workers", () => {
-    const archived = { ...chat("a", ["one"]), title: "Old work", archived: true };
-    expect(conversations([archived, { ...chat("b"), title: "Fix parser" }], [run("one")])).toEqual([
+  it("uses titles and hides archived chats together with their recorded workers", () => {
+    const archived = { ...chat("a", ["one", "bad"]), title: "Old work", archived: true };
+    const active = { ...chat("b"), title: "Fix parser" };
+    const runs = [run("one"), run("bad", "failed"), run("manual")];
+    expect(conversations([archived, active], runs)).toEqual([
       { id: "b", label: "Fix parser", role: "orchestrator" },
-      { id: "one", label: "fake / one", role: "worker" },
+      { id: "manual", label: "fake / manual", role: "worker" },
     ]);
     expect(archived.run?.id).toBe("a");
+    // A hidden worker that is open stays reachable, and a visible owner still nests it.
+    expect(conversations([archived, active], runs, "bad").map(({ id }) => id)).toEqual([
+      "b",
+      "bad",
+      "manual",
+    ]);
+    expect(conversations([archived, { ...active, workers: ["one"] }], runs)).toContainEqual({
+      id: "one",
+      label: "fake / one",
+      role: "worker",
+      parentId: "b",
+    });
+  });
+  it("hides workers a chat retired by a rewind or restart, and earlier Relay generations", () => {
+    const owner = { ...chat("a", ["kept"]), retiredWorkers: ["rewound", "kept"] };
+    const runs = [run("kept"), run("rewound", "cancelled"), run("manual")];
+    expect(conversations([owner], runs).map(({ id }) => id)).toEqual(["a", "kept", "manual"]);
+    expect(conversations([owner], runs, "rewound").map(({ id }) => id)).toEqual([
+      "a",
+      "kept",
+      "rewound",
+      "manual",
+    ]);
+    const relay = { ...chat("r", ["current"]), kind: "relay" as const, conversationId: "c1" };
+    const relayRun = (id: string, conversationId: string) =>
+      ({ ...run(id), relay: { conversationId } }) as DesktopRun;
+    const relayRuns = [
+      relayRun("current", "c1"),
+      relayRun("earlier", "c1"),
+      relayRun("lost", "c2"),
+    ];
+    expect(conversations([relay], relayRuns).map(({ id }) => id)).toEqual(["r", "current", "lost"]);
+    expect(conversations([relay], relayRuns, "earlier").map(({ id }) => id)).toContain("earlier");
   });
   it("nests only known owned workers and includes unfinished manual and historical runs once", () => {
     expect(
@@ -114,7 +130,7 @@ describe("conversation hierarchy", () => {
       { id: "two", label: "fake / two", role: "worker", parentId: "a" },
     ]);
     const archived = { ...owner, archived: true };
-    expect(conversations([archived], [run("one")])).toEqual([
+    expect(conversations([archived], [run("one")], "one")).toEqual([
       { id: "one", label: "Parser fix", role: "worker" },
     ]);
     expect(workerLabel([owner], run("one"))).toBe("Parser fix");
@@ -169,12 +185,40 @@ describe("embedded worker chat", () => {
       />,
     );
   };
-  it("keeps project notices below worker headings", () => {
+  it("reads project and isolation notices inside the transcript, above the composer", () => {
     const html = render(run("one"));
-    expect(html.indexOf("Worker project readiness")).toBeGreaterThan(html.indexOf("</header>"));
-    expect(html.indexOf("Worker project readiness")).toBeLessThan(
-      html.indexOf('class="orchestration-chat-body"'),
+    expect(html.indexOf("Worker project readiness")).toBeGreaterThan(
+      html.indexOf('class="chat-transcript"'),
     );
+    expect(html.indexOf("This agent works directly in your folder.")).toBeGreaterThan(
+      html.indexOf("Worker project readiness"),
+    );
+    expect(html.indexOf("This agent works directly in your folder.")).toBeLessThan(
+      html.indexOf('class="chat-composer"'),
+    );
+    expect(html).not.toMatch(/class="(error|warning)-banner/);
+    expect(html).toMatch(/<\/section><\/div><\/main>$/);
+  });
+  it("reads read failures as a notice with its retry, and shows loading only without history", () => {
+    vi.stubGlobal("sessionStorage", { getItem: () => null });
+    const html = renderToStaticMarkup(
+      <WorkerChat
+        api={{} as ApplicationClient}
+        run={run("one", "failed")}
+        orchestrated={false}
+        events={[]}
+        active
+        request={undefined}
+        loading
+        historyError="Could not read history"
+        onRetry={() => {}}
+      />,
+    );
+    expect(html).toContain("Loading…");
+    expect(html).toMatch(/data-tone="error"[^>]*role="alert"/);
+    expect(html).toContain("Could not read history");
+    expect(html).toContain(">Retry reads</button>");
+    expect(html).not.toContain("Orchestrator worker");
   });
   it.each([true, false])(
     "renders Markdown replies for live and historical workers (%s)",
@@ -197,7 +241,7 @@ describe("embedded worker chat", () => {
     },
   );
   it.each([true, false])(
-    "shows MCP attribution for owned/manual and historical workers (%s)",
+    "summarizes tool activity for owned/manual and historical workers (%s)",
     (orchestrated) => {
       const html = render(
         run("one", "finished"),
@@ -215,8 +259,10 @@ describe("embedded worker chat", () => {
         ],
         orchestrated,
       );
-      expect(html).toContain('class="mcp-badge');
-      expect(html).toContain('aria-label="MCP server: playwright"');
+      // Tool calls are one collapsed summary; attribution is read when it is opened.
+      expect(rows(html)[0]).toBe("steps");
+      expect(html).toContain(">1 step</span>");
+      expect(html).not.toContain("Snapshot");
     },
   );
   it("keeps conversation controls and allow-all identity without popup window controls", () => {
@@ -226,7 +272,8 @@ describe("embedded worker chat", () => {
     expect(html).toContain("Orchestrator worker");
     expect(html).toContain('aria-label="Current provider: fake"');
     expect(html).not.toContain("Code60 auto-approval");
-    expect(html).toContain('aria-label="Worker composer"');
+    expect(html).toContain('aria-label="Chat composer"');
+    expect(html).toContain('aria-label="Message"');
     expect(html).not.toContain('role="dialog"');
     for (const label of ["Minimize chat", "Close chat", "full screen"])
       expect(html).not.toContain(label);
@@ -243,11 +290,22 @@ describe("embedded worker chat", () => {
       { type: "message", text: "reply" },
     ].map((event) => ({ runId: "one", at: "2026-01-01T00:00:00Z", ...event })) as RunEvent[];
     const html = render(worker, events);
-    expect(capturedInput.canStop).toBe(true);
+    expect(html).toContain('aria-label="Stop"');
     expect(html).toContain(">Allow once</button>");
-    expect(html).toContain('class="chat-activity');
-    expect(html).toContain('class="turn-timer');
-    expect(html).not.toContain('class="turn-separator');
+    // The same order and styles as every other chat: no per-row activity boxes.
+    expect(rows(html)).toEqual([
+      "prompt",
+      "steps",
+      "reply",
+      "approvals",
+      "notice",
+      "notice",
+      "status",
+    ]);
+    expect(html).toContain(">1 step</span>");
+    expect(html).not.toContain("thinking");
+    expect(html).toContain(">Waiting for approval...</span>");
+    expect(html).not.toContain("<details");
     expect(html.match(/aria-label="Copy message"/g)).toHaveLength(2);
   });
   it("keeps the actual worker title as an accessible heading", () => {
@@ -262,5 +320,6 @@ describe("embedded worker chat", () => {
     const html = render(worker);
     expect(html).toContain("Its worktree was deleted.");
     expect(html).not.toContain("<textarea");
+    expect(html).not.toContain('aria-label="Send"');
   });
 });

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Orchestrator, RunView } from "../core/index.js";
 import { ConversationCoordinator } from "./conversation-coordinator.js";
-import { captureTask } from "./tactic-context.js";
+import { captureTask } from "./task-context.js";
 
 function harness() {
   let directory = "/project";
@@ -80,11 +80,11 @@ describe("conversation coordination", () => {
     expect(h.session.updatesPaused).toBe(true);
     expect(h.session.chatError).toContain("did not accept");
   });
-  it("retains task tactics across new human requests and groups interleaved updates by originating task", async () => {
+  it("keeps tasks apart across new human requests and groups interleaved updates by originating task", async () => {
     vi.useFakeTimers();
     const h = harness();
-    const original = captureTask("implement-and-review", "Original implementation", 1, "/project");
-    const newer = captureTask("explore-the-codebase", "New exploration", 2, "/project");
+    const original = captureTask("Original implementation", 1, "/project");
+    const newer = captureTask("New exploration", 2, "/project");
     h.session.tasks.push(original, newer);
     h.session.taskId = original.id;
     h.coordinator.register("worker", h.session, "/project", "claude", "Implementer");
@@ -97,7 +97,6 @@ describe("conversation coordination", () => {
     });
     h.end();
     h.session.taskId = newer.id;
-    h.session.tactic = null;
     h.coordinator.register("other", h.session, "/project", "claude", "Code scout");
     h.coordinator.trackWorker({
       type: "status",
@@ -122,26 +121,13 @@ describe("conversation coordination", () => {
       reason: "turn 2 ended",
     });
     await vi.advanceTimersByTimeAsync(50);
+    // Each update goes out as it is, with the session pointed at the task it belongs to.
     expect(h.deliver).toHaveBeenNthCalledWith(
       1,
       h.session,
-      expect.any(String),
+      expect.not.stringContaining("unavailable"),
       "automatic",
-      expect.stringContaining("Original implementation"),
-    );
-    expect(h.deliver).toHaveBeenNthCalledWith(
-      1,
-      h.session,
-      expect.any(String),
-      "automatic",
-      expect.stringContaining("two correction rounds"),
-    );
-    expect(h.deliver).toHaveBeenNthCalledWith(
-      1,
-      h.session,
-      expect.any(String),
-      "automatic",
-      expect.not.stringContaining("New exploration"),
+      undefined,
     );
     expect(h.session.inbox).toHaveLength(1);
     expect(h.session.taskId).toBe(original.id);
@@ -155,16 +141,9 @@ describe("conversation coordination", () => {
     expect(h.deliver).toHaveBeenNthCalledWith(
       2,
       h.session,
-      expect.any(String),
-      "automatic",
-      expect.stringContaining("New exploration"),
-    );
-    expect(h.deliver).toHaveBeenNthCalledWith(
-      2,
-      h.session,
-      expect.any(String),
-      "automatic",
       expect.stringContaining("unavailable"),
+      "automatic",
+      undefined,
     );
     expect(h.session.taskId).toBe(newer.id);
     h.coordinator.stop();
@@ -192,6 +171,69 @@ describe("conversation coordination", () => {
       label: "Market researcher",
     });
     h.coordinator.stop();
+  });
+
+  it("keeps workers from an earlier launch under the chat whose saved tasks dispatched them", () => {
+    const coordinator = new ConversationCoordinator({
+      directory: () => "/project",
+      view: () => undefined,
+      closing: () => false,
+      changed: vi.fn(),
+      formatUpdates: JSON.stringify,
+      deliver: vi.fn(() => Promise.resolve(true)),
+    });
+    const task = (id: string, workers: { runId: string; turn: number; label?: string }[]) => ({
+      id,
+      title: "Request",
+      turn: 1,
+      project: "/project",
+      planIds: [],
+      workers,
+    });
+    // A restart rebuilds sessions from saved chats; the in-memory worker registry starts empty.
+    const restored = coordinator.create();
+    restored.tasks = [
+      task("00000000-0000-4000-8000-000000000001", [
+        { runId: "old-a", turn: 1, label: "Researcher" },
+        { runId: "old-b", turn: 1 },
+      ]),
+      task("00000000-0000-4000-8000-000000000002", [{ runId: "old-a", turn: 2 }]),
+    ];
+    const other = coordinator.create();
+    expect(coordinator.workers.size).toBe(0);
+    expect([...coordinator.dispatchedWorkers(restored, "/project")]).toEqual([
+      ["old-a", "Researcher"],
+      ["old-b", undefined],
+    ]);
+    expect(coordinator.dispatchedWorkers(other, "/project").size).toBe(0);
+    expect(coordinator.workerOwner("old-b", "/project")).toBe(restored);
+    expect(coordinator.workerOwner("unknown", "/project")).toBeUndefined();
+    // Saved ownership is for presentation only; control still needs a live registration.
+    expect(() => coordinator.ownedWorker("old-a", restored)).toThrow("No worker");
+
+    coordinator.register("new", restored, "/project", "codex", "Reviewer");
+    coordinator.register("elsewhere", restored, "/other", "codex");
+    expect([...coordinator.dispatchedWorkers(restored, "/project")]).toEqual([
+      ["old-a", "Researcher"],
+      ["old-b", undefined],
+      ["new", "Reviewer"],
+    ]);
+    expect(coordinator.workerOwner("new", "/project")).toBe(restored);
+    expect(coordinator.workerOwner("elsewhere", "/project")).toBeUndefined();
+
+    // A rewind cuts tasks and registrations back; only workers the chat lost are retired.
+    const before = [...coordinator.dispatchedWorkers(restored, "/project").keys()];
+    restored.tasks = restored.tasks.slice(0, 1);
+    coordinator.forgetWorkers(restored);
+    coordinator.retire(restored, before, "/project");
+    expect([...restored.retiredWorkers]).toEqual(["new"]);
+    // A restart replaces the chat; everything the old chat dispatched or retired stays retired.
+    const replacement = coordinator.replace(restored, "/project");
+    expect([...replacement.retiredWorkers]).toEqual(["new", "old-a", "old-b"]);
+    expect(coordinator.dispatchedWorkers(replacement, "/project").size).toBe(0);
+    expect(coordinator.sessions).toContain(replacement);
+    expect(coordinator.sessions).not.toContain(restored);
+    coordinator.stop();
   });
 
   it("rejects missing project scope and sends without an available orchestration run", () => {

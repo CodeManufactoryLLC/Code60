@@ -1,4 +1,5 @@
-import { Button as AppButton } from "./carbon/button.js";
+import type { DatabaseMode } from "../bridge/index.js";
+import { DatabaseActions } from "./database-actions.js";
 import { Icon } from "./icons.js";
 
 export function DatabaseNotice({
@@ -8,7 +9,7 @@ export function DatabaseNotice({
 }: {
   busy: boolean;
   error?: string | null | undefined;
-  onConnect(): void;
+  onConnect(mode: DatabaseMode): void;
 }) {
   return (
     <section className="database-notice" role="status" aria-label="Database connection required">
@@ -17,9 +18,7 @@ export function DatabaseNotice({
         <h2>No database connected</h2>
         {error && <p>{error}</p>}
       </div>
-      <AppButton type="button" className="primary" disabled={busy} onClick={onConnect}>
-        Connect to database
-      </AppButton>
+      <DatabaseActions disabled={busy} onConnect={onConnect} />
     </section>
   );
 }

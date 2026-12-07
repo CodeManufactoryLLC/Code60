@@ -1,5 +1,5 @@
 name: Bug report
-description: Report a reproducible problem in the desktop app or CLI.
+description: Report a reproducible problem in Code60 (browser interface, desktop app or CLI).
 labels: [bug, needs-triage]
 body:
   - type: markdown
@@ -7,7 +7,7 @@ body:
       value: |
         Search existing issues before submitting. Remove credentials, private prompts,
         repository content, and personal information from logs and screenshots.
-        Code60 targets macOS and Linux. Include your OS and architecture below.
+        Code60 targets macOS, Linux and Windows. Include your OS, architecture and how you run Code60 (Docker image, desktop app or source) below.
   - type: textarea
     id: actual
     attributes:
@@ -35,14 +35,14 @@ body:
     id: version
     attributes:
       label: App version or commit
-      description: Use Settings About, code60 --version, or the source commit SHA.
+      description: Use Settings → About, the release tag you installed, or the source commit SHA.
     validations:
       required: true
   - type: dropdown
     id: interface
     attributes:
       label: Affected interface
-      options: [Desktop, CLI, Both, Unsure]
+      options: [Browser interface, Desktop app, CLI, More than one, Unsure]
     validations:
       required: true
   - type: textarea

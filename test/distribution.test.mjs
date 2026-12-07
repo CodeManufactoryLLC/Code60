@@ -1,9 +1,6 @@
-import { execFile } from "node:child_process";
-import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
 import {
   chmod,
-  cp,
   mkdir,
   mkdtemp,
   readdir,
@@ -15,9 +12,8 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, sep } from "node:path";
 import { Readable } from "node:stream";
-import { promisify } from "node:util";
 import { gzipSync } from "node:zlib";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { acquirePayload, releaseTransport, sha256 } from "../scripts/distribution/acquire.mjs";
@@ -30,16 +26,20 @@ import {
   platform,
 } from "../scripts/distribution/descriptor.mjs";
 import {
+  backendImports,
+  checkoutNotices,
+  copyApplication,
+  importedPackages,
   inventory,
   inventoryDirectories,
+  lockedRuntimePackages,
   nativeAllowed,
   pruneNative,
+  pruneToRuntime,
+  runtimeInstall,
+  runtimePackages,
 } from "../scripts/distribution/policy.mjs";
-import { updateFixture } from "../scripts/distribution/update-fixture.mjs";
-import { packageBootstrap } from "../scripts/package-bootstrap.mjs";
-import { readStableBootstrap } from "../src/platform/index.js";
 
-const execute = promisify(execFile);
 const directories = [];
 afterEach(async () => {
   vi.unstubAllGlobals();
@@ -217,7 +217,8 @@ describe("distribution identities", () => {
       { ...linux, version: "../1" },
       { ...linux, commit: "bad" },
       { ...linux, dirty: null },
-      { ...linux, arch: "arm64" },
+      { ...linux, arch: "riscv64" },
+      { ...linux, os: "darwin", arch: "x64" },
       { ...linux, runtime: { node: ">=24" } },
       { ...linux, archive: { ...linux.archive, size: limits.download + 1 } },
       { ...linux, archive: { ...linux.archive, url: "https://example.com/payload" } },
@@ -230,9 +231,16 @@ describe("distribution identities", () => {
   });
   it("rejects unsupported architectures, Node versions and musl", () => {
     expect(platform(host)).toBe("linux-x64");
+    expect(platform({ ...host, arch: "arm64" })).toBe("linux-arm64");
+    // Windows has payload targets; it needs no C library check.
+    const windows = { ...host, platform: "win32", report: { getReport: () => ({ header: {} }) } };
+    expect(platform(windows)).toBe("win32-x64");
+    expect(platform({ ...windows, arch: "arm64" })).toBe("win32-arm64");
     for (const patch of [
-      { arch: "arm64" },
-      { platform: "win32" },
+      { arch: "riscv64" },
+      { platform: "darwin", arch: "x64" },
+      { platform: "win32", arch: "ia32" },
+      { platform: "freebsd" },
       { versions: { node: "24.21.0" } },
       { versions: { node: "25.0.0" } },
       { report: { getReport: () => ({ header: {} }) } },
@@ -257,6 +265,255 @@ describe("distribution identities", () => {
       stat(join(root, "onnxruntime-node/bin/napi-v6/darwin/arm64/cpu.node")),
     ).rejects.toThrow();
     expect(nativeAllowed("sharp/lib/index.js", "linux", "x64")).toBe(true);
+  });
+});
+describe("application files", () => {
+  it("copies the application and embedding model but never the Laya decision model", async () => {
+    const root = await temp();
+    const application = join(await temp(), "application");
+    for (const path of [
+      "dist/gateway/main.js",
+      "models/provenance.json",
+      "models/jinaai/jina-embeddings-v2-base-code/onnx/model_quantized.onnx",
+      "models/desplega/laya-onnx/english/fp32/encoder.onnx",
+      "models/desplega-other/kept.json",
+      "mcp.default.json",
+      "LICENSE",
+      "NOTICE",
+      "TRADEMARKS.md",
+    ]) {
+      await mkdir(dirname(join(root, path)), { recursive: true });
+      await writeFile(join(root, path), "fixture");
+    }
+    await copyApplication(root, application);
+    expect((await inventory(application)).map((entry) => entry.path).sort()).toEqual([
+      "LICENSE",
+      "NOTICE",
+      "TRADEMARKS.md",
+      "dist/gateway/main.js",
+      "mcp.default.json",
+      "models/desplega-other/kept.json",
+      "models/jinaai/jina-embeddings-v2-base-code/onnx/model_quantized.onnx",
+      "models/provenance.json",
+    ]);
+    await expect(stat(join(application, "models/desplega"))).rejects.toThrow();
+  });
+});
+
+describe("runtime-only dependencies", () => {
+  async function staged() {
+    const root = await temp();
+    const files = {
+      "dist/gateway/main.js": [
+        'import { z } from "zod";',
+        'import "node:fs";',
+        'import path from "path";',
+        'await import("@scope/server/sub.js");',
+        "throw new Error('read from \"unsafe or invalid record\"');",
+      ].join("\n"),
+      "dist/renderer/assets/index.js": 'import "interface-kit";',
+      "dist/shell/main.js": 'import { app } from "electron";',
+      "node_modules/zod/package.json": "{}",
+      "node_modules/zod/index.js": "",
+      "node_modules/zod/index.d.ts": "",
+      "node_modules/zod/index.js.map": "",
+      "node_modules/zod/LICENSE": "",
+      "node_modules/@scope/server/package.json": JSON.stringify({
+        dependencies: { helper: "1" },
+        optionalDependencies: { "not-installed": "1" },
+        peerDependencies: { peer: "1" },
+      }),
+      "node_modules/@scope/server/node_modules/helper/package.json": "{}",
+      "node_modules/@scope/server/node_modules/unused/package.json": "{}",
+      "node_modules/helper/package.json": "{}",
+      "node_modules/peer/package.json": "{}",
+      "node_modules/peer/types.d.mts": "",
+      "node_modules/interface-kit/package.json": "{}",
+      "node_modules/interface-kit/icons/a.js": "",
+      "node_modules/@fonts/plex/package.json": "{}",
+      "node_modules/.bin/tool": "",
+      "node_modules/.package-lock.json": "{}",
+    };
+    for (const [path, content] of Object.entries(files)) {
+      await mkdir(dirname(join(root, path)), { recursive: true });
+      await writeFile(join(root, path), content);
+    }
+    return root;
+  }
+  const listed = async (root) =>
+    (await readdir(join(root, "node_modules"), { recursive: true }))
+      .map((path) => path.split(sep).join("/"))
+      .sort();
+
+  it("reads package names from imports and ignores Node's own modules and prose", () => {
+    expect([
+      ...importedPackages(
+        [
+          'import a from "@scope/name/deep.js";',
+          "export * from 'plain';",
+          'require("req"); require.resolve("res/x"); import("dyn"); import "side";',
+          'import fs from "node:fs"; import p from "path"; import r from "./relative.js";',
+          "const text = 'from \"two words\"';",
+        ].join("\n"),
+      ),
+    ]).toEqual(["@scope/name", "plain", "req", "res", "dyn", "side"]);
+  });
+
+  it("keeps what the backend imports and what those packages depend on", async () => {
+    const root = await staged();
+    const kept = [...(await runtimePackages(root))]
+      .map((path) =>
+        path
+          .slice(root.length + 1)
+          .split(sep)
+          .join("/"),
+      )
+      .sort();
+    expect(kept).toEqual([
+      "node_modules/@scope/server",
+      "node_modules/@scope/server/node_modules/helper",
+      "node_modules/peer",
+      "node_modules/zod",
+    ]);
+  });
+
+  it("removes interface-only packages, command shims, declarations and source maps", async () => {
+    const root = await staged();
+    expect(await pruneToRuntime(root)).toEqual({ kept: 4, packages: 4, files: 3 });
+    expect(await listed(root)).toEqual([
+      ".package-lock.json",
+      "@scope",
+      "@scope/server",
+      "@scope/server/node_modules",
+      "@scope/server/node_modules/helper",
+      "@scope/server/node_modules/helper/package.json",
+      "@scope/server/package.json",
+      "peer",
+      "peer/package.json",
+      "zod",
+      "zod/LICENSE",
+      "zod/index.js",
+      "zod/package.json",
+    ]);
+  });
+
+  it("refuses to prune when the backend's imports cannot be found", async () => {
+    const root = await staged();
+    await writeFile(join(root, "dist/gateway/main.js"), "export {};");
+    await expect(pruneToRuntime(root)).rejects.toThrow("refusing to prune");
+    expect(await listed(root)).toContain("interface-kit/package.json");
+  });
+
+  // The same tree as `staged`, as a lockfile describes it, with a development tool beside it.
+  const locked = () => ({
+    name: "app",
+    version: "1.0.0",
+    lockfileVersion: 3,
+    packages: {
+      "": { name: "app", version: "1.0.0" },
+      "node_modules/zod": { version: "4.0.0", integrity: "sha512-zod" },
+      "node_modules/@scope/server": {
+        version: "2.0.0",
+        integrity: "sha512-server",
+        dependencies: { helper: "1.0.0" },
+        peerDependencies: { peer: "*" },
+        optionalDependencies: { "native-other": "1.0.0" },
+      },
+      "node_modules/@scope/server/node_modules/helper": { version: "1.0.0" },
+      "node_modules/helper": { version: "9.0.0" },
+      "node_modules/peer": { version: "1.0.0", peer: true },
+      "node_modules/native-other": { version: "1.0.0", optional: true, os: ["aix"] },
+      "node_modules/interface-kit": { version: "3.0.0", dependencies: { "kit-icons": "1.0.0" } },
+      "node_modules/kit-icons": { version: "1.0.0" },
+      "node_modules/build-tool": { version: "5.0.0", dev: true },
+    },
+  });
+
+  it("finds in the lockfile what the installed tree would keep, before anything is installed", async () => {
+    const root = await staged();
+    const imports = await backendImports(join(root, "dist"));
+    expect([...imports].sort()).toEqual(["@scope/server", "zod"]);
+    expect([...lockedRuntimePackages(locked(), imports)].sort()).toEqual([
+      "node_modules/@scope/server",
+      // The copy nested in the package that asks wins over the one at the top, as in Node.
+      "node_modules/@scope/server/node_modules/helper",
+      "node_modules/native-other",
+      "node_modules/peer",
+      "node_modules/zod",
+    ]);
+    // A development tool is never a runtime package, even when the backend names it.
+    expect([...lockedRuntimePackages(locked(), ["build-tool", "absent"])]).toEqual([]);
+  });
+
+  it("writes an install of the runtime packages alone, each as the lockfile pins it", () => {
+    const lock = locked();
+    const manifest = {
+      name: "app",
+      version: "1.0.0",
+      type: "module",
+      scripts: { build: "tsc" },
+      dependencies: { zod: "^4.0.0", "@scope/server": "2.0.0", "interface-kit": "3.0.0" },
+      devDependencies: { "build-tool": "5.0.0" },
+      overrides: { helper: "1.0.0" },
+    };
+    const kept = lockedRuntimePackages(lock, ["zod", "@scope/server"]);
+    const slim = runtimeInstall(manifest, lock, kept);
+    expect(slim.manifest).toEqual({
+      name: "app",
+      version: "1.0.0",
+      type: "module",
+      dependencies: { zod: "^4.0.0", "@scope/server": "2.0.0" },
+      // The lockfile was resolved under the overrides, so npm must read it under them too.
+      overrides: { helper: "1.0.0" },
+    });
+    expect(Object.keys(slim.lock.packages).sort()).toEqual(["", ...kept].sort());
+    expect(slim.lock.packages[""]).toEqual({
+      name: "app",
+      version: "1.0.0",
+      dependencies: { zod: "^4.0.0", "@scope/server": "2.0.0" },
+    });
+    for (const key of kept) expect(slim.lock.packages[key]).toBe(lock.packages[key]);
+    expect(slim.lock.lockfileVersion).toBe(3);
+  });
+
+  it("reads the interface packages' notices from the checkout, held to the locked versions", async () => {
+    const root = await staged();
+    const modules = join(root, "node_modules");
+    const lock = locked();
+    const kept = lockedRuntimePackages(lock, ["zod", "@scope/server"]);
+    for (const [path, content] of Object.entries({
+      "interface-kit/package.json": '{"name":"interface-kit","version":"3.0.0"}',
+      "interface-kit/LICENSE": "kit licence",
+      "interface-kit/node_modules/inner/LICENSE": "another package's licence",
+      "kit-icons/package.json": '{"name":"kit-icons","version":"1.0.0"}',
+      "kit-icons/NOTICE.md": "icons notice",
+      "kit-icons/lib/index.js": "",
+      "helper/package.json": '{"name":"helper","version":"9.0.0"}',
+      "build-tool/package.json": '{"name":"build-tool","version":"5.0.0"}',
+      "build-tool/LICENSE": "never shipped",
+    })) {
+      await mkdir(dirname(join(modules, path)), { recursive: true });
+      await writeFile(join(modules, path), content);
+    }
+    const output = join(root, "notices");
+    // interface-kit, kit-icons and the unused top-level helper; never a development tool.
+    expect(await checkoutNotices(modules, lock, kept, output)).toBe(3);
+    expect(
+      (await readdir(output, { recursive: true })).map((path) => path.split(sep).join("/")).sort(),
+    ).toEqual(["interface-kit", "interface-kit/LICENSE", "kit-icons", "kit-icons/NOTICE.md"]);
+
+    // A checkout that holds another version, or lacks a package, stops the build.
+    await writeFile(
+      join(modules, "kit-icons/package.json"),
+      '{"name":"kit-icons","version":"1.0.1"}',
+    );
+    await expect(checkoutNotices(modules, lock, kept, output)).rejects.toThrow(
+      "node_modules/kit-icons is 1.0.1 in this checkout, but the lockfile pins 1.0.0",
+    );
+    await rm(join(modules, "kit-icons"), { recursive: true });
+    await expect(checkoutNotices(modules, lock, kept, output)).rejects.toThrow(
+      "node_modules/kit-icons is not installed in this checkout",
+    );
   });
 });
 it("verifies and extracts a self-contained payload into owned staging in a path with spaces", async () => {
@@ -456,70 +713,7 @@ it("round-trips long UTF-8 paths and contained links", async () => {
   await extractArchive(join(root, "archive"), join(root, "out"), join(root, "tar"));
   expect(await readFile(join(root, "out/link"), "utf8")).toBe("content");
 });
-it("packs only builtins bootstrap files with both exact descriptors and strict setup CLI", async () => {
-  const f = await fixture();
-  const input = join(f.parent, "descriptors");
-  await mkdir(input);
-  const mac = value("darwin", "arm64");
-  mac.archive.size = f.expected.archive.size;
-  mac.archive.sha256 = f.expected.archive.sha256;
-  for (const d of [f.expected, mac]) {
-    await writeFile(join(input, `${d.os}-${d.arch}.json`), JSON.stringify(d));
-    await cp(f.archive, join(input, d.archive.name));
-  }
-  const root = join(f.parent, "repository");
-  await mkdir(root);
-  await cp("scripts", join(root, "scripts"), { recursive: true });
-  for (const name of ["LICENSE", "NOTICE", "TRADEMARKS.md"]) await cp(name, join(root, name));
-  await writeFile(
-    join(root, "package.json"),
-    JSON.stringify({ name: "code60", version: "0.4.1", license: "Apache-2.0" }),
-  );
-  await cp("build/distribution", join(root, "build/distribution"), { recursive: true });
-  const archive = await packageBootstrap(root, input);
-  const result = await execute("tar", ["-tzf", archive]);
-  expect(result.stdout).not.toMatch(/node_modules|dist\/|models\/|test\//);
-  expect(result.stdout).not.toMatch(/credential|network-policy|application\/|gateway\/|renderer\//);
-  expect(result.stdout).toContain("lib/runtime/platform/installation-removal.js");
-  expect(result.stdout).toContain("lib/runtime/management/removal-support.js");
-  const unpack = join(f.parent, "unpack");
-  await mkdir(unpack);
-  await execute("tar", ["-xzf", archive, "-C", unpack]);
-  const manifest = JSON.parse(await readFile(join(unpack, "package/package.json"), "utf8"));
-  expect(manifest.private).toBe(true);
-  expect(manifest.dependencies).toBeUndefined();
-  expect(manifest.scripts).toBeUndefined();
-  expect(
-    (
-      await execute(process.execPath, [join(unpack, "package/bin/code60.mjs"), "--version"])
-    ).stdout.trim(),
-  ).toBe("0.4.1");
-  await expect(
-    execute(process.execPath, [join(unpack, "package/bin/code60.mjs"), "setup", "--unexpected"]),
-  ).rejects.toMatchObject({ code: 1 });
-  expect((await stat(archive)).size).toBeLessThan(1024 ** 2);
-  const tarball = await readFile(archive);
-  const registryResult = await readStableBootstrap({
-    parent: f.parent,
-    transport: (url) =>
-      Readable.from([
-        url.endsWith("/latest")
-          ? JSON.stringify({
-              name: "code60",
-              version: "0.4.1",
-              dist: {
-                tarball: "https://registry.npmjs.org/code60/-/code60-0.4.1.tgz",
-                integrity: `sha512-${createHash("sha512").update(tarball).digest("base64")}`,
-              },
-            })
-          : tarball,
-      ]),
-  });
-  expect(registryResult.descriptor).toEqual(process.platform === "darwin" ? mac : f.expected);
-  await writeFile(join(input, mac.archive.name), "changed");
-  await expect(packageBootstrap(root, input)).rejects.toThrow("checksum");
-});
-it("round-trips empty, small, and large archive entries at custom compression levels and updates fixture inventory incrementally", async () => {
+it("round-trips empty, small, and large archive entries at custom compression levels", async () => {
   const root = await temp();
   const source = join(root, "source");
   await mkdir(join(source, "nested"), { recursive: true });
@@ -534,20 +728,11 @@ it("round-trips empty, small, and large archive entries at custom compression le
   const out = join(root, "out");
   await extractArchive(archive, out, join(root, "fast.tar"));
   expect((await stat(join(out, "empty.txt"))).size).toBe(0);
-  expect((await stat(join(out, "nested/small.sh"))).mode & 0o111).toBeTruthy();
+  // Windows files carry no executable bit.
+  if (process.platform !== "win32")
+    expect((await stat(join(out, "nested/small.sh"))).mode & 0o111).toBeTruthy();
   expect(await readFile(join(out, "large.bin"))).toEqual(large);
   expect(await readFile(join(out, "run.sh"), "utf8")).toBe("#!/bin/sh\necho ok\n");
-
-  const [hostOs, hostArch] = platform().split("-");
-  const f = await fixture(hostOs, hostArch);
-  const candidate = await updateFixture(f.expected, f.parent, () => createReadStream(f.archive));
-  const acquired = await acquirePayload(candidate.descriptor, {
-    parent: f.parent,
-    transport: () => createReadStream(candidate.archive),
-  });
-  const metadata = JSON.parse(await readFile(join(acquired.root, "payload.json"), "utf8"));
-  await rm(join(acquired.root, "payload.json"));
-  expect(metadata.files).toEqual(await inventory(acquired.root));
 });
 
 it("rejects intermediate symlink traversal, cyclic symlink chains, and malformed PAX records in extractArchive", async () => {

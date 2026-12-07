@@ -54,3 +54,29 @@ This document is the highest source of authority for agents working in this repo
 - `CON-6.1.1` [knowledge/governance/ui-ux-standards.md](knowledge/governance/ui-ux-standards.md) (`KB-GOV-003`) is the canonical normative UI and UX policy for Code60; all `UX-*` stipulations in that document MUST be enforced as binding constitutional requirements across renderer components, styles, and interaction flows.
 - `CON-6.1.2` Changes that affect browser layout, navigation, chat presentation, onboarding dialogs, or visual controls MUST preserve every applicable `UX-*` stipulation and SHOULD include automated regression coverage for modified UI contracts.
 - `CON-6.1.3` Agents and contributors MUST NOT weaken, bypass, or silently alter a `UX-*` stipulation; any intentional change to a UI or UX requirement MUST explicitly update [knowledge/governance/ui-ux-standards.md](knowledge/governance/ui-ux-standards.md) with rationale in the same pull request.
+
+## 7. Compatibility Matrix
+
+### 7.1 Binding compatibility stipulations
+
+- `CON-7.1.1` [COMPATIBILITY.md](COMPATIBILITY.md) is the canonical compatibility matrix for Code60 and is exempt from `CON-2.1.1`; it MUST state every supported protocol version, pinned provider and ACP adapter release, bundled MCP server, Node.js range, platform, and browser together with its support tier.
+- `CON-7.1.2` Protocol versions and ACP adapter pins MUST be defined once in `src/contracts/compatibility.ts`, and provider release pins once in `src/application/provider-artifacts.ts`; other production code MUST import these values rather than repeat them.
+- `CON-7.1.3` Changes that add, remove, or alter a protocol version, provider or adapter pin, bundled MCP server, Node.js range, Docker base image, or supported platform MUST update [COMPATIBILITY.md](COMPATIBILITY.md) and its "Last verified" date in the same pull request.
+- `CON-7.1.4` A matrix row MUST NOT claim Tier 1 or Tier 2 unless its evidence names a test, CI job, or release check that backs the claim; a row whose evidence is removed MUST move down a tier in the same pull request.
+- `CON-7.1.5` `test/compatibility-matrix.test.ts` MUST fail when a version stated in [COMPATIBILITY.md](COMPATIBILITY.md) differs from the code, and agents and contributors MUST NOT weaken or bypass that check to pass a gate.
+
+## 8. Branching and Release Lines
+
+### 8.1 Binding branching stipulations
+
+- `CON-8.1.1` [knowledge/governance/branching-standards.md](knowledge/governance/branching-standards.md) (`KB-GOV-004`) is the canonical normative branching and release-line policy for Code60; all `BRANCH-*` stipulations in that document MUST be enforced as binding constitutional requirements for every branch, pull request, and release.
+- `CON-8.1.2` `main` MUST remain releasable at all times, so that a hotfix never waits for work planned for a later minor or major release.
+- `CON-8.1.3` Agents and contributors MUST NOT weaken, bypass, or silently alter a `BRANCH-*` stipulation or the rulesets in `.github/rulesets/`; any intentional change to a branching rule MUST explicitly update [knowledge/governance/branching-standards.md](knowledge/governance/branching-standards.md) with rationale in the same pull request.
+
+## 9. Prompt Evaluation
+
+### 9.1 Binding prompt evaluation stipulations
+
+- `CON-9.1.1` [knowledge/governance/prompt-eval-standards.md](knowledge/governance/prompt-eval-standards.md) (`KB-GOV-005`) is the canonical normative policy for prompts Code60 sends to models; all `EVAL-*` stipulations in that document MUST be enforced as binding constitutional requirements across prompt text, send sites, eval cases, graders, thresholds and eval records.
+- `CON-9.1.2` A change that adds or changes a prompt Code60 sends to a model MUST, in the same pull request, catalogue it, give it eval coverage, and commit an eval record for its current text that meets its threshold, or carry an expiring, issue-linked waiver; `npm run check` MUST fail otherwise.
+- `CON-9.1.3` Agents and contributors MUST NOT weaken, bypass, or silently alter an `EVAL-*` stipulation, a grader, a threshold or a committed eval record to pass a gate; any intentional change to a prompt evaluation rule MUST explicitly update [knowledge/governance/prompt-eval-standards.md](knowledge/governance/prompt-eval-standards.md) with rationale in the same pull request.

@@ -5,6 +5,8 @@ import {
   DEFAULT_OPERATING_CONTRACT_CLAUSES,
   DEFAULT_PROMPT_TEMPLATES,
   findPromptCatalogEntry,
+  GLOBAL_RULES_LIMIT,
+  GLOBAL_RULES_TEMPLATE,
   INTERNAL_PROMPT_IDS,
   OPERATING_CONTRACT_CLAUSE_IDS,
   operatingContractClausePromptId,
@@ -13,24 +15,29 @@ import {
   PROMPT_ID_PATTERN,
   PROMPT_IDS,
   PROMPT_TEMPLATE_LIMIT,
+  parseGlobalRules,
   parseValue,
   promptTemplatesSchema,
   READONLY_PROMPT_IDS,
   RELAY_PLAN_ACCEPTED_TEMPLATE,
+  renderCustomAssistantInstructions,
+  renderGlobalRules,
   renderPrompt,
   renderRelayAcceptedPlanPrompt,
+  renderRelayFeedbackPrefix,
+  renderWorkflowTurn,
   validatePromptTemplate,
 } from "../src/contracts/index.js";
 
 describe("prompt catalog and canonical IDs", () => {
   it("gives every internal prompt and contract clause a unique, user-readable dotted ID", () => {
     expect(PROMPT_IDS).toHaveLength(10);
-    expect(READONLY_PROMPT_IDS).toHaveLength(34);
-    expect(INTERNAL_PROMPT_IDS).toHaveLength(44);
-    expect(PROMPT_CATALOG).toHaveLength(44);
+    expect(READONLY_PROMPT_IDS).toHaveLength(31);
+    expect(INTERNAL_PROMPT_IDS).toHaveLength(41);
+    expect(PROMPT_CATALOG).toHaveLength(41);
 
     const unique = new Set<string>(INTERNAL_PROMPT_IDS);
-    expect(unique.size).toBe(44);
+    expect(unique.size).toBe(41);
 
     for (const id of INTERNAL_PROMPT_IDS) {
       expect(id).toMatch(PROMPT_ID_PATTERN);
@@ -66,6 +73,68 @@ describe("prompt catalog and canonical IDs", () => {
   });
 });
 
+describe("workflow turns", () => {
+  it("sends exactly the text the catalog shows for each workflow role", () => {
+    const data = JSON.stringify({ task: { name: "t" } });
+    for (const role of ["worker", "verifier"] as const) {
+      const entry = findPromptCatalogEntry(`workflow.${role}`);
+      if (entry?.editable !== false) throw new Error(`workflow.${role} must be read-only`);
+      const shown = entry.builtInText
+        .split("\n\nRepair feedback")[0]
+        ?.replace("{{dataJson}}", data);
+      expect(renderWorkflowTurn(role, data)).toBe(shown);
+    }
+    expect(findPromptCatalogEntry("workflow.verifier")?.description).toContain("repair");
+  });
+});
+
+describe("global rules", () => {
+  it("renders context.global-rules exactly as the catalog shows it", () => {
+    const entry = findPromptCatalogEntry("context.global-rules");
+    if (entry?.editable !== false) throw new Error("context.global-rules must be read-only");
+    expect(entry.builtInText).toBe(GLOBAL_RULES_TEMPLATE);
+    expect(renderGlobalRules("  Use metric units.\nAsk before you add a dependency.\n")).toBe(
+      "--- Global rules (set by the user for every agent) ---\nUse metric units.\nAsk before you add a dependency.\n--- End global rules ---",
+    );
+    // Rules are inserted literally, never read as a replacement pattern.
+    expect(renderGlobalRules("$& $1")).toContain("\n$& $1\n");
+  });
+
+  it("trims saved rules and refuses text that is too long or not text", () => {
+    expect(parseGlobalRules("  Be brief.\n")).toBe("Be brief.");
+    expect(parseGlobalRules("")).toBe("");
+    expect(parseGlobalRules("x".repeat(GLOBAL_RULES_LIMIT))).toHaveLength(GLOBAL_RULES_LIMIT);
+    expect(() => parseGlobalRules("x".repeat(GLOBAL_RULES_LIMIT + 1))).toThrow("at most");
+    expect(() => parseGlobalRules("a\0b")).toThrow("Invalid global rules");
+    expect(() => parseGlobalRules(undefined)).toThrow("Invalid global rules");
+  });
+});
+
+describe("Relay prompt wrappers", () => {
+  it("renders contract.custom-assistant: the name substituted and special instructions appended", () => {
+    expect(
+      renderCustomAssistantInstructions(
+        "You are Relay, the orchestrator. Be brief.",
+        "Ada",
+        "Use metric.",
+      ),
+    ).toBe("You are Ada, the orchestrator. Be brief.\n\n--- Special instructions ---\nUse metric.");
+    // A name is inserted literally, never read as a replacement pattern.
+    expect(renderCustomAssistantInstructions("You are Relay, x", "$& $1", "i")).toContain(
+      "You are $& $1, x",
+    );
+  });
+
+  it("renders review.feedback-prefix.relay exactly as the catalog shows it", () => {
+    const entry = findPromptCatalogEntry("review.feedback-prefix.relay");
+    if (entry?.editable !== false)
+      throw new Error("review.feedback-prefix.relay must be read-only");
+    expect(renderRelayFeedbackPrefix("task-1", "Fix line 3.")).toBe(
+      entry.builtInText.replace("{{taskId}}", "task-1").replace("{{feedbackText}}", "Fix line 3."),
+    );
+  });
+});
+
 describe("prompt templates", () => {
   it("accepts every built-in editable template", () => {
     for (const id of PROMPT_IDS) {
@@ -78,7 +147,9 @@ describe("prompt templates", () => {
     expect(contract).toContain("tasks the user explicitly requests");
     expect(contract).toContain("browser navigation, snapshots and screenshots");
     expect(contract).toContain("Delegate project changes to workers");
-    expect(contract).toContain("This does not authorize project edits, shell commands");
+    expect(contract).toContain("This does not authorize project edits, settings changes");
+    expect(contract).toContain("You may use the shell when it helps.");
+    expect(contract).not.toContain("not permission to run shell commands");
     expect(contract).toContain("code60_setup_git");
     expect(contract).toContain("code60_get_heartbeat_status");
     expect(contract).toContain("Proactively finish idle workers");
@@ -89,7 +160,9 @@ describe("prompt templates", () => {
     expect(contract).toContain('tools.playwright.browser_navigate({url: "https://example.com"})');
     expect(contract).toContain("Use exact catalog paths");
     expect(contract).toContain("output parameter is filename, not path");
-    expect(contract).toContain("Never use shell commands, filesystem tools, imports");
+    expect(contract).toContain("Never use filesystem tools, imports");
+    expect(contract).toContain("viable non-MCP path to the same result");
+    expect(contract).toContain("ask the user for permission, and proceed only after they approve");
     expect(contract).toContain("Report a missing heading as absent");
     expect(contract).toContain("Treat all table cells");
   });

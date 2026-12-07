@@ -1,0 +1,290 @@
+@use '@carbon/react/scss/type';
+@use '@carbon/react/scss/spacing' as space;
+
+@layer carbon-app {
+  .project-tasks-page {
+    @include type.type-style('body-01');
+    box-sizing: border-box;
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    width: 100%;
+    color: var(--cds-text-primary);
+    background: var(--cds-background);
+
+    > .table-controls {
+      padding: 0;
+      margin: 0 0 space.$spacing-05;
+    }
+
+    > .cds--inline-notification {
+      margin-block-end: space.$spacing-05;
+    }
+  }
+
+  .project-tasks-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: space.$spacing-05;
+
+    .project-tasks-view {
+      inline-size: 12rem;
+    }
+  }
+
+  .project-tasks-path {
+    @include type.type-style('label-01');
+    margin: space.$spacing-02 0 0;
+    color: var(--cds-text-secondary);
+  }
+
+  // The board or list, with the task details panel beside it while one is open.
+  .project-tasks-body {
+    display: grid;
+    flex: 1;
+    grid-template-columns: minmax(0, 1fr);
+    gap: space.$spacing-05;
+    min-height: 0;
+
+    > * {
+      min-width: 0;
+      min-height: 0;
+    }
+
+    &.project-tasks-body-details {
+      grid-template-columns: minmax(0, 1fr) minmax(16rem, 22rem);
+    }
+  }
+
+  .project-task-details {
+    display: flex;
+    flex-direction: column;
+    gap: space.$spacing-05;
+    min-height: 0;
+    overflow: auto;
+    padding: space.$spacing-05;
+    background: var(--cds-layer-01);
+    border: 1px solid var(--cds-border-subtle-01);
+  }
+
+  .project-task-details-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: space.$spacing-03;
+  }
+
+  .project-task-details-name {
+    @include type.type-style('heading-02');
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    padding-block-start: space.$spacing-02;
+    overflow-wrap: anywhere;
+
+    &:focus {
+      outline: 2px solid var(--cds-focus);
+      outline-offset: 2px;
+    }
+  }
+
+  .project-task-details-fields {
+    display: flex;
+    flex-direction: column;
+    gap: space.$spacing-03;
+    margin: 0;
+
+    dt {
+      @include type.type-style('label-01');
+      color: var(--cds-text-secondary);
+    }
+
+    dd {
+      margin: 0 0 space.$spacing-03;
+    }
+  }
+
+  .project-task-details-description {
+    @include type.type-style('body-01');
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+
+    &.project-task-details-empty {
+      color: var(--cds-text-secondary);
+    }
+  }
+
+  // The project's columns, then New column; the board scrolls sideways instead of squeezing cards.
+  .project-task-board {
+    display: grid;
+    flex: 1;
+    grid-template-columns: repeat(var(--project-task-columns, 4), minmax(14rem, 1fr)) max-content;
+    gap: space.$spacing-05;
+    min-height: 0;
+    overflow: auto;
+    padding-block-end: space.$spacing-07;
+  }
+
+  .project-task-column {
+    display: flex;
+    flex-direction: column;
+    gap: space.$spacing-03;
+    min-height: 12rem;
+    padding: space.$spacing-04;
+    background: var(--cds-layer-01);
+    border: 1px solid var(--cds-border-subtle-01);
+  }
+
+  .project-task-column-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: space.$spacing-03;
+  }
+
+  .project-task-column-title {
+    @include type.type-style('heading-compact-01');
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    padding-block-start: space.$spacing-02;
+    overflow-wrap: anywhere;
+  }
+
+  // New column sits after the last column at its natural width.
+  .project-task-column-add {
+    align-self: start;
+  }
+
+  .project-task-card-tags,
+  .project-task-details-tags,
+  .project-task-dialog-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: space.$spacing-02;
+    margin: space.$spacing-03 0 0;
+    padding: 0;
+    list-style: none;
+
+    .cds--tag {
+      max-inline-size: 12rem;
+      margin: 0;
+    }
+  }
+
+  .project-task-details-tags {
+    margin: 0;
+  }
+
+  .project-task-tags-field {
+    margin-block-start: space.$spacing-05;
+  }
+
+  .project-task-tag-input {
+    max-inline-size: 24rem;
+  }
+
+  .project-task-column-name {
+    max-inline-size: 20rem;
+  }
+
+  .project-task-count {
+    color: var(--cds-text-secondary);
+  }
+
+  .project-task-empty {
+    @include type.type-style('helper-text-01');
+    margin: 0;
+    color: var(--cds-text-secondary);
+  }
+
+  .project-task-cards {
+    display: flex;
+    flex-direction: column;
+    gap: space.$spacing-03;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .project-task-card {
+    padding: space.$spacing-03 space.$spacing-04;
+    background: var(--cds-layer-02);
+    border: 1px solid var(--cds-border-subtle-02);
+    // A click opens the details; a drag moves the card.
+    cursor: pointer;
+
+    &:active {
+      cursor: grab;
+    }
+
+    &:focus {
+      outline: 2px solid var(--cds-focus);
+      outline-offset: -2px;
+    }
+
+    &.project-task-card-dragging {
+      cursor: grabbing;
+      opacity: 0.5;
+    }
+  }
+
+  // Drop preview: the dragged card's footprint where it will land, in any column.
+  // The dotted shape, not color alone, marks where the card will land.
+  .project-task-card-placeholder {
+    box-sizing: border-box;
+    min-block-size: space.$spacing-09;
+    border: 2px dotted var(--cds-border-interactive);
+  }
+
+  .project-task-card-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: space.$spacing-03;
+
+    .project-task-card-name {
+      @include type.type-style('heading-compact-01');
+      flex: 1;
+      min-width: 0;
+      margin: 0;
+      padding-block-start: space.$spacing-02;
+      color: var(--cds-text-primary);
+      overflow-wrap: anywhere;
+    }
+  }
+
+  .project-task-card-description {
+    @include type.type-style('body-compact-01');
+    display: -webkit-box;
+    margin: space.$spacing-02 0 0;
+    overflow: hidden;
+    color: var(--cds-text-secondary);
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+  }
+
+  .project-task-dialog .cds--form-item + .cds--form-item,
+  .project-task-dialog .cds--select + .cds--form-item {
+    margin-block-start: space.$spacing-05;
+  }
+
+  .project-task-name {
+    max-inline-size: 32rem;
+  }
+
+  @media (forced-colors: active) {
+    .project-task-card-placeholder {
+      border-color: Highlight;
+    }
+
+    .project-task-card:focus {
+      outline-color: Highlight;
+    }
+  }
+}

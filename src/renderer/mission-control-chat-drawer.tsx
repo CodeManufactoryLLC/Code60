@@ -20,7 +20,9 @@ export type MissionControlChatContext = Pick<
   | "transcripts"
   | "workerId"
   | "splash"
-  | "showPicker"
+  | "busy"
+  | "openProjectFolder"
+  | "connectDatabase"
   | "notify"
   | "openReview"
   | "fileAction"
@@ -58,7 +60,6 @@ export function MissionControlChatDrawer({
   const selectionPending = navigation.projectPending || navigation.conversationPending;
   const conversationActive = active && !splash && !selectionPending;
   const database = project.scope.database;
-  const directory = project.scope.project;
   const activeWorkerRun = workerId
     ? snapshot?.runs.find((run) => run.record.id === workerId)
     : undefined;
@@ -152,13 +153,6 @@ export function MissionControlChatDrawer({
           }
           database={activeChat?.kind === "relay" ? null : database}
           commands={activeChat?.kind === "relay" ? [] : (snapshot?.commands ?? [])}
-          project={
-            activeChat?.kind === "relay"
-              ? null
-              : (snapshot?.openProjects?.find((item) => item.id === activeChat?.projectId)?.path ??
-                directory ??
-                null)
-          }
           runs={snapshot?.runs ?? []}
           reviews={snapshot?.reviews ?? []}
           onReview={(reviewId) => {

@@ -71,12 +71,12 @@ describe("history restoration through shared navigation", () => {
   it.each([false, true])("reverts failed restores (throws=%s)", async (throws) => {
     const { recorder, dependencies, history } = setup({ page: "chat", chat: "chat-a" });
     recorder.observe({ page: "home" });
-    if (throws) dependencies.navigation.open.mockRejectedValueOnce(new Error("Selection failed"));
+    if (throws) dependencies.navigation.open.mockRejectedValueOnce(new Error("Selection failed."));
     else dependencies.navigation.open.mockResolvedValueOnce(false);
     history().back();
     await vi.runAllTimersAsync();
     expect(dependencies.setError).toHaveBeenCalledWith(
-      throws ? "Selection failed" : "Unable to restore navigation destination.",
+      throws ? "Selection failed." : "Could not reopen that page.",
     );
     expect(recorder.history.index).toBe(1);
   });

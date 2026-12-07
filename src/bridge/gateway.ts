@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isAbsoluteLocalPath } from "../contracts/index.js";
 
 z.config({ jitless: true });
 export const GATEWAY_VERSION = 1;
@@ -11,16 +12,12 @@ export const GATEWAY_LIMITS = {
   pairingMs: 60_000,
   sessionMs: 12 * 60 * 60_000,
   interactionMs: 120_000,
+  maxChooserMs: 30 * 60_000,
 } as const;
-export type PickKind = "folder" | "database-open" | "database-create";
+export type PickKind = "folder" | "repository" | "database-open" | "database-create";
 export const confirmationPresentation = {
   "open-project": { title: "Open project?", action: "Open project", danger: false },
   "open-search-project": { title: "Open this project?", action: "Open project", danger: false },
-  "use-repository": {
-    title: "Use this automation repository?",
-    action: "Use repository",
-    danger: false,
-  },
   "test-mcp": { title: "Test MCP server?", action: "Test connection", danger: false },
   "open-link": { title: "Open web link?", action: "Open link", danger: false },
   "share-memory": { title: "Share this memory globally?", action: "Share memory", danger: false },
@@ -30,17 +27,7 @@ export const confirmationPresentation = {
     action: "Recover changes",
     danger: false,
   },
-  "install-scheduler": {
-    title: "Install Scheduling Service?",
-    action: "Install service",
-    danger: false,
-  },
-  "repair-scheduler": {
-    title: "Repair Scheduling Service?",
-    action: "Repair service",
-    danger: false,
-  },
-  "start-scheduler": { title: "Start Scheduling Service?", action: "Start service", danger: false },
+  "clone-code60": { title: "Clone Code60?", action: "Clone Code60", danger: false },
   "clear-logs": { title: "Clear logs?", action: "Clear logs", danger: true },
   "clear-usage": { title: "Clear usage history?", action: "Clear usage history", danger: true },
   "stop-backend": { title: "Stop Code60 Backend?", action: "Stop backend", danger: true },
@@ -53,8 +40,13 @@ export const confirmationPresentation = {
   },
   "undo-request": { title: "Undo this request?", action: "Undo request", danger: true },
   "replace-database": { title: "Replace database?", action: "Replace database", danger: true },
-  "clear-history": { title: "Clear project history?", action: "Clear history", danger: true },
+  "clear-history": {
+    title: "Clear recent projects?",
+    action: "Clear recent projects",
+    danger: true,
+  },
   "close-project": { title: "Close project?", action: "Close project", danger: true },
+  "remove-project": { title: "Remove project?", action: "Remove project", danger: true },
   "stop-folder": { title: "Stop folder?", action: "Stop folder", danger: true },
   "delete-configuration": {
     title: "Delete run configuration?",
@@ -62,6 +54,17 @@ export const confirmationPresentation = {
     danger: true,
   },
   "delete-command": { title: "Delete command?", action: "Delete command", danger: true },
+  "delete-project-task": { title: "Delete task?", action: "Delete task", danger: true },
+  "delete-project-task-column": {
+    title: "Delete column?",
+    action: "Delete column",
+    danger: true,
+  },
+  "archive-openspec-change": {
+    title: "Archive OpenSpec change?",
+    action: "Archive change",
+    danger: false,
+  },
   "reset-prompt": { title: "Reset prompt template?", action: "Reset template", danger: true },
   "discard-worktree": { title: "Discard this worktree?", action: "Discard worktree", danger: true },
   "enable-retention": {
@@ -77,28 +80,70 @@ export const confirmationPresentation = {
   },
   "delete-automation": { title: "Delete automation?", action: "Delete automation", danger: true },
   "undo-changes": { title: "Undo reviewed changes?", action: "Undo changes", danger: true },
-  "stop-scheduler": { title: "Stop Scheduling Service?", action: "Stop service", danger: true },
-  "uninstall-scheduler": {
-    title: "Uninstall Scheduling Service?",
-    action: "Uninstall service",
-    danger: true,
-  },
 } as const;
 export type ConfirmationId = keyof typeof confirmationPresentation;
+export interface ProjectConfirmContext {
+  path: string;
+  gitStatus: "ready" | "not_repository" | "no_commits" | "missing" | "unavailable";
+  gitMessage?: string;
+  hasMcpConfig: boolean;
+  autoApproveEnabled: boolean;
+  restricted?: {
+    level: "warn";
+    reason: string;
+  };
+}
 export type Interaction = { id: string; title: string; detail: string } & (
-  | { kind: "confirm"; presentation: ConfirmationId; picker?: never }
-  | { kind: "pick"; picker: PickKind; presentation?: never }
+  | {
+      kind: "confirm";
+      presentation: ConfirmationId;
+      projectContext?: ProjectConfirmContext;
+      picker?: never;
+    }
+  | { kind: "pick"; picker: PickKind; presentation?: never; projectContext?: never }
 );
-interface Choice {
+type ChoiceKind = "directory" | "file" | "symlink-in-root" | "symlink-outside-root";
+type ChoiceAccess = "ok" | "denied";
+export type ChoiceRestriction = "none" | "blocked" | "warn";
+export interface Choice {
   id: string;
   name: string;
   directory: boolean;
+  kind?: ChoiceKind;
+  access?: ChoiceAccess;
+  restriction?: ChoiceRestriction;
+  restrictionReason?: string;
+  isGitRepo?: boolean;
+  hasMcpConfig?: boolean;
+  alreadyOpen?: boolean;
+  unavailable?: boolean;
+  unavailableReason?: string;
+  symlinkHint?: string;
+}
+export interface ChooserDiagnostic {
+  category: "macos-tcc" | "posix-permission";
+  message: string;
+  runtimePath?: string;
+  folderLabel?: string;
+}
+export interface ChooserRootSummary {
+  path: string;
+  available: boolean;
+  reason?: string;
 }
 export interface Choices {
   directory: string;
-  breadcrumbs?: { id: string; label: string }[];
+  isRootsView?: boolean;
+  breadcrumbs?: { id?: string; label: string }[];
   entries: Choice[];
   truncated: boolean;
+  nextOffset?: number;
+  totalCount?: number;
+  showHidden?: boolean;
+  roots?: ChooserRootSummary[];
+  diagnostic?: ChooserDiagnostic;
+  currentRestriction?: { level: "blocked" | "warn"; reason: string };
+  autoApproveEnabled?: boolean;
 }
 export const operationRequestSchema = z.strictObject({
   id: z.uuid(),
@@ -110,6 +155,8 @@ export const interactionAnswerSchema = z.strictObject({
   accepted: z.boolean(),
   choice: z.uuid().optional(),
   filename: z.string().min(1).max(200).optional(),
+  disableAutoApprove: z.boolean().optional(),
+  acknowledgeWarning: z.boolean().optional(),
 });
 export const pairingRequestSchema = z.strictObject({
   code: z.string().regex(/^(?:[a-f0-9]{16}|[0-9]{3}-?[0-9]{3})$/),
@@ -119,10 +166,39 @@ export const connectionRequestSchema = z.strictObject({ version: z.literal(GATEW
 export const connectionStatusSchema = z.strictObject({
   version: z.literal(GATEWAY_VERSION),
   requirePairing: z.boolean(),
+  /** Present only for a loopback page while contributor dev telemetry is on (SEC-3.3). */
+  devTelemetry: z.literal(true).optional(),
 });
 export const pairingPolicySchema = z.strictObject({ requirePairing: z.boolean() });
+const absoluteRootPathSchema = z
+  .string()
+  .min(1)
+  .max(4096)
+  .refine((value) => isAbsoluteLocalPath(value) && !value.includes("\0"), {
+    message: "Workspace root must be an absolute path without NUL characters.",
+  });
+export const rootsManagementRequestSchema = z.discriminatedUnion("action", [
+  z.strictObject({ action: z.literal("list") }),
+  z.strictObject({ action: z.literal("add"), path: absoluteRootPathSchema }),
+  z.strictObject({ action: z.literal("remove"), path: absoluteRootPathSchema }),
+]);
+export type RootsManagementRequest = z.infer<typeof rootsManagementRequestSchema>;
+const workspaceRootStatusSchema = z.strictObject({
+  path: z.string().min(1).max(4096),
+  canonical: z.string().min(1).max(4096).optional(),
+  available: z.boolean(),
+  reason: z.string().max(400).optional(),
+});
+export type WorkspaceRootStatus = z.infer<typeof workspaceRootStatusSchema>;
+export const rootsStatusSchema = z.strictObject({
+  roots: z.array(z.string().min(1).max(4096)).min(1).max(32),
+  items: z.array(workspaceRootStatusSchema).min(1).max(32),
+  live: z.boolean(),
+  managedByEnv: z.boolean().optional(),
+});
+export type RootsStatus = z.infer<typeof rootsStatusSchema>;
 export const gatewaySettingsSchema = z.strictObject({
-  roots: z.array(z.string().min(1).max(4096)).min(1).max(32).optional(),
+  roots: z.array(absoluteRootPathSchema).min(1).max(32).optional(),
   requirePairing: z.boolean().optional(),
   webServerEnabled: z.boolean().optional(),
 });
@@ -132,6 +208,9 @@ export const chooserRequestSchema = z.strictObject({
   directory: z.uuid().optional(),
   createDirectory: z.string().min(1).max(200).optional(),
   filter: z.string().max(120).optional(),
+  showHidden: z.boolean().optional(),
+  offset: z.number().int().min(0).max(50_000).optional(),
+  rootsView: z.boolean().optional(),
 });
 export type InteractionAnswer = z.infer<typeof interactionAnswerSchema>;
 export type ChooserRequest = z.infer<typeof chooserRequestSchema>;

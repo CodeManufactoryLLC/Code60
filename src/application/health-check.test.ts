@@ -237,7 +237,6 @@ describe("HealthCheckService", () => {
     expect(byId.get("backend-connection")?.status).toBe("healthy");
     expect(byId.get("backend-version")?.status).toBe("healthy");
     expect(byId.get("scheduler-status")?.status).toBe("healthy");
-    expect(byId.get("scheduler-registration")?.status).toBe("healthy");
     expect(byId.get("scheduler-health")?.status).toBe("healthy");
     expect(byId.get("providers-installed")?.status).toBe("healthy");
     expect(byId.get("providers-authenticated")?.status).toBe("not_checked");
@@ -334,7 +333,6 @@ describe("HealthCheckService", () => {
     const byId = new Map(snapshot.checks.map((c) => [c.id, c]));
     expect(byId.get("scheduler-status")?.status).toBe("warning");
     expect(byId.get("scheduler-status")?.summary).toContain("0.3.9");
-    expect(byId.get("scheduler-registration")?.status).toBe("warning");
     expect(byId.get("scheduler-health")?.status).toBe("error");
     expect(byId.get("disk-space")?.status).toBe("error");
     expect(byId.get("storage-safety")?.status).toBe("error");
@@ -445,6 +443,160 @@ describe("HealthCheckService", () => {
       commandLabel: "custom-claude",
     });
     expect(descriptors.length).toBeGreaterThanOrEqual(7);
+  });
+
+  it("finishes a check at its 6 s deadline when its probe ignores the signal", async () => {
+    // AbortSignal.timeout() runs on a real timer, so this waits out the actual deadline.
+    const service = new HealthCheckService(
+      makePorts({ schedulerStatus: () => new Promise<never>(() => {}) }),
+    );
+    const done = await service.handle({
+      action: "run",
+      scope: { kind: "check", checkId: "scheduler-status" },
+    });
+    const check = done.checks.find((c) => c.id === "scheduler-status");
+    expect(check?.running).toBe(false);
+    expect(check?.status).toBe("unavailable");
+    expect(done.runningCount).toBe(0);
+    service.dispose();
+  }, 15_000);
+
+  it.each([
+    ["mcp-servers", { mcpSummary: () => new Promise<never>(() => {}) }],
+    ["disk-space", { volumeSpace: () => new Promise<never>(() => {}) }],
+  ] as const)("cancelling a hung %s check settles its run", async (checkId, overrides) => {
+    const service = new HealthCheckService(makePorts(overrides as Partial<HealthCheckPorts>));
+    const running = service.handle({ action: "run", scope: { kind: "check", checkId } });
+    await vi.waitFor(() => expect(service.snapshot().runningCount).toBe(1));
+    service.cancel(checkId);
+    const done = await running;
+    expect(done.checks.find((c) => c.id === checkId)?.running).toBe(false);
+    service.dispose();
+  });
+
+  it("lets a running full disk check finish before a single-volume recheck starts", async () => {
+    let release = () => {};
+    const volumeSpace = vi.fn(
+      (inputs: readonly { id: string; label: string }[]) =>
+        new Promise<
+          {
+            id: string;
+            label: string;
+            availableBytes: number;
+            totalBytes: number;
+            freePercent: number;
+          }[]
+        >((resolve) => {
+          release = () =>
+            resolve(
+              inputs.map((input) => ({
+                id: input.id,
+                label: input.label,
+                availableBytes: 50 * 1024 ** 3,
+                totalBytes: 100 * 1024 ** 3,
+                freePercent: 50,
+              })),
+            );
+        }),
+    );
+    const service = new HealthCheckService(
+      makePorts({
+        volumeSpace,
+        machineInfo: async () => {
+          throw new Error("machine info unavailable");
+        },
+      }),
+    );
+    const full = service.handle({ action: "run", scope: { kind: "check", checkId: "disk-space" } });
+    await vi.waitFor(() => expect(volumeSpace).toHaveBeenCalledTimes(1));
+    await service.handle({
+      action: "run",
+      scope: { kind: "check", checkId: "disk-space", targetId: "temp" },
+    });
+    expect(volumeSpace).toHaveBeenCalledTimes(1);
+    release();
+    const done = await full;
+    expect(done.checks.find((c) => c.id === "disk-space")?.status).toBe("healthy");
+    expect(done.environment.cpuModel).toBe("Unknown CPU");
+    service.dispose();
+  });
+
+  it("rechecking one volume keeps the other volumes and their low-disk status", async () => {
+    let tempBytes = 50 * 1024 ** 3;
+    const service = new HealthCheckService(
+      makePorts({
+        volumeSpace: async (inputs) =>
+          inputs.map((input) => {
+            const availableBytes = input.id === "temp" ? tempBytes : 1 * 1024 ** 3;
+            return {
+              id: input.id,
+              label: input.label,
+              availableBytes,
+              totalBytes: 100 * 1024 ** 3,
+              freePercent: Math.round((availableBytes / (100 * 1024 ** 3)) * 100),
+            };
+          }),
+      }),
+    );
+    const full = await service.handle({
+      action: "run",
+      scope: { kind: "check", checkId: "disk-space" },
+    });
+    const before = full.checks.find((c) => c.id === "disk-space");
+    expect(before?.status).toBe("error");
+    const ids = before?.targets?.map((target) => target.id);
+    expect(ids).toContain("state");
+    tempBytes = 60 * 1024 ** 3;
+    const single = await service.handle({
+      action: "run",
+      scope: { kind: "check", checkId: "disk-space", targetId: "temp" },
+    });
+    const after = single.checks.find((c) => c.id === "disk-space");
+    expect(after?.targets?.map((target) => target.id)).toEqual(ids);
+    expect(after?.status).toBe("error");
+    expect(after?.summary).toBe(before?.summary);
+    expect(after?.targets?.find((target) => target.id === "temp")?.metrics?.availableBytes).toBe(
+      60 * 1024 ** 3,
+    );
+    service.dispose();
+  });
+
+  it("a cancelled auth probe does not overwrite the probe that replaced it", async () => {
+    const releases: (() => void)[] = [];
+    // This probe ignores its signal, like a provider that does not handle cancellation.
+    const probeProvider = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          releases.push(resolve);
+        }),
+    );
+    const service = new HealthCheckService(
+      makePorts({ detectProvider: async () => {}, probeProvider }),
+    );
+    const scope = {
+      kind: "check",
+      checkId: "providers-authenticated",
+      targetId: "claude",
+    } as const;
+    const first = service.handle({ action: "run", scope });
+    await vi.waitFor(() => expect(probeProvider).toHaveBeenCalledTimes(1));
+    service.cancel("providers-authenticated", "claude");
+    await first;
+    const second = service.handle({ action: "run", scope });
+    await vi.waitFor(() => expect(probeProvider).toHaveBeenCalledTimes(2));
+    releases[0]?.();
+    await Promise.resolve();
+    const target = () =>
+      service
+        .snapshot()
+        .checks.find((c) => c.id === "providers-authenticated")
+        ?.targets?.find((entry) => entry.id === "claude");
+    expect(target()?.running).toBe(true);
+    releases[1]?.();
+    await second;
+    expect(target()?.running).toBe(false);
+    expect(target()?.status).toBe("healthy");
+    service.dispose();
   });
 
   it("aborts a hung memory-health check promptly when cancelled", async () => {

@@ -27,7 +27,7 @@ test("browser: Usage page records live turns, supports hotspot drill-down, expor
     });
 
     // Open Manage -> Usage without needing a database (updates live via usage-changed SSE).
-    await expandNavigation(local.page, "Manage");
+    await expandNavigation(local.page, "System");
     await local.page.locator("#tab-usage").click();
 
     const page = local.page.locator("section.usage-page");

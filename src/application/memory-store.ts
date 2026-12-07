@@ -21,6 +21,7 @@ import {
 import { checkpointText, validateMemoryGeneration } from "../core/index.js";
 import {
   createPrivateFileSync,
+  hostPlatform,
   privateDirectorySync,
   verifyPrivateSync,
 } from "../platform/index.js";
@@ -30,6 +31,17 @@ const normalize = (text: string) => text.toLocaleLowerCase("en").replace(/\s+/g,
 const json = (value: unknown) => JSON.stringify(value);
 const decode = <T>(value: unknown): T => JSON.parse(String(value)) as T;
 const now = () => new Date().toISOString();
+/** JavaScript `String.prototype.trim()` whitespace, so SQL agrees with `chunkText()` on blank text. */
+const WHITESPACE_CODE_POINTS = [
+  9, 10, 11, 12, 13, 32, 160, 5760, 8192, 8193, 8194, 8195, 8196, 8197, 8198, 8199, 8200, 8201,
+  8202, 8232, 8233, 8239, 8287, 12288, 65279,
+];
+/** Blank memories produce no chunks; selecting them for embedding would never make progress. */
+const EMBEDDABLE_TEXT = `trim(json_extract(m.value,'$.text'),char(${WHITESPACE_CODE_POINTS.join(",")}))<>''`;
+
+/** A Relay or Custom Assistant connection's capture key; its first group is the owning Relay. */
+const RELAY_SESSION =
+  /^(relay:.+):session:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /** Runs only in a Node sidecar. SQLite has a separate schema from project databases. */
 export class MemoryStore {
@@ -46,12 +58,16 @@ export class MemoryStore {
     const info = lstatSync(file);
     if (!info.isFile() || info.isSymbolicLink() || info.nlink !== 1)
       throw new Error("Unsafe memory database");
-    if (info.mode & 0o077) throw new Error("Memory database permissions are unsafe");
+    if (!hostPlatform().ownerOnly(file, info))
+      throw new Error("Memory database permissions are unsafe");
     verifyPrivateSync(file);
     const sqlite = process.getBuiltinModule("node:sqlite") as
       | typeof import("node:sqlite")
       | undefined;
-    if (!sqlite) throw new Error("This runtime has no built-in SQLite support");
+    if (!sqlite)
+      throw new Error(
+        "Could not open memory storage: this version of Node.js has no built-in database support. Install Node.js 24 or later.",
+      );
     this.db = new sqlite.DatabaseSync(file);
     const after = lstatSync(file);
     if (after.dev !== info.dev || after.ino !== info.ino) {
@@ -60,7 +76,7 @@ export class MemoryStore {
     }
     this.db.exec("PRAGMA journal_mode=DELETE; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=1000;");
     const version = Number(this.db.prepare("PRAGMA user_version").get()?.user_version);
-    if (version > 2) {
+    if (version > 3) {
       this.db.close();
       throw new Error("A newer Code60 created this memory database");
     }
@@ -113,6 +129,7 @@ export class MemoryStore {
           );
         });
       }
+      if (version < 3) this.transaction(() => this.migrateOwners());
       // Sources never committed by a completed turn cannot be recovered after restart.
       this.db.exec("DELETE FROM sources WHERE committed=0;");
     } catch (error) {
@@ -186,15 +203,41 @@ export class MemoryStore {
       );
     `);
   }
-  register(key: string, label: string, path: string | null) {
+  /**
+   * Version 3 separates who recalls a conversation's memories (`owner`) from the row that captures
+   * its turns. Relay and Custom Assistants capture each connection under its own key, because turn
+   * ordinals and Undo are per connection, but what they learn belongs to the Relay itself. Rows
+   * written before then own themselves, except Relay sessions, which go back to their Relay.
+   */
+  private migrateOwners() {
+    const columns = this.db.prepare("PRAGMA table_info(conversations)").all();
+    if (!columns.some((column) => column.name === "owner"))
+      this.db.exec("ALTER TABLE conversations ADD COLUMN owner TEXT");
+    this.db.exec("UPDATE conversations SET owner=id WHERE owner IS NULL");
+    const update = this.db.prepare("UPDATE conversations SET owner=? WHERE id=?");
+    for (const row of this.db.prepare("SELECT id,key FROM conversations").all()) {
+      const [key] = decode(row.key) as [unknown];
+      if (typeof key !== "string") continue;
+      const relay = RELAY_SESSION.exec(key)?.[1];
+      if (relay) update.run(relay, String(row.id));
+    }
+    this.db.exec(
+      "CREATE INDEX IF NOT EXISTS conversations_owner ON conversations(owner); PRAGMA user_version=3;",
+    );
+  }
+  /**
+   * `owner` names whose memories this conversation recalls. Leave it out for a conversation that
+   * owns its own; Relay passes its stable identity so every connection shares what it learned.
+   */
+  register(key: string, label: string, path: string | null, owner?: string) {
     const project = path ? this.project(path) : null;
     const fullKey = json([key, project]);
     const previous = this.db.prepare("SELECT id FROM conversations WHERE key=?").get(fullKey);
     const id = previous ? String(previous.id) : randomUUID();
     if (!previous)
       this.db
-        .prepare("INSERT INTO conversations (id,key,project,label) VALUES (?,?,?,?)")
-        .run(id, fullKey, project, label.slice(0, 256));
+        .prepare("INSERT INTO conversations (id,key,project,label,owner) VALUES (?,?,?,?,?)")
+        .run(id, fullKey, project, label.slice(0, 256), owner ?? id);
     return { id, projectId: project };
   }
   project(path: string, expected?: { device: bigint; inode: bigint }) {
@@ -299,6 +342,56 @@ export class MemoryStore {
         this.db.prepare("UPDATE sources SET committed=1 WHERE cid=? AND turn=?").run(cid, turn);
     });
   }
+  /**
+   * Stores one memory an agent asked for explicitly (`SEC-1.3.10`). The claim is its own evidence:
+   * a synthetic assistant source carries it, and that source goes straight into
+   * `suppressed_capture` so the learning extractor never reads it back as transcript. Everything
+   * else is the ordinary `saveCandidate` path, which brings fingerprint dedupe, conflict detection
+   * and the record caps with it, and derives `agent-reported` evidence on its own because the lone
+   * citation is not a human turn. Returns the stored record, or undefined when an identical memory
+   * already exists.
+   */
+  remember(cid: string, candidate: Omit<MemoryCandidate, "citations">, provider: string) {
+    const conversation = this.conversation(cid);
+    if (!this.settings().enabled) throw new Error("Memory is off");
+    if (this.bytes() > 512 * 1_048_576)
+      throw new Error(
+        "Memory storage reached 512 MiB. Forget derived history before capturing more.",
+      );
+    const project = conversation.project == null ? null : String(conversation.project);
+    return this.transaction(() => {
+      const source = parseValue(memorySourceSchema, {
+        id: randomUUID(),
+        conversationId: cid,
+        role: "assistant",
+        at: now(),
+        text: candidate.text,
+        ordinal: 0,
+        start: 0,
+      });
+      this.db
+        .prepare("INSERT INTO sources(id,cid,turn,committed,value) VALUES (?,?,?,1,?)")
+        .run(source.id, cid, `remember:${source.id}`, json(source));
+      this.db.prepare("INSERT OR IGNORE INTO suppressed_capture VALUES (?)").run(source.id);
+      const stored = this.saveCandidate(
+        cid,
+        project,
+        {
+          ...candidate,
+          citations: [
+            { sourceId: source.id, start: 0, end: source.text.length, quote: source.text },
+          ],
+        },
+        [source],
+        provider,
+      );
+      if (stored) return stored;
+      // A duplicate stores nothing, so its evidence must not linger as an uncited source row.
+      this.db.prepare("DELETE FROM suppressed_capture WHERE source=?").run(source.id);
+      this.db.prepare("DELETE FROM sources WHERE id=?").run(source.id);
+      return undefined;
+    });
+  }
   range(cid: string) {
     const conversation = this.conversation(cid);
     const checkpoint = this.db
@@ -361,32 +454,33 @@ export class MemoryStore {
     candidate: MemoryCandidate,
     sources: MemorySource[],
     provider: string,
-  ) {
+  ): MemoryRecord | undefined {
     const fingerprint = normalize(candidate.text);
+    const owner = String(this.conversation(cid).owner);
     const eventAt = sources.find((s) => s.id === candidate.citations[0]?.sourceId)?.at ?? now();
     const duplicate = this.db
       .prepare(
-        `SELECT id FROM memories m WHERE fingerprint=? AND project IS ? AND (scope='project' OR cid=?) AND type=? AND json_extract(value,'$.condition') IS ? AND json_extract(value,'$.subject')=? AND (type NOT IN ('episodic','history') OR json_extract(value,'$.eventAt')=?)
+        `SELECT id FROM memories m WHERE fingerprint=? AND project IS ? AND (scope='project' OR cid IN (SELECT id FROM conversations WHERE owner=?)) AND type=? AND json_extract(value,'$.condition') IS ? AND json_extract(value,'$.subject')=? AND (type NOT IN ('episodic','history') OR json_extract(value,'$.eventAt')=?)
           AND NOT EXISTS (SELECT 1 FROM json_each(m.value,'$.citations') c JOIN suppressed s ON s.source=json_extract(c.value,'$.sourceId'))`,
       )
       .get(
         fingerprint,
         project,
-        cid,
+        owner,
         candidate.type,
         candidate.condition,
         candidate.subject,
         eventAt,
       );
-    if (duplicate) return;
+    if (duplicate) return undefined;
     if (Number(this.db.prepare("SELECT count(*) AS n FROM memories").get()?.n) >= 100000)
       throw new Error("Memory record limit reached");
     const previous = this.db
       .prepare(
-        `SELECT value FROM memories m WHERE project IS ? AND (scope='project' OR cid=?) AND state IN ('active','disputed') AND json_extract(value,'$.subject')=? AND type=? AND json_extract(value,'$.condition') IS ? AND fingerprint<>?
+        `SELECT value FROM memories m WHERE project IS ? AND (scope='project' OR cid IN (SELECT id FROM conversations WHERE owner=?)) AND state IN ('active','disputed') AND json_extract(value,'$.subject')=? AND type=? AND json_extract(value,'$.condition') IS ? AND fingerprint<>?
           AND NOT EXISTS (SELECT 1 FROM json_each(m.value,'$.citations') c JOIN suppressed s ON s.source=json_extract(c.value,'$.sourceId')) LIMIT 65`,
       )
-      .all(project, cid, candidate.subject, candidate.type, candidate.condition, fingerprint)
+      .all(project, owner, candidate.subject, candidate.type, candidate.condition, fingerprint)
       .map((row) => parseValue(memoryRecordSchema, decode(row.value)));
     if (previous.length > 64) throw new Error("Too many conflicting memories for this subject");
     const human = candidate.citations.every(
@@ -424,6 +518,7 @@ export class MemoryStore {
       }
     }
     this.write(record);
+    return record;
   }
   private deriveState(
     cause: string,
@@ -489,6 +584,66 @@ export class MemoryStore {
     const records = rows.slice(0, 25).map((r) => parseValue(memoryRecordSchema, decode(r.value)));
     return { records, next: rows.length > 25 ? (records.at(-1)?.id ?? null) : null };
   }
+  private scopeOf(cid: string, projects: readonly string[]) {
+    const conversation = this.conversation(cid);
+    return {
+      clause:
+        "(scope='global' OR (scope='conversation' AND cid IN (SELECT id FROM conversations WHERE owner=?)) OR (scope='project' AND (project=? OR project IN (SELECT value FROM json_each(?)))))",
+      values: [
+        String(conversation.owner),
+        conversation.project == null ? null : String(conversation.project),
+        json(projects),
+      ] as (string | null)[],
+    };
+  }
+  /**
+   * The records a memory tool may list from one conversation: its own, its project's and anything
+   * shared globally, on the same scope and retention terms as recall. Unlike `eligible` it keeps
+   * every state, so an agent can find a disputed record and correct it.
+   */
+  visible(
+    cid: string,
+    projects: readonly string[],
+    query: { type?: MemoryRecord["type"]; state?: MemoryRecord["state"]; cursor?: string } = {},
+  ): MemoryPage {
+    const scope = this.scopeOf(cid, projects);
+    const clauses = [
+      "(json_extract(value,'$.pinned')=1 OR created>?)",
+      "NOT EXISTS (SELECT 1 FROM json_each(m.value,'$.citations') c JOIN suppressed s ON s.source=json_extract(c.value,'$.sourceId'))",
+      scope.clause,
+    ];
+    const values: (string | null)[] = [this.retentionCutoff(), ...scope.values];
+    if (query.type) {
+      clauses.push("type=?");
+      values.push(query.type);
+    }
+    if (query.state) {
+      clauses.push("state=?");
+      values.push(query.state);
+    }
+    if (query.cursor) {
+      clauses.push("rowid<(SELECT rowid FROM memories WHERE id=?)");
+      values.push(query.cursor);
+    }
+    const rows = this.db
+      .prepare(
+        `SELECT value FROM memories m WHERE ${clauses.join(" AND ")} ORDER BY rowid DESC LIMIT 26`,
+      )
+      .all(...values);
+    const records = rows.slice(0, 25).map((r) => parseValue(memoryRecordSchema, decode(r.value)));
+    return { records, next: rows.length > 25 ? (records.at(-1)?.id ?? null) : null };
+  }
+  /**
+   * One record a memory tool may act on, or undefined when it belongs to another conversation.
+   * An agent is told the same thing either way: a record outside its scope is simply unavailable.
+   */
+  scoped(cid: string, projects: readonly string[], id: string): MemoryDetail | undefined {
+    const scope = this.scopeOf(cid, projects);
+    const row = this.db
+      .prepare(`SELECT 1 AS ok FROM memories m WHERE id=? AND ${scope.clause}`)
+      .get(id, ...scope.values);
+    return row ? this.detail(id) : undefined;
+  }
   detail(id: string): MemoryDetail {
     const row = this.db.prepare("SELECT value FROM memories WHERE id=?").get(id);
     if (!row) throw new Error("Memory was forgotten or is unavailable");
@@ -553,13 +708,20 @@ export class MemoryStore {
     const record = this.detail(action.id).record;
     if (record.revision !== action.revision)
       throw new Error("Memory changed. Refresh before editing.");
+    const agent = (action.type === "edit" || action.type === "forget") && action.actor === "agent";
+    // Pinning is the person's own "keep this". Checked here, against the record as stored, so no
+    // tool handler can skip it and no stale read can slip past it (`SEC-1.3.10`).
+    if (agent && action.type === "forget" && record.pinned)
+      throw new Error("Pinned memories can only be forgotten by a person.");
     this.transaction(() => {
       if (action.type === "forget") return this.forget(record.id);
       const next = { ...record, revision: record.revision + 1, updatedAt: now() };
       if (action.type === "edit") {
+        if (!action.text.trim()) throw new Error("Memory text cannot be blank");
         next.text = action.text;
-        next.pinned = action.pinned;
-        next.evidence = "human-edited";
+        // An agent can neither pin nor unpin: unpinning would walk straight around the guard above.
+        next.pinned = agent ? record.pinned : action.pinned;
+        next.evidence = agent ? "agent-reported" : "human-edited";
         next.state = "active";
       } else if (action.type === "promote") next.scope = "global";
       else if (action.type === "resolve") {
@@ -587,8 +749,8 @@ export class MemoryStore {
     for (const citation of citations)
       this.db.prepare("DELETE FROM sources WHERE id=?").run(citation.sourceId);
     this.db.prepare("DELETE FROM checkpoints WHERE cid=?").run(record.conversationId);
-    if (!preserveGlobal)
-      this.db.prepare("UPDATE conversations SET cursor=0 WHERE id=?").run(record.conversationId);
+    // The cursor stays put: re-reading earlier turns would recreate the other memories they
+    // support and mark edited ones as disputed. Suppressed sources cannot recreate this one.
     this.db.prepare("DELETE FROM memories WHERE id=?").run(id);
     this.db.prepare("DELETE FROM state_effects WHERE cause=? OR memory=?").run(id, id);
     this.db.prepare("DELETE FROM revisions WHERE id=?").run(id);
@@ -602,16 +764,30 @@ export class MemoryStore {
       .prepare(`SELECT id,value FROM memories m WHERE id>? AND state='active' AND
       (json_extract(value,'$.pinned')=1 OR created>?) AND
       NOT EXISTS (SELECT 1 FROM json_each(m.value,'$.citations') c JOIN suppressed s ON s.source=json_extract(c.value,'$.sourceId')) AND
-      (scope='global' OR (scope='conversation' AND cid=?) OR (scope='project' AND (project=? OR project IN (SELECT value FROM json_each(?)))))
+      (scope='global' OR (scope='conversation' AND cid IN (SELECT id FROM conversations WHERE owner=?)) OR (scope='project' AND (project=? OR project IN (SELECT value FROM json_each(?)))))
       ORDER BY id LIMIT ?`)
       .all(
         after,
         this.retentionCutoff(),
-        cid,
+        String(conversation.owner),
         conversation.project == null ? null : String(conversation.project),
         json(projects),
         limit,
       )
+      .map((row) => parseValue(memoryRecordSchema, decode(row.value)));
+  }
+  /**
+   * Keyword lookup for the Search page. It sees what the Memories page lists, active records of
+   * every scope, and never what recall would hand an agent; Search decides what counts as a match.
+   */
+  find(query: string, limit = 50): MemoryRecord[] {
+    const terms = query.match(/[\p{L}\p{N}_]{2,}/gu)?.slice(0, 32);
+    if (!terms?.length) return [];
+    const match = terms.map((s) => `"${s.replaceAll('"', '""')}"`).join(" OR ");
+    return this.db
+      .prepare(`SELECT m.value FROM memory_fts JOIN memories m ON m.id=memory_fts.id
+      WHERE memory_fts MATCH ? AND m.state='active' ORDER BY rank,m.id LIMIT ?`)
+      .all(match, Math.max(1, Math.min(limit, 200)))
       .map((row) => parseValue(memoryRecordSchema, decode(row.value)));
   }
   lexical(cid: string, query: string, projects: readonly string[] = []): string[] {
@@ -625,12 +801,12 @@ export class MemoryStore {
       WHERE memory_fts MATCH ? AND m.state='active' AND
       (json_extract(m.value,'$.pinned')=1 OR m.created>?) AND
       NOT EXISTS (SELECT 1 FROM json_each(m.value,'$.citations') c JOIN suppressed s ON s.source=json_extract(c.value,'$.sourceId')) AND
-      (m.scope='global' OR (m.scope='conversation' AND m.cid=?) OR (m.scope='project' AND (m.project=? OR m.project IN (SELECT value FROM json_each(?)))))
+      (m.scope='global' OR (m.scope='conversation' AND m.cid IN (SELECT id FROM conversations WHERE owner=?)) OR (m.scope='project' AND (m.project=? OR m.project IN (SELECT value FROM json_each(?)))))
       ORDER BY rank,m.id LIMIT 100`)
       .all(
         match,
         this.retentionCutoff(),
-        cid,
+        String(conversation.owner),
         conversation.project == null ? null : String(conversation.project),
         json(projects),
       )
@@ -670,7 +846,7 @@ export class MemoryStore {
   }
   unindexed(model: string, limit = 8): MemoryRecord[] {
     return this.db
-      .prepare(`SELECT value FROM memories m WHERE state='active' AND
+      .prepare(`SELECT value FROM memories m WHERE state='active' AND ${EMBEDDABLE_TEXT} AND
       NOT EXISTS(SELECT 1 FROM vectors v WHERE v.id=m.id AND v.model=?)
       ORDER BY m.id LIMIT ?`)
       .all(model, limit)
@@ -747,7 +923,7 @@ export class MemoryStore {
       indexPending: Number(
         this.db
           .prepare(
-            "SELECT count(*) AS n FROM memories m WHERE state='active' AND NOT EXISTS(SELECT 1 FROM vectors v WHERE v.id=m.id)",
+            `SELECT count(*) AS n FROM memories m WHERE state='active' AND ${EMBEDDABLE_TEXT} AND NOT EXISTS(SELECT 1 FROM vectors v WHERE v.id=m.id)`,
           )
           .get()?.n ?? 0,
       ),

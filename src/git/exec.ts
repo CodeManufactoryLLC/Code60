@@ -1,5 +1,10 @@
 import { execFile } from "node:child_process";
-import { spawnOwnedProcess } from "../platform/index.js";
+import {
+  devTelemetry,
+  type HostPlatform,
+  hostPlatform,
+  spawnOwnedProcess,
+} from "../platform/index.js";
 
 const DEFAULT_GIT_TIMEOUT_MS = 60_000;
 const MAX_BUFFER = 256 * 1024 * 1024;
@@ -16,6 +21,15 @@ export class GitError extends Error {
   }
 }
 
+/**
+ * The full argument list for one of Code60's own `git` invocations. On Windows it enables
+ * `core.longpaths` for that command, so checkouts deeper than MAX_PATH (260 characters) work
+ * without changing the user's global configuration.
+ */
+export function ownGitArgs(args: readonly string[], host: HostPlatform = hostPlatform()): string[] {
+  return host.os === "win32" ? ["-c", "core.longpaths=true", ...args] : [...args];
+}
+
 export interface GitExecOptions {
   timeoutMs?: number;
   signal?: AbortSignal | undefined;
@@ -28,28 +42,64 @@ export function runGit(
   cwd: string,
   options: GitExecOptions = {},
 ): Promise<string> {
+  return execGit(args, cwd, options, "utf8");
+}
+
+/**
+ * Like {@link runGit}, but returns standard output as raw bytes, for content that must not be
+ * decoded lossily (invalid UTF-8 would otherwise become U+FFFD and be indistinguishable).
+ */
+export function runGitBytes(
+  args: readonly string[],
+  cwd: string,
+  options: GitExecOptions = {},
+): Promise<Buffer> {
+  return execGit(args, cwd, options, "buffer");
+}
+
+function execGit(
+  args: readonly string[],
+  cwd: string,
+  options: GitExecOptions,
+  encoding: "utf8",
+): Promise<string>;
+function execGit(
+  args: readonly string[],
+  cwd: string,
+  options: GitExecOptions,
+  encoding: "buffer",
+): Promise<Buffer>;
+function execGit(
+  args: readonly string[],
+  cwd: string,
+  options: GitExecOptions,
+  encoding: "utf8" | "buffer",
+): Promise<string | Buffer> {
   const env = { ...process.env, ...options.env };
   const signal = options.signal;
-  return new Promise((resolve, reject) => {
+  // Contributor dev telemetry (SEC-3.3): one span per git invocation.
+  const span = devTelemetry().span("git.command", { args, cwd });
+  return new Promise<string | Buffer>((resolve, reject) => {
     if (signal?.aborted) {
       reject(signal.reason);
       return;
     }
-    const abort = () => child.kill("SIGKILL");
+    const abort = () => hostPlatform().forceStop(child);
     // Do not pass execFile a signal: its abort callback can precede process exit.
     // Settle only from the normal completion callback, after Git releases its index.
     const child = execFile(
       "git",
-      [...args],
+      ownGitArgs(args),
       {
         cwd,
         env,
         timeout: options.timeoutMs ?? DEFAULT_GIT_TIMEOUT_MS,
         maxBuffer: MAX_BUFFER,
-        encoding: "utf8",
+        encoding,
         windowsHide: true,
       },
-      (error, stdout, stderr) => {
+      (error, stdout: string | Buffer, stderrOutput: string | Buffer) => {
+        const stderr = stderrOutput.toString();
         signal?.removeEventListener("abort", abort);
         if (signal?.aborted) {
           reject(signal.reason);
@@ -67,7 +117,18 @@ export function runGit(
     );
     signal?.addEventListener("abort", abort, { once: true });
     if (signal?.aborted) abort();
-  });
+  }).then(
+    (stdout) => {
+      span.end({ exitCode: 0, stdoutBytes: stdout.length });
+      return stdout;
+    },
+    (error: unknown) => {
+      if (error instanceof GitError)
+        span.fail(error, { exitCode: error.exitCode, stderr: error.stderr });
+      else span.end({ aborted: true }, "cancelled");
+      throw error;
+    },
+  );
 }
 
 /** Setup mutations can invoke hooks/signers: cancel their entire owned process tree. */
@@ -77,7 +138,7 @@ export async function runSetupGit(
   signal?: AbortSignal,
 ): Promise<string> {
   signal?.throwIfAborted();
-  const child = await spawnOwnedProcess(["git", ...args], cwd);
+  const child = await spawnOwnedProcess(["git", ...ownGitArgs(args)], cwd);
   let failure: unknown;
   let stdout = "";
   let stderr = "";

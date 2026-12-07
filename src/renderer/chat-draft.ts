@@ -5,6 +5,14 @@ import { ScopeLifetime } from "./scope-lifetime.js";
 
 export { MAX_CHAT_ATTACHMENTS };
 
+/**
+ * Longest saved attachment list that save and reload both accept. JSON escaping can grow text
+ * up to six times (a control character becomes `\u001b`), so each entry gets room for its
+ * largest fields escaped: a reference's 8,192-character label and file key, or a file's 8,000
+ * characters of text and 255-character name.
+ */
+export const MAX_SAVED_ATTACHMENTS_LENGTH = MAX_CHAT_ATTACHMENTS * 128 * 1024;
+
 /** Saved code references and attached text files share one draft list and one limit. */
 export type ChatAttachment =
   | { kind?: "reference"; reference: ChatReference; label: string }
@@ -93,7 +101,8 @@ export class ChatDraft extends ScopeLifetime {
       this.state = { ...this.state, text: key ? (storage?.getItem(key) ?? "") : "" };
       const saved = key ? storage?.getItem(`${key}:references`) : null;
       if (saved) {
-        if (saved.length > 147_456) throw new Error("Saved references exceed their limit");
+        if (saved.length > MAX_SAVED_ATTACHMENTS_LENGTH)
+          throw new Error("Saved references exceed their limit");
         const values: unknown = JSON.parse(saved);
         if (!Array.isArray(values) || values.length > MAX_CHAT_ATTACHMENTS)
           throw new Error("Invalid saved references");
@@ -124,8 +133,12 @@ export class ChatDraft extends ScopeLifetime {
     try {
       if (!this.key) return;
       this.storage?.setItem(this.key, this.state.text);
-      if (this.state.attachments.length)
-        this.storage?.setItem(`${this.key}:references`, JSON.stringify(this.state.attachments));
+      const saved = this.state.attachments.length ? JSON.stringify(this.state.attachments) : "";
+      // A list that reload would refuse is not saved, so the warning shows now, not after reload.
+      if (saved.length > MAX_SAVED_ATTACHMENTS_LENGTH) {
+        this.storage?.removeItem(`${this.key}:references`);
+        this.warn();
+      } else if (saved) this.storage?.setItem(`${this.key}:references`, saved);
       else this.storage?.removeItem(`${this.key}:references`);
     } catch {
       this.warn();

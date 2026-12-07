@@ -7,11 +7,5 @@
     "sourceMap": true
   },
   "include": ["src/**/*.ts", "src/**/*.tsx", "src/**/*.cts", "src/platform/*.mjs"],
-  "exclude": [
-    "src/**/*.test.ts",
-    "src/**/*.test.tsx",
-    "src/**/*.test.mjs",
-    "src/renderer/**",
-    "src/platform/index.bootstrap.ts"
-  ]
+  "exclude": ["src/**/*.test.ts", "src/**/*.test.tsx", "src/**/*.test.mjs", "src/renderer/**"]
 }

@@ -11,11 +11,13 @@ import type {
 import { createGit, type Git } from "../git/index.js";
 import {
   appendPrivateFile,
-  environmentValue,
+  PRIVATE_DIRECTORY_MODE,
   privateDirectory,
   renameFile,
+  samePath,
   userHome,
   writePrivateFile,
+  xdgHome,
 } from "../platform/index.js";
 import { type Clock, systemClock } from "./clock.js";
 import { type CommandDeps, markInterrupted } from "./commands.js";
@@ -56,6 +58,7 @@ export type {
   GitWorktree,
   ReviewSnapshotFile,
 } from "../git/index.js";
+export { type CloneRepositoryOps, cloneRepository } from "../git/index.js";
 export * from "./agent-memory.js";
 export {
   discardRun,
@@ -67,7 +70,19 @@ export {
 } from "./commands.js";
 export { DEFAULT_CONFIG, loadConfig, parseConfig } from "./config.js";
 export {
+  applyDebugObservations,
+  closeDebugCase,
+  type DebugObservations,
+  debugMetrics,
+  eventObservations,
+  healthObservations,
+  healthRowSignature,
+  heartbeatObservations,
+  recordDebugRepair,
+} from "./debugger.js";
+export {
   auditAndPruneWorktrees,
+  boundHeartbeatFindings,
   checkAndCleanOrphans,
   cleanStaleTempArtifacts,
   findHeartbeatActionDef,
@@ -88,6 +103,19 @@ export type {
   SessionResourceControls,
   SessionResourceFactory,
 } from "./session-resources.js";
+export {
+  askPerson,
+  deferPersonRecheck,
+  dueLadderSteps,
+  formatRelayBrief,
+  handToRelay,
+  incidentBrief,
+  type LadderContext,
+  ladderViolations,
+  nextLadderWake,
+  recordRelayBrief,
+  superviseCases,
+} from "./supervisor.js";
 export { TaskLoop, type TaskProposal, type TaskSource } from "./task-loop.js";
 export type * from "./types.js";
 export { ACTIVE_STATUSES, RefusedError, UsageError } from "./types.js";
@@ -97,6 +125,8 @@ export interface CoreDeps {
   /** Internal deterministic identity allocation, including preclaimed automation runs. */
   newRunId?: () => string;
   memory?: import("./agent-memory.js").MemoryFactory;
+  /** The user's saved global rules, sent at the start of each turn; absent for the CLI. */
+  globalRules?: () => string;
   log?: LogSink;
   usage?: UsageSink;
   agents: Agents;
@@ -159,7 +189,7 @@ export async function prepareOrchestrationChat(
 ): Promise<Orchestrator> {
   const agent = Object.hasOwn(config.agents, name) ? config.agents[name] : undefined;
   if (!agent) throw new UsageError(`Unavailable orchestration provider: ${name}`);
-  await deps.fs.mkdir(directory, { recursive: true, mode: 0o700 });
+  await deps.fs.mkdir(directory, { recursive: true, mode: PRIVATE_DIRECTORY_MODE });
   return createOrchestrator(
     { ...deps, store: createRecordStore(deps.fs, join(directory, ".code60", "runs")) },
     {
@@ -229,11 +259,9 @@ export function listWorktrees(
 
 type Env = Readonly<Record<string, string | undefined>>;
 
-/** The base directory for state files: `$XDG_STATE_HOME`, or `~/.local/state`. */
+/** The base directory for state files: an absolute `$XDG_STATE_HOME`, or `~/.local/state`. */
 export function stateHome(env: Env): string {
-  const xdg = environmentValue(env, "XDG_STATE_HOME");
-  if (xdg !== undefined && isAbsolute(xdg)) return xdg;
-  return join(userHome(env), ".local", "state");
+  return xdgHome(env, "XDG_STATE_HOME");
 }
 
 /**
@@ -322,6 +350,50 @@ function worktreeRoot(
   }
   const dir = config.worktreeDir.replace(/^~(?=$|\/)/, userHome(env));
   return isAbsolute(dir) ? dir : resolve(mainRoot, dir);
+}
+
+/** One conversation's private checkout: its workers merge here, never into the project folder. */
+export interface IntegrationWorktree {
+  /** Absolute path of the checkout. */
+  path: string;
+  branch: string;
+  /** Private snapshot of the project's saved files that the checkout started from. */
+  base: string;
+}
+
+/**
+ * Creates the working tree one desktop conversation integrates its workers into, starting from a
+ * private snapshot of the project's saved files. Concurrent conversations therefore never write to
+ * the same checkout; reaching the project folder stays a separate, user-invoked application.
+ */
+export async function createIntegrationWorktree(
+  deps: CoreDeps,
+  request: {
+    cwd: string;
+    env: RunRequest["env"];
+    /** Unique per conversation; names the branch and the directory. */
+    id: string;
+    /** Private storage inside the project that must not be captured. */
+    exclude?: string[];
+  },
+  configuration?: Config,
+): Promise<IntegrationWorktree> {
+  if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(request.id))
+    throw new UsageError("Invalid conversation working tree identity");
+  const tasks = deps.git.tasks;
+  const workspace = await openWorkspace(deps, request.cwd, request.env);
+  const { repo } = workspace;
+  if (!tasks || repo === null || !(await samePath(workspace.dir, repo.topLevel)))
+    throw new RefusedError("Open the repository root to give this conversation a working tree.");
+  const config = configuration ?? (await loadConfig(deps.fs, request.env));
+  const base = await tasks.snapshot(
+    repo.topLevel,
+    request.exclude?.length ? { exclude: request.exclude } : undefined,
+  );
+  const branch = `code60/chat-${request.id}`;
+  const path = join(worktreeRoot(config, repo, request.env), `chat-${request.id}`);
+  await deps.git.addWorktree({ repoDir: repo.topLevel, path, branch, base });
+  return { path, branch, base };
 }
 
 /** Upper bound on copies requested for a single agent, to catch typos. */

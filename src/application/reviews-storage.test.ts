@@ -10,6 +10,8 @@ vi.mock("node:fs/promises", async (importOriginal) => {
   return { ...fs, open: vi.fn(fs.open) };
 });
 
+const onWindows = process.platform === "win32";
+
 let root: string;
 let store: ReviewStore;
 beforeEach(async () => {
@@ -30,7 +32,11 @@ it("reads the validated handle when its pathname is replaced", async () => {
     const file = await fs.open(...args);
     const stat = file.stat.bind(file);
     const close = file.close.bind(file);
-    vi.spyOn(file, "stat").mockImplementationOnce(async () => {
+    const inspect = vi.spyOn(file, "stat");
+    // The Windows adapter first checks the new handle against the path itself, and rightly
+    // refuses a replaced path. Replace it after that check, where the store inspects the handle.
+    if (onWindows) inspect.mockImplementationOnce(() => stat({ bigint: true }));
+    inspect.mockImplementationOnce(async () => {
       const info = await stat({ bigint: true });
       await rename(path, `${path}.original`);
       await writeFile(path, JSON.stringify({ ...review, title: "Replacement review" }));
@@ -78,6 +84,8 @@ it("rejects symlinks and FIFOs without reading or blocking", async () => {
   await rename(path, original);
   await symlink(original, path);
   await expect(ReviewStore.open(root, "/project")).rejects.toThrow();
+  // Windows has no FIFOs to create in a folder, so the special-file case is POSIX-only.
+  if (onWindows) return;
   await rm(path);
   execFileSync("mkfifo", [path]);
   await expect(ReviewStore.open(root, "/project")).rejects.toThrow("unavailable");

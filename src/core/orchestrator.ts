@@ -1,6 +1,11 @@
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
-import type { AgentMcpServer, Agents, PermissionAnswer } from "../agents/index.js";
+import type {
+  AgentMcpServer,
+  Agents,
+  PermissionAnswer,
+  PermissionRequest,
+} from "../agents/index.js";
 import {
   DEFAULT_PROMPT_TEMPLATES,
   type LogSink,
@@ -11,7 +16,7 @@ import {
 } from "../contracts/index.js";
 import type { Git } from "../git/index.js";
 import { diagnosticText } from "../platform/index.js";
-import type { Clock } from "./clock.js";
+import { type Clock, createFanout } from "./kernel/index.js";
 import { decide, type PolicyOverrides } from "./policy.js";
 import type { Processes } from "./processes.js";
 import type { RecordStore } from "./records.js";
@@ -34,6 +39,8 @@ const KILL_GRACE_MS = 5_000;
 
 export interface OrchestratorDeps {
   memory?: import("./agent-memory.js").MemoryFactory;
+  /** The user's saved global rules, sent at the start of each turn; absent for the CLI. */
+  globalRules?: () => string;
   log?: LogSink;
   usage?: UsageSink;
   agents: Agents;
@@ -125,6 +132,15 @@ export interface Orchestrator {
   stop(runId: string): Promise<void>;
   cancelTurn(runId: string): boolean;
   answerPermission(permissionId: string, answer: PermissionAnswer): boolean;
+  /**
+   * Asks the user, in this run's pending approvals, about something Code60 itself does for the
+   * agent. Only the user answers it; denied when headless or when `signal` aborts first.
+   */
+  askUser(
+    runId: string,
+    request: PermissionRequest,
+    signal: AbortSignal,
+  ): Promise<PermissionAnswer>;
   /** Cancels every active turn and ends every run. With `force`, skips the grace periods. */
   shutdown(force?: boolean): Promise<void>;
   /** Resolves when every run has a final status. */
@@ -143,15 +159,23 @@ export async function createOrchestrator(
   deps: OrchestratorDeps,
   options: OrchestratorOptions,
 ): Promise<Orchestrator> {
-  const eventListeners = new Set<(event: RunEvent) => void>();
-  const changeListeners = new Set<() => void>();
-  const warningListeners = new Set<(message: string) => void>();
   const warned = new Set<string>();
-  const notifyChange = () => {
-    for (const listener of changeListeners) listener();
+  // A warning listener's own failure is ignored, so reporting can never recurse.
+  const warnings = createFanout<[string]>(() => {});
+  const warn = (message: string) => {
+    message = diagnosticText(message);
+    if (warned.has(message)) return;
+    warned.add(message);
+    warnings.publish(message);
   };
+  // Subscribers never change execution: a failing one is reported once and skipped (KB-ARCH-013).
+  const subscriberFailed = () => warn("An event subscriber failed.");
+  const events = createFanout<[RunEvent]>(subscriberFailed);
+  const changes = createFanout<[]>(subscriberFailed);
+  const notifyChange = () => changes.publish();
   const runDeps = {
     ...(options.mode === "interactive" && deps.memory ? { memory: deps.memory } : {}),
+    ...(deps.globalRules ? { globalRules: deps.globalRules } : {}),
     ...(deps.log ? { log: deps.log } : {}),
     ...(deps.usage ? { usage: deps.usage } : {}),
     agents: deps.agents,
@@ -161,16 +185,11 @@ export async function createOrchestrator(
     processes: deps.processes,
     ownerPid: deps.ownerPid,
     onEvent(event: RunEvent) {
-      for (const listener of eventListeners) listener(event);
+      events.publish(event);
       notifyChange();
     },
     onChange: notifyChange,
-    warn(message: string) {
-      message = diagnosticText(message);
-      if (warned.has(message)) return;
-      warned.add(message);
-      for (const listener of warningListeners) listener(message);
-    },
+    warn,
   };
 
   const ids = new Set<string>();
@@ -270,18 +289,9 @@ export async function createOrchestrator(
     start: pump,
     runs: () => runs.map((run) => run.view()),
     settled: (runId) => find(runId).finished,
-    onEvent(listener) {
-      eventListeners.add(listener);
-      return () => eventListeners.delete(listener);
-    },
-    onChange(listener) {
-      changeListeners.add(listener);
-      return () => changeListeners.delete(listener);
-    },
-    onWarning(listener) {
-      warningListeners.add(listener);
-      return () => warningListeners.delete(listener);
-    },
+    onEvent: (listener) => events.add(listener),
+    onChange: (listener) => changes.add(listener),
+    onWarning: (listener) => warnings.add(listener),
     reply: (runId, text, origin, deliveredText) => find(runId).reply(text, origin, deliveredText),
     restore: (runId) => find(runId).restore(),
     handoff: (runId, summary, text, reason, deliveredText, origin) =>
@@ -299,6 +309,7 @@ export async function createOrchestrator(
     answerPermission(permissionId, answer) {
       return runs.some((run) => run.answerPermission(permissionId, answer));
     },
+    askUser: (runId, request, signal) => find(runId).askUser(request, signal),
     async shutdown(force = false) {
       shuttingDown = true;
       await Promise.all(runs.map((run) => run.shutdown(force)));

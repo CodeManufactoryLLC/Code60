@@ -16,6 +16,7 @@ import { Button } from "./carbon/button.js";
 import { Select } from "./carbon/fields.js";
 import type { PageAction } from "./content-page-header.js";
 import { DataTable, type TableOptions } from "./data-table.js";
+import { ErrorNotice } from "./error-notice.js";
 import { hasMcpAuthentication, McpAuthenticationPanel } from "./mcp-authentication.js";
 import { McpForm, mcpFormFields } from "./mcp-form.js";
 import { type McpRuntimeActions, McpRuntimePanel } from "./mcp-runtime.js";
@@ -261,15 +262,7 @@ export function McpServersPage({
   };
   return (
     <section className="mcp-servers-page">
-      {error && !editor && !remove && !move && (
-        <InlineNotification
-          role="alert"
-          kind="error"
-          title="Server configuration unavailable"
-          subtitle={error}
-          hideCloseButton
-        />
-      )}
+      {error && !editor && !remove && !move && <ErrorNotice message={error} />}
       {targets?.unavailableProjects ? (
         <p role="status">
           Some project configurations are unavailable because their storage identity or permissions
@@ -325,7 +318,7 @@ export function McpServersPage({
             : read
               ? "No server definitions to display."
               : error
-                ? "Server list unavailable."
+                ? "Could not load the server list."
                 : "Loading servers…"
         }
         renderCell={(row, key) =>
@@ -471,7 +464,7 @@ export function McpServersPage({
           busy={busy}
           onClose={() => setEditor(undefined)}
         >
-          {error && <p role="alert">{error}</p>}
+          {error && <ErrorNotice message={error} />}
           <McpForm
             key={editor.key}
             initial={mcpFormFields(editor.originalId ?? "", editor.initial)}
@@ -563,7 +556,7 @@ export function McpServersPage({
           {remove.base.rows.find((r) => r.id === remove.originalId)?.shadowedSources.length ? (
             <p>The user definition will become effective.</p>
           ) : null}
-          {error && <p role="alert">{error}</p>}
+          {error && <ErrorNotice message={error} />}
         </Modal>
       )}
       {active && visible && move && (
@@ -672,7 +665,7 @@ export function McpServersPage({
               </p>
             </div>
           )}
-          {error && <p role="alert">{error}</p>}
+          {error && <ErrorNotice message={error} />}
         </Modal>
       )}
     </section>

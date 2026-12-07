@@ -5,6 +5,7 @@ import type {
   OrchestrationChat,
 } from "../bridge/index.js";
 import { type Conversation, conversationId, conversations } from "./chats.js";
+import type { ItemSource } from "./item-commands.js";
 import type { NavigationTarget } from "./navigation-tree.js";
 import { projectConversations } from "./navigation-tree.js";
 import { pathLabel } from "./path-label.js";
@@ -23,6 +24,10 @@ export interface ChatHistoryItem {
   canManage: boolean;
   projectId?: string | undefined;
   projectPath?: string | undefined;
+  /** Provider that runs this conversation, from its own run snapshot; absent before one starts. */
+  agent?: string | undefined;
+  /** The run is starting or taking a turn; a run waiting on an approval is not working. */
+  working: boolean;
   unread: number;
   approvals: number;
 }
@@ -85,6 +90,7 @@ export function buildChatHistorySections({
     const chat = chatById.get(entry.id);
     const worker = runById.get(entry.id);
     const view = chat?.run ?? worker?.view;
+    const status = view?.status ?? worker?.record.status;
     const approvals = view?.pending.length ?? 0;
     const unread = entry.role === "worker" ? 0 : (unreadById[entry.id] ?? 0);
     const selected = chatOpen && entry.id === selectedId;
@@ -102,6 +108,8 @@ export function buildChatHistorySections({
       canManage,
       projectId: project?.id ?? chat?.projectId,
       projectPath: project?.path,
+      agent: chat?.run?.agent ?? worker?.record.agent ?? worker?.view?.agent,
+      working: status === "running" || status === "queued",
       unread,
       approvals,
     };
@@ -153,6 +161,7 @@ export function buildChatHistorySections({
           selected: false,
           disabled: pending,
           canManage: false,
+          working: false,
           unread: 0,
           approvals: 0,
         });
@@ -189,6 +198,7 @@ export function buildChatHistorySections({
           canManage: false,
           projectId: project.id,
           projectPath: project.path,
+          working: false,
           unread: 0,
           approvals: 0,
         });
@@ -238,4 +248,54 @@ export function filterChatHistoryItems(
     }
   }
   return matches;
+}
+
+/**
+ * The conversation rows as keyboard items: letters on a focused row, the palette's item group and
+ * previous or next conversation all read these actions
+ * (ad-hoc-plans/keyboard-shortcut-system-plan.md, sections 4.3 and 4.4).
+ */
+export function conversationItemSource(
+  sections: () => readonly ChatHistorySection[],
+  pending: () => boolean,
+  handlers: {
+    rename(item: ChatHistoryItem): void;
+    archive(item: ChatHistoryItem): void;
+    open(item: ChatHistoryItem): void;
+  },
+): ItemSource {
+  const items = () =>
+    sections().flatMap((section) =>
+      section.items.filter((item) => item.kind !== "new-project-session" && !item.disabled),
+    );
+  return {
+    kind: "conversation",
+    describe: (itemId) => {
+      const item = items().find((entry) => entry.id === itemId);
+      if (!item) return undefined;
+      const reason = pending() ? "Wait for the current action to finish" : undefined;
+      const action = (command: string, label: string, run: (item: ChatHistoryItem) => void) => ({
+        command,
+        label,
+        disabled: reason !== undefined,
+        reason,
+        run: () => run(item),
+      });
+      return {
+        title: item.rawLabel,
+        actions: item.canManage
+          ? [
+              action("conversation.rename", "Rename", handlers.rename),
+              action("conversation.archive", "Archive", handlers.archive),
+            ]
+          : [],
+      };
+    },
+    order: () =>
+      items().map((item) => ({
+        id: item.id,
+        selected: item.selected,
+        open: () => handlers.open(item),
+      })),
+  };
 }

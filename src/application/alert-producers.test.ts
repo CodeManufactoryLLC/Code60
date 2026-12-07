@@ -1,15 +1,25 @@
 import { describe, expect, it } from "vitest";
-import type { HealthSnapshot, Snapshot, WorkflowSnapshot } from "../bridge/index.js";
+import {
+  type DesktopRun,
+  type HealthSnapshot,
+  type OrchestrationChat,
+  type Snapshot,
+  signInRequiredMessage,
+  type WorkflowSnapshot,
+} from "../bridge/index.js";
 import {
   collectApprovalAlerts,
   collectDraftPlanAlerts,
   collectFailedPlanAlerts,
+  collectFinishedAlerts,
   collectHealthAlerts,
   collectSchedulerExecutionAlerts,
   collectSchedulerLiveAlerts,
+  collectSignInAlerts,
   collectWorkflowFailureAlert,
   collectWorkflowLiveAlerts,
   collectWorkspaceAlerts,
+  NO_FINISHED_TURNS,
 } from "./alert-producers.js";
 
 function baseSnapshot(overrides: Partial<Snapshot> = {}): Snapshot {
@@ -304,6 +314,13 @@ describe("alert producers", () => {
       title: "Workflow failed: Release",
       detail: "Verifier rejected build",
     });
+    expect(
+      collectWorkflowFailureAlert(wfId, "Release", {
+        ...needsInput,
+        status: "failed",
+        reason: signInRequiredMessage("claude"),
+      }),
+    ).toMatchObject({ title: "Workflow needs sign-in: Release", target: { kind: "workflow" } });
 
     expect(collectSchedulerLiveAlerts("Storage locked")).toHaveLength(1);
     expect(
@@ -353,5 +370,100 @@ describe("alert producers", () => {
       source: "health",
       target: { kind: "page", id: "health-check" },
     });
+  });
+
+  it("raises one sign-in alert per provider that leads to Providers", () => {
+    const signIn = signInRequiredMessage("claude");
+    const chat = (
+      id: string,
+      run: Partial<OrchestrationChat["run"]> | null,
+      error: string | null,
+    ) =>
+      ({
+        kind: "project",
+        conversationId: id,
+        run: run ? { id, pending: [], ...run } : null,
+        error,
+      }) as unknown as OrchestrationChat;
+    const worker = (status: string, reason: string | null) =>
+      ({ record: { id: `w-${status}`, status, reason } }) as unknown as DesktopRun;
+    const snapshot = baseSnapshot({
+      chats: [
+        chat("a", { status: "failed", reason: signIn }, null),
+        chat("b", null, signInRequiredMessage("codex")),
+        chat("c", { status: "running", reason: signIn }, null),
+        chat("d", { status: "failed", reason: "exit 1" }, null),
+      ],
+      runs: [worker("failed", signIn), worker("completed", signIn)],
+    });
+    expect(collectSignInAlerts(snapshot)).toEqual([
+      {
+        dedupeKey: "live:sign-in:Claude",
+        source: "provider",
+        severity: "error",
+        title: "Sign-in needed: Claude",
+        detail: signIn,
+        target: { kind: "page", id: "providers" },
+      },
+      expect.objectContaining({ title: "Sign-in needed: Codex" }),
+    ]);
+    expect(collectSignInAlerts(baseSnapshot())).toEqual([]);
+  });
+
+  it("raises one finished alert per chat that stopped working, and clears it when work resumes", () => {
+    const chat = (status: string, turns: number, pending = 0): OrchestrationChat =>
+      ({
+        kind: "project",
+        conversationId: "conv-1",
+        title: "Fix login",
+        run: {
+          id: "run-1",
+          agent: "codex",
+          status,
+          turns,
+          branch: null,
+          worktree: "/tmp/w",
+          pending: Array.from({ length: pending }, (_, index) => ({
+            id: `run-1#${index}`,
+            runId: "run-1",
+            toolCallId: `tc-${index}`,
+            title: "Run tests",
+            kind: "execute",
+          })),
+          stopping: false,
+        },
+        directory: null,
+        error: null,
+        events: [],
+        updates: { paused: false, pending: 0 },
+      }) as OrchestrationChat;
+    const at = (chats: OrchestrationChat[]) => baseSnapshot({ chats });
+
+    // Resting at startup raises nothing: nobody saw it finish.
+    const start = collectFinishedAlerts(NO_FINISHED_TURNS, at([chat("idle", 3)]));
+    expect(start.alerts).toEqual([]);
+
+    const working = collectFinishedAlerts(start.state, at([chat("running", 3)]));
+    expect(working.alerts).toEqual([]);
+
+    const done = collectFinishedAlerts(working.state, at([chat("idle", 4)]));
+    expect(done.alerts).toEqual([
+      {
+        dedupeKey: "event:turn-finished:run-1:4",
+        source: "chat",
+        severity: "info",
+        title: "Finished: Fix login",
+        detail: "Waiting for your next message.",
+        target: { kind: "conversation", id: "run-1" },
+      },
+    ]);
+    // It stays while the chat rests, so a live sync keeps exactly one.
+    const still = collectFinishedAlerts(done.state, at([chat("idle", 4)]));
+    expect(still.alerts.map((alert) => alert.dedupeKey)).toEqual(["event:turn-finished:run-1:4"]);
+
+    // An approval request is a "needs you" alert instead; working again or closing clears it.
+    expect(collectFinishedAlerts(done.state, at([chat("idle", 4, 1)])).alerts).toEqual([]);
+    expect(collectFinishedAlerts(done.state, at([chat("running", 4)])).alerts).toEqual([]);
+    expect(collectFinishedAlerts(done.state, at([])).alerts).toEqual([]);
   });
 });

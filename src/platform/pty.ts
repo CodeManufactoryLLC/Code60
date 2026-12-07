@@ -5,7 +5,13 @@ import { basename, isAbsolute } from "node:path";
 import type { Duplex } from "node:stream";
 import { StringDecoder } from "node:string_decoder";
 import { fileURLToPath } from "node:url";
-import { assertSupportedPlatform } from "./support.js";
+import { type HostPlatform, isHostOs, runningAdapter } from "./host.js";
+import { windowsHelperPath } from "./win32-helper.js";
+
+/** Refuses an operating system with no PTY helper; Windows has one in the host helper. */
+function assertPtyPlatform(os: string = process.platform): void {
+  if (!isHostOs(os)) throw new Error("Code60 supports macOS, Linux and Windows only");
+}
 
 interface PtyExit {
   code: number | null;
@@ -62,8 +68,17 @@ function executableFile(path: string | undefined | null): path is string {
   }
 }
 
+/**
+ * The program that hosts a terminal, and the arguments it takes before the size and shell: the
+ * POSIX `forkpty` helper, or the Windows host helper's ConPTY mode. Both speak one protocol.
+ */
+function ptyHelper(): { file: string; args: string[] } {
+  assertPtyPlatform();
+  if (process.platform === "win32") return { file: windowsHelperPath(), args: ["pty"] };
+  return { file: posixPtyHelper(), args: [] };
+}
+
 function posixPtyHelper(): string {
-  assertSupportedPlatform();
   const candidates = [
     fileURLToPath(new URL("./code60-pty", import.meta.url)),
     fileURLToPath(new URL("../../dist/platform/code60-pty", import.meta.url)),
@@ -79,7 +94,7 @@ function posixPtyHelper(): string {
 
 export function resolveUserShell(
   env: NodeJS.ProcessEnv = process.env,
-  platform: NodeJS.Platform = process.platform,
+  host: HostPlatform = runningAdapter(),
   options: {
     accountShell?: () => string | null;
     isExecutable?: (path: string) => boolean;
@@ -95,24 +110,22 @@ export function resolveUserShell(
         return null;
       }
     });
-  const candidates = [
-    env.SHELL,
-    login(),
-    ...(platform === "darwin" ? ["/bin/zsh", "/bin/bash", "/bin/sh"] : ["/bin/bash", "/bin/sh"]),
-  ];
+  const candidates = [env.SHELL, login(), ...host.terminalShells];
   const shell = candidates.find((entry): entry is string =>
     Boolean(entry && isAbsolute(entry) && !entry.includes("\0") && check(entry)),
   );
   if (!shell) throw new Error("No executable shell found");
   const name = basename(shell);
-  const args = platform === "darwin" && (name === "zsh" || name === "bash") ? ["-l"] : [];
-  return { file: shell, args, name };
+  return { file: shell, args: [...host.terminalShellArgs(name)], name };
 }
 
 function ptyEnvironment(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const next: NodeJS.ProcessEnv = { ...env };
-  // Never trap an interactive user shell with a test/devcontainer /dev/null Git config or disabled prompts.
-  if (next.GIT_CONFIG_GLOBAL === "/dev/null") delete next.GIT_CONFIG_GLOBAL;
+  // Never trap an interactive user shell with a test/devcontainer null-device Git config or
+  // disabled prompts.
+  const nullDevices = ["/dev/null", runningAdapter().nullDevice, "NUL"];
+  if (next.GIT_CONFIG_GLOBAL && nullDevices.includes(next.GIT_CONFIG_GLOBAL))
+    delete next.GIT_CONFIG_GLOBAL;
   if (next.GIT_TERMINAL_PROMPT === "0") delete next.GIT_TERMINAL_PROMPT;
   next.TERM = "xterm-256color";
   next.COLORTERM = "truecolor";
@@ -140,18 +153,19 @@ async function boundedExit(exited: Promise<unknown>): Promise<void> {
 }
 
 export async function spawnOwnedPty(options: SpawnPtyOptions): Promise<OwnedPty> {
-  assertSupportedPlatform();
+  assertPtyPlatform();
   const { cols, rows } = clampDimensions(options.cols, options.rows);
   const env = options.env ?? process.env;
-  const shell = resolveUserShell(env, process.platform);
-  const helper = posixPtyHelper();
+  const shell = resolveUserShell(env);
+  const helper = ptyHelper();
   const child: ChildProcess = spawn(
-    helper,
-    [String(cols), String(rows), shell.file, ...shell.args],
+    helper.file,
+    [...helper.args, String(cols), String(rows), shell.file, ...shell.args],
     {
       cwd: options.cwd,
       env: ptyEnvironment(env),
       stdio: ["pipe", "pipe", "pipe", "pipe"],
+      windowsHide: true,
     },
   );
   const stdin = child.stdin;
@@ -179,6 +193,14 @@ export async function spawnOwnedPty(options: SpawnPtyOptions): Promise<OwnedPty>
     if (info !== undefined) return;
     info = value;
     exitResolve(value);
+  };
+  // The helper writes the shell's last output to stdout and then the exit frame to the control
+  // channel. Report the exit only after stdout has ended, so that output is not dropped.
+  let stdoutEnded = false;
+  let reported: PtyExit | undefined;
+  const finishAfterOutput = (value: PtyExit) => {
+    reported ??= value;
+    if (stdoutEnded) finish(reported);
   };
 
   let readyResolve!: (pid: number) => void;
@@ -218,7 +240,7 @@ export async function spawnOwnedPty(options: SpawnPtyOptions): Promise<OwnedPty>
           const code =
             typeof value.exit === "number" && Number.isSafeInteger(value.exit) ? value.exit : null;
           const signal = typeof value.signal === "string" ? value.signal : null;
-          finish({ code, signal });
+          finishAfterOutput({ code, signal });
         }
       } catch {
         if (!gotReady) readyReject(new Error("Invalid PTY helper handshake"));
@@ -239,15 +261,21 @@ export async function spawnOwnedPty(options: SpawnPtyOptions): Promise<OwnedPty>
           new Error(detail || `PTY helper exited before startup (${signal ?? code ?? "unknown"})`),
         );
       }
-      setTimeout(() => {
-        finish({ code: code === 0 ? null : code, signal });
+      const settle = () => {
+        finish(reported ?? { code: code === 0 ? null : code, signal });
         resolve();
-      }, 25);
+      };
+      // Normally stdout ends first; a stuck pipe must not hold the exit forever.
+      if (stdoutEnded) setTimeout(settle, 25);
+      else {
+        stdout.once("close", settle);
+        setTimeout(settle, 1_000).unref?.();
+      }
     });
   });
 
   const startup = setTimeout(
-    () => readyReject(new Error("POSIX PTY helper startup exceeded five seconds")),
+    () => readyReject(new Error("PTY helper startup exceeded five seconds")),
     STARTUP_DEADLINE_MS,
   );
 
@@ -277,14 +305,15 @@ export async function spawnOwnedPty(options: SpawnPtyOptions): Promise<OwnedPty>
   });
   stdout.on("end", () => {
     const tail = decoder.end();
-    if (!tail) return;
-    for (const listener of listeners) {
+    for (const listener of tail ? listeners : []) {
       try {
         listener(tail);
       } catch {
         // Ignore subscriber error on stream end.
       }
     }
+    stdoutEnded = true;
+    if (reported) finish(reported);
   });
 
   let stopping: Promise<void> | undefined;
@@ -310,7 +339,8 @@ export async function spawnOwnedPty(options: SpawnPtyOptions): Promise<OwnedPty>
     hasExited: () => info !== undefined,
     stop() {
       stopping ??= (async () => {
-        if (!control.destroyed) control.end("stop\n");
+        // Keep the control channel open: closing it makes the helper skip its exit frame.
+        if (!control.destroyed) control.write("stop\n");
         try {
           await boundedExit(helperExited);
         } catch {

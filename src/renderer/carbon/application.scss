@@ -22,6 +22,8 @@
   @include meta.load-css('@carbon/react/scss/components/overflow-menu');
   @include meta.load-css('@carbon/react/scss/components/tabs');
   @include meta.load-css('@carbon/react/scss/components/data-table/expandable');
+  @include meta.load-css('@carbon/react/scss/components/treeview');
+  @include meta.load-css('./tree');
 
   .carbon-app {
     @include theme.theme(themes.$white);
@@ -123,6 +125,7 @@
     @include meta.load-css('@carbon/react/scss/components/structured-list');
     @include meta.load-css('@carbon/react/scss/components/inline-loading');
     @include meta.load-css('@carbon/react/scss/components/progress-bar');
+    @include meta.load-css('@carbon/react/scss/components/progress-indicator');
     @include meta.load-css('@carbon/react/scss/components/modal');
     @include meta.load-css('@carbon/react/scss/components/dialog');
     @include meta.load-css('@carbon/react/scss/components/ui-shell');
@@ -142,6 +145,8 @@
       outline: none;
       overflow: hidden;
     }
+    // The Assistants view switcher stays compact on wide pages (about 4 inches).
+    .custom-agents-view-switcher .cds--content-switcher { max-inline-size: 4in; }
     .cds--content-switcher:has(.cds--content-switcher-btn:disabled) {
       border-color: var(--cds-border-disabled);
     }
@@ -229,10 +234,12 @@
     .sidebar .sidebar-card-header .page-tab-label { font-weight: 600; }
     .sidebar :is(.sidebar-card-chevron, .sidebar-card-action, .sidebar-card-stop) { border: 0; border-radius: 0; box-shadow: none; background: transparent; }
     .navigation-list { list-style: none; margin: 0; padding: 0; max-inline-size: 60rem; inline-size: 100%; }
+    // On Assistants the header (and its New Assistant button) ends where the list ends.
+    .page-panel:has(.custom-agents-page) .content-page-header-slot { max-inline-size: 60rem; }
     .navigation-list-row { display: flex; align-items: center; border-block-end: 1px solid var(--cds-border-subtle-01); min-inline-size: 0; }
     .navigation-list-row > .navigation-destination { flex: 1; max-inline-size: none; justify-content: flex-start; gap: 1rem; text-align: start; min-inline-size: 0; }
     .navigation-destination > .carbon-icon:last-child { margin-inline-start: auto; }
-    .navigation-destination-icon { display: inline-flex; align-items: center; justify-content: center; inline-size: 2rem; block-size: 2rem; flex-shrink: 0; }
+    .navigation-destination-icon { display: inline-flex; align-items: center; justify-content: center; inline-size: 2rem; block-size: 2rem; flex-shrink: 0; --icon-size: 1.25rem; }
     .navigation-destination-icon :is(.navigation-icon, .agent-logo) { inline-size: 2rem; block-size: 2rem; position: static; transform: none; }
     .provider-row { padding-block: space.$spacing-03; border-block-end: 1px solid var(--cds-border-subtle-01); }
     .provider-row-header { display: flex; align-items: center; gap: space.$spacing-04; }
@@ -248,8 +255,6 @@
       color: var(--cds-icon-primary);
       &:hover:not(:disabled) { background-color: var(--cds-layer-hover-01); }
     }
-    .database-choices { display: grid; gap: space.$spacing-03; }
-    .database-choices > .cds--btn { max-inline-size: none; inline-size: 100%; }
     .code60-modal {
       .cds--modal-container-body { min-block-size: 0; }
       .cds--modal-content { min-block-size: 0; overflow: auto; scrollbar-gutter: stable; overflow-wrap: anywhere; }
@@ -257,6 +262,26 @@
       .cds--modal-footer { flex-shrink: 0; }
       .cds--modal-footer .cds--btn { min-inline-size: 0; max-inline-size: none; padding-inline-end: space.$spacing-05; overflow-wrap: anywhere; }
       .cds--dialog-container { max-block-size: calc(100dvh - #{space.$spacing-07}); }
+    }
+    // The host picker's selection summary grows and shrinks with the selected row (restricted
+    // folder warnings, Git facts). A centered dialog would re-center on each change and move
+    // the listbox under the pointer between the two clicks of a double-click, opening the
+    // wrong folder. Anchor it to the top so only content below the list moves.
+    .code60-modal .cds--modal-container.host-picker {
+      margin-block: space.$spacing-07 auto;
+    }
+    // A workflow task field editor: one text area that fills the dialog.
+    .code60-modal .workflow-task-dialog-full {
+      block-size: calc(100dvh - #{space.$spacing-07});
+      &[open] { display: flex; flex-direction: column; }
+      .cds--dialog-container { display: flex; flex: 1 1 auto; flex-direction: column; min-block-size: 0; }
+      .cds--modal-container-body { display: flex; flex: 1 1 auto; flex-direction: column; min-block-size: 0; }
+      .cds--modal-content.cds--modal-content { display: flex; flex: 1 1 0; flex-direction: column; gap: space.$spacing-03; margin-block-end: 0; padding-block-end: space.$spacing-05; mask-image: none; }
+      .workflow-task-dialog-help { flex: none; margin: 0; color: var(--cds-text-secondary); }
+      .cds--form-item { display: flex; flex: 1 1 0; flex-direction: column; min-block-size: 0; }
+      .cds--text-area__wrapper { display: flex; flex: 1 1 0; min-block-size: 0; }
+      textarea { flex: 1 1 0; block-size: auto; min-block-size: 8rem; resize: none; line-height: 1.5; }
+      .workflow-task-checks textarea { font-family: var(--mono); }
     }
     // Native Dialog loads after ComposedModal and otherwise gives every size the medium width.
     .code60-modal .cds--modal-container--sm {
@@ -503,73 +528,173 @@
         }
       }
     }
-    .project-dialog {
-      .project-list { list-style: none; margin: 0; padding: 0; }
-      .project-row {
-        display: grid;
-        grid-template-columns: minmax(0, 1fr) auto;
-        align-items: start;
-        border-block-end: 1px solid var(--cds-border-subtle-01);
-        &:has(button:hover:not(:disabled)) { background: var(--cds-layer-hover); }
+    .host-picker {
+      .picker-toolbar { display: flex; justify-content: flex-end; margin-block-end: space.$spacing-03; }
+      .picker-tree {
+        border: 1px solid var(--cds-border-subtle-01);
+        background: var(--cds-field);
+        max-block-size: min(50dvh, 24rem);
+        min-block-size: 8rem;
+        overflow: auto;
+        scrollbar-gutter: stable;
       }
-      .project-item {
+      .picker-selected {
         display: flex;
         flex-direction: column;
-        align-items: flex-start;
-        gap: space.$spacing-02;
-        padding: space.$spacing-03 space.$spacing-04;
-        inline-size: 100%;
+        gap: space.$spacing-01;
+        margin-block-start: space.$spacing-05;
         min-inline-size: 0;
-        max-inline-size: none;
-        color: var(--cds-text-primary);
-        text-align: start;
       }
-      .project-item strong, .project-item .path { white-space: normal; overflow-wrap: anywhere; }
-      .project-item .path { @include type.type-style('helper-text-01'); color: var(--cds-text-secondary); }
-      .project-row .cds--btn:hover:not(:disabled) { background: transparent; }
-    }
-    .host-picker {
-      .picker-path { margin-block-end: space.$spacing-04; }
-      .picker-location {
-        @include type.type-style('body-compact-01');
-        color: var(--cds-text-primary);
-        overflow-wrap: anywhere;
-      }
-      .picker-navigation, .picker-directions, .picker-tools, .picker-name-form {
-        display: flex;
-        align-items: center;
-        flex-wrap: wrap;
-      }
-      .picker-navigation { justify-content: space-between; gap: space.$spacing-02; }
+      .picker-selected-label { @include type.type-style('label-01'); color: var(--cds-text-secondary); }
+      .picker-selected-name { @include type.type-style('heading-compact-01'); overflow-wrap: anywhere; }
+      .picker-selected-path { @include type.type-style('helper-text-01'); color: var(--cds-text-secondary); overflow-wrap: anywhere; }
+      .picker-selected-note { @include type.type-style('helper-text-01'); color: var(--cds-text-secondary); }
+      .picker-selected-none { @include type.type-style('body-compact-01'); color: var(--cds-text-secondary); }
+      .picker-status { margin: 0; padding: space.$spacing-05; color: var(--cds-text-secondary); }
+      .picker-tools { display: flex; align-items: center; gap: space.$spacing-02; }
       .picker-name-form {
-        gap: space.$spacing-04;
+        display: flex;
+        flex-wrap: wrap;
         align-items: end;
-        margin-block: space.$spacing-04;
+        gap: space.$spacing-04;
+        margin-block-end: space.$spacing-04;
         > :first-child { flex: 1 1 12rem; min-inline-size: 0; }
       }
-      .picker-contents {
-        margin-block-start: space.$spacing-03;
-        border-block: 1px solid var(--cds-border-subtle-01);
-        background: var(--cds-field);
-        [role='listbox'] { max-block-size: min(40dvh, 20rem); overflow-y: auto; scrollbar-gutter: stable; }
-        [data-empty] { padding: space.$spacing-05; color: var(--cds-text-secondary); }
+      .picker-filename { margin-block-start: space.$spacing-05; }
+      .picker-error { margin-block-start: space.$spacing-05; color: var(--cds-text-error); overflow-wrap: anywhere; }
+    }
+    .picker-summary-grid {
+      margin: 0;
+      display: grid;
+      gap: space.$spacing-02;
+    }
+    .picker-summary-field {
+      display: grid;
+      grid-template-columns: minmax(7.5rem, auto) minmax(0, 1fr);
+      gap: space.$spacing-03;
+      @include type.type-style('helper-text-01');
+      dt { color: var(--cds-text-secondary); font-weight: 600; }
+      dd { margin: 0; color: var(--cds-text-primary); overflow-wrap: anywhere; }
+    }
+    .picker-summary-option { margin-block-start: space.$spacing-01; }
+    .picker-warning {
+      padding: space.$spacing-03;
+      border-inline-start: 3px solid var(--cds-support-warning);
+      background: var(--cds-layer-01);
+      display: flex;
+      flex-direction: column;
+      gap: space.$spacing-02;
+      p { margin: 0; @include type.type-style('body-compact-01'); }
+    }
+    .project-confirm-card {
+      display: flex;
+      flex-direction: column;
+      gap: space.$spacing-04;
+    }
+    // Provider mark before each chat label. Carbon's history items render their label in
+    // shadow DOM with no icon slot, so the mark paints on the `name` part from a custom
+    // property set per item (agentLogoPartProps). Every label keeps the gutter so rows
+    // without a provider yet (New Session, unstarted assistants) stay aligned.
+    .carbon-chat-history-shell :is(cds-aichat-history-panel-item, cds-aichat-history-search-item) {
+      &::part(name) {
+        position: relative;
+        padding-inline-start: space.$spacing-06;
       }
-      .picker-row {
-        @include type.type-style('body-compact-01');
-        display: flex;
-        align-items: center;
-        gap: space.$spacing-04;
-        min-block-size: space.$spacing-08;
-        padding: space.$spacing-03 space.$spacing-04;
-        color: var(--cds-text-primary);
-        cursor: default;
-        user-select: none;
-        &[data-hovered] { background: var(--cds-layer-hover); }
-        &[data-selected] { background: var(--cds-layer-selected); box-shadow: inset 3px 0 var(--cds-border-interactive); }
-        .file-entry-name { white-space: normal; overflow-wrap: anywhere; }
+      &[data-agent]::part(name)::before {
+        content: '';
+        position: absolute;
+        inset-inline-start: 0.125rem;
+        inset-block-start: 50%;
+        inline-size: 1rem;
+        block-size: 1rem;
+        transform: translateY(-50%);
+        background: var(--chat-history-agent-logo) center / contain no-repeat;
+        filter: var(--icon-base-filter, none);
       }
-      .picker-filename, [role='status'], [role='alert'] { margin-block-start: space.$spacing-05; }
-      .picker-error { color: var(--cds-text-error); overflow-wrap: anywhere; }
+      // A chat whose run is starting or taking a turn spins a ring around its mark.
+      &[data-working]::part(name)::after {
+        content: '';
+        position: absolute;
+        inset-inline-start: 0;
+        inset-block-start: calc(50% - 0.625rem);
+        inline-size: 1.25rem;
+        block-size: 1.25rem;
+        box-sizing: border-box;
+        border: 2px solid transparent;
+        border-block-start-color: var(--cds-interactive);
+        border-inline-end-color: var(--cds-interactive);
+        border-radius: 50%;
+        animation: chat-history-working 800ms linear infinite;
+        @media (prefers-reduced-motion: reduce) { animation: none; }
+        @media (forced-colors: active) {
+          forced-color-adjust: none;
+          border-block-start-color: Highlight;
+          border-inline-end-color: Highlight;
+        }
+      }
+      &::part(date) { padding-inline-start: space.$spacing-06; }
+      // Same per-provider contrast treatment as `.agent-logo-*` in settings.css.
+      &[data-agent='droid'] { --icon-base-filter: invert(1); }
+    }
+    @keyframes chat-history-working {
+      to { transform: rotate(360deg); }
+    }
+    &[data-color-scheme='dark'] .carbon-chat-history-shell {
+      [data-agent='codex'], [data-agent='copilot'], [data-agent='opencode'], [data-agent='terminal'] {
+        --icon-base-filter: invert(1);
+      }
+      [data-agent='droid'] { --icon-base-filter: brightness(1); }
+    }
+    // A project group's New chat action sits on its header row, before the chevron. The
+    // panel menu header is one toggle button, so the action overlays it from the wrapper and
+    // the title stops short of it.
+    .chat-history-project-group {
+      position: relative;
+      margin: 0;
+      padding: 0;
+      list-style: none;
+      cds-aichat-history-panel-menu::part(title) {
+        padding-inline-end: space.$spacing-07;
+      }
+    }
+    .chat-history-project-new-chat {
+      position: absolute;
+      z-index: 1;
+      // Carbon pads the panel menu host above its header row by this token.
+      inset-block-start: space.$spacing-03;
+      inset-inline-end: space.$spacing-08;
+      display: flex;
+      align-items: center;
+    }
+    .chat-history-projects-bar {
+      margin-block-start: space.$spacing-03;
+      padding: space.$spacing-03 space.$spacing-04;
+      border-block-start: 1px solid var(--cds-border-subtle-01);
+      display: flex;
+      flex-direction: column;
+      gap: space.$spacing-02;
+    }
+    .chat-history-projects-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: space.$spacing-02;
+    }
+    .chat-history-projects-empty {
+      margin: 0;
+      @include type.type-style('helper-text-01');
+      color: var(--cds-text-secondary);
+    }
+    .git-setup-file-choice {
+      display: flex;
+      flex-direction: column;
+      gap: space.$spacing-01;
+      min-inline-size: 0;
+    }
+    .git-setup-sensitive {
+      @include type.type-style('helper-text-01');
+      color: var(--cds-support-warning);
+      padding-inline-start: 1.5rem;
     }
     .carbon-data-table { overflow: hidden; min-block-size: 0; display: flex; flex-direction: column; }
     .carbon-data-table .cds--table-toolbar { block-size: auto; flex-shrink: 0; }
@@ -602,20 +727,39 @@
 @layer carbon-app {
   .carbon-app {
     .tab-selector { min-width: 0; width: 100%; }
+    .error-notice { margin-block: space.$spacing-03; }
     .tab-choice { display: flex; align-items: center; gap: 0.5rem; min-width: 0; }
     .tab-choice span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .transcript-content { box-sizing: border-box; min-width: 0; max-width: 100%; border-radius: 0; border: 0; color: var(--cds-text-primary); }
+    /* TokenVision: AI-generated text in Oxanium, in a shade of the theme color that suits the light or dark layer. */
+    &[data-token-vision="on"] {
+      :is(
+        .transcript-content[data-variant="agent"],
+        .event.message .chat-markdown, .event.message pre,
+        .chat-step-prose,
+        .plan-title, .plan-description, .plan-section-list li, .plan-task-text,
+        .workflow-task-title, .workflow-task-section-text, .workflow-task-commands,
+        .workflow-task-list strong, .workflow-live-log pre, .workflow-task-modal p,
+        .workflow-modal-body pre, .workflow-modal-body p,
+        .memory-recall-text, .memory-statements li, .memory-source-text, .memory-condition,
+        .memory-edit textarea
+      ) {
+        font-family: "Oxanium", var(--font);
+        color: var(--token-vision-color);
+      }
+    }
+    /* Each color scheme has its own chosen color; unset means a shade of the theme color. */
+    &[data-token-vision="on"] {
+      --token-vision-auto: color-mix(in srgb, var(--cds-link-primary) 85%, var(--cds-text-primary));
+      --token-vision-color: var(--token-vision-light, var(--token-vision-auto));
+    }
+    &[data-token-vision="on"][data-color-scheme="dark"] {
+      --token-vision-color: var(--token-vision-dark, var(--token-vision-auto));
+    }
     .transcript-content[data-variant="human"] {
       background: var(--cds-chat-bubble-user, var(--cds-layer-accent-01));
       border: 1px solid var(--cds-border-subtle-01);
       border-radius: 0.75rem 0.75rem 0.25rem 0.75rem;
-    }
-    .activity-display.cds--btn--ghost {
-      padding: 0;
-      border: 0;
-      background: transparent;
-      box-shadow: none;
-      color: var(--cds-text-secondary);
     }
     .chat-loading { flex-shrink: 0; }
     .chat-loading > svg.cds--loading__svg {
@@ -800,7 +944,7 @@
     .content-page-title .navigation-icon, .navigation-destination-icon:has(.navigation-icon) {display:none;}
     .home-content,.settings-section,.workflow-content {margin-inline:0; align-items:flex-start;}
     .home-content, .system-manager-page, .health-check-page, .heartbeat-page,
-    .prompt-editor-body, .rag-page, .web-server-page, .contributor-tools {
+    .prompt-editor-body, .rag-page, .decision-model-page, .web-server-page, .container-preview-page, .contributor-tools {
       padding: 0 0 space.$spacing-07;
     }
     .home-content { scrollbar-gutter: stable; }
@@ -822,11 +966,46 @@
     .settings-section .settings-card-title { padding-block: 0 space.$spacing-03; }
     .search-content { padding-block-start: space.$spacing-06; }
     .memory-heading, .memory-prompt, .memory-statements { padding-inline: 0; }
+    /* The narrow recall panel needs its width for memory bubbles, not Carbon's 25% reading inset. */
+    .memory-recall-turn .cds--accordion__content { padding-inline-end: space.$spacing-05; }
+    /* Changes rows hold full-width diffs and a path that ellipsizes beside its line counts. */
+    .changed-file .cds--accordion__content { padding-inline: space.$spacing-03; }
+    .changed-file .cds--accordion__title { min-width: 0; margin-inline-end: 0; }
     .settings-card {margin-inline:0; width:min(100%,46rem); border:0; background:transparent; padding-inline:0;}
     .settings-card-title { @include type.type-style('heading-03'); }
     .workflows-page {padding:0 0 space.$spacing-07;}
     .workflow-content {max-width:72rem;}
     .workflow-form,.workflow-player {max-width:46rem;}
+    // Choose repository reads as a link: flush with the fields, no fill, underline on hover.
+    .workflow-repository-link.cds--btn--ghost,
+    .workflow-task-add.cds--btn--ghost {
+      gap: space.$spacing-03;
+      padding-inline: 0;
+      color: var(--cds-link-primary);
+      .carbon-icon { fill: currentColor; }
+      &:hover { background: transparent; color: var(--cds-link-primary-hover); text-decoration: underline; }
+      &:active { background: transparent; }
+    }
+    // The selected repository: its icon and path, then an inline "(change)" link.
+    .workflow-repository-selected {
+      display: inline-flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: space.$spacing-03;
+      min-block-size: 3rem;
+      .carbon-icon { flex: none; }
+    }
+    .workflow-repository-name { overflow-wrap: anywhere; }
+    .workflow-repository-change.cds--btn--ghost {
+      display: inline;
+      min-block-size: 0;
+      block-size: auto;
+      padding: 0;
+      font: inherit;
+      color: var(--cds-link-primary);
+      &:hover { background: transparent; color: var(--cds-link-primary-hover); text-decoration: underline; }
+      &:active { background: transparent; }
+    }
     .product-page-grid[data-chat-active],
     .product-page-grid[data-mission-control-active] {
       max-inline-size: none;
@@ -839,8 +1018,9 @@
       padding: 0;
     }
     .chat-history-rail {
-      flex: 0 0 16rem;
-      inline-size: 16rem;
+      position: relative;
+      flex: 0 0 var(--chat-history-width, 16rem);
+      inline-size: var(--chat-history-width, 16rem);
       block-size: 100%;
       min-block-size: 0;
       min-inline-size: 0;
@@ -872,6 +1052,24 @@
       .chat-history-error {
         margin: space.$spacing-03;
       }
+      // The trailing edge is a window splitter: drag it, or focus it and use the arrow keys.
+      .chat-history-resize {
+        position: absolute;
+        inset-block: 0;
+        inset-inline-end: -3px;
+        z-index: 2;
+        inline-size: 6px;
+        cursor: col-resize;
+        touch-action: none;
+        &:is(:hover, :focus-visible) {
+          background: var(--cds-border-interactive);
+          outline: 0;
+        }
+      }
+      &[data-resizing] {
+        user-select: none;
+        .chat-history-resize { background: var(--cds-border-interactive); }
+      }
     }
     .chat-conversations {
       position: relative;
@@ -890,16 +1088,6 @@
       min-block-size: 2rem;
       block-size: 2rem;
       background: transparent;
-    }
-    .chat-conversations .orchestration-chat-body { padding-block-end: 0; }
-    .chat-conversations .embedded-chat {
-      block-size: 100%;
-      container-type: inline-size;
-    }
-    .embedded-chat cds-aichat-container::part(prompt-container) {
-      min-block-size: clamp(6rem, 15dvh, 8rem);
-      align-content: stretch;
-      padding: 0;
     }
     .chat-prompt-controls {
       .composer-model, .session-option-picker {
@@ -926,23 +1114,24 @@
     .chat-conversations .worker-chat-identity .worker-chat-subtitle {
       margin: 0;
     }
-    .chat-conversations .orchestration-chat-page > :not(.orchestration-chat-body) {
+    .chat-conversations .orchestration-chat-page > :not(.chat-surface) {
       position: relative;
       z-index: 1;
     }
-    .chat-conversations .composer {
-      box-sizing: border-box;
-      inline-size: min(100%, var(--chat-column-width));
-      margin: 0 auto;
-      padding: 0 space.$spacing-05;
-      @media (max-height: 30rem) {
-        max-block-size: 25dvh;
-        overflow-y: auto;
-        scrollbar-gutter: stable;
-      }
-    }
     #workspace-panel-actions {position:absolute;z-index:3;inset-inline-end:0;inset-block-start:var(--page-heading-inset);}
     .file-panel {--right-panel-rise:0px; margin-block-start:0; box-shadow:none;}
+  }
+  // In the desktop app the header stands in for the system title bar: it drags the window, and it
+  // leaves the area the window controls cover (titlebar-area-*) free on either side.
+  .carbon-app .product-header--title-bar {
+    -webkit-app-region:drag;
+    app-region:drag;
+    padding-inline-start:env(titlebar-area-x, 0px);
+    padding-inline-end:calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw));
+    :is(a, button, input, label, select, textarea, [role="dialog"], [role="menu"], #header-alerts-panel) {
+      -webkit-app-region:no-drag;
+      app-region:no-drag;
+    }
   }
   .carbon-app .product-header {
     @include theme.theme(themes.$g100);
@@ -951,7 +1140,6 @@
     .sidebar-history {position:static; translate:none; display:flex; justify-content:start; gap:0;}
     .sidebar-history button, .product-utilities button {color:var(--cds-text-primary);background:transparent;}
     .sidebar-history button:disabled {opacity:.4;}
-    .relay-dot-toggle {flex:0 0 auto; margin:0 .5rem; align-self:center;}
     .product-header-center {
       display:flex;
       align-items:center;
@@ -964,25 +1152,38 @@
         margin-inline:0;
       }
     }
-    .auto-approve-toggle {
-      flex:0 0 auto;
-      margin:0;
-      align-self:center;
-      .cds--checkbox-label {
-        @include type.type-style('body-compact-01');
-        color:var(--cds-text-primary);
-        white-space:nowrap;
-        min-block-size:auto;
-        padding-block:0;
-      }
+    // Fixed signal colors: the header stays dark in both themes, so these hold their contrast.
+    .backend-status {
+      display:inline-flex;
+      align-items:center;
+      justify-content:center;
+      inline-size:2rem;
+      block-size:2rem;
+      color:var(--cds-support-success);
+      &[data-connected='false'] { color:var(--cds-support-error); }
     }
-    .header-inline-error {
-      @include type.type-style('label-01');
-      color:var(--cds-support-error);
+    // Healthy is the usual state, so it reads as a quiet dot; only reconnecting earns a glyph.
+    .backend-status-dot {
+      inline-size:.5rem;
+      block-size:.5rem;
+      border-radius:50%;
+      background:currentColor;
+      // High-contrast themes drop backgrounds; keep the dot painted in the forced text color.
+      forced-color-adjust:none;
     }
     .product-utilities {display:flex;align-items:center;margin-inline-start:auto;}
     .product-utilities .commands-icon {display:none;}
-    .product-utilities > span { @include type.type-style('label-01'); margin-inline:1rem;}
+    .product-utilities .commands-kbd {
+      margin-inline-start:space.$spacing-03;
+      padding:0 space.$spacing-02;
+      border:1px solid var(--cds-border-strong-01);
+      border-radius:2px;
+      background:transparent;
+      color:var(--cds-text-secondary);
+      font-family:var(--mono);
+      font-size:.75rem;
+      line-height:1.25rem;
+    }
     .product-utilities .alert-bell-trigger {
       position: relative;
       inline-size: 2.5rem;
@@ -1107,6 +1308,8 @@
     background: transparent;
     color: inherit;
     text-align: start;
+    // Buttons default to nowrap app-wide; an alert's title and detail must wrap in the panel.
+    white-space: normal;
     cursor: pointer;
     font: inherit;
     &:focus-visible {
@@ -1184,6 +1387,11 @@
   .carbon-app .alert-item-menu {
     z-index: 9000;
   }
+  .carbon-app .alert-popover-footer {
+    flex-shrink: 0;
+    padding: space.$spacing-02 space.$spacing-03;
+    border-block-start: 1px solid var(--cds-border-subtle-01);
+  }
   .carbon-app .product-navigation {
     background:var(--cds-layer-01);
     --nav-step: 1rem; --nav-action-width: 1.5rem; --nav-row-height: 2rem; --nav-action-height:1.5rem;
@@ -1215,13 +1423,13 @@
     .page-tab button[aria-selected=true],button[aria-current=true] {background:var(--cds-layer-selected-01);box-shadow:inset 3px 0 var(--cds-border-interactive);}
     button:not(:disabled):hover {background:var(--cds-layer-hover-01);}
 
-    .product-nav-chat .page-tab .cds--btn {
+    .product-nav-primary .page-tab .cds--btn {
       @include type.type-style('heading-compact-02');
       font-family: inherit;
       color: var(--cds-text-primary);
       padding-inline: 1rem;
     }
-    .product-nav-chat .page-tab-label {
+    .product-nav-primary .page-tab-label {
       @include type.type-style('heading-compact-02');
       font-family: inherit;
     }
@@ -1233,13 +1441,16 @@
     .cds--side-nav__submenu[aria-expanded='false'] + ul { display: none; }
     .cds--side-nav__submenu[aria-expanded='true'] + ul { max-block-size: none; }
     .product-nav-destinations { list-style: none; }
-    .product-nav-destinations .page-tab .cds--btn { padding-inline-start: 2rem; }
+    .product-nav-destinations .page-tab .cds--btn { padding-inline-start: 3.875rem; }
     .page-tab-label { text-box: normal; }
     .cds--side-nav__items { padding: 0; }
     .page-tabs {display:block;}
     .page-tab .cds--btn {max-inline-size:none;min-inline-size:0; border:0; min-height:2rem;height:auto;padding-block:.375rem;color:var(--cds-text-secondary);justify-content:flex-start; padding-inline:1rem;width:100%;text-align:start;}
     .page-tab-label { @include type.type-style('body-compact-01');text-transform:none; font-family:inherit;}
     .navigation-icon {display:none;}
+    .page-tab-icon {flex:0 0 auto; inline-size:1rem; block-size:1rem; margin-inline-end:.375rem;}
+    .cds--side-nav__submenu > .cds--side-nav__icon:first-child {flex:0 0 auto; inline-size:1rem; min-inline-size:1rem; block-size:1rem; margin:0 .5rem 0 0;}
+    .cds--side-nav__submenu .page-tab-icon {margin-inline-end:0;}
     :is([role=tab][aria-selected=true], [aria-current=page], [aria-current=true]) {background:var(--cds-layer-selected-01);border-inline-start:3px solid var(--cds-border-interactive);color:var(--cds-text-primary);}
   }
   .product-workspace-actions {display:grid;gap:1.5rem;}
@@ -1303,31 +1514,30 @@
     justify-content: flex-start;
   }
   .product-workspace-actions :is(.app-footer,.backend-controls,.footer-sidebar) {position:static;display:flex;flex-wrap:wrap;align-items:center;gap:.5rem;height:auto;width:auto;inset:auto;}
-  @media(min-width:66rem) {
-    .app[data-product-screen] > :is(.app-workspace,.database-notice) {margin-inline-start:16rem;}
-  }
-  .app[data-product-screen][data-mission-control-active] {
-    > :is(.app-workspace, .database-notice) {
-      margin-inline-start: 0;
-    }
+  // The polling status takes its own row so the workspace and database actions never overlap it.
+  .product-workspace-actions .footer-sidebar > .footer-polling {flex:1 1 100%;}
+  .product-workspace-actions .footer-sidebar > .cds--btn {flex:0 0 auto;}
+  // The product navigation is a hamburger overlay at every width: the header menu button opens it
+  // over a dimmed page and the page always keeps the full width. Carbon only shows the button and the
+  // scrim below its lg breakpoint, and does not make a closed navigation inert there, so hide it.
+  .app[data-product-screen] {
     .product-navigation:not(.cds--side-nav--expanded) {
       display: none;
     }
     .product-header .cds--header__menu-trigger {
       display: flex;
     }
+    .cds--side-nav__overlay-active {
+      z-index: 6000;
+      background-color: var(--cds-overlay);
+      block-size: 100vh;
+      inline-size: 100vw;
+      opacity: 1;
+    }
   }
   @media(max-width:32rem) {
     .carbon-app .product-header {
       .product-header-center {margin-inline:0;}
-      .auto-approve-toggle .cds--checkbox-label {padding-inline-start:1.25rem;}
-      .auto-approve-toggle .cds--checkbox-label-text {
-        position:absolute;
-        inline-size:1px;
-        block-size:1px;
-        overflow:hidden;
-        clip-path:inset(50%);
-      }
     }
   }
   @media(max-width:26rem) {
@@ -1335,18 +1545,14 @@
       .cds--header__action--menu {inline-size:2.25rem;}
       .cds--header__name {padding-inline:.25rem;}
       .sidebar-history button {inline-size:1.5rem;min-inline-size:1.5rem;padding:0;}
-      .relay-dot-toggle {margin-inline:.125rem;}
-      .relay-dot-toggle .cds--checkbox-label,
-      .auto-approve-toggle .cds--checkbox-label {padding-inline-start:1.125rem;inline-size:1.125rem;}
       .product-utilities button {padding-inline:.25rem;}
       .product-utilities .commands-label {display:none;}
       .product-utilities .commands-icon {display:block;width:1rem;height:1rem;}
     }
   }
   @media(max-width:42rem) {
-    .carbon-app .product-header .relay-dot-toggle {margin-inline:.25rem;}
-    .product-header .product-utilities > span {position:absolute;clip-path:inset(50%);}
     .product-header .product-utilities button {min-width:0;padding-inline:.5rem;}
+    .carbon-app .product-header .product-utilities .commands-kbd {display:none;}
     .app[data-product-screen] .chat-history-rail {
       flex: 0 0 auto;
       inline-size: 100%;
@@ -1354,6 +1560,7 @@
       max-block-size: 40dvh;
       border-inline-end: 0;
       border-block-end: 1px solid var(--cds-border-subtle-01);
+      .chat-history-resize { display: none; }
     }
     .app[data-product-screen] .chat-workspace-body[data-file-panel-open=true] {
       .chat-conversations { flex:0 0 auto; min-block-size: calc(2rem + 2 * space.$spacing-03); }
@@ -1570,7 +1777,9 @@
       }
     }
     .search-query-action .cds--search { flex: 1; min-inline-size: 0; }
-    .search-page mark { background: var(--cds-highlight); color: var(--cds-text-primary); }
+    /* Matched words read in bold, as on a web search page. */
+    .search-page mark { background: transparent; color: inherit; font-weight: 600; }
+    .search-submit.cds--btn { inline-size: 3rem; min-inline-size: 3rem; padding: 0; justify-content: center; }
   }
 }
 
@@ -1781,5 +1990,111 @@
       ) {
       border-inline-start-color: var(--cds-border-interactive);
     }
+  }
+}
+
+// Carbon tooltips (IconButton, icon-only buttons) default to inverse colors. Match the app's own
+// tooltip instead: light in light mode, dark in dark mode, with a border and shadow for lift.
+@layer carbon-app {
+  :root.carbon-app .cds--popover--high-contrast .cds--popover {
+    --cds-popover-background-color: var(--tooltip-background);
+    --cds-popover-text-color: var(--tooltip-text);
+  }
+  :root.carbon-app .cds--popover--high-contrast .cds--popover-content {
+    border: 1px solid var(--tooltip-border);
+    box-shadow: var(--tooltip-shadow);
+  }
+}
+
+// Keyboard shortcuts: the pending-sequence hint, the reference overlay and the settings page.
+@mixin shortcut-key {
+  @include type.type-style('code-01');
+  font-family: var(--mono);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: 1.25rem;
+  padding: 0.0625rem 0.375rem;
+  margin: 0;
+  border: 1px solid var(--cds-border-subtle-01);
+  background: var(--cds-layer-02);
+  color: var(--cds-text-secondary);
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+@layer carbon-app {
+  .carbon-app {
+    .pending-shortcut {
+      position: fixed;
+      inset-block-end: space.$spacing-07;
+      inset-inline-start: 50%;
+      transform: translateX(-50%);
+      z-index: 8600;
+      pointer-events: none;
+    }
+    .pending-shortcut-key {
+      @include shortcut-key;
+      padding: space.$spacing-03 space.$spacing-05;
+      background: var(--cds-layer-01);
+      color: var(--cds-text-primary);
+      box-shadow: 0 2px 6px rgb(0 0 0 / 20%);
+    }
+    .shortcut-reference-search {
+      display: flex;
+      align-items: end;
+      gap: space.$spacing-03;
+      margin-block-end: space.$spacing-05;
+      > :first-child {
+        flex: 1 1 auto;
+      }
+    }
+    .shortcut-reference-table,
+    .keyboard-shortcuts-table {
+      inline-size: 100%;
+      border-collapse: collapse;
+      margin-block-end: space.$spacing-06;
+      caption {
+        @include type.type-style('heading-compact-01');
+        text-align: start;
+        padding-block: space.$spacing-03;
+        color: var(--cds-text-primary);
+      }
+      th,
+      td {
+        @include type.type-style('body-compact-01');
+        padding: space.$spacing-03 space.$spacing-04;
+        border-block-end: 1px solid var(--cds-border-subtle-01);
+        text-align: start;
+        vertical-align: middle;
+        font-weight: 400;
+      }
+      td:last-child {
+        text-align: end;
+      }
+      kbd {
+        @include shortcut-key;
+      }
+    }
+    .shortcut-reference-scope,
+    .keyboard-shortcuts-note {
+      @include type.type-style('helper-text-01');
+      display: block;
+      color: var(--cds-text-secondary);
+    }
+    .shortcut-reference-or {
+      color: var(--cds-text-secondary);
+    }
+    .shortcut-reference-empty {
+      color: var(--cds-text-secondary);
+    }
+  }
+}
+
+@media (forced-colors: active) {
+  .pending-shortcut-key,
+  .shortcut-reference-table kbd,
+  .keyboard-shortcuts-table kbd {
+    border-color: CanvasText;
   }
 }

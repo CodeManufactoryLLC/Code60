@@ -108,7 +108,10 @@ export class CodebaseStore {
 
   constructor(readonly path: string) {
     const sqlite = process.getBuiltinModule("node:sqlite");
-    if (!sqlite) throw new Error("Codebase vector search requires built-in SQLite support");
+    if (!sqlite)
+      throw new Error(
+        "Could not open the codebase index: this version of Node.js has no built-in database support. Install Node.js 24 or later.",
+      );
     this.db = new sqlite.DatabaseSync(path);
     this.db.exec(`
       PRAGMA journal_mode = WAL;
@@ -170,6 +173,23 @@ export class CodebaseStore {
     `);
     this.ensureColumn("size_bytes", "INTEGER NOT NULL DEFAULT 0");
     this.ensureColumn("last_duration_ms", "INTEGER");
+    this.recoverInterruptedIndexing();
+  }
+
+  /**
+   * Only one sidecar owns this store (guarded by the private state lock), so an `indexing` row
+   * seen at open time was left by an aborted or crashed job. Rows that completed a prior commit
+   * revert to `ready` (the next sync re-indexes incrementally); rows that never finished revert to
+   * `unindexed`.
+   */
+  private recoverInterruptedIndexing(): void {
+    this.db
+      .prepare(`
+        UPDATE repositories
+        SET status = CASE WHEN commit_sha IS NULL THEN 'unindexed' ELSE 'ready' END
+        WHERE status = 'indexing'
+      `)
+      .run();
   }
 
   private ensureColumn(name: string, definition: string): void {
@@ -298,6 +318,36 @@ export class CodebaseStore {
       .prepare("SELECT COUNT(*) AS count FROM chunks WHERE repo_key = ?")
       .get(repoKey) as { count: number } | undefined;
     return Number(row?.count ?? 0);
+  }
+
+  /** Counts existing chunks stored for the given paths. */
+  chunkCountForPaths(repoKey: string, paths: readonly string[]): number {
+    if (paths.length === 0) return 0;
+    const stmt = this.db.prepare(
+      "SELECT COUNT(*) AS count FROM chunks WHERE repo_key = ? AND path = ?",
+    );
+    let total = 0;
+    for (const path of new Set(paths)) {
+      const row = stmt.get(repoKey, path) as { count: number } | undefined;
+      total += Number(row?.count ?? 0);
+    }
+    return total;
+  }
+
+  /** Removes every chunk for the given paths and returns the repository's remaining chunk total. */
+  deletePaths(repoKey: string, paths: readonly string[]): number {
+    if (paths.length > 0) {
+      const del = this.db.prepare("DELETE FROM chunks WHERE repo_key = ? AND path = ?");
+      this.db.exec("BEGIN IMMEDIATE");
+      try {
+        for (const path of paths) del.run(repoKey, path);
+        this.db.exec("COMMIT");
+      } catch (error) {
+        this.db.exec("ROLLBACK");
+        throw error;
+      }
+    }
+    return this.chunkCount(repoKey);
   }
 
   replaceFiles(

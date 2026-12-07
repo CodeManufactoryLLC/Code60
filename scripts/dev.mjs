@@ -6,11 +6,15 @@ import { fileURLToPath } from "node:url";
 import { developmentPort } from "./dev-ports.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
+// An operator-supplied GitHub token is for the backend alone (SEC-4.5.3): take it out of this
+// process's environment before the build, the compiler or Vite can inherit it.
+const githubToken = process.env.CODE60_GITHUB_TOKEN;
+delete process.env.CODE60_GITHUB_TOKEN;
 const vitePort = developmentPort(process.env.CODE60_VITE_PORT, "CODE60_VITE_PORT");
 const gatewayPort = developmentPort(process.env.CODE60_DEV_GATEWAY_PORT, "CODE60_DEV_GATEWAY_PORT");
 if (vitePort !== undefined && vitePort === gatewayPort)
   throw new Error("Development gateway and Vite ports must differ.");
-execFileSync(process.execPath, ["scripts/build-pty-helper.mjs"], {
+execFileSync(process.execPath, ["scripts/build-native.mjs"], {
   cwd: root,
   stdio: "inherit",
   timeout: 60_000,
@@ -33,6 +37,7 @@ await new Promise((resolve, reject) => {
 });
 const port = probe.address().port;
 await new Promise((resolve) => probe.close(resolve));
+const telemetry = (process.argv ?? []).includes("--telemetry");
 const dataRoot = process.env.CODE60_DEV_DATA_ROOT ?? join(root, "test-results/dev");
 if (!isAbsolute(dataRoot)) throw new Error("Development data root must be absolute.");
 const env = {
@@ -42,6 +47,9 @@ const env = {
   XDG_CONFIG_HOME: join(dataRoot, "config"),
   CODE60_DEV_ASSETS: `http://127.0.0.1:${port}`,
   CODE60_VITE_PORT: String(port),
+  // `npm run dev -- --telemetry` turns on contributor dev telemetry (SEC-3.3); read it with
+  // `npm run telemetry`.
+  ...(telemetry ? { CODE60_DEV_TELEMETRY: "1" } : {}),
 };
 const children = new Set();
 const expectedExits = new WeakSet();
@@ -52,7 +60,18 @@ let restarting = false;
 let dirty = false;
 let watcher;
 async function launch(args, onOutput) {
-  const child = await spawnOwnedProcess([process.execPath, ...args], root, env);
+  const child = await spawnOwnedProcess(
+    // With telemetry on, stack frames name src/*.ts lines through the build's source maps.
+    [
+      process.execPath,
+      ...(telemetry && args[0] === "scripts/dev-backend.mjs" ? ["--enable-source-maps"] : []),
+      ...args,
+    ],
+    root,
+    args[0] === "scripts/dev-backend.mjs" && githubToken
+      ? { ...env, CODE60_GITHUB_TOKEN: githubToken }
+      : env,
+  );
   if (stopping) {
     await child.stop(0);
     throw new Error("Development startup cancelled.");

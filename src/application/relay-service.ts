@@ -13,6 +13,8 @@ import type {
   Plan,
   PlanAction,
   PlanRead,
+  RelayHistoryPage,
+  RelayHistoryRead,
   RelayMessageRead,
   RelayMessageSource,
   RelayReviewRequest,
@@ -23,14 +25,20 @@ import type {
 import {
   assembleOperatingContract,
   DEFAULT_PROMPT_TEMPLATES,
+  type IncidentTool,
   isActivityTool,
   isCodebaseSearchTool,
+  isIncidentTool,
   isKnowledgeTool,
   isMcpControlTool,
+  isMemoryTool,
   parseActivityContextArgs,
   planMarkdown,
+  RELAY_HISTORY_PAGE_SIZE,
   RELAY_OPERATING_ADDENDUM,
+  renderCustomAssistantInstructions,
   renderRelayAcceptedPlanPrompt,
+  renderRelayFeedbackPrefix,
 } from "../bridge/index.js";
 import type { SessionResourceFactory } from "../core/index.js";
 import {
@@ -43,8 +51,8 @@ import {
   type RunEvent,
   type RunRecord,
   readOrchestrationChat,
-  stateHome,
 } from "../core/index.js";
+import { code60Paths } from "../platform/index.js";
 import { ActivityDisplay } from "./activity-display.js";
 import { BrowserAutomation } from "./browser-automation.js";
 import { ChatCheckpoints } from "./chat-checkpoints.js";
@@ -64,6 +72,7 @@ import {
 } from "./mcp-control.js";
 import { createMcpGateway, type McpGateway } from "./mcp-gateway.js";
 import type { MemoryService } from "./memory-service.js";
+import { MemoryToolHost } from "./memory-tool-host.js";
 import type { ModelDefaults } from "./model-defaults.js";
 import { formatProviderHandoffNote, formatProviderHandoffSummary } from "./provider-handoff.js";
 import type { RelayFileRoot } from "./relay-files.js";
@@ -135,6 +144,13 @@ export class RelayService {
     }
   >();
   private sourceReads = 0;
+  /**
+   * Journal boundary where the on-screen live events begin. Scroll-back pages end here, so a
+   * saved message is never shown twice. Undefined when no live events are kept.
+   */
+  private liveStart: number | undefined;
+  private readonly pageCursors = new Map<string, { store: RelayStore; position: number }>();
+  private historyReads = 0;
   private initialHistory = "";
   private historyPending = false;
   private error: string | null = null;
@@ -150,11 +166,20 @@ export class RelayService {
   private readonly replies = new Map<string, string>();
   private readonly reported = new Map<string, number>();
   private paused = true;
+  /**
+   * The system lane: incident briefs from the Supervisor. Unlike worker updates it needs no
+   * earlier human request, but a person's Stop holds it until they send or resume.
+   */
+  private readonly systemInbox: { text: string; settle: (delivered: boolean) => void }[] = [];
+  private systemHeld = false;
+  private incidents: { call(name: IncidentTool, args: unknown): Promise<unknown> } | undefined;
   private delivery: ReturnType<typeof setTimeout> | undefined;
   private turns: Promise<unknown> = Promise.resolve();
   private closing = false;
   private storageFailed = false;
   private knowledge: Pick<DesktopKnowledge, "call" | "context" | "hint"> | undefined;
+  /** Explicit memory tools for Relay and Custom Assistants, scoped to this conversation. */
+  private readonly memoryTools: MemoryToolHost | undefined;
 
   constructor(
     private readonly deps: CoreDeps,
@@ -180,6 +205,11 @@ export class RelayService {
   ) {
     const changed = () => this.changed();
     this.activity = new ActivityDisplay({ changed });
+    this.memoryTools = memory
+      ? new MemoryToolHost(memory, (presentation, detail) =>
+          this.dialogs.confirm(presentation, detail),
+        )
+      : undefined;
     this.execution = new ExecutionHost(memory?.attach(deps, "worker") ?? deps, env, {
       orchestrationAutoApproval,
       authorize: (owner) => this.authorize(owner),
@@ -211,16 +241,77 @@ export class RelayService {
       },
     });
   }
+  /** Gives the built-in Relay the Supervisor's incident tools. Custom Assistants never get them. */
+  attachIncidents(incidents: NonNullable<typeof this.incidents>): void {
+    if (!this.identity) this.incidents = incidents;
+  }
+
+  /** Whether an incident brief could start a Relay turn right now. */
+  systemReady(): boolean {
+    const run = this.chat?.runs()[0];
+    return (
+      !this.identity &&
+      !this.closing &&
+      !this.systemHeld &&
+      !this.storageFailed &&
+      !this.systemInbox.length &&
+      !!this.incidents &&
+      run?.status === "idle" &&
+      !run.stopping &&
+      !run.modeChanging
+    );
+  }
+
+  /**
+   * Starts one Relay turn with an automatic incident brief. Resolves true once Relay accepted
+   * the prompt and false when it could not be delivered; a brief is never queued behind other
+   * work or sent twice.
+   */
+  systemBrief(text: string): Promise<boolean> {
+    if (!this.systemReady()) return Promise.resolve(false);
+    return new Promise((settle) => {
+      this.systemInbox.push({ text, settle });
+      this.scheduleDelivery();
+    });
+  }
+
+  private dropSystemBriefs(): void {
+    for (const brief of this.systemInbox.splice(0)) brief.settle(false);
+  }
+
+  /** Delivers the waiting incident brief. Its failure never pauses worker updates. */
+  private async deliverSystem(run: { id: string }): Promise<void> {
+    const brief = this.systemInbox.shift();
+    if (!brief) return;
+    let sent = false;
+    try {
+      sent = !this.systemHeld && !!(await this.chat?.reply(run.id, brief.text, "automatic"));
+    } catch {
+      sent = false;
+    }
+    brief.settle(sent);
+    if (sent) this.changed();
+  }
+
   attachKnowledge(knowledge: Pick<DesktopKnowledge, "call" | "context" | "hint">): void {
     this.knowledge = knowledge;
   }
   private knowledgeCaller(): KnowledgeCaller {
     if (!this.store) throw new Error("Relay is unavailable");
-    return { kind: "relay", conversationId: this.store.id, generation: this.generation };
+    return {
+      kind: "relay",
+      conversationId: this.store.id,
+      generation: this.generation,
+      ...(this.identity ? { assistant: true as const } : {}),
+    };
   }
   private knowledgeContext(): string {
     const operating = this.identity
-      ? `${instructions.replace("You are Relay,", () => `You are ${this.identity?.name},`)}\n\n--- Special instructions ---\n${this.identity.instructions}`
+      ? renderCustomAssistantInstructions(
+          instructions,
+          this.identity.name,
+          this.identity.instructions,
+        )
       : instructions;
     if (!this.knowledge) return operating;
     let context: string;
@@ -419,6 +510,50 @@ export class RelayService {
       this.sourceReads--;
     }
   }
+  /** Reads one page of the saved conversation before the live one, oldest message first. */
+  async readHistoryPage(request: RelayHistoryRead): Promise<RelayHistoryPage> {
+    const store = this.store;
+    if (this.closing || !store || request.conversationId !== store.id)
+      throw new Error("Relay history is unavailable");
+    let before: number;
+    if (request.before) {
+      const cursor = this.pageCursors.get(request.before);
+      if (!cursor || cursor.store !== store)
+        throw new Error("Relay history cursor expired. Reopen Relay to load older messages.");
+      before = cursor.position;
+    } else before = this.liveStart ?? (await store.boundary());
+    if (this.historyReads >= 2) throw new Error("Relay history reads are busy. Try again.");
+    this.historyReads++;
+    try {
+      const page = await store.history(
+        before,
+        this.checkpoints?.excluded(store.id),
+        RELAY_HISTORY_PAGE_SIZE,
+      );
+      if (this.closing || store !== this.store)
+        throw new Error("Relay history is no longer available");
+      const cursor = page.cursor > 0 && !page.damaged ? randomUUID() : null;
+      if (cursor) this.pageCursors.set(cursor, { store, position: page.cursor });
+      while (this.pageCursors.size > 64) {
+        const oldest = this.pageCursors.keys().next().value;
+        if (oldest) this.pageCursors.delete(oldest);
+      }
+      return {
+        messages: page.messages.map(({ id, role, at, text, partial }) => ({
+          id,
+          role,
+          at,
+          text,
+          ...(partial ? { partial } : {}),
+        })),
+        cursor,
+        incomplete: page.incomplete,
+        damaged: page.damaged,
+      };
+    } finally {
+      this.historyReads--;
+    }
+  }
   handlesWorkerAction(request: Action): boolean {
     return this.currentWorkers().some((worker) =>
       request.type === "permission"
@@ -591,7 +726,29 @@ export class RelayService {
     await this.connect();
   }
 
+  /**
+   * Memory for one Relay connection. Its turns are captured under `continuityKey`, which is new
+   * for each connection so Undo and turn ordinals stay within it, while recall is owned by the
+   * Relay itself: what one connection learns is there for the next. Recall widens only to the
+   * targets of the current task's workers.
+   */
+  private connectionMemory(store: RelayStore, current: () => boolean): CoreDeps {
+    const targets = () => {
+      const task = this.task;
+      if (!task || !current()) return [];
+      return this.execution
+        .list(task)
+        .filter((worker) => worker.owner.taskId === task.taskId)
+        .map((worker) => worker.target);
+    };
+    return (
+      this.memory?.attach(this.deps, "relay", null, this.continuityKey, targets, store.id) ??
+      this.deps
+    );
+  }
+
   private async stopChat(force = false): Promise<void> {
+    this.dropSystemBriefs();
     this.browserTurn = undefined;
     const epoch = ++this.connectionEpoch;
     this.paused = true;
@@ -653,8 +810,21 @@ export class RelayService {
     await stopping;
     if (!current()) return;
     this.error = null;
-    if (!this.checkpoints?.rewound) this.events.clear();
-    this.replySummary.reset();
+    const checkpoints = this.checkpoints;
+    if (checkpoints?.rewound) {
+      // After Undo the kept events stay on screen, so the reply summary must keep describing
+      // them instead of being emptied.
+      this.replySummary.reset(
+        this.events
+          .read()
+          .filter((entry) => checkpoints.visibleEvent(entry.event.runId, entry.revision))
+          .map((entry) => entry.event),
+      );
+    } else {
+      this.events.clear();
+      this.replySummary.reset();
+      this.liveStart = undefined;
+    }
     this.workerEvents.clear();
     this.workerReplies.clear();
     this.inbox.length = 0;
@@ -679,7 +849,7 @@ export class RelayService {
     };
     try {
       this.storeOpening ??= RelayStore.open(
-        this.identity?.root ?? join(stateHome(this.env), "code60", "relay"),
+        this.identity?.root ?? code60Paths(this.env).relay,
       ).then(
         (store) => {
           this.store = store;
@@ -751,6 +921,9 @@ export class RelayService {
       this.historyCursors.clear();
       const history = await store.history(undefined, this.checkpoints?.excluded(store.id));
       if (!current()) return;
+      // After Undo the kept events stay on screen, so the live conversation still starts where
+      // it did; otherwise it starts with this connection.
+      this.liveStart ??= history.sourceBound;
       this.setHistory(history);
       this.initialHistory = history.serialized;
       this.historyPending = true;
@@ -771,14 +944,7 @@ export class RelayService {
       this.continuityKey = `${store.id}:session:${randomUUID()}`;
       chat = await prepareOrchestrationChat(
         {
-          ...(this.memory?.attach(this.deps, "relay", null, this.continuityKey, () => {
-            const task = this.task;
-            if (!task || !current()) return [];
-            return this.execution
-              .list(task)
-              .filter((worker) => worker.owner.taskId === task.taskId)
-              .map((worker) => worker.target);
-          }) ?? this.deps),
+          ...this.connectionMemory(store, current),
           agents: {
             start: async (spec, signal) => {
               if (!current()) throw new Error("Relay connection was superseded");
@@ -830,7 +996,7 @@ export class RelayService {
               command: process.execPath,
               args: [fileURLToPath(new URL("./mcp-server.js", import.meta.url))],
               env: [
-                { name: "CODE60_MCP_ROLE", value: "relay" },
+                { name: "CODE60_MCP_ROLE", value: this.identity ? "assistant" : "relay" },
                 { name: "CODE60_MCP_GATEWAY_URL", value: gateway.url },
                 { name: "CODE60_MCP_GATEWAY_TOKEN", value: gateway.token },
               ],
@@ -1049,7 +1215,10 @@ export class RelayService {
     }
     const result = this.turns.then(async () => {
       if (this.closing) throw new Error("Relay is stopping");
-      if (request.type === "restart") return this.connect();
+      if (request.type === "restart") {
+        this.systemHeld = false;
+        return this.connect();
+      }
       if (request.type === "select") return;
       if (request.type === "history") {
         if (!this.store) throw new Error("Relay history is unavailable");
@@ -1081,6 +1250,8 @@ export class RelayService {
       if (request.type === "stop" || request.type === "cancel") {
         this.browserTurn = undefined;
         this.paused = true;
+        this.systemHeld = true;
+        this.dropSystemBriefs();
         if (request.type === "cancel") chat.cancelTurn(run.id);
         else await this.stopChat();
         if (request.type === "cancel") await this.browser?.cancel();
@@ -1088,6 +1259,7 @@ export class RelayService {
         if (this.storageFailed) throw new Error("Retry the Relay connection before resuming.");
         if (!this.task) throw new Error("Send a human request before resuming worker updates");
         this.paused = false;
+        this.systemHeld = false;
         this.scheduleDelivery();
       } else if (request.type === "send") {
         if (this.storageFailed)
@@ -1110,7 +1282,9 @@ export class RelayService {
           request.files,
           request.references?.length,
         );
-        await this.checkpoints.begin({
+        if (this.tasks.size >= 1024)
+          throw new Error("Relay task capacity reached. Stop workers before reconnecting.");
+        const checkpointId = await this.checkpoints.begin({
           runId: this.store.id,
           turn: run.turns + 1,
           text: request.text,
@@ -1147,8 +1321,6 @@ export class RelayService {
               .map((plan) => this.plans?.get(plan.id))
               .filter((plan): plan is Plan => !!plan) ?? [],
         });
-        if (this.tasks.size >= 1024)
-          throw new Error("Relay task capacity reached. Stop workers before reconnecting.");
         const previous = this.task;
         const previousScope = this.scope;
         this.task = {
@@ -1166,16 +1338,38 @@ export class RelayService {
           this.historyPending && this.initialHistory
             ? `${this.initialHistory}\n\n--- New human request ---\n${request.text}${attachments}`
             : request.text + attachments;
+        const carriedHistory = this.historyPending ? this.initialHistory : "";
+        const epoch = this.connectionEpoch;
+        let replied = false;
         try {
-          chat.reply(run.id, shownText, undefined, delivered);
+          const dispatched = chat.reply(run.id, shownText, undefined, delivered);
+          replied = true;
           this.historyPending = false;
           this.initialHistory = "";
+          // Dispatch is not awaited so Cancel and Stop are not queued behind context preparation.
+          // A refused dispatch never delivered the reconnected history, so keep it for the next
+          // request instead of losing it.
+          void dispatched.then((sent) => {
+            if (
+              !sent &&
+              carriedHistory &&
+              this.connectionEpoch === epoch &&
+              this.chat === chat &&
+              !this.historyPending
+            ) {
+              this.initialHistory = carriedHistory;
+              this.historyPending = true;
+            }
+          });
           this.paused = false;
+          this.systemHeld = false;
           if (this.checkpoints.rewound) await this.checkpoints.continued();
         } catch (cause) {
           this.tasks.delete(this.task.taskId);
           this.task = previous;
           this.scope = previousScope;
+          // Nothing was sent, so the request's checkpoint must not remain as an Undo target.
+          if (!replied) await this.checkpoints.abandon(checkpointId).catch(() => {});
           throw cause;
         }
       } else {
@@ -1321,14 +1515,7 @@ export class RelayService {
       this.continuityKey ||= `${store.id}:session:${randomUUID()}`;
       nextChat = await prepareOrchestrationChat(
         {
-          ...(this.memory?.attach(this.deps, "relay", null, this.continuityKey, () => {
-            const task = this.task;
-            if (!task || !current()) return [];
-            return this.execution
-              .list(task)
-              .filter((worker) => worker.owner.taskId === task.taskId)
-              .map((worker) => worker.target);
-          }) ?? this.deps),
+          ...this.connectionMemory(store, current),
           agents: {
             start: async (spec, signal) => {
               if (!current()) throw new Error("Relay connection was superseded");
@@ -1378,7 +1565,7 @@ export class RelayService {
               command: process.execPath,
               args: [fileURLToPath(new URL("./mcp-server.js", import.meta.url))],
               env: [
-                { name: "CODE60_MCP_ROLE", value: "relay" },
+                { name: "CODE60_MCP_ROLE", value: this.identity ? "assistant" : "relay" },
                 { name: "CODE60_MCP_GATEWAY_URL", value: gateway.url },
                 { name: "CODE60_MCP_GATEWAY_TOKEN", value: gateway.token },
               ],
@@ -1553,9 +1740,7 @@ export class RelayService {
         runId: worker.id,
       };
     }
-    this.storeOpening ??= RelayStore.open(
-      this.identity?.root ?? join(stateHome(this.env), "code60", "relay"),
-    ).then(
+    this.storeOpening ??= RelayStore.open(this.identity?.root ?? code60Paths(this.env).relay).then(
       (store) => {
         this.store = store;
         return store;
@@ -1594,9 +1779,18 @@ export class RelayService {
       if (!this.codebase) throw new Error("Vector codebase search is unavailable");
       return this.codebase.callTool("relay", name, args, undefined, signal);
     }
+    if (isIncidentTool(name)) {
+      // Offered to the built-in Relay alone; a Custom Assistant that names one is refused.
+      if (!this.incidents || this.identity) throw new Error("Incident tools are unavailable");
+      return this.incidents.call(name, args);
+    }
     if (isKnowledgeTool(name)) {
       if (!this.knowledge) throw new Error("Code60 awareness is unavailable");
       return this.knowledge.call(name, args, this.knowledgeCaller());
+    }
+    if (isMemoryTool(name)) {
+      if (!this.memoryTools || !this.continuityKey) throw new Error("Memory is unavailable");
+      return this.memoryTools.call(name, args, `relay:${this.continuityKey}`);
     }
     if (isActivityTool(name)) {
       if (name === "code60_get_activity_context") {
@@ -1843,13 +2037,12 @@ export class RelayService {
     });
   }
   private scheduleDelivery(): void {
-    if (
-      this.delivery ||
-      this.closing ||
-      this.paused ||
-      (!this.inbox.length && !this.feedback.length && this.plans?.active()?.state !== "queued")
-    )
-      return;
+    const workerLanes =
+      !this.paused &&
+      (this.inbox.length > 0 ||
+        this.feedback.length > 0 ||
+        this.plans?.active()?.state === "queued");
+    if (this.delivery || this.closing || (!workerLanes && !this.systemInbox.length)) return;
     this.delivery = setTimeout(() => {
       this.delivery = undefined;
       const deliveryEpoch = this.connectionEpoch;
@@ -1858,7 +2051,6 @@ export class RelayService {
         this.deliveries.add(operation);
         const run = this.chat?.runs()[0];
         if (
-          this.paused ||
           deliveryEpoch !== this.connectionEpoch ||
           this.closing ||
           this.storageFailed ||
@@ -1867,8 +2059,13 @@ export class RelayService {
           run.modeChanging ||
           !this.chat
         )
-          return;
+          return this.dropSystemBriefs();
+        // Worker lanes wait for a human request; the system lane does not.
+        if (this.paused) return this.deliverSystem(run);
         const pending = this.plans?.pending();
+        if (!pending && !this.feedback.length && !this.inbox.length) return this.deliverSystem(run);
+        // Human work goes first; the Supervisor offers its brief again on its next pass.
+        this.dropSystemBriefs();
         if (pending) {
           const plans = this.plans;
           const chat = this.chat;
@@ -1917,7 +2114,7 @@ export class RelayService {
             this.scope = randomUUID();
             const sent = await chat.reply(
               run.id,
-              `Human feedback for originating task ${feedback.taskId}.\n\n${feedback.text}`,
+              renderRelayFeedbackPrefix(feedback.taskId, feedback.text),
               "automatic",
             );
             if (!sent) throw new Error("Relay did not send the feedback");
@@ -1987,6 +2184,8 @@ export class RelayService {
   }
   async stopAll(force = false): Promise<void> {
     this.paused = true;
+    this.systemHeld = true;
+    this.dropSystemBriefs();
     const results = await Promise.allSettled([this.stopChat(force), ...this.connections]);
     if (this.orphans.size) await this.stopChat(force);
     if (results.some((result) => result.status === "rejected"))

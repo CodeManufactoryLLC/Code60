@@ -2,6 +2,8 @@ import type { DesktopRun, Snapshot } from "../bridge/index.js";
 import type { AppPagesProps } from "./app-page-props.js";
 import { pageCommands } from "./navigation.js";
 import type { Command } from "./overlays.js";
+import { pathLabel } from "./path-label.js";
+import type { useProjectConnection } from "./project-connection.js";
 import { updateTabs } from "./tabs.js";
 import type { TerminalSource } from "./terminal-source.js";
 
@@ -14,10 +16,10 @@ type CommandContext = Pick<
   | "setSettingsSection"
   | "preferences"
   | "fileAction"
-  | "showPicker"
   | "attempt"
   | "notify"
 > & {
+  connection: ReturnType<typeof useProjectConnection>;
   snapshot: Snapshot | undefined;
   database: string | null;
   directory: string | null | undefined;
@@ -35,7 +37,7 @@ export function appCommands({
   setSettingsSection,
   preferences,
   fileAction,
-  showPicker,
+  connection,
   attempt,
   notify,
   snapshot,
@@ -48,7 +50,6 @@ export function appCommands({
   terminalSource,
 }: CommandContext): Command[] {
   const { theme, setTheme, signals, setSignals, charts, setCharts } = preferences;
-  const settingsShortcut = navigator.platform.startsWith("Mac") ? "⌘," : "Ctrl+,";
   const waitBusy = "Wait for the current action to finish";
   const newReason = busy
     ? waitBusy
@@ -64,13 +65,8 @@ export function appCommands({
           terminalSource.target.kind !== "project-worker")
       ? "Select a project or worker first"
       : undefined;
-  const projectReason = busy
-    ? waitBusy
-    : !database
-      ? "Connect to a database first"
-      : snapshot?.active
-        ? "Stop active runs first"
-        : undefined;
+  const projectReason = busy ? waitBusy : !database ? "Connect to a database first" : undefined;
+  const recentProjects = database ? (snapshot?.projects ?? []) : [];
   const databaseReason = busy ? waitBusy : snapshot?.active ? "Stop active runs first" : undefined;
   const refreshReason = busy
     ? waitBusy
@@ -81,21 +77,16 @@ export function appCommands({
         : undefined;
   const stopAllReason = busy ? waitBusy : !snapshot?.active ? "No active runs" : undefined;
   return [
-    ...pageCommands(
-      tabs.active,
-      database,
-      (id) => {
-        if (id === "settings") setSettingsSection(null);
-        if (id === "files") {
-          fileAction({ type: "browse" });
-          setExplorerOpen(true);
-        }
-        setTabs((current) => updateTabs(current, { type: "open", id }));
-      },
-      settingsShortcut,
-    ),
+    ...pageCommands(tabs.active, database, (id) => {
+      if (id === "settings") setSettingsSection(null);
+      if (id === "files") {
+        fileAction({ type: "browse" });
+        setExplorerOpen(true);
+      }
+      setTabs((current) => updateTabs(current, { type: "open", id }));
+    }),
     {
-      id: "new",
+      id: "session.new",
       label: "New agent session",
       group: "Project",
       icon: "add",
@@ -104,7 +95,7 @@ export function appCommands({
       run: () => setSetup(true),
     },
     {
-      id: "open-terminal",
+      id: "terminal.open",
       label: "Open terminal",
       group: "Project",
       icon: "terminal",
@@ -122,25 +113,71 @@ export function appCommands({
       },
     },
     {
-      id: "project",
+      id: "project.open",
       label: "Open project",
       group: "Project",
       icon: "document",
       disabled: projectReason !== undefined,
       ...(projectReason ? { reason: projectReason } : {}),
-      run: () => showPicker("project"),
+      run: connection.openProjectFolder,
     },
+    // Recent projects, newest first, as in a File > Open Recent menu.
+    ...recentProjects.flatMap(({ path }, index): Command[] => [
+      {
+        id: `recent-open-${index}`,
+        label: `Open recent: ${pathLabel(path)}`,
+        hint: path,
+        group: "Recent projects",
+        icon: "folder",
+        disabled: projectReason !== undefined,
+        ...(projectReason ? { reason: projectReason } : {}),
+        run: () => connection.openRecentProject(path),
+      },
+      {
+        id: `recent-remove-${index}`,
+        label: `Remove from recent: ${pathLabel(path)}`,
+        hint: path,
+        group: "Recent projects",
+        icon: "close",
+        disabled: busy,
+        ...(busy ? { reason: waitBusy } : {}),
+        run: () => connection.removeRecentProject(path),
+      },
+    ]),
+    ...(recentProjects.length > 0
+      ? [
+          {
+            id: "recent-clear",
+            label: "Clear recent projects",
+            group: "Recent projects",
+            icon: "trash-can" as const,
+            danger: true,
+            disabled: busy,
+            ...(busy ? { reason: waitBusy } : {}),
+            run: connection.clearRecentProjects,
+          },
+        ]
+      : []),
     {
-      id: "database",
-      label: "Connect to database",
+      id: "database.open",
+      label: "Open database…",
       group: "Project",
-      icon: "document",
+      icon: "database",
       disabled: databaseReason !== undefined,
       ...(databaseReason ? { reason: databaseReason } : {}),
-      run: () => showPicker("database"),
+      run: () => connection.connectDatabase("open"),
     },
     {
-      id: "refresh",
+      id: "database.create",
+      label: "New database…",
+      group: "Project",
+      icon: "database",
+      disabled: databaseReason !== undefined,
+      ...(databaseReason ? { reason: databaseReason } : {}),
+      run: () => connection.connectDatabase("create"),
+    },
+    {
+      id: "project.poll",
       label: "Poll project data",
       group: "Project",
       icon: "renew",
@@ -157,7 +194,7 @@ export function appCommands({
         }),
     },
     {
-      id: "stop-all",
+      id: "runs.stop-all",
       label: "Stop all runs",
       group: "Project",
       icon: "stop",
@@ -174,7 +211,7 @@ export function appCommands({
       ] as const
     ).map(
       ([id, label]): Command => ({
-        id: `theme-${id}`,
+        id: `theme.${id}`,
         label: `Theme: ${label}`,
         group: "Appearance",
         icon: "light",
@@ -183,7 +220,7 @@ export function appCommands({
       }),
     ),
     {
-      id: "signals",
+      id: "appearance.signals",
       label: "Signal colors",
       group: "Appearance",
       icon: "light",
@@ -191,7 +228,7 @@ export function appCommands({
       run: () => setSignals((value) => !value),
     },
     {
-      id: "charts",
+      id: "appearance.charts",
       label: "Inline charts in the sessions table",
       group: "Appearance",
       icon: "view",

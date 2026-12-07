@@ -7,9 +7,11 @@ import {
 
 export {
   APPLICATION_CAPABILITIES,
+  ariaKeys,
   type BoundCodebaseSearchArgs,
   type BrowserMode,
   type Capability,
+  type Chord,
   CODEBASE_SEARCH_SERVER_NAME,
   type CodebaseFetchStatus,
   type CodebaseIndexedRepository,
@@ -21,13 +23,24 @@ export {
   type CodebaseSearchResult,
   capabilityReference,
   capabilityReferences,
+  chordMatches,
   codebaseSearchToolsForRole,
+  commandChord,
+  commandIdSchema,
+  type DefaultBinding,
   defaultableSelections,
+  emptyUserKeymap,
+  formatChord,
+  formatKeys,
   type Group,
   isAllowedBrowserTool,
   isCodebaseSearchTool,
   isKnowledgeRelativePath,
   isKnowledgeTool,
+  type KeyConflict,
+  type KeyPlatform,
+  type KeyPress,
+  type KeyScope,
   KNOWLEDGE_LIMITS,
   KNOWLEDGE_SCHEMA_VERSION,
   type KnowledgeNavigation,
@@ -35,6 +48,7 @@ export {
   type KnowledgePanel,
   type KnowledgeReport,
   type KnowledgeTool,
+  keysText,
   knowledgeReportSchema,
   MCP_TEXT_LIMITS,
   type McpConnectorConfigurationStatus,
@@ -52,10 +66,18 @@ export {
   parseCodebaseSearchArgs,
   parseCodebaseStatusArgs,
   parseCodebaseUiSearchRequest,
+  parseKeys,
   parseKnowledge,
   parseMcpConnectorDocument,
+  parseUserKeymap,
+  pressedChord,
+  type ResolvedBinding,
+  resolveKeymap,
+  SEQUENCE_TIMEOUT_MS,
   settingsSections,
+  type UserKeymap,
   validateMcpConnectorText,
+  withCommandKeys,
 } from "../contracts/index.js";
 export * from "./alerts.js";
 export * from "./automation.js";
@@ -68,27 +90,38 @@ export {
 } from "./chat-context.js";
 export * from "./custom-agents.js";
 export * from "./database.js";
+export * from "./debugger.js";
 export * from "./details.js";
+export * from "./dev-telemetry.js";
+export * from "./github.js";
 export * from "./health-check.js";
 export * from "./heartbeat.js";
 export * from "./logs.js";
 export * from "./mission-control.js";
 export * from "./model-defaults.js";
 export * from "./plans.js";
+export * from "./plugins/index.js";
 export type { ProjectRequestIdentity } from "./project-identity.js";
 export * from "./projects.js";
 export * from "./relay.js";
 export * from "./relay-files.js";
 export * from "./relay-reviews.js";
-export * from "./tactics.js";
+export * from "./run-delta.js";
+export * from "./task-context.js";
 export * from "./terminal.js";
 export * from "./usage.js";
 export * from "./web-links.js";
 
-import { modeChangeSchema } from "../contracts/index.js";
+import {
+  isAbsoluteLocalPath,
+  isWindowsDrivePath,
+  isWindowsFileName,
+  modeChangeSchema,
+} from "../contracts/index.js";
 import type { AgentSetupSnapshot, SetupAttempt, SetupBegin, SetupIdentity } from "./agent-setup.js";
 
 export * from "./agent-setup.js";
+export * from "./clone-code60.js";
 export * from "./git-setup.js";
 
 import { z } from "zod";
@@ -117,29 +150,37 @@ import {
   runIdSchema,
   type SaveCommand,
   saveCommandSchema,
-  tacticIdSchema,
   toolKindSchema,
   validatePromptTemplate,
 } from "../contracts/index.js";
 
 export {
+  asSentence,
+  CONVERSATION_KINDS,
+  isSignInRequired,
   type ProjectSearchIdentity,
   type ProjectSearchOpened,
   type ProjectSearchPage,
   type ProjectSearchQuery,
+  type ProjectSearchResult,
   type ProjectSearchSource,
   parseProjectSearchIdentity,
   parseProjectSearchOpen,
   parseProjectSearchPage,
   parseProjectSearchQuery,
+  SEARCH_SCOPE_KINDS,
+  SEARCH_SCOPES,
   type SearchProject,
+  type SearchScope,
+  signInRequiredMessage,
 } from "../contracts/index.js";
 
 import type { GitWorktree, ListedRun, RunEvent, RunView } from "../core/index.js";
-import { projectRequestFields } from "./project-identity.js";
+import { pairedProjectIdentity, projectRequestFields } from "./project-identity.js";
 import type { WebLink } from "./web-links.js";
 
 export {
+  ACP_ADAPTER_PINS,
   ACTIVITY_LIFETIME_MS,
   ACTIVITY_MESSAGE_MS,
   ACTIVITY_TYPES,
@@ -157,14 +198,17 @@ export {
   commandFieldsSchema,
   commandSchema,
   DEFAULT_OPERATING_CONTRACT_CLAUSES,
+  DEFAULT_PROJECT_TASK_COLUMNS,
   DEFAULT_PROMPT_TEMPLATES,
   type DeleteCommand,
   type EditablePromptCatalogEntry,
   expandCommand,
   findMcpTableTool,
+  GLOBAL_RULES_LIMIT,
   type InternalPromptId,
   isActivityTool,
   isMcpControlTool,
+  LEGACY_ADAPTER_COMMANDS,
   leadingCommand,
   MCP_ACTIVITY_TOOL_DEFINITIONS,
   MCP_CONTROL_LIMITS,
@@ -176,14 +220,30 @@ export {
   MCP_TOOL_DEFINITIONS,
   type McpControlTool,
   type McpTable,
+  migrateLegacyAdapterCommand,
   OPERATING_CONTRACT_CLAUSE_IDS,
   OPERATING_CONTRACT_CLAUSES,
   operatingContractClausePromptId,
+  PLUGINS,
+  type PluginId,
+  type PluginSwitches,
+  PROJECT_TASK_COLUMN_LIMIT,
+  PROJECT_TASK_COLUMN_NAME_MAX,
+  PROJECT_TASK_DESCRIPTION_MAX,
+  PROJECT_TASK_LIMIT,
+  PROJECT_TASK_NAME_MAX,
+  PROJECT_TASK_STATUS_LABELS,
+  PROJECT_TASK_STATUSES,
+  PROJECT_TASK_TAG_LIMIT,
   PROMPT_CATALOG,
   PROMPT_DOMAINS,
   PROMPT_FIELDS,
   PROMPT_IDS,
   PROMPT_TEMPLATE_LIMIT,
+  type ProjectTask,
+  type ProjectTaskBoard,
+  type ProjectTaskColumn,
+  type ProjectTaskStatus,
   type PromptDomain,
   type PromptFields,
   type PromptId,
@@ -191,17 +251,28 @@ export {
   type PromptTemplates,
   parseActivityContextArgs,
   parseActivityReport,
+  parseGlobalRules,
   parseValue,
+  pinnedAdapterCommand,
+  pluginStates,
+  projectTaskColumnNameSchema,
+  projectTaskColumnSchema,
+  projectTaskFieldsSchema,
+  projectTaskSchema,
+  projectTaskTagKey,
   RELAY_OPERATING_ADDENDUM,
   type ReadOnlyPromptCatalogEntry,
+  renderCustomAssistantInstructions,
   renderEpisodicMemoryPrompt,
   renderPrompt,
   renderRelayAcceptedPlanPrompt,
+  renderRelayFeedbackPrefix,
   type SaveCommand,
   SEARCH_OVERVIEW_GUARDRAIL,
   SEARCH_QUERY_LIMIT,
   SEARCH_SOURCE_LIMIT,
   type SearchSummarySource,
+  STANDARD_AGENT_COMMANDS,
   searchEvidenceExcerpt,
   searchKeywords,
   validatePromptTemplate,
@@ -381,11 +452,18 @@ export interface Snapshot {
   revision: number;
   /** Delta broadcasts only. Full snapshot reads have no predecessor. */
   previousRevision?: number;
+  /** Transport only: how the run lists relate to earlier frames of the app summary stream. */
+  runDelta?: import("./run-delta.js").RunDelta;
   database: string | null;
   databaseError: string | null;
   projects: ProjectEntry[];
   configurations: RunConfiguration[];
   commands: Command[];
+  /** Bumped after every project task write so open views can reload their list. */
+  /** Whether each first-party plugin is on; absent in snapshots from before plugins existed. */
+  plugins?: Record<import("../contracts/index.js").PluginId, boolean>;
+  /** One counter per plugin, bumped after each of its writes so open views reload. */
+  pluginRevisions?: Partial<Record<import("../contracts/index.js").PluginId, number>>;
   directory: string | null;
   agents: string[];
   defaultAgent: string;
@@ -476,14 +554,34 @@ export interface ApplicationClient {
   ): Promise<import("./index.js").McpManagementResult>;
   onMcpChanged(listener: () => void): () => void;
 
+  cloneCode60?(
+    request: import("./clone-code60.js").CloneCode60Request,
+  ): Promise<import("./clone-code60.js").CloneCode60Status>;
   webServerStatus?(): Promise<import("./web-server.js").WebServerStatus>;
   setWebServerEnabled?(request: {
     enabled: boolean;
   }): Promise<import("./web-server.js").WebServerStatus>;
   createWebServerCode?(): Promise<import("./web-server.js").WebServerCode>;
+  previewPorts?(): Promise<import("./preview.js").PreviewPorts>;
 
   workflow(request: import("./workflows.js").WorkflowRequest): Promise<unknown>;
   modelDefault?(request: import("./model-defaults.js").ModelDefaultAction): Promise<void>;
+  openRouterKey?(
+    request: import("./agent-setup.js").OpenRouterKeyAction,
+  ): Promise<import("./agent-setup.js").OpenRouterKeyState>;
+  github?(
+    request: import("./github.js").GithubConnectionAction,
+  ): Promise<import("./github.js").GithubConnectionState>;
+  /** Without a request: the selected project. With one: the open project it names. */
+  githubOverview?(
+    request?: import("./github.js").GithubOverviewRequest,
+  ): Promise<import("./github.js").GithubOverview>;
+  /** The open projects' github.com repositories, read locally. */
+  githubRepositories?(): Promise<import("./github.js").GithubRepositories>;
+  /** One change on GitHub to an open project's repository (SEC-4.5.4). */
+  githubWrite?(
+    request: import("./github.js").GithubWriteRequest,
+  ): Promise<import("./github.js").GithubWriteResult>;
   customAgent?(
     request: import("./custom-agents.js").CustomAgentRequest,
   ): Promise<import("./custom-agents.js").CustomAgentResponse>;
@@ -513,6 +611,12 @@ export interface ApplicationClient {
   ): Promise<import("./heartbeat.js").HeartbeatSnapshot>;
   onHeartbeatChanged?(
     listener: (snapshot: import("./heartbeat.js").HeartbeatSnapshot) => void,
+  ): () => void;
+  debugger?(
+    request: import("./debugger.js").DebugRequest,
+  ): Promise<import("./debugger.js").DebugSnapshot>;
+  onDebuggerChanged?(
+    listener: (snapshot: import("./debugger.js").DebugSnapshot) => void,
   ): () => void;
   usageReport?(
     query?: import("./usage.js").UsageReportQuery,
@@ -549,6 +653,10 @@ export interface ApplicationClient {
   readRelayMessage(
     request: import("./relay.js").RelayMessageRead,
   ): Promise<import("./relay.js").RelayMessageSource>;
+  /** One older page of Relay's saved conversation, for scrolling back past the live one. */
+  readRelayHistory(
+    request: import("./relay.js").RelayHistoryRead,
+  ): Promise<import("./relay.js").RelayHistoryPage>;
   relayReview(
     request: import("./relay-reviews.js").RelayReviewRequest,
   ): Promise<import("./relay-reviews.js").RelayReviewResponse>;
@@ -559,6 +667,11 @@ export interface ApplicationClient {
   cancelRag(requestId: string): Promise<void>;
   clearRag(request: import("./rag.js").RagIdentity): Promise<boolean>;
   onRagStatus(listener: (status: import("./rag.js").RagStatus) => void): () => void;
+  decisionStatus(): Promise<import("./decision.js").DecisionStatus>;
+  runDecision(
+    request: import("./decision.js").DecisionRequest,
+  ): Promise<import("./decision.js").DecisionResult>;
+  cancelDecision(requestId: string): Promise<void>;
   codebaseIndexOverview(): Promise<import("../contracts/index.js").CodebaseIndexOverview>;
   codebaseIndexReindex(request: { repoKey: string }): Promise<{ started: boolean }>;
   codebaseIndexAdd(): Promise<{ added: boolean; repoKey?: string }>;
@@ -593,6 +706,10 @@ export interface ApplicationClient {
   cancelGitSetup(request: import("./git-setup.js").GitProject): Promise<void>;
   readReview(request: import("./reviews.js").ReviewRead): Promise<import("./reviews.js").Review>;
   taskAction(request: import("./tasks.js").TaskAction): Promise<import("./tasks.js").TaskView>;
+  /** Reads or applies one conversation's working-tree changes to the project folder. */
+  chatChanges(
+    request: import("./chat-changes.js").ChatChangesAction,
+  ): Promise<import("./chat-changes.js").ChatChangesView>;
   reviewAction(request: import("./reviews.js").ReviewAction): Promise<string>;
   captureReview(request: import("./reviews.js").ReviewRead): Promise<void>;
   readReviewFile(
@@ -656,6 +773,14 @@ export interface ApplicationClient {
   setPollingPaused(paused: boolean): Promise<void>;
   setVisibility(visibility: PollVisibility): Promise<void>;
   setOrchestrationAutoApproval(enabled: boolean): Promise<void>;
+  /** Settings → Auto-Approve: whether agents' GitHub changes skip the ask. */
+  setGithubAutoApproval?(enabled: boolean): Promise<void>;
+  /** Settings → Rules: the natural-language rules sent to every agent. */
+  readGlobalRules(): Promise<GlobalRulesState>;
+  saveGlobalRules(rules: string): Promise<void>;
+  /** Settings → Keyboard Shortcuts: the user's changes to the default keymap. */
+  readKeybindings(): Promise<import("../contracts/index.js").UserKeymap>;
+  saveKeybindings(keymap: import("../contracts/index.js").UserKeymap): Promise<void>;
   setOrchestrationProvider(provider: string | null): Promise<void>;
   testOrchestrationProvider(): Promise<void>;
   cancelOrchestrationTest(): Promise<void>;
@@ -665,6 +790,17 @@ export interface ApplicationClient {
   saveCommand(request: SaveCommand, databaseEpoch?: number): Promise<void>;
   /** Asks for native confirmation; false when declined. */
   deleteCommand(request: DeleteCommand, databaseEpoch?: number): Promise<boolean>;
+  /** Settings → Plugins: turns a first-party plugin on or off for every database. */
+  setPluginEnabled(request: import("./plugins/index.js").PluginEnabled): Promise<void>;
+  /** Calls method `method` of a first-party plugin (KB-ARCH-016). */
+  pluginCall<
+    P extends import("../contracts/index.js").PluginId,
+    M extends import("./plugins/index.js").PluginMethodName<P>,
+  >(
+    plugin: P,
+    method: M,
+    input: import("./plugins/index.js").PluginInput<P, M>,
+  ): Promise<import("./plugins/index.js").PluginResult<P, M>>;
   deleteConfiguration(id: string, databaseEpoch?: number): Promise<boolean>;
   /** Saves an edited template in the connected database. */
   savePromptTemplate(request: SavePromptTemplate, databaseEpoch?: number): Promise<void>;
@@ -704,9 +840,19 @@ export interface UpdateState {
   autoCheck: boolean;
 }
 
+/** Settings → Rules: the user's global rules for agents; empty when none are saved. */
+export interface GlobalRulesState {
+  rules: string;
+}
+
 export interface OrchestrationProvider {
   provider: string | null;
   allowAll: boolean;
+  /**
+   * Agents' changes on GitHub go ahead without asking. Separate from `allowAll`, which never
+   * covers them; absent means off.
+   */
+  githubAutoApproval?: boolean;
   connection: "idle" | "testing" | "connected" | "failed";
   error: string | null;
 }
@@ -722,6 +868,19 @@ export interface OrchestrationChat {
   generation?: number;
   /** Constant-size change hint; review collections remain explicit bounded reads. */
   reviewRevision?: number;
+  /**
+   * Set once this conversation merges its workers into its own working tree. `revision` changes
+   * whenever that tree or its application to the project folder does; details are a bounded read.
+   */
+  integration?: {
+    /** The project folder this working tree applies to, with the identity project requests need. */
+    project: string;
+    projectId?: string;
+    databaseEpoch?: number;
+    worktree: string;
+    branch: string;
+    revision: number;
+  };
   /** Constant-size unread summary, independent of transcript/detail subscriptions. */
   replies?: { count: number; lastTurn: number };
   history?: {
@@ -739,8 +898,6 @@ export interface OrchestrationChat {
     incomplete: boolean;
     cursor: string | null;
   };
-  /** Absent only for legacy/disconnected snapshots; null is an explicit removal. */
-  tactic?: string | null;
   restored?: boolean;
   taskId?: string;
   title?: string;
@@ -752,6 +909,11 @@ export interface OrchestrationChat {
   workers?: string[];
   /** Role names the orchestrator assigned when dispatching, by worker run ID. */
   workerLabels?: Record<string, string>;
+  /**
+   * Workers this conversation dispatched and no longer owns, after rewinding past their task or
+   * restarting. They are listed so the chat list can hide them instead of showing them unowned.
+   */
+  retiredWorkers?: string[];
   run: RunView | null;
   directory: string | null;
   error: string | null;
@@ -793,12 +955,6 @@ const orchestrationChatActionSchema = z.discriminatedUnion("type", [
     type: z.literal("history"),
     id: runIdSchema,
     before: z.string().uuid().nullable(),
-  }),
-  z.strictObject({
-    type: z.literal("set-tactic"),
-    id: runIdSchema,
-    project: z.string().max(32_768).nullable(),
-    tactic: tacticIdSchema.nullable(),
   }),
   z.strictObject({ type: z.literal("continue-task"), id: runIdSchema, taskId: z.string().uuid() }),
   z.strictObject({ type: z.literal("set-mode"), id: runIdSchema, change: modeChangeSchema }),
@@ -853,6 +1009,8 @@ const orchestrationChatActionSchema = z.discriminatedUnion("type", [
   z.strictObject({
     type: z.enum(["restart", "stop", "cancel"]),
     id: configurationIdSchema.nullable(),
+    /** The open project whose current chat a request without a chat ID addresses. */
+    projectId: z.string().uuid().optional(),
   }),
 ]);
 const stringList = (label: string, max: number) =>
@@ -1067,7 +1225,7 @@ const visibilitySchema = z.strictObject(
 );
 const databaseModeSchema = z.enum(["open", "create"], { error: "Invalid database mode" });
 const projectPathSchema = boundedString("project path", 4096).refine(
-  (value) => !value.includes("\0") && value.startsWith("/"),
+  (value) => !value.includes("\0") && isAbsoluteLocalPath(value),
   "Invalid project path",
 );
 
@@ -1102,6 +1260,15 @@ const fileContextSchema = z
   .refine(
     (context) => (context.projectId === undefined) === (context.databaseEpoch === undefined),
     "Project identity and database epoch are required together",
+  )
+  .refine(
+    // Under a Windows root, every name must be one Windows can give a file or folder.
+    (context) =>
+      !isWindowsDrivePath(context.root) ||
+      [...context.directories, context.preview ?? ""]
+        .flatMap((path) => (path === "" ? [] : path.split("/")))
+        .every(isWindowsFileName),
+    "Expected names Windows allows",
   );
 export const parseFileContext = (value: unknown) => parseValue(fileContextSchema.nullable(), value);
 
@@ -1160,6 +1327,7 @@ export {
   memorySettingsSchema,
   memorySourceSchema,
 } from "../contracts/index.js";
+export * from "./decision.js";
 export * from "./memory.js";
 export * from "./rag.js";
 
@@ -1167,6 +1335,7 @@ const memoryRequestIdSchema = z.string().uuid();
 const memoryExtractionSchema = z
   .strictObject({
     requestId: memoryRequestIdSchema,
+    ...projectRequestFields,
     directory: boundedString("project path", 4096).min(1),
     prompt: boundedString("extraction prompt", 8_000).refine(
       (text) => text.trim().length > 0,
@@ -1182,6 +1351,7 @@ const memoryExtractionSchema = z
       .min(1)
       .max(10_000),
   })
+  .refine(pairedProjectIdentity, "Name the project instance with its database epoch")
   .refine(
     (request) => new Set(request.runs.map((run) => run.id)).size === request.runs.length,
     "Duplicate session IDs",
@@ -1269,9 +1439,15 @@ export {
   parseMcpDefinitionText,
   parseMcpManagement,
 } from "../contracts/index.js";
+export {
+  type ChatChangesAction,
+  type ChatChangesView,
+  parseChatChangesAction,
+} from "./chat-changes.js";
 export * from "./gateway.js";
+export * from "./operations.js";
+export * from "./preview.js";
 export * from "./reviews.js";
 export { parseTaskAction, type TaskAction, type TaskView } from "./tasks.js";
-
 export * from "./web-server.js";
 export * from "./workflows.js";

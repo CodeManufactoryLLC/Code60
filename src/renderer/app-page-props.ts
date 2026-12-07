@@ -1,5 +1,6 @@
 import type { Dispatch, SetStateAction } from "react";
-import type { Action, ApplicationClient, DesktopRun } from "../bridge/index.js";
+import type { Action, AlertRecord, ApplicationClient, DesktopRun } from "../bridge/index.js";
+import type { AlertsState } from "./alerts.js";
 import type { useAppPreferences } from "./app-preferences.js";
 import type { FileTabAction, FileTabs } from "./file-tabs.js";
 import type { FileBrowser } from "./files.js";
@@ -41,7 +42,9 @@ export interface AppPagesProps {
   setTabs: Dispatch<SetStateAction<PageTabs>>;
   setSettingsSection(section: SettingsSectionId | null): void;
   setError(message: string): void;
-  showPicker(kind: "database" | "project" | "folder"): void;
+  /** Opens the host folder tree and opens the chosen folder as a project. */
+  openProjectFolder(): void;
+  connectDatabase(mode: import("../bridge/index.js").DatabaseMode): void;
   attempt(operation: () => Promise<unknown>, current?: () => boolean): Promise<boolean>;
   notify(text: string, tone?: ToastTone, action?: ToastMessage["action"]): void;
   openChat(id: string, compose?: boolean, eventIndex?: number): void;
@@ -54,4 +57,6 @@ export interface AppPagesProps {
   act(action: Action): Promise<boolean>;
   fileAction(action: FileTabAction): void;
   accept: (snapshot: import("../bridge/index.js").Snapshot) => void;
+  alerts: AlertsState;
+  openAlert(alert: AlertRecord): void;
 }

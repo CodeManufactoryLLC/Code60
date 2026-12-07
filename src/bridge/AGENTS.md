@@ -62,10 +62,9 @@ preserve captured owner identities. Native shell APIs are not browser capabiliti
   Expose status/rebuild/retrieve/cancel/clear and pushed progress,
   never paths, model IDs, URLs or commands. Retrieval is text-only.
 
-- Tactic selection accepts only chat/project identity and a catalog ID or explicit
-  null. Continue task accepts only existing chat/task identity. Never accept
-  tactic prompts, versions or storage paths from the renderer. Private saved
-  task schemas do not grant historical worker or plan authority.
+- Continue task accepts only existing chat/task identity. Private saved task
+  schemas do not grant historical worker or plan authority. They still read the
+  tactic fields of chats saved before tactics were removed; nothing writes them.
 
 - Review requests accept only project identity, generated review/revision/comment IDs and
   bounded feedback anchors. Revision file reads resolve saved file keys, never arbitrary paths.
@@ -82,6 +81,13 @@ preserve captured owner identities. Native shell APIs are not browser capabiliti
   needs the epoch, not project membership. Main never refreshes a stale address.
 - App update frames include the preceding broadcast revision so missed deltas
   require a full snapshot read. Full snapshot responses omit that delta marker.
+- Run lists grow with project history, so an event stream that sends
+  `X-Code60-Run-Deltas: 1` receives app update and project detail frames whose
+  run lists hold only changed records (`runDelta`). appSummary and detail reads
+  carry the base those patches build on. A patch that does not fit the receiver's
+  base, or is too large to send, requires a full read. A stream that does not ask
+  keeps complete frames. The selected project's history is `runs` and is not
+  repeated in its workerSummaries.
 - Production updates and appSummary reads carry summaryOnly and omit all
   transcripts/history/file/worktree/review detail, including the selected view.
   Explicit snapshot reads retain compatibility. Run summaries include constant-size
@@ -130,7 +136,9 @@ Follow the Providers navigation and management section of `ARCHITECTURE.md`.
 Providers replaces the Agents settings destination. Preserve v1 verified membership,
 model defaults, histories and external logins. Set-primary/disconnect are strict
 human-only bridge actions, guarded in main against active desktop work, setup and
-overlapping writes. The primary must be replaced before disconnecting. Publish
+overlapping writes. The primary must be replaced before disconnecting, unless it is the only
+connected provider; that disconnect clears setup and returns to first-run setup
+without touching credentials. Publish
 main-owned blocking reasons; keep sidebar/gallery/details state and actions aligned.
 
 ## Plan execution time
@@ -252,3 +260,15 @@ Provider setup uses strict catalog provider/method IDs and owner-derived setup/a
 challenge identities. Login progress is an ephemeral typed device/browser/code/confirmation
 response, absent shared snapshots. No executable, endpoint, package, path, environment
 or generic terminal fields. Retain Codex operation wrappers and v1 saved membership.
+
+## Application operations
+
+`operations.ts` is the single typed table of browser operations posted to
+`/api/operation`: each entry's wire name, gateway parser, browser-sent type, result
+type and receipt policy. To add one: add a table entry, implement its handler in
+`gateway/operations.ts` (or the server-owned handlers in `gateway/server.ts`), and map
+an `ApplicationClient` method to it with `call` in `renderer/browser-client.ts`. A
+missing handler, misspelled name or mismatched type fails to compile. Never rename an
+existing operation or change its wire value; mark private progress with `noReplay()`.
+Parsers defined in `index.ts` itself are wrapped in arrows because the index re-exports
+the table.

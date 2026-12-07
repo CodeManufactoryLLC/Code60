@@ -1,2 +1,34 @@
 # Sole maintainer. Ownership does not require authors to approve their own PRs.
+# Later patterns win, so the guardrail paths below are listed explicitly even
+# though every owner is currently the same person. They mark the files that
+# define or enforce project rules. Enable "Require review from Code Owners" in
+# the ruleset once a second maintainer exists, so agent PRs cannot loosen their
+# own guardrails with CI as the only gate.
 * @matthewholliday
+
+# Governance and policy
+/CONSTITUTION.md @matthewholliday
+/SECURITY.md @matthewholliday
+/AGENTS.md @matthewholliday
+/src/*/AGENTS.md @matthewholliday
+/knowledge/governance/ @matthewholliday
+
+# CI, rulesets, hooks, and the checks that enforce architecture and instructions
+/.github/ @matthewholliday
+/.githooks/ @matthewholliday
+/.factory/ @matthewholliday
+/.gitleaks.toml @matthewholliday
+/coverage-baseline.json @matthewholliday
+/scripts/check-*.mjs @matthewholliday
+/scripts/ci-impact.mjs @matthewholliday
+/scripts/git-hooks.mjs @matthewholliday
+/scripts/scan-secrets.mjs @matthewholliday
+/test/boundaries.test.ts @matthewholliday
+
+# Prompt eval governance: thresholds, waivers, graders' evidence and committed records
+/evals/ @matthewholliday
+/src/contracts/prompt-evals.ts @matthewholliday
+/scripts/eval-records.mjs @matthewholliday
+/scripts/eval-live.mjs @matthewholliday
+/test/workflows.test.mjs @matthewholliday
+/test/security-workflow.test.mjs @matthewholliday

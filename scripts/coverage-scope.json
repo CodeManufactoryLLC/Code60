@@ -1,0 +1,10 @@
+{
+  "include": [
+    "src/**/*.{ts,tsx,cts,mjs}"
+  ],
+  "exclude": [
+    "src/**/*.{test,spec}.{ts,tsx,cts,mjs}",
+    "src/**/*.d.{ts,mts}",
+    "src/shell/main.ts"
+  ]
+}

@@ -46,7 +46,9 @@ export const syntheticProviderDownload: typeof ProviderDownload = async (
       : artifact.url.includes("copilot")
         ? "package/copilot"
         : artifact.url.includes("claude-code")
-          ? "package/claude"
+          ? artifact.url.includes("win32")
+            ? "package/claude.exe"
+            : "package/claude"
           : artifact.url.includes("cli-linux") || artifact.url.includes("cli-darwin")
             ? "package/bin/droid"
             : "package/bin/opencode";

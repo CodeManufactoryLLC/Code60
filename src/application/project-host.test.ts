@@ -20,7 +20,7 @@ describe("ProjectHost", () => {
     host.select(b);
     release();
     expect(await pending).toBe(a.id);
-    expect(host.current).toBe(b);
+    expect(host.selected).toBe(b);
     expect(a.state.count).toBe(1);
     expect(b.state.count).toBe(0);
     expect(host.open("/a")).toBe(a);
@@ -49,6 +49,37 @@ describe("ProjectHost", () => {
     const reopened = host.open("/a");
     expect(reopened.id).not.toBe(a.id);
     expect(() => host.assertCurrent(a)).toThrow("no longer open");
+  });
+
+  it("has no ambient project: an unscoped read fails and a command names its target", () => {
+    const single = new ProjectHost(() => ({}));
+    const a = single.open("/a");
+    single.select(a);
+    expect(() => single.current).toThrow("No project scope");
+    expect(single.scope).toBeUndefined();
+    expect(single.scopeOrSelected).toBe(a);
+    // A registry that serves one project lets a command imply it.
+    expect(single.implied()).toBe(a);
+    expect(single.resolve({})).toBe(a);
+
+    const many = new ProjectHost(
+      () => ({}),
+      () => true,
+    );
+    const b = many.open("/b");
+    const c = many.open("/c");
+    many.select(c);
+    expect(many.requiresIdentity).toBe(true);
+    expect(() => many.implied()).toThrow("needs the current project identity");
+    expect(() => many.implied("Name a project")).toThrow("Name a project");
+    expect(() => many.resolve({})).toThrow("needs the current project identity");
+    expect(many.resolve({ projectId: b.id, databaseEpoch: 0 })).toBe(b);
+    expect(() => many.resolve({ projectId: b.id, databaseEpoch: 1 })).toThrow("no longer open");
+    // Inside a scope the caller's project is the target, whichever project is shown.
+    expect(many.run(b, () => many.implied())).toBe(b);
+    expect(many.run(b, () => many.current)).toBe(b);
+    expect(many.run(b, () => many.scopeOrSelected)).toBe(b);
+    expect(many.selected).toBe(c);
   });
 
   it("revokes database instances even when a path is reopened", () => {

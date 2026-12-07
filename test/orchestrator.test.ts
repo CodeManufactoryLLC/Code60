@@ -65,6 +65,28 @@ async function setup(
   const status = (id: string) => orch.runs().find((r) => r.id === id)?.status;
   return { clock, agents, git, store, processes, orch, status };
 }
+it("isolates failing event, change and warning subscribers from the run and from each other (KB-ARCH-013)", async () => {
+  const { orch, status } = await setup();
+  const events: string[] = [];
+  const warnings: string[] = [];
+  orch.onEvent(() => {
+    throw new Error("event subscriber failed");
+  });
+  orch.onEvent((event) => events.push(event.type));
+  orch.onChange(() => {
+    throw new Error("change subscriber failed");
+  });
+  orch.onWarning(() => {
+    throw new Error("warning subscriber failed");
+  });
+  orch.onWarning((message) => warnings.push(message));
+  orch.start();
+  await orch.done;
+  expect(status("r1")).toBe("finished");
+  expect(events).toContain("turnEnd");
+  expect(warnings).toEqual(["An event subscriber failed."]);
+});
+
 it("stops one owned interactive run without stopping its sibling or pending work", async () => {
   const { orch, agents, status } = await setup({
     mode: "interactive",
@@ -228,14 +250,14 @@ describe("a headless run", () => {
 
     const b = await setup({ count: 2 });
     b.agents.startError = new AgentStartError(
-      "agent 'claude' requires authentication; log in through claude's own CLI",
+      "Claude is not signed in. On the Providers page, choose Sign in again from its actions or add its key, then try again.",
       "",
       true,
     );
     b.orch.start();
     await b.orch.done;
     expect(b.orch.runs().map((r) => r.status)).toEqual(["failed", "failed"]);
-    expect(b.orch.runs()[0]?.reason).toMatch(/log in through claude's own CLI/);
+    expect(b.orch.runs()[0]?.reason).toMatch(/Claude is not signed in/);
     expect((await b.orch.results())[0]?.changedFiles).toBe(0);
   });
 
@@ -623,6 +645,63 @@ describe("permissions", () => {
       { decision: "allowed", by: "user" },
     ]);
     expect(store.statuses("r1")).toContain("waiting");
+    await orch.shutdown();
+  });
+
+  it("asks only the user about Code60's own actions, never a rule or auto-approval", async () => {
+    const { orch, store, status } = await setup({
+      mode: "interactive",
+      prompt: "",
+      overrides: { allowAll: true, orchestrationAutoApproval: () => true },
+      allowPermission: () => true,
+    });
+    orch.start();
+    await flush();
+    const request = {
+      toolCallId: "code60-github-1",
+      title: "GitHub: merge #4",
+      kind: "other" as const,
+    };
+    const decision = orch.askUser("r1", request, new AbortController().signal);
+    await flush();
+    expect(status("r1")).toBe("waiting");
+    const pending = orch.runs()[0]?.pending[0];
+    expect(pending).toMatchObject({ runId: "r1", ...request });
+    if (!pending) throw new Error("Missing request");
+    expect(orch.answerPermission(pending.id, "allow")).toBe(true);
+    expect(await decision).toBe("allow");
+    expect(status("r1")).toBe("idle");
+
+    // An ask the caller stops waiting for is withdrawn and denied; a late answer finds nothing.
+    const abort = new AbortController();
+    const withdrawn = orch.askUser("r1", request, abort.signal);
+    await flush();
+    const stale = orch.runs()[0]?.pending[0];
+    abort.abort();
+    expect(await withdrawn).toBe("deny");
+    expect(orch.answerPermission(stale?.id ?? "", "allow")).toBe(false);
+    expect(status("r1")).toBe("idle");
+    expect(await orch.askUser("r1", request, abort.signal)).toBe("deny");
+    expect(store.events.filter((e) => e.type === "permission")).toMatchObject([
+      { decision: "allowed", by: "user", title: "GitHub: merge #4" },
+    ]);
+    await orch.shutdown();
+  });
+
+  it("denies Code60's own asks when nobody can answer", async () => {
+    const { orch, store } = await setup({ prompt: "", allowPermission: () => true });
+    orch.start();
+    await flush();
+    const request = {
+      toolCallId: "code60-github-2",
+      title: "GitHub: close #4",
+      kind: "other" as const,
+    };
+    expect(await orch.askUser("r1", request, new AbortController().signal)).toBe("deny");
+    expect(orch.runs()[0]?.pending).toEqual([]);
+    expect(store.events.filter((e) => e.type === "permission")).toMatchObject([
+      { decision: "denied", by: "policy" },
+    ]);
     await orch.shutdown();
   });
 

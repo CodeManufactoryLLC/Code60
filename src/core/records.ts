@@ -1,7 +1,12 @@
 import { createHash, randomUUID } from "node:crypto";
 import { basename, dirname, join, resolve } from "node:path";
 import { runIdSchema } from "../contracts/index.js";
-import { atomicReplace } from "../platform/index.js";
+import {
+  atomicReplace,
+  devTelemetry,
+  PRIVATE_DIRECTORY_MODE,
+  PRIVATE_FILE_MODE,
+} from "../platform/index.js";
 import { RUN_EVENT_TYPES, runEventSchema, runRecordSchema } from "./record-schemas.js";
 import type { RunEvent, RunRecord } from "./types.js";
 import { UsageError } from "./types.js";
@@ -158,11 +163,11 @@ export function createRecordStore(fs: RecordFs, dir: string): RecordStore {
       const snapshot = `${JSON.stringify({ ...record, format: RUN_RECORD_FORMAT }, null, 2)}\n`;
       return enqueue(record.id, async () => {
         const target = runDir(record.id);
-        await fs.mkdir(target, { recursive: true, mode: 0o700 });
+        await fs.mkdir(target, { recursive: true, mode: PRIVATE_DIRECTORY_MODE });
         // Keep the exclusive sibling short enough for nested project chats.
         const tmp = join(target, `${randomUUID()}.tmp`);
         try {
-          await fs.writeFile(tmp, snapshot, { mode: 0o600, flag: "wx" });
+          await fs.writeFile(tmp, snapshot, { mode: PRIVATE_FILE_MODE, flag: "wx" });
           await atomicReplace(tmp, join(target, "run.json"), (from, to, timeoutMs) =>
             fs.rename(from, to, timeoutMs),
           );
@@ -192,8 +197,24 @@ export function createRecordStore(fs: RecordFs, dir: string): RecordStore {
       batch.next = enqueueKey(key, async () => {
         if (appends.get(key) === batch) appends.delete(key);
         const target = runDir(event.runId);
-        await fs.mkdir(target, { recursive: true, mode: 0o700 });
-        await fs.appendFile(join(target, "events.jsonl"), batch.lines.join(""), { mode: 0o600 });
+        const write = async () => {
+          await fs.mkdir(target, { recursive: true, mode: PRIVATE_DIRECTORY_MODE });
+          await fs.appendFile(join(target, "events.jsonl"), batch.lines.join(""), {
+            mode: PRIVATE_FILE_MODE,
+          });
+        };
+        const telemetry = devTelemetry();
+        await (telemetry.enabled
+          ? telemetry.time(
+              "store.append",
+              write,
+              {
+                lines: batch.lines.length,
+                chars: batch.size,
+              },
+              { runId: event.runId },
+            )
+          : write());
       });
       appends.set(key, batch);
       return batch.next;
@@ -215,7 +236,7 @@ export function createRecordStore(fs: RecordFs, dir: string): RecordStore {
       // Share the writer queue so a live read cannot observe a partial JSONL append.
       await enqueue(id, async () => {
         const text = await fs.readFile(join(runDir(id), "events.jsonl"), "utf8").catch(() => {
-          throw new Error(`Could not read events.jsonl for run '${id}'`);
+          throw new Error(`Could not read the history of run '${id}'.`);
         });
         const events: RunEvent[] = [];
         for (const [index, line] of text
@@ -233,7 +254,9 @@ export function createRecordStore(fs: RecordFs, dir: string): RecordStore {
             if (event.runId !== id) throw new Error("Mismatched run ID");
             events.push(event);
           } catch {
-            throw new Error(`Invalid events.jsonl for run '${id}' at event ${index + 1}`);
+            throw new Error(
+              `Could not read the history of run '${id}': event ${index + 1} is damaged.`,
+            );
           }
         }
         result = events;

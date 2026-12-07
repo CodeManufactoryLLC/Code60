@@ -4,9 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import type { SavedChat } from "../bridge/index.js";
-import { privateDirectory } from "../platform/index.js";
+import { hostPlatform, privateDirectory } from "../platform/index.js";
 import { ChatStore } from "./chat-store.js";
-import { captureTask } from "./tactic-context.js";
+import { captureTask } from "./task-context.js";
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -34,25 +34,32 @@ async function setup() {
     file: join(root, "chats", `${record.directoryId}.json`),
   };
 }
-it("roundtrips private legacy, selected and explicitly cleared records with frozen tasks", async () => {
+it("roundtrips private records with frozen tasks and reads what tactic-era chats carry", async () => {
   const { root, record, store, file } = await setup();
   expect(await store.load()).toEqual({ chats: [], errors: [] });
   await store.save(record);
   expect((await store.load()).chats[0]).not.toHaveProperty("tactic");
-  record.tactic = "independent-review";
-  const task = captureTask(record.tactic, "Review task", 1, "/project");
+  const task = captureTask("Review task", 1, "/project");
   record.tasks.push(task);
   record.taskId = task.id;
   await store.save(record);
-  record.tactic = null;
   record.title = "Named chat";
   record.archived = true;
   await store.save(record);
   expect((await new ChatStore(root).load()).chats).toEqual([record]);
-  expect(JSON.parse(await readFile(file, "utf8")).tasks[0].tactic.prompt).toContain(
-    "fresh reviewer",
-  );
-  expect((await lstat(file)).mode & 0o777).toBe(0o600);
+  expect(JSON.parse(await readFile(file, "utf8")).tasks[0].title).toBe("Review task");
+  // A chat saved while Code60 had tactics still loads.
+  const legacy = {
+    ...record,
+    tactic: "independent-review",
+    tasks: [{ ...task, tactic: { id: "independent-review", prompt: "Review." }, cleared: true }],
+  };
+  await store.save(legacy);
+  expect((await new ChatStore(root).load()).errors).toEqual([]);
+  // Windows keeps access in lists, not mode bits: there the host port judges the same privacy.
+  if (process.platform === "win32")
+    expect(hostPlatform().ownerOnly(file, await lstat(file))).toBe(true);
+  else expect((await lstat(file)).mode & 0o777).toBe(0o600);
   await mkdir(join(root, record.directoryId));
   expect(await store.directory(record.directoryId)).toBe(join(root, record.directoryId));
   await expect(store.directory("../other")).rejects.toThrow();
@@ -65,7 +72,7 @@ it("reports malformed, oversized, and wrong-identity records without deleting th
     JSON.stringify({ ...record, directoryId: randomUUID() }),
     " ".repeat(16 * 1_048_576 + 1),
     JSON.stringify({ ...record, taskId: randomUUID() }),
-    JSON.stringify({ ...record, tasks: Array(2).fill(captureTask(null, "Task", 1, null)) }),
+    JSON.stringify({ ...record, tasks: Array(2).fill(captureTask("Task", 1, null)) }),
   ]) {
     await writeFile(file, content);
     const result = await store.load();
@@ -141,15 +148,15 @@ it("rejects linked records, metadata directories and saved chat directories", as
   await symlink(join(root, "elsewhere"), join(root, "chats"));
   await expect(store.load()).rejects.toThrow();
 });
-it("preserves valid records after rejected writes and serializes concurrent selection changes", async () => {
+it("preserves valid records after rejected writes and serializes concurrent writes", async () => {
   const { record, store } = await setup();
   await store.save(record);
   await expect(store.save({ ...record, format: 2 } as unknown as SavedChat)).rejects.toThrow();
   await Promise.all([
-    store.save({ ...record, tactic: "independent-review" }),
-    store.save({ ...record, tactic: null }),
+    store.save({ ...record, title: "First" }),
+    store.save({ ...record, title: "Second" }),
   ]);
-  expect((await store.load()).chats[0]?.tactic).toBeNull();
+  expect((await store.load()).chats[0]?.title).toBe("Second");
 });
 
 it("reserves read-only snapshots between pending and subsequent metadata writes", async () => {

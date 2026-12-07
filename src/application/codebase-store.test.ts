@@ -64,7 +64,7 @@ describe("CodebaseStore and codebase-worker", () => {
         store,
         {
           repoKey,
-          maxRemainingChunks: 100,
+          maxTotalChunks: 100,
           files: [
             {
               path: "src/auth/token.ts",
@@ -85,6 +85,7 @@ describe("CodebaseStore and codebase-worker", () => {
       );
       expect(batch.filesProcessed).toBe(2);
       expect(batch.chunksWritten).toBe(2);
+      expect(batch.totalChunks).toBe(2);
 
       const finalized = store.finalizeCommit({
         repoKey,
@@ -159,6 +160,128 @@ describe("CodebaseStore and codebase-worker", () => {
       expect(store.deleteRepository(repoKey)).toBe(false);
     } finally {
       store.close();
+    }
+  });
+
+  it("does not count replaced chunks against the cap and reports the true total", async () => {
+    const root = await mkdtemp(join(tmpdir(), "code60-codebase-cap-"));
+    dirs.push(root);
+    const store = new CodebaseStore(join(root, "index.sqlite"));
+    const embedder = fakeEmbedder();
+    const repoKey = "b".repeat(64);
+    const file = (path: string, oid: string, body: string) => ({
+      path,
+      oid: oid.repeat(40),
+      language: "typescript",
+      content: `export function ${body}() { return 1; }\n`,
+    });
+    try {
+      store.upsertRepository({
+        repoKey,
+        commonDir: "/repo/.git",
+        topLevel: "/repo",
+        branch: "main",
+        ref: "refs/heads/main",
+        lastSyncAt: new Date().toISOString(),
+        fetchStatus: "no_remote",
+        status: "indexing",
+      });
+      const load = async () => embedder;
+      const first = await indexCodebaseBatch(
+        store,
+        {
+          repoKey,
+          maxTotalChunks: 2,
+          files: [file("a.ts", "1", "alpha"), file("b.ts", "2", "beta")],
+        },
+        load,
+      );
+      expect(first).toMatchObject({ chunksWritten: 2, totalChunks: 2, truncated: false });
+
+      // Re-indexing a modified file at the cap replaces its chunk instead of truncating.
+      const modified = await indexCodebaseBatch(
+        store,
+        { repoKey, maxTotalChunks: 2, files: [file("a.ts", "3", "alphaChanged")] },
+        load,
+      );
+      expect(modified).toMatchObject({ chunksWritten: 1, totalChunks: 2, truncated: false });
+      expect(store.indexedFiles(repoKey).get("a.ts")).toBe("3".repeat(40));
+
+      // Freed space from deleted paths is immediately available.
+      expect(store.deletePaths(repoKey, ["b.ts"])).toBe(1);
+      expect(store.chunkCountForPaths(repoKey, ["a.ts", "b.ts"])).toBe(1);
+      const added = await indexCodebaseBatch(
+        store,
+        { repoKey, maxTotalChunks: 2, files: [file("c.ts", "4", "gamma")] },
+        load,
+      );
+      expect(added).toMatchObject({ chunksWritten: 1, totalChunks: 2, truncated: false });
+
+      // A genuinely new file beyond the cap truncates without embedding.
+      const over = await indexCodebaseBatch(
+        store,
+        { repoKey, maxTotalChunks: 2, files: [file("d.ts", "5", "delta")] },
+        load,
+      );
+      expect(over).toEqual({
+        filesProcessed: 0,
+        chunksWritten: 0,
+        totalChunks: 2,
+        truncated: true,
+      });
+
+      const empty = await indexCodebaseBatch(
+        store,
+        { repoKey, maxTotalChunks: 2, files: [] },
+        load,
+      );
+      expect(empty).toEqual({
+        filesProcessed: 0,
+        chunksWritten: 0,
+        totalChunks: 2,
+        truncated: false,
+      });
+    } finally {
+      store.close();
+    }
+  });
+
+  it("recovers repositories left indexing by an interrupted job when reopened", async () => {
+    const root = await mkdtemp(join(tmpdir(), "code60-codebase-recover-"));
+    dirs.push(root);
+    const dbPath = join(root, "index.sqlite");
+    const now = new Date().toISOString();
+    const base = {
+      commonDir: "/repo/.git",
+      topLevel: "/repo",
+      branch: "main",
+      ref: "refs/heads/main",
+      lastSyncAt: now,
+      fetchStatus: "no_remote" as const,
+    };
+    const first = new CodebaseStore(dbPath);
+    try {
+      first.upsertRepository({ ...base, repoKey: "c".repeat(64), status: "indexing" });
+      first.upsertRepository({ ...base, repoKey: "d".repeat(64), status: "indexing" });
+      first.finalizeCommit({
+        ...base,
+        repoKey: "d".repeat(64),
+        commitSha: "e".repeat(40),
+        indexedAt: now,
+        deletedPaths: [],
+      });
+      first.upsertRepository({ ...base, repoKey: "d".repeat(64), status: "indexing" });
+    } finally {
+      first.close();
+    }
+    const reopened = new CodebaseStore(dbPath);
+    try {
+      expect(reopened.getRepository("c".repeat(64))?.status).toBe("unindexed");
+      const completed = reopened.getRepository("d".repeat(64));
+      expect(completed?.status).toBe("ready");
+      expect(completed?.commitSha).toBe("e".repeat(40));
+    } finally {
+      reopened.close();
     }
   });
 });
