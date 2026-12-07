@@ -19,6 +19,7 @@ import {
   fillScheduledAction,
   fillScheduledTemplate,
   fillWorkflowTemplate,
+  keepWorkflowTemplateRepeats,
   makeWorkflowTemplateParameter,
   offerTemplateRepository,
   readWorkflowTemplates,
@@ -31,6 +32,7 @@ import {
   workflowTemplateDraft,
   workflowTemplateEditorActions,
   workflowTemplateFromRecord,
+  workflowTemplateLists,
   workflowTemplateOptions,
   workflowTemplateSettings,
   workflowTemplateStanding,
@@ -303,6 +305,120 @@ describe("writing a template", () => {
       />,
     );
     expect(blank).toContain("Give the template a name.");
+  });
+});
+
+describe("repeated tasks", () => {
+  const listed: WorkflowTemplate = {
+    ...template,
+    name: "Migrate",
+    parameters: [
+      { key: "services", label: "Services", type: "list", required: true, help: "Short names." },
+    ],
+    tasks: [
+      {
+        name: "Migrate {{services}}",
+        instructions: "Move {{services}}.",
+        verify: "{{services}} builds.",
+        checks: [],
+        repeat: "services",
+      },
+    ],
+  };
+
+  it("offers a repeat per task and a list field, one item per line", () => {
+    const html = renderToStaticMarkup(
+      <WorkflowTemplateEditor
+        api={{ workflow: async () => null }}
+        saved={listed}
+        initial={workflowTemplateDraft(listed)}
+        onSaved={() => {}}
+        onClose={() => {}}
+      />,
+    );
+    expect(html).toContain("Repeated tasks");
+    expect(html).toContain("Once for each item in Services");
+    expect(html).toContain("Default items, one per line (optional)");
+    expect(
+      renderToStaticMarkup(
+        <WorkflowTemplateEditor
+          api={{ workflow: async () => null }}
+          saved={template}
+          initial={workflowTemplateDraft(template)}
+          onSaved={() => {}}
+          onClose={() => {}}
+        />,
+      ),
+    ).not.toContain("Repeated tasks");
+    const field = renderToStaticMarkup(
+      <WorkflowParametersPage
+        formId="f"
+        template={listed}
+        values={{ services: "api" }}
+        editsAtRisk={false}
+        actions={{ replaceTemplateEdits: () => {}, keepTemplateEdits: () => {} }}
+        onChange={() => {}}
+      />,
+    );
+    expect(field).toContain("One item per line. Short names.");
+    expect(field).toContain("<textarea");
+  });
+
+  it("sets and clears a repeat, and keeps it valid as parameters change", () => {
+    const state: { draft: WorkflowTemplateEditorHost["draft"] } = {
+      draft: { ...workflowTemplateDraft(listed), tasks: [filledTask] },
+    };
+    const host: WorkflowTemplateEditorHost = {
+      api: { workflow: async () => null },
+      saved: listed,
+      get draft() {
+        return state.draft;
+      },
+      literal: "",
+      parameterName: "",
+      busy: false,
+      alive: { current: true },
+      selection: () => "",
+      setDraft: (next) => {
+        state.draft = next;
+      },
+      setLiteral: () => {},
+      setParameterName: () => {},
+      setNotice: () => {},
+      setBusy: () => {},
+      setError: () => {},
+      onSaved: () => {},
+    };
+    const actions = () => workflowTemplateEditorActions(host);
+    const value = (text: string) => ({ target: { value: text } });
+    const repeat = () => state.draft.tasks[0]?.repeat;
+
+    actions().setRepeat(0)(value("services"));
+    expect(repeat()).toBe("services");
+    actions().parameter(0).setKey(value("apps"));
+    expect(repeat()).toBe("apps");
+    actions().parameter(0).setType(value("text"));
+    expect(repeat()).toBeUndefined();
+
+    actions().parameter(0).setType(value("list"));
+    actions().setRepeat(0)(value("apps"));
+    actions().setRepeat(0)(value(""));
+    expect(repeat()).toBeUndefined();
+    actions().setRepeat(0)(value("apps"));
+    actions().parameter(0).remove();
+    expect(repeat()).toBeUndefined();
+    expect(workflowTemplateLists(state.draft.parameters)).toEqual([]);
+    expect(keepWorkflowTemplateRepeats(listed.tasks, listed.parameters)[0]?.repeat).toBe(
+      "services",
+    );
+  });
+
+  it("fills a different number of tasks from the same template", () => {
+    const fill = (services: string) => fillScheduledTemplate(listed, { services });
+    const two = fill("api\nweb");
+    const three = fill("api\nweb\nworker");
+    expect(two.ok && two.tasks.map((task) => task.name)).toEqual(["Migrate api", "Migrate web"]);
+    expect(three.ok && three.tasks).toHaveLength(3);
   });
 });
 

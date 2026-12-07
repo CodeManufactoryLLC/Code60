@@ -114,6 +114,32 @@ export function updateWorkflowTemplateParameter(
   });
 }
 
+/**
+ * Keep each task's repeat pointing at a list parameter: follow a rename, and run the task once
+ * again when its parameter is removed or stops being a list.
+ */
+export function keepWorkflowTemplateRepeats(
+  tasks: WorkflowTemplateDraft["tasks"],
+  parameters: readonly WorkflowTemplateParameter[],
+  renamed?: [string, string],
+): WorkflowTemplateDraft["tasks"] {
+  const lists = new Set(
+    parameters.filter((parameter) => parameter.type === "list").map((parameter) => parameter.key),
+  );
+  return tasks.map((task) => {
+    if (task.repeat === undefined) return task;
+    const { repeat, ...once } = task;
+    const key = renamed && repeat === renamed[0] ? renamed[1] : repeat;
+    return lists.has(key) ? { ...once, repeat: key } : once;
+  });
+}
+
+/** The list parameters a task may repeat for, as select options. */
+export const workflowTemplateLists = (parameters: readonly WorkflowTemplateParameter[]) =>
+  parameters
+    .filter((parameter) => parameter.type === "list" && parameter.key)
+    .map((parameter) => ({ key: parameter.key, label: parameter.label.trim() || parameter.key }));
+
 /** Choice options as typed in one field: comma-separated, trimmed, without repeats. */
 export const workflowTemplateOptions = (text: string) => [
   ...new Set(
@@ -322,15 +348,35 @@ export interface WorkflowTemplateEditorHost {
 /** Every operator action in the template editor, as plain functions over the host's state. */
 export function workflowTemplateEditorActions(host: WorkflowTemplateEditorHost) {
   const { draft } = host;
-  const setParameters = (parameters: WorkflowTemplateParameter[]) =>
-    host.setDraft({ ...draft, parameters });
-  const patch = (index: number, change: Partial<WorkflowTemplateParameter>) =>
-    setParameters(updateWorkflowTemplateParameter(draft.parameters, index, change));
+  /** `renamed` carries a parameter's old name so tasks repeating for it follow the rename. */
+  const setParameters = (parameters: WorkflowTemplateParameter[], renamed?: [string, string]) =>
+    host.setDraft({
+      ...draft,
+      parameters,
+      tasks: keepWorkflowTemplateRepeats(draft.tasks, parameters, renamed),
+    });
+  const patch = (index: number, change: Partial<WorkflowTemplateParameter>) => {
+    const old = draft.parameters[index]?.key;
+    setParameters(
+      updateWorkflowTemplateParameter(draft.parameters, index, change),
+      old !== undefined && change.key !== undefined ? [old, change.key] : undefined,
+    );
+  };
   return {
     setName: (event: ValueEvent) => host.setDraft({ ...draft, name: event.target.value }),
     setDescription: (event: ValueEvent) =>
       host.setDraft({ ...draft, description: event.target.value }),
     setTasks: (tasks: WorkflowDraft["tasks"]) => host.setDraft({ ...draft, tasks }),
+    /** Run task `index` once (empty value) or once for each item of the named list parameter. */
+    setRepeat: (index: number) => (event: ValueEvent) =>
+      host.setDraft({
+        ...draft,
+        tasks: draft.tasks.map((task, at) => {
+          if (at !== index) return task;
+          const { repeat: _, ...once } = task;
+          return event.target.value ? { ...once, repeat: event.target.value } : once;
+        }),
+      }),
     setLiteral: (event: ValueEvent) => host.setLiteral(event.target.value),
     setParameterName: (event: ValueEvent) => host.setParameterName(event.target.value),
     /** The edits offered on one parameter row. */

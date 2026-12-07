@@ -309,14 +309,18 @@ export function WorkflowParameterField({
         </CarbonSelect>
       </div>
     );
-  if (parameter.type === "multiline")
+  if (parameter.type === "multiline" || parameter.type === "list")
     return (
       <div>
         <CarbonTextArea
           id={id}
           labelText={label}
           hideLabel={false}
-          helperText={parameter.help}
+          helperText={
+            parameter.type === "list"
+              ? ["One item per line.", parameter.help].filter(Boolean).join(" ")
+              : parameter.help
+          }
           value={value}
           maxLength={16_000}
           onChange={change}
