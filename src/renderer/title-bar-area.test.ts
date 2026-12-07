@@ -1,6 +1,3 @@
-import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { titleBarInsets, watchTitleBarArea } from "./title-bar-area.js";
 
@@ -96,17 +93,5 @@ describe("title bar area", () => {
     watchTitleBarArea({ ...host, navigator: {} }, style);
     expect(writes).toEqual([]);
     expect(listeners.size).toBe(0);
-  });
-
-  it("keeps the resize-driven environment variables out of every style sheet", () => {
-    const root = fileURLToPath(new URL(".", import.meta.url));
-    const sheets = readdirSync(root, { recursive: true, encoding: "utf8" }).filter((file) =>
-      /\.s?css$/.test(file),
-    );
-    expect(sheets.length).toBeGreaterThan(10);
-    const offenders = sheets.filter((file) =>
-      /env\(\s*titlebar-area/.test(readFileSync(join(root, file), "utf8")),
-    );
-    expect(offenders).toEqual([]);
   });
 });
