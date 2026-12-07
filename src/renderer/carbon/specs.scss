@@ -416,12 +416,12 @@
     background: var(--cds-layer-accent-01);
   }
 
+  // The lane column is as wide as its longest name; the stages share the rest.
   .specs-plan-lane {
     @include type.type-style('heading-compact-01');
-    inline-size: 10rem;
-    min-inline-size: 10rem;
+    inline-size: 1%;
     padding: space.$spacing-04 space.$spacing-05;
-    overflow-wrap: anywhere;
+    white-space: nowrap;
   }
 
   .specs-plan-stage {
