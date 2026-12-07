@@ -178,6 +178,58 @@ describe("Specs", () => {
     expect(reapproved.steps.requirements.outdated).toBeUndefined();
   });
 
+  it("lets a resync write each out-of-date step in order while the earlier steps are drafts", async () => {
+    const { tool, approve } = host();
+    const created = await tool("code60_create_spec", { title: "Alerts", intent: "Alert me." });
+    let spec = await approve(created.spec, "intent");
+    spec = (
+      await tool("code60_update_spec", { specId: spec.id, revision: spec.revision, requirements })
+    ).spec;
+    spec = await approve(spec, "requirements");
+    spec = (await tool("code60_update_spec", { specId: spec.id, revision: spec.revision, design }))
+      .spec;
+    spec = await approve(spec, "design");
+    const plan = { stages: [{ name: "Build", tasks: [task("T1", "Lane A")] }] };
+    spec = (await tool("code60_update_spec", { specId: spec.id, revision: spec.revision, plan }))
+      .spec;
+    // The person changes the requirements; the design and the plan fall out of date.
+    const changed = await tool("code60_update_spec", {
+      specId: spec.id,
+      revision: spec.revision,
+      requirements: requirements.slice(0, 1),
+    });
+    expect(changed.next).toContain(
+      `Design is out of date. If the person asked you to resync, write it again now with code60_update_spec, using revision ${changed.spec.revision}. Otherwise, ask the person`,
+    );
+    expect((await tool("code60_read_spec", { specId: spec.id })).next).toContain(
+      "Requirements is a draft waiting for the person to approve it",
+    );
+    // The plan waits on the design, which is out of date too.
+    await expect(
+      tool("code60_update_spec", { specId: spec.id, revision: changed.spec.revision, plan }),
+    ).rejects.toThrow("Write Design again first: it is out of date too.");
+    const designed = await tool("code60_update_spec", {
+      specId: spec.id,
+      revision: changed.spec.revision,
+      design,
+    });
+    expect(designed.spec.steps.design).toEqual({ status: "draft" });
+    expect(designed.spec.steps.plan).toEqual({ status: "draft", outdated: true });
+    expect(designed.next).toContain("Plan is out of date.");
+    const planned = await tool("code60_update_spec", {
+      specId: spec.id,
+      revision: designed.spec.revision,
+      plan,
+    });
+    expect(planned.spec.steps.plan).toEqual({ status: "draft" });
+    expect(planned.next).not.toContain("out of date");
+    // A step that is not out of date still waits for the person's approvals, and they approve in order.
+    await expect(
+      tool("code60_update_spec", { specId: spec.id, revision: planned.spec.revision, design }),
+    ).rejects.toThrow("Design can be written only after Requirements is approved");
+    await expect(approve(planned.spec, "design")).rejects.toThrow("Design cannot be approved yet");
+  });
+
   it("refuses stale revisions from the chat and from the page", async () => {
     const { tool, approve } = host();
     const created = await tool("code60_create_spec", { title: "Alerts", intent: "Alert me." });

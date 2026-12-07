@@ -1,7 +1,9 @@
 import { Select, SelectItem } from "@carbon/react";
 import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import {
+  outdatedSpecSteps,
   renderSpecNew,
+  renderSpecResync,
   renderSpecReviseStep,
   renderSpecWriteStep,
   type Snapshot,
@@ -13,7 +15,6 @@ import {
 import {
   Button as AppButton,
   ChatMarkdown,
-  DropdownMenu,
   ErrorNotice,
   errorMessage,
   Icon,
@@ -88,13 +89,11 @@ const NEW = "new";
 export function SpecsPage({
   api,
   snapshot,
-  active,
   onOpenProject,
   chat,
 }: {
   api: SpecsApi;
   snapshot: Snapshot;
-  active: boolean;
   onOpenProject(): void;
   chat?: SpecChat | undefined;
 }) {
@@ -186,6 +185,9 @@ export function SpecsPage({
 
   const spec = detail.state === "ready" && detail.value.id === selected?.id ? detail.value : null;
   const newSpec = composing || (list.state === "ready" && specs.length === 0 && !!chatProject);
+  const open = !newSpec ? spec : null;
+  const outdated = open ? outdatedSpecSteps(open.steps) : [];
+  const resync = open && outdated.length ? request(open.id) : undefined;
   return (
     <main className={chat ? "specs-page specs-page--chat" : "specs-page"} aria-label="Specs">
       {chat && (
@@ -209,6 +211,23 @@ export function SpecsPage({
             className="table-title"
             actionBarItems={
               <>
+                {open && resync && (
+                  <AppButton
+                    variant="secondary"
+                    disabled={busy || resync.status !== "ready"}
+                    title={RESYNC}
+                    onClick={() =>
+                      resync.send(
+                        renderSpecResync(
+                          { specId: open.id, title: open.title },
+                          outdated.map((step) => SPEC_STEP_LABELS[step].toLowerCase()),
+                        ),
+                      )
+                    }
+                  >
+                    Resync
+                  </AppButton>
+                )}
                 {chatProject && chat && (
                   <AppButton
                     variant="primary"
@@ -220,61 +239,51 @@ export function SpecsPage({
                       })
                     }
                   >
-                    New spec
+                    New
+                  </AppButton>
+                )}
+                {open && (
+                  <AppButton
+                    className="destructive ghost"
+                    disabled={busy}
+                    aria-label={`Delete ${open.title}`}
+                    onClick={() =>
+                      void act(`Could not delete ${open.title}.`, async () => {
+                        if (!identity) return;
+                        const deleted = await api.delete({ ...identity, id: open.id });
+                        if (deleted && open.id === selectedId) setSelectedId(undefined);
+                      })
+                    }
+                  >
+                    Delete
                   </AppButton>
                 )}
               </>
             }
           />
         </header>
-        {/* The project and spec in view, aligned with the spec; actions on the open spec sit at
-            the row's end, beside the picker that names it (UX-1.3.6). */}
+        {/* The project and spec in view, aligned with the spec's left edge. */}
         <div className="specs-selectors">
-          <div className="specs-selectors-fields">
-            <ProjectPicker projects={projects} project={project} onChoose={setChosen} />
-            {projects.length === 1 && (
-              <p className="specs-path" title={project.path}>
-                {projectLabel(project.path)}
-              </p>
-            )}
-            {specs.length > 0 && (
-              <Select
-                id="specs-picker"
-                labelText="Spec"
-                inline
-                size="sm"
-                value={composing ? NEW : (target ?? "")}
-                onChange={(event) => setSelectedId(event.target.value)}
-              >
-                {composing && <SelectItem value={NEW} text="New spec" />}
-                {specs.map((entry) => (
-                  <SelectItem key={entry.id} value={entry.id} text={entry.title} />
-                ))}
-              </Select>
-            )}
-          </div>
-          {!newSpec && spec && (
-            <DropdownMenu
-              iconOnly
-              label={`More actions for ${spec.title}`}
-              active={active}
-              disabled={busy}
-              groups={[
-                [
-                  {
-                    id: "specs-delete",
-                    label: "Delete",
-                    danger: true,
-                    run: () =>
-                      void act(`Could not delete ${spec.title}.`, async () => {
-                        if (!identity) return;
-                        const deleted = await api.delete({ ...identity, id: spec.id });
-                        if (deleted && spec.id === selectedId) setSelectedId(undefined);
-                      }),
-                  },
-                ],
-              ]}
-            />
+          <ProjectPicker projects={projects} project={project} onChoose={setChosen} />
+          {projects.length === 1 && (
+            <p className="specs-path" title={project.path}>
+              {projectLabel(project.path)}
+            </p>
+          )}
+          {specs.length > 0 && (
+            <Select
+              id="specs-picker"
+              labelText="Spec"
+              inline
+              size="sm"
+              value={composing ? NEW : (target ?? "")}
+              onChange={(event) => setSelectedId(event.target.value)}
+            >
+              {composing && <SelectItem value={NEW} text="New spec" />}
+              {specs.map((entry) => (
+                <SelectItem key={entry.id} value={entry.id} text={entry.title} />
+              ))}
+            </Select>
           )}
         </div>
         {list.state === "failed" && <ErrorNotice message={list.error} />}
@@ -330,6 +339,10 @@ interface ChatRequest {
   status: SpecChatStatus;
   send(text: string): void;
 }
+
+/** What Resync does, on its tooltip. */
+const RESYNC =
+  "Ask the chat to write every step marked out of date again, so each matches the steps before it.";
 
 /** Shown on a step's tab when an earlier step was saved after it. */
 const OUTDATED = "An earlier step changed after this one was written. Review it again.";

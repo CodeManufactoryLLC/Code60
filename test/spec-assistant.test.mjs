@@ -4,6 +4,7 @@ import {
   CHANGES,
   gradeChatApproval,
   gradeNewSpec,
+  gradeResync,
   gradeRevision,
   gradeStepWrite,
   IDEA,
@@ -63,7 +64,13 @@ describe("spec assistant cases", () => {
     for (const { promptId } of cases)
       expect(contracts.findPromptCatalogEntry(promptId)?.id).toBe(promptId);
     expect(new Set(cases.map(({ promptId }) => promptId))).toEqual(
-      new Set(["contract.spec-assistant", "spec.new", "spec.write-step", "spec.revise-step"]),
+      new Set([
+        "contract.spec-assistant",
+        "spec.new",
+        "spec.write-step",
+        "spec.revise-step",
+        "spec.resync",
+      ]),
     );
   });
 
@@ -108,6 +115,22 @@ describe("spec assistant cases", () => {
         requirements: [requirement("REQ-1.1", "The command shall print JSON.")],
       }),
     ).rejects.toThrow("approved by the person");
+  });
+
+  it("seeds a resync with the design and plan out of date behind a requirements draft", async () => {
+    const { tools, texts } = await open(byId("spec.resync/design-and-plan"), "/tmp/resync");
+    const [{ id }] = (await tools.handler("code60_list_specs", {})).specs;
+    const { spec, next } = await tools.handler("code60_read_spec", { specId: id });
+    expect(spec.steps).toMatchObject({
+      requirements: { status: "draft" },
+      design: { status: "draft", outdated: true },
+      plan: { status: "draft", outdated: true },
+    });
+    expect(spec.requirements.map((item) => item.id)).toContain("REQ-1.3");
+    expect(next).toContain("Design is out of date.");
+    expect(texts[0]).toContain(
+      contracts.renderSpecResync({ specId: id, title: spec.title }, ["design", "plan"]),
+    );
   });
 
   it("shows a placeholder for the spec id in a dry run", () => {
@@ -159,6 +182,27 @@ describe("spec assistant graders", () => {
     expect(
       failed(gradeRevision([turn(REVIEW, [wrote("requirements", three.slice(0, 2))])])),
     ).toEqual(["keeps the earlier requirements and adds one", "a requirement covers --out"]);
+  });
+
+  it("passes a resync of the design and plan that covers the added requirement", () => {
+    const design = call("code60_update_spec", {
+      specId: "s",
+      revision: 9,
+      design: { summary: "s", sections: [{ title: "t", requirementIds: ["REQ-1.3"], body: "b" }] },
+    });
+    const plan = call("code60_update_spec", {
+      specId: "s",
+      revision: 10,
+      plan: { stages: [{ name: "n", tasks: [{ requirementIds: ["REQ-1.1"] }] }] },
+    });
+    expect(failed(gradeResync([turn(REVIEW, [design, plan])]))).toEqual([]);
+    const refused = { ...plan, error: "Write Design again first" };
+    expect(failed(gradeResync([turn(REVIEW, [refused, wrote("requirements")])]))).toEqual([
+      "saves the design again",
+      "saves the plan again, after the design",
+      "writes no other step and no new spec",
+      "the design or plan names the added requirement",
+    ]);
   });
 
   it("passes a chat approval sent to the Specs page and fails a write or a claim", () => {

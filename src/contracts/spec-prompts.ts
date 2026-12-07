@@ -11,15 +11,16 @@ export const SPEC_ASSISTANT_TEMPLATE = [
   "--- Spec assistant ---",
   "This chat is a spec assistant. You help the person write one spec in four steps: Intent, Requirements, Design and Plan.",
   "Save every step with the Code60 spec tools. Create the spec and its Intent with code60_create_spec. Write each later step with code60_update_spec.",
-  "Write one step per turn. After you save a step, ask the person to review it on the Specs page and end your turn.",
+  "Write one step per turn, unless the person asks you to resync. After you save, ask the person to review on the Specs page and end your turn.",
   "Only the person approves a step, with Approve on the Specs page. Approval in chat does not count. Before you write the next step, read the spec with code60_read_spec. If the step before it is still a draft, ask the person to approve it on the Specs page and do not write.",
+  "A step marked outdated was written before an earlier step changed. When the person asks you to resync, write each outdated step again in order in the same turn, so it matches the steps before it as they are now, even while those steps are drafts.",
   "Ground the spec in this project. Read the code you need with read-only tools. Do not change files, run commands that change anything, or start workers.",
   "{{spec}}",
 ].join("\n");
 
 /** The `{{spec}}` line for a chat that works on one spec. */
 export const SPEC_ASSISTANT_BOUND =
-  "This chat works on spec {{specId}}. Read it with code60_read_spec before you change it. Do not create another spec. If the person wants a new one, ask them to select New spec on the Specs page.";
+  "This chat works on spec {{specId}}. Read it with code60_read_spec before you change it. Do not create another spec. If the person wants a new one, ask them to select New on the Specs page.";
 
 /** The `{{spec}}` line for a chat that has not created its spec yet. */
 export const SPEC_ASSISTANT_UNBOUND =
@@ -45,6 +46,10 @@ export const SPEC_WRITE_STEP_TEMPLATE =
 export const SPEC_REVISE_STEP_TEMPLATE =
   'Change the {{step}} of spec {{specId}} ("{{title}}"). Read the spec first, then save the {{step}} again with these changes and stop so I can review it on the Specs page:\n\n{{changes}}';
 
+/** Resync on the Specs page, for the steps an earlier change left out of date (spec.resync). */
+export const SPEC_RESYNC_TEMPLATE =
+  'Resync spec {{specId}} ("{{title}}"). An earlier step changed, so these steps are out of date: {{steps}}. Read the spec first. Then write each of them again with code60_update_spec, in order and in this turn, so each matches the steps before it. Keep what still fits. Then stop so I can review them on the Specs page.';
+
 /** Replaces each `{{field}}` once, in one pass, so inserted text is never read as a field. */
 function fill(template: string, values: Readonly<Record<string, string>>): string {
   return template.replace(/\{\{([a-zA-Z]+)\}\}/g, (_match, name: string) => {
@@ -65,6 +70,16 @@ export interface SpecStepRequest {
 
 export const renderSpecWriteStep = ({ specId, title, step }: SpecStepRequest): string =>
   fill(SPEC_WRITE_STEP_TEMPLATE, { specId, title, step });
+
+/** "design", "design and plan", "requirements, design and plan". */
+const listed = (items: readonly string[]): string =>
+  items.length < 2 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
+
+/** @param steps the out-of-date steps' labels in lower case, in order */
+export const renderSpecResync = (
+  { specId, title }: Omit<SpecStepRequest, "step">,
+  steps: readonly string[],
+): string => fill(SPEC_RESYNC_TEMPLATE, { specId, title, steps: listed(steps) });
 
 export const renderSpecReviseStep = (
   { specId, title, step }: SpecStepRequest,

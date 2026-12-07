@@ -4,6 +4,7 @@ import {
   canApproveSpecStep,
   canWriteSpecStep,
   currentSpecStep,
+  outdatedSpecSteps,
   parseSpecToolArgs,
   SPEC_STEP_LABELS,
   SPEC_STEPS,
@@ -30,13 +31,21 @@ export interface SpecToolScope {
 
 const label = (step: SpecStep) => SPEC_STEP_LABELS[step];
 
+/** For a spec with out-of-date steps, the one a resync writes next; empty when there is none. */
+function resyncHint(spec: Spec): string {
+  const step = outdatedSpecSteps(spec.steps).find((each) => canWriteSpecStep(spec.steps, each));
+  return step
+    ? ` ${label(step)} is out of date. If the person asked you to resync, write it again now with code60_update_spec, using revision ${spec.revision}.`
+    : "";
+}
+
 /** What the chat should do next, given the saved spec. */
 function nextSpecAction(spec: Spec): string {
   const step = currentSpecStep(spec.steps);
   if (step === null)
     return "Every step is approved. Running the plan is not part of Specs yet, so ask the person how to proceed.";
   if (spec.steps[step].status === "draft")
-    return `${label(step)} is a draft waiting for the person to approve it on the Specs page. Tell them, and end your turn. If they ask for changes, write it again with code60_update_spec.`;
+    return `${label(step)} is a draft waiting for the person to approve it on the Specs page. Tell them, and end your turn. If they ask for changes, write it again with code60_update_spec.${resyncHint(spec)}`;
   const index = SPEC_STEPS.indexOf(step);
   const before = index > 0 ? `${label(SPEC_STEPS[index - 1] as SpecStep)} is approved. ` : "";
   return `${before}Write ${label(step)} next with code60_update_spec, using revision ${spec.revision}.`;
@@ -181,9 +190,15 @@ export class HostSpecs {
         );
       const step = updatedSpecStep(request);
       if (!canWriteSpecStep(spec.steps, step)) {
+        // An out-of-date step waits only on an earlier step that is out of date too.
+        const stale = spec.steps[step].outdated
+          ? outdatedSpecSteps(spec.steps).find((each) => each !== step)
+          : undefined;
         const waiting = currentSpecStep(spec.steps) as SpecStep;
         throw new Error(
-          `${label(step)} can be written only after ${label(waiting)} is approved by the person on the Specs page.`,
+          stale
+            ? `Write ${label(stale)} again first: it is out of date too.`
+            : `${label(step)} can be written only after ${label(waiting)} is approved by the person on the Specs page.`,
         );
       }
       const at = this.ports.now();
@@ -208,9 +223,10 @@ export class HostSpecs {
       assertReferences(next, step);
       specs.save(scope.project, next);
       this.ports.changed();
+      const resync = resyncHint(next);
       return {
         spec: next,
-        next: `Saved ${label(step)} as a draft at revision ${next.revision}. Ask the person to review and approve it on the Specs page, then end your turn.`,
+        next: `Saved ${label(step)} as a draft at revision ${next.revision}.${resync} ${resync ? "Otherwise, ask" : "Ask"} the person to review and approve it on the Specs page, then end your turn.`,
       };
     });
   }

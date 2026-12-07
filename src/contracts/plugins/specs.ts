@@ -235,16 +235,33 @@ export function currentSpecStep(steps: SpecSteps): SpecStep | null {
   return SPEC_STEPS.find((step) => steps[step].status !== "approved") ?? null;
 }
 
-/** A step can be written once every step before it is approved. */
+const earlierSteps = (step: SpecStep) => SPEC_STEPS.slice(0, SPEC_STEPS.indexOf(step));
+
+/** The steps marked out of date, in order. A resync writes each of them again. */
+export function outdatedSpecSteps(steps: SpecSteps): SpecStep[] {
+  return SPEC_STEPS.filter((step) => steps[step].outdated === true);
+}
+
+/**
+ * A step can be written once every step before it is approved. A step marked out of date can
+ * also be written again while the steps before it are drafts that are up to date, so one resync
+ * writes every out-of-date step in order. The person still approves each step in order.
+ */
 export function canWriteSpecStep(steps: SpecSteps, step: SpecStep): boolean {
-  return SPEC_STEPS.slice(0, SPEC_STEPS.indexOf(step)).every(
-    (earlier) => steps[earlier].status === "approved",
-  );
+  const ready = steps[step].outdated
+    ? (earlier: SpecStep) =>
+        steps[earlier].status === "approved" ||
+        (steps[earlier].status === "draft" && !steps[earlier].outdated)
+    : (earlier: SpecStep) => steps[earlier].status === "approved";
+  return earlierSteps(step).every(ready);
 }
 
 /** A person can approve a draft step once every step before it is approved. */
 export function canApproveSpecStep(steps: SpecSteps, step: SpecStep): boolean {
-  return steps[step].status === "draft" && canWriteSpecStep(steps, step);
+  return (
+    steps[step].status === "draft" &&
+    earlierSteps(step).every((earlier) => steps[earlier].status === "approved")
+  );
 }
 
 export const SPECS_PLUGIN = {
@@ -267,11 +284,11 @@ export const SPECS_PLUGIN = {
     purpose:
       "Write a spec with a spec assistant chat in four steps: intent (the goal), requirements in EARS form, the technical design, and a plan of tasks in stages and lanes. The chat sits beside the spec on the Specs page and writes each step; you approve it on the Specs page before the chat writes the next one.",
     access:
-      "Sidebar → Apps → Specs; New spec, then describe the idea in the form or in the spec assistant chat on the left; Spec picker to open a spec and its chat; Start spec chat for a spec without one; choose Intent, Requirements, Design or Plan in the step tracker; Write <step> or Ask for changes sends a request to the chat; Approve on a draft step; More actions → Delete. Any project chat can also write a spec when asked.",
+      "Sidebar → Apps → Specs; New, then describe the idea in the form or in the spec assistant chat on the left; Spec picker to open a spec and its chat; Start spec chat for a spec without one; choose Intent, Requirements, Design or Plan in the step tracker; Write <step> or Ask for changes sends a request to the chat; Approve on a draft step; Resync asks the chat to write every step marked out of date again; Delete, beside New, removes the open spec. Any project chat can also write a spec when asked.",
     prerequisite: "database",
     agentAccess: "existing-tools",
     limitations:
-      "Stored in the connected database and keyed by project path. Up to 200 specs per project, 120-character titles and a 2,000-character intent. Up to 100 requirements, 40 design sections, and 100 plan tasks in up to 12 stages and 12 lanes, named Lane A to Lane L so a line of work keeps its lane across stages; a task can only need tasks from earlier stages, because tasks in one stage run at the same time. Design sections and plan tasks can only name requirements the spec has. Project chats can create, list, read and update specs in their own project; Relay, Custom Assistants and workers cannot. A chat can write a step only after every earlier step is approved, and no agent can approve a step. Each spec has one spec assistant chat in the project open in Code60; it cannot create a second spec or change another spec. The step controls wait while the chat is working. Changing a step returns it to draft, and returns every later step that has content to draft with a warning on its tab until it is written again or approved. Running an approved plan is not part of Specs yet.",
+      "Stored in the connected database and keyed by project path. Up to 200 specs per project, 120-character titles and a 2,000-character intent. Up to 100 requirements, 40 design sections, and 100 plan tasks in up to 12 stages and 12 lanes, named Lane A to Lane L so a line of work keeps its lane across stages; a task can only need tasks from earlier stages, because tasks in one stage run at the same time. Design sections and plan tasks can only name requirements the spec has. Project chats can create, list, read and update specs in their own project; Relay, Custom Assistants and workers cannot. A chat can write a step only after every earlier step is approved, except that a resync writes the out-of-date steps again in order while earlier steps are drafts; no agent can approve a step, and the person approves steps in order. Each spec has one spec assistant chat in the project open in Code60; it cannot create a second spec or change another spec. The step controls wait while the chat is working. Changing a step returns it to draft, and returns every later step that has content to draft with a warning on its tab until it is written again or approved. Running an approved plan is not part of Specs yet.",
     confirmation: "Deleting a spec requires browser confirmation.",
     status: "experimental",
   },

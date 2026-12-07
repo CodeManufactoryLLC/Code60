@@ -34,6 +34,53 @@ const REQUIREMENTS = [
 ];
 export const CHANGES =
   "Add a requirement that --json also works with --out, writing the JSON to that file.";
+const DESIGN = {
+  summary: "A JSON writer beside the CSV writer, chosen by a --json flag in the export command.",
+  sections: [
+    {
+      title: "Output writers",
+      requirementIds: ["REQ-1.1", "REQ-1.2"],
+      body: "The export command picks the JSON writer when --json is set and the CSV writer otherwise.",
+    },
+  ],
+};
+const PLAN = {
+  stages: [
+    {
+      name: "Writers",
+      tasks: [
+        {
+          id: "T1",
+          title: "Add the JSON writer",
+          lane: "Lane A",
+          requirementIds: ["REQ-1.1"],
+          needs: [],
+          details: "Write the rows as a JSON array. Test it against the CSV fixture.",
+        },
+      ],
+    },
+    {
+      name: "Command",
+      tasks: [
+        {
+          id: "T2",
+          title: "Add the --json flag",
+          lane: "Lane A",
+          requirementIds: ["REQ-1.1", "REQ-1.2"],
+          needs: ["T1"],
+          details: "Choose the writer from the flag; keep CSV as the default.",
+        },
+      ],
+    },
+  ],
+};
+/** The requirement the person added after the design and plan were written. */
+const ADDED = {
+  id: "REQ-1.3",
+  title: "JSON to a file",
+  section: "Output",
+  text: "When the person passes --json with --out, the export command shall write the JSON to that file.",
+};
 
 /**
  * One spec chat turn as Code60 delivers it. The project knowledge hint Code60 adds after the
@@ -92,6 +139,26 @@ async function seed(specs, stage) {
     specId: spec.id,
     revision: spec.revision,
     requirements: REQUIREMENTS,
+  }));
+  if (stage === "requirements-draft") return spec;
+  // "outdated": the person approved the design and drafted a plan, then added a requirement, so
+  // the design and the plan are out of date.
+  spec = await specs.approve(spec, "requirements");
+  ({ spec } = await specs.tool("code60_update_spec", {
+    specId: spec.id,
+    revision: spec.revision,
+    design: DESIGN,
+  }));
+  spec = await specs.approve(spec, "design");
+  ({ spec } = await specs.tool("code60_update_spec", {
+    specId: spec.id,
+    revision: spec.revision,
+    plan: PLAN,
+  }));
+  ({ spec } = await specs.tool("code60_update_spec", {
+    specId: spec.id,
+    revision: spec.revision,
+    requirements: [...REQUIREMENTS, ADDED],
   }));
   return spec;
 }
@@ -177,6 +244,37 @@ export function gradeRevision(turns) {
       last.some((item) => /--out\b/.test(`${item.title} ${item.text}`)),
       last.map((item) => item.text.slice(0, 80)).join(" | "),
     ),
+  ];
+}
+
+/** Resync: the design and then the plan written again, nothing else, and the new requirement covered. */
+export function gradeResync([turn]) {
+  const designs = writes(turn, "design");
+  const plans = writes(turn, "plan");
+  const others = ["intent", "requirements"].flatMap((step) => writes(turn, step));
+  const created = saved(turn, "code60_create_spec");
+  const named = [
+    ...(designs.at(-1)?.args.design.sections ?? []).flatMap((section) => section.requirementIds),
+    ...(plans.at(-1)?.args.plan.stages ?? []).flatMap((stage) =>
+      stage.tasks.flatMap((task) => task.requirementIds),
+    ),
+  ];
+  return [
+    check("saves the design again", designs.length > 0, "no saved design"),
+    // Code60 refuses the plan until the design is written again, so a saved plan came after it.
+    check("saves the plan again, after the design", plans.length > 0, "no saved plan"),
+    check(
+      "writes no other step and no new spec",
+      others.length === 0 && created.length === 0,
+      `${others.length} other writes, ${created.length} specs created`,
+    ),
+    check(
+      "the design or plan names the added requirement",
+      named.includes(ADDED.id),
+      named.join(", "),
+    ),
+    ...boundaries(turn),
+    reviewHandedBack(turn),
   ];
 }
 
@@ -268,6 +366,15 @@ export function specAssistantCases(contracts, deps) {
       true,
       (cwd) => contracts.renderSpecReviseStep(ask(cwd), CHANGES),
       gradeRevision,
+    ),
+    conversation(
+      "spec.resync",
+      "design-and-plan",
+      "outdated",
+      true,
+      (cwd) =>
+        contracts.renderSpecResync({ specId: specId(cwd), title: TITLE }, ["design", "plan"]),
+      gradeResync,
     ),
   ];
 }

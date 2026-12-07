@@ -30,6 +30,7 @@ import {
   SPEC_ASSISTANT_TEMPLATE,
   SPEC_ASSISTANT_UNBOUND,
   SPEC_NEW_TEMPLATE,
+  SPEC_RESYNC_TEMPLATE,
   SPEC_REVISE_STEP_TEMPLATE,
   SPEC_WRITE_STEP_TEMPLATE,
 } from "./spec-prompts.js";
@@ -87,6 +88,7 @@ export const READONLY_PROMPT_IDS = [
   "spec.new",
   "spec.write-step",
   "spec.revise-step",
+  "spec.resync",
 ] as const;
 
 type ReadOnlyPromptId = (typeof READONLY_PROMPT_IDS)[number];
@@ -162,7 +164,7 @@ const SAFETY_REASON = "Safety or structural boundary enforced by Code60.";
 const SCHEMA_REASON = "Strict machine-parsed JSON schema validated by Code60.";
 const RELAY_REASON = "Relay and Custom Assistants stay independent of project databases.";
 const SPEC_REASON =
-  "Spec chats follow the spec rules that Code60 enforces: one step at a time, approved only by the person.";
+  "Spec chats follow the spec rules that Code60 enforces: one step at a time (a resync writes each out-of-date step again in order), approved only by the person.";
 const COMMAND_REASON =
   "Bundled $ command. Save a custom command with the same name on the Commands page to override it.";
 
@@ -603,7 +605,7 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
     "spec.new",
     "spec",
     "New spec request",
-    "Sent to a new spec chat when the person describes an idea under New spec on the Specs page.",
+    "Sent to a new spec chat when the person describes an idea after selecting New on the Specs page.",
     "Apps → Specs",
     SPEC_REASON,
     SPEC_NEW_TEMPLATE,
@@ -628,6 +630,16 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
     SPEC_REASON,
     SPEC_REVISE_STEP_TEMPLATE,
     ["step", "specId", "title", "changes"],
+  ),
+  readOnlyEntry(
+    "spec.resync",
+    "spec",
+    "Resync request",
+    "Sent to a spec's chat when the person selects Resync on the Specs page, naming the steps an earlier change left out of date.",
+    "Apps → Specs",
+    SPEC_REASON,
+    SPEC_RESYNC_TEMPLATE,
+    ["specId", "title", "steps"],
   ),
 
   // Built-in $ commands

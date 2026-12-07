@@ -426,6 +426,11 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
     evals: ["spec-assistant"],
     claim: "A change request saves the named step again with the person's changes.",
   },
+  "spec.resync": {
+    kind: "eval",
+    evals: ["spec-assistant"],
+    claim: "A resync request writes every out-of-date step again, in order, in one turn.",
+  },
   "command.plan": {
     kind: "eval",
     evals: ["plan-gate"],

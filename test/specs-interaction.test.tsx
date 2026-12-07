@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   renderSpecNew,
+  renderSpecResync,
   renderSpecReviseStep,
   renderSpecWriteStep,
   type Snapshot,
@@ -137,9 +138,7 @@ function setup(
   let tree: Node[] = [];
   const render = () => {
     tree = elements(
-      harness().render(() =>
-        SpecsPage({ api: api as SpecsApi, snapshot, active: true, onOpenProject, chat }),
-      ),
+      harness().render(() => SpecsPage({ api: api as SpecsApi, snapshot, onOpenProject, chat })),
     );
     return tree;
   };
@@ -152,23 +151,16 @@ function setup(
     return render();
   };
   const find = (type: unknown) => tree.find((node) => node.type === type)?.props;
-  /** The page title's action bar: New spec. */
+  /** The page title's action bar: Resync, New and Delete. */
   const actions = () =>
     elements(tree.find((node) => "actionBarItems" in node.props)?.props.actionBarItems);
   /** The spec picker sits in the row above the spec, not in the page title. */
   const picker = () => tree.find((node) => node.props.id === "specs-picker")?.props;
   const button = (label: string) =>
     [...actions(), ...tree].find((node) => text(node) === label && "onClick" in node.props)?.props;
-  const specAction = (title: string, action: string) => {
-    // The open spec's actions sit at the end of the picker row.
-    const menu = tree.find((node) => node.props.label === `More actions for ${title}`);
-    if (!menu) throw new Error(`No menu for ${title}`);
-    const groups = (menu.props.groups ?? []) as { label: string; run(): void }[][];
-    const item = groups.flat().find((entry) => entry.label === action);
-    if (!item) throw new Error(`No ${action} for ${title}`);
-    return item.run;
-  };
-  return { api, onOpenProject, render, load, find, picker, button, specAction };
+  const action = (label: string) =>
+    actions().find((node) => text(node) === label && "onClick" in node.props)?.props;
+  return { api, onOpenProject, render, load, find, picker, button, action };
 }
 
 describe("Specs page", () => {
@@ -241,12 +233,14 @@ describe("Specs page", () => {
     });
   });
 
-  it("deletes a spec from the menu beside the spec picker", async () => {
+  it("deletes the open spec with Delete beside New", async () => {
     const page = setup();
     await page.load();
     invoke(page.picker()?.onChange, { target: { value: first.id } });
     await page.load();
-    page.specAction("Inbox alerts", "Delete")();
+    const remove = page.action("Delete");
+    expect(remove?.["aria-label"]).toBe("Delete Inbox alerts");
+    invoke(remove?.onClick);
     await settle();
     expect(page.api.delete).toHaveBeenCalledWith({ ...identity, id: first.id });
   });
@@ -465,7 +459,7 @@ describe("Specs page with the spec assistant", () => {
     await page.load();
     // An older spec chat is current; it must not be mistaken for the new one.
     chat.state.current = first.id;
-    invoke(page.button("New spec")?.onClick);
+    invoke(page.button("New")?.onClick);
     await settle();
     expect(chat.start).toHaveBeenCalledWith(projectId, undefined);
     let tree = await page.load();
@@ -480,6 +474,46 @@ describe("Specs page with the spec assistant", () => {
     await page.load();
     expect(page.picker()?.value).toBe(second.id);
     expect(tree.some((node) => node.type === NewSpec)).toBe(false);
+  });
+
+  it("resyncs every out-of-date step through the spec's chat", async () => {
+    const stale: Spec = {
+      ...first,
+      steps: {
+        ...first.steps,
+        design: { status: "draft", outdated: true },
+        plan: { status: "draft", outdated: true },
+      },
+    };
+    const chat = chatPort();
+    const page = setup({ get: vi.fn(async () => stale) }, true, {}, chat);
+    await page.load();
+    invoke(page.action("Resync")?.onClick);
+    await settle();
+    expect(chat.send).toHaveBeenCalledWith(
+      projectId,
+      first.id,
+      renderSpecResync({ specId: first.id, title: first.title }, ["design", "plan"]),
+    );
+    // Resync waits while the chat works.
+    chat.state.status = "busy";
+    await page.load();
+    expect(page.action("Resync")?.disabled).toBe(true);
+  });
+
+  it("offers Resync only when a step is out of date and the spec has a chat", async () => {
+    const page = setup({}, true, {}, chatPort());
+    await page.load();
+    expect(page.action("Resync")).toBeUndefined();
+    expect(page.action("New")).toBeDefined();
+    const stale: Spec = {
+      ...first,
+      steps: { ...first.steps, requirements: { status: "draft", outdated: true } },
+    };
+    const without = setup({ get: vi.fn(async () => stale) });
+    await without.load();
+    expect(without.action("Resync")).toBeUndefined();
+    expect(without.action("Delete")).toBeDefined();
   });
 
   it("offers New spec in place of the empty state", async () => {

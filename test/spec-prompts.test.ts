@@ -4,6 +4,7 @@ import {
   PROMPT_EVAL_COVERAGE,
   renderSpecAssistant,
   renderSpecNew,
+  renderSpecResync,
   renderSpecReviseStep,
   renderSpecWriteStep,
   SPEC_ASSISTANT_BOUND,
@@ -49,6 +50,14 @@ describe("spec assistant prompts", () => {
     expect(renderSpecReviseStep(ask, " Add a requirement for muting. ")).toBe(
       fill("spec.revise-step", { ...ask, changes: "Add a requirement for muting." }),
     );
+    const { step: _step, ...spec } = ask;
+    expect(renderSpecResync(spec, ["requirements", "design", "plan"])).toBe(
+      fill("spec.resync", { ...spec, steps: "requirements, design and plan" }),
+    );
+    expect(renderSpecResync(spec, ["design", "plan"])).toContain(
+      "these steps are out of date: design and plan.",
+    );
+    expect(renderSpecResync(spec, ["plan"])).toContain("out of date: plan.");
   });
 
   it("never reads inserted text as a field", () => {
@@ -58,7 +67,13 @@ describe("spec assistant prompts", () => {
   });
 
   it("covers every spec prompt with the spec assistant eval", () => {
-    for (const id of ["contract.spec-assistant", "spec.new", "spec.write-step", "spec.revise-step"])
+    for (const id of [
+      "contract.spec-assistant",
+      "spec.new",
+      "spec.write-step",
+      "spec.revise-step",
+      "spec.resync",
+    ])
       expect(PROMPT_EVAL_COVERAGE[id as keyof typeof PROMPT_EVAL_COVERAGE]).toMatchObject({
         kind: "eval",
         evals: ["spec-assistant"],

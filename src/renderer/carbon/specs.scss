@@ -139,22 +139,13 @@
     }
   }
 
-  // The project and spec pickers, flush with the spec's left edge; the open spec's actions at
-  // the end of the row.
+  // The project and spec pickers, flush with the spec's left edge.
   .specs-selectors {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: space.$spacing-05;
-    margin-block-end: space.$spacing-05;
-  }
-
-  .specs-selectors-fields {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: space.$spacing-05;
-    min-inline-size: 0;
+    margin-block-end: space.$spacing-05;
 
     .specs-path {
       margin: 0;
