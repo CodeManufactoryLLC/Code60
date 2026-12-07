@@ -1,14 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { Spec, SpecSteps } from "../../../bridge/index.js";
-import {
-  movedStep,
-  needsText,
-  openingStep,
-  planGrid,
-  stepNote,
-  trackerSteps,
-} from "./specs-model.js";
+import { movedStep, openingStep, planGrid, stepNote, trackerSteps } from "./specs-model.js";
 import { SpecView } from "./specs-page.js";
 
 const steps = (
@@ -137,8 +130,6 @@ describe("Specs model", () => {
       stages: [{ name: "One", tasks: [topics("Platform"), topics("Lane A"), topics("Core")] }],
     });
     expect(older.lanes).toEqual(["Lane A", "Platform", "Core"]);
-    expect(needsText(plan.stages[0]?.tasks[0] as never)).toBe("Can start at once");
-    expect(needsText(plan.stages[1]?.tasks[0] as never)).toBe("Needs T1");
   });
 
   it("marks steps an earlier change left out of date", () => {
@@ -212,7 +203,9 @@ describe("Spec view", () => {
       "Lane B",
       "Lane C",
     ]);
-    expect(html).toContain("Needs T2");
+    // A card is only its id and title: no dependency line.
+    expect(html).not.toContain("Needs T");
+    expect(html).not.toContain("Can start at once");
   });
 
   it("puts the Plan step's menu in the plan's last stage heading, not the panel's corner", () => {

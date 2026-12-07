@@ -93,9 +93,6 @@ export function planGrid(plan: SpecPlan): PlanGrid {
   };
 }
 
-export const needsText = (task: SpecPlanTask) =>
-  task.needs.length ? `Needs ${task.needs.join(", ")}` : "Can start at once";
-
 /** The tracker's arrow-key movement between steps, wrapping at both ends. */
 export function movedStep(step: SpecStep, key: string): SpecStep | undefined {
   const index = SPEC_STEPS.indexOf(step);

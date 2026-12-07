@@ -521,13 +521,12 @@
     padding: space.$spacing-02;
   }
 
-  // Every task card has the same height: three lines of title, then the needs line at the bottom.
+  // Every task card has the same height: room for three lines of title.
   .specs-plan-task {
     box-sizing: border-box;
     display: flex;
     flex-direction: column;
-    gap: space.$spacing-02;
-    block-size: 5.75rem;
+    block-size: 4.5rem;
     margin-block-end: space.$spacing-02;
     padding: space.$spacing-03 space.$spacing-04;
     border: 1px solid var(--cds-border-subtle-02);
@@ -542,11 +541,5 @@
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 3;
     line-clamp: 3;
-  }
-
-  .specs-plan-task-needs {
-    @include type.type-style('label-01');
-    margin-block-start: auto;
-    color: var(--cds-text-secondary);
   }
 }

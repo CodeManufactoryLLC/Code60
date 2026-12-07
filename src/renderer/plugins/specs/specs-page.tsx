@@ -30,14 +30,7 @@ import {
   selectedPluginProject,
 } from "../projects.js";
 import type { SpecsApi } from "./specs-api.js";
-import {
-  movedStep,
-  needsText,
-  openingStep,
-  planGrid,
-  stepNote,
-  trackerSteps,
-} from "./specs-model.js";
+import { movedStep, openingStep, planGrid, stepNote, trackerSteps } from "./specs-model.js";
 
 type Loaded<T> =
   | { state: "loading" }
@@ -666,7 +659,6 @@ function PlanGrid({ plan, menu }: { plan: NonNullable<Spec["plan"]>; menu: React
                       <span className="specs-plan-task-title" title={`${task.id} ${task.title}`}>
                         <span className="specs-id">{task.id}</span> {task.title}
                       </span>
-                      <span className="specs-plan-task-needs">{needsText(task)}</span>
                     </div>
                   ))}
                 </td>
