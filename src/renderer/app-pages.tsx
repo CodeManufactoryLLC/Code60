@@ -593,6 +593,7 @@ export function AppPages(props: AppPagesProps) {
           key={databaseKey}
           api={specsApi(api)}
           snapshot={snapshot}
+          active={!splash && tabs.active === "specs"}
           onOpenProject={() => void openProjectFolder()}
           chat={specChat(
             {

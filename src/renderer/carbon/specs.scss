@@ -294,6 +294,7 @@
   }
 
   .specs-panel {
+    position: relative;
     display: flex;
     flex-direction: column;
     gap: space.$spacing-06;
@@ -302,17 +303,19 @@
     background: var(--cds-layer-01);
   }
 
+  // The step's overflow menu, inside the panel's top padding at its right corner.
+  .specs-panel-menu {
+    position: absolute;
+    inset-block-start: space.$spacing-01;
+    inset-inline-end: space.$spacing-01;
+  }
+
   .specs-panel-head {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: space.$spacing-05;
-
-    // The tab names the step, so the panel has no heading; the actions keep to the right.
-    &:empty {
-      display: none;
-    }
   }
 
   .specs-intent {

@@ -138,7 +138,9 @@ function setup(
   let tree: Node[] = [];
   const render = () => {
     tree = elements(
-      harness().render(() => SpecsPage({ api: api as SpecsApi, snapshot, onOpenProject, chat })),
+      harness().render(() =>
+        SpecsPage({ api: api as SpecsApi, snapshot, active: true, onOpenProject, chat }),
+      ),
     );
     return tree;
   };
@@ -284,6 +286,15 @@ describe("Spec view", () => {
     );
   const labelled = (tree: Node[], label: string) =>
     tree.find((node) => text(node) === label && "onClick" in node.props)?.props;
+  /** The step's overflow menu in the panel's corner. */
+  const menu = (tree: Node[]) =>
+    tree.find((node) => node.props.label === "More actions for requirements")?.props;
+  const askForChanges = (tree: Node[]) => {
+    const items = menu(tree)?.items as { label: string; run(): void }[] | undefined;
+    const item = items?.find((entry) => entry.label === "Ask for changes");
+    if (!item) throw new Error("No Ask for changes");
+    item.run();
+  };
   const notes = (tree: Node[]) =>
     tree.filter((node) => node.props.className === "specs-note").map((node) => text(node));
   const approvedIntent: Spec = {
@@ -307,7 +318,7 @@ describe("Spec view", () => {
     const send = vi.fn();
     const request = { status: "ready" as const, send };
     let tree = view(first, request);
-    invoke(labelled(tree, "Ask for changes")?.onClick);
+    askForChanges(tree);
     tree = view(first, request);
     const field = tree.find((node) => node.props.labelText === "Changes to requirements");
     expect(labelled(tree, "Send to chat")?.disabled).toBe(true);
@@ -323,15 +334,28 @@ describe("Spec view", () => {
     tree = view(first, request);
     expect(tree.some((node) => node.props.labelText === "Changes to requirements")).toBe(false);
     // Cancel closes the form without sending.
-    invoke(labelled(tree, "Ask for changes")?.onClick);
+    askForChanges(tree);
     invoke(labelled(view(first, request), "Cancel")?.onClick);
     expect(view(first, request).some((node) => node.props.labelText)).toBe(false);
     expect(send).toHaveBeenCalledTimes(1);
   });
 
+  it("starts an approved step's content at the top, with its menu in the corner", () => {
+    const request = { status: "ready" as const, send: vi.fn() };
+    const head = (tree: Node[]) => tree.some((node) => node.props.className === "specs-panel-head");
+    let tree = view(first, request);
+    expect(head(tree)).toBe(true);
+    invoke(tree.find((node) => node.props.id === "specs-tab-intent")?.props.onClick);
+    tree = view(first, request);
+    expect(head(tree)).toBe(false);
+    expect(
+      tree.find((node) => node.props.label === "More actions for intent")?.props.disabled,
+    ).toBe(false);
+  });
+
   it("holds the step controls while the chat is busy or missing", () => {
     const busy = view(first, { status: "busy", send: vi.fn() });
-    expect(labelled(busy, "Ask for changes")?.disabled).toBe(true);
+    expect(menu(busy)?.disabled).toBe(true);
     expect(notes(busy)).toEqual([]);
     const none = view(approvedIntent, { status: "none", send: vi.fn() });
     expect(labelled(none, "Write requirements")?.disabled).toBe(true);

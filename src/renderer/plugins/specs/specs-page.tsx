@@ -15,6 +15,7 @@ import {
 import {
   Button as AppButton,
   ChatMarkdown,
+  DropdownMenu,
   ErrorNotice,
   errorMessage,
   Icon,
@@ -89,11 +90,14 @@ const NEW = "new";
 export function SpecsPage({
   api,
   snapshot,
+  active,
   onOpenProject,
   chat,
 }: {
   api: SpecsApi;
   snapshot: Snapshot;
+  /** The page is shown; a hidden page closes its menus. */
+  active: boolean;
   onOpenProject(): void;
   chat?: SpecChat | undefined;
 }) {
@@ -307,6 +311,7 @@ export function SpecsPage({
                 key={spec.id}
                 spec={spec}
                 busy={busy}
+                active={active}
                 openLink={api.openWebLink}
                 request={request(spec.id)}
                 onApprove={(step) =>
@@ -386,12 +391,15 @@ export function NewSpec({ busy, request }: { busy: boolean; request: ChatRequest
 export function SpecView({
   spec,
   busy,
+  active = true,
   openLink,
   onApprove,
   request,
 }: {
   spec: Spec;
   busy: boolean;
+  /** The page is shown; a hidden page closes the step's menu. */
+  active?: boolean;
   openLink: SpecsApi["openWebLink"];
   onApprove(step: SpecStep): void;
   request?: ChatRequest | undefined;
@@ -461,37 +469,49 @@ export function SpecView({
         aria-labelledby={`specs-tab-${step}`}
         className="specs-panel"
       >
-        <div className="specs-panel-head">
-          {note.kind === "text" && <p className="specs-note">{note.text}</p>}
-          {note.kind === "write" && !request && (
-            <p className="specs-note">Ask the chat to write this step.</p>
-          )}
-          <div className="specs-panel-actions">
-            {canChange && (
-              <AppButton
-                variant="secondary"
-                disabled={waiting || changes?.step === step}
-                onClick={() => setChanges({ step, text: "" })}
-              >
-                Ask for changes
-              </AppButton>
-            )}
-            {note.kind === "write" && request && (
-              <AppButton
-                variant="primary"
-                disabled={waiting}
-                onClick={() => request.send(renderSpecWriteStep(ask))}
-              >
-                Write {label.toLowerCase()}
-              </AppButton>
-            )}
-            {note.kind === "approve" && (
-              <AppButton variant="primary" disabled={busy} onClick={() => onApprove(step)}>
-                Approve
-              </AppButton>
-            )}
+        {/* The step's other actions sit in the panel's corner, so they take no row of their own. */}
+        {canChange && (
+          <div className="specs-panel-menu">
+            <DropdownMenu
+              iconOnly
+              label={`More actions for ${label.toLowerCase()}`}
+              active={active}
+              disabled={waiting || changes?.step === step}
+              items={[
+                {
+                  id: "specs-ask-for-changes",
+                  label: "Ask for changes",
+                  run: () => setChanges({ step, text: "" }),
+                },
+              ]}
+            />
           </div>
-        </div>
+        )}
+        {/* An approved step has no note or action, so its content starts at the top. */}
+        {note.kind !== "approved" && (
+          <div className="specs-panel-head">
+            {note.kind === "text" && <p className="specs-note">{note.text}</p>}
+            {note.kind === "write" && !request && (
+              <p className="specs-note">Ask the chat to write this step.</p>
+            )}
+            <div className="specs-panel-actions">
+              {note.kind === "write" && request && (
+                <AppButton
+                  variant="primary"
+                  disabled={waiting}
+                  onClick={() => request.send(renderSpecWriteStep(ask))}
+                >
+                  Write {label.toLowerCase()}
+                </AppButton>
+              )}
+              {note.kind === "approve" && (
+                <AppButton variant="primary" disabled={busy} onClick={() => onApprove(step)}>
+                  Approve
+                </AppButton>
+              )}
+            </div>
+          </div>
+        )}
         {request?.status === "none" && note.kind !== "text" && (
           <p className="specs-note">{NO_CHAT}</p>
         )}
