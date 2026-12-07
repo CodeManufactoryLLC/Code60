@@ -295,13 +295,52 @@
     }
   }
 
-  // An earlier step changed after this one was written.
+  // One step: its tab, with the step's overflow menu at the end of the tab's label row.
+  .specs-tab-cell {
+    position: relative;
+    display: flex;
+    min-width: 0;
+
+    > .specs-tab {
+      flex: 1;
+    }
+  }
+
+  // Level with the step number: a box as tall as the number, above the label's bottom padding.
+  .specs-tab-menu {
+    position: absolute;
+    inset-block-end: space.$spacing-04;
+    inset-inline-end: space.$spacing-03;
+    display: flex;
+    align-items: center;
+    block-size: space.$spacing-07;
+  }
+
+  // The label keeps clear of the menu and the warning at its end.
+  .specs-tab-cell--menu .specs-tab-label {
+    padding-inline-end: space.$spacing-09;
+  }
+
+  .specs-tab-cell--warning .specs-tab-label {
+    padding-inline-end: space.$spacing-08;
+  }
+
+  .specs-tab-cell--menu.specs-tab-cell--warning .specs-tab-label {
+    padding-inline-end: calc(#{space.$spacing-09} + #{space.$spacing-06});
+  }
+
+  // An earlier step changed after this one was written. The icon sits in the middle of the label
+  // row, before the menu when the tab has one.
   .specs-tab-warning {
     position: absolute;
-    inset-block-start: calc(#{space.$spacing-03} + #{space.$spacing-02});
-    inset-inline-end: space.$spacing-03;
+    inset-block-end: calc(#{space.$spacing-04} + #{space.$spacing-03});
+    inset-inline-end: space.$spacing-05;
     color: var(--cds-support-warning);
     pointer-events: none;
+
+    .specs-tab-cell--menu & {
+      inset-inline-end: calc(#{space.$spacing-03} + #{space.$spacing-07} + #{space.$spacing-02});
+    }
   }
 
   .specs-tab-bar {
@@ -351,7 +390,6 @@
   }
 
   .specs-panel {
-    position: relative;
     display: flex;
     flex-direction: column;
     gap: space.$spacing-06;
@@ -362,7 +400,7 @@
   }
 
   // The Plan step: no frame, background or padding, so the plan's header row sits right under
-  // the tabs. Its overflow menu is in that header row; a note or Approve takes a row above it.
+  // the tabs; a note or Approve takes a row above it.
   .specs-panel--bare {
     gap: space.$spacing-05;
     padding: 0;
@@ -374,11 +412,22 @@
     }
   }
 
-  // The step's overflow menu, inside the panel's top padding at its right corner.
-  .specs-panel-menu {
-    position: absolute;
-    inset-block-start: space.$spacing-01;
-    inset-inline-end: space.$spacing-01;
+  // The Requirements step: its table runs to the panel's edges; a note, the step's buttons and
+  // the changes form keep their inset.
+  .specs-panel--flush {
+    padding: 0;
+
+    > :not(.specs-table) {
+      margin-inline: space.$spacing-05;
+    }
+
+    > .specs-panel-head {
+      padding-block-start: space.$spacing-05;
+    }
+
+    > :last-child:not(.specs-table) {
+      margin-block-end: space.$spacing-05;
+    }
   }
 
   .specs-panel-head {
@@ -507,17 +556,6 @@
     padding: space.$spacing-04 space.$spacing-05;
   }
 
-  // The last stage heading keeps room at its end for the Plan step's overflow menu.
-  .specs-plan-stage--menu {
-    position: relative;
-    padding-inline-end: space.$spacing-09;
-  }
-
-  .specs-plan-menu {
-    position: absolute;
-    inset-block-start: space.$spacing-03;
-    inset-inline-end: space.$spacing-03;
-  }
 
   .specs-plan-stage-name {
     @include type.type-style('heading-compact-01');

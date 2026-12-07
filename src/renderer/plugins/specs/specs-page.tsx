@@ -412,7 +412,6 @@ export function SpecView({
   const note = stepNote(spec.steps, step);
   const label = SPEC_STEP_LABELS[step];
   const ask = { specId: spec.id, title: spec.title, step: label.toLowerCase() };
-  const canChange = !!request && note.kind !== "write" && note.kind !== "text";
   const choose = (next: SpecStep) => {
     setStep(next);
     tabs.current[next]?.focus();
@@ -424,68 +423,87 @@ export function SpecView({
     choose(next);
   };
   const waiting = busy || request?.status !== "ready";
-  const menu = canChange ? (
-    <DropdownMenu
-      iconOnly
-      label={`More actions for ${label.toLowerCase()}`}
-      active={active}
-      disabled={waiting || changes?.step === step}
-      items={[
-        {
-          id: "specs-ask-for-changes",
-          label: "Ask for changes",
-          run: () => setChanges({ step, text: "" }),
-        },
-      ]}
-    />
-  ) : null;
-  // A written plan carries the menu in its header row, so the table starts right under the tabs.
-  const menuInPlan = step === "plan" && !!spec.plan && spec.steps.plan.status !== "empty";
+  /** A written step's own actions, in its tab: Ask for changes opens that step with the form. */
+  const tabMenu = (each: SpecStep) => {
+    const kind = stepNote(spec.steps, each).kind;
+    if (!request || kind === "write" || kind === "text") return null;
+    return (
+      <DropdownMenu
+        iconOnly
+        label={`More actions for ${SPEC_STEP_LABELS[each].toLowerCase()}`}
+        active={active}
+        disabled={waiting || changes?.step === each}
+        items={[
+          {
+            id: "specs-ask-for-changes",
+            label: "Ask for changes",
+            run: () => {
+              setStep(each);
+              setChanges({ step: each, text: "" });
+            },
+          },
+        ]}
+      />
+    );
+  };
   return (
     <article className="specs-spec">
       <div className="specs-tracker" role="tablist" aria-label="Spec steps">
-        {steps.map((entry) => (
-          <button
-            key={entry.step}
-            ref={(element) => {
-              tabs.current[entry.step] = element;
-            }}
-            type="button"
-            role="tab"
-            id={`specs-tab-${entry.step}`}
-            aria-selected={entry.step === step}
-            aria-controls="specs-panel"
-            tabIndex={entry.step === step ? 0 : -1}
-            className={`specs-tab specs-tab--${entry.state}`}
-            data-tooltip={entry.outdated ? OUTDATED : undefined}
-            onClick={() => setStep(entry.step)}
-            onKeyDown={onKeyDown}
-          >
-            <span className="specs-tab-bar" aria-hidden="true" />
-            <span className="specs-tab-label">
-              <span className="specs-tab-number" aria-hidden="true">
-                {entry.number}
-              </span>
-              {entry.label}
-            </span>
-            {entry.outdated && (
-              <>
-                <Icon name="warning--alt--filled" className="carbon-icon specs-tab-warning" />
-                <span className="sr-only">. {OUTDATED}</span>
-              </>
-            )}
-          </button>
-        ))}
+        {steps.map((entry) => {
+          const menu = tabMenu(entry.step);
+          const cell = ["specs-tab-cell", menu && "specs-tab-cell--menu"];
+          if (entry.outdated) cell.push("specs-tab-cell--warning");
+          return (
+            // The tab and its menu are siblings: a button cannot hold another button.
+            <div key={entry.step} role="presentation" className={cell.filter(Boolean).join(" ")}>
+              <button
+                ref={(element) => {
+                  tabs.current[entry.step] = element;
+                }}
+                type="button"
+                role="tab"
+                id={`specs-tab-${entry.step}`}
+                aria-selected={entry.step === step}
+                aria-controls="specs-panel"
+                tabIndex={entry.step === step ? 0 : -1}
+                className={`specs-tab specs-tab--${entry.state}`}
+                data-tooltip={entry.outdated ? OUTDATED : undefined}
+                onClick={() => setStep(entry.step)}
+                onKeyDown={onKeyDown}
+              >
+                <span className="specs-tab-bar" aria-hidden="true" />
+                <span className="specs-tab-label">
+                  <span className="specs-tab-number" aria-hidden="true">
+                    {entry.number}
+                  </span>
+                  {entry.label}
+                </span>
+                {entry.outdated && (
+                  <>
+                    <Icon name="warning--alt--filled" className="carbon-icon specs-tab-warning" />
+                    <span className="sr-only">. {OUTDATED}</span>
+                  </>
+                )}
+              </button>
+              {menu && <div className="specs-tab-menu">{menu}</div>}
+            </div>
+          );
+        })}
       </div>
       <section
         id="specs-panel"
         role="tabpanel"
         aria-labelledby={`specs-tab-${step}`}
-        // The plan's table needs the width, so the Plan step has no panel frame or padding.
-        className={step === "plan" ? "specs-panel specs-panel--bare" : "specs-panel"}
+        // The plan's table needs the width, so the Plan step has no panel frame or padding; the
+        // requirements table runs to the panel's edges.
+        className={
+          step === "plan"
+            ? "specs-panel specs-panel--bare"
+            : step === "requirements"
+              ? "specs-panel specs-panel--flush"
+              : "specs-panel"
+        }
       >
-        {/* The step's other actions sit in the panel's corner, so they take no row of their own. */}
-        {menu && !menuInPlan && <div className="specs-panel-menu">{menu}</div>}
         {/* An approved step has no note or action, so its content starts at the top. */}
         {note.kind !== "approved" && (
           <div className="specs-panel-head">
@@ -540,12 +558,7 @@ export function SpecView({
             </div>
           </div>
         )}
-        <StepContent
-          spec={spec}
-          step={step}
-          openLink={openLink}
-          planMenu={menuInPlan ? menu : null}
-        />
+        <StepContent spec={spec} step={step} openLink={openLink} />
       </section>
     </article>
   );
@@ -555,13 +568,10 @@ function StepContent({
   spec,
   step,
   openLink,
-  planMenu,
 }: {
   spec: Spec;
   step: SpecStep;
   openLink: SpecsApi["openWebLink"];
-  /** The Plan step's menu, for the plan's header row. */
-  planMenu: ReactNode;
 }) {
   const markdown = (text: string) => <ChatMarkdown text={text} openLink={openLink} />;
   if (spec.steps[step].status === "empty") return null;
@@ -608,14 +618,13 @@ function StepContent({
         </div>
       ) : null;
     case "plan":
-      return spec.plan ? <PlanGrid plan={spec.plan} menu={planMenu} /> : null;
+      return spec.plan ? <PlanGrid plan={spec.plan} /> : null;
   }
 }
 
 /** Lanes down the side, stages across the top: tasks in one column run at the same time. */
-function PlanGrid({ plan, menu }: { plan: NonNullable<Spec["plan"]>; menu: ReactNode }) {
+function PlanGrid({ plan }: { plan: NonNullable<Spec["plan"]> }) {
   const grid = planGrid(plan);
-  const last = grid.stages.length - 1;
   return (
     <div className="specs-plan">
       <table className="specs-plan-grid" aria-label="Plan by lane and stage">
@@ -626,19 +635,10 @@ function PlanGrid({ plan, menu }: { plan: NonNullable<Spec["plan"]>; menu: React
             </th>
             {grid.stages.map((stage, index) => (
               // biome-ignore lint/suspicious/noArrayIndexKey: stage names may repeat, and stages keep their order.
-              <th
-                scope="col"
-                key={index}
-                className={
-                  menu && index === last
-                    ? "specs-plan-stage specs-plan-stage--menu"
-                    : "specs-plan-stage"
-                }
-              >
+              <th scope="col" key={index} className="specs-plan-stage">
                 <span className="specs-plan-stage-name">
                   Stage {index + 1}: {stage}
                 </span>
-                {menu && index === last && <div className="specs-plan-menu">{menu}</div>}
               </th>
             ))}
           </tr>

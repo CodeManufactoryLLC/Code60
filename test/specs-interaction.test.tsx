@@ -352,6 +352,18 @@ describe("Spec view", () => {
     ).toBe(false);
   });
 
+  it("opens a step with the changes form from that step's own tab", () => {
+    const request = { status: "ready" as const, send: vi.fn() };
+    let tree = view(first, request);
+    expect(selected(tree)).toBe("specs-tab-requirements");
+    const intentMenu = tree.find((node) => node.props.label === "More actions for intent")?.props;
+    const items = intentMenu?.items as { label: string; run(): void }[] | undefined;
+    items?.find((entry) => entry.label === "Ask for changes")?.run();
+    tree = view(first, request);
+    expect(selected(tree)).toBe("specs-tab-intent");
+    expect(tree.some((node) => node.props.labelText === "Changes to intent")).toBe(true);
+  });
+
   it("holds the step controls while the chat is busy or missing", () => {
     const busy = view(first, { status: "busy", send: vi.fn() });
     expect(menu(busy)?.disabled).toBe(true);

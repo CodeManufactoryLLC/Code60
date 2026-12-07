@@ -208,23 +208,35 @@ describe("Spec view", () => {
     expect(html).not.toContain("Can start at once");
   });
 
-  it("puts the Plan step's menu in the plan's last stage heading, not the panel's corner", () => {
-    const html = renderToStaticMarkup(
-      <SpecView
-        spec={{ ...spec, plan, steps: steps("approved", "approved", "approved", "approved") }}
-        busy={false}
-        openLink={async () => false}
-        onApprove={() => undefined}
-        request={{ status: "ready", send: () => undefined }}
-      />,
+  it("puts each written step's menu in its own tab", () => {
+    const view = (value: Spec) =>
+      renderToStaticMarkup(
+        <SpecView
+          spec={value}
+          busy={false}
+          openLink={async () => false}
+          onApprove={() => undefined}
+          request={{ status: "ready", send: () => undefined }}
+        />,
+      );
+    const menus = (html: string) =>
+      [...html.matchAll(/aria-label="More actions for (\w+)"/g)].map((match) => match[1]);
+    const done = view({
+      ...spec,
+      plan,
+      steps: steps("approved", "approved", "approved", "approved"),
+    });
+    expect(menus(done)).toEqual(["intent", "requirements", "design", "plan"]);
+    // Each menu follows its own tab, inside that step's cell.
+    expect(done.indexOf("More actions for plan")).toBeGreaterThan(
+      done.indexOf('id="specs-tab-plan"'),
     );
-    expect(html).not.toContain("specs-panel-menu");
-    expect(html).toContain('class="specs-panel specs-panel--bare"');
-    const heading = html.slice(
-      html.indexOf("specs-plan-stage--menu"),
-      html.indexOf("</th></tr></thead>"),
-    );
-    expect(heading).toContain("Stage 2: Build");
-    expect(heading).toContain('aria-label="More actions for plan"');
+    expect(done).not.toContain("specs-panel-menu");
+    expect(done).not.toContain("specs-plan-menu");
+    // Steps the chat has not written have no menu.
+    expect(menus(view({ ...spec, steps: steps("approved", "draft") }))).toEqual([
+      "intent",
+      "requirements",
+    ]);
   });
 });
