@@ -7,6 +7,8 @@ export const WORKFLOW_TEMPLATE_LIMIT = 200;
 /** Most parameters one template declares. */
 export const WORKFLOW_TEMPLATE_PARAMETER_LIMIT = 20;
 const VALUE_LIMIT = 16_000;
+/** Most tasks a workflow holds, so also the most a filled-in template may produce. */
+const TASK_LIMIT = 100;
 const KEY = /^[a-z][a-z0-9_]{0,39}$/;
 /**
  * `{{key}}` with optional inner spaces. A `$` or `\` directly before the braces keeps the text
@@ -21,13 +23,20 @@ const templateTaskSchema = z.strictObject({
   instructions: z.string().trim().min(1).max(65_536),
   verify: z.string().trim().min(1).max(65_536),
   checks: z.array(z.string().trim().min(1).max(2_000)).max(30),
+  /**
+   * The `list` parameter this task repeats for: one copy per item, in order, with the
+   * parameter's placeholder standing for that item. Absent for a task that runs once.
+   */
+  repeat: parameterKeySchema.optional(),
 });
+export type WorkflowTemplateTask = z.infer<typeof templateTaskSchema>;
 export const workflowTemplateParameterSchema = z
   .strictObject({
     key: parameterKeySchema,
     label: z.string().trim().min(1).max(80),
     help: z.string().max(400).optional(),
-    type: z.enum(["text", "multiline", "choice"]),
+    /** A `list` value holds one item per line. */
+    type: z.enum(["text", "multiline", "choice", "list"]),
     required: z.boolean(),
     default: z.string().max(VALUE_LIMIT).optional(),
     /** The allowed values of a `choice` parameter. */
@@ -53,7 +62,7 @@ export const workflowTemplateFieldsSchema = z
     name: z.string().trim().min(1).max(160),
     description: z.string().max(1_000),
     parameters: z.array(workflowTemplateParameterSchema).max(WORKFLOW_TEMPLATE_PARAMETER_LIMIT),
-    tasks: z.array(templateTaskSchema).min(1).max(100),
+    tasks: z.array(templateTaskSchema).min(1).max(TASK_LIMIT),
     settings: templateSettingsSchema.optional(),
   })
   .refine(
@@ -61,6 +70,17 @@ export const workflowTemplateFieldsSchema = z
       new Set(template.parameters.map((parameter) => parameter.key)).size ===
       template.parameters.length,
     { message: "Parameter names must be unique" },
+  )
+  .refine(
+    (template) =>
+      template.tasks.every(
+        (task) =>
+          task.repeat === undefined ||
+          template.parameters.some(
+            (parameter) => parameter.key === task.repeat && parameter.type === "list",
+          ),
+      ),
+    { message: "A task can repeat only for a list parameter" },
   );
 export type WorkflowTemplateFields = z.infer<typeof workflowTemplateFieldsSchema>;
 
@@ -85,6 +105,8 @@ export const workflowTemplateUseSchema = z.strictObject({
 });
 export type WorkflowTemplateUse = z.infer<typeof workflowTemplateUseSchema>;
 
+/** A task after its placeholders are filled in: an ordinary workflow task. */
+export type WorkflowTemplateFilledTask = Omit<WorkflowTemplateTask, "repeat">;
 export type WorkflowTemplateValues = Readonly<Record<string, string>>;
 type TemplateText = Pick<WorkflowTemplateFields, "name" | "parameters" | "tasks">;
 export interface WorkflowTemplateIssue {
@@ -93,7 +115,7 @@ export interface WorkflowTemplateIssue {
   message: string;
 }
 export type WorkflowTemplateRendering =
-  | { ok: true; name: string; tasks: WorkflowTemplateFields["tasks"] }
+  | { ok: true; name: string; tasks: WorkflowTemplateFilledTask[] }
   | { ok: false; issues: WorkflowTemplateIssue[] };
 
 /** The value used for a parameter: what was typed, else its default. */
@@ -101,6 +123,13 @@ function effectiveValue(parameter: WorkflowTemplateParameter, values: WorkflowTe
   const typed = values[parameter.key] ?? "";
   return typed.trim() ? typed : (parameter.default ?? "");
 }
+
+/** The items of a `list` value: its lines, trimmed, without the empty ones. */
+export const workflowTemplateListItems = (value: string): string[] =>
+  value
+    .split(/\r?\n/)
+    .map((item) => item.trim())
+    .filter(Boolean);
 
 /** Problems with the values alone, one per parameter at most. */
 export function workflowTemplateValueIssues(
@@ -122,6 +151,8 @@ export function workflowTemplateValueIssues(
       issue(`${parameter.label} must be a single line.`);
     } else if (parameter.type === "choice" && !parameter.options?.includes(value)) {
       issue(`${parameter.label} must be one of its listed options.`);
+    } else if (parameter.type === "list" && workflowTemplateListItems(value).length > TASK_LIMIT) {
+      issue(`${parameter.label} has more than ${TASK_LIMIT} items.`);
     }
   }
   return issues;
@@ -149,13 +180,29 @@ export function renderWorkflowTemplate(
   const issues = workflowTemplateValueIssues(template.parameters, values);
   if (issues.length) return { ok: false, issues };
   const declared = new Set(template.parameters.map((parameter) => parameter.key));
-  const resolved = new Map(
-    template.parameters.map((parameter) => [parameter.key, effectiveValue(parameter, values)]),
-  );
-  const fill = (text: string) =>
-    text.replace(PLACEHOLDER, (literal, key: string) => resolved.get(key) ?? literal);
-  const check = (where: string, source: string, limit: number, single: boolean) => {
-    const text = fill(source).trim();
+  const lists = new Map<string, string[]>();
+  const resolved = new Map<string, { line: string; text: string }>();
+  for (const parameter of template.parameters) {
+    const value = effectiveValue(parameter, values);
+    if (parameter.type !== "list") {
+      resolved.set(parameter.key, { line: value, text: value });
+      continue;
+    }
+    // Outside the task that repeats for it, a list reads as all of its items.
+    const items = workflowTemplateListItems(value);
+    lists.set(parameter.key, items);
+    resolved.set(parameter.key, { line: items.join(", "), text: items.join("\n") });
+  }
+  /** `item` is the list value a repeated task stands for, replacing its own placeholder. */
+  type Item = { key: string; value: string } | undefined;
+  const check = (where: string, source: string, limit: number, single: boolean, item: Item) => {
+    const text = source
+      .replace(PLACEHOLDER, (literal, key: string) => {
+        if (item?.key === key) return item.value;
+        const value = resolved.get(key);
+        return value ? (single ? value.line : value.text) : literal;
+      })
+      .trim();
     const used = usedParameters(source, declared);
     const blame = used.length ? ` after filling in ${used.join(", ")}` : "";
     const parameter = used.length === 1 ? { parameter: used[0] as string } : {};
@@ -169,15 +216,33 @@ export function renderWorkflowTemplate(
       issues.push({ ...parameter, message: `${where} must be a single line${blame}.` });
     return text;
   };
-  const name = check("The workflow name", template.name, 160, true);
-  const tasks = template.tasks.map((task, index) => ({
-    name: check(`Task ${index + 1} name`, task.name, 160, true),
-    instructions: check(`Task ${index + 1} instructions`, task.instructions, 65_536, false),
-    verify: check(`Task ${index + 1} verification criteria`, task.verify, 65_536, false),
-    checks: task.checks.map((command, line) =>
-      check(`Task ${index + 1} check command ${line + 1}`, command, 2_000, true),
-    ),
-  }));
+  const name = check("The workflow name", template.name, 160, true, undefined);
+  const tasks: WorkflowTemplateFilledTask[] = [];
+  template.tasks.forEach((task, index) => {
+    const items: Item[] =
+      task.repeat === undefined
+        ? [undefined]
+        : (lists.get(task.repeat) ?? []).map((value) => ({ key: task.repeat as string, value }));
+    for (const item of items) {
+      // Past the limit nothing more is checked: the count alone is reported below.
+      if (tasks.length > TASK_LIMIT) return;
+      const where = item ? `Task ${index + 1} for "${item.value}"` : `Task ${index + 1}`;
+      tasks.push({
+        name: check(`${where} name`, task.name, 160, true, item),
+        instructions: check(`${where} instructions`, task.instructions, 65_536, false, item),
+        verify: check(`${where} verification criteria`, task.verify, 65_536, false, item),
+        checks: task.checks.map((command, line) =>
+          check(`${where} check command ${line + 1}`, command, 2_000, true, item),
+        ),
+      });
+    }
+  });
+  if (!tasks.length)
+    issues.push({ message: "The template produces no tasks. Add at least one item to its list." });
+  else if (tasks.length > TASK_LIMIT)
+    issues.push({
+      message: `The template produces more than ${TASK_LIMIT} tasks. Shorten the list.`,
+    });
   return issues.length ? { ok: false, issues } : { ok: true, name, tasks };
 }
 
@@ -201,8 +266,22 @@ export function workflowTemplateWarnings(template: TemplateText): string[] {
       (key) => `{{${key}}} is not a parameter, so it stays in the text exactly as written.`,
     ),
     ...template.parameters
-      .filter((parameter) => !used.has(parameter.key))
+      .filter(
+        (parameter) =>
+          !used.has(parameter.key) && !template.tasks.some((task) => task.repeat === parameter.key),
+      )
       .map((parameter) => `Parameter "${parameter.key}" is not used by any task.`),
+    ...template.tasks.flatMap((task, index) =>
+      task.repeat !== undefined &&
+      !usedParameters(
+        [task.name, task.instructions, task.verify, ...task.checks].join("\n"),
+        new Set([task.repeat]),
+      ).length
+        ? [
+            `Task ${index + 1} repeats for each ${task.repeat} but never uses {{${task.repeat}}}, so every copy is the same.`,
+          ]
+        : [],
+    ),
   ];
 }
 
@@ -248,6 +327,7 @@ export function parameterizeWorkflowTemplate<T extends TemplateText>(
     ...template,
     name: swap(template.name),
     tasks: template.tasks.map((task) => ({
+      ...task,
       name: swap(task.name),
       instructions: swap(task.instructions),
       verify: swap(task.verify),
@@ -282,10 +362,10 @@ export function workflowTemplateDefaults(
 export function workflowTemplateMatches(
   template: TemplateText,
   values: WorkflowTemplateValues,
-  tasks: readonly WorkflowTemplateFields["tasks"][number][],
+  tasks: readonly WorkflowTemplateFilledTask[],
 ): boolean {
   const rendered = renderWorkflowTemplate(template, values);
-  const plain = (list: readonly WorkflowTemplateFields["tasks"][number][]) =>
+  const plain = (list: readonly WorkflowTemplateFilledTask[]) =>
     JSON.stringify(list.map((task) => [task.name, task.instructions, task.verify, task.checks]));
   return rendered.ok && plain(rendered.tasks) === plain(tasks);
 }

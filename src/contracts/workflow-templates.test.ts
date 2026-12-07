@@ -160,3 +160,107 @@ it("rejects duplicate parameter names and choices without options", () => {
   };
   expect(workflowTemplateFieldsSchema.safeParse(bare).success).toBe(false);
 });
+
+const repeated: WorkflowTemplateFields = {
+  name: "Migrate {{services}}",
+  description: "",
+  parameters: [{ key: "services", label: "Services", type: "list", required: true }],
+  tasks: [
+    { name: "Plan", instructions: "Plan for:\n{{services}}", verify: "A plan exists.", checks: [] },
+    {
+      name: "Migrate {{services}}",
+      instructions: "Move {{services}} to the new client.",
+      verify: "{{services}} builds.",
+      checks: ["npm test -- {{services}}"],
+      repeat: "services",
+    },
+    { name: "Wrap up", instructions: "Summarize.", verify: "A summary exists.", checks: [] },
+  ],
+};
+
+it("repeats a task once for each item of a list, in order", () => {
+  const result = renderWorkflowTemplate(repeated, { services: " api \n\nweb\r\nworker\n" });
+  if (!result.ok) throw new Error("Expected the template to fill");
+  expect(result.name).toBe("Migrate api, web, worker");
+  expect(result.tasks.map((task) => task.name)).toEqual([
+    "Plan",
+    "Migrate api",
+    "Migrate web",
+    "Migrate worker",
+    "Wrap up",
+  ]);
+  expect(at(result.tasks, 0).instructions).toBe("Plan for:\napi\nweb\nworker");
+  expect(at(result.tasks, 2)).toEqual({
+    name: "Migrate web",
+    instructions: "Move web to the new client.",
+    verify: "web builds.",
+    checks: ["npm test -- web"],
+  });
+  expect(workflowTemplateMatches(repeated, { services: "api\nweb\nworker" }, result.tasks)).toBe(
+    true,
+  );
+  expect(workflowTemplateMatches(repeated, { services: "api\nweb" }, result.tasks)).toBe(false);
+});
+
+it("names the item when a repeated task breaks a limit, and bounds the task count", () => {
+  const long = "x".repeat(200);
+  const result = renderWorkflowTemplate(repeated, { services: `api\n${long}` });
+  expect(result).toMatchObject({ ok: false });
+  if (result.ok) throw new Error("Expected issues");
+  expect(result.issues.map((issue) => issue.message)).toContain(
+    `Task 2 for "${long}" name is 208 characters after filling in services; the limit is 160.`,
+  );
+
+  const many = Array.from({ length: 99 }, (_, index) => `s${index}`).join("\n");
+  const tooMany = renderWorkflowTemplate({ ...repeated, name: "Migrate" }, { services: many });
+  expect(tooMany).toEqual({
+    ok: false,
+    issues: [{ message: "The template produces more than 100 tasks. Shorten the list." }],
+  });
+  expect(
+    workflowTemplateValueIssues(repeated.parameters, {
+      services: Array.from({ length: 101 }, (_, index) => `s${index}`).join("\n"),
+    }),
+  ).toEqual([{ parameter: "services", message: "Services has more than 100 items." }]);
+
+  const optional: WorkflowTemplateFields = {
+    ...repeated,
+    name: "Migrate",
+    parameters: [{ key: "services", label: "Services", type: "list", required: false }],
+    tasks: [at(repeated.tasks, 1)],
+  };
+  expect(renderWorkflowTemplate(optional, {})).toEqual({
+    ok: false,
+    issues: [{ message: "The template produces no tasks. Add at least one item to its list." }],
+  });
+});
+
+it("accepts a repeat only for a list parameter and warns when the item is unused", () => {
+  expect(workflowTemplateFieldsSchema.safeParse(repeated).success).toBe(true);
+  const text: WorkflowTemplateFields = {
+    ...repeated,
+    parameters: [{ key: "services", label: "Services", type: "text", required: true }],
+  };
+  expect(workflowTemplateFieldsSchema.safeParse(text).success).toBe(false);
+  expect(
+    workflowTemplateFieldsSchema.safeParse({
+      ...repeated,
+      tasks: [{ ...at(repeated.tasks, 1), repeat: "missing" }],
+    }).success,
+  ).toBe(false);
+
+  expect(workflowTemplateWarnings(repeated)).toEqual([]);
+  const unused: WorkflowTemplateFields = {
+    ...repeated,
+    name: "Migrate",
+    tasks: [
+      { name: "Same", instructions: "Do it.", verify: "Done.", checks: [], repeat: "services" },
+    ],
+  };
+  expect(workflowTemplateWarnings(unused)).toEqual([
+    "Task 1 repeats for each services but never uses {{services}}, so every copy is the same.",
+  ]);
+
+  const made = parameterizeWorkflowTemplate(repeated, "new client", "client");
+  expect(made?.template.tasks[1]?.repeat).toBe("services");
+});

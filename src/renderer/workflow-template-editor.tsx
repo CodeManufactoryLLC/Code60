@@ -18,6 +18,7 @@ import {
   type WorkflowTemplateEditorActions,
   workflowTemplateBlocker,
   workflowTemplateEditorActions,
+  workflowTemplateLists,
 } from "./workflow-template-form.js";
 
 /**
@@ -53,6 +54,7 @@ export function WorkflowTemplateEditor({
   }, []);
   const blocker = workflowTemplateBlocker(draft);
   const warnings = workflowTemplateWarnings(draft);
+  const lists = workflowTemplateLists(draft.parameters);
   const actions = workflowTemplateEditorActions({
     api,
     saved,
@@ -150,6 +152,34 @@ export function WorkflowTemplateEditor({
 
         <h2>Tasks</h2>
         <WorkflowTaskEditor tasks={draft.tasks} onChange={actions.setTasks} />
+        {lists.length > 0 && (
+          <>
+            <h2>Repeated tasks</h2>
+            <p>
+              A task can run once for each item of a list parameter. Each copy reads the parameter
+              as that one item; other tasks read it as the whole list.
+            </p>
+            {draft.tasks.map((task, index) => (
+              <div
+                // biome-ignore lint/suspicious/noArrayIndexKey: A task has no identity but its position.
+                key={index}
+              >
+                <CarbonSelect
+                  labelText={`Task ${index + 1}: ${task.name.trim() || "Untitled task"}`}
+                  value={task.repeat ?? ""}
+                  onChange={actions.setRepeat(index)}
+                >
+                  <option value="">Runs once</option>
+                  {lists.map((list) => (
+                    <option key={list.key} value={list.key}>
+                      Once for each item in {list.label}
+                    </option>
+                  ))}
+                </CarbonSelect>
+              </div>
+            ))}
+          </>
+        )}
         {warnings.length > 0 && (
           <ul className="workflow-template-warnings" aria-label="Template warnings">
             {warnings.map((warning) => (
@@ -206,6 +236,7 @@ function WorkflowTemplateParameterRow({
           <option value="text">Single line</option>
           <option value="multiline">Several lines</option>
           <option value="choice">Choice</option>
+          <option value="list">List, one item per line</option>
         </CarbonSelect>
       </div>
       <div className="workflow-actions">
@@ -216,12 +247,26 @@ function WorkflowTemplateParameterRow({
             onBlur={row.setOptions}
           />
         )}
-        <CarbonTextInput
-          labelText={<>Default value (optional)</>}
-          value={parameter.default ?? ""}
-          maxLength={16_000}
-          onChange={row.setDefault}
-        />
+        {parameter.type === "list" || parameter.type === "multiline" ? (
+          <CarbonTextArea
+            labelText={
+              parameter.type === "list"
+                ? "Default items, one per line (optional)"
+                : "Default value (optional)"
+            }
+            hideLabel={false}
+            value={parameter.default ?? ""}
+            maxLength={16_000}
+            onChange={row.setDefault}
+          />
+        ) : (
+          <CarbonTextInput
+            labelText={<>Default value (optional)</>}
+            value={parameter.default ?? ""}
+            maxLength={16_000}
+            onChange={row.setDefault}
+          />
+        )}
         <CarbonTextInput
           labelText={<>Help text (optional)</>}
           value={parameter.help ?? ""}
