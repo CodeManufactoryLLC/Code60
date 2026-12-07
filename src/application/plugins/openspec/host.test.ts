@@ -1,11 +1,12 @@
 import { createHash, randomUUID } from "node:crypto";
+import type { Stats } from "node:fs";
 import {
   cp,
   lstat,
   mkdir,
   mkdtemp,
+  open,
   readdir,
-  readFile,
   rm,
   symlink,
   utimes,
@@ -50,21 +51,34 @@ function host(overrides: Partial<PluginHostPorts> = {}) {
   return { openspec: new HostOpenSpec(ports), ports };
 }
 
-/** Every entry below `dir` with its kind, size, change time and content hash, sorted by path. */
+/**
+ * Every entry below `dir` with its kind, size, change time and content hash, sorted by path.
+ * Kinds come from the parent's listing and a file's size and time from its open handle, so no
+ * entry is checked by path and then read by path.
+ */
 async function tree(dir: string): Promise<string[]> {
   const entries: string[] = [];
-  const walk = async (path: string, name: string) => {
-    const stats = await lstat(path);
-    const kind = stats.isDirectory() ? "dir" : stats.isFile() ? "file" : "other";
-    const hash =
-      kind === "file"
-        ? createHash("sha256")
-            .update(await readFile(path))
-            .digest("hex")
-        : "";
+  const record = (name: string, kind: string, stats: Stats, hash = "") =>
     entries.push(`${name} ${kind} ${stats.size} ${stats.mtimeMs} ${hash}`);
-    if (kind === "dir")
-      for (const child of await readdir(path)) await walk(join(path, child), `${name}/${child}`);
+  const walk = async (path: string, name: string) => {
+    const children = await readdir(path, { withFileTypes: true });
+    record(name, "dir", await lstat(path));
+    for (const child of children) {
+      const childPath = join(path, child.name);
+      const childName = `${name}/${child.name}`;
+      if (child.isDirectory()) await walk(childPath, childName);
+      else if (child.isFile()) {
+        const handle = await open(childPath, "r");
+        try {
+          const hash = createHash("sha256")
+            .update(await handle.readFile())
+            .digest("hex");
+          record(childName, "file", await handle.stat(), hash);
+        } finally {
+          await handle.close();
+        }
+      } else record(childName, "other", await lstat(childPath));
+    }
   };
   await walk(dir, ".");
   return entries.sort();
