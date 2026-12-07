@@ -41,6 +41,11 @@
   gap: 8px;
 }
 
+.chat-attachment-notice {
+  margin: 0 0 8px;
+  overflow-wrap: anywhere;
+}
+
 .chat-attachments li {
   max-width: 100%;
   padding: 4px 8px;

@@ -1,13 +1,46 @@
 import { useEffect, useMemo, useSyncExternalStore } from "react";
-import type { ChatReference, OrchestrationChat } from "../bridge/index.js";
-import { chatReferenceSchema } from "../bridge/index.js";
+import type { ChatFile, ChatReference, OrchestrationChat } from "../bridge/index.js";
+import { chatFileSchema, chatReferenceSchema, MAX_CHAT_ATTACHMENTS } from "../bridge/index.js";
 import { ScopeLifetime } from "./scope-lifetime.js";
 
-export const MAX_CHAT_ATTACHMENTS = 8;
+export { MAX_CHAT_ATTACHMENTS };
 
-export interface ChatAttachment {
-  reference: ChatReference;
-  label: string;
+/**
+ * Longest saved attachment list that save and reload both accept. JSON escaping can grow text
+ * up to six times (a control character becomes `\u001b`), so each entry gets room for its
+ * largest fields escaped: a reference's 8,192-character label and file key, or a file's 8,000
+ * characters of text and 255-character name.
+ */
+export const MAX_SAVED_ATTACHMENTS_LENGTH = MAX_CHAT_ATTACHMENTS * 128 * 1024;
+
+/** Saved code references and attached text files share one draft list and one limit. */
+export type ChatAttachment =
+  | { kind?: "reference"; reference: ChatReference; label: string }
+  | ({ kind: "file" } & ChatFile);
+
+export function attachmentLabel(attachment: ChatAttachment): string {
+  return attachment.kind === "file" ? attachment.name : attachment.label;
+}
+export function attachmentKey(attachment: ChatAttachment): string {
+  return attachment.kind === "file"
+    ? JSON.stringify(["file", attachment.name, attachment.text])
+    : JSON.stringify(attachment.reference);
+}
+function savedAttachment(value: unknown): ChatAttachment {
+  if (!value || typeof value !== "object") throw new Error("Invalid saved attachment");
+  if ("kind" in value && value.kind === "file") {
+    const { kind: _, ...file } = value as Record<string, unknown>;
+    return { kind: "file", ...chatFileSchema.parse(file) };
+  }
+  if (
+    ("kind" in value && value.kind !== "reference") ||
+    !("reference" in value) ||
+    !("label" in value) ||
+    typeof value.label !== "string" ||
+    value.label.length > 8192
+  )
+    throw new Error("Invalid saved reference");
+  return { reference: chatReferenceSchema.parse(value.reference), label: value.label };
 }
 export type AttachResult =
   | { ok: true; duplicate?: boolean }
@@ -68,23 +101,12 @@ export class ChatDraft extends ScopeLifetime {
       this.state = { ...this.state, text: key ? (storage?.getItem(key) ?? "") : "" };
       const saved = key ? storage?.getItem(`${key}:references`) : null;
       if (saved) {
-        if (saved.length > 147_456) throw new Error("Saved references exceed their limit");
+        if (saved.length > MAX_SAVED_ATTACHMENTS_LENGTH)
+          throw new Error("Saved references exceed their limit");
         const values: unknown = JSON.parse(saved);
-        if (!Array.isArray(values) || values.length > 8)
+        if (!Array.isArray(values) || values.length > MAX_CHAT_ATTACHMENTS)
           throw new Error("Invalid saved references");
-        const attachments = values.map((value: unknown): ChatAttachment => {
-          if (
-            !value ||
-            typeof value !== "object" ||
-            !("reference" in value) ||
-            !("label" in value) ||
-            typeof value.label !== "string" ||
-            value.label.length > 8192
-          )
-            throw new Error("Invalid saved reference");
-          return { reference: chatReferenceSchema.parse(value.reference), label: value.label };
-        });
-        this.state = { ...this.state, attachments };
+        this.state = { ...this.state, attachments: values.map(savedAttachment) };
       }
     } catch {
       this.warn();
@@ -111,8 +133,12 @@ export class ChatDraft extends ScopeLifetime {
     try {
       if (!this.key) return;
       this.storage?.setItem(this.key, this.state.text);
-      if (this.state.attachments.length)
-        this.storage?.setItem(`${this.key}:references`, JSON.stringify(this.state.attachments));
+      const saved = this.state.attachments.length ? JSON.stringify(this.state.attachments) : "";
+      // A list that reload would refuse is not saved, so the warning shows now, not after reload.
+      if (saved.length > MAX_SAVED_ATTACHMENTS_LENGTH) {
+        this.storage?.removeItem(`${this.key}:references`);
+        this.warn();
+      } else if (saved) this.storage?.setItem(`${this.key}:references`, saved);
       else this.storage?.removeItem(`${this.key}:references`);
     } catch {
       this.warn();
@@ -147,11 +173,8 @@ export class ChatDraft extends ScopeLifetime {
   };
   attach = (attachment: ChatAttachment): AttachResult => {
     if (!this.capture()()) return { ok: false, reason: "not-open" };
-    if (
-      this.state.attachments.some(
-        (item) => JSON.stringify(item.reference) === JSON.stringify(attachment.reference),
-      )
-    )
+    const key = attachmentKey(attachment);
+    if (this.state.attachments.some((item) => attachmentKey(item) === key))
       return { ok: true, duplicate: true };
     if (this.state.attachments.length >= MAX_CHAT_ATTACHMENTS)
       return { ok: false, reason: "limit-reached", limit: MAX_CHAT_ATTACHMENTS };
@@ -169,15 +192,25 @@ export class ChatDraft extends ScopeLifetime {
     });
     this.persist();
   };
-  restore = (sent: SentDraft, text: string, references: readonly ChatReference[] = []): boolean => {
+  /** Free attachment slots, so a multi-file pick can refuse only what does not fit. */
+  room = () => Math.max(0, MAX_CHAT_ATTACHMENTS - this.state.attachments.length);
+  restore = (
+    sent: SentDraft,
+    text: string,
+    references: readonly ChatReference[] = [],
+    files: readonly ChatFile[] = [],
+  ): boolean => {
     if (!sent.current() || sent.revision !== this.revision) return false;
     this.edit(text);
     this.publish({
       ...this.state,
-      attachments: references.map((reference) => ({
-        reference,
-        label: `Saved code${reference.side ? ` (${reference.side})` : ""}${reference.start ? `, lines ${reference.start}-${reference.end}` : ""}`,
-      })),
+      attachments: [
+        ...references.map((reference) => ({
+          reference,
+          label: `Saved code${reference.side ? ` (${reference.side})` : ""}${reference.start ? `, lines ${reference.start}-${reference.end}` : ""}`,
+        })),
+        ...files.map((file) => ({ kind: "file" as const, name: file.name, text: file.text })),
+      ],
     });
     this.persist();
     return true;
@@ -271,6 +304,8 @@ export function useChatDraft(key: string, runId?: string, conversationId?: strin
     draft: state.text,
     storageError: state.storageError,
     attachments: state.attachments,
+    attach: store.attach,
+    room: store.room,
     remove: store.remove,
     restore: store.restore,
     edit: store.edit,

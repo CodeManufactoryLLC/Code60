@@ -9,10 +9,18 @@ import {
   type ReviewSummary,
 } from "../bridge/index.js";
 import type { RunEvent } from "../core/index.js";
+import { AttachButton } from "./attach-button.js";
 import { Button } from "./carbon/button.js";
 import { useChatChanges } from "./chat-changes.js";
 import { ChatComposer } from "./chat-composer.js";
-import { chatDraftKey, useChatDraft } from "./chat-draft.js";
+import {
+  attachmentKey,
+  attachmentLabel,
+  type ChatAttachment,
+  chatDraftKey,
+  useChatDraft,
+} from "./chat-draft.js";
+import { readChatFiles } from "./chat-files.js";
 import {
   chatFailureReason,
   delegatedActivity,
@@ -32,6 +40,18 @@ import { scrollbackItems, useRelayScrollback } from "./relay-scrollback.js";
 import type { ReviewPreview } from "./review-actions.js";
 import { SessionInfo } from "./session-info.js";
 import { transcript } from "./transcript.js";
+
+/** Splits draft attachments into the send request's saved references and attached file text. */
+export function attachmentFields(attachments: readonly ChatAttachment[]) {
+  const references = attachments.flatMap((item) => (item.kind === "file" ? [] : [item.reference]));
+  const files = attachments.flatMap((item) =>
+    item.kind === "file" ? [{ name: item.name, text: item.text }] : [],
+  );
+  return {
+    ...(references.length ? { references } : {}),
+    ...(files.length ? { files } : {}),
+  };
+}
 
 function feedbackAt(review: ReviewSummary, chatId: string | undefined, turn: number) {
   return (
@@ -108,6 +128,7 @@ export function ChatPage({
   const [composerFocus, setComposerFocus] = useState(0);
   const [planAccepting, setPlanAccepting] = useState(false);
   const [follow, setFollow] = useState(0);
+  const [fileNotices, setFileNotices] = useState<readonly string[]>([]);
   const lastFocusedKey = useRef("");
   const prevAttachments = useRef({ key, count: draftState.attachments.length });
   const shown = active && !hidden;
@@ -252,6 +273,7 @@ export function ChatPage({
     setError("");
     setVisible(300);
     setQueuedSend(null);
+    setFileNotices([]);
   }, [setError, key]);
   useEffect(() => {
     if (!shown || selectionPending || !available || !run || ended) return;
@@ -269,8 +291,20 @@ export function ChatPage({
       setComposerFocus((value) => value + 1);
     }
   }, [shown, key, draftState.attachments.length]);
+  async function attachFiles(files: readonly File[]) {
+    const { added, refused } = await readChatFiles(files, draftState.room());
+    const notices = refused.map((item) => item.message);
+    for (const file of added) {
+      const result = draftState.attach({ kind: "file", ...file });
+      if (!result.ok && result.reason === "limit-reached")
+        notices.push(
+          `Attachment limit reached (${result.limit} max). ${file.name} was not attached.`,
+        );
+    }
+    setFileNotices(notices);
+  }
   async function send(submitted: string) {
-    if (busy || !run || !submitted.trim()) return false;
+    if (busy || !run || (!submitted.trim() && !draftState.attachments.length)) return false;
     if (!ready) {
       if (connecting && !chat?.restored) setQueuedSend(submitted);
       return false;
@@ -285,13 +319,14 @@ export function ChatPage({
       type: "send",
       id: run.id,
       text,
-      ...(sent.attachments.length
-        ? { references: sent.attachments.map((item) => item.reference) }
-        : {}),
+      ...attachmentFields(sent.attachments),
       ...(command ? { command: command.name } : {}),
     });
     echo.settle(accepted);
-    if (accepted) draftState.clear(sent);
+    if (accepted) {
+      draftState.clear(sent);
+      setFileNotices([]);
+    }
     return accepted;
   }
   const sendRef = useRef(send);
@@ -331,7 +366,7 @@ export function ChatPage({
         replacesDraft: !!sent.text || sent.attachments.length > 0,
       },
       (result) => {
-        if (!draftState.restore(sent, result.text, result.references))
+        if (!draftState.restore(sent, result.text, result.references, result.files))
           setError("Undo finished, but a newer draft was preserved.");
       },
     );
@@ -341,6 +376,12 @@ export function ChatPage({
     !busy && (ready || (relay && !run && !!chat?.conversationId && !undoing));
   const controls = (
     <SessionInfo
+      leading={
+        <AttachButton
+          disabled={!available || !run || busy}
+          onFiles={(files) => void attachFiles(files)}
+        />
+      }
       harness={run?.agent}
       sessionId={switchTargetId ?? ""}
       active={active}
@@ -371,7 +412,7 @@ export function ChatPage({
   const unknownCommand = !relay && /^\$\S+/.test(draft) && !invokedCommand(commands, draft);
   // Everything about the draft itself sits with the draft, above the text.
   const tray =
-    queuedSend || draftState.attachments.length > 0 || unknownCommand ? (
+    queuedSend || draftState.attachments.length > 0 || fileNotices.length > 0 || unknownCommand ? (
       <>
         {queuedSend && (
           <p className="composer-connecting-status" role="status">
@@ -386,17 +427,22 @@ export function ChatPage({
             </Button>
           </p>
         )}
+        {fileNotices.map((notice) => (
+          <p className="chat-attachment-notice" role="status" key={notice}>
+            {notice}
+          </p>
+        ))}
         {!!draftState.attachments.length && (
-          <ul className="chat-attachments" aria-label="Attached code references">
+          <ul className="chat-attachments" aria-label="Attachments">
             {draftState.attachments.map((attachment, index) => (
-              <li key={JSON.stringify(attachment.reference)}>
-                {attachment.label}
+              <li key={attachmentKey(attachment)}>
+                {attachmentLabel(attachment)}
                 <Button
                   variant="quiet"
                   type="button"
                   className="small"
                   disabled={busy}
-                  aria-label={`Remove ${attachment.label}`}
+                  aria-label={`Remove ${attachmentLabel(attachment)}`}
                   onClick={() => draftState.remove(index)}
                 >
                   Remove
@@ -404,6 +450,16 @@ export function ChatPage({
               </li>
             ))}
           </ul>
+        )}
+        {!!draftState.attachments.length && !draft.trim() && (
+          <Button
+            type="button"
+            className="chat-attachments-send"
+            disabled={!available || !run || busy || !ready}
+            onClick={() => void send("")}
+          >
+            Send attachments
+          </Button>
         )}
         {unknownCommand && (
           <p className="command-plain-text muted" role="status">

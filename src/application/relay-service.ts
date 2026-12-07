@@ -56,7 +56,7 @@ import { code60Paths } from "../platform/index.js";
 import { ActivityDisplay } from "./activity-display.js";
 import { BrowserAutomation } from "./browser-automation.js";
 import { ChatCheckpoints } from "./chat-checkpoints.js";
-import { savedChatReferences } from "./chat-reference.js";
+import { attachedChatFiles, displayedChatText, savedChatReferences } from "./chat-reference.js";
 import { type CodebaseIndexService, composeSessionResources } from "./codebase-service.js";
 import { ConversationReplies } from "./conversation-replies.js";
 import { EventWindow } from "./event-window.js";
@@ -1194,6 +1194,7 @@ export class RelayService {
         checkpointId: checkpoint.id,
         text: restored.text,
         ...(restored.references.length ? { references: restored.references } : {}),
+        ...(restored.files.length ? { files: restored.files } : {}),
       };
     } finally {
       this.rewinding = false;
@@ -1275,6 +1276,12 @@ export class RelayService {
             throw new Error("The reference belongs to another conversation");
           return store;
         });
+        const attachments = references + attachedChatFiles(request.files);
+        const shownText = displayedChatText(
+          request.text,
+          request.files,
+          request.references?.length,
+        );
         if (this.tasks.size >= 1024)
           throw new Error("Relay task capacity reached. Stop workers before reconnecting.");
         const checkpointId = await this.checkpoints.begin({
@@ -1282,6 +1289,7 @@ export class RelayService {
           turn: run.turns + 1,
           text: request.text,
           references: request.references ?? [],
+          files: request.files ?? [],
           before: await this.store.boundary(),
           taskCount: this.tasks.size,
           eventRunId: run.id,
@@ -1328,13 +1336,13 @@ export class RelayService {
         this.scope = randomUUID();
         const delivered =
           this.historyPending && this.initialHistory
-            ? `${this.initialHistory}\n\n--- New human request ---\n${request.text}${references}`
-            : request.text + references;
+            ? `${this.initialHistory}\n\n--- New human request ---\n${request.text}${attachments}`
+            : request.text + attachments;
         const carriedHistory = this.historyPending ? this.initialHistory : "";
         const epoch = this.connectionEpoch;
         let replied = false;
         try {
-          const dispatched = chat.reply(run.id, request.text, undefined, delivered);
+          const dispatched = chat.reply(run.id, shownText, undefined, delivered);
           replied = true;
           this.historyPending = false;
           this.initialHistory = "";

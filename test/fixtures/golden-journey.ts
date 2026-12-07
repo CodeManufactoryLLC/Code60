@@ -108,9 +108,9 @@ export async function goldenJourney(fixture: GoldenApplication, setupDatabase?: 
     await editor.press("Shift+End");
     await panel.getByRole("button", { name: "Add to chat", exact: true }).click();
     await expect(composer).toHaveValue("An existing unsent draft.");
-    await expect(
-      page.getByRole("list", { name: "Attached code references", exact: true }),
-    ).toContainText("result.txt:1-1");
+    await expect(page.getByRole("list", { name: "Attachments", exact: true })).toContainText(
+      "result.txt:1-1",
+    );
     await page.reload();
     await openChat(page);
     await expect(composer).toHaveValue("An existing unsent draft.");

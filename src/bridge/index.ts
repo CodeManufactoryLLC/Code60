@@ -1,4 +1,9 @@
-import { type ChatUndoResult, chatReferenceSchema } from "./chat-context.js";
+import {
+  type ChatUndoResult,
+  chatFileSchema,
+  chatReferenceSchema,
+  MAX_CHAT_ATTACHMENTS,
+} from "./chat-context.js";
 
 export {
   APPLICATION_CAPABILITIES,
@@ -76,8 +81,13 @@ export {
 } from "../contracts/index.js";
 export * from "./alerts.js";
 export * from "./automation.js";
-export type { ChatReference, ChatUndoResult } from "./chat-context.js";
-export { chatReferenceSchema } from "./chat-context.js";
+export type { ChatFile, ChatReference, ChatUndoResult } from "./chat-context.js";
+export {
+  chatFileSchema,
+  chatReferenceSchema,
+  MAX_CHAT_ATTACHMENTS,
+  MAX_CHAT_FILE_CHARACTERS,
+} from "./chat-context.js";
 export * from "./custom-agents.js";
 export * from "./database.js";
 export * from "./debugger.js";
@@ -930,6 +940,7 @@ const providerIdSchema = z
   .min(1)
   .max(100)
   .regex(/^[\w-]+$/, "Invalid provider ID");
+const attachmentLimit = `Attach at most ${MAX_CHAT_ATTACHMENTS} files or code references per message`;
 const orchestrationChatActionSchema = z.discriminatedUnion("type", [
   z.strictObject({
     type: z.literal("switch-provider"),
@@ -976,16 +987,28 @@ const orchestrationChatActionSchema = z.discriminatedUnion("type", [
       "Use a nonempty, single-line title",
     ),
   }),
-  z.strictObject({
-    type: z.literal("send"),
-    id: configurationIdSchema,
-    command: commandNameSchema.optional(),
-    references: z.array(chatReferenceSchema).max(8).optional(),
-    text: boundedString("message", 1_000_000).refine(
-      (text) => text.trim().length > 0,
+  z
+    .strictObject({
+      type: z.literal("send"),
+      id: configurationIdSchema,
+      command: commandNameSchema.optional(),
+      references: z
+        .array(chatReferenceSchema)
+        .max(MAX_CHAT_ATTACHMENTS, attachmentLimit)
+        .optional(),
+      files: z.array(chatFileSchema).max(MAX_CHAT_ATTACHMENTS, attachmentLimit).optional(),
+      text: boundedString("message", 1_000_000),
+    })
+    .refine(
+      (request) =>
+        (request.references?.length ?? 0) + (request.files?.length ?? 0) <= MAX_CHAT_ATTACHMENTS,
+      attachmentLimit,
+    )
+    .refine(
+      (request) =>
+        request.text.trim().length > 0 || !!request.references?.length || !!request.files?.length,
       "The message is empty",
     ),
-  }),
   z.strictObject({
     type: z.literal("resume-updates"),
     id: configurationIdSchema,

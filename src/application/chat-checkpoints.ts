@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { realpath, stat } from "node:fs/promises";
 import { join, relative, resolve, sep } from "node:path";
 import { z } from "zod";
-import { chatReferenceSchema, planSchema } from "../bridge/index.js";
+import { chatFileSchema, chatReferenceSchema, planSchema } from "../bridge/index.js";
 import { type CoreDeps, TaskLoop, type TaskProposal } from "../core/index.js";
 import { containedPath, privateDirectory } from "../platform/index.js";
 import { FolderCheckpoints } from "./folder-checkpoints.js";
@@ -34,6 +34,7 @@ const checkpoint = z.strictObject({
   turn: z.number().int().nonnegative(),
   text: z.string().max(1_000_000),
   references: z.array(chatReferenceSchema).max(8).default([]),
+  files: z.array(chatFileSchema).max(8).default([]),
   before: z.number().int().nonnegative(),
   taskCount: z.number().int().nonnegative(),
   eventRunId: z.string().max(128).optional(),
@@ -225,7 +226,7 @@ export class ChatCheckpoints {
       | "continuityKey"
       | "title"
     > &
-      Partial<Pick<ChatCheckpoint, "plans" | "workers" | "references">> & {
+      Partial<Pick<ChatCheckpoint, "plans" | "workers" | "references" | "files">> & {
         directProjects?: string[];
       },
   ): Promise<string> {
@@ -256,6 +257,7 @@ export class ChatCheckpoints {
           latest: {
             ...savedInput,
             references: input.references ?? [],
+            files: input.files ?? [],
             plans: input.plans ?? [],
             workers: input.workers ?? [],
             id,
