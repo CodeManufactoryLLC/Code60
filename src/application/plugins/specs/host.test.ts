@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
-import type { Spec, SpecToolResult } from "../../../bridge/index.js";
-import { specPlanSchema } from "../../../contracts/index.js";
+import { type Spec, type SpecToolResult, specSchema } from "../../../bridge/index.js";
 import {
   HostPlugins,
   migratePlugins,
@@ -291,8 +290,9 @@ describe("Specs", () => {
     ).rejects.toThrow('Name lanes Lane A, Lane B and so on, not by topic ("Inbox UI")');
     // Saved plans are read without the rule, so plans from before it still open.
     expect(
-      specPlanSchema.safeParse({ stages: [{ name: "One", tasks: [task("T1", "Inbox UI")] }] })
-        .success,
+      specSchema.shape.plan.safeParse({
+        stages: [{ name: "One", tasks: [task("T1", "Inbox UI")] }],
+      }).success,
     ).toBe(true);
   });
 
