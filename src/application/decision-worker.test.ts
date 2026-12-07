@@ -56,7 +56,7 @@ it("sends only fixed messages and loads the model again after a failure", async 
   expect(replies).toEqual([
     {
       id: sent[0]?.requestId,
-      error: "Could not run the decision model. Check that the bundled model files are readable.",
+      error: "Could not run the decision model. Check that the decision model files are readable.",
     },
     {
       id: sent[1]?.requestId,

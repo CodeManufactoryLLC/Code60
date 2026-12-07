@@ -33,7 +33,7 @@ export function decisionHandler(
           const text =
             error instanceof Error && /^Decision question /.test(error.message)
               ? error.message
-              : "Could not run the decision model. Check that the bundled model files are readable.";
+              : "Could not run the decision model. Check that the decision model files are readable.";
           send({ id, error: text });
         },
       );

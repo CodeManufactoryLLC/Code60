@@ -60,6 +60,9 @@ it("renders a labelled form that says the page is a manual test", () => {
   );
   expect(html).toContain("Decision Model");
   expect(html).toContain("no Code60 function uses these answers");
+  // Packages leave the model out, so the page must not call it bundled.
+  expect(html).toContain("<dt>Model</dt>");
+  expect(html).not.toContain("Bundled model");
   for (const label of [
     "Text to decide about",
     "Answer type",
