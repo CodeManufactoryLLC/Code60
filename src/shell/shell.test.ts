@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createFakeHost } from "../platform/index.js";
 import { type AutostartPorts, setStartAtLogin, startsAtLogin } from "./autostart.js";
-import { statusPage, TITLE_BAR_OVERLAY, trayMenu } from "./menu.js";
+import { statusPage, TITLE_BAR_OVERLAY, trayMenu, windowBackground } from "./menu.js";
 import { navigationDecision, permissionGranted } from "./navigation.js";
 import {
   backendEnvironment,
@@ -218,6 +218,11 @@ describe("tray menu", () => {
     expect(html).toContain(`height:${TITLE_BAR_OVERLAY.height}px`);
     expect(html).toContain(`background:${TITLE_BAR_OVERLAY.color}`);
     expect(html).toContain("app-region:drag");
+  });
+
+  it("paints the window in the interface's background for the system color scheme", () => {
+    expect(windowBackground(true)).toBe(TITLE_BAR_OVERLAY.color);
+    expect(windowBackground(false)).toBe("#ffffff");
   });
 });
 

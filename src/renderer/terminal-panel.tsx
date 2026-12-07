@@ -105,6 +105,41 @@ type TerminalPhase =
  * Custom xterm.js key handler: lets Code60 app shortcuts bubble, handles copy/paste
  * without double-pasting on macOS (where Cmd+V triggers the browser's native paste event).
  */
+/** How long the terminal's size must hold still before the shell is told about it. */
+const PTY_RESIZE_DELAY_MS = 100;
+
+/**
+ * Passes on only the last value of a burst, once `delayMs` pass without another. Dragging a window
+ * edge changes the terminal's size on most frames; the shell redraws its prompt on every size it
+ * is told about, so it hears only the size the drag settles on.
+ */
+export function createTrailing<Value>(
+  run: (value: Value) => void,
+  delayMs: number,
+  timers: {
+    set(callback: () => void, ms: number): unknown;
+    clear(handle: unknown): void;
+  } = {
+    set: (callback, ms) => setTimeout(callback, ms),
+    clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+  },
+) {
+  let handle: unknown;
+  return {
+    push(value: Value) {
+      if (handle !== undefined) timers.clear(handle);
+      handle = timers.set(() => {
+        handle = undefined;
+        run(value);
+      }, delayMs);
+    },
+    cancel() {
+      if (handle !== undefined) timers.clear(handle);
+      handle = undefined;
+    },
+  };
+}
+
 export function handleTerminalKeyEvent(
   event: Pick<
     KeyboardEvent,
@@ -364,6 +399,12 @@ export function TerminalPanel({
     const container = hostRef.current;
     if (!visible || !container) return;
     let frame = 0;
+    const settled = createTrailing<{ cols: number; rows: number }>(({ cols, rows }) => {
+      if (cols === lastSizeRef.current.cols && rows === lastSizeRef.current.rows) return;
+      lastSizeRef.current = { cols, rows };
+      const id = sessionIdRef.current;
+      if (id) void api.resizeTerminal?.({ id, cols, rows }).catch(() => {});
+    }, PTY_RESIZE_DELAY_MS);
     const syncSize = () => {
       const terminal = termRef.current;
       const fitAddon = fitRef.current;
@@ -375,12 +416,11 @@ export function TerminalPanel({
       } catch {
         return;
       }
-      const cols = Math.max(2, Math.min(500, terminal.cols || 80));
-      const rows = Math.max(1, Math.min(200, terminal.rows || 24));
-      if (cols === lastSizeRef.current.cols && rows === lastSizeRef.current.rows) return;
-      lastSizeRef.current = { cols, rows };
-      const id = sessionIdRef.current;
-      if (id) void api.resizeTerminal?.({ id, cols, rows }).catch(() => {});
+      // The view fits on every frame; the shell hears only the size it settles on.
+      settled.push({
+        cols: Math.max(2, Math.min(500, terminal.cols || 80)),
+        rows: Math.max(1, Math.min(200, terminal.rows || 24)),
+      });
     };
     const schedule = () => {
       cancelAnimationFrame(frame);
@@ -391,6 +431,7 @@ export function TerminalPanel({
     observer.observe(container);
     return () => {
       cancelAnimationFrame(frame);
+      settled.cancel();
       observer.disconnect();
     };
   }, [visible, api]);

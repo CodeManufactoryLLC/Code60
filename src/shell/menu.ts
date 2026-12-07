@@ -102,6 +102,12 @@ export const TITLE_BAR_OVERLAY = Object.freeze({
 });
 
 /**
+ * What the window paints wherever the page has not drawn yet, such as the strip a resize has just
+ * uncovered: the interface's own background (Carbon g100 or white), so that strip does not flash.
+ */
+export const windowBackground = (dark: boolean): string => (dark ? "#161616" : "#ffffff");
+
+/**
  * A self-contained page shown in the window while there is no backend to load. Its top strip
  * stands in for the header, so the window can still be moved.
  */

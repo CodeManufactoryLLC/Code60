@@ -11,6 +11,7 @@ import {
   type MenuItemConstructorOptions,
   Notification,
   nativeImage,
+  nativeTheme,
   session,
   shell,
   Tray,
@@ -27,7 +28,13 @@ import {
 } from "../platform/index.js";
 import { alertAddress, nextAttention, pollAttention, readAttention } from "./attention.js";
 import { type AutostartPorts, setStartAtLogin, startsAtLogin } from "./autostart.js";
-import { statusPage, TITLE_BAR_OVERLAY, type TrayAction, trayMenu } from "./menu.js";
+import {
+  statusPage,
+  TITLE_BAR_OVERLAY,
+  type TrayAction,
+  trayMenu,
+  windowBackground,
+} from "./menu.js";
 import { navigationDecision, permissionGranted } from "./navigation.js";
 import { BACKEND_PROTOCOL_VERSION } from "./protocol.js";
 import { backendEnvironment, quitRequested, resolveBackendRuntime } from "./runtime.js";
@@ -295,6 +302,7 @@ function showWindow(): void {
       show: false,
       title: "Code60",
       icon: runtime.icon,
+      backgroundColor: windowBackground(nativeTheme.shouldUseDarkColors),
       // The interface's header takes the title bar's place; see TITLE_BAR_OVERLAY.
       titleBarStyle: "hidden",
       titleBarOverlay: { ...TITLE_BAR_OVERLAY },
@@ -314,6 +322,11 @@ function showWindow(): void {
       window?.hide();
     });
     window.once("ready-to-show", () => window?.show());
+    const created = window;
+    const repaint = () =>
+      created.setBackgroundColor(windowBackground(nativeTheme.shouldUseDarkColors));
+    nativeTheme.on("updated", repaint);
+    created.once("closed", () => nativeTheme.off("updated", repaint));
     present(supervisor.state);
   }
   if (window.isMinimized()) window.restore();
