@@ -257,9 +257,10 @@
     // The shared button style centres its content, which shrinks the empty bar to nothing.
     align-items: stretch;
     min-width: 0;
-    margin-block-end: -1px;
     padding: 0;
     border: 1px solid var(--cds-border-subtle-01);
+    // No line between the tabs and the step's content.
+    border-block-end: 0;
     color: var(--cds-text-secondary);
     background: var(--cds-layer-02);
     font: inherit;
@@ -279,7 +280,6 @@
       position: relative;
       color: var(--cds-text-primary);
       background: var(--cds-layer-01);
-      border-block-end-color: var(--cds-layer-01);
 
       .specs-tab-label {
         font-weight: 600;
@@ -349,6 +349,7 @@
     gap: space.$spacing-06;
     padding: space.$spacing-07;
     border: 1px solid var(--cds-border-subtle-01);
+    border-block-start: 0;
     background: var(--cds-layer-01);
   }
 
@@ -528,10 +529,13 @@
     padding: space.$spacing-02;
   }
 
+  // Every task card has the same height: three lines of title, then the needs line at the bottom.
   .specs-plan-task {
+    box-sizing: border-box;
     display: flex;
     flex-direction: column;
     gap: space.$spacing-02;
+    block-size: 5.75rem;
     margin-block-end: space.$spacing-02;
     padding: space.$spacing-03 space.$spacing-04;
     border: 1px solid var(--cds-border-subtle-02);
@@ -540,11 +544,17 @@
 
   .specs-plan-task-title {
     @include type.type-style('body-compact-01');
+    display: -webkit-box;
+    overflow: hidden;
     overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
   }
 
   .specs-plan-task-needs {
     @include type.type-style('label-01');
+    margin-block-start: auto;
     color: var(--cds-text-secondary);
   }
 }

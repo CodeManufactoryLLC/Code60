@@ -653,7 +653,9 @@ function PlanGrid({ plan }: { plan: NonNullable<Spec["plan"]> }) {
                 <td key={stageIndex} className="specs-plan-cell">
                   {tasks.map((task) => (
                     <div key={task.id} className="specs-plan-task">
-                      <span className="specs-plan-task-title">
+                      {/* Cards share one height, so a long title is cut at three lines and shown
+                          whole on hover. */}
+                      <span className="specs-plan-task-title" title={`${task.id} ${task.title}`}>
                         <span className="specs-id">{task.id}</span> {task.title}
                       </span>
                       <span className="specs-plan-task-needs">{needsText(task)}</span>
