@@ -48,6 +48,7 @@ describe("page tabs", () => {
         "projects",
         "inbox",
         "openspec",
+        "specs",
       ],
       active: "chat",
     });

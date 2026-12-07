@@ -305,6 +305,7 @@ export class HostSnapshots {
       replies: session.replies.snapshot(),
       restored: session.restored,
       ...(session.taskId ? { taskId: session.taskId } : {}),
+      ...(session.spec ? { spec: { ...session.spec } } : {}),
       ...(session.title === undefined ? {} : { title: session.title }),
       ...(this.ports.relay && this.ports.projects.current.state.workspace
         ? {

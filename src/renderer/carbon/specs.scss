@@ -1,0 +1,601 @@
+@use '@carbon/react/scss/type';
+@use '@carbon/react/scss/spacing' as space;
+
+// The spec assistant chat's width. The spec, and the header's pickers, start past it.
+$chat-width: min(30rem, 45vw);
+
+@layer carbon-app {
+  .specs-page {
+    @include type.type-style('body-01');
+    box-sizing: border-box;
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    width: 100%;
+    color: var(--cds-text-primary);
+    background: var(--cds-background);
+
+    > .table-controls {
+      padding: 0;
+      margin: 0 0 space.$spacing-05;
+    }
+
+    > .cds--inline-notification {
+      margin-block-end: space.$spacing-05;
+    }
+  }
+
+  .specs-path,
+  .specs-note,
+  .specs-covers {
+    @include type.type-style('label-01');
+    margin: 0;
+    color: var(--cds-text-secondary);
+  }
+
+  .specs-path {
+    margin: space.$spacing-02 0 space.$spacing-03;
+  }
+
+  // The spec assistant chat on the left and the open spec on the right. The spec takes its full
+  // height and the page is its one scroll; the chat stays in view beside it and scrolls as a chat
+  // does. The spec starts past the chat, which sits outside the page's flow (below).
+  .specs-page--chat {
+    flex-direction: row;
+    align-items: flex-start;
+    padding-inline-start: calc(#{$chat-width} + #{space.$spacing-06});
+    overflow-y: auto;
+
+    @media (max-width: 66rem) {
+      flex-direction: column;
+      align-items: stretch;
+      gap: space.$spacing-06;
+      padding-inline-start: 0;
+    }
+  }
+
+  // The chat runs from 40px below the panel's top to its bottom, beside the header as well as the
+  // spec, and stays in view while the page scrolls the spec. Its position is the panel's, so the
+  // page's scroll does not move or clip it. The page prefix outweighs the app's own chat panel rule.
+  .specs-page--chat > .specs-chat.chat-conversations {
+    position: absolute;
+    inset-block: space.$spacing-08 0;
+    inset-inline-start: 0;
+    block-size: auto;
+
+    @media (max-width: 66rem) {
+      position: static;
+      block-size: 60dvh;
+    }
+  }
+
+  .specs-chat.chat-conversations {
+    display: flex;
+    flex: 0 0 $chat-width;
+    flex-direction: column;
+    inline-size: $chat-width;
+    block-size: 100%;
+    min-block-size: 0;
+    border-inline-end: 1px solid var(--cds-border-subtle-01);
+    background: var(--cds-background);
+    overflow: hidden;
+    --cds-chat-prompt-background: var(--cds-field-01);
+
+    > .orchestration-chat-page {
+      flex: 1 1 auto;
+      min-block-size: 0;
+      min-inline-size: 0;
+    }
+
+    .content-page-heading {
+      padding: space.$spacing-03 space.$spacing-04 space.$spacing-02;
+      border-block-end: 1px solid var(--cds-border-subtle-01);
+    }
+
+    .content-page-title {
+      @include type.type-style('heading-compact-01');
+      min-inline-size: 0;
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
+
+    @media (max-width: 66rem) {
+      flex: 0 0 auto;
+      inline-size: 100%;
+      max-inline-size: none;
+      block-size: 60dvh;
+      border-inline-end: 0;
+      border-block-end: 1px solid var(--cds-border-subtle-01);
+    }
+  }
+
+  .specs-page--chat > .specs-main {
+    padding-inline-end: space.$spacing-03;
+  }
+
+  .specs-chat-start,
+  .specs-chat-note {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: space.$spacing-05;
+    margin: 0;
+    padding: space.$spacing-06;
+    color: var(--cds-text-secondary);
+  }
+
+  .specs-chat-error {
+    color: var(--cds-text-error);
+  }
+
+  .specs-main {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+
+    > .table-controls {
+      padding: 0;
+      margin: 0 0 space.$spacing-05;
+    }
+
+    > .cds--inline-notification {
+      margin-block-end: space.$spacing-05;
+    }
+  }
+
+  // The project and spec pickers, labels above their menus, flush with the spec's left edge.
+  .specs-selectors {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: flex-start;
+    gap: space.$spacing-05;
+    margin-block-end: space.$spacing-05;
+
+    .specs-path {
+      margin: 0;
+    }
+
+    // Carbon's fields share the row's width; these keep to their content, side by side.
+    > .cds--form-item {
+      flex: 0 1 auto;
+      min-inline-size: 0;
+    }
+
+    .cds--select-input {
+      inline-size: auto;
+      min-inline-size: 12rem;
+      max-inline-size: 100%;
+    }
+  }
+
+  // The pickers sit in the page header's action bar, in line with New and Delete.
+  .content-page-action-bar > .specs-selectors {
+    margin-block-end: 0;
+  }
+
+  // Beside the chat, the title is as wide as the chat column and the gap matches the page's, so
+  // the pickers start at the spec's left edge and New and Delete keep to the right. The panel
+  // prefix outweighs the app's own header rules.
+  .page-panel .content-page-heading:has(.specs-selectors--chat) {
+    column-gap: space.$spacing-06;
+
+    // The title keeps the chat's width so the pickers start at the spec's edge, and shows no
+    // text: the chat fills that space. Screen readers still read it.
+    > .content-page-title {
+      flex: 0 0 $chat-width;
+
+      > .page-title-text {
+        position: absolute;
+        overflow: hidden;
+        inline-size: 1px;
+        block-size: 1px;
+        clip-path: inset(50%);
+        white-space: nowrap;
+      }
+    }
+
+    > .content-page-header-actions {
+      flex: 1 1 auto;
+
+      > .content-page-action-bar {
+        flex: 1 1 auto;
+        align-items: flex-end;
+      }
+
+      .specs-selectors {
+        margin-inline-end: auto;
+      }
+    }
+
+    // The chat stacks above the spec on narrow windows, so the title takes its own width again.
+    @media (max-width: 66rem) {
+      > .content-page-title {
+        flex: 1 0 auto;
+      }
+    }
+  }
+
+  .specs-panel-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: space.$spacing-03;
+    margin-inline-start: auto;
+  }
+
+  .specs-changes {
+    display: flex;
+    flex-direction: column;
+    gap: space.$spacing-04;
+  }
+
+  .specs-new {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: space.$spacing-05;
+    max-inline-size: 48rem;
+    padding: space.$spacing-07;
+    border: 1px solid var(--cds-border-subtle-01);
+    background: var(--cds-layer-01);
+
+    p {
+      margin: 0;
+    }
+
+    .cds--form-item {
+      inline-size: 100%;
+    }
+  }
+
+  .specs-details {
+    min-width: 0;
+  }
+
+  .specs-title {
+    @include type.type-style('heading-04');
+    margin: 0 0 space.$spacing-02;
+    overflow-wrap: anywhere;
+  }
+
+  // The step tracker: one bar per step, filled for approved steps, half filled for the current one.
+  .specs-tracker {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: space.$spacing-02;
+  }
+
+  .specs-tab {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    // The shared button style centres its content, which shrinks the empty bar to nothing.
+    align-items: stretch;
+    min-width: 0;
+    padding: 0;
+    border: 1px solid var(--cds-border-subtle-01);
+    // No line between the tabs and the step's content.
+    border-block-end: 0;
+    color: var(--cds-text-secondary);
+    background: var(--cds-layer-02);
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+
+    &:hover {
+      background: var(--cds-layer-hover-01);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--cds-focus);
+      outline-offset: -2px;
+    }
+
+    &[aria-selected='true'] {
+      position: relative;
+      color: var(--cds-text-primary);
+      background: var(--cds-layer-01);
+
+      .specs-tab-label {
+        font-weight: 600;
+      }
+    }
+  }
+
+  // One step: its tab, with the step's overflow menu at the end of the tab's label row.
+  .specs-tab-cell {
+    position: relative;
+    display: flex;
+    min-width: 0;
+
+    > .specs-tab {
+      flex: 1;
+    }
+  }
+
+  // Level with the step number: a box as tall as the number, above the label's bottom padding.
+  .specs-tab-menu {
+    position: absolute;
+    inset-block-end: space.$spacing-04;
+    inset-inline-end: space.$spacing-03;
+    display: flex;
+    align-items: center;
+    block-size: space.$spacing-07;
+  }
+
+  // The label keeps clear of the menu and the warning at its end.
+  .specs-tab-cell--menu .specs-tab-label {
+    padding-inline-end: space.$spacing-09;
+  }
+
+  .specs-tab-cell--warning .specs-tab-label {
+    padding-inline-end: space.$spacing-08;
+  }
+
+  .specs-tab-cell--menu.specs-tab-cell--warning .specs-tab-label {
+    padding-inline-end: calc(#{space.$spacing-09} + #{space.$spacing-06});
+  }
+
+  // An earlier step changed after this one was written. The icon sits in the middle of the label
+  // row, before the menu when the tab has one.
+  .specs-tab-warning {
+    position: absolute;
+    inset-block-end: calc(#{space.$spacing-04} + #{space.$spacing-03});
+    inset-inline-end: space.$spacing-05;
+    color: var(--cds-support-warning);
+    pointer-events: none;
+
+    .specs-tab-cell--menu & {
+      inset-inline-end: calc(#{space.$spacing-03} + #{space.$spacing-07} + #{space.$spacing-02});
+    }
+  }
+
+  .specs-tab-bar {
+    display: block;
+    block-size: space.$spacing-03;
+    background: var(--cds-border-subtle-01);
+  }
+
+  .specs-tab--approved .specs-tab-bar {
+    background: var(--cds-interactive);
+  }
+
+  .specs-tab--current .specs-tab-bar {
+    background: linear-gradient(to right, var(--cds-interactive) 50%, var(--cds-highlight) 50%);
+  }
+
+  .specs-tab-label {
+    @include type.type-style('body-compact-02');
+    display: flex;
+    align-items: center;
+    gap: space.$spacing-04;
+    padding: space.$spacing-04 space.$spacing-05;
+    overflow-wrap: anywhere;
+  }
+
+  .specs-tab-number {
+    @include type.type-style('heading-compact-01');
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    inline-size: space.$spacing-07;
+    block-size: space.$spacing-07;
+    color: var(--cds-text-secondary);
+    background: var(--cds-layer-accent-01);
+  }
+
+  .specs-tab--approved .specs-tab-number {
+    color: var(--cds-text-on-color);
+    background: var(--cds-interactive);
+  }
+
+  .specs-tab--current .specs-tab-number {
+    color: var(--cds-link-primary);
+    background: var(--cds-layer-01);
+    box-shadow: inset 0 0 0 2px var(--cds-interactive);
+  }
+
+  .specs-panel {
+    display: flex;
+    flex-direction: column;
+    gap: space.$spacing-06;
+    padding: space.$spacing-07;
+    border: 1px solid var(--cds-border-subtle-01);
+    border-block-start: 0;
+    background: var(--cds-layer-01);
+  }
+
+  // The Plan step: no frame, background or padding, so the plan's header row sits right under
+  // the tabs; a note or Approve takes a row above it.
+  .specs-panel--bare {
+    gap: space.$spacing-05;
+    padding: 0;
+    border: 0;
+    background: transparent;
+
+    > .specs-panel-head {
+      padding-block-start: space.$spacing-05;
+    }
+  }
+
+  // The Requirements step: its table runs to the panel's edges; a note, the step's buttons and
+  // the changes form keep their inset.
+  .specs-panel--flush {
+    padding: 0;
+
+    > :not(.specs-table) {
+      margin-inline: space.$spacing-05;
+    }
+
+    > .specs-panel-head {
+      padding-block-start: space.$spacing-05;
+    }
+
+    > :last-child:not(.specs-table) {
+      margin-block-end: space.$spacing-05;
+    }
+  }
+
+  .specs-panel-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: space.$spacing-05;
+  }
+
+  .specs-intent {
+    @include type.type-style('body-02');
+    margin: 0;
+    max-inline-size: 60ch;
+    font-style: italic;
+    font-weight: 300;
+    overflow-wrap: anywhere;
+
+    &::before {
+      content: '\201C';
+    }
+
+    &::after {
+      content: '\201D';
+    }
+  }
+
+  .specs-table {
+    inline-size: 100%;
+    border-collapse: collapse;
+
+    th {
+      @include type.type-style('heading-compact-01');
+      block-size: space.$spacing-09;
+      padding: 0 space.$spacing-05;
+      text-align: start;
+      background: var(--cds-layer-accent-01);
+    }
+
+    td {
+      @include type.type-style('body-compact-01');
+      padding: space.$spacing-04 space.$spacing-05;
+      vertical-align: top;
+      border-block-end: 1px solid var(--cds-border-subtle-01);
+      overflow-wrap: anywhere;
+    }
+  }
+
+  .specs-id {
+    @include type.type-style('code-01');
+    white-space: nowrap;
+  }
+
+  // A requirement's section, as wide as its longest name and never broken.
+  .specs-section {
+    inline-size: 1%;
+    white-space: nowrap;
+  }
+
+  .specs-requirement-title {
+    display: block;
+  }
+
+  .specs-requirement-text {
+    @include type.type-style('label-01');
+    display: block;
+    margin-block-start: space.$spacing-02;
+    color: var(--cds-text-secondary);
+  }
+
+  .specs-design {
+    display: flex;
+    flex-direction: column;
+    gap: space.$spacing-05;
+    max-inline-size: 80ch;
+  }
+
+  .specs-design-section h4 {
+    @include type.type-style('heading-compact-02');
+    margin: 0 0 space.$spacing-02;
+  }
+
+  // Stages against lanes, with no frame of its own; it scrolls sideways on narrow windows.
+  .specs-plan {
+    overflow-x: auto;
+  }
+
+  .specs-plan-grid {
+    inline-size: 100%;
+    border-collapse: collapse;
+    text-align: start;
+
+    th,
+    td {
+      vertical-align: top;
+      text-align: start;
+    }
+
+    // Stages have no lines between them; each stage's name sits at the middle of its row.
+    tbody .specs-plan-stage {
+      vertical-align: middle;
+    }
+
+    // The first stage's cards sit 24px below the tabs, so the plan has room under them; its
+    // name moves down by the same amount so it stays level with them.
+    tbody tr:first-child {
+      > .specs-plan-cell {
+        padding-block-start: space.$spacing-06;
+      }
+
+      > .specs-plan-stage {
+        padding-block-start: space.$spacing-06 + space.$spacing-03;
+      }
+    }
+  }
+
+  // The stage column is as wide as its longest name; the lanes share the rest.
+  .specs-plan-stage {
+    @include type.type-style('heading-compact-01');
+    inline-size: 1%;
+    padding: space.$spacing-04 space.$spacing-05;
+    white-space: nowrap;
+  }
+
+  .specs-plan-lane {
+    @include type.type-style('heading-compact-01');
+    padding: space.$spacing-04 space.$spacing-05;
+  }
+
+  .specs-plan-stage-name {
+    display: block;
+  }
+
+  .specs-plan-cell {
+    min-inline-size: 12rem;
+    padding: space.$spacing-02;
+  }
+
+  // Every task card has the same height: room for three lines of title.
+  .specs-plan-task {
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    block-size: 4.5rem;
+    margin-block-end: space.$spacing-02;
+    padding: space.$spacing-03 space.$spacing-04;
+    border: 1px solid var(--cds-border-subtle-02);
+    background: var(--cds-layer-01);
+  }
+
+  .specs-plan-task-title {
+    @include type.type-style('body-compact-01');
+    display: -webkit-box;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+  }
+}

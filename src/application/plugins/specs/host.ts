@@ -1,0 +1,237 @@
+import { randomUUID } from "node:crypto";
+import {
+  type ApproveSpecStep,
+  canApproveSpecStep,
+  canWriteSpecStep,
+  currentSpecStep,
+  outdatedSpecSteps,
+  parseSpecToolArgs,
+  SPEC_STEP_LABELS,
+  SPEC_STEPS,
+  type Spec,
+  type SpecIdentity,
+  type SpecList,
+  type SpecRequest,
+  type SpecStep,
+  type SpecSteps,
+  type SpecTool,
+  type SpecToolArgs,
+  type SpecToolResult,
+  unknownRequirementIds,
+  updatedSpecStep,
+} from "../../../bridge/index.js";
+import type { PluginHostPorts } from "../ports.js";
+import { type SpecStore, specStore } from "./store.js";
+
+/** Where a chat's spec tool call applies: the chat's own project and the database it saw. */
+export interface SpecToolScope {
+  project: string;
+  epoch: number;
+}
+
+const label = (step: SpecStep) => SPEC_STEP_LABELS[step];
+
+/** For a spec with out-of-date steps, the one a resync writes next; empty when there is none. */
+function resyncHint(spec: Spec): string {
+  const step = outdatedSpecSteps(spec.steps).find((each) => canWriteSpecStep(spec.steps, each));
+  return step
+    ? ` ${label(step)} is out of date. If the person asked you to resync, write it again now with code60_update_spec, using revision ${spec.revision}.`
+    : "";
+}
+
+/** What the chat should do next, given the saved spec. */
+function nextSpecAction(spec: Spec): string {
+  const step = currentSpecStep(spec.steps);
+  if (step === null)
+    return "Every step is approved. Running the plan is not part of Specs yet, so ask the person how to proceed.";
+  if (spec.steps[step].status === "draft")
+    return `${label(step)} is a draft waiting for the person to approve it on the Specs page. Tell them, and end your turn. If they ask for changes, write it again with code60_update_spec.${resyncHint(spec)}`;
+  const index = SPEC_STEPS.indexOf(step);
+  const before = index > 0 ? `${label(SPEC_STEPS[index - 1] as SpecStep)} is approved. ` : "";
+  return `${before}Write ${label(step)} next with code60_update_spec, using revision ${spec.revision}.`;
+}
+
+const emptySteps = (): SpecSteps => ({
+  intent: { status: "draft" },
+  requirements: { status: "empty" },
+  design: { status: "empty" },
+  plan: { status: "empty" },
+});
+
+/** Checks that a design or plan step names only requirements the spec has. */
+function assertReferences(spec: Spec, step: SpecStep): void {
+  const named =
+    step === "design"
+      ? (spec.design?.sections.flatMap((section) => section.requirementIds) ?? [])
+      : step === "plan"
+        ? (spec.plan?.stages.flatMap((stage) =>
+            stage.tasks.flatMap((task) => task.requirementIds),
+          ) ?? [])
+        : [];
+  const unknown = unknownRequirementIds(spec.requirements, named);
+  if (unknown.length)
+    throw new Error(
+      `The ${step} names requirements the spec does not have: ${unknown.join(", ")}. Update the ${step} to match the requirements.`,
+    );
+}
+
+/**
+ * Specs keyed by project path (KB-ARCH-016). The Specs page reads, approves and deletes them;
+ * a project chat creates and writes them through `tool`. No path here lets an agent approve.
+ */
+export class HostSpecs {
+  constructor(private readonly ports: PluginHostPorts) {}
+
+  list(request: SpecIdentity): SpecList {
+    this.ports.assertDatabase(request.databaseEpoch);
+    return { specs: this.specs().list(this.ports.project(request)) };
+  }
+
+  get(request: SpecRequest): Spec {
+    this.ports.assertDatabase(request.databaseEpoch);
+    return this.specs().get(this.ports.project(request), request.id);
+  }
+
+  /** A person approves one draft step. The revision guards against a chat edit in between. */
+  approve(request: ApproveSpecStep): Promise<Spec> {
+    return this.ports.write(request.databaseEpoch, async () => {
+      const specs = this.specs();
+      const project = this.ports.project(request);
+      const spec = specs.get(project, request.id);
+      if (spec.revision !== request.revision)
+        throw new Error("The chat changed this spec. Review the latest version, then approve.");
+      if (!canApproveSpecStep(spec.steps, request.step))
+        throw new Error(`${label(request.step)} cannot be approved yet`);
+      assertReferences(spec, request.step);
+      const at = this.ports.now();
+      const next: Spec = {
+        ...spec,
+        steps: { ...spec.steps, [request.step]: { status: "approved", approvedAt: at } },
+        revision: spec.revision + 1,
+        updatedAt: at,
+      };
+      specs.save(project, next);
+      this.ports.changed();
+      return next;
+    });
+  }
+
+  delete(request: SpecRequest): Promise<{ deleted: true } | null> {
+    return this.ports.write(request.databaseEpoch, async () => {
+      const spec = this.specs().get(this.ports.project(request), request.id);
+      if (
+        !(await this.ports.confirm(
+          "delete-spec",
+          `Delete the spec "${spec.title}"? This cannot be undone.`,
+        ))
+      )
+        return null;
+      // The project may have closed while the confirmation was open.
+      this.specs().delete(this.ports.project(request), request.id);
+      this.ports.changed();
+      return { deleted: true };
+    });
+  }
+
+  /** A project chat's spec tool call, in the chat's own project. */
+  async tool(name: SpecTool, args: unknown, scope: SpecToolScope): Promise<unknown> {
+    switch (name) {
+      case "code60_list_specs":
+        parseSpecToolArgs(name, args);
+        this.ports.assertDatabase(scope.epoch);
+        return { specs: this.specs().list(scope.project) };
+      case "code60_read_spec": {
+        const request = parseSpecToolArgs(name, args);
+        this.ports.assertDatabase(scope.epoch);
+        const spec = this.specs().get(scope.project, request.specId);
+        return { spec, next: nextSpecAction(spec) } satisfies SpecToolResult;
+      }
+      case "code60_create_spec":
+        return this.create(parseSpecToolArgs(name, args), scope);
+      case "code60_update_spec":
+        return this.update(parseSpecToolArgs(name, args), scope);
+    }
+  }
+
+  private create(
+    request: SpecToolArgs<"code60_create_spec">,
+    scope: SpecToolScope,
+  ): Promise<SpecToolResult> {
+    return this.ports.write(scope.epoch, async () => {
+      const at = this.ports.now();
+      const spec: Spec = {
+        id: randomUUID(),
+        title: request.title,
+        intent: request.intent,
+        requirements: [],
+        design: null,
+        plan: null,
+        steps: emptySteps(),
+        revision: 1,
+        createdAt: at,
+        updatedAt: at,
+      };
+      this.specs().create(scope.project, spec);
+      this.ports.changed();
+      return { spec, next: nextSpecAction(spec) };
+    });
+  }
+
+  private update(
+    request: SpecToolArgs<"code60_update_spec">,
+    scope: SpecToolScope,
+  ): Promise<SpecToolResult> {
+    return this.ports.write(scope.epoch, async () => {
+      const specs = this.specs();
+      const spec = specs.get(scope.project, request.specId);
+      if (spec.revision !== request.revision)
+        throw new Error(
+          `This spec is at revision ${spec.revision}. Read it again with code60_read_spec and retry.`,
+        );
+      const step = updatedSpecStep(request);
+      if (!canWriteSpecStep(spec.steps, step)) {
+        // An out-of-date step waits only on an earlier step that is out of date too.
+        const stale = spec.steps[step].outdated
+          ? outdatedSpecSteps(spec.steps).find((each) => each !== step)
+          : undefined;
+        const waiting = currentSpecStep(spec.steps) as SpecStep;
+        throw new Error(
+          stale
+            ? `Write ${label(stale)} again first: it is out of date too.`
+            : `${label(step)} can be written only after ${label(waiting)} is approved by the person on the Specs page.`,
+        );
+      }
+      const at = this.ports.now();
+      const later = SPEC_STEPS.slice(SPEC_STEPS.indexOf(step) + 1);
+      const steps: SpecSteps = { ...spec.steps, [step]: { status: "draft" } };
+      // A change reopens every later step that has content and marks it out of date, until the
+      // chat writes it again or the person approves it as it is.
+      for (const each of later)
+        if (steps[each].status !== "empty") steps[each] = { status: "draft", outdated: true };
+      const next: Spec = {
+        ...spec,
+        title: request.title ?? spec.title,
+        intent: request.intent ?? spec.intent,
+        requirements: request.requirements ?? spec.requirements,
+        design: request.design ?? spec.design,
+        plan: request.plan ?? spec.plan,
+        steps,
+        revision: spec.revision + 1,
+        updatedAt: at,
+      };
+      // Only the written step must be consistent now; approval checks later drafts again.
+      assertReferences(next, step);
+      specs.save(scope.project, next);
+      this.ports.changed();
+      const resync = resyncHint(next);
+      return {
+        spec: next,
+        next: `Saved ${label(step)} as a draft at revision ${next.revision}.${resync} ${resync ? "Otherwise, ask" : "Ask"} the person to review and approve it on the Specs page, then end your turn.`,
+      };
+    });
+  }
+
+  private specs(): SpecStore {
+    return specStore(this.ports.storage());
+  }
+}

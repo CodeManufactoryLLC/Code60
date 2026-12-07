@@ -39,8 +39,10 @@ describe("Code60 table tools", () => {
         MCP_TOOL_DEFINITIONS.filter((tool) => tool.kind === "codebase").length +
         MCP_TOOL_DEFINITIONS.filter((tool) => tool.kind === "incident").length +
         MCP_TOOL_DEFINITIONS.filter((tool) => tool.kind === "memory").length +
+        MCP_TOOL_DEFINITIONS.filter((tool) => tool.kind === "spec").length +
         MCP_TOOL_DEFINITIONS.filter((tool) => tool.kind === "knowledge").length,
     );
+    expect(MCP_TOOL_DEFINITIONS.filter((tool) => tool.kind === "spec")).toHaveLength(4);
     expect(MCP_TOOL_DEFINITIONS.filter((tool) => tool.kind === "codebase")).toHaveLength(2);
     expect(MCP_TOOL_DEFINITIONS.filter((tool) => tool.kind === "browser")).toHaveLength(1);
     expect(new Set(MCP_TOOL_DEFINITIONS.map((tool) => tool.name)).size).toBe(

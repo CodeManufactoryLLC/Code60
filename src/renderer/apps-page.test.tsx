@@ -28,6 +28,7 @@ describe("Apps home", () => {
       "OpenSpec",
       "Scheduled Jobs",
       "Services",
+      "Specs",
       "System Prompts",
       "Updates",
       "Usage",

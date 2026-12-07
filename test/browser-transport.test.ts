@@ -128,6 +128,91 @@ it("does not retry a consequential operation when its transport result is uncert
     fixture.client.stop();
   }
 });
+/**
+ * A backend whose event stream refuses the page, as after a restart. `session` answers the
+ * check the page makes next: the backend's reply, or a thrown error for an unreachable backend.
+ */
+function refusedStream(session: () => Response) {
+  vi.useFakeTimers();
+  vi.stubGlobal("window", {});
+  const paths: string[] = [];
+  const frames: string[] = [];
+  const pairAgain = () =>
+    new Response(JSON.stringify({ error: "Pair this browser with Code60 again." }), {
+      status: 400,
+      headers: { "Content-Type": "application/json" },
+    });
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (path: string) => {
+      paths.push(path);
+      if (path === "/api/events") return pairAgain();
+      if (path === "/api/session") return session();
+      throw new Error(`Unexpected request ${path}`);
+    }),
+  );
+  const client = createBrowserClient(
+    { token: "a".repeat(64), generation: 7, version: 1, controlling: true },
+    (frame) => frames.push(frame.event),
+    async () => false,
+  );
+  return { client, paths, frames, pairAgain };
+}
+const streams = (paths: string[]) => paths.filter((path) => path === "/api/events").length;
+
+it("resets a session the restarted backend no longer knows, and stops retrying it", async () => {
+  const fixture = refusedStream(() => fixture.pairAgain());
+  try {
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fixture.frames).toEqual(["disconnected", "session-reset"]);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(streams(fixture.paths)).toBe(1);
+  } finally {
+    fixture.client.stop();
+  }
+});
+
+it("keeps retrying while the backend still knows the session or cannot be reached", async () => {
+  const known = refusedStream(
+    () =>
+      new Response(
+        JSON.stringify({ token: "a".repeat(64), controlling: false, generation: 8, version: 1 }),
+        { headers: { "Content-Type": "application/json" } },
+      ),
+  );
+  try {
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(known.frames).not.toContain("session-reset");
+    expect(streams(known.paths)).toBeGreaterThan(1);
+  } finally {
+    known.client.stop();
+  }
+  const stopping = refusedStream(
+    () =>
+      new Response(JSON.stringify({ error: "Backend is stopping." }), {
+        status: 503,
+        headers: { "Content-Type": "application/json" },
+      }),
+  );
+  try {
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(stopping.frames).not.toContain("session-reset");
+    expect(streams(stopping.paths)).toBeGreaterThan(1);
+  } finally {
+    stopping.client.stop();
+  }
+  const unreachable = refusedStream(() => {
+    throw new TypeError("Failed to fetch");
+  });
+  try {
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(unreachable.frames).not.toContain("session-reset");
+    expect(streams(unreachable.paths)).toBeGreaterThan(1);
+  } finally {
+    unreachable.client.stop();
+  }
+});
+
 it("rejects unknown operation names and mistyped values at compile time", () => {
   const neverCalled = () => [
     // @ts-expect-error not an operation

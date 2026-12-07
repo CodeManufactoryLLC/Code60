@@ -47,7 +47,14 @@ import { NotificationSettingsSection } from "./notification-settings.js";
 import { PagePanelContent } from "./page-panel-content.js";
 import { PageTitle, PageTitleNavigationContext } from "./page-title.js";
 import { usePageTransition } from "./page-transition.js";
-import { OpenSpecPage, openSpecApi, ProjectTasksPage, projectTasksApi } from "./plugins/index.js";
+import {
+  OpenSpecPage,
+  openSpecApi,
+  ProjectTasksPage,
+  projectTasksApi,
+  SpecsPage,
+  specsApi,
+} from "./plugins/index.js";
 import { pluginSaver } from "./plugins-settings.js";
 import { PollingControls, PollingPage } from "./polling.js";
 import { PromptEditorPage } from "./prompt-editor.js";
@@ -58,6 +65,7 @@ import { sessionRows } from "./session-presentation.js";
 import { SessionsTable } from "./sessions.js";
 import { SettingsHomePage } from "./settings-home-page.js";
 import { SettingsPage } from "./settings-page.js";
+import { specChat } from "./spec-chat.js";
 import { SystemManagerPage } from "./system-manager.js";
 import { updateTabs } from "./tabs.js";
 import { TokenVisionPage } from "./token-vision-page.js";
@@ -576,6 +584,35 @@ export function AppPages(props: AppPagesProps) {
       ) : (
         <section className="welcome">
           <p>Connect to a database to browse OpenSpec in your projects.</p>
+          <DatabaseActions disabled={busy || !snapshot} onConnect={connectDatabase} />
+        </section>
+      ),
+    specs:
+      database && snapshot ? (
+        <SpecsPage
+          key={databaseKey}
+          api={specsApi(api)}
+          snapshot={snapshot}
+          active={!splash && tabs.active === "specs"}
+          onOpenProject={() => void openProjectFolder()}
+          chat={specChat(
+            {
+              api,
+              state,
+              project,
+              navigation,
+              splash,
+              notify,
+              openReview: props.openReview,
+              onOpenFullChat: () =>
+                setTabs((current) => updateTabs(current, { type: "select", id: "chat" })),
+            },
+            !splash && tabs.active === "specs",
+          )}
+        />
+      ) : (
+        <section className="welcome">
+          <p>Connect to a database to see specs in your projects.</p>
           <DatabaseActions disabled={busy || !snapshot} onConnect={connectDatabase} />
         </section>
       ),

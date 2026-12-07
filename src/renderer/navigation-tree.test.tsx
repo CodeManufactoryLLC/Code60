@@ -66,6 +66,7 @@ describe("navigation tree", () => {
       "openspec",
       "automations",
       "system-manager",
+      "specs",
       "prompts",
       "updates",
       "usage",

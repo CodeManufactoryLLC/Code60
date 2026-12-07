@@ -467,7 +467,10 @@ describe.skipIf(!sqliteAvailable())("project tasks", () => {
     const check = new (sqlite().DatabaseSync)(path);
     expect(
       check.prepare("SELECT key, value FROM code60_meta WHERE key LIKE 'plugin:%'").all(),
-    ).toEqual([{ key: "plugin:tasks:schema", value: "2" }]);
+    ).toEqual([
+      { key: "plugin:specs:schema", value: "1" },
+      { key: "plugin:tasks:schema", value: "2" },
+    ]);
     expect(check.prepare("SELECT value FROM code60_meta WHERE key = 'schema'").get()).toEqual({
       value: String(SCHEMA),
     });

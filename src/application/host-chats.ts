@@ -15,6 +15,7 @@ import {
   type MemoryTool,
   type Plan,
   parseOrchestrationChatAction,
+  renderSpecAssistant,
   type SavedChat,
 } from "../bridge/index.js";
 import type { ModeChange } from "../core/index.js";
@@ -125,6 +126,13 @@ export class HostChats {
     });
   }
 
+  /** The Operating Contract, a spec chat's rules (contract.spec-assistant), then project knowledge. */
+  private chatPromptContext(session: ChatSession): string {
+    const contract = assembleOperatingContract(this.ports.activePrompts()["contract.operating"]);
+    const spec = session.spec ? `\n\n${renderSpecAssistant(session.spec.id)}` : "";
+    return `${contract}${spec}\n\n${this.ports.knowledgeModel.knowledgeContext(session)}`;
+  }
+
   async saveChat(
     session: ChatSession,
     override?: { provider: string; commandHash: string },
@@ -152,6 +160,7 @@ export class HostChats {
         ? { retiredWorkers: [...session.retiredWorkers].slice(-10_000) }
         : {}),
       ...(session.integration ? { integration: session.integration } : {}),
+      ...(session.spec ? { spec: session.spec } : {}),
     };
     await this.ports.projects.current.state.chatStore.save(saved);
     session.saved = saved;
@@ -424,6 +433,7 @@ export class HostChats {
           );
           for (const id of saved.retiredWorkers ?? []) session.retiredWorkers.add(id);
           session.taskId = saved.taskId;
+          session.spec = saved.spec;
           session.integration = saved.integration;
           session.selectedAt = saved.selectedAt;
           session.restored = true;
@@ -546,8 +556,7 @@ export class HostChats {
           ),
           orchestrationAutoApproval: this.ports.orchestrationAutoApproval,
           initialSettings: this.ports.modelDefaults.selections(provider, "orchestrator"),
-          promptContext: () =>
-            `${assembleOperatingContract(this.ports.activePrompts()["contract.operating"])}\n\n${this.ports.knowledgeModel.knowledgeContext(session)}`,
+          promptContext: () => this.chatPromptContext(session),
           usageAttribution: {
             surface: "project-chat",
             conversationId: basename(directory),
@@ -735,8 +744,7 @@ export class HostChats {
             "project-chat",
             this.ports.projects.current.state.workspace?.dir,
           ),
-          promptContext: () =>
-            `${assembleOperatingContract(this.ports.activePrompts()["contract.operating"])}\n\n${this.ports.knowledgeModel.knowledgeContext(session)}`,
+          promptContext: () => this.chatPromptContext(session),
           usageAttribution: {
             surface: "project-chat",
             conversationId: basename(directory),
@@ -946,8 +954,7 @@ export class HostChats {
             "project-chat",
             this.ports.projects.current.state.workspace?.dir,
           ),
-          promptContext: () =>
-            `${assembleOperatingContract(this.ports.activePrompts()["contract.operating"])}\n\n${this.ports.knowledgeModel.knowledgeContext(session)}`,
+          promptContext: () => this.chatPromptContext(session),
           usageAttribution: {
             surface: "project-chat",
             conversationId: basename(directory),
@@ -1189,6 +1196,7 @@ export class HostChats {
         if (!provider || !Object.hasOwn(this.ports.config?.agents ?? {}, provider))
           throw new Error("Select an available orchestration provider");
         const session = this.ports.projects.current.state.conversations.create();
+        if (request.spec) session.spec = { ...request.spec };
         await this.startChat(session);
         return;
       }

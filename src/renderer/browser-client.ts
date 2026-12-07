@@ -36,6 +36,8 @@ export const backendConnectionMessage =
   "Code60 lost its connection to the backend. The action may not have finished; check it before trying again.";
 const stoppingMessage = "Backend is stopping.";
 
+const errorText = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause));
+
 /** Whether a reported failure is only the lost connection, which needs no separate error. */
 export const isConnectionLoss = (message: string) =>
   message === backendConnectionMessage || message === stoppingMessage;
@@ -350,7 +352,21 @@ export function createBrowserClient(
   let retryTimer: ReturnType<typeof setTimeout> | undefined;
   let retry = 250;
   let sequence = 0;
+  /**
+   * Whether the backend answered and no longer knows this session, as after a restart. Every
+   * gateway error is a 400, so the stream's refusal alone cannot say; an unreachable backend is
+   * not a forgotten session, and the stream keeps retrying.
+   */
+  const forgotten = async () => {
+    try {
+      await browserRequest<BrowserSession>("/api/session", session);
+      return false;
+    } catch (cause) {
+      return !abort.signal.aborted && !isConnectionLoss(errorText(cause));
+    }
+  };
   const stream = async () => {
+    let refused = false;
     try {
       const response = await fetch("/api/events", {
         mode: "same-origin",
@@ -366,8 +382,10 @@ export function createBrowserClient(
         },
         signal: abort.signal,
       });
-      if (!response.ok || !response.body)
+      if (!response.ok || !response.body) {
+        refused = !response.ok;
         throw new Error("Connection lost. Pair again if the backend restarted.");
+      }
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
       let buffer = "";
@@ -401,6 +419,12 @@ export function createBrowserClient(
       }
     } catch {
       if (!abort.signal.aborted) onFrame({ sequence, event: "disconnected" });
+    }
+    // A restarted backend forgets every session; retrying the old one would never connect.
+    // The page drops it and connects again, or asks to pair when pairing is required.
+    if (refused && (await forgotten())) {
+      onFrame({ sequence, event: "session-reset" });
+      return;
     }
     if (!abort.signal.aborted) {
       retryTimer = setTimeout(() => void stream(), retry);

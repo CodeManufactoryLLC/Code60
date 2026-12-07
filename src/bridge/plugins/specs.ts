@@ -1,0 +1,69 @@
+import { z } from "zod";
+import { parseValue, SPEC_STEPS, specListSchema, specSchema } from "../../contracts/index.js";
+import { pluginMethod } from "./method.js";
+import { pluginProjectFields, validPluginProject } from "./project.js";
+
+export {
+  canApproveSpecStep,
+  canWriteSpecStep,
+  currentSpecStep,
+  isSpecTool,
+  outdatedSpecSteps,
+  parseSpecToolArgs,
+  renderSpecAssistant,
+  renderSpecNew,
+  renderSpecResync,
+  renderSpecReviseStep,
+  renderSpecWriteStep,
+  SPEC_LANES,
+  SPEC_LIMITS,
+  SPEC_STEP_LABELS,
+  SPEC_STEPS,
+  type Spec,
+  type SpecList,
+  type SpecPlan,
+  type SpecPlanTask,
+  type SpecStep,
+  type SpecSteps,
+  type SpecSummary,
+  type SpecTool,
+  type SpecToolArgs,
+  type SpecToolResult,
+  specSchema,
+  unknownRequirementIds,
+  updatedSpecStep,
+} from "../../contracts/index.js";
+
+const id = z.string().uuid();
+const revision = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
+
+const identitySchema = z
+  .strictObject(pluginProjectFields)
+  .refine(validPluginProject, "Invalid project identity");
+const specRequestSchema = z
+  .strictObject({ ...pluginProjectFields, id })
+  .refine(validPluginProject, "Invalid project identity");
+/** Approves one draft step of the spec at `revision`; a newer revision means the chat changed it. */
+const approveSchema = z
+  .strictObject({ ...pluginProjectFields, id, revision, step: z.enum(SPEC_STEPS) })
+  .refine(validPluginProject, "Invalid project identity");
+
+export type SpecIdentity = z.infer<typeof identitySchema>;
+export type SpecRequest = z.infer<typeof specRequestSchema>;
+export type ApproveSpecStep = z.infer<typeof approveSchema>;
+
+const parseSpecIdentity = (value: unknown): SpecIdentity => parseValue(identitySchema, value);
+const parseSpecRequest = (value: unknown): SpecRequest => parseValue(specRequestSchema, value);
+const parseApproveSpecStep = (value: unknown): ApproveSpecStep => parseValue(approveSchema, value);
+
+/** Methods the Specs plugin answers through `plugin-call`. Chats write specs through MCP tools. */
+export const SPECS_METHODS = {
+  /** Specs of one open or recent project, newest first. */
+  list: pluginMethod(parseSpecIdentity, specListSchema),
+  /** One spec with every step. */
+  get: pluginMethod(parseSpecRequest, specSchema),
+  /** A person approves a draft step; agents have no way to call this. */
+  approve: pluginMethod(parseApproveSpecStep, specSchema),
+  /** Asks for confirmation; null when declined. */
+  delete: pluginMethod(parseSpecRequest, z.strictObject({ deleted: z.literal(true) }).nullable()),
+} as const;

@@ -6,6 +6,8 @@ import type {
   RecoveryActionResult,
   RunConfiguration,
   SequencedEvent,
+  SpecTool,
+  SpecToolResult,
   StartRequest,
 } from "../bridge/index.js";
 import {
@@ -15,9 +17,11 @@ import {
   isGithubWriteTool,
   isKnowledgeTool,
   isMcpControlTool,
+  isSpecTool,
   type McpControlTool,
   parseActivityContextArgs,
   parseGithubWriteTool,
+  parseSpecToolArgs,
   planMarkdown,
   type Review,
 } from "../bridge/index.js";
@@ -170,8 +174,24 @@ export interface HostChatToolsPorts {
   persistChatSoon(session: ChatSession): void;
   /** Serializes and rechecks that the chat is still current. */
   chatExclusive<T>(session: ChatSession, operation: () => Promise<T>): Promise<T>;
+  /** A spec tool call in the chat's own open project and its database (KB-ARCH-016 Specs). */
+  specTool(
+    name: SpecTool,
+    args: unknown,
+    scope: { project: string; epoch: number },
+  ): Promise<unknown>;
   /** Publishes a new snapshot. */
   changed(): void;
+}
+
+/** A spec chat with a spec works on that spec alone: it creates no other and changes no other. */
+function assertOwnSpec(own: string, name: SpecTool, args: unknown): void {
+  if (name === "code60_create_spec")
+    throw new Error(
+      `This chat works on spec ${own}. To start another spec, ask the person to select New spec on the Specs page.`,
+    );
+  if (name === "code60_update_spec" && parseSpecToolArgs(name, args).specId !== own)
+    throw new Error(`This chat works on spec ${own} and can change only that spec.`);
 }
 
 /** The authenticated MCP tools a project chat uses to dispatch and control its own workers. */
@@ -257,6 +277,23 @@ export class HostChatTools {
         this.ports.projects.current.state.workspace?.dir ?? null,
         signal,
       );
+    if (isSpecTool(name)) {
+      const project = this.ports.projects.current.state.workspace?.dir;
+      if (!project) throw new Error("Open a project before working on a spec");
+      // Relay mode refuses a write without the epoch, so pass the open database's. Spec writes
+      // already queue through the database write, so holding the chat queue here would deadlock.
+      const scope = { project, epoch: this.ports.projects.databaseEpoch };
+      const spec = session.spec;
+      if (spec?.id) assertOwnSpec(spec.id, name, args);
+      const result = await this.ports.specTool(name, args, scope);
+      // A spec chat started from New spec belongs to the spec it creates.
+      if (spec && !spec.id && name === "code60_create_spec") {
+        spec.id = (result as SpecToolResult).spec.id;
+        this.ports.persistChatSoon(session);
+        this.ports.changed();
+      }
+      return result;
+    }
     if (isActivityTool(name)) {
       const run = session.chat?.runs()[0];
       if (!run || run.stopping || !["running", "waiting"].includes(run.status))

@@ -57,6 +57,8 @@ export class ChatSession {
   reservations = 0;
   tasks: TaskContext[] = [];
   taskId: string | undefined;
+  /** Set on a spec chat; `id` is its spec once the chat created it or was started for it. */
+  spec: { id?: string | undefined } | undefined;
   /** Workers this chat dispatched and gave up by a rewind or restart. Presentation only. */
   readonly retiredWorkers = new Set<string>();
   saved: SavedChat | undefined;

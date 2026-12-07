@@ -10,14 +10,18 @@ import {
   parseValue,
   pluginMethodOf,
   pluginStates,
+  type SpecTool,
 } from "../../bridge/index.js";
 import { HostOpenSpec } from "./openspec/host.js";
 import type { PluginHostPorts } from "./ports.js";
+import { HostSpecs, type SpecToolScope } from "./specs/host.js";
+import { SPECS_MIGRATIONS } from "./specs/store.js";
 import type { PluginMigrations } from "./store.js";
 import { HostProjectTasks } from "./tasks/host.js";
 import { TASKS_MIGRATIONS } from "./tasks/store.js";
 
 export type { PluginHostPorts, PluginProjectIdentity } from "./ports.js";
+export type { SpecToolScope } from "./specs/host.js";
 export {
   migratePlugins,
   type PluginMigrations,
@@ -28,7 +32,7 @@ export {
 export { projectTaskStore } from "./tasks/store.js";
 
 /** Every plugin's table migrations, applied when a database is opened. */
-export const PLUGIN_MIGRATIONS: readonly PluginMigrations[] = [TASKS_MIGRATIONS];
+export const PLUGIN_MIGRATIONS: readonly PluginMigrations[] = [TASKS_MIGRATIONS, SPECS_MIGRATIONS];
 
 type Handlers<P extends PluginId> = {
   [M in PluginMethodName<P>]: (
@@ -62,6 +66,15 @@ function openSpecHandlers(ports: PluginHostPorts): Handlers<"openspec"> {
   };
 }
 
+function specsHandlers(host: HostSpecs): Handlers<"specs"> {
+  return {
+    list: (input) => host.list(input),
+    get: (input) => host.get(input),
+    approve: (input) => host.approve(input),
+    delete: (input) => host.delete(input),
+  };
+}
+
 /** Where Settings → Plugins choices are kept (the desktop preferences, not a database). */
 export interface PluginSwitchesStore {
   read(): Promise<PluginSwitches>;
@@ -89,6 +102,7 @@ export function preferenceSwitches(preferences: {
 export class HostPlugins {
   readonly #revisions: Partial<Record<PluginId, number>> = {};
   readonly #handlers: { [P in PluginId]: Handlers<P> };
+  readonly #specs: HostSpecs;
   readonly #switches: PluginSwitchesStore;
   readonly #changed: () => void;
   #saved: PluginSwitches = {};
@@ -119,9 +133,11 @@ export class HostPlugins {
         ports.changed();
       },
     });
+    this.#specs = new HostSpecs(scoped("specs"));
     this.#handlers = {
       tasks: tasksHandlers(scoped("tasks")),
       openspec: openSpecHandlers(scoped("openspec")),
+      specs: specsHandlers(this.#specs),
     };
   }
 
@@ -161,6 +177,17 @@ export class HostPlugins {
     if (!handler) throw new Error("Unknown method");
     const result = await handler(method.parse(call.input));
     return parseValue(method.result, result);
+  }
+
+  /**
+   * A project chat's spec tool call (KB-ARCH-016 Specs). The chat names no project: `scope` is
+   * the chat's own project and the database epoch it runs against.
+   */
+  async specTool(name: SpecTool, args: unknown, scope: SpecToolScope): Promise<unknown> {
+    await this.#loaded;
+    if (!this.states().specs)
+      throw new Error("Specs is turned off. Ask the person to turn it on in Settings → Plugins.");
+    return this.#specs.tool(name, args, scope);
   }
 
   /** Typed call for in-process callers such as tests. */

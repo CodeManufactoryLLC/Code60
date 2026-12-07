@@ -768,6 +768,7 @@ export const PAGE_CAPABILITIES = {
   chat: "projects",
   projects: "project-tasks",
   openspec: "openspec",
+  specs: "specs",
   tables: "data",
   advanced: "settings",
   "web-server": "web-server",
@@ -844,6 +845,10 @@ export const TOOL_CAPABILITIES: Record<string, string> = {
   code60_update_memory: "memory",
   code60_promote_memory: "memory",
   code60_forget_memory: "memory",
+  code60_create_spec: "specs",
+  code60_list_specs: "specs",
+  code60_read_spec: "specs",
+  code60_update_spec: "specs",
   code60_incident_list: "debugger",
   code60_incident_get: "debugger",
   code60_incident_probe: "debugger",
@@ -1027,9 +1032,9 @@ export const CAPABILITY_CATEGORIES: readonly CapabilityCategory[] = [
     kbId: "KB-REF-020",
     title: "Capabilities: Plugins",
     summary:
-      "Generated capability specs for Settings → Plugins, which switches first-party plugins on and off (KB-ARCH-016), and the Project Tasks and OpenSpec plugins.",
+      "Generated capability specs for Settings → Plugins, which switches first-party plugins on and off (KB-ARCH-016), and the Project Tasks, OpenSpec and Specs plugins.",
     tags: ["capabilities", "plugins", "settings", "reference"],
-    capabilities: ["plugins", "project-tasks", "openspec"],
+    capabilities: ["plugins", "project-tasks", "openspec", "specs"],
   },
 ];
 

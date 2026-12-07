@@ -65,11 +65,14 @@ export function ProjectPicker({
   projects,
   project,
   className,
+  inline = true,
   onChoose,
 }: {
   projects: readonly PluginProject[];
   project: PluginProject | undefined;
   className?: string | undefined;
+  /** The label beside the menu (the default), or above it. */
+  inline?: boolean;
   onChoose(key: string): void;
 }) {
   if (projects.length < 2 || !project) return null;
@@ -80,7 +83,7 @@ export function ProjectPicker({
   return (
     <Select
       labelText="Project"
-      inline
+      inline={inline}
       size="sm"
       {...(className ? { className } : {})}
       value={project.key}

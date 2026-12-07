@@ -718,9 +718,7 @@ export class ApplicationHost {
     });
     this.plugins = new HostPlugins({
       project: (identity) => this.taskProject(identity),
-      assertDatabase: (epoch) => {
-        this.assertDatabaseRequest(epoch);
-      },
+      assertDatabase: (epoch) => this.assertDatabaseRequest(epoch),
       write: (epoch, operation) => this.databaseWrite(epoch, operation),
       storage: () => this.requireDatabase().pluginStore(),
       confirm: (id, message) => this.dialogs.confirm(id, message),
@@ -997,6 +995,7 @@ export class ApplicationHost {
         this.chats.assertCapacity(session, ownReservation),
       liveView: (id) => this.runs.liveView(id),
       liveBatch: (id) => this.runs.liveBatch(id),
+      specTool: (name, args, scope) => this.plugins.specTool(name, args, scope),
       chatIntegration: (session, store, workspace) =>
         this.changes.chatIntegration(session, store, workspace),
       mergedEvents: (workspace, runId, live) => this.runs.mergedEvents(workspace, runId, live),

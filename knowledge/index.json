@@ -1,7 +1,7 @@
 {
   "$schema": "./schema.json",
   "schemaVersion": 1,
-  "generatedAt": "2026-12-05",
+  "generatedAt": "2026-12-06",
   "limits": {
     "maxLines": 150,
     "maxBytes": 10240,
@@ -805,10 +805,10 @@
       "kind": "adr",
       "status": "active",
       "summary": "Features can be packaged as first-party plugins that live in this repository and register through manifests known at build time; Code60 does not load outside plugin code at runtime.",
-      "updated": "2026-12-05",
+      "updated": "2026-12-06",
       "path": "knowledge/architecture/decisions/plugin-seam.md",
-      "lines": 115,
-      "bytes": 6440,
+      "lines": 122,
+      "bytes": 8021,
       "code_refs": [
         "src/contracts/navigation.ts",
         "src/contracts/knowledge.ts",
@@ -816,7 +816,10 @@
         "src/application/controller.ts",
         "src/application/plugins/tasks/host.ts",
         "src/application/plugins/openspec/host.ts",
+        "src/application/plugins/specs/host.ts",
         "src/renderer/app-pages.tsx",
+        "src/renderer/spec-chat.tsx",
+        "src/contracts/spec-prompts.ts",
         "test/boundaries.test.ts"
       ],
       "related": [
@@ -1722,11 +1725,11 @@
       "domain": "reference",
       "kind": "reference",
       "status": "active",
-      "summary": "Generated capability specs for Settings → Plugins, which switches first-party plugins on and off (KB-ARCH-016), and the Project Tasks and OpenSpec plugins.",
+      "summary": "Generated capability specs for Settings → Plugins, which switches first-party plugins on and off (KB-ARCH-016), and the Project Tasks, OpenSpec and Specs plugins.",
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/plugins.md",
-      "lines": 66,
-      "bytes": 5024,
+      "lines": 80,
+      "bytes": 7392,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
