@@ -188,7 +188,8 @@ export function SpecsPage({
     <main className={chat ? "specs-page specs-page--chat" : "specs-page"} aria-label="Specs">
       {chat && (
         <aside className="specs-chat chat-conversations" aria-labelledby="specs-chat-heading">
-          <h2 id="specs-chat-heading" className="specs-chat-heading">
+          {/* Named for screen readers only, so the chat has the panel's full height. */}
+          <h2 id="specs-chat-heading" className="sr-only">
             Spec assistant
           </h2>
           {chatProject ? (
@@ -581,7 +582,9 @@ function StepContent({
     case "requirements":
       return (
         <table className="specs-table">
-          <thead>
+          {/* No visible header row: the ids and titles speak for themselves. Screen readers still
+              get the column names. */}
+          <thead className="sr-only">
             <tr>
               <th scope="col">ID</th>
               <th scope="col">Requirement</th>
@@ -596,7 +599,7 @@ function StepContent({
                   <span className="specs-requirement-title">{requirement.title}</span>
                   <span className="specs-requirement-text">{requirement.text}</span>
                 </td>
-                <td>{requirement.section}</td>
+                <td className="specs-section">{requirement.section}</td>
               </tr>
             ))}
           </tbody>
@@ -622,37 +625,38 @@ function StepContent({
   }
 }
 
-/** Lanes down the side, stages across the top: tasks in one column run at the same time. */
+/** Stages down the side, lanes across the top: tasks in one row run at the same time. */
 function PlanGrid({ plan }: { plan: NonNullable<Spec["plan"]> }) {
   const grid = planGrid(plan);
   return (
     <div className="specs-plan">
-      <table className="specs-plan-grid" aria-label="Plan by lane and stage">
-        <thead>
-          <tr className="specs-plan-head">
-            <th scope="col" className="specs-plan-lane">
-              Lane
+      <table className="specs-plan-grid" aria-label="Plan by stage and lane">
+        {/* No visible header row: the cards' columns speak for themselves. Screen readers still get
+            the lane names. */}
+        <thead className="sr-only">
+          <tr>
+            <th scope="col" className="specs-plan-stage">
+              Stage
             </th>
-            {grid.stages.map((stage, index) => (
-              // biome-ignore lint/suspicious/noArrayIndexKey: stage names may repeat, and stages keep their order.
-              <th scope="col" key={index} className="specs-plan-stage">
-                <span className="specs-plan-stage-name">
-                  Stage {index + 1}: {stage}
-                </span>
+            {grid.lanes.map((lane) => (
+              <th scope="col" key={lane} className="specs-plan-lane">
+                {lane}
               </th>
             ))}
           </tr>
         </thead>
         <tbody>
-          {grid.lanes.map((lane, laneIndex) => (
-            <tr key={lane}>
-              <th scope="row" className="specs-plan-lane">
-                {lane}
+          {grid.stages.map((stage, stageIndex) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: stage names may repeat, and stages keep their order.
+            <tr key={stageIndex}>
+              <th scope="row" className="specs-plan-stage">
+                <span className="specs-plan-stage-name">
+                  {stageIndex + 1}. {stage}
+                </span>
               </th>
-              {grid.cells[laneIndex]?.map((tasks, stageIndex) => (
-                // biome-ignore lint/suspicious/noArrayIndexKey: a cell is identified by its stage.
-                <td key={stageIndex} className="specs-plan-cell">
-                  {tasks.map((task) => (
+              {grid.lanes.map((lane, laneIndex) => (
+                <td key={lane} className="specs-plan-cell">
+                  {grid.cells[laneIndex]?.[stageIndex]?.map((task) => (
                     <div key={task.id} className="specs-plan-task">
                       {/* Cards share one height, so a long title is cut at three lines and shown
                           whole on hover. */}

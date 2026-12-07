@@ -471,9 +471,10 @@ describe("Specs page with the spec assistant", () => {
     const page = setup({}, true, {}, chat);
     const tree = await page.load();
     expect(chat.bar).toHaveBeenLastCalledWith(projectId, first.id);
-    expect(text(tree.find((node) => node.props.id === "specs-chat-heading"))).toBe(
-      "Spec assistant",
-    );
+    // The chat's name is for screen readers only, so the chat has the panel's full height.
+    const heading = tree.find((node) => node.props.id === "specs-chat-heading");
+    expect(text(heading)).toBe("Spec assistant");
+    expect(heading?.props.className).toBe("sr-only");
     expect(page.find(SpecView)?.request).toMatchObject({ status: "ready" });
   });
 

@@ -187,18 +187,33 @@ describe("Spec view", () => {
     expect(html).not.toContain("—");
   });
 
-  it("shows the plan as lanes against stages", () => {
+  it("lists requirements with no visible header row", () => {
+    const html = render({ ...spec, steps: steps("approved", "draft") });
+    // The column names stay for screen readers only.
+    expect(html).toContain('<thead class="sr-only"><tr><th scope="col">ID</th>');
+    expect(html).toContain('<td class="specs-id">REQ-1.1</td>');
+    expect(html).toMatch(/<td class="specs-section">[^<]+<\/td>/);
+  });
+
+  it("shows the plan as stages against lanes", () => {
     const html = render({
       ...spec,
       plan,
       steps: steps("approved", "approved", "approved", "draft"),
     });
-    expect(html).toContain("Stage 1: Foundations");
-    expect(html).toContain("Stage 2: Build");
+    expect(html).toContain('<thead class="sr-only">');
+    expect(html).not.toContain("Stage 1");
     // A stage heading is only its name: no task count.
     expect(html).not.toContain("2 at once");
     expect(html).not.toContain("specs-plan-dots");
-    expect([...html.matchAll(/<th scope="row"[^>]*>([^<]+)</g)].map((m) => m[1])).toEqual([
+    // Stages run down the side, in order. Lanes are the columns, named only for screen readers.
+    const cells = (pattern: RegExp) =>
+      [...html.matchAll(pattern)].map((m) => m[1]?.replace(/<!-- -->/g, ""));
+    expect(cells(/<th scope="row"[^>]*><span[^>]*>(.+?)<\/span>/g)).toEqual([
+      "1. Foundations",
+      "2. Build",
+    ]);
+    expect(cells(/<th scope="col" class="specs-plan-lane">([^<]+)</g)).toEqual([
       "Lane A",
       "Lane B",
       "Lane C",

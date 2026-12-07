@@ -1,6 +1,9 @@
 @use '@carbon/react/scss/type';
 @use '@carbon/react/scss/spacing' as space;
 
+// The spec assistant chat's width. The spec, and the header's pickers, start past it.
+$chat-width: min(30rem, 45vw);
+
 @layer carbon-app {
   .specs-page {
     @include type.type-style('body-01');
@@ -38,37 +41,42 @@
 
   // The spec assistant chat on the left and the open spec on the right. The spec takes its full
   // height and the page is its one scroll; the chat stays in view beside it and scrolls as a chat
-  // does.
+  // does. The spec starts past the chat, which sits outside the page's flow (below).
   .specs-page--chat {
     flex-direction: row;
     align-items: flex-start;
-    gap: space.$spacing-06;
+    padding-inline-start: calc(#{$chat-width} + #{space.$spacing-06});
     overflow-y: auto;
 
     @media (max-width: 66rem) {
       flex-direction: column;
       align-items: stretch;
+      gap: space.$spacing-06;
+      padding-inline-start: 0;
     }
   }
 
-  // The chat stays in view while the page scrolls the spec. The page prefix outweighs the app's
-  // own chat panel rule, which sets its position.
+  // The chat runs from 40px below the panel's top to its bottom, beside the header as well as the
+  // spec, and stays in view while the page scrolls the spec. Its position is the panel's, so the
+  // page's scroll does not move or clip it. The page prefix outweighs the app's own chat panel rule.
   .specs-page--chat > .specs-chat.chat-conversations {
-    position: sticky;
-    inset-block-start: 0;
+    position: absolute;
+    inset-block: space.$spacing-08 0;
+    inset-inline-start: 0;
+    block-size: auto;
 
     @media (max-width: 66rem) {
       position: static;
+      block-size: 60dvh;
     }
   }
 
   .specs-chat.chat-conversations {
     display: flex;
-    flex: 0 0 24rem;
+    flex: 0 0 $chat-width;
     flex-direction: column;
-    inline-size: 24rem;
+    inline-size: $chat-width;
     block-size: 100%;
-    max-inline-size: min(28rem, 45vw);
     min-block-size: 0;
     border-inline-end: 1px solid var(--cds-border-subtle-01);
     background: var(--cds-background);
@@ -106,14 +114,6 @@
 
   .specs-page--chat > .specs-main {
     padding-inline-end: space.$spacing-03;
-  }
-
-  .specs-chat-heading {
-    @include type.type-style('heading-compact-01');
-    flex: none;
-    margin: 0;
-    padding: space.$spacing-04 space.$spacing-05;
-    border-block-end: 1px solid var(--cds-border-subtle-01);
   }
 
   .specs-chat-start,
@@ -184,8 +184,19 @@
   .page-panel .content-page-heading:has(.specs-selectors--chat) {
     column-gap: space.$spacing-06;
 
+    // The title keeps the chat's width so the pickers start at the spec's edge, and shows no
+    // text: the chat fills that space. Screen readers still read it.
     > .content-page-title {
-      flex: 0 0 min(24rem, 45vw);
+      flex: 0 0 $chat-width;
+
+      > .page-title-text {
+        position: absolute;
+        overflow: hidden;
+        inline-size: 1px;
+        block-size: 1px;
+        clip-path: inset(50%);
+        white-space: nowrap;
+      }
     }
 
     > .content-page-header-actions {
@@ -481,6 +492,12 @@
     white-space: nowrap;
   }
 
+  // A requirement's section, as wide as its longest name and never broken.
+  .specs-section {
+    inline-size: 1%;
+    white-space: nowrap;
+  }
+
   .specs-requirement-title {
     display: block;
   }
@@ -504,7 +521,7 @@
     margin: 0 0 space.$spacing-02;
   }
 
-  // Lanes against stages, with no frame of its own; it scrolls sideways on narrow windows.
+  // Stages against lanes, with no frame of its own; it scrolls sideways on narrow windows.
   .specs-plan {
     overflow-x: auto;
   }
@@ -520,45 +537,38 @@
       text-align: start;
     }
 
-    // Lanes have no lines between them; each lane's name sits at the middle of its row.
-    tbody .specs-plan-lane {
+    // Stages have no lines between them; each stage's name sits at the middle of its row.
+    tbody .specs-plan-stage {
       vertical-align: middle;
     }
 
-    // The first lane's cards sit as far below the stage headings as lanes sit apart (12px); its
+    // The first stage's cards sit 24px below the tabs, so the plan has room under them; its
     // name moves down by the same amount so it stays level with them.
     tbody tr:first-child {
       > .specs-plan-cell {
-        padding-block-start: space.$spacing-04;
+        padding-block-start: space.$spacing-06;
       }
 
-      > .specs-plan-lane {
-        padding-block-start: space.$spacing-04 + space.$spacing-03;
+      > .specs-plan-stage {
+        padding-block-start: space.$spacing-06 + space.$spacing-03;
       }
     }
   }
 
-  // The same colour as the selected tab above it, so the Plan tab runs into the plan's headings.
-  .specs-plan-head {
-    background: var(--cds-layer-01);
-  }
-
-  // The lane column is as wide as its longest name; the stages share the rest.
-  .specs-plan-lane {
+  // The stage column is as wide as its longest name; the lanes share the rest.
+  .specs-plan-stage {
     @include type.type-style('heading-compact-01');
     inline-size: 1%;
     padding: space.$spacing-04 space.$spacing-05;
     white-space: nowrap;
   }
 
-  .specs-plan-stage {
-    min-inline-size: 12rem;
+  .specs-plan-lane {
+    @include type.type-style('heading-compact-01');
     padding: space.$spacing-04 space.$spacing-05;
   }
 
-
   .specs-plan-stage-name {
-    @include type.type-style('heading-compact-01');
     display: block;
   }
 
