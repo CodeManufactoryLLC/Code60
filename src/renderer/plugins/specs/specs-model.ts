@@ -22,6 +22,8 @@ export interface TrackerStep {
   label: string;
   number: number;
   state: TrackerState;
+  /** An earlier step was saved after this one was written. */
+  outdated: boolean;
 }
 
 export function trackerSteps(steps: SpecSteps): TrackerStep[] {
@@ -31,6 +33,7 @@ export function trackerSteps(steps: SpecSteps): TrackerStep[] {
     label: SPEC_STEP_LABELS[step],
     number: index + 1,
     state: steps[step].status === "approved" ? "approved" : step === current ? "current" : "later",
+    outdated: steps[step].outdated === true,
   }));
 }
 

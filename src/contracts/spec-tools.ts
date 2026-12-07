@@ -253,7 +253,7 @@ export const MCP_SPEC_TOOL_DEFINITIONS = [
     name: "code60_update_spec" as const,
     title: "Write a spec step",
     description:
-      "Write one step of a spec as a draft: intent, requirements, design or plan. Supply exactly one of them, with the latest revision. A step can be written only after every earlier step is approved. Writing a step that was approved returns it, and every later approved step, to draft. Requirements use EARS form. Design sections and plan tasks must name only requirement ids the spec has. In the plan, tasks in one stage run at the same time, so a task can only need tasks from earlier stages. After saving, tell the person to review and approve the step on the Specs page, and end your turn.",
+      "Write one step of a spec as a draft: intent, requirements, design or plan. Supply exactly one of them, with the latest revision. A step can be written only after every earlier step is approved. Writing a step returns it to draft, and returns every later step that has content to draft with outdated set until it is written again or approved. Requirements use EARS form. Design sections and plan tasks must name only requirement ids the spec has. In the plan, tasks in one stage run at the same time, so a task can only need tasks from earlier stages. After saving, tell the person to review and approve the step on the Specs page, and end your turn.",
     properties: {
       specId: specIdInput,
       revision: {

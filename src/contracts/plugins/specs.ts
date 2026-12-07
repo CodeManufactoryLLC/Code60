@@ -184,6 +184,11 @@ const timestamp = z.string().max(64);
 export const specStepStateSchema = z.strictObject({
   status: z.enum(SPEC_STEP_STATUSES),
   approvedAt: timestamp.optional(),
+  /**
+   * An earlier step was saved after this one, so it may no longer match. Set on later steps that
+   * have content; cleared when this step is saved again or approved.
+   */
+  outdated: z.literal(true).optional(),
 });
 export type SpecStepState = z.infer<typeof specStepStateSchema>;
 export const specStepsSchema = z.strictObject({
@@ -266,7 +271,7 @@ export const SPECS_PLUGIN = {
     prerequisite: "database",
     agentAccess: "existing-tools",
     limitations:
-      "Stored in the connected database and keyed by project path. Up to 200 specs per project, 120-character titles and a 2,000-character intent. Up to 100 requirements, 40 design sections, and 100 plan tasks in up to 12 stages and 12 lanes, named Lane A to Lane L so a line of work keeps its lane across stages; a task can only need tasks from earlier stages, because tasks in one stage run at the same time. Design sections and plan tasks can only name requirements the spec has. Project chats can create, list, read and update specs in their own project; Relay, Custom Assistants and workers cannot. A chat can write a step only after every earlier step is approved, and no agent can approve a step. Each spec has one spec assistant chat in the project open in Code60; it cannot create a second spec or change another spec. The step controls wait while the chat is working. Changing a step returns it and every later approved step to draft. Running an approved plan is not part of Specs yet.",
+      "Stored in the connected database and keyed by project path. Up to 200 specs per project, 120-character titles and a 2,000-character intent. Up to 100 requirements, 40 design sections, and 100 plan tasks in up to 12 stages and 12 lanes, named Lane A to Lane L so a line of work keeps its lane across stages; a task can only need tasks from earlier stages, because tasks in one stage run at the same time. Design sections and plan tasks can only name requirements the spec has. Project chats can create, list, read and update specs in their own project; Relay, Custom Assistants and workers cannot. A chat can write a step only after every earlier step is approved, and no agent can approve a step. Each spec has one spec assistant chat in the project open in Code60; it cannot create a second spec or change another spec. The step controls wait while the chat is working. Changing a step returns it to draft, and returns every later step that has content to draft with a warning on its tab until it is written again or approved. Running an approved plan is not part of Specs yet.",
     confirmation: "Deleting a spec requires browser confirmation.",
     status: "experimental",
   },

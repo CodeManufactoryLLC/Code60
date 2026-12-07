@@ -16,6 +16,7 @@ import {
   DropdownMenu,
   ErrorNotice,
   errorMessage,
+  Icon,
   PageTitle,
   Textarea,
 } from "../../kit.js";
@@ -325,6 +326,9 @@ interface ChatRequest {
   send(text: string): void;
 }
 
+/** Shown on a step's tab when an earlier step was saved after it. */
+const OUTDATED = "An earlier step changed after this one was written. Review it again.";
+
 /** Why the step controls wait when the spec has no chat. While the chat works they just wait. */
 const NO_CHAT = "Start the spec chat to use these controls.";
 
@@ -419,6 +423,7 @@ export function SpecView({
             aria-controls="specs-panel"
             tabIndex={entry.step === step ? 0 : -1}
             className={`specs-tab specs-tab--${entry.state}`}
+            data-tooltip={entry.outdated ? OUTDATED : undefined}
             onClick={() => setStep(entry.step)}
             onKeyDown={onKeyDown}
           >
@@ -429,6 +434,12 @@ export function SpecView({
               </span>
               {entry.label}
             </span>
+            {entry.outdated && (
+              <>
+                <Icon name="warning--alt--filled" className="carbon-icon specs-tab-warning" />
+                <span className="sr-only">. {OUTDATED}</span>
+              </>
+            )}
           </button>
         ))}
       </div>
@@ -439,7 +450,6 @@ export function SpecView({
         className="specs-panel"
       >
         <div className="specs-panel-head">
-          <h3>{label}</h3>
           {note.kind === "text" && <p className="specs-note">{note.text}</p>}
           {note.kind === "write" && !request && (
             <p className="specs-note">Ask the chat to write this step.</p>

@@ -144,6 +144,14 @@ describe("Specs model", () => {
     expect(needsText(plan.stages[1]?.tasks[0] as never)).toBe("Needs T1");
   });
 
+  it("marks steps an earlier change left out of date", () => {
+    const value = {
+      ...steps("approved", "draft", "draft"),
+      design: { status: "draft", outdated: true },
+    } as const;
+    expect(trackerSteps(value).map((step) => step.outdated)).toEqual([false, false, true, false]);
+  });
+
   it("moves between steps with arrow, Home and End keys", () => {
     expect(movedStep("intent", "ArrowLeft")).toBe("plan");
     expect(movedStep("plan", "ArrowRight")).toBe("intent");
@@ -154,10 +162,31 @@ describe("Specs model", () => {
 });
 
 describe("Spec view", () => {
+  it("puts a warning on each tab an earlier change left out of date", () => {
+    const html = render({
+      ...spec,
+      steps: {
+        ...spec.steps,
+        design: { status: "draft", outdated: true },
+        plan: { status: "draft", outdated: true },
+      },
+    });
+    expect(html.match(/specs-tab-warning/g)).toHaveLength(2);
+    const design = html.slice(
+      html.indexOf('id="specs-tab-design"'),
+      html.indexOf('id="specs-tab-plan"'),
+    );
+    expect(design).toContain("specs-tab-warning");
+    expect(design).toContain("An earlier step changed after this one was written.");
+  });
+
   it("opens on the step that needs review, with Approve and its design", () => {
     const html = render(spec);
     expect(html).toContain('<h2 class="specs-title">Inbox and desktop alerts</h2>');
     expect(html).not.toContain("steps approved");
+    // The tab names the step; the panel repeats no heading.
+    expect(html).not.toContain("<h3");
+    expect(html).not.toContain("specs-tab-warning");
     expect(
       [...html.matchAll(/role="tab"[^>]*aria-selected="(true|false)"/g)].map((m) => m[1]),
     ).toEqual(["false", "false", "true", "false"]);

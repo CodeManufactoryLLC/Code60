@@ -156,9 +156,26 @@ describe("Specs", () => {
     });
     expect(rewritten.spec.title).toBe("Desktop alerts");
     expect(rewritten.spec.steps.intent).toEqual({ status: "draft" });
-    expect(rewritten.spec.steps.requirements).toEqual({ status: "draft" });
+    // Later steps with content are marked out of date; empty ones are left alone.
+    expect(rewritten.spec.steps.requirements).toEqual({ status: "draft", outdated: true });
+    expect(rewritten.spec.steps.design).toEqual({ status: "empty" });
     // The requirements stay as a draft to review again, not deleted.
     expect(rewritten.spec.requirements).toHaveLength(2);
+    // Writing the step again clears the mark, and so does approving it as it is.
+    const intentAgain = await approve(rewritten.spec, "intent");
+    const rewrittenRequirements = await tool("code60_update_spec", {
+      specId: intentAgain.id,
+      revision: intentAgain.revision,
+      requirements,
+    });
+    expect(rewrittenRequirements.spec.steps.requirements).toEqual({ status: "draft" });
+    const again = await tool("code60_update_spec", {
+      specId: intentAgain.id,
+      revision: rewrittenRequirements.spec.revision,
+      intent: "Alert me on the desktop and by email.",
+    });
+    const reapproved = await approve(await approve(again.spec, "intent"), "requirements");
+    expect(reapproved.steps.requirements.outdated).toBeUndefined();
   });
 
   it("refuses stale revisions from the chat and from the page", async () => {

@@ -189,9 +189,10 @@ export class HostSpecs {
       const at = this.ports.now();
       const later = SPEC_STEPS.slice(SPEC_STEPS.indexOf(step) + 1);
       const steps: SpecSteps = { ...spec.steps, [step]: { status: "draft" } };
-      // A change reopens every later step a person approved; later drafts stay drafts.
+      // A change reopens every later step that has content and marks it out of date, until the
+      // chat writes it again or the person approves it as it is.
       for (const each of later)
-        if (steps[each].status === "approved") steps[each] = { status: "draft" };
+        if (steps[each].status !== "empty") steps[each] = { status: "draft", outdated: true };
       const next: Spec = {
         ...spec,
         title: request.title ?? spec.title,
