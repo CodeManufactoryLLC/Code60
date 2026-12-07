@@ -36,16 +36,29 @@
     margin: space.$spacing-02 0 space.$spacing-03;
   }
 
-  // The spec assistant chat on the left and the open spec on the right, each filling the page's
-  // height. The chat scrolls as a chat does; the spec column is the page's one other scroll.
+  // The spec assistant chat on the left and the open spec on the right. The spec takes its full
+  // height and the page is its one scroll; the chat stays in view beside it and scrolls as a chat
+  // does.
   .specs-page--chat {
     flex-direction: row;
-    align-items: stretch;
+    align-items: flex-start;
     gap: space.$spacing-06;
+    overflow-y: auto;
 
     @media (max-width: 66rem) {
       flex-direction: column;
-      overflow-y: auto;
+      align-items: stretch;
+    }
+  }
+
+  // The chat stays in view while the page scrolls the spec. The page prefix outweighs the app's
+  // own chat panel rule, which sets its position.
+  .specs-page--chat > .specs-chat.chat-conversations {
+    position: sticky;
+    inset-block-start: 0;
+
+    @media (max-width: 66rem) {
+      position: static;
     }
   }
 
@@ -54,6 +67,7 @@
     flex: 0 0 24rem;
     flex-direction: column;
     inline-size: 24rem;
+    block-size: 100%;
     max-inline-size: min(28rem, 45vw);
     min-block-size: 0;
     border-inline-end: 1px solid var(--cds-border-subtle-01);
@@ -91,13 +105,7 @@
   }
 
   .specs-page--chat > .specs-main {
-    min-block-size: 0;
-    overflow-y: auto;
     padding-inline-end: space.$spacing-03;
-
-    @media (max-width: 66rem) {
-      overflow-y: visible;
-    }
   }
 
   .specs-chat-heading {
