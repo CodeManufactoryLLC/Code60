@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type { ApplicationClient } from "../bridge/index.js";
-import { handleTerminalKeyEvent, TerminalPanel } from "./terminal-panel.js";
+import { createTrailing, handleTerminalKeyEvent, TerminalPanel } from "./terminal-panel.js";
 
 describe("TerminalPanel", () => {
   it("renders accessible terminal header and starting viewport", () => {
@@ -123,5 +123,58 @@ describe("TerminalPanel", () => {
       },
     );
     expect(globalShortcut).toBe(false);
+  });
+
+  it("tells the shell only the size a resize settles on", () => {
+    const pending = new Map<number, () => void>();
+    let next = 0;
+    const timers = {
+      set: (callback: () => void) => {
+        pending.set(++next, callback);
+        return next;
+      },
+      clear: (handle: unknown) => void pending.delete(handle as number),
+    };
+    const fire = () => {
+      const callbacks = [...pending.values()];
+      pending.clear();
+      for (const callback of callbacks) callback();
+    };
+    const sent: number[] = [];
+    const settled = createTrailing<number>((cols) => sent.push(cols), 100, timers);
+    settled.push(80);
+    settled.push(81);
+    settled.push(82);
+    expect(pending.size).toBe(1);
+    fire();
+    expect(sent).toEqual([82]);
+    settled.push(90);
+    settled.cancel();
+    settled.cancel();
+    fire();
+    expect(sent).toEqual([82]);
+    settled.push(91);
+    fire();
+    expect(sent).toEqual([82, 91]);
+  });
+
+  it("waits on the real clock by default", () => {
+    vi.useFakeTimers();
+    try {
+      const run = vi.fn();
+      const settled = createTrailing<number>(run, 100);
+      settled.push(1);
+      settled.push(2);
+      vi.advanceTimersByTime(99);
+      expect(run).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      expect(run).toHaveBeenCalledExactlyOnceWith(2);
+      settled.push(3);
+      settled.cancel();
+      vi.advanceTimersByTime(200);
+      expect(run).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

@@ -333,3 +333,17 @@ it("disables focus highlight borders and removes the Focus highlight border pref
   expect(accent).toContain("--cds-focus-inverse: transparent");
   expect(accent).toContain("--cds-button-focus-color: transparent");
 });
+
+it("keeps the resize-driven title bar environment variables out of every style sheet", () => {
+  // One of them changes on every step of a window resize, and each change restyles the whole
+  // page; src/renderer/title-bar-area.ts publishes the insets instead.
+  const root = new URL("../src/renderer/", import.meta.url);
+  const sheets = readdirSync(root, { recursive: true, encoding: "utf8" }).filter((file) =>
+    /\.s?css$/.test(file),
+  );
+  expect(sheets.length).toBeGreaterThan(10);
+  const offenders = sheets.filter((file) =>
+    /env\(\s*titlebar-area/.test(readFileSync(new URL(file, root), "utf8")),
+  );
+  expect(offenders).toEqual([]);
+});

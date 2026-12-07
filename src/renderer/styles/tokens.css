@@ -45,10 +45,15 @@
   --navigation-hover-delay: 20ms;
   --ease: cubic-bezier(0.2, 0, 0, 1);
   --icon-size: 16px;
-  /* The native window controls overlay the top of the window; these are the space they take. */
-  --titlebar-left: env(titlebar-area-x, 0px);
-  --titlebar-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw));
-  --titlebar-height: env(titlebar-area-height, 0px);
+  /*
+   * The native window controls overlay the top of the window; these are the space they take.
+   * title-bar-area.ts sets them in the desktop app. Do not read the titlebar-area-* environment
+   * variables in a style sheet: one of them changes on every step of a window resize, and each
+   * change restyles the whole page.
+   */
+  --titlebar-left: 0px;
+  --titlebar-right: 0px;
+  --titlebar-height: 0px;
   --app-bottom-padding: 4px;
   --app-footer-content-height: max(
     20px,
