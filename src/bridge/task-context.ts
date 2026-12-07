@@ -54,5 +54,7 @@ export const savedChatSchema = z.strictObject({
   retiredWorkers: z.array(runIdSchema).max(10_000).optional(),
   /** Absent in chats saved before conversations had their own working tree. */
   integration: chatIntegrationSchema.optional(),
+  /** A spec chat on the Specs page, with the spec it created once it has one. */
+  spec: z.strictObject({ id: z.string().uuid().optional() }).optional(),
 });
 export type SavedChat = z.infer<typeof savedChatSchema>;

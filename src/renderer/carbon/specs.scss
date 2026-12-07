@@ -37,74 +37,145 @@
     margin: space.$spacing-02 0 space.$spacing-03;
   }
 
-  // The list of specs, with the selected one beside it. One page scroll.
-  .specs-body {
-    display: grid;
-    grid-template-columns: minmax(12rem, 18rem) minmax(0, 1fr);
-    gap: space.$spacing-05;
-    align-items: start;
+  // The spec assistant chat on the left and the open spec on the right, each filling the page's
+  // height. The chat scrolls as a chat does; the spec column is the page's one other scroll.
+  .specs-page--chat {
+    flex-direction: row;
+    align-items: stretch;
+    gap: space.$spacing-06;
 
     @media (max-width: 66rem) {
-      grid-template-columns: minmax(0, 1fr);
+      flex-direction: column;
+      overflow-y: auto;
     }
   }
 
-  .specs-list ul {
-    margin: 0;
-    padding: 0;
-    list-style: none;
-    border: 1px solid var(--cds-border-subtle-01);
-  }
-
-  .specs-row {
+  .specs-chat.chat-conversations {
     display: flex;
-    align-items: stretch;
-    border-block-end: 1px solid var(--cds-border-subtle-01);
-    background: var(--cds-layer-01);
+    flex: 0 0 24rem;
+    flex-direction: column;
+    inline-size: 24rem;
+    max-inline-size: min(28rem, 45vw);
+    min-block-size: 0;
+    border-inline-end: 1px solid var(--cds-border-subtle-01);
+    background: var(--cds-background);
+    overflow: hidden;
+    --cds-chat-prompt-background: var(--cds-field-01);
 
-    &:last-child {
-      border-block-end: 0;
+    > .orchestration-chat-page {
+      flex: 1 1 auto;
+      min-block-size: 0;
+      min-inline-size: 0;
+    }
+
+    .content-page-heading {
+      padding: space.$spacing-03 space.$spacing-04 space.$spacing-02;
+      border-block-end: 1px solid var(--cds-border-subtle-01);
+    }
+
+    .content-page-title {
+      @include type.type-style('heading-compact-01');
+      min-inline-size: 0;
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
+
+    @media (max-width: 66rem) {
+      flex: 0 0 auto;
+      inline-size: 100%;
+      max-inline-size: none;
+      block-size: 60dvh;
+      border-inline-end: 0;
+      border-block-end: 1px solid var(--cds-border-subtle-01);
     }
   }
 
-  .specs-item {
+  .specs-page--chat > .specs-main {
+    min-block-size: 0;
+    overflow-y: auto;
+    padding-inline-end: space.$spacing-03;
+
+    @media (max-width: 66rem) {
+      overflow-y: visible;
+    }
+  }
+
+  .specs-chat-heading {
+    @include type.type-style('heading-compact-01');
+    flex: none;
+    margin: 0;
+    padding: space.$spacing-04 space.$spacing-05;
+    border-block-end: 1px solid var(--cds-border-subtle-01);
+  }
+
+  .specs-chat-start,
+  .specs-chat-note {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: space.$spacing-05;
+    margin: 0;
+    padding: space.$spacing-06;
+    color: var(--cds-text-secondary);
+  }
+
+  .specs-chat-error {
+    color: var(--cds-text-error);
+  }
+
+  .specs-main {
     display: flex;
     flex: 1;
     flex-direction: column;
-    align-items: flex-start;
-    gap: space.$spacing-01;
     min-width: 0;
-    padding: space.$spacing-03 space.$spacing-05;
-    border: 0;
-    color: var(--cds-text-primary);
-    background: transparent;
-    font: inherit;
-    text-align: start;
-    cursor: pointer;
 
-    &:hover {
-      background: var(--cds-layer-hover-01);
+    > .table-controls {
+      padding: 0;
+      margin: 0 0 space.$spacing-05;
     }
 
-    &:focus-visible {
-      outline: 2px solid var(--cds-focus);
-      outline-offset: -2px;
-    }
-
-    &[aria-current='true'] {
-      background: var(--cds-layer-selected-01);
-      box-shadow: inset 3px 0 0 var(--cds-border-interactive);
+    > .cds--inline-notification {
+      margin-block-end: space.$spacing-05;
     }
   }
 
-  .specs-item-name {
-    @include type.type-style('body-compact-01');
-    overflow-wrap: anywhere;
+  .specs-title-row {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: space.$spacing-03;
   }
 
-  .specs-item-detail {
-    @include type.type-style('label-01');
-    color: var(--cds-text-secondary);
+  .specs-panel-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: space.$spacing-03;
+  }
+
+  .specs-changes {
+    display: flex;
+    flex-direction: column;
+    gap: space.$spacing-04;
+  }
+
+  .specs-new {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: space.$spacing-05;
+    max-inline-size: 48rem;
+    padding: space.$spacing-07;
+    border: 1px solid var(--cds-border-subtle-01);
+    background: var(--cds-layer-01);
+
+    p {
+      margin: 0;
+    }
+
+    .cds--form-item {
+      inline-size: 100%;
+    }
   }
 
   .specs-details {

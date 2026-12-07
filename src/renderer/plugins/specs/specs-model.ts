@@ -1,5 +1,6 @@
 import {
   canApproveSpecStep,
+  canWriteSpecStep,
   currentSpecStep,
   SPEC_STEP_LABELS,
   SPEC_STEPS,
@@ -55,14 +56,20 @@ export function openingStep(steps: SpecSteps): SpecStep {
 export type StepNote =
   | { kind: "approve" }
   | { kind: "approved"; at: string | undefined }
+  | { kind: "write" }
   | { kind: "text"; text: string };
 
-/** What the panel shows beside a step: an Approve action, the approval time, or a short note. */
+/**
+ * What the panel shows beside a step: Approve for a draft, the approval time, Write for the next
+ * step the chat may write, or a short note.
+ */
 export function stepNote(steps: SpecSteps, step: SpecStep): StepNote {
   const state = steps[step];
   if (state.status === "approved") return { kind: "approved", at: state.approvedAt };
   if (state.status === "empty")
-    return { kind: "text", text: "The chat has not written this step." };
+    return canWriteSpecStep(steps, step)
+      ? { kind: "write" }
+      : { kind: "text", text: "Approve the earlier steps first." };
   if (canApproveSpecStep(steps, step)) return { kind: "approve" };
   return { kind: "text", text: "Approve the earlier steps first." };
 }

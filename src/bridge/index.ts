@@ -890,6 +890,8 @@ export interface OrchestrationChat {
   };
   restored?: boolean;
   taskId?: string;
+  /** Set on a spec chat, the chat beside a spec on the Specs page; `id` once it created its spec. */
+  spec?: { id?: string | undefined };
   title?: string;
   archived?: boolean;
   plans?: import("./plans.js").PlanSummary[];
@@ -954,7 +956,12 @@ const orchestrationChatActionSchema = z.discriminatedUnion("type", [
     answer: permissionAnswerSchema,
   }),
   z.strictObject({ type: z.literal("save-model-default"), id: runIdSchema }),
-  z.strictObject({ type: z.literal("new"), projectId: z.string().uuid().optional() }),
+  z.strictObject({
+    type: z.literal("new"),
+    projectId: z.string().uuid().optional(),
+    /** Starts a spec chat: for the spec `id`, or for a spec the chat will create. */
+    spec: z.strictObject({ id: z.string().uuid().optional() }).optional(),
+  }),
   z.strictObject({ type: z.literal("select"), id: configurationIdSchema }),
   z.strictObject({ type: z.literal("archive"), id: configurationIdSchema }),
   z.strictObject({

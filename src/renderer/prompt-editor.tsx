@@ -51,6 +51,7 @@ function initialExpandedDomains(): Record<PromptDomain, boolean> {
     memory: true,
     plan: true,
     review: true,
+    spec: false,
     task: true,
     utility: true,
     worker: true,

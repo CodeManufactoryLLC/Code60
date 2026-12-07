@@ -5,6 +5,7 @@ export * from "./logs.js";
 export * from "./memory.js";
 export * from "./memory-tools.js";
 export * from "./mission-control.js";
+export * from "./spec-prompts.js";
 export * from "./spec-tools.js";
 export * from "./usage.js";
 

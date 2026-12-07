@@ -120,8 +120,12 @@ describe("Specs model", () => {
     });
     expect(stepNote(steps("draft", "empty"), "requirements")).toEqual({
       kind: "text",
-      text: "The chat has not written this step.",
+      text: "Approve the earlier steps first.",
     });
+  });
+
+  it("offers Write for the next step once the step before it is approved", () => {
+    expect(stepNote(steps("approved", "empty"), "requirements")).toEqual({ kind: "write" });
   });
 
   it("lays out lanes in order of first use against stages", () => {

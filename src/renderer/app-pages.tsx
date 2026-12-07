@@ -65,6 +65,7 @@ import { sessionRows } from "./session-presentation.js";
 import { SessionsTable } from "./sessions.js";
 import { SettingsHomePage } from "./settings-home-page.js";
 import { SettingsPage } from "./settings-page.js";
+import { specChat } from "./spec-chat.js";
 import { SystemManagerPage } from "./system-manager.js";
 import { updateTabs } from "./tabs.js";
 import { TokenVisionPage } from "./token-vision-page.js";
@@ -594,6 +595,20 @@ export function AppPages(props: AppPagesProps) {
           snapshot={snapshot}
           active={!splash && tabs.active === "specs"}
           onOpenProject={() => void openProjectFolder()}
+          chat={specChat(
+            {
+              api,
+              state,
+              project,
+              navigation,
+              splash,
+              notify,
+              openReview: props.openReview,
+              onOpenFullChat: () =>
+                setTabs((current) => updateTabs(current, { type: "select", id: "chat" })),
+            },
+            !splash && tabs.active === "specs",
+          )}
         />
       ) : (
         <section className="welcome">

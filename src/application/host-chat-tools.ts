@@ -7,6 +7,7 @@ import type {
   RunConfiguration,
   SequencedEvent,
   SpecTool,
+  SpecToolResult,
   StartRequest,
 } from "../bridge/index.js";
 import {
@@ -20,6 +21,7 @@ import {
   type McpControlTool,
   parseActivityContextArgs,
   parseGithubWriteTool,
+  parseSpecToolArgs,
   planMarkdown,
   type Review,
 } from "../bridge/index.js";
@@ -182,6 +184,16 @@ export interface HostChatToolsPorts {
   changed(): void;
 }
 
+/** A spec chat with a spec works on that spec alone: it creates no other and changes no other. */
+function assertOwnSpec(own: string, name: SpecTool, args: unknown): void {
+  if (name === "code60_create_spec")
+    throw new Error(
+      `This chat works on spec ${own}. To start another spec, ask the person to select New spec on the Specs page.`,
+    );
+  if (name === "code60_update_spec" && parseSpecToolArgs(name, args).specId !== own)
+    throw new Error(`This chat works on spec ${own} and can change only that spec.`);
+}
+
 /** The authenticated MCP tools a project chat uses to dispatch and control its own workers. */
 export class HostChatTools {
   constructor(private readonly ports: HostChatToolsPorts) {}
@@ -271,7 +283,16 @@ export class HostChatTools {
       // Relay mode refuses a write without the epoch, so pass the open database's. Spec writes
       // already queue through the database write, so holding the chat queue here would deadlock.
       const scope = { project, epoch: this.ports.projects.databaseEpoch };
-      return this.ports.specTool(name, args, scope);
+      const spec = session.spec;
+      if (spec?.id) assertOwnSpec(spec.id, name, args);
+      const result = await this.ports.specTool(name, args, scope);
+      // A spec chat started from New spec belongs to the spec it creates.
+      if (spec && !spec.id && name === "code60_create_spec") {
+        spec.id = (result as SpecToolResult).spec.id;
+        this.ports.persistChatSoon(session);
+        this.ports.changed();
+      }
+      return result;
     }
     if (isActivityTool(name)) {
       const run = session.chat?.runs()[0];

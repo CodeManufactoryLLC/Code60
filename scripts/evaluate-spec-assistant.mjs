@@ -1,0 +1,52 @@
+#!/usr/bin/env node
+import { DatabaseSync } from "node:sqlite";
+import { parseControlArgs } from "../dist/application/mcp-control.js";
+import {
+  HostPlugins,
+  migratePlugins,
+  PLUGIN_MIGRATIONS,
+  sqliteStore,
+} from "../dist/application/plugins/index.js";
+import { planMarkdown } from "../dist/bridge/plans.js";
+import * as contracts from "../dist/contracts/index.js";
+import { runCheckedEval } from "./eval-live.mjs";
+import { cannedTools } from "./plan-gate.mjs";
+import { specAssistantCases, specHost } from "./spec-assistant.mjs";
+
+// Opt-in live eval (E14): does a spec chat write one step at a time and leave approval to the
+// person? Each case is one spec chat turn with Code60's own tool server attached. The spec tools
+// run Code60's Specs plugin on an in-memory database; every other tool answers from canned data.
+// Flags: see eval-live.mjs.
+
+// No plan is saved in these conversations; the plan tools answer that none exists.
+const plans = {
+  list: () => [],
+  get: () => {
+    throw new Error("Plan not found");
+  },
+  create: async () => {
+    throw new Error("Plans are not part of a spec chat");
+  },
+  update: async () => {
+    throw new Error("Plan not found");
+  },
+};
+
+await runCheckedEval(
+  "spec-assistant",
+  specAssistantCases(contracts, {
+    specs: () =>
+      specHost({ HostPlugins, migratePlugins, PLUGIN_MIGRATIONS, sqliteStore, DatabaseSync }),
+    canned: (also) =>
+      cannedTools(
+        {
+          parse: parseControlArgs,
+          isControl: contracts.isMcpControlTool,
+          plans,
+          planMarkdown,
+          activityTypes: contracts.ACTIVITY_TYPES,
+        },
+        { also },
+      ),
+  }),
+);

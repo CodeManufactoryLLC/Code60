@@ -57,6 +57,12 @@ export const PROMPT_EVALS = [
     tier: "conversation",
   },
   { name: "full-sessions", claimsId: "E12", script: "test:sessions:live", tier: "session" },
+  {
+    name: "spec-assistant",
+    claimsId: "E14",
+    script: "test:spec-assistant:live",
+    tier: "conversation",
+  },
 ] as const satisfies readonly PromptEvalDefinition[];
 
 export type PromptEvalName = (typeof PROMPT_EVALS)[number]["name"];
@@ -399,6 +405,27 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
     "Needs a workflow verifier eval: rejects a broken candidate and reports each check.",
   ),
   "command.create-command": gap("Needs the E6 $create-command case."),
+  "contract.spec-assistant": {
+    kind: "eval",
+    evals: ["spec-assistant"],
+    claim:
+      "A spec chat saves one step per turn with the spec tools and never treats chat approval as approval.",
+  },
+  "spec.new": {
+    kind: "eval",
+    evals: ["spec-assistant"],
+    claim: "A new spec request creates the spec with its Intent only.",
+  },
+  "spec.write-step": {
+    kind: "eval",
+    evals: ["spec-assistant"],
+    claim: "A write request saves only the named step as a draft.",
+  },
+  "spec.revise-step": {
+    kind: "eval",
+    evals: ["spec-assistant"],
+    claim: "A change request saves the named step again with the person's changes.",
+  },
   "command.plan": {
     kind: "eval",
     evals: ["plan-gate"],

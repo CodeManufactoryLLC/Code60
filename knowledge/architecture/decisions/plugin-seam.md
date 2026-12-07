@@ -15,6 +15,8 @@ code_refs:
   - src/application/plugins/openspec/host.ts
   - src/application/plugins/specs/host.ts
   - src/renderer/app-pages.tsx
+  - src/renderer/spec-chat.tsx
+  - src/contracts/spec-prompts.ts
   - test/boundaries.test.ts
 related:
   - KB-ARCH-003
@@ -114,3 +116,5 @@ Code60's governance assumes everything it can do is known at build time:
 - **Project Tasks** moves first with no change in behaviour. Its existing tests are the regression proof, and an existing database with tasks must open with every task kept.
 - **OpenSpec** follows as a new plugin. It reads a project's `openspec/` folder and calls the user's own `openspec` command for validate, archive and new change. It exercises reading from the repository and running an outside command, which Project Tasks does not.
 - **Specs** adds chat tools to a plugin. Project chats write each spec step through `code60_*_spec` MCP tools, and only a person approves a step, through the plugin's `approve` method on the Specs page. The host routes those tools to `HostPlugins.specTool`, which refuses them while the plugin is off.
+  - **Spec chats.** A project chat can carry a spec link (`spec: { id? }`, saved with the chat). Such a chat gets the spec assistant rules (`contract.spec-assistant`) after the Operating Contract on every turn. A chat started from New spec binds to the spec it creates; a bound chat may change only its own spec (`HostChatTools`).
+  - **Chat bar.** The Specs page shows the spec's chat on the left. Plugins may not import the application's chat UI, so the app passes the page a `SpecChat` port (`src/renderer/spec-chat.tsx`). The step controls send the catalogued requests `spec.new`, `spec.write-step` and `spec.revise-step` to that chat, which the person can also type. Eval E14 (`npm run test:spec-assistant:live`) covers these prompts.

@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { Snapshot, Spec, SpecList } from "../src/bridge/index.js";
+import {
+  renderSpecNew,
+  renderSpecReviseStep,
+  renderSpecWriteStep,
+  type Snapshot,
+  type Spec,
+  type SpecList,
+} from "../src/bridge/index.js";
 
 const runtime = vi.hoisted(() => ({
   current: undefined as
@@ -15,7 +22,12 @@ vi.mock("react", async (original) => {
 
 import { ErrorNotice } from "../src/renderer/error-notice.js";
 import { type SpecsApi, specsApi } from "../src/renderer/plugins/specs/specs-api.js";
-import { SpecsPage, SpecView } from "../src/renderer/plugins/specs/specs-page.js";
+import {
+  NewSpec,
+  type SpecChatStatus,
+  SpecsPage,
+  SpecView,
+} from "../src/renderer/plugins/specs/specs-page.js";
 import { elements } from "./support/hook-harness.js";
 
 const harness = () => {
@@ -26,6 +38,12 @@ type Node = ReturnType<typeof elements>[number];
 const invoke = (handler: unknown, ...args: unknown[]) => {
   if (typeof handler !== "function") throw new Error("No handler");
   return handler(...args);
+};
+/** The step request a node offers; fails the test when it has none. */
+const sendOf = (props: Record<string, unknown> | undefined) => {
+  const request = props?.request as { send(text: string): void } | undefined;
+  if (!request) throw new Error("No step request");
+  return request.send;
 };
 const settle = async () => {
   for (let turn = 0; turn < 8; turn++) await Promise.resolve();
@@ -79,10 +97,24 @@ afterEach(() => {
   harness().unmount();
 });
 
+/** A fake of the application's spec chats; `state` changes what the next render sees. */
+function chatPort(status: SpecChatStatus = "ready") {
+  const state = { status, current: null as string | null };
+  return {
+    state,
+    current: vi.fn(() => state.current),
+    bar: vi.fn(() => "chat bar"),
+    status: vi.fn(() => state.status),
+    start: vi.fn(async () => {}),
+    send: vi.fn(async () => {}),
+  };
+}
+
 function setup(
   result: Partial<SpecsApi> = {},
   open = true,
   snapshotFields: Partial<Snapshot> = {},
+  chat?: ReturnType<typeof chatPort>,
 ) {
   const api = {
     list: vi.fn(async (): Promise<SpecList> => ({ specs: [summary(first), summary(second)] })),
@@ -106,7 +138,7 @@ function setup(
   const render = () => {
     tree = elements(
       harness().render(() =>
-        SpecsPage({ api: api as SpecsApi, snapshot, active: true, onOpenProject }),
+        SpecsPage({ api: api as SpecsApi, snapshot, active: true, onOpenProject, chat }),
       ),
     );
     return tree;
@@ -120,15 +152,21 @@ function setup(
     return render();
   };
   const find = (type: unknown) => tree.find((node) => node.type === type)?.props;
-  const items = () => tree.filter((node) => node.props.className === "specs-item");
-  const rowAction = (title: string, action: string) => {
-    const menu = tree.find((node) => node.props.label === `More actions for ${title}`);
-    const groups = (menu?.props.groups ?? []) as { label: string; run(): void }[][];
+  /** The page title's action bar: the pickers and New spec. */
+  const actions = () =>
+    elements(tree.find((node) => "actionBarItems" in node.props)?.props.actionBarItems);
+  const picker = () => actions().find((node) => node.props.id === "specs-picker")?.props;
+  const button = (label: string) =>
+    [...actions(), ...tree].find((node) => text(node) === label && "onClick" in node.props)?.props;
+  const specAction = (title: string, action: string) => {
+    const menu = find(SpecView)?.menu as Node | undefined;
+    if (menu?.props.label !== `More actions for ${title}`) throw new Error(`No menu for ${title}`);
+    const groups = (menu.props.groups ?? []) as { label: string; run(): void }[][];
     const item = groups.flat().find((entry) => entry.label === action);
     if (!item) throw new Error(`No ${action} for ${title}`);
     return item.run;
   };
-  return { api, onOpenProject, render, load, find, items, rowAction };
+  return { api, onOpenProject, render, load, find, picker, button, specAction };
 }
 
 describe("Specs page", () => {
@@ -145,11 +183,7 @@ describe("Specs page", () => {
     const page = setup();
     await page.load();
     expect(page.api.list).toHaveBeenCalledWith(identity);
-    expect(page.items().map((item) => text(item))).toEqual([
-      "Inbox alerts1 of 4 steps approved. Requirements needs your review.",
-      "Desktop alerts1 of 4 steps approved. Requirements needs your review.",
-    ]);
-    expect(page.items()[0]?.props["aria-current"]).toBe("true");
+    expect(page.picker()?.value).toBe(first.id);
     expect(page.api.get).toHaveBeenCalledWith({ ...identity, id: first.id });
     expect(page.find(SpecView)).toMatchObject({ spec: first, busy: false });
   });
@@ -157,7 +191,7 @@ describe("Specs page", () => {
   it("opens the spec the person selects", async () => {
     const page = setup();
     await page.load();
-    invoke(page.items()[1]?.props.onClick);
+    invoke(page.picker()?.onChange, { target: { value: second.id } });
     await page.load();
     expect(page.api.get).toHaveBeenLastCalledWith({ ...identity, id: second.id });
     expect(page.find(SpecView)).toMatchObject({ spec: second });
@@ -205,12 +239,12 @@ describe("Specs page", () => {
     });
   });
 
-  it("deletes a spec from its row menu", async () => {
+  it("deletes a spec from the menu beside its title", async () => {
     const page = setup();
     await page.load();
-    invoke(page.items()[0]?.props.onClick);
-    page.render();
-    page.rowAction("Inbox alerts", "Delete")();
+    invoke(page.picker()?.onChange, { target: { value: first.id } });
+    await page.load();
+    page.specAction("Inbox alerts", "Delete")();
     await settle();
     expect(page.api.delete).toHaveBeenCalledWith({ ...identity, id: first.id });
   });
@@ -237,7 +271,10 @@ describe("Specs page", () => {
 });
 
 describe("Spec view", () => {
-  const view = (shown: Spec = first) =>
+  const view = (
+    shown: Spec = first,
+    request?: { status: SpecChatStatus; send(text: string): void },
+  ) =>
     elements(
       harness().render(() =>
         SpecView({
@@ -245,9 +282,67 @@ describe("Spec view", () => {
           busy: false,
           openLink: async () => true,
           onApprove() {},
+          request,
         }),
       ),
     );
+  const labelled = (tree: Node[], label: string) =>
+    tree.find((node) => text(node) === label && "onClick" in node.props)?.props;
+  const notes = (tree: Node[]) =>
+    tree.filter((node) => node.props.className === "specs-note").map((node) => text(node));
+  const approvedIntent: Spec = {
+    ...first,
+    requirements: [],
+    steps: { ...first.steps, requirements: { status: "empty" } },
+  };
+
+  it("asks the chat to write the next step", () => {
+    const send = vi.fn();
+    const tree = view(approvedIntent, { status: "ready", send });
+    invoke(labelled(tree, "Write requirements")?.onClick);
+    expect(send).toHaveBeenCalledWith(
+      renderSpecWriteStep({ specId: first.id, title: "Inbox alerts", step: "requirements" }),
+    );
+    // Without a chat the step only says who writes it.
+    expect(notes(view(approvedIntent))).toEqual(["Ask the chat to write this step."]);
+  });
+
+  it("sends the person's changes for a step to the chat", () => {
+    const send = vi.fn();
+    const request = { status: "ready" as const, send };
+    let tree = view(first, request);
+    invoke(labelled(tree, "Ask for changes")?.onClick);
+    tree = view(first, request);
+    const field = tree.find((node) => node.props.labelText === "Changes to requirements");
+    expect(labelled(tree, "Send to chat")?.disabled).toBe(true);
+    invoke(field?.props.onChange, { target: { value: "Add muting." } });
+    tree = view(first, request);
+    invoke(labelled(tree, "Send to chat")?.onClick);
+    expect(send).toHaveBeenCalledWith(
+      renderSpecReviseStep(
+        { specId: first.id, title: "Inbox alerts", step: "requirements" },
+        "Add muting.",
+      ),
+    );
+    tree = view(first, request);
+    expect(tree.some((node) => node.props.labelText === "Changes to requirements")).toBe(false);
+    // Cancel closes the form without sending.
+    invoke(labelled(tree, "Ask for changes")?.onClick);
+    invoke(labelled(view(first, request), "Cancel")?.onClick);
+    expect(view(first, request).some((node) => node.props.labelText)).toBe(false);
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it("holds the step controls while the chat is busy or missing", () => {
+    const busy = view(first, { status: "busy", send: vi.fn() });
+    expect(labelled(busy, "Ask for changes")?.disabled).toBe(true);
+    expect(notes(busy)).toContain(
+      "The chat is working. The step controls return when it finishes.",
+    );
+    const none = view(approvedIntent, { status: "none", send: vi.fn() });
+    expect(labelled(none, "Write requirements")?.disabled).toBe(true);
+    expect(notes(none)).toContain("Start the spec chat to use these controls.");
+  });
   const selected = (tree: Node[]) =>
     tree.find((node) => node.props.role === "tab" && node.props["aria-selected"])?.props.id;
 
@@ -310,5 +405,104 @@ describe("Specs api", () => {
       ["specs", "delete"],
     ]);
     expect(client.openWebLink).toHaveBeenCalled();
+  });
+});
+
+describe("New spec", () => {
+  const form = (request?: { status: SpecChatStatus; send(text: string): void }) =>
+    elements(harness().render(() => NewSpec({ busy: false, request })));
+  const write = (tree: Node[]) => tree.find((node) => text(node) === "Write intent")?.props;
+
+  it("sends the idea to the chat as a new spec's Intent", () => {
+    const send = vi.fn();
+    const request = { status: "ready" as const, send };
+    let tree = form(request);
+    expect(write(tree)?.disabled).toBe(true);
+    invoke(tree.find((node) => node.props.labelText)?.props.onChange, {
+      target: { value: "Show waiting runs in one inbox." },
+    });
+    tree = form(request);
+    invoke(write(tree)?.onClick);
+    expect(send).toHaveBeenCalledWith(renderSpecNew("Show waiting runs in one inbox."));
+    expect(write(form(request))?.disabled).toBe(true);
+  });
+
+  it("says why it waits", () => {
+    const tree = form({ status: "busy", send: vi.fn() });
+    expect(text(tree.find((node) => node.props.className === "specs-note"))).toBe(
+      "The chat is working. The step controls return when it finishes.",
+    );
+  });
+});
+
+describe("Specs page with the spec assistant", () => {
+  it("shows the open spec's chat beside it", async () => {
+    const chat = chatPort();
+    const page = setup({}, true, {}, chat);
+    const tree = await page.load();
+    expect(chat.bar).toHaveBeenLastCalledWith(projectId, first.id);
+    expect(text(tree.find((node) => node.props.id === "specs-chat-heading"))).toBe(
+      "Spec assistant",
+    );
+    expect(page.find(SpecView)?.request).toMatchObject({ status: "ready" });
+  });
+
+  it("asks to open a recent project before its specs can have a chat", async () => {
+    const chat = chatPort();
+    const page = setup({}, false, { projects: [{ path: "/code/app" }] as never }, chat);
+    const tree = await page.load();
+    expect(text(tree.find((node) => node.props.className === "specs-chat-note"))).toBe(
+      "Open app to chat about its specs.",
+    );
+    expect(chat.bar).not.toHaveBeenCalled();
+    expect(page.find(SpecView)?.request).toBeUndefined();
+  });
+
+  it("starts a new spec chat and opens the spec it creates", async () => {
+    const chat = chatPort();
+    const page = setup({}, true, {}, chat);
+    await page.load();
+    // An older spec chat is current; it must not be mistaken for the new one.
+    chat.state.current = first.id;
+    invoke(page.button("New spec")?.onClick);
+    await settle();
+    expect(chat.start).toHaveBeenCalledWith(projectId, undefined);
+    let tree = await page.load();
+    expect(page.picker()?.value).toBe("new");
+    expect(chat.bar).toHaveBeenLastCalledWith(projectId, undefined);
+    expect(tree.some((node) => node.type === NewSpec)).toBe(true);
+    // The new chat is current, then creates its spec.
+    chat.state.current = "new";
+    await page.load();
+    chat.state.current = second.id;
+    tree = await page.load();
+    await page.load();
+    expect(page.picker()?.value).toBe(second.id);
+    expect(tree.some((node) => node.type === NewSpec)).toBe(false);
+  });
+
+  it("offers New spec in place of the empty state", async () => {
+    const chat = chatPort();
+    const page = setup({ list: vi.fn(async () => ({ specs: [] })) }, true, {}, chat);
+    const tree = await page.load();
+    const form = tree.find((node) => node.type === NewSpec)?.props;
+    expect(form).toBeDefined();
+    invoke(sendOf(form), "Start a spec.");
+    await settle();
+    expect(chat.send).toHaveBeenCalledWith(projectId, undefined, "Start a spec.");
+  });
+
+  it("names the failure when the chat cannot take a request", async () => {
+    const chat = chatPort();
+    chat.send.mockRejectedValue(new Error("The spec chat is busy."));
+    const page = setup({}, true, {}, chat);
+    await page.load();
+    invoke(sendOf(page.find(SpecView)), "Write it.");
+    await settle();
+    page.render();
+    expect(chat.send).toHaveBeenCalledWith(projectId, first.id, "Write it.");
+    expect(page.find(ErrorNotice)).toMatchObject({
+      message: "Could not send the request to the chat. The spec chat is busy.",
+    });
   });
 });

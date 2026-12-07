@@ -1,5 +1,9 @@
-import { type KeyboardEvent, useEffect, useRef, useState } from "react";
+import { Select, SelectItem } from "@carbon/react";
+import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import {
+  renderSpecNew,
+  renderSpecReviseStep,
+  renderSpecWriteStep,
   type Snapshot,
   SPEC_STEP_LABELS,
   type Spec,
@@ -14,6 +18,7 @@ import {
   errorMessage,
   formatDateTime,
   PageTitle,
+  Textarea,
 } from "../../kit.js";
 import {
   ProjectPicker,
@@ -59,17 +64,40 @@ function useLoaded<T>(key: string | undefined, load: () => Promise<T>, failure: 
   return loaded;
 }
 
-/** Apps → Specs: specs a project chat writes, one step at a time, for the person to approve. */
+/**
+ * What the Specs page asks of the application's chats, for an open project. The chat bar shows a
+ * spec's chat, and the step controls send their requests to it. `specId` undefined means a chat
+ * for a new spec, before it creates its spec.
+ */
+export interface SpecChat {
+  /** The current chat's spec: its id, "new" before it creates one, or null for another chat. */
+  current(projectId: string): string | null;
+  bar(projectId: string, specId: string | undefined): ReactNode;
+  /** Whether the spec's chat can take a request now: it has none, it is busy, or it is ready. */
+  status(projectId: string, specId: string | undefined): SpecChatStatus;
+  start(projectId: string, specId: string | undefined): Promise<void>;
+  send(projectId: string, specId: string | undefined, text: string): Promise<void>;
+}
+
+/** The open spec is a spec's id, or this while a new spec chat writes its Intent. */
+const NEW = "new";
+
+/**
+ * Apps → Specs: a spec assistant chat on the left, and on the right the specs it writes, one step
+ * at a time, for the person to approve.
+ */
 export function SpecsPage({
   api,
   snapshot,
   active,
   onOpenProject,
+  chat,
 }: {
   api: SpecsApi;
   snapshot: Snapshot;
   active: boolean;
   onOpenProject(): void;
+  chat?: SpecChat | undefined;
 }) {
   const [chosen, setChosen] = useState<string>();
   const [selectedId, setSelectedId] = useState<string>();
@@ -87,7 +115,10 @@ export function SpecsPage({
     "Could not read specs.",
   );
   const specs = list.state === "ready" ? list.value.specs : [];
-  const selected = specs.find((entry) => entry.id === selectedId) ?? specs[0];
+  const composing = selectedId === NEW;
+  const selected = composing
+    ? undefined
+    : (specs.find((entry) => entry.id === selectedId) ?? specs[0]);
   const detail = useLoaded<Spec>(
     identityKey && selected && `${identityKey}:${selected.id}:${selected.revision}`,
     () =>
@@ -98,6 +129,22 @@ export function SpecsPage({
   );
   const [actionError, setActionError] = useState("");
   const [busy, setBusy] = useState(false);
+  // Spec chats run in an open project; a recent project has none until it is opened.
+  const chatProject = chat ? project?.projectId : undefined;
+  const target = selected?.id;
+
+  // A new spec's chat belongs to the spec it creates: open that spec once it is listed. The page
+  // waits to see the chat without a spec first, so an older spec chat is never mistaken for it.
+  const sawNew = useRef(false);
+  const created = chatProject ? chat?.current(chatProject) : undefined;
+  useEffect(() => {
+    if (!composing) sawNew.current = false;
+    else if (created === NEW) sawNew.current = true;
+    else if (sawNew.current && created && specs.some((entry) => entry.id === created)) {
+      sawNew.current = false;
+      setSelectedId(created);
+    }
+  }, [composing, created, specs]);
 
   async function act(failure: string, action: () => Promise<void>) {
     if (busy) return;
@@ -111,6 +158,17 @@ export function SpecsPage({
       setBusy(false);
     }
   }
+
+  const request = (specId: string | undefined) =>
+    chatProject && chat
+      ? {
+          status: chat.status(chatProject, specId),
+          send: (text: string) =>
+            void act("Could not send the request to the chat.", () =>
+              chat.send(chatProject, specId, text),
+            ),
+        }
+      : undefined;
 
   if (!project)
     return (
@@ -128,52 +186,97 @@ export function SpecsPage({
     );
 
   const spec = detail.state === "ready" && detail.value.id === selected?.id ? detail.value : null;
+  const newSpec = composing || (list.state === "ready" && specs.length === 0 && !!chatProject);
   return (
-    <main className="specs-page" aria-label="Specs">
-      <header className="table-controls">
-        <PageTitle
-          page="specs"
-          className="table-title"
-          actionBarItems={
-            <ProjectPicker projects={projects} project={project} onChoose={setChosen} />
-          }
-        />
-        {projects.length === 1 && (
-          <p className="specs-path" title={project.path}>
-            {projectLabel(project.path)}
-          </p>
-        )}
-      </header>
-      {list.state === "failed" && <ErrorNotice message={list.error} />}
-      {actionError && <ErrorNotice message={actionError} />}
-      {list.state === "loading" && <p className="empty">Reading specs…</p>}
-      {list.state === "ready" && specs.length === 0 && (
-        <section className="welcome">
-          <p>
-            No specs yet. To start one, ask the chat in {projectLabel(project.path)} to write a spec
-            for what you want to build.
-          </p>
-        </section>
+    <main className={chat ? "specs-page specs-page--chat" : "specs-page"} aria-label="Specs">
+      {chat && (
+        <aside className="specs-chat chat-conversations" aria-labelledby="specs-chat-heading">
+          <h2 id="specs-chat-heading" className="specs-chat-heading">
+            Spec assistant
+          </h2>
+          {chatProject ? (
+            chat.bar(chatProject, newSpec ? undefined : target)
+          ) : (
+            <p className="specs-chat-note">
+              Open {projectLabel(project.path)} to chat about its specs.
+            </p>
+          )}
+        </aside>
       )}
-      {list.state === "ready" && specs.length > 0 && (
-        <div className="specs-body">
-          <nav aria-label="Specs" className="specs-list">
-            <ul>
-              {specs.map((entry) => (
-                <li key={entry.id} className="specs-row">
-                  <button
-                    type="button"
-                    className="specs-item"
-                    aria-current={entry.id === selected?.id ? "true" : undefined}
-                    onClick={() => setSelectedId(entry.id)}
+      <div className="specs-main">
+        <header className="table-controls">
+          <PageTitle
+            page="specs"
+            className="table-title"
+            actionBarItems={
+              <>
+                <ProjectPicker projects={projects} project={project} onChoose={setChosen} />
+                {specs.length > 0 && (
+                  <Select
+                    id="specs-picker"
+                    labelText="Spec"
+                    inline
+                    size="sm"
+                    value={composing ? NEW : (target ?? "")}
+                    onChange={(event) => setSelectedId(event.target.value)}
                   >
-                    <span className="specs-item-name">{entry.title}</span>
-                    <span className="specs-item-detail">{specProgress(entry.steps)}</span>
-                  </button>
-                  {/* Item actions live on their row (UX-1.3.6). */}
+                    {composing && <SelectItem value={NEW} text="New spec" />}
+                    {specs.map((entry) => (
+                      <SelectItem key={entry.id} value={entry.id} text={entry.title} />
+                    ))}
+                  </Select>
+                )}
+                {chatProject && chat && (
+                  <AppButton
+                    variant="primary"
+                    disabled={busy || composing}
+                    onClick={() =>
+                      void act("Could not start a spec chat.", async () => {
+                        await chat.start(chatProject, undefined);
+                        setSelectedId(NEW);
+                      })
+                    }
+                  >
+                    New spec
+                  </AppButton>
+                )}
+              </>
+            }
+          />
+          {projects.length === 1 && (
+            <p className="specs-path" title={project.path}>
+              {projectLabel(project.path)}
+            </p>
+          )}
+        </header>
+        {list.state === "failed" && <ErrorNotice message={list.error} />}
+        {actionError && <ErrorNotice message={actionError} />}
+        {list.state === "loading" && <p className="empty">Reading specs…</p>}
+        {newSpec && <NewSpec busy={busy} request={request(undefined)} />}
+        {!newSpec && list.state === "ready" && specs.length === 0 && (
+          <section className="welcome">
+            <p>
+              No specs yet. To start one, ask the chat in {projectLabel(project.path)} to write a
+              spec for what you want to build.
+            </p>
+          </section>
+        )}
+        {!newSpec && selected && (
+          <section className="specs-details" aria-label={selected.title}>
+            {detail.state === "failed" && <ErrorNotice message={detail.error} />}
+            {!spec && detail.state !== "failed" && <p className="empty">Reading the spec…</p>}
+            {spec && (
+              <SpecView
+                key={spec.id}
+                spec={spec}
+                busy={busy}
+                openLink={api.openWebLink}
+                request={request(spec.id)}
+                menu={
+                  // Actions on the open spec sit with its title (UX-1.3.6).
                   <DropdownMenu
                     iconOnly
-                    label={`More actions for ${entry.title}`}
+                    label={`More actions for ${spec.title}`}
                     active={active}
                     disabled={busy}
                     groups={[
@@ -183,28 +286,16 @@ export function SpecsPage({
                           label: "Delete",
                           danger: true,
                           run: () =>
-                            void act(`Could not delete ${entry.title}.`, async () => {
+                            void act(`Could not delete ${spec.title}.`, async () => {
                               if (!identity) return;
-                              const deleted = await api.delete({ ...identity, id: entry.id });
-                              if (deleted && entry.id === selectedId) setSelectedId(undefined);
+                              const deleted = await api.delete({ ...identity, id: spec.id });
+                              if (deleted && spec.id === selectedId) setSelectedId(undefined);
                             }),
                         },
                       ],
                     ]}
                   />
-                </li>
-              ))}
-            </ul>
-          </nav>
-          <section className="specs-details" aria-label={selected?.title}>
-            {detail.state === "failed" && <ErrorNotice message={detail.error} />}
-            {!spec && detail.state !== "failed" && <p className="empty">Reading the spec…</p>}
-            {spec && (
-              <SpecView
-                key={spec.id}
-                spec={spec}
-                busy={busy}
-                openLink={api.openWebLink}
+                }
                 onApprove={(step) =>
                   void act(
                     `Could not approve ${SPEC_STEP_LABELS[step].toLowerCase()}.`,
@@ -222,32 +313,88 @@ export function SpecsPage({
               />
             )}
           </section>
-        </div>
-      )}
+        )}
+      </div>
     </main>
   );
 }
 
-/** One spec: its title, the step tracker and the chosen step's panel. */
+export type SpecChatStatus = "none" | "busy" | "ready";
+
+/** A step control's way to the spec's chat. */
+interface ChatRequest {
+  status: SpecChatStatus;
+  send(text: string): void;
+}
+
+/** Why the step controls wait, when they do. */
+const WAITING: Record<Exclude<SpecChatStatus, "ready">, string> = {
+  none: "Start the spec chat to use these controls.",
+  busy: "The chat is working. The step controls return when it finishes.",
+};
+
+/** New spec: the idea the chat turns into an Intent. The person may also type it in the chat. */
+export function NewSpec({ busy, request }: { busy: boolean; request: ChatRequest | undefined }) {
+  const [idea, setIdea] = useState("");
+  return (
+    <section className="specs-new" aria-label="New spec">
+      <h2 className="specs-title">New spec</h2>
+      <p>
+        Say what you want to build. The chat writes the Intent, and you review it here. You can also
+        type the idea in the chat.
+      </p>
+      <Textarea
+        labelText="What do you want to build?"
+        hideLabel={false}
+        rows={4}
+        value={idea}
+        onChange={(event) => setIdea(event.target.value)}
+      />
+      {request && request.status !== "ready" && (
+        <p className="specs-note">{WAITING[request.status]}</p>
+      )}
+      <AppButton
+        variant="primary"
+        disabled={busy || request?.status !== "ready" || !idea.trim()}
+        onClick={() => {
+          request?.send(renderSpecNew(idea));
+          setIdea("");
+        }}
+      >
+        Write intent
+      </AppButton>
+    </section>
+  );
+}
+
+/** One spec: its title, the step tracker and the chosen step's panel with its controls. */
 export function SpecView({
   spec,
   busy,
   openLink,
   onApprove,
+  request,
+  menu,
 }: {
   spec: Spec;
   busy: boolean;
   openLink: SpecsApi["openWebLink"];
   onApprove(step: SpecStep): void;
+  request?: ChatRequest | undefined;
+  menu?: ReactNode;
 }) {
   // The person's choice holds until the spec changes. A chat write or an approval moves the view
   // to the step that now waits, so the person sees what the chat just wrote.
   const [picked, setPicked] = useState<{ step: SpecStep; revision: number }>();
   const step = picked?.revision === spec.revision ? picked.step : openingStep(spec.steps);
   const setStep = (next: SpecStep) => setPicked({ step: next, revision: spec.revision });
+  const [changes, setChanges] = useState<{ step: SpecStep; text: string } | null>(null);
   const tabs = useRef<Partial<Record<SpecStep, HTMLButtonElement | null>>>({});
   const steps = trackerSteps(spec.steps);
   const note = stepNote(spec.steps, step);
+  const label = SPEC_STEP_LABELS[step];
+  const ask = { specId: spec.id, title: spec.title, step: label.toLowerCase() };
+  const canChange = !!request && note.kind !== "write" && note.kind !== "text";
   const choose = (next: SpecStep) => {
     setStep(next);
     tabs.current[next]?.focus();
@@ -258,9 +405,13 @@ export function SpecView({
     event.preventDefault();
     choose(next);
   };
+  const waiting = busy || request?.status !== "ready";
   return (
     <article className="specs-spec">
-      <h2 className="specs-title">{spec.title}</h2>
+      <div className="specs-title-row">
+        <h2 className="specs-title">{spec.title}</h2>
+        {menu}
+      </div>
       <p className="specs-progress">{specProgress(spec.steps)}</p>
       <div className="specs-tracker" role="tablist" aria-label="Spec steps">
         {steps.map((entry) => (
@@ -296,17 +447,69 @@ export function SpecView({
         className="specs-panel"
       >
         <div className="specs-panel-head">
-          <h3>{SPEC_STEP_LABELS[step]}</h3>
-          {note.kind === "approve" && (
-            <AppButton variant="primary" disabled={busy} onClick={() => onApprove(step)}>
-              Approve
-            </AppButton>
-          )}
+          <h3>{label}</h3>
           {note.kind === "approved" && (
             <p className="specs-note">Approved {formatDateTime(note.at, { empty: "" })}</p>
           )}
           {note.kind === "text" && <p className="specs-note">{note.text}</p>}
+          {note.kind === "write" && !request && (
+            <p className="specs-note">Ask the chat to write this step.</p>
+          )}
+          <div className="specs-panel-actions">
+            {canChange && (
+              <AppButton
+                variant="secondary"
+                disabled={waiting || changes?.step === step}
+                onClick={() => setChanges({ step, text: "" })}
+              >
+                Ask for changes
+              </AppButton>
+            )}
+            {note.kind === "write" && request && (
+              <AppButton
+                variant="primary"
+                disabled={waiting}
+                onClick={() => request.send(renderSpecWriteStep(ask))}
+              >
+                Write {label.toLowerCase()}
+              </AppButton>
+            )}
+            {note.kind === "approve" && (
+              <AppButton variant="primary" disabled={busy} onClick={() => onApprove(step)}>
+                Approve
+              </AppButton>
+            )}
+          </div>
         </div>
+        {request && request.status !== "ready" && note.kind !== "text" && (
+          <p className="specs-note">{WAITING[request.status]}</p>
+        )}
+        {changes?.step === step && request && (
+          <div className="specs-changes">
+            <Textarea
+              labelText={`Changes to ${label.toLowerCase()}`}
+              hideLabel={false}
+              rows={3}
+              value={changes.text}
+              onChange={(event) => setChanges({ step, text: event.target.value })}
+            />
+            <div className="specs-panel-actions">
+              <AppButton variant="secondary" onClick={() => setChanges(null)}>
+                Cancel
+              </AppButton>
+              <AppButton
+                variant="primary"
+                disabled={waiting || !changes.text.trim()}
+                onClick={() => {
+                  request.send(renderSpecReviseStep(ask, changes.text));
+                  setChanges(null);
+                }}
+              >
+                Send to chat
+              </AppButton>
+            </div>
+          </div>
+        )}
         <StepContent spec={spec} step={step} openLink={openLink} />
       </section>
     </article>

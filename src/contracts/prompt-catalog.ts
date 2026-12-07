@@ -25,6 +25,14 @@ import {
   WORKFLOW_VERIFIER_INSTRUCTIONS,
   WORKFLOW_WORKER_INSTRUCTIONS,
 } from "./prompts.js";
+import {
+  SPEC_ASSISTANT_BOUND,
+  SPEC_ASSISTANT_TEMPLATE,
+  SPEC_ASSISTANT_UNBOUND,
+  SPEC_NEW_TEMPLATE,
+  SPEC_REVISE_STEP_TEMPLATE,
+  SPEC_WRITE_STEP_TEMPLATE,
+} from "./spec-prompts.js";
 
 export const PROMPT_DOMAINS = [
   { id: "command", label: "Command" },
@@ -34,6 +42,7 @@ export const PROMPT_DOMAINS = [
   { id: "memory", label: "Memory" },
   { id: "plan", label: "Plan" },
   { id: "review", label: "Review" },
+  { id: "spec", label: "Spec" },
   { id: "task", label: "Task" },
   { id: "utility", label: "Utility" },
   { id: "worker", label: "Worker" },
@@ -45,6 +54,7 @@ export type PromptDomain = (typeof PROMPT_DOMAINS)[number]["id"];
 export const READONLY_PROMPT_IDS = [
   "contract.relay-addendum",
   "contract.custom-assistant",
+  "contract.spec-assistant",
   "context.desktop-awareness",
   "context.turn-delimiter",
   "context.relay-history",
@@ -74,6 +84,9 @@ export const READONLY_PROMPT_IDS = [
   "command.big-picture",
   "command.pushback",
   "command.simplify",
+  "spec.new",
+  "spec.write-step",
+  "spec.revise-step",
 ] as const;
 
 type ReadOnlyPromptId = (typeof READONLY_PROMPT_IDS)[number];
@@ -148,6 +161,8 @@ function readOnlyEntry(
 const SAFETY_REASON = "Safety or structural boundary enforced by Code60.";
 const SCHEMA_REASON = "Strict machine-parsed JSON schema validated by Code60.";
 const RELAY_REASON = "Relay and Custom Assistants stay independent of project databases.";
+const SPEC_REASON =
+  "Spec chats follow the spec rules that Code60 enforces: one step at a time, approved only by the person.";
 const COMMAND_REASON =
   "Bundled $ command. Save a custom command with the same name on the Commands page to override it.";
 
@@ -190,6 +205,16 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
     "Managed on the Custom Assistants page; Relay base instructions stay database-independent.",
     'Replaces "You are Relay," with "You are {{name}}," in Relay operating instructions, then appends:\n\n--- Special instructions ---\n{{instructions}}',
     ["name", "instructions"],
+  ),
+  readOnlyEntry(
+    "contract.spec-assistant",
+    "contract",
+    "Spec assistant rules",
+    "Added after the Operating Contract on every turn of a spec chat, the chat beside a spec on the Specs page.",
+    "Spec chats",
+    SPEC_REASON,
+    `${SPEC_ASSISTANT_TEMPLATE}\n\n{{spec}} is, for a chat with a spec:\n${SPEC_ASSISTANT_BOUND}\n\nand for a chat without one yet:\n${SPEC_ASSISTANT_UNBOUND}`,
+    ["spec", "specId"],
   ),
 
   // Handoff
@@ -571,6 +596,38 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
     SCHEMA_REASON,
     `${WORKFLOW_VERIFIER_INSTRUCTIONS} ${WORKFLOW_QUESTION_SUFFIX}\n{{dataJson}}\n\nRepair feedback after an unparseable verdict: ${WORKFLOW_VERDICT_REPAIR}`,
     ["dataJson"],
+  ),
+
+  // Spec
+  readOnlyEntry(
+    "spec.new",
+    "spec",
+    "New spec request",
+    "Sent to a new spec chat when the person describes an idea under New spec on the Specs page.",
+    "Apps → Specs",
+    SPEC_REASON,
+    SPEC_NEW_TEMPLATE,
+    ["idea"],
+  ),
+  readOnlyEntry(
+    "spec.write-step",
+    "spec",
+    "Write step request",
+    "Sent to a spec's chat when the person selects Write for the next step on the Specs page.",
+    "Apps → Specs",
+    SPEC_REASON,
+    SPEC_WRITE_STEP_TEMPLATE,
+    ["step", "specId", "title"],
+  ),
+  readOnlyEntry(
+    "spec.revise-step",
+    "spec",
+    "Ask for changes request",
+    "Sent to a spec's chat with the person's notes when they ask for changes to a step on the Specs page.",
+    "Apps → Specs",
+    SPEC_REASON,
+    SPEC_REVISE_STEP_TEMPLATE,
+    ["step", "specId", "title", "changes"],
   ),
 
   // Built-in $ commands
