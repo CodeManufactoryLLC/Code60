@@ -336,9 +336,7 @@ describe("Spec view", () => {
   it("holds the step controls while the chat is busy or missing", () => {
     const busy = view(first, { status: "busy", send: vi.fn() });
     expect(labelled(busy, "Ask for changes")?.disabled).toBe(true);
-    expect(notes(busy)).toContain(
-      "The chat is working. The step controls return when it finishes.",
-    );
+    expect(notes(busy)).toEqual([]);
     const none = view(approvedIntent, { status: "none", send: vi.fn() });
     expect(labelled(none, "Write requirements")?.disabled).toBe(true);
     expect(notes(none)).toContain("Start the spec chat to use these controls.");
@@ -359,7 +357,8 @@ describe("Spec view", () => {
     invoke(tree.find((node) => node.props.id === "specs-tab-intent")?.props.onClick);
     tree = view();
     expect(selected(tree)).toBe("specs-tab-intent");
-    expect(text(tree.find((node) => node.props.className === "specs-note"))).toContain("Approved");
+    // An approved step shows no note: no approval time and no controls.
+    expect(tree.find((node) => node.props.className === "specs-note")).toBeUndefined();
   });
 
   it("moves to the step that waits when the chat writes", () => {
@@ -427,11 +426,11 @@ describe("New spec", () => {
     expect(write(form(request))?.disabled).toBe(true);
   });
 
-  it("says why it waits", () => {
-    const tree = form({ status: "busy", send: vi.fn() });
-    expect(text(tree.find((node) => node.props.className === "specs-note"))).toBe(
-      "The chat is working. The step controls return when it finishes.",
-    );
+  it("says why it waits only when the spec has no chat", () => {
+    const note = (status: SpecChatStatus) =>
+      form({ status, send: vi.fn() }).find((node) => node.props.className === "specs-note");
+    expect(note("busy")).toBeUndefined();
+    expect(text(note("none"))).toBe("Start the spec chat to use these controls.");
   });
 });
 

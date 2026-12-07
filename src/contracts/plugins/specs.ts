@@ -102,10 +102,29 @@ export const specDesignSchema = z.strictObject({
 });
 export type SpecDesign = z.infer<typeof specDesignSchema>;
 
+/**
+ * Plan lanes are letters, Lane A to Lane L, so a line of work keeps one lane across stages. Plans
+ * saved before this rule may name lanes by topic; they still open, and only new writes are held to it.
+ */
+export const SPEC_LANES: readonly string[] = Array.from(
+  { length: SPEC_LIMITS.lanes },
+  (_, index) => `Lane ${String.fromCharCode(65 + index)}`,
+);
+
+/** Lanes a plan names that are not letter lanes, for the chat's write to correct. */
+export function specLaneProblems(stages: readonly SpecPlanStage[]): string[] {
+  const named = new Set(stages.flatMap((stage) => stage.tasks.map((task) => task.lane)));
+  const wrong = [...named].filter((lane) => !SPEC_LANES.includes(lane));
+  if (!wrong.length) return [];
+  return [
+    `Name lanes ${SPEC_LANES[0]}, ${SPEC_LANES[1]} and so on, not by topic (${wrong.map((lane) => `"${lane}"`).join(", ")}). Keep tasks that follow on from each other in the same lane across stages.`,
+  ];
+}
+
 export const specPlanTaskSchema = z.strictObject({
   id: specItemIdSchema,
   title: line(SPEC_LIMITS.taskTitle),
-  /** The area of work the task belongs to; a lane keeps one owner across stages. */
+  /** The task's lane: Lane A, Lane B and so on. A lane keeps one line of work across stages. */
   lane: line(SPEC_LIMITS.lane),
   requirementIds,
   /** Ids of tasks in earlier stages that must finish first. */
@@ -247,7 +266,7 @@ export const SPECS_PLUGIN = {
     prerequisite: "database",
     agentAccess: "existing-tools",
     limitations:
-      "Stored in the connected database and keyed by project path. Up to 200 specs per project, 120-character titles and a 2,000-character intent. Up to 100 requirements, 40 design sections, and 100 plan tasks in up to 12 stages and 12 lanes; a task can only need tasks from earlier stages, because tasks in one stage run at the same time. Design sections and plan tasks can only name requirements the spec has. Project chats can create, list, read and update specs in their own project; Relay, Custom Assistants and workers cannot. A chat can write a step only after every earlier step is approved, and no agent can approve a step. Each spec has one spec assistant chat in the project open in Code60; it cannot create a second spec or change another spec. The step controls wait while the chat is working. Changing a step returns it and every later approved step to draft. Running an approved plan is not part of Specs yet.",
+      "Stored in the connected database and keyed by project path. Up to 200 specs per project, 120-character titles and a 2,000-character intent. Up to 100 requirements, 40 design sections, and 100 plan tasks in up to 12 stages and 12 lanes, named Lane A to Lane L so a line of work keeps its lane across stages; a task can only need tasks from earlier stages, because tasks in one stage run at the same time. Design sections and plan tasks can only name requirements the spec has. Project chats can create, list, read and update specs in their own project; Relay, Custom Assistants and workers cannot. A chat can write a step only after every earlier step is approved, and no agent can approve a step. Each spec has one spec assistant chat in the project open in Code60; it cannot create a second spec or change another spec. The step controls wait while the chat is working. Changing a step returns it and every later approved step to draft. Running an approved plan is not part of Specs yet.",
     confirmation: "Deleting a spec requires browser confirmation.",
     status: "experimental",
   },

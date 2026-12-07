@@ -6,7 +6,6 @@ import {
   needsText,
   openingStep,
   planGrid,
-  specProgress,
   stepNote,
   trackerSteps,
 } from "./specs-model.js";
@@ -32,22 +31,29 @@ const plan: NonNullable<Spec["plan"]> = {
         {
           id: "T1",
           title: "Contracts",
-          lane: "Contracts",
+          lane: "Lane B",
           requirementIds: [],
           needs: [],
           details: "",
         },
-        { id: "T2", title: "Port", lane: "Platform", requirementIds: [], needs: [], details: "" },
+        { id: "T2", title: "Port", lane: "Lane C", requirementIds: [], needs: [], details: "" },
       ],
     },
     {
       name: "Build",
       tasks: [
-        { id: "T3", title: "Store", lane: "Core", requirementIds: [], needs: ["T1"], details: "" },
+        {
+          id: "T3",
+          title: "Store",
+          lane: "Lane A",
+          requirementIds: [],
+          needs: ["T1"],
+          details: "",
+        },
         {
           id: "T4",
           title: "Open run",
-          lane: "Platform",
+          lane: "Lane C",
           requirementIds: [],
           needs: ["T2"],
           details: "",
@@ -100,18 +106,6 @@ describe("Specs model", () => {
     expect(openingStep(steps("approved", "approved", "approved", "approved"))).toBe("plan");
   });
 
-  it("says what waits on the person or the chat", () => {
-    expect(specProgress(steps("approved", "draft"))).toBe(
-      "1 of 4 steps approved. Requirements needs your review.",
-    );
-    expect(specProgress(steps("approved", "empty"))).toBe(
-      "1 of 4 steps approved. Waiting for the chat to write requirements.",
-    );
-    expect(specProgress(steps("approved", "approved", "approved", "approved"))).toBe(
-      "4 of 4 steps approved.",
-    );
-  });
-
   it("offers Approve only for a draft whose earlier steps are approved", () => {
     expect(stepNote(steps("approved", "draft"), "requirements")).toEqual({ kind: "approve" });
     expect(stepNote(steps("draft", "draft"), "requirements")).toEqual({
@@ -128,18 +122,24 @@ describe("Specs model", () => {
     expect(stepNote(steps("approved", "empty"), "requirements")).toEqual({ kind: "write" });
   });
 
-  it("lays out lanes in order of first use against stages", () => {
+  it("lays out letter lanes in letter order against stages", () => {
     const grid = planGrid(plan);
-    expect(grid.lanes).toEqual(["Contracts", "Platform", "Core"]);
+    expect(grid.lanes).toEqual(["Lane A", "Lane B", "Lane C"]);
     expect(grid.stages).toEqual([
       { name: "Foundations", count: 2 },
       { name: "Build", count: 2 },
     ]);
     expect(grid.cells.map((lane) => lane.map((cell) => cell.map((task) => task.id)))).toEqual([
+      [[], ["T3"]],
       [["T1"], []],
       [["T2"], ["T4"]],
-      [[], ["T3"]],
     ]);
+    // A plan saved before lanes were letters keeps its topic lanes, in order of first use.
+    const topics = (lane: string) => ({ ...plan.stages[0]?.tasks[0], lane }) as never;
+    const older = planGrid({
+      stages: [{ name: "One", tasks: [topics("Platform"), topics("Lane A"), topics("Core")] }],
+    });
+    expect(older.lanes).toEqual(["Lane A", "Platform", "Core"]);
     expect(needsText(plan.stages[0]?.tasks[0] as never)).toBe("Can start at once");
     expect(needsText(plan.stages[1]?.tasks[0] as never)).toBe("Needs T1");
   });
@@ -157,7 +157,7 @@ describe("Spec view", () => {
   it("opens on the step that needs review, with Approve and its design", () => {
     const html = render(spec);
     expect(html).toContain('<h2 class="specs-title">Inbox and desktop alerts</h2>');
-    expect(html).toContain("2 of 4 steps approved. Design needs your review.");
+    expect(html).not.toContain("steps approved");
     expect(
       [...html.matchAll(/role="tab"[^>]*aria-selected="(true|false)"/g)].map((m) => m[1]),
     ).toEqual(["false", "false", "true", "false"]);
@@ -179,9 +179,9 @@ describe("Spec view", () => {
     expect(html).toContain("Stage 2: Build");
     expect(html).toContain("2 at once");
     expect([...html.matchAll(/<th scope="row"[^>]*>([^<]+)</g)].map((m) => m[1])).toEqual([
-      "Contracts",
-      "Platform",
-      "Core",
+      "Lane A",
+      "Lane B",
+      "Lane C",
     ]);
     expect(html).toContain("Needs T2");
   });

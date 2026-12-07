@@ -1,11 +1,13 @@
 import { z } from "zod";
 import {
+  SPEC_LANES,
   SPEC_LIMITS,
   SPEC_STEPS,
   type Spec,
   type SpecStep,
   specDesignSchema,
   specIntentSchema,
+  specLaneProblems,
   specPlanSchema,
   specRequirementsSchema,
   specTitleSchema,
@@ -33,6 +35,12 @@ export const isSpecTool = (name: string): name is SpecTool =>
 const specId = z.string().uuid();
 const revision = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
 
+/** A plan as a chat writes it: saved plans may have older lane names, new ones use letters. */
+const writtenPlan = specPlanSchema.superRefine((plan, context) => {
+  for (const message of specLaneProblems(plan.stages))
+    context.addIssue({ code: "custom", message, path: ["stages"] });
+});
+
 const specToolSchemas = {
   code60_create_spec: z.strictObject({ title: specTitleSchema, intent: specIntentSchema }),
   code60_list_specs: z.strictObject({}),
@@ -45,7 +53,7 @@ const specToolSchemas = {
       intent: specIntentSchema.optional(),
       requirements: specRequirementsSchema.optional(),
       design: specDesignSchema.optional(),
-      plan: specPlanSchema.optional(),
+      plan: writtenPlan.optional(),
     })
     .refine(
       (value) => SPEC_STEPS.filter((step) => value[step] !== undefined).length === 1,
@@ -180,10 +188,12 @@ const planInput = object(
               {
                 id: idString("Unique task id such as T1."),
                 title: lineString(SPEC_LIMITS.taskTitle, "Short single-line title."),
-                lane: lineString(
-                  SPEC_LIMITS.lane,
-                  "Area of work, such as Contracts or Inbox UI. Use the same lane for related tasks across stages.",
-                ),
+                lane: {
+                  type: "string",
+                  enum: SPEC_LANES,
+                  description:
+                    "Lane A, Lane B and so on, not a topic. Keep tasks that follow on from each other in the same lane across stages.",
+                },
                 requirementIds: idList(
                   "Ids of the requirements the task delivers.",
                   SPEC_LIMITS.requirements,

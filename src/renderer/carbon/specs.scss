@@ -26,7 +26,6 @@
 
   .specs-path,
   .specs-note,
-  .specs-progress,
   .specs-covers {
     @include type.type-style('label-01');
     margin: 0;
@@ -145,6 +144,7 @@
     align-items: flex-start;
     justify-content: space-between;
     gap: space.$spacing-03;
+    margin-block-end: space.$spacing-04;
   }
 
   .specs-panel-actions {
@@ -186,10 +186,6 @@
     @include type.type-style('heading-04');
     margin: 0 0 space.$spacing-02;
     overflow-wrap: anywhere;
-  }
-
-  .specs-progress {
-    margin-block-end: space.$spacing-05;
   }
 
   // The step tracker: one bar per step, filled for approved steps, half filled for the current one.

@@ -2,6 +2,7 @@ import {
   canApproveSpecStep,
   canWriteSpecStep,
   currentSpecStep,
+  SPEC_LANES,
   SPEC_STEP_LABELS,
   SPEC_STEPS,
   type SpecPlan,
@@ -33,21 +34,6 @@ export function trackerSteps(steps: SpecSteps): TrackerStep[] {
   }));
 }
 
-function approvedCount(steps: SpecSteps): number {
-  return SPEC_STEPS.filter((step) => steps[step].status === "approved").length;
-}
-
-/** One line under the spec title: how far the spec is and what waits on the person. */
-export function specProgress(steps: SpecSteps): string {
-  const done = `${approvedCount(steps)} of ${SPEC_STEPS.length} steps approved.`;
-  const current = currentSpecStep(steps);
-  if (current === null) return done;
-  const label = SPEC_STEP_LABELS[current];
-  return steps[current].status === "draft"
-    ? `${done} ${label} needs your review.`
-    : `${done} Waiting for the chat to write ${label.toLowerCase()}.`;
-}
-
 /** The step the page opens on: the one that waits on the person or the chat. */
 export function openingStep(steps: SpecSteps): SpecStep {
   return currentSpecStep(steps) ?? "plan";
@@ -55,17 +41,17 @@ export function openingStep(steps: SpecSteps): SpecStep {
 
 export type StepNote =
   | { kind: "approve" }
-  | { kind: "approved"; at: string | undefined }
+  | { kind: "approved" }
   | { kind: "write" }
   | { kind: "text"; text: string };
 
 /**
- * What the panel shows beside a step: Approve for a draft, the approval time, Write for the next
- * step the chat may write, or a short note.
+ * What the panel shows beside a step: Approve for a draft, Write for the next step the chat may
+ * write, a short note, or nothing for an approved step.
  */
 export function stepNote(steps: SpecSteps, step: SpecStep): StepNote {
   const state = steps[step];
-  if (state.status === "approved") return { kind: "approved", at: state.approvedAt };
+  if (state.status === "approved") return { kind: "approved" };
   if (state.status === "empty")
     return canWriteSpecStep(steps, step)
       ? { kind: "write" }
@@ -81,11 +67,19 @@ export interface PlanGrid {
   cells: SpecPlanTask[][][];
 }
 
-/** Lanes in order of first use, against stages in plan order. */
+/**
+ * Lanes against stages in plan order: letter lanes in letter order, then any older topic lanes in
+ * order of first use.
+ */
 export function planGrid(plan: SpecPlan): PlanGrid {
   const lanes: string[] = [];
   for (const stage of plan.stages)
     for (const task of stage.tasks) if (!lanes.includes(task.lane)) lanes.push(task.lane);
+  const rank = (lane: string) => {
+    const index = SPEC_LANES.indexOf(lane);
+    return index < 0 ? SPEC_LANES.length : index;
+  };
+  lanes.sort((left, right) => rank(left) - rank(right));
   return {
     lanes,
     stages: plan.stages.map((stage) => ({ name: stage.name, count: stage.tasks.length })),

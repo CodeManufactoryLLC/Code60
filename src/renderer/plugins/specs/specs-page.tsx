@@ -16,7 +16,6 @@ import {
   DropdownMenu,
   ErrorNotice,
   errorMessage,
-  formatDateTime,
   PageTitle,
   Textarea,
 } from "../../kit.js";
@@ -34,7 +33,6 @@ import {
   needsText,
   openingStep,
   planGrid,
-  specProgress,
   stepNote,
   trackerSteps,
 } from "./specs-model.js";
@@ -327,11 +325,8 @@ interface ChatRequest {
   send(text: string): void;
 }
 
-/** Why the step controls wait, when they do. */
-const WAITING: Record<Exclude<SpecChatStatus, "ready">, string> = {
-  none: "Start the spec chat to use these controls.",
-  busy: "The chat is working. The step controls return when it finishes.",
-};
+/** Why the step controls wait when the spec has no chat. While the chat works they just wait. */
+const NO_CHAT = "Start the spec chat to use these controls.";
 
 /** New spec: the idea the chat turns into an Intent. The person may also type it in the chat. */
 export function NewSpec({ busy, request }: { busy: boolean; request: ChatRequest | undefined }) {
@@ -350,9 +345,7 @@ export function NewSpec({ busy, request }: { busy: boolean; request: ChatRequest
         value={idea}
         onChange={(event) => setIdea(event.target.value)}
       />
-      {request && request.status !== "ready" && (
-        <p className="specs-note">{WAITING[request.status]}</p>
-      )}
+      {request?.status === "none" && <p className="specs-note">{NO_CHAT}</p>}
       <AppButton
         variant="primary"
         disabled={busy || request?.status !== "ready" || !idea.trim()}
@@ -412,7 +405,6 @@ export function SpecView({
         <h2 className="specs-title">{spec.title}</h2>
         {menu}
       </div>
-      <p className="specs-progress">{specProgress(spec.steps)}</p>
       <div className="specs-tracker" role="tablist" aria-label="Spec steps">
         {steps.map((entry) => (
           <button
@@ -448,9 +440,6 @@ export function SpecView({
       >
         <div className="specs-panel-head">
           <h3>{label}</h3>
-          {note.kind === "approved" && (
-            <p className="specs-note">Approved {formatDateTime(note.at, { empty: "" })}</p>
-          )}
           {note.kind === "text" && <p className="specs-note">{note.text}</p>}
           {note.kind === "write" && !request && (
             <p className="specs-note">Ask the chat to write this step.</p>
@@ -481,8 +470,8 @@ export function SpecView({
             )}
           </div>
         </div>
-        {request && request.status !== "ready" && note.kind !== "text" && (
-          <p className="specs-note">{WAITING[request.status]}</p>
+        {request?.status === "none" && note.kind !== "text" && (
+          <p className="specs-note">{NO_CHAT}</p>
         )}
         {changes?.step === step && request && (
           <div className="specs-changes">

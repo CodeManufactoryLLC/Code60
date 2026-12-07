@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import type { Spec, SpecToolResult } from "../../../bridge/index.js";
+import { specPlanSchema } from "../../../contracts/index.js";
 import {
   HostPlugins,
   migratePlugins,
@@ -116,8 +117,8 @@ describe("Specs", () => {
       revision: approvedDesign.revision,
       plan: {
         stages: [
-          { name: "Foundations", tasks: [task("T1", "Contracts"), task("T2", "Platform")] },
-          { name: "Build", tasks: [task("T3", "Core", ["T1", "T2"])] },
+          { name: "Foundations", tasks: [task("T1", "Lane A"), task("T2", "Lane B")] },
+          { name: "Build", tasks: [task("T3", "Lane A", ["T1", "T2"])] },
         ],
       },
     });
@@ -206,9 +207,24 @@ describe("Specs", () => {
       tool("code60_update_spec", {
         specId: approved.id,
         revision: approvedDesign.revision,
-        plan: { stages: [{ name: "One", tasks: [task("T1", "Core"), task("T2", "UI", ["T1"])] }] },
+        plan: {
+          stages: [{ name: "One", tasks: [task("T1", "Lane A"), task("T2", "Lane B", ["T1"])] }],
+        },
       }),
     ).rejects.toThrow("T2 needs T1, which must be a task in an earlier stage");
+    // Lanes are letters so a line of work keeps its lane across stages; topics are refused.
+    await expect(
+      tool("code60_update_spec", {
+        specId: approved.id,
+        revision: approvedDesign.revision,
+        plan: { stages: [{ name: "One", tasks: [task("T1", "Lane A"), task("T2", "Inbox UI")] }] },
+      }),
+    ).rejects.toThrow('Name lanes Lane A, Lane B and so on, not by topic ("Inbox UI")');
+    // Saved plans are read without the rule, so plans from before it still open.
+    expect(
+      specPlanSchema.safeParse({ stages: [{ name: "One", tasks: [task("T1", "Inbox UI")] }] })
+        .success,
+    ).toBe(true);
   });
 
   it("parses tool arguments and names the problem", async () => {

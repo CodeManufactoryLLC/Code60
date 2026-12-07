@@ -13,6 +13,7 @@ export {
   renderSpecNew,
   renderSpecReviseStep,
   renderSpecWriteStep,
+  SPEC_LANES,
   SPEC_LIMITS,
   SPEC_STEP_LABELS,
   SPEC_STEPS,
