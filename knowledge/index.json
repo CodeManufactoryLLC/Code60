@@ -1592,7 +1592,7 @@
       "updated": "2026-12-05",
       "path": "knowledge/reference/faq/context-and-history.md",
       "lines": 86,
-      "bytes": 8674,
+      "bytes": 8606,
       "code_refs": [
         "src/application/memory-limits.ts",
         "src/application/relay-service.ts",

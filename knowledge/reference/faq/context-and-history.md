@@ -31,7 +31,7 @@ tags:
 
 Code60 sends the user's request, role instructions, relevant session continuity, and explicit attachments to the active **Agent Provider**.
 
-- **Prompts and attachments:** Code60 sends the human message plus any `$` command in a project chat. It also includes up to eight attachments: code references from **Files** or **Changes**, and text files from **Attach files**. Each file sends only its name and up to 8,000 characters, marked as untrusted content.
+- **Prompts and attachments:** Code60 sends the chat message and up to eight attachments: code references from **Files** or **Changes**, or text files from **Attach files**. Each file sends its name and up to 8,000 characters as untrusted content.
 - **Role instructions:** Project orchestrators receive the **Operating Contract**, **Relay** receives its own application instructions, and **Custom Assistants** receive their custom instructions. Workers receive the standalone task prompt, follow-ups from their orchestrator, and the global rules.
 - **Global rules:** Text in **Settings → Rules** goes at the start of each turn to every agent, including workers, **Scheduled Jobs**, and **Workflows**. One-turn helpers such as chat titles do not receive it.
 - **Continuity, history, and recall:** **Relay** sends up to 64,000 characters of recent history once after a restart. Context handoffs send a continuity checkpoint, and active **Memory** adds relevant long-term recall.
