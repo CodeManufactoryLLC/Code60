@@ -209,7 +209,7 @@ export function DecisionModelPage({
       <SettingsCard>
         <dl className="decision-summary">
           <div>
-            <dt>Bundled model</dt>
+            <dt>Model</dt>
             <dd>{status?.model ?? "Laya English (FP32, CPU)"}</dd>
           </div>
           {status && (
