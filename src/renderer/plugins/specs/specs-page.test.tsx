@@ -125,10 +125,7 @@ describe("Specs model", () => {
   it("lays out letter lanes in letter order against stages", () => {
     const grid = planGrid(plan);
     expect(grid.lanes).toEqual(["Lane A", "Lane B", "Lane C"]);
-    expect(grid.stages).toEqual([
-      { name: "Foundations", count: 2 },
-      { name: "Build", count: 2 },
-    ]);
+    expect(grid.stages).toEqual(["Foundations", "Build"]);
     expect(grid.cells.map((lane) => lane.map((cell) => cell.map((task) => task.id)))).toEqual([
       [[], ["T3"]],
       [["T1"], []],
@@ -207,7 +204,9 @@ describe("Spec view", () => {
     });
     expect(html).toContain("Stage 1: Foundations");
     expect(html).toContain("Stage 2: Build");
-    expect(html).toContain("2 at once");
+    // A stage heading is only its name: no task count.
+    expect(html).not.toContain("2 at once");
+    expect(html).not.toContain("specs-plan-dots");
     expect([...html.matchAll(/<th scope="row"[^>]*>([^<]+)</g)].map((m) => m[1])).toEqual([
       "Lane A",
       "Lane B",

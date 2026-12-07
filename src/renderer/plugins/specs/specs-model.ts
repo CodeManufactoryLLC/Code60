@@ -65,7 +65,8 @@ export function stepNote(steps: SpecSteps, step: SpecStep): StepNote {
 
 export interface PlanGrid {
   lanes: string[];
-  stages: { name: string; count: number }[];
+  /** The stages' names, in plan order. */
+  stages: string[];
   /** `cells[lane][stage]`: the lane's tasks in that stage, in plan order. */
   cells: SpecPlanTask[][][];
 }
@@ -85,14 +86,12 @@ export function planGrid(plan: SpecPlan): PlanGrid {
   lanes.sort((left, right) => rank(left) - rank(right));
   return {
     lanes,
-    stages: plan.stages.map((stage) => ({ name: stage.name, count: stage.tasks.length })),
+    stages: plan.stages.map((stage) => stage.name),
     cells: lanes.map((lane) =>
       plan.stages.map((stage) => stage.tasks.filter((task) => task.lane === lane)),
     ),
   };
 }
-
-export const atOnce = (count: number) => (count === 1 ? "1 task" : `${count} at once`);
 
 export const needsText = (task: SpecPlanTask) =>
   task.needs.length ? `Needs ${task.needs.join(", ")}` : "Can start at once";

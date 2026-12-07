@@ -31,7 +31,6 @@ import {
 } from "../projects.js";
 import type { SpecsApi } from "./specs-api.js";
 import {
-  atOnce,
   movedStep,
   needsText,
   openingStep,
@@ -644,16 +643,7 @@ function PlanGrid({ plan, menu }: { plan: NonNullable<Spec["plan"]>; menu: React
                 }
               >
                 <span className="specs-plan-stage-name">
-                  Stage {index + 1}: {stage.name}
-                </span>
-                <span className="specs-plan-stage-count">
-                  <span className="specs-plan-dots" aria-hidden="true">
-                    {Array.from({ length: stage.count }, (_, dot) => (
-                      // biome-ignore lint/suspicious/noArrayIndexKey: dots are identical markers.
-                      <span key={dot} />
-                    ))}
-                  </span>
-                  {atOnce(stage.count)}
+                  Stage {index + 1}: {stage}
                 </span>
                 {menu && index === last && <div className="specs-plan-menu">{menu}</div>}
               </th>

@@ -514,26 +514,6 @@
   .specs-plan-stage-name {
     @include type.type-style('heading-compact-01');
     display: block;
-    margin-block-end: space.$spacing-02;
-  }
-
-  .specs-plan-stage-count {
-    @include type.type-style('label-01');
-    display: flex;
-    align-items: center;
-    gap: space.$spacing-03;
-    color: var(--cds-text-secondary);
-  }
-
-  .specs-plan-dots {
-    display: flex;
-    gap: 3px;
-
-    span {
-      inline-size: space.$spacing-03;
-      block-size: space.$spacing-03;
-      background: var(--cds-interactive);
-    }
   }
 
   .specs-plan-cell {
