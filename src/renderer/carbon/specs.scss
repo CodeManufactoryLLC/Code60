@@ -481,6 +481,18 @@
     tbody .specs-plan-lane {
       vertical-align: middle;
     }
+
+    // The first lane's cards sit as far below the stage headings as lanes sit apart (12px); its
+    // name moves down by the same amount so it stays level with them.
+    tbody tr:first-child {
+      > .specs-plan-cell {
+        padding-block-start: space.$spacing-04;
+      }
+
+      > .specs-plan-lane {
+        padding-block-start: space.$spacing-04 + space.$spacing-03;
+      }
+    }
   }
 
   .specs-plan-head {
