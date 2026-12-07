@@ -66,7 +66,10 @@ const overviewSchema = z.strictObject({
   /** True when a list stopped at `OPENSPEC_ITEM_LIMIT`. */
   truncated: z.boolean(),
 });
-/** A document that is missing is null; one over the size limit is `"too-large"`. */
+/**
+ * A document's text, or null when it is missing or over the size limit; the change's `skipped`
+ * list names the oversized ones.
+ */
 const documentText = z.union([text, z.literal(null)]);
 const changeSchema = z.strictObject({
   name: itemName,

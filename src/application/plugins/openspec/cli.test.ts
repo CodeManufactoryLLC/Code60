@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { describe, expect, it, vi } from "vitest";
+import { PassThrough } from "node:stream";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PluginHostPorts } from "../ports.js";
-import type { CommandRunner } from "./cli.js";
+import { COMMAND_TIMEOUT_MS, type CommandRunner, commandRunner, OUTPUT_BYTES } from "./cli.js";
 import { HostOpenSpec } from "./host.js";
 
 const identity = { projectId: randomUUID(), databaseEpoch: 1 };
@@ -177,5 +178,70 @@ describe("OpenSpec commands", () => {
         name: "add-login",
       }),
     ).rejects.toThrow("OpenSpec did not create add-login.");
+  });
+});
+
+type Spawn = NonNullable<Parameters<typeof commandRunner>[0]>;
+type Exit = Awaited<Awaited<ReturnType<Spawn>>["exited"]>;
+
+/** A program that runs until the test finishes it, or until it is stopped. */
+function fakeProgram() {
+  const stdin = new PassThrough();
+  const stdout = new PassThrough();
+  const stderr = new PassThrough();
+  let exit: (value: Exit) => void = () => undefined;
+  const exited = new Promise<Exit>((resolve) => {
+    exit = resolve;
+  });
+  const finish = (value: Exit) => {
+    stdout.end();
+    stderr.end();
+    exit(value);
+  };
+  const stop = vi.fn(async () => finish({ code: null, signal: "SIGTERM" }));
+  const child = { pid: 1, stdin, stdout, stderr, exited, hasExited: () => false, stop };
+  const spawn: Spawn = vi.fn(async () => child);
+  return { child, spawn, finish };
+}
+
+describe("running a command", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("closes input at once and stops a command that runs too long", async () => {
+    vi.useFakeTimers();
+    const program = fakeProgram();
+    const outcome = commandRunner(program.spawn)(["openspec", "validate"], "/project", {}).then(
+      () => "finished",
+      (error: Error) => error.message,
+    );
+    await vi.advanceTimersByTimeAsync(0);
+    expect(program.child.stdin.writableEnded).toBe(true);
+    await vi.advanceTimersByTimeAsync(COMMAND_TIMEOUT_MS - 1);
+    expect(program.child.stop).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await outcome).toBe(
+      `openspec did not finish within ${COMMAND_TIMEOUT_MS / 1000} seconds`,
+    );
+    expect(program.child.stop).toHaveBeenCalledOnce();
+  });
+
+  it("keeps at most the output limit from each stream and drops the rest", async () => {
+    const program = fakeProgram();
+    const running = commandRunner(program.spawn)(["openspec", "validate"], "/project", {});
+    await vi.waitFor(() => expect(program.spawn).toHaveBeenCalled());
+    // The second chunk crosses the limit, so only its first part is kept.
+    program.child.stdout.write("a".repeat(OUTPUT_BYTES - 10));
+    program.child.stdout.write("b".repeat(100));
+    program.child.stdout.write("c".repeat(50));
+    program.child.stderr.write("e".repeat(OUTPUT_BYTES + 1));
+    program.finish({ code: 0, signal: null });
+    const result = await running;
+    expect(result.code).toBe(0);
+    expect(result.stdout).toHaveLength(OUTPUT_BYTES);
+    expect(result.stdout.endsWith("a".concat("b".repeat(10)))).toBe(true);
+    expect(result.stdout).not.toContain("c");
+    expect(result.stderr).toHaveLength(OUTPUT_BYTES);
   });
 });

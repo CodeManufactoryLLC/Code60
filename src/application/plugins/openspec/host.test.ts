@@ -1,5 +1,17 @@
-import { randomUUID } from "node:crypto";
-import { cp, mkdir, mkdtemp, rm, symlink, utimes, writeFile } from "node:fs/promises";
+import { createHash, randomUUID } from "node:crypto";
+import type { Stats } from "node:fs";
+import {
+  cp,
+  lstat,
+  mkdir,
+  mkdtemp,
+  open,
+  readdir,
+  rm,
+  symlink,
+  utimes,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -37,6 +49,39 @@ function host(overrides: Partial<PluginHostPorts> = {}) {
     ...overrides,
   };
   return { openspec: new HostOpenSpec(ports), ports };
+}
+
+/**
+ * Every entry below `dir` with its kind, size, change time and content hash, sorted by path.
+ * Kinds come from the parent's listing and a file's size and time from its open handle, so no
+ * entry is checked by path and then read by path.
+ */
+async function tree(dir: string): Promise<string[]> {
+  const entries: string[] = [];
+  const record = (name: string, kind: string, stats: Stats, hash = "") =>
+    entries.push(`${name} ${kind} ${stats.size} ${stats.mtimeMs} ${hash}`);
+  const walk = async (path: string, name: string) => {
+    const children = await readdir(path, { withFileTypes: true });
+    record(name, "dir", await lstat(path));
+    for (const child of children) {
+      const childPath = join(path, child.name);
+      const childName = `${name}/${child.name}`;
+      if (child.isDirectory()) await walk(childPath, childName);
+      else if (child.isFile()) {
+        const handle = await open(childPath, "r");
+        try {
+          const hash = createHash("sha256")
+            .update(await handle.readFile())
+            .digest("hex");
+          record(childName, "file", await handle.stat(), hash);
+        } finally {
+          await handle.close();
+        }
+      } else record(childName, "other", await lstat(childPath));
+    }
+  };
+  await walk(dir, ".");
+  return entries.sort();
 }
 
 describe("OpenSpec host", () => {
@@ -143,6 +188,27 @@ describe("OpenSpec host", () => {
     await rm(openspec, { recursive: true });
     await symlink(outside, openspec, "junction");
     expect((await reader.overview(identity)).found).toBe(false);
+  });
+
+  it("never writes to the project while browsing", async () => {
+    // Include the awkward cases too: an oversized document and a folder with an invalid name.
+    const changes = join(project, "openspec", "changes");
+    await writeFile(
+      join(changes, "add-two-factor", "design.md"),
+      "x".repeat(OPENSPEC_FILE_BYTES + 1),
+    );
+    await mkdir(join(changes, "has space"));
+    const before = await tree(project);
+    const { openspec, ports } = host();
+    await openspec.overview(identity);
+    await openspec.change({ ...identity, name: "add-two-factor", archived: false });
+    await openspec.change({ ...identity, name: "rename-plans", archived: false });
+    await openspec.change({ ...identity, name: "2026-11-02-add-sign-in", archived: true });
+    await openspec.spec({ ...identity, name: "auth" });
+    await openspec.spec({ ...identity, name: "billing" });
+    await expect(openspec.spec({ ...identity, name: "payments" })).rejects.toThrow("not found");
+    expect(await tree(project)).toEqual(before);
+    expect(ports.changed).not.toHaveBeenCalled();
   });
 
   it("skips folders whose names are not valid item names", async () => {
