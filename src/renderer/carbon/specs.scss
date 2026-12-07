@@ -477,8 +477,9 @@
       text-align: start;
     }
 
-    tbody tr {
-      border-block-start: 1px solid var(--cds-border-subtle-01);
+    // Lanes have no lines between them; each lane's name sits at the middle of its row.
+    tbody .specs-plan-lane {
+      vertical-align: middle;
     }
   }
 
