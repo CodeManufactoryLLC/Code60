@@ -153,11 +153,10 @@ function setup(
     return render();
   };
   const find = (type: unknown) => tree.find((node) => node.type === type)?.props;
-  /** The page title's action bar: Resync, New and Delete. */
+  /** The page title's action bar: the project and spec pickers, Resync, New and Delete. */
   const actions = () =>
     elements(tree.find((node) => "actionBarItems" in node.props)?.props.actionBarItems);
-  /** The spec picker sits in the row above the spec, not in the page title. */
-  const picker = () => tree.find((node) => node.props.id === "specs-picker")?.props;
+  const picker = () => actions().find((node) => node.props.id === "specs-picker")?.props;
   const button = (label: string) =>
     [...actions(), ...tree].find((node) => text(node) === label && "onClick" in node.props)?.props;
   const action = (label: string) =>

@@ -215,6 +215,35 @@ export function SpecsPage({
             className="table-title"
             actionBarItems={
               <>
+                {/* The project and spec in view, labels above their menus. Beside the chat they
+                    start at the spec's left edge, in line with New and Delete. */}
+                <div className={chat ? "specs-selectors specs-selectors--chat" : "specs-selectors"}>
+                  <ProjectPicker
+                    projects={projects}
+                    project={project}
+                    inline={false}
+                    onChoose={setChosen}
+                  />
+                  {projects.length === 1 && (
+                    <p className="specs-path" title={project.path}>
+                      {projectLabel(project.path)}
+                    </p>
+                  )}
+                  {specs.length > 0 && (
+                    <Select
+                      id="specs-picker"
+                      labelText="Spec"
+                      size="sm"
+                      value={composing ? NEW : (target ?? "")}
+                      onChange={(event) => setSelectedId(event.target.value)}
+                    >
+                      {composing && <SelectItem value={NEW} text="New spec" />}
+                      {specs.map((entry) => (
+                        <SelectItem key={entry.id} value={entry.id} text={entry.title} />
+                      ))}
+                    </Select>
+                  )}
+                </div>
                 {open && resync && (
                   <AppButton
                     variant="secondary"
@@ -266,30 +295,6 @@ export function SpecsPage({
             }
           />
         </header>
-        {/* The project and spec in view, aligned with the spec's left edge. */}
-        <div className="specs-selectors">
-          <ProjectPicker projects={projects} project={project} onChoose={setChosen} />
-          {projects.length === 1 && (
-            <p className="specs-path" title={project.path}>
-              {projectLabel(project.path)}
-            </p>
-          )}
-          {specs.length > 0 && (
-            <Select
-              id="specs-picker"
-              labelText="Spec"
-              inline
-              size="sm"
-              value={composing ? NEW : (target ?? "")}
-              onChange={(event) => setSelectedId(event.target.value)}
-            >
-              {composing && <SelectItem value={NEW} text="New spec" />}
-              {specs.map((entry) => (
-                <SelectItem key={entry.id} value={entry.id} text={entry.title} />
-              ))}
-            </Select>
-          )}
-        </div>
         {list.state === "failed" && <ErrorNotice message={list.error} />}
         {actionError && <ErrorNotice message={actionError} />}
         {list.state === "loading" && <p className="empty">Reading specs…</p>}
@@ -467,9 +472,11 @@ export function SpecView({
         id="specs-panel"
         role="tabpanel"
         aria-labelledby={`specs-tab-${step}`}
-        className="specs-panel"
+        // The plan's table needs the width, so the Plan step has no panel frame or padding.
+        className={step === "plan" ? "specs-panel specs-panel--bare" : "specs-panel"}
       >
-        {/* The step's other actions sit in the panel's corner, so they take no row of their own. */}
+        {/* The step's other actions sit in the panel's corner, so they take no row of their own;
+            on the bare Plan step they share a row with the step's note and buttons. */}
         {canChange && (
           <div className="specs-panel-menu">
             <DropdownMenu

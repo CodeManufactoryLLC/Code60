@@ -139,16 +139,65 @@
     }
   }
 
-  // The project and spec pickers, flush with the spec's left edge.
+  // The project and spec pickers, labels above their menus, flush with the spec's left edge.
   .specs-selectors {
     display: flex;
     flex-wrap: wrap;
-    align-items: center;
+    align-items: flex-end;
+    justify-content: flex-start;
     gap: space.$spacing-05;
     margin-block-end: space.$spacing-05;
 
     .specs-path {
       margin: 0;
+    }
+
+    // Carbon's fields share the row's width; these keep to their content, side by side.
+    > .cds--form-item {
+      flex: 0 1 auto;
+      min-inline-size: 0;
+    }
+
+    .cds--select-input {
+      inline-size: auto;
+      min-inline-size: 12rem;
+      max-inline-size: 100%;
+    }
+  }
+
+  // The pickers sit in the page header's action bar, in line with New and Delete.
+  .content-page-action-bar > .specs-selectors {
+    margin-block-end: 0;
+  }
+
+  // Beside the chat, the title is as wide as the chat column and the gap matches the page's, so
+  // the pickers start at the spec's left edge and New and Delete keep to the right. The panel
+  // prefix outweighs the app's own header rules.
+  .page-panel .content-page-heading:has(.specs-selectors--chat) {
+    column-gap: space.$spacing-06;
+
+    > .content-page-title {
+      flex: 0 0 min(24rem, 45vw);
+    }
+
+    > .content-page-header-actions {
+      flex: 1 1 auto;
+
+      > .content-page-action-bar {
+        flex: 1 1 auto;
+        align-items: flex-end;
+      }
+
+      .specs-selectors {
+        margin-inline-end: auto;
+      }
+    }
+
+    // The chat stacks above the spec on narrow windows, so the title takes its own width again.
+    @media (max-width: 66rem) {
+      > .content-page-title {
+        flex: 1 0 auto;
+      }
     }
   }
 
@@ -303,6 +352,33 @@
     background: var(--cds-layer-01);
   }
 
+  // The Plan step: no frame, background or padding around the plan's table. The overflow menu
+  // shares the first row with the step's note and buttons, and everything else spans the width.
+  .specs-panel--bare {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: space.$spacing-05;
+    padding: space.$spacing-05 0 0;
+    border: 0;
+    background: transparent;
+
+    > * {
+      grid-column: 1 / -1;
+    }
+
+    > .specs-panel-head {
+      grid-row: 1;
+      grid-column: 1;
+    }
+
+    > .specs-panel-menu {
+      position: static;
+      grid-row: 1;
+      grid-column: 2;
+      align-self: center;
+    }
+  }
+
   // The step's overflow menu, inside the panel's top padding at its right corner.
   .specs-panel-menu {
     position: absolute;
@@ -384,10 +460,9 @@
     margin: 0 0 space.$spacing-02;
   }
 
-  // Lanes against stages; it scrolls sideways inside its own frame on narrow windows.
+  // Lanes against stages, with no frame of its own; it scrolls sideways on narrow windows.
   .specs-plan {
     overflow-x: auto;
-    border: 1px solid var(--cds-border-subtle-01);
   }
 
   .specs-plan-grid {
