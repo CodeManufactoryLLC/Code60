@@ -432,6 +432,23 @@ export function SpecView({
     choose(next);
   };
   const waiting = busy || request?.status !== "ready";
+  const menu = canChange ? (
+    <DropdownMenu
+      iconOnly
+      label={`More actions for ${label.toLowerCase()}`}
+      active={active}
+      disabled={waiting || changes?.step === step}
+      items={[
+        {
+          id: "specs-ask-for-changes",
+          label: "Ask for changes",
+          run: () => setChanges({ step, text: "" }),
+        },
+      ]}
+    />
+  ) : null;
+  // A written plan carries the menu in its header row, so the table starts right under the tabs.
+  const menuInPlan = step === "plan" && !!spec.plan && spec.steps.plan.status !== "empty";
   return (
     <article className="specs-spec">
       <div className="specs-tracker" role="tablist" aria-label="Spec steps">
@@ -475,25 +492,8 @@ export function SpecView({
         // The plan's table needs the width, so the Plan step has no panel frame or padding.
         className={step === "plan" ? "specs-panel specs-panel--bare" : "specs-panel"}
       >
-        {/* The step's other actions sit in the panel's corner, so they take no row of their own;
-            on the bare Plan step they share a row with the step's note and buttons. */}
-        {canChange && (
-          <div className="specs-panel-menu">
-            <DropdownMenu
-              iconOnly
-              label={`More actions for ${label.toLowerCase()}`}
-              active={active}
-              disabled={waiting || changes?.step === step}
-              items={[
-                {
-                  id: "specs-ask-for-changes",
-                  label: "Ask for changes",
-                  run: () => setChanges({ step, text: "" }),
-                },
-              ]}
-            />
-          </div>
-        )}
+        {/* The step's other actions sit in the panel's corner, so they take no row of their own. */}
+        {menu && !menuInPlan && <div className="specs-panel-menu">{menu}</div>}
         {/* An approved step has no note or action, so its content starts at the top. */}
         {note.kind !== "approved" && (
           <div className="specs-panel-head">
@@ -548,7 +548,12 @@ export function SpecView({
             </div>
           </div>
         )}
-        <StepContent spec={spec} step={step} openLink={openLink} />
+        <StepContent
+          spec={spec}
+          step={step}
+          openLink={openLink}
+          planMenu={menuInPlan ? menu : null}
+        />
       </section>
     </article>
   );
@@ -558,10 +563,13 @@ function StepContent({
   spec,
   step,
   openLink,
+  planMenu,
 }: {
   spec: Spec;
   step: SpecStep;
   openLink: SpecsApi["openWebLink"];
+  /** The Plan step's menu, for the plan's header row. */
+  planMenu: ReactNode;
 }) {
   const markdown = (text: string) => <ChatMarkdown text={text} openLink={openLink} />;
   if (spec.steps[step].status === "empty") return null;
@@ -608,13 +616,14 @@ function StepContent({
         </div>
       ) : null;
     case "plan":
-      return spec.plan ? <PlanGrid plan={spec.plan} /> : null;
+      return spec.plan ? <PlanGrid plan={spec.plan} menu={planMenu} /> : null;
   }
 }
 
 /** Lanes down the side, stages across the top: tasks in one column run at the same time. */
-function PlanGrid({ plan }: { plan: NonNullable<Spec["plan"]> }) {
+function PlanGrid({ plan, menu }: { plan: NonNullable<Spec["plan"]>; menu: ReactNode }) {
   const grid = planGrid(plan);
+  const last = grid.stages.length - 1;
   return (
     <div className="specs-plan">
       <table className="specs-plan-grid" aria-label="Plan by lane and stage">
@@ -625,7 +634,15 @@ function PlanGrid({ plan }: { plan: NonNullable<Spec["plan"]> }) {
             </th>
             {grid.stages.map((stage, index) => (
               // biome-ignore lint/suspicious/noArrayIndexKey: stage names may repeat, and stages keep their order.
-              <th scope="col" key={index} className="specs-plan-stage">
+              <th
+                scope="col"
+                key={index}
+                className={
+                  menu && index === last
+                    ? "specs-plan-stage specs-plan-stage--menu"
+                    : "specs-plan-stage"
+                }
+              >
                 <span className="specs-plan-stage-name">
                   Stage {index + 1}: {stage.name}
                 </span>
@@ -638,6 +655,7 @@ function PlanGrid({ plan }: { plan: NonNullable<Spec["plan"]> }) {
                   </span>
                   {atOnce(stage.count)}
                 </span>
+                {menu && index === last && <div className="specs-plan-menu">{menu}</div>}
               </th>
             ))}
           </tr>

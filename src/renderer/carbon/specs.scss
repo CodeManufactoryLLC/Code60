@@ -353,30 +353,16 @@
     background: var(--cds-layer-01);
   }
 
-  // The Plan step: no frame, background or padding around the plan's table. The overflow menu
-  // shares the first row with the step's note and buttons, and everything else spans the width.
+  // The Plan step: no frame, background or padding, so the plan's header row sits right under
+  // the tabs. Its overflow menu is in that header row; a note or Approve takes a row above it.
   .specs-panel--bare {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
     gap: space.$spacing-05;
-    padding: space.$spacing-05 0 0;
+    padding: 0;
     border: 0;
     background: transparent;
 
-    > * {
-      grid-column: 1 / -1;
-    }
-
     > .specs-panel-head {
-      grid-row: 1;
-      grid-column: 1;
-    }
-
-    > .specs-panel-menu {
-      position: static;
-      grid-row: 1;
-      grid-column: 2;
-      align-self: center;
+      padding-block-start: space.$spacing-05;
     }
   }
 
@@ -495,8 +481,9 @@
     }
   }
 
+  // The same colour as the selected tab above it, so the Plan tab runs into the plan's headings.
   .specs-plan-head {
-    background: var(--cds-layer-accent-01);
+    background: var(--cds-layer-01);
   }
 
   // The lane column is as wide as its longest name; the stages share the rest.
@@ -510,6 +497,18 @@
   .specs-plan-stage {
     min-inline-size: 12rem;
     padding: space.$spacing-04 space.$spacing-05;
+  }
+
+  // The last stage heading keeps room at its end for the Plan step's overflow menu.
+  .specs-plan-stage--menu {
+    position: relative;
+    padding-inline-end: space.$spacing-09;
+  }
+
+  .specs-plan-menu {
+    position: absolute;
+    inset-block-start: space.$spacing-03;
+    inset-inline-end: space.$spacing-03;
   }
 
   .specs-plan-stage-name {

@@ -215,4 +215,24 @@ describe("Spec view", () => {
     ]);
     expect(html).toContain("Needs T2");
   });
+
+  it("puts the Plan step's menu in the plan's last stage heading, not the panel's corner", () => {
+    const html = renderToStaticMarkup(
+      <SpecView
+        spec={{ ...spec, plan, steps: steps("approved", "approved", "approved", "approved") }}
+        busy={false}
+        openLink={async () => false}
+        onApprove={() => undefined}
+        request={{ status: "ready", send: () => undefined }}
+      />,
+    );
+    expect(html).not.toContain("specs-panel-menu");
+    expect(html).toContain('class="specs-panel specs-panel--bare"');
+    const heading = html.slice(
+      html.indexOf("specs-plan-stage--menu"),
+      html.indexOf("</th></tr></thead>"),
+    );
+    expect(heading).toContain("Stage 2: Build");
+    expect(heading).toContain('aria-label="More actions for plan"');
+  });
 });
