@@ -455,3 +455,34 @@
     grid-template-columns: 1fr;
   }
 }
+.workflow-template-values,
+.workflow-template-editor fieldset {
+  display: grid;
+  gap: var(--cds-spacing-05, 1rem);
+}
+.workflow-template-parameter {
+  display: grid;
+  gap: var(--cds-spacing-03, 0.5rem);
+  padding-block: var(--cds-spacing-05, 1rem);
+  border-block-start: 1px solid var(--cds-border-subtle, currentColor);
+}
+.workflow-template-notice {
+  padding: var(--cds-spacing-05, 1rem);
+  border-inline-start: 3px solid var(--cds-support-warning, currentColor);
+  background: var(--cds-layer, transparent);
+}
+.workflow-template-warnings {
+  margin: 0;
+  padding-inline-start: var(--cds-spacing-06, 1.5rem);
+  color: var(--cds-text-secondary, inherit);
+}
+.workflow-review-value {
+  display: contents;
+}
+.workflow-review-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.workflow-review-tasks summary {
+  cursor: pointer;
+}

@@ -28,6 +28,7 @@ function toEditorAction(action: AutomationAction): RendererAutomationActionDraft
       repairs: action.repairs,
       retries: action.retries,
       autoApprove: action.autoApprove,
+      ...(action.template ? { template: structuredClone(action.template) } : {}),
     };
   }
   return {

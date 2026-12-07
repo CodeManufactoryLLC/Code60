@@ -15,10 +15,12 @@ import type {
   AutomationEditor,
   AutomationSummary,
   AutomationUiRequest,
+  WorkflowTemplate,
 } from "../bridge/index.js";
 import { automationDate, automationWeekdays } from "./automation-date.js";
 import { errorMessage } from "./error-message.js";
 import { ErrorNotice } from "./error-notice.js";
+import { readWorkflowTemplates, workflowTemplateStanding } from "./workflow-template-form.js";
 
 function cadence(schedule: AutomationEditor["draft"]["trigger"]["schedule"]) {
   if (schedule.type === "interval")
@@ -54,6 +56,22 @@ function JobDetails({ api, job }: { api: ApplicationClient; job: AutomationSumma
       current = false;
     };
   }, [api, job.id, attempt]);
+  const templateId =
+    details?.draft.action.type === "workflow"
+      ? details.draft.action.template?.templateId
+      : undefined;
+  const [templates, setTemplates] = useState<WorkflowTemplate[] | null>(null);
+  // A job filled in from a template says when that template has since moved on.
+  useEffect(() => {
+    if (!templateId) return;
+    let current = true;
+    void readWorkflowTemplates(api).then((result) => {
+      if (current && "templates" in result) setTemplates(result.templates);
+    });
+    return () => {
+      current = false;
+    };
+  }, [api, templateId]);
   if (error)
     return (
       <ErrorNotice
@@ -84,6 +102,16 @@ function JobDetails({ api, job }: { api: ApplicationClient; job: AutomationSumma
             "Base branch": action.baseBranch,
             "Auto-approve": action.autoApprove ? "On" : "Off",
             "Repairs / retries": `${action.repairs} / ${action.retries}`,
+            ...(action.template
+              ? {
+                  Template: [
+                    `${action.template.templateName} (revision ${action.template.templateRevision})`,
+                    workflowTemplateStanding(action.template, templates, action.tasks),
+                  ]
+                    .filter(Boolean)
+                    .join(". "),
+                }
+              : {}),
           }).map(([name, value]) => (
             <div key={name}>
               <dt>{name}</dt>

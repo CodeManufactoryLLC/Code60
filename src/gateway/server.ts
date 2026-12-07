@@ -469,6 +469,7 @@ export async function startGateway(options: GatewayOptions = {}) {
       sessionResources: (repository) => application.codebaseSessionResources(repository),
       trackRepository: (repository) => application.codebase.trackRepository(repository),
     },
+    (name) => interactions.confirm("delete-workflow-template", name),
   );
   let resolveAppReady!: () => void;
   const appReady = new Promise<void>((resolve) => {
