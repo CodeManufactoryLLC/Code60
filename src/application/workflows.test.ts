@@ -22,6 +22,8 @@ import type {
   WorkflowRecord,
   WorkflowRepository,
   WorkflowReview,
+  WorkflowTemplate,
+  WorkflowTemplateFields,
 } from "../bridge/index.js";
 import { type CoreDeps, defaultDeps } from "../core/index.js";
 import { workflowContext } from "./workflow-context.js";
@@ -181,8 +183,8 @@ async function fixture(options?: { failStart?: boolean }) {
       return { name: target, command: [target], cwd };
     },
   };
-  const open = () => {
-    const service = new DesktopWorkflows(env, deps, pick, generate, providers);
+  const open = (confirm?: (name: string) => Promise<boolean>) => {
+    const service = new DesktopWorkflows(env, deps, pick, generate, providers, undefined, confirm);
     services.push(service);
     return service;
   };
@@ -520,3 +522,147 @@ it("auto-resumes unfinished manual workflows on reconcileOnStartup without creat
     );
   });
 }, 15_000);
+
+const templateFields: WorkflowTemplateFields = {
+  name: "Fix {{ticket}}",
+  description: "",
+  parameters: [{ key: "ticket", label: "Ticket", type: "text", required: true }],
+  tasks: [
+    { name: "Repair {{ticket}}", instructions: "Fix the code", verify: "Exercise", checks: [] },
+  ],
+};
+const filledTask = {
+  name: "Repair A-1",
+  instructions: "Fix the code",
+  verify: "Exercise",
+  checks: [],
+};
+
+it("saves templates, verifies their provenance at review and remembers the repository", async () => {
+  const f = await fixture();
+  const saved = (await f.service.request({
+    action: "saveTemplate",
+    revision: 0,
+    template: templateFields,
+  })) as WorkflowTemplate;
+  expect(saved.revision).toBe(1);
+  expect(await f.service.request({ action: "templates" })).toEqual({ templates: [saved] });
+  expect(
+    await f.service.request({
+      action: "templateRepository",
+      formId: f.formId,
+      templateId: saved.id,
+    }),
+  ).toBeNull();
+
+  const use = {
+    templateId: saved.id,
+    templateName: "anything",
+    templateRevision: 1,
+    values: { ticket: "A-1" },
+    modified: false,
+  };
+  const edited = await f.approve(0, { tasks: [task], template: use });
+  expect(edited.draft.template).toEqual({ ...use, templateName: "Fix {{ticket}}", modified: true });
+  const record = await f.start({ tasks: [filledTask], template: use });
+  expect(record.definition.template).toEqual({ ...use, templateName: "Fix {{ticket}}" });
+
+  const { templates } = (await f.service.request({ action: "templates" })) as {
+    templates: WorkflowTemplate[];
+  };
+  expect(templates[0]?.lastRepositoryLabel).toBe(f.repo);
+  const nextForm = randomUUID();
+  const offered = (await f.service.request({
+    action: "templateRepository",
+    formId: nextForm,
+    templateId: saved.id,
+  })) as WorkflowRepository;
+  expect(offered).toMatchObject({ label: f.repo, busy: true });
+  // The remembered choice is a real, form-bound repository choice.
+  const review = (await f.service.request({
+    action: "review",
+    formId: nextForm,
+    revision: 0,
+    draft: { ...f.draft, repositoryToken: offered.token },
+  })) as WorkflowReview;
+  expect(review.repository).toBe(f.repo);
+  await f.service.request({ action: "cancel", id: record.id });
+});
+
+it("stops offering a remembered repository once it is replaced", async () => {
+  const f = await fixture();
+  const saved = (await f.service.request({
+    action: "saveTemplate",
+    revision: 0,
+    template: templateFields,
+  })) as WorkflowTemplate;
+  const record = await f.start({
+    tasks: [filledTask],
+    template: {
+      templateId: saved.id,
+      templateName: saved.name,
+      templateRevision: 1,
+      values: { ticket: "A-1" },
+      modified: false,
+    },
+  });
+  await f.service.request({ action: "cancel", id: record.id });
+  await rename(f.repo, `${f.repo}-moved`);
+  await mkdir(f.repo);
+  git(f.repo, "init", "-q");
+  expect(
+    await f.service.request({
+      action: "templateRepository",
+      formId: randomUUID(),
+      templateId: saved.id,
+    }),
+  ).toBeNull();
+});
+
+it("deletes a template only after confirmation of its current revision", async () => {
+  const f = await fixture();
+  const saved = (await f.service.request({
+    action: "saveTemplate",
+    revision: 0,
+    template: templateFields,
+  })) as WorkflowTemplate;
+  const remove = { action: "deleteTemplate", id: saved.id, revision: 1 };
+  await expect(f.service.request(remove)).rejects.toThrow("Confirmation is unavailable");
+  await f.service.close();
+  const answers = [false, true];
+  const confirm = vi.fn(async (_name: string) => answers.shift() ?? false);
+  const service = f.open(confirm);
+  await expect(service.request({ ...remove, revision: 5 })).rejects.toThrow("template changed");
+  expect(confirm).not.toHaveBeenCalled();
+  expect(await service.request(remove)).toBe(false);
+  expect(confirm).toHaveBeenLastCalledWith("Fix {{ticket}}");
+  expect(await service.request(remove)).toBe(true);
+  expect(await service.request({ action: "templates" })).toEqual({ templates: [] });
+});
+
+it("rejects template requests with unknown fields or oversized parameters", async () => {
+  const f = await fixture();
+  await expect(
+    f.service.request({
+      action: "saveTemplate",
+      revision: 0,
+      template: templateFields,
+      path: "/x",
+    }),
+  ).rejects.toThrow();
+  await expect(
+    f.service.request({
+      action: "saveTemplate",
+      revision: 0,
+      template: {
+        ...templateFields,
+        parameters: Array.from({ length: 21 }, (_, index) => ({
+          key: `p${index}`,
+          label: "P",
+          type: "text",
+          required: false,
+        })),
+      },
+    }),
+  ).rejects.toThrow();
+});

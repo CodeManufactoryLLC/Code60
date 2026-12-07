@@ -7,12 +7,20 @@ import {
   type WorkflowRecord,
   type WorkflowRepository,
   type WorkflowReview,
+  type WorkflowTemplate,
   workflowDraftReplySchema,
+  workflowTemplateDefaults,
 } from "../bridge/index.js";
 import { randomId } from "./browser-platform.js";
 import { errorMessage } from "./error-message.js";
 import { ErrorNotice } from "./error-notice.js";
 import { emptyWorkflowTask, WorkflowTaskEditor } from "./workflow-task-editor.js";
+import {
+  applyWorkflowTemplateFill,
+  offerTemplateRepository,
+  workflowTemplateSettings,
+  workflowTemplateValuesBlocker,
+} from "./workflow-template-form.js";
 import {
   focusWorkflowWizardPage,
   mergeGeneratedWorkflow,
@@ -24,16 +32,21 @@ import {
   WorkflowAdvancedSettings,
   WorkflowDescribePage,
   type WorkflowDraftMessage,
+  WorkflowParametersPage,
   WorkflowSetupPage,
   WorkflowStartSummary,
   WorkflowWizardNav,
   WorkflowWizardProgress,
 } from "./workflow-wizard-pages.js";
 
-/** New workflow wizard: Setup, Describe, Tasks, then Start (with optional advanced settings). */
+/**
+ * New workflow wizard: Setup, Describe, Tasks, then Start (with optional advanced settings).
+ * Started from a template, the Describe page is replaced by the template's parameters.
+ */
 export function WorkflowForm({
   api,
   initialDefinition,
+  template,
   providers,
   defaultProvider,
   providerReady,
@@ -44,6 +57,7 @@ export function WorkflowForm({
 }: {
   api: ApplicationClient;
   initialDefinition?: WorkflowRecord["definition"] | undefined;
+  template?: WorkflowTemplate | undefined;
   providers: readonly WorkflowProviderOption[];
   defaultProvider: string | null;
   providerReady: boolean;
@@ -68,8 +82,12 @@ export function WorkflowForm({
     repairs: 2,
     retries: 2,
     autoApprove: true,
+    ...workflowTemplateSettings(template),
     ...structuredClone(initialDefinition),
   }));
+  const [values, setValues] = useState(() => workflowTemplateDefaults(template?.parameters ?? []));
+  const rendered = useRef<string | null>(null);
+  const [editsAtRisk, setEditsAtRisk] = useState(false);
   const [repository, setRepository] = useState<WorkflowRepository | null>(null);
   const [review, setReview] = useState<WorkflowReview | null>(null);
   const [messages, setMessages] = useState<WorkflowDraftMessage[]>([]);
@@ -174,6 +192,16 @@ export function WorkflowForm({
       }
     }
   };
+  // A template remembers the repository it last started in; offer it again without the chooser.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Runs once per form for its template.
+  useEffect(() => {
+    void offerTemplateRepository(api, formId, template).then((choice) => {
+      if (!alive.current || !choice) return;
+      // The backend keeps one choice per form, so the offered one is now the form's repository.
+      setRepository(choice);
+      setDraft((latest) => ({ ...latest, repositoryToken: choice.token }));
+    });
+  }, [api, formId, template?.id]);
   useEffect(() => {
     if (!draft.provider && defaultProvider) {
       setDraft((current) =>
@@ -192,7 +220,29 @@ export function WorkflowForm({
     providerSelected:
       providerReady && readyProviders.some((provider) => provider.id === selectedProvider),
     tasks: draft.tasks,
+    ...(template ? { templateBlocker: workflowTemplateValuesBlocker(template, values) } : {}),
   });
+  const fillTemplate = (replace: boolean) => {
+    if (template)
+      applyWorkflowTemplateFill(
+        {
+          template,
+          values,
+          draft,
+          rendered,
+          titleOwned,
+          setEditsAtRisk,
+          setError,
+          change,
+          setStep,
+        },
+        replace,
+      );
+  };
+  const setValue = (key: string, value: string) => {
+    setEditsAtRisk(false);
+    setValues((current) => ({ ...current, [key]: value }));
+  };
   const actions = workflowWizardActions({
     api,
     formId,
@@ -212,6 +262,7 @@ export function WorkflowForm({
     setRepository,
     setAdvanced,
     onCreated,
+    ...(template ? { fillTemplate } : {}),
   });
   const repositoryLabel = review?.repository ?? repository?.label;
 
@@ -222,12 +273,13 @@ export function WorkflowForm({
       className="workflow-form workflow-wizard"
       aria-label="New workflow"
     >
-      <WorkflowWizardProgress step={step} />
+      <WorkflowWizardProgress step={step} template={!!template} />
       <fieldset disabled={busy}>
         {step === 0 && (
           <WorkflowSetupPage
             formId={formId}
             repositoryLabel={repository?.label}
+            repositoryBusy={!!repository?.busy}
             providers={providers}
             selectedProvider={selectedProvider}
             title={draft.name}
@@ -235,7 +287,17 @@ export function WorkflowForm({
             onProvider={onProvider}
           />
         )}
-        {step === 1 && (
+        {step === 1 && template && (
+          <WorkflowParametersPage
+            formId={formId}
+            template={template}
+            values={values}
+            editsAtRisk={editsAtRisk}
+            actions={actions}
+            onChange={setValue}
+          />
+        )}
+        {step === 1 && !template && (
           <WorkflowDescribePage
             active={active}
             providerReady={providerReady}
@@ -253,9 +315,10 @@ export function WorkflowForm({
         {step === 3 && (
           <WorkflowStartSummary
             formId={formId}
-            draft={draft}
+            draft={review?.draft.template ? { ...draft, template: review.draft.template } : draft}
             repositoryLabel={repositoryLabel}
             providerLabel={providerLabel(draft.provider)}
+            template={template}
           />
         )}
       </fieldset>
@@ -265,6 +328,7 @@ export function WorkflowForm({
         step={step}
         busy={busy}
         blocked={blocker !== null}
+        template={!!template}
         actions={actions}
         onClose={onClose}
       />

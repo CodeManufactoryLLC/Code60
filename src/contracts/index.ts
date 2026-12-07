@@ -97,4 +97,5 @@ export type {
 export { mcpRuntimeRequestSchema } from "./mcp-runtime.js";
 export * from "./mcp-troubleshooting.js";
 export * from "./messages.js";
+export * from "./workflow-templates.js";
 export * from "./workflows.js";

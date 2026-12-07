@@ -16,12 +16,22 @@ export const workflowWizardSteps = [
   { label: "Start" },
 ] as const;
 
+/** Started from a template, the Describe page gives way to the template's parameters. */
+export const workflowTemplateWizardSteps = [
+  { label: "Setup" },
+  { label: "Parameters" },
+  { label: "Tasks" },
+  { label: "Start" },
+] as const;
+
 export type WorkflowWizardStep = 0 | 1 | 2 | 3;
 
 export type WorkflowWizardState = {
   repositorySelected: boolean;
   providerSelected: boolean;
   tasks: readonly Task[];
+  /** Set when the wizard runs a template: why its values are not acceptable yet, or null. */
+  templateBlocker?: string | null;
 };
 
 const filled = (value: string) => value.trim().length > 0;
@@ -45,6 +55,7 @@ export function workflowWizardBlocker(
       if (!state.providerSelected) return "Connect a provider to continue.";
       return null;
     case 1:
+      if (state.templateBlocker !== undefined) return state.templateBlocker;
       return workflowHasTaskContent(state.tasks) ? null : "";
     case 2:
       if (!state.tasks.length) return "Add at least one task.";
@@ -126,6 +137,8 @@ export interface WorkflowWizardHost {
   setRepository(repository: WorkflowRepository): void;
   setAdvanced(open: boolean): void;
   onCreated(record: WorkflowRecord): void;
+  /** Present when the wizard runs a template: fill it into the draft, then show the tasks. */
+  fillTemplate?(replace: boolean): void;
 }
 
 type ValueEvent = { target: { value: string } };
@@ -163,7 +176,12 @@ export function workflowWizardActions(host: WorkflowWizardHost) {
   };
   return {
     back: () => go(Math.max(0, host.step - 1) as WorkflowWizardStep),
-    next: () => go(Math.min(3, host.step + 1) as WorkflowWizardStep),
+    next: () => {
+      if (host.step === 1 && host.fillTemplate) host.fillTemplate(false);
+      else go(Math.min(3, host.step + 1) as WorkflowWizardStep);
+    },
+    replaceTemplateEdits: () => host.fillTemplate?.(true),
+    keepTemplateEdits: () => go(2),
     writeTasks: () => go(2),
     review: () =>
       host.perform(async () => {

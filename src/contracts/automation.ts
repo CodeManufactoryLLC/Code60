@@ -4,6 +4,7 @@ import { z } from "zod";
 z.config({ jitless: true });
 
 import { durationSchema, isAbsoluteLocalPath, TOOL_KINDS } from "./values.js";
+import { workflowTemplateUseSchema } from "./workflow-templates.js";
 import { workflowTaskSchema } from "./workflows.js";
 
 /** Version of the local scheduler service protocol and its private state file. */
@@ -154,6 +155,8 @@ const workflowActionCommon = {
   repairs: z.number().int().min(0).max(30),
   retries: z.number().int().min(0).max(30),
   autoApprove: z.boolean(),
+  /** The template and values the tasks were filled in from. Evidence only. */
+  template: workflowTemplateUseSchema.optional(),
 };
 
 const automationActionDraftSchema = z.discriminatedUnion("type", [
@@ -191,6 +194,7 @@ const automationActionSchema = z.discriminatedUnion("type", [
     repairs: z.number().int().min(0).max(30),
     retries: z.number().int().min(0).max(30),
     autoApprove: z.boolean(),
+    template: workflowTemplateUseSchema.optional(),
   }),
 ]);
 export type AutomationAction = z.infer<typeof automationActionSchema>;

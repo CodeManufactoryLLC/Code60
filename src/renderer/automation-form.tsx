@@ -21,8 +21,10 @@ import {
   type WorkflowRecord,
 } from "../bridge/index.js";
 import { automationDate, automationWeekdays } from "./automation-date.js";
+import { AutomationTemplateFill } from "./automation-template.js";
 import { ErrorNotice } from "./error-notice.js";
 import { emptyWorkflowTask, WorkflowTaskEditor } from "./workflow-task-editor.js";
+import { editScheduledTasks } from "./workflow-template-form.js";
 
 function defaultAction(
   type: AutomationActionType,
@@ -445,6 +447,14 @@ export function AutomationForm({
                       ))}
                   </Select>
                 )}
+                <AutomationTemplateFill
+                  api={api}
+                  id={promptId}
+                  active={active}
+                  action={action}
+                  disabled={busy}
+                  onAction={setAction}
+                />
                 <Select
                   id={`${promptId}-provider`}
                   labelText="Provider"
@@ -517,7 +527,7 @@ export function AutomationForm({
                 <WorkflowTaskEditor
                   tasks={action.tasks}
                   disabled={busy}
-                  onChange={(tasks) => setAction({ ...action, tasks })}
+                  onChange={(tasks) => setAction(editScheduledTasks(action, tasks))}
                 />
               </FormGroup>
             </>

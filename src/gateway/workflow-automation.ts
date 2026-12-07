@@ -353,6 +353,7 @@ export function createWorkflowActionHandler(
           repairs: action.repairs,
           retries: action.retries,
           autoApprove: action.autoApprove,
+          ...(action.template ? { template: action.template } : {}),
           origin: {
             kind: "scheduled",
             automationId: automation.id,

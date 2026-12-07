@@ -19,6 +19,7 @@ import type {
   WorkflowRead,
   WorkflowRecord,
   WorkflowRequest,
+  WorkflowTemplate,
 } from "../bridge/index.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { formatDateTime } from "./date-format.js";
@@ -34,6 +35,13 @@ import {
 } from "./workflow-activity.js";
 import { WorkflowForm } from "./workflow-form.js";
 import { statusLabel, WorkflowPlayer } from "./workflow-player.js";
+import { WorkflowTemplateEditor } from "./workflow-template-editor.js";
+import {
+  readWorkflowTemplates,
+  type WorkflowTemplateDraft,
+  workflowOriginLabel,
+  workflowsPageActions,
+} from "./workflow-template-form.js";
 
 export function WorkflowsPage({
   api,
@@ -52,13 +60,24 @@ export function WorkflowsPage({
 }) {
   const [selected, setSelected] = useState<string | null>(null);
   const [view, setView] = useState(0);
+  /** A past workflow whose definition seeds the wizard ("Edit a copy"). */
   const [template, setTemplate] = useState<WorkflowRecord>();
+  /** The saved template the wizard is running. */
+  const [using, setUsing] = useState<WorkflowTemplate>();
+  const [editing, setEditing] = useState<{
+    saved?: WorkflowTemplate;
+    initial: WorkflowTemplateDraft;
+  } | null>(null);
+  const [templates, setTemplates] = useState<WorkflowTemplate[] | null>(null);
+  const [templatesError, setTemplatesError] = useState("");
   const [creating, setCreating] = useState(false);
 
   useEffect(() => {
     if (!requestedWorkflow) return;
     setCreating(false);
+    setEditing(null);
     setTemplate(undefined);
+    setUsing(undefined);
     setView(1);
     setSelected(requestedWorkflow.id);
   }, [requestedWorkflow]);
@@ -98,6 +117,11 @@ export function WorkflowsPage({
         if (!owns()) return;
         setList(listing);
         setLastCheckedAt(Date.now());
+        // Templates live in their own file; a problem there must not hide workflow history.
+        const saved = await readWorkflowTemplates(api);
+        if (!owns()) return;
+        if ("templates" in saved) setTemplates(saved.templates);
+        setTemplatesError("error" in saved ? saved.error : "");
         const next = selected
           ? ((await api.workflow({ action: "read", id: selected })) as WorkflowRead)
           : null;
@@ -185,6 +209,7 @@ export function WorkflowsPage({
 
   const showHistory = () => {
     setCreating(false);
+    setEditing(null);
     setSelected(null);
     setView(1);
   };
@@ -194,12 +219,23 @@ export function WorkflowsPage({
     return list?.providers.find((provider) => provider.id === id)?.name ?? id;
   };
 
-  const openNewWorkflow = () => {
-    setTemplate(undefined);
-    setCreating(true);
-  };
+  const actions = workflowsPageActions({
+    setUsing,
+    setCopied: setTemplate,
+    setCreating,
+    setEditing,
+    setView,
+    setSelected,
+    act,
+    refresh: () => refresh.current(true),
+  });
+  const newTemplate = (
+    <AppButton disabled={!!busy} onClick={actions.newTemplate}>
+      New template
+    </AppButton>
+  );
   const newWorkflow = (
-    <AppButton className="primary" disabled={!!busy} onClick={openNewWorkflow}>
+    <AppButton className="primary" disabled={!!busy} onClick={actions.newWorkflow}>
       New workflow
     </AppButton>
   );
@@ -209,14 +245,14 @@ export function WorkflowsPage({
       <PageTitle
         page="workflows"
         actionBarItems={
-          !creating || selected ? (
+          (!creating && !editing) || selected ? (
             <>
               {selected && (
                 <AppButton variant="quiet" onClick={showHistory}>
                   Workflow history
                 </AppButton>
               )}
-              {!creating && (
+              {!creating && !editing && (
                 <RefreshAction
                   lastCheckedAt={lastCheckedAt}
                   disabled={!!busy}
@@ -230,17 +266,25 @@ export function WorkflowsPage({
           ) : undefined
         }
         primaryAction={
-          !creating && !selected && view === 0 && list?.entries.length
+          !creating && !editing && !selected
             ? {
                 id: "workflows-new",
                 label: "New workflow",
                 disabled: !!busy,
-                run: openNewWorkflow,
+                run: actions.newWorkflow,
               }
             : undefined
         }
       >
-        {creating ? "New workflow" : record ? record.name : "Workflows"}
+        {creating
+          ? (using?.name ?? "New workflow")
+          : editing
+            ? editing.saved
+              ? "Edit template"
+              : "New template"
+            : record
+              ? record.name
+              : "Workflows"}
       </PageTitle>
       <div className="workflow-content">
         {error && (
@@ -252,22 +296,25 @@ export function WorkflowsPage({
         {actionError && !record && <ErrorNotice message={actionError} />}
         {creating ? (
           <WorkflowForm
+            key={using?.id ?? template?.id ?? "new"}
             initialDefinition={template?.definition}
+            template={using}
             providers={list?.providers ?? []}
             defaultProvider={list?.defaultProvider ?? null}
             api={api}
             active={active}
             providerReady={providerReady}
             onProvider={onProvider}
-            onClose={() => {
-              setCreating(false);
-              setTemplate(undefined);
-              setView(0);
-            }}
-            onCreated={(entry) => {
-              setCreating(false);
-              setSelected(entry.id);
-            }}
+            onClose={actions.closeForm}
+            onCreated={actions.created}
+          />
+        ) : editing ? (
+          <WorkflowTemplateEditor
+            api={api}
+            saved={editing.saved}
+            initial={editing.initial}
+            onClose={actions.closeEditor}
+            onSaved={actions.templateSaved}
           />
         ) : record && detail ? (
           <WorkflowPlayer
@@ -287,106 +334,191 @@ export function WorkflowsPage({
           !selected && (
             <Tabs selectedIndex={view} onChange={({ selectedIndex }) => setView(selectedIndex)}>
               <TabList aria-label="Workflow views">
-                <Tab>Definitions</Tab>
+                <Tab>Templates</Tab>
                 <Tab>Execution history</Tab>
               </TabList>
               <TabPanels>
-                {["Definitions", "Execution history"].map((label, index) => (
-                  <TabPanel key={label}>
-                    <nav
-                      className="workflow-history"
-                      aria-label={index ? "Workflow history" : "Workflow definitions"}
-                    >
-                      {!list && !error && <p role="status">Loading workflows…</p>}
-                      {list && !list.entries.length && (
-                        <section className="workflow-empty">
-                          <h2>{index ? "No workflow executions yet" : "No saved workflows"}</h2>
-                          {index === 0 && (
-                            <p>
-                              Create a workflow to define the tasks and checks for a repository.
-                            </p>
-                          )}
-                          {index === 0 && newWorkflow}
-                          {index === 1 && (
-                            <AppButton onClick={() => setView(0)}>Open definitions</AppButton>
-                          )}
-                        </section>
-                      )}
-                      {list && list.entries.length > 0 && (
-                        <Table size="md" aria-label={label}>
+                <TabPanel>
+                  <nav className="workflow-history" aria-label="Workflow templates">
+                    {templatesError && <ErrorNotice message={templatesError} />}
+                    {!templates && !templatesError && !error && (
+                      <p role="status">Loading templates…</p>
+                    )}
+                    {templates && !templates.length && (
+                      <section className="workflow-empty">
+                        <h2>No templates yet</h2>
+                        <p>
+                          A template is a workflow you run often, with blanks to fill in each time.
+                          Write one here, or choose Save as template on a past workflow.
+                        </p>
+                        <div className="workflow-actions">{newTemplate}</div>
+                      </section>
+                    )}
+                    {templates && templates.length > 0 && (
+                      <>
+                        <div className="workflow-task-list-bar">{newTemplate}</div>
+                        <Table size="md" aria-label="Templates">
                           <TableHead>
                             <TableRow>
-                              <TableHeader>Workflow</TableHeader>
-                              <TableHeader>Origin</TableHeader>
-                              <TableHeader>Provider</TableHeader>
-                              <TableHeader>{index ? "Started" : "Repository"}</TableHeader>
-                              <TableHeader>{index ? "Status" : "Tasks"}</TableHeader>
-                              {!index && <TableHeader>Action</TableHeader>}
+                              <TableHeader>Template</TableHeader>
+                              <TableHeader>Parameters</TableHeader>
+                              <TableHeader>Tasks</TableHeader>
+                              <TableHeader>Last repository</TableHeader>
+                              <TableHeader>Updated</TableHeader>
+                              <TableHeader>Action</TableHeader>
                             </TableRow>
                           </TableHead>
                           <TableBody>
-                            {list.entries
-                              .slice()
-                              .reverse()
-                              .map((entry) => (
-                                <TableRow key={entry.id}>
-                                  <TableCell>
-                                    {index ? (
-                                      <AppButton
-                                        variant="quiet"
-                                        onClick={() => setSelected(entry.id)}
-                                      >
-                                        {entry.name}
-                                      </AppButton>
-                                    ) : (
-                                      entry.name
-                                    )}
-                                  </TableCell>
-                                  <TableCell>
-                                    {entry.origin?.kind === "scheduled" ? "Scheduled" : "Manual"}
-                                  </TableCell>
-                                  <TableCell>
-                                    {providerName(
-                                      entry.snapshot?.provider ?? entry.definition.provider,
-                                    )}
-                                  </TableCell>
-                                  <TableCell>
-                                    {index ? formatDateTime(entry.createdAt) : entry.repository}
-                                  </TableCell>
-                                  <TableCell>
-                                    {index
-                                      ? entry.stopPending
-                                        ? "Stop acknowledgement pending"
-                                        : statusLabel(entry.snapshot?.status ?? entry.state)
-                                      : entry.definition.tasks.length}
-                                  </TableCell>
-                                  {!index && (
-                                    <TableCell>
-                                      <AppButton
-                                        disabled={!!busy}
-                                        aria-label={`Edit a copy of ${entry.name}`}
-                                        onClick={() => {
-                                          setTemplate(entry);
-                                          setCreating(true);
-                                        }}
-                                      >
-                                        Edit a copy
-                                      </AppButton>
-                                    </TableCell>
-                                  )}
-                                </TableRow>
-                              ))}
+                            {templates.map((entry) => (
+                              <WorkflowTemplateRow
+                                key={entry.id}
+                                entry={entry}
+                                busy={!!busy}
+                                row={actions.template(entry)}
+                              />
+                            ))}
                           </TableBody>
                         </Table>
-                      )}
-                    </nav>
-                  </TabPanel>
-                ))}
+                      </>
+                    )}
+                  </nav>
+                </TabPanel>
+                <TabPanel>
+                  <nav className="workflow-history" aria-label="Workflow history">
+                    {!list && !error && <p role="status">Loading workflows…</p>}
+                    {list && !list.entries.length && (
+                      <section className="workflow-empty">
+                        <h2>No workflow executions yet</h2>
+                        <p>Create a workflow to define the tasks and checks for a repository.</p>
+                        {newWorkflow}
+                      </section>
+                    )}
+                    {list && list.entries.length > 0 && (
+                      <Table size="md" aria-label="Execution history">
+                        <TableHead>
+                          <TableRow>
+                            <TableHeader>Workflow</TableHeader>
+                            <TableHeader>Origin</TableHeader>
+                            <TableHeader>Provider</TableHeader>
+                            <TableHeader>Started</TableHeader>
+                            <TableHeader>Status</TableHeader>
+                            <TableHeader>Action</TableHeader>
+                          </TableRow>
+                        </TableHead>
+                        <TableBody>
+                          {list.entries
+                            .slice()
+                            .reverse()
+                            .map((entry) => (
+                              <WorkflowHistoryRow
+                                key={entry.id}
+                                entry={entry}
+                                busy={!!busy}
+                                provider={providerName(
+                                  entry.snapshot?.provider ?? entry.definition.provider,
+                                )}
+                                row={actions.record(entry)}
+                              />
+                            ))}
+                        </TableBody>
+                      </Table>
+                    )}
+                  </nav>
+                </TabPanel>
               </TabPanels>
             </Tabs>
           )
         )}
       </div>
     </section>
+  );
+}
+
+type PageActions = ReturnType<typeof workflowsPageActions>;
+
+export function WorkflowTemplateRow({
+  entry,
+  busy,
+  row,
+}: {
+  entry: WorkflowTemplate;
+  busy: boolean;
+  row: ReturnType<PageActions["template"]>;
+}) {
+  return (
+    <TableRow>
+      <TableCell>{entry.name}</TableCell>
+      <TableCell>{entry.parameters.length}</TableCell>
+      <TableCell>{entry.tasks.length}</TableCell>
+      <TableCell>{entry.lastRepositoryLabel ?? "Not run yet"}</TableCell>
+      <TableCell>{formatDateTime(entry.updatedAt)}</TableCell>
+      <TableCell>
+        <div className="workflow-actions">
+          <AppButton
+            variant="primary"
+            disabled={busy}
+            aria-label={`Use template ${entry.name}`}
+            onClick={row.use}
+          >
+            Use
+          </AppButton>
+          <AppButton disabled={busy} aria-label={`Edit template ${entry.name}`} onClick={row.edit}>
+            Edit
+          </AppButton>
+          <AppButton
+            variant="quiet"
+            disabled={busy}
+            aria-label={`Delete template ${entry.name}`}
+            onClick={row.remove}
+          >
+            Delete
+          </AppButton>
+        </div>
+      </TableCell>
+    </TableRow>
+  );
+}
+
+export function WorkflowHistoryRow({
+  entry,
+  busy,
+  provider,
+  row,
+}: {
+  entry: WorkflowRecord;
+  busy: boolean;
+  provider: string;
+  row: ReturnType<PageActions["record"]>;
+}) {
+  return (
+    <TableRow>
+      <TableCell>
+        <AppButton variant="quiet" onClick={row.open}>
+          {entry.name}
+        </AppButton>
+      </TableCell>
+      <TableCell>{workflowOriginLabel(entry)}</TableCell>
+      <TableCell>{provider}</TableCell>
+      <TableCell>{formatDateTime(entry.createdAt)}</TableCell>
+      <TableCell>
+        {entry.stopPending
+          ? "Stop acknowledgement pending"
+          : statusLabel(entry.snapshot?.status ?? entry.state)}
+      </TableCell>
+      <TableCell>
+        <div className="workflow-actions">
+          <AppButton disabled={busy} aria-label={`Edit a copy of ${entry.name}`} onClick={row.copy}>
+            Edit a copy
+          </AppButton>
+          <AppButton
+            disabled={busy}
+            aria-label={`Save ${entry.name} as a template`}
+            onClick={row.saveAsTemplate}
+          >
+            Save as template
+          </AppButton>
+        </div>
+      </TableCell>
+    </TableRow>
   );
 }

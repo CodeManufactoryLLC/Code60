@@ -36,6 +36,7 @@ import {
   writePrivateJson,
 } from "../platform/index.js";
 import { workflowContext, workflowDirectoryIdentity } from "./workflow-context.js";
+import { WorkflowTemplateStore } from "./workflow-templates.js";
 
 const maximum = 16 * 1024 * 1024;
 const WORKFLOW_HISTORY_LIMIT = 1000;
@@ -107,6 +108,8 @@ export interface ScheduledWorkflowStartInput {
   repairs: number;
   retries: number;
   autoApprove: boolean;
+  /** The template the scheduled job's tasks were filled in from, as saved with the job. */
+  template?: WorkflowDraft["template"];
   origin: WorkflowOrigin;
 }
 
@@ -138,6 +141,7 @@ export class DesktopWorkflows {
   private closed = false;
   private startup = new AbortController();
   private provider = "";
+  private readonly templates: WorkflowTemplateStore;
 
   constructor(
     env: Readonly<NodeJS.ProcessEnv>,
@@ -149,8 +153,11 @@ export class DesktopWorkflows {
       sessionResources(repository: string): SessionResourceFactory | undefined;
       trackRepository?(repository: string): void;
     },
+    /** Asks the person to confirm deleting the named template. */
+    private readonly confirmTemplateDelete?: (name: string) => Promise<boolean>,
   ) {
     this.root = code60Paths(env).workflows;
+    this.templates = new WorkflowTemplateStore(join(this.root, "templates.json"));
   }
 
   /** Worktrees currently owned by workflow records so maintenance never prunes them. */
@@ -330,6 +337,7 @@ export class DesktopWorkflows {
         repairs: input.repairs,
         retries: input.retries,
         autoApprove: input.autoApprove,
+        ...(input.template ? { template: structuredClone(input.template) } : {}),
       };
       const record: WorkflowRecord = {
         id: input.workflowId,
@@ -553,6 +561,66 @@ export class DesktopWorkflows {
       throw new Error("Workflow repository changed");
   }
 
+  /** Offer a verified repository to one form as an opaque, expiring choice. */
+  private offer(formId: string, path: string, identity: string, gitIdentity: string) {
+    this.drafts.get(formId)?.abort.abort();
+    for (const [key, choice] of this.choices)
+      if (choice.formId === formId || choice.expires < Date.now()) this.choices.delete(key);
+    if (this.choices.size >= 32) throw new Error("Too many repository choices");
+    const token = randomUUID();
+    this.choices.set(token, {
+      path,
+      identity,
+      gitIdentity,
+      formId,
+      expires: Date.now() + 60 * 60_000,
+    });
+    const busy = this.entries.some(
+      (record) => record.repositoryIdentity === identity && !ended(record),
+    );
+    return { token, label: path, ...(busy ? { busy } : {}) };
+  }
+
+  private async templateAction(
+    request: Extract<
+      WorkflowRequest,
+      { action: "templates" | "saveTemplate" | "deleteTemplate" | "templateRepository" }
+    >,
+    generation: number,
+  ): Promise<unknown> {
+    await this.templates.load();
+    if (request.action === "templates") return { templates: this.templates.list() };
+    if (request.action === "saveTemplate")
+      return this.templates.save(request.id, request.revision, request.template);
+    if (request.action === "deleteTemplate") {
+      const target = this.templates.named(request.id, request.revision);
+      if (!this.confirmTemplateDelete) throw new Error("Confirmation is unavailable");
+      const confirmed = await this.confirmTemplateDelete(target.name);
+      if (generation !== this.generation || this.closed) throw new Error("Workflow view changed");
+      if (!confirmed) return false;
+      await this.templates.remove(request.id, request.revision);
+      return true;
+    }
+    // Reuse the last repository only while it is still the same directory and Git repository.
+    const remembered = this.templates.repository(request.templateId);
+    if (!remembered) return null;
+    try {
+      const path = await realpath(remembered.path);
+      const repo = await this.deps.git.repoInfo(path);
+      if (
+        path !== remembered.path ||
+        repo.topLevel !== path ||
+        (await workflowDirectoryIdentity(path)) !== remembered.identity ||
+        (await workflowDirectoryIdentity(repo.commonDir)) !== remembered.gitIdentity
+      )
+        return null;
+      await this.deps.git.resolveCommit(path, "HEAD");
+    } catch {
+      return null;
+    }
+    return this.offer(request.formId, remembered.path, remembered.identity, remembered.gitIdentity);
+  }
+
   private record(id: string) {
     const record = this.entries.find((entry) => entry.id === id);
     if (!record) throw new Error("Unknown workflow");
@@ -715,6 +783,13 @@ export class DesktopWorkflows {
     >,
     generation: number,
   ): Promise<unknown> {
+    if (
+      request.action === "templates" ||
+      request.action === "saveTemplate" ||
+      request.action === "deleteTemplate" ||
+      request.action === "templateRepository"
+    )
+      return this.templateAction(request, generation);
     if (request.action === "pickRepository") {
       const selected = await this.pick();
       if (generation !== this.generation) throw new Error("Workflow view changed");
@@ -723,20 +798,9 @@ export class DesktopWorkflows {
       const repo = await this.deps.git.repoInfo(path);
       if (repo.topLevel !== path) throw new Error("Choose the repository root");
       await this.deps.git.resolveCommit(path, "HEAD");
-      this.drafts.get(request.formId)?.abort.abort();
-      for (const [key, choice] of this.choices)
-        if (choice.formId === request.formId || choice.expires < Date.now())
-          this.choices.delete(key);
-      if (this.choices.size >= 32) throw new Error("Too many repository choices");
-      const token = randomUUID();
-      this.choices.set(token, {
-        path,
-        identity: await workflowDirectoryIdentity(path),
-        gitIdentity: await workflowDirectoryIdentity(repo.commonDir),
-        formId: request.formId,
-        expires: Date.now() + 60 * 60_000,
-      });
-      return { token, label: path };
+      const identity = await workflowDirectoryIdentity(path);
+      const gitIdentity = await workflowDirectoryIdentity(repo.commonDir);
+      return this.offer(request.formId, path, identity, gitIdentity);
     }
     if (request.action === "review") {
       this.form(request.formId, request.revision);
@@ -748,6 +812,14 @@ export class DesktopWorkflows {
       if (!providerId) throw new Error("Connect a verified provider first");
       this.providers.resolve(providerId, choice.path);
       const normalizedDraft: WorkflowDraft = { ...request.draft, provider: providerId };
+      if (normalizedDraft.template) {
+        // Provenance is evidence: an unreadable template store only marks it unverified.
+        const claimed = normalizedDraft.template;
+        normalizedDraft.template = await this.templates
+          .load()
+          .then(() => this.templates.verify(claimed, normalizedDraft.tasks))
+          .catch(() => ({ ...claimed, modified: true }));
+      }
       for (const [key, approval] of this.approvals)
         if (approval.formId === request.formId || approval.expires < Date.now())
           this.approvals.delete(key);
@@ -827,7 +899,22 @@ export class DesktopWorkflows {
           "Worktree preparation failed before workflow dispatch. Evidence and any partial worktree were retained.",
         );
       }
-      return this.submit(record);
+      const submitted = await this.submit(record);
+      if (definition.template) {
+        // Remembering where the template ran is a convenience; it never fails a started run.
+        const { path, identity, gitIdentity } = approval.choice;
+        await this.templates
+          .load()
+          .then(() =>
+            this.templates.remember(definition.template?.templateId ?? "", {
+              path,
+              identity,
+              gitIdentity,
+            }),
+          )
+          .catch(() => {});
+      }
+      return submitted;
     }
 
     const record = this.record(request.id);

@@ -1,24 +1,40 @@
 import { ProgressIndicator, ProgressStep } from "@carbon/react";
-import type { ApplicationClient, WorkflowDraft, WorkflowProviderOption } from "../bridge/index.js";
+import type {
+  ApplicationClient,
+  WorkflowDraft,
+  WorkflowProviderOption,
+  WorkflowTemplate,
+  WorkflowTemplateParameter,
+  WorkflowTemplateValues,
+} from "../bridge/index.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { Checkbox as CarbonCheckbox } from "./carbon/choices.js";
 import { Select as CarbonSelect, TextInput as CarbonTextInput } from "./carbon/fields.js";
+import { Textarea as CarbonTextArea } from "./carbon/textarea.js";
 import { ChatComposer } from "./chat-composer.js";
 import type { TimelineItem } from "./chat-timeline.js";
 import { ChatTranscript } from "./chat-transcript.js";
 import { Icon } from "./icons.js";
 import { Modal } from "./modal.js";
+import { workflowTemplateValueRows } from "./workflow-template-form.js";
 import {
   type WorkflowWizardActions,
   type WorkflowWizardStep,
   workflowDisplayName,
+  workflowTemplateWizardSteps,
   workflowTimeLimitLabel,
   workflowWizardSteps,
 } from "./workflow-wizard.js";
 
 export type WorkflowDraftMessage = { id: string; role: "user" | "assistant"; text: string };
 
-export function WorkflowWizardProgress({ step }: { step: WorkflowWizardStep }) {
+export function WorkflowWizardProgress({
+  step,
+  template = false,
+}: {
+  step: WorkflowWizardStep;
+  template?: boolean;
+}) {
   return (
     <ProgressIndicator
       className="workflow-wizard-progress"
@@ -26,7 +42,7 @@ export function WorkflowWizardProgress({ step }: { step: WorkflowWizardStep }) {
       spaceEqually
       aria-label="New workflow steps"
     >
-      {workflowWizardSteps.map((entry) => (
+      {(template ? workflowTemplateWizardSteps : workflowWizardSteps).map((entry) => (
         <ProgressStep key={entry.label} label={entry.label} />
       ))}
     </ProgressIndicator>
@@ -37,6 +53,7 @@ export function WorkflowWizardProgress({ step }: { step: WorkflowWizardStep }) {
 export function WorkflowSetupPage({
   formId,
   repositoryLabel,
+  repositoryBusy = false,
   providers,
   selectedProvider,
   title,
@@ -45,6 +62,7 @@ export function WorkflowSetupPage({
 }: {
   formId: string;
   repositoryLabel: string | undefined;
+  repositoryBusy?: boolean;
   providers: readonly WorkflowProviderOption[];
   selectedProvider: string;
   title: string;
@@ -85,6 +103,11 @@ export function WorkflowSetupPage({
           </AppButton>
         )}
       </div>
+      {repositoryBusy && (
+        <p className="workflow-wizard-hint" role="status">
+          Another workflow is active in this repository. This one can start once that one ends.
+        </p>
+      )}
       <div className="workflow-actions">
         <CarbonSelect
           id={`${formId}-provider`}
@@ -204,23 +227,151 @@ export function WorkflowDescribePage({
   );
 }
 
+/** Page 2 when started from a template: one field per parameter. */
+export function WorkflowParametersPage({
+  formId,
+  template,
+  values,
+  editsAtRisk,
+  actions,
+  onChange,
+}: {
+  formId: string;
+  template: WorkflowTemplate;
+  values: WorkflowTemplateValues;
+  /** True when filling the template again would replace tasks the operator edited. */
+  editsAtRisk: boolean;
+  actions: Pick<WorkflowWizardActions, "replaceTemplateEdits" | "keepTemplateEdits">;
+  onChange(key: string, value: string): void;
+}) {
+  return (
+    <section aria-label="Template parameters" className="workflow-template-values">
+      {template.description && <p>{template.description}</p>}
+      {!template.parameters.length && <p>This template has no parameters. Choose Next.</p>}
+      {template.parameters.map((parameter) => (
+        <WorkflowParameterField
+          key={parameter.key}
+          id={`${formId}-parameter-${parameter.key}`}
+          parameter={parameter}
+          value={values[parameter.key] ?? ""}
+          onChange={(value) => onChange(parameter.key, value)}
+        />
+      ))}
+      {editsAtRisk && (
+        <div className="workflow-template-notice" role="alert">
+          <p>
+            You edited the tasks after filling in this template. Filling it in again replaces those
+            edits.
+          </p>
+          <div className="workflow-actions">
+            <AppButton type="button" onClick={actions.keepTemplateEdits}>
+              Keep my edits
+            </AppButton>
+            <AppButton type="button" variant="primary" onClick={actions.replaceTemplateEdits}>
+              Replace my edits
+            </AppButton>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
+export function WorkflowParameterField({
+  id,
+  parameter,
+  value,
+  onChange,
+}: {
+  id: string;
+  parameter: WorkflowTemplateParameter;
+  value: string;
+  onChange(value: string): void;
+}) {
+  const label = parameter.required ? parameter.label : `${parameter.label} (optional)`;
+  const change = (event: { target: { value: string } }) => onChange(event.target.value);
+  if (parameter.type === "choice")
+    return (
+      <div>
+        <CarbonSelect
+          id={id}
+          labelText={label}
+          helperText={parameter.help}
+          value={value}
+          onChange={change}
+        >
+          <option value="">Choose…</option>
+          {(parameter.options ?? []).map((option) => (
+            <option key={option} value={option}>
+              {option}
+            </option>
+          ))}
+        </CarbonSelect>
+      </div>
+    );
+  if (parameter.type === "multiline")
+    return (
+      <div>
+        <CarbonTextArea
+          id={id}
+          labelText={label}
+          hideLabel={false}
+          helperText={parameter.help}
+          value={value}
+          maxLength={16_000}
+          onChange={change}
+        />
+      </div>
+    );
+  return (
+    <div>
+      <CarbonTextInput
+        id={id}
+        labelText={label}
+        helperText={parameter.help}
+        value={value}
+        maxLength={16_000}
+        onChange={change}
+      />
+    </div>
+  );
+}
+
 /** Page 4: the facts the operator is about to approve. */
 export function WorkflowStartSummary({
   formId,
   draft,
   repositoryLabel,
   providerLabel,
+  template,
 }: {
   formId: string;
   draft: WorkflowDraft;
   repositoryLabel: string | undefined;
   providerLabel: string;
+  template?: WorkflowTemplate | undefined;
 }) {
+  const use = draft.template;
   return (
     <section aria-label="Workflow approval" className="workflow-review">
       <dl>
         <dt>Workflow</dt>
         <dd>{workflowDisplayName(draft)}</dd>
+        {use && (
+          <>
+            <dt>Template</dt>
+            <dd>
+              {use.templateName}
+              {use.modified && " (tasks edited after filling in)"}
+            </dd>
+            {workflowTemplateValueRows(use, template).map((row) => (
+              <div key={row.label} className="workflow-review-value">
+                <dt>{row.label}</dt>
+                <dd>{row.value || "(empty)"}</dd>
+              </div>
+            ))}
+          </>
+        )}
         <dt>Repository</dt>
         <dd>{repositoryLabel}</dd>
         <dt>Baseline</dt>
@@ -243,7 +394,21 @@ export function WorkflowStartSummary({
       <ol className="workflow-review-tasks">
         {draft.tasks.map((task, index) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: Reviewed task indices are immutable and task names may repeat.
-          <li key={`${formId}-review-${index}`}>{task.name}</li>
+          <li key={`${formId}-review-${index}`}>
+            <details>
+              <summary>{task.name}</summary>
+              <h4>Implementation instructions</h4>
+              <p className="workflow-review-text">{task.instructions}</p>
+              <h4>Verification criteria</h4>
+              <p className="workflow-review-text">{task.verify}</p>
+              <h4>Check commands</h4>
+              {task.checks.length ? (
+                <pre className="workflow-task-commands">{task.checks.join("\n")}</pre>
+              ) : (
+                <p>None</p>
+              )}
+            </details>
+          </li>
         ))}
       </ol>
     </section>
@@ -255,12 +420,15 @@ export function WorkflowWizardNav({
   step,
   busy,
   blocked,
+  template = false,
   actions,
   onClose,
 }: {
   step: WorkflowWizardStep;
   busy: boolean;
   blocked: boolean;
+  /** Started from a template: the tasks come from its parameters, not a description. */
+  template?: boolean;
   actions: WorkflowWizardActions;
   onClose(): void;
 }) {
@@ -275,7 +443,7 @@ export function WorkflowWizardNav({
           Back
         </AppButton>
       )}
-      {step === 1 && (
+      {step === 1 && !template && (
         <AppButton type="button" disabled={busy} onClick={actions.writeTasks}>
           Write tasks myself
         </AppButton>

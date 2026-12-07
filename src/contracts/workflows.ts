@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { workflowTemplateFieldsSchema, workflowTemplateUseSchema } from "./workflow-templates.js";
 
 z.config({ jitless: true });
 
@@ -33,6 +34,8 @@ export const workflowDraftSchema = workflowFieldsSchema.extend({
   turnTimeoutMinutes: z.number().int().min(0).max(1_440).optional(),
   /** Minutes of active running time for the whole workflow; 0 or absent means no limit. */
   workflowTimeoutMinutes: z.number().int().min(0).max(10_080).optional(),
+  /** The template and values the tasks came from; the backend decides `modified` at review. */
+  template: workflowTemplateUseSchema.optional(),
 });
 export const workflowDraftReplySchema = z.strictObject({
   message: z.string().trim().min(1).max(16_000),
@@ -179,6 +182,22 @@ export const workflowRequestSchema = z.discriminatedUnion("action", [
       .max(20),
   }),
   z.strictObject({ action: z.literal("cancelDraft"), formId: id, requestId: id.optional() }),
+  z.strictObject({ action: z.literal("templates") }),
+  z.strictObject({
+    action: z.literal("saveTemplate"),
+    /** Absent for a new template. */
+    id: id.optional(),
+    /** The revision being replaced; 0 for a new template. */
+    revision: z.number().int().nonnegative(),
+    template: workflowTemplateFieldsSchema,
+  }),
+  z.strictObject({
+    action: z.literal("deleteTemplate"),
+    id,
+    revision: z.number().int().nonnegative(),
+  }),
+  /** Reuse the repository a template last started in; the backend holds and rechecks it. */
+  z.strictObject({ action: z.literal("templateRepository"), formId: id, templateId: id }),
 ]);
 export type WorkflowRequest = z.infer<typeof workflowRequestSchema>;
 export type WorkflowDraft = z.infer<typeof workflowDraftSchema>;
@@ -188,6 +207,8 @@ export type WorkflowEvent = z.infer<typeof workflowEventsSchema>["events"][numbe
 export interface WorkflowRepository {
   token: string;
   label: string;
+  /** True when another workflow is active or uncertain in this repository right now. */
+  busy?: boolean;
 }
 export interface WorkflowProviderOption {
   id: string;

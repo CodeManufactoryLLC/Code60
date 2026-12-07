@@ -411,7 +411,7 @@ test("workflow: native engine prompt creation, provider selection, pause/resume,
 
     // Manual workflow runs to 100% completion.
     await headerAction("Workflow history");
-    await workflows.getByRole("tab", { name: "Definitions", exact: true }).click();
+    await workflows.getByRole("tab", { name: "Templates", exact: true }).click();
     await headerAction("New workflow");
     const manual = workflows.getByRole("region", { name: "New workflow", exact: true });
     await manual.getByLabel("Workflow title (optional)", { exact: true }).fill("Manual workflow");
