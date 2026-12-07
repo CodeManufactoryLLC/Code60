@@ -1,5 +1,5 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   type ApplicationClient,
   type DesktopRun,
@@ -8,7 +8,22 @@ import {
   signInRequiredMessage,
 } from "../bridge/index.js";
 import type { RunEvent, RunStatus, RunView } from "../core/index.js";
-import { ChatPage } from "./chat-page.js";
+import type { ChatAttachment } from "./chat-draft.js";
+import { attachmentFields, ChatPage } from "./chat-page.js";
+
+const draftAttachments = vi.hoisted(() => ({ value: undefined as unknown[] | undefined }));
+vi.mock("./chat-draft.js", async (original) => {
+  const actual = await original<typeof import("./chat-draft.js")>();
+  return {
+    ...actual,
+    useChatDraft(...args: Parameters<typeof actual.useChatDraft>) {
+      const draft = actual.useChatDraft(...args);
+      return draftAttachments.value
+        ? { ...draft, attachments: draftAttachments.value as ChatAttachment[] }
+        : draft;
+    },
+  };
+});
 
 import { MessageCopy } from "./message-controls.js";
 import { OpenPageContext } from "./open-page.js";
@@ -122,6 +137,44 @@ const responding = {
 } as const;
 
 describe("orchestration chat contract", () => {
+  it("puts Attach files first at the bottom left and disables it without a session", () => {
+    const html = render("idle", [], []);
+    const controls = html.slice(html.indexOf('aria-label="Session information"'));
+    expect(controls.indexOf('aria-label="Attach files"')).toBeGreaterThan(-1);
+    expect(controls.indexOf('aria-label="Attach files"')).toBeLessThan(
+      controls.indexOf('aria-label="Model'),
+    );
+    const disabled = /<button[^>]*aria-label="Attach files"[^>]*disabled=""/;
+    expect(html).not.toMatch(disabled);
+    expect(render("idle", [], [], [], [], null)).toMatch(disabled);
+  });
+  it("lists files with code references and offers Send for attachment-only drafts", () => {
+    const reference = {
+      reviewId: "b6555384-79d3-4e54-98ba-a1b262c1a6d1",
+      revisionId: "73810d58-9e5c-4ad7-af25-930a42df1330",
+    };
+    draftAttachments.value = [
+      { reference, label: "Saved code" },
+      { kind: "file", name: "notes.md", text: "FILE_BODY" },
+    ];
+    try {
+      const html = render("idle", [], []);
+      expect(html).toContain('aria-label="Attachments"');
+      expect(html).toContain('aria-label="Remove notes.md"');
+      expect(html).toContain('aria-label="Remove Saved code"');
+      expect(html).toContain("Send attachments");
+      expect(html).not.toContain("FILE_BODY");
+    } finally {
+      draftAttachments.value = undefined;
+    }
+    expect(attachmentFields([])).toEqual({});
+    expect(
+      attachmentFields([
+        { reference, label: "Saved code" },
+        { kind: "file", name: "notes.md", text: "body" },
+      ]),
+    ).toEqual({ references: [reference], files: [{ name: "notes.md", text: "body" }] });
+  });
   it("keeps a pending selection visible and inert with its existing transcript and composer", () => {
     const html = render("idle", [], [], [], [], "/db", 1, {}, {}, true);
     const main = html.match(/<main[^>]*>/)?.[0];

@@ -36,7 +36,7 @@ import { diagnosticMessage } from "../platform/index.js";
 import type { AgentSetup } from "./agent-setup.js";
 import type { ApplicationAgents as RelayRuntime } from "./application-agents.js";
 import { ChatCheckpoints } from "./chat-checkpoints.js";
-import { savedChatReferences } from "./chat-reference.js";
+import { attachedChatFiles, displayedChatText, savedChatReferences } from "./chat-reference.js";
 import { ChatStore } from "./chat-store.js";
 import type { DesktopDialogs } from "./controller.js";
 import { type ChatSession, chatMemoryKey } from "./conversation-coordinator.js";
@@ -1092,6 +1092,7 @@ export class HostChats {
         checkpointId: checkpoint.id,
         text: restored.text,
         ...(restored.references.length ? { references: restored.references } : {}),
+        ...(restored.files.length ? { files: restored.files } : {}),
       };
     } finally {
       session.rewinding = false;
@@ -1284,12 +1285,20 @@ export class HostChats {
                 throw new Error("The reference belongs to another chat");
               return store;
             }));
+        if (request.files?.length)
+          deliveredText = (deliveredText ?? request.text) + attachedChatFiles(request.files);
+        const shownText = displayedChatText(
+          request.text,
+          request.files,
+          request.references?.length,
+        );
         const before = session.chatEvents.length;
         const checkpointId = await checkpoints.begin({
           runId: run.id,
           turn: run.turns + 1,
           text: request.text,
           references: request.references ?? [],
+          files: request.files ?? [],
           before,
           taskCount: session.tasks.length,
           title: session.title ?? null,
@@ -1312,7 +1321,7 @@ export class HostChats {
               .filter((plan): plan is Plan => !!plan) ?? [],
         });
         const task = captureTask(
-          request.text,
+          shownText,
           run.turns + 1,
           this.ports.projects.current.state.workspace?.dir ?? null,
         );
@@ -1323,11 +1332,11 @@ export class HostChats {
         try {
           await this.saveChat(session);
           if (session.restored || !ACTIVE_STATUSES.has(run.status))
-            await this.continueChat(session, request.text, undefined, deliveredText, task.id);
+            await this.continueChat(session, shownText, undefined, deliveredText, task.id);
           else
             this.ports.projects.current.state.conversations.send(
               session,
-              request.text,
+              shownText,
               undefined,
               deliveredText,
               task.id,

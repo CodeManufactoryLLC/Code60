@@ -1242,11 +1242,11 @@
       "domain": "reference",
       "kind": "reference",
       "status": "active",
-      "summary": "Generated capability specs for Relay, Assistants, Custom Assistants, Projects, Workers, auto-approval, and activity display. Project Tasks is under Plugins (KB-REF-020).",
+      "summary": "Generated capability specs for Relay, Assistants, Custom Assistants, Projects, Workers, auto-approval, activity display, and file attachments. Project Tasks is under Plugins (KB-REF-020).",
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/orchestration.md",
-      "lines": 122,
-      "bytes": 8711,
+      "lines": 136,
+      "bytes": 9620,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
@@ -1268,7 +1268,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/workspace.md",
       "lines": 150,
-      "bytes": 10219,
+      "bytes": 10235,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
@@ -1592,7 +1592,7 @@
       "updated": "2026-12-05",
       "path": "knowledge/reference/faq/context-and-history.md",
       "lines": 86,
-      "bytes": 8548,
+      "bytes": 8606,
       "code_refs": [
         "src/application/memory-limits.ts",
         "src/application/relay-service.ts",
