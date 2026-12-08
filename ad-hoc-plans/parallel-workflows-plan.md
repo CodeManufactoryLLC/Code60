@@ -7,12 +7,21 @@ The decision lives in `KB-ARCH-017`
 [ADR: Parallel Workflows with a Coordinator Role](../knowledge/architecture/decisions/parallel-workflows.md).
 This plan sequences the work.
 
-No phase is authorized yet. Each phase is its own pull request or short series, and each
-must pass `npm run check:pr`.
+The owner said "implement the plan" on 2026-12-07. Each phase is its own pull request or
+short series, and each must pass `npm run check:pr`.
 
 ## Status (2026-12-07)
 
-- Proposed. Nothing is implemented.
+- Implemented, not yet merged: Phases 1, 2 and 3.
+- Not started: Phases 4 to 6. Phases 5 and 6 each need a billed eval run.
+
+## Core rule exception (2026-12-07)
+
+`src/core/AGENTS.md` said core must never commit, merge Git branches or remove a worktree
+without an explicit user command. ADR sections 2.3 and 2.4 need all three. The owner chose
+to amend the rule ("Amend the rule") over integrating private tree snapshots without
+commits. The exception covers only a workflow's own `code60/workflow-*` integration and
+lane branches and their worktrees; `src/core/AGENTS.md` and `src/git/AGENTS.md` record it.
 
 ## Agreed decisions (2026-12-07)
 
@@ -42,6 +51,10 @@ Every phase before Phase 4 keeps running one task at a time, so each can ship al
 - Load records saved with the single cursor as one-lane workflows.
 - Done when: every existing workflow test passes unchanged, and a migration test loads an
   old record.
+- Implemented. Tasks must be listed in stage order, so one task at a time in plan order
+  keeps every stage barrier. A message with no running task goes to the task that runs
+  next. The capability text is unchanged, because no page can write stages yet; a scheduled
+  job or a drafted workflow may now carry them and they run in order.
 
 ### Phase 2: lane worktrees and merge on accept
 
@@ -52,6 +65,18 @@ Every phase before Phase 4 keeps running one task at a time, so each can ship al
 - Remove lane worktrees on last merge, completion, failure, cancel and restart.
 - Done when: a staged plan runs end to end with concurrency 1 and leaves one branch and
   no lane worktrees.
+- Implemented. Notes:
+  - A lane with a task in progress is kept when the workflow fails or is cancelled, so
+    unmerged work is never deleted; the ADR was changed to say so.
+  - One task at a time cannot conflict by itself, because a lane is brought up to date
+    when its task starts. The conflict path is tested by changing the integration branch
+    during a task; Phase 4 makes it reachable in normal use.
+  - The conflict feedback sent to the worker is a string in the engine, like its other
+    repair feedback. Phase 5 moves it into the prompt catalog with an eval.
+  - The application does not use this yet: it starts the engine in `direct` mode inside a
+    worktree it creates itself and passes no Git. Phase 4 must either pass Git and the
+    `worktree` workspace, or let a staged plan use the application's worktree as its
+    integration checkout when that checkout is on a `code60/*` branch.
 
 ### Phase 3: admission in the kernel
 
@@ -59,6 +84,11 @@ Every phase before Phase 4 keeps running one task at a time, so each can ship al
   the same behavior for chats.
 - Update `KB-ARCH-013` section 2.2 wording only if the kernel surface changes.
 - Done when: orchestrator tests pass unchanged against the kernel queue.
+- Implemented as `createAdmission` in `src/core/kernel/admission.ts`. Finding: the
+  orchestrator's limit is per `prepareRuns` call, not one limit for the whole app, and that
+  is kept. ADR section 2.5 ("one limit" shared by chat workers and workflow tasks) would
+  change chat behavior, so Phase 4 gives each workflow its own queue unless the owner
+  asks for a shared one.
 
 ### Phase 4: real concurrency
 

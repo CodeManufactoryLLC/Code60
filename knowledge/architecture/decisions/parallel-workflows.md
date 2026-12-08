@@ -9,6 +9,7 @@ updated: 2026-12-07
 code_refs:
   - src/core/workflow-engine.ts
   - src/core/kernel/checkout-locks.ts
+  - src/core/kernel/admission.ts
   - src/core/kernel/workspace.ts
   - src/core/orchestrator.ts
   - src/contracts/workflows.ts
@@ -28,7 +29,7 @@ tags:
 
 # ADR: Parallel Workflows with a Coordinator Role
 
-Status: proposed 2026-12-07; no phase is authorized yet. The work is sequenced in [parallel-workflows-plan.md](../../../ad-hoc-plans/parallel-workflows-plan.md).
+Status: proposed 2026-12-07. Phases 1 to 3 are implemented, still one task at a time. The work is sequenced in [parallel-workflows-plan.md](../../../ad-hoc-plans/parallel-workflows-plan.md).
 
 ## 1. Context and motivation
 
@@ -56,18 +57,19 @@ Status: proposed 2026-12-07; no phase is authorized yet. The work is sequenced i
 
 - The workflow has one integration worktree and branch. Each lane has one worktree and branch, created from the integration tip when the lane first runs and reused across stages.
 - At a stage barrier each live lane is brought up to the integration tip before its next task starts.
-- Only the engine creates and removes worktrees. A lane worktree is removed when the lane's last task has merged, and all are removed when the workflow ends or is cancelled. Maintenance already sweeps orphaned Code60 worktrees after a crash.
+- Only the engine creates and removes worktrees. A lane worktree is removed when the lane's last task has merged. When the workflow ends early, lanes whose work is all merged are removed and a lane with a task in progress is kept, because it holds unmerged work.
+- This needs an exception to core's rule against commits, merges and worktree removal. The owner approved it on 2026-12-07 for a workflow's own `code60/workflow-*` branches and worktrees only; `src/core/AGENTS.md` and `src/git/AGENTS.md` record it.
 - Each slot holds the writer lock (K6) of its lane worktree while it runs. The person reviews only the integration branch.
 
 ### 2.4 Merge on accept
 
 - When the verifier accepts a task, the engine commits the lane worktree and merges it into the integration branch under that checkout's writer lock, one merge at a time.
-- A merge conflict is not a failure. It goes to the coordinator (2.6); the default is a repair for that task: bring in the integration tip, resolve, resubmit to the verifier.
-- The `Git` port gains commit, merge and abort-merge operations, limited to Code60's own branches like `addWorktree`.
+- A merge conflict is not a failure. It goes to the coordinator (2.6); the default is a repair for that task: the engine leaves the integration branch as it was, merges the accepted work into the lane so the conflict markers sit there, and the worker resolves them and resubmits to the verifier.
+- The `Git` port gains `commitWorktree`, `mergeBranch` and `abortMerge`. Each acts only where the named `code60/*` branch is checked out, and commits without hooks or signing, as the repository's author when it has one.
 
 ### 2.5 Admission
 
-- The `maxParallel` queue moves into the kernel (K6), so chat workers and workflow tasks draw from one limit.
+- The `maxParallel` queue moves into the kernel (K6) as `createAdmission`. Chats keep one queue per dispatch, as before; whether workflows share a queue with them is open.
 - Verifier and coordinator turns count against the same limit.
 
 ### 2.6 Coordinator role

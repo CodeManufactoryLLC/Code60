@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import {
   closeSync,
+  existsSync,
   fstatSync,
   mkdirSync,
   openSync,
@@ -21,12 +22,15 @@ import {
   type StopReason,
 } from "../agents/index.js";
 import {
+  isStagedWorkflow,
   renderGlobalRules,
   renderResumeNotice,
   renderWorkflowTurn,
   WORKFLOW_VERDICT_REPAIR,
   type WorkflowEvent,
   type WorkflowSnapshot,
+  workflowStageProblems,
+  workflowTaskPlacementShape,
 } from "../contracts/index.js";
 import type { Git } from "../git/index.js";
 import { PRIVATE_DIRECTORY_MODE, PRIVATE_FILE_MODE } from "../platform/index.js";
@@ -86,26 +90,38 @@ const taskSchema = z.strictObject({
   instructions: text,
   verify: text,
   checks: z.array(text).max(30).optional(),
+  ...workflowTaskPlacementShape,
 });
-const planSchema = z.strictObject({
-  repository: text,
-  provider: providerSchema,
-  tasks: z.array(taskSchema).min(1).max(100),
-  confirmed: z.literal(true),
-  idempotencyKey: z.string().min(1).max(256),
-  repairs: z.number().int().min(0).max(30).default(2),
-  retries: z.number().int().min(0).max(30).default(2),
-  autoApprove: z.boolean().default(true),
-  /** Minutes one worker or verifier turn may run; 0 means no limit. */
-  turnTimeoutMinutes: z.number().int().min(0).max(1_440).default(0),
-  /** Minutes of active running time for the whole workflow; 0 means no limit. */
-  workflowTimeoutMinutes: z.number().int().min(0).max(10_080).default(0),
-  /**
-   * Where the agents work (K7): `direct` in the repository itself, or `worktree` in a worktree
-   * the engine creates for this workflow. Workflows saved before this choice existed are direct.
-   */
-  workspace: z.enum(["direct", "worktree"]).default("direct"),
-});
+const planSchema = z
+  .strictObject({
+    repository: text,
+    provider: providerSchema,
+    tasks: z.array(taskSchema).min(1).max(100),
+    confirmed: z.literal(true),
+    idempotencyKey: z.string().min(1).max(256),
+    repairs: z.number().int().min(0).max(30).default(2),
+    retries: z.number().int().min(0).max(30).default(2),
+    autoApprove: z.boolean().default(true),
+    /** Minutes one worker or verifier turn may run; 0 means no limit. */
+    turnTimeoutMinutes: z.number().int().min(0).max(1_440).default(0),
+    /** Minutes of active running time for the whole workflow; 0 means no limit. */
+    workflowTimeoutMinutes: z.number().int().min(0).max(10_080).default(0),
+    /**
+     * Where the agents work (K7): `direct` in the repository itself, or `worktree` in a worktree
+     * the engine creates for this workflow. Workflows saved before this choice existed are direct.
+     */
+    workspace: z.enum(["direct", "worktree"]).default("direct"),
+  })
+  .superRefine((plan, context) => {
+    // Stages, lanes and needs (KB-ARCH-017 section 2.1).
+    for (const message of workflowStageProblems(plan.tasks))
+      context.addIssue({ code: "custom", message });
+    if (isStagedWorkflow(plan.tasks) && plan.workspace !== "worktree")
+      context.addIssue({
+        code: "custom",
+        message: "A plan with stages runs in its own worktree. Choose the worktree workspace.",
+      });
+  });
 type WorkflowEnginePlan = z.output<typeof planSchema>;
 export type WorkflowEnginePlanInput = z.input<typeof planSchema>;
 
@@ -142,27 +158,14 @@ interface ResumeFacts {
   changedCount?: number;
 }
 
-/**
- * The workflow fields of a parent run record (KB-ARCH-013 section 2.3). The kernel stores them
- * and never reads them. Sessions, time and the pause live in the record's own fields.
- */
-const storedSchema = z.object({
-  plan: planSchema,
-  initialPlan: planSchema.optional(),
-  planRevision: z.number().int().optional(),
-  baseline: z.string(),
-  index: z.number().int().min(0),
-  status: z.enum([
-    "running",
-    "needs_input",
-    "pausing",
-    "paused",
-    "completed",
-    "failed",
-    "cancelled",
-  ]),
+const questionSchema = z.object({
+  id: z.string(),
+  text: z.string(),
+  options: z.array(z.object({ id: z.string(), name: z.string() })).optional(),
+});
+/** The fields one task's worker and verifier loop works with. */
+const cursorShape = {
   phase: z.enum(["worker", "verifier"]),
-  accepted: z.array(z.unknown()),
   generation: z.number().int().min(0),
   repairsUsed: z.number().int().min(0),
   worker: z.string().optional(),
@@ -173,20 +176,10 @@ const storedSchema = z.object({
   candidate: z.object({ summary: z.string(), revision: z.string() }).optional(),
   feedback: z.string(),
   messages: z.array(z.string()),
-  question: z
-    .object({
-      id: z.string(),
-      text: z.string(),
-      options: z.array(z.object({ id: z.string(), name: z.string() })).optional(),
-    })
-    .optional(),
+  question: questionSchema.optional(),
   questionKind: z.enum(["scope", "permission"]).optional(),
   guidance: z.array(z.string()),
   formatErrors: z.number().int().min(0),
-  lastAnswer: z.object({ id: z.string(), answer: z.string() }).optional(),
-  failure: z.string().optional(),
-  attempts: z.array(z.string()),
-  pauseAt: z.enum(["turnEnd", "now"]).optional(),
   resumed: z
     .object({
       pausedAt: z.string(),
@@ -195,9 +188,111 @@ const storedSchema = z.object({
       changedCount: z.number().int().optional(),
     })
     .optional(),
+};
+const sharedShape = {
+  plan: planSchema,
+  initialPlan: planSchema.optional(),
+  planRevision: z.number().int().optional(),
+  baseline: z.string(),
+  status: z.enum([
+    "running",
+    "needs_input",
+    "pausing",
+    "paused",
+    "completed",
+    "failed",
+    "cancelled",
+  ]),
+  accepted: z.array(z.unknown()),
+  lastAnswer: z.object({ id: z.string(), answer: z.string() }).optional(),
+  failure: z.string().optional(),
+  attempts: z.array(z.string()),
+  pauseAt: z.enum(["turnEnd", "now"]).optional(),
+  /** The lane worktrees of a staged plan that exist now, by lane name (KB-ARCH-017 2.3). */
+  lanes: z.record(z.string(), z.object({ path: z.string(), branch: z.string() })).optional(),
   /** Sequence number of the workflow's last event when the record was written. */
   cursor: z.number().int().min(0).default(0),
+};
+/**
+ * One task's state (KB-ARCH-017 section 2.2). `pending`: not started. `active`: the engine has
+ * begun it. `accepted`: its verifier accepted it.
+ */
+const slotSchema = z.object({ state: z.enum(["pending", "active", "accepted"]), ...cursorShape });
+type TaskSlot = z.infer<typeof slotSchema>;
+
+/**
+ * The workflow fields of a parent run record (KB-ARCH-013 section 2.3). The kernel stores them
+ * and never reads them. Sessions, time and the pause live in the record's own fields.
+ */
+const storedSchema = z
+  .object({ ...sharedShape, slots: z.array(slotSchema) })
+  .refine((stored) => stored.slots.length === stored.plan.tasks.length);
+/** Workflows saved before task slots: one cursor for the whole workflow. */
+const singleCursorSchema = z.object({
+  ...sharedShape,
+  ...cursorShape,
+  index: z.number().int().min(0),
 });
+
+const newSlot = (): TaskSlot => ({
+  state: "pending",
+  phase: "worker",
+  generation: 0,
+  repairsUsed: 0,
+  feedback: "",
+  messages: [],
+  guidance: [],
+  formatErrors: 0,
+});
+
+/** Reads saved workflow fields; a single-cursor workflow becomes one slot per task. */
+function parseStored(value: unknown): z.infer<typeof storedSchema> | undefined {
+  const current = storedSchema.safeParse(value, { jitless: true });
+  if (current.success) return current.data;
+  const old = singleCursorSchema.safeParse(value, { jitless: true });
+  if (!old.success) return undefined;
+  const {
+    index,
+    phase,
+    generation,
+    repairsUsed,
+    worker,
+    verifier,
+    childRuns,
+    candidate,
+    feedback,
+    messages,
+    question,
+    questionKind,
+    guidance,
+    formatErrors,
+    resumed,
+    ...shared
+  } = old.data;
+  const cursor: TaskSlot = {
+    state: "active",
+    phase,
+    generation,
+    repairsUsed,
+    feedback,
+    messages,
+    guidance,
+    formatErrors,
+    ...(worker === undefined ? {} : { worker }),
+    ...(verifier === undefined ? {} : { verifier }),
+    ...(childRuns === undefined ? {} : { childRuns }),
+    ...(candidate === undefined ? {} : { candidate }),
+    ...(question === undefined ? {} : { question }),
+    ...(questionKind === undefined ? {} : { questionKind }),
+    ...(resumed === undefined ? {} : { resumed }),
+  };
+  return {
+    ...shared,
+    slots: shared.plan.tasks.map((_, at) =>
+      at < index ? { ...newSlot(), state: "accepted" } : at === index ? cursor : newSlot(),
+    ),
+  };
+}
 
 interface StoredRun {
   id: string;
@@ -205,30 +300,16 @@ interface StoredRun {
   initialPlan?: WorkflowEnginePlan;
   planRevision?: number;
   baseline: string;
-  index: number;
+  /** One per task of the plan, in plan order. */
+  slots: TaskSlot[];
   status: Status;
-  phase: Role;
   accepted: Accepted[];
-  generation: number;
-  repairsUsed: number;
-  /** ACP session IDs of the current worker and verifier. */
-  worker?: string;
-  verifier?: string;
-  /** Child run records of the current worker and verifier. */
-  childRuns?: { worker?: string; verifier?: string };
-  candidate?: { summary: string; revision: string };
-  feedback: string;
-  messages: string[];
-  question?: Question;
-  questionKind?: "scope" | "permission";
-  guidance: string[];
-  formatErrors: number;
   lastAnswer?: { id: string; answer: string };
   failure?: string;
   attempts: string[];
   /** A pause was requested and has not completed. */
   pauseAt?: PauseAt;
-  resumed?: ResumeFacts;
+  lanes?: Record<string, { path: string; branch: string }>;
   cursor: number;
   // The fields below are saved as the run record's own fields.
   /** The directory the agents work in: the repository, or this workflow's worktree. */
@@ -258,7 +339,8 @@ export interface WorkflowEngineOptions {
   /** The run-record store; defaults to private files under `<stateDir>/runs`. */
   store?: RecordStore;
   /** Needed only by workflows that choose the `worktree` workspace. */
-  git?: Pick<Git, "resolveCommit" | "addWorktree">;
+  git?: Pick<Git, "resolveCommit" | "addWorktree"> &
+    Partial<Pick<Git, "removeWorktree" | "commitWorktree" | "mergeBranch" | "abortMerge">>;
   /** Requests allowed without asking even when the plan does not auto-approve. */
   allowPermission?: (request: PermissionRequest) => boolean;
   /** Receives problems that must not go unnoticed, such as a failed import or save. */
@@ -421,18 +503,30 @@ export function parseWorkflowAgentJson(raw: string): unknown {
   return undefined;
 }
 
+const stagedGitMessage =
+  "Workflows with stages need Git that can commit, merge and remove their own worktrees.";
+const mergeConflictFeedback = (files: readonly string[]): string =>
+  `Your work conflicts with work accepted in other lanes. Code60 merged that work into your worktree, and these files now hold conflict markers: ${files.slice(0, 50).join(", ")}. Resolve every conflict so both changes keep working, remove the markers, then submit again.`;
 const gitUnavailableMessage = "Worktree workflows need Git, which this engine was not given.";
 const gitUnavailable = async (): Promise<never> => {
   throw new Error(gitUnavailableMessage);
 };
 
+/** The first task that is not accepted, or -1 when every task is. */
+const currentIndex = (run: StoredRun): number =>
+  run.slots.findIndex((slot) => slot.state !== "accepted");
+
+const activeSlots = (run: StoredRun): TaskSlot[] =>
+  run.slots.filter((slot) => slot.state === "active");
+
 function taskState(run: StoredRun, status: Status, index: number): TaskState {
-  if (index < run.index) return "accepted";
-  if (index > run.index) return "pending";
+  const slot = run.slots[index];
+  if (!slot || slot.state === "accepted") return "accepted";
+  if (slot.state === "pending" && index !== currentIndex(run)) return "pending";
   switch (status) {
     case "running":
-      if (run.phase === "verifier") return "verifying";
-      return run.repairsUsed > 0 ? "repairing" : "implementing";
+      if (slot.phase === "verifier") return "verifying";
+      return slot.repairsUsed > 0 ? "repairing" : "implementing";
     case "completed":
       return "accepted";
     default:
@@ -609,6 +703,9 @@ export class WorkflowEngine {
         .eventsAfter(r.id, Number.MAX_SAFE_INTEGER)
         .catch(() => undefined);
       r.cursor = Math.max(r.cursor, page?.cursor ?? 0);
+      // A merge into the integration branch that a restart cut short is tried again later.
+      if (r.lanes && r.branch !== undefined)
+        await this.git?.abortMerge?.(r.checkout, r.branch).catch(() => {});
       if (this.closing) return;
       this.reconcile(r);
     }
@@ -619,7 +716,7 @@ export class WorkflowEngine {
       const kept =
         record.status === "paused" &&
         parent?.status === "paused" &&
-        Object.values(parent.childRuns ?? {}).includes(record.id);
+        parent.slots.some((slot) => Object.values(slot.childRuns ?? {}).includes(record.id));
       if (!kept)
         await this.endChild(
           record.id,
@@ -645,22 +742,26 @@ export class WorkflowEngine {
       this.withdrawPermission(r);
       return;
     }
-    if (
-      r.status === "needs_input" &&
-      (r.questionKind === "permission" || Boolean(r.question?.options))
-    ) {
+    const name = (slot: TaskSlot) => r.plan.tasks[r.slots.indexOf(slot)]?.name ?? "";
+    const asked = r.slots.filter(
+      (slot) => slot.questionKind === "permission" || Boolean(slot.question?.options),
+    );
+    if (r.status === "needs_input" && asked.length > 0) {
       this.withdrawPermission(r);
       this.retireSessions(r);
       r.status = "running";
-      r.feedback += `\nCode60 restarted while awaiting a session permission decision. ${INSPECT_FIRST}`;
-      void this.save(r, "task_resumed", { task: r.plan.tasks[r.index]?.name ?? "" });
+      for (const slot of asked) {
+        slot.feedback += `\nCode60 restarted while awaiting a session permission decision. ${INSPECT_FIRST}`;
+        void this.save(r, "task_resumed", { task: name(slot) });
+      }
       this.wake(r);
       return;
     }
-    if (r.worker || r.verifier) {
-      this.retireSessions(r);
-      r.feedback += `\nCode60 restarted. ${INSPECT_FIRST}`;
-      void this.save(r, "task_resumed", { task: r.plan.tasks[r.index]?.name ?? "" });
+    const open = r.slots.filter((slot) => slot.worker || slot.verifier);
+    if (open.length > 0) this.retireSessions(r);
+    for (const slot of open) {
+      slot.feedback += `\nCode60 restarted. ${INSPECT_FIRST}`;
+      void this.save(r, "task_resumed", { task: name(slot) });
     }
     this.wake(r);
   }
@@ -697,12 +798,12 @@ export class WorkflowEngine {
   }
 
   private async importOne(legacy: LegacyWorkflow): Promise<void> {
-    const parsed = storedSchema.safeParse(legacy.body, { jitless: true });
-    if (!parsed.success) throw new Error("its saved state is not readable");
+    const parsed = parseStored(legacy.body);
+    if (!parsed) throw new Error("its saved state is not readable");
     const body = legacy.body as { activeMs?: unknown };
     const first = legacy.events[0];
     const last = legacy.events.at(-1);
-    const stored = parsed.data as unknown as StoredRun;
+    const stored = parsed as unknown as StoredRun;
     const r: StoredRun = {
       ...stored,
       id: legacy.id,
@@ -736,10 +837,10 @@ export class WorkflowEngine {
   }
 
   private fromRecord(record: RunRecord): StoredRun | undefined {
-    const parsed = storedSchema.safeParse(record.workflow, { jitless: true });
-    if (!parsed.success) return undefined;
+    const parsed = parseStored(record.workflow);
+    if (!parsed) return undefined;
     return {
-      ...(parsed.data as unknown as StoredRun),
+      ...(parsed as unknown as StoredRun),
       id: record.id,
       checkout: record.worktree,
       startedAt: record.startedAt,
@@ -864,8 +965,10 @@ export class WorkflowEngine {
     this.event(r, kind, detail, true);
     if (over) {
       delete this.ledger(r).events;
-      for (const id of Object.values(r.childRuns ?? {}))
-        void this.endChild(id, "cancelled", "The workflow ended.");
+      for (const slot of r.slots)
+        for (const id of Object.values(slot.childRuns ?? {}))
+          if (id !== undefined) void this.endChild(id, "cancelled", "The workflow ended.");
+      void this.pending(this.removeIdleLanes(r));
     }
     return this.persist(r);
   }
@@ -1043,6 +1146,11 @@ export class WorkflowEngine {
     // K7 decides where the agents work; a worktree is created only when the plan chose one.
     const git = this.git;
     if (plan.workspace === "worktree" && !git) throw new Error(gitUnavailableMessage);
+    if (
+      isStagedWorkflow(plan.tasks) &&
+      !(git?.removeWorktree && git.commitWorktree && git.mergeBranch && git.abortMerge)
+    )
+      throw new Error(stagedGitMessage);
     const workspace = await prepareWorkspace(git ?? { resolveCommit: gitUnavailable }, {
       dir: root,
       repo: { topLevel: root },
@@ -1067,15 +1175,8 @@ export class WorkflowEngine {
       plan,
       planRevision: 0,
       baseline,
-      index: 0,
+      slots: plan.tasks.map(newSlot),
       status: "running",
-      phase: "worker",
-      generation: 0,
-      repairsUsed: 0,
-      feedback: "",
-      messages: [],
-      guidance: [],
-      formatErrors: 0,
       accepted: [],
       attempts: [],
       cursor: 0,
@@ -1114,22 +1215,29 @@ export class WorkflowEngine {
     const over = isTerminal(r.status);
     const status: Status = r.pauseAt !== undefined && !over ? "pausing" : r.status;
     const lastAccepted = r.accepted.at(-1);
+    const at = currentIndex(r);
+    const current = r.slots[at];
+    const question = r.slots.find((slot) => slot.question)?.question;
     return jsonCopy({
       runId: id,
       provider: r.plan.provider,
       planRevision: r.planRevision ?? 0,
       status,
-      tasks: r.plan.tasks.map(({ name }, index) => ({
+      tasks: r.plan.tasks.map(({ name, id: taskId, stage, lane, needs }, index) => ({
         index,
         name,
+        ...(taskId === undefined ? {} : { id: taskId }),
+        ...(stage === undefined ? {} : { stage }),
+        ...(lane === undefined ? {} : { lane }),
+        ...(needs === undefined ? {} : { needs }),
         state: taskState(r, status, index),
       })),
-      activeTaskIndex: over ? null : r.index,
+      activeTaskIndex: over ? null : at < 0 ? r.slots.length : at,
       eventCursor: r.cursor,
-      ...(r.plan.tasks[r.index] ? { task: r.plan.tasks[r.index]?.name } : {}),
-      ...(over ? {} : { phase: r.phase }),
+      ...(r.plan.tasks[at] ? { task: r.plan.tasks[at]?.name } : {}),
+      ...(over || !current ? {} : { phase: current.phase }),
       accepted: r.accepted,
-      ...(r.question ? { decision: r.question } : {}),
+      ...(question ? { decision: question } : {}),
       ...(r.failure ? { reason: r.failure } : {}),
       attempts: r.attempts,
       ...(r.status === "completed" && lastAccepted
@@ -1174,21 +1282,24 @@ export class WorkflowEngine {
     if (r.lastAnswer?.id === questionId && r.lastAnswer.answer === answer) {
       return this.status(id);
     }
-    if (!["needs_input", "pausing", "paused"].includes(r.status) || r.question?.id !== questionId) {
+    const slot = r.slots.find((candidate) => candidate.question?.id === questionId);
+    const q = slot?.question;
+    if (!["needs_input", "pausing", "paused"].includes(r.status) || !slot || !q) {
       throw new Error("This decision is no longer pending.");
     }
-    if (r.question.options && !r.question.options.some((opt) => opt.id === answer)) {
+    if (q.options && !q.options.some((opt) => opt.id === answer)) {
       throw new Error("Select one of the offered option IDs.");
     }
-    const q = r.question;
     const ask = this.asks.get(id);
     const held = ask?.id === q.id ? ask : undefined;
-    delete r.question;
-    delete r.questionKind;
+    delete slot.question;
+    delete slot.questionKind;
     r.lastAnswer = { id: questionId, answer };
-    if (r.status === "needs_input") r.status = "running";
+    // The workflow runs again once no task is waiting for an answer.
+    if (r.status === "needs_input" && !r.slots.some((other) => other.question))
+      r.status = "running";
     if (!held) {
-      r.guidance.push(`Decision: ${q.text}\nUser answer: ${answer}`);
+      slot.guidance.push(`Decision: ${q.text}\nUser answer: ${answer}`);
     }
     void this.save(r, "answered", { question: q, answer });
     if (held) {
@@ -1203,8 +1314,13 @@ export class WorkflowEngine {
   message(id: string, message: string): WorkflowSnapshot {
     const r = this.getRun(id);
     if (isTerminal(r.status)) throw new Error("Workflow has ended.");
-    r.messages.push(message);
-    r.guidance.push(message);
+    // A message reaches the tasks being worked on, or else the task that runs next.
+    const active = activeSlots(r);
+    const next = r.slots[currentIndex(r)];
+    for (const slot of active.length > 0 ? active : next ? [next] : []) {
+      slot.messages.push(message);
+      slot.guidance.push(message);
+    }
     void this.save(r, "message", { message });
     return this.status(id);
   }
@@ -1257,7 +1373,7 @@ export class WorkflowEngine {
     // A private snapshot of the workspace, so resume can say what changed meanwhile.
     let baseline: string | undefined;
     try {
-      baseline = snapshotWorkflowTree(r.checkout, this.runDir(r));
+      baseline = snapshotWorkflowTree(this.pauseDir(r), this.runDir(r));
     } catch {
       baseline = undefined;
     }
@@ -1287,21 +1403,25 @@ export class WorkflowEngine {
     let changed: string[] | undefined;
     if (pause?.baseline !== undefined) {
       try {
-        const current = snapshotWorkflowTree(r.checkout, this.runDir(r));
-        changed = workflowChangedFiles(r.checkout, this.runDir(r), pause.baseline, current);
+        const dir = this.pauseDir(r);
+        const current = snapshotWorkflowTree(dir, this.runDir(r));
+        changed = workflowChangedFiles(dir, this.runDir(r), pause.baseline, current);
       } catch {
         changed = undefined;
       }
     }
-    r.resumed = {
+    const resumed: ResumeFacts = {
       pausedAt: pause?.at ?? "an unknown time",
       turnCutShort: pause?.turnCutShort === true,
       ...(changed === undefined
         ? {}
         : { changed: changed.slice(0, RESUME_FILES_LIMIT), changedCount: changed.length }),
     };
+    const active = activeSlots(r);
+    const next = r.slots[currentIndex(r)];
+    for (const slot of active.length > 0 ? active : next ? [next] : []) slot.resumed = resumed;
     delete r.pause;
-    r.status = r.question ? "needs_input" : "running";
+    r.status = r.slots.some((slot) => slot.question) ? "needs_input" : "running";
     void this.save(r, "resumed");
     this.wake(r);
     return this.status(id);
@@ -1311,8 +1431,7 @@ export class WorkflowEngine {
     const r = this.getRun(id);
     if (!isTerminal(r.status)) {
       r.status = "cancelled";
-      delete r.question;
-      delete r.questionKind;
+      this.dropQuestions(r);
       void this.save(r, "cancelled");
     }
     if (r.status === "cancelled") {
@@ -1353,20 +1472,36 @@ export class WorkflowEngine {
   // ----- Sessions (K1), permission asks (K3) and child runs -----
 
   private withdrawPermission(r: StoredRun): void {
-    if (r.questionKind === "permission" || r.question?.options) {
-      delete r.question;
-      delete r.questionKind;
+    for (const slot of r.slots) this.withdrawSlotPermission(slot);
+  }
+
+  private withdrawSlotPermission(slot: TaskSlot): void {
+    if (slot.questionKind === "permission" || slot.question?.options) {
+      delete slot.question;
+      delete slot.questionKind;
     }
   }
 
+  private dropQuestions(r: StoredRun): void {
+    for (const slot of r.slots) {
+      delete slot.question;
+      delete slot.questionKind;
+    }
+  }
+
+  /** Forgets the sessions of every task being worked on; each starts again with its worker. */
   private retireSessions(r: StoredRun): void {
-    delete r.worker;
-    delete r.verifier;
-    delete r.childRuns;
-    delete r.resumed;
-    delete r.candidate;
-    r.phase = "worker";
-    r.formatErrors = 0;
+    for (const slot of activeSlots(r)) this.retireSlot(slot);
+  }
+
+  private retireSlot(slot: TaskSlot): void {
+    delete slot.worker;
+    delete slot.verifier;
+    delete slot.childRuns;
+    delete slot.resumed;
+    delete slot.candidate;
+    slot.phase = "worker";
+    slot.formatErrors = 0;
   }
 
   /** The child run with this ID: the live one, or the saved one read back from the ledger. */
@@ -1443,7 +1578,12 @@ export class WorkflowEngine {
     if (r.pauseAt !== undefined) return;
     const work = Promise.resolve()
       .then(async () => {
-        const release = await checkoutLocks.acquire([r.checkout]);
+        // A staged plan also writes to its lane worktrees, which sit in one folder.
+        const release = await checkoutLocks.acquire(
+          isStagedWorkflow(r.plan.tasks)
+            ? [r.checkout, join(this.runDir(r), "lanes")]
+            : [r.checkout],
+        );
         this.driving.add(r.id);
         try {
           this.track(r);
@@ -1466,61 +1606,196 @@ export class WorkflowEngine {
   private failFatal(r: StoredRun, reason: string): void {
     r.attempts.push(reason);
     this.retireSessions(r);
-    delete r.question;
-    delete r.questionKind;
+    this.dropQuestions(r);
     r.failure = reason;
     r.status = "failed";
     void this.save(r, "attempt_ended", {
       reason,
       next: r.status,
-      retriesUsed: r.generation,
+      retriesUsed: r.slots[currentIndex(r)]?.generation ?? 0,
     });
   }
 
-  private restart(r: StoredRun, reason: string): void {
+  /** Ends this task's attempt: a fresh-session retry, or failure once the retries are used. */
+  private restart(r: StoredRun, slot: TaskSlot, reason: string): void {
     r.attempts.push(reason);
-    this.retireSessions(r);
-    r.repairsUsed = 0;
-    delete r.question;
-    delete r.questionKind;
-    if (r.generation >= r.plan.retries) {
+    this.retireSlot(slot);
+    slot.repairsUsed = 0;
+    delete slot.question;
+    delete slot.questionKind;
+    if (slot.generation >= r.plan.retries) {
       r.failure = `${reason} Fresh-session retry limit reached.`;
       r.status = "failed";
     } else {
-      r.generation++;
-      r.feedback = `${reason} Inspect existing work before continuing.`;
+      slot.generation++;
+      slot.feedback = `${reason} Inspect existing work before continuing.`;
       r.status = "running";
     }
     void this.save(r, "attempt_ended", {
       reason,
       next: r.status,
-      retriesUsed: r.generation,
+      retriesUsed: slot.generation,
     });
   }
 
-  private ask(r: StoredRun, question: Question, kind: "scope" | "permission" = "scope"): void {
-    r.question = question;
-    r.questionKind = kind;
+  private ask(
+    r: StoredRun,
+    slot: TaskSlot,
+    question: Question,
+    kind: "scope" | "permission" = "scope",
+  ): void {
+    slot.question = question;
+    slot.questionKind = kind;
     r.status = "needs_input";
     void this.save(r, "needs_input", question);
   }
 
-  private async ensureSession(r: StoredRun, role: Role): Promise<ManagedSession> {
+  // ----- Lanes of a staged plan (KB-ARCH-017 sections 2.3 and 2.4) -----
+
+  /** Where a task's agents work: its lane's worktree in a staged plan, else the checkout. */
+  private workdir(r: StoredRun, slot: TaskSlot): string {
+    const lane = r.plan.tasks[r.slots.indexOf(slot)]?.lane;
+    return (lane === undefined ? undefined : r.lanes?.[lane]?.path) ?? r.checkout;
+  }
+
+  /** The directory a pause compares: the lane being worked in, else the checkout. */
+  private pauseDir(r: StoredRun): string {
+    const active = activeSlots(r)[0];
+    return active ? this.workdir(r, active) : r.checkout;
+  }
+
+  /**
+   * Readies the lane of a task that is about to start: creates its worktree from the tip of the
+   * integration branch, or brings an existing one up to that tip.
+   */
+  private async enterLane(r: StoredRun, slot: TaskSlot): Promise<void> {
+    const lane = r.plan.tasks[r.slots.indexOf(slot)]?.lane;
+    const git = this.git;
+    if (lane === undefined || !isStagedWorkflow(r.plan.tasks)) return;
+    if (!git?.mergeBranch || !git.abortMerge || r.branch === undefined)
+      throw new Error(stagedGitMessage);
+    r.lanes ??= {};
+    const existing = r.lanes[lane];
+    if (existing) {
+      const merged = await git.mergeBranch(
+        existing.path,
+        existing.branch,
+        r.branch,
+        `Bring accepted work into ${lane}`,
+      );
+      if ("conflicts" in merged) {
+        await git.abortMerge(existing.path, existing.branch);
+        throw new Error(`${lane} could not be brought up to date with the accepted work.`);
+      }
+      return;
+    }
+    // Lane names are the person's text; the folder and branch use a number.
+    const used = new Set(Object.values(r.lanes).map((entry) => entry.branch));
+    let number = 1;
+    while (used.has(`${r.branch}-lane-${number}`) || existsSync(this.lanePath(r, number))) number++;
+    const path = this.lanePath(r, number);
+    const branch = `${r.branch}-lane-${number}`;
+    mkdirSync(join(this.runDir(r), "lanes"), { recursive: true, mode: PRIVATE_DIRECTORY_MODE });
+    await createWorktree(
+      git,
+      { repoDir: r.plan.repository, path, branch, base: r.branch },
+      this.shutdown.signal,
+    );
+    r.lanes[lane] = { path: realpathSync(path), branch };
+    void this.save(r, "lane_started", { lane, branch });
+  }
+
+  private lanePath(r: StoredRun, number: number): string {
+    return join(this.runDir(r), "lanes", String(number));
+  }
+
+  /**
+   * Merge on accept: commits the task's lane and merges it into the integration branch. On a
+   * conflict the integration branch is left as it was and the accepted work of the other lanes
+   * is merged into this lane instead, so its worker can resolve the conflict there.
+   */
+  private async integrate(
+    r: StoredRun,
+    task: WorkflowEnginePlan["tasks"][number],
+  ): Promise<{ conflicts?: string[] }> {
+    const lane = task.lane === undefined ? undefined : r.lanes?.[task.lane];
+    const git = this.git;
+    if (!lane || !git?.commitWorktree || !git.mergeBranch || !git.abortMerge || !r.branch)
+      throw new Error(stagedGitMessage);
+    const label = `${task.id ?? ""} ${task.name}`.trim();
+    await git.commitWorktree(lane.path, lane.branch, label);
+    const merged = await git.mergeBranch(r.checkout, r.branch, lane.branch, `Merge ${label}`);
+    if ("commit" in merged) {
+      void this.save(r, "merged", { task: task.id, lane: task.lane, commit: merged.commit });
+      return {};
+    }
+    await git.abortMerge(r.checkout, r.branch);
+    const back = await git.mergeBranch(
+      lane.path,
+      lane.branch,
+      r.branch,
+      `Bring accepted work into ${task.lane}`,
+    );
+    const conflicts = "conflicts" in back ? back.conflicts : merged.conflicts;
+    void this.save(r, "merge_conflict", { task: task.id, lane: task.lane, files: conflicts });
+    return { conflicts };
+  }
+
+  /**
+   * Removes the lane worktrees no task is working in. All of their work is merged, because a
+   * lane is committed and merged whenever one of its tasks is accepted. A lane with a task in
+   * progress holds unmerged work and is kept. While the workflow runs, a lane that a later
+   * task will use is kept too.
+   */
+  private async removeIdleLanes(r: StoredRun): Promise<void> {
+    const remove = this.git?.removeWorktree;
+    if (!r.lanes || !remove) return;
+    const over = isTerminal(r.status);
+    for (const [lane, entry] of Object.entries(r.lanes)) {
+      const busy = r.slots.some((slot, at) => {
+        if (r.plan.tasks[at]?.lane !== lane) return false;
+        return slot.state === "active" || (!over && slot.state === "pending");
+      });
+      if (busy) continue;
+      delete r.lanes[lane];
+      try {
+        await remove(r.plan.repository, entry.path, entry.branch);
+      } catch (error) {
+        r.lanes[lane] = entry;
+        this.warn(`could not remove the worktree of ${lane}: ${diagnostic(error)}`);
+      }
+    }
+    await this.persist(r);
+  }
+
+  /**
+   * The task to work on next. Tasks are listed in stage order and need only tasks of earlier
+   * stages (`workflowStageProblems`), so taking them in plan order, one at a time, keeps every
+   * stage barrier.
+   */
+  private next(r: StoredRun): number {
+    const active = r.slots.findIndex((slot) => slot.state === "active");
+    return active >= 0 ? active : r.slots.findIndex((slot) => slot.state === "pending");
+  }
+
+  private async ensureSession(r: StoredRun, slot: TaskSlot, role: Role): Promise<ManagedSession> {
+    const task = r.plan.tasks[r.slots.indexOf(slot)];
     let bucket = this.sessions.get(r.id);
     if (!bucket) {
       bucket = {};
       this.sessions.set(r.id, bucket);
     }
     const existing = bucket[role];
-    if (existing && r[role] === existing.session.sessionId) return existing;
+    if (existing && slot[role] === existing.session.sessionId) return existing;
     if (existing) {
       delete bucket[role];
       await this.stopManaged(r, existing, "finished").catch(() => {});
     }
 
+    const cwd = this.workdir(r, slot);
     const spec: AgentSpec = {
-      ...this.resolveProvider(r.plan.provider, r.checkout),
-      cwd: r.checkout,
+      ...this.resolveProvider(r.plan.provider, cwd),
+      cwd,
       mcpServers: [],
       usage: {
         surface: "workflow",
@@ -1528,7 +1803,7 @@ export class WorkflowEngine {
         projectId: createHash("sha256").update(r.plan.repository).digest("hex").slice(0, 16),
       },
     };
-    const factory = this.sessionResources?.(r.checkout, role);
+    const factory = this.sessionResources?.(cwd, role);
     const turnLimit = r.plan.turnTimeoutMinutes * this.minuteMs;
     const open = {
       clock: this.clockPort,
@@ -1547,8 +1822,8 @@ export class WorkflowEngine {
     };
     // A session ID saved without a live session belongs to a paused workflow: restore it when
     // the provider can, so the agent keeps its context; otherwise a fresh session takes over.
-    const savedSession = r[role];
-    const savedChild = savedSession === undefined ? undefined : r.childRuns?.[role];
+    const savedSession = slot[role];
+    const savedChild = savedSession === undefined ? undefined : slot.childRuns?.[role];
     let session: AgentSession;
     let restored = false;
     if (savedSession === undefined) session = await openSession(this.agents, spec, open);
@@ -1563,7 +1838,6 @@ export class WorkflowEngine {
     if (!child) {
       if (savedChild !== undefined)
         await this.endChild(savedChild, "cancelled", "Its session could not be restored.");
-      const task = r.plan.tasks[r.index];
       child = new ChildRun(
         {
           id: randomUUID(),
@@ -1573,7 +1847,7 @@ export class WorkflowEngine {
           turns: 0,
           base: null,
           branch: null,
-          worktree: r.checkout,
+          worktree: cwd,
           ownerPid: process.pid,
           startedAt: this.now(),
           parent: r.id,
@@ -1616,6 +1890,7 @@ export class WorkflowEngine {
         run.set("waiting");
         this.ask(
           r,
+          slot,
           {
             id: pending.id,
             text: pending.request.title || "Choose an agent permission.",
@@ -1659,9 +1934,9 @@ export class WorkflowEngine {
         // The agent withdrew the ask the workflow is showing: nothing is left to decide.
         if (ask && ask.gate === gate && !gate.pending().some((p) => p.id === ask.id)) {
           this.asks.delete(r.id);
-          if (!this.closing && r.status === "needs_input" && r.question?.id === ask.id) {
-            this.withdrawPermission(r);
-            r.status = "running";
+          if (!this.closing && r.status === "needs_input" && slot.question?.id === ask.id) {
+            this.withdrawSlotPermission(slot);
+            if (!r.slots.some((other) => other.question)) r.status = "running";
             void this.save(r, "permission_aborted", { questionId: ask.id });
           }
         }
@@ -1723,26 +1998,31 @@ export class WorkflowEngine {
     }
 
     bucket[role] = managed;
-    r[role] = session.sessionId;
-    r.childRuns = { ...r.childRuns, [role]: run.record.id };
+    slot[role] = session.sessionId;
+    slot.childRuns = { ...slot.childRuns, [role]: run.record.id };
     if (savedSession !== undefined && !restored)
-      r.feedback += `\nThe earlier ${role} session could not be restored, so this is a new session. ${INSPECT_FIRST}`;
+      slot.feedback += `\nThe earlier ${role} session could not be restored, so this is a new session. ${INSPECT_FIRST}`;
     // Only a session that existed before the pause is told about it; a session that starts a
     // step afresh has nothing to compare with.
-    if (r.resumed && savedSession !== undefined) {
-      r.feedback += `\n${renderResumeNotice({ ...r.resumed, restored })}`;
-      delete r.resumed;
+    if (slot.resumed && savedSession !== undefined) {
+      const { changed, changedCount, ...facts } = slot.resumed;
+      slot.feedback += `\n${renderResumeNotice({
+        ...facts,
+        ...(changed === undefined ? {} : { changed }),
+        ...(changedCount === undefined ? {} : { changedCount }),
+        restored,
+      })}`;
+      delete slot.resumed;
     }
     if (restored) run.set("idle");
     else run.save();
-    const task = r.plan.tasks[r.index];
     void this.save(r, "session_started", {
       role,
       session: session.sessionId,
       run: run.record.id,
       restored,
       task: task?.name ?? "",
-      generation: r.generation,
+      generation: slot.generation,
     });
     return managed;
   }
@@ -1821,17 +2101,25 @@ export class WorkflowEngine {
   }
 
   private async drive(r: StoredRun): Promise<void> {
+    let working: TaskSlot | undefined;
     try {
       while (!this.closing && r.status === "running" && r.pauseAt === undefined) {
-        const role = r.phase;
-        const task = r.plan.tasks[r.index];
-        if (!task) break;
+        const slot = r.slots[this.next(r)];
+        const task = slot && r.plan.tasks[r.slots.indexOf(slot)];
+        if (!slot || !task) break;
+        working = slot;
+        if (slot.state === "pending") {
+          await this.enterLane(r, slot);
+          if (this.closing || r.status !== "running") return;
+          slot.state = "active";
+        }
+        const role = slot.phase;
 
-        const managed = await this.ensureSession(r, role);
+        const managed = await this.ensureSession(r, slot, role);
         if (this.closing || r.status !== "running") return;
 
         const sessionId = managed.session.sessionId;
-        const messages = [...r.messages];
+        const messages = [...slot.messages];
         const data = {
           task:
             role === "verifier"
@@ -1846,9 +2134,9 @@ export class WorkflowEngine {
             name: a.name,
             result: a.result.slice(0, 4096),
           })),
-          feedback: r.feedback,
-          operatorGuidance: r.guidance.join("\n").slice(-65_536),
-          ...(role === "verifier" ? { candidate: r.candidate } : {}),
+          feedback: slot.feedback,
+          operatorGuidance: slot.guidance.join("\n").slice(-65_536),
+          ...(role === "verifier" ? { candidate: slot.candidate } : {}),
         };
         void this.save(r, "turn_started", { role, session: sessionId, task: task.name });
         const raw = await this.runTurn(
@@ -1859,7 +2147,7 @@ export class WorkflowEngine {
         if (this.closing || r.status !== "running") return;
 
         // Retain messages until a turn consumes them successfully.
-        r.messages.splice(0, messages.length);
+        slot.messages.splice(0, messages.length);
 
         const value = parseWorkflowAgentJson(raw);
         const reply =
@@ -1867,49 +2155,54 @@ export class WorkflowEngine {
             ? workerReplySchema.safeParse(value, { jitless: true })
             : verifierReplySchema.safeParse(value, { jitless: true });
 
-        if (!reply.success && role === "verifier" && r.formatErrors < r.plan.repairs) {
-          r.formatErrors++;
-          r.feedback = WORKFLOW_VERDICT_REPAIR;
+        if (!reply.success && role === "verifier" && slot.formatErrors < r.plan.repairs) {
+          slot.formatErrors++;
+          slot.feedback = WORKFLOW_VERDICT_REPAIR;
           void this.save(r, "invalid_verdict", { session: sessionId });
           continue;
         }
         if (!reply.success && role === "verifier") {
-          this.restart(r, "The verifier did not return a valid verdict.");
+          this.restart(r, slot, "The verifier did not return a valid verdict.");
           await this.dispose(r, "failed");
           return;
         }
         if (!reply.success) {
-          await this.repair(r, `Invalid ${role} response. Return the requested final JSON object.`);
+          await this.repair(
+            r,
+            slot,
+            `Invalid ${role} response. Return the requested final JSON object.`,
+          );
           continue;
         }
 
-        r.formatErrors = 0;
+        slot.formatErrors = 0;
         const v = reply.data;
         if (v.kind === "question") {
-          this.ask(r, { id: randomUUID(), text: v.question });
+          this.ask(r, slot, { id: randomUUID(), text: v.question });
           return;
         }
 
-        const revision = snapshotWorkflowTree(r.checkout, this.runDir(r));
+        const cwd = this.workdir(r, slot);
+        let revision = snapshotWorkflowTree(cwd, this.runDir(r));
         if (v.kind === "result") {
-          r.candidate = { summary: v.summary, revision };
-          delete r.verifier;
-          delete r.childRuns?.verifier;
+          slot.candidate = { summary: v.summary, revision };
+          delete slot.verifier;
+          delete slot.childRuns?.verifier;
           const bucket = this.sessions.get(r.id);
           if (bucket?.verifier) {
             const oldVerifier = bucket.verifier;
             delete bucket.verifier;
             await this.stopManaged(r, oldVerifier, "finished").catch(() => {});
           }
-          r.phase = "verifier";
-          r.feedback = "";
+          slot.phase = "verifier";
+          slot.feedback = "";
           void this.save(r, "submitted", { session: sessionId, revision, summary: v.summary });
           continue;
         }
 
-        const candidate = r.candidate;
+        const candidate = slot.candidate;
         if (!candidate) {
-          this.restart(r, "Missing candidate summary during verification.");
+          this.restart(r, slot, "Missing candidate summary during verification.");
           await this.dispose(r, "failed");
           return;
         }
@@ -1923,7 +2216,7 @@ export class WorkflowEngine {
           reason = `Missing passing verifier evidence for ${missing.join(", ")}. ${reason}`;
         }
         void this.save(r, "verdict", {
-          worker: r.worker,
+          worker: slot.worker,
           verifier: sessionId,
           revision: candidate.revision,
           kind: "verdict",
@@ -1934,25 +2227,36 @@ export class WorkflowEngine {
         if (
           decision === "reject" ||
           candidate.revision !== revision ||
-          r.messages.length ||
+          slot.messages.length ||
           messages.length
         ) {
           await this.repair(
             r,
+            slot,
             decision === "reject"
               ? reason
               : candidate.revision !== revision
                 ? "Source changed during verification. Submit the current candidate."
-                : `Address user guidance before resubmitting: ${[...messages, ...r.messages].join("\n")}`,
+                : `Address user guidance before resubmitting: ${[...messages, ...slot.messages].join("\n")}`,
           );
           continue;
+        }
+
+        if (isStagedWorkflow(r.plan.tasks)) {
+          const { conflicts } = await this.integrate(r, task);
+          if (conflicts) {
+            await this.repair(r, slot, mergeConflictFeedback(conflicts));
+            continue;
+          }
+          // What the person reviews is the integration branch, with this task merged in.
+          revision = snapshotWorkflowTree(r.checkout, this.runDir(r));
         }
 
         const accepted: Accepted = {
           name: task.name,
           result: candidate.summary,
           revision,
-          worker: r.worker ?? "",
+          worker: slot.worker ?? "",
           verifier: sessionId,
           verdict: {
             decision,
@@ -1975,22 +2279,19 @@ export class WorkflowEngine {
         }
 
         r.accepted.push(accepted);
-        r.guidance = [];
-        r.index++;
-        r.phase = "worker";
-        r.feedback = "";
-        r.repairsUsed = 0;
-        r.generation = 0;
-        delete r.worker;
-        delete r.verifier;
-        delete r.childRuns;
-        delete r.resumed;
-        delete r.candidate;
-        if (r.index === r.plan.tasks.length) {
+        Object.assign(slot, newSlot(), { state: "accepted" });
+        delete slot.worker;
+        delete slot.verifier;
+        delete slot.childRuns;
+        delete slot.resumed;
+        delete slot.candidate;
+        working = undefined;
+        if (r.slots.every((other) => other.state === "accepted")) {
           r.status = "completed";
         }
         void this.save(r, "task_accepted", accepted);
         await this.dispose(r, "finished");
+        await this.removeIdleLanes(r);
       }
     } catch (error) {
       if (this.closing || isTerminal(r.status) || r.status === "pausing" || r.status === "paused") {
@@ -2004,29 +2305,31 @@ export class WorkflowEngine {
         await this.dispose(r, "failed");
         return;
       }
-      this.restart(r, diagnostic(error));
+      const slot = working ?? r.slots[currentIndex(r)];
+      if (slot) this.restart(r, slot, diagnostic(error));
+      else this.failFatal(r, diagnostic(error));
       await this.dispose(r, "failed");
     }
   }
 
-  private async repair(r: StoredRun, reason: string): Promise<void> {
-    if (r.repairsUsed >= r.plan.repairs) {
-      this.restart(r, reason);
+  private async repair(r: StoredRun, slot: TaskSlot, reason: string): Promise<void> {
+    if (slot.repairsUsed >= r.plan.repairs) {
+      this.restart(r, slot, reason);
       await this.dispose(r, "failed");
       return;
     }
-    r.repairsUsed++;
+    slot.repairsUsed++;
     r.attempts.push(reason);
-    r.feedback = reason;
-    r.phase = "worker";
-    delete r.verifier;
-    delete r.childRuns?.verifier;
+    slot.feedback = reason;
+    slot.phase = "worker";
+    delete slot.verifier;
+    delete slot.childRuns?.verifier;
     const bucket = this.sessions.get(r.id);
     if (bucket?.verifier) {
       const oldVerifier = bucket.verifier;
       delete bucket.verifier;
       await this.stopManaged(r, oldVerifier, "finished").catch(() => {});
     }
-    void this.save(r, "repair_requested", { worker: r.worker, reason });
+    void this.save(r, "repair_requested", { worker: slot.worker, reason });
   }
 }

@@ -758,6 +758,273 @@ describe("WorkflowEngine", () => {
       expect(existsSync(join(repo, "made.txt"))).toBe(false);
     });
 
+    describe("staged plans and task slots (KB-ARCH-017 sections 2.1 and 2.2)", () => {
+      const task = (id: string, stage: number, lane: string, needs: string[] = []) => ({
+        id,
+        stage,
+        lane,
+        needs,
+        name: `Task ${id}`,
+        instructions: "I",
+        verify: "V",
+      });
+
+      it("runs a staged plan in stage order and shows each task's place", async () => {
+        const order: string[] = [];
+        const { agents } = createStubAgents(async ({ prompt, emit }) => {
+          const name = /Task T\d/.exec(prompt)?.[0];
+          if (prompt.includes("Implement the assigned task") && name) order.push(name);
+          reply(emit, prompt);
+        });
+        engine = new WorkflowEngine(stateDir, agents, resolveProvider, undefined, {
+          git: createGit(),
+        });
+        const tasks = [
+          task("T1", 1, "Lane A"),
+          task("T2", 1, "Lane B"),
+          task("T3", 2, "Lane A", ["T1", "T2"]),
+        ];
+        const run = await engine.start(plan("staged", { workspace: "worktree", tasks }));
+        expect(run.tasks[2]).toMatchObject({
+          id: "T3",
+          stage: 2,
+          lane: "Lane A",
+          needs: ["T1", "T2"],
+          state: "pending",
+        });
+        await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+        expect(order).toEqual(["Task T1", "Task T2", "Task T3"]);
+        await engine.close();
+        expect(
+          readRecord(run.runId).workflow.slots.map((slot: { state: string }) => slot.state),
+        ).toEqual(["accepted", "accepted", "accepted"]);
+      });
+
+      const laneDirs = (id: string) =>
+        existsSync(join(stateDir, id, "lanes")) ? readdirSync(join(stateDir, id, "lanes")) : [];
+      const branches = () =>
+        execFileSync("git", ["-C", repo, "branch", "--format=%(refname:short)"], {
+          encoding: "utf8",
+        })
+          .split("\n")
+          .filter((name) => name.startsWith("code60/"));
+
+      it("works in one worktree per lane, merges each accepted task and removes finished lanes", async () => {
+        const cwds = new Map<string, string>();
+        const { agents } = createStubAgents(async ({ prompt, emit, spec }) => {
+          const name = /Task (T\d)/.exec(prompt)?.[1] ?? "";
+          if (prompt.includes("Implement the assigned task")) {
+            cwds.set(name, spec.cwd);
+            writeFileSync(join(spec.cwd, `${name}.txt`), `${name}\n`);
+          }
+          reply(emit, prompt);
+        });
+        engine = new WorkflowEngine(stateDir, agents, resolveProvider, undefined, {
+          git: createGit(),
+        });
+        const tasks = [
+          task("T1", 1, "Lane A"),
+          task("T2", 1, "Lane B"),
+          task("T3", 2, "Lane A", ["T1", "T2"]),
+        ];
+        const run = await engine.start(plan("lanes", { workspace: "worktree", tasks }));
+        await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+        await engine.close();
+
+        const integration = readRecord(run.runId).worktree;
+        // A lane keeps its worktree across stages; another lane gets its own.
+        expect(cwds.get("T1")).toBe(cwds.get("T3"));
+        expect(cwds.get("T2")).not.toBe(cwds.get("T1"));
+        expect([...cwds.values()]).not.toContain(integration);
+        // Lane A was brought up to date before T3, so T3 saw the work of Lane B.
+        for (const name of ["T1", "T2", "T3"])
+          expect(existsSync(join(integration, `${name}.txt`))).toBe(true);
+        expect(existsSync(join(repo, "T1.txt"))).toBe(false);
+        // Only the integration branch and its worktree are left.
+        expect(laneDirs(run.runId)).toEqual([]);
+        expect(branches()).toEqual([`code60/workflow-${run.runId.slice(0, 8)}`]);
+        expect(readRecord(run.runId).workflow.lanes).toEqual({});
+        const kinds = readLedger(run.runId).map((event: { kind: string }) => event.kind);
+        expect(kinds.filter((kind: string) => kind === "merged")).toHaveLength(3);
+        expect(engine.diff(run.runId, 0).content).not.toBe("");
+      });
+
+      it("returns a merge conflict to the lane as a repair, then merges the resolution", async () => {
+        const prompts: string[] = [];
+        const { agents } = createStubAgents(async ({ prompt, emit, spec }) => {
+          const name = /Task (T\d)/.exec(prompt)?.[1] ?? "";
+          if (prompt.includes("Implement the assigned task")) {
+            prompts.push(prompt);
+            const file = join(spec.cwd, "file.txt");
+            const conflicted = readFileSync(file, "utf8").includes("<<<<<<<");
+            // While T2 is worked on, the same line changes on the integration branch, as it
+            // does when a task of another lane is accepted. T2 resolves the conflict when asked.
+            if (name === "T2" && !conflicted) {
+              const integration = join(stateDir, runId, "worktree");
+              writeFileSync(join(integration, "file.txt"), "other lane\n");
+              execFileSync("git", [
+                "-C",
+                integration,
+                "-c",
+                "user.name=Test",
+                "-c",
+                "user.email=test@example.invalid",
+                "commit",
+                "-qam",
+                "other lane",
+              ]);
+            }
+            writeFileSync(file, conflicted ? "both\n" : `${name}\n`);
+          }
+          reply(emit, prompt);
+        });
+        let runId = "";
+        engine = new WorkflowEngine(stateDir, agents, resolveProvider, undefined, {
+          git: createGit(),
+        });
+        const tasks = [task("T1", 1, "Lane A"), task("T2", 1, "Lane B")];
+        const run = await engine.start(
+          plan("conflict", {
+            workspace: "worktree",
+            tasks,
+            idempotencyKey: "conflict",
+          }),
+        );
+        runId = run.runId;
+        await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+        await engine.close();
+
+        expect(prompts).toHaveLength(3);
+        expect(prompts[2]).toContain("conflicts with work accepted in other lanes");
+        expect(prompts[2]).toContain("file.txt");
+        const integration = readRecord(run.runId).worktree;
+        expect(readFileSync(join(integration, "file.txt"), "utf8")).toBe("both\n");
+        expect(engine.status(run.runId).attempts).toHaveLength(1);
+        const kinds = readLedger(run.runId).map((event: { kind: string }) => event.kind);
+        expect(kinds.filter((kind: string) => kind === "merge_conflict")).toHaveLength(1);
+        expect(laneDirs(run.runId)).toEqual([]);
+      });
+
+      it("keeps a lane with unmerged work when the workflow is cancelled and removes the others", async () => {
+        const { agents } = createStubAgents(async ({ prompt, emit, spec }) => {
+          if (prompt.includes("Task T3")) {
+            writeFileSync(join(spec.cwd, "unfinished.txt"), "half\n");
+            await new Promise(() => {});
+          }
+          reply(emit, prompt);
+        });
+        engine = new WorkflowEngine(stateDir, agents, resolveProvider, undefined, {
+          git: createGit(),
+        });
+        const tasks = [
+          task("T1", 1, "Lane A"),
+          task("T2", 1, "Lane B"),
+          task("T3", 2, "Lane B", ["T1"]),
+          task("T4", 3, "Lane A", ["T3"]),
+        ];
+        const run = await engine.start(plan("cancel", { workspace: "worktree", tasks }));
+        await until(() => expect(engine?.status(run.runId).activeTaskIndex).toBe(2));
+        // Lane A waits for T4, so both lanes exist while the workflow runs.
+        await until(() => {
+          expect(laneDirs(run.runId)).toHaveLength(2);
+          expect(
+            laneDirs(run.runId).some((lane) =>
+              existsSync(join(stateDir, run.runId, "lanes", lane, "unfinished.txt")),
+            ),
+          ).toBe(true);
+        });
+        await engine.cancel(run.runId);
+        await engine.close();
+
+        const lanes = readRecord(run.runId).workflow.lanes;
+        expect(Object.keys(lanes)).toEqual(["Lane B"]);
+        expect(readFileSync(join(lanes["Lane B"].path, "unfinished.txt"), "utf8")).toBe("half\n");
+        expect(laneDirs(run.runId)).toHaveLength(1);
+      });
+
+      it("refuses a staged plan when Git cannot commit and merge", async () => {
+        const { agents } = createStubAgents(async () => {});
+        const { resolveCommit, addWorktree } = createGit();
+        engine = new WorkflowEngine(stateDir, agents, resolveProvider, undefined, {
+          git: { resolveCommit, addWorktree },
+        });
+        await expect(
+          engine.start(
+            plan("no-merge", { workspace: "worktree", tasks: [task("T1", 1, "Lane A")] }),
+          ),
+        ).rejects.toThrow("Workflows with stages need Git that can commit, merge");
+      });
+
+      it("refuses stages in the project folder and needs that do not point to an earlier stage", async () => {
+        const { agents } = createStubAgents(async () => {});
+        engine = new WorkflowEngine(stateDir, agents, resolveProvider, undefined, {
+          git: createGit(),
+        });
+        await expect(
+          engine.start(plan("direct-stages", { tasks: [task("T1", 1, "Lane A")] })),
+        ).rejects.toThrow("A plan with stages runs in its own worktree");
+        const staged = (key: string, tasks: object[]) =>
+          engine?.start(plan(key, { workspace: "worktree", tasks }));
+        await expect(
+          staged("same-stage", [task("T1", 1, "Lane A"), task("T2", 1, "Lane B", ["T1"])]),
+        ).rejects.toThrow("T2 needs T1, which must be a task in an earlier stage");
+        await expect(
+          staged("one-lane", [task("T1", 1, "Lane A"), task("T2", 1, "Lane A")]),
+        ).rejects.toThrow("Stage 1 has two tasks in one lane");
+        await expect(
+          staged("out-of-order", [task("T1", 2, "Lane A"), task("T2", 1, "Lane A")]),
+        ).rejects.toThrow("List the tasks in stage order");
+      });
+
+      it("loads a workflow saved with one cursor as one slot per task", async () => {
+        let release: () => void = () => {};
+        const held = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        let hold = true;
+        const { agents } = createStubAgents(async ({ prompt, emit }) => {
+          if (hold && prompt.includes("Second")) await held;
+          reply(emit, prompt);
+        });
+        const twoTasks = plan("single-cursor", {
+          tasks: [
+            { name: "First", instructions: "I", verify: "V" },
+            { name: "Second", instructions: "I", verify: "V" },
+          ],
+        });
+        engine = new WorkflowEngine(stateDir, agents, resolveProvider);
+        const run = await engine.start(twoTasks);
+        await until(() => expect(engine?.status(run.runId).activeTaskIndex).toBe(1));
+        await engine.pause(run.runId);
+        await engine.close();
+        hold = false;
+        release();
+
+        // Rewrite the saved workflow the way a version without task slots stored it.
+        const path = join(stateDir, "runs", run.runId, "run.json");
+        const record = JSON.parse(readFileSync(path, "utf8"));
+        const { slots, ...shared } = record.workflow;
+        expect(slots.map((slot: { state: string }) => slot.state)).toEqual(["accepted", "active"]);
+        const { state: _state, ...cursor } = slots[1];
+        record.workflow = { ...shared, ...cursor, index: 1 };
+        writeFileSync(path, JSON.stringify(record));
+
+        engine = new WorkflowEngine(stateDir, agents, resolveProvider);
+        await engine.ready;
+        expect(engine.status(run.runId)).toMatchObject({
+          status: "paused",
+          activeTaskIndex: 1,
+          tasks: [{ state: "accepted" }, { state: "paused" }],
+        });
+        engine.resume(run.runId);
+        await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+        expect(engine.status(run.runId).accepted.map((entry) => entry.name)).toEqual([
+          "First",
+          "Second",
+        ]);
+      });
+    });
+
     it("refuses a worktree workflow without Git and a second direct workflow in one project", async () => {
       const { agents } = createStubAgents(async () => {
         await new Promise(() => {});
