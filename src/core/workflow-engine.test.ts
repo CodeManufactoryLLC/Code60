@@ -825,7 +825,8 @@ describe("WorkflowEngine", () => {
         const tasks = [
           task("T1", 1, "Lane A"),
           task("T2", 1, "Lane B"),
-          task("T3", 2, "Lane A", ["T1", "T2"]),
+          // A spec's plan names its tasks with the id first.
+          { ...task("T3", 2, "Lane A", ["T1", "T2"]), name: "T3: Task T3" },
         ];
         const run = await engine.start(plan("lanes", { workspace: "worktree", tasks }));
         await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
@@ -847,6 +848,13 @@ describe("WorkflowEngine", () => {
         const kinds = readLedger(run.runId).map((event: { kind: string }) => event.kind);
         expect(kinds.filter((kind: string) => kind === "merged")).toHaveLength(3);
         expect(engine.diff(run.runId, 0).content).not.toBe("");
+        // A commit names the task by id once, whether or not its name starts with the id.
+        const subjects = execFileSync("git", ["-C", integration, "log", "--format=%s"], {
+          encoding: "utf8",
+        }).split("\n");
+        expect(subjects).toContain("Merge T1 Task T1");
+        expect(subjects).toContain("Merge T3: Task T3");
+        expect(subjects).toContain("T3: Task T3");
       });
 
       it("returns a merge conflict to the lane as a repair, then merges the resolution", async () => {

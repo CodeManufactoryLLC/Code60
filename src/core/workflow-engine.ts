@@ -1930,7 +1930,8 @@ export class WorkflowEngine {
     const into = this.integrationBranch(r);
     if (!lane || !git?.commitWorktree || !git.mergeBranch || !git.abortMerge || !into)
       throw new Error(stagedGitMessage);
-    const label = `${task.id ?? ""} ${task.name}`.trim();
+    // A name that already starts with the task's id (a spec's plan writes "T1: ...") is used as it is.
+    const label = task.id && !task.name.startsWith(task.id) ? `${task.id} ${task.name}` : task.name;
     await git.commitWorktree(lane.path, lane.branch, label);
     const merged = await git.mergeBranch(r.checkout, into, lane.branch, `Merge ${label}`);
     if ("commit" in merged) {
