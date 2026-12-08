@@ -1,4 +1,10 @@
-import { SPEC_STEP_LABELS, SPEC_STEPS, type Spec, type SpecPlanTask } from "./plugins/specs.js";
+import {
+  SPEC_STEP_LABELS,
+  SPEC_STEPS,
+  type Spec,
+  type SpecPlanTask,
+  specRequirementState,
+} from "./plugins/specs.js";
 import { type WorkflowDraft, workflowStageProblems } from "./workflows.js";
 
 /**
@@ -22,7 +28,10 @@ function placedTasks(spec: Spec): WorkflowTask[] {
   const sections = spec.design?.sections ?? [];
   const summary = spec.design?.summary.trim() ?? "";
   const convert = (task: SpecPlanTask, stage: number): WorkflowTask => {
-    const covered = task.requirementIds.flatMap((id) => requirements.get(id) ?? []);
+    // A retired requirement a task still names is not something the work must meet.
+    const covered = task.requirementIds
+      .flatMap((id) => requirements.get(id) ?? [])
+      .filter((item) => specRequirementState(item) !== "retired");
     const design = sections.filter((section) =>
       section.requirementIds.some((id) => task.requirementIds.includes(id)),
     );

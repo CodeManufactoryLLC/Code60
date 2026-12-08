@@ -106,6 +106,20 @@ describe("running a spec's plan (KB-ARCH-017 section 2.8)", () => {
     expect(first?.checks).toEqual([]);
   });
 
+  it("leaves a retired requirement out of a task's instructions and criteria", () => {
+    const base = spec();
+    const retired = spec({
+      requirements: base.requirements.map((each) =>
+        each.id === "REQ-2" ? { ...each, state: "retired" as const } : each,
+      ),
+    });
+    const third = specPlanWorkflow(retired).tasks[2];
+    expect(third?.instructions).not.toContain("REQ-2 (Flag)");
+    expect(third?.verify).toBe(
+      "Each of these requirements holds for the work of this task:\n- REQ-1: When asked, the app shall write a CSV file.",
+    );
+  });
+
   it("keeps long design text within the workflow's limits", () => {
     const long = spec();
     const body = "x".repeat(20_000);
