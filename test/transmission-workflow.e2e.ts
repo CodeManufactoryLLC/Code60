@@ -330,7 +330,9 @@ test("workflow: native engine prompt creation, provider selection, pause/resume,
 
     // Release gate 1: initial worker finishes -> verifier rejects -> repair worker asks question.
     await writeFile(gate1, "go\n");
-    await expect(workflows.getByLabel("Preserve negative zero?", { exact: true })).toBeVisible({
+    await expect(
+      workflows.getByLabel("Repair parser: Preserve negative zero?", { exact: true }),
+    ).toBeVisible({
       timeout: 15_000,
     });
     await firstTask.locator("summary").click();
@@ -352,7 +354,9 @@ test("workflow: native engine prompt creation, provider selection, pause/resume,
       .getByRole("button", { name: "Queue guidance", exact: true })
       .click();
     await expect(page.getByRole("dialog", { name: "Steer workflow", exact: true })).toHaveCount(0);
-    await workflows.getByLabel("Preserve negative zero?", { exact: true }).fill("normalize");
+    await workflows
+      .getByLabel("Repair parser: Preserve negative zero?", { exact: true })
+      .fill("normalize");
     await workflows.getByRole("button", { name: "Send answer", exact: true }).click();
 
     // Repair completes, verifier accepts Task 1, Task 2 blocks on gate 2.
