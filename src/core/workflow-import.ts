@@ -3,11 +3,11 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 /** The store workflows used before they moved onto run records (KB-ARCH-013 section 2.3). */
-export const LEGACY_WORKFLOW_DATABASE = "workflows.sqlite";
+const LEGACY_WORKFLOW_DATABASE = "workflows.sqlite";
 /** The name the old store takes once every workflow in it has been imported. */
-export const IMPORTED_WORKFLOW_DATABASE = "workflows.sqlite.imported";
+const IMPORTED_WORKFLOW_DATABASE = "workflows.sqlite.imported";
 
-export interface LegacyWorkflowEvent {
+interface LegacyWorkflowEvent {
   sequence: number;
   time: string;
   kind: string;

@@ -5,7 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { afterEach, describe, expect, it } from "vitest";
-import { defaultDeps, type RagEmbedder } from "../core/index.js";
+import { defaultDeps } from "../core/index.js";
+import type { RagEmbedder } from "../search/index.js";
 import {
   CodebaseIndexService,
   type CodebaseWorkerClient,

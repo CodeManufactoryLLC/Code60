@@ -342,7 +342,7 @@ work. This adds no preference, agent-write field, IPC endpoint or dependency.
 
 ## Native workflows
 
-Workflows are owned by DesktopWorkflows, independently of databases, projects and Relay, using the in-process `WorkflowEngine` from `core` and Code60's verified ACP providers. Keep the private registry locked, identity checks and durable start keys intact. Draft helpers have no gateway, denied permissions and generation-scoped cancellation. See ARCHITECTURE.md for the approved exception.
+Workflows are owned by DesktopWorkflows, independently of databases, projects and Relay, using the in-process `WorkflowEngine` from `core` and Code60's verified ACP providers. The engine saves each workflow as a parent run record with child runs under `workflows/engine/runs/` and loads them asynchronously, so await `engine.ready` (`loadedEngine`) before reading a status. Keep the private registry locked, identity checks and durable start keys intact. Draft helpers have no gateway, denied permissions and generation-scoped cancellation. See ARCHITECTURE.md for the approved exception.
 
 
 ## MCP connector guided management (phase 3)

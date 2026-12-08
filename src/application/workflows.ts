@@ -23,7 +23,6 @@ import {
 } from "../bridge/index.js";
 import {
   type CoreDeps,
-  isBuiltinCodebaseSearchPermission,
   type SessionResourceFactory,
   WorkflowEngine,
   WorkflowProviderError,
@@ -36,6 +35,7 @@ import {
   readPrivateJson,
   writePrivateJson,
 } from "../platform/index.js";
+import { isBuiltinCodebaseSearchPermission } from "../search/index.js";
 import { workflowContext, workflowDirectoryIdentity } from "./workflow-context.js";
 import { WorkflowTemplateStore } from "./workflow-templates.js";
 

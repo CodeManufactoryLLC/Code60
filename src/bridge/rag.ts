@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { parseValue } from "../contracts/index.js";
-import type { RagSource } from "../core/index.js";
+import type { RagSource } from "../search/index.js";
 
 export const RAG_QUERY_LIMIT = 8192;
 const identity = z.strictObject({

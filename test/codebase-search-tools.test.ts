@@ -31,13 +31,9 @@ import {
   type CodebaseSearchResult,
   mcpToolsForRole,
 } from "../src/contracts/index.js";
-import {
-  defaultDeps,
-  isBuiltinCodebaseSearchPermission,
-  type RagEmbedder,
-  WorkflowEngine,
-} from "../src/core/index.js";
+import { defaultDeps, WorkflowEngine } from "../src/core/index.js";
 import { createMcpBroker } from "../src/gateway/mcp-broker.js";
+import { isBuiltinCodebaseSearchPermission, type RagEmbedder } from "../src/search/index.js";
 
 const execFileAsync = promisify(execFile);
 const dirs: string[] = [];

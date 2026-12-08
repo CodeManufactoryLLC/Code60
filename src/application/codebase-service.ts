@@ -17,16 +17,14 @@ import {
   parseCodebaseSearchArgs,
   parseCodebaseStatusArgs,
 } from "../bridge/index.js";
-import {
-  CODEBASE_LIMITS,
-  type CodebaseGitOps,
-  type CodebaseMainSnapshot,
-  detectCodeLanguage,
-  type Git,
-  isIndexableCodeFile,
-  type SessionResourceFactory,
+import type {
+  CodebaseGitOps,
+  CodebaseMainSnapshot,
+  Git,
+  SessionResourceFactory,
 } from "../core/index.js";
 import { diagnosticText, hostPlatform } from "../platform/index.js";
+import { CODEBASE_LIMITS, detectCodeLanguage, isIndexableCodeFile } from "../search/index.js";
 import {
   CODEBASE_CHUNKER_IDENTITY,
   CODEBASE_MODEL_IDENTITY,

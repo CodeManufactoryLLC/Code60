@@ -1,4 +1,4 @@
-import type { RunEvent } from "./types.js";
+import type { RunEvent } from "../core/index.js";
 
 /** Bump the version whenever chunk boundaries or embedded text change. */
 export const RAG_CHUNKER = {

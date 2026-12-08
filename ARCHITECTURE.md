@@ -27,17 +27,20 @@ Code60's canonical architecture is modeled in modular Structurizr DSL at [archit
 
 ## Module Boundaries (`src/`)
 
-All 13 modules under `src/` are enforced statically by [test/boundaries.test.ts](test/boundaries.test.ts) (cross-module imports must use `../<module>/index.js`; `renderer`, `bridge`, and `contracts` cannot import `node:*`; only `shell` may import `electron`). Inside `core`, the execution kernel `src/core/kernel/` (`KB-ARCH-013`) may import only `agents`, `git`, `contracts`, `platform` and other kernel files, and the rest of `core` reaches it only through `core/kernel/index.js`. First-party plugins (`KB-ARCH-016`) follow the same pattern: hosts in `src/application/plugins/` import only `bridge`, `platform` and themselves, and views in `src/renderer/plugins/` import only `bridge`, type-only `core`, React, Carbon and `src/renderer/kit.ts`:
+All 16 modules under `src/` are enforced statically by [test/boundaries.test.ts](test/boundaries.test.ts) (cross-module imports must use `../<module>/index.js`; `renderer`, `bridge`, and `contracts` cannot import `node:*`; only `shell` may import `electron`). Inside `core`, the execution kernel `src/core/kernel/` (`KB-ARCH-013`) may import only `agents`, `git`, `contracts`, `platform` and other kernel files, and the rest of `core` reaches it only through `core/kernel/index.js`. First-party plugins (`KB-ARCH-016`) follow the same pattern: hosts in `src/application/plugins/` import only `bridge`, `platform` and themselves, and views in `src/renderer/plugins/` import only `bridge`, type-only `core`, React, Carbon and `src/renderer/kit.ts`:
 
 | Module | Allowed internal dependencies | Role |
 | --- | --- | --- |
-| `gateway` | `application`, `automation`, `bridge`, `contracts`, `core`, `platform`, `agents` | HTTP/SSE server, pairing/sessions, LAN ingress, MCP broker, OAuth callback |
-| `application` | `core`, `bridge`, `platform`, `automation` | `ApplicationHost`, Relay, projects, MCP, workflows facade, terminals, Memory/RAG |
-| `management` | `gateway`, `platform`, `core`, `contracts` | `code60` CLI (`status`, `open`, `pairing`, `roots`, `usage`, `heartbeat`) |
-| `automation` | `core`, `contracts`, `platform` | In-process 1s scheduler, lanes, per-repo locks, headless prompt executor |
+| `gateway` | `application`, `automation`, `bridge`, `contracts`, `core`, `platform`, `agents`, `usage` | HTTP/SSE server, pairing/sessions, LAN ingress, MCP broker, OAuth callback |
+| `application` | `core`, `bridge`, `platform`, `automation`, `search`, `usage`, `debugger` | `ApplicationHost`, Relay, projects, MCP, workflows facade, terminals, Memory/RAG |
+| `management` | `gateway`, `platform`, `core`, `contracts`, `usage` | `code60` CLI (`status`, `open`, `pairing`, `roots`, `usage`, `heartbeat`) |
+| `automation` | `core`, `contracts`, `platform`, `search` | In-process 1s scheduler, lanes, per-repo locks, headless prompt executor |
 | `renderer` | `bridge`, `core` *(type-only)* | React 19 + Carbon SPA, Monaco, xterm.js, `BrowserClient` |
-| `bridge` | `core` *(type-only)*, `contracts` | Typed `ApplicationClient` RPC contract |
-| `core` | `agents`, `git`, `contracts`, `platform` | Orchestrator, run lifecycle, policy, WorkflowEngine, UsageStore, config |
+| `bridge` | `core` *(type-only)*, `search` *(type-only)*, `contracts` | Typed `ApplicationClient` RPC contract |
+| `search` | `core`, `agents`, `contracts` | RAG chunking and ranking, codebase chunking, hybrid ranking and the built-in search permission match |
+| `usage` | `contracts`, `platform` | `UsageStore`, token estimates and usage reports |
+| `debugger` | `contracts` | Debug cases, observations and the escalation ladder (pure) |
+| `core` | `agents`, `git`, `contracts`, `platform` | Execution kernel, Orchestrator, run lifecycle, policy, WorkflowEngine on run records, config |
 | `agents` | `contracts`, `platform` | `@agentclientprotocol/sdk` & `@modelcontextprotocol/sdk` adapters/transports |
 | `commuter` | *(none)* | Built-in Code60 Agent (default provider): pi coding agent served over ACP on stdio, launched as a child process (`@earendil-works/pi-*`, `@agentclientprotocol/sdk`) |
 | `git` | `platform` | Worktrees (`code60/*`), diffs, disposable-index snapshots, repo setup |

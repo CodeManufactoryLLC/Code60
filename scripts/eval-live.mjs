@@ -6,7 +6,7 @@ import { parseArgs } from "node:util";
 import { createMcpGateway } from "../dist/application/mcp-gateway.js";
 import * as contracts from "../dist/contracts/index.js";
 import { defaultDeps, loadConfig } from "../dist/core/index.js";
-import { estimateTurnUsage } from "../dist/core/usage-estimator.js";
+import { estimateTurnUsage } from "../dist/usage/usage-estimator.js";
 import { buildRecord, caseFailures, recordPath } from "./eval-records.mjs";
 import {
   mergeUsage,

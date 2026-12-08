@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { RunEvent } from "../core/index.js";
 import {
   checkedVector,
   chunkText,
@@ -6,7 +7,6 @@ import {
   embedMessages,
   topMatches,
 } from "./rag.js";
-import type { RunEvent } from "./types.js";
 
 describe("conversation retrieval", () => {
   it("covers large trailing whitespace without retrying every suffix", () => {

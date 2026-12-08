@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import type { CodebaseFetchStatus, CodebaseSearchHit } from "../bridge/index.js";
+import { lockPrivateState } from "../platform/index.js";
 import {
   buildFtsQuery,
   CODEBASE_LIMITS,
@@ -7,8 +8,7 @@ import {
   chunkCodeFile,
   type RagEmbedder,
   rankCodebaseHits,
-} from "../core/index.js";
-import { lockPrivateState } from "../platform/index.js";
+} from "../search/index.js";
 import {
   CODEBASE_VECTOR_DIMENSIONS,
   CodebaseStore,

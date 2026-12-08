@@ -7,7 +7,7 @@ import {
   checkedVector,
   type LexicalCandidate,
   type VectorCandidate,
-} from "../core/index.js";
+} from "../search/index.js";
 import { BUNDLED_EMBEDDING_MODEL } from "./embedding-model-info.js";
 
 export const CODEBASE_VECTOR_DIMENSIONS = BUNDLED_EMBEDDING_MODEL.dimensions;

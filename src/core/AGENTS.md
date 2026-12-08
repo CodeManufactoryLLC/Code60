@@ -14,13 +14,11 @@
   Context budgeting is the approved exception to the budget non-goal below.
   Desktop continuity remains available with long-term Memory Off; summarizing
   current context never implicitly authorizes durable learning or saved recall.
-- RAG owns exact-span tokenizer-aware chunking, streamed-message reconstruction
-  and stable cosine ranking through injected query/document embedding operations.
-  Codebase search (`codebase-chunker.ts`) owns line-aware code chunking, FTS5
-  query sanitization, hybrid RRF ranking and structured `code60-code` permission
-  matching without importing Transformers.js or Node SQLite. Read-only snapshots
-  must not reconcile run state; strict listings must surface corrupt history
-  instead of skipping it.
+- RAG and codebase search live in `src/search`, usage accounting in `src/usage`
+  and the Debugger's pure logic in `src/debugger` (`KB-ARCH-013`, Phase 8). Core
+  never imports them; callers inject what core needs, such as the workflow
+  engine's `allowPermission`. Read-only snapshots must not reconcile run state;
+  strict listings must surface corrupt history instead of skipping it.
 - Optional desktop diagnostic sinks must be inert when absent or throwing.
   Correlate turns with generated operation IDs and emit fixed metadata once per
   meaningful boundary, never prompts, event payloads, paths, commands or errors.
@@ -48,6 +46,7 @@
 - Mark a run `interrupted` only when its owning process is gone. Never guess a different outcome.
 - Write `run.json` atomically and append to `events.jsonl`. Create both with mode `0600`.
 - The kernel (`src/core/kernel/`, `KB-ARCH-013`) measures active time and enforces per-turn deadlines. Whole-run budgets, retries, repair, durable queues and automatic recovery belong to layers above it, except the approved Core Heartbeat bounded reconciliation and hygiene rules.
+- A workflow is a parent run record and each worker or verifier session is a child run linked to it (`RUN_RECORD_FORMAT` 2, `KB-ARCH-013` section 2.3). `WorkflowEngine` runs on kernel sessions, turns, the permission gate, active time, the workspace, pause and resume, and the ledger; plans, verifiers, retries and repair stay in the engine. Only parent and child records are written as format 2; every other record stays format 1. `workflows.sqlite` is imported once at startup and renamed only after every workflow in it was imported; on any failure it stays in place and the failure is reported.
 - Kernel files import only `agents`, `git`, `contracts`, `platform` and other kernel files; the rest of core imports the kernel only through `kernel/index.js`. `test/boundaries.test.ts` enforces this.
 - Desktop may read saved orchestration history without starting agents, then
   explicitly restore or hand off an ended chat with trusted operating/task

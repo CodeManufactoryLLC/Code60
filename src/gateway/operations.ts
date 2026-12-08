@@ -20,8 +20,8 @@ import {
   type ProjectConfirmContext,
   type ServerOperationName,
 } from "../bridge/index.js";
-import type { UsageStore } from "../core/index.js";
 import { devTelemetry, telemetryPreview } from "../platform/index.js";
+import type { UsageStore } from "../usage/index.js";
 import { classifyRestrictedDirectory } from "./chooser.js";
 import type { Interactions } from "./interactions.js";
 import type { RunDeltaStreams } from "./run-deltas.js";

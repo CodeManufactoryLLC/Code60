@@ -5,7 +5,7 @@ description: Add a new telemetry metric to Experiments -> Mission Control end-to
 
 # Adding Metrics to Mission Control
 
-Follow [CONSTITUTION.md](../../../CONSTITUTION.md), [ARCHITECTURE.md](../../../ARCHITECTURE.md) (13-module dependency rules), [SECURITY.md](../../../SECURITY.md), and [testing-standards.md](../../../knowledge/governance/testing-standards.md).
+Follow [CONSTITUTION.md](../../../CONSTITUTION.md), [ARCHITECTURE.md](../../../ARCHITECTURE.md) (16-module dependency rules), [SECURITY.md](../../../SECURITY.md), and [testing-standards.md](../../../knowledge/governance/testing-standards.md).
 
 ## 1. Define Metric Semantics
 
@@ -31,7 +31,7 @@ Before editing code, settle four choices for the new metric:
 Place collection logic in the module allowed by [test/boundaries.test.ts](../../../test/boundaries.test.ts):
 
 - **Host/OS probes (`node:os`, `node:fs`, process stats):** Add a pure, testable helper in `src/platform/` (see [cpu-monitor.ts](../../../src/platform/cpu-monitor.ts)) and export it from [src/platform/index.ts](../../../src/platform/index.ts).
-- **SQLite / persistent store queries:** Add a bounded, indexed bucket query in `src/core/` (see `UsageStore.cumulativeTokenSeries` in [usage-store.ts](../../../src/core/usage-store.ts)).
+- **SQLite / persistent store queries:** Add a bounded, indexed bucket query in `src/usage/` (see `UsageStore.cumulativeTokenSeries` in [usage-store.ts](../../../src/usage/usage-store.ts)).
 - **Live runtime counters:** Expose a deduplicated getter on `ApplicationHost`, `DesktopWorkflows`, or `Scheduler` — verify overlapping surfaces are never double-counted.
 
 ## 4. Wire Sampler & Gateway

@@ -2,8 +2,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { UsageStore } from "../core/index.js";
 import type { CpuTickTotals } from "../platform/index.js";
+import { UsageStore } from "../usage/index.js";
 import { MissionControlService } from "./mission-control.js";
 
 type UsageTurnObservation = Parameters<UsageStore["record"]>[0];

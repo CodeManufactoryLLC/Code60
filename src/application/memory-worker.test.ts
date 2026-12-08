@@ -8,7 +8,7 @@ import {
   type MemoryGeneration,
   type MemorySource,
 } from "../bridge/index.js";
-import type { RagEmbedder } from "../core/index.js";
+import type { RagEmbedder } from "../search/index.js";
 import { MemoryStore } from "./memory-store.js";
 import { indexMemoryBatch, memorySearch, openMemoryStore } from "./memory-worker.js";
 import { sqliteAvailable } from "./projects.js";

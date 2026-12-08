@@ -12,6 +12,7 @@ code_refs:
   - src/core/workflow-engine.ts
   - src/core/policy.ts
   - src/core/records.ts
+  - src/core/workflow-import.ts
   - src/core/session-resources.ts
   - src/agents/types.ts
   - test/boundaries.test.ts
@@ -31,7 +32,7 @@ tags:
 
 # ADR: Execution Kernel in src/core
 
-Status: accepted 2026-12-04. Phases 0 to 6 are authorized; Phases 7 and 8 are not. Phases 0 to 6 are implemented (Phases 4 to 6: active time, workspace, pause and resume). The work is sequenced in [execution-kernel-plan.md](../../../ad-hoc-plans/execution-kernel-plan.md).
+Status: accepted 2026-12-04. Phases 0 to 8 are authorized and implemented (Phase 7: workflows on run records; Phase 8: `search`, `usage` and `debugger` moved out of `core`). The work is sequenced in [execution-kernel-plan.md](../../../ad-hoc-plans/execution-kernel-plan.md).
 
 ## 1. Context and motivation
 
@@ -43,7 +44,7 @@ Status: accepted 2026-12-04. Phases 0 to 6 are authorized; Phases 7 and 8 are no
 
 Rules have drifted as a result. Workflow auto-approve granted always-allow options against `SEC-2.2.1`. Orchestrator listeners are unguarded while workflow listeners and diagnostic sinks are. Chats time turns by wall clock, workflows by active time. `src/core/AGENTS.md` cites non-goals that `ARCHITECTURE.md` no longer contains.
 
-The project owner decided on 2026-12-04 that workflows move onto run records, that the workspace is part of the kernel, and that sections 2.4 to 2.8 are accepted. The kernel stays a folder inside `src/core`; Phase 8 revisits that.
+The project owner decided on 2026-12-04 that workflows move onto run records, that the workspace is part of the kernel, and that sections 2.4 to 2.8 are accepted. The kernel stays a folder inside `src/core`; Phase 8 kept it there.
 
 ## 2. Decision
 
@@ -64,10 +65,10 @@ The kernel holds everything needed to run one agent session safely, under policy
 
 ### 2.3 Workflows on run records
 
-- A workflow is a parent run record; each task attempt and role (worker, verifier) is a child run linked to it.
-- Plan, guidance, questions and retry count are workflow fields on the parent; the kernel stores them but does not interpret them.
-- `RUN_RECORD_FORMAT` becomes 2. Readers keep reading format 1. `workflows.sqlite` is imported once; on import failure it stays readable, never silently dropped.
-- Workflows choose `direct` or `worktree` through K7 like every other caller.
+- A workflow is a parent run record; each worker and verifier session is a child run linked to it (`parent`, `role`, and `children` on the parent).
+- Plan, guidance, questions and retry count are the `workflow` field of the parent; the kernel stores them but does not interpret them. Workflow steps are `workflow` events in the parent's ledger.
+- `RUN_RECORD_FORMAT` is 2. Readers keep reading format 1, and only parent and child records are written as format 2. `workflows.sqlite` is imported once; on import failure it stays in place and is reported, never silently dropped.
+- Workflows choose `direct` or `worktree` through K7 like every other caller, and hold the checkout writer lock (K6) while they run.
 
 ### 2.4 Permission asks
 

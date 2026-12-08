@@ -7,16 +7,14 @@ The decision lives in `KB-ARCH-013`
 [ADR: Execution kernel in src/core](../knowledge/architecture/decisions/execution-kernel.md).
 This plan sequences the work.
 
-Phases 0 to 3 were authorized on 2026-12-04 and Phases 4 to 6 on 2026-12-07; Phases 7
-and 8 are not yet. Each phase is its own pull request or short series, and each must
-pass `npm run check:pr`.
+Phases 0 to 3 were authorized on 2026-12-04 and Phases 4 to 8 on 2026-12-07. Each phase
+is its own pull request or short series, and each must pass `npm run check:pr`.
 
 ## Status (2026-12-07)
 
 - Merged: PR 0 (#503), 1a (#507), 2a (#508).
-- Implemented, not yet merged: 1b, 2b, 3a, 3b (#569). This completes Phases 0 to 3.
-- Implemented, not yet merged, stacked on #569: Phases 4, 5 and 6.
-- Not authorized: Phases 7 and 8.
+- Merged: Phases 0 to 6 (#569, #570).
+- Implemented, not yet merged: Phases 7 and 8. This completes the plan.
 
 ## Agreed decisions (2026-12-04)
 
@@ -76,6 +74,38 @@ pass `npm run check:pr`.
   `context.resume-notice`, sent once at the start of the next delivered turn.
 - Release note for Phase 4: a chat turn no longer times out while a person decides a
   permission. The turn timeout now counts only the time the turn is running.
+
+## Design notes from Phase 7 and 8
+
+- Workflow records live in their own store, `<workflows>/engine/runs/`, written by the same
+  `createRecordStore` as every other run. They are not in a project's run store, so the Runs
+  page, leftover detection and Heartbeat pruning do not see child runs.
+- The parent record's fields are `children` and `workflow` (plan, guidance, question, retry and
+  repair counts, the event cursor). A child has `parent` and `role`. The parent's ledger holds
+  `workflow` events; a child's ledger holds ordinary run events (prompt, message, tool call,
+  permission, turn end, status).
+- Only records that use these fields are written as format 2. A chat or Relay record stays
+  format 1, so an older Code60 keeps reading them after a downgrade.
+- The engine is asynchronous to load (`ready`) and to start; `status` reads memory. A step is
+  appended to the ledger before subscribers hear of it.
+- Imported events keep their old sequence numbers, which were shared by every workflow, so
+  cursors saved in the application's registry stay valid. `workflows.sqlite` is renamed to
+  `workflows.sqlite.imported` only when every workflow in it was imported; otherwise it stays
+  in place, the failure is reported through `warn` and `importFailure`, and the next start
+  tries again, skipping what is already on run records.
+- A workflow holds its checkout's writer lock while it runs and releases it when it waits for
+  a person, pauses or ends. The application's workflow worktrees are siblings of the project
+  folder, so the lock does not block applies to the project.
+- `pause` takes `{ at: "turnEnd" | "now" }`; the application still asks for `now`. A resumed
+  workflow restores a saved session when the provider can. Only a session that existed before
+  the pause gets the `context.resume-notice`; a step that starts afresh is told nothing.
+- A request that offers options but no once-only allow option is now decided by the gate:
+  allowed by auto-approve (the ACP client answers cancelled), otherwise denied. Nobody is asked.
+- The `worktree` workspace creates `code60/workflow-<id>` under the workflow's state folder.
+  The application keeps preparing its own worktree and passes `direct`, as before.
+- Phase 8 made three modules: `search` (RAG and codebase search), `usage` and `debugger`
+  (debug cases and the escalation ladder). The workflow engine takes `allowPermission` instead
+  of importing the codebase search permission match. The kernel stays a folder in `src/core`.
 
 ## Pull requests for Phases 0 to 3
 
@@ -194,6 +224,9 @@ through `bindPermissions` but keeps its own questions until Phase 7.
 - Workflows choose `direct` or `worktree` explicitly. Existing workflows keep
   `direct`.
 
+As built: see the design notes from Phase 7 and 8. Still to do one release later: delete
+`src/core/workflow-import.ts` and the `workflows.sqlite.imported` files.
+
 ## Phase 8: slim `src/core` (optional)
 
 - Move RAG, codebase search, `UsageStore` and the debugger out of `src/core` into
@@ -201,11 +234,15 @@ through `bindPermissions` but keeps its own questions until Phase 7.
   `test/boundaries.test.ts`, the Structurizr model, `KB-ARCH-003` and
   `ARCHITECTURE.md` (`CON-3.1.2`).
 
+As built: `src/search`, `src/usage` and `src/debugger`, each with its own `AGENTS.md` and
+boundary rule. `core` imports none of them.
+
 ## Open questions
 
-- Should the kernel become its own `src` module (the 14th, or 15th after
-  `channels`) instead of a folder inside `src/core`?
-- What parent and child record fields do workflows need, and does the Runs page
-  show child runs?
+- Should the kernel become its own `src` module instead of a folder inside `src/core`?
+  Phase 8 left it a folder: its boundary rule already holds, and a move would only rename
+  imports.
+- Should the Runs page show workflows and their child runs? They are in a separate store today.
+- Should the application use the engine's `worktree` workspace instead of preparing its own?
 - Does `automation` keep its own durable schedule store, or does it move onto run
   records later?

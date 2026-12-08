@@ -47,7 +47,7 @@ import {
   recordDebugRepair,
   recordRelayBrief,
   superviseCases,
-} from "../core/index.js";
+} from "../debugger/index.js";
 import {
   code60Paths,
   diagnosticMessage,

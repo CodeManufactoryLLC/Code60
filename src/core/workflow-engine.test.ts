@@ -704,6 +704,33 @@ describe("WorkflowEngine", () => {
       expect(after.children).toHaveLength(3);
     });
 
+    it("ends a pause cut short by a restart as paused, with the turn counted as cut short", async () => {
+      const prompts: string[] = [];
+      const { agents } = createStubAgents(async ({ prompt, emit }) => {
+        prompts.push(prompt);
+        if (prompts.length === 1) await new Promise(() => {});
+        reply(emit, prompt);
+      });
+      engine = new WorkflowEngine(stateDir, agents, resolveProvider);
+      const run = await engine.start(plan("pause-crash"));
+      await until(() => expect(prompts).toHaveLength(1));
+      await engine.close();
+      // The owner died after the pause was requested and before it completed.
+      const path = join(stateDir, "runs", run.runId, "run.json");
+      const record = readRecord(run.runId);
+      record.workflow.status = "pausing";
+      record.workflow.pauseAt = "now";
+      writeFileSync(path, JSON.stringify(record));
+
+      engine = new WorkflowEngine(stateDir, agents, resolveProvider);
+      await engine.ready;
+      expect(engine.status(run.runId).status).toBe("paused");
+      await until(() => expect(readRecord(run.runId).pause?.turnCutShort).toBe(true));
+      expect(prompts).toHaveLength(1);
+      engine.resume(run.runId);
+      await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+    });
+
     it("runs in its own worktree when the plan chooses one", async () => {
       const cwds: string[] = [];
       const { agents } = createStubAgents(async ({ prompt, emit, spec }) => {

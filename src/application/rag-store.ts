@@ -4,7 +4,6 @@ import { lstat, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import type { RagHit, RagSummary } from "../bridge/index.js";
-import { checkedVector, RAG_CHUNKER } from "../core/index.js";
 import {
   atomicReplace,
   hostPlatform,
@@ -12,6 +11,7 @@ import {
   privateDirectory,
   writePrivateFile,
 } from "../platform/index.js";
+import { checkedVector, RAG_CHUNKER } from "../search/index.js";
 
 export const RAG_LIMITS = {
   indexBytes: 96 * 1_048_576,

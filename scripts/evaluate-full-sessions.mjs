@@ -8,7 +8,7 @@ import { ApplicationHost } from "../dist/application/controller.js";
 import { openProjectDatabase } from "../dist/application/projects.js";
 import { commandIdentity } from "../dist/application/provider-catalog.js";
 import { defaultDeps, loadConfig } from "../dist/core/index.js";
-import { estimateTurnUsage } from "../dist/core/usage-estimator.js";
+import { estimateTurnUsage } from "../dist/usage/usage-estimator.js";
 import { caseRows, liveOptions, settleRun } from "./eval-live.mjs";
 import {
   modelControl,
