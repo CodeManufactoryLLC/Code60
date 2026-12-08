@@ -18,7 +18,10 @@ import {
   type SpecTool,
   type SpecToolArgs,
   type SpecToolResult,
+  specOpenQuestions,
   specPlanRunProblems,
+  specStepCoverage,
+  specStepRequirementIds,
   unknownRequirementIds,
   updatedSpecStep,
 } from "../../../bridge/index.js";
@@ -62,16 +65,37 @@ const emptySteps = (): SpecSteps => ({
   plan: { status: "empty" },
 });
 
+/**
+ * What the design and the plan leave out, for the chat to fix or explain, and the open questions
+ * left in draft requirements. Out-of-date steps are skipped: the chat is about to write them
+ * again. Empty when there is nothing to report.
+ */
+function coverageHint(spec: Spec): string {
+  const open = specOpenQuestions(spec.requirements);
+  const question =
+    open.length && spec.steps.requirements.status === "draft"
+      ? ` These requirements are still open questions: ${open.join(", ")}. Ask the person to answer them before they approve the requirements.`
+      : "";
+  const gaps: string[] = [];
+  for (const step of ["design", "plan"] as const) {
+    if (spec.steps[step].outdated) continue;
+    const coverage = specStepCoverage(spec, step);
+    if (coverage?.uncovered.length)
+      gaps.push(
+        `The ${step} covers no part of these active requirements: ${coverage.uncovered.join(", ")}.`,
+      );
+    if (coverage?.retired.length)
+      gaps.push(`The ${step} still names retired requirements: ${coverage.retired.join(", ")}.`);
+  }
+  const coverage = gaps.length
+    ? ` ${gaps.join(" ")} The person sees the same warnings on the Specs page. When you next write that step, fix it, or tell the person why you left it.`
+    : "";
+  return `${question}${coverage}`;
+}
+
 /** Checks that a design or plan step names only requirements the spec has. */
 function assertReferences(spec: Spec, step: SpecStep): void {
-  const named =
-    step === "design"
-      ? (spec.design?.sections.flatMap((section) => section.requirementIds) ?? [])
-      : step === "plan"
-        ? (spec.plan?.stages.flatMap((stage) =>
-            stage.tasks.flatMap((task) => task.requirementIds),
-          ) ?? [])
-        : [];
+  const named = specStepRequirementIds(spec, step);
   const unknown = unknownRequirementIds(spec.requirements, named);
   if (unknown.length)
     throw new Error(
@@ -175,7 +199,10 @@ export class HostSpecs {
         const request = parseSpecToolArgs(name, args);
         this.ports.assertDatabase(scope.epoch);
         const spec = this.specs().get(scope.project, request.specId);
-        return { spec, next: nextSpecAction(spec) } satisfies SpecToolResult;
+        return {
+          spec,
+          next: `${nextSpecAction(spec)}${coverageHint(spec)}`,
+        } satisfies SpecToolResult;
       }
       case "code60_create_spec":
         return this.create(parseSpecToolArgs(name, args), scope);
@@ -257,7 +284,7 @@ export class HostSpecs {
       const resync = resyncHint(next);
       return {
         spec: next,
-        next: `Saved ${label(step)} as a draft at revision ${next.revision}.${resync} ${resync ? "Otherwise, ask" : "Ask"} the person to review and approve it on the Specs page, then end your turn.`,
+        next: `Saved ${label(step)} as a draft at revision ${next.revision}.${resync} ${resync ? "Otherwise, ask" : "Ask"} the person to review and approve it on the Specs page, then end your turn.${coverageHint(next)}`,
       };
     });
   }

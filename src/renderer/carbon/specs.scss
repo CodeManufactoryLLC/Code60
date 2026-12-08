@@ -509,6 +509,58 @@ $chat-width: min(30rem, 45vw);
     color: var(--cds-text-secondary);
   }
 
+  // The state tag follows the title on the same line.
+  .specs-requirement-title .cds--tag {
+    margin-block: 0;
+    margin-inline: space.$spacing-03 0;
+    vertical-align: baseline;
+  }
+
+  // A written design or plan leaves this active requirement out.
+  // Styled like the Design and Plan warnings, so the two read as the same gap.
+  .specs-requirement-gap {
+    @include type.type-style('label-01');
+    display: flex;
+    gap: space.$spacing-02;
+    align-items: flex-start;
+    margin-block-start: space.$spacing-02;
+    color: var(--cds-text-primary);
+
+    .carbon-icon {
+      flex: none;
+      color: var(--cds-support-warning);
+    }
+  }
+
+  // A retired requirement stays in the list so its id is never used again.
+  .specs-requirement--retired {
+    .specs-id,
+    .specs-requirement-title,
+    .specs-section {
+      color: var(--cds-text-secondary);
+    }
+  }
+
+  // What a design or plan leaves out. A warning for the person to judge; Approve still works.
+  .specs-coverage {
+    display: grid;
+    gap: space.$spacing-03;
+
+    p {
+      @include type.type-style('body-compact-01');
+      display: flex;
+      gap: space.$spacing-03;
+      align-items: flex-start;
+      margin: 0;
+    }
+
+    .carbon-icon {
+      flex: none;
+      margin-block-start: space.$spacing-01;
+      color: var(--cds-support-warning);
+    }
+  }
+
   .specs-design {
     display: flex;
     flex-direction: column;

@@ -2,6 +2,7 @@ import { z } from "zod";
 import {
   SPEC_LANES,
   SPEC_LIMITS,
+  SPEC_REQUIREMENT_STATES,
   SPEC_STEPS,
   type Spec,
   type SpecStep,
@@ -135,6 +136,16 @@ const requirementsInput = {
         description:
           "The requirement in EARS form: 'When <trigger>, the <system> shall <response>.', 'While <state>, ...', 'If <unwanted event>, then ...', 'Where <feature>, ...' or 'The <system> shall ...'.",
       },
+      state: {
+        type: "string",
+        enum: SPEC_REQUIREMENT_STATES,
+        description:
+          "Optional; active when left out. Use draft only when the person still has a question to answer about this requirement, and ask that question in chat. Use retired for a requirement the person dropped or replaced: keep it in the list so its id is never used again, and do not name it in the design or the plan.",
+      },
+      dependsOn: idList(
+        "Optional. Ids of other requirements in this list that must hold for this one to make sense. No requirement may depend on itself, on a retired requirement, or on a circle of requirements.",
+        SPEC_LIMITS.dependsOn,
+      ),
     },
     ["id", "title", "section", "text"],
   ),
@@ -253,7 +264,7 @@ export const MCP_SPEC_TOOL_DEFINITIONS = [
     name: "code60_update_spec" as const,
     title: "Write a spec step",
     description:
-      "Write one step of a spec as a draft: intent, requirements, design or plan. Supply exactly one of them, with the latest revision. A step can be written only after every earlier step is approved. A step with outdated set can also be written again while the earlier steps are drafts without outdated, so a resync writes each outdated step in order. Writing a step returns it to draft, and returns every later step that has content to draft with outdated set until it is written again or approved. Requirements use EARS form. Design sections and plan tasks must name only requirement ids the spec has. In the plan, tasks in one stage run at the same time, so a task can only need tasks from earlier stages. After saving, tell the person to review and approve the step on the Specs page, and end your turn. In a resync, write every outdated step first.",
+      "Write one step of a spec as a draft: intent, requirements, design or plan. Supply exactly one of them, with the latest revision. A step can be written only after every earlier step is approved. A step with outdated set can also be written again while the earlier steps are drafts without outdated, so a resync writes each outdated step in order. Writing a step returns it to draft, and returns every later step that has content to draft with outdated set until it is written again or approved. Requirements use EARS form. Design sections and plan tasks must name only requirement ids the spec has. The design and the plan should each cover every active requirement; the reply lists the ones they leave out. In the plan, tasks in one stage run at the same time, so a task can only need tasks from earlier stages. After saving, tell the person to review and approve the step on the Specs page, and end your turn. In a resync, write every outdated step first.",
     properties: {
       specId: specIdInput,
       revision: {

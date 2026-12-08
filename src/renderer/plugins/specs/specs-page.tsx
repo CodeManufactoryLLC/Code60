@@ -1,4 +1,4 @@
-import { Select, SelectItem } from "@carbon/react";
+import { Select, SelectItem, Tag } from "@carbon/react";
 import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import {
   outdatedSpecSteps,
@@ -35,12 +35,14 @@ import {
 } from "../projects.js";
 import type { SpecsApi } from "./specs-api.js";
 import {
+  coverageWarnings,
   followPlanRun,
   movedStep,
   openingStep,
   type PlanRunState,
   type PlanRunView,
   planGrid,
+  requirementRows,
   stepNote,
   trackerSteps,
 } from "./specs-model.js";
@@ -529,6 +531,7 @@ export function SpecView({
   // to the step that now waits, so the person sees what the chat just wrote.
   const [picked, setPicked] = useState<{ step: SpecStep; revision: number }>();
   const step = picked?.revision === spec.revision ? picked.step : openingStep(spec.steps);
+  const warnings = coverageWarnings(spec, step);
   const setStep = (next: SpecStep) => setPicked({ step: next, revision: spec.revision });
   const [changes, setChanges] = useState<{ step: SpecStep; text: string } | null>(null);
   const tabs = useRef<Partial<Record<SpecStep, HTMLButtonElement | null>>>({});
@@ -686,6 +689,16 @@ export function SpecView({
         {step === "plan" && run && note.kind === "approved" && (
           <PlanRun spec={spec} busy={busy} run={run} view={planRun} />
         )}
+        {warnings.length > 0 && (
+          <div className="specs-coverage" role="status">
+            {warnings.map((warning) => (
+              <p key={warning}>
+                <Icon name="warning--alt--filled" className="carbon-icon" />
+                {warning}
+              </p>
+            ))}
+          </div>
+        )}
         <StepContent
           spec={spec}
           step={step}
@@ -726,12 +739,33 @@ function StepContent({
             </tr>
           </thead>
           <tbody>
-            {spec.requirements.map((requirement) => (
-              <tr key={requirement.id}>
+            {requirementRows(spec).map(({ requirement, state, stateLabel, gaps, dependsOn }) => (
+              <tr
+                key={requirement.id}
+                className={state === "retired" ? "specs-requirement--retired" : undefined}
+              >
                 <td className="specs-id">{requirement.id}</td>
                 <td>
-                  <span className="specs-requirement-title">{requirement.title}</span>
+                  <span className="specs-requirement-title">
+                    {requirement.title}
+                    {stateLabel && (
+                      <Tag size="sm" type={state === "draft" ? "blue" : "gray"}>
+                        {stateLabel}
+                      </Tag>
+                    )}
+                  </span>
                   <span className="specs-requirement-text">{requirement.text}</span>
+                  {dependsOn.length > 0 && (
+                    <span className="specs-requirement-text">
+                      Depends on {dependsOn.join(", ")}
+                    </span>
+                  )}
+                  {gaps.length > 0 && (
+                    <span className="specs-requirement-gap">
+                      <Icon name="warning--alt--filled" className="carbon-icon" />
+                      {`${gaps.join(". ")}.`}
+                    </span>
+                  )}
                 </td>
                 <td className="specs-section">{requirement.section}</td>
               </tr>
