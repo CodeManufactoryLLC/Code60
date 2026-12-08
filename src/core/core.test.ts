@@ -325,7 +325,7 @@ describe("record store", () => {
     expect(await store.read("legacy")).not.toHaveProperty("acpSessionId");
   });
 
-  it("writes format 1, reads unversioned records, and refuses newer formats", async () => {
+  it("writes format 1 for plain runs, reads unversioned records, and refuses newer formats", async () => {
     const store = createRecordStore(fs as unknown as RecordFs, runsDir(dir));
     const original = record("r1", "2026-01-01T00:00:00.000Z");
     await store.save(original);
@@ -334,9 +334,35 @@ describe("record store", () => {
     expect(await store.read("r1")).toEqual(original);
     await fs.writeFile(path, JSON.stringify(original));
     expect(await store.read("r1")).toEqual(original);
-    await fs.writeFile(path, JSON.stringify({ ...original, format: 2 }));
+    await fs.writeFile(path, JSON.stringify({ ...original, format: 3 }));
     await expect(store.read("r1")).rejects.toThrow("created by a newer version of Code60");
     expect(await store.list()).toEqual([]);
+  });
+
+  it("writes parent and child records as format 2 and reads their workflow steps", async () => {
+    const store = createRecordStore(fs as unknown as RecordFs, runsDir(dir));
+    const parent = {
+      ...record("p1", "2026-01-01T00:00:00.000Z"),
+      children: ["c1"],
+      workflow: { plan: { tasks: [] }, retries: 1 },
+    };
+    const child = { ...record("c1", "2026-01-01T00:00:01.000Z"), parent: "p1", role: "worker" };
+    await store.save(parent);
+    await store.save(child);
+    for (const id of ["p1", "c1"])
+      expect(JSON.parse(await readFile(join(runsDir(dir), id, "run.json"), "utf8")).format).toBe(2);
+    expect(await store.read("p1")).toEqual(parent);
+    expect(await store.read("c1")).toEqual(child);
+    const step = {
+      runId: "p1",
+      at: "2026-01-01T00:00:02.000Z",
+      seq: 5,
+      type: "workflow" as const,
+      kind: "started",
+      detail: { provider: "claude" },
+    };
+    await store.appendEvent(step);
+    expect(await store.eventsAfter("p1", 0)).toEqual({ events: [step], cursor: 5 });
   });
 
   it("rejects malformed records and mismatched IDs without exposing their contents", async () => {

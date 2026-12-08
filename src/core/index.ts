@@ -1,4 +1,3 @@
-import * as fsPromises from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { type AgentMcpServer, type Agents, createAgents } from "../agents/index.js";
 import type {
@@ -9,16 +8,7 @@ import type {
   UsageSink,
 } from "../contracts/index.js";
 import { createGit, type Git } from "../git/index.js";
-import {
-  appendPrivateFile,
-  PRIVATE_DIRECTORY_MODE,
-  privateDirectory,
-  renameFile,
-  samePath,
-  userHome,
-  writePrivateFile,
-  xdgHome,
-} from "../platform/index.js";
+import { PRIVATE_DIRECTORY_MODE, samePath, userHome, xdgHome } from "../platform/index.js";
 import { type Clock, systemClock } from "./clock.js";
 import { type CommandDeps, markInterrupted } from "./commands.js";
 import { type ConfigFs, loadConfig, parseDuration } from "./config.js";
@@ -35,6 +25,7 @@ import { createProcesses, type Processes, recordedAgentAlive } from "./processes
 import {
   createRecordStore,
   directoryRunsDir,
+  privateRecordFs,
   type RecordFs,
   type RecordStore,
   runsDir,
@@ -144,8 +135,6 @@ export interface CoreDeps {
   ownerPid: number;
 }
 
-const recordStoreScope = {};
-
 export function defaultDeps(
   log?: LogSink,
   usage?: UsageSink,
@@ -161,14 +150,7 @@ export function defaultDeps(
       ...(telemetry ? { telemetry } : {}),
     }),
     git: createGit(),
-    fs: {
-      ...fsPromises,
-      recordStoreScope,
-      mkdir: async (path: string) => privateDirectory(path),
-      rename: renameFile,
-      writeFile: writePrivateFile,
-      appendFile: appendPrivateFile,
-    } as unknown as RecordFs & ConfigFs,
+    fs: privateRecordFs() as unknown as RecordFs & ConfigFs,
     clock: systemClock,
     processes: createProcesses(),
     ownerPid: process.pid,

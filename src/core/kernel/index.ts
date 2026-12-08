@@ -36,6 +36,7 @@ export {
   SessionStartTimeoutError,
 } from "./sessions.js";
 export { createFanout } from "./subscribers.js";
+export { promptTurn } from "./turns.js";
 export {
   bindBaseline,
   changedFiles,

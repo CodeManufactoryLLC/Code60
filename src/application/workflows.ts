@@ -23,6 +23,7 @@ import {
 } from "../bridge/index.js";
 import {
   type CoreDeps,
+  isBuiltinCodebaseSearchPermission,
   type SessionResourceFactory,
   WorkflowEngine,
   WorkflowProviderError,
@@ -181,13 +182,26 @@ export class DesktopWorkflows {
         this.deps.agents,
         (providerId, cwd) => this.providers.resolve(providerId, cwd),
         (repository) => this.codebaseTools?.sessionResources(repository),
-        this.deps.globalRules ? { globalRules: this.deps.globalRules } : {},
+        {
+          ...(this.deps.globalRules ? { globalRules: this.deps.globalRules } : {}),
+          allowPermission: isBuiltinCodebaseSearchPermission,
+          git: this.deps.git,
+          // A failed import or save is reported; the old store is never dropped silently.
+          warn: (message) => process.emitWarning(message, { code: "CODE60_WORKFLOWS" }),
+        },
       );
       this.unwatchEngine = this.engine.onRunChange((snapshot) => {
         this.handleEngineSnapshot(snapshot);
       });
     }
     return this.engine;
+  }
+
+  /** The engine once its saved workflows are loaded. */
+  private async loadedEngine(): Promise<WorkflowEngine> {
+    const engine = this.ensureEngine();
+    await engine.ready;
+    return engine;
   }
 
   private notifyWorkflowObservers(recordId: string, snapshot: WorkflowSnapshot) {
@@ -399,7 +413,7 @@ export class DesktopWorkflows {
       if (live && record.snapshot && !ended(record)) {
         try {
           await this.target(record);
-          const latest = this.ensureEngine().status(record.snapshot.runId);
+          const latest = (await this.loadedEngine()).status(record.snapshot.runId);
           this.snapshot(record, latest);
           await this.save();
         } catch {
@@ -422,7 +436,7 @@ export class DesktopWorkflows {
         record.stopPending = true;
         await this.save();
       }
-      const nextSnapshot = await this.ensureEngine().cancel(record.snapshot.runId);
+      const nextSnapshot = await (await this.loadedEngine()).cancel(record.snapshot.runId);
       this.snapshot(record, nextSnapshot);
       if (["cancelled", "completed", "failed"].includes(record.snapshot.status))
         delete record.stopPending;
@@ -517,7 +531,7 @@ export class DesktopWorkflows {
       }
     })();
     await this.loading;
-    // Reconcile any active/paused runs persisted in workflows.sqlite once callers allow live engine startup.
+    // Reconcile any active or paused workflows saved on run records once callers allow live engine startup.
     if (
       reconcileEngine &&
       !this.engine &&
@@ -689,7 +703,7 @@ export class DesktopWorkflows {
       throw new WorkflowProviderError("Connect a verified provider first.");
     }
     try {
-      const result = this.ensureEngine().start({
+      const result = await this.ensureEngine().start({
         repository: record.worktree,
         provider: providerId,
         tasks: record.definition.tasks,
@@ -930,7 +944,7 @@ export class DesktopWorkflows {
       }
       try {
         await this.target(record);
-        const latest = this.ensureEngine().status(record.snapshot.runId);
+        const latest = (await this.loadedEngine()).status(record.snapshot.runId);
         this.snapshot(record, latest);
         await this.save();
         const res: WorkflowRead = { record: structuredClone(record) };
@@ -945,10 +959,12 @@ export class DesktopWorkflows {
     }
     if (!record.snapshot) throw new Error("Recover the workflow start first");
     await this.target(record);
-    const engine = this.ensureEngine();
+    const engine = await this.loadedEngine();
     const runId = record.snapshot.runId;
     if (request.action === "events") {
-      const page = workflowEventsSchema.parse({ events: engine.events(runId, request.after) });
+      const page = workflowEventsSchema.parse({
+        events: await engine.events(runId, request.after),
+      });
       let sequence = request.after;
       for (const event of page.events) {
         if (event.sequence <= sequence) throw new Error("Invalid workflow event ordering");

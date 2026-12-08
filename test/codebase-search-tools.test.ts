@@ -31,7 +31,12 @@ import {
   type CodebaseSearchResult,
   mcpToolsForRole,
 } from "../src/contracts/index.js";
-import { defaultDeps, type RagEmbedder, WorkflowEngine } from "../src/core/index.js";
+import {
+  defaultDeps,
+  isBuiltinCodebaseSearchPermission,
+  type RagEmbedder,
+  WorkflowEngine,
+} from "../src/core/index.js";
 import { createMcpBroker } from "../src/gateway/mcp-broker.js";
 
 const execFileAsync = promisify(execFile);
@@ -314,9 +319,10 @@ describe("vector codebase search tool exposure across all six surfaces", () => {
         fakeWorkflowAgents,
         (_provider, cwd) => ({ name: "fake", command: ["fake"], cwd }),
         (repository) => service.sessionResources(repository, broker.expose),
+        { allowPermission: isBuiltinCodebaseSearchPermission },
       );
       try {
-        const started = engine.start({
+        const started = await engine.start({
           repository: repo,
           provider: "fake",
           confirmed: true,

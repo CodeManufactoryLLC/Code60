@@ -11,7 +11,7 @@ describe("version", () => {
     expect(CODE60_VERSION).toMatch(/^\d+\.\d+\.\d+/);
   });
 
-  it("starts the run record format at 1", () => {
-    expect(RUN_RECORD_FORMAT).toBe(1);
+  it("reads and writes run record formats up to 2 (parent and child records)", () => {
+    expect(RUN_RECORD_FORMAT).toBe(2);
   });
 });
