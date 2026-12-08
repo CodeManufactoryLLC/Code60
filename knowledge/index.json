@@ -837,6 +837,39 @@
       ]
     },
     {
+      "id": "KB-ARCH-017",
+      "title": "ADR: Parallel Workflows with a Coordinator Role",
+      "domain": "architecture",
+      "kind": "adr",
+      "status": "draft",
+      "summary": "The workflow engine runs the tasks of one stage at the same time, one worktree per lane, with an engine-owned coordinator agent; an approved spec plan compiles into such a workflow.",
+      "updated": "2026-12-07",
+      "path": "knowledge/architecture/decisions/parallel-workflows.md",
+      "lines": 128,
+      "bytes": 8764,
+      "code_refs": [
+        "src/core/workflow-engine.ts",
+        "src/core/kernel/checkout-locks.ts",
+        "src/core/kernel/workspace.ts",
+        "src/core/orchestrator.ts",
+        "src/contracts/workflows.ts",
+        "src/contracts/plugins/specs.ts",
+        "src/git/index.ts",
+        "ad-hoc-plans/parallel-workflows-plan.md"
+      ],
+      "related": [
+        "KB-ARCH-013",
+        "KB-ARCH-016"
+      ],
+      "tags": [
+        "adr",
+        "core",
+        "workflows",
+        "specs",
+        "orchestration"
+      ]
+    },
+    {
       "id": "KB-OPS-001",
       "title": "Backend and Scheduled Jobs Recovery",
       "domain": "operations",
