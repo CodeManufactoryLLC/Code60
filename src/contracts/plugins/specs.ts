@@ -41,7 +41,20 @@ export const SPEC_LIMITS = {
   taskTitle: 160,
   taskDetails: 4_000,
   needs: 20,
+  dependsOn: 20,
 } as const;
+
+/**
+ * Draft: the person still has a question to answer. Active: agreed, so the design and the plan
+ * must account for it. Retired: dropped or replaced, kept so its id is never used again.
+ */
+export const SPEC_REQUIREMENT_STATES = ["draft", "active", "retired"] as const;
+export type SpecRequirementState = (typeof SPEC_REQUIREMENT_STATES)[number];
+export const SPEC_REQUIREMENT_STATE_LABELS = {
+  draft: "Open question",
+  active: "Active",
+  retired: "Retired",
+} as const satisfies Record<SpecRequirementState, string>;
 
 const singleLine = (text: string): boolean =>
   text.trim().length > 0 &&
@@ -75,16 +88,77 @@ export const specRequirementSchema = z.strictObject({
   section: line(SPEC_LIMITS.section),
   /** The requirement in EARS form, for example "When [event], the app shall [response]." */
   text: text(SPEC_LIMITS.requirementText).refine((value) => value.trim().length > 0, "Required"),
+  /** Absent means active, so requirements saved before states existed stay as they were. */
+  state: z.enum(SPEC_REQUIREMENT_STATES).optional(),
+  /** Ids of requirements that must hold for this one to make sense. */
+  dependsOn: z.array(specItemIdSchema).max(SPEC_LIMITS.dependsOn).optional(),
 });
 export type SpecRequirement = z.infer<typeof specRequirementSchema>;
 
 const unique = (ids: readonly string[]) => new Set(ids).size === ids.length;
 
+export const specRequirementState = (requirement: SpecRequirement): SpecRequirementState =>
+  requirement.state ?? "active";
+
+/**
+ * Problems with how requirements depend on each other: an id the list does not have, a
+ * requirement that depends on itself or on a retired one, and a circle of dependencies.
+ */
+export function specRequirementProblems(requirements: readonly SpecRequirement[]): string[] {
+  const problems: string[] = [];
+  const byId = new Map(requirements.map((requirement) => [requirement.id, requirement]));
+  for (const requirement of requirements) {
+    const needs = requirement.dependsOn ?? [];
+    if (!unique(needs)) problems.push(`${requirement.id} names a dependency more than once`);
+    for (const id of new Set(needs)) {
+      const needed = byId.get(id);
+      if (id === requirement.id) problems.push(`${id} cannot depend on itself`);
+      else if (!needed)
+        problems.push(
+          `${requirement.id} depends on ${id}, which is not a requirement in this list`,
+        );
+      else if (
+        specRequirementState(needed) === "retired" &&
+        specRequirementState(requirement) !== "retired"
+      )
+        problems.push(
+          `${requirement.id} depends on ${id}, which is retired. Remove the dependency or retire ${requirement.id} too.`,
+        );
+    }
+  }
+  // A requirement is in a circle when following its dependencies leads back to it.
+  const inCircle = (start: string): boolean => {
+    const seen = new Set<string>();
+    const queue = [start];
+    for (let id = queue.pop(); id !== undefined; id = queue.pop())
+      for (const next of byId.get(id)?.dependsOn ?? []) {
+        if (next === start && id !== start) return true;
+        if (next === start || seen.has(next)) continue;
+        seen.add(next);
+        queue.push(next);
+      }
+    return false;
+  };
+  const circular = requirements
+    .map((requirement) => requirement.id)
+    .filter((id, index, ids) => ids.indexOf(id) === index && inCircle(id));
+  if (circular.length)
+    problems.push(
+      `These requirements depend on each other in a circle: ${circular.join(", ")}. Remove one dependency to break it.`,
+    );
+  return problems;
+}
+
 export const specRequirementsSchema = z
   .array(specRequirementSchema)
   .min(1, "Write at least one requirement")
   .max(SPEC_LIMITS.requirements)
-  .refine((items) => unique(items.map((item) => item.id)), "Each requirement id must be unique");
+  .refine((items) => unique(items.map((item) => item.id)), "Each requirement id must be unique")
+  .superRefine((items, context) => {
+    if (!unique(items.map((item) => item.id))) return;
+    for (const message of specRequirementProblems(items))
+      context.addIssue({ code: "custom", message });
+  });
 
 const requirementIds = z.array(specItemIdSchema).max(SPEC_LIMITS.requirements);
 
@@ -178,6 +252,48 @@ export function unknownRequirementIds(
 ): string[] {
   const known = new Set(requirements.map((requirement) => requirement.id));
   return [...new Set(named.filter((id) => !known.has(id)))];
+}
+
+type SpecContent = {
+  requirements: readonly SpecRequirement[];
+  design: SpecDesign | null;
+  plan: SpecPlan | null;
+};
+
+/** The requirement ids a design's sections or a plan's tasks name; none for the other steps. */
+export function specStepRequirementIds(spec: SpecContent, step: SpecStep): string[] {
+  if (step === "design")
+    return spec.design?.sections.flatMap((section) => section.requirementIds) ?? [];
+  if (step === "plan")
+    return (
+      spec.plan?.stages.flatMap((stage) => stage.tasks.flatMap((task) => task.requirementIds)) ?? []
+    );
+  return [];
+}
+
+export interface SpecStepCoverage {
+  /** Active requirements that no design section, or no plan task, names. */
+  uncovered: string[];
+  /** Retired requirements the step still names. */
+  retired: string[];
+}
+
+/**
+ * How a written design or plan accounts for the requirements. Null for the other steps and for
+ * a step with no content. A gap is a warning for the person to judge, never a reason to refuse.
+ */
+export function specStepCoverage(spec: SpecContent, step: SpecStep): SpecStepCoverage | null {
+  if (step !== "design" && step !== "plan") return null;
+  if (spec[step] === null) return null;
+  const named = new Set(specStepRequirementIds(spec, step));
+  const withState = (state: SpecRequirementState) =>
+    spec.requirements
+      .filter((requirement) => specRequirementState(requirement) === state)
+      .map((requirement) => requirement.id);
+  return {
+    uncovered: withState("active").filter((id) => !named.has(id)),
+    retired: withState("retired").filter((id) => named.has(id)),
+  };
 }
 
 const timestamp = z.string().max(64);
@@ -288,7 +404,7 @@ export const SPECS_PLUGIN = {
     prerequisite: "database",
     agentAccess: "existing-tools",
     limitations:
-      "Stored in the connected database and keyed by project path. Up to 200 specs per project, 120-character titles and a 2,000-character intent. Up to 100 requirements, 40 design sections, and 100 plan tasks in up to 12 stages and 12 lanes, named Lane A to Lane L so a line of work keeps its lane across stages; a task can only need tasks from earlier stages, because tasks in one stage run at the same time. Design sections and plan tasks can only name requirements the spec has. Project chats can create, list, read and update specs in their own project; Relay, Custom Assistants and workers cannot. A chat can write a step only after every earlier step is approved, except that a resync writes the out-of-date steps again in order while earlier steps are drafts; no agent can approve a step, and the person approves steps in order. Each spec has one spec assistant chat in the project open in Code60; it cannot create a second spec or change another spec. The step controls wait while the chat is working. Changing a step returns it to draft, and returns every later step that has content to draft with a warning on its tab until it is written again or approved. Running an approved plan is not part of Specs yet.",
+      "Stored in the connected database and keyed by project path. Up to 200 specs per project, 120-character titles and a 2,000-character intent. Up to 100 requirements, 40 design sections, and 100 plan tasks in up to 12 stages and 12 lanes, named Lane A to Lane L so a line of work keeps its lane across stages; a task can only need tasks from earlier stages, because tasks in one stage run at the same time. Design sections and plan tasks can only name requirements the spec has. A requirement is active unless the chat marks it as an open question or retired, and can depend on up to 20 other requirements; a save is refused when a dependency is missing, retired or part of a circle. The Design and Plan steps warn about active requirements they do not cover and retired ones they still name; the warnings never block Approve. Project chats can create, list, read and update specs in their own project; Relay, Custom Assistants and workers cannot. A chat can write a step only after every earlier step is approved, except that a resync writes the out-of-date steps again in order while earlier steps are drafts; no agent can approve a step, and the person approves steps in order. Each spec has one spec assistant chat in the project open in Code60; it cannot create a second spec or change another spec. The step controls wait while the chat is working. Changing a step returns it to draft, and returns every later step that has content to draft with a warning on its tab until it is written again or approved. Running an approved plan is not part of Specs yet.",
     confirmation: "Deleting a spec requires browser confirmation.",
     status: "experimental",
   },

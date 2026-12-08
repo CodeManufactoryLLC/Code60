@@ -3,12 +3,18 @@ import {
   canWriteSpecStep,
   currentSpecStep,
   SPEC_LANES,
+  SPEC_REQUIREMENT_STATE_LABELS,
   SPEC_STEP_LABELS,
   SPEC_STEPS,
+  type Spec,
   type SpecPlan,
   type SpecPlanTask,
+  type SpecRequirement,
+  type SpecRequirementState,
   type SpecStep,
   type SpecSteps,
+  specRequirementState,
+  specStepCoverage,
 } from "../../../bridge/index.js";
 
 /**
@@ -61,6 +67,62 @@ export function stepNote(steps: SpecSteps, step: SpecStep): StepNote {
       : { kind: "text", text: "Approve the earlier steps first." };
   if (canApproveSpecStep(steps, step)) return { kind: "approve" };
   return { kind: "text", text: "Approve the earlier steps first." };
+}
+
+/** "REQ-1", "REQ-1 and REQ-2", "REQ-1, REQ-2 and REQ-3". */
+const listed = (items: readonly string[]): string =>
+  items.length < 2 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
+
+type SpecContent = Pick<Spec, "requirements" | "design" | "plan">;
+
+/**
+ * Warnings for a written design or plan: active requirements it does not cover and retired ones
+ * it still names. They inform the person and never block Approve.
+ */
+export function coverageWarnings(spec: SpecContent, step: SpecStep): string[] {
+  const coverage = specStepCoverage(spec, step);
+  if (!coverage) return [];
+  const warnings: string[] = [];
+  if (coverage.uncovered.length)
+    warnings.push(
+      step === "design"
+        ? `No design section covers ${listed(coverage.uncovered)}.`
+        : `No plan task delivers ${listed(coverage.uncovered)}.`,
+    );
+  if (coverage.retired.length)
+    warnings.push(
+      `The ${step} still names ${listed(coverage.retired)}, which ${coverage.retired.length === 1 ? "is" : "are"} retired.`,
+    );
+  return warnings;
+}
+
+export interface RequirementRow {
+  requirement: SpecRequirement;
+  state: SpecRequirementState;
+  /** The state's label, for a requirement that is not active. */
+  stateLabel: string | undefined;
+  /** "Not in design" and "Not in plan", for an active requirement a written step leaves out. */
+  gaps: string[];
+}
+
+/** The requirements table's rows, with each requirement's state and where it is not covered. */
+export function requirementRows(spec: SpecContent): RequirementRow[] {
+  const missing = (step: "design" | "plan") =>
+    new Set(specStepCoverage(spec, step)?.uncovered ?? []);
+  const design = missing("design");
+  const plan = missing("plan");
+  return spec.requirements.map((requirement) => {
+    const state = specRequirementState(requirement);
+    return {
+      requirement,
+      state,
+      stateLabel: state === "active" ? undefined : SPEC_REQUIREMENT_STATE_LABELS[state],
+      gaps: [
+        ...(design.has(requirement.id) ? ["Not in design"] : []),
+        ...(plan.has(requirement.id) ? ["Not in plan"] : []),
+      ],
+    };
+  });
 }
 
 export interface PlanGrid {

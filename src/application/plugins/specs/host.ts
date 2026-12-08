@@ -17,6 +17,8 @@ import {
   type SpecTool,
   type SpecToolArgs,
   type SpecToolResult,
+  specStepCoverage,
+  specStepRequirementIds,
   unknownRequirementIds,
   updatedSpecStep,
 } from "../../../bridge/index.js";
@@ -58,16 +60,29 @@ const emptySteps = (): SpecSteps => ({
   plan: { status: "empty" },
 });
 
+/**
+ * What the design and the plan leave out, for the chat to fix or explain. Empty when both
+ * account for every active requirement and name no retired one.
+ */
+function coverageHint(spec: Spec): string {
+  const notes: string[] = [];
+  for (const step of ["design", "plan"] as const) {
+    const coverage = specStepCoverage(spec, step);
+    if (coverage?.uncovered.length)
+      notes.push(
+        `The ${step} covers no part of these active requirements: ${coverage.uncovered.join(", ")}.`,
+      );
+    if (coverage?.retired.length)
+      notes.push(`The ${step} still names retired requirements: ${coverage.retired.join(", ")}.`);
+  }
+  return notes.length
+    ? ` ${notes.join(" ")} The person sees the same warnings on the Specs page. When you next write that step, fix it, or tell the person why you left it.`
+    : "";
+}
+
 /** Checks that a design or plan step names only requirements the spec has. */
 function assertReferences(spec: Spec, step: SpecStep): void {
-  const named =
-    step === "design"
-      ? (spec.design?.sections.flatMap((section) => section.requirementIds) ?? [])
-      : step === "plan"
-        ? (spec.plan?.stages.flatMap((stage) =>
-            stage.tasks.flatMap((task) => task.requirementIds),
-          ) ?? [])
-        : [];
+  const named = specStepRequirementIds(spec, step);
   const unknown = unknownRequirementIds(spec.requirements, named);
   if (unknown.length)
     throw new Error(
@@ -144,7 +159,10 @@ export class HostSpecs {
         const request = parseSpecToolArgs(name, args);
         this.ports.assertDatabase(scope.epoch);
         const spec = this.specs().get(scope.project, request.specId);
-        return { spec, next: nextSpecAction(spec) } satisfies SpecToolResult;
+        return {
+          spec,
+          next: `${nextSpecAction(spec)}${coverageHint(spec)}`,
+        } satisfies SpecToolResult;
       }
       case "code60_create_spec":
         return this.create(parseSpecToolArgs(name, args), scope);
@@ -226,7 +244,7 @@ export class HostSpecs {
       const resync = resyncHint(next);
       return {
         spec: next,
-        next: `Saved ${label(step)} as a draft at revision ${next.revision}.${resync} ${resync ? "Otherwise, ask" : "Ask"} the person to review and approve it on the Specs page, then end your turn.`,
+        next: `Saved ${label(step)} as a draft at revision ${next.revision}.${resync} ${resync ? "Otherwise, ask" : "Ask"} the person to review and approve it on the Specs page, then end your turn.${coverageHint(next)}`,
       };
     });
   }

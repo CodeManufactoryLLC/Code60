@@ -1,7 +1,15 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { Spec, SpecSteps } from "../../../bridge/index.js";
-import { movedStep, openingStep, planGrid, stepNote, trackerSteps } from "./specs-model.js";
+import {
+  coverageWarnings,
+  movedStep,
+  openingStep,
+  planGrid,
+  requirementRows,
+  stepNote,
+  trackerSteps,
+} from "./specs-model.js";
 import { SpecView } from "./specs-page.js";
 
 const steps = (
@@ -253,5 +261,92 @@ describe("Spec view", () => {
       "intent",
       "requirements",
     ]);
+  });
+});
+
+describe("Specs coverage", () => {
+  const requirement = (id: string, extra: Partial<Spec["requirements"][number]> = {}) => ({
+    id,
+    title: `Title ${id}`,
+    section: "Inbox",
+    text: `The app shall do ${id}.`,
+    ...extra,
+  });
+  const covered: Spec = {
+    ...spec,
+    requirements: [
+      requirement("REQ-1"),
+      requirement("REQ-2", { dependsOn: ["REQ-1"] }),
+      requirement("REQ-3"),
+      requirement("REQ-4", { state: "draft" }),
+      requirement("REQ-5", { state: "retired" }),
+    ],
+    design: {
+      summary: "A store.",
+      sections: [{ title: "Store", requirementIds: ["REQ-1", "REQ-5"], body: "" }],
+    },
+    plan,
+    steps: steps("approved", "approved", "approved", "draft"),
+  };
+
+  it("warns about active requirements a step leaves out and retired ones it names", () => {
+    expect(coverageWarnings(covered, "design")).toEqual([
+      "No design section covers REQ-2 and REQ-3.",
+      "The design still names REQ-5, which is retired.",
+    ]);
+    // The plan's tasks name no requirement; open questions and retired requirements do not count.
+    expect(coverageWarnings(covered, "plan")).toEqual([
+      "No plan task delivers REQ-1, REQ-2 and REQ-3.",
+    ]);
+    expect(coverageWarnings(covered, "requirements")).toEqual([]);
+    // A step with no content has nothing to warn about.
+    expect(coverageWarnings({ ...covered, plan: null }, "plan")).toEqual([]);
+    const two = { title: "Old", requirementIds: ["REQ-4", "REQ-5"], body: "" };
+    expect(
+      coverageWarnings(
+        {
+          ...covered,
+          requirements: covered.requirements.map((each) => ({ ...each, state: "retired" })),
+          design: { summary: "A store.", sections: [two] },
+        },
+        "design",
+      ),
+    ).toEqual(["The design still names REQ-4 and REQ-5, which are retired."]);
+  });
+
+  it("gives each requirement its state and where it is not covered", () => {
+    expect(
+      requirementRows(covered).map((row) => [row.requirement.id, row.stateLabel, row.gaps]),
+    ).toEqual([
+      ["REQ-1", undefined, ["Not in plan"]],
+      ["REQ-2", undefined, ["Not in design", "Not in plan"]],
+      ["REQ-3", undefined, ["Not in design", "Not in plan"]],
+      ["REQ-4", "Open question", []],
+      ["REQ-5", "Retired", []],
+    ]);
+    // Before the design and plan are written there is nothing to be missing from.
+    expect(
+      requirementRows({ ...covered, design: null, plan: null }).flatMap((row) => row.gaps),
+    ).toEqual([]);
+  });
+
+  it("shows states, dependencies and gaps in the requirements table", () => {
+    const html = render({ ...covered, steps: steps("approved", "draft", "draft", "draft") });
+    expect(html).toContain("Open question");
+    expect(html).toContain('<tr class="specs-requirement--retired">');
+    expect(html).toContain("Depends on REQ-1");
+    expect(html).toContain('<span class="specs-requirement-gap">Not in design. Not in plan</span>');
+    // The requirements step itself carries no coverage warning.
+    expect(html).not.toContain("specs-coverage");
+  });
+
+  it("shows the warnings above a design and keeps Approve", () => {
+    const html = render({ ...covered, steps: steps("approved", "approved", "draft", "draft") });
+    expect(html).toContain("No design section covers REQ-2 and REQ-3.");
+    expect(html).toContain("The design still names REQ-5, which is retired.");
+    expect(html).toContain('role="status"');
+    expect(html).toContain("Approve");
+    // A design that covers every active requirement has no warning.
+    expect(render(spec)).not.toContain("specs-coverage");
   });
 });

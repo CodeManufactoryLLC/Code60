@@ -1730,7 +1730,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/plugins.md",
       "lines": 80,
-      "bytes": 7392,
+      "bytes": 7740,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
