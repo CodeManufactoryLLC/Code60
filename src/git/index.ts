@@ -74,6 +74,19 @@ export interface Git {
   removeWorktree(repoDir: string, path: string, branch: string): Promise<void>;
   /** Prunes stale worktree administrative metadata whose working tree directory is gone. */
   pruneWorktrees?(repoDir: string, expire: string, signal?: AbortSignal): Promise<void>;
+  /**
+   * Staged workflows (KB-ARCH-017): commits every change in a worktree to the `code60/*` branch
+   * checked out there. Resolves with the branch tip, which is unchanged when nothing differed.
+   */
+  commitWorktree?(worktree: string, branch: string, message: string): Promise<string>;
+  /**
+   * Staged workflows: merges the `code60/*` branch `from` into the `code60/*` branch `into`
+   * checked out in `worktree`. On a conflict the merge is left in place, with conflict markers
+   * in the listed files, until it is committed or aborted.
+   */
+  mergeBranch?(worktree: string, into: string, from: string, message: string): Promise<BranchMerge>;
+  /** Staged workflows: abandons a merge left in place in a `code60/*` worktree, if there is one. */
+  abortMerge?(worktree: string, branch: string): Promise<void>;
   /** Diff of the worktree against `base`, including untracked files and agent commits. */
   diff(worktree: string, base: string, signal?: AbortSignal): Promise<string>;
   reviewSnapshot?(
@@ -85,10 +98,55 @@ export interface Git {
   changedFiles(worktree: string, base: string): Promise<ChangedFile[]>;
 }
 
+/** The new tip of the branch merged into, or the files left in conflict. */
+type BranchMerge = { commit: string } | { conflicts: string[] };
+
 const BRANCH_RE = /^code60\/[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
 function assertOwnBranch(branch: string): void {
   if (!BRANCH_RE.test(branch)) throw new Error(`refusing to touch branch '${branch}'`);
+}
+
+/** Internal commits run without the repository's hooks and without signing. */
+const ownCommit = (): string[] => [
+  "-c",
+  `core.hooksPath=${hostPlatform().nullDevice}`,
+  "-c",
+  "commit.gpgsign=false",
+];
+
+/** Refuses to act unless `branch` is a `code60/*` branch and is the one checked out. */
+async function assertCheckedOut(worktree: string, branch: string): Promise<void> {
+  assertOwnBranch(branch);
+  const head = (await runGit(["symbolic-ref", "--quiet", "--short", "HEAD"], worktree)).trim();
+  if (head !== branch) throw new Error(`refusing to touch branch '${head}'`);
+}
+
+async function mergeInProgress(worktree: string): Promise<boolean> {
+  try {
+    await runGit(["rev-parse", "--verify", "--quiet", "MERGE_HEAD"], worktree);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The repository's own author when it has one; otherwise a Code60 identity for this commit. */
+async function ownIdentity(worktree: string): Promise<Record<string, string>> {
+  const configured = async (key: string) => {
+    try {
+      return (await runGit(["config", "--get", key], worktree)).trim() !== "";
+    } catch {
+      return false;
+    }
+  };
+  if ((await configured("user.name")) && (await configured("user.email"))) return {};
+  return {
+    GIT_AUTHOR_NAME: "Code60",
+    GIT_AUTHOR_EMAIL: "workflow@code60.invalid",
+    GIT_COMMITTER_NAME: "Code60",
+    GIT_COMMITTER_EMAIL: "workflow@code60.invalid",
+  };
 }
 
 export function parseWorktrees(output: string): { path: string; branch: string | null }[] {
@@ -415,6 +473,47 @@ export function createGit(): Git {
         }
         await runGit(["branch", "-D", branch], repoDir);
       });
+    },
+
+    async commitWorktree(worktree, branch, message) {
+      await assertCheckedOut(worktree, branch);
+      await runGit(["add", "-A", "--", "."], worktree);
+      const merging = await mergeInProgress(worktree);
+      const staged = await runGit(["status", "--porcelain", "-z"], worktree);
+      if (staged !== "" || merging)
+        await runGit(
+          [...ownCommit(), "commit", "--quiet", "--no-verify", "-m", message],
+          worktree,
+          {
+            env: await ownIdentity(worktree),
+          },
+        );
+      return (await runGit(["rev-parse", "HEAD"], worktree)).trim();
+    },
+
+    async mergeBranch(worktree, into, from, message) {
+      assertOwnBranch(from);
+      await assertCheckedOut(worktree, into);
+      try {
+        await runGit(
+          [...ownCommit(), "merge", "--quiet", "--no-ff", "--no-verify", "-m", message, from],
+          worktree,
+          { env: await ownIdentity(worktree) },
+        );
+      } catch (error) {
+        const conflicts = (await runGit(["diff", "--name-only", "--diff-filter=U", "-z"], worktree))
+          .split("\0")
+          .filter(Boolean);
+        // Anything but a conflict left nothing to resolve: report it as it is.
+        if (conflicts.length === 0) throw error;
+        return { conflicts };
+      }
+      return { commit: (await runGit(["rev-parse", "HEAD"], worktree)).trim() };
+    },
+
+    async abortMerge(worktree, branch) {
+      await assertCheckedOut(worktree, branch);
+      if (await mergeInProgress(worktree)) await runGit(["merge", "--abort"], worktree);
     },
 
     async pruneWorktrees(repoDir, expire, signal) {

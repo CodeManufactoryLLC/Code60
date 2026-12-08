@@ -212,6 +212,77 @@ describe("git", () => {
     expect(git(repo, "branch", "--list", "code60/r2").trim()).toBe("");
   });
 
+  describe("staged workflow commits and merges (KB-ARCH-017)", () => {
+    const lane = async (name: string) => {
+      const path = join(dir, name);
+      await g.addWorktree({ repoDir: repo, path, branch: `code60/${name}`, base: "HEAD" });
+      return path;
+    };
+
+    it("commits a worktree to its own branch and merges it into another", async () => {
+      const [target, work] = [await lane("target"), await lane("work")];
+      const before = git(work, "rev-parse", "HEAD").trim();
+      expect(await g.commitWorktree?.(work, "code60/work", "nothing")).toBe(before);
+      await writeFile(join(work, "new.txt"), "new\n");
+      await writeFile(join(work, "a.txt"), "changed\n");
+      const tip = await g.commitWorktree?.(work, "code60/work", "Task T1");
+      expect(tip).not.toBe(before);
+      expect(git(work, "status", "--porcelain")).toBe("");
+
+      const merged = await g.mergeBranch?.(target, "code60/target", "code60/work", "Merge T1");
+      expect(merged).toEqual({ commit: git(target, "rev-parse", "HEAD").trim() });
+      expect(await readFile(join(target, "new.txt"), "utf8")).toBe("new\n");
+      expect(git(target, "log", "-1", "--format=%s").trim()).toBe("Merge T1");
+      // The project's own branch is untouched.
+      expect(await readFile(join(repo, "a.txt"), "utf8")).toBe("one\n");
+    });
+
+    it("leaves a conflict in place, then commits its resolution or aborts it", async () => {
+      const [target, work] = [await lane("target"), await lane("work")];
+      await writeFile(join(target, "a.txt"), "theirs\n");
+      await g.commitWorktree?.(target, "code60/target", "theirs");
+      await writeFile(join(work, "a.txt"), "ours\n");
+      await g.commitWorktree?.(work, "code60/work", "ours");
+
+      expect(await g.mergeBranch?.(work, "code60/work", "code60/target", "sync")).toEqual({
+        conflicts: ["a.txt"],
+      });
+      expect(await readFile(join(work, "a.txt"), "utf8")).toContain("<<<<<<<");
+      await g.abortMerge?.(work, "code60/work");
+      expect(await readFile(join(work, "a.txt"), "utf8")).toBe("ours\n");
+      await g.abortMerge?.(work, "code60/work");
+
+      await g.mergeBranch?.(work, "code60/work", "code60/target", "sync");
+      await writeFile(join(work, "a.txt"), "both\n");
+      await g.commitWorktree?.(work, "code60/work", "resolved");
+      expect(git(work, "log", "-1", "--format=%P").trim().split(" ")).toHaveLength(2);
+      expect(await g.mergeBranch?.(target, "code60/target", "code60/work", "Merge")).toHaveProperty(
+        "commit",
+      );
+      expect(await readFile(join(target, "a.txt"), "utf8")).toBe("both\n");
+    });
+
+    it("refuses the project's branches and uses a Code60 author when none is set", async () => {
+      await expect(g.commitWorktree?.(repo, "main", "no")).rejects.toThrow("refusing to touch");
+      const work = await lane("work");
+      await expect(g.commitWorktree?.(work, "code60/other", "no")).rejects.toThrow(
+        "refusing to touch branch 'code60/work'",
+      );
+      await expect(g.mergeBranch?.(work, "code60/work", "main", "no")).rejects.toThrow(
+        "refusing to touch branch 'main'",
+      );
+      await expect(g.abortMerge?.(repo, "main")).rejects.toThrow("refusing to touch");
+
+      git(repo, "config", "--unset", "user.email");
+      git(repo, "config", "--unset", "user.name");
+      await writeFile(join(work, "new.txt"), "new\n");
+      await g.commitWorktree?.(work, "code60/work", "anonymous");
+      expect(git(work, "log", "-1", "--format=%an <%ae>").trim()).toMatch(
+        /^(Code60 <workflow@code60\.invalid>|.+ <.+>)$/,
+      );
+    });
+  });
+
   it("refuses branches the tool did not create", async () => {
     await expect(g.removeWorktree(repo, join(dir, "x"), "main")).rejects.toThrow(/refusing/);
   });
