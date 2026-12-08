@@ -1,11 +1,16 @@
 import { createHash, randomUUID } from "node:crypto";
+import * as fsPromises from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { runIdSchema } from "../contracts/index.js";
 import {
+  appendPrivateFile,
   atomicReplace,
   devTelemetry,
   PRIVATE_DIRECTORY_MODE,
   PRIVATE_FILE_MODE,
+  privateDirectory,
+  renameFile,
+  writePrivateFile,
 } from "../platform/index.js";
 import { RUN_EVENT_TYPES, runEventSchema, runRecordSchema } from "./record-schemas.js";
 import type { RunEvent, RunRecord } from "./types.js";
@@ -24,6 +29,20 @@ export interface RecordFs {
   readFile(path: string, encoding: "utf8"): Promise<string>;
   readdir(path: string): Promise<string[]>;
   rm(path: string, options: { force: true }): Promise<void>;
+}
+
+const privateStoreScope = {};
+
+/** The real filesystem, writing every directory and file as private to the user. */
+export function privateRecordFs(): RecordFs {
+  return {
+    ...fsPromises,
+    recordStoreScope: privateStoreScope,
+    mkdir: async (path: string) => privateDirectory(path),
+    rename: renameFile,
+    writeFile: writePrivateFile,
+    appendFile: appendPrivateFile,
+  } as unknown as RecordFs;
 }
 
 export interface RecordStore {
@@ -122,6 +141,19 @@ function parseRecord(text: string, id: string): RunRecord {
 }
 
 /**
+ * The format a record is written with: the lowest one whose readers understand it. Only parent
+ * and child records need format 2, so older versions keep reading every other run.
+ */
+function recordFormat(record: RunRecord): number {
+  return record.parent !== undefined ||
+    record.children !== undefined ||
+    record.role !== undefined ||
+    record.workflow !== undefined
+    ? RUN_RECORD_FORMAT
+    : 1;
+}
+
+/**
  * Stores runs under `<dir>/<id>/`. Writes for one run are serialized so events stay in order
  * and `run.json` replacements never interleave.
  */
@@ -212,7 +244,7 @@ export function createRecordStore(fs: RecordFs, dir: string): RecordStore {
   return {
     dir,
     save(record) {
-      const snapshot = `${JSON.stringify({ ...record, format: RUN_RECORD_FORMAT }, null, 2)}\n`;
+      const snapshot = `${JSON.stringify({ ...record, format: recordFormat(record) }, null, 2)}\n`;
       return enqueue(record.id, async () => {
         const target = runDir(record.id);
         await fs.mkdir(target, { recursive: true, mode: PRIVATE_DIRECTORY_MODE });

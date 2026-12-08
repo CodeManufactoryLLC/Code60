@@ -8,7 +8,7 @@ summary: Frequently asked questions on Apache-2.0 commercial use, cost, token us
 updated: 2026-12-05
 code_refs:
   - src/contracts/usage.ts
-  - src/core/usage-store.ts
+  - src/usage/usage-store.ts
   - src/management/cli.ts
 related:
   - KB-REF-010

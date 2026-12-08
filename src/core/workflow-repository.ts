@@ -96,3 +96,20 @@ export function writeWorkflowPatch(
     },
   );
 }
+
+/** Paths that differ between two captured trees of the same repository. */
+export function workflowChangedFiles(
+  root: string,
+  dir: string,
+  from: string,
+  to: string,
+): string[] {
+  if (from === to) return [];
+  return runGit(
+    root,
+    ["diff", "--no-ext-diff", "--no-textconv", "--name-only", "-z", from, to],
+    privateObjectEnv(root, dir),
+  )
+    .split("\0")
+    .filter((path) => path !== "");
+}

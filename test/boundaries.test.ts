@@ -6,13 +6,26 @@ import { describe, expect, it } from "vitest";
 const SRC = resolve(dirname(fileURLToPath(import.meta.url)), "../src");
 
 const ALLOWED: Readonly<Record<string, readonly string[]>> = {
-  application: ["core", "bridge", "platform", "automation"],
-  gateway: ["application", "automation", "bridge", "contracts", "core", "platform", "agents"],
-  management: ["gateway", "platform", "core", "contracts"],
-  automation: ["core", "contracts", "platform"],
+  application: ["core", "bridge", "platform", "automation", "search", "usage", "debugger"],
+  gateway: [
+    "application",
+    "automation",
+    "bridge",
+    "contracts",
+    "core",
+    "platform",
+    "agents",
+    "usage",
+  ],
+  management: ["gateway", "platform", "core", "contracts", "usage"],
+  automation: ["core", "contracts", "platform", "search"],
   renderer: ["bridge", "core"],
-  bridge: ["core", "contracts"],
+  bridge: ["core", "contracts", "search"],
   core: ["agents", "git", "contracts", "platform"],
+  // KB-ARCH-013 Phase 8: retrieval, usage accounting and the debugger sit beside core, never in it.
+  search: ["core", "agents", "contracts"],
+  usage: ["contracts", "platform"],
+  debugger: ["contracts"],
   agents: ["contracts", "platform"],
   // The built-in Code60 Agent is a standalone child process; Code60 reaches it only over ACP.
   commuter: [],
@@ -142,10 +155,12 @@ function findViolations(files: readonly SourceFile[]): string[] {
       }
       if (
         (from === "renderer" || from === "bridge") &&
-        spec.includes("core/") &&
+        (spec.includes("core/") || spec.includes("search/")) &&
         !match[0].match(/^(?:import|export)\s+type\b/)
       ) {
-        violations.push(`${where}: core imports must be type-only`);
+        violations.push(
+          `${where}: ${spec.includes("core/") ? "core" : "search"} imports must be type-only`,
+        );
       }
       const target = resolve(dirname(file.path), spec);
       const to = moduleOf(target);
@@ -219,6 +234,35 @@ describe("module boundaries", () => {
   });
   it("src follows the dependency rules in ARCHITECTURE.md", () => {
     expect(findViolations(readSources(SRC))).toEqual([]);
+  });
+
+  it("keeps retrieval, usage accounting and the debugger beside core, never inside it (KB-ARCH-013)", () => {
+    const f = (module: string, text: string) => ({ path: join(SRC, module, "x.ts"), text });
+    expect(
+      findViolations([
+        f("search", 'import type { RunEvent } from "../core/index.js";'),
+        f("search", 'import type { PermissionRequest } from "../agents/index.js";'),
+        f("usage", 'import { PRIVATE_FILE_MODE } from "../platform/index.js";'),
+        f("debugger", 'import { debugCaseSchema } from "../contracts/index.js";'),
+        f("application", 'import { UsageStore } from "../usage/index.js";'),
+        f("application", 'import { superviseCases } from "../debugger/index.js";'),
+        f("automation", 'import { chunkText } from "../search/index.js";'),
+        f("bridge", 'import type { RagSource } from "../search/index.js";'),
+      ]),
+    ).toEqual([]);
+    for (const module of ["search", "usage", "debugger"])
+      expect(
+        findViolations([f("core", `import { x } from "../${module}/index.js";`)]),
+        module,
+      ).toEqual([`core/x.ts imports "../${module}/index.js": core may not depend on ${module}`]);
+    for (const module of ["usage", "debugger"])
+      expect(
+        findViolations([f(module, 'import type { RunEvent } from "../core/index.js";')]),
+        module,
+      ).toEqual([`${module}/x.ts imports "../core/index.js": ${module} may not depend on core`]);
+    expect(
+      findViolations([f("bridge", 'import { chunkText } from "../search/index.js";')]),
+    ).toEqual(['bridge/x.ts imports "../search/index.js": search imports must be type-only']);
   });
 
   it("keeps contracts browser-safe and independent of application modules", () => {

@@ -2,7 +2,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import type { RagEmbedder } from "../core/index.js";
+import type { RagEmbedder } from "../search/index.js";
 import { CODEBASE_VECTOR_DIMENSIONS, CodebaseStore } from "./codebase-store.js";
 import { indexCodebaseBatch, searchCodebaseStore } from "./codebase-worker.js";
 

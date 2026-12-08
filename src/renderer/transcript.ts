@@ -35,6 +35,8 @@ export function transcript(events: readonly RunEvent[]): Block[] {
     switch (event.type) {
       case "status":
       case "turnEnd":
+      // Workflow steps are shown by the workflow player, not in a transcript.
+      case "workflow":
         continue;
       case "prompt":
         if (event.origin === "automatic") {

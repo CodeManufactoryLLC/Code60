@@ -1,10 +1,10 @@
+import type { RunEvent } from "../core/index.js";
 import {
   conversationMessages,
   embedMessages,
   type RagSource,
-  type RunEvent,
   topMatches,
-} from "../core/index.js";
+} from "../search/index.js";
 import { RAG_LIMITS, RagStore, type StoredChunk } from "./rag-store.js";
 
 export interface RagConversation {

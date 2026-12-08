@@ -32,15 +32,12 @@ export const SEND_SITES = {
   },
   "src/core/kernel/turns.ts": {
     count: 1,
-    reason: "Kernel turn primitive; oneShot requires a catalog promptId",
+    reason:
+      "Kernel turn primitive; oneShot requires a catalog promptId, and workflow turns come from renderWorkflowTurn (workflow.worker, workflow.verifier)",
   },
   "src/core/run.ts": {
     count: 1,
     reason: "Orchestrator and worker turns built from catalog templates",
-  },
-  "src/core/workflow-engine.ts": {
-    count: 1,
-    reason: "Workflow turns from renderWorkflowTurn (workflow.worker, workflow.verifier)",
   },
 };
 

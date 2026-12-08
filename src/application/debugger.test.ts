@@ -15,7 +15,7 @@ import {
   type HeartbeatSnapshot,
   type IncidentEvent,
 } from "../bridge/index.js";
-import { ladderViolations } from "../core/index.js";
+import { ladderViolations } from "../debugger/index.js";
 import { code60Paths, privateDirectory } from "../platform/index.js";
 import { DebuggerService } from "./debugger.js";
 

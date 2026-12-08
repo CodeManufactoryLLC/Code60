@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { UsageStore } from "../core/index.js";
+import { UsageStore } from "../usage/index.js";
 import { parseUsageCliArgs, runUsageCli } from "./usage.js";
 
 const dirs: string[] = [];

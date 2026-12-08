@@ -14,7 +14,6 @@ import {
   type Config,
   type CoreDeps,
   DEFAULT_CONFIG,
-  isBuiltinCodebaseSearchPermission,
   loadConfig,
   type Orchestrator,
   openWorkspace,
@@ -24,6 +23,7 @@ import {
   UsageError,
 } from "../core/index.js";
 import { fileCode } from "../platform/index.js";
+import { isBuiltinCodebaseSearchPermission } from "../search/index.js";
 import { AutomationError } from "./errors.js";
 import {
   type ActionExecutionOutcome,

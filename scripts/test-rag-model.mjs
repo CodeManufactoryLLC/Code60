@@ -16,7 +16,7 @@ if (process.argv.includes("--model")) {
   const started = performance.now();
   const { loadRagModel } = await import("../dist/application/rag-model.js");
   const { topMatches, embedMessages, checkedVector, chunkText } = await import(
-    "../dist/core/index.js"
+    "../dist/search/index.js"
   );
   const embedder = await loadRagModel(models);
   const loaded = performance.now();

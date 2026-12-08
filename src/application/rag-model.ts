@@ -6,7 +6,7 @@ import {
   type PreTrainedModel,
   type PreTrainedTokenizer,
 } from "@huggingface/transformers";
-import type { RagEmbedder } from "../core/index.js";
+import type { RagEmbedder } from "../search/index.js";
 import { BUNDLED_EMBEDDING_MODEL as RAG_MODEL } from "./embedding-model-info.js";
 
 /** Only imported by the sidecar, never by Electron main or the renderer. */

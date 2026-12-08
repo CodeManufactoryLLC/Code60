@@ -3,8 +3,8 @@ import { mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promise
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { topMatches } from "../core/index.js";
 import * as platform from "../platform/index.js";
+import { topMatches } from "../search/index.js";
 import { type RagIndex, RagStore, readRagFile } from "./rag-store.js";
 
 let directory: string;

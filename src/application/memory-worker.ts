@@ -7,8 +7,8 @@ import type {
   MemorySettings,
   MemorySource,
 } from "../bridge/index.js";
-import { checkedVector, chunkText, type RagEmbedder, topMatches } from "../core/index.js";
 import { lockPrivateState } from "../platform/index.js";
+import { checkedVector, chunkText, type RagEmbedder, topMatches } from "../search/index.js";
 import { MemoryStore } from "./memory-store.js";
 import { loadRagModel } from "./rag-model.js";
 

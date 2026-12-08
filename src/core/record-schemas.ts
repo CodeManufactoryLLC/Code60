@@ -76,6 +76,17 @@ export const runRecordSchema = z
       .optional(),
     /** Set for workers owned by the application-level Relay rather than a project chat. */
     owner: z.literal("relay").optional(),
+    /** Format 2: the run this child run belongs to, such as a workflow. */
+    parent: runIdSchema.optional(),
+    /** Format 2: what a child run does for its parent, such as `worker` or `verifier`. */
+    role: z.string().min(1).max(64).optional(),
+    /** Format 2: the child runs of a parent run, oldest first. */
+    children: z.array(runIdSchema).optional(),
+    /**
+     * Format 2: the fields of the layer that owns a parent run (plan, guidance, questions and
+     * retry counts of a workflow). Stored here and never interpreted by the kernel.
+     */
+    workflow: z.record(z.string(), z.unknown()).optional(),
   })
   .refine(
     (record) => (record.base === null) === (record.branch === null),
@@ -141,6 +152,12 @@ const runEventBodySchema = z.discriminatedUnion("type", [
     /** Actual prompt completion, before persistence/cleanup; absent in legacy records. */
     completedAt: z.string().optional(),
     outcome: z.enum(["finished", "cancelled", "timed_out", "failed", "interrupted"]).optional(),
+  }),
+  /** Format 2: one step of the layer that owns a parent run, such as a workflow. */
+  z.object({
+    type: z.literal("workflow"),
+    kind: z.string().min(1).max(64),
+    detail: z.record(z.string(), z.unknown()),
   }),
   /** A raw ACP session update; `payload` is its JSON text, clipped when `truncated`. */
   z.object({

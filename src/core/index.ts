@@ -1,4 +1,3 @@
-import * as fsPromises from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { type AgentMcpServer, type Agents, createAgents } from "../agents/index.js";
 import type {
@@ -9,16 +8,7 @@ import type {
   UsageSink,
 } from "../contracts/index.js";
 import { createGit, type Git } from "../git/index.js";
-import {
-  appendPrivateFile,
-  PRIVATE_DIRECTORY_MODE,
-  privateDirectory,
-  renameFile,
-  samePath,
-  userHome,
-  writePrivateFile,
-  xdgHome,
-} from "../platform/index.js";
+import { PRIVATE_DIRECTORY_MODE, samePath, userHome, xdgHome } from "../platform/index.js";
 import { type Clock, systemClock } from "./clock.js";
 import { type CommandDeps, markInterrupted } from "./commands.js";
 import { type ConfigFs, loadConfig, parseDuration } from "./config.js";
@@ -35,6 +25,7 @@ import { createProcesses, type Processes, recordedAgentAlive } from "./processes
 import {
   createRecordStore,
   directoryRunsDir,
+  privateRecordFs,
   type RecordFs,
   type RecordStore,
   runsDir,
@@ -76,17 +67,6 @@ export {
 } from "./commands.js";
 export { DEFAULT_CONFIG, loadConfig, parseConfig } from "./config.js";
 export {
-  applyDebugObservations,
-  closeDebugCase,
-  type DebugObservations,
-  debugMetrics,
-  eventObservations,
-  healthObservations,
-  healthRowSignature,
-  heartbeatObservations,
-  recordDebugRepair,
-} from "./debugger.js";
-export {
   auditAndPruneWorktrees,
   boundHeartbeatFindings,
   checkAndCleanOrphans,
@@ -109,19 +89,6 @@ export type {
   SessionResourceControls,
   SessionResourceFactory,
 } from "./session-resources.js";
-export {
-  askPerson,
-  deferPersonRecheck,
-  dueLadderSteps,
-  formatRelayBrief,
-  handToRelay,
-  incidentBrief,
-  type LadderContext,
-  ladderViolations,
-  nextLadderWake,
-  recordRelayBrief,
-  superviseCases,
-} from "./supervisor.js";
 export { TaskLoop, type TaskProposal, type TaskSource } from "./task-loop.js";
 export type * from "./types.js";
 export { ACTIVE_STATUSES, RefusedError, UsageError } from "./types.js";
@@ -144,8 +111,6 @@ export interface CoreDeps {
   ownerPid: number;
 }
 
-const recordStoreScope = {};
-
 export function defaultDeps(
   log?: LogSink,
   usage?: UsageSink,
@@ -161,14 +126,7 @@ export function defaultDeps(
       ...(telemetry ? { telemetry } : {}),
     }),
     git: createGit(),
-    fs: {
-      ...fsPromises,
-      recordStoreScope,
-      mkdir: async (path: string) => privateDirectory(path),
-      rename: renameFile,
-      writeFile: writePrivateFile,
-      appendFile: appendPrivateFile,
-    } as unknown as RecordFs & ConfigFs,
+    fs: privateRecordFs() as unknown as RecordFs & ConfigFs,
     clock: systemClock,
     processes: createProcesses(),
     ownerPid: process.pid,
@@ -564,36 +522,12 @@ export async function prepareRecovery(
 }
 
 export { generateChatTitle } from "./chat-title.js";
-export {
-  buildFtsQuery,
-  CODEBASE_CHUNKER,
-  CODEBASE_LIMITS,
-  chunkCodeFile,
-  detectCodeLanguage,
-  isBuiltinCodebaseSearchPermission,
-  isIndexableCodeFile,
-  type LexicalCandidate,
-  rankCodebaseHits,
-  type VectorCandidate,
-} from "./codebase-chunker.js";
 export { extractEpisodicMemory } from "./episodic-memory.js";
 // Read-only desktop consumers enumerate and validate records without lifecycle reconciliation.
 export { bindPermissions } from "./kernel/index.js";
-export {
-  checkedVector,
-  chunkText,
-  conversationMessages,
-  embedMessages,
-  RAG_CHUNKER,
-  type RagEmbedder,
-  type RagSource,
-  topMatches,
-} from "./rag.js";
 export { createRecordStore, directoryRunsDir } from "./records.js";
 export { summarizeSearch } from "./search-summary.js";
 
-export { buildUsageExport, USAGE_METHODOLOGY } from "./usage-report-format.js";
-export { openUsageStoreReadOnly, UsageStore } from "./usage-store.js";
 export { draftWorkflow } from "./workflow-draft.js";
 export {
   WorkflowEngine,

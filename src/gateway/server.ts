@@ -68,13 +68,7 @@ import {
   type ServerOperationName,
   webServerEnabledSchema,
 } from "../bridge/index.js";
-import {
-  CODE60_VERSION,
-  type CoreDeps,
-  defaultDeps,
-  stateHome,
-  UsageStore,
-} from "../core/index.js";
+import { CODE60_VERSION, type CoreDeps, defaultDeps, stateHome } from "../core/index.js";
 import {
   type BackendConnection,
   code60Paths,
@@ -99,6 +93,7 @@ import {
   verifyPrivatePath,
   writePrivateJson,
 } from "../platform/index.js";
+import { UsageStore } from "../usage/index.js";
 import { Interactions } from "./interactions.js";
 import { createLanPublisher } from "./lan-publisher.js";
 import { GatewayLifecycle } from "./lifecycle.js";

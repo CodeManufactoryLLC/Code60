@@ -202,6 +202,8 @@ export function workerTranscript(events: readonly RunEvent[]): WorkerEntry[] {
     open = undefined;
     // Raw ACP updates duplicate this view and can be large; the Events table tools expose them.
     if (event.type === "acp") continue;
+    // Workflow steps belong to the workflow's own event feed, not to a run transcript.
+    if (event.type === "workflow") continue;
     if (event.type === "permission") {
       const { runId: _runId, seq: _seq, options: _options, ...permission } = event;
       raw.push({ ...permission });

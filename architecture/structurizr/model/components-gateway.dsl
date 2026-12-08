@@ -13,10 +13,31 @@ applicationHost = component "Application Host" "Projects, Relay, MCP, workflows,
     }
 }
 
-coreDomain = component "Core Domain" "Runs, policy, WorkflowEngine, UsageStore." "src/core" {
+coreDomain = component "Core Domain" "Execution kernel, runs, policy, WorkflowEngine." "src/core" {
     properties {
         src_module "core"
         code_path "src/core"
+    }
+}
+
+searchIndexing = component "Search" "RAG chunking and ranking, codebase search." "src/search" {
+    properties {
+        src_module "search"
+        code_path "src/search"
+    }
+}
+
+usageAccounting = component "Usage" "UsageStore, token estimates, usage reports." "src/usage" {
+    properties {
+        src_module "usage"
+        code_path "src/usage"
+    }
+}
+
+debuggerDomain = component "Debugger" "Debug cases and the escalation ladder." "src/debugger" {
+    properties {
+        src_module "debugger"
+        code_path "src/debugger"
     }
 }
 
@@ -66,17 +87,22 @@ sharedContracts = component "Shared Contracts" "Zod schemas, prompts, capabiliti
 gatewayTransport -> applicationHost "Dispatches RPCs"
 gatewayTransport -> scheduler "Runs scheduler"
 gatewayTransport -> acpAndMcpAgents "Injects MCP transports"
-gatewayTransport -> coreDomain "Config and usage"
+gatewayTransport -> coreDomain "Config and runs"
+gatewayTransport -> usageAccounting "Usage store"
 gatewayTransport -> bridgeContract "Validates RPCs"
 gatewayTransport -> sharedContracts "Uses schemas"
 gatewayTransport -> platformLayer "Locks, LAN, status"
 
 applicationHost -> coreDomain "Runs and workflows"
 applicationHost -> scheduler "Manages schedules"
+applicationHost -> searchIndexing "Chunks and ranks"
+applicationHost -> usageAccounting "Reads usage"
+applicationHost -> debuggerDomain "Cases and ladder"
 applicationHost -> bridgeContract "Implements client"
 applicationHost -> platformLayer "Processes and FS"
 
 scheduler -> coreDomain "Executes runs"
+scheduler -> searchIndexing "Search permission"
 scheduler -> sharedContracts "Schedule schemas"
 scheduler -> platformLayer "CAS state and procs"
 
@@ -85,9 +111,17 @@ coreDomain -> gitAdapter "Worktrees and diffs"
 coreDomain -> sharedContracts "Domain schemas"
 coreDomain -> platformLayer "Procs and storage"
 
+searchIndexing -> coreDomain "Run event types"
+searchIndexing -> acpAndMcpAgents "Permission types"
+searchIndexing -> sharedContracts "Search schemas"
+usageAccounting -> sharedContracts "Usage schemas"
+usageAccounting -> platformLayer "Private storage"
+debuggerDomain -> sharedContracts "Debug schemas"
+
 acpAndMcpAgents -> sharedContracts "Protocol schemas"
 acpAndMcpAgents -> platformLayer "Process groups"
 
 gitAdapter -> platformLayer "Spawns git CLI"
 bridgeContract -> sharedContracts "Shared schemas"
 bridgeContract -> coreDomain "Domain types"
+bridgeContract -> searchIndexing "Source types"
