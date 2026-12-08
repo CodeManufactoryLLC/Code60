@@ -321,6 +321,7 @@ export function WorkflowForm({
             draft={review?.draft.template ? { ...draft, template: review.draft.template } : draft}
             repositoryLabel={repositoryLabel}
             providerLabel={providerLabel(draft.provider)}
+            providers={providers}
             template={template}
           />
         )}
@@ -335,7 +336,14 @@ export function WorkflowForm({
         actions={actions}
         onClose={onClose}
       />
-      {advanced && active && <WorkflowAdvancedSettings draft={draft} actions={actions} />}
+      {advanced && active && (
+        <WorkflowAdvancedSettings
+          formId={formId}
+          draft={draft}
+          providers={providers}
+          actions={actions}
+        />
+      )}
     </section>
   );
 }

@@ -3,7 +3,7 @@ id: KB-ARCH-017
 title: "ADR: Parallel Workflows with a Coordinator Role"
 domain: architecture
 kind: adr
-status: draft
+status: active
 summary: The workflow engine runs the tasks of one stage at the same time, one worktree per lane, with an engine-owned coordinator agent; an approved spec plan compiles into such a workflow.
 updated: 2026-12-08
 code_refs:
@@ -13,6 +13,7 @@ code_refs:
   - src/core/kernel/workspace.ts
   - src/core/orchestrator.ts
   - src/contracts/workflows.ts
+  - src/contracts/workflow-roles.ts
   - src/contracts/plugins/specs.ts
   - src/contracts/spec-workflow.ts
   - src/git/index.ts
@@ -30,7 +31,7 @@ tags:
 
 # ADR: Parallel Workflows with a Coordinator Role
 
-Status: proposed 2026-12-07. Phases 1 to 6 are implemented. The work is sequenced in [parallel-workflows-plan.md](../../../ad-hoc-plans/parallel-workflows-plan.md).
+Status: accepted 2026-12-07. Phases 1 to 6 are implemented. The work is sequenced in [parallel-workflows-plan.md](../../../ad-hoc-plans/parallel-workflows-plan.md).
 
 ## 1. Context and motivation
 
@@ -70,7 +71,7 @@ Status: proposed 2026-12-07. Phases 1 to 6 are implemented. The work is sequence
 
 ### 2.5 Admission
 
-- The `maxParallel` queue moves into the kernel (K6) as `createAdmission`. Chats keep one queue per dispatch, as before. Each workflow has its own queue, 4 by default.
+- The `maxParallel` queue moves into the kernel (K6) as `createAdmission`. Chats keep one queue per dispatch, as before. Each workflow has its own queue: 4 by default, and a person may set 1 to 4.
 - Verifier and coordinator turns count against the same limit.
 
 ### 2.6 Coordinator role
@@ -87,7 +88,8 @@ Status: proposed 2026-12-07. Phases 1 to 6 are implemented. The work is sequence
 | Task out of repairs | Propose a plan revision | The workflow waits for the person |
 
 - The coordinator cannot create or remove worktrees, accept a task, answer a permission ask (K3 only), or approve a plan revision. A conflict it resolves is checked by the task's verifier before the task is accepted. Any other change it makes in the integration checkout is committed there and recorded.
-- The engine runs correctly with the coordinator absent or failing, because every decision point has a default.
+- The engine runs correctly with the coordinator absent or failing, because every decision point has a default. A person may turn it off.
+- The worker uses the workflow's provider. A person may give the verifier and the coordinator each another provider; all must be ready before the start.
 
 ### 2.7 Records, snapshot and controls
 

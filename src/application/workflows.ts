@@ -14,12 +14,16 @@ import {
   type WorkflowRead,
   type WorkflowRecord,
   type WorkflowRequest,
+  type WorkflowRoleSettings,
   type WorkflowSnapshot,
   workflowDiffSchema,
   workflowDraftReplySchema,
   workflowDraftSchema,
   workflowEventsSchema,
   workflowOriginSchema,
+  workflowRolePlan,
+  workflowRoleProviders,
+  workflowRoleSettings,
   workflowSnapshotSchema,
 } from "../bridge/index.js";
 import {
@@ -110,6 +114,8 @@ export interface ScheduledWorkflowStartInput {
   repairs: number;
   retries: number;
   autoApprove: boolean;
+  /** Who verifies and coordinates, and how many tasks run at once, as saved with the job. */
+  roles?: WorkflowRoleSettings;
   /** The template the scheduled job's tasks were filled in from, as saved with the job. */
   template?: WorkflowDraft["template"];
   origin: WorkflowOrigin;
@@ -345,6 +351,11 @@ export class DesktopWorkflows {
         throw new WorkflowCheckoutBusyError();
       const baseline = await this.deps.git.resolveCommit(path, `refs/heads/${input.baseBranch}`);
       this.providers.resolve(input.provider, path);
+      const staged = isStagedWorkflow(input.tasks);
+      const roles = workflowRoleSettings(staged, input.provider, input.roles ?? {});
+      // Every role's provider must be ready before any state is created.
+      for (const role of workflowRoleProviders(workflowRolePlan(staged, input.provider, roles)))
+        this.providers.resolve(role, path);
       const definition: Omit<WorkflowDraft, "repositoryToken"> = {
         name: input.name,
         provider: input.provider,
@@ -352,6 +363,7 @@ export class DesktopWorkflows {
         repairs: input.repairs,
         retries: input.retries,
         autoApprove: input.autoApprove,
+        ...roles,
         ...(input.template ? { template: structuredClone(input.template) } : {}),
       };
       const record: WorkflowRecord = {
@@ -705,6 +717,8 @@ export class DesktopWorkflows {
     if (!providerId) {
       throw new WorkflowProviderError("Connect a verified provider first.");
     }
+    const staged = isStagedWorkflow(record.definition.tasks);
+    const roles = workflowRolePlan(staged, providerId, record.definition);
     try {
       const result = await this.ensureEngine().start({
         repository: record.worktree,
@@ -718,10 +732,12 @@ export class DesktopWorkflows {
         turnTimeoutMinutes: record.definition.turnTimeoutMinutes ?? 0,
         workflowTimeoutMinutes: record.definition.workflowTimeoutMinutes ?? 0,
         // A plan with stages merges its lanes into the workflow's own branch (KB-ARCH-017).
-        // A coordinating agent takes part in it, in that branch's checkout (section 2.6).
-        ...(isStagedWorkflow(record.definition.tasks)
-          ? { integrationBranch: record.branch, coordinator: true }
-          : {}),
+        // A coordinating agent takes part in it, in that branch's checkout (section 2.6),
+        // unless the person turned it off.
+        ...(staged ? { integrationBranch: record.branch } : {}),
+        ...(roles.coordinator ? { coordinator: true } : {}),
+        ...(roles.agents ? { agents: roles.agents } : {}),
+        ...(roles.maxParallel === undefined ? {} : { maxParallel: roles.maxParallel }),
       });
       this.snapshot(record, result);
       await this.save();
@@ -833,7 +849,18 @@ export class DesktopWorkflows {
       const providerId = request.draft.provider ?? this.providers.list().defaultProvider;
       if (!providerId) throw new Error("Connect a verified provider first");
       this.providers.resolve(providerId, choice.path);
-      const normalizedDraft: WorkflowDraft = { ...request.draft, provider: providerId };
+      // Keep only the role settings that apply to this plan, and check every provider they name.
+      const {
+        agents: _agents,
+        coordinator: _coordinator,
+        maxParallel: _limit,
+        ...rest
+      } = request.draft;
+      const staged = isStagedWorkflow(request.draft.tasks);
+      const roles = workflowRoleSettings(staged, providerId, request.draft);
+      for (const role of workflowRoleProviders(workflowRolePlan(staged, providerId, roles)))
+        this.providers.resolve(role, choice.path);
+      const normalizedDraft: WorkflowDraft = { ...rest, provider: providerId, ...roles };
       if (normalizedDraft.template) {
         // Provenance is evidence: an unreadable template store only marks it unverified.
         const claimed = normalizedDraft.template;

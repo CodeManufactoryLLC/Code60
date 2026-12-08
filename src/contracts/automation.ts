@@ -4,6 +4,7 @@ import { z } from "zod";
 z.config({ jitless: true });
 
 import { durationSchema, isAbsoluteLocalPath, TOOL_KINDS } from "./values.js";
+import { workflowRoleSettingsShape } from "./workflow-roles.js";
 import { workflowTemplateUseSchema } from "./workflow-templates.js";
 import { workflowTaskSchema } from "./workflows.js";
 
@@ -155,6 +156,8 @@ const workflowActionCommon = {
   repairs: z.number().int().min(0).max(30),
   retries: z.number().int().min(0).max(30),
   autoApprove: z.boolean(),
+  /** Who verifies and coordinates, and how many tasks run at once (KB-ARCH-017). */
+  ...workflowRoleSettingsShape(agentNameSchema),
   /** The template and values the tasks were filled in from. Evidence only. */
   template: workflowTemplateUseSchema.optional(),
 };
@@ -194,6 +197,14 @@ const automationActionSchema = z.discriminatedUnion("type", [
     repairs: z.number().int().min(0).max(30),
     retries: z.number().int().min(0).max(30),
     autoApprove: z.boolean(),
+    ...workflowRoleSettingsShape(agentNameSchema),
+    /** SHA-256 of each role's provider command approved when the automation was saved. */
+    agentHashes: z
+      .strictObject({
+        verifier: providerHashSchema.optional(),
+        coordinator: providerHashSchema.optional(),
+      })
+      .optional(),
     template: workflowTemplateUseSchema.optional(),
   }),
 ]);

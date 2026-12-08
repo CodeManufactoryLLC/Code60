@@ -22,6 +22,7 @@ import {
 } from "../bridge/index.js";
 import { automationDate, automationWeekdays } from "./automation-date.js";
 import { AutomationTemplateFill } from "./automation-template.js";
+import { AutomationWorkflowRoles, copiedWorkflowRoles } from "./automation-workflow-roles.js";
 import { ErrorNotice } from "./error-notice.js";
 import { emptyWorkflowTask, WorkflowTaskEditor } from "./workflow-task-editor.js";
 import { editScheduledTasks } from "./workflow-template-form.js";
@@ -430,6 +431,7 @@ export function AutomationForm({
                         repairs: chosen.definition.repairs,
                         retries: chosen.definition.retries,
                         autoApprove: chosen.definition.autoApprove,
+                        ...copiedWorkflowRoles(chosen.definition, agents),
                       });
                       if (!draft.name.trim()) set("name", chosen.name.slice(0, 80));
                     }}
@@ -467,6 +469,12 @@ export function AutomationForm({
                     <SelectItem key={agent} value={agent} text={agent} />
                   ))}
                 </Select>
+                <AutomationWorkflowRoles
+                  id={promptId}
+                  action={action}
+                  agents={agents}
+                  onAction={setAction}
+                />
                 <div className="carbon-job-repository">
                   <Button
                     type="button"

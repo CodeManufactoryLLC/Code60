@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { workflowRoleSettingsShape } from "./workflow-roles.js";
 
 z.config({ jitless: true });
 
@@ -53,6 +54,7 @@ const templateSettingsSchema = z.strictObject({
   autoApprove: z.boolean(),
   turnTimeoutMinutes: z.number().int().min(0).max(1_440).optional(),
   workflowTimeoutMinutes: z.number().int().min(0).max(10_080).optional(),
+  ...workflowRoleSettingsShape(z.string().trim().min(1).max(128)),
 });
 
 /** The fields a person writes. Identity, revision and timestamps belong to the backend. */

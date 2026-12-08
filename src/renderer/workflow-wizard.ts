@@ -1,9 +1,14 @@
-import type {
-  ApplicationClient,
-  WorkflowDraft,
-  WorkflowRecord,
-  WorkflowRepository,
-  WorkflowReview,
+import {
+  type ApplicationClient,
+  isStagedWorkflow,
+  WORKFLOW_PARALLEL_LIMIT,
+  type WorkflowDraft,
+  type WorkflowProviderOption,
+  type WorkflowRecord,
+  type WorkflowRepository,
+  type WorkflowReview,
+  type WorkflowRoleSettings,
+  workflowRolePlan,
 } from "../bridge/index.js";
 
 type Task = WorkflowDraft["tasks"][number];
@@ -100,6 +105,82 @@ export function workflowTimeLimitLabel(minutes: number | undefined) {
   return [hours ? part(hours, "hour") : "", rest ? part(rest, "minute") : ""]
     .filter(Boolean)
     .join(" ");
+}
+
+export type WorkflowRoleName = "verifier" | "coordinator";
+/** The Coordinator choice that turns the coordinator off. It can never be a provider's ID. */
+export const WORKFLOW_COORDINATOR_OFF = ":off";
+
+/** What a role's choice shows: empty for the workflow's own provider, a provider, or "off". */
+export function workflowRoleChoice(settings: WorkflowRoleSettings, role: WorkflowRoleName): string {
+  if (role === "coordinator" && settings.coordinator === false) return WORKFLOW_COORDINATOR_OFF;
+  return settings.agents?.[role] ?? "";
+}
+
+/** The settings after a role's choice changes; every other field is kept. */
+export function withWorkflowRole<T extends WorkflowRoleSettings>(
+  settings: T,
+  role: WorkflowRoleName,
+  choice: string,
+): T {
+  const { agents, coordinator, ...rest } = settings;
+  const off = role === "coordinator" ? choice === WORKFLOW_COORDINATOR_OFF : coordinator === false;
+  const next: { verifier?: string; coordinator?: string } = {};
+  for (const name of ["verifier", "coordinator"] as const) {
+    const provider = name === role ? choice : agents?.[name];
+    // A coordinator that is off has no provider.
+    if (provider && provider !== WORKFLOW_COORDINATOR_OFF && !(name === "coordinator" && off))
+      next[name] = provider;
+  }
+  return {
+    ...rest,
+    ...(Object.keys(next).length ? { agents: next } : {}),
+    ...(off ? { coordinator: false } : {}),
+  } as T;
+}
+
+/** The settings after "Tasks at once" changes; a value outside 1 to the limit is brought inside. */
+export function withWorkflowTasksAtOnce<T extends WorkflowRoleSettings>(
+  settings: T,
+  value: number,
+): T {
+  const count = Number.isFinite(value) ? Math.round(value) : WORKFLOW_PARALLEL_LIMIT;
+  return { ...settings, maxParallel: Math.min(WORKFLOW_PARALLEL_LIMIT, Math.max(1, count)) };
+}
+
+type RoleSubject = WorkflowRoleSettings &
+  Pick<WorkflowDraft, "tasks"> & { provider?: string | undefined };
+
+/** Who verifies and, for a plan with stages, who coordinates and how many tasks run at once. */
+export function workflowRoleSummary(
+  subject: RoleSubject,
+  providerName: (id: string | undefined) => string,
+): { label: string; value: string }[] {
+  const staged = isStagedWorkflow(subject.tasks);
+  const plan = workflowRolePlan(staged, subject.provider, subject);
+  const rows = [
+    { label: "Verifier", value: providerName(plan.agents?.verifier ?? subject.provider) },
+  ];
+  if (!staged) return rows;
+  return [
+    ...rows,
+    {
+      label: "Coordinator",
+      value: plan.coordinator ? providerName(plan.agents?.coordinator ?? subject.provider) : "Off",
+    },
+    { label: "Tasks at once", value: String(plan.maxParallel ?? WORKFLOW_PARALLEL_LIMIT) },
+  ];
+}
+
+/** A suggestion to let a second provider check the work, when one is ready and none is chosen. */
+export function workflowVerifierHint(
+  subject: RoleSubject,
+  providers: readonly WorkflowProviderOption[],
+): string | null {
+  const plan = workflowRolePlan(isStagedWorkflow(subject.tasks), subject.provider, subject);
+  if (plan.agents?.verifier || providers.filter((provider) => provider.ready).length < 2)
+    return null;
+  return "The same provider writes and checks the work. You can choose a different verifier in Advanced settings.";
 }
 
 /** Move focus for a newly shown page: the Describe prompt when it is available, else the wizard itself. */
@@ -229,5 +310,11 @@ export function workflowWizardActions(host: WorkflowWizardHost) {
       host.change({ ...draft, workflowTimeoutMinutes: Number(event.target.value) }),
     setAutoApprove: (event: CheckEvent) =>
       host.change({ ...draft, autoApprove: event.target.checked }),
+    setVerifier: (event: ValueEvent) =>
+      host.change(withWorkflowRole(draft, "verifier", event.target.value)),
+    setCoordinator: (event: ValueEvent) =>
+      host.change(withWorkflowRole(draft, "coordinator", event.target.value)),
+    setTasksAtOnce: (event: ValueEvent) =>
+      host.change(withWorkflowTasksAtOnce(draft, Number(event.target.value))),
   };
 }

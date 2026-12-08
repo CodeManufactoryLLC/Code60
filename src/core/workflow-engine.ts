@@ -30,6 +30,7 @@ import {
   renderWorkflowConflictResolved,
   renderWorkflowMergeConflict,
   renderWorkflowTurn,
+  WORKFLOW_PARALLEL_LIMIT,
   WORKFLOW_VERDICT_REPAIR,
   type WorkflowEvent,
   type WorkflowSnapshot,
@@ -126,6 +127,15 @@ const planSchema = z
       .optional(),
     /** A coordinating agent takes part in a plan with stages (KB-ARCH-017 section 2.6). */
     coordinator: z.boolean().optional(),
+    /**
+     * The provider of the verifier and of the coordinator, when it is not `provider`. The worker
+     * always uses `provider`.
+     */
+    agents: z
+      .strictObject({ verifier: providerSchema.optional(), coordinator: providerSchema.optional() })
+      .optional(),
+    /** How many tasks are worked on at the same time; the engine's limit when absent. */
+    maxParallel: z.number().int().min(1).max(WORKFLOW_PARALLEL_LIMIT).optional(),
   })
   .superRefine((plan, context) => {
     // Stages, lanes and needs (KB-ARCH-017 section 2.1).
@@ -142,6 +152,11 @@ const planSchema = z
       });
     if (plan.coordinator && !isStagedWorkflow(plan.tasks))
       context.addIssue({ code: "custom", message: "A coordinator needs a plan with stages." });
+    if (plan.agents?.coordinator !== undefined && !plan.coordinator)
+      context.addIssue({
+        code: "custom",
+        message: "A provider for the coordinator needs a plan with a coordinator.",
+      });
   });
 type WorkflowEnginePlan = z.output<typeof planSchema>;
 export type WorkflowEnginePlanInput = z.input<typeof planSchema>;
@@ -170,6 +185,17 @@ type TaskState = WorkflowSnapshot["tasks"][number]["state"];
 type Accepted = WorkflowSnapshot["accepted"][number];
 type Question = NonNullable<WorkflowSnapshot["decision"]>;
 type Role = "worker" | "verifier";
+/** The provider one role of a plan runs on: its own when the plan names one, else the plan's. */
+const roleProvider = (plan: WorkflowEnginePlan, role: Role | "coordinator"): string =>
+  (role === "worker" ? undefined : plan.agents?.[role]) ?? plan.provider;
+/** Every provider a plan runs on, each once. */
+const planProviders = (plan: WorkflowEnginePlan): string[] => [
+  ...new Set([
+    plan.provider,
+    roleProvider(plan, "verifier"),
+    ...(plan.coordinator ? [roleProvider(plan, "coordinator")] : []),
+  ]),
+];
 
 const coordinatorText = z.string().trim().min(1).max(8_192);
 /**
@@ -740,7 +766,7 @@ export class WorkflowEngine {
     options: WorkflowEngineOptions = {},
   ) {
     this.minuteMs = options.minuteMs ?? 60_000;
-    this.maxParallel = options.maxParallel ?? 4;
+    this.maxParallel = options.maxParallel ?? WORKFLOW_PARALLEL_LIMIT;
     this.globalRules = options.globalRules;
     this.clockPort = options.clock ?? systemClock;
     this.git = options.git;
@@ -1234,8 +1260,8 @@ export class WorkflowEngine {
   private async create(plan: WorkflowEnginePlan): Promise<WorkflowSnapshot> {
     const root = plan.repository;
 
-    // Validate provider availability before creating run state.
-    this.resolveProvider(plan.provider, root);
+    // Validate that every role's provider is available before creating run state.
+    for (const provider of planProviders(plan)) this.resolveProvider(provider, root);
 
     const id = randomUUID();
     const dir = join(this.stateDir, id);
@@ -1291,6 +1317,7 @@ export class WorkflowEngine {
     this.keys.set(plan.idempotencyKey, id);
     const saved = await this.save(r, "started", {
       provider: plan.provider,
+      ...(plan.agents ? { agents: plan.agents } : {}),
       workspace: plan.workspace,
     });
     if (!saved) {
@@ -2019,8 +2046,9 @@ export class WorkflowEngine {
     }
 
     const cwd = this.workdir(r, slot);
+    const provider = roleProvider(r.plan, label);
     const spec: AgentSpec = {
-      ...this.resolveProvider(r.plan.provider, cwd),
+      ...this.resolveProvider(provider, cwd),
       cwd,
       mcpServers: [],
       usage: {
@@ -2067,7 +2095,7 @@ export class WorkflowEngine {
       child = new ChildRun(
         {
           id: randomUUID(),
-          agent: r.plan.provider,
+          agent: provider,
           status: "idle",
           firstPrompt: coordinator ? "Coordinator" : (task?.name ?? ""),
           turns: 0,
@@ -2337,7 +2365,7 @@ export class WorkflowEngine {
    */
   private async drive(r: StoredRun): Promise<void> {
     const running = new Map<TaskSlot, Promise<void>>();
-    const admission = createAdmission(this.maxParallel);
+    const admission = createAdmission(r.plan.maxParallel ?? this.maxParallel);
     let signal = deferred();
     this.kicks.set(r.id, () => signal.resolve());
     const startable = () => !this.halted(r) && r.pauseAt === undefined;

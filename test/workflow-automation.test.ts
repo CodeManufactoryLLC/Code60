@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import * as fs from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { DesktopWorkflows } from "../src/application/index.js";
 import { startSchedulerRuntime } from "../src/automation/index.js";
 import type {
@@ -11,7 +11,7 @@ import type {
   Execution,
   WorkflowList,
 } from "../src/contracts/index.js";
-import { type CoreDeps, defaultDeps } from "../src/core/index.js";
+import { type CoreDeps, defaultDeps, WorkflowProviderError } from "../src/core/index.js";
 import { createWorkflowActionHandler } from "../src/gateway/workflow-automation.js";
 import { FakeAgents } from "./fakes.js";
 
@@ -33,6 +33,9 @@ async function makeGitRepo(root: string, name = "repo"): Promise<string> {
   git("commit", "-m", "init");
   return fs.realpath(dir);
 }
+
+/** A scheduled workflow makes a worktree and runs two agent turns before it settles. */
+const ROLE_JOB_WAIT_MS = 10_000;
 
 describe("scheduled workflows integration", () => {
   it("runs a scheduled workflow from baseBranch, exposes it in DesktopWorkflows, and settles history", async () => {
@@ -165,6 +168,129 @@ describe("scheduled workflows integration", () => {
         text: string;
       };
       expect(diff.text).toContain("scheduled-output");
+    } finally {
+      await runtime.stop();
+      await workflows.close();
+    }
+  });
+
+  it("pins each role's provider and refuses a run after that provider changed", async () => {
+    const root = await fs.realpath(await fs.mkdtemp(join(tmpdir(), "c60-swf-roles-")));
+    roots.push(root);
+    const repo = await makeGitRepo(root);
+    const env = {
+      ...process.env,
+      XDG_CONFIG_HOME: join(root, "config"),
+      XDG_STATE_HOME: join(root, "state"),
+    };
+    const agents = new FakeAgents((text, session) => {
+      session.update({
+        type: "message",
+        text: JSON.stringify(
+          text.includes("Independently verify")
+            ? { kind: "verdict", decision: "accept", reason: "Verified" }
+            : { kind: "result", summary: "Done" },
+        ),
+      });
+      return "end_turn";
+    });
+    const deps: CoreDeps = { ...defaultDeps(), agents };
+    const commands = new Map<string, readonly [string]>([
+      ["claude", ["fake-claude"]],
+      ["codex", ["fake-codex"]],
+    ]);
+    const resolveProvider = (providerId: string, cwd: string) => {
+      const command = commands.get(providerId);
+      if (!command) throw new WorkflowProviderError(`Provider '${providerId}' is unavailable.`);
+      return { name: providerId, command, cwd };
+    };
+    const workflows = new DesktopWorkflows(
+      env,
+      deps,
+      async () => null,
+      async () => ({ message: "ok" }),
+      {
+        list: () => ({
+          providers: [...commands.keys()].map((id) => ({ id, name: id, ready: true })),
+          defaultProvider: "claude",
+        }),
+        resolve: resolveProvider,
+      },
+    );
+    const runtime = await startSchedulerRuntime(env, deps, {
+      handlers: [createWorkflowActionHandler({ deps, workflows, resolveProvider })],
+    });
+    const draft = (agents: { verifier?: string }): AutomationDraft => ({
+      name: "Checked by another provider",
+      enabled: false,
+      trigger: { type: "schedule", schedule: { type: "daily", time: "09:00", timeZone: "UTC" } },
+      action: {
+        type: "workflow",
+        provider: "claude",
+        repository: repo,
+        baseBranch: "main",
+        tasks: [{ name: "Write", instructions: "Write it", verify: "It exists", checks: [] }],
+        repairs: 1,
+        retries: 1,
+        autoApprove: true,
+        agents,
+        // Neither applies to a plan without stages, so neither is saved.
+        coordinator: false,
+        maxParallel: 2,
+      },
+    });
+    const settled = async (id: string) =>
+      vi.waitFor(() => {
+        const execution = runtime.scheduler.execution(id);
+        expect(["finished", "failed"]).toContain(execution.status);
+        return execution;
+      }, ROLE_JOB_WAIT_MS);
+
+    try {
+      await expect(
+        runtime.request({ action: "create", draft: draft({ verifier: "missing" }) }),
+      ).rejects.toThrow("Provider 'missing' is unavailable.");
+      // A role on the job's own provider is the default and needs no pin of its own.
+      const plain = (await runtime.request({
+        action: "create",
+        draft: draft({ verifier: "claude" }),
+      })) as Automation;
+      expect(plain.action).not.toHaveProperty("agents");
+      expect(plain.action).not.toHaveProperty("agentHashes");
+
+      const job = (await runtime.request({
+        action: "create",
+        draft: draft({ verifier: "codex" }),
+      })) as Automation;
+      expect(job.action).toMatchObject({
+        agents: { verifier: "codex" },
+        agentHashes: { verifier: expect.stringMatching(/^[a-f0-9]{64}$/) },
+      });
+      expect(job.action).not.toHaveProperty("coordinator");
+      expect(job.action).not.toHaveProperty("maxParallel");
+
+      const first = (await runtime.request({ action: "runNow", id: job.id })) as Execution;
+      expect((await settled(first.id)).status).toBe("finished");
+      expect(agents.specs.map((spec) => spec.name)).toEqual(["claude", "codex"]);
+      const list = (await workflows.request({ action: "list" })) as WorkflowList;
+      expect(list.entries.find((entry) => entry.origin)?.definition.agents).toEqual({
+        verifier: "codex",
+      });
+
+      // The verifier's command is no longer the one approved when the job was saved.
+      commands.set("codex", ["another-codex"]);
+      const changed = (await runtime.request({ action: "runNow", id: job.id })) as Execution;
+      expect(await settled(changed.id)).toMatchObject({
+        status: "failed",
+        reason: "provider_changed",
+      });
+      commands.delete("codex");
+      const missing = (await runtime.request({ action: "runNow", id: job.id })) as Execution;
+      expect(await settled(missing.id)).toMatchObject({
+        status: "failed",
+        reason: "provider_missing",
+      });
+      expect(agents.specs).toHaveLength(2);
     } finally {
       await runtime.stop();
       await workflows.close();

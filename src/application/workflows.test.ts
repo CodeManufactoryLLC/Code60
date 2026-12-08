@@ -195,7 +195,8 @@ async function fixture(options?: { failStart?: boolean }) {
     }),
     resolve: (providerId, cwd) => {
       const target = providerId || "codex";
-      if (!providerReady) throw new Error(`Provider '${target}' is not verified.`);
+      if (!providerReady || target === "missing")
+        throw new Error(`Provider '${target}' is not verified.`);
       return { name: target, command: [target], cwd };
     },
   };
@@ -372,6 +373,80 @@ it("runs a plan with stages in a lane worktree and merges it into the workflow's
   await vi.waitFor(() =>
     expect(git(f.repo, "branch", "--format=%(refname:short)")).not.toContain("-lane-"),
   );
+});
+
+it("runs the verifier on its own provider and refuses a role's provider that is not ready", async () => {
+  const f = await fixture();
+  await expect(f.approve(0, { agents: { verifier: "missing" } })).rejects.toThrow(
+    "Provider 'missing' is not verified.",
+  );
+  expect(f.startAgent).not.toHaveBeenCalled();
+  // Review keeps only what applies: a plan without stages has no coordinator and no limit,
+  // and a role on the workflow's own provider is the default.
+  const review = await f.approve(0, {
+    agents: { verifier: "claude", coordinator: "codex" },
+    coordinator: false,
+    maxParallel: 2,
+  });
+  expect(review.draft).not.toHaveProperty("agents");
+  expect(review.draft).not.toHaveProperty("coordinator");
+  expect(review.draft).not.toHaveProperty("maxParallel");
+
+  const record = await f.start({ agents: { verifier: "codex" } });
+  expect(record.definition.agents).toEqual({ verifier: "codex" });
+  await vi.waitFor(() => expect(f.workerPrompts()).toBe(1));
+  f.release();
+  await vi.waitFor(async () => {
+    const read = (await f.service.request({ action: "read", id: record.id })) as WorkflowRead;
+    expect(read.record.snapshot?.status).toBe("completed");
+  });
+  expect(f.startedSpecs.map((spec) => spec.name)).toEqual(["claude", "codex"]);
+});
+
+it("runs a plan with stages without a coordinator when it is turned off", async () => {
+  const f = await fixture();
+  const staged = { ...f.draft.tasks[0], id: "T1", stage: 1, lane: "Lane A" };
+  const record = await f.start({
+    tasks: [staged as WorkflowDraft["tasks"][number]],
+    coordinator: false,
+    agents: { coordinator: "codex" },
+    maxParallel: 1,
+  });
+  // A coordinator that is off has no provider; the limit is kept.
+  expect(record.definition).toMatchObject({ coordinator: false, maxParallel: 1 });
+  expect(record.definition).not.toHaveProperty("agents");
+  await vi.waitFor(() => expect(f.workerPrompts()).toBe(1));
+  f.release();
+  await vi.waitFor(async () => {
+    const read = (await f.service.request({ action: "read", id: record.id })) as WorkflowRead;
+    expect(read.record.snapshot?.status).toBe("completed");
+  }, STAGED_RUN_WAIT_MS);
+  // The defaults of KB-ARCH-017 section 2.6 applied: no briefing and no check of the stage.
+  expect(f.coordinatorPoints).toEqual([]);
+  expect(f.startedSpecs.some((spec) => spec.cwd === record.worktree)).toBe(false);
+  expect(await readFile(join(record.worktree, "file.txt"), "utf8")).toBe("updated\n");
+});
+
+it("starts the coordinator of a plan with stages on its own provider", async () => {
+  const f = await fixture();
+  const staged = { ...f.draft.tasks[0], id: "T1", stage: 1, lane: "Lane A" };
+  const record = await f.start({
+    tasks: [staged as WorkflowDraft["tasks"][number]],
+    agents: { coordinator: "codex" },
+    maxParallel: 4,
+  });
+  // The limit itself is the default, so it is not saved.
+  expect(record.definition.agents).toEqual({ coordinator: "codex" });
+  expect(record.definition).not.toHaveProperty("maxParallel");
+  await vi.waitFor(() => expect(f.workerPrompts()).toBe(1));
+  f.release();
+  await vi.waitFor(async () => {
+    const read = (await f.service.request({ action: "read", id: record.id })) as WorkflowRead;
+    expect(read.record.snapshot?.status).toBe("completed");
+  }, STAGED_RUN_WAIT_MS);
+  expect(f.coordinatorPoints).toEqual(["stage_start", "stage_barrier"]);
+  for (const spec of f.startedSpecs)
+    expect(spec.name).toBe(spec.cwd === record.worktree ? "codex" : "claude");
 });
 
 it("follows the tasks of one stage when they are accepted out of plan order", async () => {

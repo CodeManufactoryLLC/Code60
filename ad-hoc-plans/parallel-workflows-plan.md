@@ -12,7 +12,7 @@ short series, and each must pass `npm run check:pr`.
 
 ## Status (2026-12-08)
 
-- Implemented, not yet merged: Phases 1 to 6.
+- Implemented and merged (CodeManufactoryLLC/Code60#574): Phases 1 to 6.
 - The eval for the two prompts of Phase 5 is recorded: 36 of 36 on the third run
   (`evals/records/workflow-coordinator.json`).
 

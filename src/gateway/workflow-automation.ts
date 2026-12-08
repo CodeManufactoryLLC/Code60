@@ -16,8 +16,11 @@ import {
   type AutomationActionDraft,
   DEFAULT_WORKFLOW_LANE_LIMIT,
   type Execution,
+  isStagedWorkflow,
   type ScheduledWorkflowStatus,
   type WorkflowSnapshot,
+  workflowRolePlan,
+  workflowRoleSettings,
 } from "../contracts/index.js";
 import { type AgentSpec, type CoreDeps, WorkflowProviderError } from "../core/index.js";
 
@@ -29,6 +32,17 @@ const TERMINAL_STATUSES = new Set<WorkflowSnapshot["status"]>(["completed", "fai
 function commandHash(command: readonly string[]): string {
   return createHash("sha256").update(JSON.stringify(command)).digest("hex");
 }
+
+/** The role providers of a scheduled workflow that differ from its own, by role. */
+const roleProviders = (
+  action: Pick<
+    WorkflowActionDraft,
+    "provider" | "tasks" | "agents" | "coordinator" | "maxParallel"
+  >,
+) =>
+  Object.entries(
+    workflowRolePlan(isStagedWorkflow(action.tasks), action.provider, action).agents ?? {},
+  ) as ["verifier" | "coordinator", string][];
 
 function mapTerminalOutcome(
   snapshot: WorkflowSnapshot,
@@ -223,9 +237,29 @@ export function createWorkflowActionHandler(
           error instanceof Error ? error.message : "Choose an enabled, verified provider.",
         );
       }
-      const { repository: _repository, ...fields } = draft;
+      const {
+        repository: _repository,
+        agents: _agents,
+        coordinator: _coordinator,
+        maxParallel: _limit,
+        ...fields
+      } = draft;
+      // Each role's provider is pinned like the workflow's own (the hash of its command).
+      const agentHashes: Partial<Record<"verifier" | "coordinator", string>> = {};
+      for (const [role, provider] of roleProviders(draft)) {
+        try {
+          agentHashes[role] = commandHash(resolveProvider(provider, repository.path).command);
+        } catch (error) {
+          throw new AutomationError(
+            "refused",
+            error instanceof Error ? error.message : "Choose an enabled, verified provider.",
+          );
+        }
+      }
       return {
         ...fields,
+        ...workflowRoleSettings(isStagedWorkflow(draft.tasks), draft.provider, draft),
+        ...(Object.keys(agentHashes).length ? { agentHashes } : {}),
         repository,
         providerHash: commandHash(spec.command),
       };
@@ -333,6 +367,16 @@ export function createWorkflowActionHandler(
       }
       if (commandHash(spec.command) !== action.providerHash)
         throw new ExecutionRefused("provider_changed");
+      for (const [role, provider] of roleProviders(action)) {
+        let roleSpec: AgentSpec;
+        try {
+          roleSpec = resolveProvider(provider, action.repository.path);
+        } catch {
+          throw new ExecutionRefused("provider_missing");
+        }
+        if (commandHash(roleSpec.command) !== action.agentHashes?.[role])
+          throw new ExecutionRefused("provider_changed");
+      }
 
       if (ctx.signal.aborted) {
         return {
@@ -353,6 +397,11 @@ export function createWorkflowActionHandler(
           repairs: action.repairs,
           retries: action.retries,
           autoApprove: action.autoApprove,
+          roles: {
+            ...(action.agents ? { agents: action.agents } : {}),
+            ...(action.coordinator === undefined ? {} : { coordinator: action.coordinator }),
+            ...(action.maxParallel === undefined ? {} : { maxParallel: action.maxParallel }),
+          },
           ...(action.template ? { template: action.template } : {}),
           origin: {
             kind: "scheduled",
