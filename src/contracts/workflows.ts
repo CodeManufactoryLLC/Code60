@@ -179,6 +179,21 @@ export const workflowSnapshotSchema = z.object({
         .optional(),
     })
     .optional(),
+  /** Every question that waits for an answer, with the task that asked it. */
+  decisions: z
+    .array(
+      z.object({
+        id,
+        text,
+        options: z
+          .array(z.object({ id: text, name: text }))
+          .max(32)
+          .optional(),
+        taskIndex: z.number().int().nonnegative(),
+      }),
+    )
+    .max(100)
+    .optional(),
   attempts: z.array(z.string().max(65_536)).max(2_000),
   accepted: z
     .array(
@@ -227,7 +242,13 @@ export const workflowRequestSchema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("events"), id, after: z.number().int().nonnegative() }),
   z.strictObject({ action: z.literal("diff"), id, offset: z.number().int().nonnegative() }),
   z.strictObject({ action: z.literal("answer"), id, questionId: z.uuid(), answer: text }),
-  z.strictObject({ action: z.literal("message"), id, message: text }),
+  z.strictObject({
+    action: z.literal("message"),
+    id,
+    message: text,
+    /** The index of the task the message is for; absent for every task being worked on. */
+    task: z.number().int().nonnegative().max(99).optional(),
+  }),
   z.strictObject({ action: z.literal("pause"), id }),
   z.strictObject({ action: z.literal("resume"), id }),
   z.strictObject({ action: z.literal("cancel"), id }),

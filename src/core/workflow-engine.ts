@@ -42,6 +42,7 @@ import {
   type Clock,
   checkoutLocks,
   closeSession,
+  createAdmission,
   createEventStream,
   createPermissionGate,
   createWorktree,
@@ -111,12 +112,24 @@ const planSchema = z
      * the engine creates for this workflow. Workflows saved before this choice existed are direct.
      */
     workspace: z.enum(["direct", "worktree"]).default("direct"),
+    /**
+     * For a plan with stages in the `direct` workspace: the `code60/*` branch checked out in
+     * `repository`, which the caller created for this workflow. It is the integration branch.
+     */
+    integrationBranch: z
+      .string()
+      .regex(/^code60\/[A-Za-z0-9][A-Za-z0-9._-]*$/)
+      .optional(),
   })
   .superRefine((plan, context) => {
     // Stages, lanes and needs (KB-ARCH-017 section 2.1).
     for (const message of workflowStageProblems(plan.tasks))
       context.addIssue({ code: "custom", message });
-    if (isStagedWorkflow(plan.tasks) && plan.workspace !== "worktree")
+    if (
+      isStagedWorkflow(plan.tasks) &&
+      plan.workspace !== "worktree" &&
+      plan.integrationBranch === undefined
+    )
       context.addIssue({
         code: "custom",
         message: "A plan with stages runs in its own worktree. Choose the worktree workspace.",
@@ -149,14 +162,6 @@ type TaskState = WorkflowSnapshot["tasks"][number]["state"];
 type Accepted = WorkflowSnapshot["accepted"][number];
 type Question = NonNullable<WorkflowSnapshot["decision"]>;
 type Role = "worker" | "verifier";
-
-/** What a resumed agent is told about the pause; rendered once a session is open again. */
-interface ResumeFacts {
-  pausedAt: string;
-  turnCutShort: boolean;
-  changed?: string[];
-  changedCount?: number;
-}
 
 const questionSchema = z.object({
   id: z.string(),
@@ -215,9 +220,16 @@ const sharedShape = {
 };
 /**
  * One task's state (KB-ARCH-017 section 2.2). `pending`: not started. `active`: the engine has
- * begun it. `accepted`: its verifier accepted it.
+ * begun it. `accepted`: its verifier accepted it. `failed`: it used up its retries.
  */
-const slotSchema = z.object({ state: z.enum(["pending", "active", "accepted"]), ...cursorShape });
+const slotSchema = z.object({
+  state: z.enum(["pending", "active", "accepted", "failed"]),
+  ...cursorShape,
+  /** Why the task failed, while the other tasks of its stage finish (section 2.7). */
+  failure: z.string().optional(),
+  /** The task's workspace as it was when the workflow was paused. */
+  pauseBaseline: z.string().optional(),
+});
 type TaskSlot = z.infer<typeof slotSchema>;
 
 /**
@@ -333,6 +345,8 @@ interface ActiveTurn {
 export interface WorkflowEngineOptions {
   /** Milliseconds per configured minute; tests shorten it. */
   minuteMs?: number;
+  /** How many tasks of one workflow may be worked on at the same time; 4 when absent. */
+  maxParallel?: number;
   /** The user's saved global rules, sent at the start of each worker and verifier turn. */
   globalRules?: () => string;
   clock?: Clock;
@@ -521,18 +535,24 @@ const activeSlots = (run: StoredRun): TaskSlot[] =>
 
 function taskState(run: StoredRun, status: Status, index: number): TaskState {
   const slot = run.slots[index];
-  if (!slot || slot.state === "accepted") return "accepted";
-  if (slot.state === "pending" && index !== currentIndex(run)) return "pending";
-  switch (status) {
-    case "running":
-      if (slot.phase === "verifier") return "verifying";
-      return slot.repairsUsed > 0 ? "repairing" : "implementing";
-    case "completed":
-      return "accepted";
-    default:
-      return status;
-  }
+  if (!slot || slot.state === "accepted" || status === "completed") return "accepted";
+  if (slot.state === "failed") return "failed";
+  const current = slot.state === "active" || index === currentIndex(run);
+  if (status !== "running" && status !== "needs_input") return current ? status : "pending";
+  if (slot.question) return "needs_input";
+  if (!current) return "pending";
+  if (status === "needs_input") return "needs_input";
+  if (slot.phase === "verifier") return "verifying";
+  return slot.repairsUsed > 0 ? "repairing" : "implementing";
 }
+
+const deferred = (): { promise: Promise<void>; resolve: () => void } => {
+  let resolve: () => void = () => {};
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+};
 
 interface ChildPorts {
   store: RecordStore;
@@ -615,21 +635,28 @@ export class WorkflowEngine {
   private readonly claims = new Set<string>();
   private readonly pumps = new Map<string, Promise<void>>();
   private readonly driving = new Set<string>();
-  private readonly sessions = new Map<string, RunSessions>();
+  private readonly sessions = new Map<TaskSlot, RunSessions>();
+  /** The tasks a loop is working on now. */
+  private readonly working = new Set<TaskSlot>();
+  /** Wakes a workflow's scheduler loop when something it waits for changed. */
+  private readonly kicks = new Map<string, () => void>();
+  /** The tail of each workflow's queue of lane and merge steps, which run one at a time. */
+  private readonly serials = new Map<string, Promise<unknown>>();
   private readonly children = new Map<string, ChildRun>();
-  private readonly asks = new Map<string, PendingAsk>();
-  private readonly disposals = new Map<string, Promise<void>>();
+  private readonly asks = new Map<TaskSlot, PendingAsk>();
+  private readonly disposals = new Map<TaskSlot, Promise<void>>();
   private readonly pauses = new Map<string, Promise<WorkflowSnapshot>>();
   private readonly settling = new Set<string>();
   private readonly listeners = new Set<(snapshot: WorkflowSnapshot) => void>();
   private readonly shutdown = new AbortController();
   private readonly clocks = new Map<string, ActiveClock>();
   private readonly budgets = new Map<string, ActiveDeadline>();
-  private readonly turns = new Map<string, ActiveTurn>();
+  private readonly turns = new Map<TaskSlot, ActiveTurn>();
   private readonly ledgers = new Map<string, Ledger>();
   private readonly notifying = new Set<RunEvent>();
   private readonly writes = new Set<Promise<unknown>>();
   private readonly minuteMs: number;
+  private readonly maxParallel: number;
   private readonly globalRules: (() => string) | undefined;
   private readonly git: WorkflowEngineOptions["git"];
   private readonly allowPermission: (request: PermissionRequest) => boolean;
@@ -648,6 +675,7 @@ export class WorkflowEngine {
     options: WorkflowEngineOptions = {},
   ) {
     this.minuteMs = options.minuteMs ?? 60_000;
+    this.maxParallel = options.maxParallel ?? 4;
     this.globalRules = options.globalRules;
     this.clockPort = options.clock ?? systemClock;
     this.git = options.git;
@@ -704,8 +732,9 @@ export class WorkflowEngine {
         .catch(() => undefined);
       r.cursor = Math.max(r.cursor, page?.cursor ?? 0);
       // A merge into the integration branch that a restart cut short is tried again later.
-      if (r.lanes && r.branch !== undefined)
-        await this.git?.abortMerge?.(r.checkout, r.branch).catch(() => {});
+      const integration = this.integrationBranch(r);
+      if (r.lanes && integration !== undefined)
+        await this.git?.abortMerge?.(r.checkout, integration).catch(() => {});
       if (this.closing) return;
       this.reconcile(r);
     }
@@ -968,7 +997,7 @@ export class WorkflowEngine {
       for (const slot of r.slots)
         for (const id of Object.values(slot.childRuns ?? {}))
           if (id !== undefined) void this.endChild(id, "cancelled", "The workflow ended.");
-      void this.pending(this.removeIdleLanes(r));
+      void this.pending(this.serial(r, () => this.removeIdleLanes(r)));
     }
     return this.persist(r);
   }
@@ -1068,7 +1097,7 @@ export class WorkflowEngine {
       }
       budget?.sync();
     }
-    this.turns.get(r.id)?.deadline?.sync();
+    for (const slot of r.slots) this.turns.get(slot)?.deadline?.sync();
   }
 
   private budgetSpent(r: StoredRun): void {
@@ -1166,6 +1195,11 @@ export class WorkflowEngine {
       await createWorktree(git, { repoDir: root, path, ...isolated }, this.shutdown.signal);
       checkout = realpathSync(path);
     }
+    // Lanes start from the integration branch, so files the caller saved into the checkout
+    // without committing them are committed to that branch first.
+    const integration = isolated?.branch ?? plan.integrationBranch;
+    if (isStagedWorkflow(plan.tasks) && integration !== undefined)
+      await git?.commitWorktree?.(checkout, integration, "Files at the start of the workflow");
     if (this.closing) throw new Error("Workflow engine is stopping.");
     const { baseline } = await bindBaseline({
       capture: async () => snapshotWorkflowTree(checkout, dir),
@@ -1217,6 +1251,9 @@ export class WorkflowEngine {
     const lastAccepted = r.accepted.at(-1);
     const at = currentIndex(r);
     const current = r.slots[at];
+    const decisions = r.slots.flatMap((slot, taskIndex) =>
+      slot.question ? [{ ...slot.question, taskIndex }] : [],
+    );
     const question = r.slots.find((slot) => slot.question)?.question;
     return jsonCopy({
       runId: id,
@@ -1238,6 +1275,7 @@ export class WorkflowEngine {
       ...(over || !current ? {} : { phase: current.phase }),
       accepted: r.accepted,
       ...(question ? { decision: question } : {}),
+      ...(decisions.length > 0 ? { decisions } : {}),
       ...(r.failure ? { reason: r.failure } : {}),
       attempts: r.attempts,
       ...(r.status === "completed" && lastAccepted
@@ -1284,44 +1322,47 @@ export class WorkflowEngine {
     }
     const slot = r.slots.find((candidate) => candidate.question?.id === questionId);
     const q = slot?.question;
-    if (!["needs_input", "pausing", "paused"].includes(r.status) || !slot || !q) {
+    if (isTerminal(r.status) || !slot || !q) {
       throw new Error("This decision is no longer pending.");
     }
     if (q.options && !q.options.some((opt) => opt.id === answer)) {
       throw new Error("Select one of the offered option IDs.");
     }
-    const ask = this.asks.get(id);
+    const ask = this.asks.get(slot);
     const held = ask?.id === q.id ? ask : undefined;
     delete slot.question;
     delete slot.questionKind;
     r.lastAnswer = { id: questionId, answer };
-    // The workflow runs again once no task is waiting for an answer.
-    if (r.status === "needs_input" && !r.slots.some((other) => other.question))
-      r.status = "running";
+    this.settle(r);
     if (!held) {
       slot.guidance.push(`Decision: ${q.text}\nUser answer: ${answer}`);
     }
     void this.save(r, "answered", { question: q, answer });
     if (held) {
-      this.asks.delete(id);
+      this.asks.delete(slot);
       // K3 answers the agent; the answer can only ever be allow or deny (SEC-2.2.1).
       held.gate.answer(held.id, answer === held.allow ? "allow" : "deny");
     }
     this.wake(r);
+    this.kicks.get(id)?.();
     return this.status(id);
   }
 
-  message(id: string, message: string): WorkflowSnapshot {
+  /**
+   * Sends guidance to one task (`task` is its index), or to every task being worked on, or
+   * else to the task that runs next.
+   */
+  message(id: string, message: string, task?: number): WorkflowSnapshot {
     const r = this.getRun(id);
     if (isTerminal(r.status)) throw new Error("Workflow has ended.");
-    // A message reaches the tasks being worked on, or else the task that runs next.
-    const active = activeSlots(r);
-    const next = r.slots[currentIndex(r)];
-    for (const slot of active.length > 0 ? active : next ? [next] : []) {
+    const target = task === undefined ? undefined : r.slots[task];
+    if (task !== undefined && (!target || target.state === "accepted"))
+      throw new Error("This task is not waiting for or doing work.");
+    for (const slot of target ? [target] : this.pausedSlots(r)) {
       slot.messages.push(message);
       slot.guidance.push(message);
     }
-    void this.save(r, "message", { message });
+    void this.save(r, "message", { message, ...(task === undefined ? {} : { taskIndex: task }) });
     return this.status(id);
   }
 
@@ -1339,7 +1380,7 @@ export class WorkflowEngine {
     // `now` overrides an earlier `turnEnd`, never the other way round.
     if (prior && (at === "turnEnd" || r.status === "pausing")) return prior;
     if (r.status === "paused") return Promise.resolve(this.status(id));
-    const turnCutShort = at === "now" && this.turns.has(id);
+    const turnCutShort = at === "now" && r.slots.some((slot) => this.turns.has(slot));
     if (at === "now" && r.status !== "pausing") {
       r.status = "pausing";
       r.pauseAt = "now";
@@ -1372,10 +1413,13 @@ export class WorkflowEngine {
     this.withdrawPermission(r);
     // A private snapshot of the workspace, so resume can say what changed meanwhile.
     let baseline: string | undefined;
-    try {
-      baseline = snapshotWorkflowTree(this.pauseDir(r), this.runDir(r));
-    } catch {
-      baseline = undefined;
+    for (const slot of this.pausedSlots(r)) {
+      try {
+        slot.pauseBaseline = snapshotWorkflowTree(this.workdir(r, slot), this.runDir(r));
+      } catch {
+        delete slot.pauseBaseline;
+      }
+      baseline ??= slot.pauseBaseline;
     }
     r.pause = {
       at: this.now(),
@@ -1400,28 +1444,32 @@ export class WorkflowEngine {
       throw new Error("Workflow is still pausing.");
     if (r.status !== "paused") return this.status(id);
     const pause = r.pause;
-    let changed: string[] | undefined;
-    if (pause?.baseline !== undefined) {
-      try {
-        const dir = this.pauseDir(r);
-        const current = snapshotWorkflowTree(dir, this.runDir(r));
-        changed = workflowChangedFiles(dir, this.runDir(r), pause.baseline, current);
-      } catch {
-        changed = undefined;
+    const slots = this.pausedSlots(r);
+    for (const slot of slots) {
+      // A workflow paused before tasks kept their own snapshot has one for its only task.
+      const baseline = slot.pauseBaseline ?? (slots.length === 1 ? pause?.baseline : undefined);
+      let changed: string[] | undefined;
+      if (baseline !== undefined) {
+        try {
+          const dir = this.workdir(r, slot);
+          const current = snapshotWorkflowTree(dir, this.runDir(r));
+          changed = workflowChangedFiles(dir, this.runDir(r), baseline, current);
+        } catch {
+          changed = undefined;
+        }
       }
+      slot.resumed = {
+        pausedAt: pause?.at ?? "an unknown time",
+        turnCutShort: pause?.turnCutShort === true,
+        ...(changed === undefined
+          ? {}
+          : { changed: changed.slice(0, RESUME_FILES_LIMIT), changedCount: changed.length }),
+      };
+      delete slot.pauseBaseline;
     }
-    const resumed: ResumeFacts = {
-      pausedAt: pause?.at ?? "an unknown time",
-      turnCutShort: pause?.turnCutShort === true,
-      ...(changed === undefined
-        ? {}
-        : { changed: changed.slice(0, RESUME_FILES_LIMIT), changedCount: changed.length }),
-    };
-    const active = activeSlots(r);
-    const next = r.slots[currentIndex(r)];
-    for (const slot of active.length > 0 ? active : next ? [next] : []) slot.resumed = resumed;
     delete r.pause;
-    r.status = r.slots.some((slot) => slot.question) ? "needs_input" : "running";
+    r.status = "running";
+    this.settle(r);
     void this.save(r, "resumed");
     this.wake(r);
     return this.status(id);
@@ -1544,31 +1592,80 @@ export class WorkflowEngine {
     if (end !== "paused") this.children.delete(managed.child.record.id);
   }
 
+  /** Stops the sessions of every task of the workflow. */
   private dispose(r: StoredRun, end: ChildEnd = "finished", reason?: string): Promise<void> {
-    const prior = this.disposals.get(r.id);
+    return Promise.all(r.slots.map((slot) => this.disposeSlot(r, slot, end, reason))).then(
+      () => {},
+    );
+  }
+
+  /** Stops one task's worker and verifier sessions. */
+  private disposeSlot(
+    r: StoredRun,
+    slot: TaskSlot,
+    end: ChildEnd = "finished",
+    reason?: string,
+  ): Promise<void> {
+    const prior = this.disposals.get(slot);
     if (prior) return prior;
-    this.asks.delete(r.id);
-    const active = this.sessions.get(r.id);
-    this.sessions.delete(r.id);
-    active?.worker?.gate.withdrawAll();
-    active?.verifier?.gate.withdrawAll();
-    const work = Promise.resolve()
-      .then(async () => {
-        if (!active) return;
-        await Promise.all([
-          this.stopManaged(r, active.worker, end, reason),
-          this.stopManaged(r, active.verifier, end, reason),
-        ]);
-      })
+    this.asks.delete(slot);
+    const active = this.sessions.get(slot);
+    if (!active) return Promise.resolve();
+    this.sessions.delete(slot);
+    active.worker?.gate.withdrawAll();
+    active.verifier?.gate.withdrawAll();
+    const work = Promise.all([
+      this.stopManaged(r, active.worker, end, reason),
+      this.stopManaged(r, active.verifier, end, reason),
+    ])
+      .then(() => {})
       .catch((error) => {
-        if (active) this.sessions.set(r.id, active);
+        this.sessions.set(slot, active);
         throw error;
       })
       .finally(() => {
-        this.disposals.delete(r.id);
+        this.disposals.delete(slot);
       });
-    this.disposals.set(r.id, work);
+    this.disposals.set(slot, work);
     return work;
+  }
+
+  /** After `restart`: stop the task's sessions, or every session once the workflow failed. */
+  private afterRestart(r: StoredRun, slot: TaskSlot): Promise<void> {
+    return isTerminal(r.status) ? this.dispose(r, "failed") : this.disposeSlot(r, slot, "failed");
+  }
+
+  /** True when the workflow may not do any work: stopping, pausing, paused or ended. */
+  private halted(r: StoredRun): boolean {
+    return this.closing || (r.status !== "running" && r.status !== "needs_input");
+  }
+
+  /**
+   * Sets `running` or `needs_input` from the tasks: the workflow needs input only when a task
+   * waits for an answer and no other task is being worked on or could start.
+   * Returns true when the status changed.
+   */
+  private settle(r: StoredRun): boolean {
+    if (r.status !== "running" && r.status !== "needs_input") return false;
+    const progressing = r.slots.some((slot) => this.working.has(slot) && !slot.question);
+    const waiting = r.slots.some((slot) => slot.question);
+    const next: Status =
+      !progressing && waiting && this.readySlots(r).length === 0 ? "needs_input" : "running";
+    if (next === r.status) return false;
+    r.status = next;
+    return true;
+  }
+
+  /** Runs lane and merge steps of one workflow one at a time. */
+  private serial<T>(r: StoredRun, work: () => Promise<T>): Promise<T> {
+    const prior = this.serials.get(r.id) ?? Promise.resolve();
+    const next = prior.then(work, work);
+    const tail = next.catch(() => {});
+    this.serials.set(r.id, tail);
+    void tail.then(() => {
+      if (this.serials.get(r.id) === tail) this.serials.delete(r.id);
+    });
+    return next;
   }
 
   /** Runs the workflow while it holds its checkout's writer lock (K6). */
@@ -1624,7 +1721,18 @@ export class WorkflowEngine {
     delete slot.question;
     delete slot.questionKind;
     if (slot.generation >= r.plan.retries) {
-      r.failure = `${reason} Fresh-session retry limit reached.`;
+      const failure = `${reason} Fresh-session retry limit reached.`;
+      if (r.slots.some((other) => other !== slot && this.working.has(other))) {
+        // The other tasks of its stage finish first; then the workflow fails (section 2.7).
+        slot.state = "failed";
+        slot.failure = failure;
+        void this.save(r, "task_failed", {
+          task: r.plan.tasks[r.slots.indexOf(slot)]?.name ?? "",
+          reason: failure,
+        });
+        return;
+      }
+      r.failure = failure;
       r.status = "failed";
     } else {
       slot.generation++;
@@ -1646,11 +1754,16 @@ export class WorkflowEngine {
   ): void {
     slot.question = question;
     slot.questionKind = kind;
-    r.status = "needs_input";
+    this.settle(r);
     void this.save(r, "needs_input", question);
   }
 
   // ----- Lanes of a staged plan (KB-ARCH-017 sections 2.3 and 2.4) -----
+
+  /** The branch accepted tasks are merged into: the workflow's own, or the caller's. */
+  private integrationBranch(r: StoredRun): string | undefined {
+    return r.branch ?? r.plan.integrationBranch;
+  }
 
   /** Where a task's agents work: its lane's worktree in a staged plan, else the checkout. */
   private workdir(r: StoredRun, slot: TaskSlot): string {
@@ -1658,10 +1771,11 @@ export class WorkflowEngine {
     return (lane === undefined ? undefined : r.lanes?.[lane]?.path) ?? r.checkout;
   }
 
-  /** The directory a pause compares: the lane being worked in, else the checkout. */
-  private pauseDir(r: StoredRun): string {
-    const active = activeSlots(r)[0];
-    return active ? this.workdir(r, active) : r.checkout;
+  /** The tasks a pause concerns: those being worked on, else the task that runs next. */
+  private pausedSlots(r: StoredRun): TaskSlot[] {
+    const active = activeSlots(r);
+    const next = r.slots[currentIndex(r)];
+    return active.length > 0 ? active : next ? [next] : [];
   }
 
   /**
@@ -1672,7 +1786,8 @@ export class WorkflowEngine {
     const lane = r.plan.tasks[r.slots.indexOf(slot)]?.lane;
     const git = this.git;
     if (lane === undefined || !isStagedWorkflow(r.plan.tasks)) return;
-    if (!git?.mergeBranch || !git.abortMerge || r.branch === undefined)
+    const into = this.integrationBranch(r);
+    if (!git?.mergeBranch || !git.abortMerge || into === undefined)
       throw new Error(stagedGitMessage);
     r.lanes ??= {};
     const existing = r.lanes[lane];
@@ -1680,7 +1795,7 @@ export class WorkflowEngine {
       const merged = await git.mergeBranch(
         existing.path,
         existing.branch,
-        r.branch,
+        into,
         `Bring accepted work into ${lane}`,
       );
       if ("conflicts" in merged) {
@@ -1692,13 +1807,13 @@ export class WorkflowEngine {
     // Lane names are the person's text; the folder and branch use a number.
     const used = new Set(Object.values(r.lanes).map((entry) => entry.branch));
     let number = 1;
-    while (used.has(`${r.branch}-lane-${number}`) || existsSync(this.lanePath(r, number))) number++;
+    while (used.has(`${into}-lane-${number}`) || existsSync(this.lanePath(r, number))) number++;
     const path = this.lanePath(r, number);
-    const branch = `${r.branch}-lane-${number}`;
+    const branch = `${into}-lane-${number}`;
     mkdirSync(join(this.runDir(r), "lanes"), { recursive: true, mode: PRIVATE_DIRECTORY_MODE });
     await createWorktree(
       git,
-      { repoDir: r.plan.repository, path, branch, base: r.branch },
+      { repoDir: r.plan.repository, path, branch, base: into },
       this.shutdown.signal,
     );
     r.lanes[lane] = { path: realpathSync(path), branch };
@@ -1720,20 +1835,21 @@ export class WorkflowEngine {
   ): Promise<{ conflicts?: string[] }> {
     const lane = task.lane === undefined ? undefined : r.lanes?.[task.lane];
     const git = this.git;
-    if (!lane || !git?.commitWorktree || !git.mergeBranch || !git.abortMerge || !r.branch)
+    const into = this.integrationBranch(r);
+    if (!lane || !git?.commitWorktree || !git.mergeBranch || !git.abortMerge || !into)
       throw new Error(stagedGitMessage);
     const label = `${task.id ?? ""} ${task.name}`.trim();
     await git.commitWorktree(lane.path, lane.branch, label);
-    const merged = await git.mergeBranch(r.checkout, r.branch, lane.branch, `Merge ${label}`);
+    const merged = await git.mergeBranch(r.checkout, into, lane.branch, `Merge ${label}`);
     if ("commit" in merged) {
       void this.save(r, "merged", { task: task.id, lane: task.lane, commit: merged.commit });
       return {};
     }
-    await git.abortMerge(r.checkout, r.branch);
+    await git.abortMerge(r.checkout, into);
     const back = await git.mergeBranch(
       lane.path,
       lane.branch,
-      r.branch,
+      into,
       `Bring accepted work into ${task.lane}`,
     );
     const conflicts = "conflicts" in back ? back.conflicts : merged.conflicts;
@@ -1744,7 +1860,7 @@ export class WorkflowEngine {
   /**
    * Removes the lane worktrees no task is working in. All of their work is merged, because a
    * lane is committed and merged whenever one of its tasks is accepted. A lane with a task in
-   * progress holds unmerged work and is kept. While the workflow runs, a lane that a later
+   * progress or a failed task holds unmerged work and is kept. While the workflow runs, a lane that a later
    * task will use is kept too.
    */
   private async removeIdleLanes(r: StoredRun): Promise<void> {
@@ -1754,7 +1870,8 @@ export class WorkflowEngine {
     for (const [lane, entry] of Object.entries(r.lanes)) {
       const busy = r.slots.some((slot, at) => {
         if (r.plan.tasks[at]?.lane !== lane) return false;
-        return slot.state === "active" || (!over && slot.state === "pending");
+        if (slot.state === "active" || slot.state === "failed") return true;
+        return !over && slot.state === "pending";
       });
       if (busy) continue;
       delete r.lanes[lane];
@@ -1769,21 +1886,27 @@ export class WorkflowEngine {
   }
 
   /**
-   * The task to work on next. Tasks are listed in stage order and need only tasks of earlier
-   * stages (`workflowStageProblems`), so taking them in plan order, one at a time, keeps every
-   * stage barrier.
+   * The tasks that may be worked on now: the unfinished tasks of the earliest unfinished stage,
+   * or the next task of a plan without stages. A task that failed or waits for an answer is
+   * left out, and no later stage starts before the stage is accepted (the stage barrier).
    */
-  private next(r: StoredRun): number {
-    const active = r.slots.findIndex((slot) => slot.state === "active");
-    return active >= 0 ? active : r.slots.findIndex((slot) => slot.state === "pending");
+  private readySlots(r: StoredRun): TaskSlot[] {
+    const stage = (slot: TaskSlot) => r.plan.tasks[r.slots.indexOf(slot)]?.stage ?? 0;
+    const open = r.slots.filter((slot) => slot.state !== "accepted");
+    const first = open[0];
+    if (!first) return [];
+    const now = isStagedWorkflow(r.plan.tasks)
+      ? open.filter((slot) => stage(slot) === Math.min(...open.map(stage)))
+      : [first];
+    return now.filter((slot) => slot.state !== "failed" && !slot.question);
   }
 
   private async ensureSession(r: StoredRun, slot: TaskSlot, role: Role): Promise<ManagedSession> {
     const task = r.plan.tasks[r.slots.indexOf(slot)];
-    let bucket = this.sessions.get(r.id);
+    let bucket = this.sessions.get(slot);
     if (!bucket) {
       bucket = {};
-      this.sessions.set(r.id, bucket);
+      this.sessions.set(slot, bucket);
     }
     const existing = bucket[role];
     if (existing && slot[role] === existing.session.sessionId) return existing;
@@ -1863,8 +1986,8 @@ export class WorkflowEngine {
     run.record.acpSessionId = session.sessionId;
     this.children.set(run.record.id, run);
 
-    const isOwned = () => this.sessions.get(r.id)?.[role] === managed;
-    const mayDecide = () => r.status === "running" && !this.closing && isOwned();
+    const isOwned = () => this.sessions.get(slot)?.[role] === managed;
+    const mayDecide = () => !this.halted(r) && !slot.question && isOwned();
     // K3 decides, holds and withdraws asks; the workflow only presents and records them.
     const gate = createPermissionGate({
       clock: this.clockPort,
@@ -1882,7 +2005,7 @@ export class WorkflowEngine {
         // Only once-only options are ever offered (SEC-2.2.1).
         const allowOnce = options.find((o) => o.kind === "allow_once");
         const rejectOnce = options.find((o) => o.kind === "reject_once");
-        this.asks.set(r.id, {
+        this.asks.set(slot, {
           id: pending.id,
           gate,
           allow: allowOnce?.optionId ?? "allow",
@@ -1930,13 +2053,13 @@ export class WorkflowEngine {
         });
       },
       changed: () => {
-        const ask = this.asks.get(r.id);
+        const ask = this.asks.get(slot);
         // The agent withdrew the ask the workflow is showing: nothing is left to decide.
         if (ask && ask.gate === gate && !gate.pending().some((p) => p.id === ask.id)) {
-          this.asks.delete(r.id);
-          if (!this.closing && r.status === "needs_input" && slot.question?.id === ask.id) {
+          this.asks.delete(slot);
+          if (!this.halted(r) && slot.question?.id === ask.id) {
             this.withdrawSlotPermission(slot);
-            if (!r.slots.some((other) => other.question)) r.status = "running";
+            this.settle(r);
             void this.save(r, "permission_aborted", { questionId: ask.id });
           }
         }
@@ -1990,7 +2113,7 @@ export class WorkflowEngine {
     gate.bind(session);
 
     // If paused/cancelled/closed while starting the session, clean up immediately.
-    if (this.closing || r.status !== "running") {
+    if (this.halted(r)) {
       await closeSession(session, 1_500).catch(() => {});
       run.set("cancelled", "The workflow stopped while this session was starting.");
       this.children.delete(run.record.id);
@@ -2030,6 +2153,7 @@ export class WorkflowEngine {
   /** One turn (K2), under the per-turn deadline on active time (section 2.5). */
   private async runTurn(
     r: StoredRun,
+    slot: TaskSlot,
     managed: ManagedSession,
     promptText: string,
   ): Promise<string> {
@@ -2057,7 +2181,7 @@ export class WorkflowEngine {
     };
     const onAbort = () => void session.cancel().catch(() => {});
     controller.signal.addEventListener("abort", onAbort, { once: true });
-    this.turns.set(r.id, turn);
+    this.turns.set(slot, turn);
     r.turns++;
     const number = ++child.record.turns;
     const startedAt = active.elapsed;
@@ -2077,7 +2201,7 @@ export class WorkflowEngine {
     } finally {
       turn.deadline?.clear();
       controller.signal.removeEventListener("abort", onAbort);
-      if (this.turns.get(r.id) === turn) this.turns.delete(r.id);
+      if (this.turns.get(slot) === turn) this.turns.delete(slot);
       managed.busy = false;
       const spent = Math.round(active.elapsed - startedAt);
       if (spent > 0) child.record.activeMs = (child.record.activeMs ?? 0) + spent;
@@ -2100,23 +2224,92 @@ export class WorkflowEngine {
     }
   }
 
+  /**
+   * The scheduler loop (KB-ARCH-017 section 2.2): works on every ready task at the same time,
+   * up to `maxParallel`, each in its own loop, and looks again whenever one of them stops or an
+   * answer arrives.
+   */
   private async drive(r: StoredRun): Promise<void> {
-    let working: TaskSlot | undefined;
+    const running = new Map<TaskSlot, Promise<void>>();
+    const admission = createAdmission(this.maxParallel);
+    let signal = deferred();
+    this.kicks.set(r.id, () => signal.resolve());
+    const startable = () => !this.halted(r) && r.pauseAt === undefined;
     try {
-      while (!this.closing && r.status === "running" && r.pauseAt === undefined) {
-        const slot = r.slots[this.next(r)];
-        const task = slot && r.plan.tasks[r.slots.indexOf(slot)];
-        if (!slot || !task) break;
-        working = slot;
+      for (;;) {
+        if (startable())
+          for (const slot of this.readySlots(r)) {
+            if (running.has(slot)) continue;
+            const work = new Promise<void>((resolve) => {
+              admission.add({
+                ready: () => {
+                  const go = startable() && this.readySlots(r).includes(slot);
+                  if (!go) resolve();
+                  return go;
+                },
+                run: () => {
+                  this.working.add(slot);
+                  return this.driveSlot(r, slot).finally(() => {
+                    this.working.delete(slot);
+                    resolve();
+                  });
+                },
+              });
+            }).finally(() => {
+              running.delete(slot);
+              if (this.settle(r)) void this.save(r, "status_changed", { status: r.status });
+              signal.resolve();
+            });
+            running.set(slot, work);
+          }
+        admission.pump();
+        if (running.size === 0) break;
+        await signal.promise;
+        signal = deferred();
+      }
+    } finally {
+      this.kicks.delete(r.id);
+      admission.close();
+    }
+    // A task that failed while others were worked on fails the workflow once they are done.
+    const failed = r.slots.find((slot) => slot.state === "failed");
+    if (failed && !this.halted(r) && this.readySlots(r).length === 0) {
+      if (r.slots.some((slot) => slot.question)) return;
+      r.failure = failed.failure ?? "A task failed.";
+      r.status = "failed";
+      void this.save(r, "attempt_ended", {
+        reason: r.failure,
+        next: r.status,
+        retriesUsed: failed.generation,
+      });
+      await this.dispose(r, "failed");
+    }
+  }
+
+  private mayWork(r: StoredRun, slot: TaskSlot): boolean {
+    return (
+      !this.halted(r) &&
+      r.pauseAt === undefined &&
+      !slot.question &&
+      (slot.state === "pending" || slot.state === "active")
+    );
+  }
+
+  /** One task's worker and verifier loop, until it is accepted, fails or has to wait. */
+  private async driveSlot(r: StoredRun, slot: TaskSlot): Promise<void> {
+    const task = r.plan.tasks[r.slots.indexOf(slot)];
+    if (!task) return;
+    try {
+      while (this.mayWork(r, slot)) {
         if (slot.state === "pending") {
-          await this.enterLane(r, slot);
-          if (this.closing || r.status !== "running") return;
+          await this.serial(r, () => this.enterLane(r, slot));
+          if (this.halted(r)) return;
           slot.state = "active";
         }
         const role = slot.phase;
 
         const managed = await this.ensureSession(r, slot, role);
-        if (this.closing || r.status !== "running") return;
+        if (this.halted(r) || slot.question) return;
 
         const sessionId = managed.session.sessionId;
         const messages = [...slot.messages];
@@ -2141,10 +2334,11 @@ export class WorkflowEngine {
         void this.save(r, "turn_started", { role, session: sessionId, task: task.name });
         const raw = await this.runTurn(
           r,
+          slot,
           managed,
           renderWorkflowTurn(role === "worker" ? "worker" : "verifier", JSON.stringify(data)),
         );
-        if (this.closing || r.status !== "running") return;
+        if (this.halted(r) || slot.question) return;
 
         // Retain messages until a turn consumes them successfully.
         slot.messages.splice(0, messages.length);
@@ -2163,8 +2357,8 @@ export class WorkflowEngine {
         }
         if (!reply.success && role === "verifier") {
           this.restart(r, slot, "The verifier did not return a valid verdict.");
-          await this.dispose(r, "failed");
-          return;
+          await this.afterRestart(r, slot);
+          continue;
         }
         if (!reply.success) {
           await this.repair(
@@ -2188,7 +2382,7 @@ export class WorkflowEngine {
           slot.candidate = { summary: v.summary, revision };
           delete slot.verifier;
           delete slot.childRuns?.verifier;
-          const bucket = this.sessions.get(r.id);
+          const bucket = this.sessions.get(slot);
           if (bucket?.verifier) {
             const oldVerifier = bucket.verifier;
             delete bucket.verifier;
@@ -2203,8 +2397,8 @@ export class WorkflowEngine {
         const candidate = slot.candidate;
         if (!candidate) {
           this.restart(r, slot, "Missing candidate summary during verification.");
-          await this.dispose(r, "failed");
-          return;
+          await this.afterRestart(r, slot);
+          continue;
         }
         const missing = task.checks?.filter(
           (command) => !v.checks?.some((c) => c.command === command && c.passed),
@@ -2242,14 +2436,20 @@ export class WorkflowEngine {
           continue;
         }
 
-        if (isStagedWorkflow(r.plan.tasks)) {
-          const { conflicts } = await this.integrate(r, task);
-          if (conflicts) {
-            await this.repair(r, slot, mergeConflictFeedback(conflicts));
-            continue;
+        // Merging and the patch of what was accepted so far happen one task at a time.
+        const conflicts = await this.serial(r, async () => {
+          if (isStagedWorkflow(r.plan.tasks)) {
+            const outcome = await this.integrate(r, task);
+            if (outcome.conflicts) return outcome.conflicts;
+            // What the person reviews is the integration branch, with this task merged in.
+            revision = snapshotWorkflowTree(r.checkout, this.runDir(r));
           }
-          // What the person reviews is the integration branch, with this task merged in.
-          revision = snapshotWorkflowTree(r.checkout, this.runDir(r));
+          this.writePatch(r, revision);
+          return undefined;
+        });
+        if (conflicts) {
+          await this.repair(r, slot, mergeConflictFeedback(conflicts));
+          continue;
         }
 
         const accepted: Accepted = {
@@ -2264,20 +2464,6 @@ export class WorkflowEngine {
             ...(v.checks ? { checks: v.checks } : {}),
           },
         };
-        const patchPath = join(this.runDir(r), `${revision}.patch`);
-        const tmpPath = `${patchPath}.tmp`;
-        const fd = openSync(tmpPath, "w", PRIVATE_FILE_MODE);
-        try {
-          try {
-            writeWorkflowPatch(r.checkout, this.runDir(r), r.baseline, revision, fd);
-          } finally {
-            closeSync(fd);
-          }
-          renameSync(tmpPath, patchPath);
-        } finally {
-          rmSync(tmpPath, { force: true });
-        }
-
         r.accepted.push(accepted);
         Object.assign(slot, newSlot(), { state: "accepted" });
         delete slot.worker;
@@ -2285,13 +2471,12 @@ export class WorkflowEngine {
         delete slot.childRuns;
         delete slot.resumed;
         delete slot.candidate;
-        working = undefined;
         if (r.slots.every((other) => other.state === "accepted")) {
           r.status = "completed";
         }
         void this.save(r, "task_accepted", accepted);
-        await this.dispose(r, "finished");
-        await this.removeIdleLanes(r);
+        await this.disposeSlot(r, slot, "finished");
+        await this.serial(r, () => this.removeIdleLanes(r));
       }
     } catch (error) {
       if (this.closing || isTerminal(r.status) || r.status === "pausing" || r.status === "paused") {
@@ -2305,17 +2490,32 @@ export class WorkflowEngine {
         await this.dispose(r, "failed");
         return;
       }
-      const slot = working ?? r.slots[currentIndex(r)];
-      if (slot) this.restart(r, slot, diagnostic(error));
-      else this.failFatal(r, diagnostic(error));
-      await this.dispose(r, "failed");
+      this.restart(r, slot, diagnostic(error));
+      await this.afterRestart(r, slot);
+    }
+  }
+
+  /** Writes the patch from the workflow's baseline to an accepted revision. */
+  private writePatch(r: StoredRun, revision: string): void {
+    const patchPath = join(this.runDir(r), `${revision}.patch`);
+    const tmpPath = `${patchPath}.tmp`;
+    const fd = openSync(tmpPath, "w", PRIVATE_FILE_MODE);
+    try {
+      try {
+        writeWorkflowPatch(r.checkout, this.runDir(r), r.baseline, revision, fd);
+      } finally {
+        closeSync(fd);
+      }
+      renameSync(tmpPath, patchPath);
+    } finally {
+      rmSync(tmpPath, { force: true });
     }
   }
 
   private async repair(r: StoredRun, slot: TaskSlot, reason: string): Promise<void> {
     if (slot.repairsUsed >= r.plan.repairs) {
       this.restart(r, slot, reason);
-      await this.dispose(r, "failed");
+      await this.afterRestart(r, slot);
       return;
     }
     slot.repairsUsed++;
@@ -2324,7 +2524,7 @@ export class WorkflowEngine {
     slot.phase = "worker";
     delete slot.verifier;
     delete slot.childRuns?.verifier;
-    const bucket = this.sessions.get(r.id);
+    const bucket = this.sessions.get(slot);
     if (bucket?.verifier) {
       const oldVerifier = bucket.verifier;
       delete bucket.verifier;

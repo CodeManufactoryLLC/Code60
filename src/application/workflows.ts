@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { z } from "zod";
 import {
   branchNameSchema,
+  isStagedWorkflow,
   parseWorkflowRequest,
   type WorkflowDraft,
   type WorkflowDraftReply,
@@ -714,6 +715,8 @@ export class DesktopWorkflows {
         autoApprove: record.definition.autoApprove,
         turnTimeoutMinutes: record.definition.turnTimeoutMinutes ?? 0,
         workflowTimeoutMinutes: record.definition.workflowTimeoutMinutes ?? 0,
+        // A plan with stages merges its lanes into the workflow's own branch (KB-ARCH-017).
+        ...(isStagedWorkflow(record.definition.tasks) ? { integrationBranch: record.branch } : {}),
       });
       this.snapshot(record, result);
       await this.save();
@@ -1005,7 +1008,7 @@ export class DesktopWorkflows {
         nextSnapshot = engine.answer(runId, request.questionId, request.answer);
         break;
       case "message":
-        nextSnapshot = engine.message(runId, request.message);
+        nextSnapshot = engine.message(runId, request.message, request.task);
         break;
     }
     this.snapshot(record, nextSnapshot);

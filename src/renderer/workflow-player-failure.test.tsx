@@ -59,3 +59,93 @@ describe("workflow failure", () => {
     expect(html).not.toContain("Could not finish the workflow.");
   });
 });
+
+describe("workflow with stages", () => {
+  const staged = (decisions: object[], extra: object = {}) => {
+    const tasks = [
+      {
+        name: "Build API",
+        instructions: "I",
+        verify: "V",
+        checks: [],
+        id: "T1",
+        stage: 1,
+        lane: "Lane A",
+      },
+      {
+        name: "Build page",
+        instructions: "I",
+        verify: "V",
+        checks: [],
+        id: "T2",
+        stage: 1,
+        lane: "Lane B",
+      },
+    ];
+    const record = {
+      id: "workflow-2",
+      name: "Feature",
+      repository: "/repo",
+      worktree: "/repo-worktree",
+      branch: "code60/feature",
+      baseline: "a".repeat(40),
+      definition: { name: "Feature", tasks },
+      state: "submitted",
+      createdAt: "2026-12-08T12:00:00.000Z",
+      snapshot: {
+        status: "running",
+        activeTaskIndex: 0,
+        tasks: [
+          { index: 0, name: "Build API", state: "needs_input" },
+          { index: 1, name: "Build page", state: "implementing" },
+        ],
+        accepted: [],
+        attempts: [],
+        decisions,
+        ...extra,
+      },
+    } as unknown as WorkflowRecord;
+    return renderToStaticMarkup(
+      <WorkflowPlayer
+        api={{} as ApplicationClient}
+        record={record}
+        providerLabel="Claude"
+        active
+        polling={false}
+        connected
+        actionError=""
+        activity={{ events: [], trimmed: false, clock: emptyWorkflowClock }}
+        busy=""
+        act={async () => true}
+      />,
+    );
+  };
+
+  it("shows each task's stage and lane and marks every task being worked on", () => {
+    const html = staged([]);
+    expect(html).toContain("<span>Stage 1, Lane A</span>");
+    expect(html).toContain("<span>Stage 1, Lane B</span>");
+    expect(html.match(/data-current="true"/g)).toHaveLength(2);
+  });
+
+  it("shows every open question with the task that asked it", () => {
+    const html = staged([
+      { id: "q1", text: "Which color?", taskIndex: 0 },
+      {
+        id: "q2",
+        text: "Allow the edit?",
+        taskIndex: 1,
+        options: [{ id: "allow", name: "Allow once" }],
+      },
+    ]);
+    expect(html).toContain('<label for="q1">Build API: Which color?</label>');
+    expect(html).toContain('<label for="q2">Build page: Allow the edit?</label>');
+    expect(html).toContain(">Allow once<");
+    expect(html.match(/Send answer/g)).toHaveLength(2);
+  });
+
+  it("still shows the single question of a workflow saved before questions were listed", () => {
+    const html = staged([], { decisions: undefined, decision: { id: "q0", text: "Proceed?" } });
+    expect(html).toContain('<label for="q0">Proceed?</label>');
+  });
+});

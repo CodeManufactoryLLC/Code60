@@ -29,7 +29,7 @@ tags:
 
 # ADR: Parallel Workflows with a Coordinator Role
 
-Status: proposed 2026-12-07. Phases 1 to 3 are implemented, still one task at a time. The work is sequenced in [parallel-workflows-plan.md](../../../ad-hoc-plans/parallel-workflows-plan.md).
+Status: proposed 2026-12-07. Phases 1 to 4 are implemented; the coordinator (2.6) and running a spec (2.8) are not. The work is sequenced in [parallel-workflows-plan.md](../../../ad-hoc-plans/parallel-workflows-plan.md).
 
 ## 1. Context and motivation
 
@@ -59,7 +59,7 @@ Status: proposed 2026-12-07. Phases 1 to 3 are implemented, still one task at a 
 - At a stage barrier each live lane is brought up to the integration tip before its next task starts.
 - Only the engine creates and removes worktrees. A lane worktree is removed when the lane's last task has merged. When the workflow ends early, lanes whose work is all merged are removed and a lane with a task in progress is kept, because it holds unmerged work.
 - This needs an exception to core's rule against commits, merges and worktree removal. The owner approved it on 2026-12-07 for a workflow's own `code60/workflow-*` branches and worktrees only; `src/core/AGENTS.md` and `src/git/AGENTS.md` record it.
-- Each slot holds the writer lock (K6) of its lane worktree while it runs. The person reviews only the integration branch.
+- The workflow holds one writer lock (K6) over its checkout and its lanes folder while it runs. The person reviews only the integration branch.
 
 ### 2.4 Merge on accept
 
@@ -69,7 +69,7 @@ Status: proposed 2026-12-07. Phases 1 to 3 are implemented, still one task at a 
 
 ### 2.5 Admission
 
-- The `maxParallel` queue moves into the kernel (K6) as `createAdmission`. Chats keep one queue per dispatch, as before; whether workflows share a queue with them is open.
+- The `maxParallel` queue moves into the kernel (K6) as `createAdmission`. Chats keep one queue per dispatch, as before. Each workflow has its own queue, 4 by default.
 - Verifier and coordinator turns count against the same limit.
 
 ### 2.6 Coordinator role
@@ -92,7 +92,7 @@ Status: proposed 2026-12-07. Phases 1 to 3 are implemented, still one task at a 
 
 - Each child run records its task id, role and worktree. Workflow events carry a task id. The `workflow` field of the parent record holds the slots; records saved with the single cursor still load as a one-lane workflow.
 - The snapshot's task rows gain `id`, `stage`, `lane` and `needs`. `decision` becomes a list; `answer` already names a question id. `message` gains an optional task target and otherwise reaches every running task.
-- Pause, resume and cancel apply to every slot. The workflow is `paused` when every slot has stopped.
+- Pause, resume and cancel apply to every slot. The workflow is `paused` when every slot has stopped. It is `needs_input` only when a task waits for an answer and no other task can run.
 - If a task runs out of repairs, the other tasks of its stage finish and merge, the next stage does not start, and the workflow waits for recover or revise.
 
 ### 2.8 Running a spec's plan

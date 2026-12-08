@@ -1,6 +1,38 @@
-import type { WorkflowDraft } from "../bridge/index.js";
+import type { WorkflowDraft, WorkflowSnapshot } from "../bridge/index.js";
 
 export type WorkflowTaskDraft = WorkflowDraft["tasks"][number];
+
+/** "Stage 2, Lane A" for a task of a plan with stages; empty for other plans. */
+export const workflowTaskPlace = (
+  task: { stage?: number | undefined; lane?: string | undefined } | undefined,
+): string =>
+  task?.stage === undefined ? "" : `Stage ${task.stage}${task.lane ? `, ${task.lane}` : ""}`;
+
+/** True while a task is being worked on or waits for an answer. */
+export const workflowTaskIsCurrent = (state: string | undefined): boolean =>
+  ["implementing", "verifying", "repairing", "needs_input", "pausing", "paused"].includes(
+    state ?? "",
+  );
+
+type Decision = NonNullable<WorkflowSnapshot["decision"]>;
+export type WorkflowOpenDecision = Decision & { task: string };
+
+/**
+ * Every question that waits for an answer, each with the name of the task that asked it when
+ * more than one task could have. A workflow saved before questions were listed has one.
+ */
+export function workflowOpenDecisions(
+  snapshot: Pick<WorkflowSnapshot, "decision" | "decisions"> | undefined,
+  tasks: readonly { name: string }[],
+): WorkflowOpenDecision[] {
+  const listed = snapshot?.decisions;
+  if (listed?.length)
+    return listed.map(({ taskIndex, ...decision }) => ({
+      ...decision,
+      task: tasks.length > 1 ? (tasks[taskIndex]?.name ?? "") : "",
+    }));
+  return snapshot?.decision ? [{ ...snapshot.decision, task: "" }] : [];
+}
 
 export const emptyWorkflowTask = (): WorkflowTaskDraft => ({
   name: "",

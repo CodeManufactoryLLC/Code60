@@ -325,6 +325,33 @@ it("streams events, completes with accepted diff, supports pause/resume, and can
   expect(await readFile(join(record.worktree, "file.txt"), "utf8")).toBe("updated\n");
 });
 
+it("runs a plan with stages in a lane worktree and merges it into the workflow's branch", async () => {
+  const f = await fixture();
+  const staged = {
+    ...f.draft.tasks[0],
+    id: "T1",
+    stage: 1,
+    lane: "Lane A",
+  } as WorkflowDraft["tasks"][number];
+  const record = await f.start({ tasks: [staged] });
+  expect(record.snapshot?.tasks[0]).toMatchObject({ id: "T1", stage: 1, lane: "Lane A" });
+  await vi.waitFor(() => expect(f.workerPrompts()).toBe(1));
+  // The worker is in the lane's worktree, which holds the files saved in the project.
+  const lane = f.startedSpecs[0]?.cwd ?? "";
+  expect(lane).not.toBe(record.worktree);
+  expect(await readFile(join(lane, "new.txt"), "utf8")).toBe("untracked\n");
+  f.release();
+  await vi.waitFor(async () => {
+    const read = (await f.service.request({ action: "read", id: record.id })) as WorkflowRead;
+    expect(read.record.snapshot?.status).toBe("completed");
+  });
+  expect(await readFile(join(record.worktree, "file.txt"), "utf8")).toBe("updated\n");
+  expect(await readFile(join(f.repo, "file.txt"), "utf8")).toBe("saved\n");
+  await vi.waitFor(() =>
+    expect(git(f.repo, "branch", "--format=%(refname:short)")).not.toContain("-lane-"),
+  );
+});
+
 it("lists available providers and cancels running workflows cleanly", async () => {
   const f = await fixture();
   const list = (await f.service.request({ action: "list" })) as WorkflowList;

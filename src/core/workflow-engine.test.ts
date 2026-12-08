@@ -857,40 +857,17 @@ describe("WorkflowEngine", () => {
             prompts.push(prompt);
             const file = join(spec.cwd, "file.txt");
             const conflicted = readFileSync(file, "utf8").includes("<<<<<<<");
-            // While T2 is worked on, the same line changes on the integration branch, as it
-            // does when a task of another lane is accepted. T2 resolves the conflict when asked.
-            if (name === "T2" && !conflicted) {
-              const integration = join(stateDir, runId, "worktree");
-              writeFileSync(join(integration, "file.txt"), "other lane\n");
-              execFileSync("git", [
-                "-C",
-                integration,
-                "-c",
-                "user.name=Test",
-                "-c",
-                "user.email=test@example.invalid",
-                "commit",
-                "-qam",
-                "other lane",
-              ]);
-            }
+            // Both lanes change the same line at the same time; the second one to be accepted
+            // conflicts and resolves it when asked.
             writeFileSync(file, conflicted ? "both\n" : `${name}\n`);
           }
           reply(emit, prompt);
         });
-        let runId = "";
         engine = new WorkflowEngine(stateDir, agents, resolveProvider, undefined, {
           git: createGit(),
         });
         const tasks = [task("T1", 1, "Lane A"), task("T2", 1, "Lane B")];
-        const run = await engine.start(
-          plan("conflict", {
-            workspace: "worktree",
-            tasks,
-            idempotencyKey: "conflict",
-          }),
-        );
-        runId = run.runId;
+        const run = await engine.start(plan("conflict", { workspace: "worktree", tasks }));
         await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
         await engine.close();
 
@@ -953,6 +930,242 @@ describe("WorkflowEngine", () => {
             plan("no-merge", { workspace: "worktree", tasks: [task("T1", 1, "Lane A")] }),
           ),
         ).rejects.toThrow("Workflows with stages need Git that can commit, merge");
+      });
+
+      describe("several tasks at the same time (KB-ARCH-017 section 2.2)", () => {
+        const stageOfTwo = [
+          task("T1", 1, "Lane A"),
+          task("T2", 1, "Lane B"),
+          task("T3", 2, "Lane A", ["T1", "T2"]),
+        ];
+        const taskOf = (prompt: string) => /Task (T\d)/.exec(prompt)?.[1] ?? "";
+        const worker = (prompt: string) => prompt.includes("Implement the assigned task");
+        const parallelEngine = (agents: Agents, options: object = {}) =>
+          new WorkflowEngine(stateDir, agents, resolveProvider, undefined, {
+            git: createGit(),
+            ...options,
+          });
+
+        it("works on the tasks of a stage together and starts the next stage after all are accepted", async () => {
+          const open = new Set<string>();
+          const seen: string[][] = [];
+          let both: () => void = () => {};
+          const together = new Promise<void>((resolve) => {
+            both = resolve;
+          });
+          const { agents } = createStubAgents(async ({ prompt, emit }) => {
+            if (worker(prompt)) {
+              open.add(taskOf(prompt));
+              seen.push([...open].sort());
+              // Stage one finishes only if both of its workers are in a turn at once.
+              if (open.has("T1") && open.has("T2")) both();
+              if (taskOf(prompt) !== "T3") await together;
+              open.delete(taskOf(prompt));
+            }
+            reply(emit, prompt);
+          });
+          engine = parallelEngine(agents);
+          const run = await engine.start(
+            plan("together", { workspace: "worktree", tasks: stageOfTwo }),
+          );
+          await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+          expect(seen).toContainEqual(["T1", "T2"]);
+          // T3 never ran beside a task of stage one.
+          expect(seen.filter((names) => names.includes("T3"))).toEqual([["T3"]]);
+        });
+
+        it("keeps to maxParallel", async () => {
+          let open = 0;
+          let most = 0;
+          const { agents } = createStubAgents(async ({ prompt, emit }) => {
+            open++;
+            most = Math.max(most, open);
+            await Promise.resolve();
+            open--;
+            reply(emit, prompt);
+          });
+          engine = parallelEngine(agents, { maxParallel: 1 });
+          const run = await engine.start(
+            plan("limit", { workspace: "worktree", tasks: stageOfTwo }),
+          );
+          await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+          expect(most).toBe(1);
+        });
+
+        it("keeps working on the other tasks while one waits for an answer", async () => {
+          let release: () => void = () => {};
+          const held = new Promise<void>((resolve) => {
+            release = resolve;
+          });
+          let asked = false;
+          const prompts: string[] = [];
+          const { agents } = createStubAgents(async ({ prompt, emit }) => {
+            prompts.push(prompt);
+            if (worker(prompt) && taskOf(prompt) === "T1" && !asked) {
+              asked = true;
+              return void emit({
+                type: "message",
+                text: JSON.stringify({ kind: "question", question: "Which color?" }),
+              });
+            }
+            if (worker(prompt) && taskOf(prompt) === "T2") await held;
+            reply(emit, prompt);
+          });
+          engine = parallelEngine(agents);
+          const run = await engine.start(
+            plan("question", { workspace: "worktree", tasks: stageOfTwo }),
+          );
+          // T1 asked, T2 is still being worked on: the workflow runs and shows the question.
+          await until(() =>
+            expect(engine?.status(run.runId)).toMatchObject({
+              status: "running",
+              decision: { text: "Which color?" },
+              decisions: [{ text: "Which color?", taskIndex: 0 }],
+              tasks: [{ state: "needs_input" }, { state: "implementing" }, { state: "pending" }],
+            }),
+          );
+          // Guidance can go to one task; a task that is accepted takes none.
+          engine.message(run.runId, "Use tabs", 0);
+          release();
+          // Once T2 is accepted nothing else can run, so the workflow needs input.
+          await until(() =>
+            expect(engine?.status(run.runId)).toMatchObject({
+              status: "needs_input",
+              tasks: [{ state: "needs_input" }, { state: "accepted" }, { state: "pending" }],
+            }),
+          );
+          const decision = engine.status(run.runId).decision;
+          expect(() => engine?.message(run.runId, "Too late", 1)).toThrow(
+            "This task is not waiting for or doing work.",
+          );
+          engine.answer(run.runId, decision?.id ?? "", "Blue");
+          await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+          const guided = prompts.filter((prompt) => prompt.includes("Use tabs"));
+          expect(guided.length).toBeGreaterThan(0);
+          expect(guided.every((prompt) => taskOf(prompt) === "T1")).toBe(true);
+        });
+
+        it("lets the rest of the stage finish when a task fails, and does not start the next stage", async () => {
+          let release: () => void = () => {};
+          const held = new Promise<void>((resolve) => {
+            release = resolve;
+          });
+          const workers: string[] = [];
+          const { agents } = createStubAgents(async ({ prompt, emit, spec }) => {
+            if (worker(prompt)) {
+              workers.push(taskOf(prompt));
+              writeFileSync(join(spec.cwd, `${taskOf(prompt)}.txt`), "work\n");
+              if (taskOf(prompt) === "T2") await held;
+              return reply(emit, prompt);
+            }
+            emit({
+              type: "message",
+              text: JSON.stringify(
+                prompt.includes("Task T1")
+                  ? { kind: "verdict", decision: "reject", reason: "T1 is wrong" }
+                  : { kind: "verdict", decision: "accept", reason: "good" },
+              ),
+            });
+          });
+          engine = parallelEngine(agents);
+          const run = await engine.start(
+            plan("stage-failure", {
+              workspace: "worktree",
+              tasks: stageOfTwo,
+              repairs: 0,
+              retries: 0,
+            }),
+          );
+          await until(() => expect(engine?.status(run.runId).tasks[0]?.state).toBe("failed"));
+          expect(engine.status(run.runId).status).toBe("running");
+          release();
+          await until(() => expect(engine?.status(run.runId).status).toBe("failed"));
+          expect(engine.status(run.runId)).toMatchObject({
+            reason: "T1 is wrong Fresh-session retry limit reached.",
+            tasks: [{ state: "failed" }, { state: "accepted" }, { state: "pending" }],
+          });
+          expect(workers).not.toContain("T3");
+          await engine.close();
+          const record = readRecord(run.runId);
+          // T2 was merged; the lane of the failed task keeps its unmerged work.
+          expect(existsSync(join(record.worktree, "T2.txt"))).toBe(true);
+          expect(existsSync(join(record.worktree, "T1.txt"))).toBe(false);
+          expect(Object.keys(record.workflow.lanes)).toEqual(["Lane A"]);
+          expect(existsSync(join(record.workflow.lanes["Lane A"].path, "T1.txt"))).toBe(true);
+        });
+
+        it("merges into the caller's branch when the plan names it, keeping files saved there", async () => {
+          const checkout = join(dir, "caller");
+          execFileSync("git", [
+            "-C",
+            repo,
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "code60/caller",
+            checkout,
+          ]);
+          writeFileSync(join(checkout, "saved.txt"), "not committed\n");
+          const sawSaved: boolean[] = [];
+          const { agents } = createStubAgents(async ({ prompt, emit, spec }) => {
+            if (worker(prompt)) {
+              sawSaved.push(existsSync(join(spec.cwd, "saved.txt")));
+              writeFileSync(join(spec.cwd, `${taskOf(prompt)}.txt`), "work\n");
+            }
+            reply(emit, prompt);
+          });
+          engine = parallelEngine(agents);
+          const run = await engine.start(
+            plan("caller-branch", {
+              repository: checkout,
+              integrationBranch: "code60/caller",
+              tasks: stageOfTwo,
+            }),
+          );
+          await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+          await engine.close();
+          expect(sawSaved).toEqual([true, true, true]);
+          for (const name of ["T1", "T2", "T3", "saved"])
+            expect(existsSync(join(checkout, `${name}.txt`))).toBe(true);
+          expect(laneDirs(run.runId)).toEqual([]);
+          expect(branches()).toEqual(["code60/caller"]);
+        });
+
+        it("pauses and resumes every task that was being worked on", async () => {
+          let hold = true;
+          const inTurn = new Set<string>();
+          const { agents, started } = createStubAgents(async ({ prompt, emit, sessionId }) => {
+            if (worker(prompt) && hold) {
+              inTurn.add(taskOf(prompt));
+              await until(() => {
+                if (started.find((item) => item.sessionId === sessionId)?.stopped !== true)
+                  throw new Error("not stopped yet");
+              });
+              return "cancelled";
+            }
+            reply(emit, prompt);
+          });
+          engine = parallelEngine(agents);
+          const run = await engine.start(
+            plan("pause-all", { workspace: "worktree", tasks: stageOfTwo }),
+          );
+          await until(() => expect([...inTurn].sort()).toEqual(["T1", "T2"]));
+          const paused = await engine.pause(run.runId);
+          expect(paused).toMatchObject({
+            status: "paused",
+            tasks: [{ state: "paused" }, { state: "paused" }, { state: "pending" }],
+          });
+          expect(started.every((item) => item.stopped)).toBe(true);
+          hold = false;
+          engine.resume(run.runId);
+          await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+          const resumed = readLedger(run.runId).filter(
+            (event: { kind: string }) => event.kind === "session_started",
+          );
+          // Each of the two tasks got a fresh worker session after the pause.
+          expect(resumed.length).toBeGreaterThanOrEqual(4);
+        });
       });
 
       it("refuses stages in the project folder and needs that do not point to an earlier stage", async () => {

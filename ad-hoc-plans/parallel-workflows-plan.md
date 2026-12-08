@@ -12,8 +12,8 @@ short series, and each must pass `npm run check:pr`.
 
 ## Status (2026-12-07)
 
-- Implemented, not yet merged: Phases 1, 2 and 3.
-- Not started: Phases 4 to 6. Phases 5 and 6 each need a billed eval run.
+- Implemented, not yet merged: Phases 1 to 4.
+- Not started: Phases 5 and 6. Each needs a billed eval run.
 
 ## Core rule exception (2026-12-07)
 
@@ -102,6 +102,25 @@ Every phase before Phase 4 keeps running one task at a time, so each can ship al
   `npm run generate:capabilities && npm run kb:check`.
 - Done when: tasks of one stage run at the same time under the limit, and restart in
   mid-stage resumes every slot.
+- Implemented. Notes:
+  - The workflow is `running` while any task is worked on or could start. It is
+    `needs_input` only when a task waits for an answer and nothing else can run. A task
+    that waits shows `needs_input` in its own row either way.
+  - Each workflow has its own limit (`maxParallel`, default 4). It is not shared with
+    chat workers.
+  - The workflow holds one writer lock over its checkout and its lanes folder for as long
+    as it runs, and a per-workflow queue runs lane and merge steps one at a time. The ADR
+    said one lock per lane; this is simpler and no other writer uses those folders.
+  - Known limit: when every place is taken, time one task spends waiting for a permission
+    answer counts as active time while another task waits for a place.
+  - A pause saves one workspace snapshot per task being worked on, so each resumed worker
+    is told what changed in its own lane.
+  - The application passes its own `code60/workflow-*` branch as `integrationBranch`. The
+    engine first commits the saved files in that checkout to the branch, so lanes start
+    with them.
+  - This repository has no workflow MCP tools, so that item did not apply.
+  - The player shows each task's stage and lane and one answer form per open question. It
+    has no stage and lane grid yet; Phase 6 adds one on the Specs Plan tab.
 
 ### Phase 5: coordinator role
 
