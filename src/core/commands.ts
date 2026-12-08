@@ -1,5 +1,12 @@
 import type { ChangedFile, Git } from "../git/index.js";
 import { type Clock, sleep } from "./clock.js";
+import {
+  type DiffTarget,
+  diff,
+  diffTarget,
+  pausedAfterRestart,
+  WorkspaceError,
+} from "./kernel/index.js";
 import { type Processes, recordedAgentAlive } from "./processes.js";
 import { assertRunId, type RecordStore } from "./records.js";
 import { ACTIVE_STATUSES, RefusedError, type RunRecord } from "./types.js";
@@ -19,7 +26,10 @@ export interface ListedRun {
   agentCommandLine?: string;
 }
 
-/** Marks active runs whose owning process is gone as `interrupted`. Returns how many changed. */
+/**
+ * Marks active runs whose owning process is gone as `interrupted`, or as `paused` when the owner
+ * died while pausing them (KB-ARCH-013 section 2.8). Returns how many changed.
+ */
 export async function markInterrupted(
   deps: Pick<CommandDeps, "store" | "clock" | "processes">,
   records: RunRecord[],
@@ -29,16 +39,24 @@ export async function markInterrupted(
     if (!ACTIVE_STATUSES.has(record.status)) continue;
     const ownerAlive = deps.processes.isAlive(record.ownerPid);
     if (ownerAlive) continue;
-    const reason = `the owning process (PID ${record.ownerPid}) is gone`;
-    record.status = "interrupted";
-    record.reason = reason;
     const at = deps.clock.now().toISOString();
+    let reason = `the owning process (PID ${record.ownerPid}) is gone`;
+    if (record.pausing === undefined) record.status = "interrupted";
+    else {
+      // A pause cut short by a restart still ends as paused, and never starts on its own.
+      reason = `paused; ${reason}`;
+      record.pause = { at, ...pausedAfterRestart(record.status) };
+      record.status = "paused";
+      delete record.pausing;
+      delete record.pendingPermissions;
+    }
+    record.reason = reason;
     await deps.store.save(record);
     await deps.store.appendEvent({
       runId: record.id,
       at,
       type: "status",
-      status: "interrupted",
+      status: record.status,
       reason,
     });
     changed += 1;
@@ -72,25 +90,21 @@ async function readRun(deps: CommandDeps, id: string): Promise<RunRecord> {
   return record;
 }
 
-export interface PreparedDiff {
-  readonly worktree: string;
-  readonly base: string;
-}
+export type PreparedDiff = DiffTarget;
 
 /** Reconciles lifecycle state before an expensive, independently cancellable read. */
 export async function prepareDiff(deps: CommandDeps, id: string): Promise<PreparedDiff> {
   const record = await readRun(deps, id);
-  if (record.discardedAt !== undefined) throw new RefusedError(`run ${id} was discarded`);
-  if (record.base === null) {
-    throw new RefusedError(
-      `run ${id} ran directly in ${record.worktree} without a worktree, so there is no separate diff; review the changes in that directory`,
-    );
+  try {
+    return diffTarget(record);
+  } catch (error) {
+    if (error instanceof WorkspaceError) throw new RefusedError(error.message);
+    throw error;
   }
-  return { worktree: record.worktree, base: record.base };
 }
 
 export function executeDiff(git: Git, target: PreparedDiff, signal?: AbortSignal): Promise<string> {
-  return git.diff(target.worktree, target.base, signal);
+  return diff(git, target, signal);
 }
 
 export interface DiscardResult {

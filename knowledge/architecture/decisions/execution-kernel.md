@@ -31,7 +31,7 @@ tags:
 
 # ADR: Execution Kernel in src/core
 
-Status: accepted 2026-12-04. Phases 0 to 3 are authorized and implemented; later phases are not authorized. The work is sequenced in [execution-kernel-plan.md](../../../ad-hoc-plans/execution-kernel-plan.md).
+Status: accepted 2026-12-04. Phases 0 to 6 are authorized; Phases 7 and 8 are not. Phases 0 to 6 are implemented (Phases 4 to 6: active time, workspace, pause and resume). The work is sequenced in [execution-kernel-plan.md](../../../ad-hoc-plans/execution-kernel-plan.md).
 
 ## 1. Context and motivation
 

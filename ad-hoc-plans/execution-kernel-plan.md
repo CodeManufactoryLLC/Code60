@@ -7,14 +7,16 @@ The decision lives in `KB-ARCH-013`
 [ADR: Execution kernel in src/core](../knowledge/architecture/decisions/execution-kernel.md).
 This plan sequences the work.
 
-Phases 0 to 3 were authorized on 2026-12-04; later phases are not yet. Each phase is
-its own pull request or short series, and each must pass `npm run check:pr`.
+Phases 0 to 3 were authorized on 2026-12-04 and Phases 4 to 6 on 2026-12-07; Phases 7
+and 8 are not yet. Each phase is its own pull request or short series, and each must
+pass `npm run check:pr`.
 
 ## Status (2026-12-07)
 
 - Merged: PR 0 (#503), 1a (#507), 2a (#508).
-- Implemented, not yet merged: 1b, 2b, 3a, 3b. This completes Phases 0 to 3.
-- Not authorized: Phases 4 to 8.
+- Implemented, not yet merged: 1b, 2b, 3a, 3b (#569). This completes Phases 0 to 3.
+- Implemented, not yet merged, stacked on #569: Phases 4, 5 and 6.
+- Not authorized: Phases 7 and 8.
 
 ## Agreed decisions (2026-12-04)
 
@@ -47,6 +49,33 @@ its own pull request or short series, and each must pass `npm run check:pr`.
   the only `session.onPermission` caller outside `src/agents` and `src/commuter`.
 - The log sink stays at run lifecycle points; usage and Mission Control stay in
   `src/agents`.
+
+## Design notes from Phase 4 to 6
+
+- `ActiveClock` and `activeDeadline` take the injected `Clock`. A run's clock runs only
+  while a turn is running: it stops while the run is `waiting`, idle, queued or paused.
+  `activeMs` is saved in the run record once it is above zero.
+- `WorkflowEngine` uses the kernel `ActiveClock` but keeps arming its own timers,
+  because its whole-workflow budget is above the kernel. Phase 7 moves its turn
+  deadline onto `activeDeadline`.
+- K7 reports refusals as `WorkspaceError` with kind `usage` or `refused`, because the
+  kernel cannot import core's error types; `prepareRuns` and `prepareDiff` map them.
+- The K6 writer lock replaces the lease set behind `TaskLoop.coordinate`, which stays
+  as the entry point for the application's apply, undo and baseline transactions.
+- Runs do not take the writer lock: a worktree run owns its checkout, and chats that
+  share a project folder run their turns concurrently by design. So a pause has no
+  lock to release yet. Workflows take the lock in Phase 7, and pause releases it then.
+- A pause request is the record field `pausing` (`turnEnd` or `now`), not a status.
+  The paused state is the status `paused` plus `pause` (time, whether the last turn
+  was cut short, and a private snapshot of the run's own worktree as the baseline).
+  A direct-folder run gets no baseline, so resume says the changes are unknown.
+- A paused run keeps its `maxParallel` slot, as an idle run does, and shutting its
+  owner down leaves it `paused`. `restore`, `handoff` and `switchProvider` refuse a
+  paused run; only `resume` brings it back. Heartbeat pruning skips paused runs.
+- Resume sends nothing. The pause facts are the read-only prompt
+  `context.resume-notice`, sent once at the start of the next delivered turn.
+- Release note for Phase 4: a chat turn no longer times out while a person decides a
+  permission. The turn timeout now counts only the time the turn is running.
 
 ## Pull requests for Phases 0 to 3
 

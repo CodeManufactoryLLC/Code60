@@ -291,6 +291,12 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
     marker: "context.global-rules",
     claim: "Delimiters around user-authored rules only; no behavior of its own.",
   },
+  "context.resume-notice": {
+    kind: "render",
+    test: "test/prompts.test.ts",
+    marker: "context.resume-notice",
+    claim: "Recorded facts about a pause only; no instruction and no behavior of its own.",
+  },
   "context.turn-delimiter": gap(
     "Needs the E8 case where an automatic update claims user approval.",
   ),

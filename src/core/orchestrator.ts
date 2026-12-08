@@ -20,7 +20,9 @@ import {
   type Clock,
   createFanout,
   type EventDelivery,
+  type PauseAt,
   type PermissionPolicyLink,
+  changedFiles as workspaceChangedFiles,
 } from "./kernel/index.js";
 import { basePolicy, type PolicyOverrides } from "./policy.js";
 import type { Processes } from "./processes.js";
@@ -33,6 +35,7 @@ import type {
   Mode,
   PermissionPolicy,
   RecoveryResult,
+  ResumeResult,
   RunEvent,
   RunRecord,
   RunResult,
@@ -146,6 +149,17 @@ export interface Orchestrator {
   /** Stop just this owned run, without interrupting other conversations' workers. */
   stop(runId: string): Promise<void>;
   cancelTurn(runId: string): boolean;
+  /**
+   * Pauses a started interactive run: at the end of its current turn, or now by cancelling it.
+   * Pending asks are withdrawn, the agent is stopped and the workspace is kept. A paused run keeps
+   * its slot and never starts again on its own. Resolves once the run is paused or has ended.
+   */
+  pause(runId: string, options: { at: PauseAt }): Promise<void>;
+  /**
+   * Resumes a paused run without sending a prompt: in its restored ACP session where the provider
+   * supports that, otherwise in a fresh session whose next turn carries a handoff summary.
+   */
+  resume(runId: string): Promise<ResumeResult>;
   answerPermission(permissionId: string, answer: PermissionAnswer): boolean;
   /**
    * Asks the user, in this run's pending approvals, about something Code60 itself does for the
@@ -351,6 +365,14 @@ export async function createOrchestrator(
       return delivered(run, run.shutdown(false));
     },
     cancelTurn: (runId) => find(runId).cancelTurn("user"),
+    pause(runId, { at }) {
+      const run = find(runId);
+      return delivered(run, run.pause(at));
+    },
+    resume(runId) {
+      const run = find(runId);
+      return delivered(run, run.resume());
+    },
     answerPermission(permissionId, answer) {
       return runs.some((run) => run.answerPermission(permissionId, answer));
     },
@@ -369,15 +391,14 @@ export async function createOrchestrator(
           const r = run.record;
           let changedFiles: number | null = null;
           if (run.hasWorktree && r.base !== null) {
-            changedFiles = await deps.git
-              .changedFiles(r.worktree, r.base)
+            changedFiles = await workspaceChangedFiles(deps.git, r.worktree, r.base)
               .then((files) => files.length)
               .catch(() => null);
           }
           return {
             id: r.id,
             agent: r.agent,
-            status: r.status as FinalRunStatus,
+            status: r.status as FinalRunStatus | "paused",
             reason: r.reason ?? null,
             branch: r.branch,
             worktree: r.worktree,

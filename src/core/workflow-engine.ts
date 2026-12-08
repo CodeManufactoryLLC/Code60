@@ -30,7 +30,7 @@ import {
 } from "../contracts/index.js";
 import { PRIVATE_DIRECTORY_MODE, PRIVATE_FILE_MODE } from "../platform/index.js";
 import { isBuiltinCodebaseSearchPermission } from "./codebase-chunker.js";
-import { bindPermissions } from "./kernel/index.js";
+import { ActiveClock, bindPermissions, systemClock } from "./kernel/index.js";
 import { type SessionResourceFactory, sessionResourceAgents } from "./session-resources.js";
 import {
   resolveWorkflowRepository,
@@ -122,28 +122,6 @@ interface StoredRun {
   attempts: string[];
   /** Milliseconds spent running, excluding pauses and waits for operator input. */
   activeMs?: number;
-}
-
-/**
- * Accumulates a run's active time. It advances only while the run is driven
- * and running, so pauses, questions and permission waits never count.
- */
-class ActiveClock {
-  private since: number | null = null;
-  constructor(private spent: number) {}
-  get elapsed(): number {
-    return this.spent + (this.since === null ? 0 : Date.now() - this.since);
-  }
-  get running(): boolean {
-    return this.since !== null;
-  }
-  set(running: boolean): void {
-    if (running && this.since === null) this.since = Date.now();
-    if (!running && this.since !== null) {
-      this.spent += Date.now() - this.since;
-      this.since = null;
-    }
-  }
 }
 
 interface ActiveTurn {
@@ -397,7 +375,7 @@ export class WorkflowEngine {
   private clock(r: StoredRun): ActiveClock {
     let clock = this.clocks.get(r.id);
     if (!clock) {
-      clock = new ActiveClock(r.activeMs ?? 0);
+      clock = new ActiveClock(systemClock, r.activeMs ?? 0);
       this.clocks.set(r.id, clock);
     }
     return clock;

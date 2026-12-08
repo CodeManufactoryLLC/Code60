@@ -263,6 +263,56 @@ export const GLOBAL_RULES_LIMIT = 8_000;
 export const GLOBAL_RULES_TEMPLATE =
   "--- Global rules (set by the user for every agent) ---\n{{rules}}\n--- End global rules ---";
 
+/** What a resumed agent is told about the pause, before the user's next request. Facts only. */
+export const RESUME_NOTICE_TEMPLATE =
+  "--- Code60 run notice (not written by the user) ---\nCode60 paused this run at {{pausedAt}} and has now resumed it. {{session}} {{lastTurn}}\n{{changes}}\n--- End run notice ---";
+
+export const RESUME_NOTICE_PARTS = {
+  restored: "This is the same agent session as before the pause.",
+  fresh:
+    "The earlier agent session could not be restored, so this is a new session that starts from a summary of the earlier work.",
+  cutShort: "The turn that was running when the run paused was cancelled before it finished.",
+  complete: "No turn was running when the run paused.",
+  unknown: "Code60 could not determine which files changed while the run was paused.",
+  none: "No files in the worktree changed while the run was paused.",
+  some: "Files in the worktree that changed while the run was paused ({{count}}):",
+} as const;
+
+export interface ResumeNotice {
+  /** When the run was paused, as an ISO 8601 timestamp. */
+  pausedAt: string;
+  turnCutShort: boolean;
+  restored: boolean;
+  /** Paths that changed while paused, possibly clipped; absent when that is unknown. */
+  changed?: readonly string[];
+  /** The full number of changed files when `changed` is clipped. */
+  changedCount?: number;
+}
+
+/** The pause notice as Code60 sends it at the start of the first turn after a resume. */
+export function renderResumeNotice(notice: ResumeNotice): string {
+  const parts = RESUME_NOTICE_PARTS;
+  const changed = notice.changed;
+  const count = notice.changedCount ?? changed?.length ?? 0;
+  const changes =
+    changed === undefined
+      ? parts.unknown
+      : count === 0
+        ? parts.none
+        : [
+            parts.some.replace("{{count}}", () => String(count)),
+            ...changed.map((path) => `- ${path}`),
+            ...(count > changed.length ? [`- and ${count - changed.length} more`] : []),
+          ].join("\n");
+  const values: Record<string, string> = {
+    pausedAt: notice.pausedAt,
+    session: notice.restored ? parts.restored : parts.fresh,
+    lastTurn: notice.turnCutShort ? parts.cutShort : parts.complete,
+    changes,
+  };
+  return RESUME_NOTICE_TEMPLATE.replace(/\{\{(\w+)\}\}/g, (_, name: string) => values[name] ?? "");
+}
+
 /** The user's global rules as Code60 sends them at the start of an agent turn. */
 export function renderGlobalRules(rules: string): string {
   return GLOBAL_RULES_TEMPLATE.replace("{{rules}}", () => rules.trim());

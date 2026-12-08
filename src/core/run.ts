@@ -21,6 +21,7 @@ import {
   parseValue,
   renderGlobalRules,
   renderPrompt,
+  renderResumeNotice,
   supportsModeChange,
   type UsageAttribution,
   type UsageSink,
@@ -29,20 +30,30 @@ import type { Git } from "../git/index.js";
 import { diagnosticMessage, diagnosticText } from "../platform/index.js";
 import type { MemoryFactory, MemoryPreparation, RunMemory } from "./agent-memory.js";
 import {
+  ActiveClock,
+  type ActiveDeadline,
+  activeDeadline,
+  bindBaseline,
   type Clock,
+  changedFiles,
   closeSession,
   createEventStream,
   createPermissionGate,
+  createWorktree,
   type EventDelivery,
   type EventStream,
   formatDuration,
   onSessionClose,
   openSession,
+  type PauseAt,
   type PermissionGate,
   type PermissionPolicyLink,
+  type ReopenedSession,
+  reopenSession,
   type SessionResourceControls,
   SessionStartCancelledError,
   SessionStartTimeoutError,
+  suspendSession,
 } from "./kernel/index.js";
 import { type Processes, recordedAgentAlive } from "./processes.js";
 import type { RecordStore } from "./records.js";
@@ -55,6 +66,7 @@ import type {
   PendingPermission,
   PermissionRule,
   RecoveryResult,
+  ResumeResult,
   RunEvent,
   RunEventBody,
   RunRecord,
@@ -129,7 +141,10 @@ export interface SwitchProviderOptions {
   noteDetail?: string;
 }
 
-type CancelCause = "user" | "timeout" | "shutdown";
+type CancelCause = "user" | "timeout" | "shutdown" | "pause";
+
+/** How many changed files a resumed agent is told about by name. */
+const RESUME_FILES_LIMIT = 50;
 
 interface Outcome {
   status: FinalRunStatus;
@@ -178,7 +193,15 @@ export class Run {
   private chosenModel = false;
   private worktreeCreated = false;
   private turnActive = false;
-  private turnTimer: unknown;
+  /** K-time: runs only while a turn runs, never while a person decides or the run is paused. */
+  private readonly active: ActiveClock;
+  /** The per-turn deadline, measured on active time. */
+  private turnDeadline: ActiveDeadline | undefined;
+  /** The run is being taken out of execution; nothing else may use its session meanwhile. */
+  private suspending = false;
+  private pauseWaiters: (() => void)[] = [];
+  /** What the next delivered turn tells the agent about the pause it was resumed from. */
+  private pendingResumeNotice: string | undefined;
   private graceTimer: unknown;
   private cancelCause: CancelCause | undefined;
   private lastOutcome: Outcome | undefined;
@@ -198,6 +221,7 @@ export class Run {
     /** Sequence number of the last event already recorded for this run; 0 for a new run. */
     lastSeq = 0,
   ) {
+    this.active = new ActiveClock(deps.clock, record.activeMs ?? 0);
     this.stream = createEventStream<RunEvent>({
       clock: deps.clock,
       lastSeq,
@@ -229,6 +253,7 @@ export class Run {
         !this.ending &&
         !this.modeChanging &&
         !this.switching &&
+        !this.suspending &&
         !this.shutdownRequested,
       canRestore: () =>
         this.session?.restoreSupported === true && this.deps.agents.restore !== undefined,
@@ -367,7 +392,8 @@ export class Run {
       ...(r.lastStopReason === undefined ? {} : { lastStopReason: r.lastStopReason }),
       ...(this.lastOutcome ? { lastOutcome: this.lastOutcome.status } : {}),
       ...(r.sessionState === undefined ? {} : { sessionState: r.sessionState }),
-      modeChanging: this.modeChanging || this.switching,
+      modeChanging: this.modeChanging || this.switching || this.suspending,
+      ...(r.pausing === undefined ? {} : { pausing: r.pausing }),
       pending: this.gate.pending().map(({ id, request }) => ({ id, runId: r.id, ...request })),
       stopping: this.ending && !this.isFinal(),
       ...(this.turnActive && this.cancelCause !== undefined ? { cancelling: true } : {}),
@@ -522,6 +548,7 @@ export class Run {
       this.turnActive ||
       this.modeChanging ||
       this.switching ||
+      this.suspending ||
       this.ending ||
       this.shutdownRequested ||
       !previous?.restoreSupported ||
@@ -574,6 +601,8 @@ export class Run {
     const wasEnded = !ACTIVE_STATUSES.has(this.status);
     if (
       (this.status !== "idle" && !wasEnded) ||
+      this.status === "paused" ||
+      this.suspending ||
       this.turnActive ||
       this.ending ||
       this.modeChanging ||
@@ -668,6 +697,7 @@ export class Run {
       this.ending ||
       this.modeChanging ||
       this.switching ||
+      this.suspending ||
       this.sessionExited ||
       !session?.setMode
     ) {
@@ -711,7 +741,13 @@ export class Run {
   reply(text: string, origin?: "automatic", deliveredText = text): Promise<boolean> {
     if (this.settings.mode !== "interactive")
       throw new Error("follow-up prompts are only available in the desktop app");
-    if (this.status !== "idle" || this.ending || this.modeChanging || this.switching) {
+    if (
+      this.status !== "idle" ||
+      this.ending ||
+      this.modeChanging ||
+      this.switching ||
+      this.suspending
+    ) {
       throw new Error(`run ${this.id} is ${this.status}; you can reply only to an idle run`);
     }
     if (text.trim() === "") throw new Error("the reply is empty");
@@ -720,7 +756,10 @@ export class Run {
       origin === "automatic"
         ? "--- Automatic Code60 update (not written by the user) ---"
         : "--- User request ---";
-    const baseSent = context ? `${context}\n\n${heading}\n${deliveredText}` : deliveredText;
+    const request = context ? `${context}\n\n${heading}\n${deliveredText}` : deliveredText;
+    // A resumed agent first learns that it was paused; the user's text stays as typed.
+    const notice = this.pendingResumeNotice;
+    const baseSent = notice ? `${notice}\n\n${request}` : request;
     const pendingHandoff = this.pendingHandoffSummary;
     const sent = pendingHandoff
       ? renderPrompt("handoff.first-turn", this.settings.prompts["handoff.first-turn"], {
@@ -733,7 +772,7 @@ export class Run {
       this.dispatchSettle = resolve;
     });
     const receipt = this.dispatchSettle;
-    this.runTurn(text, true, false, sent, origin, Boolean(pendingHandoff))
+    this.runTurn(text, true, false, sent, origin, Boolean(pendingHandoff), notice)
       .catch((error) => this.end({ status: "failed", reason: message(error) }))
       .finally(() => {
         if (this.dispatchSettle === receipt) this.settleDispatch(false);
@@ -743,7 +782,13 @@ export class Run {
 
   /** Ends an idle run. Its final status comes from the last turn. */
   finish(): void {
-    if (this.status !== "idle" || this.ending || this.modeChanging || this.switching) {
+    if (
+      this.status !== "idle" ||
+      this.ending ||
+      this.modeChanging ||
+      this.switching ||
+      this.suspending
+    ) {
       throw new Error(`run ${this.id} is ${this.status}; you can finish only an idle run`);
     }
     void this.end(this.lastOutcome ?? { status: "finished" });
@@ -796,6 +841,8 @@ export class Run {
       this.startAbort.abort();
       return this.finished;
     }
+    // A pause in progress stops the agent itself, then settles this shutdown.
+    if (this.suspending) return this.finished;
     switch (this.status) {
       case "queued":
         void this.end({ status: "cancelled", reason: "cancelled before it started" });
@@ -821,6 +868,222 @@ export class Run {
     return this.finished;
   }
 
+  /**
+   * Pauses this run (KB-ARCH-013 section 2.8). `turnEnd` lets the current turn finish first;
+   * `now` cancels it. An idle run pauses at once either way. Resolves when the run is paused, or
+   * has ended instead. Headless runs are one turn and can only stop.
+   */
+  pause(at: PauseAt): Promise<void> {
+    if (this.settings.mode !== "interactive")
+      throw new RefusedError("A headless run is one turn; it can be stopped but not paused");
+    if (this.status === "paused") return Promise.resolve();
+    const started = this.status === "running" ? this.turnActive : ACTIVE_STATUSES.has(this.status);
+    if (
+      !started ||
+      this.status === "queued" ||
+      this.ending ||
+      this.switching ||
+      this.reconnecting ||
+      this.recovering ||
+      this.shutdownRequested ||
+      (this.modeChanging && !this.turnActive && !this.suspending)
+    )
+      throw new RefusedError(`run ${this.id} is ${this.status}; only a started run can be paused`);
+    const settled = new Promise<void>((resolve) => {
+      this.pauseWaiters.push(resolve);
+    });
+    if (this.suspending) return settled;
+    if (!this.turnActive) {
+      void this.enterPaused(false);
+      return settled;
+    }
+    // `now` overrides an earlier `turnEnd`, never the other way round.
+    if (this.record.pausing !== "now") this.record.pausing = at;
+    void this.save();
+    this.deps.onChange();
+    if (at === "now") this.cancelTurn("pause");
+    return settled;
+  }
+
+  /**
+   * Takes the run out of execution: withdraws pending asks, stops the active clock and the
+   * agent's process group, keeps the workspace and the saved session ID, and records a baseline
+   * of the worktree so a later resume can say what changed meanwhile.
+   */
+  private async enterPaused(
+    turnCutShort: boolean,
+    timing?: { turn: number; completedAt: string },
+  ): Promise<void> {
+    if (this.ending || this.suspending || this.status === "paused") return;
+    this.suspending = true;
+    this.deps.onChange();
+    const { record } = this;
+    const session = this.session;
+    this.session = undefined;
+    this.endTurnClock();
+    try {
+      await suspendSession({
+        gate: this.gate,
+        active: this.active,
+        session,
+        graceMs: this.forced ? 0 : this.settings.killGraceMs,
+      });
+      this.log("process.stopped", "succeeded");
+    } catch (error) {
+      // A paused run must not leave an agent behind; without proof it stopped, the run fails.
+      this.log("process.stopped", "failed");
+      this.suspending = false;
+      const reason = `could not verify agent cleanup while pausing: ${message(error)}`;
+      this.deps.warn(reason);
+      return this.end({ status: "failed", reason }, timing);
+    }
+    const tail = session?.stderrTail() ?? "";
+    if (tail !== "") this.emit({ type: "stderr", text: diagnosticText(tail, 64 * 1024) });
+    // Only a run's own worktree is captured; a shared directory is never snapshotted here.
+    const tasks = this.deps.git.tasks;
+    let baseline: string | undefined;
+    if (tasks && record.branch !== null && this.worktreeExists())
+      baseline = await bindBaseline({ capture: () => tasks.snapshot(record.worktree) }).then(
+        (bound) => bound.baseline,
+        () => undefined,
+      );
+    record.pause = {
+      at: this.deps.clock.now().toISOString(),
+      turnCutShort,
+      ...(baseline === undefined ? {} : { baseline }),
+    };
+    delete record.pausing;
+    await this.setStatus(
+      "paused",
+      turnCutShort ? "Paused; the last turn was cut short." : "Paused.",
+      timing,
+    );
+    this.suspending = false;
+    this.deps.onChange();
+    this.settlePauseWaiters();
+    if (this.shutdownRequested && !this.ending) {
+      this.ending = true;
+      this.resolveFinished();
+    }
+  }
+
+  /** A recovered run was created by an earlier process, which made its worktree. */
+  private worktreeExists(): boolean {
+    return this.worktreeCreated || this.record.turns > 0;
+  }
+
+  /**
+   * Resumes a paused run without sending or replaying a prompt. The saved ACP session is
+   * restored when the provider supports it, so the agent keeps its context; otherwise a fresh
+   * session starts and the next turn carries a handoff summary built from the ledger. Either
+   * way the next turn tells the agent that the run was paused, whether its last turn was cut
+   * short, and which worktree files changed while it was paused.
+   */
+  async resume(): Promise<ResumeResult> {
+    const { record } = this;
+    if (
+      this.status !== "paused" ||
+      this.ending ||
+      this.suspending ||
+      this.recovering ||
+      this.shutdownRequested
+    )
+      throw new RefusedError(`run ${this.id} is ${this.status}; only a paused run can be resumed`);
+    if (record.discardedAt !== undefined)
+      throw new RefusedError(`run ${this.id} was discarded and cannot be resumed`);
+    if (await recordedAgentAlive(this.deps.processes, record))
+      throw new RefusedError(
+        `the leftover agent for run ${this.id} is still alive (process group ${record.agentPid}); stop it before resuming`,
+      );
+    this.recovering = true;
+    try {
+      this.turnOperation = randomUUID();
+      this.log("recovery.start", "started");
+      const pause = record.pause;
+      let summary: string | undefined;
+      let reopened: ReopenedSession;
+      try {
+        const { settings } = this;
+        reopened = await reopenSession(this.deps.agents, this.spec(), {
+          clock: this.deps.clock,
+          startTimeoutMs: settings.turnTimeoutMs,
+          signal: this.startAbort.signal,
+          sessionId: record.acpSessionId,
+          ...(settings.sessionResources
+            ? {
+                resources: {
+                  factory: settings.sessionResources,
+                  runId: this.id,
+                  turnTimeoutMs: settings.turnTimeoutMs,
+                  controls: this.resourceControls,
+                },
+              }
+            : {}),
+          beforeFresh: async () => {
+            if (this.shutdownRequested) throw new Error("cancelled during shutdown");
+            summary = buildHandoffPrompt(
+              record,
+              await this.deps.store.readEvents(this.id),
+              this.settings.prompts["handoff.summary"],
+            );
+          },
+        });
+      } catch (error) {
+        // The run stays paused and can be resumed again.
+        this.log("recovery.end", "failed");
+        throw new Error(`could not resume run ${this.id}: ${message(error)}`);
+      }
+      const { session, restored } = reopened;
+      const changed =
+        pause?.baseline === undefined
+          ? undefined
+          : await changedFiles(this.deps.git, record.worktree, pause.baseline).then(
+              (files) => files.map((file) => file.path),
+              () => undefined,
+            );
+      await this.installSession(session);
+      record.ownerPid = this.deps.ownerPid ?? process.pid;
+      this.lastOutcome ??= { status: "finished" };
+      if (summary !== undefined) {
+        // Until the summary is delivered, the fresh session knows nothing worth restoring.
+        this.pendingHandoffSummary = summary;
+        this.memory?.restore?.(summary);
+        delete record.acpSessionId;
+        await this.applySelections(session);
+      }
+      this.pendingResumeNotice = renderResumeNotice({
+        pausedAt: pause?.at ?? "an unknown time",
+        turnCutShort: pause?.turnCutShort === true,
+        restored,
+        ...(changed === undefined
+          ? {}
+          : { changed: changed.slice(0, RESUME_FILES_LIMIT), changedCount: changed.length }),
+      });
+      delete record.pause;
+      this.emit({
+        type: "note",
+        text: restored
+          ? "Resumed the paused run in its earlier agent session. No prompt was replayed."
+          : "Resumed the paused run in a fresh agent session with a summary of the earlier work. No prompt was replayed.",
+        ...(summary === undefined ? {} : { detail: summary }),
+      });
+      await this.setStatus("idle", "Resumed after a pause.");
+      if (this.shutdownRequested && !this.ending) {
+        void this.end(this.lastOutcome ?? { status: "finished" });
+      } else if (this.sessionExited && !this.ending) {
+        void this.end({ status: "failed", reason: "the agent exited while idle" });
+      }
+      this.log("recovery.end", "succeeded");
+      return { type: restored ? "restored" : "handoff" };
+    } finally {
+      this.recovering = false;
+      if (this.shutdownRequested && !ACTIVE_STATUSES.has(this.status) && !this.ending) {
+        this.ending = true;
+        this.resolveFinished();
+      }
+    }
+  }
+
   private isFinal(): boolean {
     return !ACTIVE_STATUSES.has(this.status);
   }
@@ -840,8 +1103,11 @@ export class Run {
           branch: record.branch,
           base: record.base,
         };
-        if (settings.mode === "interactive") await git.addWorktree(spec, this.startAbort.signal);
-        else await git.addWorktree(spec);
+        await createWorktree(
+          git,
+          spec,
+          settings.mode === "interactive" ? this.startAbort.signal : undefined,
+        );
         this.worktreeCreated = true;
         this.log("worktree.create", "succeeded");
       } catch (error) {
@@ -1034,6 +1300,8 @@ export class Run {
     ) {
       throw new RefusedError(`run ${this.id} is ${this.status}; only ended runs can be recovered`);
     }
+    if (this.status === "paused")
+      throw new RefusedError(`run ${this.id} is paused; resume it instead of recovering it`);
     if (await recordedAgentAlive(this.deps.processes, this.record)) {
       throw new RefusedError(
         `the leftover agent for run ${this.id} is still alive (process group ${this.record.agentPid}); stop it before retrying`,
@@ -1057,10 +1325,7 @@ export class Run {
 
   /** Ends a turn whose request was never dispatched, keeping its text visible. */
   private async notSent(statusSaved: Promise<void>, note: string, text: string): Promise<void> {
-    const { clock } = this.deps;
-    clock.clearTimeout(this.turnTimer);
-    clock.clearTimeout(this.graceTimer);
-    this.turnActive = false;
+    this.endTurnClock();
     this.withdrawPending();
     this.settleDispatch(false);
     await statusSaved;
@@ -1075,6 +1340,8 @@ export class Run {
       );
     if (this.sessionExited)
       return this.end({ status: "failed", reason: "the agent exited during context handoff" });
+    // Nothing was dispatched, so a pause requested meanwhile cut no turn short.
+    if (this.record.pausing !== undefined) return this.enterPaused(false);
     await this.setStatus("idle", "Message not sent.");
   }
 
@@ -1091,6 +1358,7 @@ export class Run {
     sent = text,
     origin?: "automatic",
     consumePendingHandoff = false,
+    resumeNotice?: string,
   ): Promise<void> {
     let session = this.session as AgentSession;
     const { clock } = this.deps;
@@ -1104,7 +1372,12 @@ export class Run {
     this.cancelCause = undefined;
     this.turnActive = true;
     const statusSaved = this.status === "running" ? Promise.resolve() : this.setStatus("running");
-    this.turnTimer = clock.setTimeout(() => this.cancelTurn("timeout"), settings.turnTimeoutMs);
+    // The turn deadline counts active time only: it stands still while a person decides.
+    this.track();
+    this.turnDeadline = activeDeadline(clock, this.active, settings.turnTimeoutMs, () =>
+      this.cancelTurn("timeout"),
+    );
+    this.turnDeadline.sync();
 
     let stopReason: StopReason | undefined;
     let failure: unknown;
@@ -1207,6 +1480,8 @@ export class Run {
         }
       }
       this.emit({ type: "prompt", turn, text, ...(origin === undefined ? {} : { origin }) });
+      if (resumeNotice !== undefined && this.pendingResumeNotice === resumeNotice)
+        this.pendingResumeNotice = undefined;
       if (consumePendingHandoff) {
         this.pendingHandoffSummary = undefined;
         if (session.sessionId) {
@@ -1226,9 +1501,7 @@ export class Run {
       failure = error;
     }
     const completedAt = clock.now().toISOString();
-    clock.clearTimeout(this.turnTimer);
-    clock.clearTimeout(this.graceTimer);
-    this.turnActive = false;
+    this.endTurnClock();
     this.withdrawPending();
     await statusSaved;
 
@@ -1241,7 +1514,12 @@ export class Run {
           }
         : {
             status: "cancelled",
-            reason: c === "user" ? "the turn was cancelled" : "cancelled during shutdown",
+            reason:
+              c === "user"
+                ? "the turn was cancelled"
+                : c === "pause"
+                  ? "the turn was cancelled to pause the run"
+                  : "cancelled during shutdown",
           };
 
     if (stopReason === undefined) {
@@ -1250,6 +1528,9 @@ export class Run {
         cause === "timeout" ? "timed_out" : cause ? "cancelled" : "failed",
         clock.now().getTime() - this.turnStarted,
       );
+      // The agent never answered the cancellation; the pause still completes.
+      if (this.record.pausing !== undefined && !this.shutdownRequested)
+        return this.enterPaused(true, { turn, completedAt });
       if (preserveInterruptedOnFailure) {
         return this.end(
           {
@@ -1278,6 +1559,7 @@ export class Run {
     if (settings.mode === "headless" || this.shutdownRequested) return this.end(outcome);
 
     this.lastOutcome = outcome;
+    if (this.record.pausing !== undefined) return this.enterPaused(outcome.status !== "finished");
     const note = cause === "timeout" ? " (turn timed out)" : "";
     await this.setStatus("idle", `turn ${turn} ended: ${stopReason}${note}`);
     if (this.sessionExited && !this.ending) {
@@ -1339,9 +1621,9 @@ export class Run {
     if (this.ending) return this.finished;
     this.ending = true;
     const { clock } = this.deps;
-    clock.clearTimeout(this.turnTimer);
-    clock.clearTimeout(this.graceTimer);
+    this.endTurnClock();
     this.withdrawPending();
+    delete this.record.pausing;
     this.deps.onChange();
     const session = this.session;
     if (session !== undefined) {
@@ -1364,7 +1646,29 @@ export class Run {
     else this.record.endedAt = clock.now().toISOString();
     await this.setStatus(outcome.status, outcome.reason, timing);
     this.memory?.dispose();
+    this.settlePauseWaiters();
     this.resolveFinished();
+  }
+
+  /** Stops the turn's deadline and grace timer and the active clock. */
+  private endTurnClock(): void {
+    this.turnDeadline?.clear();
+    this.turnDeadline = undefined;
+    this.deps.clock.clearTimeout(this.graceTimer);
+    this.turnActive = false;
+    this.track();
+  }
+
+  /** Runs the active clock only while a turn is running, and re-arms the turn deadline. */
+  private track(): void {
+    this.active.set(this.turnActive && this.record.status === "running");
+    this.turnDeadline?.sync();
+  }
+
+  private settlePauseWaiters(): void {
+    const waiters = this.pauseWaiters;
+    this.pauseWaiters = [];
+    for (const settle of waiters) settle();
   }
 
   private setStatus(
@@ -1381,6 +1685,7 @@ export class Run {
       }
     }
     this.record.status = status;
+    this.track();
     if (reason === undefined) delete this.record.reason;
     else this.record.reason = reason;
     this.emit({ type: "status", status, ...(reason === undefined ? {} : { reason }), ...timing });
@@ -1399,6 +1704,8 @@ export class Run {
         askedAt,
       }));
     else delete this.record.pendingPermissions;
+    const activeMs = Math.round(this.active.elapsed);
+    if (activeMs > 0) this.record.activeMs = activeMs;
     return this.deps.store.save({ ...this.record }).catch((error) => {
       this.persistenceFailure();
       this.deps.warn(`could not write the record for run ${this.id}: ${message(error)}`);

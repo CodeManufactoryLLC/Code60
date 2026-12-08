@@ -706,7 +706,7 @@
       "updated": "2026-12-07",
       "path": "knowledge/architecture/decisions/execution-kernel.md",
       "lines": 137,
-      "bytes": 9616,
+      "bytes": 9680,
       "code_refs": [
         "src/core/orchestrator.ts",
         "src/core/run.ts",
