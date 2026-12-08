@@ -296,6 +296,125 @@ describe("Specs", () => {
     ).toBe(true);
   });
 
+  it("refuses requirements whose dependencies are missing, retired or circular", async () => {
+    const { tool, approve } = host();
+    const created = await tool("code60_create_spec", { title: "Alerts", intent: "Alert me." });
+    const intent = await approve(created.spec, "intent");
+    const [first, second] = requirements as [(typeof requirements)[0], (typeof requirements)[0]];
+    const write = (list: unknown[]) =>
+      tool("code60_update_spec", {
+        specId: intent.id,
+        revision: intent.revision,
+        requirements: list,
+      });
+    await expect(write([first, { ...second, dependsOn: ["REQ-9"] }])).rejects.toThrow(
+      "REQ-2.1 depends on REQ-9, which is not a requirement in this list",
+    );
+    await expect(write([{ ...first, dependsOn: ["REQ-1.1"] }, second])).rejects.toThrow(
+      "REQ-1.1 cannot depend on itself",
+    );
+    await expect(
+      write([
+        { ...first, state: "retired" },
+        { ...second, dependsOn: ["REQ-1.1"] },
+      ]),
+    ).rejects.toThrow("REQ-2.1 depends on REQ-1.1, which is retired");
+    await expect(
+      write([
+        { ...first, dependsOn: ["REQ-2.1"] },
+        { ...second, dependsOn: ["REQ-1.1"] },
+      ]),
+    ).rejects.toThrow(
+      "These requirements depend on each other in a circle: REQ-1.1, REQ-2.1. Remove one dependency to break it.",
+    );
+    await expect(write([first, { ...second, dependsOn: ["REQ-1.1", "REQ-1.1"] }])).rejects.toThrow(
+      "REQ-2.1 names a dependency more than once",
+    );
+    // Every problem is reported at once, so the chat can fix them in one write.
+    const both = write([
+      { ...first, dependsOn: ["REQ-1.1"] },
+      { ...second, dependsOn: ["REQ-9"] },
+    ]);
+    await expect(both).rejects.toThrow(
+      "REQ-1.1 cannot depend on itself. REQ-2.1 depends on REQ-9, which is not a requirement in this list.",
+    );
+    await expect(write([first, { ...second, state: "done" }])).rejects.toThrow(
+      "Invalid spec request at requirements.1.state",
+    );
+    // A retired requirement may keep depending on another retired one, and a state is optional.
+    const saved = await write([
+      { ...first, state: "retired" },
+      { ...second, state: "retired", dependsOn: ["REQ-1.1"] },
+      { ...second, id: "REQ-3.1", state: "draft" },
+      { ...second, id: "REQ-4.1", dependsOn: ["REQ-3.1"] },
+    ]);
+    expect(saved.spec.requirements.map((requirement) => requirement.state)).toEqual([
+      "retired",
+      "retired",
+      "draft",
+      undefined,
+    ]);
+    expect(saved.next).not.toContain("active requirements");
+  });
+
+  it("tells the chat what the design and the plan leave out, and still lets the person approve", async () => {
+    const { tool, approve } = host();
+    const created = await tool("code60_create_spec", { title: "Alerts", intent: "Alert me." });
+    const intent = await approve(created.spec, "intent");
+    const [first, second] = requirements as [(typeof requirements)[0], (typeof requirements)[0]];
+    const written = await tool("code60_update_spec", {
+      specId: intent.id,
+      revision: intent.revision,
+      requirements: [
+        first,
+        second,
+        { ...second, id: "REQ-3.1", state: "draft" },
+        { ...second, id: "REQ-4.1", state: "retired" },
+      ],
+    });
+    // The chat is reminded of the open question before it asks for approval.
+    expect(written.next).toContain(
+      "These requirements are still open questions: REQ-3.1. Ask the person to answer them before they approve the requirements.",
+    );
+    const approved = await approve(written.spec, "requirements");
+    // The design names REQ-1.1 only: REQ-2.1 is left out, and the open question is not counted.
+    const withDesign = await tool("code60_update_spec", {
+      specId: approved.id,
+      revision: approved.revision,
+      design: {
+        ...design,
+        sections: [{ ...design.sections[0], requirementIds: ["REQ-1.1", "REQ-4.1"] }],
+      },
+    });
+    expect(withDesign.next).toContain(
+      "The design covers no part of these active requirements: REQ-2.1. The design still names retired requirements: REQ-4.1.",
+    );
+    expect(withDesign.next).toContain("The person sees the same warnings on the Specs page.");
+    // A warning never blocks the person.
+    const approvedDesign = await approve(withDesign.spec, "design");
+    expect(approvedDesign.steps.design.status).toBe("approved");
+    const withPlan = await tool("code60_update_spec", {
+      specId: approved.id,
+      revision: approvedDesign.revision,
+      plan: { stages: [{ name: "One", tasks: [task("T1", "Lane A")] }] },
+    });
+    expect(withPlan.next).toContain(
+      "The plan covers no part of these active requirements: REQ-2.1.",
+    );
+    const read = await tool("code60_read_spec", { specId: approved.id });
+    expect(read.next).toContain("The design covers no part of these active requirements: REQ-2.1.");
+    expect(read.next).toContain("The plan covers no part of these active requirements: REQ-2.1.");
+    expect(read.next).not.toContain("open questions");
+    // New requirements leave the design and plan out of date, so their old gaps are not reported.
+    const rewritten = await tool("code60_update_spec", {
+      specId: approved.id,
+      revision: withPlan.spec.revision,
+      requirements: [first, second],
+    });
+    expect(rewritten.spec.steps.design.outdated).toBe(true);
+    expect(rewritten.next).not.toContain("covers no part");
+  });
+
   it("parses tool arguments and names the problem", async () => {
     const { tool } = host();
     const created = await tool("code60_create_spec", { title: "Alerts", intent: "Alert me." });
