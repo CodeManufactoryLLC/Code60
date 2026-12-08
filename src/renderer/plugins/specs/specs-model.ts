@@ -13,6 +13,7 @@ import {
   type SpecRequirementState,
   type SpecStep,
   type SpecSteps,
+  specOpenQuestions,
   specRequirementState,
   specStepCoverage,
 } from "../../../bridge/index.js";
@@ -76,10 +77,19 @@ const listed = (items: readonly string[]): string =>
 type SpecContent = Pick<Spec, "requirements" | "design" | "plan">;
 
 /**
- * Warnings for a written design or plan: active requirements it does not cover and retired ones
- * it still names. They inform the person and never block Approve.
+ * Warnings for a step: open questions left in the requirements, and for a written design or plan,
+ * active requirements it does not cover and retired ones it still names. They inform the person
+ * and never block Approve.
  */
 export function coverageWarnings(spec: SpecContent, step: SpecStep): string[] {
+  if (step === "requirements") {
+    const open = specOpenQuestions(spec.requirements);
+    return open.length
+      ? [
+          `${listed(open)} ${open.length === 1 ? "is still an open question" : "are still open questions"}. Answer ${open.length === 1 ? "it" : "them"} in the chat before you approve.`,
+        ]
+      : [];
+  }
   const coverage = specStepCoverage(spec, step);
   if (!coverage) return [];
   const warnings: string[] = [];
@@ -103,6 +113,8 @@ export interface RequirementRow {
   stateLabel: string | undefined;
   /** "Not in design" and "Not in plan", for an active requirement a written step leaves out. */
   gaps: string[];
+  /** The requirements this one depends on, each marked when it is still an open question. */
+  dependsOn: string[];
 }
 
 /** The requirements table's rows, with each requirement's state and where it is not covered. */
@@ -111,6 +123,7 @@ export function requirementRows(spec: SpecContent): RequirementRow[] {
     new Set(specStepCoverage(spec, step)?.uncovered ?? []);
   const design = missing("design");
   const plan = missing("plan");
+  const open = new Set(specOpenQuestions(spec.requirements));
   return spec.requirements.map((requirement) => {
     const state = specRequirementState(requirement);
     return {
@@ -121,6 +134,9 @@ export function requirementRows(spec: SpecContent): RequirementRow[] {
         ...(design.has(requirement.id) ? ["Not in design"] : []),
         ...(plan.has(requirement.id) ? ["Not in plan"] : []),
       ],
+      dependsOn: (requirement.dependsOn ?? []).map((id) =>
+        open.has(id) ? `${id} (open question)` : id,
+      ),
     };
   });
 }

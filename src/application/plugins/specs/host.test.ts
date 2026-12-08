@@ -330,6 +330,14 @@ describe("Specs", () => {
     await expect(write([first, { ...second, dependsOn: ["REQ-1.1", "REQ-1.1"] }])).rejects.toThrow(
       "REQ-2.1 names a dependency more than once",
     );
+    // Every problem is reported at once, so the chat can fix them in one write.
+    const both = write([
+      { ...first, dependsOn: ["REQ-1.1"] },
+      { ...second, dependsOn: ["REQ-9"] },
+    ]);
+    await expect(both).rejects.toThrow(
+      "REQ-1.1 cannot depend on itself. REQ-2.1 depends on REQ-9, which is not a requirement in this list.",
+    );
     await expect(write([first, { ...second, state: "done" }])).rejects.toThrow(
       "Invalid spec request at requirements.1.state",
     );
@@ -364,6 +372,10 @@ describe("Specs", () => {
         { ...second, id: "REQ-4.1", state: "retired" },
       ],
     });
+    // The chat is reminded of the open question before it asks for approval.
+    expect(written.next).toContain(
+      "These requirements are still open questions: REQ-3.1. Ask the person to answer them before they approve the requirements.",
+    );
     const approved = await approve(written.spec, "requirements");
     // The design names REQ-1.1 only: REQ-2.1 is left out, and the open question is not counted.
     const withDesign = await tool("code60_update_spec", {
@@ -392,6 +404,15 @@ describe("Specs", () => {
     const read = await tool("code60_read_spec", { specId: approved.id });
     expect(read.next).toContain("The design covers no part of these active requirements: REQ-2.1.");
     expect(read.next).toContain("The plan covers no part of these active requirements: REQ-2.1.");
+    expect(read.next).not.toContain("open questions");
+    // New requirements leave the design and plan out of date, so their old gaps are not reported.
+    const rewritten = await tool("code60_update_spec", {
+      specId: approved.id,
+      revision: withPlan.spec.revision,
+      requirements: [first, second],
+    });
+    expect(rewritten.spec.steps.design.outdated).toBe(true);
+    expect(rewritten.next).not.toContain("covers no part");
   });
 
   it("parses tool arguments and names the problem", async () => {

@@ -32,6 +32,7 @@ export {
   type SpecTool,
   type SpecToolArgs,
   type SpecToolResult,
+  specOpenQuestions,
   specRequirementState,
   specSchema,
   specStepCoverage,

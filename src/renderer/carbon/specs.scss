@@ -517,11 +517,19 @@ $chat-width: min(30rem, 45vw);
   }
 
   // A written design or plan leaves this active requirement out.
+  // Styled like the Design and Plan warnings, so the two read as the same gap.
   .specs-requirement-gap {
     @include type.type-style('label-01');
-    display: block;
+    display: flex;
+    gap: space.$spacing-02;
+    align-items: flex-start;
     margin-block-start: space.$spacing-02;
     color: var(--cds-text-primary);
+
+    .carbon-icon {
+      flex: none;
+      color: var(--cds-support-warning);
+    }
   }
 
   // A retired requirement stays in the list so its id is never used again.

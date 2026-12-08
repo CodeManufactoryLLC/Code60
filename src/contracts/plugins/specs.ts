@@ -100,6 +100,12 @@ const unique = (ids: readonly string[]) => new Set(ids).size === ids.length;
 export const specRequirementState = (requirement: SpecRequirement): SpecRequirementState =>
   requirement.state ?? "active";
 
+/** Ids of requirements that are still open questions (draft), in list order. */
+export const specOpenQuestions = (requirements: readonly SpecRequirement[]): string[] =>
+  requirements
+    .filter((requirement) => specRequirementState(requirement) === "draft")
+    .map((requirement) => requirement.id);
+
 /**
  * Problems with how requirements depend on each other: an id the list does not have, a
  * requirement that depends on itself or on a retired one, and a circle of dependencies.
@@ -109,13 +115,13 @@ export function specRequirementProblems(requirements: readonly SpecRequirement[]
   const byId = new Map(requirements.map((requirement) => [requirement.id, requirement]));
   for (const requirement of requirements) {
     const needs = requirement.dependsOn ?? [];
-    if (!unique(needs)) problems.push(`${requirement.id} names a dependency more than once`);
+    if (!unique(needs)) problems.push(`${requirement.id} names a dependency more than once.`);
     for (const id of new Set(needs)) {
       const needed = byId.get(id);
-      if (id === requirement.id) problems.push(`${id} cannot depend on itself`);
+      if (id === requirement.id) problems.push(`${id} cannot depend on itself.`);
       else if (!needed)
         problems.push(
-          `${requirement.id} depends on ${id}, which is not a requirement in this list`,
+          `${requirement.id} depends on ${id}, which is not a requirement in this list.`,
         );
       else if (
         specRequirementState(needed) === "retired" &&
@@ -156,8 +162,10 @@ export const specRequirementsSchema = z
   .refine((items) => unique(items.map((item) => item.id)), "Each requirement id must be unique")
   .superRefine((items, context) => {
     if (!unique(items.map((item) => item.id))) return;
-    for (const message of specRequirementProblems(items))
-      context.addIssue({ code: "custom", message });
+    // One issue for every problem, so the chat can fix them all in one write. Each message
+    // names its requirement, so the issue needs no path.
+    const problems = specRequirementProblems(items);
+    if (problems.length) context.addIssue({ code: "custom", message: problems.join(" ") });
   });
 
 const requirementIds = z.array(specItemIdSchema).max(SPEC_LIMITS.requirements);
@@ -404,7 +412,7 @@ export const SPECS_PLUGIN = {
     prerequisite: "database",
     agentAccess: "existing-tools",
     limitations:
-      "Stored in the connected database and keyed by project path. Up to 200 specs per project, 120-character titles and a 2,000-character intent. Up to 100 requirements, 40 design sections, and 100 plan tasks in up to 12 stages and 12 lanes, named Lane A to Lane L so a line of work keeps its lane across stages; a task can only need tasks from earlier stages, because tasks in one stage run at the same time. Design sections and plan tasks can only name requirements the spec has. A requirement is active unless the chat marks it as an open question or retired, and can depend on up to 20 other requirements; a save is refused when a dependency is missing, retired or part of a circle. The Design and Plan steps warn about active requirements they do not cover and retired ones they still name; the warnings never block Approve. Project chats can create, list, read and update specs in their own project; Relay, Custom Assistants and workers cannot. A chat can write a step only after every earlier step is approved, except that a resync writes the out-of-date steps again in order while earlier steps are drafts; no agent can approve a step, and the person approves steps in order. Each spec has one spec assistant chat in the project open in Code60; it cannot create a second spec or change another spec. The step controls wait while the chat is working. Changing a step returns it to draft, and returns every later step that has content to draft with a warning on its tab until it is written again or approved. Running an approved plan is not part of Specs yet.",
+      "Stored in the connected database and keyed by project path. Up to 200 specs per project, 120-character titles and a 2,000-character intent. Up to 100 requirements, 40 design sections, and 100 plan tasks in up to 12 stages and 12 lanes, named Lane A to Lane L so a line of work keeps its lane across stages; a task can only need tasks from earlier stages, because tasks in one stage run at the same time. Design sections and plan tasks can only name requirements the spec has. A requirement is active unless the chat marks it as an open question or retired, and can depend on up to 20 other requirements; a save is refused when a dependency is missing, retired or part of a circle. The Requirements step warns about open questions, and the Design and Plan steps warn about active requirements they do not cover and retired ones they still name; the warnings never block Approve. Project chats can create, list, read and update specs in their own project; Relay, Custom Assistants and workers cannot. A chat can write a step only after every earlier step is approved, except that a resync writes the out-of-date steps again in order while earlier steps are drafts; no agent can approve a step, and the person approves steps in order. Each spec has one spec assistant chat in the project open in Code60; it cannot create a second spec or change another spec. The step controls wait while the chat is working. Changing a step returns it to draft, and returns every later step that has content to draft with a warning on its tab until it is written again or approved. Running an approved plan is not part of Specs yet.",
     confirmation: "Deleting a spec requires browser confirmation.",
     status: "experimental",
   },

@@ -611,7 +611,7 @@ function StepContent({
             </tr>
           </thead>
           <tbody>
-            {requirementRows(spec).map(({ requirement, state, stateLabel, gaps }) => (
+            {requirementRows(spec).map(({ requirement, state, stateLabel, gaps, dependsOn }) => (
               <tr
                 key={requirement.id}
                 className={state === "retired" ? "specs-requirement--retired" : undefined}
@@ -627,13 +627,16 @@ function StepContent({
                     )}
                   </span>
                   <span className="specs-requirement-text">{requirement.text}</span>
-                  {!!requirement.dependsOn?.length && (
+                  {dependsOn.length > 0 && (
                     <span className="specs-requirement-text">
-                      Depends on {requirement.dependsOn.join(", ")}
+                      Depends on {dependsOn.join(", ")}
                     </span>
                   )}
                   {gaps.length > 0 && (
-                    <span className="specs-requirement-gap">{gaps.join(". ")}</span>
+                    <span className="specs-requirement-gap">
+                      <Icon name="warning--alt--filled" className="carbon-icon" />
+                      {`${gaps.join(". ")}.`}
+                    </span>
                   )}
                 </td>
                 <td className="specs-section">{requirement.section}</td>

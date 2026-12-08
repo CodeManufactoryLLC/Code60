@@ -277,7 +277,7 @@ describe("Specs coverage", () => {
     requirements: [
       requirement("REQ-1"),
       requirement("REQ-2", { dependsOn: ["REQ-1"] }),
-      requirement("REQ-3"),
+      requirement("REQ-3", { dependsOn: ["REQ-4"] }),
       requirement("REQ-4", { state: "draft" }),
       requirement("REQ-5", { state: "retired" }),
     ],
@@ -298,7 +298,27 @@ describe("Specs coverage", () => {
     expect(coverageWarnings(covered, "plan")).toEqual([
       "No plan task delivers REQ-1, REQ-2 and REQ-3.",
     ]);
-    expect(coverageWarnings(covered, "requirements")).toEqual([]);
+    // Open questions are flagged on the requirements step so they are not approved unnoticed.
+    expect(coverageWarnings(covered, "requirements")).toEqual([
+      "REQ-4 is still an open question. Answer it in the chat before you approve.",
+    ]);
+    expect(
+      coverageWarnings(
+        {
+          ...covered,
+          requirements: [requirement("REQ-1", { state: "draft" }), ...covered.requirements],
+        },
+        "requirements",
+      ),
+    ).toEqual([
+      "REQ-1 and REQ-4 are still open questions. Answer them in the chat before you approve.",
+    ]);
+    expect(
+      coverageWarnings({ ...covered, requirements: [requirement("REQ-1")] }, "intent"),
+    ).toEqual([]);
+    expect(
+      coverageWarnings({ ...covered, requirements: [requirement("REQ-1")] }, "requirements"),
+    ).toEqual([]);
     // A step with no content has nothing to warn about.
     expect(coverageWarnings({ ...covered, plan: null }, "plan")).toEqual([]);
     const two = { title: "Old", requirementIds: ["REQ-4", "REQ-5"], body: "" };
@@ -324,6 +344,14 @@ describe("Specs coverage", () => {
       ["REQ-4", "Open question", []],
       ["REQ-5", "Retired", []],
     ]);
+    // A dependency on an open question says so.
+    expect(requirementRows(covered).map((row) => row.dependsOn)).toEqual([
+      [],
+      ["REQ-1"],
+      ["REQ-4 (open question)"],
+      [],
+      [],
+    ]);
     // Before the design and plan are written there is nothing to be missing from.
     expect(
       requirementRows({ ...covered, design: null, plan: null }).flatMap((row) => row.gaps),
@@ -335,9 +363,11 @@ describe("Specs coverage", () => {
     expect(html).toContain("Open question");
     expect(html).toContain('<tr class="specs-requirement--retired">');
     expect(html).toContain("Depends on REQ-1");
-    expect(html).toContain('<span class="specs-requirement-gap">Not in design. Not in plan</span>');
-    // The requirements step itself carries no coverage warning.
-    expect(html).not.toContain("specs-coverage");
+    expect(html).toContain("Depends on REQ-4 (open question)");
+    expect(html).toMatch(/class="specs-requirement-gap">.*Not in design\. Not in plan\.<\/span>/);
+    // The requirements step warns about its open questions, and still offers Approve.
+    expect(html).toContain("REQ-4 is still an open question.");
+    expect(html).toContain("Approve");
   });
 
   it("shows the warnings above a design and keeps Approve", () => {
