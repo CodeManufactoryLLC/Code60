@@ -5,7 +5,7 @@ domain: architecture
 kind: adr
 status: active
 summary: One kernel in src/core runs every agent session under policy and on the record; chats, workflows, helpers, automation and channels are built on it.
-updated: 2026-12-04
+updated: 2026-12-07
 code_refs:
   - src/core/orchestrator.ts
   - src/core/run.ts
@@ -31,7 +31,7 @@ tags:
 
 # ADR: Execution Kernel in src/core
 
-Status: accepted 2026-12-04. Phases 0 to 3 are authorized; later phases are not. The work is sequenced in [execution-kernel-plan.md](../../../ad-hoc-plans/execution-kernel-plan.md).
+Status: accepted 2026-12-04. Phases 0 to 6 are authorized; Phases 7 and 8 are not. Phases 0 to 6 are implemented (Phases 4 to 6: active time, workspace, pause and resume). The work is sequenced in [execution-kernel-plan.md](../../../ad-hoc-plans/execution-kernel-plan.md).
 
 ## 1. Context and motivation
 
@@ -74,7 +74,7 @@ The kernel holds everything needed to run one agent session safely, under policy
 - The kernel decides, holds, saves and withdraws asks. Callers supply one `notify(ask)` port that only presents them.
 - Policies form a chain: a base policy (today's `allowPermission` or `decide`), then restricting policies. The strictest verdict wins and a throwing policy denies. Headless turns `ask` into deny (`SEC-2.1.3`).
 - K3 is the only code that answers ACP permission requests. It selects once-only options and never always-allow (`SEC-2.2.1`), and answers cancelled when no once-only option exists (`SEC-2.2.2`). `PermissionAnswer` is only allow or deny, so no code can name an always option.
-- A saved ask cannot outlive its agent process; saving buys audit and accurate status after a crash, not resumption.
+- A saved ask (`pendingPermissions` in the run record) cannot outlive its agent process; saving buys audit and accurate status after a crash, not resumption.
 
 ### 2.5 Time
 
@@ -86,7 +86,7 @@ The kernel holds everything needed to run one agent session safely, under policy
 
 - Every event has a per-run sequence number, stamped when the run emits it, and is appended to the ledger before subscribers see it. A failed or deferred append marks the delivery, never the event, `persisted: false`, so live and saved copies stay identical.
 - Subscribers are isolated: a throwing or slow subscriber cannot change execution or starve other subscribers.
-- Two deliveries: a live feed for views, and a cursor read (`events(runId, after)`) for consumers that must not miss events.
+- Two deliveries: a live feed for views, and a cursor read (`eventsAfter(runId, after)` on the record store) for consumers that must not miss events.
 - The log sink stays at run lifecycle points (already payload-free and isolated). Usage and Mission Control stay in `agents`, where their data originates.
 
 ### 2.7 Decision points, not hooks

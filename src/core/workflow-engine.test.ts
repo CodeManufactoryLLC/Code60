@@ -312,10 +312,11 @@ describe("WorkflowEngine", () => {
     const mentionsAlways = (runId: string) =>
       engine!.events(runId, 0).some((e) => JSON.stringify(e).includes("always-1"));
 
-    // Auto-approve selects allow_once, even when allow_always is listed first.
+    // Auto-approve answers a plain "allow", which the ACP client maps to allow_once even when
+    // allow_always is listed first; no answer can name an option (SEC-2.2.1).
     const autoOnce = start("case-autoonce", true);
     await completed(autoOnce.runId);
-    expect(selected.get("case-autoonce")).toEqual({ optionId: "once-1" });
+    expect(selected.get("case-autoonce")).toBe("allow");
 
     // A request with no options at all is a plain allow.
     const autoNone = start("case-autonone", true);
@@ -349,7 +350,7 @@ describe("WorkflowEngine", () => {
     );
     engine.answer(manual.runId, decision.id, "deny-1");
     await completed(manual.runId);
-    expect(selected.get("case-manual")).toEqual({ optionId: "deny-1" });
+    expect(selected.get("case-manual")).toBe("deny");
 
     // Without reject_once, Deny is still offered and answers a plain "deny".
     const noReject = start("case-manualnoreject", false);

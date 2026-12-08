@@ -16,8 +16,15 @@ import {
 } from "../contracts/index.js";
 import type { Git } from "../git/index.js";
 import { diagnosticText } from "../platform/index.js";
-import { type Clock, createFanout } from "./kernel/index.js";
-import { decide, type PolicyOverrides } from "./policy.js";
+import {
+  type Clock,
+  createFanout,
+  type EventDelivery,
+  type PauseAt,
+  type PermissionPolicyLink,
+  changedFiles as workspaceChangedFiles,
+} from "./kernel/index.js";
+import { basePolicy, type PolicyOverrides } from "./policy.js";
 import type { Processes } from "./processes.js";
 import type { RecordStore } from "./records.js";
 import { Run, type SessionSelection, type SwitchProviderOptions } from "./run.js";
@@ -28,6 +35,7 @@ import type {
   Mode,
   PermissionPolicy,
   RecoveryResult,
+  ResumeResult,
   RunEvent,
   RunRecord,
   RunResult,
@@ -73,6 +81,11 @@ export interface OrchestratorOptions {
   policy: PermissionPolicy;
   overrides?: PolicyOverrides;
   allowPermission?: (request: import("../agents/index.js").PermissionRequest) => boolean;
+  /**
+   * Restricting policies, evaluated after the base policy built from `policy`, `overrides` and
+   * `allowPermission`. The strictest verdict wins, and a policy that throws denies.
+   */
+  restrict?: readonly PermissionPolicyLink[];
   env?: Readonly<Record<string, string>>;
   cancelGraceMs?: number;
   killGraceMs?: number;
@@ -97,8 +110,13 @@ export interface Orchestrator {
   /** Starts runs up to the parallel limit. Idle runs keep their slot. */
   start(): void;
   runs(): RunView[];
-  /** Recorded run events, in order. */
-  onEvent(listener: (event: RunEvent) => void): () => void;
+  /**
+   * Run events, in each run's emit order. An event is delivered after its ledger append settles;
+   * `delivery.persisted` is false when that append failed or was still pending after a short
+   * grace period. Consumers that must not miss events read `store.eventsAfter(runId, after)` instead.
+   * Every asynchronous method below resolves only after the events it caused were delivered.
+   */
+  onEvent(listener: (event: RunEvent, delivery: EventDelivery) => void): () => void;
   /** Any change to what `runs()` returns, including every event. */
   onChange(listener: () => void): () => void;
   /** Problems that do not change a run's outcome, such as a failed record write. */
@@ -131,6 +149,17 @@ export interface Orchestrator {
   /** Stop just this owned run, without interrupting other conversations' workers. */
   stop(runId: string): Promise<void>;
   cancelTurn(runId: string): boolean;
+  /**
+   * Pauses a started interactive run: at the end of its current turn, or now by cancelling it.
+   * Pending asks are withdrawn, the agent is stopped and the workspace is kept. A paused run keeps
+   * its slot and never starts again on its own. Resolves once the run is paused or has ended.
+   */
+  pause(runId: string, options: { at: PauseAt }): Promise<void>;
+  /**
+   * Resumes a paused run without sending a prompt: in its restored ACP session where the provider
+   * supports that, otherwise in a fresh session whose next turn carries a handoff summary.
+   */
+  resume(runId: string): Promise<ResumeResult>;
   answerPermission(permissionId: string, answer: PermissionAnswer): boolean;
   /**
    * Asks the user, in this run's pending approvals, about something Code60 itself does for the
@@ -170,7 +199,7 @@ export async function createOrchestrator(
   };
   // Subscribers never change execution: a failing one is reported once and skipped (KB-ARCH-013).
   const subscriberFailed = () => warn("An event subscriber failed.");
-  const events = createFanout<[RunEvent]>(subscriberFailed);
+  const events = createFanout<[RunEvent, EventDelivery]>(subscriberFailed);
   const changes = createFanout<[]>(subscriberFailed);
   const notifyChange = () => changes.publish();
   const runDeps = {
@@ -184,8 +213,8 @@ export async function createOrchestrator(
     clock: deps.clock,
     processes: deps.processes,
     ownerPid: deps.ownerPid,
-    onEvent(event: RunEvent) {
-      events.publish(event);
+    onEvent(event: RunEvent, delivery: EventDelivery) {
+      events.publish(event, delivery);
       notifyChange();
     },
     onChange: notifyChange,
@@ -222,21 +251,29 @@ export async function createOrchestrator(
     turnTimeoutMs: options.turnTimeoutMs,
     cancelGraceMs: options.cancelGraceMs ?? CANCEL_GRACE_MS,
     killGraceMs: options.killGraceMs ?? KILL_GRACE_MS,
-    decide: (kind: Parameters<typeof decide>[0]) =>
-      decide(kind, options.policy, options.mode, options.overrides),
-    ...(options.allowPermission ? { allowPermission: options.allowPermission } : {}),
+    policies: [
+      basePolicy(options.policy, options.mode, options.overrides, options.allowPermission),
+      ...(options.restrict ?? []),
+    ],
     prompts: options.prompts ?? DEFAULT_PROMPT_TEMPLATES,
     ...(options.usageAttribution === undefined
       ? {}
       : { usageAttribution: options.usageAttribution }),
   });
   const startedAt = deps.clock.now().toISOString();
+  // A recovered run keeps its ID, so its sequence numbers continue after the saved events.
+  const lastSeq = options.recovery
+    ? await deps.store.eventsAfter(options.recovery.id, 0).then(
+        (page) => page.cursor,
+        () => 0,
+      )
+    : 0;
   const runs = options.recovery
     ? [
         (() => {
           const agent = options.agents.find(({ name }) => name === options.recovery?.agent);
           if (!agent) throw new Error(`agent '${options.recovery.agent}' is not configured`);
-          return new Run(options.recovery, runDeps, runSettings(agent.name, agent.config));
+          return new Run(options.recovery, runDeps, runSettings(agent.name, agent.config), lastSeq);
         })(),
       ]
     : options.agents.map(({ name, config }) => {
@@ -284,52 +321,84 @@ export async function createOrchestrator(
     return run;
   };
 
+  /** Resolves or rejects like `work`, but only after the run's events so far were delivered. */
+  const delivered = <T>(run: Run, work: Promise<T>): Promise<T> =>
+    work.finally(() => run.delivered());
+
   return {
     mode: options.mode,
     start: pump,
     runs: () => runs.map((run) => run.view()),
-    settled: (runId) => find(runId).finished,
+    settled(runId) {
+      const run = find(runId);
+      return delivered(run, run.finished);
+    },
     onEvent: (listener) => events.add(listener),
     onChange: (listener) => changes.add(listener),
     onWarning: (listener) => warnings.add(listener),
-    reply: (runId, text, origin, deliveredText) => find(runId).reply(text, origin, deliveredText),
-    restore: (runId) => find(runId).restore(),
-    handoff: (runId, summary, text, reason, deliveredText, origin) =>
-      find(runId).handoff(summary, text, reason, deliveredText, origin),
-    setMode: (runId, change) => find(runId).setMode(change),
-    switchProvider: (runId, options) => find(runId).switchProvider(options),
+    reply(runId, text, origin, deliveredText) {
+      const run = find(runId);
+      // State errors still throw synchronously.
+      return delivered(run, run.reply(text, origin, deliveredText));
+    },
+    restore(runId) {
+      const run = find(runId);
+      return delivered(run, run.restore());
+    },
+    handoff(runId, summary, text, reason, deliveredText, origin) {
+      const run = find(runId);
+      return delivered(run, run.handoff(summary, text, reason, deliveredText, origin));
+    },
+    setMode(runId, change) {
+      const run = find(runId);
+      return delivered(run, run.setMode(change));
+    },
+    switchProvider(runId, options) {
+      const run = find(runId);
+      return delivered(run, run.switchProvider(options));
+    },
     finish: (runId) => find(runId).finish(),
     stop(runId) {
       const run = find(runId);
       const index = queue.indexOf(run);
       if (index >= 0) queue.splice(index, 1);
-      return run.shutdown(false);
+      return delivered(run, run.shutdown(false));
     },
     cancelTurn: (runId) => find(runId).cancelTurn("user"),
+    pause(runId, { at }) {
+      const run = find(runId);
+      return delivered(run, run.pause(at));
+    },
+    resume(runId) {
+      const run = find(runId);
+      return delivered(run, run.resume());
+    },
     answerPermission(permissionId, answer) {
       return runs.some((run) => run.answerPermission(permissionId, answer));
     },
-    askUser: (runId, request, signal) => find(runId).askUser(request, signal),
+    askUser(runId, request, signal) {
+      const run = find(runId);
+      return delivered(run, run.askUser(request, signal));
+    },
     async shutdown(force = false) {
       shuttingDown = true;
-      await Promise.all(runs.map((run) => run.shutdown(force)));
+      await Promise.all(runs.map((run) => delivered(run, run.shutdown(force))));
     },
-    done: Promise.all(runs.map((run) => run.finished)).then(() => {}),
+    done: Promise.all(runs.map((run) => delivered(run, run.finished))).then(() => {}),
     async results() {
       return Promise.all(
         runs.map(async (run): Promise<RunResult> => {
           const r = run.record;
           let changedFiles: number | null = null;
           if (run.hasWorktree && r.base !== null) {
-            changedFiles = await deps.git
-              .changedFiles(r.worktree, r.base)
+            changedFiles = await workspaceChangedFiles(deps.git, r.worktree, r.base)
               .then((files) => files.length)
               .catch(() => null);
           }
           return {
             id: r.id,
             agent: r.agent,
-            status: r.status as FinalRunStatus,
+            status: r.status as FinalRunStatus | "paused",
             reason: r.reason ?? null,
             branch: r.branch,
             worktree: r.worktree,

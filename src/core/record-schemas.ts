@@ -45,6 +45,35 @@ export const runRecordSchema = z
     lastStopReason: stopReasonSchema.optional(),
     reason: z.string().optional(),
     discardedAt: z.string().optional(),
+    /**
+     * Permission asks that were waiting for a person when the record was written. An ask cannot
+     * outlive its agent process, so after a crash this is audit only, never resumed.
+     */
+    pendingPermissions: z
+      .array(
+        z.object({
+          id: z.string(),
+          toolCallId: z.string(),
+          title: z.string(),
+          kind: toolKindSchema,
+          askedAt: z.string(),
+        }),
+      )
+      .optional(),
+    /** Milliseconds this run's turns were running, excluding waits for a person and pauses. */
+    activeMs: z.number().int().nonnegative().optional(),
+    /** A pause was requested and has not completed yet: the run is pausing. */
+    pausing: z.enum(["turnEnd", "now"]).optional(),
+    /** Set while the run is `paused`. */
+    pause: z
+      .object({
+        at: z.string(),
+        /** The last turn was cancelled or lost, so its work may be incomplete. */
+        turnCutShort: z.boolean(),
+        /** Private snapshot of the worktree taken at the pause; absent when none could be taken. */
+        baseline: z.string().optional(),
+      })
+      .optional(),
     /** Set for workers owned by the application-level Relay rather than a project chat. */
     owner: z.literal("relay").optional(),
   })
@@ -127,7 +156,12 @@ export const RUN_EVENT_TYPES: ReadonlySet<string> = new Set(
   runEventBodySchema.options.map((option) => option.shape.type.value),
 );
 export const runEventSchema = z.intersection(
-  z.object({ runId: runIdSchema, at: z.string() }),
+  z.object({
+    runId: runIdSchema,
+    at: z.string(),
+    /** Per-run sequence number, stamped when the run emits the event; absent on older events. */
+    seq: z.number().int().positive().optional(),
+  }),
   runEventBodySchema,
 );
 

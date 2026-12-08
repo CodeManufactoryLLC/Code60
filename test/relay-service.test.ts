@@ -112,6 +112,8 @@ it("denies browser authority during ACP startup and after slow turn cancellation
   agents.startGate = new Promise<void>((resolve) => {
     release = resolve;
   });
+  // A session captures its script when it is created, so set it before connecting.
+  agents.script = () => "hang";
   const connecting = connect();
   try {
     await vi.waitFor(() => expect(agents.specs).toHaveLength(1));
@@ -122,28 +124,33 @@ it("denies browser authority during ACP startup and after slow turn cancellation
     release();
   }
   await connecting;
-  agents.script = () => "hang";
   agents.sessions[0]!.onCancel = "ignore";
   const id = required(relay.snapshot().run).id;
   await relay.action({ type: "send", id, text: "Use a browser" });
   await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("running"));
-  expect(await tool("code60_browser", { action: "status" })).toMatchObject({ mode: "headless" });
+  // The request becomes active once its prompt event is delivered.
+  await vi.waitFor(async () =>
+    expect(await tool("code60_browser", { action: "status" })).toMatchObject({ mode: "headless" }),
+  );
   await relay.action({ type: "cancel", id });
   await expect(tool("code60_browser", { action: "set-mode", mode: "visible" })).rejects.toThrow(
     "active chat request",
   );
 });
 it("gates browser controls to active requests, isolates modes and resets them on connection restart", async () => {
+  // A session captures its script when it is created, so set it before connecting.
+  agents.script = () => "hang";
   await connect();
   await expect(tool("code60_browser", { action: "status" })).rejects.toThrow("active chat request");
-  agents.script = () => "hang";
   const id = required(relay.snapshot().run).id;
   await relay.action({ type: "send", id, text: "Use a visible browser" });
   await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("running"));
-  expect(await tool("code60_browser", { action: "set-mode", mode: "visible" })).toMatchObject({
-    mode: "visible",
-    connected: false,
-  });
+  await vi.waitFor(async () =>
+    expect(await tool("code60_browser", { action: "set-mode", mode: "visible" })).toMatchObject({
+      mode: "visible",
+      connected: false,
+    }),
+  );
   expect(await tool("code60_browser", { action: "status" })).toMatchObject({ mode: "visible" });
   await relay.action({ type: "cancel", id });
   await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
@@ -156,10 +163,12 @@ it("gates browser controls to active requests, isolates modes and resets them on
     text: "Report browser mode",
   });
   await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("running"));
-  expect(await tool("code60_browser", { action: "status" })).toMatchObject({
-    mode: "headless",
-    connected: false,
-  });
+  await vi.waitFor(async () =>
+    expect(await tool("code60_browser", { action: "status" })).toMatchObject({
+      mode: "headless",
+      connected: false,
+    }),
+  );
 });
 it("rewinds a zero-edit request, retires its provider, and sends only surviving context after reload", async () => {
   const confirm = vi.fn().mockResolvedValueOnce(false).mockResolvedValue(true);
@@ -528,10 +537,12 @@ it("pushes compact worker reply counters without transcript or original-prompt b
   const worker = required(agents.sessions.at(-1));
   worker.update({ type: "message", text: "😀".repeat(40_000) });
   worker.update({ type: "message", text: "Additional worker chunk" });
-  expect(relay.workerSnapshot(true)).toMatchObject({
-    events: [],
-    runs: [{ record: { id: result.runId, firstPrompt: "" }, replies: { count: 1, lastTurn: 1 } }],
-  });
+  await vi.waitFor(() =>
+    expect(relay.workerSnapshot(true)).toMatchObject({
+      events: [],
+      runs: [{ record: { id: result.runId, firstPrompt: "" }, replies: { count: 1, lastTurn: 1 } }],
+    }),
+  );
   expect(JSON.stringify(relay.workerSnapshot(true)).length).toBeLessThan(8_000);
   expect(relay.workerSnapshot().runs[0]?.record.firstPrompt).toContain("Original worker prompt");
   expect(
@@ -549,14 +560,18 @@ it("pushes compact worker reply counters without transcript or original-prompt b
     worker.update({ type: "message", text: `Chunk ${i}` });
     worker.update({ type: "thought", text: `Thought ${i}` });
   }
-  const page = await tool("code60_read_agent", { runId: result.runId, limit: 2, tail: true });
+  // The window fills as the events' ledger appends settle.
+  const page = await vi.waitFor(async () => {
+    const read = await tool("code60_read_agent", { runId: result.runId, limit: 2, tail: true });
+    expect(JSON.stringify(read.entries)).toContain("599");
+    return read;
+  });
   expect(page).toMatchObject({
     incomplete: true,
     windowRevision: expect.any(Number),
     nextCursor: null,
   });
   expect(page.entries).toHaveLength(2);
-  expect(JSON.stringify(page.entries)).toContain("599");
   expect(disk).not.toHaveBeenCalled();
 });
 it("requires human acceptance of the latest Relay revision and enforces its exact target and mode", async () => {
@@ -1008,9 +1023,12 @@ it("exposes target-qualified worker snapshots and human controls without project
   expect(relay.handlesWorkerAction({ type: "reply", id, text: "Human follow-up" })).toBe(true);
   await relay.workerAction({ type: "reply", id, text: "Human follow-up" });
   await vi.waitFor(() => expect(agents.sessions[1]?.prompts).toHaveLength(2));
-  const events = await relay.workerAction({ type: "events", id });
-  expect(events).toEqual(
-    expect.arrayContaining([expect.objectContaining({ type: "prompt", text: "Human follow-up" })]),
+  await vi.waitFor(async () =>
+    expect(await relay.workerAction({ type: "events", id })).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ type: "prompt", text: "Human follow-up" }),
+      ]),
+    ),
   );
   await expect(relay.workerAction({ type: "discard", id })).rejects.toThrow("project-local");
   await relay.workerAction({ type: "stop", id });
@@ -1154,35 +1172,45 @@ it("evicts only above one million serialized characters and resets the budget on
   await connect();
   const session = required(agents.sessions[0]);
   session.update({ type: "thought", text: "" });
+  // Events reach the snapshot once their ledger append settles.
+  const thoughts = () => relay.snapshot().events.filter(({ event }) => event.type === "thought");
+  await vi.waitFor(() => expect(thoughts()).toHaveLength(1));
   const sample = required(relay.snapshot().events.at(-1));
   const next = { ...sample, revision: sample.revision + 1 };
   const text = "x".repeat(1_000_000 - JSON.stringify(next).length);
   session.update({ type: "thought", text });
+  await vi.waitFor(() => expect(relay.snapshot().events.at(-1)?.event).toMatchObject({ text }));
   const full = relay.snapshot().events;
   expect(full).toHaveLength(1);
   expect(JSON.stringify(full[0]).length).toBe(1_000_000);
   expect(full[0]?.event).toMatchObject({ type: "thought", text });
   session.update({ type: "thought", text: "New tail" });
-  expect(relay.snapshot().events.map(({ event }) => event)).toEqual([
-    expect.objectContaining({ type: "thought", text: "New tail" }),
-  ]);
+  await vi.waitFor(() =>
+    expect(relay.snapshot().events.map(({ event }) => event)).toEqual([
+      expect.objectContaining({ type: "thought", text: "New tail" }),
+    ]),
+  );
   session.update({ type: "thought", text: "😀".repeat(500_001) });
-  expect(relay.snapshot().events).toEqual([]);
+  await vi.waitFor(() => expect(relay.snapshot().events).toEqual([]));
   session.update({ type: "thought", text: '"\\\n😀' });
-  expect(relay.snapshot().events.map(({ event }) => event)).toEqual([
-    expect.objectContaining({ type: "thought", text: '"\\\n😀' }),
-  ]);
+  await vi.waitFor(() =>
+    expect(relay.snapshot().events.map(({ event }) => event)).toEqual([
+      expect.objectContaining({ type: "thought", text: '"\\\n😀' }),
+    ]),
+  );
   const reconnectedText = "r".repeat(950_000);
   session.update({ type: "thought", text: reconnectedText });
   await relay.action({ type: "stop", id: required(relay.snapshot().run).id });
   await relay.action({ type: "restart", id: required(relay.snapshot().conversationId) });
   await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
   required(agents.sessions.at(-1)).update({ type: "thought", text: reconnectedText });
-  expect(
-    relay
-      .snapshot()
-      .events.some(({ event }) => event.type === "thought" && event.text === reconnectedText),
-  ).toBe(true);
+  await vi.waitFor(() =>
+    expect(
+      relay
+        .snapshot()
+        .events.some(({ event }) => event.type === "thought" && event.text === reconnectedText),
+    ).toBe(true),
+  );
 });
 
 it("checkpoints live requests when history permissions change without weakening journal reads", async () => {

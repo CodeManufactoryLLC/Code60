@@ -348,7 +348,7 @@ export class HostChatTools {
       if (table === "events") {
         return runs.flatMap(({ record }) =>
           (eventsByRun.get(record.id) ?? []).map((event, index) => {
-            const { runId: _, at, type, ...details } = event;
+            const { runId: _, seq: _seq, at, type, ...details } = event;
             return {
               id: `${record.id}:${index}`,
               at,

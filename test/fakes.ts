@@ -185,6 +185,10 @@ export class FakeGit implements Git {
   readonly removed: { path: string; branch: string }[] = [];
   addError: Error | undefined;
   files: ChangedFile[] = [];
+  /** Optional task plumbing; tests set `snapshot` to make baselines available. */
+  tasks?: NonNullable<Git["tasks"]>;
+  /** Every `changedFiles` call, as the checkout and the commit it was compared with. */
+  readonly compared: { worktree: string; base: string }[] = [];
 
   async repoInfo() {
     return { topLevel: "/repo", commonDir: "/repo/.git" };
@@ -206,7 +210,8 @@ export class FakeGit implements Git {
   async diff(_worktree?: string, _base?: string, _signal?: AbortSignal) {
     return "diff --git a/x b/x\n";
   }
-  async changedFiles() {
+  async changedFiles(worktree = "", base = "") {
+    this.compared.push({ worktree, base });
     return this.files;
   }
 }
@@ -229,6 +234,15 @@ export class MemoryStore implements RecordStore {
   }
   async readEvents(id: string) {
     return this.events.filter((e) => e.runId === id);
+  }
+  async eventsAfter(id: string, after: number) {
+    const all = this.events.filter((e) => e.runId === id);
+    let cursor = 0;
+    const events = all.filter((e) => {
+      cursor = e.seq !== undefined && e.seq > cursor ? e.seq : cursor + 1;
+      return cursor > after;
+    });
+    return { events, cursor };
   }
   async list() {
     return [...this.records.values()].map((r) => structuredClone(r));

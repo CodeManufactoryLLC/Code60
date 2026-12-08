@@ -17,6 +17,8 @@ import {
   RELAY_OPERATING_ADDENDUM,
   RELAY_PLAN_ACCEPTED_TEMPLATE,
   REQUIRED_PROMPT_FIELDS,
+  RESUME_NOTICE_PARTS,
+  RESUME_NOTICE_TEMPLATE,
   renderEpisodicMemoryPrompt,
   renderMemoryGenerationPrompt,
   SEARCH_OVERVIEW_GUARDRAIL,
@@ -63,6 +65,7 @@ export const READONLY_PROMPT_IDS = [
   "context.code-references",
   "context.command-expansion",
   "context.global-rules",
+  "context.resume-notice",
   "task.context",
   "worker.updates.relay",
   "worker.update-item",
@@ -330,6 +333,16 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
     "The rules are edited on Settings → Rules; the delimiters stay fixed.",
     GLOBAL_RULES_TEMPLATE,
     ["rules"],
+  ),
+  readOnlyEntry(
+    "context.resume-notice",
+    "context",
+    "Resume notice",
+    "States, at the start of the first turn after a paused run resumes, that the run was paused, whether its last turn was cut short, and which worktree files changed meanwhile.",
+    "Resumed runs",
+    "The notice reports recorded facts about the pause; it carries no instructions to edit.",
+    `${RESUME_NOTICE_TEMPLATE}\n\n{{session}} is one of:\n${RESUME_NOTICE_PARTS.restored}\n${RESUME_NOTICE_PARTS.fresh}\n\n{{lastTurn}} is one of:\n${RESUME_NOTICE_PARTS.cutShort}\n${RESUME_NOTICE_PARTS.complete}\n\n{{changes}} is one of:\n${RESUME_NOTICE_PARTS.unknown}\n${RESUME_NOTICE_PARTS.none}\n${RESUME_NOTICE_PARTS.some} followed by one path per line`,
+    ["pausedAt", "session", "lastTurn", "changes"],
   ),
 
   // Task

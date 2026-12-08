@@ -398,7 +398,8 @@ export async function auditAndPruneWorktrees(
     if (!wt.branch || !OWN_BRANCH_RE.test(wt.branch)) continue;
     const record = byBranch.get(wt.branch);
     // Guard 2: must have a matching terminal run record past minimum age.
-    if (!record || ACTIVE_STATUSES.has(record.status)) continue;
+    // A paused run is not terminal: it resumes in this worktree.
+    if (!record || ACTIVE_STATUSES.has(record.status) || record.status === "paused") continue;
     if (record.base === null || record.branch === null) continue;
     if (!(await samePath(wt.path, record.worktree))) continue;
     const endedMs = recordTerminalMs(record);

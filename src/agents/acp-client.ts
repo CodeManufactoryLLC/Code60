@@ -458,12 +458,10 @@ async function connectSession(
           ).then(resolve, reject);
         });
         if (answer === undefined || controller.signal.aborted) return CANCELLED;
-        const option =
-          typeof answer === "object"
-            ? params.options.find((o) => o.optionId === answer.optionId)
-            : params.options.find(
-                (o) => o.kind === (answer === "allow" ? "allow_once" : "reject_once"),
-              );
+        // Only once-only options are ever selected (SEC-2.2.1); without one, cancel (SEC-2.2.2).
+        const option = params.options.find(
+          (o) => o.kind === (answer === "allow" ? "allow_once" : "reject_once"),
+        );
         if (option === undefined) return CANCELLED;
         return { outcome: { outcome: "selected" as const, optionId: option.optionId } };
       } finally {

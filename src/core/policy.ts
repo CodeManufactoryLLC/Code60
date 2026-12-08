@@ -1,4 +1,5 @@
-import { TOOL_KINDS } from "../agents/index.js";
+import { type PermissionRequest, TOOL_KINDS } from "../agents/index.js";
+import type { PermissionPolicyLink } from "./kernel/index.js";
 import type { Mode, PermissionPolicy, PermissionRule, ToolKind } from "./types.js";
 import { UsageError } from "./types.js";
 
@@ -21,6 +22,21 @@ export function decide(
   if (overrides.allowAll || overrides.allow?.includes(kind)) return "allow";
   const rule = policy[kind] ?? policy.default;
   return rule === "ask" && mode === "headless" ? "deny" : rule;
+}
+
+/**
+ * The base policy of the kernel's permission chain (KB-ARCH-013 section 2.4): a narrowly scoped
+ * structured override first, then the flags, auto-approval preference and configured rules of
+ * `decide`. Restricting policies are chained after it and can only make the verdict stricter.
+ */
+export function basePolicy(
+  policy: PermissionPolicy,
+  mode: Mode,
+  overrides: PolicyOverrides = {},
+  allowPermission?: (request: PermissionRequest) => boolean,
+): PermissionPolicyLink {
+  return (request) =>
+    allowPermission?.(request) ? "allow" : decide(request.kind, policy, mode, overrides);
 }
 
 export function parseToolKinds(values: readonly string[]): ToolKind[] {

@@ -293,10 +293,13 @@ it.runIf(sqliteAvailable())(
       id: chatId as string,
       text: "work",
     });
-    expect((await call("code60_browser", { action: "status" })).body.result).toMatchObject({
-      mode: "headless",
-      connected: false,
-    });
+    // The request becomes active once its prompt event is delivered.
+    await vi.waitFor(async () =>
+      expect((await call("code60_browser", { action: "status" })).body.result).toMatchObject({
+        mode: "headless",
+        connected: false,
+      }),
+    );
     expect(
       (await call("code60_browser", { action: "set-mode", mode: "visible" })).body.result,
     ).toMatchObject({ mode: "visible", connected: false });
